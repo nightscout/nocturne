@@ -11,6 +11,7 @@
 | Web server render | `src/Web/packages/app/**/*.render.test.ts` | vitest | `web-static` |
 | End to end | `e2e/` | docker compose on the production images, vitest (API) + Playwright (web) | `e2e` |
 | Migration upgrade | `e2e/scripts/migration-upgrade.ts` | the latest release, then this checkout, on one database | `migration-upgrade` |
+| Migration overlap | `e2e/scripts/migration-overlap.ts` | the previous build of main serving while this checkout migrates its database | `migration-overlap` |
 | Benchmarks | `tests/Performance` | BenchmarkDotNet, manual | none |
 
 No test starts Aspire. Docker is required for everything but the unit suites.
@@ -57,6 +58,7 @@ pnpm e2e:web        # the same, web specs only
 pnpm e2e:up         # start and leave running: prints the tenant URL, a token, the DB URL
 pnpm e2e:down
 pnpm e2e:upgrade    # migration upgrade test
+pnpm e2e:overlap    # migration overlap test
 ```
 
 `dotnet test` accepts a directory only when it holds exactly one project or solution file, and a
@@ -145,7 +147,21 @@ fresh database, seeds three tenants (sample data, uploads, lab results, share li
 with a secret, an API token), swaps the API container for the image built from the checkout on
 the same database, and requires it to become healthy and read every tenant back unchanged, both
 through the old API token and through a new session. Features the previous release lacks are
-skipped there and left out of the comparison. It runs on its own ports beside `pnpm e2e:up`.
+skipped there and left out of the comparison. It runs on its own ports beside `pnpm e2e:up`. On
+the way it starts the checkout with `PostgreSql__StartupMigrations=Verify` on the unmigrated
+database, which must refuse to start, and runs `migrate` after the upgrade, which must find
+nothing left.
+
+**Migration overlap.** `pnpm e2e:overlap` starts the previous build of main
+(`ghcr.io/nightscout/nocturne/nocturne-api:develop`; override with
+`E2E_OVERLAP_PREVIOUS_API_IMAGE`) on a fresh database, seeds two tenants, and asks the checkout's
+`migration-plan` what it would apply. With nothing pending it stops there. Otherwise it runs the
+checkout's `migrate` while the previous image keeps serving, with a write and two reads through it
+every half second before, during and after the step. It then diffs the catalog (a table or column
+gone, a changed type, a column made `NOT NULL`, a new required column without a default on an
+existing table) and reads every tenant back through the previous image. Last, the checkout starts
+with `Verify` and reads every tenant back. A finding fails the run only when the plan declared every
+pending migration overlap-safe; otherwise it is printed. It runs on ports 1650 to 1655.
 
 ## Integration test infrastructure
 
@@ -312,8 +328,8 @@ pull request does not touch; pushes to main and manual runs test everything. Req
 `--no-build`, and `web-static` (typechecks, lint, the node suites), `web-app-unit` and
 `web-app-browser` read its generated client. `sdk-tolerant-models` (Java) and `sdk-rust` generate
 an SDK from its OpenAPI document and build it, so a spec a generator cannot build fails the pull
-request instead of `sdk-publish.yml` on a release tag. `images` builds the API and web images once and `e2e`
-and `migration-upgrade` load them from artifacts. It runs beside `build` to keep the e2e path short, so it generates its
+request instead of `sdk-publish.yml` on a release tag. `images` builds the API and web images once and `e2e`,
+`migration-upgrade` and `migration-overlap` load them from artifacts. It runs beside `build` to keep the e2e path short, so it generates its
 own client for the web image. The repeated setup lives in composite actions under
 `.github/actions/`: .NET and the NuGet cache, Node and pnpm with the store cache, Playwright's
 chromium shell, and unpacking the build's assemblies.

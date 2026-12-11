@@ -17,8 +17,7 @@ vi.mock("mode-watcher", () => ({
   userPrefersMode: { current: "system" },
 }));
 
-const { applyPreferences } =
-  await import("#lib/stores/appearance-store.svelte.js");
+const { applyPreferences } = await import("#lib/stores/appearance-store.svelte.js");
 
 const hour = 3_600_000;
 
@@ -56,13 +55,9 @@ describe("timeline format", () => {
     afterEach(() => applyPreferences({ glucoseUnits: "mg/dl" }));
 
     it("keeps the unit's fixed digit on both edges", () => {
-      expect(attributeValue(ProfileAttribute.TargetRange, 90, 120)).toBe(
-        "90–120"
-      );
+      expect(attributeValue(ProfileAttribute.TargetRange, 90, 120)).toBe("90–120");
       applyPreferences({ glucoseUnits: "mmol" });
-      expect(attributeValue(ProfileAttribute.TargetRange, 70, 180)).toBe(
-        "3.9–10.0"
-      );
+      expect(attributeValue(ProfileAttribute.TargetRange, 70, 180)).toBe("3.9–10.0");
     });
   });
 

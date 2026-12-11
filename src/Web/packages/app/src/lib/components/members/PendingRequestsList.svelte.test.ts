@@ -8,7 +8,13 @@ import PendingRequestsList from "./PendingRequestsList.svelte";
 
 /** `GET /roles` as an Administrator reads it: every role, Owner not grantable. */
 const administratorRoles: TenantRoleDto[] = [
-  { id: "11111111-1111-1111-1111-111111111111", name: "Owner", slug: "owner", permissions: ["*"], canGrant: false },
+  {
+    id: "11111111-1111-1111-1111-111111111111",
+    name: "Owner",
+    slug: "owner",
+    permissions: ["*"],
+    canGrant: false,
+  },
   {
     id: "22222222-2222-2222-2222-222222222222",
     name: "Caretaker",
@@ -52,7 +58,11 @@ describe("PendingRequestsList access end", () => {
     await page.getByLabelText(accessEndLabel).fill("2099-07-14");
     await page.getByRole("button", { name: "Approve" }).click();
 
-    expect(onApprove).toHaveBeenCalledWith(requests[0].id, [roles[1].id], accessEndInstant("2099-07-14"));
+    expect(onApprove).toHaveBeenCalledWith(
+      requests[0].id,
+      [roles[1].id],
+      accessEndInstant("2099-07-14")
+    );
   });
 
   it("approves with no end when the field is empty", async () => {
@@ -86,7 +96,11 @@ describe("PendingRequestsList access end", () => {
     await expect.element(field).toHaveAttribute("max", last);
     await expect.element(field).toHaveValue("");
     await expect
-      .element(page.getByText("The access you give ends then, or on an earlier day that you choose.", { exact: false }))
+      .element(
+        page.getByText("The access you give ends then, or on an earlier day that you choose.", {
+          exact: false,
+        })
+      )
       .toBeVisible();
     await page.getByRole("checkbox", { name: "Caretaker" }).click();
     await expect.element(page.getByRole("button", { name: "Approve" })).toBeEnabled();

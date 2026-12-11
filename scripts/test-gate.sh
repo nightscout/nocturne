@@ -26,6 +26,12 @@ Run only the tests near your change. The full suites and e2e run in CI.
         <base> (default origin/main), uncommitted changes included.
   web-unit <file>...
         The app's node unit tests (*.test.ts, vitest.config.ts) in the given files.
+  guards
+        Every guard: the .NET tests tagged [Trait("Category", "Guard")] (rules checked over the
+        repository's files or compiled types, see GuardTraitTests), and the app's node tests that
+        scan its sources. Builds only the test projects holding guards, and skips the build when
+        nothing under src or tests changed since this mode's last build. Run it before every push;
+        the opt-in pre-push hook (.githooks/pre-push) runs it for you.
   full-dotnet
         Every project under tests/Unit and tests/Integration. Usually leave this to CI.
   full-web
@@ -295,7 +301,7 @@ run_logged() {
   status=$?
   slot_release_all || lost=1
   case "$kind" in
-    dotnet | full-dotnet) summarize_dotnet "$LOG" ;;
+    dotnet | full-dotnet | guards) summarize_dotnet "$LOG" ;;
     *) summarize_vitest "$LOG" "$JSON" ;;
   esac
   if [ "$status" -ne 0 ]; then
@@ -342,6 +348,102 @@ app_relative_files() {
       echo "$f"
     fi
   done
+}
+
+# --- guards ----------------------------------------------------------------------------------------
+
+GUARD_TRAIT='Trait("Category", "Guard")'
+GUARDS_STAMP="$(git -C "$REPO_ROOT" rev-parse --absolute-git-dir)/test-gate-guards.stamp"
+
+# The test projects under tests/Unit holding a guard (GuardTraitTests keeps every guard there).
+guard_projects() {
+  (cd "$REPO_ROOT" && grep -rlF --include='*.cs' --exclude-dir=bin --exclude-dir=obj "$GUARD_TRAIT" tests/Unit) \
+    | cut -d/ -f1-3 | sort -u | while read -r dir; do
+      for project in "$REPO_ROOT/$dir"/*.csproj; do
+        [ -f "$project" ] && echo "$project"
+        break
+      done
+    done
+}
+
+# Whether this mode's last build still holds: every project's assembly is there, and nothing that
+# goes into the build is newer than the moment that build started: no source or project file
+# under src (the web app aside) or tests, no page under the app's routes (PageRouteIds), and no
+# directory there (a deleted file changes its directory).
+guards_build_current() {
+  local project newer
+  [ -f "$GUARDS_STAMP" ] || return 1
+  for project in "$@"; do
+    [ -f "$(dirname "$project")/bin/Debug/net11.0/$(basename "$project" .csproj).dll" ] || return 1
+  done
+  newer=$(cd "$REPO_ROOT" && {
+    find src tests Directory.Packages.props global.json \
+      \( -path src/Web -o -name bin -o -name obj -o -name node_modules \) -prune -o \
+      -newer "$GUARDS_STAMP" \
+      \( -type d -o -name '*.cs' -o -name '*.csproj' -o -name '*.props' -o -name '*.targets' -o -name '*.json' \) \
+      -print -quit
+    find src/Web/packages/app/src/routes -newer "$GUARDS_STAMP" \( -type d -o -name '+page*.svelte' \) -print -quit
+  } 2>/dev/null)
+  [ -z "$newer" ]
+}
+
+# Builds the guard projects unless guards_build_current, then runs their guards.
+guards_dotnet() {
+  local sln=$1 build=$2
+  if [ "$build" = build ]; then
+    rm -f "$GUARDS_STAMP"
+    : > "$GUARDS_STAMP.pending"
+    dotnet build "$(display_path "$sln")" -p:GenerateNSwagClient=false || { rm -f "$GUARDS_STAMP.pending"; return 1; }
+    mv -f "$GUARDS_STAMP.pending" "$GUARDS_STAMP"
+  fi
+  dotnet test "$(display_path "$sln")" --no-build --filter "Category=Guard"
+}
+
+# The app's node tests that read its source tree through test-utils/source-files.
+web_guard_files() {
+  (cd "$APP_DIR" && grep -rlE --include='*.test.ts' "test-utils/(source-files|tree-scan)" src) \
+    | grep -v '\.svelte\.test\.ts$' | sort
+}
+
+run_guards() {
+  local started=$SECONDS status=0 projects files sln_dir build=build project
+  mapfile -t projects < <(guard_projects)
+  if [ "${#projects[@]}" -eq 0 ]; then
+    say "no test project under tests/Unit holds a guard"
+    status=1
+  else
+    sln_dir="$LOG_DIR/guards-$$"
+    mkdir -p "$sln_dir"
+    {
+      echo '<Solution>'
+      for project in "${projects[@]}"; do echo "  <Project Path=\"$(display_path "$project")\" />"; done
+      echo '</Solution>'
+    } > "$sln_dir/guards.slnx"
+    guards_build_current "${projects[@]}" && build=no-build
+    say "guards in ${#projects[@]} projects ($([ "$build" = build ] && echo "building them" || echo "no source changed since the last guards build"))"
+    run_logged guards "dotnet test --filter Category=Guard (${#projects[@]} projects)" \
+      guards_dotnet "$sln_dir/guards.slnx" "$build" || status=1
+    rm -rf "$sln_dir"
+  fi
+
+  if [ ! -d "$REPO_ROOT/src/Web/node_modules" ]; then
+    say "web guards skipped: src/Web has no node_modules (pnpm install in src/Web)"
+  else
+    mapfile -t files < <(web_guard_files)
+    JSON="$LOG_DIR/$(date +%Y%m%d-%H%M%S)-$(basename "$REPO_ROOT")-guards-web-$$.json"
+    rm -f "$JSON"
+    run_logged guards-web "vitest guards (${#files[@]} files)" \
+      bash -c 'cd "$1" && shift && exec pnpm exec vitest run "$@"' _ "$APP_DIR" \
+        --config vitest.config.ts --reporter=default --reporter=json --outputFile.json="$(display_path "$JSON")" \
+        "${files[@]}" || status=1
+  fi
+
+  if [ "$status" -eq 0 ]; then
+    say "every guard passed in $((SECONDS - started))s"
+  else
+    say "guards FAILED in $((SECONDS - started))s"
+  fi
+  return "$status"
 }
 
 mode=${1:-}
@@ -394,6 +496,9 @@ case "$mode" in
     [ $# -ge 1 ] || { say "web-unit needs at least one test file"; exit 2; }
     mapfile -t files < <(app_relative_files "$@")
     vitest_run web-unit vitest.config.ts "${files[@]}"
+    ;;
+  guards)
+    run_guards
     ;;
   full-web)
     say "full browser suite: usually leave this to CI"

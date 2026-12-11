@@ -1,0 +1,103 @@
+---
+title: Browser Extension Privacy Policy
+---
+
+<script>
+  import Callout from '@nocturne/cms/components/Callout.svelte';
+</script>
+
+# Nocturne browser extension: Privacy Policy
+
+_Last updated: 10 December 2026_
+
+This policy tells you how the **Nocturne browser extension** for Chrome and Firefox ("the
+extension") handles your data. The extension is free, open-source software from the
+Nightscout Foundation. Its source code is at
+[github.com/nightscout/nocturne](https://github.com/nightscout/nocturne).
+
+<Callout type="info" title="The short version">
+
+  The extension sends data only to the Nocturne site that you connect. Your diabetes data
+  and your sign-in stay in your browser and on that site. The Nightscout Foundation does
+  not get, collect or keep your data, and the extension has no analytics or tracking.
+
+</Callout>
+
+## What the extension gets from your site
+
+When you connect the extension to your Nocturne site, it gets these permissions:
+
+- Glucose readings and their trend (`glucose.read`)
+- Treatments, for insulin on board and carbs on board (`treatments.read`)
+- Your active alerts and your notifications (`alerts.read`)
+- Permission to acknowledge or mute an alert that your site sends to you (`device.notify`)
+
+The extension cannot change your glucose data, your treatments or your alert rules.
+
+## What the extension sends to your site
+
+- Requests for the data above
+- Your sign-in tokens, to show that the requests come from you
+- The actions that you start: acknowledge or mute an alert, mark a notification as read,
+  or dismiss a notification
+
+The extension sends these only to the site that you connected, and only over the
+connection that the browser makes to that site. It uses no other servers.
+
+## What the extension keeps in your browser
+
+The extension keeps this data in the storage that the browser gives to extensions:
+
+- The address of your site, and the sign-in tokens for it
+- The client identifier that your site gave the extension when it connected
+- The units, theme and color palette that you set on your site, and the colors of the
+  glucose ranges, to draw the toolbar icon
+- The notifications from your site that are active, until your site archives them. An alert
+  notification contains the name of the alert and the glucose value at the time of the alert.
+
+It keeps your three settings (alert notifications, other notifications, and the glucose on
+the toolbar icon) in the browser's synced storage. If you sign in to the browser, the
+browser copies these settings to your other computers. The settings contain no health data.
+
+Other than in those notifications, the extension does not keep glucose readings, treatments
+or alerts. It gets them from your site each time that it shows them.
+
+## Sign-in
+
+The extension signs in with the OAuth 2.0 device authorization flow
+([RFC 8628](https://datatracker.ietf.org/doc/html/rfc8628)). You approve a short code on
+your Nocturne site. You do not type a password into the extension.
+
+## Removing access
+
+You can disconnect at any time:
+
+- Select **Disconnect** on the extension's settings page. The extension cancels its tokens
+  on your site and deletes the sign-in from the browser.
+- Remove the extension's access from your site, in the list of apps that are connected to
+  your account.
+
+If you remove the extension, the browser deletes all the data that the extension keeps.
+Disconnect first to also cancel the tokens on your site.
+
+## Analytics, advertising and sale of data
+
+The extension has **no** analytics, telemetry, crash reports, advertising or third-party
+tracking. The Nightscout Foundation does not sell, share or transfer your data. It does not
+use your data for any purpose other than the purpose of the extension. The extension does not use
+your data to decide if you can get credit or a loan.
+
+## Children
+
+The extension collects no data for the Nightscout Foundation. It shows data from a
+Nocturne site that you already use. The policies of that site apply to the data on it.
+
+## Changes to this policy
+
+If this policy changes, this page shows the new policy and the date of the change. The
+current policy is always at this address.
+
+## Contact
+
+To ask a question about this policy, open an issue at
+[github.com/nightscout/nocturne/issues](https://github.com/nightscout/nocturne/issues).

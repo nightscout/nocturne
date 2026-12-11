@@ -34,7 +34,7 @@
     </SelectContent>
   </Select>
   <p class="text-xs text-muted-foreground">
-    How carb ratios are written in reports and bolus details. Each option shows the same ratio:
-    10 g of carbs per unit of insulin.
+    How carb ratios are written in reports and bolus details. Each option shows the same ratio: 10 g
+    of carbs per unit of insulin.
   </p>
 </div>

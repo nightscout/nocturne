@@ -31,8 +31,7 @@ vi.mock("#lib/stores/appearance-store.svelte.js", () => ({
 }));
 
 // Dynamic import so the mocks are established first
-const { entryDetails, entryLabel, entrySummary } =
-  await import("./entry-summary.svelte");
+const { entryDetails, entryLabel, entrySummary } = await import("./entry-summary.svelte");
 
 const bolus = (data: Bolus): EntryRecord => ({ kind: "bolus", data });
 const carbs = (data: CarbIntake): EntryRecord => ({ kind: "carbs", data });
@@ -100,38 +99,26 @@ describe("entryLabel", () => {
   });
 
   it("prints a long-acting injection at the same insulin precision", () => {
-    expect(entryLabel(basalInjection({ units: INEXACT_BOLUS }))).toBe(
-      "0.30u basal"
-    );
+    expect(entryLabel(basalInjection({ units: INEXACT_BOLUS }))).toBe("0.30u basal");
     expect(entryLabel(basalInjection({ units: 24 }))).toBe("24.00u basal");
     expect(entryLabel(basalInjection({}))).toBe("Long-acting injection");
   });
 
   it("passes note and device text through untouched", () => {
     expect(entryLabel(note({ text: "felt low" }))).toBe("felt low");
-    expect(entryLabel(deviceEvent({ eventType: enums.siteChange }))).toBe(
-      "SiteChange"
-    );
+    expect(entryLabel(deviceEvent({ eventType: enums.siteChange }))).toBe("SiteChange");
   });
 });
 
 describe("entryDetails", () => {
   it("gives the qualifier behind the amount", () => {
-    expect(entryDetails(bolus({ bolusType: enums.normalBolus }))).toBe(
-      "Normal"
-    );
-    expect(entryDetails(bgCheck({ glucoseType: enums.fingerStick }))).toBe(
-      "Finger"
-    );
+    expect(entryDetails(bolus({ bolusType: enums.normalBolus }))).toBe("Normal");
+    expect(entryDetails(bgCheck({ glucoseType: enums.fingerStick }))).toBe("Finger");
     expect(entryDetails(note({ isAnnouncement: true }))).toBe("Announcement");
-    expect(entryDetails(deviceEvent({ notes: "reservoir low" }))).toBe(
-      "reservoir low"
+    expect(entryDetails(deviceEvent({ notes: "reservoir low" }))).toBe("reservoir low");
+    expect(entryDetails(basalInjection({ insulinContext: { insulinName: "Tresiba" } }))).toBe(
+      "Tresiba"
     );
-    expect(
-      entryDetails(
-        basalInjection({ insulinContext: { insulinName: "Tresiba" } })
-      )
-    ).toBe("Tresiba");
   });
 
   it("is empty where a record has no qualifier", () => {
@@ -145,11 +132,9 @@ describe("entryDetails", () => {
 describe("entrySummary", () => {
   it("prints a binary-inexact bolus at two places", () => {
     expect(entrySummary(bolus({ insulin: INEXACT_BOLUS }))).toBe("0.30U");
-    expect(
-      entrySummary(
-        bolus({ insulin: INEXACT_BOLUS, bolusType: enums.normalBolus })
-      )
-    ).toBe("0.30U · Normal");
+    expect(entrySummary(bolus({ insulin: INEXACT_BOLUS, bolusType: enums.normalBolus }))).toBe(
+      "0.30U · Normal"
+    );
   });
 
   it("prints carbs as whole grams", () => {

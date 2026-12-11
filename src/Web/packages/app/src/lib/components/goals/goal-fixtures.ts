@@ -38,7 +38,10 @@ export function makeProgress(over: Partial<GoalProgress> = {}): GoalProgress {
   };
 }
 
-/** A time in consensus range goal in force: at least 60%, a next step after a first step of 50% that was reached. */
+/**
+ * A time in consensus range goal in force: at least 60%, a next step after a first step of 50% that
+ * was reached.
+ */
 export function makeGoal(over: Partial<GoalView> = {}): GoalView {
   const id = over.id ?? "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   return {
@@ -59,8 +62,18 @@ export function makeGoal(over: Partial<GoalView> = {}): GoalView {
     proposedBy: { subjectId: CLINICIAN, name: "Dr. Lena Ortiz" },
     agreedBy: { subjectId: VIEWER, name: "Sam Reader" },
     record: [
-      { kind: GoalEventKind.Agreed, subjectId: VIEWER, name: "Sam Reader", at: "2026-11-14T09:00:00Z" },
-      { kind: GoalEventKind.Proposed, subjectId: CLINICIAN, name: "Dr. Lena Ortiz", at: "2026-11-13T09:00:00Z" },
+      {
+        kind: GoalEventKind.Agreed,
+        subjectId: VIEWER,
+        name: "Sam Reader",
+        at: "2026-11-14T09:00:00Z",
+      },
+      {
+        kind: GoalEventKind.Proposed,
+        subjectId: CLINICIAN,
+        name: "Dr. Lena Ortiz",
+        at: "2026-11-13T09:00:00Z",
+      },
     ],
     steps: [
       {
@@ -72,7 +85,13 @@ export function makeGoal(over: Partial<GoalView> = {}): GoalView {
         endedAt: "2026-11-14T09:00:00Z",
         reachedAt: "2026-11-12T03:00:00Z",
       },
-      { goalId: id, comparison: GoalComparison.AtLeast, value: 60, state: GoalState.Active, agreedAt: "2026-11-14T09:00:00Z" },
+      {
+        goalId: id,
+        comparison: GoalComparison.AtLeast,
+        value: 60,
+        state: GoalState.Active,
+        agreedAt: "2026-11-14T09:00:00Z",
+      },
     ],
     progress: makeProgress(),
     canAccept: false,
@@ -88,7 +107,9 @@ export function makeGoals(goals: GoalView[], over: Partial<GoalsResponse> = {}):
 
 const time = () => ({ name: "time", label: "Time", kind: "time" });
 /** The fact's field, in the fact's colour: the measure's line and the goal's steps both carry it. */
-const tir = (color?: string): { name: string; label: string; kind: string; unit: string; color?: string } => ({
+const tir = (
+  color?: string
+): { name: string; label: string; kind: string; unit: string; color?: string } => ({
   name: "timeInRangePercent",
   label: "Time in consensus range",
   kind: "percent",
@@ -97,10 +118,12 @@ const tir = (color?: string): { name: string; label: string; kind: string; unit:
 });
 
 /**
- * The run of a goal's trajectory as the API answers it: time in range each week over 100 days, and the goal's two
- * steps, the first reached on 12 Nov.
+ * The run of a goal's trajectory as the API answers it: time in range each week over 100 days, and
+ * the goal's two steps, the first reached on 12 Nov.
  */
-export function makeTrajectoryRun(over: { measured?: number[]; timeZone?: string } = {}): CustomReportRunResponse {
+export function makeTrajectoryRun(
+  over: { measured?: number[]; timeZone?: string } = {}
+): CustomReportRunResponse {
   const from = NOW - 100 * DAY_MS;
   const window = { from, to: NOW };
   const measured = over.measured ?? [41, 42, 44, 43, 45, 46, 47, 46, 48, 49, 48, 49, 51, 52, 54];
@@ -148,7 +171,12 @@ export function makeTrajectoryRun(over: { measured?: number[]; timeZone?: string
                   id: "goal",
                   title: "Goals: Time in consensus range",
                   mark: "steps",
-                  bindings: { start: "start", end: "end", y: ["timeInRangePercent"], reached: "reached" },
+                  bindings: {
+                    start: "start",
+                    end: "end",
+                    y: ["timeInRangePercent"],
+                    reached: "reached",
+                  },
                   xKind: "time",
                   unit: "%",
                   side: "left",
@@ -161,7 +189,12 @@ export function makeTrajectoryRun(over: { measured?: number[]; timeZone?: string
                     { name: "reached", label: "Reached", kind: "time" },
                   ],
                   rows: [
-                    { start: from, end: NOW - 15 * DAY_MS, timeInRangePercent: 50, reached: NOW - 17 * DAY_MS },
+                    {
+                      start: from,
+                      end: NOW - 15 * DAY_MS,
+                      timeInRangePercent: 50,
+                      reached: NOW - 17 * DAY_MS,
+                    },
                     { start: NOW - 15 * DAY_MS, end: NOW, timeInRangePercent: 60, reached: null },
                   ],
                 },
@@ -174,11 +207,25 @@ export function makeTrajectoryRun(over: { measured?: number[]; timeZone?: string
   };
 }
 
-function fact(name: string, label: string, unit: string, scopes: string[], permitted = true): GoalFact {
+function fact(
+  name: string,
+  label: string,
+  unit: string,
+  scopes: string[],
+  permitted = true
+): GoalFact {
   return {
     fact: {
       dataset: "glucose_statistics",
-      field: { name, label, kind: unit === "%" ? "percent" : "number", unit, description: label, permitted, setting: false },
+      field: {
+        name,
+        label,
+        kind: unit === "%" ? "percent" : "number",
+        unit,
+        description: label,
+        permitted,
+        setting: false,
+      },
       kind: "period",
       scopes,
       maxDays: 90,
@@ -187,8 +234,8 @@ function fact(name: string, label: string, unit: string, scopes: string[], permi
 }
 
 /**
- * The goal facts as the API answers them: the two consensus sets, and six period facts. The reader holds no
- * `therapy.read`, so time in own range is not permitted.
+ * The goal facts as the API answers them: the two consensus sets, and six period facts. The reader
+ * holds no `therapy.read`, so time in own range is not permitted.
  */
 export function makeFacts(over: Partial<GoalFactsResponse> = {}): GoalFactsResponse {
   const general = ["glucose.read", "reports.read"];
@@ -214,7 +261,10 @@ export function makeFacts(over: Partial<GoalFactsResponse> = {}): GoalFactsRespo
       {
         id: "consensus-2019-older-or-high-risk",
         source: "International consensus on time in range, 2019: older or high-risk adults",
-        goals: [at("timeInRangePercent", GoalComparison.AtLeast, 50), at("timeBelow", GoalComparison.AtMost, 1)],
+        goals: [
+          at("timeInRangePercent", GoalComparison.AtLeast, 50),
+          at("timeBelow", GoalComparison.AtMost, 1),
+        ],
       },
     ],
     facts: [
@@ -230,7 +280,10 @@ export function makeFacts(over: Partial<GoalFactsResponse> = {}): GoalFactsRespo
   };
 }
 
-/** A fact's figure as the API answers it for the editor's preview: time in consensus range, 54% over 14 days. */
+/**
+ * A fact's figure as the API answers it for the editor's preview: time in consensus range, 54% over
+ * 14 days.
+ */
 export function makeFigure(over: Partial<GoalFigure> = {}): GoalFigure {
   return {
     dataset: "glucose_statistics",

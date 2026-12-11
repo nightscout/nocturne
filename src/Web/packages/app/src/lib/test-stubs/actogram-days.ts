@@ -9,7 +9,12 @@ const MS_PER_HOUR = 60 * MS_PER_MINUTE;
  * long. A day that is not 24 hours changed offset before its 6h mark, so every later mark sits
  * `hours - 24` hours off an even spacing. The same holds for the next day's marks.
  */
-export function servedDay(date: string, offsetMinutes = 0, hours = 24, nextHours = 24): ActogramDay {
+export function servedDay(
+  date: string,
+  offsetMinutes = 0,
+  hours = 24,
+  nextHours = 24
+): ActogramDay {
   const startMills = Date.parse(`${date}T00:00:00Z`) - offsetMinutes * MS_PER_MINUTE;
   const endMills = startMills + hours * MS_PER_HOUR;
   const marksOf = (from: number, shift: number) =>
@@ -18,10 +23,7 @@ export function servedDay(date: string, offsetMinutes = 0, hours = 24, nextHours
     date,
     startMills,
     endMills,
-    hourMarks: [
-      ...marksOf(startMills, hours - 24),
-      ...marksOf(endMills, nextHours - 24),
-    ],
+    hourMarks: [...marksOf(startMills, hours - 24), ...marksOf(endMills, nextHours - 24)],
   };
 }
 

@@ -15,11 +15,17 @@ export interface EpisodeColumn<T> {
 
 /** The slots a block covers on the shared time-of-day axis, from the hours the API gave it. */
 export function blockSpan(figure: SettingsEvidenceFigure): { start: number; end: number } {
-  return { start: (figure.startHour ?? 0) * SLOTS_PER_HOUR, end: (figure.endHour ?? 0) * SLOTS_PER_HOUR };
+  return {
+    start: (figure.startHour ?? 0) * SLOTS_PER_HOUR,
+    end: (figure.endHour ?? 0) * SLOTS_PER_HOUR,
+  };
 }
 
 /** The block a slot of the day falls in. */
-export function blockAt<T extends SettingsEvidenceFigure>(blocks: T[], slot: number): T | undefined {
+export function blockAt<T extends SettingsEvidenceFigure>(
+  blocks: T[],
+  slot: number
+): T | undefined {
   return blocks.find((block) => {
     const span = blockSpan(block);
     return slot >= span.start && slot < span.end;
@@ -31,7 +37,9 @@ export function matchingBlock<T extends SettingsEvidenceFigure>(
   blocks: T[] | null | undefined,
   figure: SettingsEvidenceFigure
 ): T | undefined {
-  return blocks?.find((block) => block.startHour === figure.startHour && block.endHour === figure.endHour);
+  return blocks?.find(
+    (block) => block.startHour === figure.startHour && block.endHour === figure.endHour
+  );
 }
 
 /** The Day in Review search for an episode's local day and start. */

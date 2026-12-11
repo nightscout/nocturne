@@ -31,13 +31,19 @@
     tenantless?: boolean;
   }
 
-  const { user, collapsed = false, class: className = "", isPlatformAdmin = false, isGuestSession = false, tenantless = false }: Props = $props();
+  const {
+    user,
+    collapsed = false,
+    class: className = "",
+    isPlatformAdmin = false,
+    isGuestSession = false,
+    tenantless = false,
+  }: Props = $props();
 
   let isOpen = $state(false);
   const requestMembershipDialog = lazyComponent(
-    () => import("#lib/components/members/RequestMembershipDialog.svelte"),
+    () => import("#lib/components/members/RequestMembershipDialog.svelte")
   );
-
 </script>
 
 {#if user}
@@ -63,11 +69,7 @@
       {/snippet}
     </DropdownMenu.Trigger>
 
-    <DropdownMenu.Content
-      class="w-56"
-      align={collapsed ? "center" : "end"}
-      side="top"
-    >
+    <DropdownMenu.Content class="w-56" align={collapsed ? "center" : "end"} side="top">
       <DropdownMenu.Label>
         <div class="flex flex-col space-y-1">
           <p class="text-sm font-medium leading-none">{user.name}</p>
@@ -83,9 +85,7 @@
       {#if !isGuestSession}
         {#if user.roles.length > 0}
           <DropdownMenu.Group>
-            <DropdownMenu.Label>
-              Roles
-            </DropdownMenu.Label>
+            <DropdownMenu.Label>Roles</DropdownMenu.Label>
             <div class="px-2 py-1 flex flex-wrap gap-1">
               {#each user.roles as role, i (i)}
                 <span
@@ -101,14 +101,18 @@
 
         {#if !tenantless}
           <DropdownMenu.Group>
-            <DropdownMenu.Item onSelect={() => goto(resolve('settings/account'))}><User class="mr-2 h-4 w-4" /><span>Account</span></DropdownMenu.Item>
+            <DropdownMenu.Item onSelect={() => goto(resolve("settings/account"))}
+              ><User class="mr-2 h-4 w-4" /><span>Account</span></DropdownMenu.Item
+            >
 
-            <DropdownMenu.Item onSelect={() => goto(resolve('settings'))}>
+            <DropdownMenu.Item onSelect={() => goto(resolve("settings"))}>
               <Settings class="mr-2 h-4 w-4" />
               <span>Settings</span>
             </DropdownMenu.Item>
             {#if isPlatformAdmin}
-              <DropdownMenu.Item onSelect={() => goto(resolve('settings/admin'))}><Shield class="mr-2 h-4 w-4" /><span>Admin</span></DropdownMenu.Item>
+              <DropdownMenu.Item onSelect={() => goto(resolve("settings/admin"))}
+                ><Shield class="mr-2 h-4 w-4" /><span>Admin</span></DropdownMenu.Item
+              >
             {/if}
           </DropdownMenu.Group>
           <DropdownMenu.Separator />
@@ -124,9 +128,7 @@
         {/if}
       {:else}
         <DropdownMenu.Group>
-          <DropdownMenu.Item
-            onSelect={() => requestMembershipDialog.open = true}
-          >
+          <DropdownMenu.Item onSelect={() => (requestMembershipDialog.open = true)}>
             <UserPlus class="mr-2 h-4 w-4" />
             <span>Request membership</span>
           </DropdownMenu.Item>
@@ -158,14 +160,8 @@
   <!-- Not logged in - show login button -->
   <Sidebar.MenuButton size="lg" class={className}>
     {#snippet child({ props }: { props: Record<string, unknown> })}
-      <a
-        {...props}
-        data-testid="sign-in-link"
-        href={resolve('auth/login')}
-      >
-        <div
-          class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted"
-        >
+      <a {...props} data-testid="sign-in-link" href={resolve("auth/login")}>
+        <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted">
           <User class="h-4 w-4 text-muted-foreground" />
         </div>
         {#if !collapsed}

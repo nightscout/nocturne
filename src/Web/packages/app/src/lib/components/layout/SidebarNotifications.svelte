@@ -15,10 +15,7 @@
   import { EmptyState } from "#lib/components/shared/index.js";
   import NotificationItem from "./NotificationItem.svelte";
   import NotificationDialogs from "./NotificationDialogs.svelte";
-  import {
-    createNotificationActions,
-    sortNotifications,
-  } from "./notification-actions.svelte.js";
+  import { createNotificationActions, sortNotifications } from "./notification-actions.svelte.js";
   import DndPanel from "#lib/components/alerts/DndPanel.svelte";
 
   // Get the realtime store for reactive notification data
@@ -26,25 +23,19 @@
 
   // State
   let isOpen = $state(false);
-  const inBell = $derived(
-    (realtimeStore?.inAppNotifications ?? []).filter((n) => n.shownInBell)
-  );
+  const inBell = $derived((realtimeStore?.inAppNotifications ?? []).filter((n) => n.shownInBell));
   const sortedNotifications = $derived(sortNotifications(inBell));
   const actions = createNotificationActions(() => (isOpen = false));
 
   // Total active notifications drive the list / empty state; unread ones drive the
   // bell badge so the count clears when everything is marked read.
   const totalCount = $derived(inBell.length);
-  const hiddenCount = $derived(
-    (realtimeStore?.inAppNotifications.length ?? 0) - totalCount
-  );
+  const hiddenCount = $derived((realtimeStore?.inAppNotifications.length ?? 0) - totalCount);
   const unread = $derived(inBell.filter((n) => !n.readAt));
   const unreadCount = $derived(unread.length);
 
   // Badge color reflects the highest urgency among unread notifications
-  const highestUnread = $derived(
-    Math.max(-1, ...unread.map((n) => urgencyRank(n.urgency)))
-  );
+  const highestUnread = $derived(Math.max(-1, ...unread.map((n) => urgencyRank(n.urgency))));
   const badgeVariant = $derived<"destructive" | "warning" | "secondary">(
     highestUnread >= urgencyRank(NotificationUrgency.Urgent)
       ? "destructive"
@@ -54,7 +45,7 @@
   );
 
   async function handleMarkAllRead() {
-    const restore = realtimeStore?.markNotificationsRead();
+    const restore = realtimeStore?.markNotificationsRead((n) => n.shownInBell);
     try {
       await markAllAsRead();
     } catch (err) {
@@ -80,7 +71,8 @@
             <span
               class={cn(
                 "absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-2xs font-medium",
-                badgeVariant === "destructive" && "bg-severity-urgent text-severity-urgent-foreground",
+                badgeVariant === "destructive" &&
+                  "bg-severity-urgent text-severity-urgent-foreground",
                 badgeVariant === "warning" && "bg-severity-hazard text-severity-hazard-foreground",
                 badgeVariant === "secondary" && "bg-severity-warn text-severity-warn-foreground"
               )}
@@ -96,11 +88,7 @@
         <h4 class="text-sm font-semibold">Notifications</h4>
         <div class="flex items-center gap-3">
           {#if unreadCount > 0}
-            <Button
-              variant="ghost-muted"
-              size="xs"
-              onclick={handleMarkAllRead}
-            >
+            <Button variant="ghost-muted" size="xs" onclick={handleMarkAllRead}>
               <CheckCheck class="h-3.5 w-3.5" />
               Mark all read
             </Button>
@@ -114,24 +102,19 @@
         </div>
       </div>
 
-      <DndPanel onNavigate={() => isOpen = false} />
+      <DndPanel onNavigate={() => (isOpen = false)} />
 
       {#if totalCount === 0}
         <EmptyState
           art="chat-bubble"
           size="compact"
-          title={hiddenCount > 0
-            ? "No notifications in the bell"
-            : "No active notifications"}
+          title={hiddenCount > 0 ? "No notifications in the bell" : "No active notifications"}
           body={hiddenCount > 0
             ? "Notifications you hid from the bell are on the notifications page."
             : undefined}
         >
           {#snippet action()}
-            <a
-              href={resolve("notifications")}
-              class="text-xs text-primary hover:underline"
-            >
+            <a href={resolve("notifications")} class="text-xs text-primary hover:underline">
               View notifications
             </a>
           {/snippet}
@@ -140,7 +123,7 @@
         <div class="max-h-[350px] overflow-y-auto">
           {#each sortedNotifications as notification (notification.id)}
             <NotificationItem
-              notification={notification}
+              {notification}
               onAction={(actionId) => actions.handleAction(notification, actionId)}
             />
           {/each}
@@ -149,9 +132,9 @@
 
       <div class="border-t p-2">
         <a
-          href={resolve('notifications')}
+          href={resolve("notifications")}
           class="flex items-center justify-between rounded-md px-2 py-1.5 text-sm hover:bg-muted"
-          onclick={() => isOpen = false}
+          onclick={() => (isOpen = false)}
         >
           <span>View all notifications</span>
           <ChevronRight class="h-4 w-4" />

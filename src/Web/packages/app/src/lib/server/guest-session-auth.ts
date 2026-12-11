@@ -5,10 +5,9 @@ import { AUTH_COOKIE_NAMES } from "#lib/config/auth-cookies.js";
 import { getEffectiveHost, getOriginalProto } from "#lib/server/request-host.js";
 
 /**
- * Signs the request in as a guest when the API accepts its guest-session
- * cookie. Asks with that cookie alone: with the instance key attached, a cookie
- * the API cannot read would authenticate as the instance service instead, and
- * every visitor would render as a signed-in guest.
+ * Signs the request in as a guest when the API accepts its guest-session cookie. Asks with that
+ * cookie alone: with the instance key attached, a cookie the API cannot read would authenticate as
+ * the instance service instead, and every visitor would render as a signed-in guest.
  */
 export async function authenticateGuestSession(
   event: Pick<RequestEvent, "request" | "cookies" | "locals">,

@@ -147,7 +147,8 @@ function settingsGroups(): SettingsGroup[] {
         },
         {
           title: "Connectors & apps",
-          description: "Data sources, your connected apps and API keys, and the move from Nightscout.",
+          description:
+            "Data sources, your connected apps and API keys, and the move from Nightscout.",
           href: "/settings/connectors",
           icon: Plug,
         },
@@ -233,9 +234,9 @@ export function helpLinks(): SettingsLink[] {
 }
 
 /**
- * The groups and links the viewer is offered. A link shows when the viewer holds one of its
- * scopes, the platform group only to a platform administrator, and a group left with no links is
- * dropped. An offer is not a grant: each page's endpoints still answer on the server's terms.
+ * The groups and links the viewer is offered. A link shows when the viewer holds one of its scopes,
+ * the platform group only to a platform administrator, and a group left with no links is dropped.
+ * An offer is not a grant: each page's endpoints still answer on the server's terms.
  */
 export function visibleSettingsGroups(viewer: SettingsViewer): SettingsGroup[] {
   return settingsGroups()

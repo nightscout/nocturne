@@ -174,6 +174,9 @@ internal static class TenantOverviewTestKit
         /// <summary>The goals the overview passed the run for each person; null where it passed none.</summary>
         public Dictionary<Guid, IReadOnlyList<Goal>?> GoalsJudged { get; } = [];
         public Dictionary<Guid, DateOnly?> TodayJudged { get; } = [];
+
+        /// <summary>The glucose rate the overview passed the run for each person; null where it passed none.</summary>
+        public Dictionary<Guid, decimal?> RateJudged { get; } = [];
         public List<(GlucoseReadTenant Person, SensorGlucose? Latest, IReadOnlyList<TrackerInstance>? Trackers, PumpSnapshot? Pump, OnBoardFigures? OnBoard)> Judged { get; } = [];
         public int? FinishedAfter { get; private set; }
 
@@ -202,11 +205,12 @@ internal static class TenantOverviewTestKit
             public Task<ViewerJudgement> JudgeAsync(
                 GlucoseReadTenant person, IServiceProvider personScope, SensorGlucose? latest,
                 IReadOnlyList<TrackerInstance>? activeTrackers, PumpSnapshot? pump, OnBoardFigures? onBoard, CancellationToken ct,
-                IReadOnlyList<Goal>? goals = null, DateOnly? today = null)
+                IReadOnlyList<Goal>? goals = null, DateOnly? today = null, decimal? glucoseRate = null)
             {
                 lock (owner.Judged)
                 {
                     owner.TodayJudged[person.Tenant.Id] = today;
+                    owner.RateJudged[person.Tenant.Id] = glucoseRate;
                     owner.Judged.Add((person, latest, activeTrackers, pump, onBoard));
                     owner.GoalsJudged[person.Tenant.Id] = goals;
                 }

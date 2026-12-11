@@ -4,18 +4,15 @@
  * Fetches TDD averages and device event intervals server-side
  */
 import { getRequestEvent, query } from "$app/server";
-import { redirect } from "@sveltejs/kit";
 
 /**
- * Get packing hints: average TDD from 14-day daily summary,
- * and device event change intervals from 90-day history.
+ * Get packing hints: average TDD from 14-day daily summary, and device event change intervals from
+ * 90-day history.
  */
 export const getPackingHints = query(async () => {
   const { locals } = getRequestEvent();
 
-  if (!locals.isAuthenticated) {
-    throw redirect(303, locals.signInAddress());
-  }
+  if (!locals.isAuthenticated) locals.answerUnauthorizedQuery();
 
   const { apiClient } = locals;
   const now = new Date();
@@ -28,9 +25,7 @@ export const getPackingHints = query(async () => {
 
     // The summary is fetched per calendar year, so in the first two weeks of
     // January the window straddles two of them.
-    const years = [
-      ...new Set([fourteenDaysAgo.getFullYear(), now.getFullYear()]),
-    ];
+    const years = [...new Set([fourteenDaysAgo.getFullYear(), now.getFullYear()])];
     const summaries = await Promise.all(
       years.map((y) => apiClient.dataOverview.getDailySummary(y))
     );
@@ -82,8 +77,7 @@ export const getPackingHints = query(async () => {
       const sorted = timestamps.sort((a, b) => a.getTime() - b.getTime());
       const intervals: number[] = [];
       for (let i = 1; i < sorted.length; i++) {
-        const diffDays =
-          (sorted[i].getTime() - sorted[i - 1].getTime()) / (1000 * 60 * 60 * 24);
+        const diffDays = (sorted[i].getTime() - sorted[i - 1].getTime()) / (1000 * 60 * 60 * 24);
         if (diffDays > 0.5) {
           // Ignore intervals under 12 hours (likely duplicates)
           intervals.push(diffDays);

@@ -16,10 +16,7 @@
     carbMarkers?: { time: number; carbs: number; mealPeriod?: MealPeriod }[];
     bgCheckMarkers?: { time: number; glucose: number }[];
     bolusMarkers?: { time: number; insulin: number }[];
-    /**
-     * The readings in the window; none leaves a plot with nothing for the
-     * pointer to find.
-     */
+    /** The readings in the window; none leaves a plot with nothing for the pointer to find. */
     glucoseData?: { time: number; sgv: number }[];
     /** Hands the test the setter for `deferDrawing`. */
     onready: (setDeferred: (deferred: boolean) => void) => void;

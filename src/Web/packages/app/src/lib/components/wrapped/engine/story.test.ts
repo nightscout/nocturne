@@ -44,7 +44,11 @@ describe("storyEntries", () => {
 
   it("opens a chapter again when the story comes back to it", () => {
     const entries = storyEntries([s("a", "Numbers"), s("b", "Moments"), s("c", "Numbers")]);
-    expect(entries.filter((e) => e.type === "card").map((e) => e.chapter)).toEqual(["Numbers", "Moments", "Numbers"]);
+    expect(entries.filter((e) => e.type === "card").map((e) => e.chapter)).toEqual([
+      "Numbers",
+      "Moments",
+      "Numbers",
+    ]);
   });
 
   it("keeps a slide of an unknown chapter in the chapter before it", () => {
@@ -61,7 +65,13 @@ describe("storyEntries", () => {
 
 describe("progressGroups", () => {
   it("makes a segment per chapter after the cover, holding its card and slides", () => {
-    const entries = storyEntries([s("cover", "Cover"), s("a", "Numbers"), s("b", "Numbers"), s("c", "Moments"), s("coda", "Coda")]);
+    const entries = storyEntries([
+      s("cover", "Cover"),
+      s("a", "Numbers"),
+      s("b", "Numbers"),
+      s("c", "Moments"),
+      s("coda", "Coda"),
+    ]);
     expect(progressGroups(entries)).toEqual([[1, 2, 3], [4, 5], [6]]);
   });
 });
@@ -76,7 +86,13 @@ describe("segmentFill", () => {
 
 describe("storyChapters", () => {
   it("lists the carded chapters the story runs through, once each, in order", () => {
-    const entries = storyEntries([s("cover", "Cover"), s("a", "Numbers"), s("b", "Odd"), s("c", "Numbers"), s("coda", "Coda")]);
+    const entries = storyEntries([
+      s("cover", "Cover"),
+      s("a", "Numbers"),
+      s("b", "Odd"),
+      s("c", "Numbers"),
+      s("coda", "Coda"),
+    ]);
     expect(storyChapters(entries)).toEqual(["Numbers", "Odd"]);
   });
 });

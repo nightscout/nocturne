@@ -15,6 +15,7 @@ namespace Nocturne.API.Tests.Controllers;
 /// operationId, NSwag's <c>{controller}_{action}</c>, and may name a query on any controller.
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class RemoteInvalidationKeyGuardTests
 {
     private static readonly Type[] FixtureControllers =

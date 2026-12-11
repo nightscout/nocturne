@@ -36,6 +36,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// </para>
 /// </remarks>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class InfrastructureRegistrationGuardTests
 {
     private const string InfrastructureAssembly = "Nocturne.Infrastructure.Data";

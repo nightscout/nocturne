@@ -1,5 +1,4 @@
 using System.Globalization;
-using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Profiles;
 using Nocturne.Core.Contracts.Notifications;
@@ -247,20 +246,25 @@ public class MealMatchingService : IMealMatchingService
         return bestMatch;
     }
 
+    private readonly record struct MatchDifferences(double Minutes, double CarbGrams)
+    {
+        public static MatchDifferences Between(ConnectorFoodEntry entry, CarbIntake carbIntake) => new(
+            Math.Abs((entry.ConsumedAt - CarbIntakeTime(carbIntake)).TotalMinutes),
+            Math.Abs((double)entry.Carbs - carbIntake.Carbs));
+    }
+
     private static bool IsMatch(ConnectorFoodEntry entry, CarbIntake carbIntake, MyFitnessPalMatchingSettings settings)
     {
-        var timeDiff = Math.Abs((entry.ConsumedAt - CarbIntakeTime(carbIntake)).TotalMinutes);
+        var (minutes, carbGrams) = MatchDifferences.Between(entry, carbIntake);
 
-        if (timeDiff > settings.MatchTimeWindowMinutes)
+        if (minutes > settings.MatchTimeWindowMinutes)
         {
             return false;
         }
 
-        var carbDiff = Math.Abs((double)entry.Carbs - carbIntake.Carbs);
-        var carbPercent = carbIntake.Carbs > 0 ? (carbDiff / carbIntake.Carbs) * 100 : 100;
-
-        return carbDiff <= settings.MatchCarbToleranceGrams ||
-               carbPercent <= settings.MatchCarbTolerancePercent;
+        // A percentage of zero grams is undefined, so a 0 g treatment can match on grams alone.
+        return carbGrams <= settings.MatchCarbToleranceGrams ||
+               (carbIntake.Carbs > 0 && carbGrams / carbIntake.Carbs * 100 <= settings.MatchCarbTolerancePercent);
     }
 
     private static double CalculateMatchScore(
@@ -268,12 +272,12 @@ public class MealMatchingService : IMealMatchingService
         CarbIntake carbIntake,
         MyFitnessPalMatchingSettings settings)
     {
-        var timeDiff = Math.Abs((entry.ConsumedAt - CarbIntakeTime(carbIntake)).TotalMinutes);
-        var timeScore = 1 - (timeDiff / settings.MatchTimeWindowMinutes);
+        var (minutes, carbGrams) = MatchDifferences.Between(entry, carbIntake);
 
-        var carbDiff = Math.Abs((double)entry.Carbs - carbIntake.Carbs);
-        var carbRatio = carbIntake.Carbs > 0 ? carbDiff / carbIntake.Carbs : 1;
-        var carbScore = 1 - Math.Min(carbRatio, 1);
+        var timeScore = 1 - (minutes / settings.MatchTimeWindowMinutes);
+        var carbScore = carbGrams == 0 ? 1
+            : carbIntake.Carbs > 0 ? 1 - Math.Min(carbGrams / carbIntake.Carbs, 1)
+            : 0;
 
         return (timeScore * 0.6) + (carbScore * 0.4);
     }
@@ -314,9 +318,9 @@ public class MealMatchingService : IMealMatchingService
 
         var actions = new List<NotificationActionDto>
         {
-            new() { ActionId = "accept", Label = "Accept", Variant = "default" },
-            new() { ActionId = "review", Label = "Review", Variant = "outline" },
-            new() { ActionId = InAppProvider.DismissActionId, Label = "Dismiss", Variant = "outline" },
+            new() { ActionId = NotificationActionId.Accept.ToWireString(), Label = "Accept", Variant = "default" },
+            new() { ActionId = NotificationActionId.Review.ToWireString(), Label = "Review", Variant = "outline" },
+            new() { ActionId = NotificationActionId.Dismiss.ToWireString(), Label = "Dismiss", Variant = "outline" },
         };
 
         var metadata = new Dictionary<string, object>

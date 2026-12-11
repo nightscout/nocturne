@@ -48,9 +48,7 @@
   const profileUnits = $derived(
     isGlucoseUnits(nightscout?.profileUnits) ? nightscout.profileUnits : undefined
   );
-  const profileDiffers = $derived(
-    !!units && !!profileUnits && profileUnits !== units
-  );
+  const profileDiffers = $derived(!!units && !!profileUnits && profileUnits !== units);
 </script>
 
 <div class="@container flex flex-col items-center gap-10 px-4 py-8">
@@ -70,8 +68,7 @@
       {:else}
         Pick the unit the meter or sensor app shows.
       {/if}
-      The same reading looks very different in each, so check the example matches
-      what you are used to.
+      The same reading looks very different in each, so check the example matches what you are used to.
     </p>
   </div>
 
@@ -86,8 +83,7 @@
     <Alert.Root variant="warning" class="max-w-200">
       <TriangleAlert />
       <Alert.Description>
-        We could not read your Nightscout's settings, so check these match what it
-        uses.
+        We could not read your Nightscout's settings, so check these match what it uses.
       </Alert.Description>
     </Alert.Root>
   {/if}
@@ -146,10 +142,10 @@
       <TriangleAlert />
       <Alert.Title>Your Nightscout profile uses {getUnitLabel(profileUnits)}</Alert.Title>
       <Alert.Description>
-        Its targets and insulin sensitivity were entered in {getUnitLabel(profileUnits)},
-        but you have chosen {getUnitLabel(units)}. Nocturne will show them in
-        {getUnitLabel(units)}, so the numbers will look different from Nightscout.
-        Nothing in Nightscout, the pump or the loop app is changed.
+        Its targets and insulin sensitivity were entered in {getUnitLabel(profileUnits)}, but you
+        have chosen {getUnitLabel(units)}. Nocturne will show them in
+        {getUnitLabel(units)}, so the numbers will look different from Nightscout. Nothing in
+        Nightscout, the pump or the loop app is changed.
       </Alert.Description>
     </Alert.Root>
   {/if}
@@ -166,8 +162,7 @@
           {:else if voice.kind === "self"}
             Times of day, like overnight alerts and daily reports, follow your timezone.
           {:else if voice.kind === "named"}
-            Times of day, like overnight alerts and daily reports, follow {voice.name}'s
-            timezone.
+            Times of day, like overnight alerts and daily reports, follow {voice.name}'s timezone.
           {:else}
             Times of day, like overnight alerts and daily reports, follow this timezone.
           {/if}

@@ -11,8 +11,8 @@
     <Clock />
     <Alert.Title>You can see the last 24 hours only</Alert.Title>
     <Alert.Description>
-      The person who shared this data has limited you to the most recent 24
-      hours. Anything older, including longer report periods, is not shown.
+      The person who shared this data has limited you to the most recent 24 hours. Anything older,
+      including longer report periods, is not shown.
     </Alert.Description>
   </Alert.Root>
 {/if}

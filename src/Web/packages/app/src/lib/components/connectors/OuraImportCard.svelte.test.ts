@@ -1,11 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import {
-  OuraImportPhase,
-  OuraImportState,
-  type OuraImportStatus,
-} from "@nocturne/api-client";
+import { OuraImportPhase, OuraImportState, type OuraImportStatus } from "@nocturne/api-client";
 
 const notFound = { status: 404, body: { message: "Not found" } };
 
@@ -88,7 +84,13 @@ describe("the Oura import card", () => {
         : Promise.resolve(
             ++polls < 2
               ? running
-              : { ...running, state: OuraImportState.Completed, phase: undefined, heartRates: 210240, stepDays: 730 }
+              : {
+                  ...running,
+                  state: OuraImportState.Completed,
+                  phase: undefined,
+                  heartRates: 210240,
+                  stepDays: 730,
+                }
           );
     render(OuraImportCard, props);
 
@@ -106,7 +108,8 @@ describe("the Oura import card", () => {
   });
 
   it("refreshes nothing for an import that ended before the page opened", async () => {
-    latest = () => Promise.resolve({ ...running, state: OuraImportState.Completed, phase: undefined });
+    latest = () =>
+      Promise.resolve({ ...running, state: OuraImportState.Completed, phase: undefined });
 
     render(OuraImportCard, props);
 
@@ -134,12 +137,19 @@ describe("the Oura import card", () => {
 
   it("says what a partial import wrote, and that importing the same export again completes it", async () => {
     latest = () =>
-      Promise.resolve({ ...running, state: OuraImportState.Partial, phase: undefined, errorCode: "import_failed" });
+      Promise.resolve({
+        ...running,
+        state: OuraImportState.Partial,
+        phase: undefined,
+        errorCode: "import_failed",
+      });
 
     render(OuraImportCard, props);
 
     const partial = page.getByTestId("oura-import-partial");
-    await expect.element(partial).toHaveTextContent(/Sleep sessions: 730\. Heart rate readings: 12,000/);
+    await expect
+      .element(partial)
+      .toHaveTextContent(/Sleep sessions: 730\. Heart rate readings: 12,000/);
     await expect.element(partial).toHaveTextContent(/import the same export again/);
   });
 
@@ -151,7 +161,9 @@ describe("the Oura import card", () => {
 
     await expect.element(page.getByTestId("oura-import-progress")).toBeVisible();
     const stopped = page.getByTestId("oura-import-stopped");
-    await expect.element(stopped, { timeout: 8000 }).toHaveTextContent(/import the same export again/);
+    await expect
+      .element(stopped, { timeout: 8000 })
+      .toHaveTextContent(/import the same export again/);
     await expect.element(page.getByTestId("oura-import-progress")).not.toBeInTheDocument();
   });
 
@@ -161,6 +173,8 @@ describe("the Oura import card", () => {
 
     await chooseAndImport();
 
-    await expect.element(page.getByText("An import is in progress. Wait until it is complete.")).toBeVisible();
+    await expect
+      .element(page.getByText("An import is in progress. Wait until it is complete."))
+      .toBeVisible();
   });
 });

@@ -25,6 +25,9 @@ public interface INotificationBell
         bool shownInBell,
         CancellationToken cancellationToken = default);
 
+    /// <summary>The wire types the bell of the subject <paramref name="userId"/> names hides: the types its member turned off, bar those that always show.</summary>
+    Task<IReadOnlySet<string>> HiddenTypesAsync(string userId, CancellationToken cancellationToken = default);
+
     /// <summary>Whether the bell of the subject <paramref name="userId"/> names shows a notification of a wire type.</summary>
     Task<Func<string, bool>> ForRecipientAsync(string userId, CancellationToken cancellationToken = default);
 
@@ -80,7 +83,8 @@ public sealed class NotificationBell(
         foreach (var notification in await ActiveNotificationsAsync(userId, template.Type, cancellationToken))
         {
             if (notification.Type == template.Type)
-                await broadcast.BroadcastNotificationUpdatedAsync(userId, notification.ToDto(shownInBell));
+                await broadcast.BroadcastNotificationUpdatedAsync(
+                    userId, notification.ToDto(shownInBell, template.RaisedOnDevice));
         }
 
         return true;
@@ -107,16 +111,20 @@ public sealed class NotificationBell(
     }
 
     /// <inheritdoc />
-    public async Task<Func<string, bool>> ForRecipientAsync(string userId, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlySet<string>> HiddenTypesAsync(string userId, CancellationToken cancellationToken = default)
     {
         if (!Guid.TryParse(userId, out var subjectId))
-            return _ => true;
+            return new HashSet<string>();
 
         var muted = await mutes.GetMutedTypesAsync(subjectId, cancellationToken);
-        if (muted.Count == 0)
-            return _ => true;
+        return muted.Where(type => templates.GetTemplate(type)?.AlwaysInBell is null).ToHashSet();
+    }
 
-        return type => !muted.Contains(type) || templates.GetTemplate(type)?.AlwaysInBell is not null;
+    /// <inheritdoc />
+    public async Task<Func<string, bool>> ForRecipientAsync(string userId, CancellationToken cancellationToken = default)
+    {
+        var hidden = await HiddenTypesAsync(userId, cancellationToken);
+        return type => !hidden.Contains(type);
     }
 
     /// <inheritdoc />

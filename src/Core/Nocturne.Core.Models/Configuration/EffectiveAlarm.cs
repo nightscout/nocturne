@@ -38,6 +38,13 @@ public class EffectiveAlarm
     public bool Vibrate { get; set; }
 
     /// <summary>
+    /// What the device vibrates when it <see cref="Vibrate"/>s, as <see cref="AlarmVibrationPatterns.For"/>
+    /// resolves it from the profile.
+    /// </summary>
+    [JsonPropertyName("vibrationPattern")]
+    public List<int> VibrationPattern { get; set; } = new();
+
+    /// <summary>
     /// The profile's maximum volume (0-100) scaled by the alarm's global volume.
     /// </summary>
     [JsonPropertyName("maxVolume")]

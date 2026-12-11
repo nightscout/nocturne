@@ -227,7 +227,7 @@ public class NotificationsController : ControllerBase
     [Authorize]
     [RequireScope(Scope.AlertsReadWrite, Scope.DeviceNotify)]
     [ScopeDecidedBy(typeof(InAppNotificationType), nameof(InAppNotificationType.AlertFiring))]
-    [ScopeDecidedBy(typeof(InAppProvider), nameof(InAppProvider.DismissActionId))]
+    [ScopeDecidedBy(typeof(NotificationActionId), nameof(NotificationActionId.Dismiss))]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -243,7 +243,7 @@ public class NotificationsController : ControllerBase
 
         if (!HttpContext.HasScope(Scope.AlertsReadWrite))
         {
-            if (string.Equals(actionId, InAppProvider.DismissActionId, StringComparison.OrdinalIgnoreCase))
+            if (actionId.ParseNotificationActionId() == NotificationActionId.Dismiss)
             {
                 var archived = await _notificationService.ArchiveNotificationAsync(
                     id,

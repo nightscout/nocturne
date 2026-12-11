@@ -37,7 +37,13 @@
   import GoalTrajectory from "./GoalTrajectory.svelte";
   import type { GoalsFirstRead } from "./goals-first-read.js";
   import { cannotSetLine, goalRefusals, missingScopeLine } from "./goal-editor-phrases.svelte.js";
-  import { declinedLine, endedLine, goalRule, measureName, uncheckableLine } from "./goal-phrases.svelte.js";
+  import {
+    declinedLine,
+    endedLine,
+    goalRule,
+    measureName,
+    uncheckableLine,
+  } from "./goal-phrases.svelte.js";
 
   interface Props {
     /** What the route's load read on the server, which says why the page does not await it. */
@@ -58,7 +64,10 @@
   const declined = $derived(goals.filter((g) => g.state === GoalState.Declined));
   const ended = $derived(
     goals.filter(
-      (g) => g.state !== GoalState.Active && g.state !== GoalState.Proposed && g.state !== GoalState.Declined
+      (g) =>
+        g.state !== GoalState.Active &&
+        g.state !== GoalState.Proposed &&
+        g.state !== GoalState.Declined
     )
   );
 
@@ -82,7 +91,10 @@
   const canSet = $derived(response?.canSet ?? false);
   const canWrite = $derived(canSet || (response?.canPropose ?? false));
   const cannotSet = $derived(cannotSetLine(response?.cannotSet));
-  /** Why the reader cannot write the selected goal's next step: their access does not include the goal's data. */
+  /**
+   * Why the reader cannot write the selected goal's next step: their access does not include the
+   * goal's data.
+   */
   const noNextStep = $derived(
     selectedGoal?.uncheckable === GoalUncheckableReason.MissingScope
       ? missingScopeLine(selectedGoal.missingScope ?? "")
@@ -112,7 +124,11 @@
       await retireGoal(retiring.id);
       retiring = null;
     } catch (err) {
-      retireFailure = describeSubmitError(err, "Could not retire the goal. Try again.", goalRefusals(true));
+      retireFailure = describeSubmitError(
+        err,
+        "Could not retire the goal. Try again.",
+        goalRefusals(true)
+      );
     }
     retireBusy = false;
   }
@@ -130,7 +146,9 @@
     </div>
     <div class="min-w-48 flex-1">
       <h1 class="text-2xl font-bold">Goals</h1>
-      <p class="text-sm text-muted-foreground">Each goal compares one measure with a value over a number of days.</p>
+      <p class="text-sm text-muted-foreground">
+        Each goal compares one measure with a value over a number of days.
+      </p>
     </div>
     <div class="flex flex-wrap gap-2">
       {#if ended.length + declined.length > 0}
@@ -146,12 +164,18 @@
       {/if}
     </div>
     {#if cannotSet}
-      <p class="basis-full text-end text-xs text-muted-foreground" data-testid="goal-cannot-set">{cannotSet}</p>
+      <p class="basis-full text-end text-xs text-muted-foreground" data-testid="goal-cannot-set">
+        {cannotSet}
+      </p>
     {/if}
   </div>
 
   {#if failure && !response}
-    <p class="rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm" role="alert" data-testid="goals-error">
+    <p
+      class="rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm"
+      role="alert"
+      data-testid="goals-error"
+    >
       {remoteErrorMessage(failure, "Could not get the goals. Try again.")}
     </p>
   {:else if !response}
@@ -164,20 +188,26 @@
 
     {#if selectedGoal}
       <!-- Manual: the arrow keys move between the cells, and Enter or Space selects one. Each selection runs a report. -->
-      <Tabs.Root value={selectedGoal.id} onValueChange={(id) => (picked = id)} activationMode="manual" class="gap-6">
+      <Tabs.Root
+        value={selectedGoal.id}
+        onValueChange={(id) => (picked = id)}
+        activationMode="manual"
+        class="gap-6"
+      >
         <GoalStrip goals={inForce} />
 
-        <Tabs.Content value={selectedGoal.id} class="grid gap-6 @5xl:grid-cols-[minmax(0,1fr)_20rem]">
+        <Tabs.Content
+          value={selectedGoal.id}
+          class="grid gap-6 @5xl:grid-cols-[minmax(0,1fr)_20rem]"
+        >
           {#key selectedGoal.id}
             <Card class="min-w-0" data-testid="goal-trajectory-card">
               <div in:fade={fadeIn} class="contents">
                 <CardHeader>
                   <CardTitle>
                     <h2 class="leading-snug text-balance">
-                      {selectedGoal.label}, last {plural(selectedGoal.days, [
-                        "# day",
-                        "# days",
-                      ])}, each week
+                      {selectedGoal.label}, last {plural(selectedGoal.days, ["# day", "# days"])},
+                      each week
                     </h2>
                   </CardTitle>
                   {#if !unchecked}
@@ -189,9 +219,17 @@
                 </CardHeader>
                 <CardContent>
                   {#if unchecked}
-                    <p class="py-12 text-center text-sm text-muted-foreground" data-testid="goal-unchecked">{unchecked}</p>
+                    <p
+                      class="py-12 text-center text-sm text-muted-foreground"
+                      data-testid="goal-unchecked"
+                    >
+                      {unchecked}
+                    </p>
                   {:else}
-                    <GoalTrajectory goal={selectedGoal} first={selectedGoal.id === first?.goalId ? first?.run : undefined} />
+                    <GoalTrajectory
+                      goal={selectedGoal}
+                      first={selectedGoal.id === first?.goalId ? first?.run : undefined}
+                    />
                   {/if}
                 </CardContent>
               </div>
@@ -228,7 +266,11 @@
                       </Button>
                     {/if}
                     {#if noNextStep}
-                      <p id="goal-no-next-step" class="basis-full text-xs text-pretty" data-testid="goal-no-next-step">
+                      <p
+                        id="goal-no-next-step"
+                        class="basis-full text-xs text-pretty"
+                        data-testid="goal-no-next-step"
+                      >
                         {noNextStep}
                       </p>
                     {/if}
@@ -242,7 +284,9 @@
     {:else}
       <Card variant="dashed" data-testid="goals-empty">
         <CardContent class="flex flex-col items-center gap-3 py-12 text-center">
-          <h2 class="text-sm font-medium">{proposals.length > 0 ? "No goals in force" : "No goals"}</h2>
+          <h2 class="text-sm font-medium">
+            {proposals.length > 0 ? "No goals in force" : "No goals"}
+          </h2>
           <p class="max-w-prose text-sm text-muted-foreground">
             A goal that an owner of this site sets or accepts shows here.
           </p>
@@ -274,12 +318,16 @@
       </ul>
     {/if}
     {#if declined.length > 0}
-      <h3 class="border-y bg-muted/30 px-4 py-2 text-xs font-medium text-muted-foreground">Declined proposals</h3>
+      <h3 class="border-y bg-muted/30 px-4 py-2 text-xs font-medium text-muted-foreground">
+        Declined proposals
+      </h3>
       <ul class="divide-y divide-border" data-testid="declined-proposals">
         {#each declined as goal (goal.id)}
           <li class="space-y-0.5 px-4 py-3">
             <p class="text-sm font-medium">{measureName(goal)}</p>
-            <p class="text-xs text-muted-foreground">{goalRule(goal)}. {declinedLine(goal, viewerId)}</p>
+            <p class="text-xs text-muted-foreground">
+              {goalRule(goal)}. {declinedLine(goal, viewerId)}
+            </p>
             <details class="pt-1">
               <summary
                 class="w-fit cursor-pointer rounded-sm text-xs text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
@@ -296,12 +344,7 @@
 </Sheet.Root>
 
 {#if canWrite}
-  <GoalEditor
-    bind:open={editorOpen}
-    isOwner={canSet}
-    follows={following}
-    onsaved={select}
-  />
+  <GoalEditor bind:open={editorOpen} isOwner={canSet} follows={following} onsaved={select} />
 {/if}
 
 <ConfirmDialog

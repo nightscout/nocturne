@@ -1,4 +1,3 @@
-using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
@@ -65,7 +64,7 @@ public class InAppNotificationService : IInAppNotificationService
     {
         var notifications = await _repository.GetActiveAsync(userId, cancellationToken);
         var shownInBell = await _bell.ForRecipientAsync(userId, cancellationToken);
-        return [.. notifications.Select(n => n.ToDto(shownInBell(n.Type)))];
+        return [.. notifications.Select(n => ToDto(n, shownInBell(n.Type)))];
     }
 
     /// <inheritdoc />
@@ -186,7 +185,7 @@ public class InAppNotificationService : IInAppNotificationService
         InAppNotification created,
         CancellationToken cancellationToken)
     {
-        var dto = created.ToDto(await _bell.ShowsAsync(userId, type, cancellationToken));
+        var dto = ToDto(created, await _bell.ShowsAsync(userId, type, cancellationToken));
 
         _logger.LogInformation(
             "Created in-app notification {NotificationId} of type {Type} for user {UserId}",
@@ -279,7 +278,7 @@ public class InAppNotificationService : IInAppNotificationService
         );
 
         await _broadcastService.BroadcastNotificationArchivedAsync(
-            archived.UserId, archived.ToDto(shownInBell: false), reason);
+            archived.UserId, archived.ToDto(shownInBell: false, raisedOnDevice: false), reason);
 
         return true;
     }
@@ -319,14 +318,15 @@ public class InAppNotificationService : IInAppNotificationService
         CancellationToken cancellationToken = default
     )
     {
-        var updated = await _repository.MarkAllAsReadAsync(userId, cancellationToken);
-        if (updated.Count > 0)
+        var hidden = await _bell.HiddenTypesAsync(userId, cancellationToken);
+        var updated = await _repository.MarkAllAsReadAsync(
+            userId,
+            hidden,
+            cancellationToken);
+        const bool everyMarkedRowIsShown = true;
+        foreach (var notification in updated)
         {
-            var shownInBell = await _bell.ForRecipientAsync(userId, cancellationToken);
-            foreach (var notification in updated)
-            {
-                await BroadcastUpdatedAsync(notification, shownInBell(notification.Type));
-            }
+            await BroadcastUpdatedAsync(notification, everyMarkedRowIsShown);
         }
 
         _logger.LogInformation(
@@ -339,7 +339,10 @@ public class InAppNotificationService : IInAppNotificationService
     }
 
     private Task BroadcastUpdatedAsync(InAppNotification notification, bool shownInBell) =>
-        _broadcastService.BroadcastNotificationUpdatedAsync(notification.UserId, notification.ToDto(shownInBell));
+        _broadcastService.BroadcastNotificationUpdatedAsync(notification.UserId, ToDto(notification, shownInBell));
+
+    private InAppNotificationDto ToDto(InAppNotification notification, bool shownInBell) =>
+        notification.ToDto(shownInBell, _templateRegistry.GetTemplate(notification.Type)?.RaisedOnDevice ?? false);
 
     /// <inheritdoc />
     public async Task<string?> GetNotificationTypeAsync(
@@ -394,10 +397,10 @@ public class InAppNotificationService : IInAppNotificationService
             notificationId
         );
 
-        var builtInArchive = actionId.ToLowerInvariant() switch
+        var builtInArchive = actionId.ParseNotificationActionId() switch
         {
-            InAppProvider.DismissActionId => NotificationArchiveReason.Dismissed,
-            InAppProvider.NavigateActionId => NotificationArchiveReason.Completed,
+            NotificationActionId.Dismiss => NotificationArchiveReason.Dismissed,
+            NotificationActionId.Navigate => NotificationArchiveReason.Completed,
             _ => (NotificationArchiveReason?)null,
         };
 

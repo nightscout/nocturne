@@ -63,9 +63,7 @@
   let saving = $state(false);
   let error = $state<string | null>(null);
   let volumeDraft = $state<string | null>(null);
-  const volumeText = $derived(
-    volumeDraft ?? String(config?.globalVolume ?? "")
-  );
+  const volumeText = $derived(volumeDraft ?? String(config?.globalVolume ?? ""));
 
   async function run(save: () => Promise<unknown>): Promise<boolean> {
     saving = true;
@@ -81,10 +79,7 @@
     }
   }
 
-  function saveConfig(
-    current: UserAlarmConfiguration,
-    change: Partial<UserAlarmConfiguration>
-  ) {
+  function saveConfig(current: UserAlarmConfiguration, change: Partial<UserAlarmConfiguration>) {
     return run(() => saveAlarmConfiguration({ ...current, ...change }));
   }
 
@@ -157,8 +152,8 @@
   {:else if config}
     {#if !canWrite}
       <p class="rounded-md border p-3 text-sm text-muted-foreground">
-        You can see these settings but you cannot change them. Changing them
-        needs the alerts.readwrite permission.
+        You can see these settings but you cannot change them. Changing them needs the
+        alerts.readwrite permission.
       </p>
     {/if}
 
@@ -183,8 +178,7 @@
             id="alarm-enabled"
             checked={config.enabled ?? true}
             disabled={!canWrite || saving}
-            onCheckedChange={(on: boolean) =>
-              saveConfig(config, { enabled: on })}
+            onCheckedChange={(on: boolean) => saveConfig(config, { enabled: on })}
           />
         </div>
         {#if config.enabled === false}
@@ -198,8 +192,7 @@
             id="alarm-sound"
             checked={config.soundEnabled ?? true}
             disabled={!canWrite || saving}
-            onCheckedChange={(on: boolean) =>
-              saveConfig(config, { soundEnabled: on })}
+            onCheckedChange={(on: boolean) => saveConfig(config, { soundEnabled: on })}
           />
         </div>
         <div class="space-y-1">
@@ -209,13 +202,10 @@
               id="alarm-vibration"
               checked={config.vibrationEnabled ?? true}
               disabled={!canWrite || saving}
-              onCheckedChange={(on: boolean) =>
-                saveConfig(config, { vibrationEnabled: on })}
+              onCheckedChange={(on: boolean) => saveConfig(config, { vibrationEnabled: on })}
             />
           </div>
-          <p class="text-xs text-muted-foreground">
-            Vibration works when the sound is off.
-          </p>
+          <p class="text-xs text-muted-foreground">Vibration works when the sound is off.</p>
         </div>
         <div class="space-y-2">
           <Label for="alarm-volume">Global volume</Label>
@@ -234,9 +224,8 @@
             onchange={() => commitVolume(config)}
           />
           <p class="text-xs text-muted-foreground">
-            A number from {volumeMin} to {volumeMax}. Each profile plays at its
-            own volume multiplied by this number as a percentage. 0 makes the
-            alarm silent, as Sound off does.
+            A number from {volumeMin} to {volumeMax}. Each profile plays at its own volume
+            multiplied by this number as a percentage. 0 makes the alarm silent, as Sound off does.
           </p>
         </div>
       </CardContent>
@@ -254,9 +243,7 @@
       {defaults}
       {canWrite}
       {saving}
-      loadError={defaultsError
-        ? remoteErrorMessage(defaultsError, "Unknown error")
-        : null}
+      loadError={defaultsError ? remoteErrorMessage(defaultsError, "Unknown error") : null}
       onSave={saveProfile}
     />
   {/if}

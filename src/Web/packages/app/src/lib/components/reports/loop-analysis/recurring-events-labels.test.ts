@@ -38,12 +38,16 @@ describe("eventName and howFound", () => {
   });
 
   it("states the site day of a long high only when site days are shown", () => {
-    expect(howFound(RecurringEventKind.LongHigh, rules)).toContain("Day 1 of a site is the first 24 hours after the last site change.");
+    expect(howFound(RecurringEventKind.LongHigh, rules)).toContain(
+      "Day 1 of a site is the first 24 hours after the last site change."
+    );
     expect(howFound(RecurringEventKind.LongHigh, rules, { siteDays: false })).not.toMatch(/site/i);
   });
 
   it("counts the automatic boluses of a rise before a low only up to the low", () => {
-    expect(howFound(RecurringEventKind.LowAfterDose, rules)).toContain("U or more of automatic boluses before the low starts.");
+    expect(howFound(RecurringEventKind.LowAfterDose, rules)).toContain(
+      "U or more of automatic boluses before the low starts."
+    );
   });
 
   it("says the filters keep an exercise session from the check", () => {
@@ -66,23 +70,32 @@ describe("eventName and howFound", () => {
 });
 
 describe("notCheckedText", () => {
-  it.each(Object.values(RecurringEventNotCheckedReason))("says why a rule was not checked for %s", (reason) => {
-    expect(notCheckedText(reason)).not.toBe("");
-  });
+  it.each(Object.values(RecurringEventNotCheckedReason))(
+    "says why a rule was not checked for %s",
+    (reason) => {
+      expect(notCheckedText(reason)).not.toBe("");
+    }
+  );
 });
 
 describe("exerciseSessionsText", () => {
   it("counts the sessions the filters kept from the check, in the singular and the plural", () => {
-    expect(exerciseSessionsText({ exerciseSessionsChecked: 13, exerciseSessionsNotChecked: 1 })).toBe(
+    expect(
+      exerciseSessionsText({ exerciseSessionsChecked: 13, exerciseSessionsNotChecked: 1 })
+    ).toBe(
       "Of 14 exercise sessions, 1 is not checked because the filters remove part of its time."
     );
-    expect(exerciseSessionsText({ exerciseSessionsChecked: 12, exerciseSessionsNotChecked: 2 })).toBe(
+    expect(
+      exerciseSessionsText({ exerciseSessionsChecked: 12, exerciseSessionsNotChecked: 2 })
+    ).toBe(
       "Of 14 exercise sessions, 2 are not checked because the filters remove part of their time."
     );
   });
 
   it("says nothing when every session was checked", () => {
-    expect(exerciseSessionsText({ exerciseSessionsChecked: 3, exerciseSessionsNotChecked: 0 })).toBeNull();
+    expect(
+      exerciseSessionsText({ exerciseSessionsChecked: 3, exerciseSessionsNotChecked: 0 })
+    ).toBeNull();
     expect(exerciseSessionsText({})).toBeNull();
   });
 });
@@ -90,26 +103,47 @@ describe("exerciseSessionsText", () => {
 describe("breakdownLines", () => {
   it("states the bolus window of the rises that had one", () => {
     const lines = breakdownLines(
-      { kind: RecurringEventBreakdownKind.ManualBolusNearRise, of: 3, buckets: [{ count: 2, share: 0.667 }] },
+      {
+        kind: RecurringEventBreakdownKind.ManualBolusNearRise,
+        of: 3,
+        buckets: [{ count: 2, share: 0.667 }],
+      },
       3,
       rules
     );
 
-    expect(lines).toEqual(["2 of 3 had a manual bolus from 60 minutes before the rise started to 15 minutes after it."]);
+    expect(lines).toEqual([
+      "2 of 3 had a manual bolus from 60 minutes before the rise started to 15 minutes after it.",
+    ]);
   });
 
   it("counts the nights checked in the singular and the plural", () => {
     const line = (of: number) =>
-      breakdownLines({ kind: RecurringEventBreakdownKind.MedianStart, of, buckets: [{ count: 1, share: 1, minuteOfDay: 240 }] }, 1, rules)[1];
+      breakdownLines(
+        {
+          kind: RecurringEventBreakdownKind.MedianStart,
+          of,
+          buckets: [{ count: 1, share: 1, minuteOfDay: 240 }],
+        },
+        1,
+        rules
+      )[1];
 
     expect(line(1)).toBe("It occurred on 1 of 1 night checked.");
     expect(line(4)).toBe("It occurred on 1 of 4 nights checked.");
   });
 
   it("says for how many the IOB is known when that is not all of them", () => {
-    const lines = breakdownLines({ kind: RecurringEventBreakdownKind.IobAbove, of: 2, buckets: [{ count: 1, share: 0.5 }] }, 3, rules);
+    const lines = breakdownLines(
+      { kind: RecurringEventBreakdownKind.IobAbove, of: 2, buckets: [{ count: 1, share: 0.5 }] },
+      3,
+      rules
+    );
 
-    expect(lines).toEqual(["1 of 2 started with more than 2.00 U of insulin on board.", "Insulin on board is known for 2 of 3."]);
+    expect(lines).toEqual([
+      "1 of 2 started with more than 2.00 U of insulin on board.",
+      "Insulin on board is known for 2 of 3.",
+    ]);
   });
 
   it("shows nothing without a breakdown", () => {
@@ -136,16 +170,28 @@ describe("bolusTiming", () => {
 });
 
 describe("comparedText", () => {
-  const result = (overrides: Partial<RecurringEventResult>): RecurringEventResult => ({ count: 0, perWeek: 0, ...overrides });
+  const result = (overrides: Partial<RecurringEventResult>): RecurringEventResult => ({
+    count: 0,
+    perWeek: 0,
+    ...overrides,
+  });
 
   it("states the compared range's count and rate, in the singular and the plural", () => {
-    expect(comparedText(result({ count: 1, perWeek: 0.5 }))).toBe("Compared range: 1 time, 0.50 each week.");
-    expect(comparedText(result({ count: 4, perWeek: 2 }))).toBe("Compared range: 4 times, 2.00 each week.");
-    expect(comparedText(result({ count: 0, perWeek: 0 }))).toBe("Compared range: 0 times, 0.00 each week.");
+    expect(comparedText(result({ count: 1, perWeek: 0.5 }))).toBe(
+      "Compared range: 1 time, 0.50 each week."
+    );
+    expect(comparedText(result({ count: 4, perWeek: 2 }))).toBe(
+      "Compared range: 4 times, 2.00 each week."
+    );
+    expect(comparedText(result({ count: 0, perWeek: 0 }))).toBe(
+      "Compared range: 0 times, 0.00 each week."
+    );
   });
 
   it("says when the compared range did not check the rule or has no result for it", () => {
-    expect(comparedText(result({ notCheckedReason: RecurringEventNotCheckedReason.NoGlucose }))).toBe("Compared range: not checked.");
+    expect(
+      comparedText(result({ notCheckedReason: RecurringEventNotCheckedReason.NoGlucose }))
+    ).toBe("Compared range: not checked.");
     expect(comparedText(null)).toBe("Compared range: no result.");
   });
 });

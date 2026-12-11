@@ -204,6 +204,40 @@ public static class KnownOAuthClients
         },
         new()
         {
+            // The browser extension (src/Web/packages/browser-extension) signs in with the device
+            // flow, so it registers with no redirect URIs.
+            SoftwareId = "com.nocturne.extension.chrome",
+            DisplayName = "Nocturne for Chrome",
+            Homepage = "https://getnocturne.dev/docs/browser-extension",
+            LogoUri = "/logos/nocturne.svg",
+            RedirectUris = [],
+            TypicalScopes =
+            [
+                Scope.GlucoseRead,
+                Scope.TreatmentsRead,
+                Scope.AlertsRead,
+                Scope.DeviceNotify,
+            ],
+        },
+        new()
+        {
+            // The browser extension (src/Web/packages/browser-extension) signs in with the device
+            // flow, so it registers with no redirect URIs.
+            SoftwareId = "com.nocturne.extension.firefox",
+            DisplayName = "Nocturne for Firefox",
+            Homepage = "https://getnocturne.dev/docs/browser-extension",
+            LogoUri = "/logos/nocturne.svg",
+            RedirectUris = [],
+            TypicalScopes =
+            [
+                Scope.GlucoseRead,
+                Scope.TreatmentsRead,
+                Scope.AlertsRead,
+                Scope.DeviceNotify,
+            ],
+        },
+        new()
+        {
             SoftwareId = "io.home-assistant.nocturne",
             DisplayName = "Home Assistant",
             Homepage = "https://www.home-assistant.io/",

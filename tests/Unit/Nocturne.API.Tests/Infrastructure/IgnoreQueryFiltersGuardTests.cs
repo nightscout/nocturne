@@ -17,6 +17,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// Migrations are exempt.
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class IgnoreQueryFiltersGuardTests
 {
     private const string Data = "src/Infrastructure/Nocturne.Infrastructure.Data";

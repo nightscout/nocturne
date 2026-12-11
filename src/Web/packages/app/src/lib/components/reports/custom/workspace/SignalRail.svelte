@@ -48,16 +48,28 @@
   }
 </script>
 
-<nav aria-labelledby="rail-heading-{block.key}" class="space-y-2" data-testid="signal-rail" bind:this={nav}>
-  <h3 id="rail-heading-{block.key}" class="px-2 text-xs font-medium text-muted-foreground">On this chart</h3>
+<nav
+  aria-labelledby="rail-heading-{block.key}"
+  class="space-y-2"
+  data-testid="signal-rail"
+  bind:this={nav}
+>
+  <h3 id="rail-heading-{block.key}" class="px-2 text-xs font-medium text-muted-foreground">
+    On this chart
+  </h3>
   {#if onChart.length === 0}
     <p class="px-2 text-sm text-muted-foreground">No signals yet.</p>
   {:else}
     <ul class="space-y-0.5">
       {#each onChart as id (id)}
-        <li class="flex min-h-11 items-center gap-2 rounded-md pl-2 hover:bg-accent/50 @4xl:min-h-9" data-rail-signal={id}>
+        <li
+          class="flex min-h-11 items-center gap-2 rounded-md pl-2 hover:bg-accent/50 @4xl:min-h-9"
+          data-rail-signal={id}
+        >
           <Swatch swatch={{ kind: "solid", color: ws.vocab.signalColor(id) }} />
-          <span class="min-w-0 flex-1 py-1 text-sm leading-snug text-pretty wrap-break-word">{signalLabel(id)}</span>
+          <span class="min-w-0 flex-1 py-1 text-sm leading-snug text-pretty wrap-break-word"
+            >{signalLabel(id)}</span
+          >
           <Button
             variant="ghost"
             size="icon-touch"
@@ -74,7 +86,13 @@
   {/if}
   <SignalCatalogue {report} {source} {picks} bind:open>
     {#snippet trigger(props)}
-      <Button {...props} variant="dashed" size="touch-sm" class="w-full justify-start" data-testid="add-signal">
+      <Button
+        {...props}
+        variant="dashed"
+        size="touch-sm"
+        class="w-full justify-start"
+        data-testid="add-signal"
+      >
         <Plus aria-hidden="true" />
         Add a signal
       </Button>

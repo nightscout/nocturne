@@ -17,6 +17,13 @@ public class ConnectorCapabilities
     public bool SupportsManualSync { get; set; }
 
     /// <summary>
+    /// Whether an API secret saved on this connector can be adopted as a working api-secret
+    /// credential, which a handed-off session may not make.
+    /// </summary>
+    [JsonPropertyName("adoptsSecret")]
+    public bool AdoptsSecret { get; set; }
+
+    /// <summary>
     /// When an API secret the caller saves on this connector stops working: the end of the caller's
     /// own access, since the secret is adopted as a device credential they made. Null for a connector
     /// that adopts no secret, for a caller whose access does not end, and for a caller who makes no

@@ -3,7 +3,7 @@ import type { BotApiClient, ChatAlertDispatch } from "../types.js";
 import { AlertCard } from "../cards/alert.js";
 import { withAlertAccent } from "../lib/severity.js";
 import { createLogger } from "../lib/logger.js";
-import { errorMessage } from "../lib/error-message.js";
+import { errorMessage, fitFailureError } from "../lib/error-message.js";
 import {
   WINDOW_CLOSED_REASON,
   WhatsAppWindow,
@@ -192,7 +192,7 @@ export class AlertDeliveryHandler {
 
   private async fail(deliveryId: string, error: string, platformMessageId?: string): Promise<void> {
     await this.api.alerts
-      .markFailed(deliveryId, { error, platformMessageId })
+      .markFailed(deliveryId, { error: fitFailureError(error), platformMessageId })
       .catch((e: unknown) => logger.error("Failed to report delivery failure:", e));
   }
 }

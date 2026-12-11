@@ -21,11 +21,7 @@
 
 <script lang="ts">
   import RevealArtwork from "#lib/components/shared/RevealArtwork.svelte";
-  import {
-    hostSurface,
-    watchSurface,
-    type ArtworkPlayer,
-  } from "water-ui";
+  import { hostSurface, watchSurface, type ArtworkPlayer } from "water-ui";
 
   let {
     art,

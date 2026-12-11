@@ -1,6 +1,5 @@
 using System.Globalization;
 using Nocturne.API.Extensions;
-using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Notifications;
@@ -48,9 +47,9 @@ public class MealMatchActionHandler(
         Dictionary<string, object>? metadata,
         CancellationToken cancellationToken = default)
     {
-        switch (actionId.ToLowerInvariant())
+        switch (actionId.ParseNotificationActionId())
         {
-            case "accept":
+            case NotificationActionId.Accept:
                 if (httpContextAccessor.HttpContext?.HasScope(Scope.TreatmentsReadWrite) != true)
                 {
                     return NotificationActionResult.RefusedFor(Scope.TreatmentsReadWrite);
@@ -83,7 +82,7 @@ public class MealMatchActionHandler(
                     _ => throw new InvalidOperationException($"Unhandled accept outcome {accepted}."),
                 };
 
-            case InAppProvider.DismissActionId:
+            case NotificationActionId.Dismiss:
                 if (httpContextAccessor.HttpContext?.HasScope(Scope.FoodReadWrite) != true)
                 {
                     return NotificationActionResult.NotHandled;
@@ -104,7 +103,7 @@ public class MealMatchActionHandler(
                     _ => throw new InvalidOperationException($"Unhandled dismiss outcome {outcome}."),
                 };
 
-            case "review":
+            case NotificationActionId.Review:
                 // Review opens a dialog client-side, no archive
                 return NotificationActionResult.HandledNoArchive;
 

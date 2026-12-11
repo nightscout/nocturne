@@ -35,7 +35,14 @@ describe("PatientInsulinManager", () => {
   describe("inline variant", () => {
     it("names an insulin with no name as unknown", async () => {
       insulinsCurrent = [
-        { id: "i1", name: "Fiasp", insulinCategory: "RapidActing", role: "Bolus", dia: 4, isPrimary: true },
+        {
+          id: "i1",
+          name: "Fiasp",
+          insulinCategory: "RapidActing",
+          role: "Bolus",
+          dia: 4,
+          isPrimary: true,
+        },
         { id: "i2", name: "", insulinCategory: "LongActing", role: "Basal" },
       ];
       render(PatientInsulinManager, { variant: "inline" });
@@ -93,9 +100,7 @@ describe("PatientInsulinManager", () => {
 
         await page.getByRole("button", { name: opener }).click();
 
-        await expect
-          .element(page.getByLabelText("Duration of insulin action"))
-          .toHaveValue(null);
+        await expect.element(page.getByLabelText("Duration of insulin action")).toHaveValue(null);
         await expect.element(page.getByLabelText("Peak")).toHaveValue(null);
       }
     );
@@ -105,9 +110,7 @@ describe("PatientInsulinManager", () => {
 
       await page.getByRole("button", { name: "Add insulin" }).click();
       await page.getByLabelText("Brand / name").fill("Custom insulin");
-      await page
-        .getByRole("button", { name: "Add Insulin", exact: true })
-        .click();
+      await page.getByRole("button", { name: "Add Insulin", exact: true }).click();
 
       await vi.waitFor(() => expect(createInsulin).toHaveBeenCalledOnce());
       const sent = createInsulin.mock.calls[0][0];
@@ -127,9 +130,7 @@ describe("PatientInsulinManager", () => {
         .first()
         .click();
 
-      await expect
-        .element(page.getByLabelText("Duration of insulin action"))
-        .toHaveValue(null);
+      await expect.element(page.getByLabelText("Duration of insulin action")).toHaveValue(null);
       await expect.element(page.getByLabelText("Peak")).toHaveValue(null);
     });
 
@@ -140,16 +141,12 @@ describe("PatientInsulinManager", () => {
       await page.getByRole("button", { name: "Add insulin" }).click();
       await page.getByLabelText("Formulation").click();
       await page.getByRole("option", { name: /Humalog/ }).click();
-      await expect
-        .element(page.getByLabelText("Duration of insulin action"))
-        .toHaveValue(3.5);
+      await expect.element(page.getByLabelText("Duration of insulin action")).toHaveValue(3.5);
       await expect.element(page.getByLabelText("Peak")).toHaveValue(65);
 
       await page.getByLabelText("Formulation").click();
       await page.getByRole("option", { name: /Premix 30/ }).click();
-      await expect
-        .element(page.getByLabelText("Duration of insulin action"))
-        .toHaveValue(null);
+      await expect.element(page.getByLabelText("Duration of insulin action")).toHaveValue(null);
       await expect.element(page.getByLabelText("Peak")).toHaveValue(null);
     });
   });
@@ -169,13 +166,9 @@ describe("PatientInsulinManager", () => {
       render(PatientInsulinManager, { variant: "dialog" });
 
       await page.getByRole("button", { name: "Add insulin" }).click();
-      await expect
-        .element(page.getByLabelText("Concentration"))
-        .toHaveValue(null);
+      await expect.element(page.getByLabelText("Concentration")).toHaveValue(null);
       await page.getByLabelText("Brand / name").fill("Own mix");
-      await page
-        .getByRole("button", { name: "Add Insulin", exact: true })
-        .click();
+      await page.getByRole("button", { name: "Add Insulin", exact: true }).click();
 
       await vi.waitFor(() => expect(createInsulin).toHaveBeenCalledOnce());
       expect(createInsulin.mock.calls[0][0].concentration).toBeUndefined();
@@ -188,12 +181,8 @@ describe("PatientInsulinManager", () => {
       await page.getByRole("button", { name: "Add insulin" }).click();
       await page.getByLabelText("Formulation").click();
       await page.getByRole("option", { name: /Humalog U200/ }).click();
-      await expect
-        .element(page.getByLabelText("Concentration"))
-        .toHaveValue(200);
-      await page
-        .getByRole("button", { name: "Add Insulin", exact: true })
-        .click();
+      await expect.element(page.getByLabelText("Concentration")).toHaveValue(200);
+      await page.getByRole("button", { name: "Add Insulin", exact: true }).click();
 
       await vi.waitFor(() => expect(createInsulin).toHaveBeenCalledOnce());
       expect(createInsulin.mock.calls[0][0].concentration).toBe(200);
@@ -207,9 +196,7 @@ describe("PatientInsulinManager", () => {
       await page.getByLabelText("Formulation").click();
       await page.getByRole("option", { name: /Humalog U200/ }).click();
       await page.getByLabelText("Concentration").fill("");
-      await page
-        .getByRole("button", { name: "Add Insulin", exact: true })
-        .click();
+      await page.getByRole("button", { name: "Add Insulin", exact: true }).click();
 
       await vi.waitFor(() => expect(createInsulin).toHaveBeenCalledOnce());
       expect(createInsulin.mock.calls[0][0].concentration).toBeUndefined();
@@ -237,12 +224,8 @@ describe("PatientInsulinManager", () => {
       await page.getByRole("button", { name: "Add insulin" }).click();
       await page.getByLabelText("Formulation").click();
 
-      await expect
-        .element(page.getByRole("option", { name: /Humalog/ }))
-        .toBeVisible();
-      expect(
-        page.getByRole("option", { name: /Custom/ }).elements()
-      ).toHaveLength(1);
+      await expect.element(page.getByRole("option", { name: /Humalog/ })).toBeVisible();
+      expect(page.getByRole("option", { name: /Custom/ }).elements()).toHaveLength(1);
     });
   });
 
@@ -260,9 +243,19 @@ describe("PatientInsulinManager", () => {
     });
 
     it("shows why the server refused the change, and stays open", async () => {
-      updateInsulin.mockRejectedValueOnce({ status: 400, body: { message: "Duration is too long" } });
+      updateInsulin.mockRejectedValueOnce({
+        status: 400,
+        body: { message: "Duration is too long" },
+      });
       insulinsCurrent = [
-        { id: "i1", name: "Tresiba", insulinCategory: "UltraLongActing", role: "Basal", isCurrent: true, dia: 42 },
+        {
+          id: "i1",
+          name: "Tresiba",
+          insulinCategory: "UltraLongActing",
+          role: "Basal",
+          isCurrent: true,
+          dia: 42,
+        },
       ];
       render(PatientInsulinManager, { variant: "dialog" });
 
