@@ -29,6 +29,64 @@ describe("client init", () => {
   });
 });
 
+describe("reloading after a chunk fails to load", () => {
+  const R = 1_000_000;
+
+  function boot() {
+    const stored = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => stored.set(key, value),
+    });
+    let onPreloadError!: () => void;
+    const window = {
+      location: { reload: vi.fn() },
+      fetch: vi.fn(),
+      addEventListener: vi.fn((type: string, listener: () => void) => {
+        if (type === "vite:preloadError") onPreloadError = listener;
+      }),
+    };
+    vi.stubGlobal("window", window);
+    init();
+    const now = vi.spyOn(Date, "now");
+    return {
+      reload: window.location.reload,
+      failAt(time: number) {
+        now.mockReturnValue(time);
+        onPreloadError();
+      },
+    };
+  }
+
+  it("reloads on the first failure", () => {
+    const { reload, failAt } = boot();
+    failAt(R);
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it("does not reload for a failure within 10 s of a reload", () => {
+    const { reload, failAt } = boot();
+    failAt(R);
+    failAt(R + 9_999);
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it("does not reload again while a page keeps retrying an import that keeps failing", () => {
+    const { reload, failAt } = boot();
+    failAt(R);
+    for (const after of [5_000, 6_000, 8_000, 12_000]) failAt(R + after);
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it("reloads again for a failure after 10 s with no failure", () => {
+    const { reload, failAt } = boot();
+    failAt(R);
+    failAt(R + 5_000);
+    failAt(R + 15_000);
+    expect(reload).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("client error reports", () => {
   const report = (routeId: string | null = "/(authenticated)/dashboard") =>
     handleError({
