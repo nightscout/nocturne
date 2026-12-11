@@ -521,7 +521,7 @@ function makeDefault(kind: ConditionKind): ConditionNode {
 		case "rate_of_change":
 			return {
 				type: "rate_of_change",
-				rate_of_change: { operator: "<=", value: -3 },
+				rate_of_change: { operator: "<", value: -3 },
 			};
 		case "staleness":
 			return {

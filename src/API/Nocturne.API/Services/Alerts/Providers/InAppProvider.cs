@@ -112,12 +112,12 @@ internal sealed class InAppProvider(
     private static string? TrendArrow(decimal? trendRate) => trendRate switch
     {
         null => null,
-        >= GlucoseConstants.DoubleArrowMgdlPerMinute => "↑↑",
-        >= 1m => "↑",
-        >= 0.5m => "↗",
-        > -0.5m => "→",
-        > -1m => "↘",
-        > -3m => "↓",
+        > GlucoseConstants.DoubleArrowMgdlPerMinute => "↑↑",
+        > GlucoseConstants.SingleArrowMgdlPerMinute => "↑",
+        > GlucoseConstants.AngledArrowMgdlPerMinute => "↗",
+        >= -GlucoseConstants.AngledArrowMgdlPerMinute => "→",
+        >= -GlucoseConstants.SingleArrowMgdlPerMinute => "↘",
+        >= -GlucoseConstants.DoubleArrowMgdlPerMinute => "↓",
         _ => "↓↓",
     };
 }

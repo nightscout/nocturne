@@ -81,7 +81,7 @@ describe("defaultPayload", () => {
 	});
 
 	it("starts the schema 2 kinds with an operator, a signed rate and whole minutes", () => {
-		expect(defaultPayload("rate_of_change").rate_of_change).toEqual({ operator: "<=", value: -3 });
+		expect(defaultPayload("rate_of_change").rate_of_change).toEqual({ operator: "<", value: -3 });
 		expect(defaultPayload("staleness").staleness).toEqual({ operator: ">=", minutes: 15 });
 		expect(defaultPayload("site_age").site_age).toEqual({ operator: ">=", minutes: 72 * 60 });
 		expect(defaultPayload("sensor_age").sensor_age).toEqual({ operator: ">=", minutes: 10 * 24 * 60 });

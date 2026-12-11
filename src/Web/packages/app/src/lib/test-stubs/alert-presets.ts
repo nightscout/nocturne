@@ -21,11 +21,11 @@ export const ALERT_PRESETS: AlertPresetResponse[] = [
 		value: 250,
 	}),
 	preset("falling_fast", AlertPresetGroup.Common, AlertRuleSeverity.Warning, true, false, AlertConditionType.RateOfChange, {
-		operator: "<=",
+		operator: "<",
 		value: -3,
 	}),
 	preset("rising_fast", AlertPresetGroup.Common, AlertRuleSeverity.Info, true, false, AlertConditionType.RateOfChange, {
-		operator: ">=",
+		operator: ">",
 		value: 3,
 	}),
 	preset("no_readings", AlertPresetGroup.Common, AlertRuleSeverity.Warning, false, false, AlertConditionType.SignalLoss, {
