@@ -11,7 +11,8 @@ namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 /// <c>migrate --require-overlap-safe</c> applies only migrations declared overlap-safe. It checks the
 /// pending migrations before the first batch, and EF's migrator checks them again inside its migration
 /// lock (<see cref="OverlapSafeMigrator"/>), so a migration that became pending after the check is
-/// refused as well.
+/// refused as well. The cases are the newest migration declared safe and the newest one not declared
+/// safe, whatever their places among the migrations.
 /// </summary>
 [Trait("Category", "Integration")]
 public class RequireOverlapSafeTests(RequireOverlapSafeTests.Databases databases)
@@ -19,21 +20,25 @@ public class RequireOverlapSafeTests(RequireOverlapSafeTests.Databases databases
 {
     private static readonly string[] All = ReadMigrations();
 
+    private static readonly string Safe = All.Last(id => MigrationPlan.IsDeclaredSafe(Type(id)));
+
+    private static readonly string NotSafe = All.Last(id => !MigrationPlan.IsDeclaredSafe(Type(id)));
+
     /// <summary>
-    /// A database a migration short, whose pending migration is declared safe, and one two short, whose
-    /// first pending migration is not. Each test that changes one has it to itself.
+    /// A database just before <see cref="Safe"/>, and one just before <see cref="NotSafe"/>. Each test
+    /// that changes one has it to itself.
     /// </summary>
     public sealed class Databases() : MigratedDatabase("overlap_safe")
     {
-        public string OneShort { get; private set; } = string.Empty;
-        public string TwoShort { get; private set; } = string.Empty;
+        public string BeforeSafe { get; private set; } = string.Empty;
+        public string BeforeNotSafe { get; private set; } = string.Empty;
 
         public override async Task InitializeAsync()
         {
             await base.InitializeAsync();
-            OneShort = (await SharedPostgres.CreateDatabaseAtMigrationAsync(All[^2], "overlap_safe_one_short"))
+            BeforeSafe = (await SharedPostgres.CreateDatabaseAtMigrationAsync(Before(Safe), "overlap_safe_before_safe"))
                 .MigratorConnectionString;
-            TwoShort = (await SharedPostgres.CreateDatabaseAtMigrationAsync(All[^3], "overlap_safe_two_short"))
+            BeforeNotSafe = (await SharedPostgres.CreateDatabaseAtMigrationAsync(Before(NotSafe), "overlap_safe_before_not_safe"))
                 .MigratorConnectionString;
         }
     }
@@ -41,41 +46,45 @@ public class RequireOverlapSafeTests(RequireOverlapSafeTests.Databases databases
     [Fact]
     public async Task Applies_a_pending_migration_declared_safe()
     {
-        MigrationPlan.IsDeclaredSafe(Type(All[^1])).Should().BeTrue("the newest migration is the case this test needs");
-        await Migrate(databases.OneShort);
+        await using var dataSource = new NpgsqlDataSourceBuilder(databases.BeforeSafe).Build();
+        using var context = DatabaseInitializationExtensions.CreateMigratorContext(
+            dataSource, new TenantConnectionInterceptor(), NullLogger.Instance, ceiling: Safe, requireOverlapSafe: true);
 
-        (await HistoryAsync(databases.OneShort)).Should().Contain(All[^1]);
+        await context.Database.MigrateAsync();
+
+        (await HistoryAsync(databases.BeforeSafe)).Should().Contain(Safe);
     }
 
     [Fact]
     public async Task Refuses_a_pending_migration_not_declared_safe_and_applies_nothing()
     {
-        MigrationPlan.IsDeclaredSafe(Type(All[^2])).Should().BeFalse("the migration before the newest is the case this test needs");
-        var migrate = () => Migrate(databases.TwoShort);
+        var migrate = () => Migrate(databases.BeforeNotSafe);
 
         await migrate.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage($"--require-overlap-safe: 1 pending migration(s)*{All[^2]}*Nothing was changed.");
-        (await HistoryAsync(databases.TwoShort)).Should().NotContain(All[^2]).And.NotContain(All[^1]);
+            .WithMessage($"--require-overlap-safe: * pending migration(s)*{NotSafe}*Nothing was changed.");
+        (await HistoryAsync(databases.BeforeNotSafe)).Should().NotContain(All.SkipWhile(id => id != NotSafe));
     }
 
     [Fact]
     public async Task The_migrator_refuses_inside_its_lock_what_the_first_check_did_not_see()
     {
-        await using var dataSource = new NpgsqlDataSourceBuilder(databases.TwoShort).Build();
+        await using var dataSource = new NpgsqlDataSourceBuilder(databases.BeforeNotSafe).Build();
         using var context = DatabaseInitializationExtensions.CreateMigratorContext(
             dataSource, new TenantConnectionInterceptor(), NullLogger.Instance, requireOverlapSafe: true);
 
         var migrate = () => context.Database.MigrateAsync();
 
         await migrate.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage($"--require-overlap-safe: 1 pending migration(s)*{All[^2]}*This batch applied nothing.");
-        (await HistoryAsync(databases.TwoShort)).Should().NotContain(All[^2]).And.NotContain(All[^1]);
+            .WithMessage($"--require-overlap-safe: * pending migration(s)*{NotSafe}*This batch applied nothing.");
+        (await HistoryAsync(databases.BeforeNotSafe)).Should().NotContain(All.SkipWhile(id => id != NotSafe));
     }
 
     private static Task<IReadOnlyList<string>> Migrate(string migratorConnectionString) =>
         DatabaseInitializationExtensions.RunMigrationsAsync(
             migratorConnectionString, NullLogger.Instance, new TenantConnectionInterceptor(),
             refuseAhead: true, lockRetry: null, requireOverlapSafe: true);
+
+    private static string Before(string id) => All[Array.IndexOf(All, id) - 1];
 
     private static System.Reflection.TypeInfo Type(string id)
     {
