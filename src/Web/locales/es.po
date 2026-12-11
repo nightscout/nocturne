@@ -60658,451 +60658,451 @@ msgstr "Una comida y un tratamiento pueden coincidir cuando la diferencia de car
 #: src/routes/(authenticated)/alerts/+page.svelte
 #: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
 msgid "<0/> In-app alarm"
-msgstr ""
+msgstr "<0/> Alarma en la aplicación"
 
 #: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
 msgid "The settings were not saved"
-msgstr ""
+msgstr "No se guardaron los ajustes"
 
 #: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
 msgid "In-app alarm · Alerts · Nocturne"
-msgstr ""
+msgstr "Alarma en la aplicación · Alertas · Nocturne"
 
 #: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
 msgid "The alarm that shows in Nocturne when a glucose alert is raised."
-msgstr ""
+msgstr "La alarma que aparece en Nocturne cuando se activa una alerta de glucemia."
 
 #: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
 msgid "The alarm settings did not load"
-msgstr ""
+msgstr "No se cargaron los ajustes de la alarma"
 
 #: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
 msgid "You can see these settings but you cannot change them. Changing them needs the alerts.readwrite permission."
-msgstr ""
+msgstr "Puedes ver estos ajustes, pero no modificarlos. Para modificarlos necesitas el permiso alerts.readwrite."
 
 #: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
 msgid "Each change saves when you make it."
-msgstr ""
+msgstr "Cada cambio se guarda al realizarlo."
 
 #: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
 msgid "In-app alarm"
-msgstr ""
+msgstr "Alarma en la aplicación"
 
 #: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
 msgid "The alarm is off. The in-app alarm does not show at all."
-msgstr ""
+msgstr "La alarma está desactivada. No se muestra ninguna alarma en la aplicación."
 
 #: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
 msgid "Sound"
-msgstr ""
+msgstr "Sonido"
 
 #: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
 msgid "Vibration works when the sound is off."
-msgstr ""
+msgstr "La vibración funciona cuando el sonido está desactivado."
 
 #: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
 msgid "Global volume"
-msgstr ""
+msgstr "Volumen global"
 
 #. 0: volumeMin; 1: volumeMax
 #: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
 msgid "A number from {0} to {1}. Each profile plays at its own volume multiplied by this number as a percentage. 0 makes the alarm silent, as Sound off does."
-msgstr ""
+msgstr "Un número entre {0} y {1}. Cada perfil se reproduce a su propio volumen multiplicado por este porcentaje. El valor 0 silencia la alarma, igual que desactivar el sonido."
 
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
 msgid "A profile that Nocturne supplies is saved as your own profile when you change it."
-msgstr ""
+msgstr "Cuando modificas un perfil proporcionado por Nocturne, se guarda como un perfil propio."
 
 #. 0: loadError
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
 msgid "The default profiles did not load: {0}"
-msgstr ""
+msgstr "No se cargaron los perfiles predeterminados: {0}"
 
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
 msgid "Default profile"
-msgstr ""
+msgstr "Perfil predeterminado"
 
 #. 0: profile.name
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
 msgid "Sound and vibration during Do not disturb, {0}"
-msgstr ""
+msgstr "Sonido y vibración durante No molestar, {0}"
 
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
 msgid "Sound and vibration during Do not disturb"
-msgstr ""
+msgstr "Sonido y vibración durante No molestar"
 
 #. 0: profile.name
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
 msgid "Show emergency contacts, {0}"
-msgstr ""
+msgstr "Mostrar contactos de emergencia, {0}"
 
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
 msgid "There are no profiles."
-msgstr ""
+msgstr "No hay perfiles."
 
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 msgid "The people the Emergency contacts button lists. A profile shows them only when its Show emergency contacts switch is on."
-msgstr ""
+msgstr "Las personas que aparecen al pulsar el botón Contactos de emergencia. Un perfil solo las muestra si tiene activada la opción Mostrar contactos de emergencia."
 
 #. 0: contact.name
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 msgid "Offer {0}"
-msgstr ""
+msgstr "Ofrecer {0}"
 
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 msgid "There are no emergency contacts."
-msgstr ""
+msgstr "No hay contactos de emergencia."
 
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 msgid "Phone"
-msgstr ""
+msgstr "Teléfono"
 
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 msgid "Save contact"
-msgstr ""
+msgstr "Guardar contacto"
 
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 msgid "<0/> Add contact"
-msgstr ""
+msgstr "<0/> Añadir contacto"
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Your sign-in, your display, your notifications, your teams, and your linked chat accounts."
-msgstr ""
+msgstr "Tu inicio de sesión, tu pantalla, tus notificaciones, tus equipos y tus cuentas de chat vinculadas."
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "The notifications that show in your bell."
-msgstr ""
+msgstr "Las notificaciones que aparecen en tu campana."
 
 #: src/lib/components/layout/SidebarNotifications.svelte
 msgid "No notifications in the bell"
-msgstr ""
+msgstr "No hay notificaciones en la campana"
 
 #: src/lib/components/layout/SidebarNotifications.svelte
 msgid "Notifications you hid from the bell are on the notifications page."
-msgstr ""
+msgstr "Las notificaciones que has ocultado de la campana están en la página de notificaciones."
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Things to do"
-msgstr ""
+msgstr "Tareas pendientes"
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Alerts from alert rules"
-msgstr ""
+msgstr "Alertas de las reglas de alerta"
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "An alert from an alert rule with an in-app channel that sends to you."
-msgstr ""
+msgstr "Una alerta de una regla de alerta con un canal en la aplicación que te envía notificaciones."
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Alert rule cannot run"
-msgstr ""
+msgstr "La regla de alerta no puede ejecutarse"
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "An alert rule cannot run as set, so it sends no alerts."
-msgstr ""
+msgstr "Una regla de alerta no puede ejecutarse con su configuración actual, por lo que no envía alertas."
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Alert rule has no usable data"
-msgstr ""
+msgstr "La regla de alerta no tiene datos utilizables"
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "An alert rule got no usable data for 24 hours, so it cannot send alerts."
-msgstr ""
+msgstr "Una regla de alerta no ha recibido datos utilizables durante 24 horas, por lo que no puede enviar alertas."
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Alert channel does not send"
-msgstr ""
+msgstr "El canal de alerta no realiza envíos"
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "A channel of an alert rule stopped, or it has no recipient."
-msgstr ""
+msgstr "Un canal de una regla de alerta ha dejado de funcionar o no tiene destinatario."
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Device clock is ahead"
-msgstr ""
+msgstr "El reloj del dispositivo está adelantado"
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "A device sent data with a time after the current time. Alerts do not use this data."
-msgstr ""
+msgstr "Un dispositivo ha enviado datos con una hora posterior a la actual. Las alertas no utilizan estos datos."
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Predicted low"
-msgstr ""
+msgstr "Hipoglucemia prevista"
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Nocturne predicts low glucose."
-msgstr ""
+msgstr "Nocturne predice una glucemia baja."
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Team staff wait for approval"
-msgstr ""
+msgstr "Personal del equipo pendiente de aprobación"
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "The staff of a team wait for you to approve their access to this site."
-msgstr ""
+msgstr "El personal de un equipo está esperando que apruebes su acceso a este sitio."
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "New team staff"
-msgstr ""
+msgstr "Nuevo personal del equipo"
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "New staff of a team can see this site."
-msgstr ""
+msgstr "El nuevo personal de un equipo puede ver este sitio."
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Team has a new name"
-msgstr ""
+msgstr "El equipo tiene un nuevo nombre"
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "A team that can see this site has a new name."
-msgstr ""
+msgstr "Un equipo que puede ver este sitio tiene un nuevo nombre."
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Nocturne update"
-msgstr ""
+msgstr "Actualización de Nocturne"
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "A new release of Nocturne is available."
-msgstr ""
+msgstr "Hay una nueva versión de Nocturne disponible."
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Nocturne is updated"
-msgstr ""
+msgstr "Nocturne se ha actualizado"
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "This server now runs a new release of Nocturne."
-msgstr ""
+msgstr "Este servidor ejecuta ahora una nueva versión de Nocturne."
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Secrets to enter again"
-msgstr ""
+msgstr "Secretos que debes volver a introducir"
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Nocturne cannot read some saved secrets of this site."
-msgstr ""
+msgstr "Nocturne no puede leer algunos secretos guardados de este sitio."
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Platform credentials to enter again"
-msgstr ""
+msgstr "Credenciales de la plataforma que debes volver a introducir"
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Nocturne cannot read some saved credentials of this server."
-msgstr ""
+msgstr "Nocturne no puede leer algunas credenciales guardadas de este servidor."
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Uploads not stored"
-msgstr ""
+msgstr "Datos enviados que no se han almacenado"
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "An uploader sent a record that Nocturne could not store."
-msgstr ""
+msgstr "Un dispositivo de carga ha enviado un registro que Nocturne no ha podido almacenar."
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Profile values look like mmol/L"
-msgstr ""
+msgstr "Los valores del perfil parecen estar en mmol/L"
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Some target or ISF values look like mmol/L values stored as mg/dL."
-msgstr ""
+msgstr "Algunos valores de objetivo o de sensibilidad a la insulina (ISF) parecen estar en mmol/L y haberse almacenado como mg/dL."
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Meal matches"
-msgstr ""
+msgstr "Coincidencias de comidas"
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "A MyFitnessPal food entry possibly matches a carb entry."
-msgstr ""
+msgstr "Una entrada de alimentos de MyFitnessPal posiblemente coincide con una entrada de carbohidratos."
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "MyFitnessPal connector"
-msgstr ""
+msgstr "Conector de MyFitnessPal"
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Compression lows to review"
-msgstr ""
+msgstr "Falsas bajadas por compresión pendientes de revisión"
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Nocturne found possible compression lows during the night."
-msgstr ""
+msgstr "Nocturne ha detectado posibles falsas bajadas por compresión durante la noche."
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Notices from the operator"
-msgstr ""
+msgstr "Avisos del operador"
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Notices from the operator of this server."
-msgstr ""
+msgstr "Avisos del operador de este servidor."
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Notices from apps"
-msgstr ""
+msgstr "Avisos de las aplicaciones"
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Notices from the apps that you connected."
-msgstr ""
+msgstr "Avisos de las aplicaciones que has conectado."
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Tracker without settings"
-msgstr ""
+msgstr "Seguimiento sin configurar"
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "A tracker needs its settings before it can send reminders."
-msgstr ""
+msgstr "Un seguimiento necesita estar configurado para poder enviar recordatorios."
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Tracker reminders"
-msgstr ""
+msgstr "Recordatorios de seguimiento"
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "A tracker is due, for example a site or sensor change."
-msgstr ""
+msgstr "Ha llegado el momento de realizar una tarea de seguimiento, como un cambio de sitio o de sensor."
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Statistics summary"
-msgstr ""
+msgstr "Resumen de estadísticas"
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "A summary of your glucose statistics."
-msgstr ""
+msgstr "Un resumen de tus estadísticas de glucemia."
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Help replies"
-msgstr ""
+msgstr "Respuestas de ayuda"
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "A reply to a help request that you sent."
-msgstr ""
+msgstr "Una respuesta a una solicitud de ayuda que has enviado."
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "A person wants to become a member of this site."
-msgstr ""
+msgstr "Una persona quiere convertirse en miembro de este sitio."
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Access approved"
-msgstr ""
+msgstr "Acceso aprobado"
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "A site approved your request to become a member."
-msgstr ""
+msgstr "Un sitio ha aprobado tu solicitud para convertirte en miembro."
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Access refused"
-msgstr ""
+msgstr "Acceso denegado"
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "A site refused your request to become a member."
-msgstr ""
+msgstr "Un sitio ha rechazado tu solicitud para convertirte en miembro."
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Sharing link replaced"
-msgstr ""
+msgstr "Enlace para compartir sustituido"
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Your public sharing link does not open your data now."
-msgstr ""
+msgstr "Tu enlace público para compartir ya no permite acceder a tus datos."
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "API key to replace"
-msgstr ""
+msgstr "Clave API que debes sustituir"
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "An app uses an API key with full access."
-msgstr ""
+msgstr "Una aplicación utiliza una clave API con acceso completo."
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Device clock deviation corrected"
-msgstr ""
+msgstr "Desviación del reloj del dispositivo corregida"
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Nocturne corrected the times of data from a device with a wrong clock."
-msgstr ""
+msgstr "Nocturne ha corregido las horas de los datos de un dispositivo cuyo reloj era incorrecto."
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Timezone changed"
-msgstr ""
+msgstr "Zona horaria modificada"
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Your connected account sends a different timezone."
-msgstr ""
+msgstr "Tu cuenta conectada envía una zona horaria diferente."
 
 #: src/routes/(authenticated)/settings/notifications/+page.svelte
 msgid "The in-app channel of each alert rule controls if its alerts come to you."
-msgstr ""
+msgstr "El canal en la aplicación de cada regla de alerta controla si recibes sus alertas."
 
 #: src/routes/(authenticated)/settings/notifications/+page.svelte
 msgid "This notice is about the safety of the person monitored."
-msgstr ""
+msgstr "Este aviso se refiere a la seguridad de la persona monitorizada."
 
 #: src/routes/(authenticated)/settings/notifications/+page.svelte
 msgid "Notifications - Settings - Nocturne"
-msgstr ""
+msgstr "Notificaciones - Ajustes - Nocturne"
 
 #: src/routes/(authenticated)/settings/notifications/+page.svelte
 msgid "Select the notifications that show in your bell on this site. The notifications page shows all of them."
-msgstr ""
+msgstr "Selecciona las notificaciones que aparecen en tu campana en este sitio. La página de notificaciones las muestra todas."
 
 #: src/routes/(authenticated)/settings/notifications/+page.svelte
 msgid "You cannot change these settings in the demo."
-msgstr ""
+msgstr "No puedes modificar estos ajustes en la demostración."
 
 #: src/routes/(authenticated)/settings/notifications/+page.svelte
 msgid "Sign in again to change which notifications show in your bell."
-msgstr ""
+msgstr "Vuelve a iniciar sesión para cambiar las notificaciones que aparecen en tu campana."
 
 #: src/routes/(authenticated)/settings/notifications/+page.svelte
 msgid "Could not load your notification settings"
-msgstr ""
+msgstr "No se pudieron cargar tus ajustes de notificaciones"
 
 #. 0: type.setUp.label
 #: src/routes/(authenticated)/settings/notifications/+page.svelte
 msgid "Configure in {0} <0/>"
-msgstr ""
+msgstr "Configurar en {0} <0/>"
 
 #: src/routes/(authenticated)/settings/notifications/+page.svelte
 msgid "Always on"
-msgstr ""
+msgstr "Siempre activado"
 
 #: src/routes/(authenticated)/settings/notifications/+page.svelte
 msgid "Show in the bell"
-msgstr ""
+msgstr "Mostrar en la campana"
 
 #: src/lib/stores/alarm-state.svelte.ts
 msgid "The alarm could not vibrate"
-msgstr ""
+msgstr "La alarma no pudo vibrar"
 
 #: src/lib/stores/alarm-state.svelte.ts
 msgid "The alarm sound could not be played"
-msgstr ""
+msgstr "No se pudo reproducir el sonido de la alarma"
 
 #: src/lib/components/alerts/wizard/SettingsStep.svelte
 msgid "Alert when glucose decreases faster than this"
-msgstr ""
+msgstr "Alertar cuando la glucemia descienda más rápido que este valor"
 
 #: src/lib/components/alerts/wizard/SettingsStep.svelte
 msgid "Alert when glucose increases faster than this"
-msgstr ""
+msgstr "Alertar cuando la glucemia aumente más rápido que este valor"
 
 #: src/lib/components/auth/LateSignInDialog.svelte
 msgid "Your new recovery codes"
-msgstr ""
+msgstr "Tus nuevos códigos de recuperación"
 
 #: src/lib/components/auth/LateSignInDialog.svelte
 msgid "Your sign-in completed after the sign-in form closed."
-msgstr ""
+msgstr "Tu inicio de sesión se completó después de cerrarse el formulario de inicio de sesión."
 
 #: src/lib/components/auth/LateSignInDialog.svelte
 msgid "Finish your account recovery"
-msgstr ""
+msgstr "Completa la recuperación de tu cuenta"
 
 #: src/lib/components/auth/LateSignInDialog.svelte
 msgid "The server accepted your recovery code after the sign-in form closed. You cannot use that code again."
-msgstr ""
+msgstr "El servidor aceptó tu código de recuperación después de cerrarse el formulario de inicio de sesión. No puedes volver a utilizar ese código."
 
 #: src/lib/components/auth/LateSignInDialog.svelte
 msgid "Create a passkey"
-msgstr ""
+msgstr "Crear una clave de acceso"
 
 #. 0: displayName
 #: src/lib/components/connectors/ConnectorSetup.svelte
 msgid "Sign in again to connect {0}."
-msgstr ""
+msgstr "Vuelve a iniciar sesión para conectar {0}."
