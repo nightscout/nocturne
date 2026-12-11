@@ -140,6 +140,7 @@ public class ReportWorkspaceTests
     }
 
     [Fact]
+    [Trait("Category", "Guard")]
     public void The_web_apps_catalogue_fixture_holds_every_source_the_workspace_offers_with_its_fields()
     {
         var fixture = JsonNode.Parse(File.ReadAllText(Path.Combine(

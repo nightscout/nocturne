@@ -3,15 +3,30 @@ import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import type { DailySummaryDay } from "@nocturne/api-client";
 import { yearOverviewMocks } from "#lib/test-stubs/year-overview-remote.js";
-import { glucoseUnits, yearOverviewColors, applyPreferences, collectPreferences, registerPreferencesWriteThrough, parsePrefsCookie, PREFERENCES_WRITE_THROUGH_DELAY_MS } from "#lib/stores/appearance-store.svelte.js";
+import {
+  glucoseUnits,
+  yearOverviewColors,
+  applyPreferences,
+  collectPreferences,
+  registerPreferencesWriteThrough,
+  parsePrefsCookie,
+  PREFERENCES_WRITE_THROUGH_DELAY_MS,
+} from "#lib/stores/appearance-store.svelte.js";
 import { getGlucoseHeatmapFill } from "@nocturne/charts/core";
-import { rampColor, rampPosition, GLUCOSE_LIMITS, GLUCOSE_RAMP } from "#lib/utils/metric-color-focus.js";
+import {
+  rampColor,
+  rampPosition,
+  GLUCOSE_LIMITS,
+  GLUCOSE_RAMP,
+} from "#lib/utils/metric-color-focus.js";
 
-vi.mock("#lib/api/generated/dataOverviews.generated.remote.js", async () =>
-  import("#lib/test-stubs/year-overview-remote.js")
+vi.mock(
+  "#lib/api/generated/dataOverviews.generated.remote.js",
+  async () => import("#lib/test-stubs/year-overview-remote.js")
 );
-vi.mock("#lib/hooks/date-params.svelte.js", async () =>
-  import("#lib/test-stubs/year-overview-runtime.svelte.js")
+vi.mock(
+  "#lib/hooks/date-params.svelte.js",
+  async () => import("#lib/test-stubs/year-overview-runtime.svelte.js")
 );
 vi.mock(
   "#lib/components/reports/year-overview/YearHeatmap.svelte",
@@ -41,8 +56,7 @@ const rangeHigh = (metric = "TDD") =>
 const boundary = (n: number, metric = "Avg glucose") =>
   page.getByRole("spinbutton", { name: `${metric} color boundary ${n}`, exact: true });
 const addBoundary = () => page.getByRole("button", { name: "Color boundary", exact: true });
-const reset = (metric = "TDD") =>
-  page.getByRole("button", { name: `Reset ${metric} color scale` });
+const reset = (metric = "TDD") => page.getByRole("button", { name: `Reset ${metric} color scale` });
 const cell = (day: string) => page.getByTestId(`cell-${day}`);
 const observedYears = new Map<number, () => void>();
 /** The insulin ramp `100 - loShare` percent of the way across the window. */
@@ -105,8 +119,7 @@ describe("year overview page color focus integration", () => {
         }
         disconnect() {
           for (const [year, callback] of this.observed) {
-            if (observedYears.get(year) === callback)
-              observedYears.delete(year);
+            if (observedYears.get(year) === callback) observedYears.delete(year);
           }
           this.observed.clear();
         }
@@ -231,9 +244,7 @@ describe("year overview page color focus integration", () => {
     await expect.element(cell("2026-01-01")).toHaveTextContent(insulinAt("50.00"));
     await vi.waitFor(() => expect(observedYears.has(2025)).toBe(true));
     observedYears.get(2025)!();
-    await vi.waitFor(() =>
-      expect(yearOverviewMocks.days).toHaveBeenCalledWith({ year: 2025 })
-    );
+    await vi.waitFor(() => expect(yearOverviewMocks.days).toHaveBeenCalledWith({ year: 2025 }));
     olderYear.resolve({ days: [day("2025-01-01", 1000)] });
     await expect
       .element(cell("2025-01-01"))
@@ -295,11 +306,22 @@ describe("year overview page color focus integration", () => {
     await selectMetric("TDD");
     await setWindow(10, 70);
     await vi.waitFor(
-      () => expect(save).toHaveBeenCalledWith(expect.objectContaining({ yearOverviewColors: { tddBand: [10, 70], tddColorRange: [0, 500] } })),
-      { timeout: PREFERENCES_WRITE_THROUGH_DELAY_MS + 4000 },
+      () =>
+        expect(save).toHaveBeenCalledWith(
+          expect.objectContaining({
+            yearOverviewColors: { tddBand: [10, 70], tddColorRange: [0, 500] },
+          })
+        ),
+      { timeout: PREFERENCES_WRITE_THROUGH_DELAY_MS + 4000 }
     );
-    const cookie = document.cookie.split("; ").find(row => row.startsWith("nocturne-prefs="))!.slice("nocturne-prefs=".length);
-    expect(parsePrefsCookie(cookie)?.yearOverviewColors).toEqual({ tddBand: [10, 70], tddColorRange: [0, 500] });
+    const cookie = document.cookie
+      .split("; ")
+      .find((row) => row.startsWith("nocturne-prefs="))!
+      .slice("nocturne-prefs=".length);
+    expect(parsePrefsCookie(cookie)?.yearOverviewColors).toEqual({
+      tddBand: [10, 70],
+      tddColorRange: [0, 500],
+    });
   });
 
   it("dims glucose outside its window without moving its colors, which the color range moves", async () => {
@@ -359,14 +381,17 @@ describe("year overview page color focus integration", () => {
       await userEvent.dragAndDrop(
         page.getByRole("slider", { name: "Avg glucose focus maximum" }),
         track,
-        { sourcePosition: { x: 5, y: 3 }, targetPosition: { x: bounds.width * 0.5, y: bounds.height / 2 } }
+        {
+          sourcePosition: { x: 5, y: 3 },
+          targetPosition: { x: bounds.width * 0.5, y: bounds.height / 2 },
+        }
       );
       const value = (maximum("Avg glucose").element() as HTMLInputElement).valueAsNumber;
       expect(value).toBeGreaterThan(190);
       expect(value).toBeLessThan(200);
       expect(
-        (page.getByTestId("glucose-color-focus").element() as HTMLElement)
-          .getBoundingClientRect().right
+        (page.getByTestId("glucose-color-focus").element() as HTMLElement).getBoundingClientRect()
+          .right
       ).toBeLessThanOrEqual(390);
       await page.screenshot({ path: "test-results/bg-color-focus-mobile.png" });
     } finally {
@@ -393,14 +418,18 @@ describe("year overview page color focus integration", () => {
     await page.getByRole("button", { name: "Collapse Avg Glucose color scale" }).click();
     expect(page.getByRole("slider").elements()).toHaveLength(0);
     await expect.element(page.getByTestId("collapsed-scale")).toBeInTheDocument();
-    expect(page.getByTestId("collapsed-scale").element().getAttribute("style")).toContain("linear-gradient");
+    expect(page.getByTestId("collapsed-scale").element().getAttribute("style")).toContain(
+      "linear-gradient"
+    );
 
     await selectMetric("TDD");
     await expect.element(cell("2026-01-04")).toHaveTextContent(/^var\(--insulin\)$/);
 
     await screen.unmount();
     render(YearOverviewPage);
-    await expect.element(page.getByRole("button", { name: "Expand Avg Glucose color scale" })).toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Expand Avg Glucose color scale" }))
+      .toBeInTheDocument();
     await page.getByRole("button", { name: "Expand Avg Glucose color scale" }).click();
     expect(page.getByRole("slider").elements()).toHaveLength(4);
   });
@@ -417,5 +446,4 @@ describe("year overview page color focus integration", () => {
     await reset().click();
     expect(stored()).toEqual({});
   });
-
 });

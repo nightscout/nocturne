@@ -66,7 +66,9 @@
 
   const bandKey = $derived.by(() => {
     if (glucoseBands.length < 4) return [];
-    const [veryLow, low, high, veryHigh] = glucoseBands.map((mgdl) => formatGlucoseValue(mgdl, units));
+    const [veryLow, low, high, veryHigh] = glucoseBands.map((mgdl) =>
+      formatGlucoseValue(mgdl, units)
+    );
     return [
       { texture: "very-low-hatch" as const, label: `Very low < ${veryLow} ${unitLabel}` },
       { texture: "low-hatch" as const, label: `Low < ${low}` },
@@ -165,7 +167,8 @@
       <div class="flex justify-between tabular-nums">
         <span>{formatted(scale.axis[0])} {unitLabel}</span>
         <span>
-          Focus {formatted(scale.window[0])}–{formatted(scale.window[1])} {unitLabel}
+          Focus {formatted(scale.window[0])}–{formatted(scale.window[1])}
+          {unitLabel}
         </span>
         <span>{formatted(scale.axis[1])} {unitLabel}</span>
       </div>

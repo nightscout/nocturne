@@ -43,12 +43,12 @@
   const peopleToAdd = $derived(
     sites
       .filter((s) => !s.hasEnded && !people.some((p) => p.tenantId === s.tenantId))
-      .map((s) => ({ id: s.tenantId ?? "", name: s.displayName ?? "" })),
+      .map((s) => ({ id: s.tenantId ?? "", name: s.displayName ?? "" }))
   );
   const staffToAdd = $derived(
     staff
       .filter((s) => !s.hasEnded && !members.some((m) => m.subjectId === s.subjectId))
-      .map((s) => ({ id: s.subjectId ?? "", name: s.displayName ?? "" })),
+      .map((s) => ({ id: s.subjectId ?? "", name: s.displayName ?? "" }))
   );
 
   let renaming = $state(false);
@@ -60,7 +60,11 @@
   let nameInput = $state<HTMLInputElement | null>(null);
   let heading = $state<HTMLElement | null>(null);
 
-  async function run(key: string, failure: string, command: () => Promise<unknown>): Promise<boolean> {
+  async function run(
+    key: string,
+    failure: string,
+    command: () => Promise<unknown>
+  ): Promise<boolean> {
     if (busy !== null) return false;
     busy = key;
     error = null;
@@ -94,15 +98,24 @@
       await endRename();
       return;
     }
-    if (await run("rename", "Could not rename the group. Try again.", () => renameGroup({ teamId, groupId, request: { name } }))) {
+    if (
+      await run("rename", "Could not rename the group. Try again.", () =>
+        renameGroup({ teamId, groupId, request: { name } })
+      )
+    ) {
       await endRename();
     }
   }
 
-  /** Removes a row, then moves focus to the next row's remove button, or else to the column's heading. */
+  /**
+   * Removes a row, then moves focus to the next row's remove button, or else to the column's
+   * heading.
+   */
   async function removeRow(button: HTMLElement, remove: () => Promise<boolean>) {
     const item = button.closest("li");
-    const next = (item?.nextElementSibling ?? item?.previousElementSibling)?.querySelector<HTMLElement>("button");
+    const next = (
+      item?.nextElementSibling ?? item?.previousElementSibling
+    )?.querySelector<HTMLElement>("button");
     const columnHeading = button.closest("section")?.querySelector<HTMLElement>("h3");
     if (await remove()) {
       await tick();
@@ -111,14 +124,23 @@
   }
 
   async function removeGroup() {
-    if (await run("delete", "Could not remove the group. Try again.", () => deleteGroup({ teamId, groupId }))) {
+    if (
+      await run("delete", "Could not remove the group. Try again.", () =>
+        deleteGroup({ teamId, groupId })
+      )
+    ) {
       await goto(resolve("/(authenticated)/people/teams/[teamId]/groups", { teamId }));
     }
   }
 </script>
 
 <div class="space-y-6">
-  <Button variant="ghost" size="sm" href={resolve("/(authenticated)/people/teams/[teamId]/groups", { teamId })} class="-ml-2">
+  <Button
+    variant="ghost"
+    size="sm"
+    href={resolve("/(authenticated)/people/teams/[teamId]/groups", { teamId })}
+    class="-ml-2"
+  >
     <ChevronLeft aria-hidden="true" />
     All groups
   </Button>
@@ -150,23 +172,47 @@
           {/if}
           Save
         </Button>
-        <Button type="button" variant="ghost" size="touch-sm" disabled={busy !== null} onclick={endRename}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="touch-sm"
+          disabled={busy !== null}
+          onclick={endRename}
+        >
           Cancel
         </Button>
       </form>
     {:else}
-      <h2 bind:this={heading} tabindex="-1" class="min-w-0 truncate text-lg font-semibold outline-none">{group.name}</h2>
+      <h2
+        bind:this={heading}
+        tabindex="-1"
+        class="min-w-0 truncate text-lg font-semibold outline-none"
+      >
+        {group.name}
+      </h2>
       <div class="flex gap-1">
-        <Button variant="ghost" size="touch-sm" disabled={busy !== null} onclick={startRename}>Rename</Button>
-        <ConfirmDialog title="Remove group" confirmLabel="Remove group" destructive busy={busy === "delete"} onConfirm={removeGroup}>
+        <Button variant="ghost" size="touch-sm" disabled={busy !== null} onclick={startRename}
+          >Rename</Button
+        >
+        <ConfirmDialog
+          title="Remove group"
+          confirmLabel="Remove group"
+          destructive
+          busy={busy === "delete"}
+          onConfirm={removeGroup}
+        >
           {#snippet trigger(props)}
-            <Button {...props} variant="ghost-destructive" size="touch-sm" disabled={busy !== null}>Remove group</Button>
+            <Button {...props} variant="ghost-destructive" size="touch-sm" disabled={busy !== null}
+              >Remove group</Button
+            >
           {/snippet}
           {#snippet description()}
             {#if narrowsToGroups}
-              Remove the group {group.name}? Its staff stop seeing its people through the team, unless they are in another group together.
+              Remove the group {group.name}? Its staff stop seeing its people through the team,
+              unless they are in another group together.
             {:else}
-              Remove the group {group.name}? No access changes now, because staff see every person the team follows.
+              Remove the group {group.name}? No access changes now, because staff see every person
+              the team follows.
             {/if}
           {/snippet}
         </ConfirmDialog>
@@ -175,7 +221,9 @@
   </div>
 
   {#if group.hasNobodyCurrent && (people.length > 0 || members.length > 0)}
-    <p class="text-sm text-muted-foreground">No person or staff member in this group has current access. You can remove the group.</p>
+    <p class="text-sm text-muted-foreground">
+      No person or staff member in this group has current access. You can remove the group.
+    </p>
   {/if}
   {#if error}
     <p class="text-sm text-destructive" role="alert">{error}</p>
@@ -191,11 +239,15 @@
       noneToAdd: sites.some((s) => !s.hasEnded)
         ? "Every person that the team follows is in this group."
         : "The team has no current access to a person. A site must give the team access first.",
-      rows: people.map((p) => ({ id: p.tenantId ?? "", name: p.displayName ?? "", ended: !!p.hasEnded })),
+      rows: people.map((p) => ({
+        id: p.tenantId ?? "",
+        name: p.displayName ?? "",
+        ended: !!p.hasEnded,
+      })),
       onAdd: () => (addingPeople = true),
       onRemove: (row) =>
         run(`person:${row.id}`, "Could not remove the person from the group. Try again.", () =>
-          removeGroupPerson({ teamId, groupId, tenantId: row.id }),
+          removeGroupPerson({ teamId, groupId, tenantId: row.id })
         ),
       removeKey: "person",
     })}
@@ -208,11 +260,15 @@
       noneToAdd: staff.some((s) => !s.hasEnded)
         ? "Every current staff member is in this group."
         : "The team has no current staff.",
-      rows: members.map((m) => ({ id: m.subjectId ?? "", name: m.displayName ?? "", ended: !!m.hasEnded })),
+      rows: members.map((m) => ({
+        id: m.subjectId ?? "",
+        name: m.displayName ?? "",
+        ended: !!m.hasEnded,
+      })),
       onAdd: () => (addingStaff = true),
       onRemove: (row) =>
         run(`staff:${row.id}`, "Could not remove the staff member from the group. Try again.", () =>
-          removeGroupStaff({ teamId, groupId, subjectId: row.id }),
+          removeGroupStaff({ teamId, groupId, subjectId: row.id })
         ),
       removeKey: "staff",
     })}
@@ -286,9 +342,11 @@
   title={`Add people to ${group.name}`}
   candidates={peopleToAdd}
   searchLabel="Search people"
-  submitLabel={(count) => (count === 0 ? "Add people" : plural(count, ["Add # person", "Add # people"]))}
+  submitLabel={(count) =>
+    count === 0 ? "Add people" : plural(count, ["Add # person", "Add # people"])}
   failure="Could not add the people. No one was added. Try again."
-  add={(tenantIds) => addGroupMembers({ teamId, groupId, request: { tenantIds, staffSubjectIds: [] } })}
+  add={(tenantIds) =>
+    addGroupMembers({ teamId, groupId, request: { tenantIds, staffSubjectIds: [] } })}
 />
 
 <AddToGroupDialog
@@ -296,7 +354,9 @@
   title={`Add staff to ${group.name}`}
   candidates={staffToAdd}
   searchLabel="Search staff"
-  submitLabel={(count) => (count === 0 ? "Add staff" : plural(count, ["Add # staff member", "Add # staff members"]))}
+  submitLabel={(count) =>
+    count === 0 ? "Add staff" : plural(count, ["Add # staff member", "Add # staff members"])}
   failure="Could not add the staff. No one was added. Try again."
-  add={(staffSubjectIds) => addGroupMembers({ teamId, groupId, request: { tenantIds: [], staffSubjectIds } })}
+  add={(staffSubjectIds) =>
+    addGroupMembers({ teamId, groupId, request: { tenantIds: [], staffSubjectIds } })}
 />

@@ -275,12 +275,15 @@ public class V4WriteScopeGatingTests
             // DismissNotification sets the archive flags. Each is confined to a row whose UserId is
             // the caller's subject (InAppNotificationService checks it, and the mark-all repository
             // query is keyed by user), and none changes alert state — archiving an alert.firing
-            // notification neither acknowledges nor silences the excursion behind it. Same category
-            // as CoachMarkController and UserPreferencesController above; the rest of
-            // NotificationsController is gated on alerts.readwrite.
+            // notification neither acknowledges nor silences the excursion behind it. SetBellSetting
+            // writes which types the caller's own bell shows, keyed by their subject, needs the
+            // member's own sign-in ([RequireInteractiveSession]), and changes no notification or
+            // alert. Same category as CoachMarkController and UserPreferencesController above; the
+            // rest of NotificationsController is gated on alerts.readwrite.
             ["NotificationsController.MarkAsRead"] = NotDataCategory.PresentationState,
             ["NotificationsController.MarkAllAsRead"] = NotDataCategory.PresentationState,
             ["NotificationsController.DismissNotification"] = NotDataCategory.PresentationState,
+            ["NotificationsController.SetBellSetting"] = NotDataCategory.PresentationState,
 
             // Both open a pull request on the upstream repository through the GitHub API and
             // persist no tenant row, the same shape as SupportController above. The relay route is

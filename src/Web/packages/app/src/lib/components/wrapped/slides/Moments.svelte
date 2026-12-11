@@ -47,24 +47,59 @@
 {#if slide.kind === WrappedSlideKind.BestDay && slide.bestDay}
   {@const best = slide.bestDay}
   <SlideBody>
-    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">Your best day was <em>{weekdayDateText(parseIsoDate(best.date))}</em>.</p>
-    <div class="plot day" use:plot={{ slide: entry, build: trace(best.trace ?? [], LO, HI, { size: 2 }) }}>
-      <div class="band wrapped-rise top-(--top) bottom-(--bottom)" style:--d="1500ms" style:--top="{top(view.range.high)}%" style:--bottom="{100 - top(view.range.low)}%"></div>
-      <div class="mark wrapped-rise left-(--left) top-(--top)" style:--d="1900ms" style:--left="{((best.high?.minute ?? 0) / 1440) * 100}%" style:--top="{top(best.high?.mgdl ?? 0)}%">
-        <span class="call above">Highest {glucoseText(best.high?.mgdl ?? 0, view.unit)} {view.unitLabel}, {clockText(best.high?.minute ?? 0, view.hour12)}</span>
+    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
+      Your best day was <em>{weekdayDateText(parseIsoDate(best.date))}</em>.
+    </p>
+    <div
+      class="plot day"
+      use:plot={{ slide: entry, build: trace(best.trace ?? [], LO, HI, { size: 2 }) }}
+    >
+      <div
+        class="band wrapped-rise top-(--top) bottom-(--bottom)"
+        style:--d="1500ms"
+        style:--top="{top(view.range.high)}%"
+        style:--bottom="{100 - top(view.range.low)}%"
+      ></div>
+      <div
+        class="mark wrapped-rise left-(--left) top-(--top)"
+        style:--d="1900ms"
+        style:--left="{((best.high?.minute ?? 0) / 1440) * 100}%"
+        style:--top="{top(best.high?.mgdl ?? 0)}%"
+      >
+        <span class="call above"
+          >Highest {glucoseText(best.high?.mgdl ?? 0, view.unit)}
+          {view.unitLabel}, {clockText(best.high?.minute ?? 0, view.hour12)}</span
+        >
       </div>
-      <div class="mark wrapped-rise left-(--left) top-(--top)" style:--d="2100ms" style:--left="{((best.low?.minute ?? 0) / 1440) * 100}%" style:--top="{top(best.low?.mgdl ?? 0)}%">
-        <span class="call below">Lowest {glucoseText(best.low?.mgdl ?? 0, view.unit)} {view.unitLabel}, {clockText(best.low?.minute ?? 0, view.hour12)}</span>
+      <div
+        class="mark wrapped-rise left-(--left) top-(--top)"
+        style:--d="2100ms"
+        style:--left="{((best.low?.minute ?? 0) / 1440) * 100}%"
+        style:--top="{top(best.low?.mgdl ?? 0)}%"
+      >
+        <span class="call below"
+          >Lowest {glucoseText(best.low?.mgdl ?? 0, view.unit)}
+          {view.unitLabel}, {clockText(best.low?.minute ?? 0, view.hour12)}</span
+        >
       </div>
-      <div data-card-labels class="hours text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
+      <div
+        data-card-labels
+        class="hours text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise"
+        style:--d="1500ms"
+      >
         {#each [0, 6, 12, 18, 24] as hour (hour)}<span>{hourText(hour, view.hour12)}</span>{/each}
       </div>
     </div>
     <div class="stamp wrapped-rise" style:--d="2300ms">
-      <span class="text-wrapped-fig font-bold tabular-nums stamp-fig">{numberText(best.tirPercent ?? 0)}%</span>
+      <span class="text-wrapped-fig font-bold tabular-nums stamp-fig"
+        >{numberText(best.tirPercent ?? 0)}%</span
+      >
       <span class="stamp-words">
-        in range, {glucoseText(view.range.low, view.unit)} to {glucoseText(view.range.high, view.unit)} {view.unitLabel}, from
-        midnight to midnight
+        in range, {glucoseText(view.range.low, view.unit)} to {glucoseText(
+          view.range.high,
+          view.unit
+        )}
+        {view.unitLabel}, from midnight to midnight
       </span>
     </div>
   </SlideBody>
@@ -77,20 +112,42 @@
   {@const end = parseLocalDateTime(run.end)}
   <SlideBody>
     <div class="run-fig wrapped-rise">
-      <span class="text-wrapped-fig font-bold tabular-nums" use:countUp={{ to: run.hours ?? 0, ms: 2200, delay: 300 }}>{numberText(run.hours ?? 0)}</span>
+      <span
+        class="text-wrapped-fig font-bold tabular-nums"
+        use:countUp={{ to: run.hours ?? 0, ms: 2200, delay: 300 }}
+        >{numberText(run.hours ?? 0)}</span
+      >
       <span class="text-wrapped-unit font-semibold">hours</span>
     </div>
-    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise" style:--d="200ms">in range with no break. Your longest run.</p>
+    <p
+      class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise"
+      style:--d="200ms"
+    >
+      in range with no break. Your longest run.
+    </p>
     <div
       class="plot run"
       use:plot={{
         slide: entry,
-        build: trace(values, LO, HI, { dim: (k) => k < (run.runFrom ?? 0) || k > (run.runTo ?? last), size: 1.5 }),
+        build: trace(values, LO, HI, {
+          dim: (k) => k < (run.runFrom ?? 0) || k > (run.runTo ?? last),
+          size: 1.5,
+        }),
       }}
     >
-      <div class="band wrapped-rise top-(--top) bottom-(--bottom)" style:--d="1500ms" style:--top="{top(view.range.high)}%" style:--bottom="{100 - top(view.range.low)}%"></div>
+      <div
+        class="band wrapped-rise top-(--top) bottom-(--bottom)"
+        style:--d="1500ms"
+        style:--top="{top(view.range.high)}%"
+        style:--bottom="{100 - top(view.range.low)}%"
+      ></div>
       {#each Array.from({ length: spanDays }, (_, i) => i) as i (i)}
-        <span data-card-labels class="day-label text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise left-(--left)" style:--d="1500ms" style:--left="{(i / spanDays) * 100}%">
+        <span
+          data-card-labels
+          class="day-label text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise left-(--left)"
+          style:--d="1500ms"
+          style:--left="{(i / spanDays) * 100}%"
+        >
           {shortDayText(dateOfDay(view, (run.firstDay ?? 0) + i))}
         </span>
       {/each}
@@ -101,42 +158,85 @@
         style:--right="{100 - ((run.runTo ?? last) / last) * 100}%"
       ></div>
     </div>
-    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="2200ms">
-      From {weekdayText(((start.getDay() + 6) % 7) + 1)} {clockText(minuteOfDay(start), view.hour12)} to
-      {weekdayText(((end.getDay() + 6) % 7) + 1)} {clockText(minuteOfDay(end), view.hour12)}, glucose stayed between
-      {glucoseText(view.range.low, view.unit)} and {glucoseText(view.range.high, view.unit)} {view.unitLabel} all the time.
+    <p
+      data-card-note
+      class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
+      style:--d="2200ms"
+    >
+      From {weekdayText(((start.getDay() + 6) % 7) + 1)}
+      {clockText(minuteOfDay(start), view.hour12)} to
+      {weekdayText(((end.getDay() + 6) % 7) + 1)}
+      {clockText(minuteOfDay(end), view.hour12)}, glucose stayed between
+      {glucoseText(view.range.low, view.unit)} and {glucoseText(view.range.high, view.unit)}
+      {view.unitLabel} all the time.
     </p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.FullDays && slide.fullDays}
   {@const count = slide.fullDays.count ?? 0}
   <SlideBody>
-    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise"><em>{plural(count, ["# day", "# days"])}</em> stayed in range from start to end.</p>
-    <div class="plot calendar" use:plot={{ slide: entry, build: skyline ? toSky : calendar(view.days) }}>
+    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
+      <em>{plural(count, ["# day", "# days"])}</em> stayed in range from start to end.
+    </p>
+    <div
+      class="plot calendar"
+      use:plot={{ slide: entry, build: skyline ? toSky : calendar(view.days) }}
+    >
       <IsoCalendar days={view.days} onphase={(phase) => (skyline = phase >= 2)} />
     </div>
-    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="3600ms">
-      Each column is one day of your year, a week to a row, as tall as its time in range. The bright ones never left
-      {glucoseText(view.range.low, view.unit)} to {glucoseText(view.range.high, view.unit)} {view.unitLabel}.
+    <p
+      data-card-note
+      class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
+      style:--d="3600ms"
+    >
+      Each column is one day of your year, a week to a row, as tall as its time in range. The bright
+      ones never left
+      {glucoseText(view.range.low, view.unit)} to {glucoseText(view.range.high, view.unit)}
+      {view.unitLabel}.
     </p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.BestMonth && slide.bestMonth}
   {@const month = slide.bestMonth}
   <SlideBody>
-    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise"><em>{monthText(month.month ?? 1)}</em> was your best month.</p>
-    <div class="plot swarm" use:plot={{ slide: entry, build: monthSwarm(view.days, month.month ?? 1) }}>
+    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
+      <em>{monthText(month.month ?? 1)}</em> was your best month.
+    </p>
+    <div
+      class="plot swarm"
+      use:plot={{ slide: entry, build: monthSwarm(view.days, month.month ?? 1) }}
+    >
       {#each [50, 75, 100] as p (p)}
-        <div data-card-labels class="grid text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise top-(--top)" style:--d="1500ms" style:--top="{(1 - level(p, SWARM.lo, SWARM.hi)) * 100}%"><span>{p}%</span></div>
+        <div
+          data-card-labels
+          class="grid text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise top-(--top)"
+          style:--d="1500ms"
+          style:--top="{(1 - level(p, SWARM.lo, SWARM.hi)) * 100}%"
+        >
+          <span>{p}%</span>
+        </div>
       {/each}
-      <div data-card-labels class="letters letters-12 text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
+      <div
+        data-card-labels
+        class="letters letters-12 text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise"
+        style:--d="1500ms"
+      >
         {#each Array.from({ length: 12 }, (_, i) => i + 1) as m (m)}
-          <span class:best={m === month.month} data-card-labels={m === month.month ? "accent" : undefined}>{monthText(m, "narrow")}</span>
+          <span
+            class:best={m === month.month}
+            data-card-labels={m === month.month ? "accent" : undefined}
+            >{monthText(m, "narrow")}</span
+          >
         {/each}
       </div>
     </div>
     <div class="month-fig wrapped-rise" style:--d="1800ms">
-      <span class="text-wrapped-fig font-bold tabular-nums">{numberText(month.tirPercent ?? 0)}%</span>
+      <span class="text-wrapped-fig font-bold tabular-nums"
+        >{numberText(month.tirPercent ?? 0)}%</span
+      >
       <span class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82">
-        of the time in range, {glucoseText(view.range.low, view.unit)} to {glucoseText(view.range.high, view.unit)}
+        of the time in range, {glucoseText(view.range.low, view.unit)} to {glucoseText(
+          view.range.high,
+          view.unit
+        )}
         {view.unitLabel}. Each dot is one day.
       </span>
     </div>

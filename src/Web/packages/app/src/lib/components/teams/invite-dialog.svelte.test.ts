@@ -17,6 +17,7 @@ vi.mock("#lib/api/generated/teams.generated.remote.js", () => ({
 }));
 
 import InviteDialog from "./InviteDialog.svelte";
+import { words } from "#lib/test-utils/words.js";
 
 const teamId = "11111111-1111-1111-1111-111111111111";
 const roles: TeamSuggestableRole[] = [
@@ -38,8 +39,12 @@ const makeLink = () => page.getByRole("button", { name: "Make link" });
 
 describe("InviteDialog", () => {
   beforeEach(() => {
-    mocks.createStaffInvite.mockReset().mockResolvedValue({ inviteUrl: "https://x.test/join-staff?t=s" });
-    mocks.createManagerInvite.mockReset().mockResolvedValue({ inviteUrl: "https://x.test/join?t=m" });
+    mocks.createStaffInvite
+      .mockReset()
+      .mockResolvedValue({ inviteUrl: "https://x.test/join-staff?t=s" });
+    mocks.createManagerInvite
+      .mockReset()
+      .mockResolvedValue({ inviteUrl: "https://x.test/join?t=m" });
     mocks.createAccessLink.mockReset().mockResolvedValue({ linkUrl: "https://x.test/access?t=a" });
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
@@ -89,10 +94,12 @@ describe("InviteDialog", () => {
           expiresInDays: 30,
           maxUses: 10,
         },
-      }),
+      })
     );
     await expect.element(page.getByRole("heading", { name: "Your link is ready" })).toBeVisible();
-    await expect.element(page.getByLabelText("The link", { exact: true })).toHaveValue("https://x.test/join-staff?t=s");
+    await expect
+      .element(page.getByLabelText("The link", { exact: true }))
+      .toHaveValue("https://x.test/join-staff?t=s");
     await expect.element(page.getByRole("button", { name: "Copy the link" })).toHaveFocus();
   });
 
@@ -100,7 +107,11 @@ describe("InviteDialog", () => {
     render(InviteDialog, props({ direct: true, narrowsToGroups: true }));
 
     await expect
-      .element(page.getByText(/A new staff member sees no one through the team until you add them to a group/))
+      .element(
+        page.getByText(
+          words("A new staff member sees no one through the team until you add them to a group")
+        )
+      )
       .toBeVisible();
   });
 
@@ -113,7 +124,7 @@ describe("InviteDialog", () => {
       expect(mocks.createManagerInvite).toHaveBeenCalledWith({
         teamId,
         request: { label: undefined, expiresInDays: 7, maxUses: 1 },
-      }),
+      })
     );
   });
 
@@ -138,9 +149,11 @@ describe("InviteDialog", () => {
           accessEndsAt: undefined,
           expiresInDays: 7,
         },
-      }),
+      })
     );
-    await expect.element(page.getByLabelText("The link", { exact: true })).toHaveValue("https://x.test/access?t=a");
+    await expect
+      .element(page.getByLabelText("The link", { exact: true }))
+      .toHaveValue("https://x.test/access?t=a");
   });
 
   it("shows the refusal and stays on the fields when making fails", async () => {
@@ -149,7 +162,9 @@ describe("InviteDialog", () => {
 
     await makeLink().click();
 
-    await expect.element(page.getByRole("alert")).toHaveTextContent("Could not make the link. Try again.");
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent("Could not make the link. Try again.");
     await expect.element(page.getByRole("heading", { name: "Make a manager link" })).toBeVisible();
   });
 

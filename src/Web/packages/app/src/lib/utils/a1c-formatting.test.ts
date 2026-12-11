@@ -7,10 +7,8 @@ vi.mock("mode-watcher", () => ({
   userPrefersMode: { current: "system" },
 }));
 
-const { applyPreferences } =
-  await import("#lib/stores/appearance-store.svelte.js");
-const { a1cLabel, formatA1c, formatA1cNumber, formatGmi } =
-  await import("./a1c-formatting");
+const { applyPreferences } = await import("#lib/stores/appearance-store.svelte.js");
+const { a1cLabel, formatA1c, formatA1cNumber, formatGmi } = await import("./a1c-formatting");
 
 describe("A1c presentation", () => {
   beforeEach(() =>

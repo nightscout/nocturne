@@ -17,12 +17,7 @@
   import { goalsPending } from "./person-goals.svelte.js";
   import PersonReading from "./PersonReading.svelte";
   import PersonStatusLine from "./PersonStatusLine.svelte";
-  import {
-    PERSON_PANEL_HEADING_ID,
-    PERSON_POLL_MS,
-    personHref,
-    personName,
-  } from "./person.js";
+  import { PERSON_PANEL_HEADING_ID, PERSON_POLL_MS, personHref, personName } from "./person.js";
   import type { ReviewDays, ReviewState } from "./review-lens.js";
 
   interface Props {
@@ -90,22 +85,22 @@
       </Button>
     </div>
     {#if siteHref}
-      <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- an absolute cross-subdomain URL, not an app route -->
-      <a href={siteHref}
+      <!-- eslint-disable svelte/no-navigation-without-resolve -- an absolute cross-subdomain URL, not an app route -->
+      <a
+        href={siteHref}
         class="inline-flex items-center gap-1 rounded-sm text-sm text-primary outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
       >
         Open {name}'s site
         <ExternalLink class="size-3.5" aria-hidden="true" />
       </a>
+      <!-- eslint-enable svelte/no-navigation-without-resolve -->
     {/if}
   </header>
 
   {#if failed}
     <div class="space-y-2 p-4">
       <p class="text-sm text-muted-foreground">This person's data did not load.</p>
-      <Button variant="outline" size="sm" onclick={() => query?.refresh()}>
-        Try again
-      </Button>
+      <Button variant="outline" size="sm" onclick={() => query?.refresh()}>Try again</Button>
     </div>
   {:else if !detail}
     <p class="p-4 text-sm text-muted-foreground">Loading…</p>

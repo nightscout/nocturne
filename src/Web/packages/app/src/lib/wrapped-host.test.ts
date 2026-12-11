@@ -50,7 +50,16 @@ describe("wrappedLinkPath", () => {
   });
 
   it("leaves every other path alone", () => {
-    for (const path of ["/", "/settings", "/wrapped", "/_app/immutable/x.js", `/${TOKEN}/other.png`, `/${TOKEN}/card.png/x`, "/robots.txt", `/wrapped-link/${TOKEN}`]) {
+    for (const path of [
+      "/",
+      "/settings",
+      "/wrapped",
+      "/_app/immutable/x.js",
+      `/${TOKEN}/other.png`,
+      `/${TOKEN}/card.png/x`,
+      "/robots.txt",
+      `/wrapped-link/${TOKEN}`,
+    ]) {
       expect(wrappedLinkPath(path), path).toBeUndefined();
     }
   });

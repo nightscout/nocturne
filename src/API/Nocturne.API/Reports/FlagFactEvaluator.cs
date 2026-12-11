@@ -95,11 +95,14 @@ internal sealed record FlagJudgement(
 /// The reads the People overview already made for a person, which the current status facts and the pump's device
 /// status facts are judged on.
 /// </summary>
+/// <param name="Latest">The newest glucose reading; null where there is none.</param>
 /// <param name="ActiveTrackers">The running trackers; null where the caller may not read them.</param>
 /// <param name="Pump">The newest pump snapshot; null where there is none or the caller may not read it.</param>
 /// <param name="OnBoard">Insulin and carbs on board now; null where the caller may not read treatments.</param>
+/// <param name="GlucoseRate">The rate of change of <paramref name="Latest"/> in mg/dL per minute (<see cref="Nocturne.API.Services.Alerts.ReadingTrend"/>); null when it has none.</param>
 internal sealed record FlagLiveReads(
-    SensorGlucose? Latest, IReadOnlyList<TrackerInstance>? ActiveTrackers, PumpSnapshot? Pump, OnBoardFigures? OnBoard);
+    SensorGlucose? Latest, IReadOnlyList<TrackerInstance>? ActiveTrackers, PumpSnapshot? Pump, OnBoardFigures? OnBoard,
+    decimal? GlucoseRate);
 
 /// <summary>What one overview read's judging found for a person.</summary>
 internal enum FlagPersonState

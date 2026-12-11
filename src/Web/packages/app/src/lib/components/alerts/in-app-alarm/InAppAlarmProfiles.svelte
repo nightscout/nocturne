@@ -20,8 +20,7 @@
     onSave: (profile: AlarmProfileConfiguration) => Promise<unknown>;
   }
 
-  let { profiles, defaults, canWrite, saving, loadError, onSave }: Props =
-    $props();
+  let { profiles, defaults, canWrite, saving, loadError, onSave }: Props = $props();
 
   const rows = $derived([
     ...profiles.map((profile) => ({ profile, isDefault: false })),
@@ -33,8 +32,7 @@
   <CardHeader>
     <CardTitle>Profiles</CardTitle>
     <CardDescription>
-      A profile that Nocturne supplies is saved as your own profile when you
-      change it.
+      A profile that Nocturne supplies is saved as your own profile when you change it.
     </CardDescription>
   </CardHeader>
   <CardContent class="space-y-6">
@@ -52,16 +50,13 @@
           {/if}
         </div>
         <div class="flex items-center justify-between gap-3">
-          <Label for="override-{profile.id}">
-            Sound and vibration during Do not disturb
-          </Label>
+          <Label for="override-{profile.id}">Sound and vibration during Do not disturb</Label>
           <Switch
             id="override-{profile.id}"
             aria-label="Sound and vibration during Do not disturb, {profile.name}"
             checked={profile.overrideQuietHours ?? false}
             disabled={!canWrite || saving}
-            onCheckedChange={(on: boolean) =>
-              onSave({ ...profile, overrideQuietHours: on })}
+            onCheckedChange={(on: boolean) => onSave({ ...profile, overrideQuietHours: on })}
           />
         </div>
         <div class="flex items-center justify-between gap-3">

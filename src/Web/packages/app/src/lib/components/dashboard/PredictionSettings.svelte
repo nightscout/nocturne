@@ -10,12 +10,13 @@
   import AlertCircle from "@lucide/svelte/icons/circle-alert";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import { Button } from "#lib/components/ui/button/index.js";
-  import {
-    predictionMinutes,
-    predictionEnabled,
-  } from "#lib/stores/appearance-store.svelte.js";
+  import { predictionMinutes, predictionEnabled } from "#lib/stores/appearance-store.svelte.js";
 
+  import { PredictionDisplayMode as PredictionDisplayModeName } from "@nocturne/api-client";
   import type { PredictionDisplayMode } from "#lib/stores/appearance-store.svelte.js";
+  import { getChartOptions } from "#lib/api/generated/metadatas.generated.remote.js";
+  import { predictionModeToggle } from "#lib/utils/chart-option-labels.svelte.js";
+  import { hoursText } from "#lib/utils/count-phrases.svelte.js";
 
   interface Props {
     /** Whether to show prediction controls (from parent) */
@@ -26,18 +27,25 @@
     onPredictionModeChange?: (mode: PredictionDisplayMode) => void;
   }
 
-  let {
-    showPredictions = true,
-    predictionMode = "cone",
-    onPredictionModeChange,
-  }: Props = $props();
+  let { showPredictions = true, predictionMode = "cone", onPredictionModeChange }: Props = $props();
 
-  /** The modes the toggle group below offers. */
-  const TOGGLE_MODES = ["cone", "lines", "iob", "zt", "uam"] as const satisfies readonly PredictionDisplayMode[];
+  const options = getChartOptions();
+
+  /** The modes the toggle group below offers, in the order the server lists them. */
+  const toggles = $derived(
+    Object.values(PredictionDisplayModeName).flatMap((mode) => {
+      const toggle = predictionModeToggle(mode);
+      return toggle ? [{ mode, ...toggle }] : [];
+    })
+  );
+
+  function minutesLabel(minutes: number): string {
+    return minutes < 60 ? `${minutes} min` : hoursText(minutes / 60);
+  }
 
   // Handle mode changes via callback
   function handleModeChange(value: string | undefined) {
-    const mode = TOGGLE_MODES.find((m) => m === value);
+    const mode = toggles.find((toggle) => toggle.mode === value)?.mode;
     if (mode && onPredictionModeChange) {
       onPredictionModeChange(mode);
     }
@@ -66,11 +74,7 @@
     <div class="flex items-center gap-2 text-xs">
       <AlertCircle class="h-4 w-4 text-destructive" />
       <span class="text-destructive">Predictions unavailable</span>
-      <Button
-        variant="ghost"
-        size="xs"
-        onclick={reset}
-      >
+      <Button variant="ghost" size="xs" onclick={reset}>
         <RefreshCw class="h-3 w-3 mr-1" />
         Retry
       </Button>
@@ -89,36 +93,11 @@
         variant="segmented"
         size="xs"
       >
-        <ToggleGroup.Item
-          value="cone"
-          title="Cone of probabilities"
-        >
-          Cone
-        </ToggleGroup.Item>
-        <ToggleGroup.Item
-          value="lines"
-          title="All prediction lines"
-        >
-          Lines
-        </ToggleGroup.Item>
-        <ToggleGroup.Item
-          value="iob"
-          title="IOB only"
-        >
-          IOB
-        </ToggleGroup.Item>
-        <ToggleGroup.Item
-          value="zt"
-          title="Zero temp"
-        >
-          ZT
-        </ToggleGroup.Item>
-        <ToggleGroup.Item
-          value="uam"
-          title="UAM"
-        >
-          UAM
-        </ToggleGroup.Item>
+        {#each toggles as toggle (toggle.mode)}
+          <ToggleGroup.Item value={toggle.mode} title={toggle.title}>
+            {toggle.label}
+          </ToggleGroup.Item>
+        {/each}
       </ToggleGroup.Root>
     {/if}
 
@@ -126,9 +105,7 @@
     {#if showPredictions}
       <Select
         type="single"
-        value={predictionEnabled.current
-          ? predictionMinutes.current.toString()
-          : "disabled"}
+        value={predictionEnabled.current ? predictionMinutes.current.toString() : "disabled"}
         onValueChange={(v) => {
           if (v === "disabled") {
             predictionEnabled.current = false;
@@ -152,15 +129,12 @@
           </div>
         </SelectTrigger>
         <SelectContent size="xs">
-          <SelectItem value="disabled">
-            Disable
-          </SelectItem>
-          <SelectItem value="15">15 min</SelectItem>
-          <SelectItem value="30">30 min</SelectItem>
-          <SelectItem value="60">1 hour</SelectItem>
-          <SelectItem value="120">2 hours</SelectItem>
-          <SelectItem value="180">3 hours</SelectItem>
-          <SelectItem value="240">4 hours</SelectItem>
+          <SelectItem value="disabled">Disable</SelectItem>
+          {#each options.current?.predictionMinutes ?? [] as minutes (minutes)}
+            <SelectItem value={String(minutes)}>
+              {minutesLabel(minutes)}
+            </SelectItem>
+          {/each}
         </SelectContent>
       </Select>
     {/if}

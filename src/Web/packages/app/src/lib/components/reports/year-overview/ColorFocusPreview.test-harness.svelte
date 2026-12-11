@@ -32,10 +32,7 @@
       </div>
     {/each}
     <div class="text-center text-xs">
-      <div
-        class="mb-1 size-10 rounded-sm bg-black/5"
-        data-testid="empty-sample"
-      ></div>
+      <div class="mb-1 size-10 rounded-sm bg-black/5" data-testid="empty-sample"></div>
       No data
     </div>
   </div>

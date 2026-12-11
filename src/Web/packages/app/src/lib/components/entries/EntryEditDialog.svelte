@@ -1,7 +1,14 @@
 <script lang="ts">
   import { isRecord } from "#lib/utils/type-guards.js";
   import { useSubmission, type Submission } from "#lib/forms/index.js";
-  import type { Bolus, CarbIntake, BGCheck, Note, DeviceEvent, BasalInjection } from "#lib/api/index.js";
+  import type {
+    Bolus,
+    CarbIntake,
+    BGCheck,
+    Note,
+    DeviceEvent,
+    BasalInjection,
+  } from "#lib/api/index.js";
   import { BolusType, GlucoseType, GlucoseUnit, DeviceEventType } from "#lib/api/index.js";
   import type { EntryRecord, EntryCategoryId } from "#lib/constants/entry-categories.js";
   import { entryCategoryName } from "#lib/constants/entry-category-labels.svelte.js";
@@ -116,7 +123,7 @@
   // Let the browser back button (and mobile back gesture) dismiss the dialog.
   useDialogHistory(
     () => open,
-    () => onClose(),
+    () => onClose()
   );
 
   let sections = $state<Sections>({
@@ -153,96 +160,94 @@
 
   let isEditing = $derived(entry != null);
   let sourceDisplayName = $derived(
-    entry ? getDataSourceDisplayName(entry.data.dataSource ?? entry.data.device) : null,
+    entry ? getDataSourceDisplayName(entry.data.dataSource ?? entry.data.device) : null
   );
 
   function isEntryCategoryId(key: string): key is EntryCategoryId {
     return Object.hasOwn(ENTRY_CATEGORIES, key);
   }
 
-  let activeSectionCount = $derived(
-    Object.values(sections).filter((s) => s != null).length,
-  );
+  let activeSectionCount = $derived(Object.values(sections).filter((s) => s != null).length);
 
   let activeSectionKeys = $derived(
     Object.keys(sections)
       .filter(isEntryCategoryId)
-      .filter((k) => sections[k] != null),
+      .filter((k) => sections[k] != null)
   );
 
   let inactiveSectionKeys = $derived(
     Object.keys(ENTRY_CATEGORIES)
       .filter(isEntryCategoryId)
       .filter((k) => sections[k] == null)
-      .filter(canWriteEntryKind),
+      .filter(canWriteEntryKind)
   );
 
   // Determine which form to use per section (create vs update)
   const existingBolusRecord = $derived(findExistingRecord("bolus"));
   const activeBolusForm = $derived(
-    existingBolusRecord?.data.id ? updateBolusForm : createBolusForm,
+    existingBolusRecord?.data.id ? updateBolusForm : createBolusForm
   );
   // An update form takes the record's fields under `request`; a create form takes them flat.
   const bolusPayload = $derived(
-    existingBolusRecord?.data.id ? updateBolusForm.fields.request : createBolusForm.fields,
+    existingBolusRecord?.data.id ? updateBolusForm.fields.request : createBolusForm.fields
   );
 
   const existingCarbsRecord = $derived(findExistingRecord("carbs"));
   const activeCarbsForm = $derived(
-    existingCarbsRecord?.data.id ? updateCarbIntakeForm : createCarbIntakeForm,
+    existingCarbsRecord?.data.id ? updateCarbIntakeForm : createCarbIntakeForm
   );
   const carbsPayload = $derived(
-    existingCarbsRecord?.data.id ? updateCarbIntakeForm.fields.request : createCarbIntakeForm.fields,
+    existingCarbsRecord?.data.id ? updateCarbIntakeForm.fields.request : createCarbIntakeForm.fields
   );
 
   const existingBGCheckRecord = $derived(findExistingRecord("bgCheck"));
   const activeBGCheckForm = $derived(
-    existingBGCheckRecord?.data.id ? updateBGCheckForm : createBGCheckForm,
+    existingBGCheckRecord?.data.id ? updateBGCheckForm : createBGCheckForm
   );
   const bgCheckPayload = $derived(
-    existingBGCheckRecord?.data.id ? updateBGCheckForm.fields.request : createBGCheckForm.fields,
+    existingBGCheckRecord?.data.id ? updateBGCheckForm.fields.request : createBGCheckForm.fields
   );
 
   const existingNoteRecord = $derived(findExistingRecord("note"));
-  const activeNoteForm = $derived(
-    existingNoteRecord?.data.id ? updateNoteForm : createNoteForm,
-  );
+  const activeNoteForm = $derived(existingNoteRecord?.data.id ? updateNoteForm : createNoteForm);
   const notePayload = $derived(
-    existingNoteRecord?.data.id ? updateNoteForm.fields.request : createNoteForm.fields,
+    existingNoteRecord?.data.id ? updateNoteForm.fields.request : createNoteForm.fields
   );
 
   const existingDeviceEventRecord = $derived(findExistingRecord("deviceEvent"));
   const activeDeviceEventForm = $derived(
-    existingDeviceEventRecord?.data.id ? updateDeviceEventForm : createDeviceEventForm,
+    existingDeviceEventRecord?.data.id ? updateDeviceEventForm : createDeviceEventForm
   );
   const deviceEventPayload = $derived(
-    existingDeviceEventRecord?.data.id ? updateDeviceEventForm.fields.request : createDeviceEventForm.fields,
+    existingDeviceEventRecord?.data.id
+      ? updateDeviceEventForm.fields.request
+      : createDeviceEventForm.fields
   );
 
   const existingBasalInjectionRecord = $derived(findExistingRecord("basalInjection"));
   const activeBasalInjectionForm = $derived(
-    existingBasalInjectionRecord?.data.id ? updateBasalInjectionForm : createBasalInjectionForm,
+    existingBasalInjectionRecord?.data.id ? updateBasalInjectionForm : createBasalInjectionForm
   );
   const basalInjectionPayload = $derived(
     existingBasalInjectionRecord?.data.id
       ? updateBasalInjectionForm.fields.request
-      : createBasalInjectionForm.fields,
+      : createBasalInjectionForm.fields
   );
 
   // Aggregate pending state across all forms
   const formsPending = $derived(
     !!createBolusForm.pending ||
-    !!updateBolusForm.pending ||
-    !!createCarbIntakeForm.pending ||
-    !!updateCarbIntakeForm.pending ||
-    !!createBGCheckForm.pending ||
-    !!updateBGCheckForm.pending ||
-    !!createNoteForm.pending ||
-    !!updateNoteForm.pending ||
-    !!createDeviceEventForm.pending ||
-    !!updateDeviceEventForm.pending ||
-    !!createBasalInjectionForm.pending ||
-    !!updateBasalInjectionForm.pending,
+      !!updateBolusForm.pending ||
+      !!createCarbIntakeForm.pending ||
+      !!updateCarbIntakeForm.pending ||
+      !!createBGCheckForm.pending ||
+      !!updateBGCheckForm.pending ||
+      !!createNoteForm.pending ||
+      !!updateNoteForm.pending ||
+      !!createDeviceEventForm.pending ||
+      !!updateDeviceEventForm.pending ||
+      !!createBasalInjectionForm.pending ||
+      !!updateBasalInjectionForm.pending
   );
 
   const sectionIcons: Record<EntryCategoryId, typeof Syringe> = {
@@ -342,9 +347,7 @@
   }
 
   /** Find the existing record that matches a section, if editing */
-  function findExistingRecord(
-    kind: EntryCategoryId,
-  ): EntryRecord | undefined {
+  function findExistingRecord(kind: EntryCategoryId): EntryRecord | undefined {
     if (entry?.kind === kind) return entry;
     return correlatedRecords.find((r) => r.kind === kind);
   }
@@ -395,7 +398,7 @@
     result: () => unknown,
     failure: string,
     finish: () => void,
-    onSaved?: (saved: unknown) => void | Promise<void>,
+    onSaved?: (saved: unknown) => void | Promise<void>
   ) {
     try {
       let saved: unknown;
@@ -412,7 +415,14 @@
   }
 
   function checkAllDone() {
-    if (bolusFormDone && carbsFormDone && bgCheckFormDone && noteFormDone && deviceEventFormDone && basalInjectionFormDone) {
+    if (
+      bolusFormDone &&
+      carbsFormDone &&
+      bgCheckFormDone &&
+      noteFormDone &&
+      deviceEventFormDone &&
+      basalInjectionFormDone
+    ) {
       if (!saveError) {
         toast.success(isEditing ? "Entry updated" : "Entry created");
         open = false;
@@ -426,7 +436,15 @@
 
   // Watch for form completion
   $effect(() => {
-    if (isSaving && bolusFormDone && carbsFormDone && bgCheckFormDone && noteFormDone && deviceEventFormDone && basalInjectionFormDone) {
+    if (
+      isSaving &&
+      bolusFormDone &&
+      carbsFormDone &&
+      bgCheckFormDone &&
+      noteFormDone &&
+      deviceEventFormDone &&
+      basalInjectionFormDone
+    ) {
       checkAllDone();
     }
   });
@@ -504,7 +522,13 @@
     bind:this={bolusFormRef}
     class="hidden"
     {...activeBolusForm.enhance(({ submit }) =>
-      saveSection(bolusSubmission, submit, () => activeBolusForm.result, "Failed to save bolus", () => (bolusFormDone = true)),
+      saveSection(
+        bolusSubmission,
+        submit,
+        () => activeBolusForm.result,
+        "Failed to save bolus",
+        () => (bolusFormDone = true)
+      )
     )}
   >
     {#if existingBolusRecord?.data.id}
@@ -516,7 +540,12 @@
     {/if}
     <input {...bolusPayload.insulin.as("hidden", sections.bolus?.insulin ?? 0)} />
     {#if !existingBolusRecord?.data.id}
-      <input {...createBolusForm.fields.bolusType.as("hidden", sections.bolus?.bolusType ?? BolusType.Normal)} />
+      <input
+        {...createBolusForm.fields.bolusType.as(
+          "hidden",
+          sections.bolus?.bolusType ?? BolusType.Normal
+        )}
+      />
     {/if}
     {#if sections.bolus?.duration != null}
       <input {...bolusPayload.duration.as("hidden", sections.bolus.duration)} />
@@ -543,17 +572,24 @@
     bind:this={carbsFormRef}
     class="hidden"
     {...activeCarbsForm.enhance(({ submit }) =>
-      saveSection(carbsSubmission, submit, () => activeCarbsForm.result, "Failed to save carb intake", () => (carbsFormDone = true), async (saved) => {
-        // If creating with pending foods, add them
-        if (!existingCarbsRecord?.data.id && carbsPendingFoods.length > 0) {
-          const newId = isRecord(saved) ? saved.id : undefined;
-          if (typeof newId === "string" && newId) {
-            for (const pf of carbsPendingFoods) {
-              await addCarbIntakeFood({ id: newId, request: pf.request });
+      saveSection(
+        carbsSubmission,
+        submit,
+        () => activeCarbsForm.result,
+        "Failed to save carb intake",
+        () => (carbsFormDone = true),
+        async (saved) => {
+          // If creating with pending foods, add them
+          if (!existingCarbsRecord?.data.id && carbsPendingFoods.length > 0) {
+            const newId = isRecord(saved) ? saved.id : undefined;
+            if (typeof newId === "string" && newId) {
+              for (const pf of carbsPendingFoods) {
+                await addCarbIntakeFood({ id: newId, request: pf.request });
+              }
             }
           }
         }
-      }),
+      )
     )}
   >
     {#if existingCarbsRecord?.data.id}
@@ -579,7 +615,13 @@
     bind:this={bgCheckFormRef}
     class="hidden"
     {...activeBGCheckForm.enhance(({ submit }) =>
-      saveSection(bgCheckSubmission, submit, () => activeBGCheckForm.result, "Failed to save BG check", () => (bgCheckFormDone = true)),
+      saveSection(
+        bgCheckSubmission,
+        submit,
+        () => activeBGCheckForm.result,
+        "Failed to save BG check",
+        () => (bgCheckFormDone = true)
+      )
     )}
   >
     {#if existingBGCheckRecord?.data.id}
@@ -587,7 +629,12 @@
     {/if}
     <input {...bgCheckPayload.timestamp.as("hidden", timestamp)} />
     <input {...bgCheckPayload.glucose.as("hidden", sections.bgCheck?.glucose ?? 0)} />
-    <input {...bgCheckPayload.glucoseType.as("hidden", sections.bgCheck?.glucoseType ?? GlucoseType.Finger)} />
+    <input
+      {...bgCheckPayload.glucoseType.as(
+        "hidden",
+        sections.bgCheck?.glucoseType ?? GlucoseType.Finger
+      )}
+    />
     <input {...bgCheckPayload.units.as("hidden", sections.bgCheck?.units ?? GlucoseUnit.MgDl)} />
   </form>
 {/if}
@@ -598,7 +645,13 @@
     bind:this={noteFormRef}
     class="hidden"
     {...activeNoteForm.enhance(({ submit }) =>
-      saveSection(noteSubmission, submit, () => activeNoteForm.result, "Failed to save note", () => (noteFormDone = true)),
+      saveSection(
+        noteSubmission,
+        submit,
+        () => activeNoteForm.result,
+        "Failed to save note",
+        () => (noteFormDone = true)
+      )
     )}
   >
     {#if existingNoteRecord?.data.id}
@@ -616,14 +669,25 @@
     bind:this={deviceEventFormRef}
     class="hidden"
     {...activeDeviceEventForm.enhance(({ submit }) =>
-      saveSection(deviceEventSubmission, submit, () => activeDeviceEventForm.result, "Failed to save device event", () => (deviceEventFormDone = true)),
+      saveSection(
+        deviceEventSubmission,
+        submit,
+        () => activeDeviceEventForm.result,
+        "Failed to save device event",
+        () => (deviceEventFormDone = true)
+      )
     )}
   >
     {#if existingDeviceEventRecord?.data.id}
       <input {...updateDeviceEventForm.fields.id.as("hidden", existingDeviceEventRecord.data.id)} />
     {/if}
     <input {...deviceEventPayload.timestamp.as("hidden", timestamp)} />
-    <input {...deviceEventPayload.eventType.as("hidden", sections.deviceEvent?.eventType ?? DeviceEventType.SiteChange)} />
+    <input
+      {...deviceEventPayload.eventType.as(
+        "hidden",
+        sections.deviceEvent?.eventType ?? DeviceEventType.SiteChange
+      )}
+    />
     {#if sections.deviceEvent?.notes}
       <input {...deviceEventPayload.notes.as("hidden", sections.deviceEvent.notes)} />
     {/if}
@@ -637,18 +701,31 @@
     bind:this={basalInjectionFormRef}
     class="hidden"
     {...activeBasalInjectionForm.enhance(({ submit }) =>
-      saveSection(basalInjectionSubmission, submit, () => activeBasalInjectionForm.result, "Failed to save basal injection", () => (basalInjectionFormDone = true)),
+      saveSection(
+        basalInjectionSubmission,
+        submit,
+        () => activeBasalInjectionForm.result,
+        "Failed to save basal injection",
+        () => (basalInjectionFormDone = true)
+      )
     )}
   >
     {#if existingBasalInjectionRecord?.data.id}
-      <input {...updateBasalInjectionForm.fields.id.as("hidden", existingBasalInjectionRecord.data.id)} />
+      <input
+        {...updateBasalInjectionForm.fields.id.as("hidden", existingBasalInjectionRecord.data.id)}
+      />
     {/if}
     <input {...basalInjectionPayload.timestamp.as("hidden", timestamp)} />
     {#if correlationId}
       <input {...basalInjectionPayload.correlationId.as("hidden", correlationId)} />
     {/if}
     {#if sections.basalInjection?.insulinContext?.patientInsulinId}
-      <input {...basalInjectionPayload.patientInsulinId.as("hidden", sections.basalInjection.insulinContext.patientInsulinId)} />
+      <input
+        {...basalInjectionPayload.patientInsulinId.as(
+          "hidden",
+          sections.basalInjection.insulinContext.patientInsulinId
+        )}
+      />
     {/if}
     <input {...basalInjectionPayload.units.as("hidden", sections.basalInjection?.units ?? 0)} />
     {#if sections.basalInjection?.notes}
@@ -659,10 +736,7 @@
 
 {#if isMobile.current}
   <Sheet.Root bind:open onOpenChange={(o) => !o && onClose()}>
-    <Sheet.Content
-      side="bottom"
-      class="max-h-[90vh] overflow-y-auto p-6"
-    >
+    <Sheet.Content side="bottom" class="max-h-[90vh] overflow-y-auto p-6">
       {@render dialogBody()}
     </Sheet.Content>
   </Sheet.Root>
@@ -675,148 +749,144 @@
 {/if}
 
 {#snippet dialogBody()}
-    <Dialog.Header>
-      <Dialog.Title>
-        {isEditing ? "Edit entry" : "Log event"}
-      </Dialog.Title>
-      <Dialog.Description>
-        {isEditing
-          ? "Edit the details of this entry and its correlated records."
-          : "Record insulin, carbs, or a different event. Add a section for each record."}
-      </Dialog.Description>
-    </Dialog.Header>
+  <Dialog.Header>
+    <Dialog.Title>
+      {isEditing ? "Edit entry" : "Log event"}
+    </Dialog.Title>
+    <Dialog.Description>
+      {isEditing
+        ? "Edit the details of this entry and its correlated records."
+        : "Record insulin, carbs, or a different event. Add a section for each record."}
+    </Dialog.Description>
+  </Dialog.Header>
 
-    <div class="space-y-4">
-      <!-- Shared Timestamp -->
-      <div class="space-y-1.5">
-        <Label for="entry-timestamp">Date & time</Label>
-        <Input
-          id="entry-timestamp"
-          type="datetime-local"
-          value={millsToInputValue(mills)}
-          onchange={(e: Event & { currentTarget: HTMLInputElement }) => {
-            const val = e.currentTarget.value;
-            if (val) mills = inputValueToMills(val);
-          }}
-        />
+  <div class="space-y-4">
+    <!-- Shared Timestamp -->
+    <div class="space-y-1.5">
+      <Label for="entry-timestamp">Date & time</Label>
+      <Input
+        id="entry-timestamp"
+        type="datetime-local"
+        value={millsToInputValue(mills)}
+        onchange={(e: Event & { currentTarget: HTMLInputElement }) => {
+          const val = e.currentTarget.value;
+          if (val) mills = inputValueToMills(val);
+        }}
+      />
+    </div>
+
+    {#if isEditing && sourceDisplayName}
+      <div class="flex items-center gap-2 text-sm">
+        <span class="text-muted-foreground">Source:</span>
+        <span class="font-medium">{sourceDisplayName}</span>
       </div>
+    {/if}
 
-      {#if isEditing && sourceDisplayName}
-        <div class="flex items-center gap-2 text-sm">
-          <span class="text-muted-foreground">Source:</span>
-          <span class="font-medium">{sourceDisplayName}</span>
-        </div>
+    <Separator />
+
+    <!-- Active Sections -->
+    {#each activeSectionKeys as key, i (key)}
+      {#if i > 0}
+        <Separator />
       {/if}
 
-      <Separator />
-
-      <!-- Active Sections -->
-      {#each activeSectionKeys as key, i (key)}
-        {#if i > 0}
-          <Separator />
-        {/if}
-
-        {#if key === "bolus" && sections.bolus != null}
-          <BolusSection
-            bind:bolus={sections.bolus}
-            onRemove={activeSectionCount > 1 ? () => removeSection("bolus") : undefined}
-          />
-        {:else if key === "carbs" && sections.carbs != null}
-          <CarbIntakeSection
-            bind:carbIntake={sections.carbs}
-            carbIntakeId={findExistingRecord("carbs")?.data.id}
-            bind:pendingFoods={carbsPendingFoods}
-            onRemove={activeSectionCount > 1 ? () => removeSection("carbs") : undefined}
-          />
-        {:else if key === "bgCheck" && sections.bgCheck != null}
-          <BGCheckSection
-            bind:bgCheck={sections.bgCheck}
-            onRemove={activeSectionCount > 1 ? () => removeSection("bgCheck") : undefined}
-          />
-        {:else if key === "note" && sections.note != null}
-          <NoteSection
-            bind:note={sections.note}
-            onRemove={activeSectionCount > 1 ? () => removeSection("note") : undefined}
-          />
-        {:else if key === "deviceEvent" && sections.deviceEvent != null}
-          <DeviceEventSection
-            bind:deviceEvent={sections.deviceEvent}
-            onRemove={activeSectionCount > 1
-              ? () => removeSection("deviceEvent")
-              : undefined}
-          />
-        {:else if key === "basalInjection" && sections.basalInjection != null}
-          <BasalInjectionSection
-            bind:injection={sections.basalInjection}
-            onRemove={activeSectionCount > 1
-              ? () => removeSection("basalInjection")
-              : undefined}
-          />
-        {/if}
-      {/each}
-
-      <!-- Add Section Dropdown -->
-      {#if inactiveSectionKeys.length > 0}
-        <DropdownMenu.Root>
-          <DropdownMenu.Trigger>
-            {#snippet child({ props }: { props: Record<string, unknown> })}
-              <Button {...props} variant="outline" size="sm" class="w-full">
-                <Plus class="mr-2 h-4 w-4" />
-                Add section
-              </Button>
-            {/snippet}
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Content align="start">
-            {#each inactiveSectionKeys as key (key)}
-              {@const Icon = sectionIcons[key]}
-              <DropdownMenu.Item onclick={() => addSection(key)}>
-                <Icon class="mr-2 h-4 w-4" />
-                {entryCategoryName(key)}
-              </DropdownMenu.Item>
-            {/each}
-          </DropdownMenu.Content>
-        </DropdownMenu.Root>
+      {#if key === "bolus" && sections.bolus != null}
+        <BolusSection
+          bind:bolus={sections.bolus}
+          onRemove={activeSectionCount > 1 ? () => removeSection("bolus") : undefined}
+        />
+      {:else if key === "carbs" && sections.carbs != null}
+        <CarbIntakeSection
+          bind:carbIntake={sections.carbs}
+          carbIntakeId={findExistingRecord("carbs")?.data.id}
+          bind:pendingFoods={carbsPendingFoods}
+          onRemove={activeSectionCount > 1 ? () => removeSection("carbs") : undefined}
+        />
+      {:else if key === "bgCheck" && sections.bgCheck != null}
+        <BGCheckSection
+          bind:bgCheck={sections.bgCheck}
+          onRemove={activeSectionCount > 1 ? () => removeSection("bgCheck") : undefined}
+        />
+      {:else if key === "note" && sections.note != null}
+        <NoteSection
+          bind:note={sections.note}
+          onRemove={activeSectionCount > 1 ? () => removeSection("note") : undefined}
+        />
+      {:else if key === "deviceEvent" && sections.deviceEvent != null}
+        <DeviceEventSection
+          bind:deviceEvent={sections.deviceEvent}
+          onRemove={activeSectionCount > 1 ? () => removeSection("deviceEvent") : undefined}
+        />
+      {:else if key === "basalInjection" && sections.basalInjection != null}
+        <BasalInjectionSection
+          bind:injection={sections.basalInjection}
+          onRemove={activeSectionCount > 1 ? () => removeSection("basalInjection") : undefined}
+        />
       {/if}
+    {/each}
 
-      <!-- Footer -->
-      <Dialog.Footer class="gap-2">
-        {#if isEditing && entry?.data.id}
-          <Button
-            type="button"
-            variant="destructive"
-            onclick={handleDelete}
-            disabled={isSaving || deletion.busy}
-            class="mr-auto"
-          >
-            {#if deletion.busy}
-              <Loader2 class="mr-2 h-4 w-4 animate-spin" />
-              Deleting...
-            {:else}
-              <Trash2 class="mr-2 h-4 w-4" />
-              Delete
-            {/if}
-          </Button>
-        {/if}
+    <!-- Add Section Dropdown -->
+    {#if inactiveSectionKeys.length > 0}
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger>
+          {#snippet child({ props }: { props: Record<string, unknown> })}
+            <Button {...props} variant="outline" size="sm" class="w-full">
+              <Plus class="mr-2 h-4 w-4" />
+              Add section
+            </Button>
+          {/snippet}
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Content align="start">
+          {#each inactiveSectionKeys as key (key)}
+            {@const Icon = sectionIcons[key]}
+            <DropdownMenu.Item onclick={() => addSection(key)}>
+              <Icon class="mr-2 h-4 w-4" />
+              {entryCategoryName(key)}
+            </DropdownMenu.Item>
+          {/each}
+        </DropdownMenu.Content>
+      </DropdownMenu.Root>
+    {/if}
+
+    <!-- Footer -->
+    <Dialog.Footer class="gap-2">
+      {#if isEditing && entry?.data.id}
         <Button
           type="button"
-          variant="outline"
-          onclick={onClose}
+          variant="destructive"
+          onclick={handleDelete}
           disabled={isSaving || deletion.busy}
+          class="mr-auto"
         >
-          Cancel
-        </Button>
-        <Button
-          type="button"
-          onclick={handleSave}
-          disabled={isSaving || deletion.busy || formsPending}
-        >
-          {#if isSaving || formsPending}
+          {#if deletion.busy}
             <Loader2 class="mr-2 h-4 w-4 animate-spin" />
-            Saving...
+            Deleting...
           {:else}
-            {isEditing ? "Save changes" : "Save"}
+            <Trash2 class="mr-2 h-4 w-4" />
+            Delete
           {/if}
         </Button>
-      </Dialog.Footer>
-    </div>
+      {/if}
+      <Button
+        type="button"
+        variant="outline"
+        onclick={onClose}
+        disabled={isSaving || deletion.busy}
+      >
+        Cancel
+      </Button>
+      <Button
+        type="button"
+        onclick={handleSave}
+        disabled={isSaving || deletion.busy || formsPending}
+      >
+        {#if isSaving || formsPending}
+          <Loader2 class="mr-2 h-4 w-4 animate-spin" />
+          Saving...
+        {:else}
+          {isEditing ? "Save changes" : "Save"}
+        {/if}
+      </Button>
+    </Dialog.Footer>
+  </div>
 {/snippet}

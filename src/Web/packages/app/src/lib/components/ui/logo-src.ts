@@ -1,25 +1,25 @@
 /**
  * Resolution of a logo id to the asset under `static/logos`.
  *
- * Kept out of AppLogo.svelte so the maps can be asserted against the files that
- * actually ship: an id with no asset renders a broken image, which is how
- * carelink, iaps and gluroo silently 404'd in production.
+ * Kept out of AppLogo.svelte so the maps can be asserted against the files that actually ship: an
+ * id with no asset renders a broken image, which is how carelink, iaps and gluroo silently 404'd in
+ * production.
  */
 
 /** Fallback mark for an id with no asset of its own. */
 export const FALLBACK_LOGO = "/logos/device.svg";
 
 /**
- * Ids that render another brand's asset: CareLink is Medtronic's service, so it
- * shares the Medtronic mark rather than shipping a second copy of it.
+ * Ids that render another brand's asset: CareLink is Medtronic's service, so it shares the
+ * Medtronic mark rather than shipping a second copy of it.
  */
 export const logoAliases: Record<string, string> = {
   carelink: "medtronic",
 };
 
 /**
- * Marks that ship as one flat colour and disappear against a dark surface.
- * Inverted in dark mode so they read as light-on-dark.
+ * Marks that ship as one flat colour and disappear against a dark surface. Inverted in dark mode so
+ * they read as light-on-dark.
  */
 export const monochromeLogos = new Set(["iaps"]);
 

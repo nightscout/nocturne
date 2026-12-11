@@ -8,7 +8,12 @@ import { locales } from "@nocturne/translations/data.js";
 import { readReport } from "@nocturne/charts/core";
 import { resolveChartTheme, paint } from "@nocturne/charts/server";
 import { everyPanel, glucoseChartPanel, stackedBarPanel } from "./report-image.fixtures.js";
-import { readOptions, renderReportImage, ReportImageError, ReportImageTooLargeError } from "./render.js";
+import {
+  readOptions,
+  renderReportImage,
+  ReportImageError,
+  ReportImageTooLargeError,
+} from "./render.js";
 
 /** Set to a directory to keep the images the tests draw, to look at them. */
 const OUT = process.env.REPORT_IMAGE_OUT;
@@ -18,7 +23,11 @@ async function pixels(png: Buffer) {
   const canvas = createCanvas(image.width, image.height);
   const ctx = canvas.getContext("2d");
   ctx.drawImage(image, 0, 0);
-  return { width: image.width, height: image.height, data: ctx.getImageData(0, 0, image.width, image.height).data };
+  return {
+    width: image.width,
+    height: image.height,
+    data: ctx.getImageData(0, 0, image.width, image.height).data,
+  };
 }
 
 const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
@@ -28,18 +37,31 @@ function count(data: Uint8ClampedArray, hex: string, tolerance = 6): number {
   const [r, g, b] = rgb(hex);
   let n = 0;
   for (let i = 0; i < data.length; i += 4)
-    if (Math.abs(data[i] - r) <= tolerance && Math.abs(data[i + 1] - g) <= tolerance && Math.abs(data[i + 2] - b) <= tolerance) n++;
+    if (
+      Math.abs(data[i] - r) <= tolerance &&
+      Math.abs(data[i + 1] - g) <= tolerance &&
+      Math.abs(data[i + 2] - b) <= tolerance
+    )
+      n++;
   return n;
 }
 
 /**
- * For each column that holds any, how much of `hex` over `background` its pixels add up to, counting
- * only pixels on the mix of the two (within `tolerance` on every channel).
+ * For each column that holds any, how much of `hex` over `background` its pixels add up to,
+ * counting only pixels on the mix of the two (within `tolerance` on every channel).
  */
-function columnTints(image: { width: number; height: number; data: Uint8ClampedArray }, hex: string, background: string, tolerance = 12): number[] {
+function columnTints(
+  image: { width: number; height: number; data: Uint8ClampedArray },
+  hex: string,
+  background: string,
+  tolerance = 12
+): number[] {
   const ink = rgb(hex);
   const bg = rgb(background);
-  const channel = [0, 1, 2].reduce((best, c) => (Math.abs(bg[c] - ink[c]) > Math.abs(bg[best] - ink[best]) ? c : best), 0);
+  const channel = [0, 1, 2].reduce(
+    (best, c) => (Math.abs(bg[c] - ink[c]) > Math.abs(bg[best] - ink[best]) ? c : best),
+    0
+  );
   const tints: number[] = [];
   for (let x = 0; x < image.width; x++) {
     let sum = 0;
@@ -47,7 +69,12 @@ function columnTints(image: { width: number; height: number; data: Uint8ClampedA
       const i = (y * image.width + x) * 4;
       const t = (bg[channel] - image.data[i + channel]) / (bg[channel] - ink[channel]);
       if (t < 0.05 || t > 1.05) continue;
-      if ([0, 1, 2].every((c) => Math.abs(bg[c] + (ink[c] - bg[c]) * t - image.data[i + c]) <= tolerance)) sum += t;
+      if (
+        [0, 1, 2].every(
+          (c) => Math.abs(bg[c] + (ink[c] - bg[c]) * t - image.data[i + c]) <= tolerance
+        )
+      )
+        sum += t;
     }
     if (sum > 0) tints.push(sum);
   }
@@ -62,7 +89,11 @@ beforeAll(async () => {
 const panelIds = everyPanel.panels.filter((p) => p.kind !== "stat_tiles").map((p) => p.id);
 
 /** One panel of a report, with the size, theme and ratio in `options`, as the download asks for it. */
-function requestOf(panel: unknown, options: Record<string, unknown> = {}, report: { locale?: string; hour12?: boolean } = {}) {
+function requestOf(
+  panel: unknown,
+  options: Record<string, unknown> = {},
+  report: { locale?: string; hour12?: boolean } = {}
+) {
   const read = readReport({
     spec: { version: 1, title: null },
     units: "mg/dl",
@@ -79,10 +110,16 @@ function requestOf(panel: unknown, options: Record<string, unknown> = {}, report
 }
 
 function requestFor(panelId: string, options: Record<string, unknown> = {}) {
-  return requestOf(everyPanel.panels.find((p) => p.id === panelId), options);
+  return requestOf(
+    everyPanel.panels.find((p) => p.id === panelId),
+    options
+  );
 }
 
-/** The colour each panel must show somewhere in its pixels, by the panel's id before its place is added. */
+/**
+ * The colour each panel must show somewhere in its pixels, by the panel's id before its place is
+ * added.
+ */
 const expected: Record<string, string> = {
   // A bolus glyph, the COB line and the automatic mode's lane.
   glucose: "var(--insulin-bolus)",
@@ -100,32 +137,45 @@ const expected: Record<string, string> = {
 };
 
 describe.each(["light", "dark"] as const)("a report panel drawn as a PNG (%s)", (theme) => {
-  it.each(panelIds)("draws %s at the requested size, not blank, in the clinical colours", async (panelId) => {
-    const request = requestFor(panelId, { width: 800, height: 420, theme, devicePixelRatio: 2 });
+  it.each(panelIds)(
+    "draws %s at the requested size, not blank, in the clinical colours",
+    async (panelId) => {
+      const request = requestFor(panelId, { width: 800, height: 420, theme, devicePixelRatio: 2 });
 
-    const png = await runWithLocale("en", async () => renderReportImage(request));
+      const png = await runWithLocale("en", async () => renderReportImage(request));
 
-    if (OUT) {
-      mkdirSync(OUT, { recursive: true });
-      writeFileSync(`${OUT}/${panelId}-${theme}.png`, png);
-    }
-    const image = await pixels(png);
-    expect([image.width, image.height]).toEqual([1600, 840]);
-    const palette = resolveChartTheme(theme);
-    const background = paint(palette, "var(--background)");
-    expect(count(image.data, background, 0)).toBeLessThan(image.width * image.height * 0.99);
-    expect(count(image.data, background, 0)).toBeGreaterThan(image.width * image.height * 0.3);
-    const colour = paint(palette, expected[request.panel.id.replace(/-\d+$/, "")]);
-    expect(count(image.data, colour, 10)).toBeGreaterThan(20);
-  }, 30_000);
+      if (OUT) {
+        mkdirSync(OUT, { recursive: true });
+        writeFileSync(`${OUT}/${panelId}-${theme}.png`, png);
+      }
+      const image = await pixels(png);
+      expect([image.width, image.height]).toEqual([1600, 840]);
+      const palette = resolveChartTheme(theme);
+      const background = paint(palette, "var(--background)");
+      expect(count(image.data, background, 0)).toBeLessThan(image.width * image.height * 0.99);
+      expect(count(image.data, background, 0)).toBeGreaterThan(image.width * image.height * 0.3);
+      const colour = paint(palette, expected[request.panel.id.replace(/-\d+$/, "")]);
+      expect(count(image.data, colour, 10)).toBeGreaterThan(20);
+    },
+    30_000
+  );
 });
 
 describe("a report image request", () => {
   const ask = (extra: Record<string, unknown>) => () => requestFor(panelIds[0], extra);
 
   it("draws at 1200 by 600, light, ratio 1 by default, with the tenant's locale and clock carried", () => {
-    const request = requestOf(everyPanel.panels.find((p) => p.id === "lag-6"), {}, { locale: "de-DE", hour12: true });
-    expect([request.width, request.height, request.theme, request.devicePixelRatio]).toEqual([1200, 600, "light", 1]);
+    const request = requestOf(
+      everyPanel.panels.find((p) => p.id === "lag-6"),
+      {},
+      { locale: "de-DE", hour12: true }
+    );
+    expect([request.width, request.height, request.theme, request.devicePixelRatio]).toEqual([
+      1200,
+      600,
+      "light",
+      1,
+    ]);
     expect([request.report.locale, request.report.hour12]).toEqual(["de-DE", true]);
     expect(request.report.panels).toHaveLength(1);
   });
@@ -150,12 +200,17 @@ describe("a report image request", () => {
   it("refuses a panel with no image", () => {
     const tiles = () => requestOf(everyPanel.panels.find((p) => p.kind === "stat_tiles"));
     expect(tiles).toThrow(ReportImageError);
-    expect(tiles).toThrow("is a stat_tiles panel, which has no image: its figures are in the summary.");
+    expect(tiles).toThrow(
+      "is a stat_tiles panel, which has no image: its figures are in the summary."
+    );
   });
 
   it("refuses a panel with more points than one image draws, as too large", () => {
     const glucose = glucoseChartPanel.tracks[1].layers[1];
-    const rows = Array.from({ length: 12_001 }, (_, i) => ({ ...glucose.rows[0], time: Number(glucose.rows[0].time) + i }));
+    const rows = Array.from({ length: 12_001 }, (_, i) => ({
+      ...glucose.rows[0],
+      time: Number(glucose.rows[0].time) + i,
+    }));
     const tracks = [{ ...glucoseChartPanel.tracks[1], layers: [{ ...glucose, rows }] }];
     const huge = () => requestOf({ ...glucoseChartPanel, tracks });
     expect(huge).toThrow(ReportImageTooLargeError);
@@ -163,7 +218,9 @@ describe("a report image request", () => {
   });
 
   it("draws one stacked bar at its default height", async () => {
-    const png = await runWithLocale("en", async () => renderReportImage(requestOf(stackedBarPanel)));
+    const png = await runWithLocale("en", async () =>
+      renderReportImage(requestOf(stackedBarPanel))
+    );
     const image = await pixels(png);
     expect([image.width, image.height]).toEqual([1200, 240]);
   }, 30_000);
@@ -171,14 +228,27 @@ describe("a report image request", () => {
   it("draws a limit line at the live view's 60% of the clinical colour, not solid", async () => {
     // A flat line in range and no band, so nothing but the high limit is near its colour.
     const glucose = glucoseChartPanel.tracks[1].layers[1];
-    const flat = { ...glucoseChartPanel, tracks: [{ ...glucoseChartPanel.tracks[1], layers: [{ ...glucose, rows: glucose.rows.map((r) => ({ ...r, glucose: 120 })) }] }] };
+    const flat = {
+      ...glucoseChartPanel,
+      tracks: [
+        {
+          ...glucoseChartPanel.tracks[1],
+          layers: [{ ...glucose, rows: glucose.rows.map((r) => ({ ...r, glucose: 120 })) }],
+        },
+      ],
+    };
     const png = await runWithLocale("en", async () =>
-      renderReportImage(requestOf(flat, { width: 800, height: 420, theme: "light" })));
+      renderReportImage(requestOf(flat, { width: 800, height: 420, theme: "light" }))
+    );
     const image = await pixels(png);
     const palette = resolveChartTheme("light");
     // Antialiasing splits a one-pixel line over two rows by where it falls, but keeps its coverage: a
     // dash column holds 0.6 of the colour at the live view's 60%, and 1 drawn solid.
-    const tints = columnTints(image, paint(palette, "var(--glucose-high)"), paint(palette, "var(--background)"));
+    const tints = columnTints(
+      image,
+      paint(palette, "var(--glucose-high)"),
+      paint(palette, "var(--background)")
+    );
     expect(tints.length).toBeGreaterThan(100);
     const median = tints.sort((a, b) => a - b)[tints.length >> 1];
     expect(median).toBeGreaterThan(0.5);
@@ -188,10 +258,18 @@ describe("a report image request", () => {
 
 describe("a chart panel drawn as a PNG paints every track", () => {
   it("draws the spans lane, the right side's COB line and the area of basal", async () => {
-    const png = await runWithLocale("en", async () => renderReportImage(requestOf(glucoseChartPanel, { width: 1000, theme: "light" })));
+    const png = await runWithLocale("en", async () =>
+      renderReportImage(requestOf(glucoseChartPanel, { width: 1000, theme: "light" }))
+    );
     const image = await pixels(png);
     const palette = resolveChartTheme("light");
     expect(count(image.data, paint(palette, "var(--carbs)"), 10)).toBeGreaterThan(20);
-    expect(count(image.data, paint(palette, "color-mix(in srgb, var(--pump-mode-automatic) 55%, var(--background))"), 14)).toBeGreaterThan(200);
+    expect(
+      count(
+        image.data,
+        paint(palette, "color-mix(in srgb, var(--pump-mode-automatic) 55%, var(--background))"),
+        14
+      )
+    ).toBeGreaterThan(200);
   }, 30_000);
 });

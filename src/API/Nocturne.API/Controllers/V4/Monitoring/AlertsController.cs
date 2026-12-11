@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -9,6 +10,7 @@ using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Services.Alerts;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Alerts;
@@ -709,6 +711,7 @@ public class MarkDeliveredRequest
 
 public class MarkFailedRequest
 {
+    [MaxLength(ColumnLengths.AlertDelivery.LastError)]
     public string Error { get; set; } = string.Empty;
 
     /// <summary>

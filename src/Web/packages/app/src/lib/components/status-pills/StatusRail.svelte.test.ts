@@ -109,7 +109,10 @@ describe("StatusRail", () => {
 
   /** The tracker pill buttons inside a rail, in the order they render. */
   function trackerPills(testId: string): string[] {
-    const trackers = page.getByTestId(testId).element().querySelector(`[data-rail-item="${Trackers}"]`);
+    const trackers = page
+      .getByTestId(testId)
+      .element()
+      .querySelector(`[data-rail-item="${Trackers}"]`);
     return [...(trackers?.querySelectorAll("button") ?? [])].map(
       (button) => button.getAttribute("data-testid") ?? "tracker-pill"
     );
@@ -253,9 +256,7 @@ describe("StatusRail", () => {
     store.trackerInstances = [
       {
         ...SENSOR_INSTANCE,
-        schedule: [
-          { urgency: "Warn", firesAt: new Date(now - 3600_000).toISOString() },
-        ],
+        schedule: [{ urgency: "Warn", firesAt: new Date(now - 3600_000).toISOString() }],
       },
     ];
     render(CurrentBGDisplay);

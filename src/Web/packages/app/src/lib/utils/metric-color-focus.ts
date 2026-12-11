@@ -3,8 +3,8 @@ import { GLUCOSE_HEATMAP_LEGEND_STOPS } from "@nocturne/charts/core";
 export type ColorFocusRange = readonly [number, number];
 
 /**
- * Pins the color `position` (0 to 1) of the way along a ramp to `value`. A `color` replaces
- * the ramp's own color there.
+ * Pins the color `position` (0 to 1) of the way along a ramp to `value`. A `color` replaces the
+ * ramp's own color there.
  */
 export type ColorBoundary = {
   readonly value: number;
@@ -21,7 +21,10 @@ export const MAX_COLOR_BOUNDARIES = 16;
 export const GLUCOSE_COLOR_MIN = GLUCOSE_HEATMAP_LEGEND_STOPS[0].mgdl;
 export const GLUCOSE_COLOR_MAX = GLUCOSE_HEATMAP_LEGEND_STOPS.at(-1)!.mgdl;
 
-/** The heatmap ramp, positioned by its mg/dL anchors so an unwarped scale draws each anchor at its own value. */
+/**
+ * The heatmap ramp, positioned by its mg/dL anchors so an unwarped scale draws each anchor at its
+ * own value.
+ */
 export const GLUCOSE_RAMP: readonly RampStop[] = GLUCOSE_HEATMAP_LEGEND_STOPS.map(
   ({ mgdl, color }) => ({
     position: (mgdl - GLUCOSE_COLOR_MIN) / (GLUCOSE_COLOR_MAX - GLUCOSE_COLOR_MIN),
@@ -42,8 +45,8 @@ export interface MetricScale {
   ramp: readonly RampStop[];
   ends: ColorEnds;
   /**
-   * The values the ramp spans; beyond it a value takes the end color. Set by the color range
-   * apart from the window, so dimming and coloring move independently.
+   * The values the ramp spans; beyond it a value takes the end color. Set by the color range apart
+   * from the window, so dimming and coloring move independently.
    */
   domain: ColorFocusRange;
   /** The extent of the slider and of the drawn scale. */
@@ -162,8 +165,8 @@ export function resolveColorEnds(candidate: ColorEnds): ColorEnds {
 /**
  * The base ramp with the end colors in place of its ends. Once a boundary inside `domain` has a
  * color, the ramp runs only between the ends and the colored boundaries, so each color blends
- * straight into the next. A boundary the domain does not reach is ignored, as
- * {@link rampPosition} ignores it.
+ * straight into the next. A boundary the domain does not reach is ignored, as {@link rampPosition}
+ * ignores it.
  */
 export function paintRamp(
   base: readonly RampStop[],
@@ -195,8 +198,8 @@ export function paintRamp(
 }
 
 /**
- * Boundaries strictly inside `limits`, strictly increasing in both value and position, each
- * with at most a hex color.
+ * Boundaries strictly inside `limits`, strictly increasing in both value and position, each with at
+ * most a hex color.
  */
 export function resolveColorBoundaries(
   candidate: unknown,
@@ -263,12 +266,14 @@ export function rampValue(
   const upper = points.findIndex((point) => position <= point.position);
   const lo = points[upper - 1];
   const hi = points[upper];
-  return lo.value + ((position - lo.position) / (hi.position - lo.position)) * (hi.value - lo.value);
+  return (
+    lo.value + ((position - lo.position) / (hi.position - lo.position)) * (hi.value - lo.value)
+  );
 }
 
 /**
- * Blend the two ramp stops bracketing `position`. Mixes in CSS rather than in JS so stops
- * can stay theme variables, as `getGlucoseHeatmapFill` does.
+ * Blend the two ramp stops bracketing `position`. Mixes in CSS rather than in JS so stops can stay
+ * theme variables, as `getGlucoseHeatmapFill` does.
  */
 export function rampColor(ramp: readonly RampStop[], position: number): string {
   const upper = ramp.findIndex((stop) => position <= stop.position);
@@ -297,9 +302,9 @@ export function scaleFill(value: number, scale: MetricScale): string {
 }
 
 /**
- * The scale across its axis as a CSS gradient. Color is piecewise linear in value between
- * the axis ends, the domain ends, the boundaries and the values the ramp stops land on, so
- * stopping the gradient at exactly those points draws it without sampling.
+ * The scale across its axis as a CSS gradient. Color is piecewise linear in value between the axis
+ * ends, the domain ends, the boundaries and the values the ramp stops land on, so stopping the
+ * gradient at exactly those points draws it without sampling.
  */
 export function scaleGradient(scale: MetricScale): string {
   const { axis, domain, boundaries, ramp } = scale;
@@ -323,9 +328,9 @@ export function scaleGradient(scale: MetricScale): string {
 }
 
 /**
- * Pins the color currently drawn at the middle of the widest gap between the ends of the range
- * the window and domain share and the boundaries inside it, so adding a boundary leaves the
- * scale unchanged until it moves.
+ * Pins the color currently drawn at the middle of the widest gap between the ends of the range the
+ * window and domain share and the boundaries inside it, so adding a boundary leaves the scale
+ * unchanged until it moves.
  */
 export function addColorBoundary(
   scale: MetricScale,
@@ -354,9 +359,9 @@ export function addColorBoundary(
 }
 
 /**
- * Boundaries outside `domain` keep the positions they had in an earlier, wider domain, and the
- * ramp ignores them. Where those positions no longer increase into the boundaries inside it, they
- * are spread evenly beside them instead, keeping their order and their colors.
+ * Boundaries outside `domain` keep the positions they had in an earlier, wider domain, and the ramp
+ * ignores them. Where those positions no longer increase into the boundaries inside it, they are
+ * spread evenly beside them instead, keeping their order and their colors.
  */
 function fitOutsideDomain(
   boundaries: readonly ColorBoundary[],
@@ -372,16 +377,21 @@ function fitOutsideDomain(
   const increasing = (group: readonly ColorBoundary[]) =>
     group.every((b, i) => i === 0 || b.position > group[i - 1].position);
   return [
-    ...(increasing(below) && (below.at(-1)?.position ?? 0) < floor ? below : spread(below, 0, floor)),
+    ...(increasing(below) && (below.at(-1)?.position ?? 0) < floor
+      ? below
+      : spread(below, 0, floor)),
     ...inside,
-    ...(increasing(above) && (above[0]?.position ?? 1) > ceiling ? above : spread(above, ceiling, 1)),
+    ...(increasing(above) && (above[0]?.position ?? 1) > ceiling
+      ? above
+      : spread(above, ceiling, 1)),
   ];
 }
 
 export function insertSliderSteps(base: readonly number[], extra: readonly number[]): number[] {
   const result = [...base];
   for (const value of extra) {
-    let low = 0, high = result.length;
+    let low = 0,
+      high = result.length;
     while (low < high) {
       const middle = (low + high) >>> 1;
       if (result[middle] < value) low = middle + 1;

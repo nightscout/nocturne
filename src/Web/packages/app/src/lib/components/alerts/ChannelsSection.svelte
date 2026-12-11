@@ -11,7 +11,10 @@
   import { getLinkedPlatforms } from "#lib/api/generated/linkedPlatforms.generated.remote.js";
   import { getChannelStatuses } from "#lib/api/generated/systems.generated.remote.js";
   import { getCapabilityCatalog } from "#lib/api/generated/clientDevices.generated.remote.js";
-  import { getInAppRecipients, keepChannel } from "#lib/api/generated/alertRules.generated.remote.js";
+  import {
+    getInAppRecipients,
+    keepChannel,
+  } from "#lib/api/generated/alertRules.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import * as Select from "#lib/components/ui/select/index.js";
   import { page } from "$app/state";
@@ -26,11 +29,7 @@
   import DeviceChannelEditor from "./DeviceChannelEditor.svelte";
   import { applyChannelDestination, channelStateOf, type ChannelDef } from "./types";
   import { channelStateLine } from "./channelState.svelte";
-  import {
-    CHANNEL_META,
-    findChannelMeta,
-    type ChannelMetaEntry,
-  } from "./channelMeta";
+  import { CHANNEL_META, findChannelMeta, type ChannelMetaEntry } from "./channelMeta";
   import {
     channelDescription,
     channelDestinationHelper,
@@ -57,29 +56,23 @@
   }: Props = $props();
 
   const linkedPlatformsQuery = getLinkedPlatforms();
-  const linkedPlatforms = $derived<string[]>(
-    linkedPlatformsQuery.current?.platforms ?? [],
-  );
+  const linkedPlatforms = $derived<string[]>(linkedPlatformsQuery.current?.platforms ?? []);
 
   // The API decides which kinds may be added and which of them need a destination
   // typed in; this table only says how to present them.
   const statusQuery = getChannelStatuses();
   const statuses = $derived<Map<string, ChannelStatusEntry>>(
     new Map(
-      (statusQuery.current?.channels ?? []).flatMap((c): [string, ChannelStatusEntry][] => (c.channelType ? [[c.channelType, c]] : [])),
-    ),
+      (statusQuery.current?.channels ?? []).flatMap((c): [string, ChannelStatusEntry][] =>
+        c.channelType ? [[c.channelType, c]] : []
+      )
+    )
   );
-  const statusPending = $derived(
-    statusQuery.current == null && statusQuery.error == null,
-  );
-  const statusFailed = $derived(
-    statusQuery.current == null && statusQuery.error != null,
-  );
+  const statusPending = $derived(statusQuery.current == null && statusQuery.error == null);
+  const statusFailed = $derived(statusQuery.current == null && statusQuery.error != null);
 
   const catalogQuery = getCapabilityCatalog();
-  const catalog = $derived<DeviceCapabilityCatalog | null>(
-    catalogQuery.current ?? null,
-  );
+  const catalog = $derived<DeviceCapabilityCatalog | null>(catalogQuery.current ?? null);
 
   function isLinked(opt: ChannelMetaEntry): boolean {
     return !opt.platform || linkedPlatforms.includes(opt.platform);
@@ -97,8 +90,8 @@
   // silently shrinks to nothing while the query is in flight or after it fails.
   const channelOptions = $derived(
     (statusPending || statusFailed ? CHANNEL_META : CHANNEL_META.filter(isOffered)).filter(
-      (o) => !kinds || kinds.includes(o.type),
-    ),
+      (o) => !kinds || kinds.includes(o.type)
+    )
   );
 
   function addChannel(opt: ChannelMetaEntry): void {
@@ -110,7 +103,7 @@
       isDevice && kind
         ? {
             capabilities: (catalog?.capabilities ?? []).some(
-              (c) => c.key === "notify" && (c.kinds ?? []).includes(kind),
+              (c) => c.key === "notify" && (c.kinds ?? []).includes(kind)
             )
               ? ["notify"]
               : [],
@@ -133,20 +126,17 @@
 
   const mySubjectId = $derived(page.data.user?.subjectId);
   const canEdit = $derived(
-    satisfiesScope(page.data.effectivePermissions ?? [], "alerts.readwrite"),
+    satisfiesScope(page.data.effectivePermissions ?? [], "alerts.readwrite")
   );
   const hasInApp = $derived(channels.some((c) => c.channelType === ChannelType.InApp));
   const recipientsQuery = $derived(canEdit && hasInApp ? getInAppRecipients() : null);
   const others = $derived<InAppRecipientResponse[]>(
-    (recipientsQuery?.current ?? []).filter((r) => r.subjectId !== mySubjectId),
+    (recipientsQuery?.current ?? []).filter((r) => r.subjectId !== mySubjectId)
   );
 
   /** The stored recipient the API says cannot receive, while the channel still names it. */
   function cannotReceive(ch: ChannelDef): boolean {
-    return (
-      ch.recipient?.canReceive === false &&
-      (ch.recipient.subjectId ?? "") === ch.destination
-    );
+    return ch.recipient?.canReceive === false && (ch.recipient.subjectId ?? "") === ch.destination;
   }
 
   /** A stored in-app channel states its recipient's state only while it still names that recipient. */
@@ -183,7 +173,10 @@
       const stored = kept.channels?.find((c) => c.id === id);
       if (stored) Object.assign(ch, channelStateOf(stored));
     } catch (err) {
-      keepFailure = { id, message: describeSubmitError(err, "Could not keep this channel. Try again.") };
+      keepFailure = {
+        id,
+        message: describeSubmitError(err, "Could not keep this channel. Try again."),
+      };
     } finally {
       keeping = null;
     }
@@ -197,9 +190,7 @@
     if (cannotReceive(ch)) return ch.destination ? "Unavailable member" : "No recipient";
     if (recipientValue(ch) === SAVER) return "Me";
     return (
-      others.find((r) => r.subjectId === ch.destination)?.name ??
-      ch.recipient?.name ??
-      "Member"
+      others.find((r) => r.subjectId === ch.destination)?.name ?? ch.recipient?.name ?? "Member"
     );
   }
 
@@ -241,7 +232,9 @@
       aria-labelledby="channel-name-{i}"
       aria-describedby={line ? `channel-state-${i}` : undefined}
     >
-      <span class="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded bg-muted text-muted-foreground overflow-hidden">
+      <span
+        class="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded bg-muted text-muted-foreground overflow-hidden"
+      >
         {#if opt?.logo}
           <img src={opt.logo} alt="" class="h-5 w-5 object-contain" />
         {:else}
@@ -251,7 +244,9 @@
       <div class="flex-1 space-y-2">
         <div class="flex items-center justify-between gap-2">
           <div>
-            <div id="channel-name-{i}" class="text-sm font-medium">{opt ? channelLabel(opt.type) : ch.channelType}</div>
+            <div id="channel-name-{i}" class="text-sm font-medium">
+              {opt ? channelLabel(opt.type) : ch.channelType}
+            </div>
             {#if opt}
               <div class="text-xs text-muted-foreground">{channelDescription(opt.type)}</div>
             {/if}
@@ -304,12 +299,7 @@
           </Button>
         </div>
         {#if opt?.isDeviceAction}
-          <DeviceChannelEditor
-            bind:channel={channels[i]}
-            {catalog}
-            {severity}
-            index={i}
-          />
+          <DeviceChannelEditor bind:channel={channels[i]} {catalog} {severity} index={i} />
         {:else if ch.channelType === ChannelType.InApp}
           {@const unavailable = cannotReceive(ch)}
           <div class="space-y-1.5">
@@ -337,9 +327,7 @@
               </Select.Content>
             </Select.Root>
             {#if unavailable}
-              <p class="text-xs text-status-warning">
-                Saving the rule sends this channel to you.
-              </p>
+              <p class="text-xs text-status-warning">Saving the rule sends this channel to you.</p>
             {:else}
               <p class="text-xs text-muted-foreground">
                 Shown in this person's Nocturne notification center.
@@ -390,7 +378,9 @@
                   type="password"
                   autocomplete="off"
                   size="sm"
-                  placeholder={ch.hasSecret ? "Saved. Type to replace" : "Shared with your receiver"}
+                  placeholder={ch.hasSecret
+                    ? "Saved. Type to replace"
+                    : "Shared with your receiver"}
                   aria-describedby="channel-secret-helper-{i}"
                   value={ch.secret ?? ""}
                   oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
@@ -442,12 +432,7 @@
   <DropdownMenu.Root>
     <DropdownMenu.Trigger>
       {#snippet child({ props }: { props: Record<string, unknown> })}
-        <Button
-          {...props}
-          type="button"
-          variant="dashed"
-          size="sm"
-        >
+        <Button {...props} type="button" variant="dashed" size="sm">
           <Plus class="h-4 w-4 mr-2" /> Add channel
         </Button>
       {/snippet}
@@ -457,11 +442,8 @@
         {@const Glyph = o.icon ?? Bell}
         {@const linked = isLinked(o)}
         {@const catalogFailed =
-          o.isDeviceAction === true &&
-          catalog === null &&
-          catalogQuery.error != null}
-        {@const catalogPending =
-          o.isDeviceAction === true && catalog === null && !catalogFailed}
+          o.isDeviceAction === true && catalog === null && catalogQuery.error != null}
+        {@const catalogPending = o.isDeviceAction === true && catalog === null && !catalogFailed}
         {@const pending = statusPending || catalogPending}
         {@const unavailable = statusFailed || catalogFailed}
         <DropdownMenu.Item
@@ -487,20 +469,28 @@
             <span class="flex items-center gap-1.5">
               <span class="text-sm font-medium">{channelLabel(o.type)}</span>
               {#if pending}
-                <span class="rounded bg-muted px-1.5 py-0.5 text-2xs uppercase tracking-wide text-muted-foreground">
+                <span
+                  class="rounded bg-muted px-1.5 py-0.5 text-2xs uppercase tracking-wide text-muted-foreground"
+                >
                   Loading
                 </span>
               {:else if unavailable}
-                <span class="rounded bg-muted px-1.5 py-0.5 text-2xs uppercase tracking-wide text-muted-foreground">
+                <span
+                  class="rounded bg-muted px-1.5 py-0.5 text-2xs uppercase tracking-wide text-muted-foreground"
+                >
                   Unavailable
                 </span>
               {:else if !linked}
-                <span class="rounded bg-muted px-1.5 py-0.5 text-2xs uppercase tracking-wide text-muted-foreground">
+                <span
+                  class="rounded bg-muted px-1.5 py-0.5 text-2xs uppercase tracking-wide text-muted-foreground"
+                >
                   Not linked
                 </span>
               {/if}
             </span>
-            <span class="text-xs text-muted-foreground leading-tight">{channelDescription(o.type)}</span>
+            <span class="text-xs text-muted-foreground leading-tight"
+              >{channelDescription(o.type)}</span
+            >
           </span>
         </DropdownMenu.Item>
       {/each}

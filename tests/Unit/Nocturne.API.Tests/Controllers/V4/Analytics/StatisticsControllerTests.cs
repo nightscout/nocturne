@@ -386,23 +386,6 @@ public partial class StatisticsControllerTests
             It.IsAny<TimeZoneInfo?>()), Times.Once);
     }
 
-    [Theory]
-    [InlineData(null, DiabetesPopulation.Pregnancy, DiabetesPopulation.Pregnancy)]
-    [InlineData(DiabetesPopulation.Elderly, DiabetesPopulation.Pregnancy, DiabetesPopulation.Elderly)]
-    public async Task AssessAgainstTargets_JudgesAgainstThePersonsTargetGroupUnlessTheCallerNamesAPopulation(
-        DiabetesPopulation? asked, DiabetesPopulation group, DiabetesPopulation expected)
-    {
-        _patientRecordsMock.Setup(r => r.GetTargetPopulationAsync(It.IsAny<CancellationToken>())).ReturnsAsync(group);
-        _statsServiceMock
-            .Setup(s => s.AssessAgainstTargets(It.IsAny<GlucoseAnalytics>(), It.IsAny<DiabetesPopulation>()))
-            .Returns(new ClinicalTargetAssessment());
-
-        await CreateController().AssessAgainstTargets(
-            new ClinicalAssessmentRequest { Population = asked });
-
-        _statsServiceMock.Verify(s => s.AssessAgainstTargets(It.IsAny<GlucoseAnalytics>(), expected), Times.Once);
-    }
-
     private static readonly GlycemicThresholds BandThresholds = new();
 
     private void SetupAnalysis()

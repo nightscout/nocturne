@@ -49,9 +49,7 @@ describe("resolveCustomSoundType", () => {
   });
 
   it("rejects an unknown type with an unknown extension", () => {
-    expect(rejectionOf(fileOf("video/mp4", 1024, "clip.mp4"))).toBe(
-      "unsupported-type"
-    );
+    expect(rejectionOf(fileOf("video/mp4", 1024, "clip.mp4"))).toBe("unsupported-type");
     expect(rejectionOf(fileOf("", 1024, "notes"))).toBe("unsupported-type");
   });
 
@@ -71,29 +69,26 @@ describe("asCanonicalCustomSound", () => {
   it.each([
     ["", "alarm.FLAC", "audio/flac"],
     ["audio/vnd.dlna.adts", "a.aac", "audio/aac"],
-  ])(
-    "re-types %j named %s as %s, keeping its bytes",
-    async (type, name, expected) => {
-      const file = new File([new Uint8Array([1, 2, 3])], name, { type });
-      const audio = asCanonicalCustomSound(file);
-      expect(audio.type).toBe(expected);
-      expect(new Uint8Array(await audio.arrayBuffer())).toEqual(
-        new Uint8Array([1, 2, 3])
-      );
-    }
-  );
+  ])("re-types %j named %s as %s, keeping its bytes", async (type, name, expected) => {
+    const file = new File([new Uint8Array([1, 2, 3])], name, { type });
+    const audio = asCanonicalCustomSound(file);
+    expect(audio.type).toBe(expected);
+    expect(new Uint8Array(await audio.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
+  });
 });
 
 class FakeAudioContext {
   static oscillators = 0;
   static gains = 0;
   static resumeGate: Promise<void> | undefined;
+  static resumes = 0;
   get state() {
     return FakeAudioContext.resumeGate ? "suspended" : "running";
   }
   currentTime = 0;
   destination = {};
   resume = async () => {
+    FakeAudioContext.resumes++;
     await FakeAudioContext.resumeGate;
   };
   createGain = () => ({
@@ -129,10 +124,12 @@ class FakeAudio {
 }
 
 const CUSTOM = "data:audio/wav;base64,AAAA";
+const CUSTOM_ID = "custom-a";
 
 async function loadPlayer() {
   FakeAudio.instances = [];
   FakeAudioContext.resumeGate = undefined;
+  FakeAudioContext.resumes = 0;
   const vibrate = vi.fn((_pattern: VibratePattern) => true);
   const locks: {
     release: ReturnType<typeof vi.fn>;
@@ -143,6 +140,10 @@ async function loadPlayer() {
   vi.useFakeTimers();
   vi.stubGlobal("window", { AudioContext: FakeAudioContext });
   vi.stubGlobal("Audio", FakeAudio);
+  vi.stubGlobal("localStorage", {
+    getItem: () =>
+      JSON.stringify([{ id: CUSTOM_ID, name: "A", fileName: "a.wav", dataUrl: CUSTOM }]),
+  });
   vi.stubGlobal("navigator", {
     vibrate,
     wakeLock: {
@@ -161,8 +162,7 @@ async function loadPlayer() {
   });
   const player = await import("./alarm-sounds");
   const flush = () => vi.advanceTimersByTimeAsync(10);
-  const stoppedVibration = () =>
-    vibrate.mock.calls.some(([pattern]) => pattern === 0);
+  const stoppedVibration = () => vibrate.mock.calls.some(([pattern]) => pattern === 0);
   return { ...player, vibrate, locks, gate, flush, stoppedVibration };
 }
 
@@ -172,37 +172,41 @@ describe("a vibration without a sound", () => {
     vi.useRealTimers();
   });
 
-  it("vibrates the pattern of the sound and makes no sound", async () => {
+  it("vibrates the given pattern and makes no sound", async () => {
     const p = await loadPlayer();
     const gainsBefore = FakeAudioContext.gains;
 
-    void p.vibrateAlarm("beep", URGENT);
+    void p.vibrateAlarm({ ...URGENT, vibrationPattern: [200] });
     await p.flush();
 
     expect(p.vibrate).toHaveBeenCalledWith([200]);
     expect(FakeAudioContext.gains).toBe(gainsBefore);
   });
 
-  it("vibrates the default pattern for a sound with none, and a given pattern over both", async () => {
+  it("vibrates the unserved pattern when it is given none", async () => {
     const p = await loadPlayer();
 
-    void p.vibrateAlarm("custom-upload", URGENT);
+    void p.vibrateAlarm(URGENT);
     await p.flush();
     expect(p.vibrate).toHaveBeenLastCalledWith([200, 100, 200]);
 
-    void p.vibrateAlarm("beep", { ...URGENT, vibrationPattern: [50] });
+    void p.vibrateAlarm({ ...URGENT, vibrationPattern: [50] });
     await p.flush();
     expect(p.vibrate).toHaveBeenLastCalledWith([50]);
   });
 
-  it("vibrates with a built-in sound's pattern unless the playback says not to", async () => {
+  it("vibrates with a built-in sound unless the playback says not to", async () => {
     const p = await loadPlayer();
 
-    void p.playAlarmSound("beep", { ...URGENT, vibrate: false });
+    void p.playAlarmSound("beep", {
+      ...URGENT,
+      vibrate: false,
+      vibrationPattern: [200],
+    });
     await p.flush();
     expect(p.vibrate).not.toHaveBeenCalledWith([200]);
 
-    void p.playAlarmSound("beep", URGENT);
+    void p.playAlarmSound("beep", { ...URGENT, vibrationPattern: [200] });
     await p.flush();
     expect(p.vibrate).toHaveBeenCalledWith([200]);
   });
@@ -216,9 +220,11 @@ describe("a vibration without a sound", () => {
     await p.flush();
     p.vibrate.mockClear();
 
-    await p.vibrateAlarm("beep", WARNING);
+    const dropped = p.vibrateAlarm({ ...WARNING, vibrationPattern: [200] });
+    await p.flush();
 
-    expect(p.vibrate).not.toHaveBeenCalled();
+    expect(dropped).toBeNull();
+    expect(p.vibrate).not.toHaveBeenCalledWith([200]);
   });
 
   it("replaces a sound of the same urgency and stops its tones", async () => {
@@ -229,7 +235,7 @@ describe("a vibration without a sound", () => {
     });
     await p.flush();
 
-    void p.vibrateAlarm("beep", WARNING);
+    void p.vibrateAlarm(WARNING);
     await p.flush();
     const afterReplaced = FakeAudioContext.oscillators;
     await vi.advanceTimersByTimeAsync(10_000);
@@ -237,16 +243,16 @@ describe("a vibration without a sound", () => {
     expect(FakeAudioContext.oscillators).toBe(afterReplaced);
   });
 
-  it("holds the channel for the length of the pattern", async () => {
+  it("holds the channel while an urgent one repeats, until it is stopped", async () => {
     const p = await loadPlayer();
-    void p.vibrateAlarm("beep", URGENT);
-    await p.flush();
+    void p.vibrateAlarm(URGENT);
+    await vi.advanceTimersByTimeAsync(10_000);
     const gainsBefore = FakeAudioContext.gains;
 
     await p.playAlarmSound("beep", WARNING);
     expect(FakeAudioContext.gains).toBe(gainsBefore);
 
-    await vi.advanceTimersByTimeAsync(300);
+    p.stopAlarmSound();
     void p.playAlarmSound("beep", WARNING);
     await p.flush();
     expect(FakeAudioContext.gains).toBeGreaterThan(gainsBefore);
@@ -254,10 +260,9 @@ describe("a vibration without a sound", () => {
 
   it("takes no channel on a device that cannot vibrate", async () => {
     const p = await loadPlayer();
-    const { vibrate: _vibrate, ...cannotVibrate } =
-      navigator as unknown as Record<string, unknown>;
+    const { vibrate: _vibrate, ...cannotVibrate } = navigator as unknown as Record<string, unknown>;
     vi.stubGlobal("navigator", cannotVibrate);
-    void p.vibrateAlarm("siren", URGENT);
+    void p.vibrateAlarm(URGENT);
     await p.flush();
     const gainsBefore = FakeAudioContext.gains;
 
@@ -269,7 +274,7 @@ describe("a vibration without a sound", () => {
 
   it("is replaced by a sound of the same urgency, which stops the vibration", async () => {
     const p = await loadPlayer();
-    void p.vibrateAlarm("beep", WARNING);
+    void p.vibrateAlarm(WARNING);
     await p.flush();
     p.vibrate.mockClear();
 
@@ -279,16 +284,14 @@ describe("a vibration without a sound", () => {
     expect(p.stoppedVibration()).toBe(true);
   });
 
-  it("stops when a stop reaches its urgency and not when a lower one does", async () => {
+  it("gives back a handle that stops it", async () => {
     const p = await loadPlayer();
-    void p.vibrateAlarm("alarm-urgent", URGENT);
+    const playback = p.vibrateAlarm(URGENT);
     await p.flush();
     p.vibrate.mockClear();
 
-    p.stopAlarmSoundUpTo(AlarmUrgency.Warning);
-    expect(p.stoppedVibration()).toBe(false);
+    playback?.stop();
 
-    p.stopAlarmSoundUpTo(AlarmUrgency.Urgent);
     expect(p.stoppedVibration()).toBe(true);
   });
 });
@@ -301,7 +304,7 @@ describe("playback ownership of the wake lock and vibration", () => {
 
   it("leaves a built-in alarm's wake lock and vibration alone when a preview it stopped ends", async () => {
     const p = await loadPlayer();
-    void p.playCustomSound(CUSTOM, WARNING);
+    void p.playAlarmSound(CUSTOM_ID, WARNING);
     await p.flush();
     const preview = FakeAudio.instances[FakeAudio.instances.length - 1];
     void p.playAlarmSound("alarm-urgent", {
@@ -355,6 +358,22 @@ describe("playback ownership of the wake lock and vibration", () => {
     expect(FakeAudioContext.oscillators).toBe(afterNewerEnded);
   });
 
+  it("leaves the audio alone for a playback stopped while its wake lock request was pending", async () => {
+    const p = await loadPlayer();
+    let grant!: () => void;
+    p.gate.request = new Promise<void>((resolve) => (grant = resolve));
+    FakeAudioContext.resumeGate = new Promise<void>(() => {});
+    void p.playAlarmSound("beep", URGENT);
+    await p.flush();
+
+    p.stopAlarmSound();
+    grant();
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(FakeAudioContext.resumes).toBe(0);
+    expect(p.vibrate).not.toHaveBeenCalledWith(expect.any(Array));
+  });
+
   it("starts nothing and takes no wake lock for a playback a newer one superseded while its wake lock request was pending", async () => {
     const p = await loadPlayer();
     let grant!: () => void;
@@ -386,9 +405,7 @@ describe("playback ownership of the wake lock and vibration", () => {
   it("makes no sound for a built-in playback a newer one superseded while its audio was resuming", async () => {
     const p = await loadPlayer();
     let resumed!: () => void;
-    FakeAudioContext.resumeGate = new Promise<void>(
-      (resolve) => (resumed = resolve)
-    );
+    FakeAudioContext.resumeGate = new Promise<void>((resolve) => (resumed = resolve));
     const older = p.playAlarmSound("alarm-urgent", {
       ...WARNING,
       preventSleep: false,
@@ -421,11 +438,9 @@ describe("playback ownership of the wake lock and vibration", () => {
     });
     vi.stubGlobal("localStorage", {
       getItem: () =>
-        JSON.stringify([
-          { id: "custom-a", name: "A", fileName: "a.wav", dataUrl: CUSTOM },
-        ]),
+        JSON.stringify([{ id: "custom-a", name: "A", fileName: "a.wav", dataUrl: CUSTOM }]),
     });
-    const older = p.playCustomSound("custom-a", WARNING);
+    const older = p.playAlarmSound("custom-a", WARNING);
     await p.flush();
     void p.playAlarmSound("alarm-urgent", {
       ...WARNING,
@@ -445,7 +460,7 @@ describe("playback ownership of the wake lock and vibration", () => {
     const p = await loadPlayer();
     let grant!: () => void;
     p.gate.request = new Promise<void>((resolve) => (grant = resolve));
-    const older = p.playCustomSound(CUSTOM, WARNING);
+    const older = p.playAlarmSound(CUSTOM_ID, WARNING);
     await p.flush();
     p.gate.request = undefined;
     void p.playAlarmSound("alarm-urgent", {
@@ -499,7 +514,7 @@ describe("playback ownership of the wake lock and vibration", () => {
 
   it("releases the wake lock and stops the vibration when the current custom sound ends", async () => {
     const p = await loadPlayer();
-    void p.playCustomSound(CUSTOM, WARNING);
+    void p.playAlarmSound(CUSTOM_ID, WARNING);
     await p.flush();
     const lock = p.locks[p.locks.length - 1];
 
@@ -525,14 +540,15 @@ describe("an urgent playback and a less urgent one", () => {
 
   it("keeps an urgent built-in playback sounding when a less urgent one starts", async () => {
     const p = await loadPlayer();
-    const urgent = settled(
-      p.playAlarmSound("alarm-urgent", { ...URGENT, minDurationSeconds: 60 })
-    );
+    const urgent = settled(p.playAlarmSound("alarm-urgent", { ...URGENT, minDurationSeconds: 60 }));
     await p.flush();
     const urgentLock = p.locks[0];
     p.vibrate.mockClear();
 
-    const warning = p.playAlarmSound("chime", WARNING);
+    const warning = p.playAlarmSound("chime", {
+      ...WARNING,
+      vibrationPattern: [100, 50, 100],
+    });
     await warning;
     await vi.advanceTimersByTimeAsync(10_000);
     const midway = FakeAudioContext.oscillators;
@@ -542,7 +558,7 @@ describe("an urgent playback and a less urgent one", () => {
     expect(urgent.done).toBe(false);
     expect(p.locks).toHaveLength(1);
     expect(urgentLock.release).not.toHaveBeenCalled();
-    expect(p.vibrate).not.toHaveBeenCalled();
+    expect(p.vibrate).not.toHaveBeenCalledWith([100, 50, 100]);
     p.stopAlarmSound();
   });
 
@@ -563,10 +579,10 @@ describe("an urgent playback and a less urgent one", () => {
 
   it("keeps an urgent custom playback going when a less urgent sound starts", async () => {
     const p = await loadPlayer();
-    const urgent = settled(p.playCustomSound(CUSTOM, URGENT));
+    const urgent = settled(p.playAlarmSound(CUSTOM_ID, URGENT));
     await p.flush();
 
-    await p.playCustomSound(CUSTOM, WARNING);
+    await p.playAlarmSound(CUSTOM_ID, WARNING);
     await p.playAlarmSound("chime", WARNING);
     await p.flush();
 
@@ -582,9 +598,7 @@ describe("an urgent playback and a less urgent one", () => {
     const p = await loadPlayer();
     let grant!: () => void;
     p.gate.request = new Promise<void>((resolve) => (grant = resolve));
-    const urgent = settled(
-      p.playAlarmSound("alarm-urgent", { ...URGENT, minDurationSeconds: 60 })
-    );
+    const urgent = settled(p.playAlarmSound("alarm-urgent", { ...URGENT, minDurationSeconds: 60 }));
     await p.flush();
     const oscillatorsBefore = FakeAudioContext.oscillators;
 
@@ -600,9 +614,7 @@ describe("an urgent playback and a less urgent one", () => {
 
   it("replaces an urgent playback with another urgent one", async () => {
     const p = await loadPlayer();
-    const first = settled(
-      p.playAlarmSound("alarm-urgent", { ...URGENT, minDurationSeconds: 60 })
-    );
+    const first = settled(p.playAlarmSound("alarm-urgent", { ...URGENT, minDurationSeconds: 60 }));
     await p.flush();
 
     void p.playAlarmSound("alarm-urgent", URGENT);
@@ -621,9 +633,7 @@ describe("an urgent playback and a less urgent one", () => {
       minDurationSeconds: 60,
     });
     await p.flush();
-    const second = settled(
-      p.playAlarmSound("alarm-urgent", { ...URGENT, minDurationSeconds: 60 })
-    );
+    const second = settled(p.playAlarmSound("alarm-urgent", { ...URGENT, minDurationSeconds: 60 }));
     await vi.advanceTimersByTimeAsync(1_000);
 
     await p.playAlarmSound("chime", WARNING);
@@ -655,10 +665,10 @@ describe("an urgent playback and a less urgent one", () => {
 
   it("lets a custom urgent playback replace a warning one", async () => {
     const p = await loadPlayer();
-    void p.playCustomSound(CUSTOM, WARNING);
+    void p.playAlarmSound(CUSTOM_ID, WARNING);
     await p.flush();
 
-    void p.playCustomSound(CUSTOM, URGENT);
+    void p.playAlarmSound(CUSTOM_ID, URGENT);
     await p.flush();
 
     expect(FakeAudio.instances).toHaveLength(2);
@@ -668,9 +678,7 @@ describe("an urgent playback and a less urgent one", () => {
 
   it("stops an urgent playback on stop, and a later warning plays", async () => {
     const p = await loadPlayer();
-    const urgent = settled(
-      p.playAlarmSound("alarm-urgent", { ...URGENT, minDurationSeconds: 60 })
-    );
+    const urgent = settled(p.playAlarmSound("alarm-urgent", { ...URGENT, minDurationSeconds: 60 }));
     await p.flush();
 
     p.stopAlarmSound();
@@ -684,56 +692,99 @@ describe("an urgent playback and a less urgent one", () => {
     expect(warning.done).toBe(true);
   });
 
-  it("leaves an urgent playback running when a warning asks to stop up to its own urgency", async () => {
+  it("stops a playback by its own handle", async () => {
     const p = await loadPlayer();
-    const urgent = settled(
-      p.playAlarmSound("alarm-urgent", { ...URGENT, minDurationSeconds: 60 })
-    );
+    const playback = p.startAlarmSound("alarm-urgent", {
+      ...URGENT,
+      minDurationSeconds: 60,
+    });
+    const urgent = settled(playback!.done);
     await p.flush();
-    const lock = p.locks[0];
+
+    playback!.stop();
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(urgent.done).toBe(true);
+    expect(p.locks[0].release).toHaveBeenCalled();
+  });
+
+  it("leaves the playback that replaced it running when an older handle stops", async () => {
+    const p = await loadPlayer();
+    const older = p.startAlarmSound("alarm-urgent", {
+      ...URGENT,
+      minDurationSeconds: 60,
+    });
+    await p.flush();
+    const newer = p.startAlarmSound("alarm-urgent", {
+      ...URGENT,
+      minDurationSeconds: 60,
+    });
+    const running = settled(newer!.done);
+    await p.flush();
+    const newerLock = p.locks[p.locks.length - 1];
     p.vibrate.mockClear();
 
-    p.stopAlarmSoundUpTo(AlarmUrgency.Warning);
-    await vi.advanceTimersByTimeAsync(10_000);
+    older!.stop();
+    await vi.advanceTimersByTimeAsync(5_000);
     const midway = FakeAudioContext.oscillators;
     await vi.advanceTimersByTimeAsync(5_000);
 
     expect(FakeAudioContext.oscillators).toBeGreaterThan(midway);
-    expect(urgent.done).toBe(false);
-    expect(lock.release).not.toHaveBeenCalled();
-    expect(p.vibrate).not.toHaveBeenCalled();
+    expect(running.done).toBe(false);
+    expect(newerLock.release).not.toHaveBeenCalled();
+    expect(p.stoppedVibration()).toBe(false);
     p.stopAlarmSound();
   });
 
-  it("stops a warning playback when a warning asks to stop up to its own urgency", async () => {
+  it("gives no handle for a playback it drops", async () => {
     const p = await loadPlayer();
-    const warning = settled(
-      p.playAlarmSound("alarm-default", { ...WARNING, minDurationSeconds: 60 })
-    );
+    void p.playAlarmSound("alarm-urgent", {
+      ...URGENT,
+      minDurationSeconds: 60,
+    });
     await p.flush();
 
-    p.stopAlarmSoundUpTo(AlarmUrgency.Warning);
-    await vi.advanceTimersByTimeAsync(1_000);
-
-    expect(warning.done).toBe(true);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(p.startAlarmSound("chime", WARNING)).toBeNull();
+    expect(p.startAlarmSound("no-such-sound", URGENT)).toBeNull();
+    p.stopAlarmSound();
   });
 
-  it("stops an urgent playback when an urgent alarm asks to stop up to its own urgency", async () => {
+  it("stops a playback by its own handle only up to a given urgency", async () => {
     const p = await loadPlayer();
-    const urgent = settled(
-      p.playAlarmSound("alarm-urgent", { ...URGENT, minDurationSeconds: 60 })
-    );
+    const urgent = p.startAlarmSound("alarm-urgent", {
+      ...URGENT,
+      minDurationSeconds: 60,
+    });
+    const urgentSounding = settled(urgent!.done);
     await p.flush();
 
-    p.stopAlarmSoundUpTo(AlarmUrgency.Urgent);
+    urgent!.stopUpTo(AlarmUrgency.Warning);
     await vi.advanceTimersByTimeAsync(1_000);
+    expect(urgentSounding.done).toBe(false);
 
-    expect(urgent.done).toBe(true);
+    urgent!.stopUpTo(AlarmUrgency.Urgent);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(urgentSounding.done).toBe(true);
+
+    const warning = p.startAlarmSound("alarm-default", {
+      ...WARNING,
+      minDurationSeconds: 60,
+    });
+    const warningSounding = settled(warning!.done);
+    await p.flush();
+
+    warning!.stopUpTo(AlarmUrgency.Warning);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(warningSounding.done).toBe(true);
   });
 
-  it("plays a warning once an urgent playback has ended", async () => {
+  it("plays a warning once an urgent playback that did not vibrate has ended", async () => {
     const p = await loadPlayer();
-    const urgent = p.playAlarmSound("alarm-urgent", URGENT);
+    const urgent = p.playAlarmSound("alarm-urgent", {
+      ...URGENT,
+      vibrate: false,
+    });
     await vi.advanceTimersByTimeAsync(10_000);
     await urgent;
     const afterUrgent = FakeAudioContext.oscillators;
@@ -755,9 +806,7 @@ describe("an urgent playback and a less urgent one", () => {
     });
     p.vibrate.mockClear();
 
-    await expect(p.playAlarmSound("chime", WARNING)).rejects.toThrow(
-      "no audio"
-    );
+    await expect(p.playAlarmSound("chime", WARNING)).rejects.toThrow("no audio");
 
     expect(p.locks).toHaveLength(1);
     expect(p.locks[0].release).toHaveBeenCalled();
@@ -776,9 +825,7 @@ describe("an urgent playback and a less urgent one", () => {
     );
     p.vibrate.mockClear();
 
-    await expect(p.playCustomSound(CUSTOM, WARNING)).rejects.toThrow(
-      "no element"
-    );
+    await expect(p.playAlarmSound(CUSTOM_ID, WARNING)).rejects.toThrow("no element");
 
     expect(p.locks).toHaveLength(1);
     expect(p.locks[0].release).toHaveBeenCalled();
@@ -788,7 +835,7 @@ describe("an urgent playback and a less urgent one", () => {
   it("plays a warning after an urgent playback that failed", async () => {
     const p = await loadPlayer();
     vi.stubGlobal("localStorage", { getItem: () => null });
-    await expect(p.playCustomSound("custom-missing", URGENT)).rejects.toThrow(
+    await expect(p.playAlarmSound("custom-missing", URGENT)).rejects.toThrow(
       "Custom sound not found"
     );
 
@@ -796,6 +843,258 @@ describe("an urgent playback and a less urgent one", () => {
     await vi.advanceTimersByTimeAsync(5_000);
 
     expect(FakeAudioContext.oscillators).toBeGreaterThan(0);
+  });
+});
+
+describe("how long a playback vibrates", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  /** "beep" plays for about 1.3 s. */
+  const BEEP_PATTERN = [200];
+  const BEEP_URGENT = { ...URGENT, vibrationPattern: BEEP_PATTERN };
+  const BEEP_WARNING = { ...WARNING, vibrationPattern: BEEP_PATTERN };
+
+  const passes = (vibrate: ReturnType<typeof vi.fn>, pattern: number[] = BEEP_PATTERN) =>
+    vibrate.mock.calls.filter(([given]) => JSON.stringify(given) === JSON.stringify(pattern))
+      .length;
+
+  it("repeats an urgent vibration after the sound has ended, until the playback is stopped", async () => {
+    const p = await loadPlayer();
+    const sound = p.playAlarmSound("beep", BEEP_URGENT);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await sound;
+
+    expect(passes(p.vibrate)).toBeGreaterThanOrEqual(5);
+    expect(p.vibrate).toHaveBeenLastCalledWith(BEEP_PATTERN);
+    expect(p.locks[0].release).not.toHaveBeenCalled();
+
+    p.stopAlarmSound();
+    p.vibrate.mockClear();
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(passes(p.vibrate)).toBe(0);
+    expect(p.locks[0].release).toHaveBeenCalled();
+  });
+
+  it("stops repeating an urgent vibration when a playback replaces it", async () => {
+    const p = await loadPlayer();
+    void p.playAlarmSound("beep", BEEP_URGENT);
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    void p.playAlarmSound("chime", { ...URGENT, vibrate: false });
+    p.vibrate.mockClear();
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(passes(p.vibrate)).toBe(0);
+  });
+
+  it("stops repeating an urgent vibration when its own handle stops it", async () => {
+    const p = await loadPlayer();
+    const playback = p.startAlarmSound("beep", BEEP_URGENT);
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    playback!.stop();
+    p.vibrate.mockClear();
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(passes(p.vibrate)).toBe(0);
+  });
+
+  it("drops a warning while an urgent vibration still repeats after its sound has ended", async () => {
+    const p = await loadPlayer();
+    await Promise.all([p.playAlarmSound("beep", BEEP_URGENT), vi.advanceTimersByTimeAsync(5_000)]);
+    const gainsBefore = FakeAudioContext.gains;
+
+    await p.playAlarmSound("chime", WARNING);
+
+    expect(FakeAudioContext.gains).toBe(gainsBefore);
+    p.stopAlarmSound();
+  });
+
+  it("keeps a newer urgent vibration repeating when an older sound's wake lock release settles after it started", async () => {
+    const p = await loadPlayer();
+    let settle!: () => void;
+    p.gate.release = new Promise<void>((resolve) => (settle = resolve));
+    void p.playAlarmSound("beep", BEEP_WARNING);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(p.locks[0].release).toHaveBeenCalled();
+
+    void p.vibrateAlarm(BEEP_URGENT);
+    await p.flush();
+    p.gate.release = undefined;
+    settle();
+    p.vibrate.mockClear();
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(passes(p.vibrate)).toBeGreaterThanOrEqual(5);
+    p.stopAlarmSound();
+  });
+
+  it("repeats an urgent vibration without a sound, holding the wake lock until it is stopped", async () => {
+    const p = await loadPlayer();
+    const playback = p.vibrateAlarm(BEEP_URGENT);
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(passes(p.vibrate)).toBe(9);
+    expect(p.locks).toHaveLength(1);
+    expect(p.locks[0].release).not.toHaveBeenCalled();
+
+    playback!.stop();
+    await p.flush();
+
+    expect(p.locks[0].release).toHaveBeenCalled();
+  });
+
+  it("takes no wake lock for a warning vibration without a sound", async () => {
+    const p = await loadPlayer();
+    void p.vibrateAlarm(BEEP_WARNING);
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(passes(p.vibrate)).toBe(1);
+    expect(p.locks).toHaveLength(0);
+  });
+
+  it("repeats an urgent custom sound's vibration after the sound has ended", async () => {
+    const p = await loadPlayer();
+    void p.playAlarmSound(CUSTOM_ID, URGENT);
+    await p.flush();
+    FakeAudio.instances[0].onended?.();
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(passes(p.vibrate, [200, 100, 200])).toBeGreaterThanOrEqual(5);
+    p.stopAlarmSound();
+  });
+
+  it("vibrates a warning once", async () => {
+    const p = await loadPlayer();
+    void p.playAlarmSound("beep", BEEP_WARNING);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(p.vibrate).toHaveBeenLastCalledWith(0);
+    void p.vibrateAlarm(BEEP_WARNING);
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(passes(p.vibrate)).toBe(2);
+  });
+
+  it("vibrates a preview once, though it plays as urgent", async () => {
+    const p = await loadPlayer();
+    void p.previewAlarmSound("beep", { vibrationPattern: BEEP_PATTERN });
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(passes(p.vibrate)).toBe(1);
+    expect(p.vibrate).toHaveBeenLastCalledWith(0);
+  });
+
+  it("neither vibrates nor holds the channel or a wake lock for a pattern with no positive duration", async () => {
+    const p = await loadPlayer();
+
+    expect(p.vibrateAlarm({ ...URGENT, vibrationPattern: [] })).toBeNull();
+    expect(p.vibrateAlarm({ ...URGENT, vibrationPattern: [0, 0] })).toBeNull();
+    await p.flush();
+    expect(p.locks).toHaveLength(0);
+
+    await Promise.all([
+      p.playAlarmSound("beep", { ...URGENT, vibrationPattern: [0, 0] }),
+      vi.advanceTimersByTimeAsync(5_000),
+    ]);
+    expect(p.vibrate.mock.calls.filter(([given]) => given !== 0)).toHaveLength(0);
+    expect(p.locks[0].release).toHaveBeenCalled();
+
+    const gainsBefore = FakeAudioContext.gains;
+    void p.playAlarmSound("chime", WARNING);
+    await p.flush();
+    expect(FakeAudioContext.gains).toBeGreaterThan(gainsBefore);
+  });
+
+  it("names its notification after the sound unless the playback names it", async () => {
+    const p = await loadPlayer();
+    const shown: { title: string; body?: string; tag?: string }[] = [];
+    class FakeNotification {
+      static permission = "granted";
+      constructor(title: string, options: NotificationOptions) {
+        shown.push({ title, body: options.body, tag: options.tag });
+      }
+      close() {}
+    }
+    vi.stubGlobal("Notification", FakeNotification);
+    vi.stubGlobal("window", {
+      AudioContext: FakeAudioContext,
+      Notification: FakeNotification,
+    });
+    const notify = { ...WARNING, showNotification: true };
+
+    await Promise.all([p.playAlarmSound("beep", notify), vi.advanceTimersByTimeAsync(5_000)]);
+    await Promise.all([
+      p.playAlarmSound("beep", {
+        ...notify,
+        notificationTitle: "Low",
+        notificationBody: "Check now",
+      }),
+      vi.advanceTimersByTimeAsync(5_000),
+    ]);
+    void p.playAlarmSound(CUSTOM_ID, notify);
+    await p.flush();
+
+    expect(shown).toEqual([
+      { title: "Beep", body: "Simple beep", tag: "alarm-beep" },
+      { title: "Low", body: "Check now", tag: "alarm-beep" },
+      { title: "Alarm", body: "Custom alarm sound", tag: "alarm-custom" },
+    ]);
+    p.stopAlarmSound();
+  });
+
+  it("takes no wake lock and shows no notification for a preview unless it asks", async () => {
+    const p = await loadPlayer();
+    const notifications: string[] = [];
+    class FakeNotification {
+      static permission = "granted";
+      constructor(title: string) {
+        notifications.push(title);
+      }
+      close() {}
+    }
+    vi.stubGlobal("Notification", FakeNotification);
+    vi.stubGlobal("window", {
+      AudioContext: FakeAudioContext,
+      Notification: FakeNotification,
+    });
+
+    await Promise.all([p.previewAlarmSound("beep"), vi.advanceTimersByTimeAsync(5_000)]);
+    expect(p.locks).toHaveLength(0);
+    expect(notifications).toHaveLength(0);
+
+    await Promise.all([
+      p.previewAlarmSound("beep", {
+        preventSleep: true,
+        showNotification: true,
+      }),
+      vi.advanceTimersByTimeAsync(5_000),
+    ]);
+    expect(p.locks).toHaveLength(1);
+    expect(notifications).toHaveLength(1);
+  });
+
+  it("settles a preview of a sound it does not know", async () => {
+    const p = await loadPlayer();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    await expect(p.previewAlarmSound("no-such-sound")).resolves.toBeUndefined();
+  });
+
+  it("vibrates a custom sound with the default pattern, and a given pattern over it", async () => {
+    const p = await loadPlayer();
+
+    void p.playAlarmSound(CUSTOM_ID, WARNING);
+    await p.flush();
+    expect(p.vibrate).toHaveBeenLastCalledWith([200, 100, 200]);
+
+    void p.playAlarmSound(CUSTOM_ID, { ...WARNING, vibrationPattern: [50] });
+    await p.flush();
+    expect(p.vibrate).toHaveBeenLastCalledWith([50]);
   });
 });
 
@@ -808,10 +1107,7 @@ describe("the custom sound database connection", () => {
     transaction: () => unknown;
   };
 
-  const stubIndexedDb = (
-    outcomes: ("open" | "fail")[] = [],
-    transactionFails = false
-  ) => {
+  const stubIndexedDb = (outcomes: ("open" | "fail")[] = [], transactionFails = false) => {
     const databases: FakeDb[] = [];
     const open = vi.fn(() => {
       const request: {
@@ -873,10 +1169,7 @@ describe("the custom sound database connection", () => {
     const idb = stubIndexedDb();
     const sounds = await load();
 
-    await Promise.all([
-      sounds.loadCustomSounds(),
-      sounds.deleteCustomSound("a"),
-    ]);
+    await Promise.all([sounds.loadCustomSounds(), sounds.deleteCustomSound("a")]);
 
     expect(idb.open).toHaveBeenCalledTimes(1);
   });
@@ -921,9 +1214,7 @@ describe("the custom sound database connection", () => {
     stubIndexedDb([], true);
     vi.stubGlobal("localStorage", {
       getItem: () =>
-        JSON.stringify([
-          { id: "stored", name: "S", fileName: "s.wav", dataUrl: "data:," },
-        ]),
+        JSON.stringify([{ id: "stored", name: "S", fileName: "s.wav", dataUrl: "data:," }]),
     });
     const sounds = await load();
 

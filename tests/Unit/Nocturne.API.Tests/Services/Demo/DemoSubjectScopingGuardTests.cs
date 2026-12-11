@@ -20,6 +20,7 @@ namespace Nocturne.API.Tests.Services.Demo;
 /// failure anywhere else, so the drift is caught here instead.
 /// </para>
 /// </remarks>
+[Trait("Category", "Guard")]
 public class DemoSubjectScopingGuardTests
 {
     [Theory]

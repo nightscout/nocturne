@@ -1,18 +1,13 @@
 import type { Entry } from "#lib/websocket/types.js";
 import type { TransformedChartData } from "@nocturne/charts/core";
-import {
-  getGlucoseColor,
-  markGlucoseRuns,
-  type GlucoseThresholds,
-} from "@nocturne/charts/core";
+import { getGlucoseColor, markGlucoseRuns, type GlucoseThresholds } from "@nocturne/charts/core";
 import type { GlucosePoint } from "@nocturne/charts";
 
 /**
- * The server's glucose series with the realtime readings in [fromMs, toMs] it
- * lacks, by time. Added readings are coloured by `thresholds`, else the server
- * payload's; with neither there is nothing to colour by and the series is
- * empty. `thresholds` with no `chartData` draws the realtime readings alone. A
- * reading further than the payload's gap limit from the one before it starts a
+ * The server's glucose series with the realtime readings in [fromMs, toMs] it lacks, by time. Added
+ * readings are coloured by `thresholds`, else the server payload's; with neither there is nothing
+ * to colour by and the series is empty. `thresholds` with no `chartData` draws the realtime
+ * readings alone. A reading further than the payload's gap limit from the one before it starts a
  * run, as the server's own marks do.
  */
 export function mergeRealtimeGlucose(
@@ -49,8 +44,6 @@ export function mergeRealtimeGlucose(
     });
   }
 
-  const merged = [...byMills.values()].sort(
-    (a, b) => a.time.getTime() - b.time.getTime()
-  );
+  const merged = [...byMills.values()].sort((a, b) => a.time.getTime() - b.time.getTime());
   return markGlucoseRuns(merged, chartData?.glucoseGapLimitMinutes ?? 0);
 }

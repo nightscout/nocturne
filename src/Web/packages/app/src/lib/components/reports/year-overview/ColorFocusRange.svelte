@@ -77,7 +77,10 @@
   const windowValues = $derived([...scale.window]);
   const colorValues = $derived([...scale.domain, ...scale.boundaries.map((b) => b.value)]);
   const percent = (value: number) =>
-    Math.max(0, Math.min(100, ((value - scale.axis[0]) / (scale.axis[1] - scale.axis[0] || 1)) * 100));
+    Math.max(
+      0,
+      Math.min(100, ((value - scale.axis[0]) / (scale.axis[1] - scale.axis[0] || 1)) * 100)
+    );
   const gradient = $derived(scaleGradient(scale));
   const dimLeft = $derived(scale.window[0] > scale.axis[0] ? percent(scale.window[0]) : 0);
   const dimRight = $derived(scale.window[1] < scale.axis[1] ? percent(scale.window[1]) : 100);
@@ -90,16 +93,18 @@
     if (step) {
       const first = Math.ceil(display(min) / step);
       const last = Math.floor(display(max) / step);
-      return Array.from({ length: last - first + 1 }, (_, i) => fromDisplay((first + i) * step)).filter(
-        (value) => value >= min && value <= max
-      );
+      return Array.from({ length: last - first + 1 }, (_, i) =>
+        fromDisplay((first + i) * step)
+      ).filter((value) => value >= min && value <= max);
     }
     const increment = Math.max(0.1, max / 10_000);
     const count = Math.min(10_000, Math.floor(max / increment));
     return Array.from({ length: count + 1 }, (_, i) => Number((i * increment).toPrecision(12)));
   });
   // Bits UI snaps even untouched values; insert exact selections into the cached steps.
-  const sliderSteps = $derived(insertSliderSteps(baseSteps, [...windowValues, ...colorValues, ...scale.axis]));
+  const sliderSteps = $derived(
+    insertSliderSteps(baseSteps, [...windowValues, ...colorValues, ...scale.axis])
+  );
 
   let invalid = $state<"window" | "range" | "boundary" | "dim" | null>(null);
 
@@ -133,7 +138,8 @@
   }
 
   function moveWindow(next: number[]) {
-    if (next[0] !== windowValues[0] || next[1] !== windowValues[1]) changeWindow([next[0], next[1]]);
+    if (next[0] !== windowValues[0] || next[1] !== windowValues[1])
+      changeWindow([next[0], next[1]]);
   }
 
   function moveColors(next: number[]) {
@@ -181,14 +187,17 @@
   const added = $derived(addColorBoundary(scale, snap));
   /** Where the next boundary lands among the current ones; past the end when none fits. */
   const addAt = $derived(
-    added ? added.findIndex((b) => !scale.boundaries.some((o) => o.value === b.value)) : scale.boundaries.length
+    added
+      ? added.findIndex((b) => !scale.boundaries.some((o) => o.value === b.value))
+      : scale.boundaries.length
   );
 
   const lowColor = $derived(rampColor(scale.ramp, 0));
   const highColor = $derived(rampColor(scale.ramp, 1));
 
   /** A boundary's own color, else the color the scale draws at its value. */
-  const boundaryColor = (boundary: ColorBoundary) => boundary.color ?? scaleColor(boundary.value, scale);
+  const boundaryColor = (boundary: ColorBoundary) =>
+    boundary.color ?? scaleColor(boundary.value, scale);
 
   /**
    * The controls under the bar in the order they sit on it: a boundary the color range no longer
@@ -206,10 +215,12 @@
       })),
     ];
     const next = added?.[addAt];
-    placed.push({ at: next ? next.value : scale.domain[1], rank: next ? 1.5 : 0.5, item: { kind: "add", index: -1 } });
-    return placed
-      .sort((a, b) => a.at - b.at || a.rank - b.rank)
-      .map(({ item }) => item);
+    placed.push({
+      at: next ? next.value : scale.domain[1],
+      rank: next ? 1.5 : 0.5,
+      item: { kind: "add", index: -1 },
+    });
+    return placed.sort((a, b) => a.at - b.at || a.rank - b.rank).map(({ item }) => item);
   });
 
   function colorBoundary(index: number, color: string) {
@@ -244,7 +255,9 @@
     step={step ?? "any"}
     value={display(scale.domain[index])}
     oninput={(event: Event & { currentTarget: HTMLInputElement }) => typeRange(index, event)}
-    aria-label={index === 0 ? `${metricLabel} low color position` : `${metricLabel} high color position`}
+    aria-label={index === 0
+      ? `${metricLabel} low color position`
+      : `${metricLabel} high color position`}
     aria-invalid={invalid === "range"}
     size="xs"
     class="w-20 tabular-nums"
@@ -262,7 +275,9 @@
       {@render leading?.()}
     </div>
 
-    <div class="col-start-2 row-start-1 flex items-center justify-end gap-1.5 @max-md:col-span-2 @max-md:col-start-1 @max-md:row-start-2 @max-md:justify-start @3xl:col-start-3">
+    <div
+      class="col-start-2 row-start-1 flex items-center justify-end gap-1.5 @max-md:col-span-2 @max-md:col-start-1 @max-md:row-start-2 @max-md:justify-start @3xl:col-start-3"
+    >
       <label for={id + "-dim"} class="whitespace-nowrap">Dim outside</label>
       <Input
         id={id + "-dim"}
@@ -277,13 +292,20 @@
         class="w-14 tabular-nums"
       />
       <span>%</span>
-      <Button variant="outline" size="xs" aria-label={`Reset ${metricLabel} color scale`} onclick={onReset}>
+      <Button
+        variant="outline"
+        size="xs"
+        aria-label={`Reset ${metricLabel} color scale`}
+        onclick={onReset}
+      >
         Reset
       </Button>
       {@render trailing?.()}
     </div>
 
-    <div class="col-span-2 row-start-2 min-w-0 @max-md:row-start-3 @3xl:col-span-1 @3xl:col-start-2 @3xl:row-start-1">
+    <div
+      class="col-span-2 row-start-2 min-w-0 @max-md:row-start-3 @3xl:col-span-1 @3xl:col-start-2 @3xl:row-start-1"
+    >
       <div class="relative h-8">
         <!-- Each value sits beside its handle, on the outside, and gives way rather than overlap the other. -->
         {#each [0, 1] as const as index (index)}
@@ -294,7 +316,8 @@
             max={Number.isFinite(limits[1]) ? display(limits[1]) : undefined}
             step={step ?? "any"}
             value={display(scale.window[index])}
-            oninput={(event: Event & { currentTarget: HTMLInputElement }) => typeWindow(index, event)}
+            oninput={(event: Event & { currentTarget: HTMLInputElement }) =>
+              typeWindow(index, event)}
             aria-label={`${metricLabel} focus ${index === 0 ? "minimum" : "maximum"}`}
             disabled={!windowEditable}
             aria-invalid={invalid === "window"}
@@ -377,7 +400,9 @@
                 {@const end = thumb.index === 0 ? "low" : "high"}
                 <Slider.Thumb
                   index={thumb.index}
-                  aria-label={end === "low" ? `${metricLabel} low color position` : `${metricLabel} high color position`}
+                  aria-label={end === "low"
+                    ? `${metricLabel} low color position`
+                    : `${metricLabel} high color position`}
                   aria-valuetext={`${formatted(thumb.value)} ${unitLabel}`}
                   class="pointer-events-auto relative z-20 block size-5 cursor-ew-resize rounded-full border-2 border-foreground bg-(--pin) shadow-md before:absolute before:inset-y-0 before:-inset-x-3 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring/50"
                   style="--pin: {end === 'low' ? lowColor : highColor}"
@@ -438,7 +463,8 @@
                 inputmode="decimal"
                 step={step ?? "any"}
                 value={display(boundary.value)}
-                oninput={(event: Event & { currentTarget: HTMLInputElement }) => typeBoundary(index, event)}
+                oninput={(event: Event & { currentTarget: HTMLInputElement }) =>
+                  typeBoundary(index, event)}
                 aria-label={`${metricLabel} color boundary ${index + 1}`}
                 aria-invalid={invalid === "boundary"}
                 size="xs"

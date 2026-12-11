@@ -81,7 +81,10 @@ describe("initial reads prefetch script", () => {
       removeEventListener: vi.fn(),
       fetch: liveFetch,
       // Same clock as the script, nothing parked: every read goes to the live fetch.
-      __nocturneInitialReads: { now: scriptWindow.__nocturneInitialReads!.now, responses: new Map() },
+      __nocturneInitialReads: {
+        now: scriptWindow.__nocturneInitialReads!.now,
+        responses: new Map(),
+      },
     });
     const store = new RealtimeStore({
       url: "http://localhost",
@@ -91,8 +94,9 @@ describe("initial reads prefetch script", () => {
       pingTimeout: 0,
       pingInterval: 0,
     });
-    const socket = (store as unknown as { websocketClient: { connect(): void; prefetchTicket(): void } })
-      .websocketClient;
+    const socket = (
+      store as unknown as { websocketClient: { connect(): void; prefetchTicket(): void } }
+    ).websocketClient;
     socket.connect = vi.fn();
     socket.prefetchTicket = vi.fn();
 
@@ -107,9 +111,12 @@ describe("initial reads prefetch script", () => {
     expect(prefetched).toHaveLength(13);
     // The store also falls back to the latest readings when the window holds few; that read is conditional.
     const fallback = `/api/v4/glucose/sensor/trusted?limit=${RECENT_READINGS}`;
-    expect(storeCalls.map((c) => c.url).filter((url) => url !== fallback).sort()).toEqual(
-      prefetched.map((c) => c.url).sort()
-    );
+    expect(
+      storeCalls
+        .map((c) => c.url)
+        .filter((url) => url !== fallback)
+        .sort()
+    ).toEqual(prefetched.map((c) => c.url).sort());
     for (const call of prefetched) {
       expect(call.headers).toEqual({ Accept: "application/json" });
       expect(call.credentials).toBe("include");

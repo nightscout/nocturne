@@ -815,6 +815,11 @@ class Program
                 // 404 page instead. Authorization is the API's default-deny fallback policy.
                 ApplyEdgeTransforms(yarp.AddRoute("/pebble", api.GetEndpoint("http")));
 
+                // SignalR hubs → API. The web dashboard reaches them through the web server's
+                // bridge, but the browser extension, desktop widgets, the tray app and remote
+                // followers negotiate against the public site URL, which the fallback sends to web.
+                ApplyEdgeTransforms(yarp.AddRoute("/hubs/{**catch-all}", api.GetEndpoint("http")));
+
                 // Fallback → web (includes Socket.IO websockets, HMR, all frontend routes)
                 ApplyEdgeTransforms(yarp.AddRoute(webEndpoints.GetEndpoint("http")));
             });

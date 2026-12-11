@@ -33,12 +33,19 @@ export function ignoredFilterLabel(name: string): string {
   const cohort = /^anchor(\d)$/.exec(name);
   if (cohort) return `Cohort ${cohort[1]}`;
   const grams = /^(min|max)Grams(\d)$/.exec(name);
-  if (grams) return grams[1] === "min" ? `Cohort ${grams[2]}, at least (g)` : `Cohort ${grams[2]}, at most (g)`;
+  if (grams)
+    return grams[1] === "min"
+      ? `Cohort ${grams[2]}, at least (g)`
+      : `Cohort ${grams[2]}, at most (g)`;
   const foodIds = /^foodIds(\d)$/.exec(name);
   if (foodIds) return `Cohort ${foodIds[1]}, foods`;
   const foodCategory = /^foodCategory(\d)$/.exec(name);
   if (foodCategory) return `Cohort ${foodCategory[1]}, food category`;
-  const labels: Record<string, string> = { ...eventOptionLabels(), ...eventWindowLabels(), ...maskLabels() };
+  const labels: Record<string, string> = {
+    ...eventOptionLabels(),
+    ...eventWindowLabels(),
+    ...maskLabels(),
+  };
   return labels[name] ?? name;
 }
 

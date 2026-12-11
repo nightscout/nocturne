@@ -145,6 +145,35 @@ function openObjectSchemas(node) {
 openObjectSchemas(filteredSchemas);
 openObjectSchemas(filteredPaths);
 
+// NSwag lists an integer enum's member names in `x-enumNames`, but openapi-generator reads them
+// from `x-enum-varnames` and otherwise names each member after its value (`_0` in Swift and
+// Kotlin, `NUMBER_0` in Python), which says nothing of what the value means. A string enum's
+// members are already named from their values, so string enums are left as they are.
+//
+// The generators write these names verbatim, without the escaping they give names they derive,
+// so a name reserved in a target language would break that SDK: None, True and False in Python,
+// Self in Rust. The other targets' reserved words are lowercase and cannot match a PascalCase name.
+const RESERVED_MEMBER_NAMES = new Set(['None', 'True', 'False', 'Self']);
+
+function nameIntegerEnums(node) {
+  if (node === null || typeof node !== 'object') return;
+  const names = node['x-enumNames'];
+  if (node.type === 'integer' && Array.isArray(node.enum) && Array.isArray(names)
+      && names.length === node.enum.length && node['x-enum-varnames'] === undefined) {
+    const reserved = names.filter((name) => RESERVED_MEMBER_NAMES.has(name));
+    if (reserved.length > 0) {
+      throw new Error(`An integer enum has members named ${reserved.join(', ')}, which an SDK cannot use: rename them in the API.`);
+    }
+    node['x-enum-varnames'] = names;
+  }
+  for (const value of Object.values(node)) {
+    nameIntegerEnums(value);
+  }
+}
+
+nameIntegerEnums(filteredSchemas);
+nameIntegerEnums(filteredPaths);
+
 const output = {
   openapi: spec.openapi,
   info: {

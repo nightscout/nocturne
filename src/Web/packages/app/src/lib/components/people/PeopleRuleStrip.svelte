@@ -18,8 +18,19 @@
   import Flag from "@lucide/svelte/icons/flag";
   import Settings2 from "@lucide/svelte/icons/settings-2";
   import { findFact } from "./flag-rule-form.js";
-  import { cannotCheckSentence, ruleChipText, ruleSentence } from "./flag-rule-text.svelte.js";
-  import { MAX_FILTERS, encodeFilters, factFilterOf, hasFilter, toggleFilter } from "./people-query.js";
+  import {
+    cannotCheckSentence,
+    measureOf,
+    ruleChipText,
+    ruleSentence,
+  } from "./flag-rule-text.svelte.js";
+  import {
+    MAX_FILTERS,
+    encodeFilters,
+    factFilterOf,
+    hasFilter,
+    toggleFilter,
+  } from "./people-query.js";
 
   interface Props {
     /** The teams whose rules the list was judged by, as the overview names them. */
@@ -40,7 +51,9 @@
   );
   const failed = $derived(!!personal.error || !!factsQuery.error);
   const ready = $derived(
-    !!personal.current && !!factsQuery.current && ofTeams.every(({ query }) => query.current || query.error)
+    !!personal.current &&
+      !!factsQuery.current &&
+      ofTeams.every(({ query }) => query.current || query.error)
   );
 
   /** Who holds a rule: a team, or the viewer where `team` is null. */
@@ -59,8 +72,8 @@
   }
 
   /**
-   * One chip for each condition: a rule two teams hold the same is one chip that names both. A personal rule a team
-   * holds the same shows only as the team's, as the flags under a name do.
+   * One chip for each condition: a rule two teams hold the same is one chip that names both. A
+   * personal rule a team holds the same shows only as the team's, as the flags under a name do.
    */
   const chips = $derived.by((): Chip[] => {
     const facts = factsQuery.current?.facts ?? [];
@@ -81,7 +94,7 @@
       byKey.set(key, {
         key,
         text: ruleChipText(rule, fact, label),
-        sentence: ruleSentence(rule, label, fact?.field.unit),
+        sentence: ruleSentence(rule, label, measureOf(fact)),
         filter,
         owners: [owner],
       });
@@ -93,7 +106,9 @@
     return [...byKey.values()];
   });
   /** The teams whose rules did not load; the other rules still show. */
-  const failedTeams = $derived(ofTeams.filter(({ query }) => !query.current).map(({ team }) => team));
+  const failedTeams = $derived(
+    ofTeams.filter(({ query }) => !query.current).map(({ team }) => team)
+  );
   const atLimit = $derived(filters.length >= MAX_FILTERS);
 
   let open = $state(false);
@@ -132,14 +147,21 @@
     <span class="block">{line}</span>
   {/each}
   {#if blocked}
-    <span class="block">You have {MAX_FILTERS} filters, the maximum. Remove a filter to add this filter.</span>
+    <span class="block"
+      >You have {MAX_FILTERS} filters, the maximum. Remove a filter to add this filter.</span
+    >
   {/if}
 {/snippet}
 
 {#if failed}
-  <p class="flex min-h-8 flex-wrap items-center gap-x-1 text-sm text-muted-foreground" data-testid="people-rule-strip">
+  <p
+    class="flex min-h-8 flex-wrap items-center gap-x-1 text-sm text-muted-foreground"
+    data-testid="people-rule-strip"
+  >
     The flag rules did not load.
-    <a class="underline underline-offset-4" href={resolve("/(authenticated)/people/rules")}>See flag rules</a>
+    <a class="underline underline-offset-4" href={resolve("/(authenticated)/people/rules")}
+      >See flag rules</a
+    >
   </p>
 {:else if ready}
   <Tooltip.Provider delayDuration={300}>
@@ -163,7 +185,10 @@
             onclick={() => (open = !open)}
           >
             {plural(chips.length, ["# flag rule", "# flag rules"])}
-            <ChevronDown class="size-4 transition-transform {open ? 'rotate-180' : ''}" aria-hidden="true" />
+            <ChevronDown
+              class="size-4 transition-transform {open ? 'rotate-180' : ''}"
+              aria-hidden="true"
+            />
           </Button>
         {/if}
         <div
@@ -174,7 +199,10 @@
           data-testid="people-rule-chips"
         >
           {#if chips.length > 0}
-            <ul class="flex flex-wrap items-center gap-1.5" aria-label="Filter the list by the condition of a flag rule">
+            <ul
+              class="flex flex-wrap items-center gap-1.5"
+              aria-label="Filter the list by the condition of a flag rule"
+            >
               <li class="hidden @2xl:block" aria-hidden="true">
                 <Flag class="size-4 text-muted-foreground" />
               </li>
@@ -201,7 +229,10 @@
                           {/if}
                           {chip.text}
                           {#if isYours(chip)}
-                            <span class="font-normal text-muted-foreground" data-testid="people-rule-yours">Yours</span>
+                            <span
+                              class="font-normal text-muted-foreground"
+                              data-testid="people-rule-yours">Yours</span
+                            >
                           {/if}
                         </Toggle>
                       {/snippet}
@@ -210,7 +241,9 @@
                       <span class="flex flex-col gap-1">{@render details(chip, blocked)}</span>
                     </Tooltip.Content>
                   </Tooltip.Root>
-                  <span id="{id}-rule-{index}" class="sr-only">{@render details(chip, blocked)}</span>
+                  <span id="{id}-rule-{index}" class="sr-only"
+                    >{@render details(chip, blocked)}</span
+                  >
                 </li>
               {/each}
             </ul>

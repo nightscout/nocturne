@@ -23,7 +23,7 @@ const day = (
   basal: number,
   manualBolus: number,
   carbs?: number,
-  automaticBolus = 0,
+  automaticBolus = 0
 ) => ({
   displayDate,
   basal,
@@ -96,6 +96,8 @@ describe("BasalBolusRatioChart summary", () => {
   it("describes the chart for a screen reader when it has data", async () => {
     render(BasalBolusRatioChart, { props: { data: { dailyData: [day("Mon", 20, 10)] } } });
 
-    await expect.element(page.getByTestId("chart-summary")).toHaveTextContent(/insulin delivered each day/);
+    await expect
+      .element(page.getByTestId("chart-summary"))
+      .toHaveTextContent(/insulin delivered each day/);
   });
 });

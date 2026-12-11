@@ -13,18 +13,12 @@ describe("report print preparation", () => {
         () => context.preparationVersion === version
       );
       await vi.waitFor(() =>
-        expect(
-          document.documentElement.style.getPropertyValue(
-            "--report-print-width"
-          )
-        ).not.toBe("")
+        expect(document.documentElement.style.getPropertyValue("--report-print-width")).not.toBe("")
       );
       dispose();
       await expect(run).rejects.toThrow("Report changed before printing");
       expect(print).not.toHaveBeenCalled();
-      expect(
-        document.documentElement.style.getPropertyValue("--report-print-width")
-      ).toBe("");
+      expect(document.documentElement.style.getPropertyValue("--report-print-width")).toBe("");
     } finally {
       print.mockRestore();
     }

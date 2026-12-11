@@ -85,9 +85,7 @@
 
   // Get current icon component
   let CurrentIcon = $derived(iconComponents[selectedIcon] ?? User);
-  let currentIconName = $derived(
-    PROFILE_ICONS.find((i) => i.id === selectedIcon)?.name ?? "User"
-  );
+  let currentIconName = $derived(PROFILE_ICONS.find((i) => i.id === selectedIcon)?.name ?? "User");
 </script>
 
 <Popover.Root bind:open>
@@ -112,12 +110,7 @@
       >
         {#each PROFILE_ICONS as icon (icon.id)}
           {@const IconComponent = iconComponents[icon.id] ?? User}
-          <ToggleGroup.Item
-            value={icon.id}
-            class="w-9"
-            title={icon.name}
-            aria-label={icon.name}
-          >
+          <ToggleGroup.Item value={icon.id} class="w-9" title={icon.name} aria-label={icon.name}>
             <IconComponent class="h-4 w-4" />
           </ToggleGroup.Item>
         {/each}

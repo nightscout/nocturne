@@ -37,9 +37,7 @@ describe("CopyInvitationMessageButton", () => {
     await vi.waitFor(() => expect(clipboard).toHaveLength(1));
     expect(clipboard[0]).toContain(INVITE_URL);
     expect(clipboard[0]).toMatch(/^Alex Carer has invited you to Nocturne/);
-    await expect
-      .element(page.getByRole("button", { name: "Message copied" }))
-      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Message copied" })).toBeVisible();
   });
 
   it("still carries the link when the inviter has no name", async () => {
@@ -63,9 +61,7 @@ describe("CopyInvitationMessageButton", () => {
 
     await page.getByRole("button", { name: "Copy invitation message" }).click();
 
-    await expect
-      .element(page.getByRole("button", { name: "Message copied" }))
-      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Message copied" })).toBeVisible();
     expect(toast.error).not.toHaveBeenCalled();
   });
 

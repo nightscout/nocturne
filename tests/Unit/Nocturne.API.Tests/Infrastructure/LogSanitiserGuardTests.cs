@@ -13,6 +13,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// A method or local function whose name ends in <c>ForLog</c> is such a second one.
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class LogSanitiserGuardTests
 {
     private const string Suffix = "ForLog";

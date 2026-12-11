@@ -3,10 +3,7 @@ import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import Harness from "./ColorFocusRange.test-harness.svelte";
 
-function elementOf<T extends Element>(
-  locator: { element(): Element },
-  type: new () => T
-): T {
+function elementOf<T extends Element>(locator: { element(): Element }, type: new () => T): T {
   const element = locator.element();
   if (!(element instanceof type)) throw new TypeError(`Expected a ${type.name}`);
   return element;
@@ -98,7 +95,10 @@ describe("year overview color focus", () => {
 
   it("places each window value above its own handle", async () => {
     render(Harness, { initialWindow: [100, 400] });
-    const track = elementOf(page.getByTestId("color-focus-track"), HTMLElement).getBoundingClientRect();
+    const track = elementOf(
+      page.getByTestId("color-focus-track"),
+      HTMLElement
+    ).getBoundingClientRect();
     const min = elementOf(minimumInput(), HTMLInputElement).getBoundingClientRect();
     const max = elementOf(maximumInput(), HTMLInputElement).getBoundingClientRect();
     expect(min.bottom).toBeLessThanOrEqual(track.top);
@@ -129,7 +129,9 @@ describe("year overview color focus", () => {
     const screen = render(Harness);
     await addBoundary().click();
     await expect.element(selected("window")).toHaveTextContent("null");
-    await expect.element(selected("boundaries")).toHaveTextContent('[{"value":250,"position":0.5}]');
+    await expect
+      .element(selected("boundaries"))
+      .toHaveTextContent('[{"value":250,"position":0.5}]');
     await screen.rerender({ observedMax: 800 });
     await expect.element(maximumInput()).toHaveValue(800);
     await expect.element(boundaryInput(1)).toHaveValue(250);
@@ -279,8 +281,14 @@ describe("year overview color focus", () => {
     await page.viewport(1400, 700);
     try {
       render(Harness);
-      const reset = elementOf(page.getByRole("button", { name: "Reset TDD color scale" }), HTMLElement).getBoundingClientRect();
-      const track = elementOf(page.getByTestId("color-focus-track"), HTMLElement).getBoundingClientRect();
+      const reset = elementOf(
+        page.getByRole("button", { name: "Reset TDD color scale" }),
+        HTMLElement
+      ).getBoundingClientRect();
+      const track = elementOf(
+        page.getByTestId("color-focus-track"),
+        HTMLElement
+      ).getBoundingClientRect();
       expect(reset.left).toBeGreaterThan(track.right);
       await page.screenshot({ path: "test-results/color-focus-wide.png" });
     } finally {
@@ -301,7 +309,12 @@ describe("year overview color focus", () => {
   );
 
   it("rejects a TIR maximum above 100 percent", async () => {
-    render(Harness, { metricLabel: "Time in Range", unit: "%", fixedMax: 100, initialWindow: [10, 70] });
+    render(Harness, {
+      metricLabel: "Time in Range",
+      unit: "%",
+      fixedMax: 100,
+      initialWindow: [10, 70],
+    });
     await maximumInput("Time in Range").fill("101");
     await expect.element(maximumInput("Time in Range")).toHaveAttribute("aria-invalid", "true");
     await expect.element(page.getByRole("alert")).toHaveTextContent("between 0 and 100 %");
