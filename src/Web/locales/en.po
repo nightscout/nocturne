@@ -2057,6 +2057,7 @@ msgstr "{0}m"
 
 #. 0: editor.glucoseFreshnessMinutes
 #. 0: m
+#. 0: minutes
 #. 0: bolusCalc.preBolus
 #. 0: minutes
 #. 0: minutes
@@ -2066,6 +2067,7 @@ msgstr "{0}m"
 #. 0: therapy.delay ?? "-"
 #: src/lib/components/alerts/AdvancedSection.svelte
 #: src/lib/components/clock-builder/ElementInspector.svelte
+#: src/lib/components/dashboard/PredictionSettings.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/TreatmentInspectionDialog.svelte
 #: src/lib/components/people/attention-phrases.svelte.ts
 #: src/lib/components/reports/loop-analysis/EventCohortBuilder.svelte
@@ -3331,31 +3333,30 @@ msgstr "Predictions unavailable"
 msgid "<0/> Retry"
 msgstr "<0/> Retry"
 
-#: src/lib/components/dashboard/PredictionSettings.svelte
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "Cone of probabilities"
 msgstr "Cone of probabilities"
 
-#: src/lib/components/clock-builder/ElementInspector.svelte
-#: src/lib/components/dashboard/PredictionSettings.svelte
+#: src/lib/utils/chart-option-labels.svelte.ts
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "Cone"
 msgstr "Cone"
 
-#: src/lib/components/dashboard/PredictionSettings.svelte
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "All prediction lines"
 msgstr "All prediction lines"
 
-#: src/lib/components/clock-builder/ElementInspector.svelte
-#: src/lib/components/dashboard/PredictionSettings.svelte
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+#: src/lib/utils/chart-option-labels.svelte.ts
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "Lines"
 msgstr "Lines"
 
-#: src/lib/components/dashboard/PredictionSettings.svelte
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "IOB only"
 msgstr "IOB only"
 
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
-#: src/lib/components/dashboard/PredictionSettings.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
@@ -3366,45 +3367,43 @@ msgstr "IOB only"
 #: src/lib/components/reports/RetrospectiveStats.svelte
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/navigation/report-navigation.svelte.ts
+#: src/lib/utils/chart-option-labels.svelte.ts
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "IOB"
 msgstr "IOB"
 
 #~ msgid "Zero Temp"
 #~ msgstr "Zero Temp"
 
-#: src/lib/components/dashboard/PredictionSettings.svelte
 #: src/lib/navigation/report-navigation.svelte.ts
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "ZT"
 msgstr "ZT"
 
-#: src/lib/components/dashboard/PredictionSettings.svelte
 #: src/lib/navigation/report-navigation.svelte.ts
+#: src/lib/utils/chart-option-labels.svelte.ts
+#: src/lib/utils/chart-option-labels.svelte.ts
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "UAM"
 msgstr "UAM"
 
-#: src/lib/components/dashboard/PredictionSettings.svelte
-msgid "15 min"
-msgstr "15 min"
+#~ msgid "15 min"
+#~ msgstr "15 min"
 
-#: src/lib/components/dashboard/PredictionSettings.svelte
-msgid "30 min"
-msgstr "30 min"
+#~ msgid "30 min"
+#~ msgstr "30 min"
 
-#: src/lib/components/dashboard/PredictionSettings.svelte
-msgid "1 hour"
-msgstr "1 hour"
+#~ msgid "1 hour"
+#~ msgstr "1 hour"
 
-#: src/lib/components/dashboard/PredictionSettings.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "2 hours"
 msgstr "2 hours"
 
-#: src/lib/components/dashboard/PredictionSettings.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "3 hours"
 msgstr "3 hours"
 
-#: src/lib/components/dashboard/PredictionSettings.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "4 hours"
 msgstr "4 hours"
@@ -5904,6 +5903,7 @@ msgstr "Basal: {0}U"
 #: src/lib/components/reports/RetrospectiveStats.svelte
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/navigation/report-navigation.svelte.ts
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "COB"
 msgstr "COB"
 
@@ -9449,7 +9449,6 @@ msgstr "Treatment"
 #: src/lib/components/settings/DashboardRailConfigurator.svelte
 #: src/lib/navigation/app-navigation.svelte.ts
 #: src/lib/navigation/app-navigation.svelte.ts
-#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 #: src/routes/(authenticated)/trackers/+page.svelte
 msgid "Trackers"
 msgstr "Trackers"
@@ -16971,27 +16970,15 @@ msgstr "Auto-switch to dark at night"
 msgid "Timezone is automatically detected from your device. Data is displayed in this timezone."
 msgstr "Timezone is automatically detected from your device. Data is displayed in this timezone."
 
-#: src/lib/components/clock-builder/ElementInspector.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "Threshold bands"
 msgstr "Threshold bands"
 
-#: src/lib/components/clock-builder/ElementInspector.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "Continuous gradient"
 msgstr "Continuous gradient"
 
-#: src/lib/components/clock-builder/ElementInspector.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "Single color"
 msgstr "Single color"
 
@@ -25642,13 +25629,11 @@ msgstr "An AID system"
 msgid "{0} is reporting the profile your pump runs. The switch will be recorded, but Nocturne's calculations follow the reported profile while it does."
 msgstr "{0} is reporting the profile your pump runs. The switch will be recorded, but Nocturne's calculations follow the reported profile while it does."
 
-#: src/lib/components/profile/ProfileSwitchDialog.svelte
-msgid "Enter a whole number from 30 to 250."
-msgstr "Enter a whole number from 30 to 250."
+#~ msgid "Enter a whole number from 30 to 250."
+#~ msgstr "Enter a whole number from 30 to 250."
 
-#: src/lib/components/profile/ProfileSwitchDialog.svelte
-msgid "Enter a whole number from -23 to 23."
-msgstr "Enter a whole number from -23 to 23."
+#~ msgid "Enter a whole number from -23 to 23."
+#~ msgstr "Enter a whole number from -23 to 23."
 
 #: src/lib/components/profile/ProfileSwitchDialog.svelte
 msgid "Timeshift (hours)"
@@ -25667,9 +25652,8 @@ msgstr "Temporary"
 msgid "Minutes"
 msgstr "Minutes"
 
-#: src/lib/components/profile/ProfileSwitchDialog.svelte
-msgid "Enter a length from 1 minute to 7 days."
-msgstr "Enter a length from 1 minute to 7 days."
+#~ msgid "Enter a length from 1 minute to 7 days."
+#~ msgstr "Enter a length from 1 minute to 7 days."
 
 #: src/lib/components/profile/ProfileSwitchDialog.svelte
 msgid "Runs until another switch replaces it or it is ended."
@@ -28314,9 +28298,9 @@ msgstr "After the event"
 #~ msgid "Cannot load Loop Analysis"
 #~ msgstr "Cannot load Loop Analysis"
 
-#: src/lib/components/clock-builder/ElementInspector.svelte
-#: src/lib/components/dashboard/PredictionSettings.svelte
 #: src/lib/components/reports/loop-analysis/prediction-labels.svelte.ts
+#: src/lib/utils/chart-option-labels.svelte.ts
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "Zero temp"
 msgstr "Zero temp"
 
@@ -59620,9 +59604,13 @@ msgid "Tell me about a possible match"
 msgstr "Tell me about a possible match"
 
 #. 0: min; 1: max
+#. 0: percentageRange.min; 1: percentageRange.max
+#. 0: timeshiftRange.min; 1: timeshiftRange.max
 #. 0: volumeMin; 1: volumeMax
 #. 0: range.min; 1: range.max
 #: src/lib/components/alerts/ruleIssueText.svelte.ts
+#: src/lib/components/profile/ProfileSwitchDialog.svelte
+#: src/lib/components/profile/ProfileSwitchDialog.svelte
 #: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
 #: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
 msgid "Enter a whole number from {0} to {1}."
@@ -59635,7 +59623,7 @@ msgstr "Match window in minutes"
 #~ msgid "A meal and a treatment can match when they are this many minutes apart or less. <0/>"
 #~ msgstr "A meal and a treatment can match when they are this many minutes apart or less. <0/>"
 
-#: src/lib/components/clock-builder/ElementInspector.svelte
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "Main"
 msgstr "Main"
 
@@ -59886,13 +59874,11 @@ msgstr "Device clock is ahead"
 msgid "A device sent data with a time after the current time. Alerts do not use this data."
 msgstr "A device sent data with a time after the current time. Alerts do not use this data."
 
-#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
-msgid "Predicted low"
-msgstr "Predicted low"
+#~ msgid "Predicted low"
+#~ msgstr "Predicted low"
 
-#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
-msgid "Nocturne predicts low glucose."
-msgstr "Nocturne predicts low glucose."
+#~ msgid "Nocturne predicts low glucose."
+#~ msgstr "Nocturne predicts low glucose."
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Team staff wait for approval"
@@ -60002,37 +59988,29 @@ msgstr "Notices from apps"
 msgid "Notices from the apps that you connected."
 msgstr "Notices from the apps that you connected."
 
-#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
-msgid "Tracker without settings"
-msgstr "Tracker without settings"
+#~ msgid "Tracker without settings"
+#~ msgstr "Tracker without settings"
 
-#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
-msgid "A tracker needs its settings before it can send reminders."
-msgstr "A tracker needs its settings before it can send reminders."
+#~ msgid "A tracker needs its settings before it can send reminders."
+#~ msgstr "A tracker needs its settings before it can send reminders."
 
-#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
-msgid "Tracker reminders"
-msgstr "Tracker reminders"
+#~ msgid "Tracker reminders"
+#~ msgstr "Tracker reminders"
 
-#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
-msgid "A tracker is due, for example a site or sensor change."
-msgstr "A tracker is due, for example a site or sensor change."
+#~ msgid "A tracker is due, for example a site or sensor change."
+#~ msgstr "A tracker is due, for example a site or sensor change."
 
-#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
-msgid "Statistics summary"
-msgstr "Statistics summary"
+#~ msgid "Statistics summary"
+#~ msgstr "Statistics summary"
 
-#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
-msgid "A summary of your glucose statistics."
-msgstr "A summary of your glucose statistics."
+#~ msgid "A summary of your glucose statistics."
+#~ msgstr "A summary of your glucose statistics."
 
-#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
-msgid "Help replies"
-msgstr "Help replies"
+#~ msgid "Help replies"
+#~ msgstr "Help replies"
 
-#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
-msgid "A reply to a help request that you sent."
-msgstr "A reply to a help request that you sent."
+#~ msgid "A reply to a help request that you sent."
+#~ msgstr "A reply to a help request that you sent."
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "A person wants to become a member of this site."
@@ -60167,3 +60145,8 @@ msgstr "Create a passkey"
 #: src/lib/components/connectors/ConnectorSetup.svelte
 msgid "Sign in again to connect {0}."
 msgstr "Sign in again to connect {0}."
+
+#. 0: maxDurationDays
+#: src/lib/components/profile/ProfileSwitchDialog.svelte
+msgid "Enter a length from 1 minute to {0} days."
+msgstr "Enter a length from 1 minute to {0} days."

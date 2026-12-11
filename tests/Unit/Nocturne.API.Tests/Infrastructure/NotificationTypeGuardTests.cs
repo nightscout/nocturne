@@ -11,7 +11,9 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// the person. A notice type outside the registry, or a template that does not say whether it names a
 /// person, would leave a name in someone else's inbox with nothing to catch it. Every type created
 /// under <c>src</c> has a template, and every template's <see cref="NotificationTemplate.NamesSubject"/>
-/// agrees with the catalogue.
+/// agrees with the catalogue. Every registered type has a producer: its wire string as a string literal, or
+/// its enum member, in code under <c>src</c> other than the enum, the registry and the catalogue; a comment
+/// never counts.
 /// </summary>
 /// <remarks>
 /// The scan reads syntax only. It follows the type argument through a literal, a constant, a method
@@ -55,7 +57,8 @@ public class NotificationTypeGuardTests
     /// <summary>
     /// Every notice wire type a release has registered, retired ones included. The account-deletion
     /// scrub only reaches catalogued types, so rows stored under a type that is no longer registered
-    /// stay in <c>in_app_notifications</c> unless a migration removes them.
+    /// stay in <c>in_app_notifications</c> unless a migration removes them, or the type never stored a
+    /// row (<see cref="RetiredWithoutRows"/>).
     /// </summary>
     private static readonly string[] KnownTypes =
     [
@@ -99,6 +102,18 @@ public class NotificationTypeGuardTests
         ["passkey.anonymous_login_request"] = "DeleteRetiredAnonymousLoginRequestNotices",
     };
 
+    /// <summary>A retired wire type that no production code raised, so production stored no row, and why it went.</summary>
+    private static readonly Dictionary<string, string> RetiredWithoutRows = new()
+    {
+        ["glucose.predicted_low"] =
+            "raised only by a debug test endpoint removed before v0.1.3; production held no rows",
+        ["system.help_response"] = "never raised; production held no rows",
+        ["system.statistics_summary"] = "never raised; production held no rows",
+        ["tracker.alert"] =
+            "raised only by a debug test endpoint removed before v0.1.3; production held no rows",
+        ["tracker.unconfigured"] = "never raised; production held no rows",
+    };
+
     [Fact]
     public void EveryCreatedNoticeTypeCanBeRead()
     {
@@ -129,6 +144,56 @@ public class NotificationTypeGuardTests
     }
 
     [Fact]
+    public void EveryRegisteredTypeHasAProducer()
+    {
+        WithoutProducer(RegisteredTypes(), RepoSources.Src).Should().BeEmpty(
+            "a type nothing raises is a setting for a notice no one can get: raise it, or delete it from the enum and the registry");
+    }
+
+    [Fact]
+    public void ATypeNamedOnlyByTheEnumAndTheRegistryHasNoProducer()
+    {
+        var sources = new[]
+        {
+            new SourceFile(EnumFile, "enum T { [EnumMember(Value = \"dead.type\")] Dead, [EnumMember(Value = \"member.type\")] Member, [EnumMember(Value = \"wire.type\")] Wire }"),
+            new SourceFile(RegistryFile, "Type = InAppNotificationType.Dead.ToWireString(); \"wire.type\""),
+            new SourceFile("src/API/A.cs", "class A { void M() { n.Create(InAppNotificationType.Member.ToWireString()); var t = \"wire.type\"; } }"),
+        };
+
+        WithoutProducer(["dead.type", "member.type", "wire.type"], sources).Should().Equal("dead.type");
+    }
+
+    [Fact]
+    public void ATypeNamedOnlyInACommentHasNoProducer()
+    {
+        var sources = new[]
+        {
+            new SourceFile(EnumFile, "enum T { [EnumMember(Value = \"doc.type\")] Doc, [EnumMember(Value = \"line.type\")] Line, [EnumMember(Value = \"block.type\")] Block, [EnumMember(Value = \"real.type\")] Real }"),
+            new SourceFile(
+                "src/API/A.cs",
+                "/// <summary>A notice of \"doc.type\", see <see cref=\"InAppNotificationType.Doc\"/>.</summary>\n"
+                + "class A { // \"line.type\" InAppNotificationType.Line\n"
+                + "/* \"block.type\" InAppNotificationType.Block */ "
+                + "void M() { n.Create(\"real.type\"); } }"),
+        };
+
+        WithoutProducer(["doc.type", "line.type", "block.type", "real.type"], sources)
+            .Should().Equal("doc.type", "line.type", "block.type");
+    }
+
+    [Fact]
+    public void AMemberNameThatIsAPrefixOfAProducedMembersNameIsNotAProducer()
+    {
+        var sources = new[]
+        {
+            new SourceFile(EnumFile, "enum T { [EnumMember(Value = \"x.type\")] X, [EnumMember(Value = \"x.platform\")] XPlatform }"),
+            new SourceFile("src/API/A.cs", "class A { void M() { n.Create(InAppNotificationType.XPlatform.ToWireString()); } }"),
+        };
+
+        WithoutProducer(["x.type", "x.platform"], sources).Should().Equal("x.type");
+    }
+
+    [Fact]
     public void EveryRegisteredTypeIsInTheKnownList()
     {
         NotKnown(RegisteredTypes(), KnownTypes).Should().BeEmpty(
@@ -138,8 +203,8 @@ public class NotificationTypeGuardTests
     [Fact]
     public void EveryKnownTypeTheRegistryNoLongerHoldsIsRetired()
     {
-        Unretired(KnownTypes, RegisteredTypes(), RetiredTypes.Keys).Should().BeEmpty(
-            "name the migration that deletes its stored rows in RetiredTypes");
+        Unretired(KnownTypes, RegisteredTypes(), RetiredTypes.Keys.Concat(RetiredWithoutRows.Keys)).Should().BeEmpty(
+            "name the migration that deletes its stored rows in RetiredTypes, or say in RetiredWithoutRows that it stored none");
     }
 
     [Fact]
@@ -152,7 +217,7 @@ public class NotificationTypeGuardTests
     [Fact]
     public void NoRetiredTypeIsStillRegistered()
     {
-        StillRegistered(RetiredTypes.Keys, RegisteredTypes()).Should().BeEmpty(
+        StillRegistered(RetiredTypes.Keys.Concat(RetiredWithoutRows.Keys), RegisteredTypes()).Should().BeEmpty(
             "a retired type that is registered again is no longer retired");
     }
 
@@ -314,6 +379,42 @@ public class NotificationTypeGuardTests
 
         Unregistered(sources, [], new()).Should().BeEmpty();
         Unreadable(sources, [], new()).Should().BeEmpty();
+    }
+
+    private const string EnumFile = "src/Core/Nocturne.Core.Models/InAppNotificationType.cs";
+
+    private const string CatalogueFile = "src/Core/Nocturne.Core.Models/NotificationSubjectNaming.cs";
+
+    private const string RegistryFile = "src/API/Nocturne.API/Services/NotificationTemplates/BuiltInNotificationTemplates.cs";
+
+    private static Dictionary<string, string> EnumMembersOf(IEnumerable<SourceFile> sources) =>
+        sources.Where(file => file.Path == EnumFile)
+            .SelectMany(file => file.Tree.GetRoot().DescendantNodes().OfType<EnumMemberDeclarationSyntax>())
+            .ToDictionary(
+                member => member.AttributeLists.SelectMany(l => l.Attributes)
+                    .Single(a => a.Name.ToString() == "EnumMember")
+                    .ArgumentList!.Arguments.Single().Expression.ToString().Trim('"'),
+                member => member.Identifier.Text);
+
+    private static List<string> WithoutProducer(IEnumerable<string> types, IReadOnlyList<SourceFile> sources)
+    {
+        var members = EnumMembersOf(sources);
+        var literals = new HashSet<string>(StringComparer.Ordinal);
+        var produced = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var file in sources.Where(f => f.Path != EnumFile && f.Path != RegistryFile && f.Path != CatalogueFile))
+        {
+            foreach (var node in file.Tree.GetRoot().DescendantNodes())
+            {
+                if (node is LiteralExpressionSyntax literal && literal.IsKind(SyntaxKind.StringLiteralExpression))
+                    literals.Add(literal.Token.ValueText);
+                else if (node is MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.Text: "InAppNotificationType" } } access)
+                    produced.Add(access.Name.Identifier.Text);
+            }
+        }
+
+        return types
+            .Where(type => !literals.Contains(type) && !(members.TryGetValue(type, out var member) && produced.Contains(member)))
+            .ToList();
     }
 
     private static string[] RegisteredTypes() => [.. Templates.Select(t => t.Type)];

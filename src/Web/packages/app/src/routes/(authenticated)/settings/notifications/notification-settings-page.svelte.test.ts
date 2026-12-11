@@ -27,9 +27,9 @@ vi.mock("#lib/api/generated/notifications.generated.remote.js", () => ({
 import Harness from "#lib/stores/RealtimePageHarness.test.svelte";
 import NotificationSettingsPage from "./+page.svelte";
 
-const trackerReminders: NotificationBellSetting = {
-  type: InAppNotificationType.TrackerAlert,
-  category: NotificationCategory.Alert,
+const mealMatches: NotificationBellSetting = {
+  type: InAppNotificationType.MealMatchingSuggestedMatch,
+  category: NotificationCategory.ActionRequired,
   shownInBell: true,
 };
 const ruleHeld: NotificationBellSetting = {
@@ -60,7 +60,7 @@ function show() {
       s.inAppNotifications = [
         {
           id: "n1",
-          type: InAppNotificationType.TrackerAlert,
+          type: InAppNotificationType.MealMatchingSuggestedMatch,
           urgency: NotificationUrgency.Warn,
           title: "Change site",
           createdAt: new Date().toISOString(),
@@ -79,7 +79,7 @@ function row(type: InAppNotificationType) {
 describe("notification settings page", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
-    mocks.settings = [trackerReminders, ruleHeld, alerts, approved];
+    mocks.settings = [mealMatches, ruleHeld, alerts, approved];
     mocks.setBellSetting.mockReset();
     mocks.setBellSetting.mockResolvedValue({ success: true });
     pageState.data = {};
@@ -90,17 +90,19 @@ describe("notification settings page", () => {
 
     await expect.element(page.getByRole("heading", { name: "Alerts", exact: true })).toBeVisible();
     await expect.element(page.getByRole("heading", { name: "Information" })).toBeVisible();
-    await expect.element(row(InAppNotificationType.TrackerAlert).getByRole("switch")).toBeChecked();
+    await expect
+      .element(row(InAppNotificationType.MealMatchingSuggestedMatch).getByRole("switch"))
+      .toBeChecked();
     await expect
       .element(row(InAppNotificationType.MembershipApproved).getByRole("switch"))
       .not.toBeChecked();
     await expect
       .element(
-        row(InAppNotificationType.TrackerAlert).getByRole("link", {
-          name: /Trackers/,
+        row(InAppNotificationType.AlertFiring).getByRole("link", {
+          name: /Alert rules/,
         })
       )
-      .toHaveAttribute("href", "/trackers");
+      .toHaveAttribute("href", "/alerts");
   });
 
   it("shows a type that always shows as always on, with the reason, and no switch", async () => {
@@ -130,11 +132,18 @@ describe("notification settings page", () => {
   it("saves a switch for the type, and the bell follows without a reload", async () => {
     show();
 
-    await row(InAppNotificationType.TrackerAlert).getByRole("switch").click();
+    await row(InAppNotificationType.MealMatchingSuggestedMatch).getByRole("switch").click();
 
     await expect
       .poll(() => mocks.setBellSetting.mock.calls)
-      .toEqual([[{ type: InAppNotificationType.TrackerAlert, shownInBell: false }]]);
+      .toEqual([
+        [
+          {
+            type: InAppNotificationType.MealMatchingSuggestedMatch,
+            shownInBell: false,
+          },
+        ],
+      ]);
     await expect.poll(() => store.inAppNotifications[0]?.shownInBell).toBe(false);
   });
 
@@ -143,11 +152,13 @@ describe("notification settings page", () => {
     mocks.setBellSetting.mockRejectedValue(Object.assign(new Error("boom"), { status: 500 }));
     show();
 
-    await row(InAppNotificationType.TrackerAlert).getByRole("switch").click();
+    await row(InAppNotificationType.MealMatchingSuggestedMatch).getByRole("switch").click();
 
     await vi.waitFor(() => expect(error).toHaveBeenCalledOnce());
     expect(store.inAppNotifications[0]?.shownInBell).toBe(true);
-    await expect.element(row(InAppNotificationType.TrackerAlert).getByRole("switch")).toBeChecked();
+    await expect
+      .element(row(InAppNotificationType.MealMatchingSuggestedMatch).getByRole("switch"))
+      .toBeChecked();
   });
 
   it("disables the switches, and offers the sign-in, for a session opened from a sign-in link", async () => {
@@ -160,7 +171,7 @@ describe("notification settings page", () => {
       .element(page.getByText("Sign in again to change which notifications show in your bell."))
       .toBeVisible();
     await expect
-      .element(row(InAppNotificationType.TrackerAlert).getByRole("switch"))
+      .element(row(InAppNotificationType.MealMatchingSuggestedMatch).getByRole("switch"))
       .toBeDisabled();
     await expect
       .element(row(InAppNotificationType.MembershipApproved).getByRole("switch"))
@@ -179,11 +190,13 @@ describe("notification settings page", () => {
     });
     show();
 
-    await row(InAppNotificationType.TrackerAlert).getByRole("switch").click();
+    await row(InAppNotificationType.MealMatchingSuggestedMatch).getByRole("switch").click();
 
     await vi.waitFor(() => expect(prompt).toHaveBeenCalledOnce());
     expect(error).not.toHaveBeenCalled();
-    await expect.element(row(InAppNotificationType.TrackerAlert).getByRole("switch")).toBeChecked();
+    await expect
+      .element(row(InAppNotificationType.MealMatchingSuggestedMatch).getByRole("switch"))
+      .toBeChecked();
   });
 
   it("disables the switches, with the reason, for the demo visitor", async () => {
@@ -194,7 +207,7 @@ describe("notification settings page", () => {
       .element(page.getByText("You cannot change these settings in the demo."))
       .toBeVisible();
     await expect
-      .element(row(InAppNotificationType.TrackerAlert).getByRole("switch"))
+      .element(row(InAppNotificationType.MealMatchingSuggestedMatch).getByRole("switch"))
       .toBeDisabled();
   });
 });

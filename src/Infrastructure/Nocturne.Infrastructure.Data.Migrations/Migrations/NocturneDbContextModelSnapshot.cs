@@ -1187,10 +1187,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(8)")
                         .HasColumnName("display_unit");
 
-                    b.Property<bool>("IsActive")
-                        .HasColumnType("boolean")
-                        .HasColumnName("is_active");
-
                     b.Property<bool>("IsDefault")
                         .HasColumnType("boolean")
                         .HasColumnName("is_default");

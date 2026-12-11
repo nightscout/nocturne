@@ -86,8 +86,8 @@ public class UserDisplayPreferences
 
     private static readonly HashSet<string> AllowedColorThemes = new(StringComparer.Ordinal) { "nocturne", "trio", "aaps", "classic", "nightscout" };
     private static readonly HashSet<string> AllowedGlucoseRangePalettes = new(StringComparer.Ordinal) { "theme", "clarity" };
-    internal static readonly HashSet<string> AllowedPredictionModes = new(StringComparer.Ordinal) { "cone", "lines", "main", "iob", "zt", "uam", "cob" };
-    internal static readonly HashSet<string> AllowedColorModes = new(StringComparer.Ordinal) { "single", "threshold", "continuous" };
+    internal static readonly HashSet<string> AllowedPredictionModes = new(EnumWireNames.Names(typeof(PredictionDisplayMode)), StringComparer.Ordinal);
+    internal static readonly HashSet<string> AllowedColorModes = new(EnumWireNames.Names(typeof(ChartColorMode)), StringComparer.Ordinal);
     private static readonly HashSet<string> AllowedAreaModes = new(StringComparer.Ordinal) { "off", "full", "baseline", "deviation" };
 
     /// <summary>

@@ -9,6 +9,7 @@
   import * as Select from "#lib/components/ui/select/index.js";
   import X from "@lucide/svelte/icons/x";
   import Trash2 from "@lucide/svelte/icons/trash-2";
+  import { ChartColorMode, PredictionDisplayMode, type ChartOptionsDto } from "#lib/api/index.js";
   import type {
     ClockChartConfig,
     ClockElement,
@@ -18,6 +19,7 @@
   import {
     DEFAULT_CHART_SETTINGS,
     canAdd,
+    chartFlag,
     missingScopeFor,
     missingScopeReason,
   } from "#lib/components/clock/clock-face-data.svelte.js";
@@ -26,7 +28,10 @@
     VISIBILITY_OPTIONS,
     TRACKER_SHOW_OPTIONS,
     TRACKER_CATEGORIES,
-    CHART_FEATURE_OPTIONS,
+    CHART_FEATURE_LABELS,
+    CHART_FEATURE_DEFAULTS,
+    WEB_ONLY_CHART_FEATURES,
+    isChartFeatureKey,
     type InternalElement,
     isTextElement,
     isShowOptionChecked,
@@ -34,6 +39,8 @@
     getTrackerName,
   } from "#lib/clock-builder/index.js";
   import { hoursText, minutesText } from "#lib/utils/count-phrases.svelte.js";
+  import { colorModeLabel, predictionModeLabel } from "#lib/utils/chart-option-labels.svelte.js";
+  import { isStringEnumMember } from "#lib/components/alerts/types.js";
   import TextStyleControls from "./TextStyleControls.svelte";
 
   interface Props {
@@ -44,6 +51,11 @@
      * reason.
      */
     parts: ClockPartAccessDto[] | undefined;
+    /**
+     * The values the server offers for the hours and minutes below; none are offered until it
+     * answers.
+     */
+    options: ChartOptionsDto | undefined;
     onClose: () => void;
     onRemove: () => void;
     onUpdateElement: (updates: Partial<ClockElement>) => void;
@@ -56,6 +68,7 @@
     element,
     trackerDefinitions,
     parts,
+    options,
     onClose,
     onRemove,
     onUpdateElement,
@@ -66,34 +79,17 @@
 
   const info = $derived(elementInfo(element.type));
 
-  const PREDICTION_MINUTES = [15, 30, 60, 120, 180, 240];
-  const PREDICTION_MODES = [
-    { value: "cone", label: "Cone" },
-    { value: "lines", label: "Lines" },
-    { value: "main", label: "Main" },
-    { value: "iob", label: "IOB" },
-    { value: "zt", label: "Zero temp" },
-    { value: "uam", label: "UAM" },
-    { value: "cob", label: "COB" },
-  ];
-  const LINE_COLOR_MODES = [
-    { value: "continuous", label: "Continuous gradient" },
-    { value: "threshold", label: "Threshold bands" },
-    { value: "single", label: "Single color" },
-  ];
-
   const chart = $derived({ ...DEFAULT_CHART_SETTINGS, ...element.chartConfig });
+  const chartFeatureKeys = $derived([
+    ...(parts ?? []).flatMap((p) =>
+      p.type === "chart" && p.feature && isChartFeatureKey(p.feature) ? [p.feature] : []
+    ),
+    ...WEB_ONLY_CHART_FEATURES,
+  ]);
   const predictionsOn = $derived(chartFlag(element.chartConfig, "showPredictions") ?? false);
 
   function updateChart(updates: Partial<ClockChartConfig>) {
     onUpdateElement({ chartConfig: { ...element.chartConfig, ...updates } });
-  }
-
-  function chartFlag(config: InternalElement["chartConfig"], key: string): boolean | undefined {
-    const flag: unknown = config
-      ? Object.entries(config).find(([name]) => name === key)?.[1]
-      : undefined;
-    return typeof flag === "boolean" ? flag : undefined;
   }
 
   function toggleShowOption(currentShow: string[] | undefined, option: string) {
@@ -152,7 +148,7 @@
         >
           <Select.Trigger>{element.hours || 3}h</Select.Trigger>
           <Select.Content>
-            {#each [1, 3, 6, 12, 24] as h (h)}
+            {#each options?.hours ?? [] as h (h)}
               <Select.Item value={String(h)}>
                 {hoursText(h)}
               </Select.Item>
@@ -173,7 +169,7 @@
         >
           <Select.Trigger>{element.minutesAhead || 30}m</Select.Trigger>
           <Select.Content>
-            {#each [15, 30, 45, 60] as m (m)}
+            {#each options?.minutesAhead ?? [] as m (m)}
               <Select.Item value={String(m)}>{m} min</Select.Item>
             {/each}
           </Select.Content>
@@ -365,7 +361,7 @@
           >
             <Select.Trigger>{element.hours || 3}h</Select.Trigger>
             <Select.Content>
-              {#each [1, 3, 6, 12, 24] as h (h)}
+              {#each options?.hours ?? [] as h (h)}
                 <Select.Item value={String(h)}>
                   {hoursText(h)}
                 </Select.Item>
@@ -385,11 +381,13 @@
               onValueChange={(v) => updateChart({ lineColorMode: v })}
             >
               <Select.Trigger class="min-w-0 flex-1">
-                {LINE_COLOR_MODES.find((m) => m.value === chart.lineColorMode)?.label}
+                {isStringEnumMember(ChartColorMode, chart.lineColorMode)
+                  ? colorModeLabel(chart.lineColorMode)
+                  : undefined}
               </Select.Trigger>
               <Select.Content>
-                {#each LINE_COLOR_MODES as mode (mode.value)}
-                  <Select.Item value={mode.value}>{mode.label}</Select.Item>
+                {#each Object.values(ChartColorMode) as mode (mode)}
+                  <Select.Item value={mode}>{colorModeLabel(mode)}</Select.Item>
                 {/each}
               </Select.Content>
             </Select.Root>
@@ -411,8 +409,9 @@
         <div class="space-y-2">
           <Label>Chart features</Label>
           <div class="space-y-1">
-            {#each CHART_FEATURE_OPTIONS as { key, label, defaultValue } (key)}
-              {@const checked = chartFlag(element.chartConfig, key) ?? defaultValue}
+            {#each chartFeatureKeys as key (key)}
+              {@const checked =
+                chartFlag(element.chartConfig, key) ?? CHART_FEATURE_DEFAULTS[key] ?? false}
               {@const missing = parts ? missingScopeFor(parts, "chart", key) : null}
               <div class="flex items-start gap-2">
                 <Checkbox
@@ -427,7 +426,9 @@
                     })}
                 />
                 <div>
-                  <span class="text-sm">{label}</span>
+                  <span class="text-sm">
+                    {CHART_FEATURE_LABELS[key]}
+                  </span>
                   {#if missing !== null && !checked}
                     <p class="text-xs text-muted-foreground">{missingScopeReason(missing)}</p>
                   {/if}
@@ -449,7 +450,7 @@
                 {minutesText(chart.predictionMinutes)}
               </Select.Trigger>
               <Select.Content>
-                {#each PREDICTION_MINUTES as minutes (minutes)}
+                {#each options?.predictionMinutes ?? [] as minutes (minutes)}
                   <Select.Item value={String(minutes)}>
                     {minutesText(minutes)}
                   </Select.Item>
@@ -465,11 +466,15 @@
               onValueChange={(v) => updateChart({ predictionDisplayMode: v })}
             >
               <Select.Trigger>
-                {PREDICTION_MODES.find((m) => m.value === chart.predictionDisplayMode)?.label}
+                {isStringEnumMember(PredictionDisplayMode, chart.predictionDisplayMode)
+                  ? predictionModeLabel(chart.predictionDisplayMode)
+                  : undefined}
               </Select.Trigger>
               <Select.Content>
-                {#each PREDICTION_MODES as mode (mode.value)}
-                  <Select.Item value={mode.value}>{mode.label}</Select.Item>
+                {#each Object.values(PredictionDisplayMode) as mode (mode)}
+                  <Select.Item value={mode}>
+                    {predictionModeLabel(mode)}
+                  </Select.Item>
                 {/each}
               </Select.Content>
             </Select.Root>

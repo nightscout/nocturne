@@ -15,7 +15,7 @@ public interface IInAppNotificationService
         CancellationToken cancellationToken = default
     );
 
-    /// <param name="type">The notification type string (e.g., "tracker.unconfigured", "SuggestedMealMatch")</param>
+    /// <param name="type">The notification type string (e.g., "alert.firing", "meal_matching.suggested_match")</param>
     /// <param name="category">Optional category override (falls back to template default)</param>
     /// <param name="urgency">Optional urgency override (falls back to template default)</param>
     /// <param name="icon">Optional icon override (falls back to template default)</param>

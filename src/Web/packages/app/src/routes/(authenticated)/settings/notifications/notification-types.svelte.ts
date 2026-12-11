@@ -33,10 +33,6 @@ export function notificationTypeCopy(): Record<InAppNotificationType, Notificati
     label: "Alert rules",
     href: resolve("/(authenticated)/alerts"),
   };
-  const trackers: SetUpLink = {
-    label: "Trackers",
-    href: resolve("/(authenticated)/trackers"),
-  };
 
   return {
     [InAppNotificationType.AlertFiring]: {
@@ -60,10 +56,6 @@ export function notificationTypeCopy(): Record<InAppNotificationType, Notificati
       name: "Device clock is ahead",
       description:
         "A device sent data with a time after the current time. Alerts do not use this data.",
-    },
-    [InAppNotificationType.GlucosePredictedLow]: {
-      name: "Predicted low",
-      description: "Nocturne predicts low glucose.",
     },
     [InAppNotificationType.TeamStaffWaiting]: {
       name: "Team staff wait for approval",
@@ -131,24 +123,6 @@ export function notificationTypeCopy(): Record<InAppNotificationType, Notificati
     [InAppNotificationType.ExternalApp]: {
       name: "Notices from apps",
       description: "Notices from the apps that you connected.",
-    },
-    [InAppNotificationType.TrackerUnconfigured]: {
-      name: "Tracker without settings",
-      description: "A tracker needs its settings before it can send reminders.",
-      setUp: trackers,
-    },
-    [InAppNotificationType.TrackerAlert]: {
-      name: "Tracker reminders",
-      description: "A tracker is due, for example a site or sensor change.",
-      setUp: trackers,
-    },
-    [InAppNotificationType.SystemStatisticsSummary]: {
-      name: "Statistics summary",
-      description: "A summary of your glucose statistics.",
-    },
-    [InAppNotificationType.SystemHelpResponse]: {
-      name: "Help replies",
-      description: "A reply to a help request that you sent.",
     },
     [InAppNotificationType.MembershipRequested]: {
       name: "Access requests",

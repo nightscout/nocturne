@@ -31,8 +31,7 @@ public class NotificationLabelWireFormatTests
         "system.instance_key_changed", "system.instance_key_changed_platform", "system.key_ring_unencrypted",
         "data.rejected_uploads",
         "profile.raw_mmol_values", "meal_matching.suggested_match", "glucose.compression_low_review",
-        "external.operator", "external.app", "tracker.unconfigured", "tracker.alert", "system.statistics_summary",
-        "system.help_response", "glucose.predicted_low", "membership.requested",
+        "external.operator", "external.app", "membership.requested",
         "membership.approved", "membership.denied", "sharing.link_rotated", "api-key-rotation",
         "alerts.deviceClockAhead", "connector.deviceClockDeviation", "connector.declaredZoneChanged",
     ];

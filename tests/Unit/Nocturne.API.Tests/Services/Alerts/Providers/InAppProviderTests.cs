@@ -186,7 +186,7 @@ public class InAppProviderTests
             Subtitle = subtitle,
             Category = category!.Value,
             Urgency = urgency!.Value,
-        }).Should().BeFalse("its subtitle is a label key the desktop cannot resolve");
+        }, typeMirrored: true).Should().BeFalse("its subtitle is a label key the desktop cannot resolve");
     }
 
     [Fact]
