@@ -166,4 +166,20 @@ public sealed class TlsAuthorizationControllerTests
 
         result.Should().BeOfType<NotFoundResult>();
     }
+
+    [Fact]
+    public async Task Authorizes_the_public_year_in_review_host_with_no_tenant()
+    {
+        var controller = Build();
+        var result = await controller.Authorize("wrapped.nocturne.run", default);
+        result.Should().BeOfType<OkResult>();
+    }
+
+    [Fact]
+    public async Task Rejects_a_host_under_the_public_year_in_review_host()
+    {
+        var controller = Build();
+        var result = await controller.Authorize("tok3n.wrapped.nocturne.run", default);
+        result.Should().BeOfType<NotFoundResult>();
+    }
 }

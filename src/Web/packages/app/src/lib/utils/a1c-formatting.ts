@@ -1,5 +1,6 @@
 import { a1cName, a1cUnits } from "#lib/stores/appearance-store.svelte.js";
 import type { A1cDisplayValue } from "@nocturne/api-client";
+import { formatLocale } from "#lib/utils/formatting.js";
 
 export function a1cLabel(estimated = false): string {
   return `${estimated ? "e" : ""}${a1cName.current}`;
@@ -15,9 +16,7 @@ export function a1cDisplayValue<T>(
   return a1cUnits.current === "percent" ? value?.percent : value?.mmolMol;
 }
 
-export function formatA1cValue(
-  value: A1cDisplayValue | null | undefined
-): string {
+export function formatA1cValue(value: A1cDisplayValue | null | undefined): string {
   return formatA1cNumber(a1cDisplayValue(value));
 }
 
@@ -36,4 +35,13 @@ export function formatA1c(value: A1cDisplayValue | null | undefined): string {
   return number === "–"
     ? number
     : `${number}${a1cUnits.current === "percent" ? "" : " "}${a1cUnitLabel()}`;
+}
+
+/** A GMI is never below 3.31, so the API's 0 for no data is a missing value too. */
+export function formatGmi(percent: number | null | undefined): string {
+  if (percent == null || !Number.isFinite(percent) || percent <= 0) return "–";
+  return `${percent.toLocaleString(formatLocale(), {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  })}%`;
 }

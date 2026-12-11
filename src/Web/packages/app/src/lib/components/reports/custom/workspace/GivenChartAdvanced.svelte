@@ -57,7 +57,13 @@
   const addReason = $derived(
     sources.length === 0
       ? "No signal on this chart has numbers to calculate from."
-      : report.calculatedReason(block, op, sourceA, paired ? sourceB : null, windowed ? minutes : null)
+      : report.calculatedReason(
+          block,
+          op,
+          sourceA,
+          paired ? sourceB : null,
+          windowed ? minutes : null
+        )
   );
 
   function apply(reason: string | null) {
@@ -94,6 +100,9 @@
         {@const ownReason = report.ownScaleReason(block, layer, !layer.own)}
         <li class="space-y-2 py-3" data-given-layer={layer.id}>
           <p class="truncate text-sm font-medium">{layer.name}</p>
+          {#if layer.needsFact}
+            <p class="text-xs text-muted-foreground">Choose a fact to show its goals.</p>
+          {/if}
           <div class="space-y-1">
             <Label for="{id}-name-{i}" variant="option">Name in the legend</Label>
             <Input
@@ -113,10 +122,13 @@
                 value={layer.mark}
                 onValueChange={(v) => v && apply(report.setGivenMark(block, layer, v))}
               >
-                <Select.Trigger id="{id}-mark-{i}" size="sm" class="w-full">{markLabel(layer.mark)}</Select.Trigger>
+                <Select.Trigger id="{id}-mark-{i}" size="sm" class="w-full"
+                  >{markLabel(layer.mark)}</Select.Trigger
+                >
                 <Select.Content>
                   {#each layer.marks as mark (mark)}
-                    <Select.Item value={mark} label={markLabel(mark)}>{markLabel(mark)}</Select.Item>
+                    <Select.Item value={mark} label={markLabel(mark)}>{markLabel(mark)}</Select.Item
+                    >
                   {/each}
                 </Select.Content>
               </Select.Root>
@@ -144,12 +156,18 @@
               <Select.Root
                 type="single"
                 value={rangeOf(layer)}
-                onValueChange={(v) => v && apply(report.setGivenLayerRange(block, layer, v === "chart" ? null : Number(v)))}
+                onValueChange={(v) =>
+                  v &&
+                  apply(report.setGivenLayerRange(block, layer, v === "chart" ? null : Number(v)))}
               >
-                <Select.Trigger id="{id}-range-{i}" size="sm" class="w-full">{rangeWords(rangeOf(layer))}</Select.Trigger>
+                <Select.Trigger id="{id}-range-{i}" size="sm" class="w-full"
+                  >{rangeWords(rangeOf(layer))}</Select.Trigger
+                >
                 <Select.Content>
                   {#each choices.includes(rangeOf(layer)) ? choices : [rangeOf(layer), ...choices] as choice (choice)}
-                    <Select.Item value={choice} label={rangeWords(choice)}>{rangeWords(choice)}</Select.Item>
+                    <Select.Item value={choice} label={rangeWords(choice)}
+                      >{rangeWords(choice)}</Select.Item
+                    >
                   {/each}
                 </Select.Content>
               </Select.Root>
@@ -175,11 +193,17 @@
 
     <fieldset class="space-y-2" data-testid="add-calculated">
       <legend class="text-sm font-medium">Add a calculated line</legend>
-      <Select.Root type="single" value={op} onValueChange={(v) => {
-        const found = CALCULATED_OPS.find((o) => o === v);
-        if (found) op = found;
-      }}>
-        <Select.Trigger size="sm" class="w-full" aria-label="Kind of calculated line">{opLabel(op)}</Select.Trigger>
+      <Select.Root
+        type="single"
+        value={op}
+        onValueChange={(v) => {
+          const found = CALCULATED_OPS.find((o) => o === v);
+          if (found) op = found;
+        }}
+      >
+        <Select.Trigger size="sm" class="w-full" aria-label="Kind of calculated line"
+          >{opLabel(op)}</Select.Trigger
+        >
         <Select.Content>
           {#each CALCULATED_OPS as o (o)}
             <Select.Item value={o} label={opLabel(o)}>{opLabel(o)}</Select.Item>
@@ -190,7 +214,9 @@
         <div class="space-y-1">
           <Label for="{id}-a" variant="option">{paired ? "First signal" : "From"}</Label>
           <Select.Root type="single" value={pickA?.key ?? ""} onValueChange={(v) => v && (a = v)}>
-            <Select.Trigger id="{id}-a" size="sm" class="w-full">{pickA?.label ?? "Choose a signal"}</Select.Trigger>
+            <Select.Trigger id="{id}-a" size="sm" class="w-full"
+              >{pickA?.label ?? "Choose a signal"}</Select.Trigger
+            >
             <Select.Content>
               {#each sources as s (s.key)}
                 <Select.Item value={s.key} label={s.label}>{s.label}</Select.Item>
@@ -202,7 +228,9 @@
           <div class="space-y-1">
             <Label for="{id}-b" variant="option">Second signal</Label>
             <Select.Root type="single" value={pickB?.key ?? ""} onValueChange={(v) => v && (b = v)}>
-              <Select.Trigger id="{id}-b" size="sm" class="w-full">{pickB?.label ?? "Choose a signal"}</Select.Trigger>
+              <Select.Trigger id="{id}-b" size="sm" class="w-full"
+                >{pickB?.label ?? "Choose a signal"}</Select.Trigger
+              >
               <Select.Content>
                 {#each sources as s (s.key)}
                   <Select.Item value={s.key} label={s.label}>{s.label}</Select.Item>
@@ -238,7 +266,16 @@
         size="sm"
         disabled={addReason !== null}
         aria-describedby={addReason ? `${id}-add-why` : undefined}
-        onclick={() => apply(report.addGivenCalculated(block, op, sourceA, paired ? sourceB : null, windowed ? minutes : null))}
+        onclick={() =>
+          apply(
+            report.addGivenCalculated(
+              block,
+              op,
+              sourceA,
+              paired ? sourceB : null,
+              windowed ? minutes : null
+            )
+          )}
       >
         <Plus aria-hidden="true" />
         Add the line

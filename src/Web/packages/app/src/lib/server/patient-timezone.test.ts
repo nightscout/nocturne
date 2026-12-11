@@ -2,10 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import type { RequestEvent } from "@sveltejs/kit";
 import { resolvePatientTimeZone } from "./patient-timezone";
 
-/**
- * Either the value the endpoint answers with, or a thrower standing in for a
- * refusal.
- */
+/** Either the value the endpoint answers with, or a thrower standing in for a refusal. */
 type Source = Record<string, unknown> | (() => never) | undefined;
 
 interface Stub {
@@ -15,9 +12,7 @@ interface Stub {
 
 /** One request's locals, answering only the call this resolver makes. */
 function request(answer: Source): Stub {
-  const getPatientTimezone = vi.fn(async () =>
-    typeof answer === "function" ? answer() : answer
-  );
+  const getPatientTimezone = vi.fn(async () => (typeof answer === "function" ? answer() : answer));
   return {
     locals: {
       apiClient: { patientTimezone: { getPatientTimezone } },
@@ -28,19 +23,15 @@ function request(answer: Source): Stub {
 
 describe("resolvePatientTimeZone", () => {
   it("returns the zone the API resolves", async () => {
-    expect(
-      await resolvePatientTimeZone(
-        request({ timezone: "Europe/Berlin" }).locals
-      )
-    ).toBe("Europe/Berlin");
+    expect(await resolvePatientTimeZone(request({ timezone: "Europe/Berlin" }).locals)).toBe(
+      "Europe/Berlin"
+    );
   });
 
   it("rejects a zone this runtime does not know, rather than passing it on", async () => {
     // A bad value reaching Intl throws where it is formatted, a page away from
     // the setting that caused it.
-    expect(
-      await resolvePatientTimeZone(request({ timezone: "Middle/Earth" }).locals)
-    ).toBeNull();
+    expect(await resolvePatientTimeZone(request({ timezone: "Middle/Earth" }).locals)).toBeNull();
   });
 
   it("reads as no zone when the caller may not read it", async () => {
@@ -59,9 +50,9 @@ describe("resolvePatientTimeZone", () => {
       throw { status: 500 };
     };
 
-    await expect(
-      resolvePatientTimeZone(request(broken).locals)
-    ).rejects.toMatchObject({ status: 500 });
+    await expect(resolvePatientTimeZone(request(broken).locals)).rejects.toMatchObject({
+      status: 500,
+    });
   });
 
   it("reads as no zone when none is named", async () => {
@@ -78,11 +69,7 @@ describe("resolvePatientTimeZone", () => {
       resolvePatientTimeZone(stub.locals),
     ]);
 
-    expect(answers).toEqual([
-      "Europe/Berlin",
-      "Europe/Berlin",
-      "Europe/Berlin",
-    ]);
+    expect(answers).toEqual(["Europe/Berlin", "Europe/Berlin", "Europe/Berlin"]);
     expect(stub.getPatientTimezone).toHaveBeenCalledTimes(1);
   });
 
@@ -91,8 +78,6 @@ describe("resolvePatientTimeZone", () => {
     const sydney = request({ timezone: "Australia/Sydney" });
 
     expect(await resolvePatientTimeZone(berlin.locals)).toBe("Europe/Berlin");
-    expect(await resolvePatientTimeZone(sydney.locals)).toBe(
-      "Australia/Sydney"
-    );
+    expect(await resolvePatientTimeZone(sydney.locals)).toBe("Australia/Sydney");
   });
 });

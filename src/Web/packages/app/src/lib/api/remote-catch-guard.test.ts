@@ -1,40 +1,35 @@
 import { describe, it, expect } from "vitest";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { sourceFiles } from "../test-utils/source-files";
 import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
 
 /**
- * A `catch` around a generated remote call that never reads the reason throws
- * it away and assigns fixed copy in its place, so someone is told "please try
- * again" about a duplicate name or a validation failure that retrying cannot
- * fix. `describeSubmitError` and `remoteErrorMessage` both take that copy as
- * their fallback, so converting a site never loses the wording it had.
+ * A `catch` around a generated remote call that never reads the reason throws it away and assigns
+ * fixed copy in its place, so someone is told "please try again" about a duplicate name or a
+ * validation failure that retrying cannot fix. `describeSubmitError` and `remoteErrorMessage` both
+ * take that copy as their fallback, so converting a site never loses the wording it had.
  *
- * Binding nothing is one way; binding a name and never reading it is the same
- * loss, and the one a grep for `catch {` does not see. Reading it only in a
- * `console` call beside fixed copy is the third. All three are asked the same
- * question here.
+ * Binding nothing is one way; binding a name and never reading it is the same loss, and the one a
+ * grep for `catch {` does not see. Reading it only in a `console` call beside fixed copy is the
+ * third. All three are asked the same question here.
  *
- * Swallowing is sometimes right — a poll that runs again, an optimistic
- * rollback that reports itself by reappearing — and those say why in a comment
- * on the first line of the catch. That is all this asks for, and it is worth
- * knowing the limits:
+ * Swallowing is sometimes right — a poll that runs again, an optimistic rollback that reports
+ * itself by reappearing — and those say why in a comment on the first line of the catch. That is
+ * all this asks for, and it is worth knowing the limits:
  *
- * - It reads text, pairing a bare `catch` with the nearest `try` by brace depth,
- *   so a brace inside a string or comment can mispair it, and a `}` inside a
- *   string ends the catch body early.
- * - Whether a binding is read is a word match over that body text, so naming it
- *   in a string or a comment counts — `catch (e)` beside copy containing a
- *   standalone "e", or a `// TODO surface err`, passes without surfacing
- *   anything. A destructured binding, `catch ({ status })`, is not matched at
- *   all and so is never asked. Closing these needs an AST, which this is
- *   deliberately not.
- * - A comment satisfies it. It cannot tell a reason from an excuse; a site that
- *   keeps its fixed copy and adds a comment passes, and only review catches
- *   that.
- * - It sees calls to names imported from a `*.generated.remote` module, plus
- *   `fresh()`, `.run()` and `.refresh()`. A remote call reached any other way
- *   is invisible.
+ * - It reads text, pairing a bare `catch` with the nearest `try` by brace depth, so a brace inside a
+ *   string or comment can mispair it, and a `}` inside a string ends the catch body early.
+ * - Whether a binding is read is a word match over that body text, so naming it in a string or a
+ *   comment counts — `catch (e)` beside copy containing a standalone "e", or a `// TODO surface
+ *   err`, passes without surfacing anything. A destructured binding, `catch ({ status })`, is not
+ *   matched at all and so is never asked. Closing these needs an AST, which this is deliberately
+ *   not.
+ * - A comment satisfies it. It cannot tell a reason from an excuse; a site that keeps its fixed copy
+ *   and adds a comment passes, and only review catches that.
+ * - It sees calls to names imported from a `*.generated.remote` module, plus `fresh()`, `.run()` and
+ *   `.refresh()`. A remote call reached any other way is invisible.
  */
 const SRC = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -107,39 +102,28 @@ function explainsItself(source: string, catchIndex: number): boolean {
 }
 
 /**
- * A binding the body never reads discards the reason exactly as a bare `catch`
- * does, and costs a grep for `catch {` nothing to miss. Both forms are held to
- * the same rule below.
+ * A binding the body never reads discards the reason exactly as a bare `catch` does, and costs a
+ * grep for `catch {` nothing to miss. Both forms are held to the same rule below.
  */
-function readsBinding(
-  source: string,
-  catchIndex: number,
-  binding: string
-): boolean {
+function readsBinding(source: string, catchIndex: number, binding: string): boolean {
   return new RegExp(`\\b${binding}\\b`).test(catchBody(source, catchIndex));
 }
 
 /**
- * A `console` call whose arguments nest at most one level of parentheses. An
- * unbalanced parenthesis inside a string it logs, as in
- * `console.error("oops (", err)`, stops the match, so that call's read of the
- * binding is counted as a display.
+ * A `console` call whose arguments nest at most one level of parentheses. An unbalanced parenthesis
+ * inside a string it logs, as in `console.error("oops (", err)`, stops the match, so that call's
+ * read of the binding is counted as a display.
  */
 const CONSOLE_CALL = /\bconsole\.\w+\((?:[^()]|\([^()]*\))*\)/g;
 
 /**
- * A reason handed only to `console` reaches the developer, not the person who
- * asked, so a body that logs it and then shows a sentence of its own loses it
- * as surely as one that never reads it. Any string literal left once the
- * `console` calls are gone counts as that sentence, which keeps a quiet retry
- * out of it. Limits: a sentence held in a constant is not seen, and a string
- * used for something other than display is.
+ * A reason handed only to `console` reaches the developer, not the person who asked, so a body that
+ * logs it and then shows a sentence of its own loses it as surely as one that never reads it. Any
+ * string literal left once the `console` calls are gone counts as that sentence, which keeps a
+ * quiet retry out of it. Limits: a sentence held in a constant is not seen, and a string used for
+ * something other than display is.
  */
-function onlyLogsReason(
-  source: string,
-  catchIndex: number,
-  binding: string
-): boolean {
+function onlyLogsReason(source: string, catchIndex: number, binding: string): boolean {
   const shown = catchBody(source, catchIndex).replace(CONSOLE_CALL, "");
   return !new RegExp(`\\b${binding}\\b`).test(shown) && /["'`]/.test(shown);
 }
@@ -159,23 +143,20 @@ interface SourceFile {
 let cachedSources: SourceFile[] | undefined;
 
 /**
- * Every source file under `src/` with its text. Walking the tree and reading
- * ~800 files synchronously is the entire cost of this file — the pattern
- * matching below is milliseconds — so both guards share one pass rather than
- * each taking its own.
+ * Every source file under `src/` with its text. Walking the tree and reading ~800 files
+ * synchronously is the entire cost of this file — the pattern matching below is milliseconds — so
+ * both guards share one pass rather than each taking its own.
  */
 function sources(): SourceFile[] {
-  // readdirSync yields the platform's separator, so the directory exclusions
-  // below would only bite on posix if the paths were left as they arrive.
-  cachedSources ??= readdirSync(SRC, { recursive: true, encoding: "utf8" })
-    .map((file) => file.replaceAll("\\", "/"))
-    .filter(
-      (file) =>
-        /\.(svelte|ts)$/.test(file) &&
-        !file.endsWith(".test.ts") &&
-        !/(^|\/)(generated|test-stubs)(\/|$)/.test(file)
-    )
-    .map((file) => ({ file, source: readFileSync(`${SRC}/${file}`, "utf8") }));
+  cachedSources ??= sourceFiles(SRC, {
+    extensions: [".svelte", ".ts"],
+    skip: ["generated", "test-stubs"],
+  })
+    .filter((path) => !path.endsWith(".test.ts"))
+    .map((path) => ({
+      file: relative(SRC, path).replaceAll("\\", "/"),
+      source: readFileSync(path, "utf8"),
+    }));
 
   return cachedSources;
 }
@@ -215,20 +196,18 @@ function offences(files: SourceFile[] = sources()): {
 }
 
 /**
- * The other way a site loses the copy it chose: `errorMessage` is the raw
- * accessor for `body.message`, which reports what NSwag, SvelteKit or our own
- * codegen synthesized as readily as what the server wrote. A `??` on it
- * therefore renders "An unexpected server error occurred." exactly where the
- * fallback beside it was meant to stand in. `describeSubmitError` and
+ * The other way a site loses the copy it chose: `errorMessage` is the raw accessor for
+ * `body.message`, which reports what NSwag, SvelteKit or our own codegen synthesized as readily as
+ * what the server wrote. A `??` on it therefore renders "An unexpected server error occurred."
+ * exactly where the fallback beside it was meant to stand in. `describeSubmitError` and
  * `remoteErrorMessage` take that same sentence as their fallback and consult
  * `CLIENT_WRITTEN_REASONS` first.
  *
- * Reading the value for something other than display — matching it against a
- * closed set of failure codes, as `totp-errors` does — is not this shape and is
- * not asked about.
+ * Reading the value for something other than display — matching it against a closed set of failure
+ * codes, as `totp-errors` does — is not this shape and is not asked about.
  *
- * Limits: the argument may nest one level of parentheses; a value bound on one
- * line and defaulted on the next, or defaulted through a ternary, is not seen.
+ * Limits: the argument may nest one level of parentheses; a value bound on one line and defaulted
+ * on the next, or defaulted through a ternary, is not seen.
  */
 const RAW_FALLBACK = /\berrorMessage\((?:[^()]|\([^()]*\))*\)\s*(?:\?\?|\|\|)/g;
 
@@ -306,9 +285,7 @@ describe("catches around generated remote calls", () => {
 
     const index = lossy.indexOf("} catch {");
     expect(remoteImports(lossy)).toContain("createRole");
-    expect(callsRemote(tryBlockBefore(lossy, index), ["createRole"])).toBe(
-      true
-    );
+    expect(callsRemote(tryBlockBefore(lossy, index), ["createRole"])).toBe(true);
     expect(explainsItself(lossy, index)).toBe(false);
   });
 
@@ -442,8 +419,6 @@ describe("catches around generated remote calls", () => {
     `;
 
     const index = local.indexOf("} catch {");
-    expect(callsRemote(tryBlockBefore(local, index), ["getStatus"])).toBe(
-      false
-    );
+    expect(callsRemote(tryBlockBefore(local, index), ["getStatus"])).toBe(false);
   });
 });

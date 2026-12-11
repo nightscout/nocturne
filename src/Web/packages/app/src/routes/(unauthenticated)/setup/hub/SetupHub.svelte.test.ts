@@ -41,7 +41,12 @@ vi.mock("#lib/api/generated/memberInvites.generated.remote.js", () => ({
 vi.mock("#lib/api/generated/roles.generated.remote.js", () => ({
   getRoles: () =>
     remoteQuery(() => [
-      { id: "role-caretaker", slug: "caretaker", name: "Caretaker", accessLevel: "ReadAndLogTreatments" },
+      {
+        id: "role-caretaker",
+        slug: "caretaker",
+        name: "Caretaker",
+        accessLevel: "ReadAndLogTreatments",
+      },
     ]),
 }));
 vi.mock("$app/navigation", async (importOriginal) => ({
@@ -53,10 +58,19 @@ vi.mock("#lib/stores/appearance-store.svelte.js", async (importOriginal) => ({
   applyPreferences: vi.fn(),
 }));
 
-import { SetupHubItemKey, SetupHubItemState } from "#lib/api/index.js";
+import {
+  MissingTherapySetting,
+  SetupHubItemKey,
+  SetupHubItemState,
+  TherapyCalculation,
+} from "#lib/api/index.js";
 import SetupHub from "./SetupHub.svelte";
+import { words } from "#lib/test-utils/words.js";
 
-const KEYS = Object.values(SetupHubItemKey);
+/** The stored items; the lasting therapy-gaps item is listed only while a gap exists. */
+const KEYS = Object.values(SetupHubItemKey).filter(
+  (key) => key !== SetupHubItemKey.TherapySettingsIncomplete
+);
 
 function hubWith(resolved: number): SetupHubStatus {
   const items = KEYS.map((key, i) => ({
@@ -109,6 +123,56 @@ describe("SetupHub", () => {
     await expect.element(page.getByTestId("hub-item-about")).toHaveAttribute("data-state", "Open");
   });
 
+  it("lists each missing therapy setting and where it is not known without it", async () => {
+    const stored = hubWith(0);
+    hub.status = {
+      ...stored,
+      items: [
+        ...(stored.items ?? []),
+        {
+          key: SetupHubItemKey.TherapySettingsIncomplete,
+          state: SetupHubItemState.Open,
+          canSetAside: false,
+          gaps: [
+            {
+              setting: MissingTherapySetting.InsulinActionTime,
+              turnsOff: [
+                TherapyCalculation.InsulinOnBoardChart,
+                TherapyCalculation.InsulinOnBoardRetrospective,
+                TherapyCalculation.CarbsOnBoardChart,
+                TherapyCalculation.CarbsOnBoardRetrospective,
+              ],
+            },
+            {
+              setting: MissingTherapySetting.AbsorptionRate,
+              turnsOff: [
+                TherapyCalculation.CarbsOnBoardChart,
+                TherapyCalculation.CarbsOnBoardRetrospective,
+                TherapyCalculation.CarbsOnBoardWidget,
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    render(SetupHub);
+
+    const gaps = page
+      .getByTestId("hub-item-therapy-settings-incomplete")
+      .getByTestId("therapy-setting-gaps");
+    await expect
+      .element(gaps)
+      .toHaveTextContent(
+        "No insulin action time. Not known without it: Insulin on board on the chart, Insulin on board in the retrospective, Carbs on board on the chart, Carbs on board in the retrospective."
+      );
+    await expect
+      .element(gaps)
+      .toHaveTextContent(
+        "No carbs absorbed per hour. Not known without it: Carbs on board on the chart, Carbs on board in the retrospective, Carbs on board on the dashboard."
+      );
+    expect(gaps.element().querySelector("a")).toBeNull();
+  });
+
   it("paints one stop per resolved item", async () => {
     const { fakePlayer } = await import("#lib/test-stubs/Artwork.test-stub.svelte");
     fakePlayer.seeks = [];
@@ -123,11 +187,13 @@ describe("SetupHub", () => {
     tenant.relationship = { relationship: "Caregiver", patientName: "Sam" };
     render(SetupHub);
 
-    await expect.element(page.getByRole("heading", { name: "Set Nocturne up for Sam." })).toBeVisible();
     await expect
-      .element(page.getByText("Choose who else can see Sam's data."))
+      .element(page.getByRole("heading", { name: "Set Nocturne up for Sam." }))
       .toBeVisible();
-    await expect.element(page.getByTestId("basics-who")).toHaveTextContent("Sam, someone you care for");
+    await expect.element(page.getByText("Choose who else can see Sam's data.")).toBeVisible();
+    await expect
+      .element(page.getByTestId("basics-who"))
+      .toHaveTextContent("Sam, someone you care for");
   });
 
   it("opens a finished hub collapsed to all set up", async () => {
@@ -164,7 +230,7 @@ describe("SetupHub", () => {
     render(SetupHub);
 
     await expect.element(page.getByTestId("basics-units")).toHaveTextContent(/mmol\/L/);
-    await expect.element(page.getByText(/are entered in this unit/)).toBeVisible();
+    await expect.element(page.getByText(words("are entered in this unit"))).toBeVisible();
 
     await page.getByRole("button", { name: "Change" }).nth(1).click();
     await page.getByRole("radio", { name: /mg\/dL/ }).click();
@@ -199,10 +265,16 @@ describe("SetupHub", () => {
       await expect.element(page.getByText("A few things only you can decide.")).toBeVisible();
       const question = page.getByTestId("hub-recipient-question");
       await expect.element(question.getByRole("radio", { name: /^Me/ })).toBeVisible();
-      await expect.element(question.getByRole("radio", { name: /Someone I care for/ })).toBeVisible();
-      expect(question.getByRole("radio", { name: /setting it up for someone else/ }).elements()).toHaveLength(0);
+      await expect
+        .element(question.getByRole("radio", { name: /Someone I care for/ }))
+        .toBeVisible();
+      expect(
+        question.getByRole("radio", { name: /setting it up for someone else/ }).elements()
+      ).toHaveLength(0);
       await expect.element(page.getByTestId("basics-who")).toHaveTextContent("Not answered yet");
-      await expect.element(page.getByTestId("hub-item-connect-data")).toHaveAttribute("data-state", "Done");
+      await expect
+        .element(page.getByTestId("hub-item-connect-data"))
+        .toHaveAttribute("data-state", "Done");
       expect(page.getByTestId("hub-step-down").query()).toBeNull();
     });
 
@@ -219,10 +291,14 @@ describe("SetupHub", () => {
       await question.getByRole("button", { name: "Save" }).click();
 
       await vi.waitFor(() =>
-        expect(tenant.setRelationship).toHaveBeenCalledWith(expect.objectContaining({ relationship: "Self" })),
+        expect(tenant.setRelationship).toHaveBeenCalledWith(
+          expect.objectContaining({ relationship: "Self" })
+        )
       );
       await expect.poll(() => page.getByTestId("hub-recipient-question").query()).toBeNull();
-      await expect.element(page.getByTestId("hub-item-connect-data")).toHaveAttribute("data-state", "Done");
+      await expect
+        .element(page.getByTestId("hub-item-connect-data"))
+        .toHaveAttribute("data-state", "Done");
     });
 
     it("stops asking once the recipient has answered", async () => {
@@ -230,7 +306,9 @@ describe("SetupHub", () => {
       tenant.relationship = { relationship: "Self" };
       render(SetupHub);
 
-      await expect.element(page.getByRole("heading", { name: "Make Nocturne yours." })).toBeVisible();
+      await expect
+        .element(page.getByRole("heading", { name: "Make Nocturne yours." }))
+        .toBeVisible();
       expect(page.getByTestId("hub-recipient-question").query()).toBeNull();
       await expect.element(page.getByTestId("basics-who")).toHaveTextContent("You");
     });
@@ -239,7 +317,9 @@ describe("SetupHub", () => {
       hub.status = handingOver({ ...recipient, callerIsHelper: true, recipientJoined: false });
       render(SetupHub);
 
-      await expect.element(page.getByRole("heading", { name: "Set Nocturne up for Sam." })).toBeVisible();
+      await expect
+        .element(page.getByRole("heading", { name: "Set Nocturne up for Sam." }))
+        .toBeVisible();
       expect(page.getByTestId("hub-step-down").query()).toBeNull();
       expect(page.getByTestId("hub-recipient-question").query()).toBeNull();
     });
@@ -250,7 +330,13 @@ describe("SetupHub", () => {
 
       const card = page.getByTestId("hub-step-down");
       await expect.element(card.getByText("Can see and log treatments")).toBeVisible();
-      await expect.element(card.getByText("They can also log insulin and carbs, change alerts, and set up data sources.")).toBeVisible();
+      await expect
+        .element(
+          card.getByText(
+            "They can also log insulin and carbs, change alerts, and set up data sources."
+          )
+        )
+        .toBeVisible();
       await card.getByRole("button", { name: "Step down" }).click();
       await page.getByRole("alertdialog").getByRole("button", { name: "Step down" }).click();
 

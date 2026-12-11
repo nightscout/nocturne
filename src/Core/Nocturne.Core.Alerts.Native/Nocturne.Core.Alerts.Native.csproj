@@ -22,6 +22,7 @@
         <!-- build/ holds MSBuild task source, compiled by RoslynCodeTaskFactory, not this assembly. -->
         <Compile Remove="build\**" />
         <InternalsVisibleTo Include="Nocturne.Alerts.Native.Tests" />
+        <ProjectReference Include="..\Nocturne.Core.Models\Nocturne.Core.Models.csproj" />
         <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
             <_Parameter1>NocturneAlertsExpectedVersion</_Parameter1>
             <_Parameter2>$(NocturneAlertsExpectedVersion)</_Parameter2>

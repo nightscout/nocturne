@@ -35,38 +35,52 @@ describe("ProfileEditDialog", () => {
   it("titles the dialog with the store being edited", async () => {
     renderDialog(makeProfile(), "Weekday");
 
-    await expect.element(page.getByRole("heading", { name: "Edit profile: Weekday" })).toBeVisible();
+    await expect
+      .element(page.getByRole("heading", { name: "Edit profile: Weekday" }))
+      .toBeVisible();
     await expect.element(page.getByRole("button", { name: "Save changes" })).toBeVisible();
   });
 
   it("falls back to the default profile name when no store is named", async () => {
     renderDialog(makeProfile(), null);
 
-    await expect.element(page.getByRole("heading", { name: "Edit profile: Weekday" })).toBeVisible();
+    await expect
+      .element(page.getByRole("heading", { name: "Edit profile: Weekday" }))
+      .toBeVisible();
   });
 
   it("says no profile is selected when given none", async () => {
     renderDialog(null, null);
 
-    await expect.element(page.getByRole("heading", { name: "Edit profile: Unknown" })).toBeVisible();
+    await expect
+      .element(page.getByRole("heading", { name: "Edit profile: Unknown" }))
+      .toBeVisible();
     await expect.element(page.getByText("No profile selected for editing.")).toBeVisible();
   });
 
   it("warns before editing an externally managed profile", async () => {
     renderDialog(makeProfile({ isExternallyManaged: true }), "Weekday");
 
-    await expect.element(page.getByRole("heading", { name: "Externally managed profile" })).toBeVisible();
+    await expect
+      .element(page.getByRole("heading", { name: "Externally managed profile" }))
+      .toBeVisible();
     await expect.element(page.getByText(/managed by an external source/)).toBeVisible();
 
     await page.getByRole("button", { name: "I understand" }).click();
-    await expect.element(page.getByRole("heading", { name: "Externally managed profile" })).not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("heading", { name: "Externally managed profile" }))
+      .not.toBeInTheDocument();
   });
 
   it("does not warn for a profile Nocturne manages", async () => {
     renderDialog(makeProfile(), "Weekday");
 
-    await expect.element(page.getByRole("heading", { name: "Edit profile: Weekday" })).toBeVisible();
-    await expect.element(page.getByRole("heading", { name: "Externally managed profile" })).not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("heading", { name: "Edit profile: Weekday" }))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("heading", { name: "Externally managed profile" }))
+      .not.toBeInTheDocument();
   });
 
   describe("duration of insulin action", () => {
@@ -117,12 +131,55 @@ describe("ProfileEditDialog", () => {
     it("saves the value the person types", async () => {
       const onSave = renderForSave(makeProfile());
 
-      await page
-        .getByLabelText("Duration of insulin action (hours)")
-        .fill("5.5");
+      await page.getByLabelText("Duration of insulin action (hours)").fill("5.5");
       await page.getByRole("button", { name: "Save changes" }).click();
 
       expect(onSave.mock.calls[0][0].store.Weekday.dia).toBe(5.5);
+    });
+  });
+
+  describe("carbs absorption rate", () => {
+    function renderForSave(profile: ReturnType<typeof makeProfile>) {
+      const onSave = vi.fn();
+      render(ProfileEditDialog, {
+        props: {
+          open: true,
+          profile,
+          storeName: "Weekday",
+          onClose: vi.fn(),
+          onSave,
+        },
+      });
+      return onSave;
+    }
+
+    it("shows an empty field for a profile with none, and saves none", async () => {
+      const profile = makeProfile();
+      delete (profile.store.Weekday as { carbs_hr?: number }).carbs_hr;
+      const onSave = renderForSave(profile);
+
+      await expect.element(page.getByLabelText("Carbs absorption rate (g/hr)")).toHaveValue(null);
+      await page.getByRole("button", { name: "Save changes" }).click();
+
+      expect(onSave.mock.calls[0][0].store.Weekday.carbs_hr).toBeUndefined();
+    });
+
+    it("saves none once the person empties the field", async () => {
+      const onSave = renderForSave(makeProfile());
+
+      await page.getByLabelText("Carbs absorption rate (g/hr)").fill("");
+      await page.getByRole("button", { name: "Save changes" }).click();
+
+      expect(onSave.mock.calls[0][0].store.Weekday.carbs_hr).toBeUndefined();
+    });
+
+    it("saves the value the person types", async () => {
+      const onSave = renderForSave(makeProfile());
+
+      await page.getByLabelText("Carbs absorption rate (g/hr)").fill("30");
+      await page.getByRole("button", { name: "Save changes" }).click();
+
+      expect(onSave.mock.calls[0][0].store.Weekday.carbs_hr).toBe(30);
     });
   });
 });

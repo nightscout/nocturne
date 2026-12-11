@@ -289,7 +289,7 @@ public partial class TeamAccessEndPostgresTests
         {
             var accessor = sp.GetRequiredService<ITenantAccessor>();
             var canonical = new Mock<ICanonicalGlucoseService>();
-            canonical.Setup(s => s.GetLatestAsync(It.IsAny<CancellationToken>()))
+            canonical.Setup(s => s.GetLatestTrustedAsync(It.IsAny<CancellationToken>()))
                 .Returns(() => Task.FromResult(accessor.TenantId == withReading
                     ? new SensorGlucose { Mgdl = 120, Timestamp = DateTime.UtcNow.AddMinutes(-2) }
                     : null));

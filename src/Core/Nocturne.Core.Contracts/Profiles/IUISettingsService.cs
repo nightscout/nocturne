@@ -11,10 +11,11 @@ public interface IUISettingsService
 {
     /// <summary>
     /// Gets the complete UI settings configuration for the user. A tenant that has saved nothing
-    /// reads back a configuration of defaults, so null means the read itself failed.
+    /// reads back a configuration of defaults. A read that fails throws, so defaults never stand for settings
+    /// the tenant saved.
     /// </summary>
-    /// <returns>The UI settings configuration, or null if it could not be read</returns>
-    Task<UISettingsConfiguration?> GetSettingsAsync(CancellationToken cancellationToken = default);
+    /// <returns>The UI settings configuration</returns>
+    Task<UISettingsConfiguration> GetSettingsAsync(CancellationToken cancellationToken = default);
 
     /// <returns>The saved settings</returns>
     Task<UISettingsConfiguration> SaveSettingsAsync(
@@ -23,8 +24,9 @@ public interface IUISettingsService
     );
 
     /// <summary>
-    /// Gets a specific section of the UI settings.
+    /// Gets a specific section of the UI settings, reading only its own column. A read that fails throws.
     /// </summary>
+    /// <returns>The section, or null when <paramref name="sectionName"/> names none or <typeparamref name="T"/> is not its type</returns>
     /// <param name="sectionName">The section name (e.g., "notifications", "devices")</param>
     Task<T?> GetSectionAsync<T>(string sectionName, CancellationToken cancellationToken = default)
         where T : class;
@@ -60,18 +62,11 @@ public interface IUISettingsService
         where T : class;
 
     /// <summary>
-    /// Gets the notification settings including alarm configuration.
-    /// </summary>
-    Task<NotificationSettings> GetNotificationSettingsAsync(
-        CancellationToken cancellationToken = default
-    );
-
-    /// <summary>
     /// Gets just the alarm configuration from notification settings. A tenant that has never saved
-    /// one reads back an empty configuration, so null means the read itself failed.
+    /// one reads back an empty configuration. A read that fails throws.
     /// </summary>
-    /// <returns>The alarm configuration, or null if it could not be read</returns>
-    Task<UserAlarmConfiguration?> GetAlarmConfigurationAsync(
+    /// <returns>The alarm configuration</returns>
+    Task<UserAlarmConfiguration> GetAlarmConfigurationAsync(
         CancellationToken cancellationToken = default
     );
 
@@ -103,4 +98,23 @@ public interface IUISettingsService
         string profileId,
         CancellationToken cancellationToken = default
     );
+
+    /// <summary>
+    /// The tracker step still owed to a write that turned sensor change detection on, or null when
+    /// none is owed. A write of the data quality section that turns detection on leaves a new one, in
+    /// the transaction that saves it. The rule that settles it is on
+    /// <see cref="Devices.ISensorSessionInferenceService.ApplyDetectionSettingAsync"/>.
+    /// </summary>
+    Task<Guid?> GetPendingSensorDetectionStepAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Settles the owed step <paramref name="step"/>, in one statement that leaves a newer one owed.
+    /// </summary>
+    Task ClearPendingSensorDetectionStepAsync(Guid step, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Leaves a new step owed when sensor change detection reads on, read and written under the lock
+    /// that serialises the tenant's settings writes.
+    /// </summary>
+    Task PendSensorDetectionStepIfOnAsync(CancellationToken cancellationToken = default);
 }

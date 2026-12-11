@@ -14,6 +14,7 @@ namespace Nocturne.Core.Clinical.Treatments;
 /// <param name="IobSource">Device or calculated.</param>
 /// <param name="Cob">Grams; null when it is unknown (<see cref="ICobCalculator.FromCarbIntakes"/>).</param>
 /// <param name="CobSource">Device or calculated.</param>
+/// <param name="CobMissingSettings">The settings whose absence made <paramref name="Cob"/> null; null when it is known.</param>
 public readonly record struct IobCobTick(
     long Mills,
     double? Iob,
@@ -21,7 +22,8 @@ public readonly record struct IobCobTick(
     double? Cob,
     IobCobSource CobSource,
     double? BolusIob = null,
-    double? BasalIob = null);
+    double? BasalIob = null,
+    IReadOnlyList<MissingTherapySetting>? CobMissingSettings = null);
 
 /// <summary>
 /// IOB and COB at every tick of a window, preferring the devices' own values.
@@ -168,6 +170,7 @@ public static class IobCobSeries
 
             double? cob;
             IobCobSource cobSource;
+            IReadOnlyList<MissingTherapySetting>? cobMissingSettings = null;
             if (device?.Cob?.Cob is { } deviceCob)
             {
                 cob = deviceCob;
@@ -185,14 +188,15 @@ public static class IobCobSeries
                             : null,
                         snapshot,
                         scheduled.Under,
-                        t
+                        t,
+                        missing => cobMissingSettings = missing
                     )
                     : new CobResult { Cob = 0 };
                 cob = cobResult?.Cob;
                 cobSource = IobCobSource.Calculated;
             }
 
-            ticks.Add(new IobCobTick(t, iob, iobSource, cob, cobSource, bolusIob, basalIob));
+            ticks.Add(new IobCobTick(t, iob, iobSource, cob, cobSource, bolusIob, basalIob, cobMissingSettings));
         }
 
         return ticks;

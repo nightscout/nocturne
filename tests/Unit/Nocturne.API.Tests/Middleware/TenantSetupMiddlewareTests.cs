@@ -14,6 +14,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 using Nocturne.Infrastructure.Data.Repositories;
 
@@ -96,6 +97,35 @@ public class TenantSetupMiddlewareTests : IDisposable
         var body = await new StreamReader(ctx.Response.Body).ReadToEndAsync();
         body.Should().Contain("setup_required");
         body.Should().Contain("\"setupRequired\":true");
+    }
+
+    [Fact]
+    public async Task A_refused_setup_logs_how_many_members_the_tenant_has_and_no_credential_count()
+    {
+        foreach (var name in new[] { "First", "Second" })
+        {
+            var subjectId = Guid.CreateVersion7();
+            _dbContext.Subjects.Add(new SubjectEntity { Id = subjectId, Name = name, IsActive = true });
+            _dbContext.TenantMembers.Add(new TenantMemberEntity
+            {
+                Id = Guid.CreateVersion7(),
+                TenantId = _tenantId,
+                SubjectId = subjectId,
+            });
+        }
+        await _dbContext.SaveChangesAsync();
+        var logger = new ListLogger<TenantSetupMiddleware>();
+        var mw = new TenantSetupMiddleware(_ => Task.CompletedTask, logger, TimeProvider.System);
+        var ctx = new DefaultHttpContext();
+        ctx.Request.Path = "/api/status";
+        ctx.Response.Body = new MemoryStream();
+
+        await mw.InvokeAsync(ctx, _tenantAccessor, new TenantMembershipRepository(_dbFactory.AsNocturneFactory(), AccountLinkRoutes.Off), _noInstanceKey);
+
+        ctx.Response.StatusCode.Should().Be(503);
+        var properties = logger.WarningEvents.Should().ContainSingle().Which.Properties;
+        properties.Should().Contain("MemberCount", 2);
+        properties.Keys.Should().NotContain(key => key.Contains("Passkey") || key.Contains("Oidc"));
     }
 
     [Fact]
@@ -605,9 +635,8 @@ public class TenantSetupMiddlewareTests : IDisposable
     }
 
     [Fact]
-    public async Task WhenTenantMembersOnlyOidcIdentityIsOnADisabledProvider_Returns503SetupRequired()
+    public async Task WhenTenantMembersOnlyOidcIdentityIsOnADisabledProvider_Returns503WithRecoveryModeNotSetup()
     {
-        // Arrange — the identity cannot sign in, so the tenant is still at first-run setup
         var subjectId = Guid.CreateVersion7();
         var providerId = SeedOidcProvider(isEnabled: false);
 
@@ -638,12 +667,13 @@ public class TenantSetupMiddlewareTests : IDisposable
         var nextCalled = false;
         var (mw, ctx) = Build(onNext: () => nextCalled = true);
 
-        // Act
         await mw.InvokeAsync(ctx, _tenantAccessor, new TenantMembershipRepository(_dbFactory.AsNocturneFactory(), AccountLinkRoutes.Off), _noInstanceKey);
 
-        // Assert
         ctx.Response.StatusCode.Should().Be(503);
         nextCalled.Should().BeFalse("an identity on a disabled provider is not a sign-in method");
+        ctx.Response.Body.Seek(0, SeekOrigin.Begin);
+        var body = await new StreamReader(ctx.Response.Body).ReadToEndAsync();
+        body.Should().Contain("recovery_mode_active", "the member set the tenant up, so it is not sent back to setup");
     }
 
     [Fact]

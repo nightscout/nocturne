@@ -8,8 +8,8 @@ use crate::enums::{WireEnum, wire_enum};
 use crate::facts::ContextFact;
 
 wire_enum! {
-    /// Why a leaf could not read a fact. `inexact` is a lower-bound reading
-    /// that does not decide the comparison; `sensor_not_ok` is a glucose leaf
+    /// Why a leaf could not read a fact. `inexact` is a bound reading
+    /// (a lower or upper bound) that does not decide the comparison; `sensor_not_ok` is a glucose leaf
     /// whose sensor reports a state other than ok.
     #[derive(PartialOrd, Ord)]
     pub enum UnknownReason {

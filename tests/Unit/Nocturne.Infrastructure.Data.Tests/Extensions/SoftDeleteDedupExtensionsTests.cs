@@ -55,6 +55,89 @@ public class SoftDeleteDedupExtensionsTests : IDisposable
         _ctx.SaveChanges();
     }
 
+    private CarbIntakeEntity Carbs(string legacyId, string? clientIdsJson) => new()
+    {
+        Id = Guid.CreateVersion7(),
+        TenantId = TenantA,
+        LegacyId = legacyId,
+        Timestamp = DateTime.UtcNow,
+        Carbs = 30,
+        AdditionalPropertiesJson = clientIdsJson,
+    };
+
+    [Theory]
+    [InlineData("""{"NSCLIENT_ID":"a"}""", true)]
+    [InlineData("""{"uuid":"u","NSCLIENT_ID":"a"}""", true)]
+    [InlineData("""{"NSCLIENT_ID":"b"}""", false)]
+    [InlineData("""{"id":"x","NSCLIENT_ID":"b","uuid":"y"}""", false)]
+    [InlineData(null, true)]
+    public async Task AUserTombstoneUnderASyntheticId_BlocksOnlyTheSameClientRecord(string? incoming, bool blocked)
+    {
+        SeedUserTombstone("syn-shared", """{"NSCLIENT_ID":"a"}""");
+
+        var blocks = await _ctx.GetBlockingLegacyIdsAsync([Carbs("syn-shared", incoming)]);
+
+        blocks.Held.Contains("syn-shared").Should().Be(blocked);
+    }
+
+    [Fact]
+    public async Task ABatchWithAnUploadWithoutClientIds_StillLetsAnotherClientRecordPassATombstone()
+    {
+        SeedUserTombstone("syn-shared", """{"NSCLIENT_ID":"a"}""");
+
+        var blocks = await _ctx.GetBlockingLegacyIdsAsync(
+            [Carbs("syn-shared", """{"NSCLIENT_ID":"b"}"""), Carbs("syn-other", null)]);
+
+        blocks.Held.Should().BeEmpty("the other client record passes the tombstone, and nothing holds the other id");
+    }
+
+    [Fact]
+    public async Task ALiveRowOfAnotherClientRecord_DoesNotHoldTheIdAgainstAUserTombstoneOfThisOne()
+    {
+        SeedUserTombstone("syn-shared", """{"id":"a"}""");
+        _ctx.CarbIntakes.Add(Carbs("syn-shared", """{"id":"b"}"""));
+        _ctx.SaveChanges();
+
+        var blocks = await _ctx.GetBlockingLegacyIdsAsync([Carbs("syn-shared", """{"id":"a"}""")]);
+
+        blocks.DeletedByUser.Should().Equal("syn-shared");
+    }
+
+    [Fact]
+    public async Task AnErasedRecordsBlock_HoldsItsIdAsAUserDelete_BesideALiveRowOfAnotherClientRecord()
+    {
+        SeedBlock(TableOf<CarbIntakeEntity>(), RecreationBlockKind.LegacyId, "syn-shared");
+        _ctx.CarbIntakes.Add(Carbs("syn-shared", """{"id":"b"}"""));
+        _ctx.SaveChanges();
+
+        var blocks = await _ctx.GetBlockingLegacyIdsAsync([Carbs("syn-shared", """{"id":"a"}""")]);
+
+        blocks.DeletedByUser.Should().Equal("syn-shared");
+    }
+
+    [Theory]
+    [InlineData("""{"id":"b"}""")]
+    [InlineData("""{"id":"c"}""")]
+    public async Task ALiveRow_HoldsTheIdWhenNoTombstoneOfThisRecordIsThere(string incoming)
+    {
+        SeedUserTombstone("syn-shared", """{"id":"a"}""");
+        _ctx.CarbIntakes.Add(Carbs("syn-shared", """{"id":"b"}"""));
+        _ctx.SaveChanges();
+
+        var blocks = await _ctx.GetBlockingLegacyIdsAsync([Carbs("syn-shared", incoming)]);
+
+        (blocks.Held.Contains("syn-shared"), blocks.DeletedByUser.Count).Should().Be((true, 0));
+    }
+
+    private void SeedUserTombstone(string legacyId, string clientIdsJson)
+    {
+        var tombstone = Carbs(legacyId, clientIdsJson);
+        tombstone.DeletedAt = DateTime.UtcNow.AddHours(-1);
+        _ctx.CarbIntakes.Add(tombstone);
+        _ctx.Entry(tombstone).Property("DeletedByUser").CurrentValue = true;
+        _ctx.SaveChanges();
+    }
+
     [Fact]
     public async Task StoredBlock_BlocksAsAUserDeleteDoes()
     {

@@ -50,7 +50,7 @@ public sealed class AccessRequestServiceTests : IDisposable
             _roles.Object,
             TimeProvider.System,
             NullLogger<AccessRequestService>.Instance, AccountLinkRoutes.Off,
-            new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions()))), InertTeamStaff.Announcer(_teams));
+            new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())), InertTeamStaff.Announcer(_teams));
 
         _dbContext.Tenants.Add(new TenantEntity { Id = _tenantId, Slug = "test", DisplayName = "Test" });
         _dbContext.SaveChanges();

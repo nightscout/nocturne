@@ -75,7 +75,7 @@ public class TandemProfileAndUserModeTests
             .UInt8(1, 2); // RequestedAction -> "Stop Sleep"
         var events = TandemEventDecoder.Decode(TandemEventBuilder.ToBase64(start, stop));
 
-        var spans = new TandemUserModeMapper(NullLogger.Instance, TandemPumpClock.Of(Time, [], [])).Map(events);
+        var spans = new TandemUserModeMapper(NullLogger.Instance, TandemPumpClock.Of(Time, [], []), TandemTestPump.Bare).Map(events);
 
         spans.Should().BeEmpty();
     }
@@ -84,7 +84,7 @@ public class TandemProfileAndUserModeTests
     public void UserModeMapper_leaves_unmatched_start_open()
     {
         var start = new TandemEventBuilder(229, Raw, seqNum: 1).UInt8(1, 3); // "Start Exercise"
-        var spans = new TandemUserModeMapper(NullLogger.Instance, TandemPumpClock.Of(Time, [], []))
+        var spans = new TandemUserModeMapper(NullLogger.Instance, TandemPumpClock.Of(Time, [], []), TandemTestPump.Bare)
             .Map(TandemEventDecoder.Decode(TandemEventBuilder.ToBase64(start)));
 
         spans.Should().ContainSingle();

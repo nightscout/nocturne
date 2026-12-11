@@ -7,6 +7,8 @@
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import { BasalDeliveryOrigin } from "@nocturne/charts/core";
   import { bg, bgLabel, formatLocale, time } from "#lib/utils/formatting.js";
+  import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.js";
+  import type { MissingTherapySetting } from "@nocturne/charts/core";
   import { getDataSourceDisplayName } from "#lib/utils/data-source-display.js";
   import { useApsPrediction } from "./aps-prediction.svelte";
   import InspectionChart from "./InspectionChart.svelte";
@@ -28,9 +30,10 @@
     activityStates?: string[];
     iob?: number;
     noInsulinActionTime?: boolean;
+    cobMissingSettings?: readonly MissingTherapySetting[];
     isStaleBasal: boolean;
     dataSource?: string;
-    glucoseData: { time: Date; sgv: number; color: string }[];
+    glucoseData: { time: Date; sgv: number; color: string; startsRun?: boolean }[];
     highThreshold: number;
     lowThreshold: number;
     hasGlucoseContext: boolean;
@@ -54,6 +57,7 @@
     activityStates,
     iob,
     noInsulinActionTime = false,
+    cobMissingSettings = [],
     isStaleBasal,
     dataSource,
     glucoseData,
@@ -71,7 +75,7 @@
 
   const aps = useApsPrediction(
     () => open,
-    () => timestamp,
+    () => timestamp
   );
   const snapshot = $derived(aps.snapshot);
 
@@ -124,7 +128,7 @@
     !!overrideState ||
       (!!profileName && profileName !== DEFAULT_PROFILE_NAME) ||
       tempBasalRate != null ||
-      (activityStates != null && activityStates.length > 0),
+      (activityStates != null && activityStates.length > 0)
   );
 </script>
 
@@ -178,13 +182,9 @@
           <span class="text-muted-foreground">Status</span>
           <span>
             {#if snapshot.enacted}
-              <Badge variant="success">
-                Enacted
-              </Badge>
+              <Badge variant="success">Enacted</Badge>
             {:else}
-              <Badge variant="warning">
-                Suggested only
-              </Badge>
+              <Badge variant="warning">Suggested only</Badge>
             {/if}
           </span>
 
@@ -205,17 +205,23 @@
 
           {#if snapshot.currentBg != null}
             <span class="text-muted-foreground">Current BG</span>
-            <span class="font-medium">{bg(snapshot.currentBg, glucoseUnits)} {bgLabel(glucoseUnits)}</span>
+            <span class="font-medium"
+              >{bg(snapshot.currentBg, glucoseUnits)} {bgLabel(glucoseUnits)}</span
+            >
           {/if}
 
           {#if snapshot.eventualBg != null}
             <span class="text-muted-foreground">Eventual BG</span>
-            <span class="font-medium">{bg(snapshot.eventualBg, glucoseUnits)} {bgLabel(glucoseUnits)}</span>
+            <span class="font-medium"
+              >{bg(snapshot.eventualBg, glucoseUnits)} {bgLabel(glucoseUnits)}</span
+            >
           {/if}
 
           {#if snapshot.targetBg != null}
             <span class="text-muted-foreground">Target BG</span>
-            <span class="font-medium">{bg(snapshot.targetBg, glucoseUnits)} {bgLabel(glucoseUnits)}</span>
+            <span class="font-medium"
+              >{bg(snapshot.targetBg, glucoseUnits)} {bgLabel(glucoseUnits)}</span
+            >
           {/if}
 
           {#if snapshot.iob != null}
@@ -224,7 +230,10 @@
               {snapshot.iob.toFixed(2)} U
               {#if snapshot.basalIob != null || snapshot.bolusIob != null}
                 <span class="text-xs text-muted-foreground">
-                  ({#if snapshot.basalIob != null}basal {snapshot.basalIob.toFixed(2)}{/if}{#if snapshot.basalIob != null && snapshot.bolusIob != null}, {/if}{#if snapshot.bolusIob != null}bolus {snapshot.bolusIob.toFixed(2)}{/if})
+                  ({#if snapshot.basalIob != null}basal {snapshot.basalIob.toFixed(
+                      2
+                    )}{/if}{#if snapshot.basalIob != null && snapshot.bolusIob != null},
+                  {/if}{#if snapshot.bolusIob != null}bolus {snapshot.bolusIob.toFixed(2)}{/if})
                 </span>
               {/if}
             </span>
@@ -251,6 +260,15 @@
       <div class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm py-3">
         <span class="text-muted-foreground">IOB</span>
         <span class="font-medium">No insulin action time</span>
+      </div>
+    {/if}
+
+    {#if cobMissingSettings.length > 0 && snapshot?.cob == null}
+      <div class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm py-3">
+        <span class="text-muted-foreground">COB</span>
+        <span class="font-medium">
+          {missingSettingLabels(cobMissingSettings)}
+        </span>
       </div>
     {/if}
 

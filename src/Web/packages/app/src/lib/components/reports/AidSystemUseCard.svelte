@@ -10,7 +10,7 @@
   import Clock from "@lucide/svelte/icons/clock";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import type { AidSystemMetrics } from "#lib/api/index.js";
-  import { bg, bgLabel } from "#lib/utils/formatting.js";
+  import { bgRange } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
 
   let { metrics }: { metrics: AidSystemMetrics | undefined } = $props();
@@ -22,13 +22,14 @@
       <Activity class="w-5 h-5" />
       AID system use
     </CardTitle>
-    <CardDescription>
-      Automated insulin delivery system metrics
-    </CardDescription>
+    <CardDescription>Automated insulin delivery system metrics</CardDescription>
   </CardHeader>
   <CardContent>
     {#if metrics?.rangeOutsideHistory}
-      <p class="mb-4 flex items-start gap-2 text-sm text-muted-foreground" data-testid="aid-system-use-history-clamp">
+      <p
+        class="mb-4 flex items-start gap-2 text-sm text-muted-foreground"
+        data-testid="aid-system-use-history-clamp"
+      >
         <Clock class="mt-0.5 size-4 shrink-0" />
         <span>
           {plural(metrics.historyWindowHours ?? 0, [
@@ -48,27 +49,37 @@
     <div class="grid grid-cols-1 @xs:grid-cols-2 print:grid-cols-3 gap-4 text-sm">
       <div>
         <div class="text-muted-foreground">CGM</div>
-        <div class="font-semibold text-lg">{metrics?.cgmDeviceNames ?? '--'}</div>
+        <div class="font-semibold text-lg">{metrics?.cgmDeviceNames ?? "--"}</div>
       </div>
       <div>
         <div class="text-muted-foreground">Pump</div>
-        <div class="font-semibold text-lg">{metrics?.pumpDeviceNames ?? '--'}</div>
+        <div class="font-semibold text-lg">{metrics?.pumpDeviceNames ?? "--"}</div>
       </div>
       <div>
         <div class="text-muted-foreground">CGM active</div>
-        <div class="font-semibold text-lg">{metrics?.cgmActivePercent != null ? `${Math.round(metrics.cgmActivePercent)}%` : '--'}</div>
+        <div class="font-semibold text-lg">
+          {metrics?.cgmActivePercent != null ? `${Math.round(metrics.cgmActivePercent)}%` : "--"}
+        </div>
       </div>
       <div>
         <div class="text-muted-foreground">AID active</div>
-        <div class="font-semibold text-lg">{metrics?.aidActivePercent != null ? `${Math.round(metrics.aidActivePercent)}%` : '--'}</div>
+        <div class="font-semibold text-lg">
+          {metrics?.aidActivePercent != null ? `${Math.round(metrics.aidActivePercent)}%` : "--"}
+        </div>
       </div>
       <div>
         <div class="text-muted-foreground">Target</div>
-        <div class="font-semibold text-lg">{metrics?.targetLow != null && metrics?.targetHigh != null ? `${bg(metrics.targetLow)}-${bg(metrics.targetHigh)} ${bgLabel()}` : '--'}</div>
+        <div class="font-semibold text-lg">
+          {metrics?.targetLow != null && metrics?.targetHigh != null
+            ? bgRange(metrics.targetLow, metrics.targetHigh)
+            : "--"}
+        </div>
       </div>
       <div>
         <div class="text-muted-foreground">Site changes</div>
-        <div class="font-semibold text-lg">{metrics?.siteChangeCount != null ? metrics.siteChangeCount : '--'}</div>
+        <div class="font-semibold text-lg">
+          {metrics?.siteChangeCount != null ? metrics.siteChangeCount : "--"}
+        </div>
       </div>
     </div>
   </CardContent>

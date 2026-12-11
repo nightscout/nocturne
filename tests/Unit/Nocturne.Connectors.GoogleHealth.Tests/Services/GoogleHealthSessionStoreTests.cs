@@ -60,7 +60,7 @@ public class GoogleHealthSessionStoreTests : IDisposable
 
         secrets.Keys.Should().BeEquivalentTo(removeAccount ? [] : new[] { "accountKey" });
         configurations.Verify(service => service.SaveConfigurationAsync(
-            It.IsAny<string>(), It.IsAny<JsonDocument>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+            It.IsAny<string>(), It.IsAny<JsonDocument>(), It.IsAny<string?>(), It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     private readonly Guid tenantId = Guid.NewGuid();

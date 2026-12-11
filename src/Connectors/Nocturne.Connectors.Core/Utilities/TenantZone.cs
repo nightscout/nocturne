@@ -29,21 +29,24 @@ public sealed record TenantZone(TimezoneTimeline? Timeline, string? ZoneId)
     }
 
     /// <summary>
-    /// Reads a wall-clock time as UTC with the zone history entry that covers it, else with
-    /// <paramref name="zone"/>; null when neither does.
+    /// The zone a wall-clock time is read in: that of the zone history entry covering it (UTC when its id
+    /// does not resolve), else <paramref name="zone"/>.
     /// </summary>
+    public static TimeZoneInfo? ZoneAt(TimezoneTimeline? timeline, TimeZoneInfo? zone, DateTime wallClock) =>
+        timeline?.ZoneAt(wallClock) is { } id ? TimeZoneHelper.GetTimeZoneInfoFromId(id) : zone;
+
+    /// <summary>
+    /// Reads a wall-clock time as UTC in the zone <see cref="ZoneAt"/> picks; null when there is none.
+    /// </summary>
+    /// <remarks>Reads the zone history's entries only, not its device-clock segments.</remarks>
     public static TimelineInstant? Resolve(TimezoneTimeline? timeline, TimeZoneInfo? zone, DateTime wallClock)
     {
         var wall = DateTime.SpecifyKind(wallClock, DateTimeKind.Unspecified);
-
-        if (timeline?.ZoneAt(wall) is not null)
-            return timeline.Resolve(wall);
-
-        if (zone is null)
+        if (ZoneAt(timeline, zone, wall) is not { } covering)
             return null;
 
-        var utc = TimeZoneHelper.LocalToUtc(wall, zone);
-        return new TimelineInstant(utc, (int)zone.GetUtcOffset(utc).TotalMinutes);
+        var utc = TimeZoneHelper.LocalToUtc(wall, covering);
+        return new TimelineInstant(utc, (int)covering.GetUtcOffset(utc).TotalMinutes);
     }
 
     /// <summary>The instant a wall-clock time names in this tenant's zone, or null when the tenant has none for it.</summary>

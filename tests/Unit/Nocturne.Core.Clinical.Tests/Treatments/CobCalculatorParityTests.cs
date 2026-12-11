@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -23,30 +22,28 @@ public class CobCalculatorParityTests
     private readonly CobCalculator _calculator;
     private readonly Mock<IApsSnapshotRepository> _apsSnapshotRepo;
 
-    private const double DefaultCarbAbsorptionRate = 30.0;
+    private const double CarbAbsorptionRate = 30.0;
     private const double DefaultSensitivity = 50.0;
-    private const double DefaultCarbRatio = 18.0;
+    private const double CarbRatio = 18.0;
     private const double DefaultDIA = 3.0;
     private const double DefaultBasalRate = 1.0;
 
     public CobCalculatorParityTests()
     {
-        var logger = new Mock<ILogger<CobCalculator>>();
-
         var sensitivityResolver = new Mock<ISensitivityResolver>();
         sensitivityResolver
-            .Setup(s => s.GetSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.FindSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(DefaultSensitivity);
 
         var carbRatioResolver = new Mock<ICarbRatioResolver>();
         carbRatioResolver
             .Setup(c => c.GetCarbRatioAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(DefaultCarbRatio);
+            .ReturnsAsync(CarbRatio);
 
         var therapySettings = new Mock<ITherapySettingsResolver>();
         therapySettings
             .Setup(t => t.GetCarbAbsorptionRateAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(DefaultCarbAbsorptionRate);
+            .ReturnsAsync(CarbAbsorptionRate);
         therapySettings
             .Setup(t => t.GetDIAAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(DefaultDIA);
@@ -79,7 +76,6 @@ public class CobCalculatorParityTests
         );
 
         _calculator = new CobCalculator(
-            logger.Object,
             iobCalculator,
             sensitivityResolver.Object,
             carbRatioResolver.Object,

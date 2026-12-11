@@ -125,13 +125,9 @@ export function activeAlertPhrase(
   const count = person.activeAlertCount;
   const names = reason.alertNames ?? [];
   if (names.length === 0) {
-    return count == null
-      ? "Active alert"
-      : plural(count, ["# active alert", "# active alerts"]);
+    return count == null ? "Active alert" : plural(count, ["# active alert", "# active alerts"]);
   }
-  return names.length === 1
-    ? `Alert: ${names[0]}`
-    : `Alerts: ${names.join(", ")}`;
+  return `${plural(names.length, ["Alert", "Alerts"])}: ${names.join(", ")}`;
 }
 
 export function attentionPhrase(

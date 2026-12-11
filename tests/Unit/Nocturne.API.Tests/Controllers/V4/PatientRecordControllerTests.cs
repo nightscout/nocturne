@@ -85,6 +85,90 @@ public class PatientRecordControllerTests
     };
 
     [Fact]
+    public async Task GetCarbAbsorptionRate_ReadsTheTenantsOwnRate()
+    {
+        _recordRepo.Setup(r => r.GetCarbAbsorptionRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(25);
+
+        var result = await _controller.GetCarbAbsorptionRate(CancellationToken.None);
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should()
+            .Be(new CarbAbsorptionRateSetting { GramsPerHour = 25 });
+    }
+
+    [Fact]
+    public async Task SetCarbAbsorptionRate_StoresIt()
+    {
+        var result = await _controller.SetCarbAbsorptionRate(new CarbAbsorptionRateSetting { GramsPerHour = 25 }, CancellationToken.None);
+
+        result.Result.Should().BeOfType<OkObjectResult>();
+        _recordRepo.Verify(r => r.SetCarbAbsorptionRateAsync(25, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetTargetGroup_ReadsTheGroupThePersonIsJudgedAgainst()
+    {
+        _recordRepo.Setup(r => r.GetTargetPopulationAsync(It.IsAny<CancellationToken>())).ReturnsAsync(DiabetesPopulation.Elderly);
+
+        var result = await _controller.GetTargetGroup(CancellationToken.None);
+
+        var state = result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<TargetGroupState>().Subject;
+        state.Group.Should().Be(DiabetesPopulation.Elderly);
+        state.Default.Should().Be(TargetGroups.Default);
+        state.Choices.Select(c => c.Group).Should().Equal(TargetGroups.Choices);
+        state.Choices.Should().OnlyContain(c => c.Targets.TargetLow == ClinicalTargets.ForPopulation(c.Group).TargetLow
+            && c.Targets.TargetHigh == ClinicalTargets.ForPopulation(c.Group).TargetHigh
+            && c.Targets.TargetTIR == ClinicalTargets.ForPopulation(c.Group).TargetTIR);
+    }
+
+    [Fact]
+    public async Task SetTargetGroup_StoresItAndClearsTheStatisticsCache()
+    {
+        _recordRepo.Setup(r => r.GetTargetPopulationAsync(It.IsAny<CancellationToken>())).ReturnsAsync(DiabetesPopulation.Pregnancy);
+
+        var result = await _controller.SetTargetGroup(new TargetGroupSetting { Group = DiabetesPopulation.Pregnancy }, CancellationToken.None);
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<TargetGroupState>()
+            .Which.Group.Should().Be(DiabetesPopulation.Pregnancy);
+        _recordRepo.Verify(r => r.SetTargetGroupAsync(DiabetesPopulation.Pregnancy, It.IsAny<CancellationToken>()), Times.Once);
+        _tenantCache.Verify(c => c.RemoveFamilyAsync(TenantCacheFamily.Statistics, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task SetTargetGroup_ClearingItReadsAsTheDefault()
+    {
+        _recordRepo.Setup(r => r.GetTargetPopulationAsync(It.IsAny<CancellationToken>())).ReturnsAsync(TargetGroups.Default);
+
+        var result = await _controller.SetTargetGroup(new TargetGroupSetting { Group = null }, CancellationToken.None);
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<TargetGroupState>()
+            .Which.Group.Should().Be(TargetGroups.Default);
+        _recordRepo.Verify(r => r.SetTargetGroupAsync(null, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task SetTargetGroup_AGroupThePersonCannotChoose_IsA400AndKeepsTheCache()
+    {
+        _recordRepo.Setup(r => r.SetTargetGroupAsync((DiabetesPopulation)2, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ArgumentException("not a choice"));
+
+        var result = await _controller.SetTargetGroup(new TargetGroupSetting { Group = (DiabetesPopulation)2 }, CancellationToken.None);
+
+        result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        _tenantCache.Verify(c => c.RemoveFamilyAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task SetCarbAbsorptionRate_ARefusedValue_IsA400()
+    {
+        _recordRepo.Setup(r => r.SetCarbAbsorptionRateAsync(0, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ArgumentException("Carbs absorbed per hour needs a value above zero."));
+
+        var result = await _controller.SetCarbAbsorptionRate(new CarbAbsorptionRateSetting { GramsPerHour = 0 }, CancellationToken.None);
+
+        result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+    }
+
+    [Fact]
     public async Task CreateDevice_ForACgm_InfersItsSensorSessionHistoryForTheTenant()
     {
         GivenCreateEchoes();

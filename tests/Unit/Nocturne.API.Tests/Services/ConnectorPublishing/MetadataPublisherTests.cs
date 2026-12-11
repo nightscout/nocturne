@@ -64,7 +64,8 @@ public class MetadataPublisherTests
             .ReturnsAsync(OwnerSubjectId);
     }
 
-    private MetadataPublisher CreatePublisher()
+    private MetadataPublisher CreatePublisher(
+        IBodyWeightService? bodyWeights = null, IStepCountService? stepCounts = null, IHeartRateService? heartRates = null)
     {
         var contexts = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
             .UseInMemoryDatabase($"metadata-publisher-{Guid.NewGuid():N}").Options).AsFactory();
@@ -76,13 +77,13 @@ public class MetadataPublisherTests
             _mockStateSpanService.Object,
             _mockSystemEventRepository.Object,
             _mockNoteRepository.Object,
-            Mock.Of<IBodyWeightService>(),
-            Mock.Of<IStepCountService>(),
-            Mock.Of<IHeartRateService>(),
+            bodyWeights ?? Mock.Of<IBodyWeightService>(),
+            stepCounts ?? Mock.Of<IStepCountService>(),
+            heartRates ?? Mock.Of<IHeartRateService>(),
             _mockSleepService.Object,
             _mockTenantOwnerResolver.Object,
             _tenantAccessor,
-            new ActivityDedupRepository(contexts),
+            new DecomposedActivityKeys(contexts),
             Mock.Of<IProfileActivationRepository>(),
             new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
             Mock.Of<IAuditContext>(),
@@ -193,17 +194,19 @@ public class MetadataPublisherTests
         );
     }
 
-    [Fact]
-    public async Task PublishActivityAsync_DelegatesToActivityService()
+    [Theory]
+    [InlineData(WriteOrigin.Backfill)]
+    [InlineData(WriteOrigin.Live)]
+    public async Task PublishActivityAsync_WritesWithTheOriginItIsGiven(WriteOrigin origin)
     {
         var activities = new List<Activity> { new() };
 
         var publisher = CreatePublisher();
-        var result = await publisher.PublishActivityAsync(activities, "test-source", WriteOrigin.Live);
+        var result = await publisher.PublishActivityAsync(activities, "test-source", origin);
 
         result.Should().BeTrue();
         _mockActivityService.Verify(
-            s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<CancellationToken>()),
+            s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), origin, It.IsAny<CancellationToken>()),
             Times.Once
         );
     }
@@ -318,5 +321,50 @@ public class MetadataPublisherTests
         var act = () => publisher.PublishSleepSessionsAsync([new SleepSession()], "test-source");
 
         (await act.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(defect);
+    }
+
+    [Theory]
+    [InlineData(WriteOrigin.Backfill)]
+    [InlineData(WriteOrigin.Live)]
+    public async Task PublishHeartRatesAsync_WritesWithTheOriginItIsGiven(WriteOrigin origin)
+    {
+        var service = new Mock<IHeartRateService>();
+        var heartRates = new List<HeartRate> { new() { Bpm = 60 } };
+
+        (await CreatePublisher(heartRates: service.Object).PublishHeartRatesAsync(heartRates, "test-source", origin)).Should().BeTrue();
+
+        service.Verify(
+            s => s.CreateHeartRatesAsync(It.IsAny<IEnumerable<HeartRate>>(), origin, It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Theory]
+    [InlineData(WriteOrigin.Backfill)]
+    [InlineData(WriteOrigin.Live)]
+    public async Task PublishStepCountsAsync_WritesWithTheOriginItIsGiven(WriteOrigin origin)
+    {
+        var service = new Mock<IStepCountService>();
+        var stepCounts = new List<StepCount> { new() { Metric = 100 } };
+
+        (await CreatePublisher(stepCounts: service.Object).PublishStepCountsAsync(stepCounts, "test-source", origin)).Should().BeTrue();
+
+        service.Verify(
+            s => s.CreateStepCountsAsync(It.IsAny<IEnumerable<StepCount>>(), origin, It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Theory]
+    [InlineData(WriteOrigin.Backfill)]
+    [InlineData(WriteOrigin.Live)]
+    public async Task PublishBodyWeightsAsync_WritesWithTheOriginItIsGiven(WriteOrigin origin)
+    {
+        var service = new Mock<IBodyWeightService>();
+        var bodyWeights = new List<BodyWeight> { new() { WeightKg = 70m } };
+
+        (await CreatePublisher(bodyWeights: service.Object).PublishBodyWeightsAsync(bodyWeights, "test-source", origin)).Should().BeTrue();
+
+        service.Verify(
+            s => s.CreateBodyWeightsAsync(It.IsAny<IEnumerable<BodyWeight>>(), origin, It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 }

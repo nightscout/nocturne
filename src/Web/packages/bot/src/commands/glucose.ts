@@ -12,7 +12,7 @@ export function registerGlucoseCommands(bot: Chat) {
     await requireLink(event, async (link) => {
       try {
         const api = getApi();
-        const result = await api.sensorGlucose.getAll(undefined, undefined, 1);
+        const result = await api.sensorGlucose.getTrusted(undefined, undefined, 1);
         const readings = result.data ?? [];
 
         if (!readings.length) {

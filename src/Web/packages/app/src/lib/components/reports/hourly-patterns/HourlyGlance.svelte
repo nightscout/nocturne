@@ -5,7 +5,12 @@
 -->
 <script lang="ts">
   import * as Card from "#lib/components/ui/card/index.js";
-  import { HourlyComparison, HourlyExcursion, type HourlyPattern, type HourlyPatterns } from "#lib/api/index.js";
+  import {
+    HourlyComparison,
+    HourlyExcursion,
+    type HourlyPattern,
+    type HourlyPatterns,
+  } from "#lib/api/index.js";
   import { bg, bgLabel } from "#lib/utils/formatting.js";
   import HourBandStrip from "./HourBandStrip.svelte";
   import { hourSpan } from "./hour-labels";
@@ -52,7 +57,7 @@
         <span class="text-xs text-muted-foreground">{figureLabel}</span>
       </span>
     </div>
-    <HourBandStrip bands={hour.timeInRange} />
+    <HourBandStrip bands={hour.timeInRange} thresholds={report.thresholds} />
     <p class="text-xs text-muted-foreground">{detail}</p>
   </li>
 {/snippet}
@@ -67,8 +72,8 @@
 {#snippet noneStandsOut(direction: "above" | "below")}
   <p class="px-4 py-3 text-sm text-muted-foreground">
     {#if comparison === HourlyComparison.CloseTogether}
-      The compared hours were all within {spread} percentage points of each other in time
-      in range. This is too close to call any of them better or worse.
+      The compared hours were all within {spread} percentage points of each other in time in range. This
+      is too close to call any of them better or worse.
     {:else if direction === "above"}
       No hour stood out on its own above the rest. The hours at that end tied with one another.
     {:else}
@@ -86,8 +91,8 @@
         <p class="font-medium">Not enough data to compare hours yet</p>
         <p class="text-sm text-muted-foreground">
           An hour is compared with the others once it has readings on at least
-          {minimumDays} different days, and at least {minimumReadings} readings in all. Try
-          a longer date range.
+          {minimumDays} different days, and at least {minimumReadings} readings in all. Try a longer date
+          range.
         </p>
       </Card.Content>
     </Card.Root>
@@ -95,7 +100,10 @@
     <Card.Root size="flush">
       <div class="grid gap-px bg-border @3xl:grid-cols-3 print:grid-cols-3">
         <div class="bg-card" data-testid="best-hours">
-          {@render column("Most time in range", "The hours with the largest share of readings in range.")}
+          {@render column(
+            "Most time in range",
+            "The hours with the largest share of readings in range."
+          )}
           {#if best.length > 0}
             <ol class="divide-y">
               {#each best as hour (hour.hour)}

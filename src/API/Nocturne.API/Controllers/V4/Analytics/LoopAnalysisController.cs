@@ -160,6 +160,58 @@ public class LoopAnalysisController(
         {
             report.WithheldReason = withheld;
             report.Rules = SettingsEvidenceCalculator.Rules();
+            report.MealAnnouncementRules = MealAnnouncement.Rules();
+        }
+        return served;
+    }
+
+    /// <summary>
+    /// Recurring events, each found by one fixed rule and listed one by one: lows after a dose,
+    /// overnight lows, early-morning rises, long highs, rises after a meal, late rises after a meal,
+    /// rises with no logged carbs and drops during exercise. Each rule returns its count, its rate per
+    /// week of analysed time, the circumstance its occurrences most often share, the occurrences by
+    /// local hour and, for the primary range, every occurrence with the values its rule records. A
+    /// rule is not checked, and says why, with no CGM reading in the analysed time, or for the meal
+    /// rules when meals are not logged. These are counts of what happened, never instructions.
+    /// </summary>
+    /// <remarks>
+    /// The page is withheld whole, with nothing computed, <c>primary</c> and <c>comparison</c> null
+    /// and the reason in <c>withheldReason</c>: without glucose.read and treatments.read, since every
+    /// rule reads glucose and the doses, carbs or exercise around it (<c>withheldSeries</c> then holds
+    /// <c>RecurringEvents</c>), and for a history-clamped caller, since the rules look back hours
+    /// before an event. Without devices.read no site change is read, so a long high has no site day
+    /// (<c>withheldSeries</c> holds <c>RecurringEventSiteDays</c>). <c>rules</c> gives the
+    /// thresholds each rule applies.
+    /// </remarks>
+    /// <param name="query">The range, comparison and masks (<see cref="LoopAnalysisQuery"/>).</param>
+    /// <param name="cancellationToken">Cancels the operation.</param>
+    [HttpGet("recurring-events")]
+    [RemoteQuery]
+    [RequireScope(LoopAnalysisReadScopeGuard.AdmissionScope)]
+    [ResponseCache(Duration = 60, Location = ResponseCacheLocation.Client)]
+    [ProducesResponseType(typeof(RecurringEventsReport), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<RecurringEventsReport>> GetRecurringEvents(
+        [FromQuery] LoopAnalysisQuery query,
+        CancellationToken cancellationToken = default)
+    {
+        var hidden = LoopAnalysisReadScopeGuard.WithheldRecurringEvents(HttpContext.GetGrantedScopes());
+        RecurringEventsWithheldReason? withheld =
+            hidden.Contains(LoopAnalysisSeries.RecurringEvents)
+                ? RecurringEventsWithheldReason.ReadScopes
+                : HttpContext.IsCallerHistoryClamped() ? RecurringEventsWithheldReason.HistoryClamped : null;
+        var siteChanges = !hidden.Contains(LoopAnalysisSeries.RecurringEventSiteDays);
+
+        var served = await ServeAsync<RecurringEventsReport>(
+            query,
+            withheld is null
+                ? (filter, zone, ct) => service.GetRecurringEventsAsync(filter, zone, siteChanges, ct)
+                : (filter, _, ct) => EnvelopeOnlyAsync(new RecurringEventsReport(), filter, ct),
+            cancellationToken);
+        if (served.Result is OkObjectResult { Value: RecurringEventsReport report })
+        {
+            report.WithheldReason = withheld;
+            report.Rules = RecurringEventsCalculator.Rules();
         }
         return served;
     }
@@ -188,6 +240,7 @@ public class LoopAnalysisController(
         var response = new LoopAnalysisResponse();
         if (request!.Zone is not null && (request.Filter ?? request.HistoryWindowFilter) is { } filter)
             response = await EnvelopeOnlyAsync(response, filter, cancellationToken);
+        response.AppliedExercise = await service.GetAppliedExerciseAsync(cancellationToken);
         return Ok(LoopAnalysisReadScopeGuard.Redact(request.Fill(response), HttpContext.GetGrantedScopes()));
     }
 
@@ -240,6 +293,7 @@ public class LoopAnalysisController(
             report.Definition = definition;
             report.SlotMinutes = EventResponseCalculator.SlotMinutes(definition);
             report.BackToStartMgdl = EventEpisode.BackToStartMgdl;
+            report.MealAnnouncementRules = MealAnnouncement.Rules();
             report.IgnoredFilters.AddRange(ignored.Where(passed.Contains).Concat(events.OutOfLimits()));
             report.UnavailableFilters.AddRange(LoopAnalysisReadScopeGuard.UnavailableEventFilters(granted));
             report.UnavailableAnchors = LoopAnalysisReadScopeGuard.UnavailableAnchors(granted);
@@ -262,6 +316,7 @@ public class LoopAnalysisController(
             return invalid;
 
         var result = request!.Filter is { } filter && request.Zone is { } zone ? await compute(filter, zone, ct) : new T();
+        result.AppliedExercise = await service.GetAppliedExerciseAsync(ct);
         return Ok(LoopAnalysisReadScopeGuard.Redact(request.Fill(result), HttpContext.GetGrantedScopes()));
     }
 

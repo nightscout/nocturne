@@ -66,6 +66,6 @@ public class DeleteResponseTests
         var controller = WithContext(
             new SettingsController(settings.Object, Mock.Of<IDocumentProcessingService>(), NullLogger<SettingsController>.Instance));
 
-        AssertStatusEnvelope(await controller.DeleteSettings("abc"));
+        AssertStatusEnvelope(await controller.DeleteSettings("abc", null, TombstoneStoreDoubles.LiveOnly()));
     }
 }

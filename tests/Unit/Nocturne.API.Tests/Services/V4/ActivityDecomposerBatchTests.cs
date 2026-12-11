@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.V4;
@@ -10,6 +11,7 @@ using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Mappers;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Infrastructure.Data.Repositories;
 
@@ -78,6 +80,50 @@ public class ActivityDecomposerBatchTests : IDisposable
             x => x.CreateActivitiesAsStateSpansAsync(
                 It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    [Fact]
+    public async Task DecomposeBatchAsync_HealthRowsCarryTheConnectorsFingerprintUntilAWriteRestatesThem()
+    {
+        const string connector = "nightscout-connector";
+        const string heartId = "65f1a2b3c4d5e6f7a8b9c0e1";
+        const string stepsId = "65f1a2b3c4d5e6f7a8b9c0e2";
+        Activity Heart() => WithSource(CreateHeartRateActivity(heartId, 72), connector);
+        Activity Steps() => WithSource(CreateStepCountActivity(stepsId, 1500), connector);
+
+        var first = new Dictionary<(string? Source, string LegacyId), string?>
+        {
+            [(connector, heartId)] = "fp-1",
+            [(connector, stepsId)] = "fp-1",
+        };
+        using (UpstreamFingerprintScope.Open(first))
+            await _decomposer.DecomposeBatchAsync([Heart(), Steps()], WriteOrigin.Live);
+
+        (await Fingerprints()).Should().Equal("fp-1", "fp-1");
+
+        var second = new Dictionary<(string? Source, string LegacyId), string?> { [(connector, heartId)] = "fp-2" };
+        using (UpstreamFingerprintScope.Open(second))
+            await _decomposer.DecomposeBatchAsync([Heart()], WriteOrigin.Live);
+
+        (await Fingerprints()).Should().Equal(["fp-2", "fp-1"], "a write that changes only the fingerprint is still saved");
+
+        await _decomposer.DecomposeBatchAsync([Heart(), Steps()], WriteOrigin.Live);
+
+        (await Fingerprints()).Should().Equal([null, null], "a write with no connector publish under way restates the rows");
+        _context.HeartRates.Should().ContainSingle();
+        _context.StepCounts.Should().ContainSingle();
+    }
+
+    private async Task<List<string?>> Fingerprints() =>
+    [
+        .. await _context.HeartRates.AsNoTracking().Select(h => h.UpstreamFingerprint).ToListAsync(),
+        .. await _context.StepCounts.AsNoTracking().Select(s => s.UpstreamFingerprint).ToListAsync(),
+    ];
+
+    private static Activity WithSource(Activity activity, string source)
+    {
+        activity.DataSource = source;
+        return activity;
     }
 
     [Fact]

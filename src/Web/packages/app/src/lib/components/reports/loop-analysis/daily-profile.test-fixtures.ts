@@ -26,9 +26,14 @@ const WEEK = [
   DayOfWeek.Saturday,
 ];
 
-const ALL_SLOTS =Array.from({ length: 288 }, (_, i) => i);
+const ALL_SLOTS = Array.from({ length: 288 }, (_, i) => i);
 
-function aggregate(centre: number, spread: number, n: number, sparse: boolean): LoopAnalysisAggregate {
+function aggregate(
+  centre: number,
+  spread: number,
+  n: number,
+  sparse: boolean
+): LoopAnalysisAggregate {
   return {
     p10: centre - 2 * spread,
     p25: centre - spread,
@@ -69,8 +74,18 @@ export function profileRange(options: RangeOptions = {}): DailyProfileRange {
     iobSource: IobCobSource.Device,
     cob: aggregate(10 * scale, 5, n, sparse),
     cobSource: IobCobSource.Calculated,
-    manualBoluses: { meanPerDay: slot === 96 ? 2 * scale : 0, eventsPerDay: slot === 96 ? 0.5 : 0, n, sparse },
-    carbs: { meanPerDay: slot === 96 ? 30 * scale : 0, eventsPerDay: slot === 96 ? 0.5 : 0, n, sparse },
+    manualBoluses: {
+      meanPerDay: slot === 96 ? 2 * scale : 0,
+      eventsPerDay: slot === 96 ? 0.5 : 0,
+      n,
+      sparse,
+    },
+    carbs: {
+      meanPerDay: slot === 96 ? 30 * scale : 0,
+      eventsPerDay: slot === 96 ? 0.5 : 0,
+      n,
+      sparse,
+    },
     targetLow: 90,
     targetHigh: 150,
   }));
@@ -103,7 +118,12 @@ export function profileRange(options: RangeOptions = {}): DailyProfileRange {
     to: "2026-10-15T00:00:00Z",
     slotMinutes: 5,
     slots,
-    hourlyNetLoopCorrection: Array.from({ length: 24 }, (_, hour) => ({ hour, mean: 0.4 * scale, n, sparse })),
+    hourlyNetLoopCorrection: Array.from({ length: 24 }, (_, hour) => ({
+      hour,
+      mean: 0.4 * scale,
+      n,
+      sparse,
+    })),
     days: dayList,
     summary: {
       daysWithData: n,
@@ -204,7 +224,7 @@ function narrow(range: DailyProfileRange, withheld: Set<LoopAnalysisSeries>): Da
   if (hide(S.NetLoopCorrectionSummary)) {
     summary.netLoopCorrectionPerDay = undefined;
     summary.netLoopCorrectionTddPercent = undefined;
-    summary.netLoopCorrectionDays = 0;
+    summary.netLoopCorrectionDays = undefined;
   }
   if (hide(S.InsulinSummary)) summary.insulin = undefined;
   if (hide(S.DeliveredToScheduledRatio)) summary.deliveredToScheduledRatio = undefined;
@@ -226,19 +246,43 @@ export function unavailableFor(scopes: readonly string[]) {
     .map(([filter, requiredScope]) => ({ filter, requiredScope }));
 }
 
-export const ALL_SCOPES = ["glucose.read", "treatments.read", "devices.read", "therapy.read", "reports.read"];
+export const ALL_SCOPES = [
+  "glucose.read",
+  "treatments.read",
+  "devices.read",
+  "therapy.read",
+  "reports.read",
+];
 
 export function profileResponse(
-  options: RangeOptions & { comparison?: boolean; historyClamped?: boolean; scopes?: readonly string[] } = {}
+  options: RangeOptions & {
+    comparison?: boolean;
+    historyClamped?: boolean;
+    scopes?: readonly string[];
+  } = {}
 ): DailyProfileResponse {
   const withheld = withheldFor(options.scopes ?? ALL_SCOPES);
   const set = new Set(withheld);
   return {
     primary: narrow(profileRange(options), set),
-    comparison: options.comparison ? narrow(profileRange({ ...options, scale: 0.5 }), set) : undefined,
-    primaryRange: { startDate: "2026-10-01", endDate: "2026-10-14", from: "2026-10-01T00:00:00Z", to: "2026-10-15T00:00:00Z", shortened: false },
+    comparison: options.comparison
+      ? narrow(profileRange({ ...options, scale: 0.5 }), set)
+      : undefined,
+    primaryRange: {
+      startDate: "2026-10-01",
+      endDate: "2026-10-14",
+      from: "2026-10-01T00:00:00Z",
+      to: "2026-10-15T00:00:00Z",
+      shortened: false,
+    },
     comparisonRange: options.comparison
-      ? { startDate: "2026-09-17", endDate: "2026-09-30", from: "2026-09-17T00:00:00Z", to: "2026-10-01T00:00:00Z", shortened: false }
+      ? {
+          startDate: "2026-09-17",
+          endDate: "2026-09-30",
+          from: "2026-09-17T00:00:00Z",
+          to: "2026-10-01T00:00:00Z",
+          shortened: false,
+        }
       : undefined,
     appliedFilters: {
       days: [...WEEK],

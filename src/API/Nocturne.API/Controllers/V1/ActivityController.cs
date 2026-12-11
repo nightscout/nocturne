@@ -95,10 +95,9 @@ public class ActivityController : ControllerBase
             skip = 0; // Normalize to 0 for Nightscout compatibility
         }
 
-        // An empty array covers both a negative count (Nightscout behavior) and a page
-        // starting past the merged paging window.
+        // An empty array covers a page starting past the merged paging window.
         var pageCount = LegacyReadLimits.ClampMergedPage(
-            LegacyReadLimits.ZeroAsAbsent(count) ?? LegacyReadLimits.MaxMergedCount, skip);
+            count ?? LegacyReadLimits.MaxMergedCount, skip);
         if (pageCount <= 0)
         {
             return Ok(Array.Empty<Activity>());
@@ -217,6 +216,7 @@ public class ActivityController : ControllerBase
             // ActivityService handles document processing, routing, and broadcasting
             var result = await _activityService.CreateActivitiesAsync(
                 activityList,
+                WriteOrigin.Live,
                 cancellationToken
             );
 
@@ -347,7 +347,7 @@ public class ActivityController : ControllerBase
             throw new RecreationBlockedException(
                 nameof(Activity), RecreationBlockedException.LegacyIdIdentity(activity.Id!));
 
-        var created = await _activityService.CreateActivitiesAsync([activity], cancellationToken);
+        var created = await _activityService.CreateActivitiesAsync([activity], WriteOrigin.Live, cancellationToken);
         return created.FirstOrDefault() is { } saved
             ? Ok(saved)
             : throw new InvalidOperationException("An error occurred while saving the activity");

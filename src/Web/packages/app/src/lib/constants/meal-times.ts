@@ -1,6 +1,6 @@
 /**
- * Meal time constants for determining meal labels based on time of day.
- * These will be refactored later to a configurable backend setting.
+ * Meal time constants for determining meal labels based on time of day. These will be refactored
+ * later to a configurable backend setting.
  */
 
 export interface MealTimeRange {
@@ -11,10 +11,7 @@ export interface MealTimeRange {
   endHour: number;
 }
 
-/**
- * Default meal time ranges based on typical eating schedules.
- * Times are in 24-hour format.
- */
+/** Default meal time ranges based on typical eating schedules. Times are in 24-hour format. */
 export const MEAL_TIME_RANGES: MealTimeRange[] = [
   { name: "Breakfast", startHour: 5, endHour: 11 },
   { name: "Lunch", startHour: 11, endHour: 15 },
@@ -25,6 +22,7 @@ export const MEAL_TIME_RANGES: MealTimeRange[] = [
 
 /**
  * Get the meal name for a given date based on time of day.
+ *
  * @param date The date/time to check
  * @returns The meal name (e.g., "Breakfast", "Lunch", "Dinner")
  */
@@ -50,6 +48,7 @@ export function getMealNameForTime(date: Date): string {
 
 /**
  * Check if a time falls within a specific meal period.
+ *
  * @param date The date/time to check
  * @param mealName The meal name to check for
  * @returns True if the time is within that meal period

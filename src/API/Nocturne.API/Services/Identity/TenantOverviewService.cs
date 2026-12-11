@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Reports;
 using Nocturne.API.Reports.Goals;
+using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Glucose;
@@ -44,12 +45,12 @@ public partial class TenantOverviewService : ITenantOverviewService
     private static readonly TimeSpan TraceBucket = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan PersonWindow = TimeSpan.FromHours(24);
     private const int PersonEntryLimit = 10;
-    private const DiabetesPopulation ReviewPopulation = DiabetesPopulation.Type1Adult;
 
     /// <summary>
-    /// The most people one overview read reads at once. Each holds one pool connection for their read
-    /// (<see cref="ReadPersonAsync"/>), so one read holds at most this many of the pool's connections (100 by default): a
-    /// dozen viewers reading at once still leave room for every other request.
+    /// The most people one overview or review read reads at once. Each holds one pool connection for their read
+    /// (<see cref="ReadPersonAsync"/> for the overview, <see cref="ReviewFiguresReader"/> for the review), so one read
+    /// holds at most this many of the pool's connections (100 by default): a dozen viewers reading at once still leave
+    /// room for every other request.
     /// </summary>
     private const int PeopleReadAtOnce = 8;
 
@@ -185,15 +186,12 @@ public partial class TenantOverviewService : ITenantOverviewService
         bool goals,
         CancellationToken ct)
     {
-        var caller = TenantReader.Of(_scope);
-        var scopes = _scope.GetRequiredService<IServiceScopeFactory>();
         var people = new PersonRead?[glucoseReadTenants.Count];
         try
         {
-            await Parallel.ForEachAsync(
-                Enumerable.Range(0, people.Length),
-                new ParallelOptions { MaxDegreeOfParallelism = PeopleReadAtOnce, CancellationToken = ct },
-                async (i, token) =>
+            await ReadPeopleAsync(
+                people.Length,
+                async (i, caller, scopes, token) =>
                 {
                     var readable = glucoseReadTenants[i];
                     var access = ItemAccess.Of(readable, credentialLimitTo24Hours, goals);
@@ -201,7 +199,8 @@ public partial class TenantOverviewService : ITenantOverviewService
                         readable.Tenant,
                         () => ReadPersonInScopeAsync(scopes, caller, readable.Tenant, access, token),
                         () => null);
-                });
+                },
+                ct);
 
             var items = new List<(TenantOverviewItem, bool)>(people.Length);
             for (var i = 0; i < people.Length; i++)
@@ -232,6 +231,25 @@ public partial class TenantOverviewService : ITenantOverviewService
                     await person.Scope.DisposeAsync();
             }
         }
+    }
+
+    /// <summary>
+    /// Runs <paramref name="read"/> for each of <paramref name="count"/> people <see cref="PeopleReadAtOnce"/> at a time.
+    /// The caller's reader and the scope factory are captured once, so no body reads the request's scope: each opens
+    /// its person's scope from them (<see cref="TenantJobScope.OpenFor(IServiceProvider, TenantReader, string)"/>) and
+    /// writes its result at its own index.
+    /// </summary>
+    private async Task ReadPeopleAsync(
+        int count,
+        Func<int, TenantReader, IServiceScopeFactory, CancellationToken, ValueTask> read,
+        CancellationToken ct)
+    {
+        var caller = TenantReader.Of(_scope);
+        var scopes = _scope.GetRequiredService<IServiceScopeFactory>();
+        await Parallel.ForEachAsync(
+            Enumerable.Range(0, count),
+            new ParallelOptions { MaxDegreeOfParallelism = PeopleReadAtOnce, CancellationToken = ct },
+            (i, token) => read(i, caller, scopes, token));
     }
 
     /// <summary>
@@ -338,43 +356,61 @@ public partial class TenantOverviewService : ITenantOverviewService
         var from = to.AddDays(-days);
         var previousFrom = from.AddDays(-days);
 
-        var people = new List<TenantReviewPerson>();
-        foreach (var (tenant, allowed, membershipLimitTo24Hours, effectivePermissions) in glucoseReadTenants)
-        {
-            TenantReviewPerson Person(TenantReviewUnavailable? unavailable, TenantReviewStatistics? statistics) =>
-                new(tenant.Id, tenant.Slug, tenant.DisplayName, unavailable, statistics);
+        var people = new TenantReviewPerson[glucoseReadTenants.Count];
+        await ReadPeopleAsync(
+            people.Length,
+            async (i, caller, scopes, token) =>
+            {
+                var (tenant, allowed, membershipLimitTo24Hours, effectivePermissions) = glucoseReadTenants[i];
 
-            if (!Scope.Satisfies(allowed, Scope.ReportsRead))
-            {
-                people.Add(Person(TenantReviewUnavailable.NoReportAccess, null));
-            }
-            else if (MemberScopeResolver.IsHistoryClamped(
-                         credentialLimitTo24Hours, membershipLimitTo24Hours, effectivePermissions))
-            {
-                people.Add(Person(TenantReviewUnavailable.HistoryLimited, null));
-            }
-            else
-            {
-                people.Add(await TryBuildAsync(
-                    tenant,
-                    async () => Person(null, await BuildReviewStatisticsAsync(tenant, days, from, to, previousFrom, ct)),
-                    () => Person(TenantReviewUnavailable.Failed, null)));
-            }
-        }
+                TenantReviewPerson Person(TenantReviewUnavailable? unavailable, TenantReviewStatistics? statistics) =>
+                    new(tenant.Id, tenant.Slug, tenant.DisplayName, unavailable, statistics);
 
-        return new TenantReviewResponse(from, to, previousFrom, from, people, 0, ReviewThresholds);
+                if (!Scope.Satisfies(allowed, Scope.ReportsRead))
+                {
+                    people[i] = Person(TenantReviewUnavailable.NoReportAccess, null);
+                }
+                else if (MemberScopeResolver.IsHistoryClamped(
+                             credentialLimitTo24Hours, membershipLimitTo24Hours, effectivePermissions))
+                {
+                    people[i] = Person(TenantReviewUnavailable.HistoryLimited, null);
+                }
+                else
+                {
+                    people[i] = await TryBuildAsync(
+                        tenant,
+                        async () => Person(null, await BuildReviewStatisticsAsync(scopes, caller, tenant, days, from, to, previousFrom, token)),
+                        () => Person(TenantReviewUnavailable.Failed, null));
+                }
+            },
+            ct);
+
+        return new TenantReviewResponse(
+            from, to, previousFrom, from, [.. people], 0, SharedThresholds(people), TenantReviewThresholds.ConsensusSufficientWear);
     }
 
-    /// <summary>The band edges of <see cref="ReviewPopulation"/>, which every person's review is measured against.</summary>
-    private static TenantReviewThresholds ReviewThresholds
+    /// <summary>
+    /// The edges every person with figures in <paramref name="people"/> was measured against; null when two differ, and
+    /// the default group's when no one has figures.
+    /// </summary>
+    internal static TenantReviewThresholds? SharedThresholds(IEnumerable<TenantReviewPerson> people)
     {
-        get
+        var edges = people.Select(p => p.Statistics?.Thresholds).OfType<TenantReviewThresholds>().Distinct().Take(2).ToList();
+        return edges switch
         {
-            var targets = ClinicalTargets.ForPopulation(ReviewPopulation);
-            return new(
-                GlucoseConstants.VeryLowMgdl, targets.TargetLow, targets.TargetHigh, GlucoseConstants.VeryHighMgdl,
-                TenantReviewThresholds.ConsensusSufficientWear);
-        }
+            [] => ThresholdsOf(TargetGroups.Default),
+            [var shared] => shared,
+            _ => null,
+        };
+    }
+
+    /// <summary>The band edges of <paramref name="population"/>, which a person's review is measured against.</summary>
+    internal static TenantReviewThresholds ThresholdsOf(DiabetesPopulation population)
+    {
+        var targets = ClinicalTargets.ForPopulation(population);
+        return new(
+            GlucoseConstants.VeryLowMgdl, targets.TargetLow, targets.TargetHigh, GlucoseConstants.VeryHighMgdl,
+            TenantReviewThresholds.ConsensusSufficientWear);
     }
 
     private async Task<T> TryBuildAsync<T>(TenantRecord tenant, Func<Task<T>> build, Func<T> fallback)
@@ -391,9 +427,10 @@ public partial class TenantOverviewService : ITenantOverviewService
     }
 
     private async Task<TenantReviewStatistics> BuildReviewStatisticsAsync(
-        TenantRecord tenant, int days, DateTime from, DateTime to, DateTime previousFrom, CancellationToken ct)
+        IServiceScopeFactory scopes, TenantReader caller, TenantRecord tenant, int days, DateTime from, DateTime to,
+        DateTime previousFrom, CancellationToken ct)
     {
-        await using var scope = OpenTenantScope(tenant, historyClamped: false);
+        await using var scope = TenantJobScope.OpenFor(scopes, PersonReader(caller, tenant, historyClamped: false), AuditEndpoint);
         var services = scope.ServiceProvider;
 
         return await services.GetRequiredService<ITenantCache>().GetOrSetAsync(
@@ -406,37 +443,26 @@ public partial class TenantOverviewService : ITenantOverviewService
     private static async Task<TenantReviewStatistics> ReadReviewStatisticsAsync(
         IServiceProvider services, DateTime from, DateTime to, DateTime previousFrom, CancellationToken ct)
     {
-        var reader = services.GetRequiredService<RangeAnalyticsReader>();
-        var current = await reader.ReadAsync(from, to, ReviewPopulation, patientDeviceId: null, ct);
-        var previous = await reader.ReadAsync(previousFrom, from, ReviewPopulation, patientDeviceId: null, ct);
-
-        // The review states no insulin figure, so an empty delivery stands in for the read.
-        var noInsulin = new InsulinDeliveryStatistics();
-        var comparison = PeriodComparisonCalculator.Build(
-            new(previous, noInsulin), new(current, noInsulin), GlucoseUnit.MgDl);
-
-        double? Figure(PeriodComparisonMetric metric) =>
-            comparison.Metrics.Single(m => m.Metric == metric).ValueB;
-
-        var timeInRange = comparison.Metrics.Single(m => m.Metric == PeriodComparisonMetric.TirTarget);
-        var previousIsReliable = previous.Analysis.Reliability?.MeetsReliabilityCriteria == true;
-        var bands = comparison.PeriodB.TimeInRange;
-        var wear = Figure(PeriodComparisonMetric.CgmActivePercent);
+        var figures = await services.GetRequiredService<ReviewFiguresReader>().ReadAsync(from, to, previousFrom, ct);
+        var thresholds = ThresholdsOf(figures.Population);
+        var bands = figures.TimeInRange;
 
         return new TenantReviewStatistics(
             bands,
-            Figure(PeriodComparisonMetric.Gmi),
-            Figure(PeriodComparisonMetric.Cv),
-            wear,
-            current.Analysis.Reliability,
-            previousIsReliable ? timeInRange.Delta : null,
+            figures.Gmi,
+            figures.CoefficientOfVariation,
+            figures.CgmActivePercent,
+            figures.Reliability,
+            figures.TimeInRangeChange,
+            figures.Population == TargetGroups.Default ? null : figures.Population,
+            thresholds,
             bands is null ? null : BandFigure(bands.BelowRange),
             bands is null ? null : BandFigure(bands.VeryLow),
             bands is null ? null : BandFigure(bands.AboveRange),
             bands is null ? null : BandFigure(bands.VeryHigh),
-            Figure(PeriodComparisonMetric.Gri),
-            bands is null ? null : HourlyProfileOf([.. current.AveragedStats], ReviewThresholds.Low),
-            wear < TenantReviewThresholds.ConsensusSufficientWear);
+            figures.Gri,
+            bands is null ? null : HourlyProfileOf([.. figures.HourlyStats], thresholds.Low),
+            figures.CgmActivePercent < TenantReviewThresholds.ConsensusSufficientWear);
     }
 
     /// <summary>
@@ -646,7 +672,8 @@ public partial class TenantOverviewService : ITenantOverviewService
         PumpSnapshot? Pump,
         TenantOverviewThresholds Thresholds,
         IReadOnlyList<Goal>? Goals,
-        DateOnly? Today);
+        DateOnly? Today,
+        decimal? GlucoseRate);
 
     /// <summary>
     /// The longest a person's goals are kept for the overview (<see cref="KeptGoals"/>). Every goal write clears the
@@ -691,9 +718,10 @@ public partial class TenantOverviewService : ITenantOverviewService
         await using var held = await services.GetRequiredService<ScopeConnection>().HoldConnectionAsync(ct);
         var nowUtc = _time.GetUtcNow().UtcDateTime;
         var canonical = services.GetRequiredService<ICanonicalGlucoseService>();
-        var recent = await canonical.GetRecentAsync(nowUtc - TraceWindow, ct);
+        // The overview's trace and latest reading cannot mark a reading invalid, so they leave invalid ones out.
+        var recent = (await canonical.GetRecentAsync(nowUtc - TraceWindow, ct)).Where(r => r.IsTrusted()).ToList();
         // The recent read is newest first with no upper bound, so its first reading is the latest whenever it has one.
-        var latest = recent.Count > 0 ? recent[0] : await canonical.GetLatestAsync(ct);
+        var latest = recent.Count > 0 ? recent[0] : await canonical.GetLatestTrustedAsync(ct);
 
         await using var db = await services
             .GetRequiredService<INocturneDbContextFactory>()
@@ -753,10 +781,14 @@ public partial class TenantOverviewService : ITenantOverviewService
         // The goals table is not clamped, so a caller limited to 24 hours reads the goals and is told why each has no progress.
         var goals = access.Goals ? await ReadGoalsAsync(services, ct) : null;
 
+        // A rate on a reading older than the gap is not the person's rate now (CurrentStatusDataset.RowOf drops it), so it is not read.
+        var glucoseRate = latest is null || nowUtc - latest.Timestamp > ReadingTrend.MaxGap
+            ? null
+            : (await ReadingTrend.ForAsync(latest, canonical, ct)).Rate;
         return new PersonReads(
             nowUtc, latest, recent, activeAlertCount, highestSeverity, activeAlertNames, trackers, activeTrackers, therapy, onBoard, devices, pump,
             thresholds, goals?.All,
-            goals is { Dated: true } ? GoalJudge.TodayIn(goals.Zone, new DateTimeOffset(nowUtc)) : null);
+            goals is { Dated: true } ? GoalJudge.TodayIn(goals.Zone, new DateTimeOffset(nowUtc)) : null, glucoseRate);
     }
 
     /// <summary>
@@ -788,7 +820,7 @@ public partial class TenantOverviewService : ITenantOverviewService
         if (rules is not null)
         {
             var judged = await rules.JudgeAsync(
-                readable, services, latest, reads.ActiveTrackers, reads.Pump, reads.OnBoard, ct, reads.Goals, reads.Today);
+                readable, services, latest, reads.ActiveTrackers, reads.Pump, reads.OnBoard, ct, reads.Goals, reads.Today, reads.GlucoseRate);
             matchesFilters = judged.MatchesFilters;
             goals = judged.Goals;
             attention = attention
@@ -852,12 +884,7 @@ public partial class TenantOverviewService : ITenantOverviewService
 
         if (activeAlertCount > 0)
         {
-            var level = highestSeverity switch
-            {
-                AlertRuleSeverity.Critical => NotificationUrgency.Urgent,
-                AlertRuleSeverity.Warning => NotificationUrgency.Warn,
-                _ => NotificationUrgency.Info,
-            };
+            var level = highestSeverity.ToUrgency();
             reasons.Add(new(TenantOverviewAttentionKind.ActiveAlert, level) { AlertNames = activeAlertNames });
         }
 

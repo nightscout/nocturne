@@ -42,8 +42,7 @@ describe("ActiveSessions", () => {
   });
 
   it("shows the server's reason when signing out a session is refused", async () => {
-    revokeImpl = () =>
-      rejection(409, "That session was already signed out elsewhere.");
+    revokeImpl = () => rejection(409, "That session was already signed out elsewhere.");
 
     await attemptRevoke();
 
@@ -70,8 +69,6 @@ describe("ActiveSessions", () => {
     await expect
       .element(page.getByText("Failed to sign out the session. Try again."))
       .toBeInTheDocument();
-    await expect
-      .element(page.getByText("npgsql: connection reset"))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByText("npgsql: connection reset")).not.toBeInTheDocument();
   });
 });

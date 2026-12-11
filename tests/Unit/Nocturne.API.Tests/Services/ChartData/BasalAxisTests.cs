@@ -4,17 +4,21 @@ namespace Nocturne.API.Tests.Services.ChartData;
 
 public class BasalAxisTests
 {
-    private static BasalPoint[] Rates(params double[] rates) => [.. rates.Select(rate => new BasalPoint { Rate = rate })];
+    private static BasalPoint Point(double rate, double? scheduled = null) => new() { Rate = rate, ScheduledRate = scheduled };
 
     [Fact]
-    public void IsTwoAndAHalfTimesTheScheduledRate() =>
-        BasalAxis.MaxRate(0.8, Rates(0.5)).Should().Be(2.0);
+    public void IsTheHighestDeliveredRate() =>
+        BasalAxis.MaxRate([Point(0.5), Point(1.3), Point(0.9)]).Should().Be(1.3);
 
     [Fact]
-    public void WithNoSchedule_IsTheUnscheduledLimit() =>
-        BasalAxis.MaxRate(null, []).Should().Be(2.5);
+    public void WhenTheScheduleReachesHigherThanEveryDeliveredRate_IsTheSchedulesPeak() =>
+        BasalAxis.MaxRate([Point(0.5, 0.8), Point(0.4, 2.1)]).Should().Be(2.1);
 
     [Fact]
-    public void IsNeverBelowTheHighestRateDrawn() =>
-        BasalAxis.MaxRate(0.8, Rates(0.5, 3.4)).Should().Be(3.4);
+    public void IsNotRaisedToAFloorOrScaledUp() =>
+        BasalAxis.MaxRate([Point(0.3, 0.4)]).Should().Be(0.4);
+
+    [Fact]
+    public void OfAnEmptyWindow_IsZero() =>
+        BasalAxis.MaxRate([]).Should().Be(0);
 }

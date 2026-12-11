@@ -29,7 +29,7 @@ public class ImportedIdGuardTests
     public static TheoryData<Type> PreparedTypes =>
     [
         typeof(SensorGlucose), typeof(BGCheck), typeof(Bolus), typeof(CarbIntake),
-        typeof(BolusCalculation), typeof(Note), typeof(DeviceEvent),
+        typeof(BolusCalculation), typeof(Note), typeof(DeviceEvent), typeof(TempBasal), typeof(BasalInjection),
     ];
 
     /// <summary>
@@ -56,6 +56,40 @@ public class ImportedIdGuardTests
         IdsOf(prepared, "").Should().BeEquivalentTo(Kept.Keys,
             "each other id names a row of the remote instance");
     }
+
+    /// <summary>
+    /// One rule clears the insulin id of every record that holds an insulin context, so a type that
+    /// gains one is covered without a case of its own. Their other ids are cleared per type, which the
+    /// guard above holds for the types the connector imports.
+    /// </summary>
+    [Fact]
+    public void EveryRecordThatHoldsAnInsulinContextHasItsPatientInsulinIdCleared()
+    {
+        var holders = typeof(IV4Record).Assembly.GetTypes()
+            .Where(t => t is { IsClass: true, IsAbstract: false } && typeof(IV4Record).IsAssignableFrom(t)
+                && typeof(IInsulinContextHolder).IsAssignableFrom(t) && t.GetConstructor(Type.EmptyTypes) is not null)
+            .ToList();
+        holders.Should().Contain([typeof(Bolus), typeof(BasalInjection), typeof(TempBasal)]);
+
+        foreach (var type in holders)
+        {
+            var record = (IV4Record)Activator.CreateInstance(type)!;
+            ((IInsulinContextHolder)record).InsulinContext = new TreatmentInsulinContext { PatientInsulinId = Guid.CreateVersion7() };
+
+            var prepared = (IInsulinContextHolder)Prepare(type, record);
+
+            prepared.InsulinContext!.PatientInsulinId.Should().BeEmpty("{0} names no insulin of this instance", type.Name);
+        }
+    }
+
+    /// <summary>A record that adds an insulin context must implement the interface the rule above reads.</summary>
+    [Fact]
+    public void EveryRecordWithAnInsulinContextPropertyIsAnInsulinContextHolder() =>
+        typeof(IV4Record).Assembly.GetTypes()
+            .Where(t => t is { IsClass: true, IsAbstract: false } && typeof(IV4Record).IsAssignableFrom(t)
+                && t.GetProperties().Any(p => p.PropertyType == typeof(TreatmentInsulinContext))
+                && !typeof(IInsulinContextHolder).IsAssignableFrom(t))
+            .Should().BeEmpty();
 
     [Theory]
     [MemberData(nameof(UnpreparedTypes))]

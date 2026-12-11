@@ -6,15 +6,10 @@
   import X from "@lucide/svelte/icons/x";
   import { Button } from "#lib/components/ui/button/index.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
-  import {
-    dismissSetupStrip,
-    getSetupHub,
-  } from "#lib/api/generated/setupHubs.generated.remote.js";
+  import { dismissSetupStrip, getSetupHub } from "#lib/api/generated/setupHubs.generated.remote.js";
 
   // The hub is the owner's, so nobody else is asked for it.
-  const hubQuery = satisfiesScope(page.data.effectivePermissions ?? [], "*")
-    ? getSetupHub()
-    : null;
+  const hubQuery = satisfiesScope(page.data.effectivePermissions ?? [], "*") ? getSetupHub() : null;
   const hub = $derived(hubQuery?.current);
 
   /** Hidden at once on dismissal, ahead of the refreshed hub that agrees. */
@@ -42,7 +37,7 @@
     <span class="text-muted-foreground" aria-hidden="true">·</span>
 
     <a
-      href={resolve('setup')}
+      href={resolve("setup")}
       class="inline-flex items-center gap-1 font-medium text-primary hover:underline"
     >
       Continue

@@ -1,7 +1,8 @@
 <script lang="ts">
+  import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
   /**
-   * Paired readings plotted against each other, reference device on x. Points sit on the
-   * diagonal where the two devices read the same value.
+   * Paired readings plotted against each other, reference device on x. Points sit on the diagonal
+   * where the two devices read the same value.
    */
   import { Chart, Line, Path, Svg } from "layerchart";
   import { scaleLinear } from "d3-scale";
@@ -18,9 +19,7 @@
 
   let { pairs, nameA, nameB }: Props = $props();
 
-  const points = $derived(
-    pairs.map((p) => ({ x: p.mgdlB ?? 0, y: p.mgdlA ?? 0 }))
-  );
+  const points = $derived(pairs.map((p) => ({ x: p.mgdlB ?? 0, y: p.mgdlA ?? 0 })));
 
   const domain = $derived.by(() => {
     const values = points.flatMap((p) => [p.x, p.y]);
@@ -36,8 +35,8 @@
   const radius = 1.6;
 
   /**
-   * Every point in a single path: thousands of pairs would otherwise be thousands of marks,
-   * which registration cost makes quadratic.
+   * Every point in a single path: thousands of pairs would otherwise be thousands of marks, which
+   * registration cost makes quadratic.
    */
   function dots(xScale: (value: number) => number, yScale: (value: number) => number): string {
     let d = "";
@@ -51,6 +50,9 @@
 </script>
 
 <!-- Print fixes the box so the plot area (box less padding) is square and the identity line runs at 45°. -->
+<ChartSummary
+  text={`Scatter plot of ${pairs.length} paired readings: ${nameA} on the vertical axis against ${nameB} on the horizontal axis, with a line where they agree.`}
+/>
 <div class="h-80 w-full print:mx-auto print:h-[380px] print:w-[400px]">
   <Chart
     data={points}

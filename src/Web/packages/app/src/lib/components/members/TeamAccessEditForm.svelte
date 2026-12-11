@@ -11,10 +11,16 @@
   } from "#lib/components/members/access-end.js";
   import { formatList, formatMediumDate } from "#lib/utils/formatting.js";
   import { Now } from "#lib/hooks/now.svelte.js";
-  import type { EditTeamAccessRequest, TenantRoleDto, TenantTeamAccess } from "@nocturne/api-client";
+  import type {
+    EditTeamAccessRequest,
+    TenantRoleDto,
+    TenantTeamAccess,
+  } from "@nocturne/api-client";
 
   /** Every field, as the API requires: it is not a patch, and null removes the end. */
-  type WholeEdit = Required<Omit<EditTeamAccessRequest, "accessEndsAt">> & { accessEndsAt: string | null };
+  type WholeEdit = Required<Omit<EditTeamAccessRequest, "accessEndsAt">> & {
+    accessEndsAt: string | null;
+  };
 
   interface Props {
     team: TenantTeamAccess;
@@ -36,7 +42,7 @@
 
   const offered = $derived(roles.filter((r) => r.canGiveToTeam === true));
   const heldNotOffered = $derived(
-    (team.roles ?? []).filter((held) => !offered.some((r) => r.id === held.id)),
+    (team.roles ?? []).filter((held) => !offered.some((r) => r.id === held.id))
   );
 
   let pickedRoleIds = $state<string[] | null>(null);
@@ -45,15 +51,15 @@
 
   const roleIds = $derived(
     pickedRoleIds ??
-      (team.roles ?? []).map((r) => r.id ?? "").filter((id) => offered.some((r) => r.id === id)),
+      (team.roles ?? []).map((r) => r.id ?? "").filter((id) => offered.some((r) => r.id === id))
   );
   const limited = $derived(limitForced || (pickedLimit ?? team.limitTo24Hours === true));
   const endDay = $derived(
-    pickedEndDay ?? (team.accessEndsAt && !team.hasEnded ? accessEndDay(team.accessEndsAt) : ""),
+    pickedEndDay ?? (team.accessEndsAt && !team.hasEnded ? accessEndDay(team.accessEndsAt) : "")
   );
 
   const endOffered = $derived(
-    isAccessEndChoiceValid(endDay, { now: now.current, ceiling: callerAccessEndsAt }, true),
+    isAccessEndChoiceValid(endDay, { now: now.current, ceiling: callerAccessEndsAt }, true)
   );
   const canSave = $derived(roleIds.length > 0 && endOffered && !saving);
 
@@ -87,8 +93,9 @@
   {:else}
     {#if heldNotOffered.length > 0}
       <p class="text-sm text-muted-foreground">
-        The team has roles that you cannot give: {formatList(heldNotOffered.flatMap((r) => r.name ?? []))}. If you
-        save, the team loses them.
+        The team has roles that you cannot give: {formatList(
+          heldNotOffered.flatMap((r) => r.name ?? [])
+        )}. If you save, the team loses them.
       </p>
     {/if}
 
@@ -105,8 +112,8 @@
 
     {#if team.hasEnded && team.accessEndsAt}
       <p class="text-sm text-muted-foreground">
-        This access ended on {formatMediumDate(accessEndDate(team.accessEndsAt))}. A new end date, or no
-        end date, starts the access again for the approved staff.
+        This access ended on {formatMediumDate(accessEndDate(team.accessEndsAt))}. A new end date,
+        or no end date, starts the access again for the approved staff.
       </p>
     {/if}
 

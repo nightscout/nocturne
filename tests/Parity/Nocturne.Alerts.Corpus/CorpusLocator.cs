@@ -1,17 +1,17 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.Alerts.Corpus;
 
 /// <summary>
 /// Locates and loads the committed golden corpus (<c>tests/Parity/AlertEngineCorpus</c>)
-/// by walking up from the build output directory to the repo root (<c>nocturne.sln</c>).
-/// Shared by every parity test project.
+/// under <see cref="RepoTree.Root"/>. Shared by every parity test project.
 /// </summary>
 public static class CorpusLocator
 {
     public static string CorpusDirectory() =>
-        Path.Combine(FindRepoRoot(), "tests", "Parity", "AlertEngineCorpus");
+        Path.Combine(RepoTree.Root, "tests", "Parity", "AlertEngineCorpus");
 
     /// <summary>The replay scenarios' directory under <see cref="CorpusDirectory"/>.</summary>
     public const string ReplaySubdirectory = "replay";
@@ -77,15 +77,4 @@ public static class CorpusLocator
         return (scenario, JsonNode.Parse(expectedJson)!);
     }
 
-    private static string FindRepoRoot()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "nocturne.sln")))
-        {
-            dir = dir.Parent;
-        }
-        return dir?.FullName
-            ?? throw new InvalidOperationException(
-                "Could not locate the repo root (nocturne.sln) above " + AppContext.BaseDirectory);
-    }
 }

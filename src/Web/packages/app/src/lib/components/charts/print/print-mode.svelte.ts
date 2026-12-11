@@ -4,11 +4,10 @@ import { flushSync } from "svelte";
 export const PRINT_LAYOUT_CLASS = "report-print-layout";
 
 /**
- * Whether the page is being printed. Use it where paper needs different markup,
- * not just different CSS: every row instead of a page, a chart sized to fit.
- * It turns on with `printReport()`'s paper-width layout, so charts re-measure
- * before the dialog opens, and with the browser's own Print command.
- * Create it during component init.
+ * Whether the page is being printed. Use it where paper needs different markup, not just different
+ * CSS: every row instead of a page, a chart sized to fit. It turns on with `printReport()`'s
+ * paper-width layout, so charts re-measure before the dialog opens, and with the browser's own
+ * Print command. Create it during component init.
  */
 export class PrintMode {
   active = $state(false);

@@ -157,7 +157,7 @@ public class GrantConsentPostgresTests(GrantConsentPostgresTests.Database databa
         await using var unit = await DbUnitOfWork.OpenForTenantAsync(contexts, seeded.Tenant);
         var members = new TenantMembershipRepository(unit, AccountLinkRoutes.Off);
         var member = (await members.FindMemberAsync(seeded.Tenant, seeded.Subject, CancellationToken.None))!;
-        var revocation = new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())));
+        var revocation = new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions()));
         await unit.CommitAsync(token => MembershipRemoval.StageAsync(
             unit, members, revocation, seeded.Tenant, member, MembershipEndHow.Removed, DateTime.UtcNow, token));
     }
@@ -361,7 +361,7 @@ public class GrantConsentPostgresTests(GrantConsentPostgresTests.Database databa
             new OAuthGrantRepository(editing),
             Mock.Of<IOAuthClientService>(),
             guestSessions,
-            new GrantRevocationService(guestSessions),
+            new GrantRevocationService(guestSessions, new MemoryCache(new MemoryCacheOptions())),
             new GrantConsentService(NullLogger<GrantConsentService>.Instance),
             TimeProvider.System,
             NullLogger<OAuthGrantService>.Instance);

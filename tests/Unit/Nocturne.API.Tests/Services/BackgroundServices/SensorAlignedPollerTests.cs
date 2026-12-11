@@ -96,6 +96,19 @@ public class SensorAlignedPollerTests
     }
 
     [Fact]
+    public async Task ALocalReading_IsTakenAtItsUtcInstant()
+    {
+        var now = DateTime.UtcNow;
+        var reading = now.AddMinutes(-2);
+        var poller = new ExposedPoller<SensorConfig>();
+
+        var next = await poller.AlignAsync(ScopeWith(PublisherReturning(reading.ToLocalTime())), now);
+
+        var onTime = reading + Cadence + SensorSyncAlignment.PublishBuffer;
+        next!.Value.Should().BeOnOrAfter(onTime).And.BeOnOrBefore(onTime + SensorSyncAlignment.JitterFor(Cadence));
+    }
+
+    [Fact]
     public async Task WithNoReadingsStored_TheIntervalStaysInCharge()
     {
         var poller = new ExposedPoller<SensorConfig>();

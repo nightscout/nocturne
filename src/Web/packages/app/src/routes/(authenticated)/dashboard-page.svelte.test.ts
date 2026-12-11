@@ -15,20 +15,12 @@ import { transformChartData } from "@nocturne/charts/core";
 // The dashboard's own sections are stood down to markers, one testid each: what
 // is under test is which of them the page renders, not what any of them shows.
 vi.mock("#lib/components/dashboard/index.js", async () => ({
-  CurrentBGDisplay: (
-    await import("#lib/test-stubs/CurrentBgDisplay.test-stub.svelte")
-  ).default,
-  GlucoseChartCard: (
-    await import("#lib/test-stubs/GlucoseChartCard.test-stub.svelte")
-  ).default,
-  RecentEntriesCard: (
-    await import("#lib/test-stubs/RecentEntriesCard.test-stub.svelte")
-  ).default,
-  RecentTreatmentsCard: (
-    await import("#lib/test-stubs/RecentTreatmentsCard.test-stub.svelte")
-  ).default,
-  WidgetGrid: (await import("#lib/test-stubs/WidgetGrid.test-stub.svelte"))
+  CurrentBGDisplay: (await import("#lib/test-stubs/CurrentBgDisplay.test-stub.svelte")).default,
+  GlucoseChartCard: (await import("#lib/test-stubs/GlucoseChartCard.test-stub.svelte")).default,
+  RecentEntriesCard: (await import("#lib/test-stubs/RecentEntriesCard.test-stub.svelte")).default,
+  RecentTreatmentsCard: (await import("#lib/test-stubs/RecentTreatmentsCard.test-stub.svelte"))
     .default,
+  WidgetGrid: (await import("#lib/test-stubs/WidgetGrid.test-stub.svelte")).default,
 }));
 
 const uiSettings = vi.hoisted(() => ({
@@ -69,10 +61,11 @@ const pageData: HarnessProps["data"] = {
   isAuthenticated: true,
   hasAccount: true,
   isShareHost: false,
+  isWrappedHost: false,
   canViewRealtimeData: false,
   showBackupSignInPrompt: false,
-    showRecoveryEmailPrompt: false,
-    recoveryEmailHasAddress: false,
+  showRecoveryEmailPrompt: false,
+  recoveryEmailHasAddress: false,
   tenantTargets: [],
   isDemo: false,
   isGuestSession: false,
@@ -200,9 +193,7 @@ describe("dashboard page", () => {
       withRealtimeStore: true,
     });
 
-    await expect
-      .element(glucoseChart())
-      .toHaveAttribute("data-defer-drawing", "true");
+    await expect.element(glucoseChart()).toHaveAttribute("data-defer-drawing", "true");
   });
 
   it("draws the chart's plot once the current reading has landed, ahead of the rest of the starting data", async () => {
@@ -212,33 +203,25 @@ describe("dashboard page", () => {
       currentReadingLoaded: true,
     });
 
-    await expect
-      .element(glucoseChart())
-      .toHaveAttribute("data-defer-drawing", "false");
+    await expect.element(glucoseChart()).toHaveAttribute("data-defer-drawing", "false");
   });
 
   it("draws the chart's plot straight away for a viewer without realtime data", async () => {
     renderDashboard(features(), { withRealtimeStore: true });
 
-    await expect
-      .element(glucoseChart())
-      .toHaveAttribute("data-defer-drawing", "false");
+    await expect.element(glucoseChart()).toHaveAttribute("data-defer-drawing", "false");
   });
 
   it("shows predictions on the chart by default", async () => {
     renderDashboard(features());
 
-    await expect
-      .element(glucoseChart())
-      .toHaveAttribute("data-show-predictions", "true");
+    await expect.element(glucoseChart()).toHaveAttribute("data-show-predictions", "true");
   });
 
   it("hides predictions on the chart when the algorithm settings turn them off", async () => {
     uiSettings.predictionEnabled = false;
     renderDashboard(features());
 
-    await expect
-      .element(glucoseChart())
-      .toHaveAttribute("data-show-predictions", "false");
+    await expect.element(glucoseChart()).toHaveAttribute("data-show-predictions", "false");
   });
 });

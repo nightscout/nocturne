@@ -43,6 +43,27 @@ public class UploaderSnapshotMapperTests
 
     [Fact]
     [Trait("Category", "Unit")]
+    public void ANewEntity_AssumesAnUploaderBlock() =>
+        new UploaderSnapshotEntity().HasUploaderBlock.Should().BeTrue();
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public void HasUploaderBlock_RoundTripsThroughTheEntity()
+    {
+        var model = new UploaderSnapshot { Timestamp = DateTime.UtcNow, HasUploaderBlock = false };
+
+        var entity = UploaderSnapshotMapper.ToEntity(model);
+        var back = UploaderSnapshotMapper.ToDomainModel(entity);
+        var target = new UploaderSnapshotEntity();
+        UploaderSnapshotMapper.UpdateEntity(target, new UploaderSnapshot { Timestamp = DateTime.UtcNow, HasUploaderBlock = false });
+
+        entity.HasUploaderBlock.Should().BeFalse();
+        back.HasUploaderBlock.Should().BeFalse();
+        target.HasUploaderBlock.Should().BeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
     public void ToEntity_EmptyGuid_GeneratesNewId()
     {
         var model = new UploaderSnapshot { Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(1700000000000).UtcDateTime };

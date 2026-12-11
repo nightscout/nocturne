@@ -1,7 +1,7 @@
 namespace Nocturne.API.Services.Identity;
 
 /// <summary>
-/// Whether first-run setup has produced a usable account somewhere on the instance.
+/// Whether first-run setup has produced an account somewhere on the instance.
 /// </summary>
 /// <remarks>
 /// The instance-wide counterpart to <see cref="Middleware.TenantSetupMiddleware"/>'s per-tenant
@@ -15,7 +15,10 @@ public interface IInstanceSetupState
     /// linked OIDC identity).
     /// </summary>
     /// <param name="ct">The cancellation token.</param>
-    /// <returns><see langword="true"/> once an account exists that someone can sign in with.</returns>
+    /// <returns>
+    /// <see langword="true"/> once an account has been set up, whether or not its provider still
+    /// signs it in (<see cref="Nocturne.Core.Contracts.Auth.ISubjectRepository.TenantHasCredentialedMemberAsync"/>).
+    /// </returns>
     Task<bool> IsSetupCompleteAsync(CancellationToken ct = default);
 
     /// <summary>

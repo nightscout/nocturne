@@ -12,6 +12,16 @@ export const BasalDeliveryOrigin = {
 } as const;
 export type BasalDeliveryOrigin = (typeof BasalDeliveryOrigin)[keyof typeof BasalDeliveryOrigin];
 
+export const MissingTherapySetting = {
+	InsulinActionTime: 'insulin_action_time',
+	CarbRatio: 'carb_ratio',
+	AbsorptionRate: 'absorption_rate',
+	Sensitivity: 'sensitivity',
+	BasalSchedule: 'basal_schedule',
+	Targets: 'targets',
+} as const;
+export type MissingTherapySetting = (typeof MissingTherapySetting)[keyof typeof MissingTherapySetting];
+
 export const BolusType2 = {
 	Bolus: 'Bolus',
 	MealBolus: 'MealBolus',

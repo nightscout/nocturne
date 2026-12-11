@@ -932,6 +932,54 @@ fn a_lower_bound_reservoir_decides_against_the_widened_limit() {
     );
 }
 
+/// An upper-bound reading decides against the widened limit: `<` is true once the bound is
+/// below the limit, else unknown; `>` is false once the bound is at or below it.
+#[test]
+fn an_upper_bound_reservoir_decides_against_the_widened_limit() {
+    let r = rule(
+        "reservoir",
+        json!({ "operator": "<", "value": 20, "clear_margin": 5 }),
+    );
+    let reservoir = |units: &str| SensorContext {
+        reservoir_units: Some(d(units)),
+        reservoir_is_upper_bound: true,
+        ..Default::default()
+    };
+    assert_eq!(
+        step(&r, &reservoir("19"), base(), &mut EngineState::new()).root,
+        Truth::True
+    );
+    assert_eq!(
+        step(&r, &reservoir("22"), base(), &mut EngineState::new()).root,
+        Truth::Unknown
+    );
+    assert_eq!(
+        step(&r, &reservoir("22"), base(), &mut open()).root,
+        Truth::True
+    );
+    assert_eq!(
+        step(&r, &reservoir("25"), base(), &mut open()).root,
+        Truth::Unknown
+    );
+
+    let gt = rule(
+        "reservoir",
+        json!({ "operator": ">", "value": 50, "clear_margin": 10 }),
+    );
+    assert_eq!(
+        step(&gt, &reservoir("50"), base(), &mut EngineState::new()).root,
+        Truth::False
+    );
+    assert_eq!(
+        step(&gt, &reservoir("41"), base(), &mut open()).root,
+        Truth::Unknown
+    );
+    assert_eq!(
+        step(&gt, &reservoir("40"), base(), &mut open()).root,
+        Truth::False
+    );
+}
+
 // ---------------------------------------------------------------------------
 // Auto-resolve, next change
 // ---------------------------------------------------------------------------
@@ -1313,6 +1361,8 @@ struct Facts {
     trend: i64,
     reservoir: i64,
     reservoir_lower_bound: bool,
+    reservoir_upper_bound: bool,
+    reservoir_floor: Option<i64>,
 }
 
 impl Facts {
@@ -1322,6 +1372,8 @@ impl Facts {
             trend_rate: Some(Decimal::from(self.trend)),
             reservoir_units: Some(Decimal::from(self.reservoir)),
             reservoir_is_lower_bound: self.reservoir_lower_bound,
+            reservoir_is_upper_bound: self.reservoir_upper_bound,
+            reservoir_floor: self.reservoir_floor.map(Decimal::from),
             ..glucose(&self.glucose.to_string(), base())
         }
     }
@@ -1415,13 +1467,18 @@ impl Tree {
             Tree::Reservoir { op, value, margin } => {
                 let limit = toward_true(op, *value, *margin);
                 let b = f.reservoir;
-                if !f.reservoir_lower_bound {
+                let allowed: Vec<bool> = if f.reservoir_lower_bound {
+                    (b..=b + 200).map(|x| compare(op, x, limit)).collect()
+                } else if f.reservoir_upper_bound {
+                    (f.reservoir_floor.unwrap_or(0)..=b)
+                        .map(|x| compare(op, x, limit))
+                        .collect()
+                } else {
                     return Some(compare(op, b, limit));
-                }
-                let from_b_up: Vec<bool> = (b..=b + 200).map(|x| compare(op, x, limit)).collect();
-                if from_b_up.iter().all(|&t| t) {
+                };
+                if allowed.iter().all(|&t| t) {
                     Some(true)
-                } else if from_b_up.iter().all(|&t| !t) {
+                } else if allowed.iter().all(|&t| !t) {
                     Some(false)
                 } else {
                     None
@@ -1500,7 +1557,7 @@ fn tree() -> impl Strategy<Value = Tree> {
         (60..=80i64, 0..=10i64).prop_map(|(value, margin)| Tree::Below { value, margin }),
         (60..=80i64, 0..=10i64).prop_map(|(value, margin)| Tree::Above { value, margin }),
         (op(), 0..=4i64, 0..=3i64).prop_map(|(op, value, margin)| Tree::Iob { op, value, margin }),
-        (op(), 10..=30i64, 0..=5i64).prop_map(|(op, value, margin)| Tree::Reservoir {
+        (op(), -3..=30i64, 0..=5i64).prop_map(|(op, value, margin)| Tree::Reservoir {
             op,
             value,
             margin
@@ -1520,15 +1577,23 @@ fn tree() -> impl Strategy<Value = Tree> {
 }
 
 fn facts() -> impl Strategy<Value = Facts> {
-    (50..=95i64, -2..=8i64, -6..=6i64, 0..=40i64, any::<bool>()).prop_map(
-        |(glucose, iob, trend, reservoir, reservoir_lower_bound)| Facts {
+    (
+        50..=95i64,
+        -2..=8i64,
+        -6..=6i64,
+        0..=40i64,
+        0..3u8,
+        proptest::option::of(0..=40i64),
+    )
+        .prop_map(|(glucose, iob, trend, reservoir, bound, floor)| Facts {
             glucose,
             iob,
             trend,
             reservoir,
-            reservoir_lower_bound,
-        },
-    )
+            reservoir_lower_bound: bound == 1,
+            reservoir_upper_bound: bound == 2,
+            reservoir_floor: floor.map(|f| f.min(reservoir)),
+        })
 }
 
 fn tree_rule(t: &Tree) -> Rule {

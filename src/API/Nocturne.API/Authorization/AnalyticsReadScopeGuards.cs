@@ -2,6 +2,7 @@ using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Services.Glucose;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Analytics;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.LoopAnalysis;
 using Nocturne.Core.Models.Widget;
@@ -60,8 +61,10 @@ internal static class ChartDataReadScopeGuard
         {
             // Thresholds are the band edges of the glucose series, so they leave with it.
             data.GlucoseData = [];
+            data.InvalidGlucoseData = [];
             data.Thresholds = new ChartThresholdsDto();
             data.BgCheckMarkers = [];
+            data.DataExclusionSpans = [];
         }
 
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.TreatmentsRead))
@@ -69,6 +72,7 @@ internal static class ChartDataReadScopeGuard
             data.IobSeries = [];
             data.CobSeries = [];
             data.NoInsulinActionTime = false;
+            data.CobMissingSettings = null;
             data.BasalSeries = [];
             data.BolusMarkers = [];
             data.CarbMarkers = [];
@@ -140,6 +144,7 @@ internal static class RetrospectiveReadScopeGuard
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.TreatmentsRead))
         {
             data.NoInsulinActionTime = false;
+            data.CobMissingSettings = null;
             data.Iob = null;
             data.Cob = null;
             data.Basal = null;
@@ -200,16 +205,17 @@ internal static class PredictionReadScopeGuard
     {
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.GlucoseRead))
         {
-            data.CurrentBg = 0;
-            data.Delta = 0;
-            data.EventualBg = 0;
+            data.CurrentBg = null;
+            data.Delta = null;
+            data.EventualBg = null;
             data.Predictions = new PredictionCurves();
         }
 
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.TreatmentsRead))
         {
-            data.Iob = 0;
-            data.Cob = 0;
+            data.Iob = null;
+            data.Cob = null;
+            data.CarbsNotCounted = false;
             data.SensitivityRatio = null;
         }
 
@@ -266,6 +272,7 @@ internal static class WidgetSummaryReadScopeGuard
             data.Current = null;
             data.History = [];
             data.Predictions = null;
+            data.Thresholds = null;
         }
 
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.TreatmentsRead))
@@ -275,6 +282,7 @@ internal static class WidgetSummaryReadScopeGuard
             data.NoInsulinActionTime = false;
             data.Cob = 0;
             data.CobKnown = false;
+            data.CobMissingSettings = null;
             data.BasalInjection = null;
         }
 
@@ -283,6 +291,27 @@ internal static class WidgetSummaryReadScopeGuard
 
         return data;
     }
+}
+
+/// <summary>
+/// Per-category read scopes for the Erroneous readings report: the readings, their values, the
+/// sensor-error spans (a <c>DataExclusion</c> span marks glucose readings) and the finger sticks are
+/// the glucose category, and Trio's sensor-state notes are treatments, the scope the notes endpoint
+/// requires. The report is built only from what the caller may read, so its summary counts nothing
+/// the caller could not see.
+/// </summary>
+/// <seealso cref="AnalyticsReadScopes"/>
+internal static class ErroneousReadingsReadScopeGuard
+{
+    public static readonly IReadOnlyList<string> AdmissionScopes =
+    [
+        Scope.GlucoseRead,
+        Scope.TreatmentsRead,
+    ];
+
+    public static ErroneousReadingsCategories Categories(IReadOnlySet<string> grantedScopes) => new(
+        Glucose: AnalyticsReadScopes.Allows(grantedScopes, Scope.GlucoseRead),
+        Notes: AnalyticsReadScopes.Allows(grantedScopes, Scope.TreatmentsRead));
 }
 
 /// <summary>
@@ -392,7 +421,7 @@ internal static class StatisticsReadScopeGuard
         Gmi = period.Gmi,
         Reliability = period.Reliability,
         EntryCount = period.EntryCount,
-        TreatmentCount = treatments ? period.TreatmentCount : 0,
+        TreatmentCount = treatments ? period.TreatmentCount : null,
     };
 
     private static GlucoseAnalytics? WithoutSensorWarmups(GlucoseAnalytics? analytics) =>
@@ -412,13 +441,33 @@ internal static class StatisticsReadScopeGuard
                     GapAnalysis = analytics.DataQuality.GapAnalysis,
                     NoiseLevel = analytics.DataQuality.NoiseLevel,
                     CalibrationEvents = analytics.DataQuality.CalibrationEvents,
-                    SensorWarmups = 0,
+                    SensorWarmups = null,
                 },
                 Reliability = analytics.Reliability,
                 Time = analytics.Time,
                 ClinicalAssessment = analytics.ClinicalAssessment,
                 TimeZoneUnavailableReason = analytics.TimeZoneUnavailableReason,
             };
+}
+
+/// <summary>
+/// Per-category read scopes for <c>GET /api/v4/statistics/range-analytics</c>, admitted on
+/// <c>reports.read</c>. The target range schedule, in <see cref="ReportAnalysisResult.PersonalRange"/>
+/// and <see cref="ReportAnalysisResult.PersonalTargetSteps"/>, is a therapy setting.
+/// </summary>
+/// <remarks>The response is built per request and never cached server-side, so it is narrowed in place.</remarks>
+/// <seealso cref="AnalyticsReadScopes"/>
+internal static class RangeAnalyticsReadScopeGuard
+{
+    public static ReportAnalysisResult Redact(ReportAnalysisResult data, IReadOnlySet<string> grantedScopes)
+    {
+        if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.TherapyRead))
+        {
+            data.PersonalRange = null;
+            data.PersonalTargetSteps = [];
+        }
+        return data;
+    }
 }
 
 /// <summary>
@@ -594,6 +643,7 @@ internal static partial class LoopAnalysisReadScopeGuard
         [typeof(EventResponseReport)] = PageOf<EventResponseReport, EventResponseRange>(
             WithheldEvents, r => [r.Primary, r.Comparison], Narrow),
         [typeof(SettingsEvidenceReport)] = new(WithheldSettingsEvidence, NarrowSettingsEvidence),
+        [typeof(RecurringEventsReport)] = new(WithheldRecurringEvents, NarrowRecurringEvents),
     };
 
     private static Page PageOf<TResponse, TRange>(
@@ -676,7 +726,7 @@ internal static partial class LoopAnalysisReadScopeGuard
     {
         if (withheld.Contains(LoopAnalysisSeries.PredictionCount))
         {
-            range.Predictions = 0;
+            range.Predictions = null;
             range.Algorithms = [];
         }
 
@@ -860,7 +910,7 @@ internal static partial class LoopAnalysisReadScopeGuard
         {
             range.Summary.NetLoopCorrectionPerDay = null;
             range.Summary.NetLoopCorrectionTddPercent = null;
-            range.Summary.NetLoopCorrectionDays = 0;
+            range.Summary.NetLoopCorrectionDays = null;
         }
         if (Hidden(LoopAnalysisSeries.InsulinSummary)) range.Summary.Insulin = null;
         if (Hidden(LoopAnalysisSeries.DeliveredToScheduledRatio)) range.Summary.DeliveredToScheduledRatio = null;

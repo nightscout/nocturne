@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
@@ -10,8 +11,9 @@ namespace Nocturne.Infrastructure.Data.Repositories.Health;
 public sealed class HeartRateRepository
     : ObservedHealthSeriesRepository<HeartRate, HeartRateEntity>, IHeartRateRepository
 {
-    public HeartRateRepository(INocturneDbContextFactory contexts, TimeProvider time)
-        : base(contexts, time)
+    public HeartRateRepository(
+        INocturneDbContextFactory contexts, TimeProvider time, IRecordChangePublisher? changes = null)
+        : base(contexts, time, changes)
     {
     }
 
@@ -27,6 +29,12 @@ public sealed class HeartRateRepository
     protected override HeartRateEntity ToEntity(HeartRate model) => HeartRateMapper.ToEntity(model);
 
     protected override void Apply(HeartRateEntity entity, HeartRate model) => HeartRateMapper.UpdateEntity(entity, model);
+
+    protected override HeartRate ForUpdate(HeartRateEntity stored, HeartRate record)
+    {
+        record.Type ??= stored.Type;
+        return record;
+    }
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<HeartRate>> GetMinuteAveragesAsync(

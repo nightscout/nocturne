@@ -8,13 +8,16 @@
   import {
     InAppNotificationType,
     type InAppNotificationDto,
+    NotificationActionId,
     NotificationUrgency,
+    OAuthScope,
   } from "@nocturne/api-client";
   import { resolveNotificationIcon } from "#lib/utils/notification-icons.js";
   import { resolveNotificationLabel } from "#lib/utils/notification-labels.js";
   import { channelNoticeSubtitle } from "#lib/components/alerts/channelState.svelte.js";
   import InstallTiming from "#lib/components/notifications/InstallTiming.svelte";
   import InstanceKeyChanged from "#lib/components/notifications/InstanceKeyChanged.svelte";
+  import { plural } from "#lib/utils/plural.js";
 
   interface Props {
     notification: InAppNotificationDto;
@@ -27,7 +30,7 @@
   // alerts.readwrite, so it is labelled for what the server will do.
   const mutesOnly = $derived(
     notification.type === InAppNotificationType.AlertFiring &&
-      !satisfiesScope(page.data.effectivePermissions ?? [], "alerts.readwrite")
+      !satisfiesScope(page.data.effectivePermissions ?? [], OAuthScope.AlertsReadWrite)
   );
 
   // Get color classes based on urgency
@@ -66,7 +69,9 @@
   const Icon = $derived(resolveNotificationIcon(notification.icon, notification.category));
   const urgencyClasses = $derived(getUrgencyClasses(notification.urgency));
   const isRead = $derived(notification.readAt != null);
-  const channelNotice = $derived(notification.type === InAppNotificationType.AlertChannelNotSending);
+  const channelNotice = $derived(
+    notification.type === InAppNotificationType.AlertChannelNotSending
+  );
   const noticeRuleId = $derived(notification.metadata?.["alertRuleId"]?.toString());
   const subtitle = $derived(
     (channelNotice ? channelNoticeSubtitle(notification.metadata) : null) ??
@@ -83,7 +88,8 @@
   // A notice from outside Nocturne: its title and body are the sender's own plain text, shown
   // as written, under the sender's name.
   const external = $derived(
-    notification.type === InAppNotificationType.ExternalOperator || notification.type === InAppNotificationType.ExternalApp
+    notification.type === InAppNotificationType.ExternalOperator ||
+      notification.type === InAppNotificationType.ExternalApp
   );
   const senderName = $derived(notification.metadata?.["senderName"]?.toString());
   const linkUrl = $derived.by(() => {
@@ -93,19 +99,11 @@
   const linkLabel = $derived(notification.metadata?.["linkLabel"]?.toString());
 </script>
 
-<div
-  class={cn(
-    "flex items-start gap-3 border-b p-3",
-    urgencyClasses,
-    isRead && "opacity-60"
-  )}
->
+<div class={cn("flex items-start gap-3 border-b p-3", urgencyClasses, isRead && "opacity-60")}>
   <div class="shrink-0 mt-0.5 relative">
     <Icon class="h-4 w-4" />
     {#if !isRead}
-      <span
-        class="absolute -left-1.5 top-0.5 h-2 w-2 rounded-full bg-primary"
-        aria-label="Unread"
+      <span class="absolute -left-1.5 top-0.5 h-2 w-2 rounded-full bg-primary" aria-label="Unread"
       ></span>
     {/if}
   </div>
@@ -158,13 +156,14 @@
           platform={notification.type === InAppNotificationType.SystemInstanceKeyChangedPlatform}
         />
       </div>
-    {:else if staffWaiting && staffTeam && staffCount === 1}
+    {:else if staffWaiting && staffTeam && staffCount > 0}
       <p class="text-xs mt-0.5 opacity-75">
-        1 staff member of the team {staffTeam} is waiting for your approval. They cannot see this site's data until an owner approves them.
-      </p>
-    {:else if staffWaiting && staffTeam && staffCount > 1}
-      <p class="text-xs mt-0.5 opacity-75">
-        {staffCount} staff members of the team {staffTeam} are waiting for your approval. They cannot see this site's data until an owner approves them.
+        Team {staffTeam}:
+        {plural(staffCount, [
+          "# staff member is waiting for your approval.",
+          "# staff members are waiting for your approval.",
+        ])}
+        They cannot see this site's data until an owner approves them.
       </p>
     {:else if staffJoined && staffTeam}
       <p class="text-xs mt-0.5 opacity-75">
@@ -181,7 +180,7 @@
         size="sm"
         class="mt-2"
         href={resolve(`settings/members?team=${staffTeamId}`)}
-        onclick={() => onAction?.("open_team")}
+        onclick={() => onAction?.(NotificationActionId.OpenTeam)}
       >
         Open the team
       </Button>
@@ -192,7 +191,7 @@
         size="sm"
         class="mt-2"
         href={resolve(`alerts/${noticeRuleId}`)}
-        onclick={() => onAction?.("open_rule")}
+        onclick={() => onAction?.(NotificationActionId.OpenRule)}
       >
         Edit this alert
       </Button>
@@ -206,12 +205,16 @@
             href={linkUrl}
             target="_blank"
             rel="noopener noreferrer"
-            onclick={() => onAction?.("navigate")}
+            onclick={() => onAction?.(NotificationActionId.Navigate)}
           >
             {linkLabel}
           </Button>
         {/if}
-        <Button variant="outline" size="sm" onclick={() => onAction?.("dismiss")}>
+        <Button
+          variant="outline"
+          size="sm"
+          onclick={() => onAction?.(NotificationActionId.Dismiss)}
+        >
           Dismiss
         </Button>
       </div>
@@ -223,7 +226,7 @@
             size="sm"
             onclick={() => onAction?.(action.actionId!)}
           >
-            {#if mutesOnly && action.actionId === "ack"}
+            {#if mutesOnly && action.actionId === NotificationActionId.Ack}
               Mute for me
             {:else}
               {resolveNotificationLabel(action.label)}

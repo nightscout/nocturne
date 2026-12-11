@@ -34,6 +34,15 @@ public record MatchCriteria
     public string? EventType { get; init; }
 
     /// <summary>
+    /// Whether a device event was inferred (<see cref="V4.DeviceEvent.IsInferred"/>), which lets it match
+    /// a recorded event of the same change further away (<see cref="V4.InferredDeviceChanges"/>).
+    /// </summary>
+    public bool Inferred { get; init; }
+
+    /// <summary>An inferred device event's <see cref="V4.DeviceEvent.LatestPossibleMills"/>.</summary>
+    public long? LatestPossibleMills { get; init; }
+
+    /// <summary>
     /// Insulin amount for bolus matching
     /// </summary>
     public double? Insulin { get; init; }

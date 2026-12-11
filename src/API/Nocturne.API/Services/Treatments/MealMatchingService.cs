@@ -1,14 +1,15 @@
 using System.Globalization;
 using Nocturne.API.Services.Analytics;
+using Nocturne.API.Services.Profiles;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Connectors;
-using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.Treatments;
 
@@ -55,11 +56,17 @@ public class MealMatchingService : IMealMatchingService
     public async Task ProcessNewFoodEntriesAsync(string userId, IEnumerable<Guid> foodEntryIds, CancellationToken ct = default)
     {
         // The defaults have notifications on and a 30-minute window, neither of which is this
-        // tenant's answer when the read failed. <see cref="SettingsUnavailableException"/>.
-        var settings = await GetSettingsAsync(ct);
-        if (settings == null)
+        // tenant's answer when the read failed, so the batch raises no notifications; its entries
+        // stay pending and still appear in suggestions. <see cref="SettingsReadFailure"/>.
+        MyFitnessPalMatchingSettings settings;
+        try
+        {
+            settings = await _settingsService.GetSettingsAsync(ct);
+        }
+        catch (Exception ex) when (SettingsReadFailure.Is(ex))
         {
             _logger.LogWarning(
+                ex,
                 "Could not read MyFitnessPal matching settings; leaving this batch of food entries unprocessed");
             return;
         }
@@ -85,8 +92,7 @@ public class MealMatchingService : IMealMatchingService
             {
                 await ProcessFoodEntryAsync(userId, entry, settings, ct);
             }
-            catch (OperationCanceledException) { throw; }
-            catch (Exception ex)
+            catch (Exception ex) when (StoreFailure.Is(ex))
             {
                 _logger.LogError(ex, "Failed to process food entry {FoodEntryId} for matching", entry.Id);
             }
@@ -115,6 +121,7 @@ public class MealMatchingService : IMealMatchingService
     }
 
     public async Task<IReadOnlyList<SuggestedMealMatchResult>> GetSuggestionsAsync(
+        MyFitnessPalMatchingSettings settings,
         DateTimeOffset from,
         DateTimeOffset to,
         CancellationToken ct = default)
@@ -128,9 +135,6 @@ public class MealMatchingService : IMealMatchingService
 
         // Which entries pair at all is decided by the tenant's own window and tolerances, and
         // every suggestion returned is one the reader can accept into a carb breakdown.
-        // <see cref="SettingsUnavailableException"/>.
-        var settings = await GetSettingsAsync(ct)
-            ?? throw new SettingsUnavailableException("MyFitnessPal matching settings");
         var timeWindow = TimeSpan.FromMinutes(settings.MatchTimeWindowMinutes);
 
         // Get pending food entries in the date range
@@ -242,20 +246,25 @@ public class MealMatchingService : IMealMatchingService
         return bestMatch;
     }
 
+    private readonly record struct MatchDifferences(double Minutes, double CarbGrams)
+    {
+        public static MatchDifferences Between(ConnectorFoodEntry entry, CarbIntake carbIntake) => new(
+            Math.Abs((entry.ConsumedAt - CarbIntakeTime(carbIntake)).TotalMinutes),
+            Math.Abs((double)entry.Carbs - carbIntake.Carbs));
+    }
+
     private static bool IsMatch(ConnectorFoodEntry entry, CarbIntake carbIntake, MyFitnessPalMatchingSettings settings)
     {
-        var timeDiff = Math.Abs((entry.ConsumedAt - CarbIntakeTime(carbIntake)).TotalMinutes);
+        var (minutes, carbGrams) = MatchDifferences.Between(entry, carbIntake);
 
-        if (timeDiff > settings.MatchTimeWindowMinutes)
+        if (minutes > settings.MatchTimeWindowMinutes)
         {
             return false;
         }
 
-        var carbDiff = Math.Abs((double)entry.Carbs - carbIntake.Carbs);
-        var carbPercent = carbIntake.Carbs > 0 ? (carbDiff / carbIntake.Carbs) * 100 : 100;
-
-        return carbDiff <= settings.MatchCarbToleranceGrams ||
-               carbPercent <= settings.MatchCarbTolerancePercent;
+        // A percentage of zero grams is undefined, so a 0 g treatment can match on grams alone.
+        return carbGrams <= settings.MatchCarbToleranceGrams ||
+               (carbIntake.Carbs > 0 && carbGrams / carbIntake.Carbs * 100 <= settings.MatchCarbTolerancePercent);
     }
 
     private static double CalculateMatchScore(
@@ -263,12 +272,12 @@ public class MealMatchingService : IMealMatchingService
         CarbIntake carbIntake,
         MyFitnessPalMatchingSettings settings)
     {
-        var timeDiff = Math.Abs((entry.ConsumedAt - CarbIntakeTime(carbIntake)).TotalMinutes);
-        var timeScore = 1 - (timeDiff / settings.MatchTimeWindowMinutes);
+        var (minutes, carbGrams) = MatchDifferences.Between(entry, carbIntake);
 
-        var carbDiff = Math.Abs((double)entry.Carbs - carbIntake.Carbs);
-        var carbRatio = carbIntake.Carbs > 0 ? carbDiff / carbIntake.Carbs : 1;
-        var carbScore = 1 - Math.Min(carbRatio, 1);
+        var timeScore = 1 - (minutes / settings.MatchTimeWindowMinutes);
+        var carbScore = carbGrams == 0 ? 1
+            : carbIntake.Carbs > 0 ? 1 - Math.Min(carbGrams / carbIntake.Carbs, 1)
+            : 0;
 
         return (timeScore * 0.6) + (carbScore * 0.4);
     }
@@ -309,9 +318,9 @@ public class MealMatchingService : IMealMatchingService
 
         var actions = new List<NotificationActionDto>
         {
-            new() { ActionId = "accept", Label = "Accept", Variant = "default" },
-            new() { ActionId = "review", Label = "Review", Variant = "outline" },
-            new() { ActionId = "dismiss", Label = "Dismiss", Variant = "outline" },
+            new() { ActionId = NotificationActionId.Accept.ToWireString(), Label = "Accept", Variant = "default" },
+            new() { ActionId = NotificationActionId.Review.ToWireString(), Label = "Review", Variant = "outline" },
+            new() { ActionId = NotificationActionId.Dismiss.ToWireString(), Label = "Dismiss", Variant = "outline" },
         };
 
         var metadata = new Dictionary<string, object>
@@ -356,10 +365,5 @@ public class MealMatchingService : IMealMatchingService
         {
             return string.Create(CultureInfo.InvariantCulture, $"on {localTime:MMM d} at {localTime:h:mmtt}").ToLowerInvariant();
         }
-    }
-
-    private async Task<MyFitnessPalMatchingSettings?> GetSettingsAsync(CancellationToken ct)
-    {
-        return await _settingsService.GetSettingsAsync(ct);
     }
 }

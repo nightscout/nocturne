@@ -10,8 +10,32 @@ import {
 import { makeReview, makeReviewEntry, makeStatistics, minutesAgo } from "./people-fixtures.js";
 import { makeRuleReason, ruleAttention } from "./flag-rule-fixtures.js";
 
-const GIVEN = ["Ava", "Ben", "Chloe", "Dev", "Ella", "Finn", "Grace", "Hugo", "Isla", "Jack", "Kira", "Liam"];
-const FAMILY = ["Adams", "Brown", "Chen", "Davis", "Evans", "Garcia", "Ito", "Khan", "Lopez", "Nguyen"];
+const GIVEN = [
+  "Ava",
+  "Ben",
+  "Chloe",
+  "Dev",
+  "Ella",
+  "Finn",
+  "Grace",
+  "Hugo",
+  "Isla",
+  "Jack",
+  "Kira",
+  "Liam",
+];
+const FAMILY = [
+  "Adams",
+  "Brown",
+  "Chen",
+  "Davis",
+  "Evans",
+  "Garcia",
+  "Ito",
+  "Khan",
+  "Lopez",
+  "Nguyen",
+];
 const DIRECTIONS = [
   GlucoseDirection.Flat,
   GlucoseDirection.FortyFiveUp,
@@ -56,7 +80,10 @@ function crowdPerson(index: number): TenantOverviewItem {
     },
     attention: flagged
       ? [
-          { kind: TenantOverviewAttentionKind.GlucoseOutOfRange, level: NotificationUrgency.Hazard },
+          {
+            kind: TenantOverviewAttentionKind.GlucoseOutOfRange,
+            level: NotificationUrgency.Hazard,
+          },
           { kind: TenantOverviewAttentionKind.ActiveAlert, level: NotificationUrgency.Warn },
           ruleAttention(makeRuleReason({ value: 4 + (index % 7) })),
         ]
@@ -73,7 +100,10 @@ export function inApiOrder(people: TenantOverviewItem[]): TenantOverviewItem[] {
   return [...flagged, ...others];
 }
 
-/** A clinic's roster: `count` people with a reading, a trace, pump figures, and a third of them flagged. */
+/**
+ * A clinic's roster: `count` people with a reading, a trace, pump figures, and a third of them
+ * flagged.
+ */
 export function crowd(count: number): TenantOverviewItem[] {
   return inApiOrder(Array.from({ length: count }, (_, index) => crowdPerson(index)));
 }
@@ -84,8 +114,8 @@ export function answerOf(people: TenantOverviewItem[]): TenantOverviewResponse {
 }
 
 /**
- * The next poll's people: new readings for the `changed`, and `flagged` newly given a reason, in the API's order.
- * Everyone else holds the same values as before.
+ * The next poll's people: new readings for the `changed`, and `flagged` newly given a reason, in
+ * the API's order. Everyone else holds the same values as before.
  */
 export function nextPoll(
   people: TenantOverviewItem[],
@@ -106,7 +136,10 @@ export function nextPoll(
         ...person,
         latest: { ...person.latest, mgdl, delta: 7, timestamp: minutesAgo(0) },
         lastReadingAt: minutesAgo(0),
-        recentReadings: [...(person.recentReadings ?? []).slice(1), { timestamp: minutesAgo(0), mgdl }],
+        recentReadings: [
+          ...(person.recentReadings ?? []).slice(1),
+          { timestamp: minutesAgo(0), mgdl },
+        ],
       };
     })
   );

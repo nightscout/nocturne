@@ -10,14 +10,27 @@
   import TrendingUp from "@lucide/svelte/icons/trending-up";
   import TrendingDown from "@lucide/svelte/icons/trending-down";
   import Minus from "@lucide/svelte/icons/minus";
+  import { plural } from "#lib/utils/plural.js";
 
   const units = $derived(glucoseUnits.current);
   const unitLabel = $derived(getUnitLabel(units));
 
   const variability = {
-    [GlycemicVariabilityStatus.Stable]: { icon: TrendingDown, color: "text-success", label: "Stable" },
-    [GlycemicVariabilityStatus.Moderate]: { icon: Minus, color: "text-muted-foreground", label: "Moderate" },
-    [GlycemicVariabilityStatus.Variable]: { icon: TrendingUp, color: "text-warning", label: "Variable" },
+    [GlycemicVariabilityStatus.Stable]: {
+      icon: TrendingDown,
+      color: "text-success",
+      label: "Stable",
+    },
+    [GlycemicVariabilityStatus.Moderate]: {
+      icon: Minus,
+      color: "text-muted-foreground",
+      label: "Moderate",
+    },
+    [GlycemicVariabilityStatus.Variable]: {
+      icon: TrendingUp,
+      color: "text-warning",
+      label: "Variable",
+    },
   };
 
   // Fetched after hydration, as the other statistics widgets do, so a slow query cannot block SSR.
@@ -38,7 +51,9 @@
       {@const basic = day?.analytics?.basicStats}
       {#if basic && (basic.count ?? 0) > 0}
         {@const gv = day?.analytics?.glycemicVariability}
-        {@const status = gv?.coefficientOfVariationStatus ? variability[gv.coefficientOfVariationStatus] : undefined}
+        {@const status = gv?.coefficientOfVariationStatus
+          ? variability[gv.coefficientOfVariationStatus]
+          : undefined}
         <div class="space-y-2">
           <div class="flex items-baseline justify-between">
             <div>
@@ -75,7 +90,7 @@
           {/if}
 
           <div class="text-xs text-muted-foreground text-right">
-            {basic.count} readings
+            {plural(basic.count ?? 0, ["# reading", "# readings"])}
           </div>
         </div>
       {:else}

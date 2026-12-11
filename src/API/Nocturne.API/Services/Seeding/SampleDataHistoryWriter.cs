@@ -2,6 +2,7 @@ using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Extensions;
 
@@ -105,8 +106,8 @@ internal sealed class SampleDataHistoryWriter(
     {
         using var arrays = ArrayInsertScope.Open();
         foreach (var batch in heartRates.Chunk(ActivityChunkSize))
-            await heartRateService.CreateHeartRatesAsync(batch, ct);
+            await heartRateService.CreateHeartRatesAsync(batch, WriteOrigin.Backfill, ct);
         foreach (var batch in steps.Chunk(ActivityChunkSize))
-            await stepCounts.CreateStepCountsAsync(batch, ct);
+            await stepCounts.CreateStepCountsAsync(batch, WriteOrigin.Backfill, ct);
     }
 }

@@ -8,7 +8,19 @@
 <script lang="ts">
   import type { TenantReviewHourlyProfile, TenantReviewThresholds } from "@nocturne/api-client";
   import { curveMonotoneX } from "d3-shape";
-  import { Area, Axis, Chart, Highlight, Points, RectClipPath, Rule, Spline, Svg, Text, Tooltip } from "layerchart";
+  import {
+    Area,
+    Axis,
+    Chart,
+    Highlight,
+    Points,
+    RectClipPath,
+    Rule,
+    Spline,
+    Svg,
+    Text,
+    Tooltip,
+  } from "layerchart";
   import { textureBackground } from "@nocturne/charts/core";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { bgLabel, bgText, bgValue, formatLocale } from "#lib/utils/formatting.js";
@@ -49,19 +61,31 @@
       inner: "fill-glucose-very-low/55 dark:fill-glucose-very-low/60",
       median: "stroke-glucose-very-low",
     },
-    low: { outer: "fill-glucose-low/25 dark:fill-glucose-low/40", inner: "fill-glucose-low/55 dark:fill-glucose-low/60", median: "stroke-glucose-low" },
+    low: {
+      outer: "fill-glucose-low/25 dark:fill-glucose-low/40",
+      inner: "fill-glucose-low/55 dark:fill-glucose-low/60",
+      median: "stroke-glucose-low",
+    },
     "in-range": {
       outer: "fill-glucose-in-range/25 dark:fill-glucose-in-range/40",
       inner: "fill-glucose-in-range/55 dark:fill-glucose-in-range/60",
       median: "stroke-glucose-in-range",
     },
-    high: { outer: "fill-glucose-high/25 dark:fill-glucose-high/40", inner: "fill-glucose-high/55 dark:fill-glucose-high/60", median: "stroke-glucose-high" },
+    high: {
+      outer: "fill-glucose-high/25 dark:fill-glucose-high/40",
+      inner: "fill-glucose-high/55 dark:fill-glucose-high/60",
+      median: "stroke-glucose-high",
+    },
     "very-high": {
       outer: "fill-glucose-very-high/25 dark:fill-glucose-very-high/40",
       inner: "fill-glucose-very-high/55 dark:fill-glucose-very-high/60",
       median: "stroke-glucose-very-high",
     },
-    unknown: { outer: "fill-foreground/10", inner: "fill-foreground/25", median: "stroke-foreground" },
+    unknown: {
+      outer: "fill-foreground/10",
+      inner: "fill-foreground/25",
+      median: "stroke-foreground",
+    },
   };
 
   const PERCENT_OF: Record<Percentile, number> = { p5: 5, p25: 25, p50: 50, p75: 75, p95: 95 };
@@ -72,7 +96,10 @@
   };
   /** The least distance, in pixels, between two percentile names at the right edge. */
   const EDGE_LABEL_GAP = 11;
-  /** A clip reaches this far past the first and the last range, so a line on the edge of the span keeps its width. */
+  /**
+   * A clip reaches this far past the first and the last range, so a line on the edge of the span
+   * keeps its width.
+   */
   const CLIP_OVERHANG = 4;
   // Drawn over the bands, so each label wears a paper-coloured halo to stay legible where a band crosses it.
   const HALO = "stroke-background [stroke-width:3px] [paint-order:stroke]";
@@ -97,7 +124,10 @@
 
   /** A figure of the chart, which is already in the viewer's unit, as a threshold is written. */
   function figure(value: number): string {
-    return value.toLocaleString(formatLocale(), { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    return value.toLocaleString(formatLocale(), {
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    });
   }
 
   /** An hour of the axis, which ends at 24: midnight again, named as the end of the day. */
@@ -105,7 +135,10 @@
     return hour === 24 ? asEndOfDay(hourOfDay(0)) : hourOfDay(hour);
   }
 
-  /** The figure the API states for a percentile at an hour, which the drawn point may hold at the edge of the span. */
+  /**
+   * The figure the API states for a percentile at an hour, which the drawn point may hold at the
+   * edge of the span.
+   */
   function stated(percentile: Percentile, hour: number): string {
     const mgdl = profile[percentile]?.[hour % 24];
     return mgdl == null ? "" : bgText(mgdl);
@@ -153,13 +186,28 @@
             {/if}
             {#each spans as span, index (span.zone)}
               {@const top = index === spans.length - 1 ? -CLIP_OVERHANG : context.yScale(span.to)}
-              {@const bottom = index === 0 ? context.height + CLIP_OVERHANG : context.yScale(span.from)}
+              {@const bottom =
+                index === 0 ? context.height + CLIP_OVERHANG : context.yScale(span.from)}
               {@const zone = ZONE_CLASS[span.zone]}
               <RectClipPath x={0} y={top} width={context.width} height={Math.max(bottom - top, 0)}>
                 <g data-zone={span.zone}>
                   {#each runs as run, i (i)}
-                    <Area data={run} x="hour" y0="p5" y1="p95" curve={curveMonotoneX} class={zone.outer} />
-                    <Area data={run} x="hour" y0="p25" y1="p75" curve={curveMonotoneX} class={zone.inner} />
+                    <Area
+                      data={run}
+                      x="hour"
+                      y0="p5"
+                      y1="p95"
+                      curve={curveMonotoneX}
+                      class={zone.outer}
+                    />
+                    <Area
+                      data={run}
+                      x="hour"
+                      y0="p25"
+                      y1="p75"
+                      curve={curveMonotoneX}
+                      class={zone.inner}
+                    />
                     <Spline
                       data={run}
                       x="hour"

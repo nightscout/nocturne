@@ -308,6 +308,22 @@ public class TenantMembershipRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task TheRequestReadAnswersPlatformAdminOnlyForAnActiveSubject()
+    {
+        var active = await SubjectAsync("Active");
+        var deactivated = await SubjectAsync("Deactivated");
+        var member = await JoinAsync(deactivated, _caretakerRole);
+        await Subjects().GrantPlatformAdminAsync([active, deactivated], CancellationToken.None);
+        await Subjects().UpdateAsync(deactivated, new SubjectEdit(IsActive: false), CancellationToken.None);
+
+        (await Members().ReadSubjectMembershipAsync(active, _tenant, Now, CancellationToken.None))!.IsPlatformAdmin.Should().BeTrue();
+        var read = await Members().ReadSubjectMembershipAsync(deactivated, _tenant, Now, CancellationToken.None);
+        read!.IsPlatformAdmin.Should().BeFalse();
+        read.IsActive.Should().BeFalse();
+        read.Membership!.Id.Should().Be(member.Id, "the read reports the membership; the request refuses an inactive subject's");
+    }
+
+    [Fact]
     public async Task ASubjectsMembershipsSpanTenantsOwnedFirst()
     {
         var subject = await SubjectAsync("Carer");
@@ -340,7 +356,7 @@ public class TenantMembershipRepositoryTests : IDisposable
     public async Task TheSetupGateReadsCredentialsAndRecoveryModeFromTheMembers()
     {
         (await Members().ReadSetupGateAsync(_tenant, Now, CancellationToken.None)).Should().BeNull("no member yet");
-        (await Members().CountSetupCredentialsAsync(_tenant, CancellationToken.None)).Should().Be(new SetupCredentialCounts(0, 0, 0));
+        (await Members().CountMembersAsync(_tenant, CancellationToken.None)).Should().Be(0);
 
         var orphan = await JoinAsync(await SubjectAsync("Orphan"), _ownerRole);
         (await Members().ReadSetupGateAsync(_tenant, Now, CancellationToken.None))
@@ -351,7 +367,7 @@ public class TenantMembershipRepositoryTests : IDisposable
         var credentialed = await JoinAsync(await SubjectAsync("Credentialed"), _caretakerRole);
         AddPasskey(credentialed.SubjectId);
         (await Members().ReadSetupGateAsync(_tenant, Now, CancellationToken.None)).Should().Be(new SetupGate(true, true));
-        (await Members().CountSetupCredentialsAsync(_tenant, CancellationToken.None)).Should().Be(new SetupCredentialCounts(2, 1, 0));
+        (await Members().CountMembersAsync(_tenant, CancellationToken.None)).Should().Be(2);
 
         AddPasskey(orphan.SubjectId);
         (await Members().ReadSetupGateAsync(_tenant, Now, CancellationToken.None)).Should().Be(new SetupGate(true, false));

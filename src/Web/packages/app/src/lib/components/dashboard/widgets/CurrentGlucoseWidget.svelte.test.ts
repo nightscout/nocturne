@@ -3,7 +3,11 @@ import { page } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { GlucoseStatus } from "@nocturne/api-client";
-import { releaseWatercolour, resetWatercolour } from "#lib/test-stubs/watercolour-deferral.svelte.js";
+import { flushSync } from "svelte";
+import {
+  releaseWatercolour,
+  resetWatercolour,
+} from "#lib/test-stubs/watercolour-deferral.svelte.js";
 
 const now = Date.UTC(2026, 5, 14, 9, 30, 0);
 
@@ -36,7 +40,10 @@ vi.mock("water-ui", async (importOriginal) => {
   };
 });
 
-vi.mock("#lib/watercolour-deferral.svelte.js", () => import("#lib/test-stubs/watercolour-deferral.svelte.js"));
+vi.mock(
+  "#lib/watercolour-deferral.svelte.js",
+  () => import("#lib/test-stubs/watercolour-deferral.svelte.js")
+);
 
 const store = $state({
   currentBG: 123,
@@ -56,6 +63,7 @@ const summary = $state<{ current?: { mills: number; status: GlucoseStatus } }>({
 mocked.summary = summary;
 
 import { setGlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
+import { PAIR_HOLD_MS } from "#lib/stores/current-glucose-status.svelte.js";
 import { illustrations } from "#lib/stores/illustrations.svelte.js";
 import CurrentGlucoseWidget from "./CurrentGlucoseWidget.svelte";
 
@@ -181,6 +189,60 @@ describe("CurrentGlucoseWidget", () => {
     await expect.element(page.getByTestId("glucose-tile-bloom")).not.toBeInTheDocument();
   });
 
+  it("speaks a new reading once, with its range, even when its range comes after the hold", async () => {
+    await page.viewport(1280, 900);
+    const first = store.currentEntry.mills;
+    summary.current = { mills: first, status: GlucoseStatus.InRange };
+    render(CurrentGlucoseWidget);
+    const region = page.getByRole("status");
+    await expect.element(region).toHaveTextContent("123 mg/dL, trend stable, In range");
+
+    const spoken: string[] = [];
+    const observer = new MutationObserver(() => spoken.push(region.element().textContent ?? ""));
+    observer.observe(region.element(), { childList: true, characterData: true, subtree: true });
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      const second = first + 5 * 60_000;
+      store.currentEntry = { mills: second };
+      store.currentBG = 190;
+      store.lastUpdated = second;
+      store.now = second + 60_000;
+      flushSync();
+      vi.advanceTimersByTime(PAIR_HOLD_MS);
+      flushSync();
+    } finally {
+      vi.useRealTimers();
+    }
+    await expect.element(tile()).toHaveTextContent(/^190/);
+    await expect.element(region).toHaveTextContent("");
+
+    summary.current = { mills: store.currentEntry.mills, status: GlucoseStatus.High };
+
+    await expect.element(region).toHaveTextContent("190 mg/dL, trend stable, High");
+    observer.disconnect();
+    expect(spoken.filter((text) => text.includes("190"))).toEqual([
+      "190 mg/dL, trend stable, High",
+    ]);
+  });
+
+  it("speaks the first reading once, when its range arrives, not before", async () => {
+    await page.viewport(1280, 900);
+    render(CurrentGlucoseWidget);
+    await expect.element(tile()).toHaveTextContent(/^123/);
+    const region = page.getByRole("status");
+    await expect.element(region).toHaveTextContent("");
+
+    const spoken: string[] = [];
+    const observer = new MutationObserver(() => spoken.push(region.element().textContent ?? ""));
+    observer.observe(region.element(), { childList: true, characterData: true, subtree: true });
+    summary.current = { mills: store.currentEntry.mills, status: GlucoseStatus.InRange };
+
+    await expect.element(region).toHaveTextContent("123 mg/dL, trend stable, In range");
+    observer.disconnect();
+    expect(spoken).toEqual(["123 mg/dL, trend stable, In range"]);
+  });
+
   it("drops the row under the tile when a stale reading has no battery to show", async () => {
     store.lastUpdated = now - 30 * 60_000;
     render(CurrentGlucoseWidget);
@@ -207,7 +269,9 @@ describe("CurrentGlucoseWidget", () => {
       container.style.width = `${width}px`;
       await expect.element(tile()).toBeVisible();
 
-      const value = tile().element().querySelector<HTMLElement>('[data-slot="glucose-value-indicator"] > div')!;
+      const value = tile()
+        .element()
+        .querySelector<HTMLElement>('[data-slot="glucose-value-indicator"] > div')!;
       const box = value.getBoundingClientRect();
       const cell = container.getBoundingClientRect();
       const label = `${units} ${width}px`;

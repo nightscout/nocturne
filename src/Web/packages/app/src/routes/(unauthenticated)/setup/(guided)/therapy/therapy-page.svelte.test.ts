@@ -20,7 +20,10 @@ vi.mock("#lib/api/generated/setupTherapies.generated.remote.js", () => ({
 const actionTime = vi.hoisted(() => ({ value: undefined as unknown, refresh: vi.fn() }));
 vi.mock("#lib/api/generated/setupDevices.generated.remote.js", () => ({
   getInsulinActionTime: () =>
-    Object.assign(remoteQuery(() => actionTime.value), { refresh: actionTime.refresh }),
+    Object.assign(
+      remoteQuery(() => actionTime.value),
+      { refresh: actionTime.refresh }
+    ),
 }));
 
 const hubRefresh = vi.hoisted(() => vi.fn());
@@ -59,14 +62,19 @@ function reviewOf(source: TherapySource, extra: Partial<TherapyReview> = {}): Th
     basal: { entries: [{ time: "00:00", value: 0.8 }] } as TherapyReview["basal"],
     carbRatio: { entries: [{ time: "00:00", value: 10 }] } as TherapyReview["carbRatio"],
     sensitivity: { entries: [{ time: "00:00", value: 54 }] } as TherapyReview["sensitivity"],
-    targetRange: { entries: [{ time: "00:00", low: 99, high: 126 }] } as TherapyReview["targetRange"],
+    targetRange: {
+      entries: [{ time: "00:00", low: 99, high: 126 }],
+    } as TherapyReview["targetRange"],
     wrongUnitRules: RULES,
     ...extra,
   };
 }
 
 const section = (title: string) =>
-  page.getByTestId("therapy-entry").getByRole("heading", { name: title }).element()
+  page
+    .getByTestId("therapy-entry")
+    .getByRole("heading", { name: title })
+    .element()
     .closest(".space-y-4") as HTMLElement;
 
 beforeEach(() => {
@@ -96,7 +104,11 @@ describe("therapy settings, nothing yet", () => {
     render(TherapyPage);
 
     await expect
-      .element(page.getByText("Enter the values your care team set. Nocturne never suggests or adjusts doses."))
+      .element(
+        page.getByText(
+          "Enter the values your care team set. Nocturne never suggests or adjusts doses."
+        )
+      )
       .toBeVisible();
     await expect
       .element(page.getByTestId("therapy-entry"))
@@ -111,7 +123,11 @@ describe("therapy settings, nothing yet", () => {
     render(TherapyPage);
 
     await expect
-      .element(page.getByText("Enter the values Sam's care team set. Nocturne never suggests or adjusts doses."))
+      .element(
+        page.getByText(
+          "Enter the values Sam's care team set. Nocturne never suggests or adjusts doses."
+        )
+      )
       .toBeVisible();
   });
 
@@ -122,9 +138,12 @@ describe("therapy settings, nothing yet", () => {
     await page.getByRole("button", { name: "Add Time Block" }).first().click();
 
     const values = Array.from(
-      page.getByTestId("therapy-entry").element().querySelectorAll<HTMLInputElement>("input[type=number]")
+      page
+        .getByTestId("therapy-entry")
+        .element()
+        .querySelectorAll<HTMLInputElement>("input[type=number]")
     ).map((input) => input.value);
-    expect(values).toHaveLength(6);
+    expect(values).toHaveLength(7);
     expect(values.every((v) => v === "")).toBe(true);
   });
 
@@ -133,7 +152,9 @@ describe("therapy settings, nothing yet", () => {
     await expect.element(page.getByTestId("therapy-entry")).toBeVisible();
 
     const units = (title: string) =>
-      Array.from(section(title).querySelectorAll("[data-testid=field-unit]")).map((u) => u.textContent);
+      Array.from(section(title).querySelectorAll("[data-testid=field-unit]")).map(
+        (u) => u.textContent
+      );
     expect(units("Insulin sensitivity")).toEqual(["mmol/L/U"]);
     expect(units("Target range")).toEqual(["mmol/L", "mmol/L"]);
   });
@@ -144,7 +165,11 @@ describe("therapy settings, nothing yet", () => {
 
     await userEvent.fill(isf, "50");
     await userEvent.tab();
-    await expect.element(page.getByText(/This looks like a value in mg\/dL, but these fields are in mmol\/L\./)).toBeVisible();
+    await expect
+      .element(
+        page.getByText(/This looks like a value in mg\/dL, but these fields are in mmol\/L\./)
+      )
+      .toBeVisible();
 
     await userEvent.fill(isf, "3");
     await userEvent.tab();
@@ -157,24 +182,47 @@ describe("therapy settings, nothing yet", () => {
 
     await userEvent.fill(page.getByRole("spinbutton", { name: "Low from 00:00" }), "5.5");
     await userEvent.tab();
-    await expect.element(page.getByText(/This looks like a value in mmol\/L, but these fields are in mg\/dL\./)).toBeVisible();
+    await expect
+      .element(
+        page.getByText(/This looks like a value in mmol\/L, but these fields are in mg\/dL\./)
+      )
+      .toBeVisible();
 
-    await userEvent.fill(page.getByRole("spinbutton", { name: "Insulin sensitivity from 00:00" }), "2");
+    await userEvent.fill(
+      page.getByRole("spinbutton", { name: "Insulin sensitivity from 00:00" }),
+      "2"
+    );
     await userEvent.tab();
     await expect.element(page.getByText(/This looks like a value in/).nth(1)).toBeVisible();
   });
 
-  it("says what a schedule left out falls back to, and the action time the server resolves", async () => {
+  it("sends the carbs absorbed per hour that was typed", async () => {
+    render(TherapyPage);
+
+    await userEvent.fill(page.getByRole("spinbutton", { name: "Carbs absorbed per hour" }), "30");
+    await userEvent.tab();
+    await page.getByRole("button", { name: "Save these settings" }).click();
+
+    await expect.poll(() => therapy.enter.mock.calls.length).toBe(1);
+    expect(therapy.enter.mock.calls[0][0].carbsHr).toBe(30);
+  });
+
+  it("offers the carbs per hour field blank, in g/hr", async () => {
+    render(TherapyPage);
+
+    await expect.element(page.getByLabelText("Carbs absorbed per hour")).toHaveValue(null);
+    await expect.element(page.getByText("g/hr", { exact: true })).toBeVisible();
+  });
+
+  it("says that anything left out stays unset, and the action time the server resolves", async () => {
     render(TherapyPage);
 
     await expect
       .element(page.getByTestId("therapy-defaults"))
       .toHaveTextContent(
-        "Any schedule left out uses Nocturne's built-in default instead. If you use any of these settings, enter your insulin sensitivity and target range as well."
+        "Anything left out stays unset. Insulin on board and carbs on board show as not known until the settings they need are set. With no insulin sensitivity, there is no forecast, and Nocturne does not look for compression lows at times with insulin on board."
       );
-    await expect
-      .element(page.getByTestId("action-time"))
-      .toHaveAttribute("data-source", "Unset");
+    await expect.element(page.getByTestId("action-time")).toHaveAttribute("data-source", "Unset");
     await expect
       .element(page.getByTestId("action-time"))
       .toHaveTextContent(
@@ -231,7 +279,10 @@ describe("therapy settings, nothing yet", () => {
     render(TherapyPage);
 
     await userEvent.fill(page.getByRole("spinbutton", { name: "Basal rates from 00:00" }), "0.8");
-    await userEvent.fill(page.getByRole("spinbutton", { name: "Insulin sensitivity from 00:00" }), "3");
+    await userEvent.fill(
+      page.getByRole("spinbutton", { name: "Insulin sensitivity from 00:00" }),
+      "3"
+    );
     await userEvent.tab();
     await page.getByRole("button", { name: "Save these settings" }).click();
 
@@ -242,6 +293,7 @@ describe("therapy settings, nothing yet", () => {
       carbRatio: [{ time: "00:00", value: undefined }],
       sensitivity: [{ time: "00:00", value: 3 }],
       targetRange: [{ time: "00:00", low: undefined, high: undefined }],
+      carbsHr: undefined,
     });
     await expect.poll(() => hubRefresh.mock.calls.length).toBe(1);
     expect(actionTime.refresh).toHaveBeenCalledOnce();
@@ -267,10 +319,14 @@ describe("therapy settings, synced from an app", () => {
     actionTime.value = { source: InsulinActionTimeSource.ExternalProfile, hours: 5 };
     render(TherapyPage);
 
-    await expect.element(page.getByTestId("action-time")).toHaveAttribute("data-source", "ExternalProfile");
     await expect
       .element(page.getByTestId("action-time"))
-      .toHaveTextContent("Nocturne uses its action time, 5 hours, for insulin on board and predictions.");
+      .toHaveAttribute("data-source", "ExternalProfile");
+    await expect
+      .element(page.getByTestId("action-time"))
+      .toHaveTextContent(
+        "Nocturne uses its action time, 5 hours, for insulin on board and predictions."
+      );
   });
 
   it("confirms a match and returns to the hub", async () => {
@@ -289,8 +345,12 @@ describe("therapy settings, synced from an app", () => {
 
     await expect
       .element(page.getByTestId("therapy-mismatch"))
-      .toHaveTextContent(/change it in Loop\. If Loop sends its settings again, they replace these, so a change made here would not last\./);
-    await expect.element(page.getByTestId("therapy-mismatch")).not.toHaveTextContent(/profile page/);
+      .toHaveTextContent(
+        /change it in Loop\. If Loop sends its settings again, they replace these, so a change made here would not last\./
+      );
+    await expect
+      .element(page.getByTestId("therapy-mismatch"))
+      .not.toHaveTextContent(/profile page/);
   });
 
   it("points a synced profile with no app named to the profile page", async () => {
@@ -301,7 +361,9 @@ describe("therapy settings, synced from an app", () => {
 
     await expect
       .element(page.getByTestId("therapy-mismatch"))
-      .toHaveTextContent("If no app sends your settings to Nocturne, you can find them on the profile page and change the target range there. Basal rates, carb ratios and insulin sensitivity cannot be changed in Nocturne yet.");
+      .toHaveTextContent(
+        "If no app sends your settings to Nocturne, you can find them on the profile page and change the target range there. Basal rates, carb ratios and insulin sensitivity cannot be changed in Nocturne yet."
+      );
     await expect
       .element(page.getByTestId("therapy-mismatch").getByRole("link", { name: "profile page" }))
       .toHaveAttribute("href", "/settings/profile");
@@ -312,7 +374,9 @@ describe("therapy settings, synced from an app", () => {
     render(TherapyPage);
 
     await expect.element(page.getByText("This is what Nocturne received from Loop.")).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "This matches my app" })).not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "This matches my app" }))
+      .not.toBeInTheDocument();
   });
 });
 
@@ -322,8 +386,12 @@ describe("therapy settings, imported from Nightscout", () => {
     reviewState = reviewOf(TherapySource.Imported, { lastUpdated: "2026-03-01T08:00:00Z" });
     render(TherapyPage);
 
-    await expect.element(page.getByText("This is what Nocturne imported from your Nightscout site.")).toBeVisible();
-    await expect.element(page.getByTestId("therapy-last-updated")).toHaveTextContent(/Last updated .*2026/);
+    await expect
+      .element(page.getByText("This is what Nocturne imported from your Nightscout site."))
+      .toBeVisible();
+    await expect
+      .element(page.getByTestId("therapy-last-updated"))
+      .toHaveTextContent(/Last updated .*2026/);
     await expect
       .element(page.getByTestId("therapy-review"))
       .toHaveTextContent(
@@ -334,7 +402,9 @@ describe("therapy settings, imported from Nightscout", () => {
     await page.getByRole("button", { name: "Something does not match" }).click();
     await expect
       .element(page.getByTestId("therapy-mismatch"))
-      .toHaveTextContent("If no app sends Sam's settings to Nocturne, you can find them on the profile page and change the target range there. Basal rates, carb ratios and insulin sensitivity cannot be changed in Nocturne yet.");
+      .toHaveTextContent(
+        "If no app sends Sam's settings to Nocturne, you can find them on the profile page and change the target range there. Basal rates, carb ratios and insulin sensitivity cannot be changed in Nocturne yet."
+      );
   });
 });
 
@@ -367,7 +437,11 @@ describe("therapy settings, entered here", () => {
     render(TherapyPage);
 
     await expect.element(page.getByText("These are the settings you entered.")).toBeVisible();
-    await expect.element(page.getByRole("link", { name: /Open the full profile page/ })).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "This matches my app" })).not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("link", { name: /Open the full profile page/ }))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "This matches my app" }))
+      .not.toBeInTheDocument();
   });
 });

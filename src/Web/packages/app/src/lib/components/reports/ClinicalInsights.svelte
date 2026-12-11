@@ -35,12 +35,7 @@
 </script>
 
 <script lang="ts">
-  import {
-    Card,
-    CardContent,
-    CardHeader,
-    CardTitle,
-  } from "#lib/components/ui/card/index.js";
+  import { Card, CardContent, CardHeader, CardTitle } from "#lib/components/ui/card/index.js";
   import { Badge, type BadgeVariant } from "#lib/components/ui/badge/index.js";
   import Lightbulb from "@lucide/svelte/icons/lightbulb";
   import TrendingUp from "@lucide/svelte/icons/trending-up";
@@ -109,6 +104,20 @@
     info: Lightbulb,
     action: TrendingUp,
   };
+
+  /** Built per call so wuchale reads them in the current locale. */
+  function typeLabel(type: NonNullable<InsightType>): string {
+    switch (type) {
+      case "success":
+        return "Strength";
+      case "warning":
+        return "Needs attention";
+      case "action":
+        return "Suggested action";
+      default:
+        return "Information";
+    }
+  }
 
   const categoryIcons = {
     pattern: Clock,
@@ -185,7 +194,7 @@
             <div class="min-w-0 flex-1 space-y-1.5">
               <div class="flex flex-wrap items-center gap-2">
                 <h4 class="text-sm font-semibold text-foreground">
-                  {insight.title}
+                  <span class="sr-only">{typeLabel(insight.type)}: </span>{insight.title}
                 </h4>
                 <Badge variant={badgeVariants[insight.type]} class="print:hidden">
                   <CategoryIcon class="mr-1 h-3 w-3" />

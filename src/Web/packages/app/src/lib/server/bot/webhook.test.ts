@@ -16,7 +16,8 @@ vi.mock("@nocturne/bot", async () => {
   const methods: Record<string, string[]> = { discord: ["POST"], whatsapp: ["GET", "POST"] };
   return {
     ...context,
-    platformModule: (name: string) => (methods[name] ? { name, webhookMethods: methods[name] } : undefined),
+    platformModule: (name: string) =>
+      methods[name] ? { name, webhookMethods: methods[name] } : undefined,
   };
 });
 vi.mock("./index.js", () => ({ getBot: async () => ({ webhooks }) }));
@@ -45,7 +46,10 @@ describe("handleBotWebhook", () => {
       return new Response("ok");
     };
 
-    await handleBotWebhook("whatsapp", event(new Request("https://nocturne.test/api/v4/webhooks/whatsapp", { method: "POST" })));
+    await handleBotWebhook(
+      "whatsapp",
+      event(new Request("https://nocturne.test/api/v4/webhooks/whatsapp", { method: "POST" }))
+    );
 
     expect(seen).toEqual({ unscoped, scoped });
     expect(buildScopedBotApiClient).toHaveBeenCalledWith(fetch, "family");
@@ -57,7 +61,10 @@ describe("handleBotWebhook", () => {
       return new Response("ok");
     };
 
-    await handleBotWebhook("whatsapp", event(new Request("https://nocturne.test/api/v4/webhooks/whatsapp", { method: "POST" })));
+    await handleBotWebhook(
+      "whatsapp",
+      event(new Request("https://nocturne.test/api/v4/webhooks/whatsapp", { method: "POST" }))
+    );
 
     expect(vi.mocked(buildUnscopedBotApiClient).mock.lastCall?.[0]).toBe(globalThis.fetch);
     expect(vi.mocked(buildScopedBotApiClient).mock.lastCall?.[0]).toBe(globalThis.fetch);
@@ -68,11 +75,18 @@ describe("handleBotWebhook", () => {
     webhooks.whatsapp = async () => new Response("ok");
     const request = new Request("http://web.internal/api/v4/webhooks/whatsapp", {
       method: "POST",
-      headers: { "x-forwarded-host": "nocturne.test", "x-forwarded-proto": "https", cookie: "nocturne-setup-tenant=family" },
+      headers: {
+        "x-forwarded-host": "nocturne.test",
+        "x-forwarded-proto": "https",
+        cookie: "nocturne-setup-tenant=family",
+      },
     });
 
     // The route hands over the whole SvelteKit event, cookies included.
-    const routeEvent = { ...event(request), cookies: { get: (name: string) => (name === "nocturne-setup-tenant" ? "family" : undefined) } };
+    const routeEvent = {
+      ...event(request),
+      cookies: { get: (name: string) => (name === "nocturne-setup-tenant" ? "family" : undefined) },
+    };
     await handleBotWebhook("whatsapp", routeEvent);
 
     expect(buildUnscopedBotApiClient).toHaveBeenLastCalledWith(fetch, {
@@ -82,7 +96,9 @@ describe("handleBotWebhook", () => {
   });
 
   it("hands a GET to the adapter unchanged, so Meta's verification reaches it", async () => {
-    const request = new Request("https://nocturne.test/api/v4/webhooks/whatsapp?hub.mode=subscribe&hub.challenge=42");
+    const request = new Request(
+      "https://nocturne.test/api/v4/webhooks/whatsapp?hub.mode=subscribe&hub.challenge=42"
+    );
     const handled = vi.fn(async () => new Response("42"));
     webhooks.whatsapp = handled;
 
@@ -97,7 +113,7 @@ describe("handleBotWebhook", () => {
 
     const response = await handleBotWebhook(
       "matrix",
-      event(new Request("https://nocturne.test/api/v4/webhooks/matrix", { method: "POST" })),
+      event(new Request("https://nocturne.test/api/v4/webhooks/matrix", { method: "POST" }))
     );
 
     expect(response.status).toBe(404);
@@ -107,7 +123,10 @@ describe("handleBotWebhook", () => {
   it("answers 405 for a method the platform does not call its webhook with", async () => {
     webhooks.discord = vi.fn(async () => new Response("ok"));
 
-    const response = await handleBotWebhook("discord", event(new Request("https://nocturne.test/api/v4/webhooks/discord")));
+    const response = await handleBotWebhook(
+      "discord",
+      event(new Request("https://nocturne.test/api/v4/webhooks/discord"))
+    );
 
     expect(response.status).toBe(405);
     expect(response.headers.get("Allow")).toBe("POST");
@@ -119,7 +138,7 @@ describe("handleBotWebhook", () => {
 
     const response = await handleBotWebhook(
       "whatsapp",
-      event(new Request("https://nocturne.test/api/v4/webhooks/whatsapp", { method: "HEAD" })),
+      event(new Request("https://nocturne.test/api/v4/webhooks/whatsapp", { method: "HEAD" }))
     );
 
     expect(response.status).toBe(401);
@@ -129,7 +148,7 @@ describe("handleBotWebhook", () => {
   it("answers 404 for a platform whose bot is not enabled", async () => {
     const response = await handleBotWebhook(
       "whatsapp",
-      event(new Request("https://nocturne.test/api/v4/webhooks/whatsapp", { method: "POST" })),
+      event(new Request("https://nocturne.test/api/v4/webhooks/whatsapp", { method: "POST" }))
     );
 
     expect(response.status).toBe(404);

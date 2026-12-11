@@ -5,6 +5,7 @@
   import { BASAL_BANDS } from "@nocturne/charts/core";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import { EmptyState } from "#lib/components/shared/index.js";
+  import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
 
   // Local type definition for hourly basal percentile data
   interface HourlyBasalPercentileData {
@@ -29,7 +30,9 @@
 
   const maxRate = $derived.by(() => {
     if (chartData.length === 0) return 3;
-    const allRates = chartData.flatMap((d) => [d.p90, d.median]).filter((v): v is number => v !== undefined);
+    const allRates = chartData
+      .flatMap((d) => [d.p90, d.median])
+      .filter((v): v is number => v !== undefined);
     return Math.max(3, Math.ceil(Math.max(...allRates) * 1.2));
   });
 
@@ -48,15 +51,16 @@
 
 <div class="w-full">
   {#if loading}
-    <div
-      class="flex h-[400px] w-full items-center justify-center text-muted-foreground"
-    >
+    <div class="flex h-[400px] w-full items-center justify-center text-muted-foreground">
       <div class="text-center">
         <Loader2 class="mx-auto h-10 w-10 animate-spin opacity-50" />
         <p class="mt-2 font-medium">Loading basal data...</p>
       </div>
     </div>
   {:else if chartData.length > 0 && chartData.some((d) => (d.count ?? 0) > 0)}
+    <ChartSummary
+      text="Area chart of the basal rate for each hour of the day, in units per hour: the median, with bands for the 10th to 90th percentiles."
+    />
     <div class="h-[400px] w-full">
       <AreaChart
         data={chartData}
@@ -133,9 +137,18 @@
     <ChartKey
       class="mt-4"
       items={[
-        { texture: "percentile-outer", label: "10th–25th / 75th–90th percentile", color: outer.color },
+        {
+          texture: "percentile-outer",
+          label: "10th–25th / 75th–90th percentile",
+          color: outer.color,
+        },
         { texture: "percentile-inner", label: "25th–75th percentile", color: inner.color },
-        { texture: "percentile-median", label: "Median basal rate", shape: "line", color: medianColor },
+        {
+          texture: "percentile-median",
+          label: "Median basal rate",
+          shape: "line",
+          color: medianColor,
+        },
       ]}
     />
   {:else}

@@ -10,7 +10,7 @@
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import { toast } from "svelte-sonner";
   import { describeSubmitError, errorStatus } from "#lib/forms/index.js";
-  import { formatNumber } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import RecordTypeCounts from "./RecordTypeCounts.svelte";
 
   interface Props {
@@ -65,9 +65,7 @@
       }
 
       toast.success(
-        result.totalDeleted === 1
-          ? `Deleted 1 record from ${name}`
-          : `Deleted ${formatNumber(result.totalDeleted)} records from ${name}`
+        `Deleted ${plural(result.totalDeleted ?? 0, ["# record", "# records"])} from ${name}`
       );
       open = false;
       await onDeleted?.();
@@ -78,10 +76,7 @@
       const missing = errorStatus(e) === 404;
       failure = {
         title: missing ? notFound.title : "Failed to delete data",
-        error: describeSubmitError(
-          e,
-          missing ? notFound.message : "Failed to delete data"
-        ),
+        error: describeSubmitError(e, missing ? notFound.message : "Failed to delete data"),
       };
     } finally {
       isDeleting = false;
@@ -134,8 +129,8 @@
               <span class="block text-sm font-medium text-foreground">Allow re-import</span>
               <span class="block text-sm text-muted-foreground">
                 {#if allowReimport}
-                  Nocturne imports the records that {name} sends again. This includes
-                  the records that you deleted before.
+                  Nocturne imports the records that {name} sends again. This includes the records that
+                  you deleted before.
                 {:else}
                   Nocturne does not import the deleted records again, even if {name}
                   sends them.

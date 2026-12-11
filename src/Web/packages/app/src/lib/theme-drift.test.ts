@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const packages = (path: string) =>
-  fileURLToPath(new URL(`../../../${path}`, import.meta.url));
+  fileURLToPath(new URL(`../../node_modules/@nocturne/${path}`, import.meta.url));
 
 type Declarations = Map<string, Map<string, string>>;
 
@@ -41,9 +41,7 @@ function parseCustomProperties(css: string): Declarations {
 function parseFiles(paths: string[]): Declarations {
   const merged: Declarations = new Map();
   for (const path of paths) {
-    for (const [selector, block] of parseCustomProperties(
-      readFileSync(path, "utf8")
-    )) {
+    for (const [selector, block] of parseCustomProperties(readFileSync(path, "utf8"))) {
       const target = merged.get(selector) ?? new Map<string, string>();
       for (const [name, value] of block) target.set(name, value);
       merged.set(selector, target);
@@ -53,8 +51,8 @@ function parseFiles(paths: string[]): Declarations {
 }
 
 /**
- * The clinical colours have one definition, in @nocturne/charts. ui's default theme keeps
- * the rest; its other themes restyle both under more specific selectors.
+ * The clinical colours have one definition, in @nocturne/charts. ui's default theme keeps the rest;
+ * its other themes restyle both under more specific selectors.
  */
 describe("the chart theme", () => {
   const chart = parseFiles([packages("charts/src/themes/nocturne.css")]);

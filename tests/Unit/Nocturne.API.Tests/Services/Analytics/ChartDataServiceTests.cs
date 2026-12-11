@@ -456,10 +456,9 @@ public class ChartDataServiceTests
         }
 
         [Theory]
-        [InlineData(Nocturne.Core.Constants.DataSources.SensorSessionInference, true)]
-        [InlineData(Nocturne.Core.Constants.DataSources.XDrip, false)]
-        [InlineData(null, false)]
-        public void DeviceEvent_CarriesWhetherItWasInferred(string? dataSource, bool inferred)
+        [InlineData(true)]
+        [InlineData(false)]
+        public void DeviceEvent_CarriesWhetherItWasInferred(bool inferred)
         {
             var deviceEvents = new List<DeviceEvent>
             {
@@ -467,7 +466,7 @@ public class ChartDataServiceTests
                 {
                     EventType = DeviceEventType.SensorStart,
                     Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(TestMills).UtcDateTime,
-                    DataSource = dataSource,
+                    IsInferred = inferred,
                 },
             };
 
@@ -1802,10 +1801,8 @@ public class ChartDataServiceTests
                 (Start + 40 * Minute, 1.0, BasalDeliveryOrigin.Inferred));
         }
 
-        [Theory]
-        [InlineData(0.8, 2.0)]
-        [InlineData(null, 2.5)]
-        public async Task WithAxis_SizesTheAxisFromTheScheduledRateAtTheWindowEnd(double? scheduled, double expected)
+        [Fact]
+        public async Task WithAxis_OfAnEmptyWindow_IsZero()
         {
             var repository = new Mock<ITempBasalRepository>();
             repository
@@ -1813,13 +1810,11 @@ public class ChartDataServiceTests
                     It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                     It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync([]);
-            var rates = new Mock<IBasalRateResolver>();
-            rates.Setup(r => r.GetBasalRateAsync(End, null, It.IsAny<CancellationToken>())).ReturnsAsync(scheduled);
 
-            var response = await Service(repository.Object, TimeProvider.System, rates: rates.Object)
+            var response = await Service(repository.Object, TimeProvider.System)
                 .GetBasalSeriesWithAxisAsync(Start, End);
 
-            response.MaxBasalRate.Should().Be(expected);
+            response.MaxBasalRate.Should().Be(0);
             response.Points.Should().BeEmpty();
         }
 
@@ -1839,10 +1834,7 @@ public class ChartDataServiceTests
                     It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                     It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync([high]);
-            var rates = new Mock<IBasalRateResolver>();
-            rates.Setup(r => r.GetBasalRateAsync(It.IsAny<long>(), null, It.IsAny<CancellationToken>())).ReturnsAsync(0.8);
-
-            var response = await Service(repository.Object, TimeProvider.System, rates: rates.Object)
+            var response = await Service(repository.Object, TimeProvider.System)
                 .GetBasalSeriesWithAxisAsync(Start, End);
 
             response.MaxBasalRate.Should().Be(4.5);
@@ -1854,14 +1846,12 @@ public class ChartDataServiceTests
             TimeProvider timeProvider,
             IBasalSegmentService? segments = null,
             IStateSpanRepository? stateSpans = null,
-            IBolusRepository? boluses = null,
-            IBasalRateResolver? rates = null)
+            IBolusRepository? boluses = null)
         {
             return new ChartDataService(
                 [],
                 Mock.Of<IChartDataAssembler>(),
                 new BasalSeriesBuilder(segments ?? MockBasalSegments.None().Object, NullLogger<BasalSeriesBuilder>.Instance),
-                rates ?? Mock.Of<IBasalRateResolver>(),
                 repository,
                 boluses ?? Mock.Of<IBolusRepository>(),
                 stateSpans ?? NoOverrides(),
@@ -1912,7 +1902,6 @@ public class ChartDataServiceTests
                 [],
                 Mock.Of<IChartDataAssembler>(),
                 new BasalSeriesBuilder(MockBasalSegments.None().Object, NullLogger<BasalSeriesBuilder>.Instance),
-                Mock.Of<IBasalRateResolver>(),
                 repository.Object,
                 Mock.Of<IBolusRepository>(),
                 NoOverrides(),
@@ -1936,8 +1925,10 @@ public class ChartDataServiceTests
     {
         [Theory]
         [InlineData(TempBasalOrigin.Manual, 1)]
+        [InlineData(TempBasalOrigin.ExtendedBolus, 1)]
+        [InlineData(TempBasalOrigin.Superbolus, 1)]
         [InlineData(TempBasalOrigin.Algorithm, 0)]
-        public void Only_a_manual_temp_draws_a_temp_basal_band(TempBasalOrigin origin, int bands)
+        public void Only_a_temp_the_user_runs_draws_a_temp_basal_band(TempBasalOrigin origin, int bands)
         {
             var tempBasal = new TempBasal
             {

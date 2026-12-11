@@ -2,8 +2,11 @@ using System.Text.Json;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Profiles;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Infrastructure.Data;
@@ -189,7 +192,7 @@ public class UISettingsPatchConcurrencyTests : ApiIntegrationTestBase
     }
 
     private static UISettingsService Service(INocturneDbContextFactory contexts) =>
-        new(contexts, NullLogger<UISettingsService>.Instance);
+        new(contexts, NullLogger<UISettingsService>.Instance, Mock.Of<ISensorSessionInferenceRunner>(), Mock.Of<ITenantAccessor>());
 
     private static JsonElement Parse(string json) => JsonDocument.Parse(json).RootElement.Clone();
 

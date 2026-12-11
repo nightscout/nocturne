@@ -36,6 +36,10 @@ public class BGCheckRepository : SyncUpsertRepositoryBase<BGCheck, BGCheckEntity
     /// <inheritdoc />
     protected override BGCheckEntity ToEntity(BGCheck model) => BGCheckMapper.ToEntity(model);
 
+    /// <inheritdoc cref="DecomposedTreatmentTables.IsStoredRecord"/>
+    protected override bool UpdatesStored(BGCheckEntity stored, BGCheck record) =>
+        DecomposedTreatmentTables.IsStoredRecord(stored, () => ToEntity(record));
+
     /// <inheritdoc />
     protected override BGCheck ToDomain(BGCheckEntity entity) => BGCheckMapper.ToDomainModel(entity);
 

@@ -15,7 +15,11 @@
     formatActogramDay,
     type ActogramRowContext,
   } from "#lib/components/actogram/index.js";
-  import { MS_PER_HOUR, HOURS_PER_ROW, type ActogramPoint } from "#lib/components/actogram/actogram.js";
+  import {
+    MS_PER_HOUR,
+    HOURS_PER_ROW,
+    type ActogramPoint,
+  } from "#lib/components/actogram/actogram.js";
   import { getSleepTrends } from "#lib/api/reports.remote.js";
   import { useActogramReport } from "#lib/hooks/actogram-report.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
@@ -32,6 +36,7 @@
   import { useSearchParams } from "runed/kit";
   import { z } from "zod";
   import { EmptyState } from "#lib/components/shared/index.js";
+  import { plural } from "#lib/utils/plural.js";
 
   const VISIBLE_DAYS = 14;
 
@@ -39,8 +44,8 @@
   const { params: reportsParams, resource: actogramResource } = report;
 
   /**
-   * "All sources" is a frontend-only sentinel; omitted from the request when
-   * selected. Held in the URL so a filtered report can be refreshed and shared.
+   * "All sources" is a frontend-only sentinel; omitted from the request when selected. Held in the
+   * URL so a filtered report can be refreshed and shared.
    */
   const viewParams = useSearchParams(
     z.object({ source: z.enum(SleepSource).nullable().default(null) }),
@@ -111,7 +116,11 @@
 
   // BG data as GlucosePoints
   const bgPoints = $derived(
-    (actogramResource.current?.glucoseData ?? []).map((g) => ({ mills: g.mills, sgv: g.sgv, color: g.color }))
+    (actogramResource.current?.glucoseData ?? []).map((g) => ({
+      mills: g.mills,
+      sgv: g.sgv,
+      color: g.color,
+    }))
   );
 
   const sleepSummary = $derived(trendsResource.current?.summary);
@@ -147,21 +156,15 @@
 
   const scoredNightsCount = $derived(sleepSummary?.scoredNightCount ?? 0);
   const scoreCaption = $derived.by(() => {
-    const base = `avg of ${scoredNightsCount} scored night${scoredNightsCount === 1 ? "" : "s"}`;
+    const base = plural(scoredNightsCount, ["avg of # scored night", "avg of # scored nights"]);
     return sleepSummary?.includesEstimatedScore ? `${base} · includes estimated` : base;
   });
 
   const tirNightsCount = $derived(sleepSummary?.tirNightCount ?? 0);
-  const tirCaption = $derived(
-    `${tirNightsCount} night${tirNightsCount === 1 ? "" : "s"} with CGM`
-  );
+  const tirCaption = $derived(plural(tirNightsCount, ["# night with CGM", "# nights with CGM"]));
 
-  const nightsTrackedCaption = $derived(
-    `${Math.round(sleepSummary?.coveragePct ?? 0)}% of nights`
-  );
-  const lowsCaption = $derived(
-    `${Math.round(sleepSummary?.nightsWithHypoPct ?? 0)}% of nights`
-  );
+  const nightsTrackedCaption = $derived(`${Math.round(sleepSummary?.coveragePct ?? 0)}% of nights`);
+  const lowsCaption = $derived(`${Math.round(sleepSummary?.nightsWithHypoPct ?? 0)}% of nights`);
 
   const sleepFigures = $derived.by((): Figure[] => {
     const s = sleepSummary;
@@ -234,11 +237,8 @@
 
 <div class="@container space-y-6">
   <div class="print:hidden">
-    <p class="text-muted-foreground">
-      Sleep patterns with overnight glucose overlay
-    </p>
+    <p class="text-muted-foreground">Sleep patterns with overnight glucose overlay</p>
   </div>
-
 
   {#if fullyEmpty}
     <EmptyState
@@ -256,7 +256,8 @@
     {#if trendsResource.current?.timeZoneUnavailableReason}
       <p class="text-sm text-muted-foreground">
         <TimeZoneNote reason={trendsResource.current.timeZoneUnavailableReason}>
-          Days in range, the weekly breakdown, the composition chart and the actogram rows use UTC days.
+          Days in range, the weekly breakdown, the composition chart and the actogram rows use UTC
+          days.
         </TimeZoneNote>
       </p>
     {/if}
@@ -268,7 +269,9 @@
             <CalendarRange class="h-5 w-5 text-report-lifestyle" />
             Weekly breakdown
           </CardTitle>
-          <CardDescription class="print:hidden">Each tracked night links to its full report.</CardDescription>
+          <CardDescription class="print:hidden"
+            >Each tracked night links to its full report.</CardDescription
+          >
         </CardHeader>
         <CardContent>
           <SleepWeeklyBreakdown weeks={sleepWeeks} nights={sleepNights} />
@@ -375,7 +378,11 @@
                 width={rectWidth}
                 height={ctx.height - 8}
                 data-lane={span.state.toLowerCase()}
-                class={["fill-lane", patternClass(laneTexture(laneForStage(span.state))), !isExtended && "print:opacity-90"]}
+                class={[
+                  "fill-lane",
+                  patternClass(laneTexture(laneForStage(span.state))),
+                  !isExtended && "print:opacity-90",
+                ]}
                 opacity={isExtended ? 0.25 : 0.5}
               />
             {/each}

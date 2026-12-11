@@ -39,7 +39,7 @@ public class TransmitterStatusControllerTests
 
         var result = await Controller().GetTransmitterStatus();
 
-        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeEquivalentTo(new TransmitterStatus
+        var expected = new TransmitterStatus
         {
             Timestamp = uploaded,
             Device = "G6 Transmitter",
@@ -49,14 +49,17 @@ public class TransmitterStatusControllerTests
             Days = 97,
             Status = "LOW",
             Temperature = 30,
-        });
+        };
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<CurrentTransmitterStatusResponse>()
+            .Which.Status.Should().BeEquivalentTo(expected);
     }
 
     [Fact]
-    public async Task ReturnsNoContentWhenNoUploaderHasReportedATransmitter()
+    public async Task ReturnsANullStatusWhenNoUploaderHasReportedATransmitter()
     {
         var result = await Controller().GetTransmitterStatus();
 
-        result.Result.Should().BeOfType<NoContentResult>();
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<CurrentTransmitterStatusResponse>()
+            .Which.Status.Should().BeNull();
     }
 }

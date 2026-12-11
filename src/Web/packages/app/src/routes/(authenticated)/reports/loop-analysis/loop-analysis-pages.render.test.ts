@@ -18,6 +18,7 @@ vi.mock("#lib/api/generated/loopAnalysis.generated.remote.js", () => {
     getPredictionAccuracy: remote("prediction-accuracy"),
     getLoopHealth: remote("loop-health"),
     getSettingsEvidence: remote("settings-evidence"),
+    getRecurringEvents: remote("recurring-events"),
   };
 });
 
@@ -40,6 +41,9 @@ vi.mock("#lib/components/reports/loop-analysis/LoopHealthBody.svelte", async () 
 vi.mock("#lib/components/reports/loop-analysis/SettingsEvidenceBody.svelte", async () => ({
   default: (await import("#lib/test-stubs/Empty.test-stub.svelte")).default,
 }));
+vi.mock("#lib/components/reports/loop-analysis/RecurringEventsBody.svelte", async () => ({
+  default: (await import("#lib/test-stubs/Empty.test-stub.svelte")).default,
+}));
 
 vi.mock("#lib/hooks/date-params.svelte.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("#lib/hooks/date-params.svelte.js")>()),
@@ -56,12 +60,19 @@ vi.mock("#lib/hooks/resource-context.svelte.js", async (importOriginal) => ({
 
 import Harness from "./LoopAnalysisHarness.test.svelte";
 
+// The exercise picker reads its list only when opened; these tests never open it.
+vi.mock("#lib/api/generated/exerciseAdjustments.generated.remote.js", () => ({
+  getExerciseAdjustments: () => ({ current: undefined, error: undefined, loading: true }),
+  saveExerciseAdjustments: async () => ({}),
+}));
+
 const PAGES: Record<string, () => Promise<{ default: Component }>> = {
   "daily-profile": () => import("./daily-profile/+page.svelte"),
   "meals-and-events": () => import("./meals-and-events/+page.svelte"),
   "prediction-accuracy": () => import("./prediction-accuracy/+page.svelte"),
   "loop-health": () => import("./loop-health/+page.svelte"),
   "settings-evidence": () => import("./settings-evidence/+page.svelte"),
+  "recurring-events": () => import("./recurring-events/+page.svelte"),
 };
 
 describe("Loop Analysis pages on the server", () => {
@@ -69,16 +80,21 @@ describe("Loop Analysis pages on the server", () => {
     calls.fetched.length = 0;
   });
 
-  it.each(Object.keys(PAGES))("%s fetches the envelope and its own data while rendering, and no other", async (name) => {
-    pageState.url = new URL(`http://localhost/reports/loop-analysis/${name}?days=14`) as typeof pageState.url;
-    Object.assign(pageState.data, { effectivePermissions: ALL_SCOPES, user: { id: "member" } });
-    const { default: report } = await PAGES[name]();
+  it.each(Object.keys(PAGES))(
+    "%s fetches the envelope and its own data while rendering, and no other",
+    async (name) => {
+      pageState.url = new URL(
+        `http://localhost/reports/loop-analysis/${name}?days=14`
+      ) as typeof pageState.url;
+      Object.assign(pageState.data, { effectivePermissions: ALL_SCOPES, user: { id: "member" } });
+      const { default: report } = await PAGES[name]();
 
-    // Reading the body runs the render.
-    const { body } = render(Harness, { props: { report } });
+      // Reading the body runs the render.
+      const { body } = render(Harness, { props: { report } });
 
-    expect(body).toContain(`aria-current="page"`);
-    expect(body).toContain(`data-testid="report-pages"`);
-    expect(calls.fetched).toEqual(["envelope", name]);
-  });
+      expect(body).toContain(`aria-current="page"`);
+      expect(body).toContain(`data-testid="report-pages"`);
+      expect(calls.fetched).toEqual(["envelope", name]);
+    }
+  );
 });

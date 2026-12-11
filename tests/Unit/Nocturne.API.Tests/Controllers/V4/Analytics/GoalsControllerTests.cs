@@ -50,7 +50,7 @@ public class GoalsControllerTests
     }
 
     private static GoalView View(Goal goal) => new(
-        goal.Id, goal.Dataset, goal.Field, goal.Days, goal.Comparison, goal.Value, "%", goal.DueOn, goal.State, goal.PreviousGoalId,
+        goal.Id, goal.Dataset, goal.Field, goal.Days, goal.Comparison, goal.Value, "%", FlagFactGlucose.None, goal.DueOn, goal.State, goal.PreviousGoalId,
         null, null, goal.AgreedAt, goal.EndedAt, goal.CreatedAt, null, [], [], null, null, null, false, goal.Field, null, null, null, Overdue: false);
 
     private Goal GoalOf(GoalState state, Guid? previous = null) =>
@@ -445,7 +445,7 @@ public class GoalsControllerTests
         static CustomReportFlagFact Fact(string field) => new(
             "glucose_statistics",
             new CustomReportField(field, field, "percent", "%", field, null, true, null, null, false),
-            "period", null, [Scope.GlucoseRead], 90);
+            "period", null, [Scope.GlucoseRead], 90, FlagFactGlucose.None);
         var active = GoalOf(GoalState.Active);
         var proposed = GoalOf(GoalState.Proposed) with { Field = "cv" };
         _catalogue.Setup(c => c.Presets).Returns(presets);
@@ -467,7 +467,7 @@ public class GoalsControllerTests
     public async Task The_figure_is_the_judges_for_the_callers_scopes_and_history_limit()
     {
         var figure = new GoalFigure(
-            "glucose_statistics", "cv", 30, "CV", "%", null, 60, null, 34.5, null, GoalFigureData.Enough, 96, null, null);
+            "glucose_statistics", "cv", 30, "CV", "%", FlagFactGlucose.None, null, 60, null, 34.5, null, GoalFigureData.Enough, 96, null, null);
         _catalogue.Setup(c => c.CheckFigure("glucose_statistics", "cv", 30)).Returns(new Dictionary<string, string[]>());
         _judge.Setup(j => j.FigureAsync(
                 "glucose_statistics", "cv", 30, Proposer, true, It.IsAny<IServiceProvider>(), _time.GetUtcNow(), It.IsAny<CancellationToken>()))

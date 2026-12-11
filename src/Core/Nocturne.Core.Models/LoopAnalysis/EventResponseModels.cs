@@ -250,6 +250,9 @@ public class EventResponseReport : LoopAnalysisResponse
     /// </summary>
     public double BackToStartMgdl { get; set; }
 
+    /// <summary>The thresholds behind <see cref="EventResponseRange.MealAnnouncement"/>.</summary>
+    public MealAnnouncementRules MealAnnouncementRules { get; set; } = new();
+
     public EventResponseRange Primary { get; set; } = new();
 
     public EventResponseRange? Comparison { get; set; }
@@ -269,6 +272,17 @@ public class EventResponseRange
     /// range only.
     /// </summary>
     public List<EventResponseEvent> Events { get; set; } = [];
+
+    /// <summary>
+    /// The meals logged and the rises with no carbs logged, in the analysed time, whatever the
+    /// cohorts ask for; see <see cref="SettingsEvidenceRange.MealAnnouncement"/>. Its rises are those
+    /// the loop answered when <see cref="EventResponseDefinition.RequireCorroboration"/> is set, as
+    /// the page's own rise cohorts are.
+    /// </summary>
+    public MealAnnouncementProfile? MealAnnouncement { get; set; }
+
+    /// <inheritdoc cref="SettingsEvidenceRange.CgmActivePercent"/>
+    public double? CgmActivePercent { get; set; }
 }
 
 public class EventCohortResult
@@ -322,18 +336,18 @@ public class EventCohortResult
 
     /// <summary>
     /// Meals given no grams per unit because another meal, correction or rise fell inside the
-    /// window, so its insulin is not the meal's alone.
+    /// window, so its insulin is not the meal's alone; null when the caller cannot read treatments.
     /// </summary>
-    public int GramsPerUnitNotIsolated { get; set; }
+    public int? GramsPerUnitNotIsolated { get; set; } = 0;
 
-    /// <summary>Isolated meals given no grams per unit because no insulin above schedule was delivered in the window.</summary>
-    public int GramsPerUnitNoNetInsulin { get; set; }
+    /// <summary>Isolated meals given no grams per unit because no insulin above schedule was delivered in the window; null when the caller cannot read treatments.</summary>
+    public int? GramsPerUnitNoNetInsulin { get; set; } = 0;
 
     /// <summary>
     /// Isolated meals given no grams per unit because the pump's records cover too little of the
-    /// window's basal to total its insulin.
+    /// window's basal to total its insulin; null when the caller cannot read treatments.
     /// </summary>
-    public int GramsPerUnitUncovered { get; set; }
+    public int? GramsPerUnitUncovered { get; set; } = 0;
 
     /// <summary>
     /// Events whose window held a reading below range (<see cref="EventMetrics.WentBelowRange"/>);

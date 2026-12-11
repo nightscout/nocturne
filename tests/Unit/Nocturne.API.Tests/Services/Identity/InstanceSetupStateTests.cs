@@ -8,8 +8,9 @@ using Nocturne.Infrastructure.Data.Repositories;
 namespace Nocturne.API.Tests.Services.Identity;
 
 /// <summary>
-/// Whether the instance is past first-run setup gates anonymous access, so an identity the holder
-/// cannot sign in with must not count as a credential here.
+/// Whether the instance is past first-run setup gates anonymous access, so an identity counts here
+/// whether or not its provider still signs it in: a member a disabled provider strands goes to
+/// recovery, and the tenant never back to setup.
 /// </summary>
 [Trait("Category", "Unit")]
 public class InstanceSetupStateTests : IDisposable
@@ -74,9 +75,24 @@ public class InstanceSetupStateTests : IDisposable
     }
 
     [Fact]
-    public async Task An_identity_on_a_disabled_provider_does_not_complete_setup()
+    public async Task An_identity_on_a_disabled_provider_still_completes_setup()
     {
         await SeedOnlyMemberWithOidcAsync(providerEnabled: false);
+
+        (await _state.IsSetupCompleteAsync()).Should().BeTrue();
+        (await _state.TenantHasCredentialedMemberAsync(_tenantId)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_member_holding_no_passkey_and_no_identity_does_not_complete_setup()
+    {
+        using (var db = _db.CreateContext())
+        {
+            var subjectId = Guid.CreateVersion7();
+            db.Subjects.Add(new SubjectEntity { Id = subjectId, Name = "alice", IsActive = true });
+            db.TenantMembers.Add(new TenantMemberEntity { Id = Guid.CreateVersion7(), TenantId = _tenantId, SubjectId = subjectId });
+            await db.SaveChangesAsync();
+        }
 
         (await _state.IsSetupCompleteAsync()).Should().BeFalse();
         (await _state.TenantHasCredentialedMemberAsync(_tenantId)).Should().BeFalse();

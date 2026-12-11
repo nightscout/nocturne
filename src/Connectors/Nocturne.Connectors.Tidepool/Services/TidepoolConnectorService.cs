@@ -1,3 +1,4 @@
+using System.Net;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
@@ -37,6 +38,16 @@ public class TidepoolConnectorService
 
     public override string ServiceName => "Tidepool";
 
+    /// <summary>
+    ///     Tidepool's data endpoint answers a session it no longer honours with 403
+    ///     <c>data_cant_view</c>, as it answers a user id the session may not read; it never sends 401.
+    /// </summary>
+    protected override bool RefusesSession(HttpRequestException ex) => ex.StatusCode == HttpStatusCode.Forbidden;
+
+    protected override string AccessRefusedMessage =>
+        "Tidepool accepted the sign-in but refused access to the data. If the shared user ID setting "
+        + "has a value, make sure that this account can see that person's data in Tidepool, or clear the setting.";
+
     protected override bool NeedsSignIn(SyncRequest request, TidepoolConnectorConfiguration config) =>
         ResolveActiveTypes(request, config).Count > 0;
 
@@ -63,14 +74,14 @@ public class TidepoolConnectorService
         {
             try
             {
-                var bgValues = await FetchDataAsync<TidepoolBgValue[]>(
+                var (bgValues, bgRefusal) = await FetchDataAsync<TidepoolBgValue[]>(
                     config, session,
                     $"{TidepoolConstants.DataTypes.Cbg},{TidepoolConstants.DataTypes.Smbg}",
                     from, request.To, cancellationToken);
 
                 if (bgValues is null)
                 {
-                    RecordFetchFailure(result, SyncDataType.Glucose, activeTypes);
+                    RecordFetchFailure(result, SyncDataType.Glucose, activeTypes, bgRefusal);
                 }
                 else
                 {
@@ -93,8 +104,8 @@ public class TidepoolConnectorService
                 var foodTask = FetchDataAsync<TidepoolFood[]>(config, session, TidepoolConstants.DataTypes.Food, from, request.To, cancellationToken);
                 await Task.WhenAll(bolusTask, foodTask);
 
-                var boluses = await bolusTask;
-                var foods = await foodTask;
+                var (boluses, bolusRefusal) = await bolusTask;
+                var (foods, foodRefusal) = await foodTask;
 
                 var (mappedBoluses, mappedCarbs, _) = _v4TreatmentMapper.MapTreatments(boluses, foods);
 
@@ -102,9 +113,9 @@ public class TidepoolConnectorService
                 // that pairs a carb intake with a bolus needs the boluses even when boluses
                 // themselves are not being synced.
                 if (boluses is null)
-                    RecordFetchFailure(result, SyncDataType.Boluses, activeTypes);
+                    RecordFetchFailure(result, SyncDataType.Boluses, activeTypes, bolusRefusal);
                 if (foods is null)
-                    RecordFetchFailure(result, SyncDataType.CarbIntake, activeTypes);
+                    RecordFetchFailure(result, SyncDataType.CarbIntake, activeTypes, foodRefusal);
 
                 // Boluses come from the bolus fetch and carb intakes from the food fetch, so each
                 // type is reported only when its own fetch came back.
@@ -132,9 +143,10 @@ public class TidepoolConnectorService
     ///     The deserialized collection, or <c>null</c> when the fetch failed: no user id, an error
     ///     response, or exhausted retries. A caller must not read that as an empty window: a type
     ///     the sync could not check has to go unreported, because the count the tenant's sync card
-    ///     renders as "checked, found nothing" is a claim the source was reached.
+    ///     renders as "checked, found nothing" is a claim the source was reached. With a null
+    ///     collection, the refusal is what to tell the tenant when Tidepool refused a new session too.
     /// </returns>
-    private async Task<T?> FetchDataAsync<T>(
+    private async Task<(T? Data, string? Refusal)> FetchDataAsync<T>(
         TidepoolConnectorConfiguration config, TokenSession session,
         string dataType, DateTime? startDate, DateTime? endDate, CancellationToken cancellationToken) where T : class
     {
@@ -145,22 +157,30 @@ public class TidepoolConnectorService
             _logger.LogWarning(
                 "[{ConnectorSource}] Cannot fetch data: missing user ID",
                 ConnectorSource);
-            return null;
+            return (null, null);
         }
 
-        return await ExecuteWithRetryAsync(
-            async () => await FetchDataCoreAsync<T>(config, session.Token, userId, dataType, startDate, endDate, cancellationToken),
-            async () =>
-            {
-                if (!await session.ReauthenticateAsync()) return false;
-                var refreshedSession = await TokenProvider.GetCachedSessionAsync();
-                userId = refreshedSession?.Metadata?.GetValueOrDefault("UserId");
-                return !string.IsNullOrEmpty(userId);
-            },
-            maxRetries: config.MaxRetryAttempts,
-            operationName: $"FetchTidepoolData({dataType})",
-            cancellationToken: cancellationToken
-        );
+        try
+        {
+            var data = await ExecuteWithRetryAsync(
+                async () => await FetchDataCoreAsync<T>(config, session.Token, userId, dataType, startDate, endDate, cancellationToken),
+                async () =>
+                {
+                    if (!await session.ReauthenticateAsync()) return false;
+                    var refreshedSession = await TokenProvider.GetCachedSessionAsync();
+                    userId = refreshedSession?.Metadata?.GetValueOrDefault("UserId");
+                    return !string.IsNullOrEmpty(userId);
+                },
+                maxRetries: config.MaxRetryAttempts,
+                operationName: $"FetchTidepoolData({dataType})",
+                cancellationToken: cancellationToken
+            );
+            return (data, null);
+        }
+        catch (SourceRefusedAccessException ex)
+        {
+            return (null, ex.Message);
+        }
     }
 
     private async Task<T?> FetchDataCoreAsync<T>(

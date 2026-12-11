@@ -43,7 +43,7 @@ public sealed class FindQuery
 
     /// <summary>
     /// Treatment fields on which legacy Nightscout reads a bare <c>/pattern/flags</c> value as a
-    /// regular expression. Pass to <see cref="Parse(string?, IReadOnlySet{string}?)"/> from
+    /// regular expression. Pass to <see cref="Parse(string?, IReadOnlySet{string}?, IReadOnlySet{string}?)"/> from
     /// treatment queries only: other collections compare such a value literally.
     /// </summary>
     public static readonly IReadOnlySet<string> TreatmentBareRegexFields =
@@ -339,6 +339,20 @@ public sealed class FindQuery
         return EnumerateTopLevel(_root).Any(c =>
             c.Path.Equals(field, StringComparison.Ordinal)
             || c.Path.StartsWith(field + ".", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// <c>true</c> when the query's top level bounds one of <paramref name="fields"/> from both sides:
+    /// a lower bound (<c>$gte</c> or <c>$gt</c>) and an upper bound (<c>$lte</c> or <c>$lt</c>) on the
+    /// same field. Field names are case-sensitive, as in MongoDB.
+    /// </summary>
+    /// <param name="fields">The fields that count as a date field.</param>
+    public bool BoundsFromBothSides(IReadOnlySet<string> fields)
+    {
+        return EnumerateTopLevel(_root)
+            .Where(c => fields.Contains(c.Path))
+            .GroupBy(c => c.Path, StringComparer.Ordinal)
+            .Any(g => g.Any(c => c.Op is "$gte" or "$gt") && g.Any(c => c.Op is "$lte" or "$lt"));
     }
 
     /// <summary>

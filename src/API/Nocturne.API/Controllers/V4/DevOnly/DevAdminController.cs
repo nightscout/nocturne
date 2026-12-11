@@ -285,7 +285,8 @@ public class DevAdminController : ControllerBase
                         Id = c.Id,
                         TenantId = c.TenantId,
                         ConnectorName = c.ConnectorName,
-                        ConfigurationJson = c.ConfigurationJson,
+                        ConfigurationJson = ConnectorAddressStore
+                            .Reveal(_encryption, c.ConfigurationJson, c.EncryptedAddressesJson, out _).RootElement.GetRawText(),
                         SecretsPlaintext = plaintext,
                         SchemaVersion = c.SchemaVersion,
                         LastModified = c.LastModified,
@@ -1265,7 +1266,7 @@ public class DevAdminController : ControllerBase
     private async Task<ActionResult> SlugRejectionAsync(
         string? slug, string? message, bool allowReserved, CancellationToken ct)
     {
-        var normalized = (slug ?? string.Empty).Trim().ToLowerInvariant();
+        var normalized = ITenantService.NormalizeSlug(slug ?? string.Empty);
         var candidates = string.IsNullOrEmpty(normalized)
             ? ["test", "sandbox", "demo2"]
             : new[]

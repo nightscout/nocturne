@@ -7,10 +7,15 @@ import { svelte, vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 import { exclude, include } from "./coverage-sources.js";
 
 // The bot publishes built output; the parity test reads its sources so it needs no build.
-const botSource = join(dirname(createRequire(import.meta.url).resolve("@nocturne/bot/package.json")), "src");
+const botSource = join(
+  dirname(createRequire(import.meta.url).resolve("@nocturne/bot/package.json")),
+  "src"
+);
 
 export default defineConfig({
-  plugins: [svelte({ preprocess: vitePreprocess(), compilerOptions: { experimental: { async: true } } })],
+  plugins: [
+    svelte({ preprocess: vitePreprocess(), compilerOptions: { experimental: { async: true } } }),
+  ],
   test: {
     include: ["src/**/*.test.ts", "tools/**/*.test.js"],
     exclude: [
@@ -36,13 +41,22 @@ export default defineConfig({
     alias: {
       "@nocturne/bot/alert-text": join(botSource, "alert-text.ts"),
       // mode-watcher only exports under "svelte" condition — stub for node tests
-      "mode-watcher": fileURLToPath(new URL("./src/lib/test-stubs/mode-watcher.ts", import.meta.url)),
+      "mode-watcher": fileURLToPath(
+        new URL("./src/lib/test-stubs/mode-watcher.ts", import.meta.url)
+      ),
       // SvelteKit's env modules are virtual (provided by its vite plugin, which
       // isn't loaded here) — stub so server modules can be unit tested
-      "$app/env/private": fileURLToPath(new URL("./src/lib/test-stubs/app-env-vars.ts", import.meta.url)),
-      "$app/env/public": fileURLToPath(new URL("./src/lib/test-stubs/app-env-vars.ts", import.meta.url)),
-      "$app/env": fileURLToPath(new URL("./src/lib/test-stubs/app-environment-node.ts", import.meta.url)),
+      "$app/env/private": fileURLToPath(
+        new URL("./src/lib/test-stubs/app-env-vars.ts", import.meta.url)
+      ),
+      "$app/env/public": fileURLToPath(
+        new URL("./src/lib/test-stubs/app-env-vars.ts", import.meta.url)
+      ),
+      "$app/env": fileURLToPath(
+        new URL("./src/lib/test-stubs/app-environment-node.ts", import.meta.url)
+      ),
       "$app/paths": fileURLToPath(new URL("./src/lib/test-stubs/app-paths.ts", import.meta.url)),
+      "$app/server": fileURLToPath(new URL("./src/lib/test-stubs/app-server.ts", import.meta.url)),
     },
   },
 });

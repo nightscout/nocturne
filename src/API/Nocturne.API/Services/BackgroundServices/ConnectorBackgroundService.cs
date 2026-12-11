@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Jobs;
 using Nocturne.Connectors.Core.Constants;
 using Nocturne.Connectors.Core.Extensions;
@@ -284,19 +285,55 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
         if (publisher is null)
             return null;
 
-        var latest = await publisher.GetLatestSensorGlucoseTimestampAsync(
-            Registration.DataSourceId, DeviceClockSkew.LatestCredible(now), cancellationToken);
-        if (latest is not { } reading)
+        if (await NewestReadingAsync(publisher, now, cancellationToken) is not { } reading)
             return null;
 
-        reading = reading.Kind switch
-        {
-            DateTimeKind.Local => reading.ToUniversalTime(),
-            DateTimeKind.Unspecified => DateTime.SpecifyKind(reading, DateTimeKind.Utc),
-            _ => reading,
-        };
+        return SensorSyncAlignment.NextSyncAt(reading.AsUtc(), cadence, now, Random.Shared.NextDouble());
+    }
 
-        return SensorSyncAlignment.NextSyncAt(reading, cadence, now, Random.Shared.NextDouble());
+    private static Task<DateTime?> NewestReadingAsync(
+        IGlucosePublisher publisher, DateTime now, CancellationToken cancellationToken) =>
+        publisher.GetLatestSensorGlucoseTimestampAsync(
+            Registration.DataSourceId, DeviceClockSkew.LatestCredible(now), cancellationToken);
+
+    /// <summary>
+    /// What to record as the error of a successful sync of a CGM connector that is stalled
+    /// (<see cref="ConnectorDataStall"/>), or null when it is not. A failed read is logged and
+    /// answers null: the sync itself succeeded, and the next one checks again.
+    /// </summary>
+    private async Task<string?> DataStallMessageAsync(
+        IServiceProvider scopeProvider,
+        string tenantSlug,
+        DateTime now,
+        CancellationToken cancellationToken)
+    {
+        if (SensorCadence is null || scopeProvider.GetService<IGlucosePublisher>() is not { } publisher)
+            return null;
+
+        try
+        {
+            var newest = await NewestReadingAsync(publisher, now, cancellationToken);
+            if (!ConnectorDataStall.IsStalled(Registration, newest, DateTimeOffset.MinValue, now))
+                return null;
+
+            var configuredAt = (await scopeProvider.GetRequiredService<IConnectorConfigurationService>()
+                .GetConfigurationAsync(ConnectorName, cancellationToken))?.LastModified ?? DateTimeOffset.MinValue;
+            if (!ConnectorDataStall.IsStalled(Registration, newest, configuredAt, now))
+                return null;
+
+            var source = Registration.DisplayName;
+            return newest is { } reading
+                ? $"The sync works, but {source} has sent no new readings since {reading.AsUtc():yyyy-MM-dd HH:mm} UTC. Make sure that sharing is on in the sensor app."
+                : $"The sync works, but {source} has sent no readings since the connector was set up. Make sure that sharing is on in the sensor app.";
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogWarning(
+                ex,
+                "Could not check {ConnectorName} for tenant {TenantSlug} for new readings",
+                ConnectorName, tenantSlug);
+            return null;
+        }
     }
 
     /// <summary>
@@ -350,7 +387,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
         {
             return ConnectorUrl.ResolveBase(url, ConnectorName);
         }
-        catch (InvalidOperationException ex)
+        catch (UnusableConnectorAddressException ex)
         {
             Logger.LogWarning(
                 "{ConnectorName} URL for tenant {TenantSlug} cannot be resolved to an absolute http(s) URL ({Reason}), will rely on polling",
@@ -556,13 +593,31 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
                 "{ConnectorName} sync completed for tenant {TenantSlug}",
                 ConnectorName, tenantSlug);
 
-            await UpdateHealthStateAsync(
-                run.Services,
-                lastSuccessfulSync: UtcNow,
-                isHealthy: true,
-                lastErrorMessage: string.Empty,
-                lastErrorAt: DateTime.MinValue,
-                cancellationToken: stoppingToken);
+            var syncedAt = UtcNow;
+            if (await DataStallMessageAsync(run.Services, tenantSlug, syncedAt, stoppingToken) is { } stall)
+            {
+                Logger.LogWarning(
+                    "{ConnectorName} sync for tenant {TenantSlug} succeeded but stored no reading: {Stall}",
+                    ConnectorName, tenantSlug, stall);
+
+                await UpdateHealthStateAsync(
+                    run.Services,
+                    lastSuccessfulSync: syncedAt,
+                    isHealthy: false,
+                    lastErrorMessage: stall,
+                    lastErrorAt: syncedAt,
+                    cancellationToken: stoppingToken);
+            }
+            else
+            {
+                await UpdateHealthStateAsync(
+                    run.Services,
+                    lastSuccessfulSync: syncedAt,
+                    isHealthy: true,
+                    lastErrorMessage: string.Empty,
+                    lastErrorAt: DateTime.MinValue,
+                    cancellationToken: stoppingToken);
+            }
 
             var aligned = await AlignedSyncAtAsync(run.Services, tenantSlug, config, stoppingToken);
             return JobOutcome.Resume(null, TimeBounds.Earlier(intervalDue, aligned));

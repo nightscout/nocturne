@@ -13,6 +13,7 @@ public class DeviceStatusGoldenTests : GoldenFileTestBase
         created_at = "2026-01-16T11:15:00.000Z",
         date = 1768562100000L,
         uploaderBattery = 87,
+        uploader = new { },
         utcOffset = 120,
         isValid = true,
         pump = new

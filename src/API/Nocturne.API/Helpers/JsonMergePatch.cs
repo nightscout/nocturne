@@ -1,14 +1,17 @@
+using System.Collections.Concurrent;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 
 namespace Nocturne.API.Helpers;
 
 /// <summary>
-/// JSON merge-patch. <see cref="ApplyInPlace{T}"/> overlays top-level properties onto a record:
-/// each property the patch names replaces the record's value whole, and nested objects are not
-/// merged. <see cref="Merge"/> is RFC 7386.
+/// JSON merge-patch. <see cref="ApplyInPlace{T}"/> changes the top-level properties a patch names on a
+/// record: each replaces the record's value whole, nested objects are not merged, and no other property
+/// changes. <see cref="Merge"/> is RFC 7386.
 /// </summary>
 internal static class JsonMergePatch
 {
@@ -117,28 +120,190 @@ internal static class JsonMergePatch
     }
 
     /// <summary>
-    /// Overlays <paramref name="patch"/> onto <paramref name="target"/>. <paramref name="adjust"/> sees
-    /// the merged copy and the patch before the copy lands on the target, for a rule that ties one
-    /// property to another.
+    /// Changes <paramref name="target"/> by the fields <paramref name="patch"/> names and removes the
+    /// ones <paramref name="unset"/> names, and nothing else: every other property keeps the value the
+    /// record holds, including one the wire form does not carry and one it derives. The serializer reads
+    /// each named field into the record as it reads a document, so a field whose setter sets more than
+    /// one property keeps that meaning, and a name the record's type does not know lands in its
+    /// extension data. A removed field reads as a record without it does: the value a new instance
+    /// holds. <paramref name="adjust"/> runs on the changed record with the patch, for a rule that ties
+    /// one property to another.
     /// </summary>
-    public static void ApplyInPlace<T>(T target, JsonElement patch, Action<T, JsonElement>? adjust = null)
+    /// <param name="target">The record to change.</param>
+    /// <param name="patch">The fields to set, by wire name.</param>
+    /// <param name="adjust">Runs after the change.</param>
+    /// <param name="unset">The wire names to remove.</param>
+    /// <param name="options">What the patch is read with; the serializer defaults when null.</param>
+    /// <remarks>
+    /// The record is changed field by field, so a value the serializer cannot read leaves the fields
+    /// before it changed.
+    /// For a merge whose failure is the server's own, or whose caller handles a
+    /// <see cref="JsonException"/> itself. A patch a client sent to an endpoint goes through
+    /// <see cref="ApplyClientPatch{T}"/>, so the v3 filter can answer it with a 400.
+    /// </remarks>
+    /// <exception cref="JsonException">
+    /// The patch is not an object, or a named field's value cannot be read as its property's type.
+    /// </exception>
+    public static void ApplyInPlace<T>(
+        T target,
+        JsonElement patch,
+        Action<T, JsonElement>? adjust = null,
+        IEnumerable<string>? unset = null,
+        JsonSerializerOptions? options = null)
+        where T : class =>
+        Apply(target, patch, adjust, unset, options, fromClient: false);
+
+    /// <summary>
+    /// <see cref="ApplyInPlace{T}"/> for a patch a client sent.
+    /// </summary>
+    /// <exception cref="UnreadablePatchException">
+    /// The patch is not an object, or a named field's value cannot be read as its property's type.
+    /// </exception>
+    public static void ApplyClientPatch<T>(
+        T target,
+        JsonElement patch,
+        Action<T, JsonElement>? adjust = null,
+        IEnumerable<string>? unset = null,
+        JsonSerializerOptions? options = null)
+        where T : class =>
+        Apply(target, patch, adjust, unset, options, fromClient: true);
+
+    private static void Apply<T>(
+        T target,
+        JsonElement patch,
+        Action<T, JsonElement>? adjust,
+        IEnumerable<string>? unset,
+        JsonSerializerOptions? options,
+        bool fromClient)
         where T : class
     {
-        using var existing = JsonSerializer.SerializeToDocument(target);
+        if (patch.ValueKind != JsonValueKind.Object)
+            throw fromClient ? new UnreadablePatchException("The patch is not an object.") : new JsonException("The patch is not an object.");
 
-        var merged = new Dictionary<string, JsonElement>();
-        foreach (var prop in existing.RootElement.EnumerateObject())
-            merged[prop.Name] = prop.Value;
-        foreach (var prop in patch.EnumerateObject())
-            merged[prop.Name] = prop.Value;
+        var plan = NamedFields<T>.PlanFor(options ?? JsonSerializerOptions.Default);
+        plan.Set(target, patch, fromClient);
+        foreach (var name in unset ?? [])
+            plan.Clear(target, name);
+        adjust?.Invoke(target, patch);
+    }
 
-        var patched = JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(merged))!;
-        adjust?.Invoke(patched, patch);
+    /// <summary>
+    /// The wire name <paramref name="options"/> reads <paramref name="key"/> as for <typeparamref name="T"/>:
+    /// the property's own name when the options match names without regard to case. A key the type does
+    /// not know stays as sent. The extension data property is not a field.
+    /// </summary>
+    public static string WireName<T>(string key, JsonSerializerOptions options)
+        where T : class
+    {
+        var comparison = options.PropertyNameCaseInsensitive ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        return options.GetTypeInfo(typeof(T)).Properties
+            .FirstOrDefault(property => !property.IsExtensionData && string.Equals(property.Name, key, comparison))?.Name ?? key;
+    }
 
-        foreach (var prop in typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance))
+    private static class NamedFields<T> where T : class
+    {
+        [ThreadStatic]
+        private static T? _target;
+
+        private static readonly ConditionalWeakTable<JsonSerializerOptions, Plan> Plans = new();
+
+        private static readonly PropertyInfo? ExtensionData = typeof(T).GetProperties()
+            .FirstOrDefault(property => property.IsDefined(typeof(JsonExtensionDataAttribute)));
+
+        public static Plan PlanFor(JsonSerializerOptions source) => Plans.GetValue(source, Build);
+
+        private static Plan Build(JsonSerializerOptions source) => new(new JsonSerializerOptions(source)
         {
-            if (prop.CanRead && prop.CanWrite && prop.GetIndexParameters().Length == 0)
-                prop.SetValue(target, prop.GetValue(patched));
+            TypeInfoResolver = (source.TypeInfoResolver ?? new DefaultJsonTypeInfoResolver()).WithAddedModifier(info =>
+            {
+                if (info.Type == typeof(T))
+                    info.CreateObject = Take;
+            }),
+        });
+
+        private static T Take()
+        {
+            var target = _target;
+            _target = null;
+            return target ?? Activator.CreateInstance<T>();
+        }
+
+        public sealed class Plan(JsonSerializerOptions options)
+        {
+            private readonly ConcurrentDictionary<string, Clearing> _clearings = new();
+
+            public void Set(T target, JsonElement patch, bool fromClient)
+            {
+                _target = target;
+                try
+                {
+                    JsonSerializer.Deserialize<T>(patch.GetRawText(), options);
+                }
+                catch (JsonException ex) when (fromClient)
+                {
+                    throw new UnreadablePatchException(ex.Message, ex);
+                }
+                finally
+                {
+                    _target = null;
+                }
+            }
+
+            public void Clear(T target, string name)
+            {
+                var property = options.GetTypeInfo(typeof(T)).Properties.FirstOrDefault(p => !p.IsExtensionData && p.Name == name);
+                if (property is null)
+                {
+                    if (ExtensionData?.GetValue(target) is System.Collections.IDictionary extra)
+                        extra.Remove(name);
+                }
+                else if (property.Set is { } set)
+                {
+                    var clearing = _clearings.GetOrAdd(name, _ => Clearing.Of(property));
+                    var fresh = Activator.CreateInstance<T>();
+                    set(target, clearing.Null ? null : property.Get?.Invoke(fresh));
+                    foreach (var settled in clearing.Settled)
+                        settled.SetValue(target, settled.GetValue(fresh));
+                }
+            }
+
+            private sealed record Clearing(bool Null, IReadOnlyList<PropertyInfo> Settled)
+            {
+                private static readonly PropertyInfo[] Plain = typeof(T)
+                    .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                    .Where(p => p.CanRead && p.CanWrite && p.GetIndexParameters().Length == 0
+                        && (p.PropertyType.IsValueType || p.PropertyType == typeof(string)))
+                    .ToArray();
+
+                /// <summary>
+                /// How a removed field reads as a record without it: null when a null setter leaves a new
+                /// instance as it was, else the value a new instance holds; and the plain properties that
+                /// setting it moves, which go back to what a new instance holds.
+                /// </summary>
+                public static Clearing Of(JsonPropertyInfo property)
+                {
+                    var type = property.PropertyType;
+                    var nullable = !type.IsValueType || Nullable.GetUnderlyingType(type) is not null;
+                    var untouched = Activator.CreateInstance<T>();
+                    var held = property.Get?.Invoke(untouched);
+                    var cleared = Activator.CreateInstance<T>();
+                    var useNull = false;
+                    if (nullable)
+                    {
+                        property.Set!(cleared, null);
+                        useNull = Equals(held, property.Get?.Invoke(cleared));
+                    }
+
+                    cleared = Activator.CreateInstance<T>();
+                    property.Set!(cleared, useNull ? null : held);
+
+                    var own = (property.AttributeProvider as PropertyInfo)?.Name;
+                    var settled = Plain
+                        .Where(p => p.Name != own && !Equals(p.GetValue(untouched), p.GetValue(cleared)))
+                        .ToList();
+                    return new Clearing(useNull, settled);
+                }
+            }
         }
     }
 }

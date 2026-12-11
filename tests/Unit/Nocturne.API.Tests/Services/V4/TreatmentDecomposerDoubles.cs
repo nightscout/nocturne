@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.ProfileActivations;
@@ -44,7 +45,6 @@ internal static partial class TreatmentDecomposerDoubles
         IAuditContext? audit = null,
         ILogger<TreatmentDecomposer>? logger = null,
         TimeProvider? time = null,
-        IDeviceEventReactor? deviceEventReactor = null,
         IRecordChangePublisher? changes = null)
     {
         time ??= TimeProvider.System;
@@ -69,9 +69,9 @@ internal static partial class TreatmentDecomposerDoubles
             insulin ?? Mock.Of<IPatientInsulinRepository>(),
             relativeTempBasalRates ?? TempBasalTestDeps.Unscheduled(),
             audit ?? Mock.Of<IAuditContext>(),
+            new ServiceCollection().BuildServiceProvider(),
             logger ?? NullLogger<TreatmentDecomposer>.Instance,
             time,
-            deviceEventReactor,
             changes);
     }
 
@@ -94,7 +94,8 @@ internal static partial class TreatmentDecomposerDoubles
         IDeviceEventReactor? deviceEventReactor = null,
         IRecordChangePublisher? changes = null,
         TimeProvider? time = null,
-        ILogger<TreatmentDecomposer>? logger = null)
+        ILogger<TreatmentDecomposer>? logger = null,
+        IDeviceEventRepository? deviceEvents = null)
     {
         if (foods is null)
         {
@@ -112,7 +113,8 @@ internal static partial class TreatmentDecomposerDoubles
             carbIntake: new CarbIntakeRepository(contexts, dedup, audit, NullLogger<CarbIntakeRepository>.Instance),
             bgCheck: new BGCheckRepository(contexts, dedup, audit, NullLogger<BGCheckRepository>.Instance),
             note: new NoteRepository(contexts, dedup, audit, NullLogger<NoteRepository>.Instance),
-            deviceEvent: new DeviceEventRepository(contexts, dedup, audit, NullLogger<DeviceEventRepository>.Instance),
+            deviceEvent: deviceEvents ?? new DeviceEventRepository(
+                contexts, dedup, audit, NullLogger<DeviceEventRepository>.Instance, reactor: deviceEventReactor),
             bolusCalculation: new BolusCalculationRepository(contexts, dedup, audit, NullLogger<BolusCalculationRepository>.Instance),
             stateSpans: stateSpans,
             foods: foods,
@@ -122,7 +124,6 @@ internal static partial class TreatmentDecomposerDoubles
             insulin: insulin,
             relativeTempBasalRates: relativeTempBasalRates,
             audit: audit,
-            deviceEventReactor: deviceEventReactor,
             changes: changes,
             logger: logger,
             time: time);

@@ -157,6 +157,8 @@ public class WidgetSummaryService : IWidgetSummaryService
         CancellationToken cancellationToken
     )
     {
+        response.StaleAfterMills = (long)_statusClassifier.StaleAfter.TotalMilliseconds;
+
         if (response.Current is not { } current)
         {
             return;
@@ -174,6 +176,13 @@ public class WidgetSummaryService : IWidgetSummaryService
                 lastReadingAt: null,
                 thresholds,
                 currentTime.ToUtcDateTime());
+            response.Thresholds = new V4GlucoseThresholds
+            {
+                UrgentLow = thresholds.UrgentLow,
+                Low = thresholds.Low,
+                High = thresholds.High,
+                UrgentHigh = thresholds.UrgentHigh,
+            };
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -216,6 +225,7 @@ public class WidgetSummaryService : IWidgetSummaryService
             response.Iob = onBoard.Insulin ?? 0;
             response.CobKnown = onBoard.Carbs is not null;
             response.Cob = onBoard.Carbs ?? 0;
+            response.CobMissingSettings = reading.CobMissingSettings;
         }
         catch (Exception ex)
         {

@@ -69,6 +69,7 @@ public partial class StatisticsService
         IReadOnlyCollection<BasalInjection> basalInjections,
         IReadOnlyCollection<CarbIntake> carbs,
         IReadOnlyCollection<DeviceEvent> deviceEvents,
+        DiabetesPopulation population,
         long untilMills,
         TimeZoneInfo? timeZone)
     {
@@ -90,10 +91,13 @@ public partial class StatisticsService
             carbs,
             deviceEvents: deviceEvents,
             windowDays: periodDays,
+            population: population,
             timeZone: timeZone);
 
         statistics.Analytics = analytics;
-        statistics.TreatmentSummary = CalculateTreatmentSummary(manualBoluses, carbs, dayCount: periodDays);
+        statistics.TreatmentSummary = CalculateTreatmentSummary(
+            manualBoluses, carbs, dayCount: periodDays,
+            deliveredTempBasals: DeliveredTempBasalsWithin(tempBasals, suspensions, startDate, untilMills));
         statistics.InsulinDelivery = CalculateInsulinDeliveryStatistics(
             manualBoluses,
             algorithmBoluses,
@@ -156,10 +160,10 @@ public partial class StatisticsService
 
         var dailyBasalBolus = CalculateDailyBasalBolusRatios(
             manual, algorithm, tempBasals, suspensions, startUtc, untilMills, timeZone, basalInjections);
-        var dailyBasalMap = new Dictionary<string, double>(StringComparer.Ordinal);
+        var dailyInsulin = new Dictionary<string, (double Basal, double Bolus)>(StringComparer.Ordinal);
         foreach (var d in dailyBasalBolus.DailyData)
         {
-            if (!string.IsNullOrEmpty(d.Date)) dailyBasalMap[d.Date] = d.Basal;
+            if (!string.IsNullOrEmpty(d.Date)) dailyInsulin[d.Date] = (d.Basal, d.Bolus);
         }
 
         var days = new List<DateTime>();
@@ -167,8 +171,9 @@ public partial class StatisticsService
         var windows = days.Select(d => PunchCardDayWindow.For(d, timeZone)).ToList();
         var glucoseByDay = PunchCardDayBuckets.Bucket(glucose, windows, e => e.Mills);
         var bolusesByDay = PunchCardDayBuckets.Bucket(manual, windows, b => b.Mills);
-        var algorithmBolusesByDay = PunchCardDayBuckets.Bucket(algorithm, windows, b => b.Mills);
         var carbsByDay = PunchCardDayBuckets.Bucket(carbs, windows, c => c.Mills);
+        var tempBasalsByDay = PunchCardDayBuckets.Bucket(
+            DeliveredWithin(tempBasals, suspensions, startUtc, untilMills), windows, tb => tb.RecordStartMills);
 
         var monthsMap = new Dictionary<string, PunchCardMonth>(StringComparer.Ordinal);
         var coveredMinutesByDate = new Dictionary<string, double>(StringComparer.Ordinal);
@@ -194,9 +199,10 @@ public partial class StatisticsService
                 windows[i],
                 glucoseByDay[i],
                 bolusesByDay[i],
-                algorithmBolusesByDay[i],
                 carbsByDay[i],
-                dailyBasalMap);
+                new DeliveredTempBasals(tempBasalsByDay[i], windows[i].StartMs),
+                dailyInsulin,
+                untilMills);
 
             monthBucket.Days.Add(dayStats);
             coveredMinutesByDate[dayStats.Date] = coveredMinutes;
@@ -234,16 +240,17 @@ public partial class StatisticsService
         PunchCardDayWindow window,
         IReadOnlyList<SensorGlucose> dayEntries,
         IReadOnlyList<Bolus> dayBoluses,
-        IReadOnlyList<Bolus> dayAlgorithmBoluses,
         IReadOnlyList<CarbIntake> dayCarbs,
-        IReadOnlyDictionary<string, double> dailyBasal)
+        DeliveredTempBasals dayTempBasals,
+        IReadOnlyDictionary<string, (double Basal, double Bolus)> dailyInsulin,
+        long untilMills)
     {
         TimeInRangeMetrics? tir = null;
         double coveredMinutes = 0;
         if (dayEntries.Count > 0)
             (tir, coveredMinutes) = TimeInRangeOverCoverage(dayEntries);
         TreatmentSummary? treatment = dayBoluses.Count > 0 || dayCarbs.Count > 0
-            ? CalculateTreatmentSummary(dayBoluses, dayCarbs)
+            ? CalculateTreatmentSummary(dayBoluses, dayCarbs, deliveredTempBasals: dayTempBasals)
             : null;
 
         var pct = tir?.Percentages;
@@ -255,9 +262,7 @@ public partial class StatisticsService
 
         var dateStr = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         var totals = treatment?.Totals;
-        var totalBolus = (totals?.Insulin?.Bolus ?? 0)
-            + CountedBoluses(dayAlgorithmBoluses).Sum(b => b.Insulin);
-        var totalBasal = dailyBasal.GetValueOrDefault(dateStr, 0.0);
+        var (totalBasal, totalBolus) = dailyInsulin.GetValueOrDefault(dateStr);
 
         var entries = dayEntries
             .Where(e => GlucoseStatistics.IsPlausibleReading(e.Mgdl))
@@ -266,6 +271,7 @@ public partial class StatisticsService
             .ToList();
 
         var totalReadings = entries.Count;
+        var coverage = CoveragePercent(window, untilMills, coveredMinutes, entries.Count > 0 ? entries[^1].Mills : null);
 
         var punchCardDay = new PunchCardDay
         {
@@ -273,6 +279,8 @@ public partial class StatisticsService
             Timestamp = window.StartMs,
             EndTimestamp = window.EndMs + 1,
             TotalReadings = totalReadings,
+            CoveragePercent = coverage,
+            IsLowCoverage = totalReadings > 0 && coverage < DataSufficiencyAssessment.MinimumCompleteness,
             InRangeCount = ReadingsAt(inRangePct, totalReadings),
             VeryLowCount = ReadingsAt(veryLowPct, totalReadings),
             LowCount = ReadingsAt(lowPct, totalReadings),
@@ -293,6 +301,29 @@ public partial class StatisticsService
         };
 
         return (punchCardDay, coveredMinutes);
+    }
+
+    /// <summary>
+    /// The trailing time without a reading that the day in progress does not count against itself: an uploader that
+    /// syncs hourly has not sent it yet.
+    /// </summary>
+    private const long UploadGraceMills = 60 * 60_000;
+
+    /// <summary>
+    /// <paramref name="coveredMinutes"/> as a percent of the day's minutes up to <paramref name="untilMills"/>, less up
+    /// to <see cref="UploadGraceMills"/> after the last reading while the day is in progress; null when no time is left
+    /// to measure. A last reading's credit can run past that end, so it is capped at 100.
+    /// </summary>
+    private static double? CoveragePercent(
+        PunchCardDayWindow window, long untilMills, double coveredMinutes, long? lastReadingMills)
+    {
+        var endMills = Math.Min(window.EndMs + 1, untilMills);
+        // A range ends at its last day's last tick, so a day is over once untilMills reaches it.
+        if (untilMills < window.EndMs && lastReadingMills is { } last)
+            endMills -= Math.Clamp(endMills - last, 0, UploadGraceMills);
+        var elapsedMills = endMills - window.StartMs;
+        if (elapsedMills <= 0) return null;
+        return ScaledRounding.Round(Math.Min(100, coveredMinutes * 60_000 / elapsedMills * 100), 1);
     }
 
     private static int ReadingsAt(double percent, int totalReadings) =>

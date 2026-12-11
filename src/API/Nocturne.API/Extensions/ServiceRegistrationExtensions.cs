@@ -124,6 +124,12 @@ public static class ServiceRegistrationExtensions
     public const string PageViewRateLimitPolicy = "page-view";
 
     /// <summary>
+    /// Rate-limiting policy for the public year-in-review endpoints, named here so the controller's attribute and
+    /// the registration read the same value.
+    /// </summary>
+    public const string WrappedPublicRateLimitPolicy = "wrapped-public";
+
+    /// <summary>
     /// The rate-limiting policies partitioned on the calling client, with the ceiling and window
     /// each applies. Held as one table so all of them resolve their partition through
     /// <see cref="ClientRateLimitKey"/>, whose address is the one <see cref="ClientAddressResolver"/>
@@ -193,6 +199,9 @@ public static class ServiceRegistrationExtensions
         // real ceiling is DemoSessionLimits.MaxLiveSessions, enforced on the subject id.
         ("demo-session", 10, TimeSpan.FromMinutes(5)),
         ("support-issues", 5, TimeSpan.FromHours(1)),
+        // The public year-in-review pages and images, which anyone with a link fetches, crawlers included. A miss
+        // is not cached, so this bounds the route lookups an address can cost; 80 bits of token make a sweep useless.
+        (WrappedPublicRateLimitPolicy, 300, TimeSpan.FromMinutes(1)),
         // Each contribution opens an upstream PR, directly or through the relay, so the ceiling
         // bounds how much of that a caller can spend. The page is server-rendered, so the address
         // only distinguishes contributors when it comes off the signed header. One bucket for
@@ -480,6 +489,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ICobCalculator, CobCalculator>();
         services.AddScoped<IAr2Service, Ar2Service>();
         services.AddScoped<IBolusWizardService, BolusWizardService>();
+        services.AddScoped<IBolusWizardPreviewReader, BolusWizardPreviewReader>();
 
         services.AddScoped<IAuthorizationService, AuthorizationService>();
         services.AddScoped<IHubTokenAuthorizer, HubTokenAuthorizer>();
@@ -487,6 +497,7 @@ public static class ServiceRegistrationExtensions
 
         services.AddScoped<IStatisticsService, StatisticsService>();
         services.AddScoped<ISensorIntegrityService, SensorIntegrityService>();
+        services.AddScoped<IErroneousReadingsService, ErroneousReadingsService>();
 
         // Analytics
         services.Configure<AnalyticsConfiguration>(
@@ -677,6 +688,7 @@ public static class ServiceRegistrationExtensions
         services.AddSingleton<DelegatedConnectorSyncLimiter>();
         services.AddSingleton<GuestActivationLimiter>();
         services.AddSingleton<TeamCreationLimiter>();
+        services.AddSingleton<WrappedLinkCreateLimiter>();
         services.AddSingleton<TeamRenameLimiter>();
 
         return services;
@@ -720,6 +732,7 @@ public static class ServiceRegistrationExtensions
         services.AddOperatorWebhookClient(OperatorWebhook.AccountLinkClient);
         services.AddOperatorWebhookClient(OperatorWebhook.SlugValidationClient);
         services.AddOperatorWebhookClient(OperatorWebhook.UsernameValidationClient);
+        services.AddOperatorWebhookClient(OperatorWebhook.ReferralLinkClient);
         services.AddScoped<IRefreshTokenService, RefreshTokenService>();
         services.AddScoped<CallerSessionLiveness>();
         services.AddSingleton<IRotationSuccessorCache, RotationSuccessorCache>();
@@ -821,6 +834,9 @@ public static class ServiceRegistrationExtensions
             .Validate(
                 config => OperatorConfiguration.IsUnsetOrAbsoluteHttpUrl(config.AccountLinkWebhookUrl),
                 "Operator:AccountLinkWebhookUrl must be an absolute http or https URL")
+            .Validate(
+                config => OperatorConfiguration.IsUnsetOrAbsoluteHttpUrl(config.ReferralLinkWebhookUrl),
+                "Operator:ReferralLinkWebhookUrl must be an absolute http or https URL")
             .ValidateOnStart();
 
         services.AddScoped<ITenantAccessor, HttpContextTenantAccessor>();
@@ -950,6 +966,8 @@ public static class ServiceRegistrationExtensions
                 sp.GetService<ILogger<CompositeDataEventSink<Entry>>>());
         });
         services.AddScoped<IStateSpanService, StateSpanService>();
+        services.AddScoped<IDataExclusionService, DataExclusionService>();
+        services.AddScoped<DataExclusionCacheInvalidation>();
         services.AddScoped<ISleepService, SleepService>();
         services.AddScoped<ISleepReportService, SleepReportService>();
         services.AddScoped<IDeviceStatusService, DeviceStatusService>();
@@ -1023,6 +1041,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ISensorSessionInferenceService, SensorSessionInferenceService>();
         services.AddSingleton<ISensorSessionInferenceRunner, SensorSessionInferenceRunner>();
         services.AddScheduledJob<SensorSessionInferenceJob>();
+        services.AddScheduledJob<SensorSessionCleanupJob>();
 
         // Device resolution
         services.AddScoped<IDeviceService, DeviceService>();
@@ -1038,6 +1057,7 @@ public static class ServiceRegistrationExtensions
 
         // Setup hub
         services.AddScoped<ISetupHubService, SetupHubService>();
+        services.AddScoped<ITherapySettingGapReader, TherapySettingGapReader>();
         services.AddScoped<ISetupHubItem, ConnectDataItem>();
         services.AddScoped<ISetupHubItem, DevicesItem>();
         services.AddScoped<DeviceSetupService>();
@@ -1081,8 +1101,17 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IActogramReportService, ActogramReportService>();
         services.AddScoped<IShareClockReader, ShareClockReader>();
         services.AddScoped<TenantClockResolver>();
+        services.AddScoped<ExerciseTimeReader>();
         services.AddScoped<ILoopAnalysisService, LoopAnalysisService>();
+        services.AddScoped<IExerciseAdjustmentService, ExerciseAdjustmentService>();
         services.AddScoped<IDataOverviewService, DataOverviewService>();
+        services.AddScoped<Nocturne.API.Services.Wrapped.WrappedCalendar>();
+        services.AddScoped<Nocturne.API.Services.Wrapped.WrappedDataReader>();
+        services.AddScoped<Nocturne.API.Services.Wrapped.IWrappedService, Nocturne.API.Services.Wrapped.WrappedService>();
+        services.AddScoped<Nocturne.API.Services.Wrapped.IWrappedLinkService, Nocturne.API.Services.Wrapped.WrappedLinkService>();
+        services.AddScoped<Nocturne.API.Services.Wrapped.WrappedPublicReader>();
+        services.AddSingleton<Nocturne.Core.Contracts.Platform.IReferralLinkSource, Nocturne.API.Services.Platform.OperatorWebhookReferralLinkSource>();
+        services.AddScheduledJob<Nocturne.API.Services.Wrapped.WrappedLinkPurgeJob>();
 
         return services;
     }
@@ -1125,6 +1154,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<TreatmentRecordsReader>();
         services.AddScoped<InsulinDeliveryReader>();
         services.AddScoped<RangeAnalyticsReader>();
+        services.AddScoped<ReviewFiguresReader>();
         services.AddScoped<PunchCardReader>();
 
         // V4 Decomposers
@@ -1135,11 +1165,15 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<ProfileVersionsMovedJob>();
         services.AddScoped<ITreatmentDecomposer, TreatmentDecomposer>();
         services.AddScheduledJob<RetireInvalidTreatmentsJob>();
+        services.AddScheduledJob<RepairBatchCorrelationIdsJob>();
+        services.AddScheduledJob<AapsIcfgInsulinRepairJob>();
         services.AddScoped<IDeviceStatusDecomposer, DeviceStatusDecomposer>();
         services.AddScheduledJob<ApsSnapshotCurvesJob>();
         services.AddScheduledJob<TempBasalOriginCorroborationJob>();
         services.AddScheduledJob<RefoldCutShortPumpModeSpansJob>();
+        services.AddScheduledJob<RefoldOverlappingPumpSuspensionsJob>();
         services.AddScheduledJob<RefoldCareLinkPumpClockSpansJob>();
+        services.AddScheduledJob<RestoreCutTreatmentOverridesJob>();
         services.AddScoped<IActivityDecomposer, ActivityDecomposer>();
         services.AddScoped<IProfileDecomposer, ProfileDecomposer>();
         services.AddScoped<IRawMmolProfileDetector, RawMmolProfileDetector>();
@@ -1207,6 +1241,7 @@ public static class ServiceRegistrationExtensions
 
         // In-app notifications
         services.AddScoped<IInAppNotificationService, InAppNotificationService>();
+        services.AddScoped<INotificationBell, NotificationBell>();
         services.AddScheduledJob<NotificationResolutionJob>();
         services.AddScheduledJob<NotificationCleanupJob>();
 
@@ -1242,19 +1277,22 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ICompressionLowDetectionService, CompressionLowDetection>();
         services.AddScheduledJob<CompressionLowDetectionJob>();
 
-        // Webhook infrastructure (reused by new alert engine)
+        services.Configure<WebhookDeliveryOptions>(
+            configuration.GetSection(WebhookDeliveryOptions.SectionName));
         services.AddScoped<WebhookRequestSender>();
 
-        // Webhook targets are supplied by whoever is signed in. Nothing re-checks a hop here, so
+        //  Webhook targets are supplied by whoever is signed in. Nothing re-checks a hop here, so
         // redirects are off outright rather than followed by a guard — a target answering 307 with
         // http://169.254.169.254/ or an internal service name would otherwise be fetched from
         // inside the deployment network.
+        // This holds for both NotLinkLocal and PubliclyRoutable policies
         services.AddAlertDeliveryClient(WebhookRequestSender.HttpClientName)
-            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+            .ConfigurePrimaryHttpMessageHandler(sp => new SocketsHttpHandler
             {
                 AllowAutoRedirect = false,
-                ConnectCallback =
-                    new PinnedConnector(OutboundAddressPolicy.PubliclyRoutable).ConnectAsync,
+                ConnectCallback = new PinnedConnector(
+                    sp.GetRequiredService<IOptions<WebhookDeliveryOptions>>().Value.AddressPolicy)
+                    .ConnectAsync,
             });
 
         // The excursion tracker's per-rule serialisation gate is a singleton: the sweep and the
@@ -1271,6 +1309,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IReservoirEstimationService, ReservoirEstimationService>();
         // Bundles the enricher's data-source dependencies; resolved positionally from DI.
         services.AddScoped<SensorContextEnricherDependencies>();
+        services.AddScoped<IDoNotDisturbNow, DoNotDisturbNow>();
         services.AddScoped<ISensorContextEnricher, SensorContextEnricher>();
         services.AddScoped<IAlertOrchestrator, AlertOrchestrator>();
         services.AddScoped<IUnevaluableRuleNotice, UnevaluableRuleNotice>();
@@ -1298,6 +1337,7 @@ public static class ServiceRegistrationExtensions
         // the static native engine, so a singleton. Backfilled once per tenant.
         services.AddSingleton<IRuleScopeClassifier, RuleScopeClassifier>();
         services.AddScheduledJob<RuleScopeClassBackfillJob>();
+        services.AddScheduledJob<AlarmReraiseMoveJob>();
         services.AddSingleton<IAlertRuleConditionValidator, AlertRuleConditionValidator>();
         services.AddHostedService<AlertRuleConditionAuditService>();
 
@@ -1365,13 +1405,17 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IConnectionService, ConnectionService>();
         services.AddSingleton<ISecretEncryptionService, SecretEncryptionService>();
         services.AddScoped<IConnectorConfigurationService, ConnectorConfigurationService>();
+        services.AddScoped<IConnectorConfigurationGuard>(sp =>
+            (ConnectorConfigurationService)sp.GetRequiredService<IConnectorConfigurationService>());
         services.AddConnectorConfigurationView();
+        services.AddScheduledJob<ConnectorAddressBackfillJob>();
         services.AddScoped<IConnectorStateStore, ConnectorStateStore>();
         services.AddScoped<PlatformSettingsService>();
         services.AddScoped<IConnectorSyncService, ConnectorSyncService>();
         services.AddScoped<IConnectorCursorResetService, ConnectorCursorResetService>();
         services.AddScoped<MutationAuditHorizon>();
         services.AddScoped<TandemRedate>();
+        services.AddScoped<TandemSnapshotDedupe>();
         // One process-wide gate shared by every connector caller, so a manual sync and the
         // scheduled poller agree on which (tenant, connector) keys are in flight.
         services.TryAddSingleton<TenantRunGuard>();

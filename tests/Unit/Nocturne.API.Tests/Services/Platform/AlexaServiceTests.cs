@@ -891,19 +891,51 @@ public class AlexaServiceTests
         );
     }
 
-    [Fact]
-    public async Task MetricNow_Delta_ForAMmolTenant_SpeaksMmol()
+    [Theory]
+    [InlineData(119, 100, "+1")]
+    [InlineData(109, 100, "+0.5")]
+    [InlineData(100, 106, "-0.3")]
+    [InlineData(100, 100, "0")]
+    public async Task MetricNow_Delta_ForAMmolTenant_ScalesEachReadingThenWritesTheNumber(
+        double recentMean, double previousMean, string spoken)
     {
         Units("mmol");
-        Properties(("delta", Delta("+9", 9)));
+        Properties(("delta", MmolDelta(recentMean, previousMean)));
 
         var result = await MetricNow(ResolvedMetric("delta", "delta"));
 
         Assert.Equal(
-            "Your delta was +0.5 between 5 minutes ago and 10 minutes ago.",
+            $"Your delta was {spoken} between 5 minutes ago and 10 minutes ago.",
             Speech(result)
         );
     }
+
+    [Fact]
+    public async Task MetricNow_Bg_ForAMmolTenant_RoundsToATenthWithNightscoutsFactor()
+    {
+        Units("mmol");
+        LatestEntry(100, "Flat", minutesAgo: 5);
+
+        var result = await MetricNow(ResolvedMetric("bg", "bg"));
+
+        Assert.Equal("5.6 and holding as of 5 minutes ago.", Speech(result));
+    }
+
+    private static Dictionary<string, object> MmolDelta(double recentMean, double previousMean) =>
+        new()
+        {
+            ["display"] = "unused",
+            ["mgdl"] = recentMean - previousMean,
+            ["absolute"] = recentMean - previousMean,
+            ["mean5MinsAgo"] = previousMean,
+            ["previous"] = new Dictionary<string, object> { ["mean"] = previousMean },
+            ["interpolated"] = false,
+            ["times"] = new Dictionary<string, long>
+            {
+                ["recent"] = MillsAgo(5),
+                ["previous"] = MillsAgo(10),
+            },
+        };
 
     [Fact]
     public async Task MetricNow_Delta_WithoutTwoReadings_SpeaksUnknownValue()

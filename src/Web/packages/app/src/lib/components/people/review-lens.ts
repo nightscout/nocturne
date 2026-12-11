@@ -47,7 +47,7 @@ export type ReviewCell =
       kind: "figures";
       statistics: TenantReviewStatistics;
       days: ReviewDays;
-      /** The band edges and the wear mark the review measured against. */
+      /** The band edges of the person's target group and the wear mark the review measured against. */
       thresholds: TenantReviewThresholds;
     };
 
@@ -64,10 +64,7 @@ function hasNoFigures(statistics: TenantReviewStatistics): boolean {
   );
 }
 
-export function reviewCell(
-  review: ReviewState,
-  entry: TenantReviewPerson | undefined
-): ReviewCell {
+export function reviewCell(review: ReviewState, entry: TenantReviewPerson | undefined): ReviewCell {
   if (review.status === "loading") return { kind: "loading" };
   if (review.status === "failed") return { kind: "read-failed" };
   if (!entry) return review.refreshing ? { kind: "loading" } : { kind: "missing" };
@@ -80,7 +77,7 @@ export function reviewCell(
     kind: "figures",
     statistics: entry.statistics,
     days: review.days,
-    thresholds: review.response.thresholds ?? {},
+    thresholds: entry.statistics.thresholds ?? {},
   };
 }
 
@@ -90,11 +87,16 @@ export function isNotReliable(statistics: TenantReviewStatistics): boolean {
 }
 
 /**
- * The people in the review's own order, which a sort by a review figure decides: each person the review
- * holds, then any person it lacks, in the list's order.
+ * The people in the review's own order, which a sort by a review figure decides: each person the
+ * review holds, then any person it lacks, in the list's order.
  */
-export function inReviewOrder(people: TenantOverviewItem[], response: TenantReviewResponse): TenantOverviewItem[] {
-  const byTenant = new Map(people.flatMap((person) => (person.tenantId ? [[person.tenantId, person] as const] : [])));
+export function inReviewOrder(
+  people: TenantOverviewItem[],
+  response: TenantReviewResponse
+): TenantOverviewItem[] {
+  const byTenant = new Map(
+    people.flatMap((person) => (person.tenantId ? [[person.tenantId, person] as const] : []))
+  );
   const reviewed = (response.people ?? []).flatMap((entry) => {
     const person = entry.tenantId ? byTenant.get(entry.tenantId) : undefined;
     return person ? [person] : [];

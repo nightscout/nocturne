@@ -43,7 +43,7 @@ public class RetrospectiveControllerTests
     }
 
     private static TherapySnapshot Therapy() => new(
-        3.0, TherapySnapshot.DefaultCarbsPerHour, null, null, 0,
+        3.0, 30.0, null, null, 0,
         [new ScheduleEntry { TimeAsSeconds = 0, Value = 95.0 }], null);
 
     private void SetupOverride(DateTime start, DateTime end, double factor) =>
@@ -306,7 +306,7 @@ public class RetrospectiveControllerTests
                 It.IsAny<PumpSuspensions>(),
                 It.IsAny<long>(),
                 It.IsAny<bool>(),
-                It.IsAny<CancellationToken>()))
+                It.IsAny<Action<IReadOnlyList<MissingTherapySetting>>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CobResult());
 
         var controller = CreateController();
@@ -341,7 +341,7 @@ public class RetrospectiveControllerTests
             .Setup(s => s.CalculateTotalAsync(
                 It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(),
                 It.IsAny<PumpSuspensions>(),
-                It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<Action<IReadOnlyList<MissingTherapySetting>>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CobResult());
         var at = new DateTimeOffset(2024, 1, 15, 7, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
         MockStateSpans.Hold(_stateSpans, MockStateSpans.Suspension(at - 60 * 60 * 1000, null));
@@ -401,7 +401,7 @@ public class RetrospectiveControllerTests
             .Setup(s => s.CalculateTotalAsync(
                 It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(),
                 It.IsAny<PumpSuspensions>(),
-                It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<Action<IReadOnlyList<MissingTherapySetting>>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CobResult());
         var at = new DateTime(2024, 1, 15, 7, 0, 0, DateTimeKind.Utc);
         SetupOverride(at.AddHours(-1), at.AddHours(1), 0.5);
@@ -473,7 +473,7 @@ public class RetrospectiveControllerTests
             .Setup(s => s.CalculateTotalAsync(
                 It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(),
                 It.IsAny<PumpSuspensions>(),
-                It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<Action<IReadOnlyList<MissingTherapySetting>>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CobResult());
 
         var result = await CreateController().GetRetrospectiveData(
@@ -537,8 +537,10 @@ public class RetrospectiveControllerTests
         _cobCalculatorMock
             .Setup(s => s.CalculateTotalAsync(
                 It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(),
-                It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((CobResult?)null);
+                It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<Action<IReadOnlyList<MissingTherapySetting>>?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((CobResult?)null)
+            .Callback((List<CarbIntake> _, List<Bolus>? _, List<TempBasal>? _, PumpSuspensions _, long _, bool _, Action<IReadOnlyList<MissingTherapySetting>>? onUnknown, CancellationToken _) =>
+                onUnknown!([MissingTherapySetting.InsulinActionTime, MissingTherapySetting.CarbRatio, MissingTherapySetting.AbsorptionRate]));
 
         var result = await CreateController().GetRetrospectiveData(
             new DateTimeOffset(2024, 1, 15, 7, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds());
@@ -547,6 +549,30 @@ public class RetrospectiveControllerTests
         response.Iob!.Total.Should().BeNull();
         response.NoInsulinActionTime.Should().BeTrue();
         response.Cob.Should().BeNull();
+        response.CobMissingSettings.Should().Equal([MissingTherapySetting.InsulinActionTime, MissingTherapySetting.CarbRatio, MissingTherapySetting.AbsorptionRate]);
+    }
+
+    [Fact]
+    public async Task GetRetrospectiveData_AKnownCob_GivesNoReason()
+    {
+        SetupTimelineDependencies();
+        _iobCalculatorMock
+            .Setup(s => s.CalculateTotalAsync(
+                It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(),
+                It.IsAny<long?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new IobResult { Iob = 1.2 });
+        _cobCalculatorMock
+            .Setup(s => s.CalculateTotalAsync(
+                It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(),
+                It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<Action<IReadOnlyList<MissingTherapySetting>>?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CobResult { Cob = 12 });
+
+        var result = await CreateController().GetRetrospectiveData(
+            new DateTimeOffset(2024, 1, 15, 7, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds());
+
+        var response = (RetrospectiveDataResponse)((OkObjectResult)result.Result!).Value!;
+        response.Cob!.Total.Should().Be(12);
+        response.CobMissingSettings.Should().BeNull();
     }
 
     [Fact]
@@ -561,7 +587,7 @@ public class RetrospectiveControllerTests
         _cobCalculatorMock
             .Setup(s => s.CalculateTotalAsync(
                 It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(),
-                It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<Action<IReadOnlyList<MissingTherapySetting>>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((CobResult?)null);
 
         var result = await CreateController().GetRetrospectiveData(
@@ -603,7 +629,7 @@ public class RetrospectiveControllerTests
         noDia.Setup(t => t.GetDIAAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((double?)null);
         var sensitivity = new Mock<ISensitivityResolver>();
-        sensitivity.Setup(s => s.GetSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+        sensitivity.Setup(s => s.FindSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(50.0);
         var calculator = new IobCalculator(noDia.Object, sensitivity.Object, _basalSegments.Object,
             Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(), _stateSpans.Object);
@@ -616,7 +642,7 @@ public class RetrospectiveControllerTests
         _cobCalculatorMock
             .Setup(s => s.CalculateTotalAsync(
                 It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(),
-                It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<Action<IReadOnlyList<MissingTherapySetting>>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((CobResult?)null);
 
         var result = await CreateController().GetRetrospectiveData(time.ToUnixTimeMilliseconds());

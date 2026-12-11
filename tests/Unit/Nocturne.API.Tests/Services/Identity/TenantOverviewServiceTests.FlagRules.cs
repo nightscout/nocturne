@@ -168,7 +168,7 @@ public partial class TenantOverviewServiceTests
         judged.Latest.Should().BeSameAs(latest);
         judged.Trackers.Should().ContainSingle().Which.Definition.Name.Should().Be("sensor");
         judged.Pump.Should().BeSameAs(pump);
-        fakes.Canonical.Verify(c => c.GetLatestAsync(It.IsAny<CancellationToken>()), Times.Once);
+        fakes.Canonical.Verify(c => c.GetLatestTrustedAsync(It.IsAny<CancellationToken>()), Times.Once);
         fakes.Trackers.Verify(t => t.GetActiveInstancesAsync(It.IsAny<CancellationToken>()), Times.Once);
         fakes.Pumps.Verify(p => p.GetLatestAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Once);
     }

@@ -84,7 +84,6 @@ public class SettingsUpsertTests : IDisposable
             Id = Guid.CreateVersion7(),
             Key = "aaps",
             SrvCreated = created,
-            SrvModified = created,
             AdditionalPropertiesJson = """{"stale":true}""",
         });
         await _context.SaveChangesAsync();
@@ -158,11 +157,11 @@ public class SettingsUpsertTests : IDisposable
             .Single(d => d.GetProperty("identifier").GetString() == offer);
         found.GetProperty("offer").GetString().Should().Be("wrapped");
 
-        var deleted = await _controller.DeleteSettings(offer);
+        var deleted = await _controller.DeleteSettings(offer, null, new TombstoneStore(_context.AsFactory()));
 
         deleted.Should().BeAssignableTo<ObjectResult>().Which.StatusCode.Should().Be(200);
         var read = await _controller.GetSettingsById(offer);
-        read.Should().BeAssignableTo<ObjectResult>().Which.StatusCode.Should().Be(404);
+        read.Should().BeAssignableTo<ObjectResult>().Which.StatusCode.Should().Be(410);
     }
 
     [Fact]

@@ -158,6 +158,7 @@ you what the message is:
 | `unevaluable` | The rule cannot run until it is edited. `GlucoseValue`, `Trend` and `TrendRate` are null, and `ReadingTimestamp` is the time of the notice. |
 | `partly_unevaluable` | The rule runs, but its auto-resolve or smart snooze conditions cannot run until it is edited. As for `unevaluable`. |
 | `repeat_unevaluable` | The rule runs, but its repeat settings cannot run until it is edited, so it sends each alert one time. As for `unevaluable`. |
+| `no_level_zero_channel` | The rule runs, but no channel at level 0 sends. The first alert goes to the lowest level with a channel that sends (see [Repeat](#repeat)). As for `unevaluable`. |
 | `held` | The rule has waited 24 hours for missing data. As for `unevaluable`, and `HeldFacts` lists each missing data source as `Fact` and `Reason`. |
 | `held_closed` | As `held`, for a rule with an open alert, which Nocturne closes because its data stayed missing for 24 hours. |
 
@@ -167,8 +168,12 @@ The other fields are the same for both kinds: `RuleName`, `Severity`,
 not show the message as a glucose alert.
 
 `Level` is the level of the message, from 0 to 9 (see [Repeat](#repeat)). The
-first message of an alert is level 0. A message that sends an alert again also
-has `Cause`, which tells why:
+first message of an alert is level 0. If no channel at or below the level of
+the alert sends, the message goes to the lowest level with a channel that
+sends. `Level` stays the level of the alert. So a channel can get a message
+with a `Level` that is lower than the level of the channel. A receiver must not
+ignore such a message. A message that sends an alert again also has `Cause`,
+which tells why:
 
 - `interval`: no one acknowledged the alert in the time between alerts.
 - `snooze_lapse`: a snooze ended.
@@ -196,6 +201,14 @@ that level or a higher level. For example, send in-app from level 0. Send to a
 webhook that calls a person from level 2. A phone can show a higher level more
 strongly. At least one channel must start at level 0, because the first alert
 is level 0.
+
+A channel can stop after you save the rule. For example, the access of the
+member who added it can end. If no channel at or below the level of an alert
+sends, Nocturne sends the alert to the lowest level with a channel that sends.
+The alert keeps its level. If no channel at level 0 sends, Nocturne also sends
+a notice through the rule's channels. This notice has the **Info** severity,
+and Do Not Disturb stops it, also for a critical rule. When a channel at level
+0 sends again, the notice closes.
 
 ## Auto-resolve
 

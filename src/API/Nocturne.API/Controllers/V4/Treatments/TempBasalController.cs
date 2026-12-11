@@ -175,7 +175,6 @@ public class TempBasalController(
     {
         Id = id,
         EndTimestamp = EndOf(request.Timestamp, request.DurationMinutes),
-        SyncIdentifier = request.SyncIdentifier,
         CorrelationId = request.CorrelationId ?? existing.CorrelationId,
         Rate = request.Rate,
         ScheduledRate = request.ScheduledRate,

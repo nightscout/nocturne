@@ -4,6 +4,7 @@ using Nocturne.API.Services.Health;
 using Nocturne.Infrastructure.Data.Repositories.Health;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Legacy;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -56,17 +57,17 @@ public sealed class HealthRecordTombstoneTests(HealthRecordTombstoneFixture fixt
         StepCount StepCount(int metric) => new() { Id = stepCountId, Timestamp = timestamp, Metric = metric, DataSource = Source };
         BodyWeight BodyWeight(decimal kg) => new() { Id = bodyWeightId, Mills = 1_756_713_600_000, WeightKg = kg, DataSource = Source };
 
-        await heartRates.CreateHeartRatesAsync([HeartRate(60)]);
-        await stepCounts.CreateStepCountsAsync([StepCount(100)]);
-        await bodyWeights.CreateBodyWeightsAsync([BodyWeight(70m)]);
+        await heartRates.CreateHeartRatesAsync([HeartRate(60)], WriteOrigin.Live);
+        await stepCounts.CreateStepCountsAsync([StepCount(100)], WriteOrigin.Live);
+        await bodyWeights.CreateBodyWeightsAsync([BodyWeight(70m)], WriteOrigin.Live);
         var deletedAt = DateTime.UtcNow;
         await Tombstone(db.HeartRates, deletedAt, deletedByUser);
         await Tombstone(db.StepCounts, deletedAt, deletedByUser);
         await Tombstone(db.BodyWeights, deletedAt, deletedByUser);
 
-        await heartRates.CreateHeartRatesAsync([HeartRate(72)]);
-        await stepCounts.CreateStepCountsAsync([StepCount(175)]);
-        await bodyWeights.CreateBodyWeightsAsync([BodyWeight(71m)]);
+        await heartRates.CreateHeartRatesAsync([HeartRate(72)], WriteOrigin.Live);
+        await stepCounts.CreateStepCountsAsync([StepCount(175)], WriteOrigin.Live);
+        await bodyWeights.CreateBodyWeightsAsync([BodyWeight(71m)], WriteOrigin.Live);
 
         var heartRate = await Single(db.HeartRates);
         var stepCount = await Single(db.StepCounts);

@@ -6,9 +6,7 @@
   import type { PredictionData } from "#lib/api/predictions.remote.js";
   import type { GlucoseChartContext, LegendState } from "@nocturne/charts";
   import type { EntryRecord } from "#lib/constants/entry-categories.js";
-  import {
-    createChartDataEngine,
-  } from "./engine/chart-data-engine.svelte";
+  import { createChartDataEngine } from "./engine/chart-data-engine.svelte";
   import { createPointInspection, syncInspectionDialogs } from "./engine/point-inspection.svelte";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import {
@@ -25,7 +23,22 @@
 
   // Shell & tracks
   import GlucoseChartShell from "./GlucoseChartShell.svelte";
-  import { BasalTrack, SwimLaneTrack, ThresholdRules, TemporaryTargetTrack, GlucoseTrack, PredictionTrack, IobCobTrack, DeviceEventMarkers, SystemEventMarkers, TrackerMarkers, BgCheckMarkers, ChartHighlight, ChartTooltip } from "@nocturne/charts";
+  import {
+    BasalTrack,
+    SwimLaneTrack,
+    ThresholdRules,
+    TemporaryTargetTrack,
+    DataExclusionTrack,
+    GlucoseTrack,
+    PredictionTrack,
+    IobCobTrack,
+    DeviceEventMarkers,
+    SystemEventMarkers,
+    TrackerMarkers,
+    BgCheckMarkers,
+    ChartHighlight,
+    ChartTooltip,
+  } from "@nocturne/charts";
   import { openDayInReview } from "./day-in-review";
 
   import ChartEntryActions from "./ChartEntryActions.svelte";
@@ -71,14 +84,30 @@
 
   // ---- Engine ----
   const engine = createChartDataEngine({
-    get dateRange() { return dateRange; },
-    get focusHours() { return focusHours; },
-    get initialChartData() { return initialChartData; },
-    get initialWindowStart() { return initialWindowStart; },
-    get streamedHistoricalData() { return streamedHistoricalData; },
-    get externalPredictionData() { return externalPredictionData; },
-    get enablePredictions() { return enablePredictions; },
-    get demoMode() { return demoMode; },
+    get dateRange() {
+      return dateRange;
+    },
+    get focusHours() {
+      return focusHours;
+    },
+    get initialChartData() {
+      return initialChartData;
+    },
+    get initialWindowStart() {
+      return initialWindowStart;
+    },
+    get streamedHistoricalData() {
+      return streamedHistoricalData;
+    },
+    get externalPredictionData() {
+      return externalPredictionData;
+    },
+    get enablePredictions() {
+      return enablePredictions;
+    },
+    get demoMode() {
+      return demoMode;
+    },
   });
 
   // ---- Point inspection ----
@@ -90,11 +119,12 @@
         {
           iobData: () => engine.iobData,
           noInsulinActionTime: () => engine.noInsulinActionTime,
+          cobMissingSettings: () => engine.cobMissingSettings,
           cobData: () => engine.cobData,
           basalData: () => engine.basalData,
         },
         undefined,
-        canLogEvents,
+        canLogEvents
       )
     : undefined;
 
@@ -121,13 +151,13 @@
   }
 
   const glucoseInspectionDialog = lazyComponent(
-    () => import("./dialogs/GlucoseInspectionDialog.svelte"),
+    () => import("./dialogs/GlucoseInspectionDialog.svelte")
   );
   const deliveryInspectionDialog = lazyComponent(
-    () => import("./dialogs/DeliveryInspectionDialog.svelte"),
+    () => import("./dialogs/DeliveryInspectionDialog.svelte")
   );
   const treatmentInspectionDialog = lazyComponent(
-    () => import("./dialogs/TreatmentInspectionDialog.svelte"),
+    () => import("./dialogs/TreatmentInspectionDialog.svelte")
   );
   syncInspectionDialogs(() => inspection, {
     glucose: glucoseInspectionDialog,
@@ -148,6 +178,7 @@
   {#snippet tracks(ctx)}
     <BasalTrack />
     <SwimLaneTrack />
+    <DataExclusionTrack />
     <ThresholdRules />
     <TemporaryTargetTrack />
     <GlucoseTrack
@@ -161,14 +192,13 @@
     />
     <BgCheckMarkers />
     {#if enablePredictions !== false}
-      <PredictionTrack displayMode={predictionDisplayMode.current} enabled={predictionEnabled.current} />
+      <PredictionTrack
+        displayMode={predictionDisplayMode.current}
+        enabled={predictionEnabled.current}
+      />
     {/if}
-    <IobCobTrack
-      onMarkerClick={enableInspection ? handleMarkerClick : undefined}
-    />
-    <DeviceEventMarkers
-      onMarkerClick={enableInspection ? handleMarkerClick : undefined}
-    />
+    <IobCobTrack onMarkerClick={enableInspection ? handleMarkerClick : undefined} />
+    <DeviceEventMarkers onMarkerClick={enableInspection ? handleMarkerClick : undefined} />
     <SystemEventMarkers />
     <TrackerMarkers />
     {@render annotations?.(ctx)}
@@ -192,6 +222,7 @@
         timestamp={inspection.timestamp}
         glucoseValue={inspection.glucosePoint.sgv}
         glucoseColor={inspection.glucosePoint.color}
+        invalid={inspection.glucosePoint.invalid}
         previousGlucoseValue={inspection.context.previousGlucoseValue}
         dataSource={inspection.context.dataSource}
         glucoseData={engine.glucoseData}
@@ -199,6 +230,7 @@
         lowThreshold={engine.thresholds.low}
         iob={inspection.context.iob}
         noInsulinActionTime={inspection.context.noInsulinActionTime}
+        cobMissingSettings={inspection.context.cobMissingSettings}
         cob={inspection.context.cob}
         basalRate={inspection.context.basalRate}
         scheduledBasalRate={inspection.context.scheduledBasalRate}
@@ -229,6 +261,7 @@
         activityStates={inspection.context.activityStates}
         iob={inspection.context.iob}
         noInsulinActionTime={inspection.context.noInsulinActionTime}
+        cobMissingSettings={inspection.context.cobMissingSettings}
         isStaleBasal={inspection.context.isStaleBasal}
         dataSource={inspection.context.dataSource}
         glucoseData={engine.glucoseData}
@@ -256,8 +289,9 @@
         carbDataSource={inspection.context.nearbyCarbs?.dataSource}
         iob={inspection.context.iob}
         noInsulinActionTime={inspection.context.noInsulinActionTime}
+        cobMissingSettings={inspection.context.cobMissingSettings}
         cob={inspection.context.cob}
-        glucoseValue={inspection.glucosePoint.sgv}
+        glucoseValue={inspection.glucosePoint.invalid ? undefined : inspection.glucosePoint.sgv}
         glucoseData={engine.glucoseData}
         highThreshold={engine.thresholds.high}
         lowThreshold={engine.thresholds.low}

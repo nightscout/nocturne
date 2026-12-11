@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { getFoodState } from './food-context';
-  import FoodRow from './FoodRow.svelte';
-  import FoodListHeader from './FoodListHeader.svelte';
-  import InlineEditor from './InlineEditor.svelte';
-  import type { Food } from '#lib/api/index.js';
-  import { Button } from '#lib/components/ui/button/index.js';
+  import { getFoodState } from "./food-context";
+  import FoodRow from "./FoodRow.svelte";
+  import FoodListHeader from "./FoodListHeader.svelte";
+  import InlineEditor from "./InlineEditor.svelte";
+  import type { Food } from "#lib/api/index.js";
+  import { Button } from "#lib/components/ui/button/index.js";
+  import { plural } from "#lib/utils/plural.js";
 
   const foodState = getFoodState();
   const PAGE_SIZE = 60;
@@ -33,17 +34,17 @@
       onfavorite={() => foodState.toggleFavorite(food._id)}
     />
     {#if foodState.expandedId === food._id}
-      <InlineEditor
-        {food}
-        onsave={handleSave}
-        oncancel={() => (foodState.expandedId = null)}
-      />
+      <InlineEditor {food} onsave={handleSave} oncancel={() => (foodState.expandedId = null)} />
     {/if}
   {/each}
 
   {#if remaining > 0}
-    <div class="flex flex-col items-center gap-2 border-t border-border py-3.5 text-xs text-muted-foreground">
-      <p>Showing {shown} of {foodState.filteredFoods.length} foods.</p>
+    <div
+      class="flex flex-col items-center gap-2 border-t border-border py-3.5 text-xs text-muted-foreground"
+    >
+      <p>
+        Showing {shown} of {plural(foodState.filteredFoods.length, ["# food", "# foods"])}.
+      </p>
       <Button variant="outline" size="sm" onclick={() => (shown += PAGE_SIZE)}>
         Show {Math.min(PAGE_SIZE, remaining)} more
       </Button>

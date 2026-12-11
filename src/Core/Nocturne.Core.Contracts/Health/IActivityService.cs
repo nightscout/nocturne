@@ -1,5 +1,6 @@
 using Nocturne.Core.Models;
 using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Contracts.V4;
 
 namespace Nocturne.Core.Contracts.Health;
 
@@ -60,13 +61,18 @@ public interface IActivityService
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Create new <see cref="Activity"/> records with WebSocket broadcasting.
+    /// Create new <see cref="Activity"/> records.
     /// </summary>
-    /// <remarks>Broadcasts a storage-create event via SignalR after persistence.</remarks>
+    /// <remarks>
+    /// Broadcasts a storage-create event via SignalR and raises the created data event after
+    /// persistence, except for <see cref="WriteOrigin.Backfill"/>, which stores and stays silent.
+    /// </remarks>
     /// <param name="activities"><see cref="Activity"/> records to create.</param>
+    /// <param name="origin">Whether the write is a live event or a historical import.</param>
     /// <returns>Created <see cref="Activity"/> records with assigned IDs.</returns>
     Task<IEnumerable<Activity>> CreateActivitiesAsync(
         IEnumerable<Activity> activities,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default
     );
 
@@ -89,6 +95,13 @@ public interface IActivityService
     /// <remarks>Broadcasts a storage-delete event via SignalR after persistence.</remarks>
     /// <returns><c>true</c> if deleted successfully; <c>false</c> if not found.</returns>
     Task<bool> DeleteActivityAsync(string id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Announces activities deleted under <paramref name="ids"/>: a storage-delete event per id over
+    /// SignalR, then one delete to the activity event sinks. <see cref="DeleteActivityAsync"/> announces
+    /// its own; a delete made around this service announces through this.
+    /// </summary>
+    Task AnnounceDeletedAsync(IEnumerable<string> ids);
 
     /// <summary>
     /// Count <see cref="Activity"/> records across all decomposed sources (StateSpans, HeartRate, StepCount).

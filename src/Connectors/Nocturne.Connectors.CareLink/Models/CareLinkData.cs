@@ -306,7 +306,7 @@ public class CareLinkActiveInsulin
     public int? Version { get; set; }
 
     [JsonPropertyName("amount")]
-    public double Amount { get; set; }
+    public double? Amount { get; set; }
 
     [JsonPropertyName("kind")]
     public string? Kind { get; set; }

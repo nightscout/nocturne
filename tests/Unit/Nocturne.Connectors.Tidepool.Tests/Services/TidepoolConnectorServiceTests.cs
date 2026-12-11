@@ -229,7 +229,7 @@ public class TidepoolConnectorServiceTests
     public async Task SyncDataAsync_WhenEveryDataFetchIsRejected_ReportsFailureAndRecordsNoCounts()
     {
         var fixture = new ServiceFixture(
-            new TidepoolFakeHandler { DataStatus = HttpStatusCode.Forbidden }, withPublisher: true);
+            new TidepoolFakeHandler { DataStatus = HttpStatusCode.NotFound }, withPublisher: true);
 
         var result = await fixture.Service.SyncDataAsync(
             new SyncRequest
@@ -257,7 +257,7 @@ public class TidepoolConnectorServiceTests
     {
         var handler = new TidepoolFakeHandler
         {
-            BolusStatus = HttpStatusCode.Forbidden,
+            BolusStatus = HttpStatusCode.NotFound,
             FoodJson = """
                 [
                   { "id": "f1", "time": "2026-01-01T12:00:00Z",
@@ -286,7 +286,7 @@ public class TidepoolConnectorServiceTests
     {
         var handler = new TidepoolFakeHandler
         {
-            FoodStatus = HttpStatusCode.Forbidden,
+            FoodStatus = HttpStatusCode.NotFound,
             BolusJson = """
                 [
                   { "id": "b1", "time": "2026-01-01T08:00:00Z", "normal": 1.5 },
@@ -321,7 +321,7 @@ public class TidepoolConnectorServiceTests
     {
         var handler = new TidepoolFakeHandler
         {
-            BolusStatus = HttpStatusCode.Forbidden,
+            BolusStatus = HttpStatusCode.NotFound,
             FoodJson = """
                 [
                   { "id": "f1", "time": "2026-01-01T12:00:00Z",
@@ -347,6 +347,59 @@ public class TidepoolConnectorServiceTests
         {
             [SyncDataType.CarbIntake] = 1,
         });
+    }
+
+    /// <summary>
+    /// A bolus fetch Tidepool refuses on a new session as well is reported as no access, once, and
+    /// still does not cost the carbs the food fetch brought back.
+    /// </summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenTheBolusFetchIsRefusedTwice_ReportsNoAccessAndKeepsTheCarbs()
+    {
+        var handler = new TidepoolFakeHandler
+        {
+            BolusStatus = HttpStatusCode.Forbidden,
+            FoodJson = """
+                [
+                  { "id": "f1", "time": "2026-01-01T12:00:00Z",
+                    "nutrition": { "carbohydrate": { "net": 40 } } }
+                ]
+                """,
+        };
+        var fixture = new ServiceFixture(handler, withPublisher: true);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Boluses, SyncDataType.CarbIntake] },
+            fixture.Config,
+            CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Errors.Should().ContainSingle().Which.Should()
+            .StartWith("Tidepool accepted the sign-in but refused access to the data.");
+        result.ItemsSynced.Should().BeEquivalentTo(new Dictionary<SyncDataType, int>
+        {
+            [SyncDataType.CarbIntake] = 1,
+        });
+    }
+
+    /// <summary>A refusal of the bolus fetch made only for the carb correlation fails nothing.</summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenAnInactiveTypesFetchIsRefusedTwice_StillReportsSuccess()
+    {
+        var handler = new TidepoolFakeHandler { BolusStatus = HttpStatusCode.Forbidden };
+        var fixture = new ServiceFixture(handler, withPublisher: true, config: new TidepoolConnectorConfiguration
+        {
+            Username = "user@example.com",
+            Password = "secret",
+            SyncBoluses = false,
+        });
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Boluses, SyncDataType.CarbIntake] },
+            fixture.Config,
+            CancellationToken.None);
+
+        result.Success.Should().BeTrue(string.Join("; ", result.Errors));
     }
 
     /// <summary>
@@ -495,7 +548,7 @@ public class TidepoolConnectorServiceTests
 
         internal bool LoginSucceeds { get; init; } = true;
 
-        /// <summary>Status for the data endpoint; anything but OK is how a 403 or 404 arrives.</summary>
+        /// <summary>Status for the data endpoint. A 403 is a refused session: the connector signs in again once.</summary>
         internal HttpStatusCode DataStatus { get; init; } = HttpStatusCode.OK;
 
         /// <summary>Per-type overrides, so one collection can be rejected while the other answers.</summary>

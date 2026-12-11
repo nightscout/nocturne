@@ -1,3 +1,4 @@
+using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
@@ -11,7 +12,6 @@ using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Core.Contracts.V4;
-using Nocturne.API.Services.V4;
 
 namespace Nocturne.API.Services.ConnectorPublishing;
 
@@ -124,7 +124,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             records, _bolusRepository, source, origin, cancellationToken,
             beforeWrite: async recordList =>
             {
-                await ResolvePatientInsulinsForBolusesAsync(recordList, origin, cancellationToken);
+                await ResolvePatientInsulinsAsync(recordList, InsulinRole.Bolus, origin, cancellationToken);
                 await _patientDeviceStamper.StampAsync(
                     recordList, DeviceAttributionCategories.Bolus, source, cancellationToken);
             });
@@ -150,10 +150,22 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     public Task<bool> PublishTempBasalsAsync(
         IEnumerable<TempBasal> records,
         string source,
-        WriteOrigin origin, CancellationToken cancellationToken = default)
+        WriteOrigin origin, CancellationToken cancellationToken = default,
+        IReadOnlySet<string>? kept = null)
         => PublishAsync(
             records, _tempBasalRepository, source, origin, cancellationToken,
-            beforeWrite: recordList => ReconcileTempBasalWindowAsync(recordList, source, cancellationToken));
+            beforeWrite: recordList => ReconcileTempBasalWindowAsync(recordList, source, kept, cancellationToken));
+
+    public Task<bool> RedateTempBasalsAsync(
+        IEnumerable<TempBasal> records, string source, CancellationToken cancellationToken = default)
+        => RedateAsync(
+            records, _tempBasalRepository, source, (stored, span) => StoredRedate.Span(stored, span, keepEnd: false),
+            cancellationToken,
+            beforeWrite: (rows, token) => ReportedTempBasals.SettleAsync(_basalRateResolver, rows, token));
+
+    public Task<bool> RedateBolusCalculationsAsync(
+        IEnumerable<BolusCalculation> records, string source, CancellationToken cancellationToken = default)
+        => RedateAsync(records, _bolusCalculationRepository, source, StoredRedate.Record, cancellationToken);
 
     /// <summary>
     /// Attributes the incoming temp basals and reconciles the source's window against them:
@@ -162,7 +174,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     /// no-op rather than a delete-the-window-then-reinsert sweep.
     /// </summary>
     private async Task ReconcileTempBasalWindowAsync(
-        List<TempBasal> recordList, string source, CancellationToken cancellationToken)
+        List<TempBasal> recordList, string source, IReadOnlySet<string>? kept, CancellationToken cancellationToken)
     {
         await _patientDeviceStamper.StampAsync(
             recordList, DeviceAttributionCategories.TempBasal, source, cancellationToken);
@@ -172,6 +184,8 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             .Where(id => !string.IsNullOrEmpty(id))
             .Select(id => id!)
             .ToHashSet();
+        if (kept is not null)
+            incomingLegacyIds.UnionWith(kept);
 
         await _tempBasalRepository.SoftDeleteAbsentBySourceAndDateRangeAsync(
             source,
@@ -196,7 +210,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             records, _basalInjectionRepository, source, origin, cancellationToken,
             beforeWrite: async recordList =>
             {
-                await ResolvePatientInsulinsForBasalInjectionsAsync(recordList, origin, cancellationToken);
+                await ResolvePatientInsulinsAsync(recordList, InsulinRole.Basal, origin, cancellationToken);
                 await _patientDeviceStamper.StampAsync(
                     recordList, DeviceAttributionCategories.BasalInjection, source, cancellationToken);
             });
@@ -325,12 +339,14 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     // ── Patient Insulin resolution helpers ──────────────────────────────
 
     /// <summary>
-    /// For boluses that carry an <see cref="TreatmentInsulinContext"/> with a placeholder
+    /// For records that carry a <see cref="TreatmentInsulinContext"/> with a placeholder
     /// <c>PatientInsulinId</c> (Guid.Empty), resolves or auto-creates the corresponding
-    /// <see cref="PatientInsulin"/> record and updates the context in place.
+    /// <see cref="PatientInsulin"/> record and updates the context in place. A null context is the
+    /// uploader shape (no insulin catalog knowledge) and stays null.
     /// </summary>
-    private async Task ResolvePatientInsulinsForBolusesAsync(
-        List<Bolus> records, WriteOrigin origin, CancellationToken ct)
+    private async Task ResolvePatientInsulinsAsync<TRecord>(
+        List<TRecord> records, InsulinRole role, WriteOrigin origin, CancellationToken ct)
+        where TRecord : IInsulinContextHolder
     {
         var needsResolution = records
             .Where(r => r.InsulinContext is { PatientInsulinId: var id } && id == Guid.Empty)
@@ -338,58 +354,19 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
 
         if (needsResolution.Count == 0) return;
 
-        var cache = await BuildPatientInsulinCacheAsync(ct);
+        var cache = (await _patientInsulinRepository.GetAllAsync(ct)).ToList();
 
-        foreach (var bolus in needsResolution)
+        foreach (var record in needsResolution)
         {
-            var resolved = await ResolveOrCreatePatientInsulinAsync(
-                bolus.InsulinContext!, InsulinRole.Bolus, cache, origin, ct);
-            bolus.InsulinContext = resolved;
+            record.InsulinContext = await ResolveOrCreatePatientInsulinAsync(
+                record.InsulinContext!, role, cache, origin, ct);
         }
     }
 
     /// <summary>
-    /// For basal injections that carry an <see cref="TreatmentInsulinContext"/> with a placeholder
-    /// <c>PatientInsulinId</c> (Guid.Empty), resolves or auto-creates the corresponding
-    /// <see cref="PatientInsulin"/> record and updates the context in place.
-    /// </summary>
-    private async Task ResolvePatientInsulinsForBasalInjectionsAsync(
-        List<BasalInjection> records, WriteOrigin origin, CancellationToken ct)
-    {
-        // A null context is the uploader shape (no insulin catalog knowledge) and stays null;
-        // only the placeholder Guid.Empty context is resolved. Mirrors the bolus path above.
-        var needsResolution = records
-            .Where(r => r.InsulinContext is { PatientInsulinId: var id } && id == Guid.Empty)
-            .ToList();
-
-        if (needsResolution.Count == 0) return;
-
-        var cache = await BuildPatientInsulinCacheAsync(ct);
-
-        foreach (var injection in needsResolution)
-        {
-            var resolved = await ResolveOrCreatePatientInsulinAsync(
-                injection.InsulinContext!, InsulinRole.Basal, cache, origin, ct);
-            injection.InsulinContext = resolved;
-        }
-    }
-
-    /// <summary>
-    /// Builds a lookup of existing patient insulins keyed by (name, role).
-    /// A <see cref="InsulinRole.Both"/> entry satisfies either Basal or Bolus lookups.
-    /// </summary>
-    private async Task<List<PatientInsulin>> BuildPatientInsulinCacheAsync(CancellationToken ct)
-    {
-        var existing = await _patientInsulinRepository.GetAllAsync(ct);
-        return existing.ToList();
-    }
-
-    /// <summary>
-    /// Finds an existing <see cref="PatientInsulin"/> by name and compatible role, or creates one
-    /// from the <see cref="TreatmentInsulinContext"/> catalog data. Returns a new context with the
-    /// real <c>PatientInsulinId</c> populated. A context with no curve of its own takes the found
-    /// insulin's, so a record reads the action time the person set for that insulin, unless that
-    /// curve is one an earlier release invented (<see cref="PatientInsulin.HoldsAnInventedGlookoCurve"/>).
+    /// Links the context to the person's insulin (<see cref="PatientInsulinLinker.Link(TreatmentInsulinContext, PatientInsulin)"/>),
+    /// or creates one from the <see cref="TreatmentInsulinContext"/> catalog data. Returns a new context with the
+    /// real <c>PatientInsulinId</c> populated.
     /// </summary>
     private async Task<TreatmentInsulinContext> ResolveOrCreatePatientInsulinAsync(
         TreatmentInsulinContext context,
@@ -398,31 +375,14 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         WriteOrigin origin,
         CancellationToken ct)
     {
-        var name = context.InsulinName;
-        if (string.IsNullOrWhiteSpace(name) || name == "Unknown")
+        if (!context.NamesAnInsulin())
             return context;
 
-        // Match by name AND compatible role (exact match or Role.Both)
-        var existing = cache.FirstOrDefault(i =>
-            i.Name.Equals(name, StringComparison.OrdinalIgnoreCase) &&
-            (i.Role == role || i.Role == InsulinRole.Both));
+        if (PatientInsulinLinker.Link(context, cache, role) is { } linked)
+            return linked;
 
-        if (existing != null)
-            return context.Dia > 0 || existing.HoldsAnInventedGlookoCurve()
-                ? context with { PatientInsulinId = existing.Id }
-                : context with
-                {
-                    PatientInsulinId = existing.Id,
-                    Dia = existing.Dia,
-                    Peak = existing.Peak,
-                    Curve = existing.Curve,
-                    Concentration = existing.Concentration,
-                };
-
-        // Auto-create a PatientInsulin from the catalog data in the context
-        var formulation = InsulinCatalog.GetAll()
-            .FirstOrDefault(f => f.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-
+        var name = context.InsulinName;
+        var formulation = InsulinCatalog.MatchName(name);
         var newInsulin = new PatientInsulin
         {
             Id = Guid.CreateVersion7(),
@@ -433,11 +393,12 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             FormulationId = formulation?.Id,
             Dia = context.Dia,
             Peak = context.Peak,
-            Curve = context.Curve,
             Concentration = context.Concentration,
             Role = role == InsulinRole.Basal ? InsulinRole.Basal : InsulinRole.Bolus,
             IsCurrent = true,
         };
+        if (context.Curve is { } curve)
+            newInsulin.Curve = curve;
         newInsulin.IsPrimary = newInsulin.TakesPrimaryAmong(cache);
 
         var created = await _patientInsulinRepository.CreateAsync(newInsulin, origin, ct);

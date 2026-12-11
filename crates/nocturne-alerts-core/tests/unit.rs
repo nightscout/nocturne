@@ -21,7 +21,7 @@ use nocturne_alerts_core::engine::{
 };
 use nocturne_alerts_core::enums::{GlucoseBucket, StateSpanCategory, TrendBucket, WireEnum};
 use nocturne_alerts_core::eval::{
-    DEFAULT_GLUCOSE_FRESHNESS, Env, eval_node, eval_payload as eval_parsed,
+    DEFAULT_GLUCOSE_FRESHNESS, Env, eval_node, eval_payload as eval_parsed, eval_payload_unknown,
 };
 use nocturne_alerts_core::excursion::{
     CloseReason, ExcursionTracker, TrackerState, TrackerStateKind, TransitionType,
@@ -3031,4 +3031,121 @@ fn a_start_is_bounded_only_by_the_not_true_instant_the_host_gives() {
         (False, noon),
         "a record raised to noon starts the run there"
     );
+}
+
+// ---------------------------------------------------------------------------
+// reservoir bounds
+// ---------------------------------------------------------------------------
+
+fn reservoir_ctx(units: &str, floor: Option<&str>, lower: bool, upper: bool) -> SensorContext {
+    SensorContext {
+        reservoir_units: Some(d(units)),
+        reservoir_floor: floor.map(d),
+        reservoir_is_lower_bound: lower,
+        reservoir_is_upper_bound: upper,
+        ..Default::default()
+    }
+}
+
+fn reservoir_truth(
+    operator: &str,
+    limit: i32,
+    ctx: &SensorContext,
+) -> (Truth, nocturne_alerts_core::unknown::UnknownFacts) {
+    let payload = json!({"operator": operator, "value": limit});
+    let parsed = parse_body(ConditionKind::Reservoir, &payload).expect("payload parses");
+    let mut timers = TimerStore::new();
+    let mut env = Env::new(base(), Uuid::nil(), ctx, &mut timers);
+    eval_payload_unknown(&parsed, "reservoir", &mut env)
+}
+
+fn inexact_pump() -> nocturne_alerts_core::unknown::UnknownFacts {
+    use nocturne_alerts_core::facts::ContextFact;
+    use nocturne_alerts_core::unknown::{UnknownFacts, UnknownReason};
+    UnknownFacts::of(ContextFact::Pump, UnknownReason::Inexact)
+}
+
+/// What every whole amount in `from..=to` answers to `amount <op> limit`: the answer when they
+/// all agree, none when they differ.
+fn every_amount_agrees(operator: &str, limit: i32, from: i32, to: i32) -> Option<bool> {
+    let answer = |amount: i32| match operator {
+        "<" => amount < limit,
+        "<=" => amount <= limit,
+        ">" => amount > limit,
+        ">=" => amount >= limit,
+        _ => amount == limit,
+    };
+    let first = answer(from);
+    (from..=to)
+        .all(|amount| answer(amount) == first)
+        .then_some(first)
+}
+
+fn truth_of(decided: Option<bool>) -> Truth {
+    match decided {
+        Some(true) => True,
+        Some(false) => False,
+        None => Unknown,
+    }
+}
+
+/// An upper bound `U` with floor `F` allows every amount from `F` to `U`, zero when the host sent
+/// no floor, so a comparison is decided only where all of them agree. Checked against the answer
+/// of each whole amount, for every limit, bound and floor in a grid that crosses zero, the floor
+/// and the bound, and for the operators at the limit.
+#[test]
+fn an_upper_bound_reservoir_is_decided_only_where_every_amount_in_its_range_agrees() {
+    for operator in ["<", "<=", ">", ">=", "=="] {
+        for limit in -2..=25 {
+            for bound in 0..=25 {
+                let ctx = reservoir_ctx(&bound.to_string(), None, false, true);
+                let decided = every_amount_agrees(operator, limit, 0, bound);
+                let (truth, unknown) = reservoir_truth(operator, limit, &ctx);
+                let case = format!("upper bound {bound} {operator} {limit}");
+                assert_eq!(truth, truth_of(decided), "{case}");
+                assert_eq!(unknown == inexact_pump(), decided.is_none(), "{case}");
+
+                for floor in 0..=bound {
+                    let ctx =
+                        reservoir_ctx(&bound.to_string(), Some(&floor.to_string()), false, true);
+                    let decided = every_amount_agrees(operator, limit, floor, bound);
+                    let (truth, unknown) = reservoir_truth(operator, limit, &ctx);
+                    let case = format!("range {floor}..={bound} {operator} {limit}");
+                    assert_eq!(truth, truth_of(decided), "{case}");
+                    assert_eq!(unknown == inexact_pump(), decided.is_none(), "{case}");
+                }
+            }
+        }
+    }
+}
+
+/// The boundary of the range that matters in practice, named: a floor at or above the line
+/// decides a low-reservoir rule false (a refill read as a fresh estimate), a floor below it
+/// leaves the rule unknown.
+#[test]
+fn a_floor_at_the_line_decides_a_low_reservoir_rule_false() {
+    let truth =
+        |floor: &str| reservoir_truth("<", 20, &reservoir_ctx("25", Some(floor), false, true)).0;
+    assert_eq!(truth("20"), False);
+    assert_eq!(truth("19.9"), Unknown);
+    assert_eq!(
+        reservoir_truth("<", 20, &reservoir_ctx("25", None, false, true)).0,
+        Unknown
+    );
+}
+
+/// An exact reading is unaffected by either bound being false, a lower bound wins when a host
+/// sends both, and a floor without the upper bound is ignored.
+#[test]
+fn an_exact_reservoir_compares_and_a_lower_bound_outranks_an_upper_bound() {
+    let truth = |units, floor, lower, upper| {
+        reservoir_truth("<", 20, &reservoir_ctx(units, floor, lower, upper)).0
+    };
+    assert_eq!(truth("20", None, false, false), False);
+    assert_eq!(truth("19", None, false, false), True);
+    assert_eq!(truth("19", None, true, true), Unknown);
+    assert_eq!(truth("25", Some("15"), true, true), False);
+    assert_eq!(truth("25", Some("15"), false, false), False);
+    assert_eq!(truth("19", Some("5"), false, false), True);
+    assert_eq!(truth("19", Some("15"), false, false), True);
 }

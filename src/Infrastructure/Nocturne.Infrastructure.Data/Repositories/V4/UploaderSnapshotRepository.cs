@@ -60,6 +60,17 @@ public class UploaderSnapshotRepository : SyncUpsertRepositoryBase<UploaderSnaps
     }
 
     /// <inheritdoc />
+    public async Task<UploaderSnapshot?> GetLatestWithUploaderBlockAsync(DateTime from, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var entity = await ctx.UploaderSnapshots.AsNoTracking()
+            .Where(e => e.HasUploaderBlock && e.Timestamp >= from)
+            .OrderByDescending(e => e.Timestamp)
+            .FirstOrDefaultAsync(ct);
+        return entity is null ? null : UploaderSnapshotMapper.ToDomainModel(entity);
+    }
+
+    /// <inheritdoc />
     public async Task<UploaderSnapshot?> GetLatestOfTypeAsync(string type, DateTime? asOf, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);

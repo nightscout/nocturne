@@ -10,8 +10,16 @@ namespace Nocturne.Infrastructure.Data.Entities;
 /// </summary>
 [Table("step_counts")]
 public class StepCountEntity
-    : ITenantScoped, ISoftDeletable, ISyncDedupable, ISystemTimestamped, IOriginalIdentified, IObservationTimestamped, IWriterStamped
+    : ITenantScoped, ISoftDeletable, ISyncDedupable, ISystemTimestamped, IOriginalIdentified, IObservationTimestamped, IWriterStamped,
+        IUpstreamFingerprinted
 {
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("upstream_fingerprint")]
+    public string? UpstreamFingerprint { get; set; }
+
+    string? IUpstreamFingerprinted.UpstreamKey => OriginalId;
+
     /// <summary>
     /// Identifier of the tenant this step count record belongs to
     /// </summary>

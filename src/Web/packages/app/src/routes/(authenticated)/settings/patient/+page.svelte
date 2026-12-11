@@ -13,6 +13,7 @@
   import Globe from "@lucide/svelte/icons/globe";
   import Weight from "@lucide/svelte/icons/weight";
   import SettingsLinkCard from "#lib/components/settings/SettingsLinkCard.svelte";
+  import CarbAbsorptionRateCard from "#lib/components/patient/CarbAbsorptionRateCard.svelte";
   import type { SettingsLink } from "#lib/navigation/settings-navigation.svelte.js";
 
   const historyLinks: SettingsLink[] = [
@@ -48,9 +49,7 @@
     </div>
     <div>
       <h1 class="text-2xl font-bold tracking-tight">Patient record</h1>
-      <p class="text-muted-foreground">
-        Manage your clinical information, devices, and insulins
-      </p>
+      <p class="text-muted-foreground">Manage your clinical information, devices, and insulins</p>
     </div>
   </div>
 
@@ -61,9 +60,7 @@
         <HeartPulse class="h-5 w-5 text-muted-foreground" />
         <Card.Title>Clinical information</Card.Title>
       </div>
-      <Card.Description>
-        Basic information about your diabetes management
-      </Card.Description>
+      <Card.Description>Basic information about your diabetes management</Card.Description>
     </Card.Header>
     <Card.Content class="space-y-4">
       <PatientClinicalForm onstate={handleState} />
@@ -78,8 +75,8 @@
         saved={clinicalState?.guard.saved}
         error={clinicalState?.guard.submitError}
         focusError
-        disabled={!clinicalState?.record
-          || (!clinicalState?.guard.dirty && !clinicalState?.weight.dirty)}
+        disabled={!clinicalState?.record ||
+          (!clinicalState?.guard.dirty && !clinicalState?.weight.dirty)}
       />
     </Card.Footer>
   </Card.Root>
@@ -91,9 +88,7 @@
         <Cpu class="h-5 w-5 text-muted-foreground" />
         <Card.Title>Devices</Card.Title>
       </div>
-      <Card.Description>
-        Pumps, CGMs, meters, and other devices you use
-      </Card.Description>
+      <Card.Description>Pumps, CGMs, meters, and other devices you use</Card.Description>
     </Card.Header>
     <Card.Content>
       <PatientDeviceManager variant="dialog" />
@@ -107,14 +102,14 @@
         <Syringe class="h-5 w-5 text-muted-foreground" />
         <Card.Title>Insulins</Card.Title>
       </div>
-      <Card.Description>
-        Insulin types and brands you use or have used
-      </Card.Description>
+      <Card.Description>Insulin types and brands you use or have used</Card.Description>
     </Card.Header>
     <Card.Content>
       <PatientInsulinManager variant="dialog" />
     </Card.Content>
   </Card.Root>
+
+  <CarbAbsorptionRateCard />
 
   {#each historyLinks as link (link.href)}
     <SettingsLinkCard {link} />

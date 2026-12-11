@@ -4,11 +4,11 @@ using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.Core.Contracts.Alerts;
-using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.API.Authorization;
+using Nocturne.API.Services.Alerts;
 
 namespace Nocturne.API.Controllers.V4.Monitoring;
 
@@ -33,19 +33,16 @@ namespace Nocturne.API.Controllers.V4.Monitoring;
 public class TenantAlertSettingsController : ControllerBase
 {
     private readonly ITenantAlertSettingsRepository _settings;
-    private readonly IDndWindowRepository _windows;
-    private readonly ITherapySettingsResolver _therapySettings;
+    private readonly IDoNotDisturbNow _doNotDisturb;
     private readonly TimeProvider _timeProvider;
 
     public TenantAlertSettingsController(
         ITenantAlertSettingsRepository settings,
-        IDndWindowRepository windows,
-        ITherapySettingsResolver therapySettings,
+        IDoNotDisturbNow doNotDisturb,
         TimeProvider timeProvider)
     {
         _settings = settings;
-        _windows = windows;
-        _therapySettings = therapySettings;
+        _doNotDisturb = doNotDisturb;
         _timeProvider = timeProvider;
     }
 
@@ -67,8 +64,8 @@ public class TenantAlertSettingsController : ControllerBase
         var settings = await _settings.GetOrCreateAsync(ct);
 
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        var manual = await ActiveManualWindowAsync(ct);
-        return Ok(MapToResponse(settings, manual, await ScheduleActiveNowAsync(settings, now, ct)));
+        var state = await _doNotDisturb.ReadAsync(now, settings, zoneFailure: ZoneFailure.Throw, ct: ct);
+        return Ok(MapToResponse(settings, state));
     }
 
     /// <summary>
@@ -114,37 +111,26 @@ public class TenantAlertSettingsController : ControllerBase
             ? new ManualDndToggle(manualActive, request.DndManualUntil?.AsUtc())
             : null;
 
-        var scheduleActiveNow = await ScheduleActiveNowAsync(settings, now, ct);
+        var proposed = await _doNotDisturb.ReadAsync(now, settings, zoneFailure: ZoneFailure.Throw, ct: ct);
 
         await _settings.UpdateAsync(settings, manual, ct);
 
-        return Ok(MapToResponse(settings, await ActiveManualWindowAsync(ct), scheduleActiveNow));
-    }
-
-    /// <summary>The representative active manual (scope=all) window — earliest started — or null.</summary>
-    private async Task<DndWindowRecord?> ActiveManualWindowAsync(CancellationToken ct) =>
-        (await _windows.GetActiveAsync(DndScope.All, ct)).FirstOrDefault();
-
-    private async Task<bool> ScheduleActiveNowAsync(
-        TenantAlertSettingsSnapshot schedule, DateTime now, CancellationToken ct)
-    {
-        if (!schedule.DndScheduleEnabled)
-            return false;
-
-        return schedule.Resolve(now, await _therapySettings.GetTimezoneAsync(ct: ct)) is not null;
+        var saved = await _doNotDisturb.ReadAsync(
+            _timeProvider.GetUtcNow().UtcDateTime, settings, new KnownZone(proposed.ZoneId), ct: ct);
+        return Ok(MapToResponse(settings, saved));
     }
 
     private static TenantAlertSettingsResponse MapToResponse(
-        TenantAlertSettingsSnapshot e, DndWindowRecord? manual, bool scheduleActiveNow) => new()
-    {
-        DndManualActive = manual is not null,
-        DndManualUntil = manual?.EndsAt,
-        DndManualStartedAt = manual?.StartedAt,
-        DndScheduleEnabled = e.DndScheduleEnabled,
-        DndScheduleStart = e.DndScheduleStart,
-        DndScheduleEnd = e.DndScheduleEnd,
-        DndScheduleActiveNow = scheduleActiveNow,
-    };
+        TenantAlertSettingsSnapshot e, DoNotDisturbState state) => new()
+        {
+            DndManualActive = state.ManualActive,
+            DndManualUntil = state.ManualWindow?.EndsAt,
+            DndManualStartedAt = state.ManualWindow?.StartedAt,
+            DndScheduleEnabled = e.DndScheduleEnabled,
+            DndScheduleStart = e.DndScheduleStart,
+            DndScheduleEnd = e.DndScheduleEnd,
+            DndScheduleActiveNow = state.ScheduleActive,
+        };
 }
 
 #region DTOs

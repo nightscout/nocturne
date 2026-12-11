@@ -277,10 +277,11 @@ public class TreatmentWriteBackDeleteTests
     }
 
     [Fact]
-    public async Task A_configuration_that_fails_to_load_is_not_thrown()
+    public async Task A_store_that_is_down_when_the_configuration_loads_is_not_thrown()
     {
         var loader = new Mock<IConnectorConfigurationLoader<NightscoutConnectorConfiguration>>();
-        loader.Setup(l => l.LoadForTenantAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new UnreadableConfiguration());
+        loader.Setup(l => l.LoadForTenantAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ConnectorStoreUnavailableException("The connection broke.", new InvalidOperationException()));
         var sink = new NightscoutTreatmentWriteBackSink(
             new HttpClient(new RecordingHttpMessageHandler()), loader.Object, new NightscoutCircuitBreaker(), Mock.Of<IWriteBackSentRecords>(),
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
@@ -288,6 +289,23 @@ public class TreatmentWriteBackDeleteTests
         var delete = () => sink.DeleteUpstreamAsync(Meal(), [Key]);
 
         await delete.Should().NotThrowAsync();
+    }
+
+    [Theory]
+    [InlineData(typeof(InvalidOperationException))]
+    [InlineData(typeof(NullReferenceException))]
+    public async Task A_defect_loading_the_configuration_is_thrown(Type defect)
+    {
+        var loader = new Mock<IConnectorConfigurationLoader<NightscoutConnectorConfiguration>>();
+        loader.Setup(l => l.LoadForTenantAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync((Exception)Activator.CreateInstance(defect)!);
+        var sink = new NightscoutTreatmentWriteBackSink(
+            new HttpClient(new RecordingHttpMessageHandler()), loader.Object, new NightscoutCircuitBreaker(), Mock.Of<IWriteBackSentRecords>(),
+            NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
+
+        var delete = () => sink.DeleteUpstreamAsync(Meal(), [Key]);
+
+        await delete.Should().ThrowAsync<Exception>().Where(ex => ex.GetType() == defect);
     }
 
     [Fact]
@@ -309,7 +327,44 @@ public class TreatmentWriteBackDeleteTests
         return loader;
     }
 
-    private sealed class UnreadableConfiguration() : System.Data.Common.DbException("The connection broke.");
+    /// <summary>
+    /// A request the outbound guard refuses for good is a fault of the configured address, not of the
+    /// upstream. It is not thrown, as the delete follows one the person already made, and it does not
+    /// open the breaker.
+    /// </summary>
+    [Fact]
+    public async Task A_final_refusal_is_not_thrown_and_does_not_count_against_the_breaker()
+    {
+        var upstream = new RecordingHttpMessageHandler
+        {
+            ThrowFor = _ => new Nocturne.Infrastructure.Outbound.OutboundRefusedException("refused", isFinal: true)
+        };
+        var sink = Sink(upstream);
+
+        for (var i = 0; i < 5; i++)
+        {
+            var delete = () => sink.DeleteUpstreamAsync(Meal(), [Key]);
+            await delete.Should().NotThrowAsync();
+        }
+
+        _breaker.IsOpen.Should().BeFalse();
+        upstream.RequestCount.Should().Be(5);
+    }
+
+    [Fact]
+    public async Task A_failed_read_of_the_response_counts_against_the_breaker()
+    {
+        var upstream = new RecordingHttpMessageHandler
+        {
+            ThrowFor = _ => new IOException("connection reset")
+        };
+        var sink = Sink(upstream);
+
+        for (var i = 0; i < 5; i++)
+            await sink.DeleteUpstreamAsync(Meal(), [Key]);
+
+        _breaker.IsOpen.Should().BeTrue();
+    }
 
     [Fact]
     public async Task A_delete_upstream_refuses_is_not_thrown_and_counts_against_the_breaker()

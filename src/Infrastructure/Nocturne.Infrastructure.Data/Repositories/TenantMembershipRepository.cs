@@ -222,11 +222,11 @@ public class TenantMembershipRepository : ITenantMembershipRepository
     /// member has access through the team again. A membership it leaves with an earlier end has what the
     /// subject made capped at that end (<see cref="MemberCreations.CapAsync"/>) on the same unit.
     /// </summary>
-    /// <returns>The grants the cap lowered, for the caller to evict their sessions once the unit commits.</returns>
+    /// <returns>What the cap lowered, for the caller to evict once the unit commits.</returns>
     /// <exception cref="InvalidOperationException">
     /// The subject holds no reason from the access, or <paramref name="grant"/> gives the owner role.
     /// </exception>
-    internal static async Task<IReadOnlyList<OAuthGrantRecord>> StageSetTeamReasonAsync(
+    internal static async Task<MemberCreationsCap> StageSetTeamReasonAsync(
         DbUnitOfWork unit, Guid tenantId, Guid subjectId, Guid teamAccessId, MembershipGrant grant, MemberAccessSource source,
         DateTime now, CancellationToken ct)
     {
@@ -255,7 +255,7 @@ public class TenantMembershipRepository : ITenantMembershipRepository
         MemberAccessAudit.StageAccessEnd(db, tenantId, subjectId, before.AccessEndsAt, grant.AccessEndsAt, source);
         return await MembershipReasons.SetTeamReasonAsync(db, member, teamAccessId, grant, now, ct) is { } end
             ? await MemberCreations.CapAsync(unit, subjectId, end, now, ct)
-            : [];
+            : MemberCreationsCap.None;
     }
 
     /// <summary>
@@ -269,10 +269,9 @@ public class TenantMembershipRepository : ITenantMembershipRepository
     /// does for a direct removal.
     /// </summary>
     /// <returns>
-    /// The grants the cap lowered, for the caller to evict their sessions once the unit commits; null
-    /// when they hold no such reason.
+    /// What the cap lowered, for the caller to evict once the unit commits; null when they hold no such reason.
     /// </returns>
-    internal static async Task<IReadOnlyList<OAuthGrantRecord>?> StageRemoveTeamReasonAsync(
+    internal static async Task<MemberCreationsCap?> StageRemoveTeamReasonAsync(
         DbUnitOfWork unit, Guid tenantId, Guid subjectId, Guid teamAccessId, MemberAccessSource source, DateTime now,
         CancellationToken ct)
     {
@@ -285,7 +284,7 @@ public class TenantMembershipRepository : ITenantMembershipRepository
         await StageGrantRemovedRowsAsync(db, tenantId, subjectId, grant, source, ct);
         return await MembershipReasons.RemoveTeamReasonAsync(db, member, teamAccessId, source, now, ct) is { } end
             ? await MemberCreations.CapAsync(unit, subjectId, end, now, ct)
-            : [];
+            : MemberCreationsCap.None;
     }
 
     /// <summary>
@@ -768,7 +767,7 @@ public class TenantMembershipRepository : ITenantMembershipRepository
         MembershipReasons.ReadInForceAsync(_contexts, tenantId, now, async (inForce, token) =>
         {
             var row = await ReadSubjectMembershipRowAsync(subjectId, tenantId, now, inForce, token);
-            return (row is null ? null : new SubjectMembershipRead(row.IsPlatformAdmin, row.IsActive, row.Kind, row.Facts(now)), subjectId, row?.NextReasonLapseAt);
+            return (row is null ? null : new SubjectMembershipRead(row.Subject.IsActivePlatformAdmin, row.Subject.IsActive, row.Subject.Kind, row.Facts(now)), subjectId, row?.NextReasonLapseAt);
         }, ct);
 
     private async Task<MembershipRow?> ReadSubjectMembershipRowAsync(
@@ -787,9 +786,7 @@ public class TenantMembershipRepository : ITenantMembershipRepository
                 joined => joined.members.DefaultIfEmpty(),
                 (joined, m) => new MembershipRow
                 {
-                    IsPlatformAdmin = joined.s.IsPlatformAdmin && joined.s.IsActive && AccountOfThisServer.Is(joined.s.Kind),
-                    IsActive = joined.s.IsActive,
-                    Kind = joined.s.Kind,
+                    Subject = new SubjectSignInState(joined.s.IsActive, joined.s.IsPlatformAdmin, joined.s.Kind),
                     MemberId = (Guid?)m!.Id,
                     DirectPermissions = m.DirectPermissions,
                     RolePermissions = m.MemberRoles.Select(mr => mr.TenantRole.Permissions).ToList(),
@@ -804,14 +801,10 @@ public class TenantMembershipRepository : ITenantMembershipRepository
             .FirstOrDefaultAsync(ct);
     }
 
-    /// <summary>The subject's flag with the membership columns of the left join; <see cref="MemberId"/> is null when there is none.</summary>
+    /// <summary>The subject's standing with the membership columns of the left join; <see cref="MemberId"/> is null when there is none.</summary>
     private sealed class MembershipRow
     {
-        public bool IsPlatformAdmin { get; init; }
-
-        public bool IsActive { get; init; }
-
-        public SubjectKind Kind { get; init; }
+        public required SubjectSignInState Subject { get; init; }
 
         public Guid? MemberId { get; init; }
 
@@ -835,10 +828,10 @@ public class TenantMembershipRepository : ITenantMembershipRepository
                 return null;
 
             var access = new TenantMemberAccess(
-                MemberPermissions.Effective(RolePermissions, DirectPermissions, Kind).ToHashSet(),
+                MemberPermissions.Effective(RolePermissions, DirectPermissions, Subject.Kind).ToHashSet(),
                 LimitTo24Hours == true,
                 AccessEndsAt);
-            return new TenantMembershipFacts(id, access, MembershipReasonColumns.DirectAccess(Reasons, access, Kind, now), LastUsedAt);
+            return new TenantMembershipFacts(id, access, MembershipReasonColumns.DirectAccess(Reasons, access, Subject.Kind, now), LastUsedAt);
         }
     }
 
@@ -921,14 +914,13 @@ public class TenantMembershipRepository : ITenantMembershipRepository
         // One statement on every API request: no member row means no member can hold a credential.
         // Credentials and OIDC identities are subject-scoped, so both checks join through the members.
         var members = db.TenantMembers.Where(m => m.TenantId == tenantId);
+        var credentialed = members.WhoHoldSetupCredentials(db);
         var stuck = db.OrphanedSubjectsOf(tenantId, _linkRoute);
         var gate = await members
             .Take(1)
             .Select(_ => new
             {
-                HasCredentials = members.Any(m =>
-                    db.PasskeyCredentials.Any(c => c.SubjectId == m.SubjectId) ||
-                    db.WorkingOidcIdentities().Any(i => i.SubjectId == m.SubjectId)),
+                HasCredentials = credentialed.Any(),
                 HasStuckMember = stuck.Any(),
             })
             .FirstOrDefaultAsync(ct);
@@ -980,21 +972,10 @@ public class TenantMembershipRepository : ITenantMembershipRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task<SetupCredentialCounts> CountSetupCredentialsAsync(Guid tenantId, CancellationToken ct)
+    public virtual async Task<int> CountMembersAsync(Guid tenantId, CancellationToken ct)
     {
         await using var db = await Pinnable.CreateSystemPinnedAsync(tenantId, ct);
-        var members = db.TenantMembers.Where(m => m.TenantId == tenantId);
-        var memberCount = await members.CountAsync(ct);
-        if (memberCount == 0)
-            return new SetupCredentialCounts(0, 0, 0);
-
-        var passkeys = await members
-            .SelectMany(m => db.PasskeyCredentials.Where(c => c.SubjectId == m.SubjectId))
-            .CountAsync(ct);
-        var identities = await members
-            .SelectMany(m => db.WorkingOidcIdentities().Where(i => i.SubjectId == m.SubjectId))
-            .CountAsync(ct);
-        return new SetupCredentialCounts(memberCount, passkeys, identities);
+        return await db.TenantMembers.CountAsync(m => m.TenantId == tenantId, ct);
     }
 
     /// <inheritdoc/>
@@ -1012,15 +993,12 @@ public class TenantMembershipRepository : ITenantMembershipRepository
         await using var lease = await OpenPlatformAsync(ct);
         var db = lease.Context;
         var memberships = await db.TenantMembers.AsNoTracking()
-            .Where(m => m.Subject!.IsPlatformAdmin && m.Subject.IsActive && !m.Subject.IsSystemSubject
-                && AccountOfThisServer.Is(m.Subject.Kind) && m.Tenant!.IsActive)
+            .Where(m => db.Subjects.ActivePlatformAdmins().Any(s => s.Id == m.SubjectId) && m.Tenant!.IsActive)
             .OrderBy(m => m.SysCreatedAt).ThenBy(m => m.Id)
             .Select(m => new PlatformAdminMembership(m.SubjectId, m.TenantId, m.Tenant!.Slug, m.Tenant.DisplayName))
             .ToListAsync(ct);
         var admins = memberships.GroupBy(m => m.SubjectId).Select(g => g.First()).ToList();
-        var count = await db.Subjects.AsNoTracking()
-            .OfThisServer()
-            .CountAsync(s => s.IsPlatformAdmin && s.IsActive && !s.IsSystemSubject, ct);
+        var count = await db.Subjects.AsNoTracking().ActivePlatformAdmins().CountAsync(ct);
         return new PlatformAdminDirectory(admins, count);
     }
 

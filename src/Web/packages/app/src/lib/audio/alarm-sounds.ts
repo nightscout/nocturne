@@ -1,10 +1,13 @@
 import { randomUUID } from "#lib/utils/index.js";
-import { canKeepScreenAwake, requestScreenWakeLock } from "#lib/utils/screen-wake-lock.svelte.js";
+import { requestScreenWakeLock } from "#lib/utils/screen-wake-lock.svelte.js";
+import { AlarmUrgency } from "#lib/api/index.js";
+import { URGENCY_RANK } from "./alarm-urgency.js";
 
 /**
  * Alarm Sound Generator and Player
  *
  * Uses native browser APIs:
+ *
  * - Web Audio API for sound generation
  * - Notifications API for system notifications
  * - Vibration API for haptic feedback (mobile)
@@ -14,6 +17,8 @@ import { canKeepScreenAwake, requestScreenWakeLock } from "#lib/utils/screen-wak
  */
 
 export interface AlarmSoundOptions {
+  /** The urgency of the alarm the sound is for. {@link playAlarmSound} says what it decides. */
+  urgency: AlarmUrgency;
   volume?: number; // 0-100
   ascending?: boolean;
   startVolume?: number; // 0-100, for ascending
@@ -27,7 +32,7 @@ export interface AlarmSoundOptions {
   minDurationSeconds?: number;
 }
 
-type OscillatorType = 'sine' | 'square' | 'sawtooth' | 'triangle';
+type OscillatorType = "sine" | "square" | "sawtooth" | "triangle";
 
 interface TonePattern {
   frequency: number;
@@ -46,157 +51,220 @@ interface AlarmDefinition {
 
 // Alarm sound definitions
 const ALARM_DEFINITIONS: Record<string, AlarmDefinition> = {
-  'alarm-urgent': {
-    name: 'Urgent Alarm',
-    description: 'Loud, attention-grabbing alarm for critical alerts',
+  "alarm-urgent": {
+    name: "Urgent Alarm",
+    description: "Loud, attention-grabbing alarm for critical alerts",
     patterns: [
-      { frequency: 880, duration: 150, type: 'square' },
-      { frequency: 0, duration: 50, type: 'sine' }, // silence
-      { frequency: 1100, duration: 150, type: 'square' },
-      { frequency: 0, duration: 50, type: 'sine' },
-      { frequency: 880, duration: 150, type: 'square' },
-      { frequency: 0, duration: 50, type: 'sine' },
-      { frequency: 1100, duration: 150, type: 'square' },
+      { frequency: 880, duration: 150, type: "square" },
+      { frequency: 0, duration: 50, type: "sine" }, // silence
+      { frequency: 1100, duration: 150, type: "square" },
+      { frequency: 0, duration: 50, type: "sine" },
+      { frequency: 880, duration: 150, type: "square" },
+      { frequency: 0, duration: 50, type: "sine" },
+      { frequency: 1100, duration: 150, type: "square" },
     ],
     repeatDelay: 300,
     loops: 3,
   },
-  'alarm-high': {
-    name: 'High Alert',
-    description: 'Warning tone for high glucose',
+  "alarm-high": {
+    name: "High Alert",
+    description: "Warning tone for high glucose",
     patterns: [
-      { frequency: 659, duration: 200, type: 'sine', ramp: { to: 880, duration: 200 } },
-      { frequency: 0, duration: 100, type: 'sine' },
-      { frequency: 659, duration: 200, type: 'sine', ramp: { to: 880, duration: 200 } },
-      { frequency: 0, duration: 100, type: 'sine' },
-      { frequency: 880, duration: 400, type: 'sine' },
+      { frequency: 659, duration: 200, type: "sine", ramp: { to: 880, duration: 200 } },
+      { frequency: 0, duration: 100, type: "sine" },
+      { frequency: 659, duration: 200, type: "sine", ramp: { to: 880, duration: 200 } },
+      { frequency: 0, duration: 100, type: "sine" },
+      { frequency: 880, duration: 400, type: "sine" },
     ],
     repeatDelay: 500,
     loops: 2,
   },
-  'alarm-low': {
-    name: 'Low Alert',
-    description: 'Warning tone for low glucose',
+  "alarm-low": {
+    name: "Low Alert",
+    description: "Warning tone for low glucose",
     patterns: [
-      { frequency: 440, duration: 300, type: 'sine', ramp: { to: 330, duration: 300 } },
-      { frequency: 0, duration: 150, type: 'sine' },
-      { frequency: 440, duration: 300, type: 'sine', ramp: { to: 330, duration: 300 } },
-      { frequency: 0, duration: 150, type: 'sine' },
-      { frequency: 330, duration: 500, type: 'sine' },
+      { frequency: 440, duration: 300, type: "sine", ramp: { to: 330, duration: 300 } },
+      { frequency: 0, duration: 150, type: "sine" },
+      { frequency: 440, duration: 300, type: "sine", ramp: { to: 330, duration: 300 } },
+      { frequency: 0, duration: 150, type: "sine" },
+      { frequency: 330, duration: 500, type: "sine" },
     ],
     repeatDelay: 400,
     loops: 2,
   },
-  'alarm-default': {
-    name: 'Default Alarm',
-    description: 'Standard alarm sound',
+  "alarm-default": {
+    name: "Default Alarm",
+    description: "Standard alarm sound",
     patterns: [
-      { frequency: 523, duration: 200, type: 'sine' },
-      { frequency: 0, duration: 100, type: 'sine' },
-      { frequency: 659, duration: 200, type: 'sine' },
-      { frequency: 0, duration: 100, type: 'sine' },
-      { frequency: 784, duration: 300, type: 'sine' },
+      { frequency: 523, duration: 200, type: "sine" },
+      { frequency: 0, duration: 100, type: "sine" },
+      { frequency: 659, duration: 200, type: "sine" },
+      { frequency: 0, duration: 100, type: "sine" },
+      { frequency: 784, duration: 300, type: "sine" },
     ],
     repeatDelay: 400,
     loops: 2,
   },
-  'alert': {
-    name: 'Alert',
-    description: 'General alert sound',
+  alert: {
+    name: "Alert",
+    description: "General alert sound",
     patterns: [
-      { frequency: 587, duration: 150, type: 'triangle' },
-      { frequency: 0, duration: 75, type: 'sine' },
-      { frequency: 698, duration: 150, type: 'triangle' },
-      { frequency: 0, duration: 75, type: 'sine' },
-      { frequency: 587, duration: 150, type: 'triangle' },
+      { frequency: 587, duration: 150, type: "triangle" },
+      { frequency: 0, duration: 75, type: "sine" },
+      { frequency: 698, duration: 150, type: "triangle" },
+      { frequency: 0, duration: 75, type: "sine" },
+      { frequency: 587, duration: 150, type: "triangle" },
     ],
     repeatDelay: 300,
     loops: 2,
   },
-  'chime': {
-    name: 'Chime',
-    description: 'Pleasant chime',
+  chime: {
+    name: "Chime",
+    description: "Pleasant chime",
     patterns: [
-      { frequency: 1047, duration: 100, type: 'sine' },
-      { frequency: 1319, duration: 100, type: 'sine' },
-      { frequency: 1568, duration: 200, type: 'sine' },
+      { frequency: 1047, duration: 100, type: "sine" },
+      { frequency: 1319, duration: 100, type: "sine" },
+      { frequency: 1568, duration: 200, type: "sine" },
     ],
     repeatDelay: 200,
     loops: 1,
   },
-  'bell': {
-    name: 'Bell',
-    description: 'Bell ring',
-    patterns: [
-      { frequency: 830, duration: 600, type: 'sine' },
-    ],
+  bell: {
+    name: "Bell",
+    description: "Bell ring",
+    patterns: [{ frequency: 830, duration: 600, type: "sine" }],
     repeatDelay: 400,
     loops: 2,
   },
-  'siren': {
-    name: 'Siren',
-    description: 'Emergency siren',
+  siren: {
+    name: "Siren",
+    description: "Emergency siren",
     patterns: [
-      { frequency: 600, duration: 500, type: 'sawtooth', ramp: { to: 1200, duration: 500 } },
-      { frequency: 1200, duration: 500, type: 'sawtooth', ramp: { to: 600, duration: 500 } },
+      { frequency: 600, duration: 500, type: "sawtooth", ramp: { to: 1200, duration: 500 } },
+      { frequency: 1200, duration: 500, type: "sawtooth", ramp: { to: 600, duration: 500 } },
     ],
     repeatDelay: 0,
     loops: 3,
   },
-  'beep': {
-    name: 'Beep',
-    description: 'Simple beep',
-    patterns: [
-      { frequency: 800, duration: 200, type: 'square' },
-    ],
+  beep: {
+    name: "Beep",
+    description: "Simple beep",
+    patterns: [{ frequency: 800, duration: 200, type: "square" }],
     repeatDelay: 300,
     loops: 3,
   },
-  'soft': {
-    name: 'Soft',
-    description: 'Gentle, quiet notification',
+  soft: {
+    name: "Soft",
+    description: "Gentle, quiet notification",
     patterns: [
-      { frequency: 392, duration: 300, type: 'sine' },
-      { frequency: 0, duration: 100, type: 'sine' },
-      { frequency: 494, duration: 400, type: 'sine' },
+      { frequency: 392, duration: 300, type: "sine" },
+      { frequency: 0, duration: 100, type: "sine" },
+      { frequency: 494, duration: 400, type: "sine" },
     ],
     repeatDelay: 200,
     loops: 1,
   },
 };
 
-// Vibration patterns for different alarm types
-const VIBRATION_PATTERNS: Record<string, number[]> = {
-  'alarm-urgent': [200, 100, 200, 100, 400, 200, 200, 100, 200, 100, 400],
-  'alarm-high': [300, 150, 300, 150, 300],
-  'alarm-low': [400, 200, 400, 200, 600],
-  'alarm-default': [200, 100, 200, 100, 200],
-  'alert': [150, 75, 150, 75, 150],
-  'chime': [100, 50, 100],
-  'bell': [500, 200, 500],
-  'siren': [100, 50, 100, 50, 100, 50, 100, 50, 100],
-  'beep': [200],
-  'soft': [100, 100, 150],
-};
+/**
+ * What a playback vibrates when no answer from the server gave it a pattern: an alarm whose profile
+ * read failed, the critical alert takeover and a preview.
+ */
+const UNSERVED_VIBRATION_PATTERN = [200, 100, 200];
 
 // Audio context singleton
 let audioContext: AudioContext | null = null;
 let currentOscillator: OscillatorNode | null = null;
 let currentGainNode: GainNode | null = null;
-let isPlaying = false;
 let stopRequested = false;
+// Names the playback that owns the shared stop, wake lock and vibration state.
+let playbackGeneration = 0;
+// The urgency of the playback that owns the channel, null when none does.
+let playbackUrgency: AlarmUrgency | null = null;
+
+/**
+ * Takes the channel for a new playback and returns its generation, or null when an urgent playback
+ * owns it and this one is less urgent. {@link playAlarmSound} states the rule.
+ */
+function claimChannel(urgency: AlarmUrgency): number | null {
+  if (isOutranked(urgency)) return null;
+  stopAlarmSound();
+  stopRequested = false;
+  playbackUrgency = urgency;
+  return ++playbackGeneration;
+}
+
+function isOutranked(urgency: AlarmUrgency): boolean {
+  return playbackUrgency !== null && outranks(playbackUrgency, urgency);
+}
+
+function outranks(urgency: AlarmUrgency, other: AlarmUrgency): boolean {
+  return URGENCY_RANK[urgency] > URGENCY_RANK[other];
+}
+
+function playbackEnded(playback: number): boolean {
+  return stopRequested || playback !== playbackGeneration;
+}
+
+function releaseChannel(playback: number): void {
+  if (playback === playbackGeneration && !vibrationRepeats(playback)) playbackUrgency = null;
+}
+
+/** A playback {@link startAlarmSound} or {@link vibrateAlarm} started. */
+export interface AlarmPlayback {
+  /**
+   * Settles when the sound has played every loop or was stopped, or, for a vibration without a
+   * sound, once the vibration has started. A vibration that repeats goes on after it.
+   */
+  readonly done: Promise<void>;
+  /**
+   * Stops this playback as {@link stopAlarmSound} does while it owns the channel. Once another
+   * playback has replaced it, it does nothing.
+   */
+  stop(): void;
+  /**
+   * Stops this playback as {@link stop} does, unless it is more urgent than `urgency`: a less urgent
+   * alarm must not end a more urgent one.
+   */
+  stopUpTo(urgency: AlarmUrgency): void;
+}
+
+function startPlayback(
+  urgency: AlarmUrgency,
+  play: (playback: number) => Promise<void>
+): AlarmPlayback | null {
+  const playback = claimChannel(urgency);
+  if (playback === null) return null;
+  const done = (async () => {
+    try {
+      await play(playback);
+    } finally {
+      releaseChannel(playback);
+    }
+  })();
+  const stop = () => {
+    if (playback === playbackGeneration) stopAlarmSound();
+  };
+  return {
+    done,
+    stop,
+    stopUpTo: (other) => {
+      if (!outranks(urgency, other)) stop();
+    },
+  };
+}
 let wakeLock: WakeLockSentinel | null = null;
 let activeNotification: Notification | null = null;
 
 function audioContextClass(): typeof AudioContext | undefined {
-  if (typeof window === 'undefined') return undefined;
+  if (typeof window === "undefined") return undefined;
   return window.AudioContext ?? window.webkitAudioContext;
 }
 
 function getAudioContext(): AudioContext {
   if (!audioContext) {
     const AudioContextClass = audioContextClass();
-    if (!AudioContextClass) throw new Error('This browser has no Web Audio API');
+    if (!AudioContextClass) throw new Error("This browser has no Web Audio API");
     audioContext = new AudioContextClass();
   }
   return audioContext;
@@ -224,114 +292,130 @@ async function resumeAudio(ctx: AudioContext): Promise<boolean> {
 }
 
 function isRunning(ctx: AudioContext): boolean {
-  return ctx.state === 'running';
+  return ctx.state === "running";
 }
 
 // ============================================================================
 // Native Browser API Helpers
 // ============================================================================
 
-/**
- * Check if the Notifications API is available and permission is granted
- */
-export function canShowNotifications(): boolean {
-  return 'Notification' in window && Notification.permission === 'granted';
+/** Check if the Notifications API is available and permission is granted */
+function canShowNotifications(): boolean {
+  return "Notification" in window && Notification.permission === "granted";
 }
 
-/**
- * Request permission to show notifications
- */
+/** Request permission to show notifications */
 export async function requestNotificationPermission(): Promise<NotificationPermission> {
-  if (!('Notification' in window)) {
-    return 'denied';
+  if (!("Notification" in window)) {
+    return "denied";
   }
   return await Notification.requestPermission();
 }
 
-/**
- * Get current notification permission status
- */
-export function getNotificationPermission(): NotificationPermission | 'unsupported' {
-  if (!('Notification' in window)) {
-    return 'unsupported';
+/** Get current notification permission status */
+export function getNotificationPermission(): NotificationPermission | "unsupported" {
+  if (!("Notification" in window)) {
+    return "unsupported";
   }
   return Notification.permission;
 }
 
-/**
- * Check if the Vibration API is available
- */
-export function canVibrate(): boolean {
-  return 'vibrate' in navigator;
+/** Check if the Vibration API is available */
+function canVibrate(): boolean {
+  return "vibrate" in navigator;
 }
 
-/**
- * Trigger device vibration with a pattern
- * @param pattern Array of [vibrate, pause, vibrate, ...] durations in ms
- */
-export function triggerVibration(pattern: number[] = [200, 100, 200]): boolean {
-  if (!canVibrate()) {
-    return false;
-  }
-  return navigator.vibrate(pattern);
-}
+/** The pause between two passes of a vibration that repeats. */
+const VIBRATION_REPEAT_PAUSE_MS = 1000;
+
+let repeatingVibration: {
+  playback: number;
+  timer: ReturnType<typeof setTimeout>;
+} | null = null;
 
 /**
- * Stop any ongoing vibration
+ * Vibrates the pattern once, or with `repeat` again after each pass until {@link stopVibration}.
+ * {@link playAlarmSound} says which playbacks repeat. It starts nothing for a pattern with no
+ * positive duration, or on a device that cannot vibrate.
  */
-export function stopVibration(): void {
+function startVibration(playback: number, pattern: number[], repeat: boolean): void {
+  if (!vibrates(pattern)) return;
+  navigator.vibrate(pattern);
+  if (!repeat) return;
+  const passMs = pattern.reduce((sum, ms) => sum + ms, 0);
+  repeatingVibration = {
+    playback,
+    timer: setTimeout(
+      () => startVibration(playback, pattern, repeat),
+      passMs + VIBRATION_REPEAT_PAUSE_MS
+    ),
+  };
+}
+
+function vibrates(pattern: number[]): boolean {
+  return canVibrate() && pattern.some((ms) => ms > 0);
+}
+
+function vibrationRepeats(playback: number): boolean {
+  return repeatingVibration?.playback === playback;
+}
+
+function repeatsVibration(urgency: AlarmUrgency): boolean {
+  return urgency === AlarmUrgency.Urgent;
+}
+
+/** Stop any ongoing vibration */
+function stopVibration(): void {
+  if (repeatingVibration) clearTimeout(repeatingVibration.timer);
+  repeatingVibration = null;
   if (canVibrate()) {
     navigator.vibrate(0);
   }
 }
 
-/**
- * Check if Screen Wake Lock API is available
- */
-export function canPreventSleep(): boolean {
-  return canKeepScreenAwake();
-}
-
-/**
- * Request a wake lock to prevent the screen from sleeping
- */
-async function requestWakeLock(): Promise<void> {
+/** Request a wake lock to prevent the screen from sleeping */
+async function requestWakeLock(): Promise<WakeLockSentinel | null> {
   // Runs before the first tone, so no wake lock failure may stop the alarm.
   try {
-    wakeLock = await requestScreenWakeLock();
+    return await requestScreenWakeLock();
   } catch (err) {
-    console.debug('Wake lock request failed:', err);
-    return;
+    console.debug("Wake lock request failed:", err);
+    return null;
   }
-  wakeLock?.addEventListener('release', () => {
-    wakeLock = null;
+}
+
+function holdWakeLock(lock: WakeLockSentinel | null): void {
+  wakeLock = lock;
+  lock?.addEventListener("release", () => {
+    if (wakeLock === lock) wakeLock = null;
   });
 }
 
-/**
- * Release the wake lock
- */
-async function releaseWakeLock(): Promise<void> {
-  if (wakeLock) {
-    try {
-      await wakeLock.release();
-    } catch {
-      // Ignore errors
-    }
-    wakeLock = null;
+async function dropWakeLock(lock: WakeLockSentinel | null): Promise<void> {
+  if (!lock) return;
+  try {
+    await lock.release();
+  } catch {
+    // An alarm must not fail because a wake lock could not be released.
   }
+  if (wakeLock === lock) wakeLock = null;
+}
+
+/** Release the wake lock */
+function releaseWakeLock(): Promise<void> {
+  return dropWakeLock(wakeLock);
 }
 
 /**
- * Create a system notification that stays until the person interacts with it
- * and focuses the page when clicked. `silent` leaves the sound to the caller,
- * as an alarm with its own sound does. Null when notifications are not allowed.
+ * Create a system notification that stays until the person interacts with it and focuses the page
+ * when clicked. `silent` leaves the sound to the caller, as an alarm with its own sound does. Null
+ * when notifications are not allowed.
  */
 export function createSystemNotification(
   title: string,
   body: string,
   tag: string,
-  silent: boolean,
+  silent: boolean
 ): Notification | null {
   if (!canShowNotifications()) {
     return null;
@@ -340,7 +424,7 @@ export function createSystemNotification(
   const notification = new Notification(title, {
     body,
     tag, // Replaces existing notifications with same tag
-    icon: '/favicon.png',
+    icon: "/favicon.png",
     requireInteraction: true,
     silent,
   });
@@ -351,18 +435,14 @@ export function createSystemNotification(
   return notification;
 }
 
-/**
- * Show the alarm's system notification, replacing the one before it.
- */
-function showNotification(title: string, body: string, tag: string = 'alarm'): Notification | null {
+/** Show the alarm's system notification, replacing the one before it. */
+function showNotification(title: string, body: string, tag: string = "alarm"): Notification | null {
   activeNotification?.close();
   activeNotification = createSystemNotification(title, body, tag, true);
   return activeNotification;
 }
 
-/**
- * Close any active notification
- */
+/** Close any active notification */
 function closeNotification(): void {
   if (activeNotification) {
     activeNotification.close();
@@ -370,9 +450,7 @@ function closeNotification(): void {
   }
 }
 
-/**
- * Play a single tone
- */
+/** Play a single tone */
 async function playTone(
   ctx: AudioContext,
   gainNode: GainNode,
@@ -417,117 +495,206 @@ async function playTone(
 }
 
 /**
- * Play an alarm sound by ID with native browser API integration.
- * Supports both built-in synthesized sounds and custom uploaded sounds.
+ * Play an alarm sound by ID with native browser API integration. Supports both built-in synthesized
+ * sounds and custom uploaded sounds.
+ *
+ * One playback owns the channel, and a new one replaces it. While an urgent playback runs, a
+ * playback of lower urgency is dropped: it returns at once, plays nothing and leaves the running
+ * one, its wake lock, notification and vibration alone. It is not queued. A playback of the same or
+ * higher urgency replaces the running one. {@link vibrateAlarm}, a vibration without a sound,
+ * follows the same rule.
+ *
+ * An urgent playback that vibrates repeats its pattern until it is stopped, after its sound has
+ * ended too: until then it is an alarm the person has not acknowledged, so it keeps the channel and
+ * its wake lock. Any other playback, and a preview, vibrates its pattern once.
+ * {@link stopAlarmSound} stops every playback; {@link AlarmPlayback.stop} stops only its own.
  */
-export async function playAlarmSound(
+export async function playAlarmSound(soundId: string, options: AlarmSoundOptions): Promise<void> {
+  await startAlarmSound(soundId, options)?.done;
+}
+
+/**
+ * Starts a playback as {@link playAlarmSound} does and gives back its handle at once, for a caller
+ * that must stop only its own playback. Null when the playback was dropped.
+ */
+export function startAlarmSound(soundId: string, options: AlarmSoundOptions): AlarmPlayback | null {
+  return startSound(soundId, options, repeatsVibration(options.urgency));
+}
+
+function startSound(
   soundId: string,
-  options: AlarmSoundOptions = {}
-): Promise<void> {
-  // Check if this is a custom sound
+  options: AlarmSoundOptions,
+  repeatVibration: boolean
+): AlarmPlayback | null {
   if (isCustomSound(soundId)) {
-    return playCustomSound(soundId, options);
+    return startCustom(soundId, options, repeatVibration);
   }
 
   const definition = ALARM_DEFINITIONS[soundId];
   if (!definition) {
     console.warn(`Unknown alarm sound: ${soundId}`);
-    return;
+    return null;
   }
 
-  // Stop any currently playing sound
-  stopAlarmSound();
+  return startPlayback(options.urgency, (playback) =>
+    playBuiltIn(soundId, definition, options, playback, repeatVibration)
+  );
+}
 
-  stopRequested = false;
-  isPlaying = true;
+async function playBuiltIn(
+  soundId: string,
+  definition: AlarmDefinition,
+  options: AlarmSoundOptions,
+  playback: number,
+  repeatVibration: boolean
+): Promise<void> {
+  const ended = () => playbackEnded(playback);
 
-  // Request wake lock to prevent screen sleep during alarm
-  if (options.preventSleep !== false) {
-    await requestWakeLock();
-  }
-
-  // Show system notification if requested
-  if (options.showNotification) {
-    showNotification(
-      options.notificationTitle ?? definition.name,
-      options.notificationBody ?? definition.description,
-      `alarm-${soundId}`
-    );
-  }
-
-  // Trigger vibration if requested and supported
-  if (options.vibrate !== false && canVibrate()) {
-    const vibrationPattern = options.vibrationPattern ?? VIBRATION_PATTERNS[soundId] ?? [200, 100, 200];
-    triggerVibration(vibrationPattern);
-  }
-
-  const ctx = getAudioContext();
-
-  await resumeAudio(ctx);
-
-  const gainNode = ctx.createGain();
-  currentGainNode = gainNode;
-  gainNode.connect(ctx.destination);
-
-  const baseVolume = (options.volume ?? 80) / 100;
-  const startVolume = options.ascending ? (options.startVolume ?? 20) / 100 : baseVolume;
-  const ascendDuration = (options.ascendDurationSeconds ?? 30) * 1000;
-
-  gainNode.gain.setValueAtTime(startVolume * 0.3, ctx.currentTime); // Scale down to prevent clipping
-
-  if (options.ascending) {
-    gainNode.gain.linearRampToValueAtTime(
-      baseVolume * 0.3,
-      ctx.currentTime + ascendDuration / 1000
-    );
-  }
-
+  let gainNode: GainNode | undefined;
   try {
-  // Calculate natural duration of one loop
-  let loopDuration = 0;
-  for (const pattern of definition.patterns) {
-    loopDuration += pattern.duration;
-  }
-  loopDuration += definition.repeatDelay;
+    const begun = await beginPlayback(playback, options, repeatVibration, {
+      title: definition.name,
+      body: definition.description,
+      tag: `alarm-${soundId}`,
+    });
+    if (!begun) return;
 
-  // Determine number of loops
-  let totalLoops = definition.loops;
-  if (options.minDurationSeconds) {
-    const minDurationMs = options.minDurationSeconds * 1000;
-    const requiredLoops = Math.ceil(minDurationMs / loopDuration);
-    totalLoops = Math.max(totalLoops, requiredLoops);
-  }
+    const ctx = getAudioContext();
+
+    await resumeAudio(ctx);
+    if (ended()) return;
+
+    gainNode = ctx.createGain();
+    currentGainNode = gainNode;
+    gainNode.connect(ctx.destination);
+
+    const baseVolume = (options.volume ?? 80) / 100;
+    const startVolume = options.ascending ? (options.startVolume ?? 20) / 100 : baseVolume;
+    const ascendDuration = (options.ascendDurationSeconds ?? 30) * 1000;
+
+    gainNode.gain.setValueAtTime(startVolume * 0.3, ctx.currentTime); // Scale down to prevent clipping
+
+    if (options.ascending) {
+      gainNode.gain.linearRampToValueAtTime(
+        baseVolume * 0.3,
+        ctx.currentTime + ascendDuration / 1000
+      );
+    }
+
+    // Calculate natural duration of one loop
+    let loopDuration = 0;
+    for (const pattern of definition.patterns) {
+      loopDuration += pattern.duration;
+    }
+    loopDuration += definition.repeatDelay;
+
+    // Determine number of loops
+    let totalLoops = definition.loops;
+    if (options.minDurationSeconds) {
+      const minDurationMs = options.minDurationSeconds * 1000;
+      const requiredLoops = Math.ceil(minDurationMs / loopDuration);
+      totalLoops = Math.max(totalLoops, requiredLoops);
+    }
 
     for (let loop = 0; loop < totalLoops; loop++) {
-      if (stopRequested) break;
+      if (ended()) break;
 
       for (const pattern of definition.patterns) {
-        if (stopRequested) break;
+        if (ended()) break;
         await playTone(ctx, gainNode, pattern, baseVolume);
       }
 
       if (loop < totalLoops - 1 && definition.repeatDelay > 0) {
-        await new Promise(resolve => setTimeout(resolve, definition.repeatDelay));
+        await new Promise((resolve) => setTimeout(resolve, definition.repeatDelay));
       }
     }
   } finally {
-    gainNode.disconnect();
-    currentGainNode = null;
-    isPlaying = false;
-    stopRequested = false;
+    gainNode?.disconnect();
 
-    // Clean up native API resources
-    await releaseWakeLock();
-    stopVibration();
+    if (playback === playbackGeneration) {
+      currentGainNode = null;
+      stopRequested = false;
+      await endSound(playback);
+    }
     // Note: We don't close notification here - let user dismiss it
   }
 }
 
+interface PlaybackNotice {
+  title: string;
+  body: string;
+  tag: string;
+}
+
 /**
- * Stop the currently playing alarm sound and clean up all native API resources
+ * Takes the wake lock, shows the notification and starts the vibration the options ask for. False
+ * when the playback ended while its wake lock was requested; it then holds none and starts
+ * nothing.
  */
+async function beginPlayback(
+  playback: number,
+  options: Omit<AlarmSoundOptions, "urgency">,
+  repeatVibration: boolean,
+  notice?: PlaybackNotice
+): Promise<boolean> {
+  if (options.preventSleep !== false) {
+    const lock = await requestWakeLock();
+    if (playbackEnded(playback)) {
+      await dropWakeLock(lock);
+      return false;
+    }
+    holdWakeLock(lock);
+  }
+
+  if (options.showNotification && notice) {
+    showNotification(
+      options.notificationTitle ?? notice.title,
+      options.notificationBody ?? notice.body,
+      notice.tag
+    );
+  }
+
+  if (options.vibrate !== false) {
+    startVibration(
+      playback,
+      options.vibrationPattern ?? UNSERVED_VIBRATION_PATTERN,
+      repeatVibration
+    );
+  }
+  return true;
+}
+
+/**
+ * Releases the wake lock and the vibration, unless the vibration repeats. Both stops act on
+ * whatever holds them now, so they run before any await: a newer playback can claim the channel
+ * during one.
+ */
+async function endSound(playback: number): Promise<void> {
+  if (vibrationRepeats(playback)) return;
+  stopVibration();
+  await releaseWakeLock();
+}
+
+/**
+ * Vibrates for an alarm without a sound. {@link playAlarmSound} states the channel rule it follows.
+ * On a device that cannot vibrate, or for a pattern that vibrates not at all, it takes no channel.
+ * Only a vibration that repeats holds the wake lock.
+ */
+export function vibrateAlarm(
+  options: Pick<AlarmSoundOptions, "urgency" | "vibrationPattern">
+): AlarmPlayback | null {
+  const pattern = options.vibrationPattern ?? UNSERVED_VIBRATION_PATTERN;
+  if (!vibrates(pattern)) return null;
+  const repeat = repeatsVibration(options.urgency);
+  return startPlayback(options.urgency, async (playback) => {
+    await beginPlayback(playback, { vibrationPattern: pattern, preventSleep: repeat }, repeat);
+  });
+}
+
+/** Stop the currently playing alarm sound and clean up all native API resources */
 export function stopAlarmSound(): void {
   stopRequested = true;
+  playbackUrgency = null;
 
   // Stop Web Audio API oscillator
   if (currentOscillator) {
@@ -553,7 +720,7 @@ export function stopAlarmSound(): void {
   if (currentAudioElement) {
     try {
       currentAudioElement.pause();
-      currentAudioElement.src = '';
+      currentAudioElement.src = "";
     } catch {
       // Ignore errors
     }
@@ -564,8 +731,6 @@ export function stopAlarmSound(): void {
   stopVibration();
   closeNotification();
   releaseWakeLock();
-
-  isPlaying = false;
 }
 
 /**
@@ -575,7 +740,7 @@ export function stopAlarmSound(): void {
 export async function unlockAlarmAudio(): Promise<boolean> {
   if (!audioContextClass()) return false;
   // Plays through the silent switch on iOS, as an alarm must.
-  if (navigator.audioSession) navigator.audioSession.type = 'playback';
+  if (navigator.audioSession) navigator.audioSession.type = "playback";
   return resumeAudio(getAudioContext());
 }
 
@@ -587,139 +752,40 @@ export function watchAlarmAudio(onChange: (running: boolean) => void): () => voi
   if (!audioContextClass()) return () => undefined;
   const ctx = getAudioContext();
   const listener = () => onChange(isRunning(ctx));
-  ctx.addEventListener('statechange', listener);
-  return () => ctx.removeEventListener('statechange', listener);
+  ctx.addEventListener("statechange", listener);
+  return () => ctx.removeEventListener("statechange", listener);
 }
 
 /**
- * Check if an alarm is currently playing
+ * A preview is the person's own action, so it replaces whatever plays, an urgent alarm included. It
+ * plays as urgent for that reason.
  */
-export function isAlarmPlaying(): boolean {
-  return isPlaying;
-}
-
-/**
- * Get all available built-in alarm sound definitions
- */
-export function getAlarmDefinitions(): Record<string, { name: string; description: string }> {
-  const result: Record<string, { name: string; description: string }> = {};
-  for (const [id, def] of Object.entries(ALARM_DEFINITIONS)) {
-    result[id] = { name: def.name, description: def.description };
-  }
-  return result;
-}
-
-/**
- * Get all available alarm sounds (built-in + custom)
- */
-export async function getAllAlarmSounds(): Promise<Array<{ id: string; name: string; description: string; isCustom: boolean }>> {
-  const result: Array<{ id: string; name: string; description: string; isCustom: boolean }> = [];
-
-  // Add built-in sounds
-  for (const [id, def] of Object.entries(ALARM_DEFINITIONS)) {
-    result.push({
-      id,
-      name: def.name,
-      description: def.description,
-      isCustom: false,
-    });
-  }
-
-  // Add custom sounds
-  const customSounds = await loadCustomSounds();
-  for (const sound of customSounds) {
-    result.push({
-      id: sound.id,
-      name: sound.name,
-      description: `Custom: ${sound.fileName}`,
-      isCustom: true,
-    });
-  }
-
-  return result;
-}
-
-/**
- * Preview an alarm with visual feedback
- */
-export interface PreviewState {
-  isPlaying: boolean;
-  soundId: string | null;
-}
-
-let previewStateCallbacks: ((state: PreviewState) => void)[] = [];
-
-export function subscribeToPreviewState(callback: (state: PreviewState) => void): () => void {
-  previewStateCallbacks.push(callback);
-  return () => {
-    previewStateCallbacks = previewStateCallbacks.filter(cb => cb !== callback);
-  };
-}
-
-function notifyPreviewState(state: PreviewState): void {
-  previewStateCallbacks.forEach(cb => cb(state));
-}
-
 export async function previewAlarmSound(
   soundId: string,
-  options: AlarmSoundOptions = {}
+  options: Omit<AlarmSoundOptions, "urgency"> = {}
 ): Promise<void> {
-  notifyPreviewState({ isPlaying: true, soundId });
-
-  try {
-    // For preview, disable notifications and wake lock by default
-    await playAlarmSound(soundId, {
+  // For preview, disable notifications and wake lock by default
+  await startSound(
+    soundId,
+    {
       ...options,
+      urgency: AlarmUrgency.Urgent,
       showNotification: options.showNotification ?? false,
       preventSleep: options.preventSleep ?? false,
-    });
-  } finally {
-    notifyPreviewState({ isPlaying: false, soundId: null });
-  }
+    },
+    false
+  )?.done;
 }
 
 export function stopPreview(): void {
   stopAlarmSound();
-  notifyPreviewState({ isPlaying: false, soundId: null });
 }
 
 // ============================================================================
-// Browser Capabilities
+// Custom Sound Storage
 // ============================================================================
 
-export interface BrowserAlarmCapabilities {
-  audio: boolean;
-  notifications: boolean;
-  notificationPermission: NotificationPermission | 'unsupported';
-  vibration: boolean;
-  wakeLock: boolean;
-}
-
-/**
- * Get the current browser's alarm-related capabilities
- */
-export function getBrowserCapabilities(): BrowserAlarmCapabilities {
-  return {
-    audio: typeof AudioContext !== 'undefined' || 'webkitAudioContext' in window,
-    notifications: 'Notification' in window,
-    notificationPermission: getNotificationPermission(),
-    vibration: canVibrate(),
-    wakeLock: canPreventSleep(),
-  };
-}
-
-/**
- * Get the vibration pattern for a specific alarm sound
- */
-export function getVibrationPattern(soundId: string): number[] {
-  return VIBRATION_PATTERNS[soundId] ?? [200, 100, 200];
-}
-
-// ============================================================================
-// Custom Sound Upload & Management
-// ============================================================================
-
-const CUSTOM_SOUNDS_STORAGE_KEY = 'nocturne-custom-alarm-sounds';
+const CUSTOM_SOUNDS_STORAGE_KEY = "nocturne-custom-alarm-sounds";
 export const MAX_CUSTOM_SOUND_SIZE_MB = 5;
 /**
  * Browsers report these files under differing or empty MIME types (`video/webm`, `audio/x-m4a`,
@@ -727,13 +793,13 @@ export const MAX_CUSTOM_SOUND_SIZE_MB = 5;
  * reported under any other type is stored under the canonical type of its extension.
  */
 const CUSTOM_SOUND_TYPE_BY_EXTENSION: Readonly<Record<string, string>> = {
-  '.mp3': 'audio/mpeg',
-  '.wav': 'audio/wav',
-  '.ogg': 'audio/ogg',
-  '.flac': 'audio/flac',
-  '.aac': 'audio/aac',
-  '.m4a': 'audio/mp4',
-  '.webm': 'audio/webm',
+  ".mp3": "audio/mpeg",
+  ".wav": "audio/wav",
+  ".ogg": "audio/ogg",
+  ".flac": "audio/flac",
+  ".aac": "audio/aac",
+  ".m4a": "audio/mp4",
+  ".webm": "audio/webm",
 };
 const CUSTOM_SOUND_TYPES = new Set(Object.values(CUSTOM_SOUND_TYPE_BY_EXTENSION));
 
@@ -741,49 +807,54 @@ const CUSTOM_SOUND_TYPES = new Set(Object.values(CUSTOM_SOUND_TYPE_BY_EXTENSION)
 export const CUSTOM_SOUND_ACCEPT = [
   ...CUSTOM_SOUND_TYPES,
   ...Object.keys(CUSTOM_SOUND_TYPE_BY_EXTENSION),
-].join(',');
+].join(",");
 
-export type CustomSoundRejection = 'unsupported-type' | 'too-large' | 'undecodable' | 'timed-out';
+export type CustomSoundRejection =
+  | "unsupported-type"
+  | "too-large"
+  | "undecodable"
+  | "timed-out"
+  | "storage-failed";
 
 /** A custom sound the browser will not store; callers word {@link reason} for the person. */
 export class CustomSoundRejectedError extends Error {
   constructor(readonly reason: CustomSoundRejection) {
     super(`Custom sound rejected: ${reason}`);
-    this.name = 'CustomSoundRejectedError';
+    this.name = "CustomSoundRejectedError";
   }
 }
 
 /**
  * The canonical MIME type a custom sound is stored and decoded as.
  *
- * @throws {CustomSoundRejectedError} when the file's type or size is not accepted.
+ * @throws {CustomSoundRejectedError} When the file's type or size is not accepted.
  */
 export function resolveCustomSoundType(file: File): string {
-  const dot = file.name.lastIndexOf('.');
+  const dot = file.name.lastIndexOf(".");
   const type = CUSTOM_SOUND_TYPES.has(file.type)
     ? file.type
     : dot < 0
       ? undefined
       : CUSTOM_SOUND_TYPE_BY_EXTENSION[file.name.slice(dot).toLowerCase()];
   if (!type) {
-    throw new CustomSoundRejectedError('unsupported-type');
+    throw new CustomSoundRejectedError("unsupported-type");
   }
   if (file.size > MAX_CUSTOM_SOUND_SIZE_MB * 1024 * 1024) {
-    throw new CustomSoundRejectedError('too-large');
+    throw new CustomSoundRejectedError("too-large");
   }
   return type;
 }
 
 /**
- * The file typed as {@link resolveCustomSoundType} resolves it, which is what its data URL needs to decode.
+ * The file typed as {@link resolveCustomSoundType} resolves it, which is what its data URL needs to
+ * decode.
  *
- * @throws {CustomSoundRejectedError} when the file's type or size is not accepted.
+ * @throws {CustomSoundRejectedError} When the file's type or size is not accepted.
  */
 export function asCanonicalCustomSound(file: File): Blob {
   const type = resolveCustomSoundType(file);
   return file.type === type ? file : new Blob([file], { type });
 }
-
 export interface CustomAlarmSound {
   id: string;
   name: string;
@@ -799,9 +870,7 @@ export interface CustomAlarmSound {
 const customSoundsCache: Map<string, CustomAlarmSound> = new Map();
 let customSoundsLoaded = false;
 
-/**
- * Load custom sounds from localStorage/IndexedDB
- */
+/** Load custom sounds from localStorage/IndexedDB */
 export async function loadCustomSounds(): Promise<CustomAlarmSound[]> {
   if (customSoundsLoaded) {
     return Array.from(customSoundsCache.values());
@@ -811,7 +880,7 @@ export async function loadCustomSounds(): Promise<CustomAlarmSound[]> {
     // Try IndexedDB first for larger storage
     const sounds = await loadFromIndexedDB();
     if (sounds) {
-      sounds.forEach(s => customSoundsCache.set(s.id, s));
+      sounds.forEach((s) => customSoundsCache.set(s.id, s));
       customSoundsLoaded = true;
       return sounds;
     }
@@ -823,64 +892,66 @@ export async function loadCustomSounds(): Promise<CustomAlarmSound[]> {
     const stored = localStorage.getItem(CUSTOM_SOUNDS_STORAGE_KEY);
     if (stored) {
       const sounds: CustomAlarmSound[] = JSON.parse(stored);
-      sounds.forEach(s => customSoundsCache.set(s.id, s));
+      sounds.forEach((s) => customSoundsCache.set(s.id, s));
       customSoundsLoaded = true;
       return sounds;
     }
   } catch (err) {
-    console.error('Failed to load custom sounds:', err);
+    console.error("Failed to load custom sounds:", err);
   }
 
   customSoundsLoaded = true;
   return [];
 }
 
-/**
- * Save custom sounds to storage
- */
-async function saveCustomSounds(): Promise<void> {
-  const sounds = Array.from(customSoundsCache.values());
-
-  try {
-    // Try IndexedDB first
-    await saveToIndexedDB(sounds);
-  } catch {
-    // Fall back to localStorage (may fail for large files)
-    try {
-      localStorage.setItem(CUSTOM_SOUNDS_STORAGE_KEY, JSON.stringify(sounds));
-    } catch (err) {
-      console.error('Failed to save custom sounds:', err);
-      throw new Error('Storage quota exceeded. Try removing some custom sounds.', { cause: err });
-    }
-  }
-}
-
 // IndexedDB helpers
-const DB_NAME = 'nocturne-audio';
+const DB_NAME = "nocturne-audio";
 const DB_VERSION = 1;
-const STORE_NAME = 'custom-sounds';
+const STORE_NAME = "custom-sounds";
 
+let database: Promise<IDBDatabase> | null = null;
+
+/**
+ * One connection serves every read and write. A connection another tab's upgrade or the browser
+ * closes is dropped so the next call opens afresh, as does a failed open.
+ */
 function openDatabase(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (database) return database;
+  const opening = new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
 
     request.onerror = () => reject(request.error);
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => {
+        db.close();
+        database = null;
+      };
+      db.onclose = () => {
+        database = null;
+      };
+      resolve(db);
+    };
 
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
-        db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+        db.createObjectStore(STORE_NAME, { keyPath: "id" });
       }
     };
   });
+  database = opening;
+  opening.catch(() => {
+    database = null;
+  });
+  return opening;
 }
 
 async function loadFromIndexedDB(): Promise<CustomAlarmSound[] | null> {
   try {
     const db = await openDatabase();
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction(STORE_NAME, 'readonly');
+    return await new Promise((resolve, reject) => {
+      const transaction = db.transaction(STORE_NAME, "readonly");
       const store = transaction.objectStore(STORE_NAME);
       const request = store.getAll();
 
@@ -892,34 +963,35 @@ async function loadFromIndexedDB(): Promise<CustomAlarmSound[] | null> {
   }
 }
 
-async function saveToIndexedDB(sounds: CustomAlarmSound[]): Promise<void> {
+async function writeToIndexedDB(write: (store: IDBObjectStore) => void): Promise<void> {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const transaction = db.transaction(STORE_NAME, 'readwrite');
-    const store = transaction.objectStore(STORE_NAME);
-
-    // Clear existing and add all
-    store.clear();
-    sounds.forEach(sound => store.put(sound));
-
+    const transaction = db.transaction(STORE_NAME, "readwrite");
+    write(transaction.objectStore(STORE_NAME));
     transaction.oncomplete = () => resolve();
     transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error);
   });
 }
 
-/**
- * Upload a custom alarm sound from a File
- */
+async function writeCustomSound(write: (store: IDBObjectStore) => void): Promise<void> {
+  try {
+    await writeToIndexedDB(write);
+  } catch (err) {
+    console.error("Failed to save custom sounds:", err);
+    throw new CustomSoundRejectedError("storage-failed");
+  }
+}
+
 export async function uploadCustomSound(file: File, name?: string): Promise<CustomAlarmSound> {
   const audio = asCanonicalCustomSound(file);
   const dataUrl = await readFileAsDataUrl(audio);
 
-  // Validate that the audio can be decoded
   await validateAudioFile(dataUrl);
 
   const sound: CustomAlarmSound = {
     id: `custom-${randomUUID()}`,
-    name: name || file.name.replace(/\.[^.]+$/, ''), // Remove extension for display name
+    name: name || file.name.replace(/\.[^.]+$/, ""),
     fileName: file.name,
     mimeType: audio.type,
     size: file.size,
@@ -927,18 +999,13 @@ export async function uploadCustomSound(file: File, name?: string): Promise<Cust
     createdAt: new Date().toISOString(),
   };
 
-  // Ensure sounds are loaded
   await loadCustomSounds();
-
+  await writeCustomSound((store) => store.put(sound));
   customSoundsCache.set(sound.id, sound);
-  await saveCustomSounds();
 
   return sound;
 }
 
-/**
- * Delete a custom alarm sound
- */
 export async function deleteCustomSound(soundId: string): Promise<boolean> {
   await loadCustomSounds();
 
@@ -946,73 +1013,51 @@ export async function deleteCustomSound(soundId: string): Promise<boolean> {
     return false;
   }
 
+  await writeCustomSound((store) => store.delete(soundId));
   customSoundsCache.delete(soundId);
-  await saveCustomSounds();
   return true;
 }
 
-/**
- * Get a custom sound by ID
- */
+/** Get a custom sound by ID */
 export async function getCustomSound(soundId: string): Promise<CustomAlarmSound | null> {
   await loadCustomSounds();
   return customSoundsCache.get(soundId) ?? null;
 }
 
-/**
- * Check if a sound ID is a custom sound
- */
+/** Check if a sound ID is a custom sound */
 export function isCustomSound(soundId: string): boolean {
-  return soundId.startsWith('custom-');
+  return soundId.startsWith("custom-");
 }
 
-/**
- * Get all custom sounds
- */
-export async function getCustomSounds(): Promise<CustomAlarmSound[]> {
-  return loadCustomSounds();
-}
-
-/**
- * Read a File as a data URL
- */
 function readFileAsDataUrl(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () =>
-      typeof reader.result === 'string'
+      typeof reader.result === "string"
         ? resolve(reader.result)
-        : reject(new Error('FileReader did not produce a data URL'));
+        : reject(new Error("FileReader did not produce a data URL"));
     reader.onerror = () => reject(reader.error);
     reader.readAsDataURL(file);
   });
 }
 
-/**
- * Validate that an audio file can be decoded
- */
 async function validateAudioFile(dataUrl: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const audio = new Audio();
 
-    audio.oncanplaythrough = () => {
-      audio.src = ''; // Clean up
-      resolve();
-    };
-
     audio.onerror = () => {
-      reject(new CustomSoundRejectedError('undecodable'));
+      clearTimeout(timeout);
+      reject(new CustomSoundRejectedError("undecodable"));
     };
 
-    // Set a timeout in case the file never loads
     const timeout = setTimeout(() => {
-      audio.src = '';
-      reject(new CustomSoundRejectedError('timed-out'));
+      audio.src = "";
+      reject(new CustomSoundRejectedError("timed-out"));
     }, 10000);
 
     audio.oncanplaythrough = () => {
       clearTimeout(timeout);
-      audio.src = '';
+      audio.src = "";
       resolve();
     };
 
@@ -1027,107 +1072,101 @@ async function validateAudioFile(dataUrl: string): Promise<void> {
 
 let currentAudioElement: HTMLAudioElement | null = null;
 
-/**
- * Play a custom sound by its ID or data URL
- */
-export async function playCustomSound(
-  soundIdOrUrl: string,
-  options: AlarmSoundOptions = {}
+function startCustom(
+  soundId: string,
+  options: AlarmSoundOptions,
+  repeatVibration: boolean
+): AlarmPlayback | null {
+  return startPlayback(options.urgency, (playback) =>
+    playCustom(soundId, options, playback, repeatVibration)
+  );
+}
+
+async function playCustom(
+  soundId: string,
+  options: AlarmSoundOptions,
+  playback: number,
+  repeatVibration: boolean
 ): Promise<void> {
-  // Stop any currently playing sound
-  stopAlarmSound();
+  const ended = () => playbackEnded(playback);
 
-  stopRequested = false;
-  isPlaying = true;
-
-  // Get the data URL
-  let dataUrl: string;
-  if (soundIdOrUrl.startsWith('data:')) {
-    dataUrl = soundIdOrUrl;
-  } else {
-    const sound = await getCustomSound(soundIdOrUrl);
-    if (!sound) {
-      throw new Error(`Custom sound not found: ${soundIdOrUrl}`);
-    }
-    dataUrl = sound.dataUrl;
+  const sound = await getCustomSound(soundId);
+  if (ended()) return;
+  if (!sound) {
+    throw new Error(`Custom sound not found: ${soundId}`);
   }
 
-  // Request wake lock
-  if (options.preventSleep !== false) {
-    await requestWakeLock();
-  }
-
-  // Show notification if requested
-  if (options.showNotification) {
-    showNotification(
-      options.notificationTitle ?? 'Alarm',
-      options.notificationBody ?? 'Custom alarm sound',
-      'alarm-custom'
-    );
-  }
-
-  // Trigger vibration
-  if (options.vibrate !== false && canVibrate()) {
-    const vibrationPattern = options.vibrationPattern ?? [200, 100, 200];
-    triggerVibration(vibrationPattern);
-  }
-
-  // Create and configure audio element
-  const audio = new Audio(dataUrl);
-  currentAudioElement = audio;
-
-  const baseVolume = (options.volume ?? 80) / 100;
-  const startVolume = options.ascending ? (options.startVolume ?? 20) / 100 : baseVolume;
-
-  audio.volume = startVolume;
-
-  // Handle ascending volume
-  if (options.ascending) {
-    const ascendDuration = (options.ascendDurationSeconds ?? 30) * 1000;
-    const volumeStep = (baseVolume - startVolume) / (ascendDuration / 100);
-
-    const volumeInterval = setInterval(() => {
-      if (stopRequested || !currentAudioElement) {
-        clearInterval(volumeInterval);
-        return;
-      }
-
-      if (audio.volume < baseVolume) {
-        audio.volume = Math.min(baseVolume, audio.volume + volumeStep);
-      } else {
-        clearInterval(volumeInterval);
-      }
-    }, 100);
-  }
-
-  // Play the audio
+  let audio: HTMLAudioElement | undefined;
+  let checkStop: ReturnType<typeof setInterval> | undefined;
   try {
-    await audio.play();
+    const begun = await beginPlayback(playback, options, repeatVibration, {
+      title: "Alarm",
+      body: "Custom alarm sound",
+      tag: "alarm-custom",
+    });
+    if (!begun) return;
+
+    // Create and configure audio element
+    const element = new Audio(sound.dataUrl);
+    audio = element;
+    currentAudioElement = element;
+
+    const baseVolume = (options.volume ?? 80) / 100;
+    const startVolume = options.ascending ? (options.startVolume ?? 20) / 100 : baseVolume;
+
+    element.volume = startVolume;
+
+    // Handle ascending volume
+    if (options.ascending) {
+      const ascendDuration = (options.ascendDurationSeconds ?? 30) * 1000;
+      const volumeStep = (baseVolume - startVolume) / (ascendDuration / 100);
+
+      const volumeInterval = setInterval(() => {
+        if (ended() || !currentAudioElement) {
+          clearInterval(volumeInterval);
+          return;
+        }
+
+        if (element.volume < baseVolume) {
+          element.volume = Math.min(baseVolume, element.volume + volumeStep);
+        } else {
+          clearInterval(volumeInterval);
+        }
+      }, 100);
+    }
+
+    // Play the audio
+    try {
+      await element.play();
+    } catch (err) {
+      if (ended()) return;
+      throw err;
+    }
 
     // Wait for it to finish or be stopped
     await new Promise<void>((resolve) => {
-      audio.onended = () => resolve();
-      audio.onerror = () => resolve();
+      element.onended = () => resolve();
+      element.onerror = () => resolve();
 
       // Check periodically if stop was requested
-      const checkStop = setInterval(() => {
-        if (stopRequested) {
+      checkStop = setInterval(() => {
+        if (ended()) {
           clearInterval(checkStop);
           resolve();
         }
       }, 100);
     });
   } finally {
-    if (currentAudioElement === audio) {
+    clearInterval(checkStop);
+    if (audio && currentAudioElement === audio) {
       audio.pause();
-      audio.src = '';
+      audio.src = "";
       currentAudioElement = null;
     }
 
-    isPlaying = false;
-    stopRequested = false;
-
-    await releaseWakeLock();
-    stopVibration();
+    if (playback === playbackGeneration) {
+      stopRequested = false;
+      await endSound(playback);
+    }
   }
 }

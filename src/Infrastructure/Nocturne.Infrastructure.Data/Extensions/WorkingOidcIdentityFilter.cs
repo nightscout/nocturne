@@ -7,8 +7,9 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// </summary>
 /// <remarks>
 /// A disabled or de-configured provider cannot sign in, so an identity pointing at one is not a
-/// credential. Every check that asks whether a subject or tenant has a sign-in method must agree
-/// with this, or a locked-out account goes unnoticed (<see cref="OrphanedSubjectFilter"/>).
+/// credential. Every check that asks whether a subject or tenant can sign in now must agree with
+/// this, or a locked-out account goes unnoticed (<see cref="OrphanedSubjectFilter"/>). Whether a
+/// tenant is past first-run setup is a different question (<see cref="SetupCredentialFilter"/>).
 /// </remarks>
 public static class WorkingOidcIdentityFilter
 {

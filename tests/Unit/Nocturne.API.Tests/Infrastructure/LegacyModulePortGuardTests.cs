@@ -136,6 +136,7 @@ public class LegacyModulePortGuardTests
     private static readonly Assembly Api = typeof(ServiceRegistrationExtensions).Assembly;
 
     [Fact]
+    [Trait("Category", "Guard")]
     public void NothingTakesAPortInAConstructorOutsideItsModule()
     {
         var files = DeclaringFiles();
@@ -146,6 +147,7 @@ public class LegacyModulePortGuardTests
     }
 
     [Fact]
+    [Trait("Category", "Guard")]
     public void NothingNamesAModuleInternalInSourceOutsideItsModule()
     {
         var namers = Sources("src")
@@ -159,6 +161,7 @@ public class LegacyModulePortGuardTests
     }
 
     [Fact]
+    [Trait("Category", "Guard")]
     public void NothingNamesAModuleInternalInATestOutsideItsModule()
     {
         var namers = Sources("tests")
@@ -171,6 +174,7 @@ public class LegacyModulePortGuardTests
     }
 
     [Fact]
+    [Trait("Category", "Guard")]
     public void NothingNamesAContractPortOutsideItsModule()
     {
         var namers = ContractPortScope.SelectMany(RepoSources.Under)
@@ -191,6 +195,7 @@ public class LegacyModulePortGuardTests
         string.Join(",", NamedContractPorts(CSharpSyntaxTree.ParseText(source))).Should().Be(expected);
 
     [Fact]
+    [Trait("Category", "Guard")]
     public void EveryExemptionStillNamesItsType()
     {
         var sources = Sources("src").Concat(Sources("tests")).ToDictionary(s => s.Path);
@@ -209,6 +214,7 @@ public class LegacyModulePortGuardTests
     }
 
     [Fact]
+    [Trait("Category", "Guard")]
     public void EveryModuleTypeBelongsToOneModule()
     {
         Declared.GroupBy(d => d.Name).Where(g => g.Count() > 1)
@@ -221,6 +227,7 @@ public class LegacyModulePortGuardTests
     }
 
     [Fact]
+    [Trait("Category", "Guard")]
     public void NoModuleDeclaresAnExtensionMethod()
     {
         ModuleExtensionMethods(RepoSources.Src).Should().BeEmpty(
@@ -228,6 +235,7 @@ public class LegacyModulePortGuardTests
     }
 
     [Fact]
+    [Trait("Category", "Guard")]
     public void NoModuleTypeIsDeclaredOutsideItsModule()
     {
         OutsideDeclarations(RepoSources.Src.Concat(RepoSources.Tests)).Should().BeEmpty(
@@ -250,6 +258,7 @@ public class LegacyModulePortGuardTests
     }
 
     [Fact]
+    [Trait("Category", "Guard")]
     public void DerivesItsNamesFromTheTypesTheModuleFoldersDeclare()
     {
         ModuleOfName.Keys.Should().Contain(["TreatmentService", "CarbFoodIndex", "StoredEntryMatch", "TreatmentDecomposer", "EntryService", "DeviceStatusService"]);
@@ -281,6 +290,7 @@ public class LegacyModulePortGuardTests
     [InlineData("src/API/Nocturne.API/Services/Entries/X.cs", "partial class LegacyTreatmentTables { }", "src/API/Nocturne.API/Services/Entries/X.cs: LegacyTreatmentTables")]
     [InlineData("src/API/Nocturne.API/Helpers/X.cs", "class Unrelated { class EntryService { } }", "")]
     [InlineData("tests/Unit/Nocturne.API.Tests/Services/Treatments/X.cs", "class LegacyTreatmentTables { }", "")]
+    [Trait("Category", "Guard")]
     public void FindsAModuleTypeDeclaredOutsideItsModule(string path, string source, string expected) =>
         string.Join(",", OutsideDeclarations([new SourceFile(path, source)]))
             .Should().Be(expected);
@@ -330,6 +340,7 @@ public class LegacyModulePortGuardTests
     [InlineData("class C { ILogger<DeviceStatusDecomposer> L; }", "C.L(DeviceStatusDecomposer)")]
     [InlineData("using Service = Nocturne.API.Services.DeviceStatuses.DeviceStatusService; class C { }", "(file)(DeviceStatusService)")]
     [InlineData("class C { readonly Mock<ITreatmentService> _t = new(); string S = \"EntryService\"; } // TreatmentDecomposer", "")]
+    [Trait("Category", "Guard")]
     public void DetectsANamedModuleType(string source, string expected) =>
         string.Join(",", NamedModuleTypes(CSharpSyntaxTree.ParseText(source)).Select(h => $"{h.Member}({h.Name})"))
             .Should().Be(expected);

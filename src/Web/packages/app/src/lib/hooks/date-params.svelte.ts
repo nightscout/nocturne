@@ -1,13 +1,15 @@
 /**
- * Centralized reports URL parameters using runed's useSearchParams.
- * This is the single source of truth for all report date range filtering.
+ * Centralized reports URL parameters using runed's useSearchParams. This is the single source of
+ * truth for all report date range filtering.
  *
  * IMPORTANT: This hook is designed to avoid infinite update cycles by:
+ *
  * 1. Using stable string representations for date range input (not new objects)
  * 2. Using $state.snapshot for memoization
  * 3. Carefully guarding effect execution with initialization flags
  *
  * USAGE: In reports, use context-based sharing via:
+ *
  * - `setDateParamsContext(params)` in the reports layout to provide the shared instance
  * - `getDateParamsContext()` in child components to consume the shared instance
  */
@@ -27,14 +29,14 @@ import type { ReadonlyURLSearchParams } from "$app/state";
 
 /**
  * Zod schema for reports URL parameters.
+ *
  * - `days`: Number of days for relative range (e.g., "last 7 days")
  * - `from`/`to`: Explicit date range in YYYY-MM-DD format
  * - `isDefault`: Whether this is a report-set default (can be auto-adjusted on navigation)
  *
- * IMPORTANT: All fields must use `.nullable().default(null)` to ensure runed
- * can detect all schema keys. Without explicit defaults, Zod omits undefined
- * fields from validation results, causing runed's `has()` check to fail and
- * preventing URL updates when setting values.
+ * IMPORTANT: All fields must use `.nullable().default(null)` to ensure runed can detect all schema
+ * keys. Without explicit defaults, Zod omits undefined fields from validation results, causing
+ * runed's `has()` check to fail and preventing URL updates when setting values.
  */
 export const ReportsParamsSchema = z.object({
   days: z.coerce.number().nullable().default(null),
@@ -60,8 +62,8 @@ export function withRange(search: ReadonlyURLSearchParams, write: RangeWrite): U
 }
 
 /**
- * Input type for remote functions - just the date range fields without isDefault.
- * Uses null | undefined to match both the schema (nullable) and common JS patterns.
+ * Input type for remote functions - just the date range fields without isDefault. Uses null |
+ * undefined to match both the schema (nullable) and common JS patterns.
  */
 export type DateRangeInput = {
   days?: number | null;
@@ -78,8 +80,8 @@ function defaultRange(days: number): DateRangeInput {
 /**
  * Create reactive reports URL parameters with auto-adjustment for report defaults.
  *
- * When `isDefault` is true in the URL and the report's `defaultDays` differs
- * from the current URL days, the URL is automatically updated to the report's default.
+ * When `isDefault` is true in the URL and the report's `defaultDays` differs from the current URL
+ * days, the URL is automatically updated to the report's default.
  *
  * @param defaultDays - The default number of days for this specific report (default: 7)
  * @param seedsUrl - Whether the page on screen may have the default range written to its URL; a
@@ -180,9 +182,8 @@ export function useDateParams(defaultDays = 7, seedsUrl: () => boolean = () => t
   });
 
   /**
-   * Set a relative day range (e.g., "last 7 days").
-   * Marks as NOT default since this is an explicit user selection that should
-   * be preserved when navigating between reports.
+   * Set a relative day range (e.g., "last 7 days"). Marks as NOT default since this is an explicit
+   * user selection that should be preserved when navigating between reports.
    */
   function setDayRange(daysCount: number) {
     params.update(dayRangeWrite(daysCount));
@@ -193,8 +194,8 @@ export function useDateParams(defaultDays = 7, seedsUrl: () => boolean = () => t
   }
 
   /**
-   * Set an explicit custom date range.
-   * Marks as NOT default so it's preserved when navigating to other reports.
+   * Set an explicit custom date range. Marks as NOT default so it's preserved when navigating to
+   * other reports.
    */
   function setCustomRange(from: string, to: string) {
     params.update(customRangeWrite(from, to));
@@ -205,8 +206,8 @@ export function useDateParams(defaultDays = 7, seedsUrl: () => boolean = () => t
   }
 
   /**
-   * Reset to this report's default day range.
-   * This marks as default again so it can be auto-adjusted when navigating to other reports.
+   * Reset to this report's default day range. This marks as default again so it can be
+   * auto-adjusted when navigating to other reports.
    */
   function reset() {
     params.update(resetWrite());
@@ -217,13 +218,13 @@ export function useDateParams(defaultDays = 7, seedsUrl: () => boolean = () => t
   }
 
   /**
-   * Effective [from, to] as YYYY-MM-DD strings. Explicit from/to win; otherwise
-   * the window is the last `days` (or defaultDays) ending today.
+   * Effective [from, to] as YYYY-MM-DD strings. Explicit from/to win; otherwise the window is the
+   * last `days` (or defaultDays) ending today.
    *
-   * The previous per-field `Date.now()` fallback in the getters below collapsed
-   * a params state that had `days` but no explicit from/to (e.g. a `?days=7` URL,
-   * which the init effect copies through as from/to undefined) into a single
-   * today→today range — reported as "N of 1" and anchoring the actograms on today.
+   * The previous per-field `Date.now()` fallback in the getters below collapsed a params state that
+   * had `days` but no explicit from/to (e.g. a `?days=7` URL, which the init effect copies through
+   * as from/to undefined) into a single today→today range — reported as "N of 1" and anchoring the
+   * actograms on today.
    */
   function resolvedRange(): DayRangeStrings {
     return resolveDayRange(memoizedInput, defaultDays);
@@ -291,16 +292,16 @@ export function useDateParams(defaultDays = 7, seedsUrl: () => boolean = () => t
     },
 
     /**
-     * Internal method: record the on-screen report's default window, so Reset
-     * returns to it rather than to the layout's baseline.
+     * Internal method: record the on-screen report's default window, so Reset returns to it rather
+     * than to the layout's baseline.
      */
     _setReportDefaultDays(daysCount: number) {
       reportDefaultDays = daysCount;
     },
 
     /**
-     * Internal method: Set day range while keeping isDefault=true.
-     * Used when auto-adjusting to a report's preferred default.
+     * Internal method: Set day range while keeping isDefault=true. Used when auto-adjusting to a
+     * report's preferred default.
      */
     _setDefaultDayRange(daysCount: number) {
       reportDefaultDays = daysCount;
@@ -316,8 +317,9 @@ export function useDateParams(defaultDays = 7, seedsUrl: () => boolean = () => t
     },
 
     /**
-     * Get the date range input for remote functions.
-     * Returns the memoized state for stability (prevents infinite update loops).
+     * Get the date range input for remote functions. Returns the memoized state for stability
+     * (prevents infinite update loops).
+     *
      * @deprecated Use the `dateRangeInput` getter property instead for cleaner syntax
      */
     getDateRangeInput(): DateRangeInput {
@@ -335,8 +337,8 @@ export type ReportsParamsReturn = ReturnType<typeof useDateParams>;
 const DATE_PARAMS_CONTEXT_KEY = "nocturne:app:date-params";
 
 /**
- * Set the date params instance in Svelte context.
- * Call this in the reports layout to provide a shared instance to all children.
+ * Set the date params instance in Svelte context. Call this in the reports layout to provide a
+ * shared instance to all children.
  *
  * @param params - The useDateParams instance to share
  */
@@ -345,8 +347,8 @@ export function setDateParamsContext(params: ReportsParamsReturn): void {
 }
 
 /**
- * Get the shared date params instance from Svelte context.
- * Use this in report pages and the filter sidebar to access the shared instance.
+ * Get the shared date params instance from Svelte context. Use this in report pages and the filter
+ * sidebar to access the shared instance.
  *
  * @returns The shared useDateParams instance, or undefined if not in context
  */
@@ -357,12 +359,11 @@ export function getDateParamsContext(): ReportsParamsReturn | undefined {
 /**
  * Whether the report on screen reads the shared date range.
  *
- * The layout offers the range button and Filters sheet on every report route, but
- * Comparison, Year Overview, Day in Review, Data Quality and Compression Lows
- * carry their own period controls and ignore it — changing the range there did
- * nothing. Reports declare their use by asking for the context with a default
- * window; consumers are tracked by token so an outgoing page unregistering after
- * an incoming page registers cannot hide a control that is in use.
+ * The layout offers the range button and Filters sheet on every report route, but Comparison, Year
+ * Overview, Day in Review, Data Quality and Compression Lows carry their own period controls and
+ * ignore it — changing the range there did nothing. Reports declare their use by asking for the
+ * context with a default window; consumers are tracked by token so an outgoing page unregistering
+ * after an incoming page registers cannot hide a control that is in use.
  */
 export class SharedRangeUse {
   #consumers = new SvelteSet<symbol>();
@@ -390,16 +391,15 @@ export function createSharedRangeUse(): SharedRangeUse {
 }
 
 /**
- * Get the shared date params from context, throwing if not available.
- * Use this when you're certain the context has been set (e.g., in report pages).
+ * Get the shared date params from context, throwing if not available. Use this when you're certain
+ * the context has been set (e.g., in report pages).
  *
- * If `reportDefaultDays` is provided and the current params are in default mode
- * (isDefault=true), this will automatically adjust the date range to match
- * the report's preferred default. This allows different reports to have
- * different sensible defaults while preserving user selections.
+ * If `reportDefaultDays` is provided and the current params are in default mode (isDefault=true),
+ * this will automatically adjust the date range to match the report's preferred default. This
+ * allows different reports to have different sensible defaults while preserving user selections.
  *
- * @param reportDefaultDays - Optional: The ideal default day range for this specific report.
- *                            If provided and params are in default mode, will adjust to this range.
+ * @param reportDefaultDays - Optional: The ideal default day range for this specific report. If
+ *   provided and params are in default mode, will adjust to this range.
  * @returns The shared useDateParams instance
  * @throws Error if context is not set
  */

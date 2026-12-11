@@ -19,6 +19,7 @@
   } from "../view/marker-label-layout.js";
   import { MARKER_HALF_WIDTH } from "../icons/marker-shapes.js";
   import { patternClass } from "../print/patterns.js";
+  import { COB_AXIS_CARB_RATIO } from "../view/track-layout.js";
   import TrackAxis from "./TrackAxis.svelte";
   import TrackLabel from "./TrackLabel.svelte";
 
@@ -35,7 +36,7 @@
 
   let { carbRatio, onMarkerClick, onPointClick, variant = "default" }: Props = $props();
   const ratio = $derived(
-    carbRatio ?? (variant === "nightscout" ? DEFAULT_BUBBLE_CARB_RATIO : 15)
+    carbRatio ?? (variant === "nightscout" ? DEFAULT_BUBBLE_CARB_RATIO : COB_AXIS_CARB_RATIO)
   );
 
   const ctx = getGlucoseChartContext();
@@ -46,6 +47,9 @@
   const bolusMarkers = $derived(ctx.view.bolusMarkers);
   const carbMarkers = $derived(ctx.view.carbMarkers);
   const iobCobLayout = $derived(ctx.layout.iobCob);
+  const ranged = $derived(ctx.layout.iobCobRanged);
+  const iobRanged = $derived(ctx.layout.iobRanged);
+  const cobRanged = $derived(ctx.layout.cobRanged);
 
   const showIob = $derived(ctx.legend?.iob ?? true);
   const showCob = $derived(ctx.legend?.cob ?? true);
@@ -198,6 +202,7 @@
         {@const entry = bubbleFor(entryKey(marker.treatmentId, marker.time))}
         {#if yPos != null && (marker.insulin ?? 0) > 0}
           <BolusMarker
+            time={marker.time}
             xPos={chartCtx.xScale(marker.time)}
             {yPos}
             insulin={marker.insulin ?? 0}
@@ -218,6 +223,7 @@
         {@const entry = bubbleFor(entryKey(marker.treatmentId, marker.time))}
         {#if yPos != null && (marker.carbs ?? 0) > 0}
           <CarbMarker
+            time={marker.time}
             xPos={chartCtx.xScale(marker.time)}
             {yPos}
             carbs={marker.carbs ?? 0}
@@ -241,12 +247,14 @@
        Magnitude is conveyed by the marker labels, not height. -->
   {@const markerBaselineY = (iobCobLayout.top + iobCobLayout.bottom) / 2}
 
-  <TrackAxis scale={iobAxisScale} unit={ctx.labels.insulinUnits} />
+  {#if ranged}
+    <TrackAxis scale={iobAxisScale} unit={ctx.labels.insulinUnits} />
+  {/if}
   <TrackLabel label={ctx.labels.iobCob} top={iobCobLayout.top} bottom={iobCobLayout.bottom} />
 
   <ChartClipPath>
     <!-- COB area (scaled by carb ratio to show on IOB-equivalent scale) -->
-    {#if cobData.some((d) => d.value != null && d.value > 0.01) && showCob}
+    {#if cobRanged && cobData.some((d) => d.value != null && d.value > 0.01) && showCob}
       <Area
         data={cobData}
         x={(d) => d.time}
@@ -261,7 +269,7 @@
     {/if}
 
     <!-- IOB area, drawn from zero: up for insulin on board, down for basal withheld -->
-    {#if iobData.some((d) => d.value != null && Math.abs(d.value) > 0.01) && showIob}
+    {#if iobRanged && iobData.some((d) => d.value != null && Math.abs(d.value) > 0.01) && showIob}
       <Area
         data={iobData}
         x={(d) => d.time}
@@ -283,6 +291,7 @@
         {@const xPos = chartCtx.xScale(marker.time)}
         {@const yPos = markerBaselineY}
         <BolusMarker
+          time={marker.time}
           {xPos}
           {yPos}
           insulin={marker.insulin ?? 0}
@@ -302,6 +311,7 @@
         {@const xPos = chartCtx.xScale(marker.time)}
         {@const yPos = markerBaselineY}
         <CarbMarker
+          time={marker.time}
           {xPos}
           {yPos}
           carbs={marker.carbs ?? 0}
@@ -315,7 +325,7 @@
     {/if}
 
     <!-- COB highlight with remapped scale (scaled by carb ratio) -->
-    {#if showCob}
+    {#if cobRanged && showCob}
       <Highlight
         x={(d) => d.time}
         y={(d) => {
@@ -331,7 +341,7 @@
     {/if}
 
     <!-- IOB highlight with remapped scale -->
-    {#if showIob}
+    {#if iobRanged && showIob}
       <Highlight
         x={(d) => d.time}
         y={(d) => {

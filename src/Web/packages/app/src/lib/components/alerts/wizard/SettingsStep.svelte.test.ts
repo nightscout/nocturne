@@ -27,7 +27,7 @@ function renderStep(draft: ReturnType<typeof draftFor>) {
 
 const rateInput = () =>
   page.getByRole("spinbutton", {
-    name: "Alert when glucose decreases this fast, or faster",
+    name: "Alert when glucose decreases faster than this",
   });
 
 describe("SettingsStep rate input", () => {
@@ -71,11 +71,11 @@ describe("SettingsStep rate input", () => {
     renderStep(rising);
 
     const input = page.getByRole("spinbutton", {
-      name: "Alert when glucose increases this fast, or faster",
+      name: "Alert when glucose increases faster than this",
     });
     await expect.element(input).toHaveValue(3);
     await input.fill("2");
-    expect(rising.leaf!.rate_of_change).toEqual({ operator: ">=", value: 2 });
+    expect(rising.leaf!.rate_of_change).toEqual({ operator: ">", value: 2 });
   });
 });
 

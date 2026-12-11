@@ -1,3 +1,4 @@
+using System.Data.Common;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -223,6 +224,52 @@ public class ConnectorFoodEntryServiceTests
     }
 
     [Fact]
+    public async Task ImportAsync_AStoreFailureInMatching_DoesNotFailTheImport()
+    {
+        _mealMatchingMock
+            .Setup(m => m.ProcessNewFoodEntriesAsync(
+                It.IsAny<string>(), It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(Mock.Of<DbException>());
+
+        await using var context = NewContext();
+        var imported = await NewService(context).ImportAsync(UserId, [Import()]);
+
+        imported.Should().ContainSingle();
+        await using var assertContext = NewContext();
+        (await assertContext.ConnectorFoodEntries.CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ImportAsync_ADefectInMatching_ReachesTheCaller()
+    {
+        _mealMatchingMock
+            .Setup(m => m.ProcessNewFoodEntriesAsync(
+                It.IsAny<string>(), It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new NullReferenceException());
+
+        await using var context = NewContext();
+        await NewService(context)
+            .Invoking(s => s.ImportAsync(UserId, [Import()]))
+            .Should()
+            .ThrowAsync<NullReferenceException>();
+    }
+
+    [Fact]
+    public async Task ImportAsync_ACancellationInMatching_ReachesTheCaller()
+    {
+        _mealMatchingMock
+            .Setup(m => m.ProcessNewFoodEntriesAsync(
+                It.IsAny<string>(), It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new OperationCanceledException());
+
+        await using var context = NewContext();
+        await NewService(context)
+            .Invoking(s => s.ImportAsync(UserId, [Import()]))
+            .Should()
+            .ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
     public async Task ImportAsync_OnlyHandsNewlyCreatedEntriesToMealMatching()
     {
         await using (var context = NewContext())
@@ -390,5 +437,65 @@ public class ConnectorFoodEntryServiceTests
         _mealMatchingMock.Verify(
             m => m.WithdrawSuggestionAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    [Fact]
+    public async Task MarkMissingAsDeletedAsync_AStoreFailureWithdrawingOne_StillWithdrawsTheRest()
+    {
+        var withdrawn = new[] { Guid.NewGuid(), Guid.NewGuid() };
+        _mealMatchingMock
+            .Setup(m => m.WithdrawSuggestionAsync(UserId, withdrawn[0], It.IsAny<CancellationToken>()))
+            .ThrowsAsync(Mock.Of<DbException>());
+
+        var count = await NewServiceOver(RepositoryWithdrawing(withdrawn)).MarkMissingAsDeletedAsync(
+            UserId, Source, DateTimeOffset.MinValue, DateTimeOffset.MaxValue, []);
+
+        count.Should().Be(2);
+        _mealMatchingMock.Verify(
+            m => m.WithdrawSuggestionAsync(UserId, withdrawn[1], It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task MarkMissingAsDeletedAsync_ADefectWithdrawing_ReachesTheCaller()
+    {
+        _mealMatchingMock
+            .Setup(m => m.WithdrawSuggestionAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new NullReferenceException());
+
+        await NewServiceOver(RepositoryWithdrawing([Guid.NewGuid()]))
+            .Invoking(s => s.MarkMissingAsDeletedAsync(
+                UserId, Source, DateTimeOffset.MinValue, DateTimeOffset.MaxValue, []))
+            .Should()
+            .ThrowAsync<NullReferenceException>();
+    }
+
+    [Fact]
+    public async Task MarkMissingAsDeletedAsync_ACancellationWithdrawing_ReachesTheCaller()
+    {
+        _mealMatchingMock
+            .Setup(m => m.WithdrawSuggestionAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new OperationCanceledException());
+
+        await NewServiceOver(RepositoryWithdrawing([Guid.NewGuid()]))
+            .Invoking(s => s.MarkMissingAsDeletedAsync(
+                UserId, Source, DateTimeOffset.MinValue, DateTimeOffset.MaxValue, []))
+            .Should()
+            .ThrowAsync<OperationCanceledException>();
+    }
+
+    private static Mock<IConnectorFoodEntryRepository> RepositoryWithdrawing(IReadOnlyList<Guid> withdrawn)
+    {
+        var entries = new Mock<IConnectorFoodEntryRepository>();
+        entries
+            .Setup(r => r.MarkMissingAsDeletedAsync(
+                It.IsAny<string>(),
+                It.IsAny<DateTimeOffset>(),
+                It.IsAny<DateTimeOffset>(),
+                It.IsAny<IReadOnlySet<string>>(),
+                It.IsAny<DateTimeOffset>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(withdrawn);
+        return entries;
     }
 }

@@ -1,5 +1,3 @@
-using Microsoft.EntityFrameworkCore;
-using Nocturne.API.Services.Chat;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -29,7 +27,8 @@ namespace Nocturne.API.Services.Alerts;
 /// </list>
 /// Nothing is deleted when a channel does not deliver, so it delivers again with no edit once its
 /// member may receive again. Removal deletes a member's chat links, so a member who joins again
-/// must link their chat account again before a direct message reaches them.
+/// must link their chat account again before a direct message reaches them, and a typed destination
+/// judged by their link is stopped then (<see cref="Nocturne.Infrastructure.Data.Repositories.MemberCreations.StopTypedDestinationsLinkedToAsync"/>).
 /// </remarks>
 public sealed class AlertChannelStates
 {
@@ -69,15 +68,12 @@ public sealed class AlertChannelStates
             .Select(m => m.SubjectId)
             .ToHashSet();
 
-        var links = new Dictionary<(string, string), Guid>();
+        IReadOnlyDictionary<(string Platform, string PlatformUserId), Guid> links =
+            new Dictionary<(string, string), Guid>();
         if (linked)
         {
             await using var db = await contexts.CreatePlatformAsync(ct);
-            foreach (var link in await ChatIdentityDirectoryService.ReachableLinksOfTenant(db, tenantId)
-                         .AsNoTracking()
-                         .Select(d => new { d.Platform, d.PlatformUserId, d.NocturneUserId })
-                         .ToListAsync(ct))
-                links.TryAdd((link.Platform, link.PlatformUserId), link.NocturneUserId);
+            links = await ChatLinks.KeyMapOfTenantAsync(db, tenantId, reachableOnly: true, ct);
         }
 
         return new AlertChannelStates(receivers, links, now);
@@ -102,7 +98,8 @@ public sealed class AlertChannelStates
             case ChannelDestinationMode.Member or ChannelDestinationMode.LinkedIdentity
                 when _receivers is null && !ChannelDestinations.IsTypedIn(channel.ChannelType, channel.RecipientSubjectId):
                 return new(AlertChannelState.NoRecipient, null,
-                    "Not sent: the members of this site could not be read");
+                    "Not sent: the members of this site could not be read")
+                { Unknown = true };
 
             case ChannelDestinationMode.Member:
                 if (!Guid.TryParse(channel.Destination, out var named))
@@ -136,8 +133,8 @@ public sealed class AlertChannelStates
     private AlertChannelVerdict TypedIn(AlertRuleChannelSnapshot channel) =>
         MembershipLiveness.HasEnded(channel.StopsAt, _now)
             ? new(AlertChannelState.Stopped, null,
-                $"Stopped at {channel.StopsAt:O}: the access of the member who added this channel has ended")
-                { TypedIn = true }
+                $"Stopped at {channel.StopsAt:O}: the access of the member who added this channel has ended, or the member this destination was linked to was removed from this site")
+            { TypedIn = true }
             : new(AlertChannelState.Active, null, null) { TypedIn = true };
 }
 
@@ -156,4 +153,10 @@ public sealed record AlertChannelVerdict(AlertChannelState State, Guid? MemberSu
     /// WhatsApp number that a member has since linked is judged by the link, and this is false.
     /// </summary>
     public bool TypedIn { get; init; }
+
+    /// <summary>
+    /// Whether the channel was not judged, as it goes to a member and the members could not be read
+    /// (<see cref="AlertChannelStates.Unread"/>): it is not sent, but it is not known to have stopped.
+    /// </summary>
+    public bool Unknown { get; init; }
 }

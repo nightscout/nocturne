@@ -15,11 +15,14 @@
   } from "#lib/api/generated/setupHubs.generated.remote.js";
   import { getPatientRelationship } from "#lib/api/generated/tenantSettings.generated.remote.js";
   import { SetupHubItemState, type SetupHubItemKey } from "#lib/api/index.js";
+  import { warmEngineWhenDue } from "#lib/engine-warm.svelte.js";
   import { patientVoice } from "#lib/onboarding/patient-voice.svelte.js";
   import { setupHubItems } from "#lib/setup-hub/items.svelte.js";
   import SetupChrome from "../SetupChrome.svelte";
 
   let { children } = $props();
+
+  warmEngineWhenDue();
 
   const key = $derived<SetupHubItemKey>(page.data.item);
   const view = $derived(setupHubItems()[key]);
@@ -27,7 +30,8 @@
   const hubQuery = getSetupHub();
   const relationshipQuery = getPatientRelationship();
   const voice = $derived(patientVoice(relationshipQuery.current));
-  const itemState = $derived(hubQuery.current?.items?.find((i) => i.key === key)?.state);
+  const hubItem = $derived(hubQuery.current?.items?.find((i) => i.key === key));
+  const itemState = $derived(hubItem?.state);
 
   let error = $state<string | undefined>(undefined);
 
@@ -35,8 +39,8 @@
     try {
       error = undefined;
       await setSetupHubItemState({ key, request: { state: next } });
-      if (next === SetupHubItemState.NotForMe) await goto(resolve('setup'));
-    } catch(err) {
+      if (next === SetupHubItemState.NotForMe) await goto(resolve("setup"));
+    } catch (err) {
       error = describeSubmitError(err, "We could not save that.");
     }
   }
@@ -48,11 +52,9 @@
 
 <SetupChrome>
   {#snippet actions()}
-    <Button
-      variant="ghost-muted"
-      size="xs"
-      href={resolve('setup')}
-    ><ArrowLeft class="h-4 w-4" />Back to setup</Button>
+    <Button variant="ghost-muted" size="xs" href={resolve("setup")}
+      ><ArrowLeft class="h-4 w-4" />Back to setup</Button
+    >
   {/snippet}
 
   <Card.Root size="flush" class="@container mx-auto w-full max-w-3xl" data-testid="guided-item">
@@ -73,20 +75,24 @@
     <div
       class="flex flex-wrap items-center justify-between gap-3 border-t bg-muted/40 px-5 py-4 @xl:px-7"
     >
-      <Button variant="outline" href={resolve('setup')}><ArrowLeft class="h-4 w-4" />Back to setup</Button>
+      <Button variant="outline" href={resolve("setup")}
+        ><ArrowLeft class="h-4 w-4" />Back to setup</Button
+      >
 
       <div class="flex items-center gap-3">
         <FormError issues={error} />
-        {#if itemState === SetupHubItemState.Done}
-          <Badge variant="success"><Check />Done</Badge>
-        {:else if itemState === SetupHubItemState.NotForMe}
-          <Button variant="ghost" onclick={() => setAside(SetupHubItemState.Open)}>
-            Put it back on the list
-          </Button>
-        {:else if itemState === SetupHubItemState.Open}
-          <Button variant="ghost" onclick={() => setAside(SetupHubItemState.NotForMe)}>
-            {view.notForMeLabel ?? "Not for me"}
-          </Button>
+        {#if hubItem?.canSetAside}
+          {#if itemState === SetupHubItemState.Done}
+            <Badge variant="success"><Check />Done</Badge>
+          {:else if itemState === SetupHubItemState.NotForMe}
+            <Button variant="ghost" onclick={() => setAside(SetupHubItemState.Open)}>
+              Put it back on the list
+            </Button>
+          {:else if itemState === SetupHubItemState.Open}
+            <Button variant="ghost" onclick={() => setAside(SetupHubItemState.NotForMe)}>
+              {view.notForMeLabel ?? "Not for me"}
+            </Button>
+          {/if}
         {/if}
       </div>
     </div>

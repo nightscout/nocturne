@@ -9,6 +9,7 @@ using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Sleep;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Services;
@@ -46,11 +47,11 @@ internal sealed class OuraImportHarness
                     return session;
                 });
             var heartRates = new Mock<IHeartRateService>();
-            heartRates.Setup(s => s.CreateHeartRatesAsync(It.IsAny<IEnumerable<HeartRate>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((IEnumerable<HeartRate> batch, CancellationToken _) => StoreHeartRates(batch));
+            heartRates.Setup(s => s.CreateHeartRatesAsync(It.IsAny<IEnumerable<HeartRate>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((IEnumerable<HeartRate> batch, WriteOrigin _, CancellationToken _) => StoreHeartRates(batch));
             var steps = new Mock<IStepCountService>();
-            steps.Setup(s => s.CreateStepCountsAsync(It.IsAny<IEnumerable<StepCount>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((IEnumerable<StepCount> batch, CancellationToken _) => batch);
+            steps.Setup(s => s.CreateStepCountsAsync(It.IsAny<IEnumerable<StepCount>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((IEnumerable<StepCount> batch, WriteOrigin _, CancellationToken _) => batch);
             return new OuraImportService(
                 heartRates.Object, steps.Object, sleep.Object, Mock.Of<ISleepSessionRepository>(),
                 NullLogger<OuraImportService>.Instance);

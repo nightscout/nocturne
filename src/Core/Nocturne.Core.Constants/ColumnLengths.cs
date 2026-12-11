@@ -80,6 +80,7 @@ public static class ColumnLengths
         public const int Name = 500;
         public const int Unit = 30;
         public const int ExternalId = 255;
+        public const int ExternalSource = 50;
     }
 
     /// <summary>The string columns of a patient record.</summary>
@@ -180,6 +181,12 @@ public static class ColumnLengths
         public const int Note = 1000;
     }
 
+    /// <summary>The string columns of a sensor glucose reading that a client sets.</summary>
+    public static class SensorGlucose
+    {
+        public const int SensorStatus = 64;
+    }
+
     /// <summary>The string columns of a state span.</summary>
     public static class StateSpan
     {
@@ -259,6 +266,7 @@ public static class ColumnLengths
     {
         public const int PlatformMessageId = 256;
         public const int PlatformThreadId = 256;
+        public const int LastError = 1000;
     }
 
     /// <summary>The string columns of a coach mark state.</summary>

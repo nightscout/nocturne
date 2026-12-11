@@ -13,8 +13,10 @@ namespace Nocturne.Connectors.Core.Services;
 ///     defaults, so <c>CONNECT_{NAME}_*</c> settings reach each path that signs in.
 /// </summary>
 /// <remarks>
-///     Reads throw <see cref="InvalidOperationException"/> or <see cref="JsonException"/> when a stored
-///     row cannot be read or a secret cannot be decrypted.
+///     A stored configuration that is not a JSON object, and a stored document that does not parse,
+///     raise <see cref="JsonException"/>. A secret that does not decrypt reads as empty, and a failure of
+///     the store reaches the caller as <see cref="ConnectorStoreUnavailableException"/>. Anything else
+///     a read raises is a defect.
 /// </remarks>
 internal sealed class ConnectorConfigurationReader<TConfig>(
     IConnectorRegistration<TConfig> registration,
@@ -44,7 +46,9 @@ internal sealed class ConnectorConfigurationReader<TConfig>(
 
     /// <summary>
     ///     The tenant's stored configuration bound over <paramref name="source"/>, or null when the
-    ///     tenant has no configuration row. A row without configuration is returned disabled.
+    ///     tenant has no configuration row. A row without configuration is returned disabled. The
+    ///     row's unreadable keys that are addresses of <typeparamref name="TConfig"/> the connector
+    ///     cannot read as blank are held in <see cref="BaseConnectorConfiguration.UnreadableAddresses"/>.
     /// </summary>
     public async Task<TConfig?> ReadConfigurationAsync(TConfig source, CancellationToken ct)
     {
@@ -52,11 +56,21 @@ internal sealed class ConnectorConfigurationReader<TConfig>(
         if (row is null)
             return null;
 
+        if (row.Configuration is { RootElement.ValueKind: not JsonValueKind.Object })
+            throw new JsonException("The stored configuration is not a JSON object.");
+
         var config = Seed(source, row.Configuration);
         if (row.Configuration is null)
             config.Enabled = false;
+        config.HoldUnreadableAddresses(row.UnreadableAddresses.Where(IsAddressItCannotDoWithout).ToList());
         return config;
     }
+
+    private static bool IsAddressItCannotDoWithout(string key) =>
+        typeof(TConfig).GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Any(property => ConnectorConfigurationBinder.GetBoundKeyName(property) == key
+                && DelegatedConfigurationGuard.ChoosesDestination(property)
+                && property.GetCustomAttribute<ConnectorPropertyAttribute>() is not { BlankFallsBackToTenantAddress: true });
 
     /// <summary>
     ///     Binds the tenant's stored secrets over <paramref name="config"/>, only those keyed in

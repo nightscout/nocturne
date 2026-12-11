@@ -138,9 +138,9 @@ public class GlookoSettingsProfileMapper
         {
             Id = id,
             DefaultProfile = defaultProfile,
-            StartDate = timestamp.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture),
+            StartDate = IsoTimestamp.Format(timestamp),
             Mills = mills,
-            CreatedAt = timestamp.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture),
+            CreatedAt = IsoTimestamp.Format(timestamp),
             Units = "mg/dL",
             EnteredBy = "Glooko",
             IsExternallyManaged = true,

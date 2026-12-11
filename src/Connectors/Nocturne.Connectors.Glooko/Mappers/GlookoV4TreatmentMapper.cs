@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Glooko.Configurations;
@@ -10,7 +9,7 @@ using V4BolusType = Nocturne.Core.Models.V4.BolusType;
 
 namespace Nocturne.Connectors.Glooko.Mappers;
 
-public partial class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper timeMapper, ILogger logger)
+public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper timeMapper, ILogger logger)
 {
     private static readonly ConnectorLegacyIds LegacyIds = ConnectorLegacyIds.For<GlookoConnectorConfiguration>();
 
@@ -1121,13 +1120,10 @@ public partial class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeM
     }
 
     /// <summary>
-    /// Resolves a Glooko insulin name (e.g., "Tresiba®U100", "Admelog®") to a
-    /// <see cref="TreatmentInsulinContext"/> by the catalogue id its words hold, as whole words in
-    /// order. Only an id names a formulation: the other words of a name do not, as "Insulin" is in
-    /// every generic name and "Humulin" is both Humulin R and Humulin N. A premix ("Humalog Mix75/25")
-    /// holds its rapid-acting brand's id but not its curve, so a name holding "mix" matches nothing.
-    /// A name the catalogue does not hold has no curve (<c>Dia</c> and <c>Peak</c> 0), so the
-    /// tenant's insulin action time applies, as it does to a record with no context. It keeps its
+    /// Resolves a Glooko insulin name (e.g., "Tresiba®U100", "Admelog®", "NovoLog®") to a
+    /// <see cref="TreatmentInsulinContext"/> by the catalogue formulation <see cref="InsulinCatalog.MatchName"/>
+    /// finds in it. A name the catalogue does not hold has no curve (<c>Dia</c> and <c>Peak</c> 0), so
+    /// the tenant's insulin action time applies, as it does to a record with no context. It keeps its
     /// name as Glooko sent it, marks included, to match an insulin created from it before. Null when
     /// Glooko names no insulin.
     /// </summary>
@@ -1136,19 +1132,8 @@ public partial class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeM
         if (string.IsNullOrWhiteSpace(glookoName))
             return null;
 
-        var words = InsulinNameWordBreak().Split(ConcentrationHyphen().Replace(glookoName, string.Empty));
-
-        // Longest id first, so "HumalogU200" matches "humalog-u200" before "humalog".
-        var match = glookoName.Contains("mix", StringComparison.OrdinalIgnoreCase)
-            ? null
-            : InsulinCatalog.GetAll()
-                .Where(f => f.Id != InsulinCatalog.CustomId)
-                .OrderByDescending(f => f.Id.Length)
-                .FirstOrDefault(f => HoldsInOrder(words, f.Id.Split('-')));
-
-        return match is null
-            ? new TreatmentInsulinContext { PatientInsulinId = Guid.Empty, InsulinName = glookoName, Dia = 0, Peak = 0 }
-            : new TreatmentInsulinContext
+        return InsulinCatalog.MatchName(glookoName) is { } match
+            ? new TreatmentInsulinContext
             {
                 PatientInsulinId = Guid.Empty,
                 InsulinName = match.Name,
@@ -1156,23 +1141,7 @@ public partial class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeM
                 Peak = match.DefaultPeak,
                 Curve = match.Curve,
                 Concentration = match.Concentration,
-            };
+            }
+            : new TreatmentInsulinContext { PatientInsulinId = Guid.Empty, InsulinName = glookoName, Dia = 0, Peak = 0 };
     }
-
-    private static bool HoldsInOrder(string[] words, string[] run) =>
-        Enumerable.Range(0, words.Length)
-            .Any(i => words.Skip(i).Take(run.Length).SequenceEqual(run, StringComparer.OrdinalIgnoreCase));
-
-    /// <summary>
-    /// Breaks a name into words at every mark that is not a letter or digit, and around a
-    /// concentration Glooko writes onto the brand or the pen ("HumalogU200", "HumalogU200KwikPen").
-    /// </summary>
-    [GeneratedRegex(@"[^\p{L}\p{N}]+|(?<=\p{L})(?=U\d{2,3}(?!\d))|(?<=U\d{2,3})(?=\p{L})")]
-    private static partial Regex InsulinNameWordBreak();
-
-    /// <summary>
-    /// The hyphen of a concentration written "U-500", which the catalogue ids hold as one word.
-    /// </summary>
-    [GeneratedRegex(@"(?<=\b[Uu])-(?=\d)")]
-    private static partial Regex ConcentrationHyphen();
 }

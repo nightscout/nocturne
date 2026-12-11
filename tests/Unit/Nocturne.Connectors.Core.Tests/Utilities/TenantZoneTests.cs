@@ -3,6 +3,7 @@ using Moq;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Timezones;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Timezones;
 using Xunit;
 
@@ -41,6 +42,28 @@ public class TenantZoneTests
             .OffsetMinutes.Should().Be(330);
         new TenantZone(new TimezoneTimeline([]), "Asia/Kolkata").Resolve(JulyWall)!.Value
             .OffsetMinutes.Should().Be(330);
+    }
+
+    [Fact]
+    public void ZoneAt_IsTheZoneOfTheTimelineEntryThatCoversTheTime_ElseTheProfileZone()
+    {
+        var kolkata = TimeZoneHelper.GetTimeZoneInfoFromId("Asia/Kolkata");
+        var entryFromAugust = new TimezoneTimeline(
+            [new TimezoneTimelineEntry { EffectiveFrom = new DateTime(2026, 8, 1), Timezone = "Australia/Sydney" }]);
+
+        TenantZone.ZoneAt(entryFromAugust, kolkata, JulyWall).Should().BeSameAs(kolkata);
+        TenantZone.ZoneAt(entryFromAugust, kolkata, JulyWall.AddMonths(1))!.BaseUtcOffset.Should().Be(TimeSpan.FromHours(10));
+        TenantZone.ZoneAt(null, null, JulyWall).Should().BeNull();
+    }
+
+    [Fact]
+    public void Resolve_ReadsAWallClockAsUtcWhereTheEntryCoveringItNamesNoZone()
+    {
+        var kolkata = TimeZoneHelper.GetTimeZoneInfoFromId("Asia/Kolkata");
+
+        TenantZone.ZoneAt(Timeline("Not/AZone"), kolkata, JulyWall).Should().BeSameAs(TimeZoneInfo.Utc);
+        new TenantZone(Timeline("Not/AZone"), "Asia/Kolkata").Resolve(JulyWall)!.Value
+            .Should().Be(new TimelineInstant(DateTime.SpecifyKind(JulyWall, DateTimeKind.Utc), 0));
     }
 
     [Theory]

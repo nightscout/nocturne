@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadLocales } from "wuchale/load-utils/server";
-import * as main from "../../../../../../../../locales/main.loader.server.svelte.js";
+import * as main from "@nocturne/translations/main.loader.server.svelte.js";
 import { EventAnchorKind } from "#lib/api/index.js";
 import { renderInLanguage } from "#lib/test-fixtures/render-in-language.js";
 
@@ -27,7 +27,9 @@ function set(catalogue: Compiled[], at: number, message: Compiled) {
 const compiled = (text: string): Compiled =>
   text
     .split(/\{(\d+)\}/)
-    .flatMap<string | number>((part, i) => (i % 2 === 1 ? [Number(part)] : part === "" ? [] : [part]));
+    .flatMap<
+      string | number
+    >((part, i) => (i % 2 === 1 ? [Number(part)] : part === "" ? [] : [part]));
 
 /**
  * Gives the German catalogue a translation of a message it has none for yet. A message is found by
@@ -46,21 +48,40 @@ function translate(source: Compiled, translation: Compiled) {
  */
 function seed(context: string, source: string, translation?: Compiled) {
   const at = manifest.findIndex(
-    (key) => typeof key === "object" && !Array.isArray(key) && key.context === context && key.text === source
+    (key) =>
+      typeof key === "object" &&
+      !Array.isArray(key) &&
+      key.context === context &&
+      key.text === source
   );
   expect(at, `no message ${JSON.stringify(source)} in ${context}`).toBeGreaterThanOrEqual(0);
   set(english, at, compiled(source));
   set(german, at, translation ?? compiled(source));
 }
 
-/** Waits for the translation plugin to write the manifest with the messages of the module under test, which it does as it transforms it. */
+/**
+ * Waits for the translation plugin to write the manifest with the messages of the module under
+ * test, which it does as it transforms it.
+ */
 async function waitForContexts(contexts: string[]) {
   const fresh = () =>
-    import(/* @vite-ignore */ `${new URL("../../../../../../../../locales/.wuchale/main.0.manifest.js", import.meta.url).href}?read=${Date.now()}`);
+    import(
+      /* @vite-ignore */ `@nocturne/translations/.wuchale/main.0.manifest.js?read=${Date.now()}`
+    );
   const deadline = Date.now() + 100_000;
   while (Date.now() < deadline) {
-    const keys: Manifest = await fresh().then((module) => module.keys, () => []);
-    if (contexts.every((context) => keys.some((key) => typeof key === "object" && !Array.isArray(key) && key.context === context))) return;
+    const keys: Manifest = await fresh().then(
+      (module) => module.keys,
+      () => []
+    );
+    if (
+      contexts.every((context) =>
+        keys.some(
+          (key) => typeof key === "object" && !Array.isArray(key) && key.context === context
+        )
+      )
+    )
+      return;
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
   expect.unreachable(`the messages of ${contexts.join(", ")} were not written`);
@@ -69,10 +90,16 @@ async function waitForContexts(contexts: string[]) {
 beforeAll(async () => {
   ({ Workspace } = await import("./workspace.svelte.js"));
   ({ liveCatalogue } = await import("./catalogue.fixtures.js"));
-  await waitForContexts(["moment-in-sentence", "moment-heading", "when-caption", "caption-clause", "caption-clause-without-signals"]);
-  manifest = (await import("../../../../../../../../locales/.wuchale/main.0.manifest.js")).keys as Manifest;
-  english = (await import("../../../../../../../../locales/.wuchale/main.0.en.compiled.js")).c as Compiled[];
-  german = (await import("../../../../../../../../locales/.wuchale/main.0.de.compiled.js")).c as Compiled[];
+  await waitForContexts([
+    "moment-in-sentence",
+    "moment-heading",
+    "when-caption",
+    "caption-clause",
+    "caption-clause-without-signals",
+  ]);
+  manifest = (await import("@nocturne/translations/.wuchale/main.0.manifest.js")).keys as Manifest;
+  english = (await import("@nocturne/translations/.wuchale/main.0.en.compiled.js")).c as Compiled[];
+  german = (await import("@nocturne/translations/.wuchale/main.0.de.compiled.js")).c as Compiled[];
   seed("caption-clause", "{0} {1} {2}");
   seed("caption-clause-without-signals", "{0} {1}");
   await loadLocales(main.key, main.loadCount, main.loadCatalog, ["en", "de"]);
@@ -98,11 +125,15 @@ describe("a caption under the production translation transform", () => {
   };
 
   it("puts the first signal in its heading message and the second in its in-sentence message", async () => {
-    expect(await renderInLanguage("de", { read: caption })).toBe("Insulin an Bord gegen Glukosewerte");
+    expect(await renderInLanguage("de", { read: caption })).toBe(
+      "Insulin an Bord gegen Glukosewerte"
+    );
   });
 
   it("keeps the English messages in English", async () => {
-    expect(await renderInLanguage("en", { read: caption })).toBe("Insulin on board against glucose");
+    expect(await renderInLanguage("en", { read: caption })).toBe(
+      "Insulin on board against glucose"
+    );
   });
 });
 
@@ -142,7 +173,9 @@ describe("an event caption under the production translation transform", () => {
     expect(await renderInLanguage("de", { read: momentView })).toBe(
       "aktives Insulin (IOB) 0.5 bis 3 U beim Ereignis bei Mahlzeiten"
     );
-    expect(await renderInLanguage("en", { read: momentView })).toBe("meals insulin on board 0.5 to 3 U at the event");
+    expect(await renderInLanguage("en", { read: momentView })).toBe(
+      "meals insulin on board 0.5 to 3 U at the event"
+    );
   });
 
   it("leaves the message of another sentence of the same words alone", async () => {
@@ -156,7 +189,9 @@ describe("an event caption under the production translation transform", () => {
 
     expect(german).toMatch(/^nach Uhrzeit: Wenn Mahlzeiten und .+ auftreten$/);
     expect(german).not.toContain(" and ");
-    expect(await renderInLanguage("en", { read: whenCaption })).toMatch(/^When meals and .+ happen, by hour of day$/);
+    expect(await renderInLanguage("en", { read: whenCaption })).toMatch(
+      /^When meals and .+ happen, by hour of day$/
+    );
   });
 });
 
@@ -177,7 +212,9 @@ describe("the clause of a caption under the production translation transform", (
   });
 
   it("places the signals, lens and range, and the text between them, as the message of the language does", async () => {
-    expect(await renderInLanguage("de", { read: layout(true) })).toBe("lens[]|signals[, ]|range[ - ]");
+    expect(await renderInLanguage("de", { read: layout(true) })).toBe(
+      "lens[]|signals[, ]|range[ - ]"
+    );
     expect(await renderInLanguage("de", { read: layout(false) })).toBe("range[]|lens[ / ]");
   });
 

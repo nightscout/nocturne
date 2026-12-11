@@ -12,7 +12,7 @@
       return path + "?from=" + enc(oneDayAgo) + "&to=" + enc(to) + "&limit=" + limit;
     };
     var urls = [
-      "/api/v4/glucose/sensor?from=" + enc(glucoseFrom) + "&limit=1000",
+      "/api/v4/glucose/sensor/trusted?from=" + enc(glucoseFrom) + "&limit=1000",
       "/api/v4/profile/summary",
       "/api/v4/trackers/definitions",
       "/api/v4/trackers/instances",
@@ -29,7 +29,10 @@
     var responses = new Map();
     window.__nocturneInitialReads = { now: now, responses: responses };
     urls.forEach(function (url) {
-      var response = fetch(url, { credentials: "include", headers: { Accept: "application/json" } });
+      var response = fetch(url, {
+        credentials: "include",
+        headers: { Accept: "application/json" },
+      });
       response.catch(function () {});
       responses.set(url, response);
     });

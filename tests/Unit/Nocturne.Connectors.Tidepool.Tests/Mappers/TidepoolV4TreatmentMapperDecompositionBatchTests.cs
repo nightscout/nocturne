@@ -18,6 +18,25 @@ public class TidepoolV4TreatmentMapperDecompositionBatchTests
         _mapper = new TidepoolV4TreatmentMapper(logger, "tidepool-connector");
     }
 
+    [Theory]
+    [InlineData("automated", BolusKind.Algorithm)]
+    [InlineData("normal", BolusKind.Manual)]
+    [InlineData(null, BolusKind.Manual)]
+    public void MapTreatments_BolusSubType_SetsWhetherTheAlgorithmGaveIt(string? subType, BolusKind expected)
+    {
+        var boluses = new[]
+        {
+            new TidepoolBolus { Id = "b1", SubType = subType, Normal = 0.4, Time = DateTime.UtcNow }
+        };
+
+        var (mappedBoluses, _, _) = _mapper.MapTreatments(boluses, null);
+
+        var bolus = mappedBoluses.Should().ContainSingle().Subject;
+        bolus.Kind.Should().Be(expected);
+        bolus.Automatic.Should().Be(expected == BolusKind.Algorithm);
+        bolus.BolusType.Should().Be(BolusType.Normal);
+    }
+
     [Fact]
     public void MapTreatments_BolusAndFoodAtSameTimestamp_CreatesDecompositionBatch()
     {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { refreshHistoryOnTrackerChange } from "#lib/components/trackers/refresh-history-on-tracker-change.svelte.js";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
@@ -6,16 +7,17 @@
   import * as Card from "#lib/components/ui/card/index.js";
   import { getPunchCardData } from "#lib/api/generated/statistics.generated.remote.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
-  import { getActiveInstances, getDefinitions, getInstanceHistory } from "#lib/api/generated/trackers.generated.remote.js";
+  import {
+    getActiveInstances,
+    getDefinitions,
+    getInstanceHistory,
+  } from "#lib/api/generated/trackers.generated.remote.js";
   import type { TrackerInstanceDto, TrackerDefinitionDto } from "#lib/api/index.js";
   import { reachedUrgency } from "#lib/components/trackers/schedule.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { calendarShowTirPercent, glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { getUnitLabel, formatLocale, formatMediumDateTime, time } from "#lib/utils/formatting.js";
-  import {
-    leadingBlankDays,
-    weekdayLabels,
-  } from "#lib/components/calendar/calendar-date.js";
+  import { leadingBlankDays, weekdayLabels } from "#lib/components/calendar/calendar-date.js";
   import CalendarSkeleton from "#lib/components/calendar/CalendarSkeleton.svelte";
   import { TrackerCompletionDialog } from "#lib/components/trackers/index.js";
   import CalendarHeader from "#lib/components/calendar/CalendarHeader.svelte";
@@ -54,16 +56,16 @@
   const today = new Date();
   let viewDate = $state(
     (() => {
-    const yearParam = page.url.searchParams.get("year");
-    const monthParam = page.url.searchParams.get("month");
-    if (yearParam && monthParam) {
-      const year = parseInt(yearParam);
-      const month = parseInt(monthParam) - 1; // URL uses 1-indexed month
-      if (!isNaN(year) && !isNaN(month) && month >= 0 && month <= 11) {
-        return new Date(year, month, 1);
+      const yearParam = page.url.searchParams.get("year");
+      const monthParam = page.url.searchParams.get("month");
+      if (yearParam && monthParam) {
+        const year = parseInt(yearParam);
+        const month = parseInt(monthParam) - 1; // URL uses 1-indexed month
+        if (!isNaN(year) && !isNaN(month) && month >= 0 && month <= 11) {
+          return new Date(year, month, 1);
+        }
       }
-    }
-    return today;
+      return today;
     })()
   );
   const currentMonth = $derived(viewDate.getMonth());
@@ -85,6 +87,7 @@
   const punchCardQuery = $derived(getPunchCardData(dateRangeInput));
   const trackersQuery = getActiveInstances();
   const historyQuery = getInstanceHistory({ limit: 100 });
+  refreshHistoryOnTrackerChange(historyQuery);
   const definitionsQuery = getDefinitions({});
   // Only the first month's query needs starting with the others; the template reads every later one.
   // svelte-ignore state_referenced_locally
@@ -103,8 +106,7 @@
     const url = new URL(page.url.href);
     const today = new Date();
     const isCurrentMonth =
-      today.getMonth() === date.getMonth() &&
-      today.getFullYear() === date.getFullYear();
+      today.getMonth() === date.getMonth() && today.getFullYear() === date.getFullYear();
 
     if (isCurrentMonth) {
       url.searchParams.delete("year");
@@ -169,7 +171,11 @@
       (m) => m.year === currentYear && m.month === currentMonth
     );
     return {
-      days: indexBy(monthData?.days ?? [], (day) => day.date, (day) => day),
+      days: indexBy(
+        monthData?.days ?? [],
+        (day) => day.date,
+        (day) => day
+      ),
       maxCarbs: monthData?.maxCarbs ?? 0,
       maxInsulin: monthData?.maxInsulin ?? 0,
       maxDiff: monthData?.maxCarbInsulinDiff ?? 0,
@@ -181,8 +187,7 @@
     const daysInMonth = lastDay.getDate();
     const startDayOfWeek = leadingBlankDays(currentYear, currentMonth, formatLocale());
 
-    const grid: (DayStats | null | { empty: true; dayNumber?: number })[][] =
-      [];
+    const grid: (DayStats | null | { empty: true; dayNumber?: number })[][] = [];
     let currentDay = 1;
 
     for (let week = 0; week < 6; week++) {
@@ -215,9 +220,8 @@
   }
 
   const monthSummary = $derived(
-    punchCardQuery.current?.months?.find(
-      (m) => m.year === currentYear && m.month === currentMonth
-    )?.summary
+    punchCardQuery.current?.months?.find((m) => m.year === currentYear && m.month === currentMonth)
+      ?.summary
   );
 
   function getDefinition(
@@ -239,8 +243,7 @@
       instance: TrackerInstanceDto,
       eventType: TrackerEventType,
       at: string | undefined
-    ): TrackerEvent[] =>
-      at ? [{ instance, eventType, date: toDayString(new Date(at)) }] : [];
+    ): TrackerEvent[] => (at ? [{ instance, eventType, date: toDayString(new Date(at)) }] : []);
     return groupBy(
       [
         ...active.flatMap((i) => [
@@ -254,8 +257,8 @@
   }
 
   /**
-   * The tone a tracker icon is drawn in, emitted as a data attribute so the
-   * colour itself lives in CSS (see CalendarDayCell).
+   * The tone a tracker icon is drawn in, emitted as a data attribute so the colour itself lives in
+   * CSS (see CalendarDayCell).
    */
   function getTrackerTone(eventType: string, level: string): string {
     if (eventType === "completed") return "completed";
@@ -288,9 +291,7 @@
     isCompletionDialogOpen = true;
   }
 
-  const trackerEvents = $derived(
-    buildTrackerEvents(activeTrackers, historyTrackers)
-  );
+  const trackerEvents = $derived(buildTrackerEvents(activeTrackers, historyTrackers));
 
   function handleCompletionDialogClose() {
     isCompletionDialogOpen = false;
@@ -316,15 +317,11 @@
     <Card.Root variant="destructive" class="max-w-md">
       <Card.Content class="py-8">
         <div class="text-center">
-          <h1 class="font-medium text-destructive">
-            Could not load the calendar
-          </h1>
+          <h1 class="font-medium text-destructive">Could not load the calendar</h1>
           <p class="text-sm text-muted-foreground mt-1">
             {remoteErrorMessage(punchCardError, "An error occurred")}
           </p>
-          <Button class="mt-4" onclick={() => window.location.reload()}>
-            Try again
-          </Button>
+          <Button class="mt-4" onclick={() => window.location.reload()}>Try again</Button>
         </div>
       </Card.Content>
     </Card.Root>
@@ -349,16 +346,16 @@
       })}
     >
       <CalendarHeader
-        viewDate={viewDate}
+        {viewDate}
         bind:viewMode
-        isCurrentMonth={isCurrentMonth}
-        MONTH_NAMES={MONTH_NAMES}
-        previousMonth={previousMonth}
-        nextMonth={nextMonth}
-        goToToday={goToToday}
-        setViewMode={setViewMode}
+        {isCurrentMonth}
+        {MONTH_NAMES}
+        {previousMonth}
+        {nextMonth}
+        {goToToday}
+        {setViewMode}
         showTirPercent={calendarShowTirPercent.current}
-        setShowTirPercent={(show) => calendarShowTirPercent.current = show}
+        setShowTirPercent={(show) => (calendarShowTirPercent.current = show)}
       />
     </div>
 
@@ -406,28 +403,25 @@
                 })}
               >
                 {#each calendarGrid as week, idx (idx)}
-                  <div
-                    class="grid grid-cols-7 gap-0.5 @md:gap-1"
-                    data-testid="calendar-week"
-                  >
+                  <div class="grid grid-cols-7 gap-0.5 @md:gap-1" data-testid="calendar-week">
                     {#each week as day, i (i)}
                       <CalendarDayCell
-                        day={day}
-                        viewMode={viewMode}
+                        {day}
+                        {viewMode}
                         showTirPercent={calendarShowTirPercent.current}
-                        currentYear={currentYear}
-                        currentMonth={currentMonth}
-                        trackerEvents={trackerEvents}
-                        definitions={definitions}
+                        {currentYear}
+                        {currentMonth}
+                        {trackerEvents}
+                        {definitions}
                         bind:openPopoverId
-                        units={units}
-                        unitLabel={unitLabel}
-                        handleDayClick={handleDayClick}
-                        getDefinition={getDefinition}
-                        getTrackerLevel={getTrackerLevel}
-                        getTrackerTone={getTrackerTone}
-                        formatTrackerStartTime={formatTrackerStartTime}
-                        openCompletionDialog={openCompletionDialog}
+                        {units}
+                        {unitLabel}
+                        {handleDayClick}
+                        {getDefinition}
+                        {getTrackerLevel}
+                        {getTrackerTone}
+                        {formatTrackerStartTime}
+                        {openCompletionDialog}
                       />
                     {/each}
                   </div>
@@ -435,11 +429,7 @@
               </div>
             </div>
 
-            <CalendarMonthSummary
-              monthSummary={monthSummary}
-              units={units}
-              unitLabel={unitLabel}
-            />
+            <CalendarMonthSummary {monthSummary} {units} {unitLabel} />
           </Card.Content>
         </Card.Root>
       </div>

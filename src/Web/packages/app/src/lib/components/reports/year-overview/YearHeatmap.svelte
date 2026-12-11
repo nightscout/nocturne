@@ -25,10 +25,10 @@
   import { yearCalendarBounds } from "./year-bounds";
   import { layoutYear, monthOutlinePath } from "./week-layout";
   import VisibleChart from "./VisibleChart.svelte";
+  import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
   import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
   import { patternClass, type TextureKey } from "@nocturne/charts/core";
   import type { DailySummaryDay, YearCalendarDatum } from "./calendar-datum";
-
 
   let {
     year,
@@ -47,11 +47,11 @@
     unitLabel,
     formatUnits,
     getVisibleCounts,
-    sentinelElement = $bindable()
+    sentinelElement = $bindable(),
 
     /** Texture laid over a cell's fill to mark its band in black and white. */
     /** Very-low, low, high and very-high boundaries in mg/dL, in the order the colour ranges run. */
-  }: { 
+  }: {
     year: number;
     yearIndex: number;
     loadingYears: Set<number>;
@@ -84,8 +84,8 @@
   let pendingScrollTarget: number | undefined;
 
   /**
-   * Screen scrolls a full year of fixed-size cells. Paper cannot scroll, so a
-   * print keeps only the months that hold data and sizes cells to fit the width.
+   * Screen scrolls a full year of fixed-size cells. Paper cannot scroll, so a print keeps only the
+   * months that hold data and sizes cells to fit the width.
    */
   const bounds = $derived.by(() => {
     const full = yearCalendarBounds(year);
@@ -130,9 +130,7 @@
     const from = pendingScrollTarget ?? scrollLeft;
     const targets = monthColumns.map((m) => m.column * cellSize);
     const target =
-      direction === 1
-        ? targets.find((x) => x > from + 1)
-        : targets.findLast((x) => x < from - 1);
+      direction === 1 ? targets.find((x) => x > from + 1) : targets.findLast((x) => x < from - 1);
     const left = Math.min(Math.max(target ?? (direction === 1 ? maxScroll : 0), 0), maxScroll);
     pendingScrollTarget = left;
     scroller.scrollTo({ left, behavior: prefersReducedMotion.current ? "auto" : "smooth" });
@@ -161,18 +159,16 @@
   }}
 >
   <!-- Sentinel for IntersectionObserver -->
-  <div
-    data-year={year}
-    bind:this={sentinelElement}
-    class="pointer-events-none h-0"
-  ></div>
+  <div data-year={year} bind:this={sentinelElement} class="pointer-events-none h-0"></div>
 
   <!-- Year Label -->
   <div class="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
     <h2 class="text-xl font-bold tabular-nums">{year}</h2>
     {#if failed}
       <span class="text-sm text-destructive">Some year data could not be loaded.</span>
-      <Button variant="outline" size="sm" onclick={onRetry} disabled={loadingYears.has(year)}>Retry {year}</Button>
+      <Button variant="outline" size="sm" onclick={onRetry} disabled={loadingYears.has(year)}
+        >Retry {year}</Button
+      >
     {/if}
     {#if isYearLoading}
       <Loader2 class="h-4 w-4 animate-spin text-muted-foreground" />
@@ -211,6 +207,9 @@
         </Button>
       </div>
     {/if}
+    <ChartSummary
+      text={`Heatmap of ${year} with one cell for each day, colored by the day's glucose band. Select a cell to open that day.`}
+    />
     <div
       bind:this={scroller}
       bind:clientWidth={scrollerWidth}
@@ -244,7 +243,10 @@
               <Layer type="svg">
                 {#each timeMonths(bounds.start, bounds.end) as monthDate (monthDate.getTime())}
                   <Path
-                    pathData={monthOutlinePath(monthDate, bounds.start, firstDay, [cellSize, cellSize])}
+                    pathData={monthOutlinePath(monthDate, bounds.start, firstDay, [
+                      cellSize,
+                      cellSize,
+                    ])}
                     fill="none"
                     stroke="currentColor"
                     strokeOpacity={0.2}
@@ -253,7 +255,9 @@
                 <!-- Month labels (clickable → calendar) -->
                 {#each monthColumns as { monthDate, column: monthX } (monthDate.getTime())}
                   <a
-                    href={resolve(`calendar?year=${monthDate.getFullYear()}&month=${monthDate.getMonth() + 1}`)}
+                    href={resolve(
+                      `calendar?year=${monthDate.getFullYear()}&month=${monthDate.getMonth() + 1}`
+                    )}
                   >
                     <text
                       x={monthX * cellSize}
@@ -280,8 +284,8 @@
                   <!-- svelte-ignore a11y_click_events_have_key_events -->
                   <!-- svelte-ignore a11y_no_static_element_interactions -->
                   <rect
-                    x={x}
-                    y={y}
+                    {x}
+                    {y}
                     width={cellSize - padding * 2}
                     height={cellSize - padding * 2}
                     rx={4}
@@ -296,8 +300,8 @@
                   ></rect>
                   {#if hatch}
                     <rect
-                      x={x}
-                      y={y}
+                      {x}
+                      {y}
                       width={cellSize - padding * 2}
                       height={cellSize - padding * 2}
                       rx={4}
@@ -311,7 +315,9 @@
                   {@const labelX = column.column * cellSize + cellSize / 2}
                   {@const labelY = 7 * cellSize + 10}
                   <a
-                    href={resolve(`reports/week-to-week?from=${column.from}&to=${column.to}&isDefault=false`)}
+                    href={resolve(
+                      `reports/week-to-week?from=${column.from}&to=${column.to}&isDefault=false`
+                    )}
                   >
                     <text
                       x={labelX}
@@ -346,10 +352,7 @@
                             class="text-sm font-bold tabular-nums text-(--avg-color)"
                             style:--avg-color={glucoseColorScale(d.averageGlucoseMgdl)}
                           >
-                            {formatGlucoseValue(
-                              d.averageGlucoseMgdl,
-                              units
-                            )}
+                            {formatGlucoseValue(d.averageGlucoseMgdl, units)}
                           </span>
                           <span class="text-muted-foreground">
                             avg {unitLabel}
@@ -359,27 +362,17 @@
 
                       <!-- Insulin & Carbs summary -->
                       {#if d.totalDailyDose != null || d.totalCarbs != null}
-                        <div
-                          class="mb-2 space-y-0.5 border-t border-border/50 pt-1.5"
-                        >
+                        <div class="mb-2 space-y-0.5 border-t border-border/50 pt-1.5">
                           {#if d.totalDailyDose != null}
-                            <div
-                              class="text-2xs font-medium text-muted-foreground"
-                            >
-                              Insulin
-                            </div>
+                            <div class="text-2xs font-medium text-muted-foreground">Insulin</div>
                             <div class="flex justify-between gap-4">
-                              <span class="text-muted-foreground">
-                                Bolus
-                              </span>
+                              <span class="text-muted-foreground"> Bolus </span>
                               <span class="font-medium tabular-nums">
                                 {formatUnits(d.totalBolusUnits)}
                               </span>
                             </div>
                             <div class="flex justify-between gap-4">
-                              <span class="text-muted-foreground">
-                                Basal
-                              </span>
+                              <span class="text-muted-foreground"> Basal </span>
                               <span class="font-medium tabular-nums">
                                 {formatUnits(d.totalBasalUnits)}
                               </span>
@@ -387,9 +380,7 @@
                             <div
                               class="flex justify-between gap-4 border-t border-border/30 pt-0.5"
                             >
-                              <span class="text-muted-foreground">
-                                TDD
-                              </span>
+                              <span class="text-muted-foreground"> TDD </span>
                               <span class="font-semibold tabular-nums">
                                 {formatUnits(d.totalDailyDose)}
                               </span>
@@ -397,14 +388,11 @@
                           {/if}
                           {#if d.totalCarbs != null}
                             <div
-                              class="flex justify-between gap-4 {d.totalDailyDose !=
-                              null
+                              class="flex justify-between gap-4 {d.totalDailyDose != null
                                 ? 'border-t border-border/30 pt-0.5'
                                 : ''}"
                             >
-                              <span class="text-muted-foreground">
-                                Carbs
-                              </span>
+                              <span class="text-muted-foreground"> Carbs </span>
                               <span class="font-medium tabular-nums">
                                 {d.totalCarbs.toFixed(0)}g
                               </span>
@@ -415,17 +403,9 @@
 
                       <!-- Record counts -->
                       {#if getVisibleCounts(d.counts).length > 0}
-                        {@const visibleCounts = getVisibleCounts(
-                          d.counts
-                        )}
-                        <div
-                          class="space-y-0.5 border-t border-border/50 pt-1.5"
-                        >
-                          <div
-                            class="text-2xs font-medium text-muted-foreground"
-                          >
-                            Counts
-                          </div>
+                        {@const visibleCounts = getVisibleCounts(d.counts)}
+                        <div class="space-y-0.5 border-t border-border/50 pt-1.5">
+                          <div class="text-2xs font-medium text-muted-foreground">Counts</div>
                           {#each visibleCounts as [key, count] (key)}
                             <div class="flex justify-between gap-4">
                               <span class="text-muted-foreground">
@@ -448,12 +428,8 @@
       </div>
     </div>
   {:else if isYearLoading}
-    <div
-      class="flex h-[120px] items-center justify-center rounded-lg border border-border bg-card"
-    >
-      <div
-        class="flex items-center gap-2 text-sm text-muted-foreground"
-      >
+    <div class="flex h-[120px] items-center justify-center rounded-lg border border-border bg-card">
+      <div class="flex items-center gap-2 text-sm text-muted-foreground">
         <Loader2 class="h-4 w-4 animate-spin" />
         Loading {year} data...
       </div>

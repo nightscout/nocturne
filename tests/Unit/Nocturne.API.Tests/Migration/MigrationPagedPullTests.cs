@@ -151,7 +151,7 @@ public class MigrationPagedPullTests
             "/api/v1/entries.json",
             new Queue<(HttpStatusCode, string)>([
                 (HttpStatusCode.OK, FullPage(i => i == 5
-                    ? $$"""{"date":{{oldestMs + i}},"device":42}"""
+                    ? $$"""{"date":{{oldestMs + i}},"meta":[]}"""
                     : $$"""{"date":{{oldestMs + i}}}""")),
                 (HttpStatusCode.OK, $$"""[{"date":{{oldestMs - 10}}},{"date":{{oldestMs - 20}}}]"""),
             ]));
@@ -180,7 +180,7 @@ public class MigrationPagedPullTests
         var handler = new NightscoutPager(
             "/api/v1/entries.json",
             new Queue<(HttpStatusCode, string)>([
-                (HttpStatusCode.OK, FullPage(i => $$"""{"date":{{1770000000000 + i}},"device":[]}""")),
+                (HttpStatusCode.OK, FullPage(i => $$"""{"date":{{1770000000000 + i}},"meta":[]}""")),
             ]));
 
         await using var provider = MigrationJobHarness.BuildProvider(handler);
@@ -196,7 +196,7 @@ public class MigrationPagedPullTests
     public async Task An_unreadable_document_fetched_again_on_the_next_page_is_counted_failed_once()
     {
         var oldestMs = DateTimeOffset.Parse("2026-02-01T00:00:00Z").ToUnixTimeMilliseconds();
-        var unreadable = $$"""{"_id":"bad","date":{{oldestMs}},"device":42}""";
+        var unreadable = $$"""{"_id":"bad","date":{{oldestMs}},"meta":[]}""";
         var handler = new NightscoutPager(
             "/api/v1/entries.json",
             new Queue<(HttpStatusCode, string)>([

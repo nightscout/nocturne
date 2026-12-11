@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("mode-watcher", () => ({
   setMode: vi.fn(),
@@ -16,7 +16,8 @@ async function loadStore(): Promise<Store> {
 }
 
 async function bootCookie() {
-  const { PREFS_COOKIE_NAME, UNITS_COOKIE_NAME, parsePrefsCookie, readCookieFrom } = await loadStore();
+  const { PREFS_COOKIE_NAME, UNITS_COOKIE_NAME, parsePrefsCookie, readCookieFrom } =
+    await loadStore();
   return {
     prefs: parsePrefsCookie(readCookieFrom(document.cookie, PREFS_COOKIE_NAME)),
     units: readCookieFrom(document.cookie, UNITS_COOKIE_NAME) || null,
@@ -84,7 +85,11 @@ describe("the cookie at boot", () => {
 
     const { prefs } = await bootCookie();
 
-    expect(prefs?.chart).toMatchObject({ someFutureKey: "kept", areaMode: "gradient", showPoints: false });
+    expect(prefs?.chart).toMatchObject({
+      someFutureKey: "kept",
+      areaMode: "gradient",
+      showPoints: false,
+    });
     expect(prefs?.prediction).toMatchObject({ futurePrediction: 7, minutes: 45 });
   });
 
@@ -97,6 +102,28 @@ describe("the cookie at boot", () => {
     expect(prefs).toMatchObject({ colorTheme: "trio" });
   });
 
+  describe("on the wrapped host", () => {
+    beforeEach(() => {
+      document.cookie = "nocturne-language=;path=/;max-age=0";
+      document.documentElement.setAttribute("data-wrapped-host", "");
+    });
+    afterEach(() => document.documentElement.removeAttribute("data-wrapped-host"));
+
+    it("writes no cookie at boot, for a preference change or for the language", async () => {
+      localStorage.setItem("nocturne-color-theme", JSON.stringify("trio"));
+      const store = await loadStore();
+
+      store.chartShowPoints.current = false;
+      store.setColorScheme("light");
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      await store.setLanguage("fr").catch(() => {});
+
+      for (const name of ["nocturne-prefs", "nocturne-glucose-units", "nocturne-language"]) {
+        expect(document.cookie, name).not.toContain(`${name}=`);
+      }
+    });
+  });
+
   describe("after boot", () => {
     const futureCookie = {
       colorTheme: "trio",
@@ -107,7 +134,8 @@ describe("the cookie at boot", () => {
     async function bootedStore() {
       setPrefsCookie(futureCookie);
       const store = await loadStore();
-      const cookie = () => store.parsePrefsCookie(store.readCookieFrom(document.cookie, store.PREFS_COOKIE_NAME));
+      const cookie = () =>
+        store.parsePrefsCookie(store.readCookieFrom(document.cookie, store.PREFS_COOKIE_NAME));
       return { store, cookie };
     }
 

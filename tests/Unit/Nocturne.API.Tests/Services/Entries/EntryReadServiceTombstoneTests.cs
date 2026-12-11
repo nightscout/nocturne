@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using Nocturne.API.Services.Entries;
 using Nocturne.API.Services.Platform;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.Entries;
@@ -75,5 +76,32 @@ public class EntryReadServiceTombstoneTests
         _sgRepo.Setup(r => r.GetTombstonesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([both]);
 
         (await _sut.GetTombstonesAsync(Uuid)).Should().Equal(both);
+    }
+
+    [Fact]
+    public async Task GetTombstonesAsync_ALiveInvalidReading_IsNamedAsOneTheSystemDeleted()
+    {
+        var reading = new SensorGlucose
+        {
+            Id = Guid.NewGuid(),
+            CorrelationId = Guid.NewGuid(),
+            Mgdl = 40,
+            Quality = SensorGlucoseQuality.Invalid,
+        };
+        _sgRepo.Setup(r => r.GetByLegacyIdAsync("e1", It.IsAny<CancellationToken>())).ReturnsAsync(reading);
+
+        (await _sut.GetTombstonesAsync("e1")).Should().Equal(
+            new StoredTombstone("sensor_glucose", reading.Id, reading.CorrelationId, DeletedByUser: false));
+        (await _sut.GetByIdAsync("e1")).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetTombstonesAsync_ALiveTrustedReading_IsNotNamed()
+    {
+        var reading = new SensorGlucose { Id = Guid.NewGuid(), Mgdl = 40, Quality = SensorGlucoseQuality.Uncertain };
+        _sgRepo.Setup(r => r.GetByLegacyIdAsync("e1", It.IsAny<CancellationToken>())).ReturnsAsync(reading);
+
+        (await _sut.GetTombstonesAsync("e1")).Should().BeEmpty();
+        (await _sut.GetByIdAsync("e1")).Should().NotBeNull();
     }
 }

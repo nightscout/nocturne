@@ -30,7 +30,12 @@ public static class TenantReviewPeriods
 /// As <see cref="TenantOverviewResponse.PeopleWithRulesPending"/>, for a query the overview's items were judged for;
 /// zero otherwise.
 /// </param>
-/// <param name="Thresholds">The band edges every person's figures were measured against.</param>
+/// <param name="Thresholds">
+/// The band edges every person with figures was measured against, which name the columns; null when people in
+/// different target groups were measured against different edges (each person's are in
+/// <see cref="TenantReviewStatistics.Thresholds"/>). The default group's when no one has figures.
+/// </param>
+/// <param name="SufficientWear">As <see cref="TenantReviewThresholds.SufficientWear"/>, which no target group changes.</param>
 public record TenantReviewResponse(
     DateTime From,
     DateTime To,
@@ -38,7 +43,8 @@ public record TenantReviewResponse(
     DateTime PreviousTo,
     List<TenantReviewPerson> People,
     int PeopleWithRulesPending,
-    TenantReviewThresholds Thresholds);
+    TenantReviewThresholds? Thresholds,
+    double SufficientWear);
 
 /// <summary>The glucose band edges of a review, in mg/dL, and the sensor wear its figures need.</summary>
 /// <param name="VeryLow">Below it is very low.</param>
@@ -76,6 +82,11 @@ public record TenantReviewPerson(
 /// <param name="Reliability">Whether the period holds enough data for its figures to be reliable.</param>
 /// <param name="TimeInRangeChange">Percentage of time in range less that of the previous period, in
 /// points. Null when the previous period has no data or its figures are not reliable.</param>
+/// <param name="TargetGroup">
+/// The population whose consensus targets the figures were judged against, the person's choice; null for the default
+/// group (<see cref="TargetGroups.Default"/>), which a roster does not name.
+/// </param>
+/// <param name="Thresholds">The band edges of the person's target group, which the band figures were measured against.</param>
 /// <param name="TimeBelowRange">Percentage of time below the target range, very low included.</param>
 /// <param name="TimeVeryLow">Percentage of time very low.</param>
 /// <param name="TimeAboveRange">Percentage of time above the target range, very high included.</param>
@@ -91,6 +102,8 @@ public record TenantReviewStatistics(
     double? CgmActivePercent,
     StatisticReliability? Reliability,
     double? TimeInRangeChange,
+    DiabetesPopulation? TargetGroup,
+    TenantReviewThresholds Thresholds,
     double? TimeBelowRange = null,
     double? TimeVeryLow = null,
     double? TimeAboveRange = null,

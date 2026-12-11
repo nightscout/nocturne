@@ -15,6 +15,7 @@
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import PairedGlucoseScatter from "#lib/components/reports/cgm-comparison/PairedGlucoseScatter.svelte";
   import { bg, bgDelta, bgLabel } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
 
   const params = requireDateParamsContext(14);
@@ -38,49 +39,57 @@
     devices.some((d) => d.patientDeviceId === choice) ? choice : null;
 
   const deviceAId = $derived(stillContributing(chosenA) ?? devices[0]?.patientDeviceId ?? null);
-  const deviceBId = $derived(stillContributing(chosenB) ?? devices.find((d) => d.patientDeviceId !== deviceAId)?.patientDeviceId ?? null);
+  const deviceBId = $derived(
+    stillContributing(chosenB) ??
+      devices.find((d) => d.patientDeviceId !== deviceAId)?.patientDeviceId ??
+      null
+  );
   const nameOf = (id: string | null) => devices.find((d) => d.patientDeviceId === id)?.name ?? "";
-  const comparable = $derived(devices.length >= 2 && deviceAId !== null && deviceBId !== null && deviceAId !== deviceBId);
+  const comparable = $derived(
+    devices.length >= 2 && deviceAId !== null && deviceBId !== null && deviceAId !== deviceBId
+  );
 
-  const query = $derived(comparable
-    ? getCgmComparison({
-      ...params.dateRangeInput,
-      deviceAId: deviceAId!,
-      deviceBId: deviceBId!,
+  const query = $derived(
+    comparable
+      ? getCgmComparison({
+          ...params.dateRangeInput,
+          deviceAId: deviceAId!,
+          deviceBId: deviceBId!,
           toleranceMinutes,
-    })
+        })
       : undefined
   );
 
   const comparison = $derived(query?.current);
   const metrics = $derived(comparison?.metrics);
 
-  const comparisonError = $derived(query?.error
-    ? remoteErrorMessage(query.error, "The comparison could not be loaded.")
-    : null);
+  const comparisonError = $derived(
+    query?.error ? remoteErrorMessage(query.error, "The comparison could not be loaded.") : null
+  );
 
   const toleranceOptions = [5, 10, 15];
-  const percent = (value: number | undefined) => value === undefined ? "-" : `${value.toFixed(1)}%`;
+  const percent = (value: number | undefined) =>
+    value === undefined ? "-" : `${value.toFixed(1)}%`;
 </script>
 
 {#if resource.current}
   <div class="@container space-y-6">
     <div class="space-y-3">
       <a
-        href={resolve('reports/data-quality')}
+        href={resolve("reports/data-quality")}
         class="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground print:hidden"
       >
         <ArrowLeft class="h-4 w-4" />
         Data quality
       </a>
       <div class="flex items-center gap-3">
-        <div class="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 print:hidden">
+        <div
+          class="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 print:hidden"
+        >
           <GitCompareArrows class="h-5 w-5 text-primary" />
         </div>
         <div>
-          <p class="text-muted-foreground">
-            Readings from two sensors matched to the same moment
-          </p>
+          <p class="text-muted-foreground">Readings from two sensors matched to the same moment</p>
         </div>
       </div>
     </div>
@@ -103,11 +112,7 @@
           <div class="flex min-w-48 flex-col gap-1">
             <label for="cgm-a" class="text-sm text-muted-foreground">Device</label>
 
-            <Select.Root
-              type="single"
-              value={deviceAId ?? ""}
-              onValueChange={(v) => chosenA = v}
-            >
+            <Select.Root type="single" value={deviceAId ?? ""} onValueChange={(v) => (chosenA = v)}>
               <Select.Trigger id="cgm-a" class="w-full">{nameOf(deviceAId)}</Select.Trigger>
               <Select.Content>
                 {#each devices as device (device.patientDeviceId)}
@@ -120,11 +125,7 @@
           <div class="flex min-w-48 flex-col gap-1">
             <label for="cgm-b" class="text-sm text-muted-foreground">Reference</label>
 
-            <Select.Root
-              type="single"
-              value={deviceBId ?? ""}
-              onValueChange={(v) => chosenB = v}
-            >
+            <Select.Root type="single" value={deviceBId ?? ""} onValueChange={(v) => (chosenB = v)}>
               <Select.Trigger id="cgm-b" class="w-full">{nameOf(deviceBId)}</Select.Trigger>
               <Select.Content>
                 {#each devices as device (device.patientDeviceId)}
@@ -139,7 +140,7 @@
             <Select.Root
               type="single"
               value={String(toleranceMinutes)}
-              onValueChange={(v) => toleranceMinutes = Number(v)}
+              onValueChange={(v) => (toleranceMinutes = Number(v))}
             >
               <Select.Trigger id="cgm-tolerance" class="w-full">
                 {toleranceMinutes} minutes
@@ -171,7 +172,8 @@
           <CardHeader class="pb-3">
             <CardTitle class="text-base">Agreement</CardTitle>
             <CardDescription>
-              {comparison.deviceAName} against the reference {comparison.deviceBName}, readings matched within
+              {comparison.deviceAName} against the reference {comparison.deviceBName}, readings
+              matched within
               {comparison.toleranceMinutes} minutes.
             </CardDescription>
           </CardHeader>
@@ -202,7 +204,8 @@
                 </div>
                 <div>
                   <dt class="text-xs text-muted-foreground">
-                    Within {bg(15)} {bgLabel()} or 15%
+                    Within {bg(15)}
+                    {bgLabel()} or 15%
                   </dt>
                   <dd class="text-xl font-semibold tabular-nums">
                     {percent(metrics.within15Percent)}
@@ -215,8 +218,14 @@
               </p>
             {/if}
             <p class="mt-4 text-xs text-muted-foreground">
-              {comparison.deviceAName}: {comparison.readingCountA} readings, {comparison.unpairedCountA}
-              unpaired. {comparison.deviceBName}: {comparison.readingCountB} readings,
+              {comparison.deviceAName}: {plural(comparison.readingCountA ?? 0, [
+                "# reading",
+                "# readings",
+              ])}, {comparison.unpairedCountA}
+              unpaired. {comparison.deviceBName}: {plural(comparison.readingCountB ?? 0, [
+                "# reading",
+                "# readings",
+              ])},
               {comparison.unpairedCountB} unpaired.
             </p>
           </CardContent>

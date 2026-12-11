@@ -19,9 +19,10 @@ export const MISSING_AFTER_MS = 60_000;
 export const MISSING_POLL_INTERVAL_MS = 60_000;
 
 /**
- * Whether `err` is the API's {@link FACE_NOT_FOUND_CODE} answer. The client throws the body it parsed
- * for a 404 the endpoint declares, a remote query throws its `HttpError`, and a 404 the client did
- * not parse leaves the body as text, so the code is read as the generated remote functions read it.
+ * Whether `err` is the API's {@link FACE_NOT_FOUND_CODE} answer. The client throws the body it
+ * parsed for a 404 the endpoint declares, a remote query throws its `HttpError`, and a 404 the
+ * client did not parse leaves the body as text, so the code is read as the generated remote
+ * functions read it.
  */
 export function isFaceNotFound(err: unknown): boolean {
   if (errorStatus(err) !== 404) return false;

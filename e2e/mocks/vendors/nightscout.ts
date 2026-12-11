@@ -116,7 +116,7 @@ function status() {
   return {
     status: "ok",
     name: "nightscout",
-    version: "15.0.2",
+    version: "15.0.9",
     serverTime: new Date().toISOString(),
     serverTimeEpoch: Date.now(),
     apiEnabled: true,

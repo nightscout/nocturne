@@ -9,6 +9,7 @@ namespace Nocturne.Infrastructure.Data.Tests;
 /// registry is left out of every list over the record tables at once.
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class V4RecordTablesGuardTests
 {
     private static readonly Type[] ContextEntities = typeof(NocturneDbContext).GetProperties()

@@ -12,6 +12,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Authorization;
 /// member, by being forgotten.
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class ShareDataCategoriesGuardTests
 {
     /// <summary>
@@ -25,7 +26,7 @@ public class ShareDataCategoriesGuardTests
         "alert_condition_not_true", "alert_condition_timers", "alert_custom_sounds", "alert_rule_channels", "alert_tracker_state",
         "app_build_links",
         "basal_schedules", "carb_ratio_schedules", "client_devices", "clock_faces", "coach_mark_states",
-        "connector_configurations", "data_source_metadata", "devices", "patient_devices",
+        "connector_configurations", "data_source_metadata", "devices", "notification_bell_mutes", "patient_devices",
         "patient_insulins", "patient_records", "sensitivity_schedules", "settings", "target_range_schedules",
         "tenant_alert_settings", "tenant_data_retention_config", "therapy_settings", "timezone_timeline",
         "tracker_definitions", "tracker_notification_thresholds", "tracker_presets", "translation_drafts",
@@ -36,6 +37,10 @@ public class ShareDataCategoriesGuardTests
 
         // Saved custom report specs: a definition that names datasets and ranges, no readings.
         "report_specs",
+
+        // Which temporary target and override presets Loop Analysis counts as exercise: a definition
+        // over all of history, no readings.
+        "exercise_adjustment_settings",
 
         // Goals and their records: a fact, a value and who agreed to it, no readings. A history-clamped member reads
         // the goal without its progress, and without its reached entries (GoalViews.Of), so the goal stays theirs to see.

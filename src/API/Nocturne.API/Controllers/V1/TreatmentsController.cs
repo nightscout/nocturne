@@ -89,13 +89,6 @@ public class TreatmentsController : ControllerBase
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
-        count = LegacyReadLimits.ZeroAsAbsent(count);
-        if (count < 0)
-        {
-            _logger.LogDebug("Returning empty array for count={Count}", count);
-            return Ok(Array.Empty<Treatment>());
-        }
-
         // Validate skip parameter (negative is not valid)
         if (skip < 0)
         {
@@ -388,9 +381,9 @@ public class TreatmentsController : ControllerBase
 
     /// <summary>
     /// Nightscout's save is an upsert. The treatment replaces the stored one its id names, else the
-    /// one its <c>syncIdentifier</c> names, else, when it carries no id, the one stored at the same
-    /// <c>created_at</c> with the same <c>eventType</c>. Anything else goes through the create path,
-    /// which keeps the client's id.
+    /// one its <c>syncIdentifier</c> names, else, when it carries no id, the one its
+    /// <see cref="TreatmentFallbackKey"/> matches (<see cref="ReplaceSameEventAsync"/>). Anything else goes
+    /// through the create path, which keeps the client's id.
     /// </summary>
     /// <remarks>
     /// A treatment the user deleted is not brought back: the save answers 200 with an empty array, as
@@ -432,8 +425,7 @@ public class TreatmentsController : ControllerBase
         }
 
         if (string.IsNullOrWhiteSpace(prepared.Id)
-            && await SameEventIdAsync(prepared, cancellationToken) is { } sameEventId
-            && await _treatmentService.UpdateV1TreatmentAsync(sameEventId, prepared, cancellationToken) is { } replaced)
+            && await ReplaceSameEventAsync(prepared, cancellationToken) is { } replaced)
             return Ok(replaced);
 
         foreach (var key in keys)
@@ -454,8 +446,8 @@ public class TreatmentsController : ControllerBase
     }
 
     /// <summary>
-    /// Stores each document, replacing the stored treatment at its <c>created_at</c> with its
-    /// <c>eventType</c> when it carries no identity, as Nightscout's upsert does.
+    /// Stores each document, replacing the stored treatment its <see cref="TreatmentFallbackKey"/>
+    /// matches when it carries no identity, as Nightscout's upsert does.
     /// </summary>
     /// <remarks>
     /// Documents with an identity are written in runs, so a replaced treatment is stored before a later
@@ -489,8 +481,7 @@ public class TreatmentsController : ControllerBase
 
             await FlushAsync();
 
-            if (await SameEventIdAsync(treatment, cancellationToken) is { } sameEventId
-                && await _treatmentService.UpdateV1TreatmentAsync(sameEventId, treatment, cancellationToken) is { } replaced)
+            if (await ReplaceSameEventAsync(treatment, cancellationToken) is { } replaced)
             {
                 results.Add(replaced);
                 continue;
@@ -505,16 +496,23 @@ public class TreatmentsController : ControllerBase
     }
 
     /// <summary>
-    /// The stored treatment a document without an identity replaces: the one at its <c>created_at</c>
-    /// with its <c>eventType</c>, which Nightscout's upsert matches.
+    /// Replaces the stored treatment a document without an identity matches by its
+    /// <see cref="TreatmentFallbackKey"/>, which Nightscout's upsert matches, and answers what the replace
+    /// served; null when none is replaced. A meal the writer's history clamp hides is matched too
+    /// (<see cref="ITreatmentService.ReplaceHiddenSameEventAsync"/>).
     /// </summary>
-    private async Task<string?> SameEventIdAsync(Treatment treatment, CancellationToken cancellationToken) =>
+    private async Task<Treatment?> ReplaceSameEventAsync(Treatment treatment, CancellationToken cancellationToken)
+    {
         // NIGHTSCOUT-COMPAT: Nightscout replaces that document with one sent with isValid: false,
         // which deletes it. A time and an event type do not name a treatment, and a dose deleted by
         // another record's upload leaves IOB and COB, so such a document replaces nothing.
-        treatment.IsValid == false
-            ? null
-            : await _treatmentService.FindSameEventIdAsync(treatment, cancellationToken);
+        if (treatment.IsValid == false)
+            return null;
+
+        return await _treatmentService.FindSameEventIdAsync(treatment, cancellationToken) is { } id
+            ? await _treatmentService.UpdateV1TreatmentAsync(id, treatment, cancellationToken)
+            : await _treatmentService.ReplaceHiddenSameEventAsync(treatment, cancellationToken);
+    }
 
     private static Treatment? ReadTreatment(JsonElement document)
     {

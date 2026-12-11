@@ -24,20 +24,43 @@ public class InAppNotificationServiceTests
 {
     private readonly Mock<IInAppNotificationRepository> _repository = new();
     private readonly Mock<ISignalRBroadcastService> _broadcast = new();
+    private readonly Mock<INotificationBell> _bell = new();
     private readonly InAppNotificationService _service;
 
     public InAppNotificationServiceTests()
     {
+        _bell.Setup(b => b.ForRecipientAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.FromResult<Func<string, bool>>(_ => true));
+        _bell.Setup(b => b.HiddenTypesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<string>());
+        _bell.Setup(b => b.ShowsAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
         _service = new InAppNotificationService(
             _repository.Object,
             _broadcast.Object,
             Mock.Of<INotificationTemplateRegistry>(),
+            _bell.Object,
             Array.Empty<INotificationActionHandler>(),
             Mock.Of<ILogger<InAppNotificationService>>()
         );
     }
 
     private const string Source = "meal_matching";
+
+    [Theory]
+    [InlineData("membership.requested")]
+    [InlineData("alerts.channelNotSending")]
+    public async Task CreateNotificationAsync_ForATypeThatNamesAPerson_IsRefusedBeforeAnySideEffect(string type)
+    {
+        var act = () => _service.CreateNotificationAsync(
+            "user-1", type, "title", NotificationCategory.Alert, source: Source, cancellationToken: CancellationToken.None);
+
+        var thrown = (await act.Should().ThrowAsync<ArgumentException>()).Which;
+
+        thrown.Message.Should().NotContain("UnlessActive").And.NotContain("Async");
+        _repository.VerifyNoOtherCalls();
+        _broadcast.VerifyNoOtherCalls();
+    }
 
     private static InAppNotification Notification(
         string userId,
@@ -250,7 +273,7 @@ public class InAppNotificationServiceTests
             Notification("user-1", readAt: DateTime.UtcNow),
         };
         _repository
-            .Setup(r => r.MarkAllAsReadAsync("user-1", It.IsAny<CancellationToken>()))
+            .Setup(r => r.MarkAllAsReadAsync("user-1", It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(updated);
 
         var count = await _service.MarkAllAsReadAsync("user-1");
@@ -265,7 +288,7 @@ public class InAppNotificationServiceTests
     public async Task MarkAllAsReadAsync_WhenNothingUnread_ReturnsZeroAndDoesNotBroadcast()
     {
         _repository
-            .Setup(r => r.MarkAllAsReadAsync("user-1", It.IsAny<CancellationToken>()))
+            .Setup(r => r.MarkAllAsReadAsync("user-1", It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<InAppNotification>());
 
         var count = await _service.MarkAllAsReadAsync("user-1");
@@ -395,6 +418,7 @@ public class InAppNotificationServiceTests
             _repository.Object,
             _broadcast.Object,
             Mock.Of<INotificationTemplateRegistry>(),
+            _bell.Object,
             handler is null ? Array.Empty<INotificationActionHandler>() : [handler],
             Mock.Of<ILogger<InAppNotificationService>>());
 

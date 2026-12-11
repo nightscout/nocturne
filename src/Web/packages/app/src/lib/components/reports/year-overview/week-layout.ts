@@ -34,7 +34,10 @@ export type WeekColumn = {
 
 export type YearLayout = { days: DayCell[]; columns: WeekColumn[] };
 
-/** The first and last columns can reach past the range, so a column's `from` and `to` are always its own seven days. */
+/**
+ * The first and last columns can reach past the range, so a column's `from` and `to` are always its
+ * own seven days.
+ */
 export function layoutYear(start: Date, end: Date, firstDay: number): YearLayout {
   const week = WEEKS[firstDay];
   const days = timeDays(start, end).map((date) => ({

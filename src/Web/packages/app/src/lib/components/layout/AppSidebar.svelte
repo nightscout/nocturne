@@ -20,11 +20,15 @@
   import { coachmark } from "@nocturne/coach";
   import { whileShown } from "#lib/coach-marks/attach.js";
   import { coachFor } from "#lib/coach-marks/copy.svelte.js";
-  import { buildAppNavigation, type NavItem, type NavLink } from "#lib/navigation/app-navigation.svelte.js";
   import {
-    goToTenant,
-    type TenantSwitcherTarget,
-  } from "#lib/utils/tenant-host.js";
+    buildAppNavigation,
+    type NavItem,
+    type NavLink,
+  } from "#lib/navigation/app-navigation.svelte.js";
+  import { Badge } from "#lib/components/ui/badge/index.js";
+  import { satisfiesScope } from "#lib/authorization/scopes.js";
+  import { openWrapped } from "#lib/components/wrapped/entry/availability.svelte.js";
+  import { goToTenant, type TenantSwitcherTarget } from "#lib/utils/tenant-host.js";
   import type { AuthUser } from "#lib/stores/auth-store.svelte.js";
 
   interface Props {
@@ -75,20 +79,17 @@
   });
 
   /**
-   * Platform-admin "access" mode: the session is a short-lived platform-access grant on a
-   * tenant the operator is NOT a member of. This is the backend's authoritative signal
-   * (AuthType.PlatformAccess) rather than an inference from the subdomain slug, so it can
-   * never be mistaken for ordinary membership.
+   * Platform-admin "access" mode: the session is a short-lived platform-access grant on a tenant
+   * the operator is NOT a member of. This is the backend's authoritative signal
+   * (AuthType.PlatformAccess) rather than an inference from the subdomain slug, so it can never be
+   * mistaken for ordinary membership.
    */
   const isPlatformAccessView = $derived(isPlatformAccessGrant && !isGuestSession);
   // Minutes left on the access grant (its JWT expiry flows through to the session).
   const grantExpiresInMin = $derived(
     user?.expiresAt
-      ? Math.max(
-          0,
-          Math.round((new Date(user.expiresAt).getTime() - Date.now()) / 60000),
-        )
-      : null,
+      ? Math.max(0, Math.round((new Date(user.expiresAt).getTime() - Date.now()) / 60000))
+      : null
   );
 
   // Available tenants for the subdomain switcher. The switcher is valued by slug, so a host that
@@ -104,9 +105,7 @@
   }
 
   function formatTenantLabel(target: TenantSwitcherTarget): string {
-    return target.displayName
-      ? `${target.displayName} (${target.slug})`
-      : target.slug;
+    return target.displayName ? `${target.displayName} (${target.slug})` : target.slug;
   }
 
   // A platform-access grant views a tenant the operator is not a member of, so the host's slug
@@ -117,6 +116,14 @@
     return viewed ? formatTenantLabel(viewed) : currentSlug;
   });
 
+  const wrapped = openWrapped(
+    () =>
+      !!user &&
+      !isGuestSession &&
+      !tenantless &&
+      satisfiesScope(page.data.effectivePermissions ?? [], "reports.read")
+  );
+
   const navigation: NavItem[] = $derived(
     buildAppNavigation({
       user,
@@ -126,7 +133,8 @@
       grantedScopes: page.data.effectivePermissions ?? [],
       tenantCount: tenantTargets.length,
       tenantless,
-    }),
+      wrappedAvailable: wrapped.year !== null,
+    })
   );
 
   // Track which collapsible menus are open
@@ -158,8 +166,8 @@
   });
 
   /**
-   * The edge marks the most specific active item on screen: a parent only while
-   * its active child is hidden, in a closed submenu or the icon rail.
+   * The edge marks the most specific active item on screen: a parent only while its active child is
+   * hidden, in a closed submenu or the icon rail.
    */
   const showParentEdge = (item: NavItem): boolean =>
     isActive(item) && (!openMenus[item.id] || sidebar.state === "collapsed");
@@ -180,11 +188,7 @@
     class="flex flex-row items-center justify-between p-4 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-2"
   >
     <div class="flex items-center gap-2 group-data-[collapsible=icon]:hidden">
-      <img
-        src="/logos/nocturne.png"
-        alt="Nocturne"
-        class="h-8 w-8 rounded-lg dark:block hidden"
-      />
+      <img src="/logos/nocturne.png" alt="Nocturne" class="h-8 w-8 rounded-lg dark:block hidden" />
       <img
         src="/logos/nocturne-light.png"
         alt="Nocturne"
@@ -212,17 +216,15 @@
     <div
       class="border-b border-warning/40 bg-warning/10 px-3 py-2 group-data-[collapsible=icon]:hidden"
     >
-      <p
-        class="mb-1 flex items-center gap-1.5 text-xs font-semibold text-warning"
-      >
+      <p class="mb-1 flex items-center gap-1.5 text-xs font-semibold text-warning">
         <Shield class="h-3 w-3 shrink-0" />
         Platform admin access
       </p>
       <p class="flex items-center gap-1.5 text-xs text-muted-foreground">
         <Eye class="h-3 w-3 shrink-0" />
         <span
-          >Viewing <span class="font-medium text-foreground">{currentSlug}</span>: you
-          are not a member</span
+          >Viewing <span class="font-medium text-foreground">{currentSlug}</span>: you are not a
+          member</span
         >
       </p>
       {#if grantExpiresInMin !== null && grantExpiresInMin > 0}
@@ -237,9 +239,7 @@
        on baseDomain. -->
   {#if baseDomain && tenantTargets.length > 1 && !isGuestSession}
     <div class="border-b px-3 py-2 group-data-[collapsible=icon]:hidden">
-      <p
-        class="mb-1.5 text-xs font-medium text-muted-foreground flex items-center gap-1.5"
-      >
+      <p class="mb-1.5 text-xs font-medium text-muted-foreground flex items-center gap-1.5">
         <Eye class="h-3 w-3" />
         Viewing data for
       </p>
@@ -274,20 +274,14 @@
           {#each navigation as item (item.id)}
             {#if item.children}
               <!-- Collapsible submenu -->
-              <Collapsible.Root
-                open={openMenus[item.id]}
-                onOpenChange={() => toggleMenu(item.id)}
-              >
+              <Collapsible.Root open={openMenus[item.id]} onOpenChange={() => toggleMenu(item.id)}>
                 <!-- On a phone the navigation is a sheet, and a tip raised as it opens covers it. -->
                 <Sidebar.MenuItem
                   {@attach isGuestSession && item.id === "reports" && !sidebar.isMobile
                     ? whileShown(coachmark(coachFor("guest-tour.reports")))
                     : undefined}
                 >
-                  <Sidebar.MenuButton
-                    isActive={isActive(item)}
-                    onclick={() => toggleMenu(item.id)}
-                  >
+                  <Sidebar.MenuButton isActive={isActive(item)} onclick={() => toggleMenu(item.id)}>
                     {@render edge(showParentEdge(item))}
                     <item.icon class="h-4 w-4" />
                     <span class="group-data-[collapsible=icon]:hidden">
@@ -309,10 +303,7 @@
                         {#if child.href === "/alerts/dnd"}
                           <SidebarDndToggle visible={openMenus[item.id] === true} />
                         {:else}
-                          <Sidebar.MenuSubButton
-                            href={child.href}
-                            isActive={isActive(child)}
-                          >
+                          <Sidebar.MenuSubButton href={child.href} isActive={isActive(child)}>
                             {@render edge(isActive(child))}
                             <child.icon class="h-4 w-4" />
                             <span>{child.title}</span>
@@ -338,6 +329,11 @@
                       <span class="group-data-[collapsible=icon]:hidden">
                         {item.title}
                       </span>
+                      {#if item.badge === "new"}
+                        <Badge size="sm" class="ml-auto group-data-[collapsible=icon]:hidden"
+                          >New</Badge
+                        >
+                      {/if}
                     </a>
                   {/snippet}
                 </Sidebar.MenuButton>
@@ -355,8 +351,7 @@
         <Sidebar.MenuItem class="group-data-[collapsible=icon]:hidden">
           <LanguageSelector
             onLanguageChange={user
-              ? (locale: string) =>
-                  updateLanguagePreference({ preferredLanguage: locale })
+              ? (locale: string) => updateLanguagePreference({ preferredLanguage: locale })
               : undefined}
           />
         </Sidebar.MenuItem>

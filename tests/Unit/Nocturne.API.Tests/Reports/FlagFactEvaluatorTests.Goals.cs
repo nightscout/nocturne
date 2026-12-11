@@ -12,6 +12,7 @@ using Nocturne.Core.Contracts.Reports;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Goals;
+using Nocturne.Core.Models.Identity;
 using Xunit;
 
 namespace Nocturne.API.Tests.Reports;
@@ -228,6 +229,22 @@ public partial class FlagFactEvaluatorTests
         view.Steps.Select(s => s.GoalId).Should().Equal(previous.Id, goal.Id);
         view.Steps[0].ReachedAt.Should().Be(reachedAt.AddDays(-10));
         view.Unit.Should().Be("%");
+    }
+
+    [Theory]
+    [InlineData("mean", FlagFactGlucose.Level)]
+    [InlineData("timeInRangePercent", FlagFactGlucose.None)]
+    public async Task A_goal_says_whether_its_fact_is_a_glucose_level(string field, FlagFactGlucose expected)
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(Pattern, TimeSpan.FromDays(30)));
+        var goal = GoalOn(field, GoalComparison.AtMost, 150);
+
+        var judging = (await JudgeGoalsAsync(harness, person, new GoalReader(Reports, false), goal)).Single();
+        var view = GoalViews.Of(goal, judging, new Dictionary<Guid, Goal> { [goal.Id] = goal });
+
+        view.Glucose.Should().Be(expected);
+        GoalViews.FigureOf(goal, judging).Glucose.Should().Be(expected);
     }
 
     [Fact]
@@ -484,6 +501,41 @@ public partial class FlagFactEvaluatorTests
     }
 
     [Fact]
+    public async Task A_consensus_goal_counts_the_range_of_the_persons_target_group_and_none_when_not_judged()
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(Pattern, TimeSpan.FromDays(30), Group: DiabetesPopulation.PregnancyType1));
+        var below = GoalOn("timeBelow", GoalComparison.AtMost, 4);
+        var inRange = GoalOn("timeInRangePercent", GoalComparison.AtLeast, 70);
+        var above = GoalOn("timeAbove", GoalComparison.AtMost, 25);
+        var veryLow = GoalOn("timeVeryLow", GoalComparison.AtMost, 1);
+        var all = new[] { below, inRange, above, veryLow }.ToDictionary(g => g.Id);
+
+        var judged = await JudgeGoalsAsync(harness, person, new GoalReader(Reports, false), below, inRange, above, veryLow);
+        var limited = await JudgeGoalsAsync(harness, person, new GoalReader(Reports, true), below);
+
+        GoalViews.Of(below, judged[0], all).Range.Should().Be(new GoalRange(null, 63, false));
+        GoalViews.Of(inRange, judged[1], all).Range.Should().Be(new GoalRange(63, 140, false));
+        GoalViews.Of(above, judged[2], all).Range.Should().Be(new GoalRange(140, null, false));
+        GoalViews.Of(veryLow, judged[3], all).Range.Should().Be(new GoalRange(null, 54, false), "the very low limit is no group's");
+        GoalViews.Of(below, limited[0], all).Range.Should().BeNull("a goal not judged read no range");
+    }
+
+    [Fact]
+    public async Task A_consensus_goal_with_no_readings_still_has_the_band_edges_of_the_persons_target_group()
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(Pattern, TimeSpan.Zero, Group: DiabetesPopulation.PregnancyType1));
+        var inRange = GoalOn("timeInRangePercent", GoalComparison.AtLeast, 70);
+        var all = new Dictionary<Guid, Goal> { [inRange.Id] = inRange };
+
+        var judged = await JudgeGoalsAsync(harness, person, new GoalReader(Reports, false), inRange);
+
+        judged.Single().Judgement!.Outcome.Should().Be(FlagOutcome.NoData);
+        GoalViews.Of(inRange, judged[0], all).Range.Should().Be(new GoalRange(63, 140, false));
+    }
+
+    [Fact]
     public async Task An_own_range_goal_counts_the_persons_range_as_judged_and_none_when_not_judged()
     {
         var harness = new Harness();
@@ -622,7 +674,7 @@ public partial class FlagFactEvaluatorTests
         var fact = new CustomReportFlagFact(
             "glucose_statistics",
             new CustomReportField("cv", "CV", "percent", "%", "CV", null, true, null, null, false),
-            "period", null, [Scope.GlucoseRead, Scope.ReportsRead], 90);
+            "period", null, [Scope.GlucoseRead, Scope.ReportsRead], 90, FlagFactGlucose.None);
         var active = GoalOn("cv", GoalComparison.AtMost, 36);
         IReadOnlyList<Goal> others =
         [

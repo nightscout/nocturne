@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  visibleSettingsGroups,
-  type SettingsViewer,
-} from "./settings-navigation.svelte";
+import { visibleSettingsGroups, type SettingsViewer } from "./settings-navigation.svelte";
 
 const OWNER: SettingsViewer = { grantedScopes: ["*"], isPlatformAdmin: false };
 
@@ -26,13 +23,15 @@ describe("visibleSettingsGroups", () => {
   });
 
   it("offers Teams in the personal group, to a viewer who holds no site scope", () => {
-    expect(hrefs({ grantedScopes: [], isPlatformAdmin: false }).personal).toContain("/settings/teams");
+    expect(hrefs({ grantedScopes: [], isPlatformAdmin: false }).personal).toContain(
+      "/settings/teams"
+    );
     expect(hrefs(OWNER).site).not.toContain("/settings/teams");
   });
 
   it("does not offer Teams to a viewer who may not read teams", () => {
     expect(
-      hrefs({ grantedScopes: [], isPlatformAdmin: false, canReadTeams: false }).personal,
+      hrefs({ grantedScopes: [], isPlatformAdmin: false, canReadTeams: false }).personal
     ).not.toContain("/settings/teams");
   });
 

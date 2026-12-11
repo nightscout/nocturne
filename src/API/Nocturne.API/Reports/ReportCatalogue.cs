@@ -9,6 +9,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using MvcJsonOptions = Microsoft.AspNetCore.Mvc.JsonOptions;
 using Nocturne.API.Services.Identity;
+using Nocturne.Core.Models.Identity;
 
 namespace Nocturne.API.Reports;
 
@@ -50,6 +51,10 @@ public sealed record CustomReportCatalogue(
 /// </param>
 /// <param name="Scopes">Every scope a caller needs to judge it for a person: the dataset's, the field's own, and reports.read for a period fact.</param>
 /// <param name="MaxDays">The longest range a condition on it takes, in days; null for a live fact.</param>
+/// <param name="Glucose">
+/// What the fact measures in glucose. A level is held in mg/dL and a rate in mg/dL per minute, as the field's unit says,
+/// and a reader sees both in their own unit.
+/// </param>
 /// <param name="Band">For a time-in-band figure, the band whose share of the time it is, with its edges; null for any other fact.</param>
 public sealed record CustomReportFlagFact(
     [property: Required] string Dataset,
@@ -58,6 +63,7 @@ public sealed record CustomReportFlagFact(
     string? Range,
     [property: Required] IReadOnlyList<string> Scopes,
     int? MaxDays,
+    [property: Required] FlagFactGlucose Glucose,
     CustomReportFlagFactBand? Band = null);
 
 /// <summary>
@@ -66,8 +72,8 @@ public sealed record CustomReportFlagFact(
 /// </summary>
 /// <param name="Kind">Which band.</param>
 /// <param name="FromMgdl">
-/// The band's low edge in mg/dL. Null when the band has none, and for a band of each person's own range, whose edges
-/// differ per person.
+/// The band's low edge in mg/dL. Null when the band has none, and for a band of a person's consensus target range
+/// (which follows their target group) or own range, whose edges differ per person.
 /// </param>
 /// <param name="ToMgdl">The band's high edge in mg/dL, null as <paramref name="FromMgdl"/> is.</param>
 public sealed record CustomReportFlagFactBand(
@@ -309,6 +315,7 @@ internal sealed class ReportCatalogue(
             field.FlagFact.Range == ReportRangeFamily.None ? null : EnumWireNames<ReportRangeFamily>.Of(field.FlagFact.Range),
             FlagFacts.Scopes(dataset, field),
             field.FlagFact.Kind == ReportFlagFactKind.Period ? FlagFacts.MaxDays : null,
+            field.Glucose,
             field.FlagFact.Band)))];
 
     internal static string PanelKindLabel(ReportPanelKind kind) => kind switch
@@ -376,7 +383,11 @@ internal sealed class ReportCatalogue(
         f.Marker is { } marker ? EnumWireNames<ReportMarkerKind>.Of(marker) : null,
         f.Setting != ReportSetting.None);
 
-    /// <summary>The bindings a new layer of <paramref name="dataset"/> drawn as <paramref name="mark"/> starts with, normalised by the validator.</summary>
+    /// <summary>
+    /// The bindings a new layer of <paramref name="dataset"/> drawn as <paramref name="mark"/> starts with, normalised by the
+    /// validator. A dataset whose own <see cref="IReportDataset.ValidateLayer"/> refuses a layer with no parameter starts it with
+    /// the dataset's own defaults; any other refusal throws.
+    /// </summary>
     internal CustomReportLayerBindings DefaultBindings(IReportDataset dataset, ReportMark mark, bool useMmol)
     {
         var hours = (int)Math.Max(1, Math.Min(dataset.DefaultRange.TotalHours, dataset.MaxRange.TotalHours));
@@ -397,6 +408,8 @@ internal sealed class ReportCatalogue(
             },
         };
         var validation = validator.Validate(JsonSerializer.SerializeToElement(spec), useMmol);
+        if (validation.Spec is null && dataset.RefusesLayerWithoutParameters(mark) && dataset.DefaultBindings(mark) is { } own)
+            return Wire(own);
         var normalised = validation.Spec?.Panels[0].Tracks?[0].Layers[0].Bindings
             ?? throw new InvalidOperationException(
                 $"{dataset.Name} as {EnumWireNames<ReportMark>.Of(mark)} has no default bindings: " + string.Join("; ", validation.Errors));

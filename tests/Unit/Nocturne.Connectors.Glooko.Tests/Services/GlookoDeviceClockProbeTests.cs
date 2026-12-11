@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Text;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
@@ -16,6 +17,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Timezones;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Outbound;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
@@ -45,6 +47,41 @@ public class GlookoDeviceClockProbeTests
         ParseCursor(rig.Handler.FirstUpdatedAtOf(EgvsPath)).Should().Be(Instant.UtcDateTime.AddHours(-48));
         rig.RecordedObservations().Should().Contain(o =>
             o.Source == DeviceClockObservationSource.UploadBatch && o.SampleCount == 3);
+    }
+
+    [Fact]
+    public async Task Probe_WhenARequestIsFinallyRefused_TheRunNamesTheRefusal()
+    {
+        const string reason = "Nocturne will not send requests to that address.";
+        var egvs = Route(egvs: EgvPage(Instant.UtcDateTime.AddHours(-1)));
+        var rig = new Rig(path => path.Contains(UsersPath)
+            ? throw new OutboundRefusedException(reason, isFinal: true)
+            : egvs(path));
+
+        var result = await rig.SyncAsync(ssv2: true);
+
+        result.Success.Should().BeFalse();
+        result.Errors.Should().Contain(reason);
+        rig.Logger.Invocations.Select(i => i.Arguments[2]!.ToString())
+            .Should().Contain(m => m!.Contains("A Glooko request was not sent"));
+    }
+
+    [Fact]
+    public async Task BatchSync_WhenAFinalRefusalEscapesEveryFetch_NamesItAndLogsNoStackTrace()
+    {
+        const string reason = "Nocturne will not send requests to that address.";
+        var rig = new Rig(Route(egvs: EgvPage(Instant.UtcDateTime.AddHours(-1))));
+        rig.Publisher.Setup(p => p.Glucose.PublishSensorGlucoseAsync(
+                It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<string>(),
+                It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new OutboundRefusedException(reason, isFinal: true));
+
+        var result = await rig.SyncAsync(ssv2: true);
+
+        result.Success.Should().BeFalse();
+        result.Message.Should().Be(reason);
+        rig.Logger.Invocations.Any(i => i.Arguments[0] is LogLevel.Error && i.Arguments[3] is Exception)
+            .Should().BeFalse("a refusal is not logged with a stack trace");
     }
 
     [Fact]
@@ -148,6 +185,7 @@ public class GlookoDeviceClockProbeTests
         public Mock<IDeviceClockService> DeviceClock { get; } = new();
         public Mock<ITimezoneTimelineService> Timeline { get; } = new();
         public Mock<IConnectorPublisher> Publisher { get; } = new();
+        public Mock<ILogger<GlookoConnectorService>> Logger { get; } = new();
 
         public Task<SyncResult> SyncAsync(bool ssv2)
         {
@@ -165,7 +203,7 @@ public class GlookoDeviceClockProbeTests
             var service = new GlookoConnectorService(
                 new HttpClient(Handler),
                 new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null),
-                NullLogger<GlookoConnectorService>.Instance,
+                Logger.Object,
                 Mock.Of<IRetryDelayStrategy>(),
                 new StaticGlookoTokenProvider(),
                 Publisher.Object,

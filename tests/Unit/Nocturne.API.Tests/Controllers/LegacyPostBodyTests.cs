@@ -258,8 +258,8 @@ public class LegacyPostBodyTests
         var activities = new List<Activity>();
         var service = new Mock<IActivityService>();
         service
-            .Setup(s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<CancellationToken>()))
-            .Callback<IEnumerable<Activity>, CancellationToken>((a, _) => activities.AddRange(a))
+            .Setup(s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<IEnumerable<Activity>, WriteOrigin, CancellationToken>((a, _, _) => activities.AddRange(a))
             .ReturnsAsync([]);
         var decomposer = new Mock<IActivityDecomposer>();
         decomposer.Setup(d => d.RequiredWriteScope(It.IsAny<Activity>())).Returns(Scope.TreatmentsReadWrite);
@@ -292,7 +292,7 @@ public class LegacyPostBodyTests
             NullLogger<LegacyV1.EntriesController>.Instance));
         return new Handler(
             $$"""{"Type":"sgv","Sgv":"120","Mills":{{Millis}}}""",
-            """{"type":{}}""",
+            """{"meta":[]}""",
             async body => Unwrap(await controller.CreateEntries(Json(body))),
             () => entries.Count,
             () => entries.All(e => e.Sgv == 120));

@@ -43,6 +43,7 @@
   import { Now } from "#lib/hooks/now.svelte.js";
   import FormError from "#lib/forms/FormError.svelte";
   import { MemberReasonKind, type TenantMemberDto, type TenantRoleDto } from "@nocturne/api-client";
+  import { plural } from "#lib/utils/plural.js";
 
   interface Props {
     member: TenantMemberDto;
@@ -50,7 +51,10 @@
     canEditRoles: boolean;
     canManage: boolean;
     canViewHistory?: boolean;
-    /** The viewer holds members.manage, the only one the API tells who has no confirmed recovery email. */
+    /**
+     * The viewer holds members.manage, the only one the API tells who has no confirmed recovery
+     * email.
+     */
     canSeeRecoveryEmail?: boolean;
     isExpanded: boolean;
     isSaving: boolean;
@@ -81,16 +85,19 @@
   }: Props = $props();
 
   const historyLabel = $derived(
-    member.name ? `View history for ${member.name}` : "View history for this member",
+    member.name ? `View history for ${member.name}` : "View history for this member"
   );
 
   /**
-   * The server refuses role and permission changes and removal on the caller's own membership,
-   * so neither the editor nor the remove action is offered on your own row.
+   * The server refuses role and permission changes and removal on the caller's own membership, so
+   * neither the editor nor the remove action is offered on your own row.
    */
   const isSelf = $derived(!!currentSubjectId && member.subjectId === currentSubjectId);
 
-  /** The API says the caller may not change this member, because the member's access outlasts the caller's. */
+  /**
+   * The API says the caller may not change this member, because the member's access outlasts the
+   * caller's.
+   */
   const outlastsCaller = $derived(member.outlastsCaller === true);
   const outlastsReasonId = $derived(`member-outlasts-${member.subjectId}`);
 
@@ -102,14 +109,20 @@
   const describedBy = $derived(
     [outlastsCaller ? outlastsReasonId : null, showsFromTeamReason ? fromTeamReasonId : null]
       .filter(Boolean)
-      .join(" ") || undefined,
+      .join(" ") || undefined
   );
 
-  const teamReasons = $derived((member.reasons ?? []).filter((r) => r.kind === MemberReasonKind.Team));
+  const teamReasons = $derived(
+    (member.reasons ?? []).filter((r) => r.kind === MemberReasonKind.Team)
+  );
 
-  /** Only the direct reason is edited, so a member who also holds a team's reason starts the editor from it. */
+  /**
+   * Only the direct reason is edited, so a member who also holds a team's reason starts the editor
+   * from it.
+   */
   const edited = $derived(
-    (teamReasons.length > 0 && member.reasons?.find((r) => r.kind === MemberReasonKind.Direct)) || member,
+    (teamReasons.length > 0 && member.reasons?.find((r) => r.kind === MemberReasonKind.Direct)) ||
+      member
   );
 
   let editingRoleIds = $state<string[]>([]);
@@ -133,14 +146,16 @@
   const rolePermissions = $derived(
     editingRoleIds.flatMap((rid) => {
       const role =
-        grantableRoles.find((r) => r.id === rid) ?? ungrantableHeldRoles.find((r) => r.roleId === rid);
+        grantableRoles.find((r) => r.id === rid) ??
+        ungrantableHeldRoles.find((r) => r.roleId === rid);
       return role?.permissions ?? [];
     })
   );
 
   const isAccessDirty = $derived(
     JSON.stringify([...editingRoleIds].sort()) !== JSON.stringify([...originalRoleIds].sort()) ||
-    JSON.stringify([...editingPermissions].sort()) !== JSON.stringify([...originalPermissions].sort())
+      JSON.stringify([...editingPermissions].sort()) !==
+        JSON.stringify([...originalPermissions].sort())
   );
   const isLimitDirty = $derived(editingLimitTo24Hours !== originalLimitTo24Hours);
   const isEndDirty = $derived(editingEndDay !== originalEndDay);
@@ -160,20 +175,20 @@
       isAccessEndChoiceValid(
         editingEndDay,
         { now: now.current, ceiling: callerAccessEndsAt },
-        originalEndDay !== "",
-      ),
+        originalEndDay !== ""
+      )
   );
   const canRemoveEnd = $derived(
-    originalEndDay !== "" && editingEndDay !== "" && !callerAccessEndsAt && !editingOwner,
+    originalEndDay !== "" && editingEndDay !== "" && !callerAccessEndsAt && !editingOwner
   );
   const ownerBlockedByEnd = $derived(editingEndDay !== "" && !editingOwner);
   const endShown = $derived(
-    member.accessEndsAt ? formatShortDate(accessEndDate(member.accessEndsAt), true) : null,
+    member.accessEndsAt ? formatShortDate(accessEndDate(member.accessEndsAt), true) : null
   );
 
   function toggleExpand() {
     if (!isExpanded) {
-      editingRoleIds = (edited.roles ?? []).map((r) => r.roleId ?? '').filter(Boolean);
+      editingRoleIds = (edited.roles ?? []).map((r) => r.roleId ?? "").filter(Boolean);
       editingPermissions = [...(edited.directPermissions ?? [])];
       originalRoleIds = [...editingRoleIds];
       originalPermissions = [...editingPermissions];
@@ -243,17 +258,18 @@
                   <Badge variant="outline">No recovery email</Badge>
                 </Tooltip.Trigger>
                 <Tooltip.Content class="max-w-64 text-left">
-                  This member has no confirmed recovery email. If they lose their sign-in, they cannot use a link sent by email to get back in.
+                  This member has no confirmed recovery email. If they lose their sign-in, they
+                  cannot use a link sent by email to get back in.
                 </Tooltip.Content>
               </Tooltip.Root>
             </Tooltip.Provider>
           {/if}
           {#if member.directPermissions?.length}
             <Badge variant="outline">
-              {member.directPermissions.length} direct permission{member
-                .directPermissions.length !== 1
-                ? "s"
-                : ""}
+              {plural(member.directPermissions.length, [
+                "# direct permission",
+                "# direct permissions",
+              ])}
             </Badge>
           {/if}
           {#if endShown && member.hasEnded}
@@ -299,7 +315,8 @@
         {/if}
         {#if member.directLiftsTeamLimit}
           <p class="text-xs text-muted-foreground">
-            This member's direct access has no 24-hour limit, so the 24-hour limit of the team does not apply.
+            This member's direct access has no 24-hour limit, so the 24-hour limit of the team does
+            not apply.
           </p>
         {/if}
         {#if outlastsCaller}
@@ -309,7 +326,8 @@
         {/if}
         {#if showsFromTeamReason}
           <p id={fromTeamReasonId} class="text-xs text-muted-foreground">
-            This member has access only through a team. To change it, stop the team's access to this site.
+            This member has access only through a team. To change it, stop the team's access to this
+            site.
           </p>
         {/if}
       </div>
@@ -326,21 +344,13 @@
           </Button>
         {/if}
         {#if canEdit}
-          <Button
-            variant="outline"
-            size="sm"
-            onclick={toggleExpand}
-          >
+          <Button variant="outline" size="sm" onclick={toggleExpand}>
             <Settings2 class="mr-1.5 h-3.5 w-3.5" />
             {isExpanded ? "Close" : outlastsCaller ? "View" : "Edit"}
           </Button>
         {/if}
         {#if canManage && !isSelf && !outlastsCaller && !accessFromTeamOnly}
-          <ConfirmDialog
-            title="Remove member"
-            confirmLabel="Remove"
-            onConfirm={onRemove}
-          >
+          <ConfirmDialog title="Remove member" confirmLabel="Remove" onConfirm={onRemove}>
             {#snippet trigger(props)}
               <Button
                 {...props}
@@ -357,8 +367,8 @@
               </Button>
             {/snippet}
             {#snippet description()}
-              Remove {member.name ?? "this member"} from the tenant? They
-              will lose access to all tenant data.
+              Remove {member.name ?? "this member"} from the tenant? They will lose access to all tenant
+              data.
             {/snippet}
           </ConfirmDialog>
         {/if}
@@ -369,8 +379,8 @@
   {#if isExpanded && canEdit && isSelf}
     <Card.Content class="border-t pt-4">
       <p class="text-sm text-muted-foreground">
-        You cannot change your own roles or permissions. Ask another member who can manage
-        members to change them for you.
+        You cannot change your own roles or permissions. Ask another member who can manage members
+        to change them for you.
       </p>
     </Card.Content>
   {:else if isExpanded && canEdit && outlastsCaller}
@@ -398,11 +408,7 @@
         <div class="grid gap-2 @sm:grid-cols-2">
           {#each ungrantableHeldRoles as role (role.roleId)}
             <div class="flex items-center gap-2">
-              <Checkbox
-                id="member-role-{member.subjectId}-{role.roleId}"
-                checked
-                disabled
-              />
+              <Checkbox id="member-role-{member.subjectId}-{role.roleId}" checked disabled />
               <label
                 for="member-role-{member.subjectId}-{role.roleId}"
                 class="text-sm text-muted-foreground select-none"
@@ -415,12 +421,12 @@
             <div class="flex items-center gap-2">
               <Checkbox
                 id="member-role-{member.subjectId}-{role.id}"
-                checked={editingRoleIds.includes(role.id ?? '')}
+                checked={editingRoleIds.includes(role.id ?? "")}
                 disabled={isOwnerRole(role.id) && ownerBlockedByEnd}
                 aria-describedby={isOwnerRole(role.id) && ownerBlockedByEnd
                   ? `member-owner-reason-${member.subjectId}`
                   : undefined}
-                onCheckedChange={() => toggleRole(role.id ?? '')}
+                onCheckedChange={() => toggleRole(role.id ?? "")}
               />
               <label
                 for="member-role-{member.subjectId}-{role.id}"
@@ -488,7 +494,9 @@
         <Checkbox
           id="member-limit-24h-{member.subjectId}"
           checked={editingLimitTo24Hours}
-          onCheckedChange={(checked: boolean) => { editingLimitTo24Hours = checked === true; }}
+          onCheckedChange={(checked: boolean) => {
+            editingLimitTo24Hours = checked === true;
+          }}
         />
         <div class="flex-1">
           <label
@@ -524,18 +532,8 @@
       {#if isDirty}
         <FormError issues={saveError} focusOnShow />
         <div class="flex gap-3">
-          <Button
-            variant="outline"
-            class="flex-1"
-            onclick={handleCancel}
-          >
-            Cancel
-          </Button>
-          <Button
-            class="flex-1"
-            disabled={isSaving || !endOffered}
-            onclick={handleSave}
-          >
+          <Button variant="outline" class="flex-1" onclick={handleCancel}>Cancel</Button>
+          <Button class="flex-1" disabled={isSaving || !endOffered} onclick={handleSave}>
             {#if isSaving}
               <Loader2 class="mr-1.5 h-4 w-4 animate-spin" />
             {/if}
@@ -546,13 +544,9 @@
     </Card.Content>
   {:else}
     <Card.Content>
-      <div
-        class="flex flex-wrap gap-x-6 gap-y-1 text-xs text-muted-foreground"
-      >
+      <div class="flex flex-wrap gap-x-6 gap-y-1 text-xs text-muted-foreground">
         {#if member.limitTo24Hours}
-          <span
-            class="flex items-center gap-1.5 text-warning"
-          >
+          <span class="flex items-center gap-1.5 text-warning">
             <Clock class="h-3 w-3" />
             24-hour limit
           </span>

@@ -19,10 +19,7 @@
     InsulinCategory,
     InsulinRole,
   } from "#lib/api/index.js";
-  import {
-    insulinCategoryLabels,
-    insulinRoleLabels,
-  } from "./labels";
+  import { insulinCategoryLabels, insulinRoleLabels } from "./labels";
   import { InsulinListState } from "./state.svelte";
   import { EmptyState } from "#lib/components/shared/index.js";
   import { syringeArtwork } from "#lib/watercolour-icons.js";
@@ -60,7 +57,7 @@
       dia: formulation.defaultDia ?? null,
       peak: formulation.defaultPeak ?? null,
       curve: formulation.curve ?? "",
-      concentration: formulation.concentration ?? 100,
+      concentration: formulation.concentration ?? null,
     };
   }
 
@@ -73,7 +70,7 @@
   let inlineDia = $state<number | null>(null);
   let inlinePeak = $state<number | null>(null);
   let inlineCurve = $state("");
-  let inlineConcentration = $state<number | null>(100);
+  let inlineConcentration = $state<number | null>(null);
   let inlineRole = $state<string | InsulinRole>(InsulinRole.Bolus);
 
   let inlineFormulations = $derived(formulationsForCategory(inlineCategory));
@@ -84,8 +81,9 @@
     // Reset formulation when category changes
     inlineFormulationId = "";
     inlineName = "";
-    const isLongActing = inlineCategory === InsulinCategory.LongActing
-      || inlineCategory === InsulinCategory.UltraLongActing;
+    const isLongActing =
+      inlineCategory === InsulinCategory.LongActing ||
+      inlineCategory === InsulinCategory.UltraLongActing;
     inlineRole = isLongActing ? InsulinRole.Basal : InsulinRole.Bolus;
     inlineDia = null;
     inlinePeak = null;
@@ -111,7 +109,7 @@
     inlineDia = null;
     inlinePeak = null;
     inlineCurve = "";
-    inlineConcentration = 100;
+    inlineConcentration = null;
     inlineRole = InsulinRole.Bolus;
     showInlineForm = false;
     inlineSubmission.clear();
@@ -133,26 +131,29 @@
   let insulinDia = $state<number | null>(null);
   let insulinPeak = $state<number | null>(null);
   let insulinCurve = $state("");
-  let insulinConcentration = $state<number | null>(100);
+  let insulinConcentration = $state<number | null>(null);
   let insulinRole = $state<string | InsulinRole>(InsulinRole.Bolus);
   let insulinIsPrimary = $state(false);
 
   let dialogFormulations = $derived(formulationsForCategory(insulinCategory));
 
   const activeForm = $derived(editing?.id ? insulinList.updateForm : insulinList.createForm);
-  const dialogSaving = $derived(!!insulinList.createForm.pending || !!insulinList.updateForm.pending);
+  const dialogSaving = $derived(
+    !!insulinList.createForm.pending || !!insulinList.updateForm.pending
+  );
   // updateInsulin's schema is { id, request: PatientInsulinSchema } — fields must nest under
   // "request." for SvelteKit's dot-path form parsing; createInsulin's schema is flat.
   // updateInsulin takes the record's fields under `request`; createInsulin takes them flat.
   const insulinFields = $derived(
-    editing?.id ? insulinList.updateForm.fields.request : insulinList.createForm.fields,
+    editing?.id ? insulinList.updateForm.fields.request : insulinList.createForm.fields
   );
 
   function onDialogCategoryChange() {
     insulinFormulationId = "";
     insulinName = "";
-    const isLongActing = insulinCategory === InsulinCategory.LongActing
-      || insulinCategory === InsulinCategory.UltraLongActing;
+    const isLongActing =
+      insulinCategory === InsulinCategory.LongActing ||
+      insulinCategory === InsulinCategory.UltraLongActing;
     insulinRole = isLongActing ? InsulinRole.Basal : InsulinRole.Bolus;
     insulinDia = null;
     insulinPeak = null;
@@ -180,15 +181,13 @@
       insulinStartDate = insulin.startDate
         ? new Date(insulin.startDate).toISOString().split("T")[0]
         : "";
-      insulinEndDate = insulin.endDate
-        ? new Date(insulin.endDate).toISOString().split("T")[0]
-        : "";
+      insulinEndDate = insulin.endDate ? new Date(insulin.endDate).toISOString().split("T")[0] : "";
       insulinIsCurrent = insulin.isCurrent ?? true;
       insulinNotes = insulin.notes ?? "";
       insulinDia = insulin.dia ?? null;
       insulinPeak = insulin.peak ?? null;
       insulinCurve = insulin.curve ?? "";
-      insulinConcentration = insulin.concentration ?? 100;
+      insulinConcentration = insulin.concentration ?? null;
       insulinRole = insulin.role ?? InsulinRole.Bolus;
       insulinIsPrimary = insulin.isPrimary ?? false;
     } else {
@@ -203,7 +202,7 @@
       insulinDia = null;
       insulinPeak = null;
       insulinCurve = "";
-      insulinConcentration = 100;
+      insulinConcentration = null;
       insulinRole = InsulinRole.Bolus;
       insulinIsPrimary = false;
     }
@@ -216,7 +215,6 @@
     await insulinList.remove(deleteId);
     deleteId = null;
   }
-
 </script>
 
 {#if variant === "inline"}
@@ -304,15 +302,17 @@
             <input {...insulinList.createForm.fields.peak.as("hidden", inlinePeak)} />
           {/if}
           {#if inlineCurve}
-            <input
-              {...insulinList.createForm.fields.curve.as("hidden", inlineCurve)}
-            />
+            <input {...insulinList.createForm.fields.curve.as("hidden", inlineCurve)} />
           {/if}
           {#if inlineConcentration != null}
-            <input {...insulinList.createForm.fields.concentration.as("hidden", inlineConcentration)} />
+            <input
+              {...insulinList.createForm.fields.concentration.as("hidden", inlineConcentration)}
+            />
           {/if}
           {#if inlineFormulationId}
-            <input {...insulinList.createForm.fields.formulationId.as("hidden", inlineFormulationId)} />
+            <input
+              {...insulinList.createForm.fields.formulationId.as("hidden", inlineFormulationId)}
+            />
           {/if}
 
           {#each insulinList.createForm.fields.allIssues() ?? [] as issue, i (i)}
@@ -320,7 +320,12 @@
           {/each}
         </Card.Content>
         <Card.Footer class="flex justify-end gap-2">
-          <Button type="button" variant="outline" onclick={resetInlineForm} disabled={!!insulinList.createForm.pending}>
+          <Button
+            type="button"
+            variant="outline"
+            onclick={resetInlineForm}
+            disabled={!!insulinList.createForm.pending}
+          >
             Cancel
           </Button>
           <Button type="submit" disabled={!canAddInline || !!insulinList.createForm.pending}>
@@ -341,7 +346,6 @@
       Add insulin
     </Button>
   {/if}
-
 {:else}
   <!-- ── Dialog variant (settings-style) ───────────────────────── -->
 
@@ -355,9 +359,7 @@
   {:else}
     <div class="space-y-3">
       {#each insulinList.items as insulin (insulin.id)}
-        <div
-          class="flex items-center justify-between rounded-lg border p-3"
-        >
+        <div class="flex items-center justify-between rounded-lg border p-3">
           <div class="space-y-1 min-w-0 flex-1">
             <div class="flex items-center gap-2 flex-wrap">
               <span class="font-medium text-sm">
@@ -373,16 +375,10 @@
                 </Badge>
               {/if}
               {#if insulin.isCurrent}
-                <Badge variant="success">
-                  Current
-                </Badge>
+                <Badge variant="success">Current</Badge>
               {/if}
               {#if insulin.isPrimary}
-                <Badge
-                  variant="default"
-                >
-                  Primary
-                </Badge>
+                <Badge variant="default">Primary</Badge>
               {/if}
             </div>
             <div class="flex items-center gap-3 text-xs text-muted-foreground flex-wrap">
@@ -406,11 +402,7 @@
             >
               <Pencil class="h-4 w-4" />
             </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              onclick={() => (deleteId = insulin.id ?? null)}
-            >
+            <Button variant="ghost" size="icon" onclick={() => (deleteId = insulin.id ?? null)}>
               <Trash2 class="h-4 w-4 text-destructive" />
             </Button>
           </div>
@@ -497,11 +489,7 @@
         </div>
 
         <Dialog.Footer>
-          <Button
-            type="button"
-            variant="outline"
-            onclick={() => (dialogOpen = false)}
-          >
+          <Button type="button" variant="outline" onclick={() => (dialogOpen = false)}>
             Cancel
           </Button>
           <Button type="submit" disabled={dialogSaving}>
@@ -529,8 +517,7 @@
     onConfirm={handleDelete}
   >
     {#snippet description()}
-      Are you sure you want to delete this insulin? This action cannot be
-      undone.
+      Are you sure you want to delete this insulin? This action cannot be undone.
     {/snippet}
   </ConfirmDialog>
 {/if}

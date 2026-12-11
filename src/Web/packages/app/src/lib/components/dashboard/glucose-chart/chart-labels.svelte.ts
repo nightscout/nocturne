@@ -3,8 +3,8 @@ import { PREDICTIONS_UNAVAILABLE } from "#lib/api/predictions-messages.js";
 import { mealPeriodLabel } from "./meal-period-labels.svelte";
 
 /**
- * The glucose chart's words in the viewer's language. Built per call so wuchale reads them in
- * the current locale. A template that opens on a value is extracted only when marked.
+ * The glucose chart's words in the viewer's language. Built per call so wuchale reads them in the
+ * current locale. A template that opens on a value is extracted only when marked.
  */
 export function glucoseChartLabels(): ChartLabels {
   return {
@@ -33,6 +33,8 @@ export function glucoseChartLabels(): ChartLabels {
     lastPumpSync: "Last pump sync",
     notReportedByPump: "Not reported by pump",
     fingerstickBg: "Fingerstick BG",
+    sensorError: "Sensor error",
+    excludedFromStatistics: "Not used in statistics",
     inRange: "In range",
     veryHigh: "Very high",
     high: "High",

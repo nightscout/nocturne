@@ -269,6 +269,7 @@ public class ActivityService : IActivityService
     /// <inheritdoc />
     public async Task<IEnumerable<Activity>> CreateActivitiesAsync(
         IEnumerable<Activity> activities,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default
     )
     {
@@ -308,14 +309,22 @@ public class ActivityService : IActivityService
             if (sensorDataActivities.Count + sleepActivities.Count > 0)
             {
                 // Sensor activities come first, so their indexes in the batch are their own.
+                List<Activity> batch = [.. sensorDataActivities, .. sleepActivities];
                 var decomposed = await _activityDecomposer.DecomposeBatchAsync(
-                    [.. sensorDataActivities, .. sleepActivities], WriteOrigin.Live, cancellationToken);
+                    batch, origin, cancellationToken);
                 var wrote = decomposed.Wrote;
                 var sleepGroups = decomposed.Groups.Skip(sensorDataActivities.Count).ToHashSet();
                 var storedSleep = decomposed.CreatedRecords
                     .Where(r => decomposed.GroupOf(r) is { } group && sleepGroups.Contains(group))
                     .Cast<Activity>()
                     .ToList();
+                // The write-back sink tells a connector's own activities by the data source, which a
+                // stored session keeps none of.
+                var inputOf = new Dictionary<Guid, int>();
+                for (var index = 0; index < decomposed.Groups.Count; index++)
+                    inputOf.TryAdd(decomposed.Groups[index], index);
+                foreach (var session in storedSleep)
+                    session.DataSource = batch[inputOf[decomposed.GroupOf(session)!.Value]].DataSource;
                 results.AddRange(sensorDataActivities.Where((_, index) => !decomposed.IsDeletedByUser(index)));
                 results.AddRange(storedSleep);
                 announced.AddRange(sensorDataActivities.Where((_, index) => wrote[index]));
@@ -333,7 +342,7 @@ public class ActivityService : IActivityService
                 announced.AddRange(createdActivities);
             }
 
-            if (announced.Count > 0)
+            if (origin == WriteOrigin.Live && announced.Count > 0)
             {
                 await _signalRBroadcastService.BroadcastStorageCreateAsync(
                     "activity",
@@ -379,10 +388,6 @@ public class ActivityService : IActivityService
                 if (existingSession != null)
                 {
                     var session = ActivityStateSpanMapper.ToSleepSession(activity);
-                    // Keep the stored row's dedup key (Source + OriginalId); the v1 payload
-                    // carries the session Guid, not the original source record id
-                    session.Source = existingSession.Source;
-                    session.OriginalId = existingSession.OriginalId;
 
                     var updatedSession = await _sleepService.UpdateSessionAsync(
                         sleepGuid,
@@ -518,7 +523,7 @@ public class ActivityService : IActivityService
                 // replace the storage failure that is rethrown.
                 try
                 {
-                    await BroadcastDeletedAsync(deletedIds);
+                    await AnnounceDeletedAsync(deletedIds);
                 }
                 catch (Exception broadcastFailure) when (broadcastFailure is not OperationCanceledException)
                 {
@@ -529,7 +534,7 @@ public class ActivityService : IActivityService
             }
 
             if (deletedIds.Count > 0)
-                await BroadcastDeletedAsync(deletedIds);
+                await AnnounceDeletedAsync(deletedIds);
 
             _logger.LogDebug("Deleted {Count} activity records for ID: {Id}", deletedIds.Count, id);
             return deletedIds.Count > 0;
@@ -541,7 +546,8 @@ public class ActivityService : IActivityService
         }
     }
 
-    private async Task BroadcastDeletedAsync(IEnumerable<string> deletedIds)
+    /// <inheritdoc />
+    public async Task AnnounceDeletedAsync(IEnumerable<string> deletedIds)
     {
         foreach (var deletedId in deletedIds.Distinct())
         {

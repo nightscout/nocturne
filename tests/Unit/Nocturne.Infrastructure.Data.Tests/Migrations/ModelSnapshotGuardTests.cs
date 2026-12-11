@@ -14,6 +14,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 /// snapshot and without a connection.
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class ModelSnapshotGuardTests
 {
     [Fact]

@@ -299,7 +299,7 @@ the set of (fact, reason) pairs it is unknown by.
   freshness bound, or a determination past the same bound, §3), `ahead_of_clock` (an anchor
   beyond the tolerance ahead of `now`, §5.4, named by the fact that holds it), `unrecognised`
   (a pump mode or a sensor state the engine has no member for, §3), `inexact` (a lower-bound
-  `reservoir` reading that does not decide the comparison, or a window whose missing readings could
+  or upper-bound `reservoir` reading that does not decide the comparison, or a window whose missing readings could
   change the answer, §3, windows) or `sensor_not_ok` (a judged glucose
   leaf whose sensor reports a state other than ok, named by `sensor_state`, §3). A bucket name the engine has no member for reads as an
   absent bucket (§4), so it is `absent`. `pump_suspended` is unknown by `pump` when its guard
@@ -342,7 +342,7 @@ as false or true.
 | `time_of_day` | `from`, `to` (`HH:mm` exact, invariant), `timezone` (IANA, nullable) | now | half-open `[from, to)` in resolved tz; `from > to` wraps midnight (`current >= from \|\| current < to`) | Tz resolution: the per-rule tz when set; else tenant tz (`TenantTimeZoneId`), unknown tenant tz ⇒ **UTC**; both absent ⇒ UTC; never unknown |
 | `iob` | `operator`, `value` (units) | `IobUnits` | `Compare` | null ⇒ **unknown** |
 | `cob` | `operator`, `value` (grams) | `CobGrams` | `Compare` | null ⇒ **unknown** |
-| `reservoir` | `operator`, `value` (units) | `ReservoirUnits`, `ReservoirIsLowerBound` | `Compare`; a lower-bound reading `b` ("50+") means the reservoir holds at least `b`, so it decides a comparison only where every amount from `b` up gives the same answer (table below) | null ⇒ **unknown**; a lower-bound reading that does not decide the comparison ⇒ **unknown** |
+| `reservoir` | `operator`, `value` (units) | `ReservoirUnits`, `ReservoirIsLowerBound`, `ReservoirIsUpperBound`, `ReservoirFloor` | `Compare`; a lower-bound reading `b` ("50+") means the reservoir holds at least `b`, so it decides a comparison only where every amount from `b` up gives the same answer; an upper-bound reading `b` (an estimate that left basal uncounted) means it holds at most `b` and at least the floor `f` the host sends (`ReservoirFloor`, zero when it sends none), so it decides only where every amount from `f` to `b` does (tables below) | null ⇒ **unknown**; a lower-bound or upper-bound reading that does not decide the comparison ⇒ **unknown** |
 | `site_age` | `operator`, `minutes` | `LastSiteChangeAt`, now | `Compare(now − anchor, op, minutes)` | null ⇒ **unknown** |
 | `sensor_age` | `operator`, `minutes` | `LastSensorStartAt`, now | `Compare(now − anchor, op, minutes)` | null ⇒ **unknown** |
 | `alert_state` | `alert_id` (Guid), `state`, `for_minutes?` | `ActiveAlerts[alert_id]`, now | `firing`: snapshot.State == "firing" (ci). `unacknowledged`: State == "firing" **and** AcknowledgedAt null. `acknowledged`: AcknowledgedAt non-null (State irrelevant). Then if `for_minutes` set: elapsed since anchor `>= for_minutes`; anchor = AcknowledgedAt for `acknowledged`, TriggeredAt otherwise | no snapshot for id ⇒ false (the other alert is not firing) |
@@ -579,6 +579,21 @@ the reservoir holds at least `b`.
 | `<=` | never | `b > value` | `b <= value` |
 | `==` | never | `b > value` | `b <= value` |
 
+An **upper-bound** `reservoir` reading `b` (`ReservoirIsUpperBound`) is read exactly: the
+reservoir holds at most `b`. The host sets it when time with no basal schedule depleted nothing.
+With it the host may send a floor `f` (`ReservoirFloor`): `b` less the most basal that could have run in
+that time, the most basal rate known times the uncounted time. The reservoir then holds an amount from
+`f` to `b`. With no floor, `f` is 0, and a floor above `b` or below 0 is read as `b` or 0. A floor
+without the upper-bound flag is ignored. A host that sends both bounds is read as the lower bound.
+
+| Operator | true when | false when | unknown otherwise |
+|---|---|---|---|
+| `>` | `f > value` | `b <= value` | `f <= value < b` |
+| `>=` | `f >= value` | `b < value` | `f < value <= b` |
+| `<` | `b < value` | `f >= value` | `f < value <= b` |
+| `<=` | `b <= value` | `f > value` | `f <= value < b` |
+| `==` | `f = b = value` | `value < f` or `value > b` | `f <= value <= b`, except `f = b = value` |
+
 `composite` / `not` / `sustained` (containers):
 
 - **`composite`** — `{operator, conditions[]}`, `and` or `or` over at least one child.
@@ -725,8 +740,8 @@ in the unit of a reading.
   it at most as true, so it does not open again at once. A margin that narrowed under `not` would
   make `not(threshold below 70, clear_margin 5)` sitting at 72 open, leave and open again on every
   third reading; this rule exists so that it does not.
-- **Per leaf.** `predicted` moves the limit for every point. `reservoir` with a lower-bound reading
-  decides against the moved limit by the table above. `temp_basal` moves it for its metric, and
+- **Per leaf.** `predicted` moves the limit for every point. `reservoir` with a lower-bound or
+  upper-bound reading (and its floor) decides against the moved limit by the tables above. `temp_basal` moves it for its metric, and
   `transmitter_battery` for its reading.
 - **Unknown** is unchanged: a leaf without its fact, or with a stale reading, is unknown open or
   closed, by the same fact and reason (§2.4).
@@ -881,7 +896,7 @@ in §3 plus:
   (a duplicate timestamp included) or over **15 minutes** apart gives null; exactly 30
   seconds and exactly 15 minutes derive. A reading without a glucose value derives nothing.
   Replay derives by the same rule from the readings it loads.
-- `TrendBucket` is the bucket of `TrendRate` (`>= 3` rising_fast, `>= 1` rising, `>= -1`
+- `TrendBucket` is the bucket of `TrendRate` (`> 3` rising_fast, `> 1` rising, `>= -1`
   flat, `>= -3` falling, else falling_fast, mg/dL/min). With `TrendRate` null it is the
   bucket of the reading's stored arrow (`DoubleUp` rising_fast, `SingleUp`/`FortyFiveUp`
   rising, `Flat` flat, `FortyFiveDown`/`SingleDown` falling, `DoubleDown` falling_fast;
@@ -1119,7 +1134,7 @@ reads a rule's kinds the same way.
 | `predictions` | `Predictions`, `PredictionCurves` | `predicted` |
 | `insulin` | `IobUnits`, `LastBolusAt`, `ActiveTempBasal` | `iob`, `temp_basal`, `time_since_last_bolus` |
 | `carbs` | `CobGrams`, `LastCarbAt` | `cob`, `time_since_last_carb` |
-| `pump` | `ReservoirUnits`, `ReservoirIsLowerBound`, `PumpBatteryPercent`, `HasEverPumpSnapshot` | `reservoir`, `pump_battery`, `pump_suspended` |
+| `pump` | `ReservoirUnits`, `ReservoirIsLowerBound`, `ReservoirIsUpperBound`, `ReservoirFloor`, `PumpBatteryPercent`, `HasEverPumpSnapshot` | `reservoir`, `pump_battery`, `pump_suspended` |
 | `aps` | `LastApsCycleAt`, `LastApsEnactedAt`, `HasEverApsCycled`, `SensitivityRatio`, `HasEverApsSensitivity` | `loop_stale`, `loop_enaction_stale`, `sensitivity_ratio` |
 | `uploader` | `UploaderBatteryPercent`, `HasEverUploaderSnapshot` | `uploader_battery` |
 | `transmitter` | `TransmitterVoltageA`, `TransmitterVoltageB`, `TransmitterResistance`, `TransmitterDays` | `transmitter_battery` |
@@ -1271,9 +1286,16 @@ reading (§4), so a backfilled earlier reading can change that rate and leave th
 when the backfill's evaluation is lost, a `rate_of_change` or `trend` rule over the derived rate
 waits for the next reading. A wall-clock rule is evaluated by the sweep as §5.1 and §5.3 say.
 
-Some writes do not announce, and their facts' rules are evaluated only by the next reading and,
-when wall-clock, by the sweep: state spans, trackers, sleep sessions, alert instances and Do
-Not Disturb are written by stores outside the V4 repositories.
+State spans, trackers, sleep sessions and Do Not Disturb windows are written by stores outside
+the V4 repositories, and each of their writes announces its record type once it has committed: a
+write, delete, purge or retire on its own context after its save, and one run on a caller's unit
+once the unit's owner commits. An alert excursion an evaluation opens or closes announces too, and
+evaluates nothing: the record-change subscriber hands no write made in the scope of an evaluation or
+of the sweep to the scheduler, so the engine never evaluates its own writes. A person's
+acknowledgement announces its excursion and evaluates the rules that read `active_alerts`. The
+engine's other alert writes announce nothing: a notice excursion, an owed close and a test fire. So
+beside an acknowledgement, a rule that reads `active_alerts` is evaluated by the next reading and,
+when wall-clock, by the sweep.
 
 ### 5.3 Next change
 
@@ -1343,8 +1365,8 @@ does not report it.
 
 The backend's sweep waits for it only for a wall-clock rule every fact of which (§5.2) has an
 announcing write for every write that moves it and does not move with the clock: `glucose`,
-`aps`, `uploader`, `transmitter`, `sensor_state`, `aps_determination` and `device_ages`
-(`ContextFactWrites.SweepMayWaitFor`). `aps_determination` moves with an APS snapshot write, which
+`aps`, `uploader`, `transmitter`, `sensor_state`, `aps_determination`, `device_ages` and
+`glucose_series` (`ContextFactWrites.SweepMayWaitFor`). `aps_determination` moves with an APS snapshot write, which
 announces itself; it goes stale at an instant the engine reports as a next change, so it does not
 move with the clock. `device_ages` moves with a device event written, deleted or restored, and with
 deduplication changing which copy of a site change or sensor start reads show, each of which
@@ -1372,8 +1394,10 @@ Every other wall-clock rule keeps the 30 s cadence:
   `latest_glucose` reads only `glucose` and `sensor_state` for it. A target rule that is not
   wall-clock is, like a `glucose_bucket` rule, evaluated at the next reading after a boundary
   (§5.1).
-- `state_spans`, `trackers`, `sleep`, `active_alerts` and `do_not_disturb` have writes that do not
-  announce (§5.2).
+- `state_spans`, `trackers`, `sleep` and `do_not_disturb` announce every write (§5.2) and move with
+  the clock: a span, a run, a session or a window ends, and one recorded ahead starts, at an instant
+  the context does not carry, so the engine reports no next change for it.
+- `active_alerts` has writes that do not announce, and the ones that do evaluate nothing (§5.2).
 
 A held evaluation (§6.4) records its next change like any other: the value is read from the
 state the evaluation left, which is the state it found with its hold's start, and it is keyed by
@@ -1931,7 +1955,10 @@ strictly increasing from step to step. Anything else is an error: `validate` rep
 under the scope `renotify` (`field_missing`, `invalid_field`, `out_of_range`, `not_increasing`,
 `too_many`, `unknown_field`, `not_an_object`), and `evaluate`, `tracker_process` and `tracker_act`
 refuse an envelope whose `renotify` is invalid. The level after `count` interval repeats is the
-`level` of the last step whose `after` is at most `count`, and 0 before the first step.
+`level` of the last step whose `after` is at most `count`, and 0 before the first step. The bounds
+are one set of constants of the crate (`renotify::MIN_INTERVAL_MINUTES`, `MAX_INTERVAL_MINUTES`,
+`MAX_STEPS`, `MIN_STEP_AFTER`, `MIN_LEVEL`, `MAX_LEVEL`), exported to hosts as
+`nocturne_alerts_renotify_limits`; a host serves them to an editor rather than copying them.
 
 **Lifecycle.** The tracker carries two more lifecycle fields, cleared on open and close as those of
 §6.5.1 are:
@@ -1975,10 +2002,23 @@ level to volume or critical override. The backend gives each channel a `from_lev
 at most the highest level of the rule's steps: a send at level L goes to the channels whose
 `from_level` is at most L, so a send at a higher level goes to every channel at or below it, not only
 the new ones. The opening is level 0, and so is every send of a rule without steps, so the backend
-refuses a rule that has channels and none at level 0: its opening would reach no channel. The payload
+refuses to save a rule that has channels and none at level 0: its opening would reach no channel.
+That check holds only at the save, since a channel stops sending later (its member loses access, or
+its stop passes). So a send at level L with no channel at or below L that sends goes to the channels
+at or below the lowest level above L with one that does, and the payload keeps level L. A channel
+that goes to a member, sent while the members cannot be read, is not known to have stopped, so the
+send does not pass it; a mute is one member's, and does not send the alert higher. The no-channel
+row of a send is left only when no channel at any level sends. The payload
 carries the level, and on a re-notification its `cause` (`interval`, `snooze_lapse`, `release`),
 mapped from the transition's flags in one place, so webhooks and Home Assistant see both. A notice
 that a rule cannot be evaluated or waits for data goes to every channel.
+
+An enabled rule none of whose level-0 channels sends, while a channel at a higher level that a
+notice goes to (any but a `device_action`) does, is told so through its channels, on the notice of
+§1.4: a payload of kind `no_level_zero_channel`, at `info` severity and never through Do Not
+Disturb, as `partly_unevaluable` is, since the rule still fires. It is versioned by the rule's level-0 channels that send, which is none, so it is resolved
+once one sends again and sent again at the next loss. It stands beside the rule's other notices. A rule that becomes unreadable has this notice resolved, since its channels can no longer be
+judged.
 
 The backend stores the engine's clock in the excursion's `renotify_from`. Its evaluations send the
 rule's `renotify` only with a tracker that has no active excursion, so the engine starts the clock of
@@ -2002,7 +2042,9 @@ the rows still hold the clock, the count, the send and the snooze the decision r
 one sends, and an acknowledgement that lands after the read leaves nothing recorded or sent. The send comes after the write, and the sweep finishes a run that dies after
 it as an owed opening, delivering at the stored level with the stored cause, even if the rule's steps
 were edited since. The owed delivery rule holds per level: a rerun sends what the latest send left
-without an answer among the channels at its level. A lapse and a release record their level and cause
+without an answer among the channels at its level. A rerun picks the level it sends at again, as delivery does, and settles the
+pending row of each channel above that level as failed, without a provider call, with the reason
+`Level n became reachable again` for the level n it sends at. A lapse and a release record their level and cause
 in their own writes the same way.
 
 Do Not Disturb, a rule disabled or unreadable, and building the payload gate the send. For a repeat

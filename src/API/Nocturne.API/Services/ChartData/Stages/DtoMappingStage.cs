@@ -1,6 +1,7 @@
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Clinical.Schedules;
+using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models;
@@ -35,7 +36,10 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
 {
     public async Task<ChartDataContext> ExecuteAsync(ChartDataContext context, CancellationToken cancellationToken)
     {
-        var (glucoseData, glucoseYMax) = ChartDataService.BuildGlucoseData(context.SensorGlucoseList.ToList());
+        var runs = GlucoseGaps.Mark(context.SensorGlucoseList.OrderBy(r => r.Mills).ToList(), context.SensorGlucoseBefore);
+        var (glucoseData, trustedYMax) = ChartDataService.BuildGlucoseData(context.SensorGlucoseList.ToList(), runs);
+        var (invalidGlucoseData, invalidYMax) = ChartDataService.BuildGlucoseData(context.InvalidSensorGlucoseList.ToList());
+        var glucoseYMax = Math.Max(trustedYMax, invalidYMax);
 
         var bolusMarkers = ChartDataService.BuildBolusMarkers(context.DisplayBoluses.ToList());
         var carbMarkers = ChartDataService.BuildCarbMarkers(context.DisplayCarbIntakes.ToList(), context.Zone);
@@ -63,6 +67,13 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
 
         // Project sleep sessions into activity spans
         activitySpans.AddRange(MapSleepSessions(context.SleepSessions));
+
+        // Only the spans statistics leave out: DataExclusionTime drops an empty or inverted one.
+        var dataExclusionSpans = context.StateSpans.TryGetValue(StateSpanCategory.DataExclusion, out var dataExclusionRaw)
+            ? MapStateSpans(
+                dataExclusionRaw.Where(s => s.EndMills is null || s.EndMills > s.StartMills),
+                StateSpanCategory.DataExclusion)
+            : [];
 
         var basalDeliverySpans = ChartDataService.MapBasalDeliverySpans(context.DisplayTempBasals.ToList());
         var lastPumpSyncMills = ChartDataService.LastPumpSyncMills(context.TempBasalList, context.LatestPumpSnapshot);
@@ -99,7 +110,9 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
         return context with
         {
             GlucoseData = glucoseData,
+            InvalidGlucoseData = invalidGlucoseData,
             GlucoseYMax = glucoseYMax,
+            GlucoseGapLimitMinutes = runs.LimitMinutes,
             BolusMarkers = bolusMarkers,
             CarbMarkers = carbMarkers,
             BgCheckMarkers = bgCheckMarkers,
@@ -110,6 +123,7 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
             OverrideSpans = overrideSpans,
             TemporaryTargetSpans = temporaryTargetSpans,
             ActivitySpans = activitySpans,
+            DataExclusionSpans = dataExclusionSpans,
             BasalDeliverySpans = basalDeliverySpans,
             LastPumpSyncMills = lastPumpSyncMills,
             TempBasalSpans = tempBasalSpans,

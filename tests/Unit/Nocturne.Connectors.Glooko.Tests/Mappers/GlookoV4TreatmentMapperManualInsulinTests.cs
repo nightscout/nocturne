@@ -261,11 +261,9 @@ public class GlookoV4TreatmentMapperManualInsulinTests
     #region ResolveInsulinContext: an insulin Glooko does not name
 
     [Theory]
-    [InlineData("Semglee", "Semglee")]
     [InlineData("Insulin Glargine", "Insulin Glargine")]
     [InlineData("Insulin Lispro", "Insulin Lispro")]
     [InlineData("Humulin® N", "Humulin® N")]
-    [InlineData("Semglee®", "Semglee®")]
     [InlineData("Custom", "Custom")]
     [InlineData("Humalog Mix75/25", "Humalog Mix75/25")]
     [InlineData("Humalog Mix 50/50", "Humalog Mix 50/50")]
@@ -273,6 +271,7 @@ public class GlookoV4TreatmentMapperManualInsulinTests
     [InlineData("NovoLog Mix 70/30", "NovoLog Mix 70/30")]
     [InlineData("Fiaspart", "Fiaspart")]
     [InlineData("Lantusa", "Lantusa")]
+    [InlineData("NovoLogue", "NovoLogue")]
     public void MapV3ManualInsulin_AnInsulinNotInTheCatalog_KeepsItsNameWithNoCurve(string glookoName, string expectedName)
     {
         var graphData = BuildGraphData(
@@ -326,6 +325,11 @@ public class GlookoV4TreatmentMapperManualInsulinTests
     [InlineData("HumalogU10", "Humalog U10 (Insulin Lispro)", 4.0, 10)]
     [InlineData("NovoRapidU40", "NovoRapid U40 (Insulin Aspart)", 4.0, 40)]
     [InlineData("HumalogU200KwikPen", "Humalog U200 (Insulin Lispro)", 4.0, 200)]
+    [InlineData("NovoLog®", "NovoRapid (Insulin Aspart)", 4.0, 100)]
+    [InlineData("novolog", "NovoRapid (Insulin Aspart)", 4.0, 100)]
+    [InlineData("Liprolog", "Humalog (Insulin Lispro)", 4.0, 100)]
+    [InlineData("Basaglar KwikPen", "Lantus (Insulin Glargine)", 24.0, 100)]
+    [InlineData("Semglee®", "Lantus (Insulin Glargine)", 24.0, 100)]
     public void MapV3ManualInsulin_KnownInsulins_MatchCorrectly(
         string glookoName, string expectedCatalogName, double expectedDia, int expectedConcentration)
     {

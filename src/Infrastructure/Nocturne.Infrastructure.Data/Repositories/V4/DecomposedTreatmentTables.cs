@@ -30,7 +30,8 @@ public static class DecomposedTreatmentTables
         Table<CarbIntake, CarbIntakeEntity>(db => db.CarbIntakes, ObservationWindow.InWindow, CarbIntakeMapper.ToEntity),
         Table<BGCheck, BGCheckEntity>(db => db.BGChecks, ObservationWindow.InWindow, BGCheckMapper.ToEntity),
         Table<Note, NoteEntity>(db => db.Notes, ObservationWindow.InWindow, NoteMapper.ToEntity),
-        Table<DeviceEvent, DeviceEventEntity>(db => db.DeviceEvents, ObservationWindow.InWindow, DeviceEventMapper.ToEntity),
+        Table<DeviceEvent, DeviceEventEntity>(
+            db => db.DeviceEvents, ObservationWindow.InWindow, DeviceEventMapper.ToEntity, DeviceEventRepository.PersonsDeleteOfAsync),
         Table<BolusCalculation, BolusCalculationEntity>(db => db.BolusCalculations, ObservationWindow.InWindow, BolusCalculationMapper.ToEntity),
         Table<ProfileActivation, ProfileActivationEntity>(db => db.ProfileActivations, ServedInWindow, ProfileActivationMapper.ToEntity),
     ];
@@ -38,10 +39,32 @@ public static class DecomposedTreatmentTables
     private static DecomposedTreatmentTable<TEntity> Table<TModel, TEntity>(
         Func<NocturneDbContext, DbSet<TEntity>> rowsOf,
         Func<IQueryable<TEntity>, DateTime?, DateTime?, IQueryable<TEntity>> inWindow,
-        Func<TModel, TEntity> toEntity)
+        Func<TModel, TEntity> toEntity,
+        Func<NocturneDbContext, IQueryable<TEntity>, CancellationToken, Task<DuplicateDelete>>? personsDelete = null)
         where TModel : IV4Record
         where TEntity : class, IV4TimeSeriesEntity, IAuditable, IUpstreamFingerprinted, IWriteBackSent
-        => new(typeof(TModel), rowsOf, inWindow, record => toEntity((TModel)record));
+        => new(typeof(TModel), rowsOf, inWindow, record => toEntity((TModel)record), personsDelete);
+
+    /// <summary>
+    /// Whether a write under <paramref name="stored"/>'s legacy id is the record the row holds: what a
+    /// decomposed treatment's repository answers for <see cref="V4RepositoryBase{TModel, TEntity}.UpdatesStored"/>.
+    /// </summary>
+    /// <remarks>
+    /// A synthetic id stored before client ids were hashed is shared by every client record with its
+    /// content (<see cref="TreatmentClientId.IsDifferentRecord"/>). A write of another client record there
+    /// is not an edit of the live row, so it goes to the insert path, where a user tombstone of its own
+    /// record blocks it (<see cref="SoftDeleteDedupExtensions.GetBlockingLegacyIdsAsync{TEntity}(NocturneDbContext, IEnumerable{TEntity}, CancellationToken)"/>).
+    /// A write that names the stored record (<see cref="NamedRecordScope"/>) is its edit whatever client
+    /// ids it carries.
+    /// </remarks>
+    internal static bool IsStoredRecord(V4TimeSeriesEntityBase stored, Func<V4TimeSeriesEntityBase> incoming) =>
+        stored.LegacyId is not { } legacyId
+        || !TreatmentClientId.IsSynthetic(legacyId)
+        || NamedRecordScope.Names(legacyId)
+        || !TreatmentClientId.IsDifferentRecord(
+            legacyId,
+            TreatmentClientId.AllOf(incoming().AdditionalPropertiesJson),
+            TreatmentClientId.AllOf(stored.AdditionalPropertiesJson));
 
     /// <summary>The table whose rows <paramref name="record"/> is stored as.</summary>
     internal static DecomposedTreatmentTable Of(IV4Record record) =>
@@ -74,7 +97,11 @@ public abstract class DecomposedTreatmentTable(Type model)
     /// <param name="source">Only this data source's rows, or every source's when null.</param>
     /// <param name="audit">The audit context the delete is attributed through.</param>
     /// <param name="scope">The scope the delete is recorded under.</param>
-    /// <param name="duplicates">How duplicate copies of the deleted rows are handled.</param>
+    /// <param name="duplicates">
+    /// How duplicate copies of the deleted rows are handled. <see cref="DuplicateDelete.EveryCopy"/> is a
+    /// person's delete, which a table with its own rule for one defers to (device events:
+    /// <see cref="DeviceEventRepository.PersonsDeleteOfAsync"/>).
+    /// </param>
     /// <param name="ct">Cancels the operation.</param>
     /// <remarks>
     /// A legacy id fans out to a handful of correlated rows, so even a batch's ids reach few. The
@@ -84,6 +111,9 @@ public abstract class DecomposedTreatmentTable(Type model)
     public abstract Task<AuditedSoftDeleteResult<Guid>> SoftDeleteAsync(
         NocturneDbContext db, string[] legacyIds, string? source, IAuditContext audit, string scope,
         DuplicateDelete duplicates, CancellationToken ct);
+
+    /// <summary>The live rows under <paramref name="legacyIds"/>, as the clamp the context reads under shows them.</summary>
+    internal abstract Task<List<StoredGroupRow>> LiveUnderAsync(NocturneDbContext db, string[] legacyIds, CancellationToken ct);
 
     public abstract Task<int> SoftDeleteInWindowAsync(
         NocturneDbContext db, DateTime? from, DateTime? to, IAuditContext audit, string scope, CancellationToken ct);
@@ -100,6 +130,13 @@ public abstract class DecomposedTreatmentTable(Type model)
 
     /// <summary>Stages <paramref name="record"/> as a row already soft-deleted at <paramref name="deletedAt"/>.</summary>
     internal abstract void AddDeleted(NocturneDbContext db, IV4Record record, DateTime deletedAt);
+
+    /// <summary>
+    /// The rows <see cref="BlockingAsync"/> finds under <paramref name="legacyIds"/>, each with the client
+    /// ids it keeps; a block an erased row left holds <see cref="SoftDeleteDedupExtensions.ErasedRecordClientIds"/>.
+    /// </summary>
+    internal abstract Task<List<HeldClientIds>> HeldClientIdsAsync(
+        NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct);
 
     /// <summary>The ids of <paramref name="legacyIds"/> a soft-deleted row is stored under, whoever deleted it.</summary>
     internal abstract Task<List<string>> DeletedAsync(
@@ -156,16 +193,33 @@ internal sealed class DecomposedTreatmentTable<T>(
     Type model,
     Func<NocturneDbContext, DbSet<T>> rowsOf,
     Func<IQueryable<T>, DateTime?, DateTime?, IQueryable<T>> inWindow,
-    Func<IV4Record, T> toEntity) : DecomposedTreatmentTable(model)
+    Func<IV4Record, T> toEntity,
+    Func<NocturneDbContext, IQueryable<T>, CancellationToken, Task<DuplicateDelete>>? personsDelete) : DecomposedTreatmentTable(model)
     where T : class, IV4TimeSeriesEntity, IAuditable, IUpstreamFingerprinted, IWriteBackSent
 {
-    public override Task<AuditedSoftDeleteResult<Guid>> SoftDeleteAsync(
+    public override async Task<AuditedSoftDeleteResult<Guid>> SoftDeleteAsync(
         NocturneDbContext db, string[] legacyIds, string? source, IAuditContext audit, string scope,
         DuplicateDelete duplicates, CancellationToken ct)
-        => db.AuditedSoftDeleteWithIdsAsync(
-            rowsOf(db).Where(e => e.LegacyId != null && legacyIds.Contains(e.LegacyId)
-                         && (source == null || e.DataSource == source)),
-            audit, scope, duplicates, ct);
+    {
+        var rows = Under(db, legacyIds).Where(e => source == null || e.DataSource == source);
+        return await db.AuditedSoftDeleteWithIdsAsync(rows, audit, scope, await CopiesAsync(db, rows, duplicates, ct), ct: ct);
+    }
+
+    private async Task<DuplicateDelete> CopiesAsync(
+        NocturneDbContext db, IQueryable<T> rows, DuplicateDelete duplicates, CancellationToken ct)
+        => duplicates == DuplicateDelete.EveryCopy && personsDelete is not null
+            ? await personsDelete(db, rows, ct)
+            : duplicates;
+
+    private IQueryable<T> Under(NocturneDbContext db, string[] legacyIds) =>
+        rowsOf(db).Where(e => e.LegacyId != null && legacyIds.Contains(e.LegacyId));
+
+    internal override async Task<List<StoredGroupRow>> LiveUnderAsync(NocturneDbContext db, string[] legacyIds, CancellationToken ct)
+        => (await Under(db, legacyIds).AsNoTracking()
+                .Select(e => new { e.LegacyId, e.CorrelationId })
+                .ToListAsync(ct))
+            .Select(e => new StoredGroupRow(Model, e.LegacyId!, e.CorrelationId))
+            .ToList();
 
     public override Task<int> SoftDeleteInWindowAsync(
         NocturneDbContext db, DateTime? from, DateTime? to, IAuditContext audit, string scope, CancellationToken ct)
@@ -181,6 +235,10 @@ internal sealed class DecomposedTreatmentTable<T>(
     internal override async Task<IEnumerable<(string Key, bool Live)>> BlockingAsync(
         NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct)
         => (await db.GetBlockingLegacyIdsAsync<T>(legacyIds, ct)).Rows();
+
+    internal override async Task<List<HeldClientIds>> HeldClientIdsAsync(
+        NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct)
+        => [.. (await db.GetBlockingClientIdsAsync<T>(legacyIds, ct)).Select(row => new HeldClientIds(row.Key, row.Live, row.ClientIds))];
 
     internal override void AddDeleted(NocturneDbContext db, IV4Record record, DateTime deletedAt)
     {

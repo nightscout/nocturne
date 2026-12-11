@@ -10,9 +10,8 @@
 
   interface Props {
     /**
-     * The `form()` remote function driving this form. Its `pending` count puts
-     * the submit button into its in-flight state and keeps it disabled, so a
-     * double-tap can't submit twice.
+     * The `form()` remote function driving this form. Its `pending` count puts the submit button
+     * into its in-flight state and keeps it disabled, so a double-tap can't submit twice.
      */
     form?: { readonly pending: number };
     /** Additional in-flight work owned by the caller (e.g. a second save). */
@@ -32,8 +31,8 @@
     /** Renders a Cancel button when provided. Always `type="button"`. */
     onCancel?: () => void;
     /**
-     * Associates the submit button with a `<form>` elsewhere in the document,
-     * for layouts that keep the actions outside the form element.
+     * Associates the submit button with a `<form>` elsewhere in the document, for layouts that keep
+     * the actions outside the form element.
      */
     formId?: string;
     /** Icon shown on the idle submit button. Pass `false` for none. */

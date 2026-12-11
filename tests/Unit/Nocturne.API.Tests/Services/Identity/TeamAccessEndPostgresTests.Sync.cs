@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Caching.Memory;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -42,7 +43,7 @@ public partial class TeamAccessEndPostgresTests
     private Task ReconcileAsync() =>
         DatabaseInitializationExtensions.ReconcileMembershipReasonsAsync(
             database.MigratorConnectionString, Now,
-            (unit, changes, ct) => TeamReasonWrites.ApplyAsync(unit, changes, new GrantRevocationService(NewSessions()), Now, ct),
+            (unit, changes, ct) => TeamReasonWrites.ApplyAsync(unit, changes, new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())), Now, ct),
             NullLogger.Instance, Ct);
 
     /// <summary>The sites where a sync of <paramref name="subject"/>'s memberships would change a team reason now.</summary>
@@ -231,7 +232,7 @@ public partial class TeamAccessEndPostgresTests
         (await ReasonAsync(site, staff, access))!.DirectPermissions.Should().Equal(Scope.GlucoseRead);
 
         var edited = await TeamReasonWrites.EditRoleAsync(
-            Contexts(site.Tenant, site.Owner), new GrantRevocationService(NewSessions()), site.Tenant, night,
+            Contexts(site.Tenant, site.Owner), new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())), site.Tenant, night,
             new TenantRoleEdit("Night", "night", null, [Scope.GlucoseRead, Scope.TreatmentsRead, Scope.ReportsRead]), site.Owner, Now, Ct);
 
         edited.Outcome.Should().Be(RoleChangeOutcome.Changed);
@@ -251,7 +252,7 @@ public partial class TeamAccessEndPostgresTests
         var audited = await AuditCountAsync(site);
 
         await TeamReasonWrites.EditRoleAsync(
-            Contexts(site.Tenant, site.Owner), new GrantRevocationService(NewSessions()), site.Tenant, night,
+            Contexts(site.Tenant, site.Owner), new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())), site.Tenant, night,
             new TenantRoleEdit("Night", "night", null, [Scope.GlucoseRead, Scope.TreatmentsRead, Scope.ReportsRead]), site.Owner, Now, Ct);
 
         (await ReasonAsync(site, staff, access)).Should().BeEquivalentTo(new Held([night], null, false, null));

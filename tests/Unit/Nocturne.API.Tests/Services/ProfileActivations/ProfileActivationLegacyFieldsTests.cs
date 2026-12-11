@@ -54,6 +54,21 @@ public class ProfileActivationLegacyFieldsTests
     }
 
     [Fact]
+    public void ASwitchWhoseMetadataNamesNoCurveReadsWithNone()
+    {
+        var withCurve = ProfileActivationLegacyFields.FromSpanMetadata(Stored(
+            """{"profileName":"Day","insulinName":"Fiasp","insulinDia":"5.0","insulinPeak":"55","insulinCurve":"ultra-rapid"}"""), Start);
+        var without = ProfileActivationLegacyFields.FromSpanMetadata(Stored(
+            """{"profileName":"Day","insulinName":"Fiasp","insulinDia":"5.0","insulinPeak":"55"}"""), Start);
+
+        withCurve.Snapshot!.Insulin!.Curve.Should().Be("ultra-rapid");
+        without.Snapshot!.Insulin.Should().NotBeNull();
+        without.Snapshot.Insulin!.Curve.Should().BeNull();
+        without.Snapshot.Insulin.Dia.Should().Be(5.0);
+        without.Snapshot.Insulin.Peak.Should().Be(55);
+    }
+
+    [Fact]
     public void ASwitchUploadedWithoutAPercentageReadsBackWithoutOne()
     {
         var omitted = ProfileActivationLegacyFields.FromSpanMetadata(Stored("""{"profileName":"Sick"}"""), Start);

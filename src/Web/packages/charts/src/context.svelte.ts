@@ -23,12 +23,21 @@ export interface LegendState {
 	toggle(key: string): void;
 }
 
+/** A clicked reading. */
+export interface InspectedGlucose {
+	sgv: number;
+	color: string;
+	/** The sensor marked the reading invalid. */
+	invalid?: boolean;
+}
+
 /**
  * What a click on the plot asks of the host: `inspect` for a glucose reading, `inspectFromTrack`
  * for a time on another track. The host decides what opens.
  */
 export interface ChartInspector {
-	inspect(time: Date, glucosePoint: { sgv: number; color: string }, dataSource?: string): void;
+	/** `glucosePoint.invalid` marks a reading the sensor marked invalid, which is not the patient's glucose. */
+	inspect(time: Date, glucosePoint: InspectedGlucose, dataSource?: string): void;
 	inspectFromTrack(time: Date): void;
 }
 
@@ -81,18 +90,4 @@ export function partialView<K extends keyof ChartDataView>(
 ): ChartDataView {
 	// eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- see the doc comment: a track-only host has no full view to give
 	return fields as ChartDataView;
-}
-
-/**
- * A context for a host that draws only the dashboard's bolus and carb markers (a report's time
- * series): they read nothing but the labels, so the view and the track layout are absent. The
- * context is typed for the whole chart, so this is asserted, as {@link partialView} is.
- */
-export function markerOnlyContext(
-	labels: ChartLabels,
-	format: ChartFormat,
-	glucoseUnits: GlucoseUnits
-): GlucoseChartContext {
-	// eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- see the doc comment: a marker-only host has no view or layout to give
-	return { labels, format, glucoseUnits, printing: false } as GlucoseChartContext;
 }
