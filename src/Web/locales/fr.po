@@ -60153,3 +60153,7 @@ msgstr ""
 #: src/lib/components/profile/ProfileSwitchDialog.svelte
 msgid "Enter a length from 1 minute to {0} days."
 msgstr ""
+
+#: src/lib/components/settings/RecoveryEmailSection.svelte
+msgid "If you pay for this site, we try to also use each address that you confirm here for your subscription. Make sure that your subscription shows the correct email. <0>Manage your subscription</0>"
+msgstr ""
