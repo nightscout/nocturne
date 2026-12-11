@@ -74,7 +74,7 @@ public class DeviceStatusController : ControllerBase
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
-        var pageSize = LegacyReadLimits.ZeroAsAbsent(count) ?? 10;
+        var pageSize = count ?? 10;
 
         // Normalize skip parameter (negative is not valid)
         if (skip < 0)

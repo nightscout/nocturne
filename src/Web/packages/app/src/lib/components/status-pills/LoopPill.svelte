@@ -133,10 +133,4 @@
   const isStale = $derived(data?.isStale ?? !data?.lastLoopTime);
 </script>
 
-<StatusPill
-  value={display ?? "---"}
-  label={pillLabel}
-  {info}
-  {level}
-  {isStale}
-/>
+<StatusPill value={display ?? "---"} label={pillLabel} {info} {level} {isStale} />

@@ -55,6 +55,7 @@ public static class ApsStoredColumns
     {
         var (enactedCob, enactedTimestamp) = CommandFacts(aps.EnactedJson);
         var (suggestedCob, suggestedTimestamp) = CommandFacts(aps.SuggestedJson);
+        var openApsIob = OpenApsIob(aps);
         return new ApsIobCobPoint(
             aps.Timestamp, aps.Iob, aps.Cob, aps.ClosedLoop,
             new ApsCobFacts(
@@ -62,7 +63,17 @@ public static class ApsStoredColumns
                 aps.LegacyId is not null,
                 aps.AidAlgorithm == AidAlgorithm.Loop ? LoopCobTimestamp(aps.LoopJson) : null,
                 enactedCob, enactedTimestamp,
-                suggestedCob, suggestedTimestamp));
+                suggestedCob, suggestedTimestamp),
+            IobMills(
+                aps.AidAlgorithm,
+                LoopIobTimestamp(aps.LoopJson),
+                ScalarOf(openApsIob, TimeName, JsonValueKind.String),
+                ScalarOf(openApsIob, TimestampName, JsonValueKind.String)),
+            aps.BolusIob,
+            aps.BasalIob,
+            IobActivity(aps.AidAlgorithm, ScalarOf(openApsIob, ActivityName, JsonValueKind.Number)),
+            aps.Device,
+            aps.CorrelationId);
     }
 
     /// <summary>
@@ -80,21 +91,34 @@ public static class ApsStoredColumns
         {
             var root = command.RootElement;
             return (
-                root.TryGetProperty("COB", out var cob) && cob.ValueKind == JsonValueKind.Number ? ParseCob(cob.GetRawText()) : null,
+                root.TryGetProperty("COB", out var cob) && cob.ValueKind == JsonValueKind.Number ? ParseNumber(cob.GetRawText()) : null,
                 root.TryGetProperty(TimestampName, out var timestamp) ? TextOf(timestamp) : null);
         }
     }
 
     /// <summary>
-    /// A command's COB from the text of its JSON number, read the same way for a snapshot and for the
-    /// text the series SQL returns. A value outside the double range, which jsonb stores, is no COB;
-    /// one that underflows to zero is zero.
+    /// A JSON number from its text, read the same way for a snapshot and for the text the series SQL
+    /// returns. A value outside the double range, which jsonb stores, is no number; one that underflows
+    /// to zero is zero.
     /// </summary>
-    public static double? ParseCob(string? text) =>
+    public static double? ParseNumber(string? text) =>
         double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var cob)
         && double.IsFinite(cob)
             ? cob
             : null;
+
+    private static string? LoopIobTimestamp(string? json)
+    {
+        if (ParseObject(json) is not { } loop)
+            return null;
+
+        using (loop)
+        {
+            return loop.RootElement.TryGetProperty(IobName, out var iob) && iob.ValueKind == JsonValueKind.Object
+                ? ScalarOf(iob, TimestampName, JsonValueKind.String)
+                : null;
+        }
+    }
 
     private static string? LoopCobTimestamp(string? json)
     {
@@ -149,7 +173,8 @@ public static class ApsStoredColumns
     /// <summary>
     /// The COB a snapshot reports and when its device computed it, as Nightscout reads a device
     /// status: Loop's <c>cob</c>, or the COB of the newer stored OpenAPS command that carries one,
-    /// <c>suggested</c> winning a tie. A command without a timestamp is dated by the status.
+    /// <c>suggested</c> winning a tie. A command without a timestamp is dated by the status, as
+    /// Nightscout 15.0.9 dates it, under the one rule <c>DeviceReportedValues</c> states for IOB and COB.
     /// Null where there is no COB to report.
     /// </summary>
     /// <param name="stored">The snapshot's <see cref="ApsSnapshot.Cob"/> column.</param>
@@ -182,30 +207,22 @@ public static class ApsStoredColumns
     }
 
     /// <summary>
-    /// Loop's <c>iob.timestamp</c>, or the <c>iob.time</c> of an OpenAPS status, else its <c>iob.timestamp</c>,
-    /// as Nightscout reads them; null when the snapshot stores neither as a time.
+    /// When the device computed its IOB, as Nightscout reads it: Loop's <c>iob.timestamp</c>, or the
+    /// <c>iob.time</c> of an OpenAPS status, else its <c>iob.timestamp</c>. Null when neither is a time.
+    /// Each argument is a JSON string's text, as a snapshot stores it and as the series SQL returns it.
     /// </summary>
-    public static long? IobMills(ApsSnapshot aps) =>
-        ToMills(aps.AidAlgorithm == AidAlgorithm.Loop
-            ? Read<LoopStatus>(aps.LoopJson)?.Iob?.Timestamp
-            : OpenApsIobTime(aps));
+    public static long? IobMills(
+        AidAlgorithm algorithm, string? loopIobTimestamp, string? openApsIobTime, string? openApsIobTimestamp) =>
+        ToMills(algorithm == AidAlgorithm.Loop
+            ? loopIobTimestamp
+            : openApsIobTime is { Length: > 0 } time ? time : openApsIobTimestamp);
 
     /// <summary>
-    /// The <c>activity</c> an OpenAPS status reported in its <c>iob</c>, as the device sent it; null for
-    /// Loop, which reports none, and when the status sent none or one that is not a number.
+    /// The <c>activity</c> an OpenAPS status reported in its <c>iob</c>, from the text of its JSON number;
+    /// null for Loop, which reports none, and when the status sent none.
     /// </summary>
-    public static double? IobActivity(ApsSnapshot aps) =>
-        aps.AidAlgorithm != AidAlgorithm.Loop
-        && OpenApsIob(aps) is { } iob
-        && iob.TryGetProperty(ActivityName, out var activity)
-        && activity.ValueKind == JsonValueKind.Number
-            ? activity.GetDouble()
-            : null;
-
-    private static string? OpenApsIobTime(ApsSnapshot aps) =>
-        OpenApsIob(aps) is { } iob
-            ? StringOf(iob, TimeName) is { Length: > 0 } time ? time : StringOf(iob, TimestampName)
-            : null;
+    public static double? IobActivity(AidAlgorithm algorithm, string? openApsIobActivity) =>
+        algorithm == AidAlgorithm.Loop ? null : ParseNumber(openApsIobActivity);
 
     private static JsonElement? OpenApsIob(ApsSnapshot aps)
     {
@@ -220,9 +237,13 @@ public static class ApsStoredColumns
         return iob;
     }
 
-    private static string? StringOf(JsonElement element, string name) =>
-        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
-            ? value.GetString()
+    /// <summary>
+    /// <paramref name="name"/> in <paramref name="element"/> when it is a JSON value of <paramref name="kind"/>:
+    /// a string as itself, a number as its raw text.
+    /// </summary>
+    private static string? ScalarOf(JsonElement? element, string name, JsonValueKind kind) =>
+        element is { } found && found.TryGetProperty(name, out var value) && value.ValueKind == kind
+            ? kind == JsonValueKind.String ? value.GetString() : value.GetRawText()
             : null;
 
     private static long? ToMills(string? timestamp) =>

@@ -92,8 +92,8 @@ export function readLoopAnalysisFilter(search: ReadonlyURLSearchParams): LoopAna
 }
 
 /**
- * The search params with this filter written into them, leaving every parameter it does not own
- * as it was.
+ * The search params with this filter written into them, leaving every parameter it does not own as
+ * it was.
  */
 export function writeLoopAnalysisFilter(
   filter: LoopAnalysisFilterState,
@@ -102,7 +102,8 @@ export function writeLoopAnalysisFilter(
   const next = new URLSearchParams(search.toString());
   for (const name of FILTER_PARAM_NAMES) next.delete(name);
 
-  if (filter.compare !== LoopAnalysisComparison.None) next.set("compare", filter.compare.toLowerCase());
+  if (filter.compare !== LoopAnalysisComparison.None)
+    next.set("compare", filter.compare.toLowerCase());
   if (filter.compare === LoopAnalysisComparison.Custom) {
     if (filter.compareFrom) next.set("compareFrom", filter.compareFrom);
     if (filter.compareTo) next.set("compareTo", filter.compareTo);
@@ -117,7 +118,9 @@ export function writeLoopAnalysisFilter(
 }
 
 /** Why a custom comparison cannot be asked for yet, or null when it can. */
-export function customComparisonProblem(filter: LoopAnalysisFilterState): "incomplete" | "reversed" | null {
+export function customComparisonProblem(
+  filter: LoopAnalysisFilterState
+): "incomplete" | "reversed" | null {
   if (filter.compare !== LoopAnalysisComparison.Custom) return null;
   if (!filter.compareFrom || !filter.compareTo) return "incomplete";
   return filter.compareFrom > filter.compareTo ? "reversed" : null;

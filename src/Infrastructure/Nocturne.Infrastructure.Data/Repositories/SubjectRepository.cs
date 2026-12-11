@@ -737,7 +737,7 @@ public class SubjectRepository : ISubjectRepository
                     return held;
                 },
                 ct);
-            removed.AddRange(othersHeld.Select(n => new RemovedNotice(tenantId, n.UserId, InAppNotificationMapper.ToDomain(n).ToDto())));
+            removed.AddRange(othersHeld.Select(n => new RemovedNotice(tenantId, n.UserId, InAppNotificationMapper.ToDomain(n).ToDto(shownInBell: false, raisedOnDevice: false))));
             await requests.ExecuteDeleteAsync(ct);
         }
 

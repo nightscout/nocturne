@@ -896,7 +896,7 @@ in §3 plus:
   (a duplicate timestamp included) or over **15 minutes** apart gives null; exactly 30
   seconds and exactly 15 minutes derive. A reading without a glucose value derives nothing.
   Replay derives by the same rule from the readings it loads.
-- `TrendBucket` is the bucket of `TrendRate` (`>= 3` rising_fast, `>= 1` rising, `>= -1`
+- `TrendBucket` is the bucket of `TrendRate` (`> 3` rising_fast, `> 1` rising, `>= -1`
   flat, `>= -3` falling, else falling_fast, mg/dL/min). With `TrendRate` null it is the
   bucket of the reading's stored arrow (`DoubleUp` rising_fast, `SingleUp`/`FortyFiveUp`
   rising, `Flat` flat, `FortyFiveDown`/`SingleDown` falling, `DoubleDown` falling_fast;
@@ -1955,7 +1955,10 @@ strictly increasing from step to step. Anything else is an error: `validate` rep
 under the scope `renotify` (`field_missing`, `invalid_field`, `out_of_range`, `not_increasing`,
 `too_many`, `unknown_field`, `not_an_object`), and `evaluate`, `tracker_process` and `tracker_act`
 refuse an envelope whose `renotify` is invalid. The level after `count` interval repeats is the
-`level` of the last step whose `after` is at most `count`, and 0 before the first step.
+`level` of the last step whose `after` is at most `count`, and 0 before the first step. The bounds
+are one set of constants of the crate (`renotify::MIN_INTERVAL_MINUTES`, `MAX_INTERVAL_MINUTES`,
+`MAX_STEPS`, `MIN_STEP_AFTER`, `MIN_LEVEL`, `MAX_LEVEL`), exported to hosts as
+`nocturne_alerts_renotify_limits`; a host serves them to an editor rather than copying them.
 
 **Lifecycle.** The tracker carries two more lifecycle fields, cleared on open and close as those of
 §6.5.1 are:

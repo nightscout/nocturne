@@ -20,8 +20,22 @@ describe("event response filter", () => {
 
     const state = readEventResponse(search);
     expect(state.cohorts).toEqual([
-      { cohort: 1, anchor: EventAnchorKind.Meal, fromMinute: 300, toMinute: 600, minGrams: 40, maxGrams: undefined },
-      { cohort: 2, anchor: EventAnchorKind.UnannouncedRise, fromMinute: undefined, toMinute: undefined, minGrams: undefined, maxGrams: undefined },
+      {
+        cohort: 1,
+        anchor: EventAnchorKind.Meal,
+        fromMinute: 300,
+        toMinute: 600,
+        minGrams: 40,
+        maxGrams: undefined,
+      },
+      {
+        cohort: 2,
+        anchor: EventAnchorKind.UnannouncedRise,
+        fromMinute: undefined,
+        toMinute: undefined,
+        minGrams: undefined,
+        maxGrams: undefined,
+      },
     ]);
     expect(state.isolatedOnly).toBe(true);
     expect(state.minutesAfter).toBe(480);
@@ -66,7 +80,13 @@ describe("event response filter", () => {
 
   it("drops a non-meal cohort's foods when it normalises one", () => {
     const cohort = normalisedCohort(
-      { cohort: 1, anchor: EventAnchorKind.ExerciseStart, foodIds: ["x"], foodCategory: "Pasta", daysOfWeek: [DayOfWeek.Sunday] },
+      {
+        cohort: 1,
+        anchor: EventAnchorKind.ExerciseStart,
+        foodIds: ["x"],
+        foodCategory: "Pasta",
+        daysOfWeek: [DayOfWeek.Sunday],
+      },
       1000
     );
     expect(cohort.foodIds).toBeUndefined();
@@ -76,7 +96,9 @@ describe("event response filter", () => {
 
   it("drops the food filters the viewer cannot use and keeps their cohorts", () => {
     const state = readEventResponse(
-      new URLSearchParams("anchor1=Meal&foodIds1=0190a3c4-0000-7000-8000-000000000001&dayOfWeek1=2&anchor2=Meal&foodCategory2=Pasta")
+      new URLSearchParams(
+        "anchor1=Meal&foodIds1=0190a3c4-0000-7000-8000-000000000001&dayOfWeek1=2&anchor2=Meal&foodCategory2=Pasta"
+      )
     );
 
     const next = withoutUnavailableEvents(state, [], ["foodIds", "foodCategory"]);
@@ -89,7 +111,9 @@ describe("event response filter", () => {
   });
 
   it("reads no cohorts as the API's default, and drops what it cannot read", () => {
-    const state = readEventResponse(new URLSearchParams("anchor1=Lunch&minutesAfter=7.5&minGrams2=20"));
+    const state = readEventResponse(
+      new URLSearchParams("anchor1=Lunch&minutesAfter=7.5&minGrams2=20")
+    );
     expect(state.cohorts).toEqual([]);
     expect(state.minutesAfter).toBeUndefined();
     expect(eventResponseQuery({ startDate: "2026-10-01", endDate: "2026-10-14" }, state)).toEqual({
@@ -123,7 +147,9 @@ describe("event response filter", () => {
   });
 
   it("drops the cohorts and options the viewer cannot use, or reports nothing to drop", () => {
-    const state = readEventResponse(new URLSearchParams("anchor1=Meal&anchor2=SensorStart&isolatedOnly=true"));
+    const state = readEventResponse(
+      new URLSearchParams("anchor1=Meal&anchor2=SensorStart&isolatedOnly=true")
+    );
 
     const next = withoutUnavailableEvents(
       state,
@@ -132,27 +158,44 @@ describe("event response filter", () => {
     );
     expect(next?.cohorts?.map((c) => c.anchor)).toEqual([EventAnchorKind.SensorStart]);
     expect(next?.isolatedOnly).toBe(false);
-    expect(withoutUnavailableEvents(next!, [{ anchor: EventAnchorKind.Meal }], ["isolatedOnly"])).toBeNull();
+    expect(
+      withoutUnavailableEvents(next!, [{ anchor: EventAnchorKind.Meal }], ["isolatedOnly"])
+    ).toBeNull();
   });
 
   it("normalises a cohort as the builder edits it: grams the right way round and in the limits, and no empty window", () => {
-    expect(normalisedCohort({ anchor: EventAnchorKind.Meal, minGrams: 80, maxGrams: 20 }, 1000)).toMatchObject({
+    expect(
+      normalisedCohort({ anchor: EventAnchorKind.Meal, minGrams: 80, maxGrams: 20 }, 1000)
+    ).toMatchObject({
       minGrams: 20,
       maxGrams: 80,
     });
-    expect(normalisedCohort({ anchor: EventAnchorKind.Meal, minGrams: -5, maxGrams: 5000 }, 1000)).toMatchObject({
+    expect(
+      normalisedCohort({ anchor: EventAnchorKind.Meal, minGrams: -5, maxGrams: 5000 }, 1000)
+    ).toMatchObject({
       minGrams: 0,
       maxGrams: 1000,
     });
-    expect(normalisedCohort({ anchor: EventAnchorKind.Meal, fromMinute: 60, toMinute: 60 }, 1000)).toMatchObject({
+    expect(
+      normalisedCohort({ anchor: EventAnchorKind.Meal, fromMinute: 60, toMinute: 60 }, 1000)
+    ).toMatchObject({
       fromMinute: undefined,
       toMinute: undefined,
     });
   });
 
   it("drops the window and grams outside the served limits, or reports nothing to drop", () => {
-    const limits = { maxCohorts: 3, maxGrams: 1000, minutesBeforeChoices: [0, 60], minutesAfterChoices: [120, 300] };
-    const state = readEventResponse(new URLSearchParams("anchor1=Meal&minGrams1=20&maxGrams1=5000&minutesBefore=45&minutesAfter=300"));
+    const limits = {
+      maxCohorts: 3,
+      maxGrams: 1000,
+      minutesBeforeChoices: [0, 60],
+      minutesAfterChoices: [120, 300],
+    };
+    const state = readEventResponse(
+      new URLSearchParams(
+        "anchor1=Meal&minGrams1=20&maxGrams1=5000&minutesBefore=45&minutesAfter=300"
+      )
+    );
 
     const next = withinLimits(state, limits);
     expect(next?.dropped).toEqual(["minutesBefore", "maxGrams1"]);
@@ -175,7 +218,15 @@ describe("event response filter", () => {
       { at: "2026-10-02T00:00:00Z", metrics: {} },
       { at: "2026-10-03T00:00:00Z", metrics: { peakRise: 30 } },
     ];
-    expect(sortEvents(events, "peakRise", true).map((e) => e.at?.slice(8, 10))).toEqual(["03", "01", "02"]);
-    expect(sortEvents(events, "peakRise", false).map((e) => e.at?.slice(8, 10))).toEqual(["01", "03", "02"]);
+    expect(sortEvents(events, "peakRise", true).map((e) => e.at?.slice(8, 10))).toEqual([
+      "03",
+      "01",
+      "02",
+    ]);
+    expect(sortEvents(events, "peakRise", false).map((e) => e.at?.slice(8, 10))).toEqual([
+      "01",
+      "03",
+      "02",
+    ]);
   });
 });

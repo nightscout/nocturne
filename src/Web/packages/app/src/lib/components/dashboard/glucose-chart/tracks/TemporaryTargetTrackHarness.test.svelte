@@ -39,7 +39,7 @@
       { basal: true, iob: true, cob: false },
       { pumpMode: false, override: false, profile: false, activity: false },
       0
-    ),
+    )
   );
 
   const ctx = appChartContext({
@@ -53,7 +53,11 @@
   setGlucoseChartContext(ctx);
 </script>
 
-<div class="h-(--harness-h) w-(--harness-w)" style:--harness-w="{width}px" style:--harness-h="{height}px">
+<div
+  class="h-(--harness-h) w-(--harness-w)"
+  style:--harness-w="{width}px"
+  style:--harness-h="{height}px"
+>
   <Chart
     data={[]}
     x={(d: { time: Date }) => d.time}

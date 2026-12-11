@@ -38,13 +38,10 @@
   // Derived: check if admin role is selected (shows warning)
   const hasAdminRoleSelected = $derived(
     selectedRoleIds.includes("admin") ||
-    selectedRoleIds.some((r: string) => {
-      const role = roles.find((rl: TenantRoleDto) => rl.name === r);
-      return (
-        role?.permissions?.includes("*") ||
-        role?.permissions?.includes("admin")
-      );
-    })
+      selectedRoleIds.some((r: string) => {
+        const role = roles.find((rl: TenantRoleDto) => rl.name === r);
+        return role?.permissions?.includes("*") || role?.permissions?.includes("admin");
+      })
   );
 
   function toggleRole(roleName: string) {
@@ -72,20 +69,14 @@
         {isNew ? "New user" : "Edit user"}
       </Dialog.Title>
       <Dialog.Description>
-        {isNew
-          ? "Create a new user account."
-          : "Update user details and role assignments."}
+        {isNew ? "Create a new user account." : "Update user details and role assignments."}
       </Dialog.Description>
     </Dialog.Header>
 
     <div class="space-y-4 py-4">
       <div class="space-y-2">
         <Label for="subject-name">Name</Label>
-        <Input
-          id="subject-name"
-          bind:value={subjectName}
-          placeholder="e.g., John Doe"
-        />
+        <Input id="subject-name" bind:value={subjectName} placeholder="e.g., John Doe" />
       </div>
 
       <div class="space-y-2">
@@ -100,9 +91,7 @@
 
       <div class="space-y-2">
         <Label>Roles</Label>
-        <div
-          class="border rounded-lg p-3 space-y-2 bg-muted/50"
-        >
+        <div class="border rounded-lg p-3 space-y-2 bg-muted/50">
           {#if roles.length === 0}
             <p class="text-sm text-muted-foreground">No roles available</p>
           {:else}
@@ -138,7 +127,8 @@
           {/if}
         </div>
         <p class="text-xs text-muted-foreground">
-          Use predefined roles for standard access levels. OAuth scopes provide fine-grained device permissions.
+          Use predefined roles for standard access levels. OAuth scopes provide fine-grained device
+          permissions.
         </p>
       </div>
 
@@ -147,26 +137,17 @@
           <TriangleAlert class="h-4 w-4" />
           <Alert.Title>Full admin access</Alert.Title>
           <Alert.Description>
-            This user will have complete control of this Nocturne instance,
-            including the ability to manage other users, modify all data,
-            and change system settings. Only assign admin access to trusted users.
+            This user will have complete control of this Nocturne instance, including the ability to
+            manage other users, modify all data, and change system settings. Only assign admin
+            access to trusted users.
           </Alert.Description>
         </Alert.Root>
       {/if}
     </div>
 
     <Dialog.Footer>
-      <Button
-        variant="outline"
-        onclick={handleCancel}
-        disabled={isSaving}
-      >
-        Cancel
-      </Button>
-      <Button
-        onclick={handleSave}
-        disabled={!subjectName || isSaving}
-      >
+      <Button variant="outline" onclick={handleCancel} disabled={isSaving}>Cancel</Button>
+      <Button onclick={handleSave} disabled={!subjectName || isSaving}>
         {#if isSaving}
           <Loader2 class="h-4 w-4 mr-2 animate-spin" />
         {/if}

@@ -1,15 +1,10 @@
 /**
- * Groups glucose readings, noise clusters, and hypo events into per-local-day
- * buckets for the sensor data-quality strips. Each day is the patient's local
- * calendar day, so every timestamp is placed against that day's own midnight
- * rather than a single fixed offset. A band that crosses local midnight is
- * split into each day it touches, but counted once, on its start day.
+ * Groups glucose readings, noise clusters, and hypo events into per-local-day buckets for the
+ * sensor data-quality strips. Each day is the patient's local calendar day, so every timestamp is
+ * placed against that day's own midnight rather than a single fixed offset. A band that crosses
+ * local midnight is split into each day it touches, but counted once, on its start day.
  */
-import type {
-  SensorGlucose,
-  GlucoseCluster,
-  SensorIntegrityHypoEvent,
-} from "#lib/api/index.js";
+import type { SensorGlucose, GlucoseCluster, SensorIntegrityHypoEvent } from "#lib/api/index.js";
 import { formatLocale } from "#lib/utils/formatting.js";
 import { getLocalDayBoundariesUtc } from "#lib/utils/timezone.js";
 
@@ -36,10 +31,7 @@ export interface DayHypo {
 }
 
 export interface DayBucket {
-  /**
-   * Local midnight expressed as a UTC-epoch ms (for sorting, selection, and
-   * date formatting).
-   */
+  /** Local midnight expressed as a UTC-epoch ms (for sorting, selection, and date formatting). */
   dateMs: number;
   label: string;
   points: DayPoint[];
@@ -71,10 +63,7 @@ function windowsFor(days: string[], timeZone: string): Map<string, DayWindow> {
   return windows;
 }
 
-function windowContaining(
-  windows: Map<string, DayWindow>,
-  ms: number
-): DayWindow | undefined {
+function windowContaining(windows: Map<string, DayWindow>, ms: number): DayWindow | undefined {
   for (const window of windows.values()) {
     if (ms >= window.startMs && ms <= window.endMs) return window;
   }
@@ -82,10 +71,9 @@ function windowContaining(
 }
 
 /**
- * Build per-local-day buckets from a report's entries, clusters, and hypo
- * events. `days` seeds a bucket for every day the report covers, so empty days
- * still render, and `timeZone` is the patient's IANA zone. A null zone falls
- * back to UTC.
+ * Build per-local-day buckets from a report's entries, clusters, and hypo events. `days` seeds a
+ * bucket for every day the report covers, so empty days still render, and `timeZone` is the
+ * patient's IANA zone. A null zone falls back to UTC.
  */
 export function buildDayBuckets(
   entries: SensorGlucose[],

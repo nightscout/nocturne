@@ -30,8 +30,9 @@ export function therapyLabel(type: TherapyType): string {
 }
 
 /**
- * What a filter's sentence names. Each is undefined while its list is read, and null when the list does
- * not hold it or did not load. A data filter's value is stated only with its fact, which gives its unit.
+ * What a filter's sentence names. Each is undefined while its list is read, and null when the list
+ * does not hold it or did not load. A data filter's value is stated only with its fact, which gives
+ * its unit.
  */
 export interface FilterNames {
   fact?: CustomReportFlagFact | null;
@@ -44,7 +45,9 @@ export function filterSentence(filter: PeopleFilter, names: FilterNames): string
   switch (filter.kind) {
     case PeopleFilterKind.Fact:
       if (names.fact) return ruleSentence(filter, names.fact.field.label, names.fact.field.unit);
-      return names.fact === null ? "A filter by a figure of their data" : "Loading the data filter…";
+      return names.fact === null
+        ? "A filter by a figure of their data"
+        : "Loading the data filter…";
     case PeopleFilterKind.AgeAtLeast:
       return plural(filter.years ?? 0, ["Age is at least # year", "Age is at least # years"]);
     case PeopleFilterKind.AgeAtMost:
@@ -57,9 +60,12 @@ export function filterSentence(filter: PeopleFilter, names: FilterNames): string
       return "Followed directly";
     case PeopleFilterKind.SourceTeam:
       if (names.teamName) return `Followed through ${names.teamName}`;
-      return names.teamName === null ? "Followed through a team that is not one of your teams" : "Followed through a team";
+      return names.teamName === null
+        ? "Followed through a team that is not one of your teams"
+        : "Followed through a team";
     default:
-      if (names.group?.sharesName) return `In the group ${names.group.name}, ${names.group.teamName}`;
+      if (names.group?.sharesName)
+        return `In the group ${names.group.name}, ${names.group.teamName}`;
       if (names.group) return `In the group ${names.group.name}`;
       return names.group === null ? "In a group you are no longer in" : "In a group";
   }

@@ -18,7 +18,10 @@ import { aboveLabel, belowLabel } from "./review-phrases.svelte.js";
 /** The unit the API gives every glucose fact and rule value in. */
 export const GLUCOSE_FACT_UNIT = "mg/dL";
 
-/** A fact's value as the viewer reads it: glucose in the viewer's unit, anything else in the fact's own unit. */
+/**
+ * A fact's value as the viewer reads it: glucose in the viewer's unit, anything else in the fact's
+ * own unit.
+ */
 export function factValue(value: number, unit: string | null | undefined): string {
   if (unit === GLUCOSE_FACT_UNIT) return `${bg(value)} ${bgLabel()}`;
   const figure = value.toLocaleString(formatLocale(), { maximumFractionDigits: 1 });
@@ -27,8 +30,9 @@ export function factValue(value: number, unit: string | null | undefined): strin
 }
 
 /**
- * What a person's figure is and the rule it met, as one sentence: the full statement behind a row's short phrase.
- * A team's rule is the default, so only the viewer's own says whose it is. A fact, never advice.
+ * What a person's figure is and the rule it met, as one sentence: the full statement behind a row's
+ * short phrase. A team's rule is the default, so only the viewer's own says whose it is. A fact,
+ * never advice.
  */
 export function ruleReasonPhrase(rule: TenantOverviewRuleReason): string {
   const label = rule.label ?? "";
@@ -41,7 +45,9 @@ export function ruleReasonPhrase(rule: TenantOverviewRuleReason): string {
       return below
         ? `${label}: ${value}. Your rule: below ${threshold}`
         : `${label}: ${value}. Your rule: above ${threshold}`;
-    return below ? `${label}: ${value}. Rule: below ${threshold}` : `${label}: ${value}. Rule: above ${threshold}`;
+    return below
+      ? `${label}: ${value}. Rule: below ${threshold}`
+      : `${label}: ${value}. Rule: above ${threshold}`;
   }
   const period = daysText(rule.days);
   if (yours)
@@ -54,10 +60,9 @@ export function ruleReasonPhrase(rule: TenantOverviewRuleReason): string {
 }
 
 /**
- * A glucose band's short name: its edge in the viewer's unit, else the person's
- * own range for a band of it, else the consensus range of the person's target
- * group, whose edges differ per person. Null for a band of a kind this build
- * does not know.
+ * A glucose band's short name: its edge in the viewer's unit, else the person's own range for a
+ * band of it, else the consensus range of the person's target group, whose edges differ per person.
+ * Null for a band of a kind this build does not know.
  */
 function bandShortLabel(
   band: CustomReportFlagFactBand,
@@ -66,11 +71,7 @@ function bandShortLabel(
   const own = range === "own";
   switch (band.kind) {
     case FlagFactBandKind.InRange:
-      return band.fromMgdl != null && band.toMgdl != null
-        ? "TIR"
-        : own
-          ? "In own range"
-          : "TIR";
+      return band.fromMgdl != null && band.toMgdl != null ? "TIR" : own ? "In own range" : "TIR";
     case FlagFactBandKind.VeryLow:
     case FlagFactBandKind.Below:
       return band.toMgdl != null
@@ -91,8 +92,8 @@ function bandShortLabel(
 }
 
 /**
- * A fact's short name, for a row's summary and a rule's chip: a glucose band by
- * its edge, any other fact by `label`.
+ * A fact's short name, for a row's summary and a rule's chip: a glucose band by its edge, any other
+ * fact by `label`.
  */
 export function factShortLabel(
   fact: Pick<CustomReportFlagFact, "band" | "range"> | undefined,
@@ -102,12 +103,11 @@ export function factShortLabel(
 }
 
 /**
- * A rule's reason as a short phrase: the fact's short name, the person's figure
- * and, for a period fact, the period, so one fact over two periods never reads
- * as two figures for one: `TIR 43% (14 days)`. `fact` is the rule's fact from
- * the catalogue; without it the fact is named by its full label. A band is
- * named by the edges the reason carries, which for a consensus band are those
- * of the person's own target group.
+ * A rule's reason as a short phrase: the fact's short name, the person's figure and, for a period
+ * fact, the period, so one fact over two periods never reads as two figures for one: `TIR 43% (14
+ * days)`. `fact` is the rule's fact from the catalogue; without it the fact is named by its full
+ * label. A band is named by the edges the reason carries, which for a consensus band are those of
+ * the person's own target group.
  */
 export function ruleReasonShort(
   rule: TenantOverviewRuleReason,
@@ -124,7 +124,8 @@ export function ruleReasonShort(
 
 /**
  * A rule's reason as one line of a row's flag list: {@link ruleReasonShort}, then the rule it met,
- * `TIR 43.6% (14 days). Rule: below 50%`. A team's rule is the default, so only the viewer's own says whose it is.
+ * `TIR 43.6% (14 days). Rule: below 50%`. A team's rule is the default, so only the viewer's own
+ * says whose it is.
  */
 export function ruleReasonLine(
   rule: TenantOverviewRuleReason,
@@ -134,11 +135,16 @@ export function ruleReasonLine(
   const threshold = factValue(rule.ruleValue ?? 0, rule.unit);
   const below = rule.comparison === FlagRuleComparison.Below;
   if (rule.source !== FlagRuleSource.Team)
-    return below ? `${short}. Your rule: below ${threshold}` : `${short}. Your rule: above ${threshold}`;
+    return below
+      ? `${short}. Your rule: below ${threshold}`
+      : `${short}. Your rule: above ${threshold}`;
   return below ? `${short}. Rule: below ${threshold}` : `${short}. Rule: above ${threshold}`;
 }
 
-/** A rule as a chip: the fact's short name, the comparison as a sign, and the period, `TIR < 50% · 14 days`. */
+/**
+ * A rule as a chip: the fact's short name, the comparison as a sign, and the period, `TIR < 50% ·
+ * 14 days`.
+ */
 export function ruleChipText(
   rule: Pick<FlagRule, "days" | "comparison" | "value">,
   fact: Pick<CustomReportFlagFact, "band" | "field" | "range"> | undefined,
@@ -152,13 +158,18 @@ export function ruleChipText(
   return below ? `${name} < ${value} · ${period}` : `${name} > ${value} · ${period}`;
 }
 
-/** The detail a rule's reason states beside its phrase: the own range it was measured against, and low coverage. */
+/**
+ * The detail a rule's reason states beside its phrase: the own range it was measured against, and
+ * low coverage.
+ */
 export function ruleReasonDetails(rule: TenantOverviewRuleReason): string[] {
   const details: string[] = [];
   const bound = rule.bound;
   if (bound?.low != null && bound.high != null) {
     const range = bgRange(bound.low, bound.high);
-    details.push(bound.variesOverDay ? `Own range ${range}, varies by time of day` : `Own range ${range}`);
+    details.push(
+      bound.variesOverDay ? `Own range ${range}, varies by time of day` : `Own range ${range}`
+    );
   }
   if (rule.coverage != null) {
     // Coverage is stated only below the sufficiency mark, so it must never round up to read as the mark.
@@ -169,9 +180,9 @@ export function ruleReasonDetails(rule: TenantOverviewRuleReason): string[] {
 }
 
 /**
- * Everything a rule's reason states, one line each: its sentence, its details, the team that holds the rule, and
- * the level its owner gave it where the row marks that level ({@link isMarkedLevel}), so a flag at the default level
- * is not read out as a warning.
+ * Everything a rule's reason states, one line each: its sentence, its details, the team that holds
+ * the rule, and the level its owner gave it where the row marks that level ({@link isMarkedLevel}),
+ * so a flag at the default level is not read out as a warning.
  */
 export function ruleReasonLines(
   rule: TenantOverviewRuleReason,
@@ -214,7 +225,10 @@ export function ruleLevelLabel(level: NotificationUrgency | null | undefined): s
   }
 }
 
-/** How many people a draft rule flags now, of how many it was checked for. Null until one person is checked. */
+/**
+ * How many people a draft rule flags now, of how many it was checked for. Null until one person is
+ * checked.
+ */
 export function previewSentence(preview: FlagRulePreview): string | null {
   if (preview.checked === 0) return null;
   return `This rule flags ${preview.flagged} of ${plural(preview.checked, ["# person", "# people"])}.`;
@@ -225,7 +239,10 @@ export function previewPendingSentence(pending: number): string {
   return `The data of ${plural(pending, ["# more person", "# more people"])} is loading.`;
 }
 
-/** The count of a draft after its re-reads ran out with the figures of `pending` people still not read. */
+/**
+ * The count of a draft after its re-reads ran out with the figures of `pending` people still not
+ * read.
+ */
 export function previewIncompleteSentence(pending: number): string {
   return `The count is not complete. The data of ${plural(pending, ["# more person", "# more people"])} did not load.`;
 }

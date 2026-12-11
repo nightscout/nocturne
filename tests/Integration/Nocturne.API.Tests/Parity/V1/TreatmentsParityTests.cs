@@ -183,6 +183,24 @@ public class TreatmentsParityTests : ParityTestBase
     }
 
     [Fact]
+    public async Task GetTreatments_ZeroCountOverADateWindow_ReturnsSameShape()
+    {
+        var testTime = TestTimeProvider.GetTestTime();
+        var treatments = Enumerable.Range(-3, 18)
+            .Select(i => TestDataFactory.CreateTreatment(
+                timestamp: testTime.AddHours(-i),
+                insulin: 1.0 + i * 0.5))
+            .ToArray();
+        await SeedTreatmentsAsync(treatments);
+        var from = Uri.EscapeDataString(testTime.AddHours(-12).ToString("yyyy-MM-ddTHH:mm:ss.fffZ"));
+        var to = Uri.EscapeDataString(testTime.AddHours(1).ToString("yyyy-MM-ddTHH:mm:ss.fffZ"));
+
+        await AssertGetParityAsync(
+            $"/api/v1/treatments?count=0&find[created_at][$gte]={from}&find[created_at][$lte]={to}",
+            GetComparisonOptions().WithComparedHeaders("Deprecation", "Warning"));
+    }
+
+    [Fact]
     public async Task GetTreatments_ZeroCount_ReturnsSameShape()
     {
         var treatments = Enumerable.Range(0, 12)
@@ -192,7 +210,7 @@ public class TreatmentsParityTests : ParityTestBase
             .ToArray();
         await SeedTreatmentsAsync(treatments);
 
-        await AssertGetParityAsync("/api/v1/treatments?count=0");
+        await AssertGetParityAsync("/api/v1/treatments?count=0", GetComparisonOptions().WithComparedHeaders("Deprecation", "Warning"));
     }
 
     [Fact]

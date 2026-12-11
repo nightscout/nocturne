@@ -53,20 +53,26 @@
   const hidden = (series: LoopAnalysisSeries) => withheld.has(series);
   const hiddenText = () => "Hidden: your access does not include this data";
 
-  /** Analysed time leaves every activity share measured, even at zero; none measured means none analysed. */
+  /**
+   * Analysed time leaves every activity share measured, even at zero; none measured means none
+   * analysed.
+   */
   const analysed = (range: LoopHealthRange | null | undefined) =>
-    [range?.activity?.closedLoop, range?.activity?.pump, range?.activity?.cgm, range?.zeroDelivery?.algorithmZeroTemp].some(
-      (share) => share?.percent != null
-    ) ||
+    [
+      range?.activity?.closedLoop,
+      range?.activity?.pump,
+      range?.activity?.cgm,
+      range?.zeroDelivery?.algorithmZeroTemp,
+    ].some((share) => share?.percent != null) ||
     range?.automaticBoluses?.perDay?.overall != null ||
     range?.sensitivityRatio?.overall != null;
   const hasData = $derived(analysed(primary));
   const everythingHidden = $derived(
     [
-    LoopAnalysisSeries.LoopActivity,
-    LoopAnalysisSeries.CgmActivity,
-    LoopAnalysisSeries.ZeroDelivery,
-    LoopAnalysisSeries.AutomaticBoluses,
+      LoopAnalysisSeries.LoopActivity,
+      LoopAnalysisSeries.CgmActivity,
+      LoopAnalysisSeries.ZeroDelivery,
+      LoopAnalysisSeries.AutomaticBoluses,
       LoopAnalysisSeries.SensitivityRatio,
     ].every(hidden)
   );
@@ -94,11 +100,10 @@
   const unknown = (key: keyof LoopHealthUnknown) => reasonText(primary?.unknown?.[key]);
 
   const pct = (v: number) => `${v.toFixed(1)}%`;
-  const maybePct = (v: number | null | undefined) => v == null ? "–" : pct(v);
+  const maybePct = (v: number | null | undefined) => (v == null ? "–" : pct(v));
   const u1 = (v: number) => v.toFixed(1);
   const u2 = (v: number) => v.toFixed(2);
-  const daysCounted = (n: number | null | undefined) =>
-    n == null ? "–" : daysText(n);
+  const daysCounted = (n: number | null | undefined) => (n == null ? "–" : daysText(n));
 
   function duration(minutes: number | null | undefined): string {
     if (minutes == null) return "–";
@@ -106,9 +111,7 @@
     if (m < 48 * 60) return formatMinutesDuration(m);
     const d = Math.floor(m / (24 * 60));
     const h = Math.round((m - d * 24 * 60) / 60);
-    return h === 0
-      ? daysText(d)
-      : `${daysText(d)} ${formatMinutesDuration(h * 60)}`;
+    return h === 0 ? daysText(d) : `${daysText(d)} ${formatMinutesDuration(h * 60)}`;
   }
 
   /** A figure's note, with the comparison's value after it when there is one. */
@@ -124,7 +127,11 @@
   }
 
   const hiddenFigure = (label: string): Figure => ({ label, value: "–", note: hiddenText() });
-  const unknownFigure = (label: string, reason: string): Figure => ({ label, value: "Unknown", note: reason });
+  const unknownFigure = (label: string, reason: string): Figure => ({
+    label,
+    value: "Unknown",
+    note: reason,
+  });
 
   function shareFigure(
     label: string,
@@ -133,10 +140,15 @@
   ): Figure {
     const value = pick(primary)?.percent;
     const compared = pick(comparison)?.percent;
-    if (value == null) return { label, value: "–", note: noted("Nothing measured in this range", maybeComparedPct(compared)) };
+    if (value == null)
+      return {
+        label,
+        value: "–",
+        note: noted("Nothing measured in this range", maybeComparedPct(compared)),
+      };
     return { label, value: pct(value), note: noted(note, maybeComparedPct(compared)) };
   }
-  const maybeComparedPct = (v: number | null | undefined) => v == null ? null : pct(v);
+  const maybeComparedPct = (v: number | null | undefined) => (v == null ? null : pct(v));
 
   function gapsFigure(
     label: string,
@@ -154,7 +166,9 @@
       value: String(count),
       unit: plural(count, ["period", "periods"]),
       note: noted(
-        count > 0 ? `${duration(gaps.totalMinutes)} in total, longest ${duration(gaps.longestMinutes)}` : none,
+        count > 0
+          ? `${duration(gaps.totalMinutes)} in total, longest ${duration(gaps.longestMinutes)}`
+          : none,
         compared == null
           ? null
           : `${plural(compared.count ?? 0, ["# period", "# periods"])}, ${duration(compared.totalMinutes)} in total`
@@ -167,23 +181,51 @@
 
     list.push(
       hidden(LoopAnalysisSeries.LoopActivity)
-      ? hiddenFigure("Closed loop")
-        : shareFigure("Closed loop", (r) => r?.activity?.closedLoop, "Percent of the analyzed time when the loop controlled basal delivery")
+        ? hiddenFigure("Closed loop")
+        : shareFigure(
+            "Closed loop",
+            (r) => r?.activity?.closedLoop,
+            "Percent of the analyzed time when the loop controlled basal delivery"
+          )
     );
     list.push(
       hidden(LoopAnalysisSeries.CgmActivity)
-      ? hiddenFigure("CGM active")
-        : shareFigure("CGM active", (r) => r?.activity?.cgm, "Percent of the analyzed time when glucose readings arrived")
+        ? hiddenFigure("CGM active")
+        : shareFigure(
+            "CGM active",
+            (r) => r?.activity?.cgm,
+            "Percent of the analyzed time when glucose readings arrived"
+          )
     );
     list.push(
       hidden(LoopAnalysisSeries.LoopActivity)
-      ? hiddenFigure("Pump active")
-      : shareFigure("Pump active", (r) => r?.activity?.pump, "Percent of the analyzed time when the loop uploaded a cycle. If there are no cycles, the report uses the delivery records."));
+        ? hiddenFigure("Pump active")
+        : shareFigure(
+            "Pump active",
+            (r) => r?.activity?.pump,
+            "Percent of the analyzed time when the loop uploaded a cycle. If there are no cycles, the report uses the delivery records."
+          )
+    );
 
-    list.push(gapsFigure("Loop gaps", LoopAnalysisSeries.LoopGaps, "loopGaps", `No gap of more than ${gapThreshold} between loop cycles`));
-    list.push(gapsFigure("Unrecorded delivery", LoopAnalysisSeries.UnrecordedDelivery, "unrecordedDelivery", "The pump records show the delivery for all the time that the loop ran"));
+    list.push(
+      gapsFigure(
+        "Loop gaps",
+        LoopAnalysisSeries.LoopGaps,
+        "loopGaps",
+        `No gap of more than ${gapThreshold} between loop cycles`
+      )
+    );
+    list.push(
+      gapsFigure(
+        "Unrecorded delivery",
+        LoopAnalysisSeries.UnrecordedDelivery,
+        "unrecordedDelivery",
+        "The pump records show the delivery for all the time that the loop ran"
+      )
+    );
 
-    if (hidden(LoopAnalysisSeries.ZeroDelivery)) list.push(hiddenFigure("Algorithm zero temps")); else {
+    if (hidden(LoopAnalysisSeries.ZeroDelivery)) list.push(hiddenFigure("Algorithm zero temps"));
+    else {
       const zero = primary?.zeroDelivery;
       const value = zero?.algorithmZeroTemp?.percent;
       list.push({
@@ -227,7 +269,8 @@
         )
       );
 
-    if (hidden(LoopAnalysisSeries.AutomaticBoluses)) list.push(hiddenFigure("Automatic boluses a day"));
+    if (hidden(LoopAnalysisSeries.AutomaticBoluses))
+      list.push(hiddenFigure("Automatic boluses a day"));
     else {
       const perDay = primary?.automaticBoluses?.perDay?.overall?.mean;
       const size = primary?.automaticBoluses?.size?.overall;
@@ -241,13 +284,16 @@
             : size?.p50 == null
               ? "No automatic boluses in this range"
               : `Median size ${u2(size.p50)} U` +
-                (size.p10 != null && size.p90 != null ? `, P10–P90 ${u2(size.p10)}–${u2(size.p90)} U` : ""),
+                (size.p10 != null && size.p90 != null
+                  ? `, P10–P90 ${u2(size.p10)}–${u2(size.p90)} U`
+                  : ""),
           compared == null ? null : u1(compared)
         ),
       });
     }
 
-    if (hidden(LoopAnalysisSeries.SuggestedNotEnacted)) list.push(hiddenFigure("Requested, not done"));
+    if (hidden(LoopAnalysisSeries.SuggestedNotEnacted))
+      list.push(hiddenFigure("Requested, not done"));
     else if (primary?.suggestedNotEnacted?.percent == null)
       list.push(unknownFigure("Requested, not done", unknown("suggestedNotEnacted")));
     else
@@ -259,7 +305,8 @@
         )
       );
 
-    if (hidden(LoopAnalysisSeries.LoopLimits)) list.push(hiddenFigure("Max basal rate setting of the Loop app"));
+    if (hidden(LoopAnalysisSeries.LoopLimits))
+      list.push(hiddenFigure("Max basal rate setting of the Loop app"));
     else if (primary?.limits?.loopMaximumBasalRate == null)
       list.push(
         unknownFigure(
@@ -270,7 +317,11 @@
         )
       );
     else
-      list.push({ label: "Max basal rate setting of the Loop app", value: u2(primary.limits.loopMaximumBasalRate), unit: "U/h" });
+      list.push({
+        label: "Max basal rate setting of the Loop app",
+        value: u2(primary.limits.loopMaximumBasalRate),
+        unit: "U/h",
+      });
 
     if (hidden(LoopAnalysisSeries.OrefMaxIob)) list.push(hiddenFigure("Max IOB"));
     else if (primary?.limits?.orefMaxIob == null)
@@ -289,7 +340,8 @@
 
   const cursor = new TimeOfDayCursor();
   const gapThreshold = $derived(plural(response.loopGapMinutes ?? 0, ["# minute", "# minutes"]));
-  const pickHelp = "Press Enter to show only the gaps that started in the hour. Press Escape to show all the gaps.";
+  const pickHelp =
+    "Press Enter to show only the gaps that started in the hour. Press Escape to show all the gaps.";
 
   const activityStrips = $derived(
     [
@@ -330,7 +382,14 @@
   const sensitivityHours = $derived(primary?.sensitivityRatio?.hours ?? []);
   const sensitivityComparison = $derived(comparison?.sensitivityRatio?.hours ?? []);
 
-  const percentEnd = (bars: HourBar[]) => Math.min(100, axisEnd(bars.map((b) => b.value), 5));
+  const percentEnd = (bars: HourBar[]) =>
+    Math.min(
+      100,
+      axisEnd(
+        bars.map((b) => b.value),
+        5
+      )
+    );
   const zeroDomain = $derived<[number, number]>([0, percentEnd([...zeroBars, ...zeroComparison])]);
   const capDomain = $derived<[number, number]>([0, percentEnd([...capBars, ...capComparison])]);
   const sensitivityDomain = $derived.by<[number, number]>(() => {
@@ -355,28 +414,31 @@
 
   function barKey(color: string, label: string, bars: HourBar[]): StripKeyItem[] {
     return [
-      ...comparing
+      ...(comparing
         ? [
-          { mark: "bar" as const, label, color },
-          { mark: "compared" as const, label: "Compared range" }
-        ]
-        : [],
+            { mark: "bar" as const, label, color },
+            { mark: "compared" as const, label: "Compared range" },
+          ]
+        : []),
 
-      ...bars.some((b) => b.sparse)
+      ...(bars.some((b) => b.sparse)
         ? [{ mark: "sparse" as const, label: "Too few days", color }]
-        : []
+        : []),
     ];
   }
 
   const emptyText = (series: LoopAnalysisSeries, available: boolean, none: string) =>
     hidden(series) ? hiddenText() : available ? null : none;
 
-  const hourText = (hour: number) => `${hourLabel(atMinute(hour * 60))}–${hourLabel(atMinute(hour * 60 + 60))}`;
+  const hourText = (hour: number) =>
+    `${hourLabel(atMinute(hour * 60))}–${hourLabel(atMinute(hour * 60 + 60))}`;
 
   function describeShare(share: LoopHealthShare | null | undefined, slot: number): string {
     const hour = shareHour(share, hourOfSlot(slot));
     if (hour?.percent == null) return "Nothing measured in this hour";
-    return hour.daily?.n == null ? pct(hour.percent) : `${pct(hour.percent)}, ${daysCounted(hour.daily.n)}`;
+    return hour.daily?.n == null
+      ? pct(hour.percent)
+      : `${pct(hour.percent)}, ${daysCounted(hour.daily.n)}`;
   }
 
   function describeSensitivity(slot: number): string {
@@ -387,7 +449,8 @@
 
   const pickedHour = $derived(cursor.selected == null ? null : hourOfSlot(cursor.selected));
   const crossesYear = $derived(
-    (response.primaryRange?.startDate ?? "").slice(0, 4) !== (response.primaryRange?.endDate ?? "").slice(0, 4)
+    (response.primaryRange?.startDate ?? "").slice(0, 4) !==
+      (response.primaryRange?.endDate ?? "").slice(0, 4)
   );
   const gapDate = (gap: LoopHealthGap) => {
     const day = startOfDay(gap.date ?? "");
@@ -410,7 +473,8 @@
       {
         key: "unrecorded-delivery",
         title: "Unrecorded delivery",
-        explanation: "Time when the loop ran but the pump records do not show what the pump delivered.",
+        explanation:
+          "Time when the loop ran but the pump records do not show what the pump delivered.",
         series: LoopAnalysisSeries.UnrecordedDelivery,
         reason: "unrecordedDelivery" as const,
         gaps: primary?.cadence?.unrecordedDelivery,
@@ -420,7 +484,9 @@
       return { ...list, all, shown: expanded[list.key] ? all : all.slice(0, LIST_LENGTH) };
     })
   );
-  const pickedCount = $derived(gapLists.filter((l) => !hidden(l.series)).reduce((sum, l) => sum + l.all.length, 0));
+  const pickedCount = $derived(
+    gapLists.filter((l) => !hidden(l.series)).reduce((sum, l) => sum + l.all.length, 0)
+  );
 </script>
 
 <!--
@@ -429,7 +495,11 @@
   API could not measure reads as unknown, never as zero.
 -->
 
-{#snippet shareReadout(share: LoopHealthShare | null | undefined, compared: LoopHealthShare | null | undefined, slot: number)}
+{#snippet shareReadout(
+  share: LoopHealthShare | null | undefined,
+  compared: LoopHealthShare | null | undefined,
+  slot: number
+)}
   {@const hour = shareHour(share, hourOfSlot(slot))}
   {@const other = shareHour(compared, hourOfSlot(slot))}
   <p class="text-muted-foreground">{hourText(hourOfSlot(slot))}</p>
@@ -448,7 +518,9 @@
         <dd class="text-right">{maybePct(other?.percent)}</dd>
       {/if}
     </dl>
-    <p class="mt-1 text-muted-foreground">All days adds the time of every day in this hour. Median day is the share of the middle day.</p>
+    <p class="mt-1 text-muted-foreground">
+      All days adds the time of every day in this hour. Median day is the share of the middle day.
+    </p>
     {#if hour.daily?.sparse ?? true}
       <p class="text-muted-foreground">Too few days to show a pattern</p>
     {/if}
@@ -459,7 +531,9 @@
   <NoTimeZone reason={response.timeZoneUnavailableReason}>{loopAnalysisTimeZoneNeed()}</NoTimeZone>
 {:else}
   <div class="space-y-6">
-    <HistoryClampNote response={response}>Each hour of the day uses data from one day at most.</HistoryClampNote>
+    <HistoryClampNote {response}
+      >Each hour of the day uses data from one day at most.</HistoryClampNote
+    >
 
     <IgnoredFiltersNotice ignored={response.ignoredFilters} />
 
@@ -473,9 +547,9 @@
         {/if}
       </div>
     {:else}
-      <div
-        {@attach loopAnalysisMark("loop-analysis-loop-health.tiles")}
-      ><FigureStrip figures={figures} /></div>
+      <div {@attach loopAnalysisMark("loop-analysis-loop-health.tiles")}>
+        <FigureStrip {figures} />
+      </div>
 
       <div
         class="space-y-5 rounded-lg border bg-card p-3 @md:p-4"
@@ -489,8 +563,8 @@
               id={strip.id}
               title={strip.title}
               unit="Share of analyzed time, %"
-              cursor={cursor}
-              pickHelp={pickHelp}
+              {cursor}
+              {pickHelp}
               yDomain={[0, 100]}
               heightClass="h-24"
               describe={(slot) => describeShare(strip.pick(primary), slot)}
@@ -515,12 +589,16 @@
             id="zero-delivery"
             title="Algorithm zero temps by hour"
             unit="Share of time with known delivery, %"
-            cursor={cursor}
-            pickHelp={pickHelp}
+            {cursor}
+            {pickHelp}
             yDomain={zeroDomain}
             heightClass="h-28"
             describe={(slot) => describeShare(primary?.zeroDelivery?.algorithmZeroTemp, slot)}
-            empty={emptyText(LoopAnalysisSeries.ZeroDelivery, zeroBars.length > 0, "The delivery is not known for this range")}
+            empty={emptyText(
+              LoopAnalysisSeries.ZeroDelivery,
+              zeroBars.length > 0,
+              "The delivery is not known for this range"
+            )}
           >
             {#snippet marks()}
               <HourBars bars={zeroBars} comparison={zeroComparison} color={ZERO} />
@@ -529,10 +607,16 @@
               {@const hour = hourOfSlot(slot)}
               {@const suspended = shareHour(primary?.zeroDelivery?.suspended, hour)?.percent}
               {@const manual = shareHour(primary?.zeroDelivery?.manualZeroTemp, hour)?.percent}
-              {@render shareReadout(primary?.zeroDelivery?.algorithmZeroTemp, comparison?.zeroDelivery?.algorithmZeroTemp, slot)}
+              {@render shareReadout(
+                primary?.zeroDelivery?.algorithmZeroTemp,
+                comparison?.zeroDelivery?.algorithmZeroTemp,
+                slot
+              )}
               <p class="mt-1 tabular-nums">
-                <span class="text-muted-foreground">Suspended</span> {maybePct(suspended)}
-                <span class="ml-2 text-muted-foreground">Manual zero temps</span> {maybePct(manual)}
+                <span class="text-muted-foreground">Suspended</span>
+                {maybePct(suspended)}
+                <span class="ml-2 text-muted-foreground">Manual zero temps</span>
+                {maybePct(manual)}
               </p>
             {/snippet}
           </TimeOfDayPanel>
@@ -547,12 +631,16 @@
             id="max-basal"
             title="At max basal by hour"
             unit="Share of algorithm temp basal time with a known max basal, %"
-            cursor={cursor}
-            pickHelp={pickHelp}
+            {cursor}
+            {pickHelp}
             yDomain={capDomain}
             heightClass="h-28"
             describe={(slot) => describeShare(primary?.maxBasal?.atCap, slot)}
-            empty={emptyText(LoopAnalysisSeries.MaxBasal, capBars.length > 0, `Unknown: ${unknown("maxBasal")}`)}
+            empty={emptyText(
+              LoopAnalysisSeries.MaxBasal,
+              capBars.length > 0,
+              `Unknown: ${unknown("maxBasal")}`
+            )}
           >
             {#snippet marks()}
               <HourBars bars={capBars} comparison={capComparison} color={CAP} />
@@ -561,7 +649,8 @@
               {@const known = shareHour(primary?.maxBasal?.capKnown, hourOfSlot(slot))?.percent}
               {@render shareReadout(primary?.maxBasal?.atCap, comparison?.maxBasal?.atCap, slot)}
               <p class="mt-1 tabular-nums">
-                <span class="text-muted-foreground">Max basal known for</span> {maybePct(known)}
+                <span class="text-muted-foreground">Max basal known for</span>
+                {maybePct(known)}
               </p>
             {/snippet}
           </TimeOfDayPanel>
@@ -576,8 +665,8 @@
             id="sensitivity"
             title="Sensitivity ratio by hour"
             unit="Autosens or dynamic ISF. Above 1 means that the loop calculated a need for more insulin."
-            cursor={cursor}
-            pickHelp={pickHelp}
+            {cursor}
+            {pickHelp}
             yDomain={sensitivityDomain}
             yFormat={sensitivityTick}
             heightClass="h-32"
@@ -591,7 +680,11 @@
           >
             {#snippet marks()}
               <Rule y={1} class="stroke-foreground/40" />
-              <HourBands hours={sensitivityHours} comparison={sensitivityComparison} color={SENSITIVITY} />
+              <HourBands
+                hours={sensitivityHours}
+                comparison={sensitivityComparison}
+                color={SENSITIVITY}
+              />
             {/snippet}
             {#snippet tooltip(slot)}
               {@const hour = hourOfSlot(slot)}
@@ -611,20 +704,18 @@
                 { mark: "band", label: "25–75%", color: SENSITIVITY },
                 { mark: "line", label: "Median", color: SENSITIVITY },
                 { mark: "reference", label: "1.0 = usual sensitivity" },
-                ...comparing
-                  ? [{ mark: "compared" as const, label: "Compared range" }]
-                  : [],
+                ...(comparing ? [{ mark: "compared" as const, label: "Compared range" }] : []),
 
-                ...sensitivityHours.some((h) => h.value != null && (h.value.sparse ?? true))
+                ...(sensitivityHours.some((h) => h.value != null && (h.value.sparse ?? true))
                   ? [
-                    {
-                      mark: "sparse" as const,
-                      label: "Too few days",
-                      color: SENSITIVITY,
-                      fill: SPARSE_BAND_FILL
-                    }
-                  ]
-                  : []
+                      {
+                        mark: "sparse" as const,
+                        label: "Too few days",
+                        color: SENSITIVITY,
+                        fill: SPARSE_BAND_FILL,
+                      },
+                    ]
+                  : []),
               ]}
             />
           {/if}
@@ -632,13 +723,16 @@
 
         <p class="flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
           <EyeOff class="size-3.5" />
-          Faded hours have too few days to show a pattern. To list only the gaps that started in an
-          hour, select the hour or press Enter on it. Use the arrow keys to move along the day and
-          between charts.
+          Faded hours have too few days to show a pattern. To list only the gaps that started in an hour,
+          select the hour or press Enter on it. Use the arrow keys to move along the day and between charts.
         </p>
       </div>
 
-      <section class="@container space-y-4 rounded-lg border bg-card p-4" aria-labelledby="loop-health-gaps" {@attach loopAnalysisMark("loop-analysis-loop-health.gaps")}>
+      <section
+        class="@container space-y-4 rounded-lg border bg-card p-4"
+        aria-labelledby="loop-health-gaps"
+        {@attach loopAnalysisMark("loop-analysis-loop-health.gaps")}
+      >
         <div class="flex flex-wrap items-baseline justify-between gap-2">
           <h3 id="loop-health-gaps" class="font-medium">Gaps, longest first</h3>
           {#if pickedHour != null}
@@ -646,15 +740,20 @@
               variant="link"
               size="inline"
               class="print:hidden"
-              onclick={() => cursor.selected = null}
-            >Show all hours</Button>
+              onclick={() => (cursor.selected = null)}>Show all hours</Button
+            >
           {/if}
         </div>
         {#if pickedHour != null}
-          <p class="text-sm text-muted-foreground">Only the gaps that started in {hourText(pickedHour)}.</p>
+          <p class="text-sm text-muted-foreground">
+            Only the gaps that started in {hourText(pickedHour)}.
+          </p>
         {/if}
         <p class="sr-only" aria-live="polite">
-          {#if pickedHour != null}{plural(pickedCount, ["# gap started in this hour", "# gaps started in this hour"])}{/if}
+          {#if pickedHour != null}{plural(pickedCount, [
+              "# gap started in this hour",
+              "# gaps started in this hour",
+            ])}{/if}
         </p>
 
         {#each gapLists as list (list.key)}
@@ -676,9 +775,16 @@
                         href={resolve(`reports/day-in-review?${dayInReviewSearch(gap)}`)}
                         class="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm hover:bg-muted/50"
                       >
-                        <span class="min-w-24 font-medium @md:min-w-32">{gapDate(gap)}</span><span class="sr-only">, </span>
-                        <span class="min-w-16 tabular-nums">{time(atMinute(gap.startMinuteOfDay ?? 0))}</span><span class="sr-only">, </span>
-                        <span class="flex-1 tabular-nums whitespace-nowrap">{duration(gap.minutes)}</span>
+                        <span class="min-w-24 font-medium @md:min-w-32">{gapDate(gap)}</span><span
+                          class="sr-only"
+                          >,
+                        </span>
+                        <span class="min-w-16 tabular-nums"
+                          >{time(atMinute(gap.startMinuteOfDay ?? 0))}</span
+                        ><span class="sr-only">, </span>
+                        <span class="flex-1 tabular-nums whitespace-nowrap"
+                          >{duration(gap.minutes)}</span
+                        >
                         <span class="sr-only">. Open in Day in review</span>
                         <ArrowUpRight class="size-4 text-muted-foreground" aria-hidden="true" />
                       </a>
@@ -692,7 +798,7 @@
                     class="print:hidden"
                     aria-expanded={expanded[list.key] ?? false}
                     aria-controls={`${list.key}-list`}
-                    onclick={() => expanded = { ...expanded, [list.key]: !expanded[list.key] }}
+                    onclick={() => (expanded = { ...expanded, [list.key]: !expanded[list.key] })}
                   >
                     {expanded[list.key]
                       ? plural(LIST_LENGTH, ["Show the longest #", "Show the longest #"])

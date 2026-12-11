@@ -16,6 +16,7 @@ vi.mock("#lib/api/generated/profileActivations.generated.remote.js", () => ({
 }));
 
 import ProfileSwitchDialog from "./ProfileSwitchDialog.svelte";
+import { words } from "#lib/test-utils/words.js";
 
 // The dialog focuses its first field a frame after it opens. A `fill` of another field that
 // lands before that frame has its text typed into the first field instead.
@@ -37,8 +38,16 @@ describe("ProfileSwitchDialog", () => {
     await open_dialog();
 
     await expect.element(page.getByText("Switch to Rhys")).toBeVisible();
-    await expect.element(page.getByText(/not sent to your pump, and AAPS and\s+Nightscout followers never see it/)).toBeVisible();
-    expect(page.getByText(/is reporting the profile your pump\s+runs/).elements()).toHaveLength(0);
+    await expect
+      .element(
+        page.getByText(
+          words("not sent to your pump, and AAPS and Nightscout followers never see it")
+        )
+      )
+      .toBeVisible();
+    expect(
+      page.getByText(words("is reporting the profile your pump runs")).elements()
+    ).toHaveLength(0);
   });
 
   it("warns that an AID system's reported profile is followed while it reports", async () => {
@@ -49,7 +58,7 @@ describe("ProfileSwitchDialog", () => {
     await open_dialog();
 
     await expect
-      .element(page.getByText(/AAPS is reporting the profile your pump\s+runs/))
+      .element(page.getByText(words("AAPS is reporting the profile your pump runs")))
       .toBeVisible();
   });
 
@@ -58,9 +67,17 @@ describe("ProfileSwitchDialog", () => {
 
     await record().click();
 
-    await expect.poll(() => create_args).toEqual([
-      { baseProfileName: "Rhys", percentage: 100, timeshiftHours: 0, durationMinutes: null, notes: null },
-    ]);
+    await expect
+      .poll(() => create_args)
+      .toEqual([
+        {
+          baseProfileName: "Rhys",
+          percentage: 100,
+          timeshiftHours: 0,
+          durationMinutes: null,
+          notes: null,
+        },
+      ]);
   });
 
   it("sends the percentage, shift, a temporary length in minutes and notes", async () => {
@@ -74,9 +91,17 @@ describe("ProfileSwitchDialog", () => {
     await page.getByLabelText("Notes").fill("sick day");
     await record().click();
 
-    await expect.poll(() => create_args).toEqual([
-      { baseProfileName: "Rhys", percentage: 110, timeshiftHours: -2, durationMinutes: 180, notes: "sick day" },
-    ]);
+    await expect
+      .poll(() => create_args)
+      .toEqual([
+        {
+          baseProfileName: "Rhys",
+          percentage: 110,
+          timeshiftHours: -2,
+          durationMinutes: 180,
+          notes: "sick day",
+        },
+      ]);
   });
 
   it("refuses a percentage outside 30 to 250", async () => {

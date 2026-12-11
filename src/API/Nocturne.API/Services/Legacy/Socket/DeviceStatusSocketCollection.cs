@@ -34,8 +34,8 @@ public sealed class DeviceStatusSocketCollection(IDeviceStatusService statuses)
 
     protected override void Retime(DeviceStatus record) => record.Mills = 0;
 
-    protected override Task<DeviceStatus?> GetAsync(string id, CancellationToken cancellationToken) =>
-        statuses.GetDeviceStatusByIdAsync(id, cancellationToken);
+    protected override async Task<IReadOnlyList<DeviceStatus>> GetAsync(string id, CancellationToken cancellationToken) =>
+        NoneOrOne(await statuses.GetDeviceStatusByIdAsync(id, cancellationToken));
 
     protected override async Task<IReadOnlyList<DeviceStatus>> CreateAsync(
         DeviceStatus record, CancellationToken cancellationToken) =>

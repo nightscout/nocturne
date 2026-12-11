@@ -5,10 +5,9 @@
   import { cn } from "#lib/utils/index.js";
 
   /**
-   * A small painted mark that confirms something just took effect, then
-   * leaves. It plays when `count` rises, never on mount, so a list row or a
-   * form that re-renders does not replay it. Under reduced motion the artwork
-   * lands as its finished still.
+   * A small painted mark that confirms something just took effect, then leaves. It plays when
+   * `count` rises, never on mount, so a list row or a form that re-renders does not replay it.
+   * Under reduced motion the artwork lands as its finished still.
    */
   let {
     count,
@@ -45,14 +44,21 @@
     clearTimeout(timer);
     untrack(() => generation++);
     shown = true;
-    timer = setTimeout(() => (shown = false), untrack(() => holdMs));
+    timer = setTimeout(
+      () => (shown = false),
+      untrack(() => holdMs)
+    );
   });
 
   $effect(() => () => clearTimeout(timer));
 </script>
 
 {#if shown}
-  <span data-testid="painted-moment" role={children ? "status" : undefined} class={cn("inline-flex items-center gap-2", className)}>
+  <span
+    data-testid="painted-moment"
+    role={children ? "status" : undefined}
+    class={cn("inline-flex items-center gap-2", className)}
+  >
     {#key generation}
       <Artwork {artwork} {icon} motion="auto" autoplay="once" class={cn("shrink-0", artClass)} />
     {/key}

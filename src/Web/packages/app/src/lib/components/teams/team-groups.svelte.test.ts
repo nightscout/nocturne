@@ -66,8 +66,12 @@ describe("TeamGroupsList", () => {
     await page.getByLabelText("Group name").fill("  Cabin 5 ");
     await page.getByRole("button", { name: "Add group" }).click();
 
-    await vi.waitFor(() => expect(mocks.createGroup).toHaveBeenCalledWith({ teamId, request: { name: "Cabin 5" } }));
-    await vi.waitFor(() => expect(mocks.goto).toHaveBeenCalledWith(`/people/teams/${teamId}/groups/g9`));
+    await vi.waitFor(() =>
+      expect(mocks.createGroup).toHaveBeenCalledWith({ teamId, request: { name: "Cabin 5" } })
+    );
+    await vi.waitFor(() =>
+      expect(mocks.goto).toHaveBeenCalledWith(`/people/teams/${teamId}/groups/g9`)
+    );
   });
 
   it("lists each group as a link with its counts", async () => {
@@ -86,7 +90,9 @@ describe("TeamGroupsList", () => {
     await page.getByLabelText("Group name").fill("Cabin 5");
     await page.getByRole("button", { name: "Add group" }).click();
 
-    await expect.element(page.getByRole("alert")).toHaveTextContent("Could not add the group. Try again.");
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent("Could not add the group. Try again.");
     expect(mocks.goto).not.toHaveBeenCalled();
   });
 });
@@ -95,7 +101,12 @@ describe("TeamGroupDetail", () => {
   const props = (overrides: Record<string, unknown> = {}) => ({
     teamId,
     group: cabin,
-    sites: [site("t-sam", "Sam's site"), site("t-lee", "Lee's site"), site("t-kim", "Kim's site"), site("t-old", "Old site", true)],
+    sites: [
+      site("t-sam", "Sam's site"),
+      site("t-lee", "Lee's site"),
+      site("t-kim", "Kim's site"),
+      site("t-old", "Old site", true),
+    ],
     staff: [member("jo", "Jo"), member("rae", "Rae")],
     narrowsToGroups: true,
     ...overrides,
@@ -110,7 +121,11 @@ describe("TeamGroupDetail", () => {
     await page.getByRole("button", { name: "Save" }).click();
 
     await vi.waitFor(() =>
-      expect(mocks.renameGroup).toHaveBeenCalledWith({ teamId, groupId: "g1", request: { name: "Cabin Four" } }),
+      expect(mocks.renameGroup).toHaveBeenCalledWith({
+        teamId,
+        groupId: "g1",
+        request: { name: "Cabin Four" },
+      })
     );
   });
 
@@ -120,11 +135,17 @@ describe("TeamGroupDetail", () => {
 
     await page.getByRole("button", { name: "Remove group" }).click();
     const dialog = page.getByRole("alertdialog");
-    await expect.element(dialog).toHaveTextContent("Its staff stop seeing its people through the team");
+    await expect
+      .element(dialog)
+      .toHaveTextContent("Its staff stop seeing its people through the team");
     await dialog.getByRole("button", { name: "Remove group" }).click();
 
-    await vi.waitFor(() => expect(mocks.deleteGroup).toHaveBeenCalledWith({ teamId, groupId: "g1" }));
-    await vi.waitFor(() => expect(mocks.goto).toHaveBeenCalledWith(`/people/teams/${teamId}/groups`));
+    await vi.waitFor(() =>
+      expect(mocks.deleteGroup).toHaveBeenCalledWith({ teamId, groupId: "g1" })
+    );
+    await vi.waitFor(() =>
+      expect(mocks.goto).toHaveBeenCalledWith(`/people/teams/${teamId}/groups`)
+    );
   });
 
   it("removes a person and a staff member from the group", async () => {
@@ -134,11 +155,19 @@ describe("TeamGroupDetail", () => {
 
     await page.getByRole("button", { name: "Remove Sam's site from Cabin 4" }).click();
     await vi.waitFor(() =>
-      expect(mocks.removeGroupPerson).toHaveBeenCalledWith({ teamId, groupId: "g1", tenantId: "t-sam" }),
+      expect(mocks.removeGroupPerson).toHaveBeenCalledWith({
+        teamId,
+        groupId: "g1",
+        tenantId: "t-sam",
+      })
     );
     await page.getByRole("button", { name: "Remove Jo from Cabin 4" }).click();
     await vi.waitFor(() =>
-      expect(mocks.removeGroupStaff).toHaveBeenCalledWith({ teamId, groupId: "g1", subjectId: "jo" }),
+      expect(mocks.removeGroupStaff).toHaveBeenCalledWith({
+        teamId,
+        groupId: "g1",
+        subjectId: "jo",
+      })
     );
   });
 
@@ -164,7 +193,7 @@ describe("TeamGroupDetail", () => {
         teamId,
         groupId: "g1",
         request: { tenantIds: ["t-lee", "t-kim"], staffSubjectIds: [] },
-      }),
+      })
     );
     expect(mocks.addGroupMembers).toHaveBeenCalledTimes(1);
     await expect.element(dialog).not.toBeInTheDocument();
@@ -191,10 +220,17 @@ describe("TeamGroupDetail", () => {
   });
 
   it("says why nothing can be added once everyone is in the group", async () => {
-    render(TeamGroupDetail, props({ sites: [site("t-sam", "Sam's site")], staff: [member("jo", "Jo")] }));
+    render(
+      TeamGroupDetail,
+      props({ sites: [site("t-sam", "Sam's site")], staff: [member("jo", "Jo")] })
+    );
 
-    await expect.element(page.getByText("Every person that the team follows is in this group.")).toBeVisible();
-    await expect.element(page.getByText("Every current staff member is in this group.")).toBeVisible();
+    await expect
+      .element(page.getByText("Every person that the team follows is in this group."))
+      .toBeVisible();
+    await expect
+      .element(page.getByText("Every current staff member is in this group."))
+      .toBeVisible();
     expect(page.getByRole("button", { name: "Add people" }).elements()).toHaveLength(0);
   });
 });

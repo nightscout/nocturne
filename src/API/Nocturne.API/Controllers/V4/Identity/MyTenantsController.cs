@@ -74,6 +74,17 @@ public class MyTenantsController : ControllerBase
     }
 
     /// <summary>
+    /// The refusal for a credential that names a subject but is not that subject's own login
+    /// (<see cref="OverviewCredential.Admits"/>), whose answers here span every tenant the subject
+    /// belongs to; null for every other caller. A caller with no subject reads nothing and is
+    /// answered as <see cref="ResolveOwnSubject{T}"/> says.
+    /// </summary>
+    private ActionResult? CrossTenantRefusal(AuthContext caller) =>
+        caller is { IsAuthenticated: true, SubjectId: not null } && !OverviewCredential.Admits(caller)
+            ? StatusCode(StatusCodes.Status403Forbidden)
+            : null;
+
+    /// <summary>
     /// Returns every tenant the caller belongs to, or with <paramref name="reachableOnly"/> only
     /// those they can go to.
     /// </summary>
@@ -106,6 +117,7 @@ public class MyTenantsController : ControllerBase
     [HttpPost("overview")]
     [RemoteQuery]
     [ProducesResponseType(typeof(TenantOverviewResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<TenantOverviewResponse>> GetOverview(
@@ -114,6 +126,8 @@ public class MyTenantsController : ControllerBase
         var caller = HttpContext.GetAuthContext() ?? AuthContext.Unauthenticated();
         if (!caller.IsAuthenticated)
             return Unauthorized();
+        if (CrossTenantRefusal(caller) is { } credentialRefusal)
+            return credentialRefusal;
 
         var query = request.Query ?? PeopleQuery.Empty;
         if (FactRefusal(query) is { } refusal)
@@ -144,10 +158,13 @@ public class MyTenantsController : ControllerBase
     [HttpGet("overview/groups")]
     [RemoteQuery]
     [ProducesResponseType(typeof(List<StaffGroup>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> GetGroups(CancellationToken ct)
     {
-        if (ResolveOwnSubject(new List<StaffGroup>(), out _, out var subjectId) is { } answer)
+        if (ResolveOwnSubject(new List<StaffGroup>(), out var caller, out var subjectId) is { } answer)
             return answer;
+        if (CrossTenantRefusal(caller) is { } credentialRefusal)
+            return credentialRefusal;
 
         return Ok(await _overviewService.GetGroupsAsync(subjectId, ct));
     }
@@ -161,6 +178,7 @@ public class MyTenantsController : ControllerBase
     [HttpPost("overview/review")]
     [RemoteQuery]
     [ProducesResponseType(typeof(TenantReviewResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<TenantReviewResponse>> GetReview(
@@ -171,6 +189,8 @@ public class MyTenantsController : ControllerBase
         var caller = HttpContext.GetAuthContext() ?? AuthContext.Unauthenticated();
         if (!caller.IsAuthenticated)
             return Unauthorized();
+        if (CrossTenantRefusal(caller) is { } credentialRefusal)
+            return credentialRefusal;
 
         var days = request.Days;
         if (!TenantReviewPeriods.IsSupported(days))
@@ -220,6 +240,7 @@ public class MyTenantsController : ControllerBase
     [HttpGet("overview/person")]
     [RemoteQuery]
     [ProducesResponseType(typeof(TenantPersonDetail), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<TenantPersonDetail>> GetPerson(
@@ -228,6 +249,8 @@ public class MyTenantsController : ControllerBase
         var caller = HttpContext.GetAuthContext() ?? AuthContext.Unauthenticated();
         if (!caller.IsAuthenticated)
             return Unauthorized();
+        if (CrossTenantRefusal(caller) is { } credentialRefusal)
+            return credentialRefusal;
 
         if (tenantId == Guid.Empty)
             return this.BadRequestProblem("A tenant id is required.");
@@ -250,6 +273,7 @@ public class MyTenantsController : ControllerBase
     [HttpGet("overview/person/review")]
     [RemoteQuery]
     [ProducesResponseType(typeof(TenantReviewResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<TenantReviewResponse>> GetPersonReview(
@@ -258,6 +282,8 @@ public class MyTenantsController : ControllerBase
         var caller = HttpContext.GetAuthContext() ?? AuthContext.Unauthenticated();
         if (!caller.IsAuthenticated)
             return Unauthorized();
+        if (CrossTenantRefusal(caller) is { } credentialRefusal)
+            return credentialRefusal;
 
         if (tenantId == Guid.Empty)
             return this.BadRequestProblem("A tenant id is required.");

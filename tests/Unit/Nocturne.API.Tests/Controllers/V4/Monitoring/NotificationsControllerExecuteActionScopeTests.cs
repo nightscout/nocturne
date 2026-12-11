@@ -6,6 +6,7 @@ using Moq;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Services.Alerts.Providers;
+using Nocturne.API.Services.Notifications;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models;
@@ -56,6 +57,7 @@ public class NotificationsControllerExecuteActionScopeTests
 
         return new NotificationsController(
             _notifications.Object,
+            Mock.Of<INotificationBell>(),
             Mock.Of<ILogger<NotificationsController>>())
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
@@ -123,15 +125,15 @@ public class NotificationsControllerExecuteActionScopeTests
     {
         var id = Guid.CreateVersion7();
         NotificationIsOfType(id, InAppNotificationType.AlertFiring.ToWireString());
-        ActionSucceeds(id, InAppProvider.AckActionId);
+        ActionSucceeds(id, NotificationActionId.Ack.ToWireString());
 
         var result = await CreateController(DeviceNotifyOnly)
-            .ExecuteAction(id, InAppProvider.AckActionId);
+            .ExecuteAction(id, NotificationActionId.Ack.ToWireString());
 
         result.Should().BeOfType<NoContentResult>();
         _notifications.Verify(
             s => s.ExecuteActionAsync(
-                id, InAppProvider.AckActionId, Subject.ToString(), It.IsAny<CancellationToken>()),
+                id, NotificationActionId.Ack.ToWireString(), Subject.ToString(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -150,7 +152,7 @@ public class NotificationsControllerExecuteActionScopeTests
 
     [Theory]
     [InlineData(MealMatchType, "dismiss")]
-    [InlineData("alert.firing", InAppProvider.AckActionId)]
+    [InlineData("alert.firing", "ack")]
     public async Task AlertsReadWrite_DispatchesEveryNotificationType(string type, string actionId)
     {
         var id = Guid.CreateVersion7();

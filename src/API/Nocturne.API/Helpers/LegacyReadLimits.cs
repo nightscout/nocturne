@@ -25,10 +25,9 @@ namespace Nocturne.API.Helpers;
 /// </para>
 /// <para>
 /// Nightscout 15.0.9 refuses a count that is not a whole number of documents with 400 before a
-/// route reads it (<see cref="Middleware.LegacyCountMiddleware"/>). A count of zero reads as a count
-/// that was not sent: <see cref="ZeroAsAbsent"/> maps it, and the route serves its default page.
-/// Nightscout does so only when the <c>find</c> does not bound a date field from both sides; a
-/// <c>count=0</c> read that does gets every document in the range, which Nocturne does not do yet.
+/// route reads it, and settles a zero count there too (<see cref="Middleware.LegacyCountMiddleware"/>):
+/// the routes see no count, or, for a <c>find</c> that bounds a date field from both sides, the
+/// largest 32-bit count, which each route's own ceiling then caps. No route reads zero itself.
 /// </para>
 /// <para>
 /// <c>MaxCount</c> shares a value with <c>EntryReadService.MaxFilterFetch</c> and
@@ -96,11 +95,6 @@ public static class LegacyReadLimits
     /// </returns>
     public static int ClampMergedPage(int count, int skip) =>
         Math.Min(count, MaxMergedCount - Math.Min(skip, MaxMergedCount));
-
-    /// <summary>
-    /// Treat a v1 <c>count</c> of zero as one that was not sent.
-    /// </summary>
-    public static int? ZeroAsAbsent(int? count) => count == 0 ? null : count;
 
     /// <summary>
     /// Clamp a caller-supplied v1 <c>count</c> to <see cref="MaxCount"/>.

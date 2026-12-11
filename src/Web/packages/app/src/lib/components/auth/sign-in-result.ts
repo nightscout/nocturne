@@ -1,4 +1,7 @@
-import type { PasskeyLoginCompleteResponse, SetupOwnerCompleteResponse } from "@nocturne/api-client";
+import type {
+  PasskeyLoginCompleteResponse,
+  SetupOwnerCompleteResponse,
+} from "@nocturne/api-client";
 import { signInFailedError } from "#lib/forms/submit-messages.svelte.js";
 import { loginComplete } from "#lib/api/generated/passkeys.generated.remote.js";
 import { setAuthCookies } from "#routes/(unauthenticated)/auth/auth.remote.js";

@@ -210,7 +210,7 @@ public class ResponseComparer
             var childPath = string.IsNullOrEmpty(path) ? key : $"{path}.{key}";
 
             // Check if key should be skipped entirely (dynamic field)
-            if (_options.DynamicFields.Contains(key))
+            if (_options.DynamicFields.Contains(key) || _options.IgnoredPaths.Contains(childPath))
                 continue;
 
             var expectedHasKey = expected.ContainsKey(key);
@@ -418,6 +418,12 @@ public class ComparisonOptions
     };
 
     /// <summary>
+    /// Body paths to skip entirely, from the root as <c>Body.a.b</c>, for a field that differs only
+    /// where it sits and not wherever else its name appears (<see cref="DynamicFields"/>)
+    /// </summary>
+    public HashSet<string> IgnoredPaths { get; init; } = new();
+
+    /// <summary>
     /// ID fields - verify presence but not exact value
     /// </summary>
     public HashSet<string> IdFields { get; init; } = new()
@@ -516,6 +522,7 @@ public class ComparisonOptions
     private ComparisonOptions(ComparisonOptions source)
     {
         DynamicFields = new HashSet<string>(source.DynamicFields);
+        IgnoredPaths = new HashSet<string>(source.IgnoredPaths);
         IdFields = new HashSet<string>(source.IdFields);
         TimestampFields = new HashSet<string>(source.TimestampFields);
         HeadersToCompare = new HashSet<string>(source.HeadersToCompare);
@@ -567,6 +574,26 @@ public class ComparisonOptions
     {
         var options = new ComparisonOptions(this);
         options.DynamicFields.UnionWith(fields);
+        return options;
+    }
+
+    /// <summary>
+    /// Create options that also compare the response headers <paramref name="headers"/>
+    /// </summary>
+    public ComparisonOptions WithComparedHeaders(params string[] headers)
+    {
+        var options = new ComparisonOptions(this);
+        options.HeadersToCompare.UnionWith(headers);
+        return options;
+    }
+
+    /// <summary>
+    /// Create options that skip the body paths <paramref name="paths"/>, each from the root as <c>Body.a.b</c>
+    /// </summary>
+    public ComparisonOptions WithIgnoredPaths(IEnumerable<string> paths)
+    {
+        var options = new ComparisonOptions(this);
+        options.IgnoredPaths.UnionWith(paths);
         return options;
     }
 

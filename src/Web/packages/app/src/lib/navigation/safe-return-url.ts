@@ -3,13 +3,12 @@ const PLACEHOLDER_ORIGIN = "http://return-url.invalid";
 /**
  * Reduces a caller-supplied `returnUrl` to a same-origin path.
  *
- * Sign-in forms carry the destination in a hidden field, so the value is
- * attacker-controllable: anything that isn't a single-slash-rooted path is
- * replaced with the fallback, which blocks protocol-relative (`//evil.test`),
- * absolute, backslash-smuggled and whitespace-smuggled redirects. A path whose
- * dot segments (plain or percent-encoded) resolve to `//host` is refused too:
- * anything that rebuilds the path from its parsed form would turn it into a
- * protocol-relative redirect.
+ * Sign-in forms carry the destination in a hidden field, so the value is attacker-controllable:
+ * anything that isn't a single-slash-rooted path is replaced with the fallback, which blocks
+ * protocol-relative (`//evil.test`), absolute, backslash-smuggled and whitespace-smuggled
+ * redirects. A path whose dot segments (plain or percent-encoded) resolve to `//host` is refused
+ * too: anything that rebuilds the path from its parsed form would turn it into a protocol-relative
+ * redirect.
  */
 export function safeReturnUrl(value: unknown, fallback = "/"): string {
   if (typeof value !== "string") return fallback;

@@ -6,14 +6,20 @@ vi.mock("water-ui", async () => {
   return { mountPlayer: fake.mountPlayer };
 });
 vi.mock("./horizon-wash.js", () => ({
-  horizonScene: (_module: unknown, _width: number, _height: number, { palette }: { palette: string }) => palette,
+  horizonScene: (
+    _module: unknown,
+    _width: number,
+    _height: number,
+    { palette }: { palette: string }
+  ) => palette,
 }));
 
 import { engine } from "#lib/test-stubs/Watercolour.test-stub.svelte";
 import Sky from "./Sky.svelte";
 
 const painting = (palette: string) => engine.live().find((p) => p.scene === palette);
-const horizon = (palette: string) => document.querySelector(`[data-palette="${palette}"]`)?.parentElement;
+const horizon = (palette: string) =>
+  document.querySelector(`[data-palette="${palette}"]`)?.parentElement;
 const layers = () => document.querySelectorAll(".layer");
 
 describe("Sky", () => {

@@ -267,9 +267,6 @@ public sealed record SubjectMembership(TenantRecord Tenant, TenantMemberRecord M
 /// is decided when they try.</param>
 public sealed record SetupGate(bool HasCredentials, bool RecoveryMode);
 
-/// <summary>The counts a refused setup gate logs.</summary>
-public sealed record SetupCredentialCounts(int Members, int Passkeys, int OidcIdentities);
-
 /// <summary>A member who holds no passkey and no working OIDC identity.</summary>
 public sealed record OrphanedMember(Guid SubjectId, string Name, string? Username);
 

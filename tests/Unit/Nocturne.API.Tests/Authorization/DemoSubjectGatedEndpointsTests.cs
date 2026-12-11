@@ -10,6 +10,7 @@ using Nocturne.API.Controllers.V4.Connectors;
 using Nocturne.API.Controllers.V4.Identity;
 using Nocturne.API.Controllers.V4.Profiles;
 using Xunit;
+using V4NotificationsController = Nocturne.API.Controllers.V4.Monitoring.NotificationsController;
 
 namespace Nocturne.API.Tests.Authorization;
 
@@ -121,9 +122,10 @@ public class DemoSubjectGatedEndpointsTests
         { typeof(SessionsController), nameof(SessionsController.Revoke) },
         { typeof(SessionsController), nameof(SessionsController.RevokeOthers) },
 
-        // Units, formats and theme persist on the shared subject, so one visitor's choice
+        // Units, formats, theme and the bell's switches persist on the shared subject, so one visitor's choice
         // follows every later one. The read stays open, as with the session list above.
         { typeof(UserPreferencesController), nameof(UserPreferencesController.UpdatePreferences) },
+        { typeof(V4NotificationsController), nameof(V4NotificationsController.SetBellSetting) },
 
         // Sign-in factors on the shared subject. Enrolling binds a visitor's own authenticator to
         // the account every other visitor uses; listing shows them each other's credential labels;

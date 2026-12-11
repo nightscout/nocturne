@@ -10,7 +10,10 @@
   interface Props {
     /** Whether the page has changes that are not saved. */
     dirty: boolean;
-    /** Whether this browser keeps those changes (see `ReportDraft.kept`); absent where nothing keeps them. */
+    /**
+     * Whether this browser keeps those changes (see `ReportDraft.kept`); absent where nothing keeps
+     * them.
+     */
     kept?: boolean;
     /** Whether the page has one member to keep changes for (see `ReportDraft.keeps`). */
     keeps?: boolean;
@@ -65,9 +68,11 @@
     {#if kept === undefined}
       Your changes are not saved. You lose them when you leave.
     {:else if !keeps}
-      Your changes are not saved. Nocturne keeps unsaved changes in the browser only for a signed-in member, so you lose them when you leave.
+      Your changes are not saved. Nocturne keeps unsaved changes in the browser only for a signed-in
+      member, so you lose them when you leave.
     {:else if kept}
-      Your changes are not saved. This browser keeps them, and the report opens with them when you come back.
+      Your changes are not saved. This browser keeps them, and the report opens with them when you
+      come back.
     {:else}
       Your changes are not saved. This browser could not keep them, so you lose them when you leave.
     {/if}

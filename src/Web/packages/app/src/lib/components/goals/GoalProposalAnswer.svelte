@@ -37,8 +37,8 @@
   }
 
   /**
-   * The confirmation closes before the accept runs: the accept takes this proposal off the page, and this component
-   * with it, and a dialog must not be open then.
+   * The confirmation closes before the accept runs: the accept takes this proposal off the page,
+   * and this component with it, and a dialog must not be open then.
    */
   async function confirmed() {
     confirming = false;
@@ -55,7 +55,9 @@
     } catch (err) {
       failure = describeSubmitError(
         err,
-        kind === "accept" ? "Could not accept the proposal. Try again." : "Could not decline the proposal. Try again.",
+        kind === "accept"
+          ? "Could not accept the proposal. Try again."
+          : "Could not decline the proposal. Try again.",
         goalRefusals(true)
       );
     }
@@ -83,7 +85,11 @@
     </Button>
   </div>
   {#if refusal}
-    <p id="goal-cannot-accept-{goal.id}" class="text-xs text-muted-foreground" data-testid="goal-cannot-accept">
+    <p
+      id="goal-cannot-accept-{goal.id}"
+      class="text-xs text-muted-foreground"
+      data-testid="goal-cannot-accept"
+    >
       {refusal}
     </p>
   {/if}

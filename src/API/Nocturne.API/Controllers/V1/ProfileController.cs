@@ -75,7 +75,7 @@ public class ProfileController : ControllerBase
         try
         {
             // Limit count to reasonable maximum to prevent abuse
-            var pageSize = Math.Min(LegacyReadLimits.ZeroAsAbsent(count) ?? 10, 1000);
+            var pageSize = Math.Min(count ?? 10, 1000);
             var profiles = await _projectionService.GetProfilesAsync(
                 count: pageSize,
                 skip: 0,
@@ -151,7 +151,7 @@ public class ProfileController : ControllerBase
             var queryString = HttpContext?.Request?.QueryString.ToString() ?? string.Empty;
             var find = FindQuery.Parse(queryString.TrimStart('?'));
 
-            var pageSize = Math.Min(LegacyReadLimits.ZeroAsAbsent(count) ?? 10, 1000);
+            var pageSize = Math.Min(count ?? 10, 1000);
 
             // Filter before limiting: a find that excludes the newest documents must still
             // surface older matches. Profile history is small, so fetch the route's maximum.

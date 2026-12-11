@@ -174,7 +174,7 @@ public class TenantCreationInviteService(
                 // A failed create may still have committed (ITenantService.CreateWithOwnerAsync), so it
                 // is looked up by its slug and its owner, a new account that owns no other tenant.
                 madeIsUnknown = true;
-                var holder = await tenants.FindBySlugAsync(slug.ToLowerInvariant().Trim(), CancellationToken.None);
+                var holder = await tenants.FindBySlugAsync(ITenantService.NormalizeSlug(slug), CancellationToken.None);
                 var made = holder is not null
                     && await tenantService.IsOwnerAsync(holder.Id, ownerSubjectId, CancellationToken.None);
                 madeIsUnknown = false;

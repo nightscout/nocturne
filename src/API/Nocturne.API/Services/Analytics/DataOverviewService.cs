@@ -8,6 +8,7 @@ using Nocturne.API.Services.Caching;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Services;
 using Nocturne.Core.Models.V4;
@@ -32,6 +33,7 @@ public class DataOverviewService : IDataOverviewService
     private readonly INocturneDbContextFactory _factory;
     private readonly TenantClockResolver _tenantClock;
     private readonly IStatisticsService _statisticsService;
+    private readonly IPatientRecordRepository _patientRecords;
     private readonly InsulinDeliveryReader _insulinDelivery;
     private readonly ITenantCache _cache;
     private readonly TimeProvider _time;
@@ -45,6 +47,7 @@ public class DataOverviewService : IDataOverviewService
     /// the categories they were granted.</param>
     /// <param name="tenantClock">Resolver for the tenant's local clock.</param>
     /// <param name="statisticsService">Statistics service for per-day metric aggregation.</param>
+    /// <param name="patientRecords">The person's target group, which the served band edges follow.</param>
     /// <param name="insulinDelivery">Shared basal delivery and suspension reader.</param>
     /// <param name="cache">Cross-request cache for the eHbA1c timeline, keyed per year and source.</param>
     /// <param name="timeProvider">The clock for the current year and the eHbA1c window end.</param>
@@ -53,6 +56,7 @@ public class DataOverviewService : IDataOverviewService
         INocturneDbContextFactory factory,
         TenantClockResolver tenantClock,
         IStatisticsService statisticsService,
+        IPatientRecordRepository patientRecords,
         InsulinDeliveryReader insulinDelivery,
         ITenantCache cache,
         TimeProvider timeProvider,
@@ -63,6 +67,7 @@ public class DataOverviewService : IDataOverviewService
         _factory = factory;
         _tenantClock = tenantClock;
         _statisticsService = statisticsService;
+        _patientRecords = patientRecords;
         _insulinDelivery = insulinDelivery;
         _cache = cache;
         _logger = logger;
@@ -107,7 +112,8 @@ public class DataOverviewService : IDataOverviewService
         {
             Years = years,
             AvailableDataSources = extent.DataSources,
-            Thresholds = _statisticsService.HourlyBandThresholds(TargetGroups.Default),
+            Thresholds = _statisticsService.HourlyBandThresholds(
+                await _patientRecords.GetTargetPopulationAsync(cancellationToken)),
             TimeZoneUnavailableReason = clock.Reason,
         };
     }
@@ -289,6 +295,7 @@ public class DataOverviewService : IDataOverviewService
             hasFilter,
             dayMap,
             tz,
+            _statisticsService.HourlyBandThresholds(await _patientRecords.GetTargetPopulationAsync(cancellationToken)),
             reads,
             cancellationToken
         );
@@ -857,14 +864,17 @@ public class DataOverviewService : IDataOverviewService
     }
 
     /// <summary>
-    /// Time in range over the covered minutes of <paramref name="readings"/> at the consensus
-    /// bounds rather than the tenant's thresholds: <see cref="GetGriTimelineAsync(int, string[], CancellationToken)"/> and
-    /// <see cref="GetDailySummaryAsync(int, string[], CancellationToken)"/> take no <c>GlycemicThresholds</c>, so no caller can move
-    /// them.
+    /// Time in range over the covered minutes of <paramref name="readings"/> at <paramref name="thresholds"/>,
+    /// or at the consensus edges when it is null. The daily summary passes the edges of the person's target
+    /// group, so a day's time in range is judged as its band is. The GRI timeline passes null: the Glycemia
+    /// Risk Index is defined on the fixed consensus edges (54, 70, 180, 250), whatever the group.
     /// </summary>
-    private TimeInRangeMetrics TimeInRangeOf(IEnumerable<(DateTime Timestamp, double Mgdl)> readings) =>
+    private TimeInRangeMetrics TimeInRangeOf(
+        IEnumerable<(DateTime Timestamp, double Mgdl)> readings,
+        GlycemicThresholds? thresholds) =>
         _statisticsService.CalculateTimeInRange(
-            readings.Select(reading => new SensorGlucose { Timestamp = reading.Timestamp, Mgdl = reading.Mgdl }));
+            readings.Select(reading => new SensorGlucose { Timestamp = reading.Timestamp, Mgdl = reading.Mgdl }),
+            thresholds);
 
     /// <summary>
     /// Builds one month's GRI timeline period, or null when the month has fewer than
@@ -892,7 +902,7 @@ public class DataOverviewService : IDataOverviewService
             return null;
 
         var totalCount = glucoseReadings.Count;
-        var timeInRange = TimeInRangeOf(glucoseReadings);
+        var timeInRange = TimeInRangeOf(glucoseReadings, null);
 
         var gri = _statisticsService.CalculateGRI(timeInRange);
         var averageGlucose = ScaledRounding.Round(glucoseReadings.Average(reading => reading.Mgdl), 1);
@@ -1001,6 +1011,7 @@ public class DataOverviewService : IDataOverviewService
         bool hasFilter,
         Dictionary<string, DailySummaryDay> dayMap,
         TimeZoneInfo tz,
+        GlycemicThresholds thresholds,
         YearMetricReads? reads,
         CancellationToken cancellationToken
     )
@@ -1067,7 +1078,7 @@ public class DataOverviewService : IDataOverviewService
                 {
                     Date = g.Key.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                     AvgMgdl = readings.Average(r => r.Mgdl),
-                    TimeInRangePercent = ScaledRounding.Round(TimeInRangeOf(readings).Percentages.Target, 1),
+                    TimeInRangePercent = ScaledRounding.Round(TimeInRangeOf(readings, thresholds).Percentages.Target, 1),
                 };
             });
 

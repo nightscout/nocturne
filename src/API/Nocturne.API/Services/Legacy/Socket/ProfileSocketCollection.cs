@@ -17,8 +17,8 @@ public sealed class ProfileSocketCollection(IProfileProjectionService profiles, 
 
     public override string Name => "profile";
 
-    protected override Task<Profile?> GetAsync(string id, CancellationToken cancellationToken) =>
-        profiles.GetProfileByIdAsync(id, cancellationToken);
+    protected override async Task<IReadOnlyList<Profile>> GetAsync(string id, CancellationToken cancellationToken) =>
+        NoneOrOne(await profiles.GetProfileByIdAsync(id, cancellationToken));
 
     protected override async Task<IReadOnlyList<Profile>> CreateAsync(Profile record, CancellationToken cancellationToken) =>
         Stored(await writes.CreateProfilesAsync([record], cancellationToken));

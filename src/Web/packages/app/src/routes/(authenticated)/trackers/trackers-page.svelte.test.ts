@@ -5,11 +5,7 @@ import { toast } from "svelte-sonner";
 import { flushSync } from "svelte";
 import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
 import { page as pageState } from "$app/state";
-import type {
-  TrackerDefinitionDto,
-  TrackerInstanceDto,
-  TrackerPresetDto,
-} from "#lib/api/index.js";
+import type { TrackerDefinitionDto, TrackerInstanceDto, TrackerPresetDto } from "#lib/api/index.js";
 import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const definitions: TrackerDefinitionDto[] = [

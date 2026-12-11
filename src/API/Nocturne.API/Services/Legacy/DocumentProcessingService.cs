@@ -1,4 +1,3 @@
-using System.Globalization;
 using Ganss.Xss;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models;
@@ -128,131 +127,32 @@ public class DocumentProcessingService : IDocumentProcessingService
     {
         try
         {
-            var hasExplicitCreatedAt = !string.IsNullOrWhiteSpace(document.CreatedAt);
             var hasExplicitMills = document.Mills > 0;
 
-            // Determine if CreatedAt looks like a default constructor value vs explicit input
-            var createdAtLooksLikeDefault =
-                hasExplicitCreatedAt
-                && (
-                    document.CreatedAt?.EndsWith("Z") == true
-                        && document.CreatedAt?.Contains('+') != true
-                        && document.CreatedAt?.Contains('-') != true
-                    || (
-                        document.CreatedAt?.Contains('-') == true
-                        && document.CreatedAt.LastIndexOf('-')
-                            <= document.CreatedAt.LastIndexOf('T')
-                    )
-                );
-
-            // Priority 1: If CreatedAt has timezone info (explicit offset), always process it to preserve timezone
-            if (
-                hasExplicitCreatedAt
-                && (
-                    document.CreatedAt?.Contains('+') == true
-                    || (
-                        document.CreatedAt?.Contains('-') == true
-                        && document.CreatedAt.LastIndexOf('-') > document.CreatedAt.LastIndexOf('T')
-                    )
-                )
-            )
+            if (string.IsNullOrWhiteSpace(document.CreatedAt))
             {
-                // CreatedAt has timezone information - process it to preserve timezone offset
-                if (UploaderTimestamp.TryParse(document.CreatedAt, out var parsedDate))
+                if (hasExplicitMills)
                 {
-                    // Convert to UTC and set the ISO string
-                    var utcDate = parsedDate.ToUniversalTime();
-                    document.CreatedAt = IsoTimestamp.Format(utcDate);
-
-                    // Set UTC offset in minutes (same as timezone offset)
-                    document.UtcOffset = (int)parsedDate.Offset.TotalMinutes;
-
-                    // Set mills timestamp
-                    document.Mills = utcDate.ToUnixTimeMilliseconds();
-
-                    _logger.LogDebug(
-                        "Processed timezone-aware timestamp: {Original} -> {UTC} (offset: {Offset})",
-                        parsedDate.ToString(),
-                        document.CreatedAt,
-                        document.UtcOffset
-                    );
-                }
-            }
-            // Priority 2: If Mills is explicitly set and CreatedAt looks like default constructor value, use Mills
-            else if (hasExplicitMills && createdAtLooksLikeDefault)
-            {
-                // Use existing Mills value to set CreatedAt
-                var dateFromMills = DateTimeOffset.FromUnixTimeMilliseconds(document.Mills);
-                document.CreatedAt = IsoTimestamp.Format(dateFromMills);
-                // The timestamp carried no zone; honor an offset the client sent directly
-                // (Nightscout entries may set utcOffset independently of date), else assume UTC.
-                document.UtcOffset ??= 0;
-
-                _logger.LogDebug(
-                    "Used explicit Mills timestamp: {Mills} -> {CreatedAt}",
-                    document.Mills,
-                    document.CreatedAt
-                );
-            }
-            // Priority 3: Process any other CreatedAt values (including UTC timestamps)
-            else if (hasExplicitCreatedAt)
-            {
-                if (
-                    IsZoneless(document.CreatedAt)
-                    && UploaderTimestamp.TryParse(document.CreatedAt, out var zonelessDate)
-                )
-                {
-                    document.CreatedAt = IsoTimestamp.Format(zonelessDate);
-                    document.Mills = zonelessDate.ToUnixTimeMilliseconds();
-                    // The timestamp string carried no zone; honor a client-supplied offset, else assume UTC.
-                    document.UtcOffset ??= 0;
-                }
-                else if (UploaderTimestamp.TryParse(document.CreatedAt, out var parsedDate))
-                {
-                    // Convert to UTC and set the ISO string
-                    var utcDate = parsedDate.ToUniversalTime();
-                    document.CreatedAt = IsoTimestamp.Format(utcDate);
-
-                    // Set UTC offset in minutes (same as timezone offset)
-                    document.UtcOffset = (int)parsedDate.Offset.TotalMinutes;
-
-                    // Set mills timestamp
-                    document.Mills = utcDate.ToUnixTimeMilliseconds();
-
-                    _logger.LogDebug(
-                        "Processed CreatedAt timestamp: {Original} -> {UTC} (offset: {Offset})",
-                        parsedDate.ToString(),
-                        document.CreatedAt,
-                        document.UtcOffset
-                    );
+                    UseOwnTime(document);
                 }
                 else
                 {
-                    _logger.LogWarning("Invalid timestamp format: {Timestamp}", document.CreatedAt);
-                    // Set to current UTC time as fallback
-                    var now = _time.GetUtcNow();
-                    document.CreatedAt = IsoTimestamp.Format(now);
-                    document.Mills = now.ToUnixTimeMilliseconds();
-                    document.UtcOffset = 0;
+                    SetToNow(document);
                 }
             }
-            // Priority 4: Use Mills if available
-            else if (hasExplicitMills)
+            else if (!UploaderTimestamp.TryParse(document.CreatedAt, out var parsed, out var zone))
             {
-                // Use existing Mills value to set CreatedAt
-                var dateFromMills = DateTimeOffset.FromUnixTimeMilliseconds(document.Mills);
-                document.CreatedAt = IsoTimestamp.Format(dateFromMills);
-                // mills fixes the instant (UTC); honor an independently-supplied utcOffset
-                // (e.g. AAPS/Loop send date + utcOffset with no created_at), else assume UTC.
-                document.UtcOffset ??= 0;
+                KeepOwnTimeOrNow(document, hasExplicitMills);
+            }
+            // A created_at that names no offset never moves a held time, and Nightscout 15.0.9 never
+            // reads created_at for an entry's time or offset at all.
+            else if (hasExplicitMills && (zone != TimestampZone.Offset || document is Entry))
+            {
+                UseOwnTime(document);
             }
             else
             {
-                // No timestamp provided at all, set to current UTC time
-                var now = _time.GetUtcNow();
-                document.CreatedAt = IsoTimestamp.Format(now);
-                document.Mills = now.ToUnixTimeMilliseconds();
-                document.UtcOffset = 0;
+                ApplyCreatedAt(document, parsed, zone);
             }
         }
         catch (Exception ex)
@@ -262,22 +162,62 @@ public class DocumentProcessingService : IDocumentProcessingService
                 "Error processing timestamp for document: {Timestamp}",
                 document.CreatedAt
             );
-            // Fallback to current UTC time
-            var now = _time.GetUtcNow();
-            document.CreatedAt = IsoTimestamp.Format(now);
-            document.Mills = now.ToUnixTimeMilliseconds();
-            document.UtcOffset = 0;
+            SetToNow(document);
         }
     }
 
-    private static bool IsZoneless(string? timestamp) =>
-        DateTime.TryParse(
-            timestamp,
-            CultureInfo.InvariantCulture,
-            DateTimeStyles.RoundtripKind,
-            out var parsed
-        )
-        && parsed.Kind == DateTimeKind.Unspecified;
+    private static void ApplyCreatedAt(
+        IProcessableDocument document,
+        DateTimeOffset parsed,
+        TimestampZone zone
+    )
+    {
+        document.Mills = parsed.ToUnixTimeMilliseconds();
+        UseOwnTime(document);
+        if (zone != TimestampZone.None)
+        {
+            document.UtcOffset = (int)parsed.Offset.TotalMinutes;
+        }
+    }
+
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout 15.0.9 dates a treatment whose <c>created_at</c> does not parse
+    /// now, whatever <c>mills</c> or <c>date</c> it holds. A re-sent dose dated now could count twice
+    /// in insulin on board, so a record that holds a time of its own keeps it, and only one with no
+    /// time is dated now.
+    /// </remarks>
+    private void KeepOwnTimeOrNow(IProcessableDocument document, bool hasExplicitMills)
+    {
+        _logger.LogWarning("Invalid timestamp format: {Timestamp}", document.CreatedAt);
+        if (hasExplicitMills)
+        {
+            UseOwnTime(document);
+        }
+        else
+        {
+            SetToNow(document);
+        }
+    }
+
+    /// <summary>
+    /// Mills fixes the instant, so it is read as UTC unless the client sent its own
+    /// <c>utcOffset</c> (AAPS and Loop send <c>date</c> and <c>utcOffset</c> with no <c>created_at</c>).
+    /// </summary>
+    private static void UseOwnTime(IProcessableDocument document)
+    {
+        document.CreatedAt = IsoTimestamp.Format(
+            DateTimeOffset.FromUnixTimeMilliseconds(document.Mills)
+        );
+        document.UtcOffset ??= 0;
+    }
+
+    private void SetToNow(IProcessableDocument document)
+    {
+        var now = _time.GetUtcNow();
+        document.CreatedAt = IsoTimestamp.Format(now);
+        document.Mills = now.ToUnixTimeMilliseconds();
+        document.UtcOffset = 0;
+    }
 
     /// <inheritdoc />
     public Entry ProcessEntry(Entry entry)

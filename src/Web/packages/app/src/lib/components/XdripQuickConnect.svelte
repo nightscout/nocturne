@@ -182,9 +182,7 @@
       class="bg-muted space-y-2 rounded p-3 text-sm"
     >
       <p>No data from xDrip+ yet. This is normal when xDrip+ has no new reading.</p>
-      <Button variant="outline" size="sm" onclick={beginWaiting}>
-        Check now
-      </Button>
+      <Button variant="outline" size="sm" onclick={beginWaiting}>Check now</Button>
     </div>
   {/if}
 </div>

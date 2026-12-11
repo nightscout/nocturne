@@ -270,6 +270,65 @@ public class MyTenantsControllerTests
         _overviewService.VerifyNoOtherCalls();
     }
 
+    public static TheoryData<AuthType> TenantBoundCredentials()
+    {
+        var refused = new HashSet<AuthType>
+        {
+            AuthType.OAuthAccessToken,
+            AuthType.DirectGrant,
+            AuthType.ApiKey,
+            AuthType.PlatformAccess,
+            AuthType.RemoteSession,
+        };
+        foreach (var type in Enum.GetValues<AuthType>())
+            if (!MemberScopeResolver.UnscopedCredentialTypes.Contains(type))
+                refused.Add(type);
+
+        var data = new TheoryData<AuthType>();
+        foreach (var type in refused)
+            data.Add(type);
+        return data;
+    }
+
+    /// <summary>
+    /// A credential that names a subject and is not their own login (an api-secret, a direct grant, a scoped
+    /// token) is refused every answer that spans the subject's tenants, and nothing is read.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(TenantBoundCredentials))]
+    public async Task A_credential_that_is_not_the_persons_own_login_is_refused_every_cross_tenant_read(AuthType authType)
+    {
+        var controller = CreateController(new AuthContext { IsAuthenticated = true, AuthType = authType, SubjectId = _subjectId });
+        var group = Guid.CreateVersion7();
+
+        var refusals = new[]
+        {
+            await controller.GetGroups(CancellationToken.None),
+            (await controller.GetOverview(new(null, null, null), CancellationToken.None)).Result!,
+            (await controller.GetOverview(new(group, null, null), CancellationToken.None)).Result!,
+            (await controller.GetReview(new(null, 14, null, null), CancellationToken.None)).Result!,
+            (await controller.GetPerson(Guid.NewGuid(), null, ct: CancellationToken.None)).Result!,
+            (await controller.GetPersonReview(Guid.NewGuid(), 14, CancellationToken.None)).Result!,
+        };
+
+        refusals.Should().AllBeOfType<StatusCodeResult>()
+            .Which.Should().OnlyContain(r => r.StatusCode == StatusCodes.Status403Forbidden);
+        _overviewService.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData(AuthType.SessionCookie)]
+    [InlineData(AuthType.LegacyJwt)]
+    public async Task A_persons_own_login_reads_their_groups(AuthType authType)
+    {
+        IReadOnlyList<StaffGroup> groups = [new(Guid.CreateVersion7(), "Birch cabin", "Camp", false)];
+        _overviewService.Setup(s => s.GetGroupsAsync(_subjectId, It.IsAny<CancellationToken>())).ReturnsAsync(groups);
+
+        (await CreateController(new AuthContext { IsAuthenticated = true, AuthType = authType, SubjectId = _subjectId })
+                .GetGroups(CancellationToken.None))
+            .Should().BeOfType<OkObjectResult>().Which.Value.Should().Be(groups);
+    }
+
     [Fact]
     public async Task A_members_groups_are_the_services()
     {

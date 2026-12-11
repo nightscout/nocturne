@@ -325,6 +325,81 @@ public class IobCalculatorTests
         Assert.Equal(Now - 4 * Minute, result.Mills);
     }
 
+    [Fact]
+    public async Task CalculateTotalAsync_DeviceIob_ComesFromTheSnapshotWithTheLatestIobTime_NotTheLatestStatus()
+    {
+        _apsSnapshotRepo
+            .Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[]
+            {
+                OpenApsIobSnapshot(statusMinutesAgo: 1, iobMinutesAgo: 8, iob: 1.1),
+                OpenApsIobSnapshot(statusMinutesAgo: 5, iobMinutesAgo: 5, iob: 2.2),
+            });
+
+        var result = await _calculator.CalculateTotalAsync([], null, PumpSuspensions.None, Now);
+
+        Assert.Equal((2.2, Now - 5 * Minute), (result.Iob, result.Mills));
+    }
+
+    [Fact]
+    public async Task CalculateTotalAsync_DeviceIob_TakesThePumpIobOfAnotherStatusComputedLater()
+    {
+        var status = Guid.NewGuid();
+        _apsSnapshotRepo
+            .Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { OpenApsIobSnapshot(statusMinutesAgo: 1, iobMinutesAgo: 6, iob: 1.5, correlationId: status) });
+        _pumpSnapshotRepo
+            .Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[]
+            {
+                new PumpSnapshot { Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(Now - Minute).UtcDateTime, Iob = 0.9, CorrelationId = status },
+                new PumpSnapshot { Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(Now - 3 * Minute).UtcDateTime, Iob = 0.7, Device = "pump://x" },
+            });
+
+        var result = await _calculator.CalculateTotalAsync([], null, PumpSuspensions.None, Now);
+
+        Assert.Equal((0.7, "Pump", "pump://x", Now - 3 * Minute), (result.Iob, result.Source, result.Device, result.Mills));
+    }
+
+    [Fact]
+    public async Task GetDeviceIobAsync_ReadsTheNewestPumpSnapshotsFirst()
+    {
+        _pumpSnapshotRepo
+            .Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { new PumpSnapshot { Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(Now - Minute).UtcDateTime, Iob = 0.7 } });
+
+        var result = await _calculator.CalculateTotalAsync([], null, PumpSuspensions.None, Now);
+
+        Assert.Equal((0.7, "Pump"), (result.Iob, result.Source));
+    }
+
+    [Fact]
+    public async Task CalculateTotalAsync_DeviceIob_WithNoTimeOfItsOwn_IsDatedByItsStatus()
+    {
+        _apsSnapshotRepo
+            .Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { new ApsSnapshot { Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(Now - 20 * Minute).UtcDateTime, AidAlgorithm = AidAlgorithm.OpenAps, Iob = 1.2 } });
+
+        var result = await _calculator.CalculateTotalAsync([], null, PumpSuspensions.None, Now);
+
+        Assert.Equal((1.2, Now - 20 * Minute), (result.Iob, result.Mills));
+    }
+
+    private static ApsSnapshot OpenApsIobSnapshot(int statusMinutesAgo, int iobMinutesAgo, double iob, Guid? correlationId = null) => new()
+    {
+        Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(Now - statusMinutesAgo * Minute).UtcDateTime,
+        AidAlgorithm = AidAlgorithm.OpenAps,
+        Iob = iob,
+        CorrelationId = correlationId,
+        AdditionalProperties = new Dictionary<string, object?>
+        {
+            [ApsStoredColumns.OpenApsExtrasKey] = JsonSerializer.SerializeToElement(new
+            {
+                iob = new { time = DateTimeOffset.FromUnixTimeMilliseconds(Now - iobMinutesAgo * Minute).ToString("O") },
+            }),
+        },
+    };
+
     [Theory]
     [InlineData(AidAlgorithm.OpenAps, 0.0123)]
     [InlineData(AidAlgorithm.AndroidAps, 0.0123)]

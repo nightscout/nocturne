@@ -11,6 +11,7 @@
     glucoseValue,
   } from "./format.js";
   import { getGlucoseChartContext } from "./context.svelte.js";
+  import { hasReading } from "./marker-hover.js";
   import { bgCheckTooltipRow, invalidReadingTooltipRow } from "./tooltip-rows.js";
   import { isBasalAdjusted } from "./view/basal-presentation.js";
   import type { GlucosePoint } from "./view/chart-data-view.svelte.js";
@@ -110,7 +111,7 @@
       class="text-popover-foreground border-b border-border pb-1 mb-1 text-sm font-semibold"
     />
     <Tooltip.List>
-      {#if data?.sgv && !hoveredInvalid}
+      {#if hasReading(data) && !hoveredInvalid}
         <Tooltip.Item
           label={labels.glucose}
           value={`${glucoseValue(data.sgv, ctx.glucoseUnits)} ${glucoseUnitLabel(ctx.glucoseUnits)}`}

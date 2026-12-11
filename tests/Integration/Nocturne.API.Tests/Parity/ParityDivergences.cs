@@ -4,8 +4,10 @@ namespace Nocturne.API.Tests.Integration.Parity;
 
 /// <summary>
 /// The requests on which Nocturne deliberately answers differently from Nightscout 15.0.9, each
-/// with its reason. <see cref="ParityTestBase"/> does not compare these with Nightscout; it asserts
-/// the status and body kind Nocturne answers with instead, so they stay tested.
+/// with its reason. <see cref="ParityTestBase"/> does not compare a whole-body divergence with
+/// Nightscout; it asserts the status and body kind Nocturne answers with instead, so it stays
+/// tested. A divergence that names <see cref="Divergence.IgnoredPaths"/> is compared with Nightscout
+/// as any request is, except for those paths.
 /// </summary>
 /// <remarks>
 /// Six kinds: Nightscout has no such route (A), Nightscout fails with a 500 (B), Nocturne
@@ -13,6 +15,8 @@ namespace Nocturne.API.Tests.Integration.Parity;
 /// Nightscout answers a bug's output Nocturne does not reproduce (D), Nocturne answers
 /// deliberately otherwise, marked NIGHTSCOUT-COMPAT in source (E), and Nightscout
 /// calculates with a default Nocturne does not have (F).
+/// A difference confined to named fields is a field-level divergence (<see cref="Fields"/>); one that
+/// is the whole answer (a status, a missing route, a different list) is a whole-body divergence.
 /// A difference that is a Nocturne bug belongs in <c>tests/quarantine.txt</c>, not here.
 /// </remarks>
 public static class ParityDivergences
@@ -62,6 +66,9 @@ public static class ParityDivergences
     private const string NoInsulinActionTime =
         "(F) Nightscout 15.0.9 reads insulin on board at a 3 hour DIA when no profile sets one; with no insulin action time, Nocturne leaves iob out and the bolus wizard reports the missing IOB as a second error beside the missing profile, as Nightscout does with its iob plugin off, where Nightscout lists only the missing profile. The bwp display fields are omitted on that error too (E: see BwpWizardError).";
 
+    private const string UndatedDeviceIob =
+        "(E) NIGHTSCOUT-COMPAT safety departure: Nightscout 15.0.9 dates a device IOB with no time of its own at the time of the request (moment(undefined) in fromDeviceStatus of lib/plugins/iob.js), so an undated IOB of an old status sorts as the newest and looks current; Nocturne dates it by its status, as Nightscout already dates an undated COB, so the dated IOB of a newer status holds.";
+
     /// <summary>A divergence: the test and request it applies to, and what Nocturne answers.</summary>
     /// <param name="Test">The test, as <c>{version}.{class}.{method}</c>.</param>
     /// <param name="Request">
@@ -71,7 +78,25 @@ public static class ParityDivergences
     /// <param name="Status">The status Nocturne answers with.</param>
     /// <param name="Body">The JSON kind of Nocturne's body.</param>
     /// <param name="Reason">Why Nocturne does not match Nightscout here.</param>
-    public sealed record Divergence(string Test, string Request, int Status, JsonValueKind Body, string Reason);
+    /// <param name="IgnoredPaths">
+    /// The body paths a field-level divergence leaves out of the comparison, each from the root as
+    /// <c>Body.a.b</c>. Null for a whole-body divergence, which is not compared at all.
+    /// </param>
+    public sealed record Divergence(
+        string Test, string Request, int Status, JsonValueKind Body, string Reason,
+        IReadOnlyList<string>? IgnoredPaths = null);
+
+    private static Divergence Fields(string test, string request, string reason, params string[] paths) =>
+        new(test, request, 200, JsonValueKind.Object, reason, paths);
+
+    private static readonly string[] BwpDisplayPaths =
+    [
+        "Body.bwp.bolusEstimateDisplay",
+        "Body.bwp.outcomeDisplay",
+        "Body.bwp.displayIOB",
+        "Body.bwp.effectDisplay",
+        "Body.bwp.displayLine",
+    ];
 
     public static readonly IReadOnlyList<Divergence> All =
     [
@@ -131,10 +156,11 @@ public static class ParityDivergences
         new("V2.NotificationsParityTests.PostNotification_Simple_ReturnsSameShape", "POST /api/v2/notifications", 200, JsonValueKind.Object, NoNightscoutRoute),
         new("V2.NotificationsParityTests.PostNotification_WithGroup_ReturnsSameShape", "POST /api/v2/notifications", 200, JsonValueKind.Object, NoNightscoutRoute),
         new("V2.NotificationsParityTests.PostNotification_WithPlugin_ReturnsSameShape", "POST /api/v2/notifications", 200, JsonValueKind.Object, NoNightscoutRoute),
-        new("V2.PropertiesParityTests.GetAllProperties_Empty_ReturnsSameShape", "GET /api/v2/properties", 200, JsonValueKind.Object, BwpWizardError),
-        new("V2.PropertiesParityTests.GetAllProperties_Pretty_ReturnsSameShape", "GET /api/v2/properties", 200, JsonValueKind.Object, BwpWizardError),
-        new("V2.PropertiesParityTests.GetSpecificProperty_EmptyPath_ReturnsSameShape", "GET /api/v2/properties/", 200, JsonValueKind.Object, BwpWizardError),
-        new("V2.PropertiesParityTests.GetAllProperties_WithData_ReturnsSameShape", "GET /api/v2/properties", 200, JsonValueKind.Object, NoInsulinActionTime),
+        Fields("V2.PropertiesParityTests.GetAllProperties_Empty_ReturnsSameShape", "GET /api/v2/properties", BwpWizardError, BwpDisplayPaths),
+        Fields("V2.PropertiesParityTests.GetAllProperties_Pretty_ReturnsSameShape", "GET /api/v2/properties", BwpWizardError, BwpDisplayPaths),
+        Fields("V2.PropertiesParityTests.GetSpecificProperty_EmptyPath_ReturnsSameShape", "GET /api/v2/properties/", BwpWizardError, BwpDisplayPaths),
+        Fields("V2.PropertiesParityTests.GetAllProperties_WithData_ReturnsSameShape", "GET /api/v2/properties", NoInsulinActionTime, "Body.iob", "Body.bwp"),
+        Fields("V2.PropertiesParityTests.GetSpecificProperty_Iob_WithAnUndatedDeviceIobOfAnOlderStatus_TakesTheDatedOne", "GET /api/v2/properties/iob", UndatedDeviceIob, "Body.iob"),
         new("V2.SummaryParityTests.GetSummary_InvalidHours_Negative_ReturnsSameShape", "GET /api/v2/summary", 400, JsonValueKind.Object, SummaryHoursValidated),
         new("V2.SummaryParityTests.GetSummary_InvalidHours_String_ReturnsSameShape", "GET /api/v2/summary", 400, JsonValueKind.Object, SummaryHoursValidated),
         new("V2.SummaryParityTests.GetSummary_InvalidHours_Zero_ReturnsSameShape", "GET /api/v2/summary", 400, JsonValueKind.Object, SummaryHoursValidated),

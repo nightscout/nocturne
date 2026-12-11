@@ -24,14 +24,22 @@ public class InAppNotificationServiceTests
 {
     private readonly Mock<IInAppNotificationRepository> _repository = new();
     private readonly Mock<ISignalRBroadcastService> _broadcast = new();
+    private readonly Mock<INotificationBell> _bell = new();
     private readonly InAppNotificationService _service;
 
     public InAppNotificationServiceTests()
     {
+        _bell.Setup(b => b.ForRecipientAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.FromResult<Func<string, bool>>(_ => true));
+        _bell.Setup(b => b.HiddenTypesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<string>());
+        _bell.Setup(b => b.ShowsAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
         _service = new InAppNotificationService(
             _repository.Object,
             _broadcast.Object,
             Mock.Of<INotificationTemplateRegistry>(),
+            _bell.Object,
             Array.Empty<INotificationActionHandler>(),
             Mock.Of<ILogger<InAppNotificationService>>()
         );
@@ -265,7 +273,7 @@ public class InAppNotificationServiceTests
             Notification("user-1", readAt: DateTime.UtcNow),
         };
         _repository
-            .Setup(r => r.MarkAllAsReadAsync("user-1", It.IsAny<CancellationToken>()))
+            .Setup(r => r.MarkAllAsReadAsync("user-1", It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(updated);
 
         var count = await _service.MarkAllAsReadAsync("user-1");
@@ -280,7 +288,7 @@ public class InAppNotificationServiceTests
     public async Task MarkAllAsReadAsync_WhenNothingUnread_ReturnsZeroAndDoesNotBroadcast()
     {
         _repository
-            .Setup(r => r.MarkAllAsReadAsync("user-1", It.IsAny<CancellationToken>()))
+            .Setup(r => r.MarkAllAsReadAsync("user-1", It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<InAppNotification>());
 
         var count = await _service.MarkAllAsReadAsync("user-1");
@@ -410,6 +418,7 @@ public class InAppNotificationServiceTests
             _repository.Object,
             _broadcast.Object,
             Mock.Of<INotificationTemplateRegistry>(),
+            _bell.Object,
             handler is null ? Array.Empty<INotificationActionHandler>() : [handler],
             Mock.Of<ILogger<InAppNotificationService>>());
 

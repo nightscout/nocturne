@@ -47,6 +47,7 @@ public class PerOperationContextGuardTests
     private static readonly IReadOnlyList<(string Path, SyntaxTree Tree)> Sources = Load();
 
     [Fact]
+    [Trait("Category", "Guard")]
     public void NoTypeOutsideInfrastructureTakesAContextInItsConstructor()
     {
         OutsideInfrastructure().Where(s => TakesContextInConstructor(s.Tree)).Select(s => s.Path)
@@ -54,6 +55,7 @@ public class PerOperationContextGuardTests
     }
 
     [Fact]
+    [Trait("Category", "Guard")]
     public void NothingOutsideInfrastructureResolvesAContextFromAScope()
     {
         OutsideInfrastructure().Where(s => ResolvesContext(s.Tree)).Select(s => s.Path)
@@ -61,6 +63,7 @@ public class PerOperationContextGuardTests
     }
 
     [Fact]
+    [Trait("Category", "Guard")]
     public void NothingOutsideInfrastructureConstructsOrRegistersAContext()
     {
         OutsideInfrastructure().Where(s => CreatesOrRegistersContext(s.Tree)).Select(s => s.Path)
@@ -68,6 +71,7 @@ public class PerOperationContextGuardTests
     }
 
     [Fact]
+    [Trait("Category", "Guard")]
     public void NothingOutsideInfrastructureUsesTheRawContextFactory()
     {
         OutsideInfrastructure().Where(s => UsesRawFactory(s.Tree)).Select(s => s.Path)
@@ -75,6 +79,7 @@ public class PerOperationContextGuardTests
     }
 
     [Fact]
+    [Trait("Category", "Guard")]
     public void NoRepositoryUsesTheRawContextFactory()
     {
         Sources
@@ -84,6 +89,7 @@ public class PerOperationContextGuardTests
     }
 
     [Fact]
+    [Trait("Category", "Guard")]
     public void OnlyTheAuthorizationSitesReadTheHistoryClamp()
     {
         var readers = Sources

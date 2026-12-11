@@ -6,7 +6,10 @@ import type { CoachMarkContext, MarkState } from "@nocturne/coach";
 import { page as pageState } from "$app/state";
 import { coachCopy, tourReplayLabel } from "#lib/coach-marks/copy.svelte.js";
 import { loopAnalysisTour, sequences } from "#lib/coach-marks/sequences.js";
-import { ALL_SCOPES, profileResponse } from "#lib/components/reports/loop-analysis/daily-profile.test-fixtures.js";
+import {
+  ALL_SCOPES,
+  profileResponse,
+} from "#lib/components/reports/loop-analysis/daily-profile.test-fixtures.js";
 import { eventResponse } from "#lib/components/reports/loop-analysis/event-response.test-fixtures.js";
 import { predictionResponse } from "#lib/components/reports/loop-analysis/prediction-accuracy.test-fixtures.js";
 import { loopHealthResponse } from "#lib/components/reports/loop-analysis/loop-health.test-fixtures.js";
@@ -25,9 +28,7 @@ import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import Harness from "./LoopAnalysisTourHarness.test.svelte";
 
 vi.mock("#lib/stores/realtime-store.svelte.js", async (importOriginal) =>
-  (await import("#lib/test-stubs/tenant-thresholds.js")).withGlucoseCeiling(
-    await importOriginal()
-  )
+  (await import("#lib/test-stubs/tenant-thresholds.js")).withGlucoseCeiling(await importOriginal())
 );
 
 // The exercise picker reads its list only when opened; these tests never open it.
@@ -36,7 +37,10 @@ vi.mock("#lib/api/generated/exerciseAdjustments.generated.remote.js", () => ({
   saveExerciseAdjustments: async () => ({}),
 }));
 
-vi.mock("#lib/watercolour-deferral.svelte.js", () => import("#lib/test-stubs/watercolour-deferral.svelte.js"));
+vi.mock(
+  "#lib/watercolour-deferral.svelte.js",
+  () => import("#lib/test-stubs/watercolour-deferral.svelte.js")
+);
 
 vi.mock("$app/state", async () => {
   const stub = await vi.importActual<typeof import("$app/state")>("$app/state");
@@ -53,7 +57,8 @@ vi.mock("#lib/api/generated/loopAnalysis.generated.remote.js", () => ({
   getEventResponse: () => remoteQuery(served.get("meals-and-events") ?? eventResponse),
   getPredictionAccuracy: () => remoteQuery(served.get("prediction-accuracy") ?? predictionResponse),
   getLoopHealth: () => remoteQuery(served.get("loop-health") ?? loopHealthResponse),
-  getSettingsEvidence: () => remoteQuery(served.get("settings-evidence") ?? settingsEvidenceResponse),
+  getSettingsEvidence: () =>
+    remoteQuery(served.get("settings-evidence") ?? settingsEvidenceResponse),
   getRecurringEvents: () => remoteQuery(served.get("recurring-events") ?? recurringEventsResponse),
 }));
 
@@ -91,10 +96,17 @@ const SHARED = sequences["loop-analysis-pages"].steps;
 const steps = (name: LoopAnalysisPage) => sequences[loopAnalysisTour(name)].steps;
 const title = (key: string) => (coachCopy() as Record<string, { title: string }>)[key].title;
 
-async function open(name: LoopAnalysisPage, options: { store?: Map<string, MarkState>; data?: Record<string, unknown> } = {}) {
+async function open(
+  name: LoopAnalysisPage,
+  options: { store?: Map<string, MarkState>; data?: Record<string, unknown> } = {}
+) {
   pageState.url = new URL(`http://localhost/reports/loop-analysis/${name}`) as typeof pageState.url;
   for (const key of Object.keys(pageState.data)) delete pageState.data[key];
-  Object.assign(pageState.data, { effectivePermissions: ALL_SCOPES, user: { id: "member" }, ...options.data });
+  Object.assign(pageState.data, {
+    effectivePermissions: ALL_SCOPES,
+    user: { id: "member" },
+    ...options.data,
+  });
 
   let ctx: CoachMarkContext | undefined;
   const store = options.store ?? new Map<string, MarkState>();
@@ -149,11 +161,14 @@ describe("Loop Analysis tours", () => {
     served.clear();
   });
 
-  it.each(LOOP_ANALYSIS_PAGES)("tours %s on a first visit, after the pages and filters", async (name) => {
-    const { ctx } = await open(name);
+  it.each(LOOP_ANALYSIS_PAGES)(
+    "tours %s on a first visit, after the pages and filters",
+    async (name) => {
+      const { ctx } = await open(name);
 
-    expect(await walk(ctx)).toEqual([...SHARED, ...steps(name)]);
-  });
+      expect(await walk(ctx)).toEqual([...SHARED, ...steps(name)]);
+    }
+  );
 
   it("tours the daily profile on a desktop screen without the reader scrolling", async () => {
     const [width, height] = [window.innerWidth, window.innerHeight];
@@ -215,7 +230,8 @@ describe("Loop Analysis tours", () => {
     stop();
 
     expect(active.filter((key) => steps("daily-profile").includes(key))).toEqual([]);
-    for (const key of steps("daily-profile")) expect(store.get(key)?.status ?? "unseen", key).toBe("unseen");
+    for (const key of steps("daily-profile"))
+      expect(store.get(key)?.status ?? "unseen", key).toBe("unseen");
   });
 
   it("tours the next page when the reader moves to it in the middle of a tour", async () => {
@@ -225,7 +241,9 @@ describe("Loop Analysis tours", () => {
     await page.getByRole("button", { name: "Done", exact: true }).click();
     await vi.waitFor(() => expect(ctx.activeKey).toBe(steps("daily-profile")[0]));
 
-    pageState.url = new URL("http://localhost/reports/loop-analysis/loop-health") as typeof pageState.url;
+    pageState.url = new URL(
+      "http://localhost/reports/loop-analysis/loop-health"
+    ) as typeof pageState.url;
     screen.rerender({ report: (await PAGES["loop-health"]()).default });
     await vi.waitFor(() => expect(steps("daily-profile")).not.toContain(ctx.activeKey));
 
@@ -249,7 +267,11 @@ describe("Loop Analysis tours", () => {
           primary: undefined,
         }),
     ],
-    ["the page withheld from a reader without access", {}, () => settingsEvidenceResponse(WITHHELD_SETTINGS_EVIDENCE)],
+    [
+      "the page withheld from a reader without access",
+      {},
+      () => settingsEvidenceResponse(WITHHELD_SETTINGS_EVIDENCE),
+    ],
   ])("does not tour settings evidence with %s", async (_, data, response) => {
     served.set("settings-evidence", response);
     const { ctx } = await open("settings-evidence", { data });
@@ -258,17 +280,27 @@ describe("Loop Analysis tours", () => {
   });
 
   it("does not show the events step when the reader's access hides the events", async () => {
-    served.set("meals-and-events", () => eventResponse({ withheld: [LoopAnalysisSeries.EventList] }));
+    served.set("meals-and-events", () =>
+      eventResponse({ withheld: [LoopAnalysisSeries.EventList] })
+    );
     const { ctx } = await open("meals-and-events");
 
-    expect(await walk(ctx)).toEqual([...SHARED, ...steps("meals-and-events").filter((key) => !key.endsWith(".events"))]);
+    expect(await walk(ctx)).toEqual([
+      ...SHARED,
+      ...steps("meals-and-events").filter((key) => !key.endsWith(".events")),
+    ]);
   });
 
   it("does not show the contexts step when the reader's access hides the contexts", async () => {
-    served.set("prediction-accuracy", () => predictionResponse({ scopes: ALL_SCOPES.filter((s) => s !== "treatments.read") }));
+    served.set("prediction-accuracy", () =>
+      predictionResponse({ scopes: ALL_SCOPES.filter((s) => s !== "treatments.read") })
+    );
     const { ctx } = await open("prediction-accuracy");
 
-    expect(await walk(ctx)).toEqual([...SHARED, ...steps("prediction-accuracy").filter((key) => !key.endsWith(".contexts"))]);
+    expect(await walk(ctx)).toEqual([
+      ...SHARED,
+      ...steps("prediction-accuracy").filter((key) => !key.endsWith(".contexts")),
+    ]);
   });
 
   it.each([
@@ -278,10 +310,13 @@ describe("Loop Analysis tours", () => {
     const { ctx } = await open("daily-profile", { data });
     await expect.element(page.getByTestId("loop-analysis-daily-totals")).toBeVisible();
 
-    for (const key of [...SHARED, ...steps("daily-profile")]) expect(ctx.isMarkEligible(key), key).toBe(false);
+    for (const key of [...SHARED, ...steps("daily-profile")])
+      expect(ctx.isMarkEligible(key), key).toBe(false);
     expect(ctx.activeKey).toBeNull();
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
-    await expect.element(page.getByRole("button", { name: tourReplayLabel() })).not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: tourReplayLabel() }))
+      .not.toBeInTheDocument();
     await expect.element(page.getByRole("button", { name: "Show tip" })).not.toBeInTheDocument();
   });
 });

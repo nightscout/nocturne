@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Migration;
 using Nocturne.API.Tests.Integration.Infrastructure;
-using Nocturne.Connectors.Nightscout.Services;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data;
@@ -349,7 +349,7 @@ public class MaskNightscoutSourceUrlsTests(MaskNightscoutSourceUrlsFixture fixtu
     public void A_later_import_of_the_same_site_attaches_to_the_rewritten_row()
     {
         fixture.ReimportSource.Should().Be(MaskNightscoutSourceUrlsFixture.Current);
-        fixture.ReimportDescription.Should().Be(NightscoutAddress.Shown(MaskNightscoutSourceUrlsFixture.ReimportUrl));
+        fixture.ReimportDescription.Should().Be(ConnectorAddress.Shown(MaskNightscoutSourceUrlsFixture.ReimportUrl));
         fixture.ApiSourcesOfTenantAAfterReimport.Should().Be(2, "the site and the scheme-less one, and no new row");
     }
 }

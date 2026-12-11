@@ -21,7 +21,6 @@ public class CobCalculator(
 {
     private const double LIVER_SENS_RATIO = 8.0;
     private const int DELAY_MINUTES = 20;
-    private const int MaxSnapshotsInWindow = 500;
 
     /// <inheritdoc />
     public async Task<CobResult?> CalculateTotalAsync(
@@ -401,19 +400,12 @@ public class CobCalculator(
     }
 
     /// <summary>
-    /// The device COB that holds at <paramref name="time"/> by <see cref="DeviceReadings.At"/>, read
-    /// from the APS snapshots of its window; a pump reports no COB. Null where the calculation holds.
+    /// The device COB that holds at <paramref name="time"/> by <see cref="DeviceReadings.At"/>; a pump
+    /// reports no COB. Null where the calculation holds.
     /// </summary>
     internal async Task<CobResult?> GetDeviceCobAsync(long time, bool live, CancellationToken ct = default)
     {
-        var (from, to) = DeviceReportedValues.Window(time, live);
-        var aps = (await apsSnapshotRepo.GetAsync(
-            from: from.ToUtcDateTime(),
-            to: to.ToUtcDateTime(),
-            device: null, source: null, limit: MaxSnapshotsInWindow, offset: 0, descending: true, ct: ct))
-            .Select(s => DeviceReading.FromAps(ApsStoredColumns.IobCobPoint(s)) with { Device = s.Device });
-
-        if (new DeviceReadings(aps, []).At(time, live).Cob is not { } reading)
+        if ((await DeviceReadings.ReadAtAsync(apsSnapshotRepo, null, time, live, ct)).Cob is not { } reading)
             return null;
 
         return new CobResult
@@ -421,7 +413,7 @@ public class CobCalculator(
             Cob = reading.Cob!.Value,
             Source = reading.Name,
             Device = reading.Device,
-            Mills = reading.CobMills ?? reading.Mills,
+            Mills = reading.CobTime,
             ReportedByDevice = true,
         };
     }

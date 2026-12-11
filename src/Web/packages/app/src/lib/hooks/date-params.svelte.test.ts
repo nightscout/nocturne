@@ -42,10 +42,7 @@ describe("useDateParams", () => {
 
   describe("with a range in the URL", () => {
     beforeEach(() => {
-      mount(
-        "http://localhost/reports?days=7&from=2026-01-01&to=2026-01-07&isDefault=true",
-        7
-      );
+      mount("http://localhost/reports?days=7&from=2026-01-01&to=2026-01-07&isDefault=true", 7);
       vi.mocked(goto).mockClear();
     });
 

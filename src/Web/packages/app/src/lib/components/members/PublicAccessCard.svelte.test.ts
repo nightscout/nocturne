@@ -3,7 +3,11 @@ import { page as browser } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { tick } from "svelte";
 import { page } from "$app/state";
-import { createQueryResource, remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
+import {
+  createQueryResource,
+  remoteQuery,
+  remoteQueryError,
+} from "#lib/test-stubs/remote-resource.js";
 import { formatMediumDate } from "#lib/utils/formatting.js";
 import { accessEndDate, accessEndInstant } from "./access-end.js";
 
@@ -119,9 +123,7 @@ describe("PublicAccessCard", () => {
   it("settles on the off state after turning public access off", async () => {
     render(PublicAccessCard);
 
-    await expect
-      .element(browser.getByTestId("public-access-window"))
-      .toBeVisible();
+    await expect.element(browser.getByTestId("public-access-window")).toBeVisible();
 
     await browser.getByTestId("public-access-toggle").click();
 
@@ -130,9 +132,7 @@ describe("PublicAccessCard", () => {
     await tick();
     await tick();
 
-    expect(
-      document.querySelector('[data-testid="public-access-window"]')
-    ).toBeNull();
+    expect(document.querySelector('[data-testid="public-access-window"]')).toBeNull();
     expect(document.body.textContent).toContain("Public access is off.");
   });
 
@@ -147,9 +147,7 @@ describe("PublicAccessCard", () => {
 
     await browser.getByTestId("public-access-reveal").click();
 
-    await expect
-      .element(browser.getByTestId("public-access-url"))
-      .toHaveTextContent(PLAIN_URL);
+    await expect.element(browser.getByTestId("public-access-url")).toHaveTextContent(PLAIN_URL);
     expect(revealShareLink).toHaveBeenCalledTimes(1);
 
     await browser.getByTestId("public-access-reveal").click();
@@ -175,21 +173,15 @@ describe("PublicAccessCard", () => {
     });
 
     render(PublicAccessCard);
-    await expect
-      .element(browser.getByTestId("public-access-url-redacted"))
-      .toBeVisible();
+    await expect.element(browser.getByTestId("public-access-url-redacted")).toBeVisible();
 
     await browser.getByRole("button", { name: "Copy" }).click();
 
     await vi.waitFor(() => expect(clipboard).toEqual([PLAIN_URL]));
     // The point of fetching separately from showing: the link reaches the clipboard
     // without ever being rendered where someone behind you could read it.
-    expect(
-      document.querySelector('[data-testid="public-access-url"]')
-    ).toBeNull();
-    await expect
-      .element(browser.getByTestId("public-access-url-redacted"))
-      .toBeVisible();
+    expect(document.querySelector('[data-testid="public-access-url"]')).toBeNull();
+    await expect.element(browser.getByTestId("public-access-url-redacted")).toBeVisible();
   });
 
   it("withdraws the controls when the reveal finds the link unreadable", async () => {
@@ -201,9 +193,7 @@ describe("PublicAccessCard", () => {
     await browser.getByTestId("public-access-reveal").click();
 
     await vi.waitFor(() =>
-      expect(
-        document.querySelector('[data-testid="public-access-reveal"]')
-      ).toBeNull()
+      expect(document.querySelector('[data-testid="public-access-reveal"]')).toBeNull()
     );
     expect(document.body.textContent?.replace(/\s+/g, " ")).toContain(
       "Nocturne can no longer show you what the link is"
@@ -217,9 +207,7 @@ describe("PublicAccessCard", () => {
     await expect
       .element(browser.getByTestId("public-access-url-redacted"))
       .toHaveTextContent(REDACTED_URL);
-    expect(
-      document.querySelector('[data-testid="public-access-reveal"]')
-    ).toBeNull();
+    expect(document.querySelector('[data-testid="public-access-reveal"]')).toBeNull();
     // Normalised: the copy wraps across source lines, so the rendered text carries
     // the template's own newlines and indentation mid-sentence.
     expect(document.body.textContent?.replace(/\s+/g, " ")).toContain(
@@ -243,13 +231,17 @@ describe("PublicAccessCard", () => {
       const switches = browser.getByRole("switch").elements();
       expect(switches.length).toBeGreaterThan(SHAREABLE_SCOPES.length);
       for (const control of switches) {
-        expect(control.hasAttribute("disabled") || control.getAttribute("aria-disabled") === "true").toBe(true);
+        expect(
+          control.hasAttribute("disabled") || control.getAttribute("aria-disabled") === "true"
+        ).toBe(true);
         expect(control.getAttribute("aria-describedby")).toBe("public-access-locked");
       }
       const windowItems = browser.getByTestId("public-access-window").getByRole("radio").elements();
       expect(windowItems.length).toBe(2);
       for (const item of windowItems) {
-        expect(item.hasAttribute("disabled") || item.getAttribute("data-disabled") !== null).toBe(true);
+        expect(item.hasAttribute("disabled") || item.getAttribute("data-disabled") !== null).toBe(
+          true
+        );
         expect(item.getAttribute("aria-describedby")).toBe("public-access-locked");
       }
       await expect
@@ -290,7 +282,10 @@ describe("PublicAccessCard", () => {
     expect(document.querySelector('[data-testid="public-access-locked"]')).toBeNull();
   });
   describe.each([
-    ["a caller whose access ends", { ...enabledShare, callerAccessEndsAt: accessEndInstant("2030-06-15") }],
+    [
+      "a caller whose access ends",
+      { ...enabledShare, callerAccessEndsAt: accessEndInstant("2030-06-15") },
+    ],
     ["a caller whose access does not end", enabledShare],
   ])("before the read answers, for %s", (_name, answer) => {
     it("keeps the main switch disabled while the read loads, and says nothing is off", async () => {

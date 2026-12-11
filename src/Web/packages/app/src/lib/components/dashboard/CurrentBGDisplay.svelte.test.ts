@@ -42,13 +42,18 @@ vi.mock("#lib/api/ui-settings.remote.js", () => ({
   getUiSettings: () => remoteQuery(() => settings),
 }));
 
-const summary = vi.hoisted(() => ({ current: undefined as { mills: number; status: string } | undefined }));
+const summary = vi.hoisted(() => ({
+  current: undefined as { mills: number; status: string } | undefined,
+}));
 
 vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({
   getSummary: () => remoteQuery(() => ({ current: summary.current })),
 }));
 
-vi.mock("#lib/watercolour-deferral.svelte.js", () => import("#lib/test-stubs/watercolour-deferral.svelte.js"));
+vi.mock(
+  "#lib/watercolour-deferral.svelte.js",
+  () => import("#lib/test-stubs/watercolour-deferral.svelte.js")
+);
 
 vi.mock("water-ui", async (importOriginal) => {
   const fake = await import("#lib/test-stubs/Watercolour.test-stub.svelte");
@@ -94,17 +99,20 @@ describe("CurrentBGDisplay", () => {
     [GlucoseStatus.Low, "Low"],
     [GlucoseStatus.InRange, "In range"],
     [GlucoseStatus.High, "High"],
-  ])("speaks the reading, its direction and its %s range, and shows the range as text", async (status, label) => {
-    await page.viewport(1280, 900);
-    dashboardTopWidgets.hydrate([WidgetId.TirChart, WidgetId.Tdd]);
-    summary.current = { mills: now, status };
-    render(CurrentBGDisplay, { showPills: false });
+  ])(
+    "speaks the reading, its direction and its %s range, and shows the range as text",
+    async (status, label) => {
+      await page.viewport(1280, 900);
+      dashboardTopWidgets.hydrate([WidgetId.TirChart, WidgetId.Tdd]);
+      summary.current = { mills: now, status };
+      render(CurrentBGDisplay, { showPills: false });
 
-    await expect
-      .element(page.getByRole("status"))
-      .toHaveTextContent(`123 mg/dL, trend stable, ${label}`);
-    await expect.element(page.getByText(label, { exact: true })).toBeVisible();
-  });
+      await expect
+        .element(page.getByRole("status"))
+        .toHaveTextContent(`123 mg/dL, trend stable, ${label}`);
+      await expect.element(page.getByText(label, { exact: true })).toBeVisible();
+    }
+  );
 
   it("speaks nothing while the server has not classified the reading", async () => {
     await page.viewport(1280, 900);
@@ -158,7 +166,13 @@ describe("CurrentBGDisplay", () => {
     dashboardTopWidgets.hydrate([WidgetId.TirChart, WidgetId.Tdd]);
     settings.features.trackerPills.enabled = false;
     store.trackerDefinitions = [
-      { id: "def-1", name: "Sensor", category: "Sensor", dashboardVisibility: "Always", lifespanHours: 240 },
+      {
+        id: "def-1",
+        name: "Sensor",
+        category: "Sensor",
+        dashboardVisibility: "Always",
+        lifespanHours: 240,
+      },
     ];
     store.trackerInstances = [
       {
@@ -182,7 +196,13 @@ describe("CurrentBGDisplay", () => {
     await page.viewport(1280, 900);
     settings.features.trackerPills.enabled = true;
     store.trackerDefinitions = [
-      { id: "def-1", name: "Sensor", category: "Sensor", dashboardVisibility: "Always", lifespanHours: 240 },
+      {
+        id: "def-1",
+        name: "Sensor",
+        category: "Sensor",
+        dashboardVisibility: "Always",
+        lifespanHours: 240,
+      },
     ];
     store.trackerInstances = [
       {

@@ -20,7 +20,11 @@
       groups={team.groups ?? []}
       onInvite={() => ctx.openInvite("access", true)}
     />
-    <WaitingLinks teamId={ctx.teamId} accessLinks={team.accessLinks ?? []} roles={team.suggestableRoles ?? []} />
+    <WaitingLinks
+      teamId={ctx.teamId}
+      accessLinks={team.accessLinks ?? []}
+      roles={team.suggestableRoles ?? []}
+    />
   </div>
 {:else}
   <ManagersOnly teamId={ctx.teamId} />
