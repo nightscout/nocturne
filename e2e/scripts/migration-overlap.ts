@@ -14,17 +14,20 @@
 //
 //   node scripts/migration-overlap.ts
 //
-// E2E_OVERLAP_PREVIOUS_API_IMAGE picks the previous image (default: :develop, the last build of main).
+// E2E_OVERLAP_PREVIOUS_API_IMAGE picks the previous image (default: :develop, the last build of main);
+// the workflow's manual run takes it as an input, so an older main-<sha> exercises a real pending set.
 // E2E_OVERLAP_MAX_REQUEST_MS is the slowest request through it that a safe plan allows (default 10000):
 // `migrate` waits 5 s for a lock at a time, and a request queued behind that wait finishes late
 // rather than failing, so only its time shows the stall.
 // E2E_SKIP_BUILD=1 reuses an existing nocturne-api:e2e instead of building it.
 
-import { clearCrashDumps, compose, composeCapture, composeRun, ensureImages, reportFailure, run } from "./lib.ts";
+import { spawn } from "node:child_process";
+import { join } from "node:path";
+import { clearCrashDumps, compose, composeCapture, composeRun, dockerEnv, E2E_DIR, ensureImages, reportFailure, run } from "./lib.ts";
 import { type Seeded, type Snapshot, upgradeStack } from "./upgrade-data.ts";
 
 const PROJECT = "nocturne-e2e-overlap";
-const PREVIOUS = process.env.E2E_OVERLAP_PREVIOUS_API_IMAGE ?? "ghcr.io/nightscout/nocturne/nocturne-api:develop";
+const PREVIOUS = process.env.E2E_OVERLAP_PREVIOUS_API_IMAGE || "ghcr.io/nightscout/nocturne/nocturne-api:develop";
 const NEXT = "nocturne-api:e2e";
 // Its own ports, so it can run beside a live `pnpm e2e:up` stack and the upgrade test.
 const ports = { E2E_API_PORT: "1650", E2E_WEB_PORT: "1651", E2E_POSTGRES_PORT: "1653", E2E_MOCKS_PORT: "1654", E2E_WEB_TLS_PORT: "1655" };
@@ -177,6 +180,41 @@ function startTraffic(tenant: Seeded) {
   };
 }
 
+/**
+ * When the migrator role first holds a session: the moment `migrate` starts its work, which is later
+ * than the start of its container by the time the host takes to start. Polled without blocking, so
+ * the traffic's timings are not stretched.
+ */
+function watchMigratorSessions() {
+  let first: number | undefined;
+  let watching = true;
+  const env = dockerEnv();
+  const count = () =>
+    new Promise<number>((resolve) => {
+      const child = spawn("docker", ["compose", "-p", PROJECT, "-f", join(E2E_DIR, "docker-compose.yml"), "exec", "-T", "postgres",
+        "psql", "-U", "postgres", "-d", "nocturne", "-tAc", "SELECT count(*) FROM pg_stat_activity WHERE usename = 'nocturne_migrator'"],
+        { env, stdio: ["ignore", "pipe", "ignore"] });
+      let out = "";
+      child.stdout.on("data", (chunk) => (out += chunk));
+      child.on("error", () => resolve(0));
+      child.on("close", () => resolve(Number(out.trim()) || 0));
+    });
+  const loop = (async () => {
+    while (watching && first === undefined) {
+      const seenAt = Date.now();
+      if ((await count()) > 0) first = seenAt;
+      else await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+  })();
+  return {
+    async stop() {
+      watching = false;
+      await loop;
+      return first;
+    },
+  };
+}
+
 /** Where the traffic's readings are in the database, by state: what a read-back that misses them is missing. */
 function trafficRows(): string {
   return psql(`
@@ -240,9 +278,17 @@ async function main() {
     const traffic = startTraffic(tenants[0]);
     await new Promise((resolve) => setTimeout(resolve, 3_000));
     console.log("[overlap] running `migrate` from nocturne-api:e2e beside the previous image");
-    const migrateStarted = Date.now();
+    const containerStarted = Date.now();
+    const migrator = watchMigratorSessions();
     const migrate = await composeRun(PROJECT, "api", { command: ["migrate"] }, next, 600_000);
     const migrateEnded = Date.now();
+    const workStarted = await migrator.stop();
+    const migrateStarted = workStarted ?? containerStarted;
+    console.log(
+      workStarted === undefined
+        ? "[overlap] no session of the migrator role was seen; the step's window opens when its container started"
+        : `[overlap] \`migrate\` connected ${workStarted - containerStarted} ms after its container started and ran ${migrateEnded - workStarted} ms`,
+    );
     if (migrate.timedOut || migrate.code !== 0) {
       await traffic.stop();
       throw new Error(`\`migrate\` ${migrate.timedOut ? "did not finish" : `exited ${migrate.code}`} beside the previous image`);
