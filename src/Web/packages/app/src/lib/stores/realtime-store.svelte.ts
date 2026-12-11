@@ -65,7 +65,7 @@ import { toast } from "svelte-sonner";
 import { isErrorStatus, presentConnection } from "./connection-indicator.svelte";
 import * as alarmState from "#lib/stores/alarm-state.svelte.js";
 import { closeAlertNotification, raiseAlertNotification } from "./alert-notifications.svelte";
-import { getContext, setContext } from "svelte";
+import { getContext, setContext, untrack } from "svelte";
 import {
   apsSnapshotClient,
   bgCheckClient,
@@ -471,6 +471,24 @@ export class RealtimeStore {
   constructor(private readonly config: WebSocketConfig) {
     this.websocketClient = new WebSocketClient(config);
     this.setupEventHandlers();
+  }
+
+  /** Disposes the effect root the store's deriveds belong to; null for a store built outside {@link owned}. */
+  private releaseReactivity: (() => void) | null = null;
+
+  /**
+   * A store whose deriveds belong to an effect root of its own, released by {@link destroy}.
+   * Built in a component instead, they would belong to that component's effect, and a later
+   * component reusing the store after that one is destroyed (as the app mounted again after a
+   * failed hydration does) would read every derived at the value it last held.
+   */
+  static owned(config: WebSocketConfig): RealtimeStore {
+    let store!: RealtimeStore;
+    const release = $effect.root(() => {
+      store = untrack(() => new RealtimeStore(config));
+    });
+    store.releaseReactivity = release;
+    return store;
   }
 
   /** Initialize WebSocket connection - data will be populated via real-time events */
@@ -1279,8 +1297,11 @@ export class RealtimeStore {
     }, RealtimeStore.DISCONNECT_NOTICE_DELAY_MS);
   }
 
-  /** Cleanup */
-  destroy(): void {
+  /**
+   * Stops the connection, timers and listeners. The store keeps its data and may be initialized
+   * again; {@link destroy} also releases it.
+   */
+  stop(): void {
     this.clearDisconnectNotice();
     if (this.decompositionRefreshTimer) {
       clearTimeout(this.decompositionRefreshTimer);
@@ -1315,13 +1336,19 @@ export class RealtimeStore {
       this.entryCreateFlushTimeout = null;
     }
     this.pendingEntryCreates.clear();
+  }
 
-    // Clear the module-level singleton so the next createRealtimeStore() builds
-    // a fresh store rather than resurrecting this torn-down instance with stale
-    // realtime state (e.g. when re-entering the authenticated layout).
+  /**
+   * Stops the store and releases it: the next createRealtimeStore() builds a fresh one rather than
+   * resurrecting this one with stale realtime state, and its deriveds stop updating.
+   */
+  destroy(): void {
+    this.stop();
     if (singletonStore === this) {
       singletonStore = null;
     }
+    this.releaseReactivity?.();
+    this.releaseReactivity = null;
   }
 
   /**
@@ -1593,7 +1620,7 @@ export function createRealtimeStore(config: WebSocketConfig): RealtimeStore {
     return singletonStore;
   }
 
-  const store = new RealtimeStore(config);
+  const store = RealtimeStore.owned(config);
   singletonStore = store;
   setContext(REALTIME_STORE_KEY, store);
   return store;
