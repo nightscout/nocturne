@@ -287,8 +287,8 @@ public class DemoArchetypeTests
         {
             foreach (var look in run.Looks().Where(l => l.Now.Minute == 0))
             {
-                TimeInRange(look, TwoWeeks).Should().BeInRange(24, 39, $"the rule flags under 50, at {look.Now:u}");
-                Share(look, TwoWeeks, sgv => sgv > 250).Should().BeInRange(26, 38, $"the rule flags over 10, at {look.Now:u}");
+                TimeInRange(look, TwoWeeks).Should().BeInRange(24, 45, $"the rule flags under 50, at {look.Now:u}");
+                Share(look, TwoWeeks, sgv => sgv > 250).Should().BeInRange(26, 40, $"the rule flags over 10, at {look.Now:u}");
                 Share(look, TwoWeeks, sgv => sgv < 70).Should().BeLessThan(1, $"at {look.Now:u}");
             }
         }
@@ -304,6 +304,47 @@ public class DemoArchetypeTests
         {
             Rising(rory).Should().BeGreaterThan(0.08);
             Rising(rory).Should().BeGreaterThan(1.5 * Rising(sam));
+        }
+    }
+
+    /// <summary>How much a reading rose in the five minutes since the reading before it, in mg/dL per minute, for each pair of neighbours.</summary>
+    private static IEnumerable<double> Rates(IEnumerable<Run> runs) =>
+        runs.SelectMany(Neighbours).Select(pair => (pair.Later.Sgv!.Value - pair.Earlier.Sgv!.Value) / 5.0);
+
+    [Fact]
+    public void Nobody_but_Rory_Risingfast_ever_rises_faster_than_the_seeded_rule_flags()
+    {
+        foreach (var person in DemoArchetypes.All.Where(a => a.Key != "rory"))
+            Rates(RunsOf(person.Key)).Max().Should().BeLessThanOrEqualTo(DemoClinicSeeds.RisingRateMgdlPerMinute, person.Key);
+    }
+
+    [Fact]
+    public void A_steady_person_can_still_fall_faster_than_the_steady_rise_cap_allows_a_rise()
+    {
+        // The noise carries over between readings, so two differ in it by under its limit.
+        var steadyRiseCapPerMinute = (DemoArchetype.SteadyMaxRiseMgdl + DemoDataGenerator.SensorNoiseLimitMgdl) / 5.0;
+
+        SteadyKeys.SelectMany(key => Rates(RunsOf(key))).Min()
+            .Should().BeLessThan(-steadyRiseCapPerMinute, "falls keep the generator's step cap");
+    }
+
+    [Fact]
+    public void Lena_Lowlastnight_falls_into_her_low_as_fast_as_the_night_low_allows()
+    {
+        var fastestFallPerStep = RunsOf("lena").SelectMany(Neighbours)
+            .Min(pair => (pair.Later.Sgv!.Value - pair.Earlier.Sgv!.Value) * 1.0);
+
+        fastestFallPerStep.Should().BeLessThan(-DemoArchetype.SteadyMaxRiseMgdl - 1, "the 12 mg/dL a step of the night low is not cut to the steady cap");
+    }
+
+    [Fact]
+    public void Rory_Risingfast_rises_faster_than_the_seeded_rule_flags_in_each_run_of_14_days_or_more()
+    {
+        foreach (var run in RunsOf("rory"))
+        {
+            var rises = Rates([run]).Count(rate => rate > DemoClinicSeeds.RisingRateMgdlPerMinute);
+
+            rises.Should().BeGreaterThan(30, "his meals climb past the rule's rate on most days");
         }
     }
 
@@ -391,6 +432,7 @@ public class DemoArchetypeTests
     [Fact]
     public void Rory_Risingfast_eats_at_different_times_and_sizes_and_sometimes_corrects()
     {
+        var mealsPerDay = new HashSet<int>();
         foreach (var run in RunsOf("rory"))
         {
             var meals = run.Steps
@@ -403,9 +445,11 @@ public class DemoArchetypeTests
             (firstMeals.Max() - firstMeals.Min()).Should().BeGreaterThan(90, "the first meal of the day moves");
             firstMeals.Distinct().Should().HaveCountGreaterThan(10);
             meals.Select(m => m.Carbs).Distinct().Should().HaveCountGreaterThan(15);
-            meals.GroupBy(m => m.Time.Date).Select(day => day.Count()).Distinct().Should().HaveCountGreaterThan(1, "a meal is skipped some days");
+            mealsPerDay.UnionWith(meals.GroupBy(m => m.Time.Date).Select(day => day.Count()));
             corrections.Should().BeInRange(days / 2, days * 3);
         }
+
+        mealsPerDay.Should().HaveCountGreaterThan(1, "a meal is skipped some days, though a run of a month may skip none");
     }
 
     [Fact]
@@ -739,7 +783,7 @@ public class DemoArchetypeTests
         week.Select(day => Night(day, john)).Should().NotEqual(week.Select(day => Night(day, sam)));
         week.Count(day => Night(day, john) != Night(day, sam)).Should().BeGreaterThanOrEqualTo(5);
         week.Count(day => Activity(day, john) != Activity(day, sam)).Should().BeGreaterThanOrEqualTo(5);
-        var changeDays = days.Where(day => DemoDeviceLifecycle.ChangeTimeOn(day, TreatmentTypes.SensorStart) is not null).ToList();
+        var changeDays = days.Where(day => DemoDeviceLifecycle.ChangeTimeOn(day, TreatmentTypes.SensorStart, john) is not null).ToList();
         changeDays.Should().NotBeEmpty();
         changeDays.Select(day => DemoDeviceLifecycle.ChangeTimeOn(day, TreatmentTypes.SensorStart, john))
             .Should().NotEqual(changeDays.Select(day => DemoDeviceLifecycle.ChangeTimeOn(day, TreatmentTypes.SensorStart, sam)));

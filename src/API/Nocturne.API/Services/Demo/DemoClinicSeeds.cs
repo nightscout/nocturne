@@ -34,9 +34,17 @@ internal static class DemoClinicSeeds
     ];
 
     /// <summary>
+    /// The rate a glucose must rise faster than to flag, in mg/dL per minute: the 3 at which CGM clients show a double up
+    /// arrow (<c>ReadingTrend.BucketOf</c> gives <c>RisingFast</c> from it). A single up arrow, 2, is a rate ordinary meals
+    /// reach, so it would flag most of a clinic.
+    /// </summary>
+    public const double RisingRateMgdlPerMinute = 3;
+
+    /// <summary>
     /// The clinic team's rules: the suggested rules (<see cref="FlagRuleCatalogue.PresetRules"/>) a clinic reviewing two
     /// weeks of the consensus targets would start from. Time very low and below range warn; time very high and sensor
-    /// wear only inform. No rule gives a hazard, which is kept for what a person needs now.
+    /// wear only inform. A glucose rising faster than <see cref="RisingRateMgdlPerMinute"/> warns, which only Rory's
+    /// meals do (<c>DemoArchetypeTests</c> pins it). No rule gives a hazard, which is kept for what a person needs now.
     /// </summary>
     public static readonly IReadOnlyList<FlagRuleDraft> TeamRules =
     [
@@ -45,6 +53,7 @@ internal static class DemoClinicSeeds
         Preset("timeInRangePercent", NotificationUrgency.Warn),
         Preset("timeVeryHigh", NotificationUrgency.Info),
         Preset(GlucoseStatisticsDataset.CoverageField, NotificationUrgency.Info),
+        new(CurrentStatusParameters.Name, CurrentStatusDataset.GlucoseRate, null, FlagRuleComparison.Above, RisingRateMgdlPerMinute, NotificationUrgency.Warn),
     ];
 
     /// <summary>

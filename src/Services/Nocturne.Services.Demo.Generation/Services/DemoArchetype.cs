@@ -110,8 +110,20 @@ public sealed record DemoArchetype(
     /// <summary>How long after starting to eat a <see cref="DemoBehaviour.RunsHigh"/> person doses, in minutes: from, and up to.</summary>
     public static readonly (int From, int To) RunsHighBolusDelayMinutes = (10, 35);
 
+    /// <summary>
+    /// The most glucose rises in a step for anyone who does not run high: 10 mg/dL in five minutes, so two readings
+    /// five minutes apart, with the sensor's noise (<see cref="DemoDataGenerator.SensorNoiseLimitMgdl"/>) at its
+    /// worst, differ by 14 mg/dL, under the 3 mg/dL a minute at which CGM clients show a double up arrow
+    /// (<c>ReadingTrend.BucketOf</c>). Only a <see cref="DemoBehaviour.RunsHigh"/> person climbs faster. Falls keep
+    /// <see cref="DemoDataGenerator.MaxStepMgdl"/>.
+    /// </summary>
+    public const double SteadyMaxRiseMgdl = 10;
+
+    /// <summary>The most this person's glucose rises in a step: <see cref="DemoDataGenerator.MaxStepMgdl"/> for a person who runs high, else <see cref="SteadyMaxRiseMgdl"/>.</summary>
+    public double MaxRiseMgdl => Behaviour.HasFlag(DemoBehaviour.RunsHigh) ? DemoDataGenerator.MaxStepMgdl : SteadyMaxRiseMgdl;
+
     /// <summary>The least glycemic index of a <see cref="DemoBehaviour.RunsHigh"/> person's meals: fast food, fast rise.</summary>
-    public const double RunsHighGlycemicIndex = 1.0;
+    public const double RunsHighGlycemicIndex = 2.0;
 
     /// <summary>Added to the day's dawn phenomenon for a <see cref="DemoBehaviour.RunsHigh"/> person.</summary>
     public const double RunsHighDawnStrength = 0.6;
@@ -120,10 +132,10 @@ public sealed record DemoArchetype(
     public const double RunsHighCorrectsAboveMgdl = 290;
 
     /// <summary>The chance, each five minutes awake above <see cref="RunsHighCorrectsAboveMgdl"/>, that they do.</summary>
-    public const double RunsHighCorrectionChance = 0.08;
+    public const double RunsHighCorrectionChance = 0.03;
 
     /// <summary>The chance a <see cref="DemoBehaviour.RunsHigh"/> person checks before bed and corrects a high.</summary>
-    public const double RunsHighBedtimeCheckChance = 0.9;
+    public const double RunsHighBedtimeCheckChance = 0.6;
 
     /// <summary>The glucose above which the bedtime check corrects, and the glucose it doses for.</summary>
     public static readonly (double Above, double Target) RunsHighBedtimeCorrectionMgdl = (190, 165);

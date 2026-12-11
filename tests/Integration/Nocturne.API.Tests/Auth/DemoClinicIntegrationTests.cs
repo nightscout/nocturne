@@ -5,17 +5,20 @@ using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Nocturne.API.Reports;
+using Nocturne.API.Reports.Datasets;
 using Nocturne.API.Services.Demo;
 using Nocturne.API.Services.Jobs;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Demo;
 using Nocturne.Core.Models.Identity;
 using Nocturne.API.Services.Caching;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -668,6 +671,75 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
                 .GetAsync(from: null, to: null, device: null, source: null, limit: 1);
             return (key, glucose.Any());
         }));
+    }
+
+    [Fact]
+    public async Task Rory_is_flagged_by_the_rising_rule_while_he_climbs_and_Tom_is_not()
+    {
+        await ProvisionAsync();
+        await InDemoModeAsync(async () =>
+        {
+            await SeedPeopleAsync([Tom, Rory], SmokeSeedDays);
+            await EndWithAReadingRisingAsync(Rory, mgdlPerMinute: 4);
+            await EndWithAReadingRisingAsync(Tom, mgdlPerMinute: 0);
+
+            using var persona = await PersonaClientAsync();
+            JsonElement overview = default;
+            await Eventually.UntilAsync(
+                "the team's flag rules to be judged for every person",
+                async () =>
+                {
+                    var response = await persona.PostAsJsonAsync("/api/v4/me/tenants/overview", new { rules = "All" });
+                    overview = await response.Content.ReadFromJsonAsync<JsonElement>();
+                    return overview.GetProperty("peopleWithRulesPending").GetInt32() == 0;
+                },
+                step: TimeSpan.FromMilliseconds(250),
+                lastSeen: () => overview.ToString());
+
+            IEnumerable<JsonElement> RulesOf(string key) => overview.GetProperty("tenants").EnumerateArray()
+                .Single(t => t.GetProperty("slug").GetString() == DemoClinic.SlugOf(HostSlug, DemoClinic.People.Single(p => p.Key == key)))
+                .GetProperty("attention").EnumerateArray()
+                .Where(a => a.GetProperty("kind").GetString() == "FlagRule")
+                .Select(a => a.GetProperty("rule"));
+            bool Rising(string key) => RulesOf(key).Any(r => r.GetProperty("field").GetString() == CurrentStatusDataset.GlucoseRate);
+
+            Rising(Rory).Should().BeTrue("his latest reading says 4 mg/dL per minute, over the rule's rate");
+            RulesOf(Rory).Single(r => r.GetProperty("field").GetString() == CurrentStatusDataset.GlucoseRate)
+                .GetProperty("value").GetDouble().Should().Be(4);
+            Rising(Tom).Should().BeFalse("his latest reading says flat");
+        });
+    }
+
+    /// <summary>
+    /// How far ahead the reading is dated. The demo clinic's people are fed once a minute (<c>SampleDataFeedScope</c>), and a
+    /// feed reading written after the test's would be the latest and carry no stored rate; no feed reading is dated this far on.
+    /// </summary>
+    private static readonly TimeSpan NewestAhead = TimeSpan.FromMinutes(10);
+
+    /// <summary>Gives the person the newest reading, which carries <paramref name="mgdlPerMinute"/> as the rate its device stored.</summary>
+    private async Task EndWithAReadingRisingAsync(string key, double mgdlPerMinute)
+    {
+        var host = (await Fixture.Services.GetRequiredService<ITenantRepository>().FindDemoTenantAsync(CancellationToken.None))!;
+        var person = DemoClinic.People.Single(p => p.Key == key);
+        var tenant = (await Fixture.Services.GetRequiredService<ITenantRepository>()
+            .FindBySlugAsync(DemoClinic.SlugOf(host.Slug, person), CancellationToken.None))!;
+        var context = new TenantContext(tenant.Id, tenant.Slug, tenant.DisplayName, tenant.IsActive, tenant.IsDemo);
+        await using var scope = TenantJobScope.Open(Fixture.Services, context, "test:demo-rate");
+
+        var readings = scope.ServiceProvider.GetRequiredService<ISensorGlucoseRepository>();
+        var seeded = (await readings.GetAsync(from: null, to: null, device: null, source: null, limit: 1)).Single();
+        await readings.CreateAsync(
+            new SensorGlucose
+            {
+                Id = Guid.CreateVersion7(),
+                Timestamp = DateTime.UtcNow + NewestAhead,
+                Mgdl = seeded.Mgdl,
+                TrendRate = mgdlPerMinute,
+                DataSource = seeded.DataSource,
+                Device = seeded.Device,
+                PatientDeviceId = seeded.PatientDeviceId,
+            },
+            WriteOrigin.Live);
     }
 
     private async Task AssertSeededPeopleAreFlaggedAsync()
