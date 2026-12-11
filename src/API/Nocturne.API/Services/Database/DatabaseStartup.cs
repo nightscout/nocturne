@@ -19,8 +19,10 @@ namespace Nocturne.API.Services.Database;
 /// start after a <c>migrate</c> that was stopped or failed part way finishes the work, or under
 /// <see cref="StartupMigrations.Verify"/> refuses to serve rows a data pass did not reach.
 /// <para>
-/// A database that holds migrations this build does not know was migrated by a newer build: the
-/// share policies, the storage parameters and the rows are that build's, so a start leaves them alone.
+/// A database that holds migrations newer than this build was migrated by a newer build: the share
+/// policies, the storage parameters and the rows are that build's, so a start leaves them alone. An
+/// applied migration older than this build's newest that it does not have was removed from the
+/// codebase, and does not stop it (<see cref="UnknownMigrations.Removed"/>).
 /// </para>
 /// </remarks>
 internal static class DatabaseStartup
@@ -65,8 +67,9 @@ internal static class DatabaseStartup
         if (ahead.Count > 0)
         {
             logger.LogWarning(
-                "The database holds {Count} migration(s) this build does not know ({Range}): a newer build migrated it. " +
-                "This start leaves the share policies, the storage parameters, the membership reasons and the data passes to that build.",
+                "The database holds {Count} migration(s) newer than this build ({Range}): a newer build migrated it. " +
+                "This start leaves the share policies, the storage parameters, the membership reasons and the data passes to that build. " +
+                "If you went back to this build on purpose, this is expected; otherwise start the newer build's image.",
                 ahead.Count, DatabaseInitializationExtensions.Range(ahead));
         }
         else
@@ -93,7 +96,10 @@ internal static class DatabaseStartup
         {
             throw new InvalidOperationException(
                 $"Not all rows are in the format this build reads: {string.Join("; ", unfinished)}. " +
-                "The errors above give the cause. Run `migrate` again, then start this instance.");
+                "The errors above give the cause. If it has passed (a lock, a lost connection), run `migrate` again, " +
+                "then start this instance. If it fails again for the same tenants, fix their rows, or start this " +
+                $"instance with PostgreSql:StartupMigrations={StartupMigrations.Apply}, which serves while the pass " +
+                "stays unfinished for them.");
         }
     }
 
@@ -159,10 +165,16 @@ internal static class DatabaseStartup
                 await CredentialAtRestStartupTask.RunAsync(services, ct);
                 var conditions = await ConditionSchemaMigration.RunAsync(services, ct);
                 return conditions.TenantsFailed > 0
-                    ? [$"the alert condition rewrite, which failed for {conditions.TenantsFailed} tenant(s)"]
+                    ? [$"the alert condition rewrite, which failed for {conditions.TenantsFailed} tenant(s) ({TenantIds(conditions.FailedTenants)})"]
                     : [];
             });
     }
+
+    /// <summary>Tenant ids only: a refusal is read in logs that must carry no tenant's name or data.</summary>
+    internal static string TenantIds(IReadOnlyList<Guid> tenants, int shown = 10) =>
+        tenants.Count <= shown
+            ? string.Join(", ", tenants)
+            : $"{string.Join(", ", tenants.Take(shown))} and {tenants.Count - shown} more";
 
     private static ILogger Logger(IServiceProvider services) =>
         services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(DatabaseStartup));
@@ -174,8 +186,8 @@ internal static class DatabaseStartup
 /// </summary>
 /// <param name="Migrate">Applies the pending migrations. Its flag is set for the <c>migrate</c> step,
 /// which refuses a database a newer build migrated and waits for each lock a bounded time. Returns the
-/// applied migrations this build does not know.</param>
-/// <param name="Verify">Refuses a pending migration. Returns the applied migrations this build does not know.</param>
+/// applied migrations newer than this build.</param>
+/// <param name="Verify">Refuses a pending migration. Returns the applied migrations newer than this build.</param>
 internal sealed record DatabaseSteps(
     Func<bool, CancellationToken, Task<IReadOnlyList<string>>> Migrate,
     Func<CancellationToken, Task<IReadOnlyList<string>>> Verify,

@@ -69,16 +69,34 @@ continues to serve.
 
 With `Verify`, a start does all the other parts of the step again. Usually it
 finds nothing to do. If the step stopped before it converted all rows, the
-start converts them. If a row conversion fails, the API does not start. Run
-`migrate` again.
+start converts them. If a row conversion fails, the API does not start. Its
+log gives the cause and the IDs of the tenants whose rows it could not convert.
+
+- If the cause was temporary, for example a lock or a lost connection, run
+  `migrate` again, then start the API.
+- If the conversion fails again for the same tenants, correct the rows of those
+  tenants. Or start the API with `Apply`: it then serves, and it tries the
+  conversion again at each start. Until the conversion completes, the alert rules
+  of those tenants are not evaluated.
 
 With `Verify`, a start does not mark the background jobs of other instances as
-interrupted, because the old version can still run them.
+interrupted, because the old version can still run them. Thus if all your
+instances use `Verify`, no start marks a job as interrupted. A job that stopped
+with its instance, for example the reset of a connector, shows as running until
+an instance starts with `Apply`.
 
 If a newer version migrated the database, the API starts but writes a warning
-to its log. In both modes, it then does not change the settings or the rows that
-the newer version made. The `migrate` step of an older version does not run on
-such a database.
+to its log. The warning names the migrations that are newer than the API. In
+both modes, the API then does not change the settings or the rows that the
+newer version made. If you went back to the older version on purpose, this is
+expected. If not, start the newer version. The `migrate` step of an older
+version does not run on such a database.
+
+A migration can also be in the database but not in the code, and be older than
+the newest migration of the code. This occurs when a migration ran and was then
+removed from the code, for example when developers join it to another migration.
+The API writes a warning that names it, and then starts and updates the database
+as usual.
 
 <Callout type="info" title="The Docker Compose bundle passes a fixed list of variables">
 
@@ -102,7 +120,7 @@ such a database.
   An old instance that starts while the new version serves can apply the
   settings of the old version again, for example the access rules for public
   share links. A version that contains this page does not do this when the
-  database has migrations that the version does not know. Earlier versions
+  database has migrations that are newer than the version. Earlier versions
   always do it. Before you keep old instances in service during an update, make
   sure that they run a version that contains this page. Also set
   `PostgreSql__StartupMigrations=Verify` on them, so that no instance applies

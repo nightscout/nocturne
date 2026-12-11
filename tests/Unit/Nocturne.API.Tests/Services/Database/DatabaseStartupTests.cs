@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Database;
 using Nocturne.Infrastructure.Data.Configuration;
+using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.API.Tests.Services.Database;
 
@@ -99,7 +100,30 @@ public class DatabaseStartupTests
         var start = () => StartAsync(recorder, StartupMigrations.Verify);
 
         (await start.Should().ThrowAsync<InvalidOperationException>())
-            .Which.Message.Should().Contain("the alert condition rewrite, which failed for 1 tenant(s)");
+            .Which.Message.Should().Contain("the alert condition rewrite, which failed for 1 tenant(s)")
+            .And.Contain("fix their rows, or start this instance with PostgreSql:StartupMigrations=Apply");
+    }
+
+    [Fact]
+    public void A_refusal_names_failing_tenants_by_id_and_caps_the_list()
+    {
+        var tenants = Enumerable.Range(1, 12).Select(i => new Guid(i, 0, 0, new byte[8])).ToList();
+
+        DatabaseStartup.TenantIds(tenants[..2]).Should().Be($"{tenants[0]}, {tenants[1]}");
+        DatabaseStartup.TenantIds(tenants).Should().StartWith($"{tenants[0]}, ").And.EndWith($"{tenants[9]} and 2 more");
+    }
+
+    [Fact]
+    public async Task A_start_on_a_database_a_newer_build_migrated_says_what_to_do()
+    {
+        var logger = new ListLogger();
+        var recorder = new Recorder { Ahead = ["29990101000000_Later"] };
+
+        await DatabaseStartup.StartAsync(recorder.Steps, StartupMigrations.Apply, logger, CancellationToken.None);
+
+        logger.Warnings.Should().ContainSingle(w =>
+            w.Contains("29990101000000_Later") && w.Contains("If you went back to this build on purpose") &&
+            w.Contains("start the newer build's image"));
     }
 
     [Fact]
