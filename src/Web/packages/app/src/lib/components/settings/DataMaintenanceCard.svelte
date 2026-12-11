@@ -123,17 +123,15 @@
           data-testid="fold-state-spans"
           class="flex items-start gap-4 p-4 rounded-lg border bg-card"
         >
-          <div
-            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10"
-          >
+          <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10">
             <Layers class="h-5 w-5 text-primary" />
           </div>
           <div class="flex-1">
             <h4 class="font-medium">Fold contiguous pump modes</h4>
             <p class="text-sm text-muted-foreground mt-1">
-              Merge pump mode and connectivity spans that touch or are less than one minute
-              apart, so that each continuous state has one span. Nocturne merges new imports when
-              they arrive. This tool applies the same rule to the spans that you already have.
+              Merge pump mode and connectivity spans that touch or are less than one minute apart,
+              so that each continuous state has one span. Nocturne merges new imports when they
+              arrive. This tool applies the same rule to the spans that you already have.
             </p>
             <Button
               variant="outline"
@@ -152,7 +150,8 @@
             </Button>
             {#if foldResult}
               <p class="text-sm text-muted-foreground mt-2">
-                {foldResult.examined} spans examined, {foldResult.widened} merges, {foldResult.removed} spans absorbed.
+                {foldResult.examined} spans examined, {foldResult.widened} merges, {foldResult.removed}
+                spans absorbed.
               </p>
             {/if}
             {#if foldError}

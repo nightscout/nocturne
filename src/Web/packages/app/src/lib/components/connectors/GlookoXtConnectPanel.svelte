@@ -22,7 +22,11 @@
     // reads it from there rather than asking a second time.
     email?: string;
     // Called once the token is stored, with the account that signed in.
-    onConnected?: (info: { email: string; server?: string | null; tokenExpiresAt?: Date | string | null }) => void;
+    onConnected?: (info: {
+      email: string;
+      server?: string | null;
+      tokenExpiresAt?: Date | string | null;
+    }) => void;
   } = $props();
 
   type Phase = "idle" | "awaiting-code" | "done";
@@ -70,7 +74,11 @@
       }
       tokenExpiresAt = res.tokenExpiresAt ?? null;
       phase = "done";
-      onConnected?.({ email: res.email ?? email.trim(), server: res.server ?? "XT", tokenExpiresAt });
+      onConnected?.({
+        email: res.email ?? email.trim(),
+        server: res.server ?? "XT",
+        tokenExpiresAt,
+      });
     } catch (e) {
       error = describeSubmitError(e, "Could not complete the Glooko XT sign-in.");
     } finally {
@@ -122,7 +130,9 @@
           {#if emailMissing}
             Fill in the email above first.
           {:else}
-            Used once to request the code for <span class="font-medium text-foreground">{email}</span>.
+            Used once to request the code for <span class="font-medium text-foreground"
+              >{email}</span
+            >.
           {/if}
         </p>
       </div>
