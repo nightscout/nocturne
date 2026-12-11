@@ -727,6 +727,8 @@ public static class ServiceRegistrationExtensions
         services.AddOperatorWebhookClient(OperatorWebhook.SlugValidationClient);
         services.AddOperatorWebhookClient(OperatorWebhook.UsernameValidationClient);
         services.AddOperatorWebhookClient(OperatorWebhook.ReferralLinkClient);
+        services.AddOperatorWebhookClient(OperatorWebhook.EmailConfirmedClient);
+        services.AddSingleton<IEmailConfirmedNotifier, OperatorWebhookEmailConfirmedNotifier>();
         services.AddScoped<IRefreshTokenService, RefreshTokenService>();
         services.AddScoped<CallerSessionLiveness>();
         services.AddSingleton<IRotationSuccessorCache, RotationSuccessorCache>();
@@ -831,6 +833,9 @@ public static class ServiceRegistrationExtensions
             .Validate(
                 config => OperatorConfiguration.IsUnsetOrAbsoluteHttpUrl(config.ReferralLinkWebhookUrl),
                 "Operator:ReferralLinkWebhookUrl must be an absolute http or https URL")
+            .Validate(
+                config => OperatorConfiguration.IsUnsetOrAbsoluteHttpUrl(config.EmailConfirmedWebhookUrl),
+                "Operator:EmailConfirmedWebhookUrl must be an absolute http or https URL")
             .ValidateOnStart();
 
         services.AddScoped<ITenantAccessor, HttpContextTenantAccessor>();
