@@ -40,6 +40,7 @@ vi.mock("#lib/api/wrapped-links.remote.js", async () => {
 
 import Page from "./+page.svelte";
 import { createQueryResource, remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { words } from "#lib/test-utils/words.js";
 
 const open: WrappedAvailability = {
   available: true,
@@ -159,7 +160,7 @@ describe("wrapped page", () => {
 
     await userEvent.keyboard("{ArrowRight}");
     await userEvent.keyboard("{ArrowRight}");
-    await expect.element(page.getByText(/3\.9 and 10\.0 mmol\/L/)).toBeVisible();
+    await expect.element(page.getByText(words("3.9 and 10.0 mmol/L"))).toBeVisible();
 
     await userEvent.keyboard("{ArrowRight}");
     await userEvent.keyboard("{ArrowRight}");
@@ -173,7 +174,7 @@ describe("wrapped page", () => {
 
     await userEvent.keyboard("{ArrowRight}");
     await userEvent.keyboard("{ArrowRight}");
-    await expect.element(page.getByText(/70 and 180 mg\/dL/)).toBeVisible();
+    await expect.element(page.getByText(words("70 and 180 mg/dL"))).toBeVisible();
 
     await userEvent.keyboard("{ArrowRight}");
     await userEvent.keyboard("{ArrowRight}");

@@ -24,6 +24,7 @@ vi.mock("#lib/api/generated/profileActivations.generated.remote.js", () => ({
 }));
 
 import ActiveProfileActivation from "./ActiveProfileActivation.svelte";
+import { words } from "#lib/test-utils/words.js";
 
 const recorded = {
   id: "11111111-1111-1111-1111-111111111111",
@@ -73,7 +74,7 @@ describe("ActiveProfileActivation", () => {
 
     await expect.element(page.getByText("Uploaded by AAPS", { exact: false })).toBeVisible();
     await expect
-      .element(page.getByText(/Nocturne's calculations follow the profile\s+AAPS reports/))
+      .element(page.getByText(words("Nocturne's calculations follow the profile AAPS reports")))
       .toBeVisible();
   });
 

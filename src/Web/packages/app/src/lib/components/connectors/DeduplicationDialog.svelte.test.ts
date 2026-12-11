@@ -22,6 +22,7 @@ vi.mock("#lib/api/generated/deduplications.generated.remote.js", async () => {
 
 import DeduplicationDialog from "./DeduplicationDialog.svelte";
 import { changeTabVisibility, setTabHidden } from "#lib/test-stubs/tab-visibility.js";
+import { words } from "#lib/test-utils/words.js";
 
 const mockRun = (run: unknown) => mocks.current.mockResolvedValue({ run });
 
@@ -370,7 +371,7 @@ describe("DeduplicationDialog opening on the tenant's current run", () => {
       .element(page.getByText(/continues in the background/))
       .toBeVisible();
     await expect
-      .element(page.getByText(/open\s+this dialog again to see its progress/i))
+      .element(page.getByText(words("open this dialog again to see its progress", "i")))
       .toBeVisible();
     expect(page.getByText(/notification/i).elements()).toHaveLength(0);
   });

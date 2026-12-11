@@ -60,6 +60,7 @@ import {
   TherapyCalculation,
 } from "#lib/api/index.js";
 import SetupHub from "./SetupHub.svelte";
+import { words } from "#lib/test-utils/words.js";
 
 /**
  * The stored items; the lasting therapy-gaps item is listed only while a gap
@@ -225,7 +226,7 @@ describe("SetupHub", () => {
     render(SetupHub);
 
     await expect.element(page.getByTestId("basics-units")).toHaveTextContent(/mmol\/L/);
-    await expect.element(page.getByText(/are entered in this unit/)).toBeVisible();
+    await expect.element(page.getByText(words("are entered in this unit"))).toBeVisible();
 
     await page.getByRole("button", { name: "Change" }).nth(1).click();
     await page.getByRole("radio", { name: /mg\/dL/ }).click();

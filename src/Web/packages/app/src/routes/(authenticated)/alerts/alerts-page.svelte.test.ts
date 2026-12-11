@@ -59,6 +59,7 @@ vi.mock("#lib/api/generated/tenantAlertSettings.generated.remote.js", () => ({
 vi.mock("svelte-sonner", () => ({ toast: { error: toastError } }));
 
 import AlertsPage from "./+page.svelte";
+import { words } from "#lib/test-utils/words.js";
 
 const ruleName = () => page.getByText("Nighttime low");
 const newRuleButton = () => page.getByRole("button", { name: "New alert" });
@@ -314,7 +315,7 @@ describe("alerts page", () => {
       await rowActions().click();
       await page.getByRole("menuitem", { name: /Delete/i }).click();
 
-      await expect.element(page.getByText(/This action cannot be undone/)).toBeVisible();
+      await expect.element(page.getByText(words("This action cannot be undone"))).toBeVisible();
       await expect.element(lastCoverDialog()).not.toBeInTheDocument();
     });
   });

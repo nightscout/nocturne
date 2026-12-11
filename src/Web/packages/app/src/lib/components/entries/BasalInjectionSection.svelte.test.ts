@@ -10,6 +10,7 @@ vi.mock("#lib/api/generated/patientRecords.generated.remote.js", () => ({
 }));
 
 import BasalInjectionSection from "./BasalInjectionSection.svelte";
+import { words } from "#lib/test-utils/words.js";
 
 describe("BasalInjectionSection", () => {
   beforeEach(() => {
@@ -45,7 +46,7 @@ describe("BasalInjectionSection", () => {
     insulinsCurrent = [{ id: "b", name: "Humalog Mix", role: "Both", isCurrent: true }];
     render(BasalInjectionSection, { injection: { insulinContext: { patientInsulinId: "b" } } });
 
-    await expect.element(page.getByText(/Log the basal\s+portion only/)).toBeVisible();
+    await expect.element(page.getByText(words("Log the basal portion only"))).toBeVisible();
   });
 
   it("asks to confirm a dose above 100 U", async () => {

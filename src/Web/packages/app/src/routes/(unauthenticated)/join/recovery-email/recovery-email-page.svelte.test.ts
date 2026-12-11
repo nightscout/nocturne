@@ -19,6 +19,7 @@ vi.mock("$app/navigation", async (importOriginal) => ({
 
 import Page from "./+page.svelte";
 import type { PageData } from "./$types";
+import { words } from "#lib/test-utils/words.js";
 
 const next = "/?welcome=1";
 
@@ -78,7 +79,7 @@ describe("join recovery email step", () => {
     await page.getByLabelText("Recovery email").fill("a@example.test");
     await page.getByRole("button", { name: "Save and send confirmation" }).click();
 
-    await expect.element(page.getByText(/send a link from account settings/)).toBeVisible();
+    await expect.element(page.getByText(words("send a link from account settings"))).toBeVisible();
     expect(page.getByText(/Resend/).elements()).toHaveLength(0);
     expect(goto).not.toHaveBeenCalled();
     await page.getByRole("button", { name: "Continue" }).click();
