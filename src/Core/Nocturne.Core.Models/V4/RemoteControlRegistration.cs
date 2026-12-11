@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -34,14 +35,17 @@ public class RemoteControlRegistration
 
     /// <summary>The APNs token a caregiver app pushes commands to. Empty while the uploader has none.</summary>
     [JsonPropertyName("deviceToken")]
+    [Required(AllowEmptyStrings = true)]
     public required string DeviceToken { get; set; }
 
     /// <summary>The bundle identifier of the build that registered <see cref="DeviceToken"/>. Empty while unknown.</summary>
     [JsonPropertyName("bundleIdentifier")]
+    [Required(AllowEmptyStrings = true)]
     public required string BundleIdentifier { get; set; }
 
     /// <summary>Whether <see cref="DeviceToken"/> belongs to the production APNs environment rather than the sandbox.</summary>
     [JsonPropertyName("isAPNSProduction")]
+    [Required]
     public required bool IsAPNSProduction { get; set; }
 
     /// <summary>The Apple developer team of the build that registered <see cref="DeviceToken"/>.</summary>
