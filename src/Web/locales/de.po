@@ -375,6 +375,7 @@ msgid "Connection error"
 msgstr "Verbindungsfehler"
 
 #: src/lib/components/settings/alarm-preview/AlarmActiveView.svelte
+#: src/lib/components/settings/alarm-preview/AlarmBanner.svelte
 #: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
 msgid "Alarm"
 msgstr "Alarm"
@@ -3319,6 +3320,7 @@ msgstr "Alarme"
 #: src/lib/components/meal-matching/MealMatchReviewDialog.svelte
 #: src/lib/components/meals/MealSuggestionRow.svelte
 #: src/lib/components/members/JoinWelcome.svelte
+#: src/lib/components/settings/alarm-preview/AlarmBanner.svelte
 #: src/routes/(authenticated)/settings/account/+page.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 #: src/routes/(authenticated)/settings/connectors/+page.svelte
@@ -9644,14 +9646,17 @@ msgstr "bis"
 #~ msgid "Select sound"
 #~ msgstr "Ton auswählen"
 
-#~ msgid "Short"
-#~ msgstr "Kurz"
+#: src/lib/components/alerts/in-app-alarm/vibration-pattern-labels.svelte.ts
+msgid "Short"
+msgstr "Kurz"
 
-#~ msgid "Long"
-#~ msgstr "Lang"
+#: src/lib/components/alerts/in-app-alarm/vibration-pattern-labels.svelte.ts
+msgid "Long"
+msgstr "Lang"
 
-#~ msgid "Continuous"
-#~ msgstr "Dauerhaft"
+#: src/lib/components/alerts/in-app-alarm/vibration-pattern-labels.svelte.ts
+msgid "Continuous"
+msgstr "Dauerhaft"
 
 #~ msgid "Sound Enabled"
 #~ msgstr "Ton aktiviert"
@@ -35827,8 +35832,9 @@ msgstr "Notfallansicht schließen"
 #~ msgid "Ramp duration"
 #~ msgstr "Anstiegsdauer"
 
-#~ msgid "Vibration pattern"
-#~ msgstr "Vibrationsmuster"
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
+msgid "Vibration pattern"
+msgstr "Vibrationsmuster"
 
 #~ msgid "Alarm name"
 #~ msgstr "Alarmname"
@@ -60153,4 +60159,26 @@ msgstr ""
 
 #: src/lib/components/settings/RecoveryEmailSection.svelte
 msgid "If you pay for this site, we try to also use each address that you confirm here for your subscription. Make sure that your subscription shows the correct email. <0>Manage your subscription</0>"
+msgstr ""
+
+#: src/lib/components/alerts/in-app-alarm/vibration-pattern-labels.svelte.ts
+msgid "Same as the sound"
+msgstr ""
+
+#: src/lib/components/alerts/in-app-alarm/vibration-pattern-labels.svelte.ts
+msgid "SOS"
+msgstr ""
+
+#. 0: profile.name
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
+msgid "Vibration pattern, {0}"
+msgstr ""
+
+#: src/lib/components/settings/alarm-preview/AlarmBanner.svelte
+msgid "Other alarm:"
+msgstr ""
+
+#. 0: title
+#: src/lib/components/settings/alarm-preview/AlarmBanner.svelte
+msgid "Dismiss {0}"
 msgstr ""

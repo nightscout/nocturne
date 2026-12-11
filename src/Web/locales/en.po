@@ -375,6 +375,7 @@ msgid "Connection error"
 msgstr "Connection error"
 
 #: src/lib/components/settings/alarm-preview/AlarmActiveView.svelte
+#: src/lib/components/settings/alarm-preview/AlarmBanner.svelte
 #: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
 msgid "Alarm"
 msgstr "Alarm"
@@ -3319,6 +3320,7 @@ msgstr "Alerts"
 #: src/lib/components/meal-matching/MealMatchReviewDialog.svelte
 #: src/lib/components/meals/MealSuggestionRow.svelte
 #: src/lib/components/members/JoinWelcome.svelte
+#: src/lib/components/settings/alarm-preview/AlarmBanner.svelte
 #: src/routes/(authenticated)/settings/account/+page.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 #: src/routes/(authenticated)/settings/connectors/+page.svelte
@@ -9644,14 +9646,17 @@ msgstr "to"
 #~ msgid "Select sound"
 #~ msgstr "Select sound"
 
-#~ msgid "Short"
-#~ msgstr "Short"
+#: src/lib/components/alerts/in-app-alarm/vibration-pattern-labels.svelte.ts
+msgid "Short"
+msgstr "Short"
 
-#~ msgid "Long"
-#~ msgstr "Long"
+#: src/lib/components/alerts/in-app-alarm/vibration-pattern-labels.svelte.ts
+msgid "Long"
+msgstr "Long"
 
-#~ msgid "Continuous"
-#~ msgstr "Continuous"
+#: src/lib/components/alerts/in-app-alarm/vibration-pattern-labels.svelte.ts
+msgid "Continuous"
+msgstr "Continuous"
 
 #~ msgid "Sound Enabled"
 #~ msgstr "Sound Enabled"
@@ -35827,8 +35832,9 @@ msgstr "Close emergency view"
 #~ msgid "Ramp duration"
 #~ msgstr "Ramp duration"
 
-#~ msgid "Vibration pattern"
-#~ msgstr "Vibration pattern"
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
+msgid "Vibration pattern"
+msgstr "Vibration pattern"
 
 #~ msgid "Alarm name"
 #~ msgstr "Alarm name"
@@ -60154,3 +60160,25 @@ msgstr "Enter a length from 1 minute to {0} days."
 #: src/lib/components/settings/RecoveryEmailSection.svelte
 msgid "If you pay for this site, we try to also use each address that you confirm here for your subscription. Make sure that your subscription shows the correct email. <0>Manage your subscription</0>"
 msgstr "If you pay for this site, we try to also use each address that you confirm here for your subscription. Make sure that your subscription shows the correct email. <0>Manage your subscription</0>"
+
+#: src/lib/components/alerts/in-app-alarm/vibration-pattern-labels.svelte.ts
+msgid "Same as the sound"
+msgstr "Same as the sound"
+
+#: src/lib/components/alerts/in-app-alarm/vibration-pattern-labels.svelte.ts
+msgid "SOS"
+msgstr "SOS"
+
+#. 0: profile.name
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
+msgid "Vibration pattern, {0}"
+msgstr "Vibration pattern, {0}"
+
+#: src/lib/components/settings/alarm-preview/AlarmBanner.svelte
+msgid "Other alarm:"
+msgstr "Other alarm:"
+
+#. 0: title
+#: src/lib/components/settings/alarm-preview/AlarmBanner.svelte
+msgid "Dismiss {0}"
+msgstr "Dismiss {0}"
