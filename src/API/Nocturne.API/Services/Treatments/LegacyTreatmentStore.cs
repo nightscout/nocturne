@@ -705,7 +705,8 @@ internal sealed class LegacyTreatmentStore(
     /// span, which is served as part of the span and would otherwise outlive it. A delete naming a live
     /// member of a duplicate group the span stands for (<paramref name="spanId"/>) takes the Note written
     /// under that member's treatment id too, unless <paramref name="spanIdSwept"/>: the caller already
-    /// deleted every record under it.
+    /// deleted every record under it. The Note beside each copy the delete took goes with it, whichever
+    /// id the client named.
     /// </summary>
     private async Task<TreatmentDeletion?> DeleteSpanAsync(
         Treatment served, string spanId, bool spanIdSwept, CancellationToken ct)
@@ -717,7 +718,12 @@ internal sealed class LegacyTreatmentStore(
         if (!spanIdSwept && spanId != treatmentId)
             await _decomposer.DeleteByLegacyIdAsync(spanId, WriteOrigin.Live, ct);
 
-        return await _stateSpans.DeleteStateSpanAsync(id, ct) ? new TreatmentDeletion(served) : null;
+        var deleted = await _stateSpans.DeleteStateSpanAsync(id, ct);
+        if (deleted.Count == 0)
+            return null;
+
+        await _decomposer.DeleteNotesServedWithSpansAsync(deleted, ct);
+        return new TreatmentDeletion(served);
     }
 
     /// <summary>

@@ -45,7 +45,7 @@ public sealed class DataExclusionService(IStateSpanService stateSpans) : IDataEx
 
     public async Task<bool> DeleteMarkAsync(string id, CancellationToken cancellationToken = default) =>
         await FindMarkAsync(id, cancellationToken) is not null
-        && await stateSpans.DeleteStateSpanAsync(id, cancellationToken);
+        && (await stateSpans.DeleteStateSpanAsync(id, cancellationToken)).Count > 0;
 
     private async Task<StateSpan?> FindMarkAsync(string id, CancellationToken cancellationToken)
     {

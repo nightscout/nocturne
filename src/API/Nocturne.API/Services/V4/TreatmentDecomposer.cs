@@ -2871,6 +2871,27 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     }
 
     /// <inheritdoc />
+    public async Task<int> DeleteNotesServedWithSpansAsync(
+        IReadOnlyCollection<StateSpan> spans, CancellationToken ct = default)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        var deleted = 0;
+        foreach (var bySource in spans.Where(s => s.Source is not null && s.OriginalId is not null)
+                     .GroupBy(s => s.Source!))
+        {
+            var forms = LegacyIdCase.LookupForms([.. bySource.Select(s => s.OriginalId!)]);
+            var served = db.StateSpans.IncludingDeleted().Where(s => s.Source == bySource.Key && forms.Contains(s.LegacyId!));
+            deleted += await db.AuditedSoftDeleteAsync(
+                LegacyTreatmentTables.NotesDeletedWithSpans(db, bySource.Key, served),
+                _auditContext, $"notes_served_with_spans,data_source={bySource.Key}", DuplicateDelete.EveryCopy, ct);
+        }
+
+        if (deleted > 0)
+            await ReportWrittenAsync([typeof(V4Models.Note)]);
+        return deleted;
+    }
+
+    /// <inheritdoc />
     public async Task<int> DeleteFromSourceAsync(
         string source, IReadOnlySet<string> legacyIds, CancellationToken ct = default)
     {
