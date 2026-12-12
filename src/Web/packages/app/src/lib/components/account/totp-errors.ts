@@ -6,6 +6,7 @@
  * the generated remote wrapper forwards as the thrown `HttpError`'s `body.message`.
  */
 
+import { enumValue } from "#lib/components/ui/enum-value.js";
 import { TotpSetupFailure } from "@nocturne/api-client";
 import { describeSubmitError, errorMessage, errorStatus } from "#lib/forms/submit-error.js";
 
@@ -27,7 +28,7 @@ function setupFailure(err: unknown): TotpSetupFailure | undefined {
   // Own keys only: `in` would also answer to "toString" and "constructor",
   // which resolve to functions rather than copy.
   return body !== undefined && Object.hasOwn(SETUP_FAILURES, body)
-    ? Object.values(TotpSetupFailure).find((failure) => failure === body)
+    ? enumValue(TotpSetupFailure, body)
     : undefined;
 }
 

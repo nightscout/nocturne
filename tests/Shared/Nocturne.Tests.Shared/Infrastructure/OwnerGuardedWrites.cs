@@ -22,13 +22,18 @@ public static class OwnerGuardedWrites
             (members, token) => members.RemoveMemberUnlessLastOwnerAsync(tenantId, memberId, how, now, token),
             removal => removal.Outcome, linkRoute, ct);
 
-    public static Task<OwnerGuardedChange> SetAccessEndUnlessOwnerAsync(
+    public static async Task<OwnerGuardedChange> SetAccessEndUnlessOwnerAsync(
+        INocturneDbContextFactory contexts, IAccountLinkRoute linkRoute, Guid tenantId, Guid memberId,
+        DateTime? accessEndsAt, DateTime now, CancellationToken ct) =>
+        (await SetAccessEndReportingAsync(contexts, linkRoute, tenantId, memberId, accessEndsAt, now, ct)).Outcome;
+
+    public static Task<AccessEndChange> SetAccessEndReportingAsync(
         INocturneDbContextFactory contexts, IAccountLinkRoute linkRoute, Guid tenantId, Guid memberId,
         DateTime? accessEndsAt, DateTime now, CancellationToken ct) =>
         OnUnitAsync(
             contexts, tenantId,
             (members, token) => members.SetAccessEndUnlessOwnerAsync(tenantId, memberId, accessEndsAt, now, token),
-            outcome => outcome, linkRoute, ct);
+            change => change.Outcome, linkRoute, ct);
 
     public static Task<OwnerGuardedChange> ReplaceRolesUnlessLastOwnerAsync(
         INocturneDbContextFactory contexts, IAccountLinkRoute linkRoute, Guid tenantId, Guid memberId,

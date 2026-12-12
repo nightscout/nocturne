@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { enumValue } from "#lib/components/ui/enum-value.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
@@ -19,7 +20,7 @@
 
   // Get error details from URL params
   const rawError = $derived(page.url.searchParams.get("error") || AuthErrorCode.ServerError);
-  const error = $derived(Object.values(AuthErrorCode).find((c) => c === rawError));
+  const error = $derived(enumValue(AuthErrorCode, rawError));
   const sessionRequired = $derived(rawError === RECOVERY_SESSION_REQUIRED);
   const offerEnrolScreen = $derived(page.url.searchParams.get("flow") === RECOVERY_FLOW);
   const authStatusQuery = getAuthStatus();

@@ -63,7 +63,9 @@ public class InAppNotificationDto
     public Dictionary<string, object>? Metadata { get; set; }
 
     /// <summary>
-    /// Available actions the user can take on this notification
+    /// The notification's actions. A client is served only those its credential can run, each labelled for
+    /// what it does for that credential; a realtime payload carries none, since it reaches connections of
+    /// different credentials at once.
     /// </summary>
     public List<NotificationActionDto> Actions { get; set; } = new();
 
@@ -81,6 +83,14 @@ public class InAppNotificationDto
     /// </summary>
     [Required]
     public bool RaisedOnDevice { get; set; }
+
+    /// <summary>A copy that carries no actions, for a reader whose credential is not known.</summary>
+    public InAppNotificationDto WithoutActions()
+    {
+        var copy = (InAppNotificationDto)MemberwiseClone();
+        copy.Actions = [];
+        return copy;
+    }
 }
 
 /// <summary>

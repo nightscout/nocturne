@@ -86,6 +86,7 @@ using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Infrastructure.Outbound;
 using Nocturne.Infrastructure.Shared.Services;
@@ -710,7 +711,12 @@ public static class ServiceRegistrationExtensions
                         "JWT signing key could not be derived: instance key is not configured.");
             }
         });
-        services.Configure<OidcOptions>(configuration.GetSection(OidcOptions.SectionName));
+        services.AddOptions<OidcOptions>()
+            .Bind(configuration.GetSection(OidcOptions.SectionName))
+            .Validate(
+                options => options.Providers.Select(provider => OidcIssuer.Stored(provider.IssuerUrl)).Distinct().Count() == options.Providers.Count,
+                "Two or more Oidc:Providers entries have the same issuer. Issuers that are different only by a trailing slash or by spaces are the same issuer.")
+            .ValidateOnStart();
         services.Configure<PlatformOptions>(configuration.GetSection(PlatformOptions.SectionName));
         // Auth services
         services.AddScoped<IAuthAuditService, AuthAuditService>();
@@ -737,6 +743,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ISessionService, SessionService>();
         services.AddScoped<SignInCompletion>();
         services.AddScoped<IRoleService, RoleService>();
+        services.AddSingleton<ConfiguredOidcProviderIds>();
         services.AddScoped<IOidcProviderService, OidcProviderService>();
         services.AddScoped<IOidcAuthService, OidcAuthService>();
         services.AddScoped<PlatformAdminBootstrapService>();
@@ -1245,6 +1252,7 @@ public static class ServiceRegistrationExtensions
         // In-app notifications
         services.AddScoped<IInAppNotificationService, InAppNotificationService>();
         services.AddScoped<INotificationBell, NotificationBell>();
+        services.AddScoped<NotificationActionAccess>();
         services.AddScheduledJob<NotificationResolutionJob>();
         services.AddScheduledJob<NotificationCleanupJob>();
 
@@ -1390,6 +1398,7 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<DeduplicationReconciliationJob>();
         services.AddScheduledJob<DuplicateFlagAuditJob>();
         services.AddScheduledJob<DeduplicationRunJob>();
+        services.AddScheduledJob<RelayPrimaryRepickJob>();
         services.AddScheduledJob<GlucoseStreamRecomputeJob>();
 
         return services;
@@ -1446,10 +1455,8 @@ public static class ServiceRegistrationExtensions
         services.AddMetrics();
         services.AddSingleton<ConnectorSyncMetrics>();
         services.ConfigureOpenTelemetryMeterProvider(metrics => metrics.AddMeter(ConnectorSyncMetrics.MeterName));
-        // After AddConnectors: the installers register the token caches as IConnectorCacheInvalidator
-        // with TryAddSingleton, which a prior registration of the interface would silently suppress.
         services.AddSingleton<ConnectorPollerNudge>();
-        services.AddSingleton<IConnectorCacheInvalidator>(sp => sp.GetRequiredService<ConnectorPollerNudge>());
+        services.AddConnectorCacheInvalidator<ConnectorPollerNudge>();
 
         // Demo service health monitor
         services.AddHttpClient("DemoServiceHealth");

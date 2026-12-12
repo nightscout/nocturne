@@ -43,7 +43,8 @@ public sealed class OidcProviderAdminForcedRemovalTests : IDisposable
             Mock.Of<IHttpClientFactory>(),
             NullLogger<OidcProviderService>.Instance,
             new EphemeralDataProtectionProvider(),
-            Options.Create(new OidcOptions()));
+            Options.Create(new OidcOptions()),
+            new ConfiguredOidcProviderIds());
         _controller = new OidcProviderAdminController(providers, subjects, Mock.Of<IHttpClientFactory>())
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },

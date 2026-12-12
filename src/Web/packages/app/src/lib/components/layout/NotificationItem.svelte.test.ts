@@ -1,8 +1,10 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, expect, it } from "vitest";
+import { page as pageState } from "$app/state";
 import {
   InAppNotificationType,
+  NotificationActionId,
   NotificationLabel,
   NotificationUrgency,
   type InAppNotificationDto,
@@ -266,5 +268,42 @@ describe("NotificationItem external notice", () => {
 
     await expect.element(page.getByRole("button", { name: "Dismiss" })).toBeVisible();
     expect(page.getByRole("link", { name: "Open" }).elements()).toHaveLength(0);
+  });
+});
+
+describe("NotificationItem served actions", () => {
+  function alert(label: string): InAppNotificationDto {
+    return {
+      id: "alert-1",
+      type: InAppNotificationType.AlertFiring,
+      urgency: NotificationUrgency.Urgent,
+      title: "Low",
+      createdAt: new Date().toISOString(),
+      shownInBell: true,
+      raisedOnDevice: true,
+      actions: [{ actionId: NotificationActionId.Ack, label }],
+    } as InAppNotificationDto;
+  }
+
+  it("labels an ack Mute for me when the server serves it so, whatever the page's permissions", async () => {
+    pageState.data = { effectivePermissions: ["alerts.readwrite"] };
+    const actions: string[] = [];
+
+    render(NotificationItem, {
+      notification: alert(NotificationLabel.MuteForMe),
+      onAction: (id: string) => actions.push(id),
+    });
+
+    await page.getByRole("button", { name: "Mute for me" }).click();
+    expect(actions).toEqual([NotificationActionId.Ack]);
+  });
+
+  it("labels an ack Acknowledge when the server serves it so, whatever the page's permissions", async () => {
+    pageState.data = { effectivePermissions: [] };
+
+    render(NotificationItem, { notification: alert(NotificationLabel.Acknowledge) });
+
+    await expect.element(page.getByRole("button", { name: "Acknowledge" })).toBeVisible();
+    expect(page.getByRole("button", { name: "Mute for me" }).elements()).toHaveLength(0);
   });
 });

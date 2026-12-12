@@ -1,5 +1,8 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+import { guestLocals } from "#lib/test-utils/guest-locals.js";
 import { requireSignedIn, signInAddressForRequest } from "./request-sign-in";
+
+vi.mock("$app/env/private", () => ({ INSTANCE_KEY: "an-instance-signing-secret" }));
 
 const ORIGIN = "https://nocturne.test";
 const ENDPOINT = `${ORIGIN}/_app/remote/abc123/getThing`;
@@ -141,9 +144,12 @@ describe("requireSignedIn", () => {
     signInAddress: () => loginFor("/settings"),
   });
 
-  function outcomeOf(locals: Parameters<typeof requireSignedIn>[0]): unknown {
+  function outcomeOf(
+    locals: Parameters<typeof requireSignedIn>[0],
+    guestScopes: Parameters<typeof requireSignedIn>[1] = null
+  ): unknown {
     try {
-      requireSignedIn(locals);
+      requireSignedIn(locals, guestScopes);
     } catch (thrown) {
       return thrown;
     }
@@ -154,6 +160,12 @@ describe("requireSignedIn", () => {
     const user = { subjectId: "s1", name: "Sam", roles: [], permissions: [] };
 
     expect(outcomeOf({ ...signedOut(false), isAuthenticated: true, user })).toBeUndefined();
+  });
+
+  it("does not treat a user without an authenticated session as signed in", () => {
+    const user = { subjectId: "s1", name: "Sam", roles: [], permissions: [] };
+
+    expect(outcomeOf({ ...signedOut(false), user })).toMatchObject({ status: 303 });
   });
 
   it("sends a signed-out visitor to the sign-in address the hooks built", () => {
@@ -167,6 +179,47 @@ describe("requireSignedIn", () => {
     expect(outcomeOf(signedOut(true))).toMatchObject({
       status: 401,
       body: { code: "guest_link_expired" },
+    });
+  });
+
+  describe("for a live guest", () => {
+    const guest = async (permissions: string[] | null) => ({
+      ...signedOut(false),
+      ...(await guestLocals(permissions)),
+    });
+    const FORBIDDEN = {
+      status: 403,
+      body: { message: "Guest link cannot open this page", code: "guest_link_forbidden" },
+    };
+
+    it("passes when the grant covers every scope the section needs", async () => {
+      expect(
+        outcomeOf(await guest(["reports.read", "devices.read"]), ["reports.read", "devices.read"])
+      ).toBeUndefined();
+    });
+
+    it("counts a readwrite grant as covering the read scope", async () => {
+      expect(outcomeOf(await guest(["alerts.readwrite"]), ["alerts.read"])).toBeUndefined();
+    });
+
+    it("is refused when the grant covers only part of what the section needs", async () => {
+      expect(
+        outcomeOf(await guest(["reports.read"]), ["reports.read", "devices.read"])
+      ).toMatchObject(FORBIDDEN);
+    });
+
+    it("is refused where no guest may open the section, even with every scope", async () => {
+      expect(outcomeOf(await guest(["*"]), null)).toMatchObject(FORBIDDEN);
+    });
+
+    it("is refused, not sent to sign in, when the API read no grant for the session", async () => {
+      expect(outcomeOf(await guest(null), ["alerts.read"])).toMatchObject(FORBIDDEN);
+    });
+
+    it("lets a member through a section that names guest scopes the member lacks", async () => {
+      const member = { ...(await guest([])), isGuestSession: false, effectivePermissions: [] };
+
+      expect(outcomeOf(member, ["alerts.read"])).toBeUndefined();
     });
   });
 });

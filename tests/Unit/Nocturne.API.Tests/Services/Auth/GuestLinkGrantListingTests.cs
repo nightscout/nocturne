@@ -19,8 +19,9 @@ using Xunit;
 namespace Nocturne.API.Tests.Services.Auth;
 
 /// <summary>
-/// A guest grant is listed by the OAuth grants API and by the guest-link API. Both show what the
-/// grant authorizes, which for a stored <c>health.read</c> excludes <c>food.read</c>.
+/// A guest grant is listed by the guest-link API, which shows what the grant authorizes: for a
+/// stored <c>health.read</c> that excludes <c>food.read</c>. The OAuth grants API lists App grants
+/// only, so it does not list it.
 /// </summary>
 [Trait("Category", "Unit")]
 public class GuestLinkGrantListingTests : IDisposable
@@ -61,7 +62,7 @@ public class GuestLinkGrantListingTests : IDisposable
     public void Dispose() => _dbContext.Dispose();
 
     [Fact]
-    public async Task Both_listings_show_only_the_scopes_a_guest_can_hold()
+    public async Task The_guest_link_listing_shows_only_the_scopes_a_guest_can_hold_and_the_grants_listing_omits_it()
     {
         var sessionCache = new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions()));
         var revocation = new GrantRevocationService(sessionCache, new MemoryCache(new MemoryCacheOptions()));
@@ -73,7 +74,6 @@ public class GuestLinkGrantListingTests : IDisposable
         var grantService = new OAuthGrantService(
             _dbContext.AsFactory(), new OAuthGrantRepository(_dbContext.AsFactory()),
             Mock.Of<IOAuthClientService>(),
-            sessionCache,
             revocation,
             new GrantConsentService(NullLogger<GrantConsentService>.Instance),
             TimeProvider.System,
@@ -82,11 +82,9 @@ public class GuestLinkGrantListingTests : IDisposable
         var grants = result.Result.Should().BeOfType<OkObjectResult>().Subject.Value
             .Should().BeOfType<OAuthGrantListResponse>().Subject.Grants;
 
-        var listedAsGuestLink = guestLinks.Should().ContainSingle().Subject.Scopes;
-        var listedAsGrant = grants.Should().ContainSingle().Subject.Scopes;
-
-        listedAsGuestLink.Should().NotContain(Scope.FoodRead).And.Contain(Scope.GlucoseRead);
-        listedAsGrant.Should().Equal(listedAsGuestLink);
+        guestLinks.Should().ContainSingle().Subject.Scopes
+            .Should().NotContain(Scope.FoodRead).And.Contain(Scope.GlucoseRead);
+        grants.Should().BeEmpty();
     }
 
     private OAuthController CreateController(IOAuthGrantService grantService)

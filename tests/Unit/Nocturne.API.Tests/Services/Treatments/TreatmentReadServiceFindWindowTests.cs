@@ -26,7 +26,7 @@ public class TreatmentReadServiceFindWindowTests
     [Fact]
     public async Task ReadService_PushesWindowDownToProjection()
     {
-        var projection = new Mock<IV4ToLegacyProjectionService>();
+        var projection = new Mock<IV4ToLegacyProjectionService>().AnswersNoDuplicateGroups();
         projection.SetupWindowRead(Array.Empty<Treatment>());
 
         await NewReadService(projection.Object, NullLogger<TreatmentReadService>.Instance).QueryAsync(
@@ -48,7 +48,7 @@ public class TreatmentReadServiceFindWindowTests
         var projected = Enumerable.Range(0, maxFilterFetch)
             .Select(i => new Treatment { EventType = "Note", Mills = i })
             .ToList();
-        var projection = new Mock<IV4ToLegacyProjectionService>();
+        var projection = new Mock<IV4ToLegacyProjectionService>().AnswersNoDuplicateGroups();
         projection.SetupWindowRead(projected, range => range.Limit == maxFilterFetch);
         var logger = new Mock<ILogger<TreatmentReadService>>();
 

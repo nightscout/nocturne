@@ -90,9 +90,21 @@ export class CoachMarkContext {
   private _replayQueue: string[] | null = null;
   private _quietUntilNavigation = $state(false);
   private _disabled = $state(false);
+  private _held = $state(false);
+  private _settled = $state(false);
 
-  activeKey = $derived(this._activeSelection?.key ?? null);
-  activeStep = $derived(this._activeSelection?.step ?? null);
+  /** The selection on screen: a held context keeps an organic selection but shows nothing of it. */
+  private _shownSelection = $derived(
+    this._held && !this.isForcedSelection(this._activeSelection) ? null : this._activeSelection,
+  );
+  activeKey = $derived(this._shownSelection?.key ?? null);
+  activeStep = $derived(this._shownSelection?.step ?? null);
+
+  /**
+   * Whether an organic mark is waiting to be shown on this page: the one selection would pick now.
+   * Read whether or not the context is held, so a host can decide when to release it.
+   */
+  readonly pending: boolean;
 
   private _tipShown = $state(false);
 
@@ -102,6 +114,38 @@ export class CoachMarkContext {
    */
   get tipShown(): boolean {
     return this._tipShown;
+  }
+
+  /**
+   * Whether the marks have the floor: a mark is selected, shown or waiting for its target to come
+   * on screen, or a started run that is not start-only is waiting for its next step to mount.
+   */
+  get busy(): boolean {
+    return this._activeSelection !== null || (this._forcedSequence !== null && !this.isStartOnlyRun());
+  }
+
+  /**
+   * Whether `pending` can be trusted: the stored states have loaded, or failed to, and the marks on
+   * the page have had one settle delay to mount.
+   */
+  get settled(): boolean {
+    return this._settled;
+  }
+
+  get held(): boolean {
+    return this._held;
+  }
+
+  /**
+   * Holds back organic marks for a host that has something else on screen. While held nothing is
+   * selected, and a selected organic mark stays selected but is not shown, so it comes back on
+   * release without having been marked seen. A started run or a replay is not held: the reader
+   * asked for it.
+   */
+  setHeld(value: boolean): void {
+    if (this._held === value) return;
+    this._held = value;
+    if (!value) this.scheduleSelection();
   }
 
   /** Called by the popover as its tip comes on screen and goes. */
@@ -126,6 +170,13 @@ export class CoachMarkContext {
     this.gates = gates;
     this.audience = audience;
 
+    this.pending = $derived(
+      this._initialized &&
+        !this._disabled &&
+        !this._quietUntilNavigation &&
+        selectActiveMark(this._states, this._registrations, this.sequences, this.gates(), this.audience()) !== null,
+    );
+
     this._keyToSequence = indexSequences(sequences);
     // Read here rather than in initialize: marks register before the provider mounts, and a
     // switch read late lets their first visibility pass draw a dot the reader turned off.
@@ -140,11 +191,13 @@ export class CoachMarkContext {
       // Left uninitialised, every mark stays ineligible: without the stored states there is no
       // telling which tips the reader has already finished.
       console.error("[coach] Failed to load coach mark states:", err);
+      this._settled = true;
       return;
     }
     // Marks can complete before the fetch lands; those writes are newer than the response.
     this._states = overlaidMarkStates(indexMarkStates(states), this._states);
     this._initialized = true;
+    setTimeout(() => (this._settled = true), this.settleDelay);
     this.scheduleSelection();
   }
 
@@ -290,7 +343,7 @@ export class CoachMarkContext {
       this.activateNextForcedStep();
       if (this._activeSelection || !this.isStartOnlyRun()) return;
     }
-    if (this._quietUntilNavigation) return;
+    if (this._quietUntilNavigation || this._held) return;
     this._activeSelection = selectActiveMark(
       this._states,
       this._registrations,
@@ -430,6 +483,13 @@ export class CoachMarkContext {
     this._activeSelection = null;
     if (this._forcedSequence) this.selectNow();
     else this.scheduleSelection();
+  }
+
+  /** Whether the selection is a step of the started run or the replay, which a hold does not hide. */
+  private isForcedSelection(selection: SelectionResult | null): boolean {
+    if (!selection || !this._forcedSequence) return false;
+    const steps = this._replayQueue ?? this.sequences[this._forcedSequence]?.steps;
+    return steps?.includes(selection.key) ?? false;
   }
 
   /** A started run of a `startOnly` sequence, which navigation does not end; a replay of one does end. */

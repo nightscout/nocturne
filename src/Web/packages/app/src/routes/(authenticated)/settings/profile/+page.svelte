@@ -34,7 +34,6 @@
   import { relativeAge } from "#lib/utils/formatting.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import ProfileSchedules from "#lib/components/schedule/ProfileSchedules.svelte";
-  import TargetGroupCard from "#lib/components/patient/TargetGroupCard.svelte";
   import { hoursText } from "#lib/utils/count-phrases.svelte.js";
   import ProfileSwitchDialog from "#lib/components/profile/ProfileSwitchDialog.svelte";
   import ActiveProfileActivation from "#lib/components/profile/ActiveProfileActivation.svelte";
@@ -438,11 +437,6 @@
           {carbRatio}
           {sensitivity}
           {targetRange}
-          readOnly={!!therapy.isExternallyManaged}
-        />
-
-        <TargetGroupCard
-          profileName={selectedProfileName}
           readOnly={!!therapy.isExternallyManaged}
         />
 

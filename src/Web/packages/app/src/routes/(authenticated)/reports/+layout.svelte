@@ -11,7 +11,7 @@
   import HistoryLimitNotice from "#lib/components/layout/HistoryLimitNotice.svelte";
   import ExcludedTimeNotice from "#lib/components/reports/ExcludedTimeNotice.svelte";
   import ReportPrintHeader from "#lib/components/reports/print/ReportPrintHeader.svelte";
-  import PrintReportButton from "#lib/components/reports/print/PrintReportButton.svelte";
+  import ReportActionsMenu from "#lib/components/reports/ReportActionsMenu.svelte";
   import {
     createReportPrintContext,
     installPrintFitFallback,
@@ -23,7 +23,6 @@
     reportSubRouteTitle,
     reportTitle,
   } from "#lib/navigation/report-navigation.svelte.js";
-  import Filter from "@lucide/svelte/icons/funnel";
   import Calendar from "@lucide/svelte/icons/calendar";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import ReportHeaderWashDeferred from "#lib/components/reports/ReportHeaderWashDeferred.svelte";
@@ -66,8 +65,9 @@
   // Create resource context for layout-level loading/error handling
   const resourceCtx = createResourceContext();
 
-  // Filters a report adds to the Filters panel, below the date range.
-  createReportSlots();
+  // Filters a report adds to the Filters panel, below the date range, and links it adds to the menu.
+  const reportSlots = createReportSlots();
+  const menuLinks = $derived(reportSlots.menuLinks?.() ?? []);
 
   // Whether to use the ResourceGuard (skip for main reports page which has custom design)
   const useResourceGuard = $derived(page.url.pathname !== "/reports");
@@ -224,18 +224,12 @@
         </div>
 
         <div class="flex shrink-0 items-center gap-2">
-          <PrintReportButton print={handlePrint} disabled={printCtx.printing} />
-          {#if showFilters}
-            <Button
-              variant="outline"
-              size="sm"
-              onclick={() => (filterSidebarOpen = true)}
-              aria-label="Filters"
-            >
-              <Filter class="w-4 h-4" />
-              <span class="hidden @lg:inline">Filters</span>
-            </Button>
-          {/if}
+          <ReportActionsMenu
+            print={handlePrint}
+            printing={printCtx.printing}
+            openFilters={showFilters ? () => (filterSidebarOpen = true) : undefined}
+            links={menuLinks}
+          />
         </div>
       </div>
       <ReportPageSwitcher />

@@ -28,17 +28,14 @@ public class OidcProviderServiceDeterministicGuidTests
         google.Should().NotBe(microsoft);
     }
 
-    [Fact]
-    public void CreateDeterministicGuid_TrailingSlash_ProducesDifferentGuid()
+    [Theory]
+    [InlineData("https://accounts.google.com/")]
+    [InlineData("https://accounts.google.com//")]
+    [InlineData(" https://accounts.google.com/ ")]
+    public void CreateDeterministicGuid_IgnoresTheTrailingSlashOfTheIssuer(string spelling)
     {
-        // This test documents why callers MUST normalize (TrimEnd('/'))
-        // before calling CreateDeterministicGuid — the algorithm is
-        // input-sensitive by design.
-        var withSlash = OidcProviderService.CreateDeterministicGuid("https://accounts.google.com/");
-        var withoutSlash = OidcProviderService.CreateDeterministicGuid("https://accounts.google.com");
-
-        withSlash.Should().NotBe(withoutSlash,
-            "trailing slash changes the hash — callers must normalize the issuer URL first");
+        OidcProviderService.CreateDeterministicGuid(spelling)
+            .Should().Be(OidcProviderService.CreateDeterministicGuid("https://accounts.google.com"));
     }
 
     [Fact]

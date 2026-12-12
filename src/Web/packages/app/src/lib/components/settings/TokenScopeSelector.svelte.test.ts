@@ -73,7 +73,7 @@ describe("TokenScopeSelector", () => {
     for (const label of [
       "Blood glucose",
       "Device status",
-      "Treatment profile",
+      "Therapy settings",
       "Data sources",
       "Alerts",
       "Silence alarms",

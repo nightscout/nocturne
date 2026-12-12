@@ -1,4 +1,5 @@
 using Nocturne.Core.Constants;
+using Nocturne.Core.Models.Configuration;
 
 namespace Nocturne.Core.Clinical.Schedules;
 
@@ -19,7 +20,7 @@ public static class TemporaryTargetUnits
     private const double MmolCeiling = 20;
 
     public static bool IsMmol(double? top, double? bottom, string? units) =>
-        units == "mmol" || top < MmolCeiling || bottom < MmolCeiling;
+        units == GlucoseUnitDefaults.Mmol || top < MmolCeiling || bottom < MmolCeiling;
 
     public static (double? Top, double? Bottom) ToMgdl(double? top, double? bottom, string? units) =>
         IsMmol(top, bottom, units)

@@ -17,7 +17,7 @@ public class ReportSpecValidatorTests
         new StateSpansDataset(), new EventOutcomesDataset(), new EventOutcomeSpreadDataset(), new EventOccurrenceDataset(),
         new HeartRateDataset(), new StepsDataset(), new SleepDataset(),
         new DeviceEventsDataset(), new SystemEventsDataset(), new TrackersDataset(), new SleepStagesDataset(), new SleepNightsDataset(),
-        new SleepBiometricsDataset(), new LabHbA1cDataset(), new BodyWeightDataset(), new AlertExcursionsDataset(),
+        new SleepBiometricsDataset(), new LabHbA1cDataset(), new EHbA1cDataset(), new BodyWeightDataset(), new AlertExcursionsDataset(),
         new AlertInstancesDataset(), new DndWindowsDataset(), new SensorDetailDataset(), new MeterGlucoseDataset(),
         new CompressionLowsDataset(), new GlucoseEpisodesDataset(), new CurrentStatusDataset(), new GoalsDataset(),
         new RollingFiguresDataset(), new AidUseDataset(), new MealHabitsDataset(),
@@ -162,6 +162,29 @@ public class ReportSpecValidatorTests
         Validate("""{ "version": 1, "panels": [ { "kind": "table", "dataset": { "name": "glucose_statistics" } } ] }""")
             .Spec!.Panels[0].Range.Should().Be(new ReportRange { Hours = 14 * 24 });
         Validate(Layers(Layer("""{ "name": "daily_profile" }""", "band"))).Spec!.Panels[0].Range.Should().Be(new ReportRange { Hours = 14 * 24 });
+    }
+
+    [Fact]
+    public void A_band_takes_the_datasets_middle_line_only_with_the_datasets_edges()
+    {
+        const string ByHour = """{ "name": "glucose_distribution_by_hour" }""";
+        ReportLayerBindings BindingsOf(string? bindings) =>
+            Validate(Layers(Layer(ByHour, "band", bindings))).Spec!.Panels[0].Tracks![0].Layers[0].Bindings!;
+
+        BindingsOf(null).Y.Should().Equal("glucoseP50");
+        BindingsOf("""{ "edges": ["glucoseP10", "glucoseP25", "glucoseP75", "glucoseP90"] }""").Y.Should().Equal("glucoseP50");
+        BindingsOf("""{ "edges": ["targetLow", "targetHigh"] }""").Y.Should().BeNullOrEmpty(
+            "a target range drawn over the profile would otherwise draw the median a second time");
+        BindingsOf("""{ "y": ["glucoseP50"], "edges": ["glucoseP25", "glucoseP75"] }""").Y.Should().Equal("glucoseP50");
+    }
+
+    [Fact]
+    public void A_band_of_its_own_edges_keeps_no_middle_line_when_its_normalised_spec_is_validated_again()
+    {
+        var once = Validate(Layers(Layer("""{ "name": "glucose_distribution_by_hour" }""", "band", """{ "edges": ["targetLow", "targetHigh"] }""")));
+        var again = Validator.Validate(JsonSerializer.SerializeToElement(once.Spec, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+
+        again.Spec!.Panels[0].Tracks![0].Layers[0].Bindings!.Y.Should().BeNullOrEmpty();
     }
 
     [Fact]

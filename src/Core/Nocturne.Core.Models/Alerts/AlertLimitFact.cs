@@ -1,3 +1,4 @@
+using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
 
 namespace Nocturne.Core.Models.Alerts;
@@ -10,13 +11,13 @@ namespace Nocturne.Core.Models.Alerts;
 public enum AlertLimitFact
 {
     /// <summary>The newest reading, read as a <c>threshold</c> reads it.</summary>
-    [JsonStringEnumMemberName("latest_glucose")] LatestGlucose,
+    [EnumMember(Value = "latest_glucose"), JsonStringEnumMemberName("latest_glucose")] LatestGlucose,
 
     /// <summary>The low end of the profile's target range in effect at the evaluation instant.</summary>
-    [JsonStringEnumMemberName("target_low")] TargetLow,
+    [EnumMember(Value = "target_low"), JsonStringEnumMemberName("target_low")] TargetLow,
 
     /// <summary>The high end of the same range.</summary>
-    [JsonStringEnumMemberName("target_high")] TargetHigh,
+    [EnumMember(Value = "target_high"), JsonStringEnumMemberName("target_high")] TargetHigh,
 }
 
 /// <summary>

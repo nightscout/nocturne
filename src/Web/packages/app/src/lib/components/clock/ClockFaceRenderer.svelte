@@ -50,6 +50,8 @@
   } from "#lib/components/clock/screensaver-math.js";
   import ScreensaverPulse from "#lib/components/clock/ScreensaverPulse.svelte";
   import { isClockReadingStale } from "#lib/components/clock/staleness.js";
+  import { currentGlucoseStatus } from "#lib/stores/current-glucose-status.svelte.js";
+  import { glucoseReadingText } from "#lib/utils/glucose-reading-text.svelte.js";
 
   interface Props {
     config: ClockFaceConfig;
@@ -61,6 +63,8 @@
     class?: string;
     /** Enable bouncing screensaver mode. Only honour from fullscreen views. */
     screensaver?: boolean;
+    /** Speak the reading politely when it changes. Only the screen a person watches does. */
+    announce?: boolean;
     /** Set in the editor, where an element that shows nothing is named so it can be selected. */
     editor?: ClockFaceEditor;
   }
@@ -71,12 +75,13 @@
     showCharts = true,
     class: className = "",
     screensaver = false,
+    announce = false,
     editor,
   }: Props = $props();
 
   // Live glucose source: the realtime store in authenticated previews, or the
   // polling PublicClockStore on an anonymous public clock link.
-  const glucose = getClockGlucoseSource();
+  const glucose = getClockGlucoseSource(currentGlucoseStatus);
   // Everything else the elements show: IOB, COB, basal, forecast, time in range, trackers, charts.
   const faceData = getClockFaceDataSource();
   // What an element draws for a setting it does not name; none until the API has served them.
@@ -94,6 +99,17 @@
     isClockReadingStale(config?.settings?.staleMinutes, lastUpdated, currentTime.getTime())
   );
 
+  // A stale reading has no range, so neither its colours nor its text claim one.
+  const faceStatus = $derived(isStale ? undefined : glucose.status);
+
+  const readingText = $derived(
+    glucoseReadingText(
+      { value: currentBG, direction, status: faceStatus },
+      faceUnits(config?.settings),
+      !isStale
+    )
+  );
+
   function isBackgroundChart(element: ClockElement): boolean {
     return element.type === "chart" && (element.chartConfig?.asBackground ?? false);
   }
@@ -108,9 +124,7 @@
     return null;
   });
 
-  const bgStyle = $derived(
-    clockBackgroundStyle(config?.settings, currentBG, "var(--background)", glucose.thresholds)
-  );
+  const bgStyle = $derived(clockBackgroundStyle(config?.settings, faceStatus, "var(--background)"));
 
   const overlayOpacity = $derived(
     config?.settings?.backgroundImage ? (100 - (config.settings.backgroundOpacity ?? 100)) / 100 : 0
@@ -262,10 +276,7 @@
 
 {#snippet placeholder(element: ClockElement)}
   {@const info = elementInfo(element.type)}
-  <span
-    class="leading-none italic opacity-60"
-    style={buildStyleString(element, currentBG, scale, glucose.thresholds)}
-  >
+  <span class="leading-none italic opacity-60" style={buildStyleString(element, faceStatus, scale)}>
     {info ? elementName(info.type) : element.type}
   </span>
 {/snippet}
@@ -291,8 +302,8 @@
     {@const customCss = buildCustomCssString(element)}
     <div
       class="flex items-center"
-      style="color: {getElementColor(element, currentBG, glucose.thresholds)}; opacity: {element
-        .style?.opacity ?? 1.0};{customCss ? ` ${customCss}` : ''}"
+      style="color: {getElementColor(element, faceStatus)}; opacity: {element.style?.opacity ??
+        1.0};{customCss ? ` ${customCss}` : ''}"
     >
       <TrendArrow {direction} {size} />
     </div>
@@ -307,8 +318,8 @@
         show={element.show}
         size={elementSize(element) * scale}
         class="{getFontClass(element.style?.font)} {getFontWeightClass(element.style?.fontWeight)}"
-        style="color: {getElementColor(element, currentBG, glucose.thresholds)}; opacity: {element
-          .style?.opacity ?? 1.0};{customCss ? ` ${customCss}` : ''}"
+        style="color: {getElementColor(element, faceStatus)}; opacity: {element.style?.opacity ??
+          1.0};{customCss ? ` ${customCss}` : ''}"
       />
     {/if}
   {:else}
@@ -327,7 +338,7 @@
         class="leading-none tabular-nums {getFontClass(element.style?.font)} {getFontWeightClass(
           element.style?.fontWeight
         )} {isStale && element.type === 'sg' ? 'line-through opacity-60' : ''}"
-        style={buildStyleString(element, currentBG, scale, glucose.thresholds)}
+        style={buildStyleString(element, faceStatus, scale)}
       >
         {value}
       </span>
@@ -336,6 +347,11 @@
 {/snippet}
 
 {#snippet body()}
+  {#if announce}
+    <span role="status" aria-live="polite" aria-atomic="true" class="sr-only">
+      {readingText.announcement}
+    </span>
+  {/if}
   <!-- Background overlay for image opacity -->
   {#if config?.settings?.backgroundImage}
     <div class="absolute inset-0 bg-black" style="opacity: {overlayOpacity}"></div>

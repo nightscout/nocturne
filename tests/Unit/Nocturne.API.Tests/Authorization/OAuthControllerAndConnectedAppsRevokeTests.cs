@@ -152,7 +152,6 @@ public class OAuthControllerAndConnectedAppsRevokeTests : IDisposable
             _db.ContextFactory.AsNocturneFactory(),
             new OAuthGrantRepository(_db.ContextFactory.AsNocturneFactory()),
             Mock.Of<IOAuthClientService>(),
-            _sessionCache,
             new GrantRevocationService(_sessionCache, new MemoryCache(new MemoryCacheOptions())),
             new GrantConsentService(NullLogger<GrantConsentService>.Instance),
             TimeProvider.System,

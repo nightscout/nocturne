@@ -43,6 +43,7 @@ describe("TreatmentEditDialog", () => {
     });
 
     await expect.element(page.getByText("Edit record")).toBeVisible();
+    await expect.element(page.getByText("Edit the details of this record.")).toBeVisible();
     await expect.element(page.getByText("Date & time")).toBeVisible();
     await expect.element(page.getByLabelText("Absorption time (min)")).toHaveValue(180);
     await expect.element(page.getByLabelText("Carb time (min)")).toBeVisible();
@@ -53,6 +54,7 @@ describe("TreatmentEditDialog", () => {
     renderDialog({ kind: "carbs", data: { mills, carbs: 0 } });
 
     await expect.element(page.getByText("Add record")).toBeVisible();
+    await expect.element(page.getByText("Log a new record.")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Create record" })).toBeVisible();
   });
 

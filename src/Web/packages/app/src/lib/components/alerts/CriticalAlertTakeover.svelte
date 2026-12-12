@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getTakeoverQueue } from "#lib/takeovers/takeover-queue.svelte.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import CircleAlert from "@lucide/svelte/icons/circle-alert";
   import BellOff from "@lucide/svelte/icons/bell-off";
@@ -56,6 +57,11 @@
   $effect(() => {
     if (currentId && dialog) focusHeading(dialog);
   });
+
+  const takeovers = getTakeoverQueue();
+  $effect(() => {
+    if (currentId) return takeovers?.hold("critical-alert");
+  });
 </script>
 
 {#if current}
@@ -112,7 +118,7 @@
           onclick={() => actions.acknowledge(current.id ?? "")}
           disabled={actions.busyId === current.id}
         >
-          {#if actions.acknowledgesForEveryone}
+          {#if current.acknowledgesForEveryone}
             <Check />
             Acknowledge
           {:else}

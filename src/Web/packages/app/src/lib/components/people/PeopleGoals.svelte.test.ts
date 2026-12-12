@@ -321,18 +321,21 @@ describe("the person panel's goals", () => {
     expect(goals.elements()).toHaveLength(2);
     await expect.element(goals.nth(0)).toHaveTextContent("Time in consensus range");
     await expect.element(goals.nth(0)).toHaveTextContent("At least 70%");
+    await expect.element(goals.nth(0).getByTestId("goal-figure")).toHaveTextContent(/^54$/);
     await expect
-      .element(goals.nth(0).getByTestId("person-goal-statement"))
-      .toHaveTextContent(
-        "54%. 16 points below the goal. Down 12 points from the previous 14 days."
-      );
+      .element(goals.nth(0).getByTestId("goal-standing"))
+      .toHaveTextContent(/^Not met, 16 points below · Down 12 points$/);
+    await expect
+      .element(goals.nth(0))
+      .toHaveTextContent("16 points below the goal. Down 12 points from the previous 14 days.");
     await expect
       .element(goals.nth(0).getByTestId("goal-pin"))
       .toHaveAttribute("data-head", "hollow");
     await expect.element(goals.nth(1)).toHaveTextContent("At most 4%");
+    await expect.element(goals.nth(1).getByTestId("goal-figure")).toHaveTextContent(/^2\.5$/);
     await expect
-      .element(goals.nth(1).getByTestId("person-goal-statement"))
-      .toHaveTextContent("2.5%. Met. Down 1 point from the previous 14 days.");
+      .element(goals.nth(1).getByTestId("goal-standing"))
+      .toHaveTextContent(/^Met · Down 1 point$/);
     await expect
       .element(goals.nth(1).getByTestId("goal-pin"))
       .toHaveAttribute("data-head", "filled");
@@ -370,7 +373,7 @@ describe("the person panel's goals", () => {
       .toHaveTextContent("24 hours only. Progress over a period is not available.");
     expect(page.getByText("24 hours only.", { exact: false }).elements()).toHaveLength(1);
     expect(page.getByTestId("person-goal").elements()).toHaveLength(2);
-    expect(page.getByTestId("person-goal-statement").elements()).toHaveLength(0);
+    expect(page.getByTestId("goal-standing").elements()).toHaveLength(0);
     expect(page.getByTestId("goal-pin-fill").elements()).toHaveLength(0);
     expect(page.getByTestId("goals-count").elements()).toHaveLength(0);
     await expect
@@ -394,13 +397,11 @@ describe("the person panel's goals", () => {
     });
 
     const goals = page.getByTestId("person-goal");
+    await expect.element(goals.nth(0).getByTestId("goal-figure")).toHaveTextContent(/^54$/);
     await expect
-      .element(goals.nth(0).getByTestId("person-goal-statement"))
-      .toHaveTextContent("54%.");
-    await expect
-      .element(goals.nth(1).getByTestId("person-goal-reason"))
+      .element(goals.nth(1).getByTestId("goal-standing"))
       .toHaveTextContent("Progress is not available.");
-    expect(goals.nth(1).getByTestId("person-goal-statement").elements()).toHaveLength(0);
+    expect(goals.nth(1).getByTestId("goal-figure").elements()).toHaveLength(0);
     expect(goals.nth(1).getByTestId("goal-pin-fill").elements()).toHaveLength(0);
     await expect
       .element(page.getByTestId("goals-not-judged"))
@@ -435,9 +436,38 @@ describe("the person panel's goals", () => {
     render(PersonGoals, { props: { goals: goalsOf([thin], { notJudged: 1 }) } });
 
     await expect
-      .element(page.getByTestId("person-goal-statement"))
-      .toHaveTextContent("54%. Too little data. The sensor data covers 40% of the last 14 days.");
+      .element(page.getByTestId("goal-standing"))
+      .toHaveTextContent(/^Too little data, 40% covered$/);
+    await expect
+      .element(page.getByTestId("person-goal"))
+      .toHaveTextContent("Too little data. The sensor data covers 40% of the last 14 days.");
+    expect(page.getByTestId("person-goal").element().textContent).not.toMatch(/Met|Not met/);
     await expect.element(page.getByTestId("goal-pin")).toHaveAttribute("data-head", "dashed");
+  });
+
+  it("opens each goal on the person's own Goals page", async () => {
+    render(PersonGoals, {
+      props: {
+        goals: goalsOf([missed, met], { met: 1, judged: 2 }),
+        siteHref: "https://amy.nocturne.test/",
+      },
+    });
+
+    const links = page.getByTestId("person-goal-link");
+    expect(links.elements()).toHaveLength(2);
+    await expect
+      .element(links.nth(0))
+      .toHaveAttribute("href", `https://amy.nocturne.test/goals?goal=${missed.id}`);
+    await expect
+      .element(links.nth(1))
+      .toHaveAttribute("href", `https://amy.nocturne.test/goals?goal=${met.id}`);
+  });
+
+  it("links no goal for a person with no site to open", async () => {
+    render(PersonGoals, { props: { goals: goalsOf([missed], { judged: 1 }) } });
+
+    await expect.element(page.getByTestId("person-goal")).toBeVisible();
+    expect(page.getByTestId("person-goal-link").elements()).toHaveLength(0);
   });
 
   it("says the reader has no access when the read carries no goals", async () => {

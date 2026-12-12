@@ -8,6 +8,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Xunit;
@@ -33,7 +34,7 @@ public class TreatmentWriteBackSentRecordTests
 
     private int _requests;
 
-    private NightscoutTreatmentWriteBackSink Sink(HttpMessageHandler upstream)
+    private NightscoutTreatmentWriteBackSink Sink(HttpMessageHandler upstream, string? pulledCopy = null)
     {
         var loader = new Mock<IConnectorConfigurationLoader<NightscoutConnectorConfiguration>>();
         loader.Setup(l => l.LoadForTenantAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new NightscoutConnectorConfiguration
@@ -51,8 +52,9 @@ public class TreatmentWriteBackSentRecordTests
             .Callback((IReadOnlyList<WriteBackSentRecord> sending, CancellationToken _) =>
                 _sending.AddRange(sending.Select(r => (r, _requests))))
             .Returns(Task.CompletedTask);
+        records.Setup(r => r.GetPulledCopyLegacyIdAsync(RecordId, It.IsAny<CancellationToken>())).ReturnsAsync(pulledCopy);
         return new NightscoutTreatmentWriteBackSink(
-            new HttpClient(new Counting(this) { InnerHandler = upstream }), loader.Object, new NightscoutCircuitBreaker(), records.Object,
+            new HttpClient(new Counting(this) { InnerHandler = upstream }), loader.Object, new NightscoutCircuitBreaker(), Mock.Of<ITenantAccessor>(), records.Object,
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
     }
 
@@ -126,6 +128,37 @@ public class TreatmentWriteBackSentRecordTests
         _sending.Should().ContainSingle().Which.RequestsBefore.Should().Be(0);
         _sending.Single().Record.Documents.Should().HaveCount(2);
         _recorded.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AnEditOfARecordWhoseGroupHoldsAPulledCopy_IsSentAndKeptUnderThatCopysLegacyId()
+    {
+        const string pulled = "5f00000000000000000000a1";
+        var upstream = new PreBolusSplittingNightscout();
+        var edited = Meal(preBolus: null);
+
+        await Sink(upstream, pulled).OnUpdatedAsync(edited);
+
+        _sending.Should().ContainSingle().Which.Record.LegacyId.Should().Be(pulled);
+        _recorded.Should().ContainSingle().Which.LegacyId.Should().Be(pulled, "the edit went onto the document upstream holds for the group");
+        _recorded.Single().RecordId.Should().Be(RecordId);
+        edited.LegacyId.Should().Be(Key, "the announced treatment is not changed");
+    }
+
+    [Fact]
+    public async Task AnEditWithWriteBackOff_LooksUpNothing()
+    {
+        var loader = new Mock<IConnectorConfigurationLoader<NightscoutConnectorConfiguration>>();
+        loader.Setup(l => l.LoadForTenantAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new NightscoutConnectorConfiguration { WriteBackEnabled = false });
+        var records = new Mock<IWriteBackSentRecords>(MockBehavior.Strict);
+        var sink = new NightscoutTreatmentWriteBackSink(
+            new HttpClient(new Refusing()), loader.Object, new NightscoutCircuitBreaker(), Mock.Of<ITenantAccessor>(), records.Object,
+            NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
+
+        await sink.OnUpdatedAsync(Meal(preBolus: null));
+
+        records.VerifyNoOtherCalls();
     }
 
     private sealed class Counting(TreatmentWriteBackSentRecordTests test) : DelegatingHandler

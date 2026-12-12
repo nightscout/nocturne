@@ -38,12 +38,18 @@ public static class NightscoutJsonBody
 
     /// <summary>
     /// <paramref name="value"/> as a body that <see cref="ReadObject{T}"/> reads back to the same record,
-    /// with the fields a v1 response leaves out.
+    /// with the fields a v1 response leaves out. Its keys match by case, as a stored document's field
+    /// names do in Nightscout and a record's extension data does, so a key that differs from a stored
+    /// one only in case is another field.
     /// </summary>
     public static JsonObject ToBody<T>(T value) => ToObject(value, Options);
 
+    /// <summary>
+    /// Parsed rather than serialized to a node, which would take the options' case-insensitive key
+    /// matching (<see cref="ToBody{T}"/>).
+    /// </summary>
     private static JsonObject ToObject<T>(T value, JsonSerializerOptions options) =>
-        JsonSerializer.SerializeToNode(value, options) as JsonObject
+        JsonNode.Parse(JsonSerializer.SerializeToUtf8Bytes(value, options)) as JsonObject
             ?? throw new JsonException($"A {typeof(T).Name} did not serialize to an object.");
 
     /// <summary>The documents in an object or an array body, or null for any other body. Null elements are skipped.</summary>

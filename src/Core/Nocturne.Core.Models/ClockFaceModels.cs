@@ -2,6 +2,7 @@ using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Configuration;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Models;
 
@@ -406,15 +407,15 @@ public class ClockSettings
     public bool ScreensaverMode { get; set; }
 
     /// <summary>
-    /// Glucose units the face shows: "mg/dl" or "mmol". Carried by the face rather than read from
+    /// Glucose units the face shows, one of <see cref="GlucoseUnitsPreference"/>. Carried by the face rather than read from
     /// the viewer, because a clock link is opened by people who are not its owner.
     /// </summary>
     [JsonPropertyName("glucoseUnits")]
-    public string GlucoseUnits { get; set; } = "mg/dl";
+    public string GlucoseUnits { get; set; } = GlucoseUnitDefaults.MgDl;
 
-    /// <summary>Time format the face shows: "12" or "24". Every time element uses it.</summary>
+    /// <summary>Time format the face shows, one of <see cref="TimeFormatPreference"/>. Every time element uses it.</summary>
     [JsonPropertyName("timeFormat")]
-    public string TimeFormat { get; set; } = "12";
+    public string TimeFormat { get; set; } = EnumWireNames<TimeFormatPreference>.Of(TimeFormatPreference.TwelveHour);
 
     /// <summary>
     /// Whether the face shows an alarm that is firing. Off by default: the clock link is a
@@ -529,6 +530,14 @@ public class ClockGlucoseDto
 
     /// <summary>Origin data source identifier (used to surface demo data), or null.</summary>
     public string? DataSource { get; set; }
+
+    /// <summary>
+    /// The server's classification of the newest reading: against the tenant's thresholds when the face itself
+    /// reads <c>alerts.read</c> (it shows alerts or trackers) and its owner may still give it, otherwise against
+    /// the defaults. A read on a public share host always gets the defaults. Null on the older reading, and when
+    /// the reading could not be classified.
+    /// </summary>
+    public GlucoseStatus? Status { get; set; }
 }
 
 /// <summary>

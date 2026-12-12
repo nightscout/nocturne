@@ -192,29 +192,35 @@ public class GlookoProfileMapper
             }
 
         if (settings.ProfilesBolus != null)
+        {
+            var bolusProfiles = new Dictionary<string, ProfileData>();
+
             foreach (var bolusProfile in Records(settings.ProfilesBolus, "bolus profile"))
             {
                 if (bolusProfile.IsfSegments?.Data is { Length: > 0 })
                 {
                     var profileName = bolusProfile.IsfSegments.ProfileName ?? "Default";
-                    var profileData = GetOrCreateProfileData(store, profileName, settings);
+                    var profileData = GetOrCreateProfileData(bolusProfiles, profileName, settings);
                     profileData.Sens = MapSegmentsToTimeValues(Records(bolusProfile.IsfSegments.Data, "ISF segment"));
                 }
 
                 if (bolusProfile.InsulinToCarbRatioSegments?.Data is { Length: > 0 })
                 {
                     var profileName = bolusProfile.InsulinToCarbRatioSegments.ProfileName ?? "Default";
-                    var profileData = GetOrCreateProfileData(store, profileName, settings);
+                    var profileData = GetOrCreateProfileData(bolusProfiles, profileName, settings);
                     profileData.CarbRatio = MapSegmentsToTimeValues(Records(bolusProfile.InsulinToCarbRatioSegments.Data, "carb ratio segment"));
                 }
 
                 if (bolusProfile.TargetBgSegments?.Data is { Length: > 0 })
                 {
                     var profileName = bolusProfile.TargetBgSegments.ProfileName ?? "Default";
-                    var profileData = GetOrCreateProfileData(store, profileName, settings);
+                    var profileData = GetOrCreateProfileData(bolusProfiles, profileName, settings);
                     MapTargetBgSegments(profileData, Records(bolusProfile.TargetBgSegments.Data, "target BG segment"));
                 }
             }
+
+            GlookoBolusProfiles.Apply(store, bolusProfiles, _logger, _connectorSource);
+        }
 
         if (store.Count == 0)
             return null;

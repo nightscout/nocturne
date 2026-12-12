@@ -1,7 +1,10 @@
 import { error, redirect } from "@sveltejs/kit";
 import { refuseExpiredGuestLink } from "#lib/navigation/guest-link-expired.js";
 
-type SignInLocals = Pick<App.Locals, "isShareHost" | "signInAddress" | "guestLinkExpired">;
+type SignInLocals = Pick<
+  App.Locals,
+  "isShareHost" | "isGuestSession" | "signInAddress" | "guestLinkExpired"
+>;
 
 /**
  * Answers a remote query whose caller is not signed in: a redirect to sign in that returns to the
@@ -9,11 +12,12 @@ type SignInLocals = Pick<App.Locals, "isShareHost" | "signInAddress" | "guestLin
  *
  * A public share viewer has no account to sign into, and a share's dashboard calls queries for
  * categories the tenant may not share, so on a share host the query fails with a plain 401 and only
- * its widget shows the failure. A browser whose guest link has ended has no account either, so it
- * gets the link-expired refusal.
+ * its widget shows the failure. A live guest has no account to sign into either, and its grant may
+ * not cover a query the page makes, so it gets the same plain 401. A browser whose guest link has
+ * ended gets the link-expired refusal.
  */
 export function answerUnauthorizedQuery(locals: SignInLocals): never {
-  if (locals.isShareHost) error(401, "Unauthorized");
+  if (locals.isShareHost || locals.isGuestSession) error(401, "Unauthorized");
   if (locals.guestLinkExpired) refuseExpiredGuestLink();
   redirect(302, locals.signInAddress());
 }

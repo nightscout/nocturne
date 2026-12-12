@@ -22,8 +22,7 @@ public sealed class GoogleHealthConnectorInstaller : IConnectorInstaller
         services.AddScoped<IConnectorConfigurationLoader<GoogleHealthConnectorConfiguration>,
             GoogleHealthConfigurationLoader>();
         services.TryAddSingleton<IConnectorTokenCache, ConnectorTokenCache>();
-        services.TryAddSingleton<IConnectorCacheInvalidator>(provider =>
-            provider.GetRequiredService<IConnectorTokenCache>());
+        services.AddConnectorCacheInvalidator<IConnectorTokenCache>();
 
         services.AddHttpClient<GoogleHealthClient>(client =>
         {

@@ -829,7 +829,9 @@ describe("an urgent playback and a less urgent one", () => {
   it("plays a warning after an urgent playback that failed", async () => {
     const p = await loadPlayer();
     vi.stubGlobal("localStorage", { getItem: () => null });
-    await expect(p.previewAlarmSound("custom-missing")).rejects.toThrow("Custom sound not found");
+    await expect(p.previewAlarmSound("custom-missing")).rejects.toBeInstanceOf(
+      p.AlarmSoundNotFoundError
+    );
 
     void p.playAlarmSound("chime", WARNING);
     await vi.advanceTimersByTimeAsync(5_000);
@@ -1134,13 +1136,6 @@ describe("how long a playback vibrates", () => {
     expect(notifications).toHaveLength(1);
   });
 
-  it("settles a preview of a sound it does not know", async () => {
-    const p = await loadPlayer();
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-
-    await expect(p.previewAlarmSound("no-such-sound")).resolves.toBeUndefined();
-  });
-
   it("vibrates a custom sound with the default pattern, and a given pattern over it", async () => {
     const p = await loadPlayer();
 
@@ -1254,10 +1249,158 @@ describe("a sound that cannot be found", () => {
     const p = await loadNotifyingPlayer();
     const gainsBefore = FakeAudioContext.gains;
 
-    await p.previewAlarmSound("no-such-sound");
-    await expect(p.previewAlarmSound("custom-gone")).rejects.toThrow("Custom sound not found");
+    await expect(p.previewAlarmSound("no-such-sound")).rejects.toBeInstanceOf(
+      p.AlarmSoundNotFoundError
+    );
+    await expect(p.previewAlarmSound("custom-gone")).rejects.toBeInstanceOf(
+      p.AlarmSoundNotFoundError
+    );
 
     expect(FakeAudioContext.gains).toBe(gainsBefore);
+  });
+});
+
+describe("a preview and a tracked alarm", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  const IN_APP = { ...URGENT, vibrationPattern: [400], minDurationSeconds: 60 };
+
+  async function inAppUnderPreview() {
+    const p = await loadPlayer();
+    const inApp = p.trackAlarm();
+    inApp.play("alarm-high", IN_APP);
+    await p.flush();
+    const preview = p.previewAlarmSound("beep");
+    await p.flush();
+    expect(inApp.waiting).toBe(true);
+    p.vibrate.mockClear();
+    return { p, inApp, preview };
+  }
+
+  it("brings the alarm back when the preview ends by itself", async () => {
+    const { p, inApp, preview } = await inAppUnderPreview();
+
+    await Promise.all([preview, vi.advanceTimersByTimeAsync(5_000)]);
+
+    expect(inApp.waiting).toBe(false);
+    expect(p.vibrate).toHaveBeenLastCalledWith([400]);
+    p.stopAlarmSound();
+  });
+
+  it("brings the alarm back when stopPreview stops the preview", async () => {
+    const { p, inApp, preview } = await inAppUnderPreview();
+
+    p.stopPreview();
+    await Promise.all([preview, vi.advanceTimersByTimeAsync(5_000)]);
+
+    expect(inApp.waiting).toBe(false);
+    expect(p.vibrate).toHaveBeenLastCalledWith([400]);
+    p.stopAlarmSound();
+  });
+
+  it.each(["no-such-sound", "custom-gone"])(
+    "never stops or replays a playing alarm for a preview of the missing sound %s",
+    async (soundId) => {
+      const p = await loadPlayer();
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const inApp = p.trackAlarm();
+      inApp.play("alarm-high", IN_APP);
+      await p.flush();
+      p.vibrate.mockClear();
+      const gainsBefore = FakeAudioContext.gains;
+
+      await expect(p.previewAlarmSound(soundId)).rejects.toBeInstanceOf(p.AlarmSoundNotFoundError);
+      await p.flush();
+
+      expect(inApp.waiting).toBe(false);
+      expect(p.vibrate).not.toHaveBeenCalled();
+      expect(FakeAudioContext.gains).toBe(gainsBefore);
+      p.stopAlarmSound();
+    }
+  );
+
+  it("stops the second preview when stopPreview is called after the first one ended", async () => {
+    const { p, inApp, preview } = await inAppUnderPreview();
+    const second = p.previewAlarmSound("chime", { minDurationSeconds: 60 });
+    await vi.advanceTimersByTimeAsync(1_000);
+    await preview;
+    p.vibrate.mockClear();
+
+    p.stopPreview();
+    await p.flush();
+
+    expect(p.vibrate).toHaveBeenCalledWith(0);
+    expect(inApp.waiting).toBe(false);
+    expect(p.vibrate).toHaveBeenLastCalledWith([400]);
+    await Promise.all([second, vi.advanceTimersByTimeAsync(5_000)]);
+    p.stopAlarmSound();
+  });
+
+  it("leaves a playing alarm alone when stopPreview is called with no preview playing", async () => {
+    const p = await loadPlayer();
+    const inApp = p.trackAlarm();
+    inApp.play("alarm-high", IN_APP);
+    await p.flush();
+    p.vibrate.mockClear();
+
+    p.stopPreview();
+    await p.flush();
+
+    expect(inApp.waiting).toBe(false);
+    expect(p.vibrate).not.toHaveBeenCalledWith(0);
+    p.stopAlarmSound();
+  });
+
+  it("leaves the alarm that replaced a preview alone when stopPreview is called", async () => {
+    const { p, inApp, preview } = await inAppUnderPreview();
+    const takeover = p.startAlarmSound("alarm-urgent", { ...URGENT, vibrationPattern: [700] });
+    await p.flush();
+    p.vibrate.mockClear();
+
+    p.stopPreview();
+    await Promise.all([preview, vi.advanceTimersByTimeAsync(5_000)]);
+
+    expect(takeover).not.toBeNull();
+    expect(p.vibrate).not.toHaveBeenCalledWith(0);
+    expect(inApp.waiting).toBe(true);
+    p.stopAlarmSound();
+  });
+
+  it("gives a missing built-in and a missing custom sound the same rejection", async () => {
+    const p = await loadPlayer();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const builtIn = await p.previewAlarmSound("no-such-sound").catch((e: unknown) => e);
+    const custom = await p.previewAlarmSound("custom-gone").catch((e: unknown) => e);
+
+    expect(builtIn).toBeInstanceOf(p.AlarmSoundNotFoundError);
+    expect(custom).toBeInstanceOf(p.AlarmSoundNotFoundError);
+    expect(builtIn).toMatchObject({ soundId: "no-such-sound" });
+    expect(custom).toMatchObject({ soundId: "custom-gone" });
+  });
+});
+
+describe("isSoundOnThisBrowser", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it.each([
+    ["no sound id", null, true],
+    ["an undefined sound id", undefined, true],
+    ["a built-in id", "chime", true],
+    ["a stored custom id", CUSTOM_ID, true],
+    ["a custom id that is not stored", "custom-gone", false],
+    ["an id that is neither built-in nor custom", "alarm-renamed", false],
+  ])("answers for %s", async (_kind, soundId, expected) => {
+    const p = await loadPlayer();
+
+    expect(await p.isSoundOnThisBrowser(soundId)).toBe(expected);
   });
 });
 

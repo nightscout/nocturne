@@ -1,12 +1,14 @@
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -197,10 +199,70 @@ public class DeviceEventRepositoryReactorTests : IDisposable
         (await repo.GetByIdAsync(model.Id)).Should().BeNull();
     }
 
+    /// <summary>
+    /// The relay's copy arrived first and the device's own event leads the group. Deleting the relay's
+    /// copy leaves the device's event in place under a new served id: a client is sent it again, but it
+    /// was not promoted, so no tracker is replayed.
+    /// </summary>
+    [Fact]
+    public async Task LiveDeleteThatReidentifiesAGroup_SendsItsPrimaryAgainAndReplaysNothing()
+    {
+        var at = new DateTime(2026, 9, 11, 10, 43, 30, DateTimeKind.Utc);
+        DeviceEventEntity Event(string source, string legacyId, bool isDuplicate) => new()
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = TestTenantId,
+            Timestamp = at,
+            EventType = nameof(DeviceEventType.SiteChange),
+            DataSource = source,
+            LegacyId = legacyId,
+            IsDuplicate = isDuplicate,
+        };
+        var relay = Event(DataSources.GlookoConnector, "glooko-site-1", isDuplicate: true);
+        var device = Event(DataSources.DexcomConnector, "pump-site-1", isDuplicate: false);
+        _context.DeviceEvents.AddRange(relay, device);
+        var canonical = Guid.CreateVersion7();
+        _context.LinkedRecords.AddRange(Link(canonical, relay, isPrimary: false), Link(canonical, device, isPrimary: true));
+        await _context.SaveChangesAsync();
+        device.SysCreatedAt = relay.SysCreatedAt.AddSeconds(1);
+        await _context.SaveChangesAsync();
+        var changes = new List<RecordsChanged>();
+        var publisher = new Mock<IRecordChangePublisher>();
+        publisher.Setup(p => p.PublishAsync(It.IsAny<RecordsChanged>(), It.IsAny<CancellationToken>()))
+            .Callback<RecordsChanged, CancellationToken>((batch, _) => changes.Add(batch))
+            .Returns(Task.CompletedTask);
+        var repo = new DeviceEventRepository(
+            new TestNocturneDbContextFactory(_context),
+            new Mock<IDuplicateLinker>().Object,
+            new Mock<IAuditContext>().Object,
+            NullLogger<DeviceEventRepository>.Instance,
+            publisher.Object,
+            _reactor);
+
+        await repo.DeleteFromSourceAsync(DataSources.GlookoConnector, ["glooko-site-1"], WriteOrigin.Live);
+
+        changes.SelectMany(c => c.Changes).SelectMany(c => c.Updated).OfType<DeviceEvent>()
+            .Should().ContainSingle().Which.Id.Should().Be(device.Id);
+        _reactor.Deleted.Should().ContainSingle().Which.Id.Should().Be(relay.Id);
+        _reactor.Replayed.Should().BeEmpty();
+
+        static LinkedRecordEntity Link(Guid canonical, DeviceEventEntity row, bool isPrimary) => new()
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = TestTenantId,
+            CanonicalId = canonical,
+            RecordType = RecordTypeKeys.Key(RecordType.DeviceEvent),
+            RecordId = row.Id,
+            DataSource = row.DataSource!,
+            IsPrimary = isPrimary,
+        };
+    }
+
     private sealed class RecordingReactor : IDeviceEventReactor
     {
         public List<DeviceEvent> Created { get; } = [];
         public List<DeviceEvent> Deleted { get; } = [];
+        public List<DeviceEvent> Replayed { get; } = [];
         public int Invocations { get; private set; }
 
         public Task OnCreatedAsync(IReadOnlyList<DeviceEvent> created, CancellationToken ct = default)
@@ -216,8 +278,11 @@ public class DeviceEventRepositoryReactorTests : IDisposable
             return Task.CompletedTask;
         }
 
-        public Task OnReplayedAsync(IReadOnlyList<DeviceEvent> events, CancellationToken ct = default) =>
-            Task.CompletedTask;
+        public Task OnReplayedAsync(IReadOnlyList<DeviceEvent> events, CancellationToken ct = default)
+        {
+            Replayed.AddRange(events);
+            return Task.CompletedTask;
+        }
 
         public Task<IReadOnlySet<Guid>> GetFollowedAsync(IReadOnlyCollection<Guid> eventIds, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());

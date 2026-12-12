@@ -8,6 +8,7 @@
  */
 import { getRequestEvent, query } from "$app/server";
 import { error } from "@sveltejs/kit";
+import { GlucoseUnitsPreference } from "@nocturne/api-client";
 import { z } from "zod";
 import { errorStatus } from "#lib/forms/submit-error.js";
 import { DateRangeSchema, resolveReportRange } from "#lib/api/report-range.js";
@@ -17,7 +18,7 @@ const period = z.object({ from: day, to: day, label: z.string().max(200).nullish
 
 const requestSchema = DateRangeSchema.extend({
   template: z.string().min(1).max(64),
-  units: z.enum(["mg/dl", "mmol"]).optional(),
+  units: z.enum(GlucoseUnitsPreference).optional(),
   /** The periods the template's comparisons compare: a preset's, or period A's and period B's. */
   periods: z
     .union([z.object({ preset: z.string().min(1).max(64) }), z.object({ a: period, b: period })])

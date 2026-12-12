@@ -96,8 +96,8 @@ public class DataExclusionCacheInvalidationTests
         repository.Setup(r => r.DeleteStateSpanAsync("gone", It.IsAny<CancellationToken>())).ReturnsAsync([]);
         var service = new StateSpanService(repository.Object, NullLogger<StateSpanService>.Instance, Invalidation());
 
-        (await service.DeleteStateSpanAsync("x")).Should().BeTrue();
-        (await service.DeleteStateSpanAsync("gone")).Should().BeFalse();
+        (await service.DeleteStateSpanAsync("x")).Should().ContainSingle();
+        (await service.DeleteStateSpanAsync("gone")).Should().BeEmpty();
     }
 
     [Fact]

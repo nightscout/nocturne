@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getTakeoverQueue } from "#lib/takeovers/takeover-queue.svelte.js";
   import { resolve } from "$app/paths";
   import { Key } from "@nocturne/ui/keys";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
@@ -12,6 +13,11 @@
   const status = $derived(watcher.status);
   const open = $derived(status !== undefined && !watcher.acknowledged);
   const percent = $derived(Math.round(status?.progressPercentage ?? 0));
+
+  const takeovers = getTakeoverQueue();
+  $effect(() => {
+    if (open) return takeovers?.hold("import-notice");
+  });
 
   let continueButton = $state<HTMLElement | null>(null);
   $effect(() => {

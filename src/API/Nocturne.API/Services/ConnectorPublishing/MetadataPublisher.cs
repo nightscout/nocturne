@@ -125,7 +125,8 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
             // A connector copies documents another server stored, so their remote-control fields are as old as the
             // documents are, which a registration made here since outranks. Profiles publish as Live on every sync, a
             // first full one included (ConnectorPublishRoutes), so the Backfill branch only guards a caller that says so.
-            await _profileWriteService.CreateProfilesAsync(
+            // Every connector sends each document whole, so a store a document stops carrying is deleted.
+            await _profileWriteService.ReplaceProfilesAsync(
                 profileList,
                 origin == WriteOrigin.Backfill ? RemoteControlStamp.None : RemoteControlStamp.DocumentTime,
                 cancellationToken);

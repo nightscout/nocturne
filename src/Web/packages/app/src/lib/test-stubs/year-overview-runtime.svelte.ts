@@ -1,9 +1,10 @@
 import { vi } from "vitest";
+import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 
 export const browser = true;
 export const building = false;
 export const goto = vi.fn();
-export const glucoseUnits = $state<{ current: "mg/dl" | "mmol" }>({
+export const glucoseUnits = $state<{ current: GlucoseUnits }>({
   current: "mg/dl",
 });
 export const timeFormat = { current: "24h" };

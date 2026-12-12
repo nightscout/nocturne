@@ -99,10 +99,10 @@
   const shareable = $derived(categoriesIn(share?.shareableScopes));
 
   const sharedLabels = $derived(
-    shareable.filter((c) => scopes.includes(c.scope)).map((c) => dataCategoryName(c).toLowerCase())
+    shareable.filter((c) => scopes.includes(c.scope)).map((c) => dataCategoryName(c))
   );
   const hiddenLabels = $derived(
-    shareable.filter((c) => !scopes.includes(c.scope)).map((c) => dataCategoryName(c).toLowerCase())
+    shareable.filter((c) => !scopes.includes(c.scope)).map((c) => dataCategoryName(c))
   );
   // @wc-include
   const windowPhrase = $derived(fullHistory ? "your entire history" : "the last 24 hours");
@@ -475,11 +475,11 @@
               <span class="text-muted-foreground"> Enable a category above to start sharing. </span>
             {:else}
               <strong class="font-semibold">Anyone with the link can see</strong>
-              your {formatList(sharedLabels)} from
-              <strong class="font-semibold">{windowPhrase}</strong>.
+              data from
+              <strong class="font-semibold">{windowPhrase}</strong>: {formatList(sharedLabels)}.
               {#if hiddenLabels.length > 0}
                 <span class="text-muted-foreground">
-                  They cannot see {formatList(hiddenLabels)}.
+                  They cannot see: {formatList(hiddenLabels)}.
                 </span>
               {/if}
             {/if}

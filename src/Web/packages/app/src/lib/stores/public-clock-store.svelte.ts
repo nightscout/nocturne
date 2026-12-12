@@ -24,7 +24,6 @@ import {
 } from "./clock-face-not-found.js";
 import { untrack } from "svelte";
 import {
-  resolveChartThresholds,
   transformChartData,
   type PredictionData,
   type TransformedChartData,
@@ -96,7 +95,7 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
   currentBG = $derived(this.readings[0]?.mgdl ?? null);
   direction = $derived(this.readings[0]?.direction ?? "");
   lastUpdated = $derived(this.readings[0]?.mills ?? null);
-  thresholds = resolveChartThresholds();
+  status = $derived(this.readings[0]?.status);
   demoMode = $derived(this.readings.some((r) => r.dataSource === "demo-service"));
 
   bgDelta = $derived(

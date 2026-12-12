@@ -29,6 +29,7 @@ const urlParams = vi.hoisted(() => ({
 }));
 vi.mock("runed/kit", () => ({ useSearchParams: () => urlParams }));
 
+import ReportMenuHarness from "#lib/components/reports/ReportMenuHarness.test.svelte";
 import ComparisonReport from "./ComparisonReport.svelte";
 
 type Row = {
@@ -229,10 +230,11 @@ describe("the comparison page", () => {
       .not.toBeInTheDocument();
   });
 
-  it("opens the same periods and names in the builder", async () => {
-    render(ComparisonReport, { today: "2026-09-28" });
+  it("opens the same periods and names in the builder, from the header's menu", async () => {
+    render(ReportMenuHarness, { report: ComparisonReport, reportProps: { today: "2026-09-28" } });
+    await page.getByRole("button", { name: "Report actions" }).click();
     await expect
-      .element(page.getByRole("link", { name: "Open as custom report" }))
+      .element(page.getByRole("menuitem", { name: "Open as custom report" }))
       .toHaveAttribute(
         "href",
         "/reports/custom/new?template=comparison&aFrom=2026-09-01&aTo=2026-09-14&aLabel=Before&bFrom=2026-09-15&bTo=2026-09-28&bLabel=After"
@@ -247,8 +249,10 @@ describe("the comparison page", () => {
     { reader: "on a share or guest link", data: { user: null, effectivePermissions: READER } },
   ])("offers no builder to a reader $reader", async ({ data }) => {
     pageState.data = data;
-    render(ComparisonReport, { today: "2026-09-28" });
+    render(ReportMenuHarness, { report: ComparisonReport, reportProps: { today: "2026-09-28" } });
     await cells("In range");
-    expect(page.getByRole("link", { name: "Open as custom report" }).query()).toBeNull();
+    await page.getByRole("button", { name: "Report actions" }).click();
+    await expect.element(page.getByRole("menuitem", { name: "Print" })).toBeVisible();
+    expect(page.getByRole("menuitem", { name: "Open as custom report" }).query()).toBeNull();
   });
 });

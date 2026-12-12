@@ -636,6 +636,22 @@ public sealed class MemberInviteControllerAuthorizationTests : IDisposable
         info.IsViewOnlyForRecordsAndAccess.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(Scope.AlertsReadWrite, true)]
+    [InlineData(Scope.AlertsRead, false)]
+    [InlineData(Scope.GlucoseRead, false)]
+    public async Task GetInviteInfo_saysWhetherTheInviteesAcknowledgementReachesEveryone(string permission, bool everyone)
+    {
+        _inviteService.Setup(s => s.GetInviteByTokenAsync("tok", _tenantId)).ReturnsAsync(Invite() with { Permissions = [Scope.GlucoseRead, permission] });
+
+        var controller = BuildController();
+
+        var result = await controller.GetInviteInfo("tok", CancellationToken.None);
+
+        result.Should().BeOfType<OkObjectResult>().Which.Value
+            .Should().BeOfType<JoinInviteInfo>().Which.AcknowledgesForEveryone.Should().Be(everyone);
+    }
+
     [Fact]
     public async Task GetInviteInfo_carriesTheEndOfTheAccessTheInviteGives()
     {

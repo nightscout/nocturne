@@ -72,7 +72,7 @@ public class GlookoSettingsProfileMapperTests
         profile!.Units.Should().Be("mg/dL");
         profile.EnteredBy.Should().Be("Glooko");
         profile.IsExternallyManaged.Should().BeTrue();
-        profile.Store.Should().ContainKeys("1", "Bolus Program");
+        profile.Store.Keys.Should().BeEquivalentTo("1");
 
         var basal = profile.Store["1"].Basal;
         basal.Should().HaveCount(1);
@@ -80,7 +80,7 @@ public class GlookoSettingsProfileMapperTests
         basal[0].Time.Should().Be("00:00");         // start 0 sec → midnight
         basal[0].TimeAsSeconds.Should().Be(0);
 
-        var bolus = profile.Store["Bolus Program"];
+        var bolus = profile.Store["1"];
         bolus.CarbRatio.Should().ContainSingle().Which.Value.Should().Be(20);    // g/U passed through
         bolus.Sens.Should().ContainSingle().Which.Value.Should().Be(90.08);      // 9008 / 100
         bolus.TargetLow.Should().ContainSingle().Which.Value.Should().Be(108.09); // 10809 / 100
@@ -197,9 +197,140 @@ public class GlookoSettingsProfileMapperTests
 
         var profile = _mapper.TransformSettingsToProfile([record]);
 
-        var bolus = profile!.Store["Bolus Program"];
+        var bolus = profile!.Store["1"];
         bolus.TargetLow[0].Value.Should().Be(108.09);
         bolus.TargetHigh[0].Value.Should().Be(108.09);
+    }
+
+    private static GlookoSsv2BasalSettings Basal(string name, bool current, int? rate = null) => new()
+    {
+        IsCurrent = current,
+        ProfileId = name,
+        ProfileName = name,
+        Segments = [new GlookoSsv2BasalSegment { Start = 0, End = 86399, Rate = rate ?? 1 }],
+    };
+
+    private static GlookoSsv2BolusSettings Bolus(string name, int carbRatio) => new()
+    {
+        ProfileId = name,
+        ProfileName = name,
+        InsulinToCarbRatioSegments =
+            [new GlookoSsv2CarbRatioSegment { Start = 0, End = 86399, InsulinToCarbsRatio = carbRatio }],
+        IsfSegments =
+            [new GlookoSsv2IsfSegment { Start = 0, End = 86399, InsulinSensitivityFactor = 9008 }],
+        TargetBgSegments =
+            [new GlookoSsv2TargetBgSegment { Start = 0, End = 86399, TargetBg = 10809 }],
+    };
+
+    [Fact]
+    public void TransformSettingsToProfile_OneGlobalBolusProfile_GoesToEveryBasalProgram()
+    {
+        var record = Sample();
+        record.BasalSettings = [Basal("Weekday", current: true), Basal("Weekend", current: false)];
+        record.BolusSettings = [Bolus("Profile", carbRatio: 12)];
+
+        var profile = _mapper.TransformSettingsToProfile([record]);
+
+        profile!.Store.Keys.Should().BeEquivalentTo("Weekday", "Weekend");
+        foreach (var program in profile.Store.Values)
+        {
+            program.CarbRatio.Should().ContainSingle().Which.Value.Should().Be(12);
+            program.Sens.Should().ContainSingle().Which.Value.Should().Be(90.08);
+            program.TargetLow.Should().ContainSingle().Which.Value.Should().Be(108.09);
+            program.TargetHigh.Should().ContainSingle().Which.Value.Should().Be(108.09);
+        }
+        profile.DefaultProfile.Should().Be("Weekday");
+    }
+
+    [Fact]
+    public void TransformSettingsToProfile_SendsTheWholeDocument_UnderOneIdWithEveryProgramTheSnapshotHolds()
+    {
+        var record = Sample();
+        record.BasalSettings = [Basal("Day", current: true), Basal("Night", current: false), Basal("Sick", current: false)];
+        record.BolusSettings = [Bolus("Day", carbRatio: 10)];
+
+        var profile = _mapper.TransformSettingsToProfile([record]);
+
+        profile!.Id.Should().Be($"glooko_{profile.Mills}");
+        profile.Store.Keys.Should().BeEquivalentTo("Day", "Night", "Sick");
+    }
+
+    [Fact]
+    public void TransformSettingsToProfile_BolusProfilesNamedLikeBasalPrograms_StayWithTheirOwn()
+    {
+        var record = Sample();
+        record.BasalSettings = [Basal("Day", current: true), Basal("Night", current: false)];
+        record.BolusSettings = [Bolus("Day", carbRatio: 10), Bolus("Night", carbRatio: 15)];
+
+        var profile = _mapper.TransformSettingsToProfile([record]);
+
+        profile!.Store.Keys.Should().BeEquivalentTo("Day", "Night");
+        profile.Store["Day"].CarbRatio.Single().Value.Should().Be(10);
+        profile.Store["Night"].CarbRatio.Single().Value.Should().Be(15);
+    }
+
+    [Fact]
+    public void TransformSettingsToProfile_GlobalBolusProfile_DoesNotOverwriteAScheduleABasalProgramHas()
+    {
+        var record = Sample();
+        record.BasalSettings = [Basal("Day", current: true), Basal("Night", current: false)];
+        record.BolusSettings = [Bolus("Day", carbRatio: 10), Bolus("Profile", carbRatio: 99)];
+
+        var profile = _mapper.TransformSettingsToProfile([record]);
+
+        profile!.Store.Keys.Should().BeEquivalentTo("Day", "Night");
+        profile.Store["Day"].CarbRatio.Single().Value.Should().Be(10);
+        profile.Store["Night"].CarbRatio.Single().Value.Should().Be(99);
+    }
+
+    [Fact]
+    public void TransformSettingsToProfile_GlobalBolusProfile_LeavesSchedulesItDoesNotCarryEmpty()
+    {
+        var record = Sample();
+        record.BasalSettings = [Basal("Day", current: true)];
+        record.BolusSettings =
+        [
+            new GlookoSsv2BolusSettings
+            {
+                ProfileName = "Profile",
+                InsulinToCarbRatioSegments =
+                    [new GlookoSsv2CarbRatioSegment { Start = 0, End = 86399, InsulinToCarbsRatio = 12 }],
+            },
+        ];
+
+        var profile = _mapper.TransformSettingsToProfile([record]);
+
+        var program = profile!.Store["Day"];
+        program.CarbRatio.Should().ContainSingle().Which.Value.Should().Be(12);
+        program.Sens.Should().BeEmpty();
+        program.TargetLow.Should().BeEmpty();
+        program.TargetHigh.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void TransformSettingsToProfile_TwoUnmatchedBolusProfiles_StayAsTheirOwnEntries()
+    {
+        var record = Sample();
+        record.BasalSettings = [Basal("Day", current: true)];
+        record.BolusSettings = [Bolus("Profile A", carbRatio: 10), Bolus("Profile B", carbRatio: 15)];
+
+        var profile = _mapper.TransformSettingsToProfile([record]);
+
+        profile!.Store.Keys.Should().BeEquivalentTo("Day", "Profile A", "Profile B");
+        profile.Store["Day"].CarbRatio.Should().BeEmpty();
+        profile.Store["Profile A"].CarbRatio.Single().Value.Should().Be(10);
+    }
+
+    [Fact]
+    public void TransformSettingsToProfile_BolusProfileWithoutBasalPrograms_IsItsOwnEntry()
+    {
+        var record = Sample();
+        record.BasalSettings = null;
+        record.BolusSettings = [Bolus("Profile", carbRatio: 12)];
+
+        var profile = _mapper.TransformSettingsToProfile([record]);
+
+        profile!.Store.Keys.Should().BeEquivalentTo("Profile");
     }
 
     [Fact]

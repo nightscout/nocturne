@@ -369,7 +369,7 @@ public class TotpServiceTests : IDisposable
 
         var freshRow = await _dbContext.TotpStepUpTokens.AsNoTracking()
             .Where(t => t.SubjectId == subject.Id)
-            .OrderByDescending(t => t.Id)
+            .OrderByDescending(t => t.CreatedAt).ThenByDescending(t => t.Id)
             .FirstAsync();
         freshRow.ConsumedAt.Should().BeNull("the reused code is refused before the token is spent");
     }

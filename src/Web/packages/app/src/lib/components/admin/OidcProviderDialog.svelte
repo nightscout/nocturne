@@ -48,7 +48,7 @@
     open: boolean;
     editingProvider: OidcProviderResponse | null;
     roles: TenantRoleDto[];
-    onSave: (providerData: Record<string, unknown>) => Promise<void>;
+    onSave: (providerData: Record<string, unknown>) => Promise<boolean>;
     onCancel: () => void;
   }
 
@@ -197,8 +197,12 @@
           : undefined,
       };
 
-      await onSave(providerData);
-      open = false;
+      if (await onSave(providerData)) {
+        open = false;
+      } else {
+        providerDialogError =
+          "Nocturne did not save the provider. Your changes are still in this form.";
+      }
     } catch (err: unknown) {
       providerDialogError = describeSubmitError(err, "Failed to save provider.");
     } finally {

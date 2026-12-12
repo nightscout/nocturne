@@ -69,6 +69,21 @@ public static class ConnectorServiceCollectionExtensions
         }
 
         /// <summary>
+        ///     Adds the registered <typeparamref name="TInvalidator"/> singleton to the
+        ///     <see cref="IConnectorCacheInvalidator"/>s a configuration save runs, once however many
+        ///     installers add it. The save runs every one registered, so this neither suppresses nor
+        ///     is suppressed by another cache's invalidator, whichever registers first.
+        /// </summary>
+        public IServiceCollection AddConnectorCacheInvalidator<TInvalidator>()
+            where TInvalidator : class, IConnectorCacheInvalidator
+        {
+            services.TryAddEnumerable(ServiceDescriptor.Singleton<IConnectorCacheInvalidator, TInvalidator>(
+                provider => provider.GetRequiredService<TInvalidator>()));
+
+            return services;
+        }
+
+        /// <summary>
         ///     Binds the connector's startup configuration under the name its
         ///     <see cref="ConnectorRegistrationAttribute"/> declares, and registers it as the frozen
         ///     defaults the configuration loader starts from.
@@ -125,7 +140,7 @@ public static class ConnectorServiceCollectionExtensions
 
             // Register token cache (shared singleton across all connectors)
             services.TryAddSingleton<IConnectorTokenCache, ConnectorTokenCache>();
-            services.TryAddSingleton<IConnectorCacheInvalidator>(sp => sp.GetRequiredService<IConnectorTokenCache>());
+            services.AddConnectorCacheInvalidator<IConnectorTokenCache>();
 
             // Register HttpClients WITHOUT BaseAddress (server resolved per-tenant at call time)
             services.AddHttpClient<TService>()

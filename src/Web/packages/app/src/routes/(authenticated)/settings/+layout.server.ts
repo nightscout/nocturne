@@ -1,3 +1,4 @@
+import { SECTION_ACCESS } from "#lib/navigation/section-access.js";
 import { requireSignedIn } from "#lib/server/request-sign-in.js";
 import type { LayoutServerLoad } from "./$types";
 
@@ -7,5 +8,5 @@ import type { LayoutServerLoad } from "./$types";
  * triggers the OAuth redirect.
  */
 export const load: LayoutServerLoad = async ({ locals }) => {
-  requireSignedIn(locals);
+  requireSignedIn(locals, SECTION_ACCESS.settings);
 };

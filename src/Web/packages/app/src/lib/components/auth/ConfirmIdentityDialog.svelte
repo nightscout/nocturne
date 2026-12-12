@@ -1,17 +1,11 @@
 <script lang="ts">
   import * as Dialog from "#lib/components/ui/dialog/index.js";
-  import { invalidateAll } from "$app/navigation";
   import { page } from "$app/state";
   import LoginForm from "./LoginForm.svelte";
   import { confirmIdentity } from "./confirm-identity.svelte";
 
   const returnUrl = $derived(page.url.pathname + page.url.search);
   let signingIn = $state(false);
-
-  async function signedIn() {
-    await invalidateAll();
-    confirmIdentity.settle(true);
-  }
 </script>
 
 <Dialog.Root
@@ -36,7 +30,7 @@
     {#if confirmIdentity.open}
       <LoginForm
         {returnUrl}
-        onSuccess={signedIn}
+        onSuccess={() => confirmIdentity.settle(true)}
         onBusyChange={(busy) => (signingIn = busy)}
         onLeave={() => confirmIdentity.settle(false)}
       />

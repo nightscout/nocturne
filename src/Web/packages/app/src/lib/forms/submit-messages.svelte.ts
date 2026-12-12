@@ -31,6 +31,11 @@ export function guestLinkExpiredError(): string {
   return "This guest link has expired. Ask the person who shared it for a new link.";
 }
 
+/** Shown when a live guest opens a page its guest link does not cover. */
+export function guestLinkForbiddenError(): string {
+  return "This guest link does not give access to this page.";
+}
+
 /** Shown when a completed sign-in ceremony did not give the person a session. */
 export function signInFailedError(): string {
   return "Could not sign you in. Try again.";

@@ -32,7 +32,7 @@ public class OAuthControllerSubjectGuardTests
     public OAuthControllerSubjectGuardTests()
     {
         _grantService
-            .Setup(s => s.GetGrantsForSubjectAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetOwnAppGrantsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         _clientService
             .Setup(s => s.GetClientAsync(ClientId, It.IsAny<CancellationToken>()))
@@ -155,10 +155,10 @@ public class OAuthControllerSubjectGuardTests
 
         result.Result.Should().BeOfType<OkObjectResult>();
         _grantService.Verify(
-            s => s.GetGrantsForSubjectAsync(callerSubjectId, It.IsAny<CancellationToken>()),
+            s => s.GetOwnAppGrantsAsync(callerSubjectId, It.IsAny<CancellationToken>()),
             Times.Once);
         _grantService.Verify(
-            s => s.GetGrantsForSubjectAsync(
+            s => s.GetOwnAppGrantsAsync(
                 It.Is<Guid>(id => id != callerSubjectId), It.IsAny<CancellationToken>()),
             Times.Never);
     }
@@ -210,8 +210,8 @@ public class OAuthControllerSubjectGuardTests
 
         result.Result.Should().BeOfType<ChallengeResult>();
         _grantService.Verify(
-            s => s.UpdateGrantAsync(
-                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<GrantScopeBounds>(), It.IsAny<string?>(),
+            s => s.UpdateOwnAppGrantAsync(
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<string?>(),
                 It.IsAny<IEnumerable<string>?>(),
                 It.IsAny<CancellationToken>()),
             Times.Never);

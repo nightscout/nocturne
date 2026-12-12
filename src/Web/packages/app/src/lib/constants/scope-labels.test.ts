@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { OAuthScope, PermissionAtom } from "@nocturne/api-client";
-import { scopeCategories, scopeLabels } from "./scope-labels.svelte";
+import { dataCategories } from "#lib/components/members/data-categories.js";
+import { dataCategoryName } from "#lib/components/members/data-category-labels.svelte.js";
+import { readScopeName, scopeCategories, scopeLabels } from "./scope-labels.svelte";
 
 describe("scope labels", () => {
   it("labels every scope the generated client knows", () => {
@@ -25,5 +27,13 @@ describe("scope labels", () => {
 
     expect(grouped.length).toBeGreaterThan(0);
     expect(grouped.filter((scope) => !labels[scope as keyof typeof labels])).toEqual([]);
+  });
+
+  it("names a read scope the same in the permission picker and the share categories", () => {
+    for (const category of dataCategories) {
+      const picker = scopeCategories().find((cat) => cat.read === category.scope);
+      if (picker) expect(picker.label).toBe(readScopeName(category.scope));
+      expect(dataCategoryName(category)).toBe(readScopeName(category.scope));
+    }
   });
 });

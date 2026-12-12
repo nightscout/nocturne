@@ -6,6 +6,7 @@
 <script lang="ts">
   import { fade } from "svelte/transition";
   import { prefersReducedMotion } from "svelte/motion";
+  import { replaceState } from "$app/navigation";
   import { page } from "$app/state";
   import Target from "@lucide/svelte/icons/target";
   import History from "@lucide/svelte/icons/history";
@@ -16,6 +17,7 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import {
     Card,
+    CardAction,
     CardContent,
     CardDescription,
     CardFooter,
@@ -28,7 +30,6 @@
   import * as Tabs from "#lib/components/ui/tabs/index.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { formatNumber } from "#lib/utils/formatting.js";
-  import { plural } from "#lib/utils/plural.js";
   import GoalEditor from "./GoalEditor.svelte";
   import GoalProposalAnswer from "./GoalProposalAnswer.svelte";
   import GoalProposals from "./GoalProposals.svelte";
@@ -36,12 +37,14 @@
   import GoalStrip from "./GoalStrip.svelte";
   import GoalTrajectory from "./GoalTrajectory.svelte";
   import type { GoalsFirstRead } from "./goals-first-read.js";
+  import { GOAL_PARAM } from "./goal-link.js";
   import { cannotSetLine, goalRefusals, missingScopeLine } from "./goal-editor-phrases.svelte.js";
   import {
     declinedLine,
     endedLine,
     goalRule,
     measureName,
+    trajectoryWindow,
     uncheckableLine,
   } from "./goal-phrases.svelte.js";
 
@@ -71,7 +74,11 @@
     )
   );
 
-  let picked = $state("");
+  /**
+   * The selected goal, by id: the address names it, so a goal opened from elsewhere is the one
+   * shown.
+   */
+  let picked = $derived(page.url.searchParams.get(GOAL_PARAM) ?? "");
   let pastOpen = $state(false);
 
   const selectedGoal = $derived(inForce.find((g) => g.id === picked) ?? inForce[0]);
@@ -133,9 +140,18 @@
     retireBusy = false;
   }
 
+  /** Selects a goal, and puts it in the address so the page can be opened on it again. */
+  function pick(id: string) {
+    picked = id;
+    const url = new URL(page.url.href);
+    url.searchParams.set(GOAL_PARAM, id);
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- the current page's URL with one param changed, already resolved
+    replaceState(url, page.state);
+  }
+
   /** Selects a goal a write put in force. */
   function select(goal: GoalView) {
-    picked = goal.id;
+    pick(goal.id);
   }
 </script>
 
@@ -188,12 +204,7 @@
 
     {#if selectedGoal}
       <!-- Manual: the arrow keys move between the cells, and Enter or Space selects one. Each selection runs a report. -->
-      <Tabs.Root
-        value={selectedGoal.id}
-        onValueChange={(id) => (picked = id)}
-        activationMode="manual"
-        class="gap-6"
-      >
+      <Tabs.Root value={selectedGoal.id} onValueChange={pick} activationMode="manual" class="gap-6">
         <GoalStrip goals={inForce} />
 
         <Tabs.Content
@@ -205,16 +216,42 @@
               <div in:fade={fadeIn} class="contents">
                 <CardHeader>
                   <CardTitle>
-                    <h2 class="leading-snug text-balance">
-                      {selectedGoal.label}, last {plural(selectedGoal.days, ["# day", "# days"])},
-                      each week
-                    </h2>
+                    <h2 class="leading-snug text-balance">{measureName(selectedGoal)}</h2>
                   </CardTitle>
+                  <CardDescription>{trajectoryWindow(selectedGoal.days)}</CardDescription>
                   {#if !unchecked}
-                    <CardDescription>
-                      The line is the measured value. The dashed steps are the goal at each date.
-                      {#if stepReached}The filled mark shows the date a step was reached.{/if}
-                    </CardDescription>
+                    <CardAction>
+                      <ul
+                        class="flex flex-wrap justify-end gap-x-4 gap-y-1 text-xs text-muted-foreground"
+                        aria-label="Key"
+                        data-testid="goal-trajectory-key"
+                      >
+                        <li class="flex items-center gap-1.5">
+                          <span
+                            class="h-0.5 w-4 rounded-full bg-(--line)"
+                            style:--line={selectedGoal.color
+                              ? `var(--${selectedGoal.color})`
+                              : "var(--muted-foreground)"}
+                            aria-hidden="true"
+                          ></span>
+                          Measured
+                        </li>
+                        <li class="flex items-center gap-1.5">
+                          <span
+                            class="w-4 border-t-2 border-dashed border-foreground"
+                            aria-hidden="true"
+                          ></span>
+                          Goal
+                        </li>
+                        {#if stepReached}
+                          <li class="flex items-center gap-1.5">
+                            <span class="size-2 rounded-full bg-foreground" aria-hidden="true"
+                            ></span>
+                            Step reached
+                          </li>
+                        {/if}
+                      </ul>
+                    </CardAction>
                   {/if}
                 </CardHeader>
                 <CardContent>
@@ -238,7 +275,6 @@
               <div in:fade={fadeIn} class="contents">
                 <CardHeader>
                   <CardTitle><h2>Record</h2></CardTitle>
-                  <CardDescription>{goalRule(selectedGoal)}</CardDescription>
                 </CardHeader>
                 <CardContent><GoalRecord goals={chain} {viewerId} /></CardContent>
                 {#if canWrite}

@@ -33,6 +33,7 @@
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { invalidate } from "$app/navigation";
+  import { page } from "$app/state";
   import { SHELL_DATA_KEY } from "#lib/constants/shell-data.js";
   import { fresh } from "#lib/api/fresh-query.js";
 
@@ -157,6 +158,9 @@
           m.subjectId === member.subjectId ? { ...m, isPlatformAdmin: next } : m
         ),
       };
+      if (member.subjectId === page.data.user?.subjectId) {
+        void invalidate(SHELL_DATA_KEY);
+      }
     } catch (err: unknown) {
       platformAdminError = describeSubmitError(err, "Failed to update platform admin status.", {
         last_platform_admin:

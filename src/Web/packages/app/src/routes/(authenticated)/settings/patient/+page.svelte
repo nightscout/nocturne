@@ -14,6 +14,7 @@
   import Weight from "@lucide/svelte/icons/weight";
   import SettingsLinkCard from "#lib/components/settings/SettingsLinkCard.svelte";
   import CarbAbsorptionRateCard from "#lib/components/patient/CarbAbsorptionRateCard.svelte";
+  import TargetGroupCard from "#lib/components/patient/TargetGroupCard.svelte";
   import type { SettingsLink } from "#lib/navigation/settings-navigation.svelte.js";
 
   const historyLinks: SettingsLink[] = [
@@ -80,6 +81,8 @@
       />
     </Card.Footer>
   </Card.Root>
+
+  <TargetGroupCard />
 
   <!-- Devices -->
   <Card.Root>

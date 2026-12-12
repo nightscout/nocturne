@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { unnamedLabel } from "#lib/components/alerts/alert-labels.svelte.js";
   import { formatDayTime } from "#lib/utils/formatting.js";
   import { page } from "$app/state";
   import { beforeNavigate, goto } from "$app/navigation";
@@ -123,7 +124,7 @@
 
   const otherRules = $derived((rulesQuery.current ?? []).filter((r) => r.id !== ruleId));
   const availableRules = $derived<{ id: string; name: string }[]>(
-    otherRules.map((r) => ({ id: r.id ?? "", name: r.name ?? "(unnamed)" }))
+    otherRules.map((r) => ({ id: r.id ?? "", name: r.name ?? unnamedLabel() }))
   );
   const history = $derived<HistoryExcursionResponse[]>(historyQuery.current?.items ?? []);
   const historyLoading = $derived(historyQuery.current === undefined);

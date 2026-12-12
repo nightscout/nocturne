@@ -44,8 +44,6 @@ public class OAuthGrantServiceTests : IDisposable
     private readonly Guid _ownerSubjectId = Guid.CreateVersion7();
     private static readonly IReadOnlySet<string> FullAccessCeiling = new HashSet<string> { Scope.FullAccess };
 
-    private static readonly GrantScopeBounds FullAccessBounds = new(FullAccessCeiling, FullAccessCeiling);
-
     public OAuthGrantServiceTests()
     {
         _db = TestDbContextFactory.CreateSqliteWithTenant(_testTenantId);
@@ -79,7 +77,6 @@ public class OAuthGrantServiceTests : IDisposable
         return new OAuthGrantService(
             _db.ContextFactory.AsNocturneFactory(), new OAuthGrantRepository(_db.ContextFactory.AsNocturneFactory()),
             _mockClientService.Object,
-            _guestSessionCache,
             new GrantRevocationService(_guestSessionCache, new MemoryCache(new MemoryCacheOptions())),
             new GrantConsentService(NullLogger<GrantConsentService>.Instance),
             time ?? TimeProvider.System,
@@ -179,7 +176,7 @@ public class OAuthGrantServiceTests : IDisposable
         var service = CreateService(db);
 
         var created = await StageConsentAsync([Scope.GlucoseRead], approvedByDeviceCode);
-        var listed = await service.GetGrantsForSubjectAsync(_ownerSubjectId);
+        var listed = await service.GetOwnAppGrantsAsync(_ownerSubjectId);
 
         created.ClientIdentity.Should().Be(identity);
         listed.Should().ContainSingle().Which.ClientIdentity.Should().Be(identity);
@@ -201,11 +198,11 @@ public class OAuthGrantServiceTests : IDisposable
     }
 
     // ---------------------------------------------------------------
-    // GetGrantsForSubjectAsync
+    // GetOwnAppGrantsAsync
     // ---------------------------------------------------------------
 
     [Fact]
-    public async Task GetGrantsForSubjectAsync_ReturnsOnlyActiveGrants()
+    public async Task GetOwnAppGrantsAsync_ReturnsOnlyActiveGrants()
     {
         using var db = CreateDbContext();
         await SeedClientAsync(db);
@@ -214,17 +211,17 @@ public class OAuthGrantServiceTests : IDisposable
         await SeedGrantAsync(db, subjectId: _ownerSubjectId, revokedAt: DateTime.UtcNow);
 
         var service = CreateService(db);
-        var grants = await service.GetGrantsForSubjectAsync(_ownerSubjectId);
+        var grants = await service.GetOwnAppGrantsAsync(_ownerSubjectId);
 
         Assert.Single(grants);
     }
 
     [Fact]
-    public async Task GetGrantsForSubjectAsync_ReturnsEmptyWhenNoGrants()
+    public async Task GetOwnAppGrantsAsync_ReturnsEmptyWhenNoGrants()
     {
         using var db = CreateDbContext();
         var service = CreateService(db);
-        var grants = await service.GetGrantsForSubjectAsync(Guid.CreateVersion7());
+        var grants = await service.GetOwnAppGrantsAsync(Guid.CreateVersion7());
 
         Assert.Empty(grants);
     }
@@ -265,11 +262,11 @@ public class OAuthGrantServiceTests : IDisposable
     }
 
     // ---------------------------------------------------------------
-    // UpdateGrantAsync
+    // UpdateOwnAppGrantAsync
     // ---------------------------------------------------------------
 
     [Fact]
-    public async Task UpdateGrantAsync_UpdatesLabel()
+    public async Task UpdateOwnAppGrantAsync_UpdatesLabel()
     {
         using var db = CreateDbContext();
         await SeedClientAsync(db);
@@ -277,7 +274,7 @@ public class OAuthGrantServiceTests : IDisposable
         var grantId = await SeedGrantAsync(db, label: "Old Label");
 
         var service = CreateService(db);
-        var result = await service.UpdateGrantAsync(grantId, _ownerSubjectId, FullAccessBounds, label: "New Label");
+        var result = await service.UpdateOwnAppGrantAsync(grantId, _ownerSubjectId, FullAccessCeiling, label: "New Label");
 
         Assert.NotNull(result);
         Assert.Equal("New Label", result.Label);
@@ -300,7 +297,7 @@ public class OAuthGrantServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task UpdateGrantAsync_UpdatesScopes()
+    public async Task UpdateOwnAppGrantAsync_UpdatesScopes()
     {
         using var db = CreateDbContext();
         await SeedClientAsync(db);
@@ -309,7 +306,7 @@ public class OAuthGrantServiceTests : IDisposable
             scopes: new List<string> { "glucose.read" });
 
         var service = CreateService(db);
-        var result = await service.UpdateGrantAsync(grantId, _ownerSubjectId, FullAccessBounds,
+        var result = await service.UpdateOwnAppGrantAsync(grantId, _ownerSubjectId, FullAccessCeiling,
             scopes: new[] { "glucose.read", "treatments.readwrite" });
 
         Assert.NotNull(result);
@@ -318,7 +315,7 @@ public class OAuthGrantServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task UpdateGrantAsync_ToNoScopes_IsRefusedAndLeavesTheGrant()
+    public async Task UpdateOwnAppGrantAsync_ToNoScopes_IsRefusedAndLeavesTheGrant()
     {
         using var db = CreateDbContext();
         await SeedClientAsync(db);
@@ -328,74 +325,14 @@ public class OAuthGrantServiceTests : IDisposable
         var service = CreateService(db);
 
         await Assert.ThrowsAsync<ArgumentException>(
-            () => service.UpdateGrantAsync(grantId, _ownerSubjectId, FullAccessBounds, scopes: []));
+            () => service.UpdateOwnAppGrantAsync(grantId, _ownerSubjectId, FullAccessCeiling, scopes: []));
 
         var grant = await db.OAuthGrants.AsNoTracking().SingleAsync(g => g.Id == grantId);
         Assert.Equal(["glucose.read"], grant.Scopes);
     }
 
     [Fact]
-    public async Task UpdateGrantAsync_EvictsTheCachedGuestSession()
-    {
-        using var db = CreateDbContext();
-        await SeedClientAsync(db);
-        await SeedSubjectAsync(db, _ownerSubjectId, "Owner");
-        var grantId = await SeedGrantAsync(db,
-            grantType: OAuthGrantTypes.Guest,
-            scopes: [Scope.GlucoseRead, Scope.TreatmentsRead]);
-
-        // The cached session carries the grant's scopes, so narrowing them has to take effect now
-        // rather than at the end of the 30-second TTL. Same structural hole as the DELETE path: this
-        // method filters on the grant id and the owning subject with no GrantType filter, and a guest
-        // grant's SubjectId is the data owner.
-        _guestSessionCache.Set(
-            _testTenantId,
-            grantId,
-            new GuestSessionInfo(
-                grantId,
-                _testTenantId,
-                _ownerSubjectId,
-                [Scope.GlucoseRead, Scope.TreatmentsRead],
-                null,
-                DateTime.UtcNow.AddHours(1)));
-
-        var service = CreateService(db);
-        var result = await service.UpdateGrantAsync(
-            grantId, _ownerSubjectId, FullAccessBounds, scopes: [Scope.GlucoseRead]);
-
-        result!.Scopes.Should().Equal([Scope.GlucoseRead]);
-        _guestSessionCache.TryGet(_testTenantId, grantId, out _).Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task UpdateGrantAsync_RefusesToWidenAGuestGrant()
-    {
-        using var db = CreateDbContext();
-        await SeedClientAsync(db);
-        await SeedSubjectAsync(db, _ownerSubjectId, "Owner");
-        var grantId = await SeedGrantAsync(db,
-            grantType: OAuthGrantTypes.Guest,
-            scopes: [Scope.GlucoseRead]);
-
-        var service = CreateService(db);
-
-        // A guest link is a read-only share with no account behind it. The data owner it belongs to
-        // reaches it here, so the cap has to hold against the owner too.
-        foreach (var widened in new[] { Scope.FullAccess, Scope.GlucoseReadWrite })
-        {
-            var attempt = () => service.UpdateGrantAsync(
-                grantId, _ownerSubjectId, FullAccessBounds, scopes: [widened]);
-
-            await attempt.Should().ThrowAsync<ArgumentException>()
-                .Where(e => e.Message.Contains("not allowed for guest links"));
-        }
-
-        var entity = await db.OAuthGrants.AsNoTracking().FirstAsync(g => g.Id == grantId);
-        entity.Scopes.Should().Equal([Scope.GlucoseRead]);
-    }
-
-    [Fact]
-    public async Task UpdateGrantAsync_RefusesAnUnrecognisedScope()
+    public async Task UpdateOwnAppGrantAsync_RefusesAnUnrecognisedScope()
     {
         using var db = CreateDbContext();
         await SeedClientAsync(db);
@@ -406,8 +343,8 @@ public class OAuthGrantServiceTests : IDisposable
 
         // OAuthController.UpdateGrant catches ArgumentException as invalid_scope; nothing threw it
         // before, so the API advertised validation it did not perform.
-        var attempt = () => service.UpdateGrantAsync(
-            grantId, _ownerSubjectId, FullAccessBounds, scopes: ["glucose.everything"]);
+        var attempt = () => service.UpdateOwnAppGrantAsync(
+            grantId, _ownerSubjectId, FullAccessCeiling, scopes: ["glucose.everything"]);
 
         await attempt.Should().ThrowAsync<ArgumentException>()
             .Where(e => e.Message.Contains("not a recognised scope"));
@@ -417,7 +354,7 @@ public class OAuthGrantServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task UpdateGrantAsync_AllowsAWriteScopeOnAnAppGrant()
+    public async Task UpdateOwnAppGrantAsync_AllowsAWriteScopeOnAnAppGrant()
     {
         using var db = CreateDbContext();
         await SeedClientAsync(db);
@@ -427,93 +364,12 @@ public class OAuthGrantServiceTests : IDisposable
             scopes: [Scope.GlucoseRead]);
 
         var service = CreateService(db);
-        var result = await service.UpdateGrantAsync(
-            grantId, _ownerSubjectId, FullAccessBounds, scopes: [Scope.FullAccess]);
+        var result = await service.UpdateOwnAppGrantAsync(
+            grantId, _ownerSubjectId, FullAccessCeiling, scopes: [Scope.FullAccess]);
 
         // The guest cap is scoped to guest grants: an app grant is still whatever the user consented
         // to, including full access.
         result!.Scopes.Should().Equal([Scope.FullAccess]);
-    }
-
-    [Fact]
-    public async Task UpdateGrantAsync_BoundsAGuestGrantsScopesByWhatTheCallerMayGive()
-    {
-        using var db = CreateDbContext();
-        await SeedClientAsync(db);
-        await SeedSubjectAsync(db, _ownerSubjectId, "Owner");
-        var grantId = await SeedGrantAsync(db, grantType: OAuthGrantTypes.Guest, scopes: [Scope.GlucoseRead]);
-        var service = CreateService(db);
-        var ceiling = new HashSet<string> { Scope.GlucoseRead };
-
-        var widened = () => service.UpdateGrantAsync(grantId, _ownerSubjectId, new GrantScopeBounds(FullAccessCeiling, ceiling), scopes: [Scope.TreatmentsRead]);
-        (await widened.Should().ThrowAsync<GrantCeilingViolationException>())
-            .Which.Violation.Code.Should().Be(GrantCeilingViolation.ExceedsGranter);
-        (await db.OAuthGrants.AsNoTracking().SingleAsync(g => g.Id == grantId)).Scopes.Should().Equal([Scope.GlucoseRead]);
-
-        var held = await service.UpdateGrantAsync(grantId, _ownerSubjectId, new GrantScopeBounds(FullAccessCeiling, ceiling), scopes: [Scope.GlucoseRead]);
-        held!.Scopes.Should().Equal([Scope.GlucoseRead]);
-    }
-
-    [Fact]
-    public async Task UpdateGrantAsync_RefusesNewScopesOnAGuestGrantFromACallerWhoMayGiveNothing()
-    {
-        using var db = CreateDbContext();
-        await SeedClientAsync(db);
-        await SeedSubjectAsync(db, _ownerSubjectId, "Owner");
-        var grantId = await SeedGrantAsync(db, grantType: OAuthGrantTypes.Guest, scopes: [Scope.GlucoseRead]);
-        var service = CreateService(db);
-
-        var attempt = () => service.UpdateGrantAsync(grantId, _ownerSubjectId, new GrantScopeBounds(FullAccessCeiling, null), scopes: [Scope.GlucoseRead]);
-        (await attempt.Should().ThrowAsync<GrantCeilingViolationException>())
-            .Which.Violation.Code.Should().Be(CallerAccessFromTeam.Code);
-
-        var relabelled = await service.UpdateGrantAsync(grantId, _ownerSubjectId, new GrantScopeBounds(FullAccessCeiling, null), label: "Renamed");
-        relabelled!.Label.Should().Be("Renamed");
-    }
-
-    [Fact]
-    public async Task UpdateGrantAsync_DoesNotBoundAnAppGrantByWhatTheCallerMayGive()
-    {
-        using var db = CreateDbContext();
-        await SeedClientAsync(db);
-        await SeedSubjectAsync(db, _ownerSubjectId, "Owner");
-        var grantId = await SeedGrantAsync(db, grantType: OAuthGrantTypes.App, scopes: [Scope.GlucoseRead]);
-        var service = CreateService(db);
-
-        var result = await service.UpdateGrantAsync(grantId, _ownerSubjectId, new GrantScopeBounds(FullAccessCeiling, null), scopes: [Scope.TreatmentsRead]);
-
-        result!.Scopes.Should().Equal([Scope.TreatmentsRead]);
-    }
-
-    [Fact]
-    public async Task UpdateGrant_ByAMixedMember_RefusesAGuestLinkScopeOnlyTheTeamGives()
-    {
-        using var db = CreateDbContext();
-        await SeedClientAsync(db);
-        await SeedSubjectAsync(db, _ownerSubjectId, "Owner");
-        var grantId = await SeedGrantAsync(db, grantType: OAuthGrantTypes.Guest, scopes: [Scope.GlucoseRead]);
-        var controller = CreateController(
-            db, [Scope.GlucoseRead, Scope.TreatmentsRead], new GrantCeiling(new HashSet<string> { Scope.GlucoseRead }, null, false));
-
-        var result = await controller.UpdateGrant(grantId, new UpdateGrantRequest { Scopes = [Scope.TreatmentsRead] });
-
-        result.Result.Should().BeOfType<BadRequestObjectResult>()
-            .Which.Value.Should().BeOfType<OAuthError>().Which.Error.Should().Be("invalid_scope");
-        (await db.OAuthGrants.AsNoTracking().SingleAsync(g => g.Id == grantId)).Scopes.Should().Equal([Scope.GlucoseRead]);
-    }
-
-    [Fact]
-    public async Task UpdateGrant_ByATeamOnlyMember_RefusesNewGuestLinkScopes()
-    {
-        using var db = CreateDbContext();
-        await SeedClientAsync(db);
-        await SeedSubjectAsync(db, _ownerSubjectId, "Owner");
-        var grantId = await SeedGrantAsync(db, grantType: OAuthGrantTypes.Guest, scopes: [Scope.GlucoseRead]);
-        var controller = CreateController(db, [Scope.GlucoseRead], ceiling: null);
-
-        GrantCeilingAssertions.ShouldRefuseAsAccessFromTeam(
-            await controller.UpdateGrant(grantId, new UpdateGrantRequest { Scopes = [Scope.GlucoseRead] }));
-        (await db.OAuthGrants.AsNoTracking().SingleAsync(g => g.Id == grantId)).Scopes.Should().Equal([Scope.GlucoseRead]);
     }
 
     [Fact]
@@ -562,7 +418,7 @@ public class OAuthGrantServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task UpdateGrantAsync_ReturnsNullForARevokedGrantAndWritesNothing()
+    public async Task UpdateOwnAppGrantAsync_ReturnsNullForARevokedGrantAndWritesNothing()
     {
         using var db = CreateDbContext();
         await SeedClientAsync(db);
@@ -571,8 +427,8 @@ public class OAuthGrantServiceTests : IDisposable
             db, label: "Old Label", scopes: [Scope.GlucoseRead], revokedAt: DateTime.UtcNow);
         var service = CreateService(db);
 
-        var result = await service.UpdateGrantAsync(
-            grantId, _ownerSubjectId, FullAccessBounds, label: "New Label", scopes: [Scope.TreatmentsRead]);
+        var result = await service.UpdateOwnAppGrantAsync(
+            grantId, _ownerSubjectId, FullAccessCeiling, label: "New Label", scopes: [Scope.TreatmentsRead]);
 
         result.Should().BeNull();
         var stored = await db.OAuthGrants.AsNoTracking().SingleAsync(g => g.Id == grantId);
@@ -598,7 +454,7 @@ public class OAuthGrantServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task UpdateGrantAsync_ReturnsNullForWrongOwner()
+    public async Task UpdateOwnAppGrantAsync_ReturnsNullForWrongOwner()
     {
         using var db = CreateDbContext();
         await SeedClientAsync(db);
@@ -607,7 +463,7 @@ public class OAuthGrantServiceTests : IDisposable
 
         var service = CreateService(db);
         var wrongOwnerId = Guid.CreateVersion7();
-        var result = await service.UpdateGrantAsync(grantId, wrongOwnerId, FullAccessBounds, label: "Hacked");
+        var result = await service.UpdateOwnAppGrantAsync(grantId, wrongOwnerId, FullAccessCeiling, label: "Hacked");
 
         Assert.Null(result);
     }

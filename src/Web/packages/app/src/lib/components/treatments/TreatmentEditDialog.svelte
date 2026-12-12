@@ -460,9 +460,7 @@
         {isCreate ? "Add record" : "Edit record"}
       </Dialog.Title>
       <Dialog.Description>
-        {isCreate
-          ? `Log a new ${entryCategoryName(activeRecord.kind).toLowerCase()} record.`
-          : `Edit the details of this ${entryCategoryName(activeRecord.kind).toLowerCase()} record.`}
+        {isCreate ? "Log a new record." : "Edit the details of this record."}
       </Dialog.Description>
     </Dialog.Header>
 

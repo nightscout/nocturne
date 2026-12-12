@@ -31,6 +31,7 @@ const TOP_WIDGET_LOADERS: Record<TopWidgetId, WidgetLoader> = {
   [WidgetId.DailySummary]: () => import("./widgets/DailySummaryWidget.svelte"),
   [WidgetId.Clock]: () => import("./widgets/ClockWidget.svelte"),
   [WidgetId.Tdd]: () => import("./widgets/TddWidget.svelte"),
+  [WidgetId.Goals]: () => import("./widgets/GoalsWidget.svelte"),
 };
 
 /**
@@ -58,6 +59,7 @@ const TOP_WIDGET_PLACEHOLDERS: Record<TopWidgetId, TopWidgetPlaceholder> = {
   [WidgetId.DailySummary]: "summary",
   [WidgetId.Clock]: "clock",
   [WidgetId.Tdd]: "tdd",
+  [WidgetId.Goals]: "stat",
 };
 
 export function topWidgetPlaceholder(id: TopWidgetId): TopWidgetPlaceholder {

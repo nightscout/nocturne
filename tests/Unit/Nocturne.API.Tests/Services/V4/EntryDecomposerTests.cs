@@ -239,7 +239,7 @@ public class EntryDecomposerTests : IDisposable
         var projected = EntryProjection.FromSensorGlucose(
             SensorGlucoseMapper.ToDomainModel(_context.SensorGlucose.Single(e => e.LegacyId == id)));
         var store = new Mock<IEntryStore>();
-        store.Setup(s => s.GetByIdAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(projected);
+        store.Setup(s => s.GetForEditAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(new EditedEntry(projected, null));
         return new EntryService(store.Object, _decomposer, Mock.Of<IEntryCache>(), NullLogger<EntryService>.Instance);
     }
 
