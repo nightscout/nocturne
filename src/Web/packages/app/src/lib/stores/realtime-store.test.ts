@@ -1276,16 +1276,17 @@ describe("RealtimeStore optimistic notification removal", () => {
     const store = makeStore();
     const served = [{ actionId: "dismiss", label: "dismiss" }];
     api.emptyList.mockClear();
-    api.emptyList.mockImplementation(async () => [
-      ...["a", "b", "c", "d", "e"].map((id) => ({ ...notification(id), actions: served })),
-    ]);
+    api.emptyList.mockImplementation(async () => {
+      const listed = store.inAppNotifications.map((n) => n.id);
+      return listed.map((id) => ({ ...notification(id), actions: served }));
+    });
 
     for (const id of ["a", "b", "c", "d", "e"]) {
       store.websocketClient.eventHandlers.notificationCreated?.(notification(id));
     }
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    expect(api.emptyList.mock.calls.length).toBeLessThanOrEqual(2);
+    expect(api.emptyList.mock.calls.length).toBe(2);
     expect(store.inAppNotifications.map((n) => n.actions)).toEqual(Array(5).fill(served));
     store.destroy();
   });

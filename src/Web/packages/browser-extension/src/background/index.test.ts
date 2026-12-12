@@ -3,8 +3,9 @@ import type { RealtimeHandlers } from "./realtime";
 
 const mocks = vi.hoisted(() => ({
   captured: { handlers: null as RealtimeHandlers | null },
+  pushed: [] as string[],
   getNotifications: vi.fn(async () => [] as unknown[]),
-  reconcile: vi.fn(async () => {}),
+  reconcile: vi.fn(async (_active: unknown[], _link: unknown) => {}),
 }));
 
 vi.mock("../lib/api", () => ({
@@ -60,21 +61,35 @@ function pushed(id: string) {
 }
 
 describe("background notification reads", () => {
-  it("reads the list at most twice for a burst of pushes and a reconnect in one tick", async () => {
+  it("reads the list twice for a push and a burst of pushes and a reconnect that land during its read", async () => {
     await import("./index");
     await vi.waitFor(() => expect(mocks.captured.handlers).not.toBeNull());
     await vi.waitFor(() => expect(mocks.reconcile).toHaveBeenCalled());
     await new Promise((resolve) => setTimeout(resolve, 10));
     mocks.getNotifications.mockClear();
     mocks.reconcile.mockClear();
+    let releaseFirstRead!: () => void;
+    const firstReadHeld = new Promise<void>((resolve) => (releaseFirstRead = resolve));
+    mocks.getNotifications.mockImplementation(async () => {
+      const listed = mocks.pushed.map((id) => ({ id }));
+      if (mocks.getNotifications.mock.calls.length === 1) await firstReadHeld;
+      return listed;
+    });
 
     const handlers = mocks.captured.handlers!;
-    for (const id of ["a", "b", "c", "d", "e"]) handlers.notificationCreated(pushed(id));
+    mocks.pushed.push("a");
+    handlers.notificationCreated(pushed("a"));
+    await vi.waitFor(() => expect(mocks.getNotifications).toHaveBeenCalledTimes(1));
+
+    for (const id of ["b", "c", "d", "e"]) {
+      mocks.pushed.push(id);
+      handlers.notificationCreated(pushed(id));
+    }
     handlers.reconnected();
+    releaseFirstRead();
     await new Promise((resolve) => setTimeout(resolve, 10));
 
-    expect(mocks.getNotifications.mock.calls.length).toBeGreaterThanOrEqual(1);
-    expect(mocks.getNotifications.mock.calls.length).toBeLessThanOrEqual(2);
-    expect(mocks.reconcile.mock.calls.length).toBe(mocks.getNotifications.mock.calls.length);
+    expect(mocks.getNotifications).toHaveBeenCalledTimes(2);
+    expect(mocks.reconcile.mock.calls.at(-1)?.[0]).toEqual(["a", "b", "c", "d", "e"].map((id) => ({ id })));
   });
 });
