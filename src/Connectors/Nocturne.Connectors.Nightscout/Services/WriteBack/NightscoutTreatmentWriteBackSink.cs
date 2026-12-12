@@ -6,8 +6,9 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Core.Constants;
-using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
@@ -86,9 +87,10 @@ public class NightscoutTreatmentWriteBackSink(
     HttpClient httpClient,
     IConnectorConfigurationLoader<NightscoutConnectorConfiguration> configLoader,
     NightscoutCircuitBreaker circuitBreaker,
+    ITenantAccessor tenant,
     IWriteBackSentRecords sentRecords,
     ILogger<NightscoutTreatmentWriteBackSink> logger)
-    : NightscoutWriteBackSink<Treatment>(httpClient, configLoader, circuitBreaker, logger), ITreatmentUpstreamDeletion
+    : NightscoutWriteBackSink<Treatment>(httpClient, configLoader, circuitBreaker, tenant, logger), ITreatmentUpstreamDeletion
 {
     protected override string Endpoint => "/api/v1/treatments";
 
@@ -96,6 +98,23 @@ public class NightscoutTreatmentWriteBackSink(
 
     protected override bool ShouldSkip(Treatment item)
         => item.DataSource == DataSources.NightscoutConnector;
+
+    /// <summary>
+    /// An edit of a record whose duplicate group holds a copy this connector pulled goes under that copy's
+    /// legacy id, the id of the document upstream already holds, so it lands on that document rather than
+    /// sending the treatment upstream a second time.
+    /// </summary>
+    protected override async Task<Treatment> AsHeldUpstreamAsync(Treatment item, CancellationToken ct)
+    {
+        if (item.RecordId is not { } recordId
+            || await sentRecords.GetPulledCopyLegacyIdAsync(recordId, ct) is not { } pulled
+            || pulled == item.LegacyId)
+            return item;
+
+        var held = item.ShallowCopy();
+        held.LegacyId = pulled;
+        return held;
+    }
 
     /// <remarks>
     /// The copies of a legacy id other than <paramref name="deleted"/>'s, such as the other half of a

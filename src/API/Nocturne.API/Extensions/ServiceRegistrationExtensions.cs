@@ -1245,6 +1245,7 @@ public static class ServiceRegistrationExtensions
         // In-app notifications
         services.AddScoped<IInAppNotificationService, InAppNotificationService>();
         services.AddScoped<INotificationBell, NotificationBell>();
+        services.AddScoped<NotificationActionAccess>();
         services.AddScheduledJob<NotificationResolutionJob>();
         services.AddScheduledJob<NotificationCleanupJob>();
 
@@ -1390,6 +1391,7 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<DeduplicationReconciliationJob>();
         services.AddScheduledJob<DuplicateFlagAuditJob>();
         services.AddScheduledJob<DeduplicationRunJob>();
+        services.AddScheduledJob<RelayPrimaryRepickJob>();
         services.AddScheduledJob<GlucoseStreamRecomputeJob>();
 
         return services;
@@ -1446,10 +1448,8 @@ public static class ServiceRegistrationExtensions
         services.AddMetrics();
         services.AddSingleton<ConnectorSyncMetrics>();
         services.ConfigureOpenTelemetryMeterProvider(metrics => metrics.AddMeter(ConnectorSyncMetrics.MeterName));
-        // After AddConnectors: the installers register the token caches as IConnectorCacheInvalidator
-        // with TryAddSingleton, which a prior registration of the interface would silently suppress.
         services.AddSingleton<ConnectorPollerNudge>();
-        services.AddSingleton<IConnectorCacheInvalidator>(sp => sp.GetRequiredService<ConnectorPollerNudge>());
+        services.AddConnectorCacheInvalidator<ConnectorPollerNudge>();
 
         // Demo service health monitor
         services.AddHttpClient("DemoServiceHealth");

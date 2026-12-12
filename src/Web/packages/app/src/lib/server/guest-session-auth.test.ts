@@ -10,6 +10,8 @@ vi.mock("$app/env/private", () => ({
 const { authenticateGuestSession } = await import("./guest-session-auth");
 const { AUTH_COOKIE_NAMES } = await import("#lib/config/auth-cookies.js");
 
+const GRANT = { scopes: ["alerts.read", "reports.read"], limitTo24Hours: true };
+
 /**
  * Answers `/api/auth/oidc/session` the way the API's handler chain does: a valid guest cookie
  * authenticates as that guest, and failing that, the instance key and service marker authenticate
@@ -20,7 +22,7 @@ function sessionApi(validGuestCookie: string) {
     const headers = new Headers(init?.headers);
     const cookie = headers.get("Cookie") ?? "";
     const body = cookie.includes(`${AUTH_COOKIE_NAMES.guestSession}=${validGuestCookie}`)
-      ? { isAuthenticated: true, permissions: ["api:entries:read"] }
+      ? { isAuthenticated: true, permissions: ["api:entries:read"], grant: GRANT }
       : headers.has("X-Instance-Key") && headers.has("X-Instance-Service")
         ? { isAuthenticated: true, permissions: ["*"] }
         : { isAuthenticated: false };
@@ -36,6 +38,7 @@ function guestRequest(guestCookie: string) {
     request: new Request("https://sleepy.nocturne.run/"),
     cookies: {
       get: (name: string) => (name === AUTH_COOKIE_NAMES.guestSession ? guestCookie : undefined),
+      set: () => {},
     },
     locals: { isAuthenticated: false, user: null },
   } as unknown as Parameters<typeof authenticateGuestSession>[0];
@@ -67,6 +70,15 @@ describe("authenticateGuestSession", () => {
     expect(event.locals.isAuthenticated).toBe(true);
     expect(event.locals.isGuestSession).toBe(true);
     expect(event.locals.user?.permissions).toEqual(["api:entries:read"]);
+  });
+
+  it("leaves the grant the API read for the guest on locals, as it does for a member", async () => {
+    const event = guestRequest("real-guest-session");
+
+    await authenticateGuestSession(event, "http://api.internal", sessionApi("real-guest-session"));
+
+    expect(event.locals.effectivePermissions).toEqual(GRANT.scopes);
+    expect(event.locals.limitTo24Hours).toBe(true);
   });
 });
 

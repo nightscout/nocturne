@@ -496,8 +496,8 @@ public class EntryServiceTests
         var updatedEntry = new Entry { Id = entryId, Type = "sgv", Sgv = 125, Mills = 1234567890 };
 
         _store
-            .Setup(x => x.GetByIdAsync(entryId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(existingEntry);
+            .Setup(x => x.GetForEditAsync(entryId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EditedEntry(existingEntry, null));
 
         // Act
         var result = await _sut.UpdateEntryAsync(entryId, updatedEntry, CancellationToken.None);
@@ -520,8 +520,8 @@ public class EntryServiceTests
         var entry = new Entry { Type = "sgv", Sgv = 120, Mills = 1234567890 };
 
         _store
-            .Setup(x => x.GetByIdAsync("invalidid", It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Entry?)null);
+            .Setup(x => x.GetForEditAsync("invalidid", It.IsAny<CancellationToken>()))
+            .ReturnsAsync((EditedEntry?)null);
 
         // Act
         var result = await _sut.UpdateEntryAsync("invalidid", entry, CancellationToken.None);
@@ -531,6 +531,56 @@ public class EntryServiceTests
         _decomposer.Verify(
             x => x.DecomposeAsync(It.IsAny<Entry>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    /// <summary>
+    /// A duplicate group is served under the id of its earliest-arrived member, so an edit naming that
+    /// id is written onto the group's primary, and the caller is answered under the id it named.
+    /// </summary>
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task UpdateEntryAsync_NamingAGroupsIdentity_WritesOntoItsPrimary()
+    {
+        const string identity = "60a1b2c3d4e5f6789012345a";
+        var primary = Guid.CreateVersion7();
+        _store.Setup(x => x.GetForEditAsync(identity, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EditedEntry(new Entry { Id = identity, Type = "sgv", Sgv = 120, Mills = 1234567890 }, primary));
+        var decomposedAs = CaptureDecomposedId();
+
+        var result = await _sut.UpdateEntryAsync(
+            identity, new Entry { Id = identity, Type = "sgv", Sgv = 125, Mills = 1234567890 }, CancellationToken.None);
+
+        decomposedAs().Should().Be(primary.ToString());
+        result!.Id.Should().Be(identity);
+    }
+
+    /// <summary>A PATCH naming a group's identity is written onto its primary, as a PUT is.</summary>
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task PatchEntryAsync_NamingAGroupsIdentity_WritesOntoItsPrimary()
+    {
+        const string identity = "60a1b2c3d4e5f6789012345a";
+        var primary = Guid.CreateVersion7();
+        _store.Setup(x => x.GetForEditAsync(identity, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EditedEntry(new Entry { Id = identity, Type = "sgv", Sgv = 120, Mills = 1234567890 }, primary));
+        var decomposedAs = CaptureDecomposedId();
+
+        var result = await _sut.PatchEntryAsync(
+            identity, System.Text.Json.JsonDocument.Parse("""{"sgv":125}""").RootElement, CancellationToken.None);
+
+        decomposedAs().Should().Be(primary.ToString());
+        result!.Id.Should().Be(identity);
+        result.Sgv.Should().Be(125);
+    }
+
+    private Func<string?> CaptureDecomposedId()
+    {
+        string? id = null;
+        _decomposer
+            .Setup(x => x.DecomposeAsync(It.IsAny<Entry>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<Entry, WriteOrigin, CancellationToken>((entry, _, _) => id = entry.Id)
+            .ReturnsAsync(new DecompositionResult());
+        return () => id;
     }
 
     #endregion

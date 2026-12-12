@@ -11,6 +11,7 @@ import {
   COOKIE_REFRESH_TOKEN_NAME,
   COOKIE_PLATFORM_ACCESS_NAME,
   COOKIE_GUEST_SESSION_NAME,
+  COOKIE_GUEST_LINK_MARKER_NAME,
   COOKIE_RECOVERY_SESSION_NAME,
   COOKIE_LAST_SIGN_IN_NAME,
   COOKIE_TOTP_STEP_UP_NAME,
@@ -30,6 +31,7 @@ export const AUTH_COOKIE_NAMES = {
   refreshToken: COOKIE_REFRESH_TOKEN_NAME,
   platformAccess: COOKIE_PLATFORM_ACCESS_NAME,
   guestSession: COOKIE_GUEST_SESSION_NAME,
+  guestLinkMarker: COOKIE_GUEST_LINK_MARKER_NAME,
   recoverySession: COOKIE_RECOVERY_SESSION_NAME,
   isAuthenticated: "IsAuthenticated",
   lastSignIn: COOKIE_LAST_SIGN_IN_NAME,
@@ -40,13 +42,15 @@ export const AUTH_COOKIE_NAMES = {
 /**
  * Every cookie that carries session identity. `authHandle` falls back to the guest cookie when both
  * token cookies are absent, so a logout that leaves the guest cookie (or a platform-access grant)
- * behind signs the visitor straight back in.
+ * behind signs the visitor straight back in. The guest link marker is cleared with them, or a
+ * person who signed out would be told their guest link expired.
  */
 const SESSION_COOKIE_NAMES = [
   AUTH_COOKIE_NAMES.accessToken,
   AUTH_COOKIE_NAMES.refreshToken,
   AUTH_COOKIE_NAMES.isAuthenticated,
   AUTH_COOKIE_NAMES.guestSession,
+  AUTH_COOKIE_NAMES.guestLinkMarker,
   AUTH_COOKIE_NAMES.platformAccess,
 ] as const;
 

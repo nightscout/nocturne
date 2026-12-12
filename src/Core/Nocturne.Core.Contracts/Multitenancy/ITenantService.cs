@@ -21,7 +21,10 @@ public interface ITenantService
     /// <summary>
     /// Creates a tenant with <paramref name="ownerSubjectId"/> as its owner, under
     /// <paramref name="ownerUsername"/> when one is given, in one transaction: the tenant is created
-    /// with its owner or not at all.
+    /// with its owner or not at all. It throws when no tenant was made, or when a commit that
+    /// reported failure could not be checked: nothing that can fail runs after the commit, and a
+    /// commit whose acknowledgement is lost is checked by the tenant's id, not run again. A caller
+    /// that must know after a throw looks the tenant up by its slug and owner.
     /// </summary>
     Task<TenantCreatedDto> CreateWithOwnerAsync(
         string slug, string displayName, Guid ownerSubjectId, string? ownerUsername = null, CancellationToken ct = default);

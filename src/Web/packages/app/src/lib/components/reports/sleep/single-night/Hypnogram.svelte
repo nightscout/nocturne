@@ -73,7 +73,6 @@
     start: Date;
     end: Date;
     lane: SleepLane;
-    label: string;
   }
 
   const normalizedStages = $derived.by((): StageSpan[] => {
@@ -82,12 +81,10 @@
       const start = toDate(s.startTime);
       const end = toDate(s.endTime);
       if (!start || !end) continue;
-      const stage = s.stage ?? "Unknown";
       spans.push({
         start,
         end,
-        lane: laneForStage(stage),
-        label: stage,
+        lane: laneForStage(s.stage ?? "Unknown"),
       });
     }
     return spans;
@@ -114,7 +111,6 @@
             start: startTime,
             end: endTime,
             lane: "unspecified",
-            label: "Unspecified",
           },
         ]
   );
@@ -316,7 +312,7 @@
               y={y + 2}
               width={Math.max(x2 - x1, 1)}
               height={LANE_HEIGHT - 6}
-              data-lane={span.label.toLowerCase()}
+              data-lane={span.lane}
               rx={2}
               class="fill-lane opacity-70 {patternClass(laneTexture(span.lane))}"
             />

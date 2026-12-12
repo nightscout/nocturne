@@ -130,6 +130,14 @@ public enum NotificationLabel
 
     [EnumMember(Value = "dismiss"), JsonStringEnumMemberName("dismiss")]
     Dismiss,
+
+    /// <summary>The label served on an <c>ack</c> action that acknowledges the alert for everyone.</summary>
+    [EnumMember(Value = "acknowledge"), JsonStringEnumMemberName("acknowledge")]
+    Acknowledge,
+
+    /// <summary>The label served on an <c>ack</c> action that mutes the alert for the caller only.</summary>
+    [EnumMember(Value = "mute_for_me"), JsonStringEnumMemberName("mute_for_me")]
+    MuteForMe,
 }
 
 public static class NotificationLabelExtensions

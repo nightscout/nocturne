@@ -297,4 +297,11 @@ describe("GuestLinksSection", () => {
 
     await vi.waitFor(() => expect(updatedBy(createGuestLink)).toEqual([[getGuestLinks]]));
   });
+
+  it("lists the categories a link sees with each name in its own casing", async () => {
+    links = [{ ...existingLink, scopes: ["glucose.read", "therapy.read"] }];
+    render(GuestLinksSection);
+
+    await expect.element(page.getByText("Sees: Blood glucose and Therapy settings")).toBeVisible();
+  });
 });

@@ -36,9 +36,10 @@
   >
     <Sheet.Header class="border-b">
       <Sheet.Title>{title}</Sheet.Title>
-      <Sheet.Description
-        >A goal compares one measure with a value, over a number of days.</Sheet.Description
-      >
+      <Sheet.Description>
+        {#if follows}Set the value and the number of days of the next step.{:else}Find a measure,
+          then set its value and the number of days.{/if}
+      </Sheet.Description>
     </Sheet.Header>
     <GoalEditorForm
       {isOwner}

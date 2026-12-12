@@ -145,6 +145,18 @@ describe("PublicAccessCard", () => {
     await expect.element(browser.getByText("Meals and nutrition log")).toBeVisible();
   });
 
+  it("lists the shared and the hidden categories with each name in its own casing", async () => {
+    share = { ...enabledShare, scopes: ["glucose.read", "heartrate.read"] };
+    render(PublicAccessCard);
+
+    await expect
+      .element(browser.getByText(/the last 24 hours: Blood glucose and Heart rate\./))
+      .toBeVisible();
+    await expect
+      .element(browser.getByText(/They cannot see: Treatments, Device status, Alerts,/))
+      .toBeVisible();
+  });
+
   it("shows the link redacted until asked, and does not fetch it before then", async () => {
     render(PublicAccessCard);
 

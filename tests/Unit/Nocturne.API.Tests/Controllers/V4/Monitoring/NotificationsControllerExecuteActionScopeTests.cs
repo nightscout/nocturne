@@ -1,40 +1,25 @@
-using FluentAssertions;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Logging;
-using Moq;
-using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Monitoring;
-using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Services.Notifications;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Notifications;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
-using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V4.Monitoring;
 
 /// <summary>
-/// Pins the type narrowing on <see cref="NotificationsController.ExecuteAction"/>. Its
-/// <c>[RequireScope]</c> gate accepts <c>device.notify</c> alongside <c>alerts.readwrite</c> so a
-/// read-only member or the desktop Companion can acknowledge a firing alert, but the action it
-/// guards is a dispatcher: <c>InAppNotificationService.ExecuteActionAsync</c> routes on the
-/// notification's type to whichever <c>INotificationActionHandler</c> is registered, and those
-/// handlers mutate their own domains — <c>MealMatchActionHandler</c>'s <c>dismiss</c>
-/// rewrites the connector food entry's status. So a caller admitted only by <c>device.notify</c>
-/// reaches the dispatcher for an <c>alert.firing</c> notification and nothing else.
+/// Pins what <see cref="NotificationsController.ExecuteAction"/> answers, through the dispatcher's
+/// <see cref="NotificationActionAccess.Admit"/> with the real handlers' scope declarations. A caller
+/// admitted only by <c>device.notify</c> reaches a handler for an <c>alert.firing</c> notification,
+/// and on any other type of its own it may only <c>dismiss</c>, which is the plain archive and runs no
+/// handler.
 /// </summary>
 [Trait("Category", "Unit")]
 public class NotificationsControllerExecuteActionScopeTests
 {
-    /// <summary><c>MealMatchActionHandler.NotificationType</c>, a property rather than a
-    /// constant, so it is repeated here to be usable in <see cref="InlineDataAttribute"/>.</summary>
-    private const string MealMatchType = "meal_matching.suggested_match";
+    private const string MealMatchType = NotificationActionHarness.MealMatchType;
 
-    private static readonly Guid Subject = Guid.Parse("11111111-1111-1111-1111-111111111111");
-
-    private readonly Mock<IInAppNotificationService> _notifications = new();
+    private readonly NotificationActionHarness _harness = new();
 
     /// <summary>
     /// The scopes a read-only member or the Companion's grant resolves to: <c>device.notify</c>
@@ -45,109 +30,135 @@ public class NotificationsControllerExecuteActionScopeTests
 
     private static readonly HashSet<string> AlertsWriter = [Scope.AlertsReadWrite];
 
-    private NotificationsController CreateController(IReadOnlySet<string> grantedScopes)
-    {
-        var httpContext = new DefaultHttpContext();
-        httpContext.Items["AuthContext"] = new AuthContext
-        {
-            IsAuthenticated = true,
-            SubjectId = Subject,
-        };
-        httpContext.Items["GrantedScopes"] = grantedScopes;
+    private NotificationsController Controller(IReadOnlySet<string> scopes) => _harness.Controller(scopes);
 
-        return new NotificationsController(
-            _notifications.Object,
-            Mock.Of<INotificationBell>(),
-            Mock.Of<ILogger<NotificationsController>>())
-        {
-            ControllerContext = new ControllerContext { HttpContext = httpContext },
-        };
+    private void NothingRan()
+    {
+        _harness.Runs.Should().BeEmpty();
+        _harness.Archives.Should().BeEmpty();
     }
 
-    private void NotificationIsOfType(Guid id, string type) =>
-        _notifications
-            .Setup(s => s.GetNotificationTypeAsync(id, Subject.ToString(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(type);
-
-    private void ActionSucceeds(Guid id, string actionId) =>
-        _notifications
-            .Setup(s => s.ExecuteActionAsync(id, actionId, Subject.ToString(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(NotificationActionResult.Completed);
-
-    private void ActionReturns(Guid id, string actionId, NotificationActionResult result) =>
-        _notifications
-            .Setup(s => s.ExecuteActionAsync(id, actionId, Subject.ToString(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(result);
+    private void OnlyArchived(Guid id, NotificationArchiveReason reason)
+    {
+        _harness.Runs.Should().BeEmpty();
+        _harness.Archives.Should().Equal((id, reason));
+    }
 
     [Fact]
-    public async Task AHandlerRefusalForAScope_IsForbiddenNamingThatScope()
+    public async Task AcceptingAMealMatchWithoutTheTreatmentsWriteScope_IsForbiddenNamingThatScopeWithoutDispatching()
     {
-        var id = Guid.CreateVersion7();
-        ActionReturns(id, "accept", NotificationActionResult.RefusedFor(Scope.TreatmentsReadWrite));
+        var id = _harness.Store(MealMatchType);
 
-        var result = await CreateController(AlertsWriter).ExecuteAction(id, "accept");
+        var result = await Controller(AlertsWriter).ExecuteAction(id, "accept");
 
         result.ShouldBeScopeRefusal(Scope.TreatmentsReadWrite);
+        NothingRan();
+    }
+
+    [Fact]
+    public async Task AcceptingAMealMatchWithTheTreatmentsWriteScope_Dispatches()
+    {
+        var id = _harness.Store(MealMatchType);
+
+        var result = await Controller(new HashSet<string> { Scope.AlertsReadWrite, Scope.TreatmentsReadWrite })
+            .ExecuteAction(id, "accept");
+
+        result.Should().BeOfType<NoContentResult>();
+        _harness.MealMatch.Runs.Should().Equal((id, "accept"));
+    }
+
+    [Fact]
+    public async Task DismissingAMealMatchWithoutTheFoodWriteScope_ArchivesWithoutRunningTheHandlersFoodWrite()
+    {
+        var id = _harness.Store(MealMatchType);
+
+        var result = await Controller(AlertsWriter).ExecuteAction(id, "dismiss");
+
+        result.Should().BeOfType<NoContentResult>();
+        OnlyArchived(id, NotificationArchiveReason.Dismissed);
     }
 
     [Fact]
     public async Task ANotificationOrActionNoOneHandles_IsNotFound()
     {
-        var id = Guid.CreateVersion7();
-        ActionReturns(id, "accept", NotificationActionResult.NotHandled);
+        var id = _harness.Store(MealMatchType);
+        _harness.MealMatch.Result = NotificationActionResult.NotHandled;
 
-        var result = await CreateController(AlertsWriter).ExecuteAction(id, "accept");
+        var result = await Controller(AlertsWriter).ExecuteAction(id, "review");
 
         result.Should().BeOfType<NotFoundResult>();
     }
 
     [Fact]
-    public async Task DeviceNotifyOnly_OnANonAlertNotification_IsForbiddenWithoutDispatching()
+    public async Task ANotificationTheCallerDoesNotOwn_IsNotFoundWithoutDispatching()
     {
-        var id = Guid.CreateVersion7();
-        NotificationIsOfType(id, MealMatchType);
-        // Arranged to succeed, so a lost narrowing shows up as the dispatch it would allow rather
-        // than as the 404 an unstubbed dispatcher returns.
-        ActionSucceeds(id, "dismiss");
+        var id = _harness.Store(MealMatchType, owner: Guid.CreateVersion7().ToString());
 
-        var result = await CreateController(DeviceNotifyOnly).ExecuteAction(id, "dismiss");
+        var result = await Controller(new HashSet<string> { Scope.FullAccess }).ExecuteAction(id, "accept");
 
-        result.Should().BeOfType<ScopeForbiddenResult>(
-            "device.notify buys the excursion acknowledgement, not the meal-match handler's dismiss");
-        _notifications.Verify(
-            s => s.ExecuteActionAsync(
-                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        result.Should().BeOfType<NotFoundResult>();
+        NothingRan();
+    }
+
+    [Fact]
+    public async Task AMissingNotification_IsNotFound()
+    {
+        var result = await Controller(DeviceNotifyOnly).ExecuteAction(Guid.CreateVersion7(), "accept");
+
+        result.Should().BeOfType<NotFoundResult>();
+        NothingRan();
+    }
+
+    [Theory]
+    [InlineData("accept")]
+    [InlineData("review")]
+    [InlineData("navigate")]
+    public async Task DeviceNotifyOnly_AnyActionButDismissOnANonAlertNotification_IsForbiddenWithoutDispatching(
+        string actionId)
+    {
+        var id = _harness.Store(MealMatchType);
+
+        var result = await Controller(DeviceNotifyOnly).ExecuteAction(id, actionId);
+
+        result.ShouldBeScopeRefusal(Scope.AlertsReadWrite);
+        NothingRan();
+    }
+
+    [Theory]
+    [InlineData("external.app")]
+    [InlineData("system.release_installed")]
+    [InlineData("system.update_available")]
+    [InlineData("alert.firing")]
+    [InlineData(MealMatchType)]
+    public async Task DeviceNotifyOnly_DismissingItsOwnNotification_IsThePlainArchive(string type)
+    {
+        var id = _harness.Store(type);
+
+        var result = await Controller(DeviceNotifyOnly).ExecuteAction(id, "DISMISS");
+
+        result.Should().BeOfType<NoContentResult>();
+        OnlyArchived(id, NotificationArchiveReason.Dismissed);
+    }
+
+    [Fact]
+    public async Task DeviceNotifyOnly_DismissingANotificationTheArchiveCannotFind_IsNotFound()
+    {
+        var id = _harness.Store("external.app", archives: false);
+
+        var result = await Controller(DeviceNotifyOnly).ExecuteAction(id, NotificationActionId.Dismiss.ToWireString());
+
+        result.Should().BeOfType<NotFoundResult>();
     }
 
     [Fact]
     public async Task DeviceNotifyOnly_OnAnAlertNotification_Dispatches()
     {
-        var id = Guid.CreateVersion7();
-        NotificationIsOfType(id, InAppNotificationType.AlertFiring.ToWireString());
-        ActionSucceeds(id, NotificationActionId.Ack.ToWireString());
+        var id = _harness.Store(InAppNotificationType.AlertFiring.ToWireString());
 
-        var result = await CreateController(DeviceNotifyOnly)
-            .ExecuteAction(id, NotificationActionId.Ack.ToWireString());
+        var result = await Controller(DeviceNotifyOnly).ExecuteAction(id, NotificationActionId.Ack.ToWireString());
 
         result.Should().BeOfType<NoContentResult>();
-        _notifications.Verify(
-            s => s.ExecuteActionAsync(
-                id, NotificationActionId.Ack.ToWireString(), Subject.ToString(), It.IsAny<CancellationToken>()),
-            Times.Once);
-    }
-
-    [Fact]
-    public async Task DeviceNotifyOnly_OnANotificationTheCallerDoesNotOwn_IsNotFound()
-    {
-        var id = Guid.CreateVersion7();
-        _notifications
-            .Setup(s => s.GetNotificationTypeAsync(id, Subject.ToString(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string?)null);
-
-        var result = await CreateController(DeviceNotifyOnly).ExecuteAction(id, "accept");
-
-        result.Should().BeOfType<NotFoundResult>();
+        _harness.Alert.Runs.Should().Equal((id, NotificationActionId.Ack.ToWireString()));
     }
 
     [Theory]
@@ -155,20 +166,12 @@ public class NotificationsControllerExecuteActionScopeTests
     [InlineData("alert.firing", "ack")]
     public async Task AlertsReadWrite_DispatchesEveryNotificationType(string type, string actionId)
     {
-        var id = Guid.CreateVersion7();
-        NotificationIsOfType(id, type);
-        ActionSucceeds(id, actionId);
+        var id = _harness.Store(type);
 
-        var result = await CreateController(AlertsWriter).ExecuteAction(id, actionId);
+        var result = await Controller(new HashSet<string> { Scope.AlertsReadWrite, Scope.FoodReadWrite })
+            .ExecuteAction(id, actionId);
 
         result.Should().BeOfType<NoContentResult>();
-        _notifications.Verify(
-            s => s.ExecuteActionAsync(id, actionId, Subject.ToString(), It.IsAny<CancellationToken>()),
-            Times.Once);
-        _notifications.Verify(
-            s => s.GetNotificationTypeAsync(
-                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
-            Times.Never,
-            "the narrowing is only for a caller the capability scope admitted");
+        _harness.Runs.Should().Equal((id, actionId));
     }
 }

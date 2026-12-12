@@ -35,8 +35,9 @@ import Target from "@lucide/svelte/icons/target";
 import Sparkles from "@lucide/svelte/icons/sparkles";
 import PlayCircle from "@lucide/svelte/icons/circle-play";
 import HistoryIcon from "@lucide/svelte/icons/history";
-import { satisfiesScope } from "#lib/authorization/scopes.js";
+import { satisfiesAllScopes, satisfiesScope } from "#lib/authorization/scopes.js";
 import { getSidebarReportItems } from "#lib/navigation/report-navigation.svelte.js";
+import { SECTION_ACCESS } from "#lib/navigation/section-access.js";
 import { filterTenantlessNav } from "#lib/navigation/tenantless-navigation.js";
 import {
   visibleSettingsGroups,
@@ -93,10 +94,10 @@ export interface NavItem {
   strict?: boolean;
   children?: NavLink[];
   /**
-   * Read scope a member or share must hold to see this entry. A guest link session keeps its
-   * `GUEST_NAV` entries regardless.
+   * Read scope, or every one of several, a member or share must hold to see this entry. A guest
+   * link session keeps its `GUEST_NAV` entries regardless.
    */
-  scope?: string;
+  scope?: string | readonly string[];
   /** A chip beside the title: `new` for a page that has just become available. */
   badge?: "new";
 }
@@ -133,7 +134,9 @@ const PUBLIC_SHARE_NAV: readonly NavItemId[] = ["dashboard", "reports"];
 
 /** The entries whose scope, if any, the viewer holds. */
 function withinScope(items: NavItem[], viewer: NavViewer): NavItem[] {
-  return items.filter((item) => !item.scope || satisfiesScope(viewer.grantedScopes, item.scope));
+  return items.filter(
+    (item) => !item.scope || satisfiesAllScopes(viewer.grantedScopes, [item.scope].flat())
+  );
 }
 
 /**
@@ -270,6 +273,7 @@ export function buildAppNavigation(viewer: NavViewer): NavItem[] {
       id: "tools",
       title: "Tools",
       icon: Wrench,
+      scope: SECTION_ACCESS.tools,
       children: [{ title: "Packing", href: "/tools/packing", icon: Wrench }],
     }
   );
@@ -291,7 +295,7 @@ export function buildAppNavigation(viewer: NavViewer): NavItem[] {
       id: "trackers",
       title: "Trackers",
       icon: Timer,
-      scope: "alerts.read",
+      scope: SECTION_ACCESS.trackers,
       children: [
         { title: "Trackers", href: "/trackers", icon: Timer },
         { title: "Notifications", href: "/notifications", icon: Inbox },

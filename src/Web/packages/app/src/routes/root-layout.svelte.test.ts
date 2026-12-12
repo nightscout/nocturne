@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import type { ComponentProps } from "svelte";
 import { page, userEvent } from "vitest/browser";
+import { flushSync } from "svelte";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import * as appState from "$app/state";
 
@@ -8,6 +9,19 @@ const beacon = vi.hoisted(() => ({ arrived: vi.fn((_routeId: string | null | und
 const navigation = vi.hoisted(() => ({
   callbacks: [] as Array<(nav: { to: { route: { id: string | null } } | null }) => void>,
 }));
+
+const chunk = vi.hoisted(() => ({ broken: false }));
+
+vi.mock("#lib/utils/lazy-component.svelte.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#lib/utils/lazy-component.svelte.js")>();
+  return {
+    ...actual,
+    lazyComponent: ((loader, options) =>
+      actual.lazyComponent(() => {
+        return chunk.broken ? Promise.reject(new Error("chunk failed")) : loader();
+      }, options)) as typeof actual.lazyComponent,
+  };
+});
 
 vi.mock("#lib/telemetry/page-view-beacon.js", () => ({ createPageViewBeacon: () => beacon }));
 
@@ -21,6 +35,7 @@ vi.mock("$app/navigation", async (importOriginal) => ({
 import RootLayoutHarness from "./RootLayoutHarness.test.svelte";
 import Layout from "./+layout.svelte";
 import { lateSignIn } from "#lib/components/auth/late-sign-in.svelte.js";
+import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
 
 type LayoutData = ComponentProps<typeof Layout>["data"];
 
@@ -125,5 +140,55 @@ describe("the root layout's late sign-in dialog", () => {
 
     await expect.element(page.getByText("AAAAA-BBBBB")).toBeVisible();
     expect(lateSignIn.recoveryCodes).toEqual(["AAAAA-BBBBB"]);
+  });
+});
+
+describe("the root layout's late sign-in dialog, which must not wait on a chunk", () => {
+  afterEach(() => {
+    lateSignIn.dismissRecoveryEnrolment();
+  });
+
+  it("renders the moment something waits, with no import in between", async () => {
+    render(RootLayoutHarness, { data: layoutData(false) });
+    await expect.element(page.getByText("page content")).toBeVisible();
+
+    lateSignIn.holdRecoveryEnrolment("/auth/recovery/passkey?username=alex");
+    flushSync();
+
+    expect(document.querySelector('a[href="/auth/recovery/passkey?username=alex"]')).not.toBeNull();
+  });
+});
+
+describe("the root layout's confirm prompt when its chunk will not load", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    chunk.broken = false;
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    confirmIdentity.settle(false);
+  });
+
+  it("answers the caller as not signed in once the retries run out, and opens the dialog on the next request", async () => {
+    render(RootLayoutHarness, { data: layoutData(false) });
+    await expect.element(page.getByText("page content")).toBeVisible();
+    chunk.broken = true;
+    vi.useFakeTimers();
+
+    const first = confirmIdentity.request();
+    await vi.advanceTimersByTimeAsync(1000 + 2000 + 4000);
+    flushSync();
+
+    await expect(first).resolves.toBe(false);
+    expect(confirmIdentity.open).toBe(false);
+
+    chunk.broken = false;
+    vi.useRealTimers();
+    const second = confirmIdentity.request();
+    await expect.element(page.getByText("Confirm it is you")).toBeVisible();
+    confirmIdentity.settle(false);
+    await expect(second).resolves.toBe(false);
   });
 });
