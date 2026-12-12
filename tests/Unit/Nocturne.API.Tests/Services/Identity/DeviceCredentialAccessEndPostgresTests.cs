@@ -138,7 +138,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
         await using var db = Context(seeded.Tenant);
         return await db.OAuthGrants.AsNoTracking()
             .Where(g => g.LegacySecretHash == HashUtils.Sha1Hex(secret))
-            .OrderBy(g => g.Id)
+            .OrderBy(g => g.CreatedAt).ThenBy(g => g.Id)
             .Select(g => g.Id)
             .ToListAsync();
     }
