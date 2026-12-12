@@ -4,7 +4,7 @@ name: Nocturne
 version: develop
 slug: nocturne
 description: Your diabetes data on your own server. Compatible with Nightscout.
-url: https://getnocturne.dev/docs/installation/home-assistant
+url: "https://getnocturne.dev/docs/installation/home-assistant"
 arch:
   - amd64
   - aarch64

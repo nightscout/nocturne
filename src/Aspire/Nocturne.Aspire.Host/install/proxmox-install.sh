@@ -509,7 +509,7 @@ create_container() {
     --ostype debian \
     --timezone host \
     --tags "$TAG" \
-    --description "Nocturne for ${BASE_DOMAIN}. Update or repair it by running the Proxmox installer on this node again: https://getnocturne.dev/docs/installation/proxmox" \
+    --description "Nocturne for ${BASE_DOMAIN}. Update or repair it by running the Proxmox installer on this node again: @@DOCS@@/installation/proxmox" \
     >/dev/null
   info "created container $CTID"
 }
