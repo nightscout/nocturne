@@ -148,8 +148,9 @@ public partial class SetupController : ControllerBase
         if (tenant == null)
             return Ok(new SlugValidationResult(false, "No tenant exists"));
 
-        if (await _members.UsernameExistsAsync(tenant.Id, normalized, ct))
-            return Ok(new SlugValidationResult(false, "This username is already taken"));
+        var candidateId = await FindSetupOwnerSubjectIdAsync(tenant, ct);
+        if (await _members.MemberHoldsUsernameAsync(tenant.Id, normalized, ct, candidateId))
+            return Ok(new SlugValidationResult(false, UsernameRules.TakenMessage));
 
         if (await AskUsernameWebhookAsync(normalized, ct) is { IsValid: false } refusal)
             return Ok(refusal);
@@ -495,7 +496,7 @@ public partial class SetupController : ControllerBase
     /// global admin role. Idempotent: safe to call on retries after a failed WebAuthn/OIDC ceremony.
     /// </summary>
     /// <returns>
-    /// The subject, or a refusal with nothing written: <see cref="UsernameTaken"/> when another member
+    /// The subject, or a refusal with nothing written: <see cref="V4Problems.UsernameTaken"/> when another member
     /// of the tenant holds <paramref name="username"/> (setup reopens while former members still hold
     /// their usernames), or <see cref="OwnerRoleMissing"/> when the tenant has no owner role.
     /// </returns>
@@ -510,10 +511,8 @@ public partial class SetupController : ControllerBase
 
         var existingSubject = await _subjects.FindSetupOwnerCandidateAsync(tenant.Id, ct);
 
-        if (await _members.UsernameExistsAsync(tenant.Id, username, ct)
-            && (existingSubject is null
-                || (await _members.FindMemberAsync(tenant.Id, existingSubject.Id, ct))?.Username != username))
-            return (default, UsernameTaken());
+        if (await _members.MemberHoldsUsernameAsync(tenant.Id, username, ct, existingSubject?.Id))
+            return (default, this.UsernameTaken());
 
         Guid subjectId;
         if (existingSubject != null)
@@ -626,9 +625,6 @@ public partial class SetupController : ControllerBase
 
     private ObjectResult StartSetupAgain() =>
         this.BadRequestProblem("Start setup again to create the owner account");
-
-    private ObjectResult UsernameTaken() =>
-        this.BadRequestProblem("This username is already taken");
 
     private ObjectResult OwnerRoleMissing() =>
         Problem(

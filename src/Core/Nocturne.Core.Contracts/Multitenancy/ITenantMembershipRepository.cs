@@ -72,6 +72,14 @@ public interface ITenantMembershipRepository
     /// <summary>Whether a membership of <paramref name="tenantId"/> has per-tenant username <paramref name="username"/>.</summary>
     Task<bool> UsernameExistsAsync(Guid tenantId, string username, CancellationToken ct);
 
+    /// <summary>
+    /// Whether any membership of <paramref name="tenantId"/>, in force or not, holds
+    /// <paramref name="username"/>, on the membership or on its subject, the two places sign-in
+    /// resolves a username from. Not <see cref="UsernameExistsAsync"/>, which reads the membership alone.
+    /// The rows of <paramref name="exceptSubjectId"/>, on either side, do not count.
+    /// </summary>
+    Task<bool> MemberHoldsUsernameAsync(Guid tenantId, string username, CancellationToken ct, Guid? exceptSubjectId = null);
+
     /// <summary>The tenant's membership held by the Public system subject, with its roles; null when there is none.</summary>
     Task<TenantMemberRecord?> FindPublicMemberAsync(Guid tenantId, CancellationToken ct);
 

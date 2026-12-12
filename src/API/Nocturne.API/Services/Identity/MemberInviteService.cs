@@ -36,6 +36,9 @@ public class MemberInviteService : IMemberInviteService
     private static readonly AcceptMemberInviteResult AlreadyMember =
         new(false, "already_member", "You are already a member of this tenant.");
 
+    private static readonly AcceptMemberInviteResult UsernameTaken =
+        new(false, AcceptMemberInviteResult.UsernameTakenCode, UsernameRules.TakenMessage);
+
     private static readonly AcceptMemberInviteResult OwnInvite =
         new(false, SelfAdmission.OwnInviteCode, SelfAdmission.OwnInviteDetail);
 
@@ -198,8 +201,16 @@ public class MemberInviteService : IMemberInviteService
     }
 
     /// <inheritdoc />
-    public async Task<AcceptMemberInviteResult> AcceptInviteAsync(
-        string token, Guid acceptingSubjectId, Guid tenantId)
+    public Task<AcceptMemberInviteResult> AcceptInviteAsync(string token, Guid acceptingSubjectId, Guid tenantId) =>
+        AcceptAsync(token, acceptingSubjectId, tenantId, username: null);
+
+    /// <inheritdoc />
+    public Task<AcceptMemberInviteResult> AcceptEnrolmentAsync(
+        string token, Guid acceptingSubjectId, Guid tenantId, string username) =>
+        AcceptAsync(token, acceptingSubjectId, tenantId, username);
+
+    private async Task<AcceptMemberInviteResult> AcceptAsync(
+        string token, Guid acceptingSubjectId, Guid tenantId, string? username)
     {
         if (string.IsNullOrEmpty(token))
             return new AcceptMemberInviteResult(false, "invalid_token", "Invite token is required.");
@@ -230,6 +241,9 @@ public class MemberInviteService : IMemberInviteService
 
         if (invite.AccessEndsAt is { } accessEndsAt && MembershipLiveness.HasEnded(accessEndsAt, now))
             return AccessEnded;
+
+        if (username is not null && await _members.MemberHoldsUsernameAsync(invite.TenantId, username, CancellationToken.None))
+            return UsernameTaken;
 
         // Filter out deleted roles from the invite
         var validRoleIds = invite.RoleIds.Count > 0
@@ -274,6 +288,7 @@ public class MemberInviteService : IMemberInviteService
                                 validRoleIds,
                                 invite.DirectPermissions?.ToList(),
                                 invite.Label,
+                                username,
                                 LimitTo24Hours: invite.LimitTo24Hours,
                                 CreatedFromInviteId: invite.Id,
                                 MadeBy: MembershipMadeBy.Member,
@@ -295,6 +310,10 @@ public class MemberInviteService : IMemberInviteService
             catch (RefusedCommitException<AcceptMemberInviteResult> refused)
             {
                 refusal = refused.Refusal;
+            }
+            catch (DbUpdateException ex) when (ex.IsMemberUsernameViolation())
+            {
+                return UsernameTaken;
             }
             catch (DbUpdateException ex) when (ex.IsUniqueViolation())
             {

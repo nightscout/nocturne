@@ -106,7 +106,7 @@ internal sealed class TenantMemberEntityConfiguration : IEntityTypeConfiguration
 
         entity
             .HasIndex(e => new { e.TenantId, e.Username })
-            .HasDatabaseName("ix_tenant_members_tenant_username")
+            .HasDatabaseName(TenantMemberEntity.UsernameIndexName)
             .IsUnique()
             .HasFilter("username IS NOT NULL");
     }

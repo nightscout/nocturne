@@ -8,6 +8,7 @@ using Microsoft.Extensions.Primitives;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Identity;
@@ -990,7 +991,8 @@ public class PasskeyController : ControllerBase
 
     /// <summary>
     /// Generate passkey registration options for an unauthenticated user accepting an invite.
-    /// Validates the invite, creates a new subject, and returns WebAuthn registration options.
+    /// Validates the invite, refuses a username a member of the tenant holds, creates a new subject,
+    /// and returns WebAuthn registration options.
     /// </summary>
     [HttpPost("invite/options")]
     [AllowAnonymous]
@@ -1021,8 +1023,14 @@ public class PasskeyController : ControllerBase
         if (invite == null || !invite.IsValid)
             return NotFound();
 
-        var username = request.Username.Trim().ToLowerInvariant();
+        var username = UsernameRules.Normalize(request.Username);
+        if (UsernameRules.Refusal(username) is { } usernameRefusal)
+            return this.BadRequestProblem(usernameRefusal);
+
         var displayName = request.DisplayName.Trim();
+
+        if (await _members.MemberHoldsUsernameAsync(tenantId, username, HttpContext.RequestAborted))
+            return this.UsernameTaken();
 
         var subjectId = await _subjects.CreateAsync(
             new NewSubject(displayName, Username: username), HttpContext.RequestAborted);
@@ -1051,6 +1059,10 @@ public class PasskeyController : ControllerBase
     /// active and approved under this username, with no way to sign in and no membership in any
     /// tenant. Any other challenge is refused.
     /// <para>
+    /// The membership stores the username, so a member who took it since the options step refuses this
+    /// enrolment as the options step does, and the account made for it goes with its passkey.
+    /// </para>
+    /// <para>
     /// The sign-in checks the membership the acceptance made. The invitee holds no authenticator,
     /// so it owes no code; were one owed, the answer carries the recovery codes and no session, and
     /// the invitee signs in with the passkey and the code. Once the invite is accepted, a failure
@@ -1076,7 +1088,7 @@ public class PasskeyController : ControllerBase
 
         var tenantId = _tenantAccessor.TenantId;
 
-        var username = request.Username.Trim().ToLowerInvariant();
+        var username = UsernameRules.Normalize(request.Username);
         var enrollingSubjectId = await ResolveEnrollingSubjectAsync(
             request.ChallengeToken, PasskeyRegistrationFlow.MemberInvite, new EnrolmentMatch.Invite(username));
 
@@ -1089,13 +1101,27 @@ public class PasskeyController : ControllerBase
         if (credResult is null)
             return Problem(detail: "Passkey registration failed", statusCode: 400, title: "Registration Failed");
 
-        var acceptResult = await memberInviteService.AcceptInviteAsync(
-            request.Token, credResult.SubjectId, tenantId);
+        AcceptMemberInviteResult acceptResult;
+        try
+        {
+            acceptResult = await memberInviteService.AcceptEnrolmentAsync(
+                request.Token, credResult.SubjectId, tenantId, username);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            await TryRemoveAbandonedEnrolmentAsync(credResult, tenantId, username, "invite_rollback", removePasskeyOfAKeptAccount: false);
+            throw;
+        }
+
         if (!acceptResult.Success)
         {
-            // A refused invite joins no one, so the passkey would leave a subject that signs in
-            // nowhere.
-            await _passkeyService.RemoveCredentialAsync(credResult.CredentialId, credResult.SubjectId, tenantId);
+            // A refused invite joins no one, so the account made for it and its passkey would sign
+            // in nowhere.
+            await RemoveAbandonedEnrolmentAsync(credResult, tenantId, username, "invite_rollback", removePasskeyOfAKeptAccount: true);
+
+            if (acceptResult.ErrorCode == AcceptMemberInviteResult.UsernameTakenCode)
+                return this.UsernameTaken();
+
             return Problem(detail: acceptResult.ErrorDescription ?? "Failed to accept invite", statusCode: 400, title: "Invite Error");
         }
 
@@ -1197,7 +1223,7 @@ public class PasskeyController : ControllerBase
 
         var username = UsernameRules.Normalize(request.Username ?? "");
         if (UsernameRules.Refusal(username) is { } usernameRefusal)
-            return Problem(detail: usernameRefusal, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(usernameRefusal);
 
         var info = await tenantInvites.GetInfoAsync(request.Token, HttpContext.RequestAborted);
         if (info.Refusal is { } inviteRefusal)
