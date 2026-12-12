@@ -602,7 +602,7 @@ public class ApiKeyHandlerTests : IDisposable
             "api-key-handler",
             "Your API key has full access. Create per-device keys with least privilege.",
             grantId.ToString(),
-            It.Is<List<NotificationActionDto>>(a => a.Count == 1 && a[0].ActionId == "manage-keys" && a[0].Label == "Manage Keys"),
+            It.Is<List<NotificationActionDto>>(a => a.Count == 1 && a[0].ActionId == "manage-keys" && a[0].Label == NotificationLabel.ManageKeys.ToWireString()),
             It.IsAny<ResolutionConditions?>(),
             It.IsAny<Dictionary<string, object>?>(),
             It.IsAny<CancellationToken>()), Times.Once);
