@@ -600,7 +600,7 @@ public class DeduplicationTests : IDisposable
 
         var baseTime = new DateTime(2025, 6, 15, 10, 0, 0, DateTimeKind.Utc);
 
-        var tbA = CreateTestTempBasalEntity(startTimestamp: baseTime, rate: 1.5, origin: "Scheduled", dataSource: "glooko-connector");
+        var tbA = CreateTestTempBasalEntity(startTimestamp: baseTime, rate: 1.5, origin: "Scheduled", dataSource: "carelink-connector");
         context.TempBasals.Add(tbA);
         await context.SaveChangesAsync();
         await service.DeduplicateBatchAsync(RecordType.TempBasal, new List<DeduplicationInput> { ToDeduplicationInput(tbA) });
@@ -615,7 +615,7 @@ public class DeduplicationTests : IDisposable
         linked[0].RecordId.Should().Be(tbA.Id);
         linked[0].IsPrimary.Should().BeTrue("A is the only member when first inserted");
         linked[1].RecordId.Should().Be(tbB.Id);
-        linked[1].IsPrimary.Should().BeFalse("primary is sticky — B joining A's existing canonical does not promote B");
+        linked[1].IsPrimary.Should().BeFalse("B joining A's group does not take it from a record of its own rank");
     }
 
     [Fact]
@@ -628,7 +628,7 @@ public class DeduplicationTests : IDisposable
         var baseTime = new DateTime(2025, 6, 15, 10, 0, 0, DateTimeKind.Utc);
 
         // Seed: pre-existing canonical group via prior batch
-        var existing = CreateTestTempBasalEntity(startTimestamp: baseTime, rate: 1.5, origin: "Scheduled", dataSource: "glooko-connector");
+        var existing = CreateTestTempBasalEntity(startTimestamp: baseTime, rate: 1.5, origin: "Scheduled", dataSource: "carelink-connector");
         context.TempBasals.Add(existing);
         await context.SaveChangesAsync();
         await service.DeduplicateBatchAsync(RecordType.TempBasal, new List<DeduplicationInput> { ToDeduplicationInput(existing) });
@@ -638,9 +638,9 @@ public class DeduplicationTests : IDisposable
         //   tbNew1 + tbNew2: same time + rate → intra-batch dedup → one canonical, one primary
         //   tbStandalone: distinct time + rate → new canonical, IsPrimary=true
         var tbMatchExisting = CreateTestTempBasalEntity(startTimestamp: baseTime.AddSeconds(5), rate: 1.5, origin: "Scheduled", dataSource: "mylife-connector");
-        var tbNew1 = CreateTestTempBasalEntity(startTimestamp: baseTime.AddMinutes(10), rate: 2.0, origin: "Scheduled", dataSource: "glooko-connector");
+        var tbNew1 = CreateTestTempBasalEntity(startTimestamp: baseTime.AddMinutes(10), rate: 2.0, origin: "Scheduled", dataSource: "carelink-connector");
         var tbNew2 = CreateTestTempBasalEntity(startTimestamp: baseTime.AddMinutes(10).AddSeconds(2), rate: 2.0, origin: "Scheduled", dataSource: "mylife-connector");
-        var tbStandalone = CreateTestTempBasalEntity(startTimestamp: baseTime.AddMinutes(20), rate: 0.5, origin: "Scheduled", dataSource: "glooko-connector");
+        var tbStandalone = CreateTestTempBasalEntity(startTimestamp: baseTime.AddMinutes(20), rate: 0.5, origin: "Scheduled", dataSource: "carelink-connector");
 
         context.TempBasals.AddRange(tbMatchExisting, tbNew1, tbNew2, tbStandalone);
         await context.SaveChangesAsync();
@@ -671,7 +671,7 @@ public class DeduplicationTests : IDisposable
         }
 
         var matchExistingLink = linked.Single(lr => lr.RecordId == tbMatchExisting.Id);
-        matchExistingLink.IsPrimary.Should().BeFalse("joining existing canonical never promotes");
+        matchExistingLink.IsPrimary.Should().BeFalse("joining a group does not take it from a record of the same rank");
     }
 
     [Fact]
@@ -1192,10 +1192,10 @@ public class DeduplicationTests : IDisposable
         await using var context = NewContext();
         var service = CreateService(context);
 
-        var glooko = CreateBolus(WideBase, 2.0, "glooko-connector");
+        var carelink = CreateBolus(WideBase, 2.0, "carelink-connector");
         var mylife = CreateBolus(WideBase + 120_000, 2.0, "mylife-connector");
-        context.Boluses.AddRange(glooko, mylife);
-        AddPrimaryLink(context, RecordType.Bolus, glooko.Id, WideBase, "glooko-connector");
+        context.Boluses.AddRange(carelink, mylife);
+        AddPrimaryLink(context, RecordType.Bolus, carelink.Id, WideBase, "carelink-connector");
         await context.SaveChangesAsync();
 
         await service.DeduplicateBatchAsync(RecordType.Bolus, [ToInput(mylife)]);
@@ -1203,7 +1203,26 @@ public class DeduplicationTests : IDisposable
         var links = await context.LinkedRecords.AsNoTracking().ToListAsync();
         links.Select(lr => lr.CanonicalId).Distinct().Should().HaveCount(1);
         links.Count(lr => lr.IsPrimary).Should().Be(1);
-        links.Single(lr => lr.IsPrimary).RecordId.Should().Be(glooko.Id);
+        links.Single(lr => lr.IsPrimary).RecordId.Should().Be(carelink.Id);
+    }
+
+    [Fact]
+    public async Task DeduplicateBatchAsync_WideJoin_TakesTheGroupFromARelaysEarlierCopy()
+    {
+        await using var context = NewContext();
+        var service = CreateService(context);
+
+        var glooko = CreateBolus(WideBase, 2.0, DataSources.GlookoConnector);
+        var mylife = CreateBolus(WideBase + 120_000, 2.0, "mylife-connector");
+        context.Boluses.AddRange(glooko, mylife);
+        AddPrimaryLink(context, RecordType.Bolus, glooko.Id, WideBase, DataSources.GlookoConnector);
+        await context.SaveChangesAsync();
+
+        await service.DeduplicateBatchAsync(RecordType.Bolus, [ToInput(mylife)]);
+
+        var links = await context.LinkedRecords.AsNoTracking().ToListAsync();
+        links.Select(lr => lr.CanonicalId).Distinct().Should().HaveCount(1);
+        links.Single(lr => lr.IsPrimary).RecordId.Should().Be(mylife.Id);
     }
 
     [Fact]
@@ -1216,11 +1235,11 @@ public class DeduplicationTests : IDisposable
         // record would leave the group rendering nothing at all — a real dose invisible for good.
         var deleted = CreateBolus(WideBase, 2.0, "mylife-connector");
         deleted.DeletedAt = DateTime.UtcNow;
-        var live = CreateBolus(WideBase + 60_000, 2.0, "glooko-connector");
+        var live = CreateBolus(WideBase + 60_000, 2.0, "carelink-connector");
         var joiner = CreateBolus(WideBase + 120_000, 2.0, "libre-connector");
         context.Boluses.AddRange(deleted, live, joiner);
 
-        var canonicalId = AddPrimaryLink(context, RecordType.Bolus, live.Id, WideBase + 60_000, "glooko-connector");
+        var canonicalId = AddPrimaryLink(context, RecordType.Bolus, live.Id, WideBase + 60_000, "carelink-connector");
         AddLink(context, RecordType.Bolus, deleted.Id, WideBase, "mylife-connector", canonicalId, isPrimary: false);
         await context.SaveChangesAsync();
 
@@ -1242,11 +1261,11 @@ public class DeduplicationTests : IDisposable
 
         // An orphaned link points at a record that no longer exists, so promoting it would hide
         // the group for the same reason a deleted record would.
-        var live = CreateBolus(WideBase + 60_000, 2.0, "glooko-connector");
+        var live = CreateBolus(WideBase + 60_000, 2.0, "carelink-connector");
         var joiner = CreateBolus(WideBase + 120_000, 2.0, "libre-connector");
         context.Boluses.AddRange(live, joiner);
 
-        var canonicalId = AddPrimaryLink(context, RecordType.Bolus, live.Id, WideBase + 60_000, "glooko-connector");
+        var canonicalId = AddPrimaryLink(context, RecordType.Bolus, live.Id, WideBase + 60_000, "carelink-connector");
         AddLink(context, RecordType.Bolus, Guid.CreateVersion7(), WideBase, "mylife-connector", canonicalId, isPrimary: false);
         await context.SaveChangesAsync();
 

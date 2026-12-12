@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
 import { TitleFaviconService } from "./title-favicon-service.svelte";
-import type { TitleFaviconSettings } from "#lib/stores/serverSettings.js";
+import type { TitleFaviconSettings } from "#lib/components/settings/title-favicon-settings.js";
 import { GlucoseStatus, type AlarmVisualSettings } from "@nocturne/api-client";
 import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
 import { renderGlucoseIcon } from "@nocturne/ui/glucose-icon";

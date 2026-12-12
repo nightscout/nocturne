@@ -1,7 +1,5 @@
 <script lang="ts">
-  import { page } from "$app/state";
   import { resolve } from "$app/paths";
-  import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { cn } from "#lib/utils/index.js";
   import { relativeAge } from "#lib/utils/formatting.js";
@@ -10,7 +8,6 @@
     type InAppNotificationDto,
     NotificationActionId,
     NotificationUrgency,
-    OAuthScope,
   } from "@nocturne/api-client";
   import { resolveNotificationIcon } from "#lib/utils/notification-icons.js";
   import { resolveNotificationLabel } from "#lib/utils/notification-labels.js";
@@ -25,13 +22,6 @@
   }
 
   let { notification, onAction }: Props = $props();
-
-  // An alert's ack action mutes it for this member only unless they hold
-  // alerts.readwrite, so it is labelled for what the server will do.
-  const mutesOnly = $derived(
-    notification.type === InAppNotificationType.AlertFiring &&
-      !satisfiesScope(page.data.effectivePermissions ?? [], OAuthScope.AlertsReadWrite)
-  );
 
   // Get color classes based on urgency
   function getUrgencyClasses(urgency: NotificationUrgency | undefined): string {
@@ -226,11 +216,7 @@
             size="sm"
             onclick={() => onAction?.(action.actionId!)}
           >
-            {#if mutesOnly && action.actionId === NotificationActionId.Ack}
-              Mute for me
-            {:else}
-              {resolveNotificationLabel(action.label)}
-            {/if}
+            {resolveNotificationLabel(action.label)}
           </Button>
         {/each}
       </div>

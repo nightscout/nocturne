@@ -76,6 +76,22 @@ public interface IMemberInviteService
     /// </param>
     Task<AcceptMemberInviteResult> AcceptInviteAsync(string token, Guid acceptingSubjectId, Guid tenantId);
 
+    /// <summary>
+    /// Accepts an invite for a subject that was created to enrol under <paramref name="username"/>, and
+    /// stores the username on the membership it makes, so the tenant's unique username index decides
+    /// between two enrolments that chose the same one.
+    /// </summary>
+    /// <param name="token">The opaque token from the invite URL.</param>
+    /// <param name="acceptingSubjectId">The subject joining the tenant.</param>
+    /// <param name="tenantId">As for <see cref="AcceptInviteAsync"/>.</param>
+    /// <param name="username">The normalized username the enrolment chose.</param>
+    /// <returns>
+    /// As <see cref="AcceptInviteAsync"/>, or the <see cref="AcceptMemberInviteResult.UsernameTakenCode"/>
+    /// refusal, with nothing stored, when a member of the tenant already holds the username.
+    /// </returns>
+    Task<AcceptMemberInviteResult> AcceptEnrolmentAsync(
+        string token, Guid acceptingSubjectId, Guid tenantId, string username);
+
     /// <summary>Returns all invites for the specified tenant, including usage history.</summary>
     Task<List<MemberInviteInfo>> GetInvitesForTenantAsync(Guid tenantId);
 
@@ -161,6 +177,10 @@ public record MemberInviteInfo(
 /// </param>
 /// <param name="Viewer">Where the caller stands relative to the invite.</param>
 /// <param name="AccessEndsAt">When the membership the invite creates ends, in UTC; null when it does not.</param>
+/// <param name="AcknowledgesForEveryone">
+/// Whether an acknowledgement by the invitee, once they join, applies to everyone the alert reaches rather than
+/// muting it for them alone (<see cref="Nocturne.Core.Models.Authorization.MemberScopeResolver.AcknowledgesForEveryone"/>).
+/// </param>
 public record JoinInviteInfo(
     string TenantName,
     string CreatedByName,
@@ -171,7 +191,8 @@ public record JoinInviteInfo(
     bool GrantsAccess,
     bool IsViewOnlyForRecordsAndAccess,
     InviteViewer? Viewer,
-    DateTime? AccessEndsAt);
+    DateTime? AccessEndsAt,
+    bool AcknowledgesForEveryone);
 
 /// <summary>
 /// Where the caller of the join page's invite lookup stands relative to the invite.
@@ -203,4 +224,8 @@ public record AcceptMemberInviteResult(
     bool Success,
     string? ErrorCode = null,
     string? ErrorDescription = null,
-    Guid? MembershipId = null);
+    Guid? MembershipId = null)
+{
+    /// <summary>The <see cref="ErrorCode"/> of an enrolment whose username a member of the tenant holds.</summary>
+    public const string UsernameTakenCode = "username_taken";
+}

@@ -96,11 +96,13 @@ describe("CurrentBGDisplay", () => {
   });
 
   it.each([
+    [GlucoseStatus.UrgentLow, "Very low"],
     [GlucoseStatus.Low, "Low"],
     [GlucoseStatus.InRange, "In range"],
     [GlucoseStatus.High, "High"],
+    [GlucoseStatus.UrgentHigh, "Very high"],
   ])(
-    "speaks the reading, its direction and its %s range, and shows the range as text",
+    "speaks the reading, its direction and its %s range, and shows no range text",
     async (status, label) => {
       await page.viewport(1280, 900);
       dashboardTopWidgets.hydrate([WidgetId.TirChart, WidgetId.Tdd]);
@@ -110,7 +112,8 @@ describe("CurrentBGDisplay", () => {
       await expect
         .element(page.getByRole("status"))
         .toHaveTextContent(`123 mg/dL, trend stable, ${label}`);
-      await expect.element(page.getByText(label, { exact: true })).toBeVisible();
+      await expect.element(page.getByText("123", { exact: true })).toBeVisible();
+      expect(page.getByText(label, { exact: true }).elements()).toHaveLength(0);
     }
   );
 

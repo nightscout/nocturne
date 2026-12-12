@@ -23,6 +23,10 @@ export const COOKIE_PLATFORM_ACCESS_NAME = ".Nocturne.PlatformAccess";
 // Guest-link session, issued by the API. Set by the API (not this app), so the
 // name is fixed by the server side.
 export const COOKIE_GUEST_SESSION_NAME = "nocturne-guest-session";
+// Written by this app beside a live guest session, and kept past the session's end: the API's
+// guest cookie expires with the session, so only this tells an expired guest link from a visitor
+// who never had one.
+export const COOKIE_GUEST_LINK_MARKER_NAME = "nocturne-guest-link";
 // Short-lived proof that a recovery code was spent, issued by the API. Carries no session:
 // the API accepts it for passkey enrolment only, so it has to reach that ceremony and
 // nothing about it makes the visitor signed in.

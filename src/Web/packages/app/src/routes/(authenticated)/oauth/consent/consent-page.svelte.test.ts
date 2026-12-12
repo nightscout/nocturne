@@ -27,28 +27,8 @@ import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js
 
 const approve = () => browserPage.getByRole("button", { name: "Approve" });
 
-describe("consent without a session", () => {
-  it("goes to sign in, returning to the consent request with its query", async () => {
-    page.data.isAuthenticated = false;
-    const search =
-      "?client_id=trio&redirect_uri=trio%3A%2F%2Fcb&scope=treatments.readwrite&code_challenge=abc";
-    page.url = new URL(`http://localhost/oauth/consent${search}`) as typeof page.url;
-    goto.mockClear();
-
-    render(ConsentPage);
-
-    await vi.waitFor(() =>
-      expect(goto).toHaveBeenCalledWith(
-        `/auth/login?returnUrl=${encodeURIComponent(`/oauth/consent${search}`)}`,
-        { replace: true }
-      )
-    );
-  });
-});
-
 describe("consent approval", () => {
   beforeEach(() => {
-    page.data.isAuthenticated = true;
     page.data.isHandedOffSession = false;
     page.url = new URL(
       "http://localhost/oauth/consent?client_id=trio&redirect_uri=trio%3A%2F%2Fcb&scope=treatments.readwrite&code_challenge=abc"

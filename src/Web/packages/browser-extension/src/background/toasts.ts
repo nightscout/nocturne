@@ -1,6 +1,5 @@
 import {
   InAppNotificationType,
-  NotificationActionId,
   NotificationUrgency,
   type InAppNotificationDto,
 } from "@nocturne/api-client";
@@ -34,7 +33,7 @@ const PRIORITY: Record<NotificationUrgency, number> = {
 /**
  * The browser notification for an in-app notification, or null when the person turned that kind
  * off, here or in the site's bell settings. Where the browser can, an alert stays on screen until the person acts on it or closes it,
- * and the notification's actions are its buttons. An option the browser lacks is left out, since
+ * and the actions the server serves this credential are its buttons. An option the browser lacks is left out, since
  * Firefox refuses a notification that names one.
  */
 export function toastFor(
@@ -48,11 +47,9 @@ export function toastFor(
 
   const external = EXTERNAL_TYPES.has(notification.type ?? "");
   const senderName = notification.metadata?.["senderName"]?.toString();
-  const buttons = external
-    ? [{ actionId: NotificationActionId.Dismiss, title: "Dismiss" }]
-    : (notification.actions ?? [])
-        .filter((action) => action.actionId)
-        .map((action) => ({ actionId: action.actionId!, title: resolveNotificationLabel(action.label) }));
+  const buttons = (notification.actions ?? [])
+    .filter((action) => action.actionId)
+    .map((action) => ({ actionId: action.actionId!, title: resolveNotificationLabel(action.label) }));
   const shown = features.buttons ? buttons.slice(0, MAX_BUTTONS) : [];
 
   return {

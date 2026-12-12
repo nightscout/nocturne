@@ -2,7 +2,11 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
+using Nocturne.API.Services.Alerts;
+using Nocturne.API.Services.Alerts.Conditions;
 using Nocturne.API.Services.Glucose;
+using Nocturne.API.Services.Seeding;
+using Nocturne.API.Services.SetupHub;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Constants;
 using Nocturne.Core.Clinical.Statistics;
@@ -291,40 +295,82 @@ public class DemoGenerationTests
     }
 
     [Theory]
-    [InlineData("Urgent Low", StarterAlertKind.UrgentLow, 54, null)]
-    [InlineData("Low", StarterAlertKind.Low, 70, null)]
-    [InlineData("High", StarterAlertKind.High, null, 250)]
-    public void DemoAlertSeeds_ThresholdRulesAreTheStarterPresets(
-        string name, StarterAlertKind kind, int? below, int? above)
+    [InlineData(StarterAlertKind.UrgentLow, 54, null)]
+    [InlineData(StarterAlertKind.Low, 70, null)]
+    [InlineData(StarterAlertKind.High, null, 250)]
+    [InlineData(StarterAlertKind.NoReadings, null, null)]
+    public void DemoAlertSeeds_EpisodeLevelsAreTheStarterLevels(StarterAlertKind kind, int? below, int? above)
     {
-        var seed = DemoAlertSeeds.Defaults.Single(s => s.Name == name);
-        var preset = AlertPresets.Starter(kind);
+        var seed = DemoAlertSeeds.Defaults.Single(s => s.Kind == kind);
 
-        seed.ConditionType.Should().Be(preset.ConditionType);
-        seed.ConditionParamsJson.Should().Be(preset.ConditionParams);
-        seed.Severity.Should().Be(preset.Severity);
         seed.EpisodeBelow.Should().Be(below);
         seed.EpisodeAbove.Should().Be(above);
     }
 
     [Fact]
-    public void DemoAlertSeeds_SignalLossIsTheNoReadingsPreset()
+    public void DemoAlertSeeds_NameEveryStarterOnce()
     {
-        var seed = DemoAlertSeeds.Defaults.Single(s => s.Name == "Signal Loss");
-        var preset = AlertPresets.Starter(StarterAlertKind.NoReadings);
-
-        seed.ConditionType.Should().Be(preset.ConditionType);
-        seed.ConditionParamsJson.Should().Be(preset.ConditionParams);
-        seed.Severity.Should().Be(preset.Severity);
-        seed.Description.Should().Be("No CGM readings for 20 minutes");
+        DemoAlertSeeds.Defaults.Select(s => s.Kind).Should().BeEquivalentTo(Enum.GetValues<StarterAlertKind>());
     }
 
-    [Fact]
-    public void DemoAlertSeeds_DescriptionsNameTheLevelsOfTheirRules()
+    [Theory]
+    [InlineData(StarterAlertKind.UrgentLow, "Urgent low", "urgent_low", AlertRuleSeverity.Critical, true, true, "Glucose below 54 mg/dL", ">")]
+    [InlineData(StarterAlertKind.Low, "Low", "low", AlertRuleSeverity.Warning, false, true, "Glucose below 70 mg/dL", ">")]
+    [InlineData(StarterAlertKind.High, "High", "high", AlertRuleSeverity.Warning, false, true, "Glucose above 250 mg/dL", "<")]
+    [InlineData(StarterAlertKind.NoReadings, "No readings for 20 minutes", "no_readings", AlertRuleSeverity.Warning, false, false, "No CGM readings for 20 minutes", null)]
+    public void DemoRule_IsTheRuleANewTenantGets(
+        StarterAlertKind kind, string name, string presetId, AlertRuleSeverity severity,
+        bool throughDnd, bool autoResolves, string description, string? resolveOperator)
     {
-        DemoAlertSeeds.Defaults.Where(s => s.ConditionType == AlertConditionType.Threshold)
-            .Select(s => s.Description)
-            .Should().Equal("Glucose below 54 mg/dL", "Glucose below 70 mg/dL", "Glucose above 250 mg/dL");
+        var seed = SampleDataSeeder.StarterSeedOf(
+            DemoAlertSeeds.Defaults.Single(s => s.Kind == kind), new RuleScopeClassifier(NullLogger<RuleScopeClassifier>.Instance), []);
+        var rule = seed.Rule;
+        var preset = AlertPresets.Starter(kind);
+
+        rule.StarterKind.Should().Be(kind);
+        rule.Preset.Should().Be(presetId).And.Be(preset.Id);
+        rule.Rule.Name.Should().Be(name);
+        rule.Rule.Description.Should().Be(description);
+        rule.Rule.ConditionType.Should().Be(preset.ConditionType);
+        ConditionTreeEquality.Same(rule.Rule.ConditionParams, preset.ConditionParams!).Should().BeTrue();
+        rule.Rule.Severity.Should().Be(severity);
+        rule.Rule.AllowThroughDnd.Should().Be(throughDnd);
+        rule.Rule.AutoResolveEnabled.Should().Be(autoResolves);
+        (rule.Rule.AutoResolveParams is not null).Should().Be(autoResolves);
+        if (resolveOperator is not null)
+            System.Text.Json.JsonDocument.Parse(rule.Rule.AutoResolveParams!).RootElement
+                .GetProperty("threshold").GetProperty("operator").GetString().Should().Be(resolveOperator);
+    }
+
+    [Theory]
+    [InlineData(StarterAlertKind.UrgentLow, "Urgent Low")]
+    [InlineData(StarterAlertKind.Low, "Low")]
+    [InlineData(StarterAlertKind.High, "High")]
+    [InlineData(StarterAlertKind.NoReadings, "Signal Loss")]
+    public void DemoRule_IsFoundByTheNameAnOlderSeedGaveIt(StarterAlertKind kind, string oldName)
+    {
+        var seed = SampleDataSeeder.StarterSeedOf(
+            DemoAlertSeeds.Defaults.Single(s => s.Kind == kind), new RuleScopeClassifier(NullLogger<RuleScopeClassifier>.Instance), []);
+
+        seed.LegacyNames.Should().Equal(oldName);
+    }
+
+    [Theory]
+    [InlineData(StarterAlertKind.UrgentLow, NotificationUrgency.Urgent)]
+    [InlineData(StarterAlertKind.Low, NotificationUrgency.Warn)]
+    [InlineData(StarterAlertKind.High, NotificationUrgency.Warn)]
+    [InlineData(StarterAlertKind.NoReadings, NotificationUrgency.Warn)]
+    public void AlarmNotification_IsUrgentOnlyForAnUrgentLow(StarterAlertKind kind, NotificationUrgency urgency) =>
+        SampleDataSeeder.AlarmUrgencyOf(kind).Should().Be(urgency);
+
+    [Fact]
+    public void DemoRule_LevelsMatchTheSetupHubDefaults()
+    {
+        foreach (var seed in DemoAlertSeeds.Defaults.Where(s => s.EpisodeBelow is not null || s.EpisodeAbove is not null))
+        {
+            var level = (decimal)(seed.EpisodeBelow ?? seed.EpisodeAbove)!.Value;
+            StarterAlertRules.Of(seed.Kind).DefaultMgdl.Should().Be(level);
+        }
     }
 
     [Fact]
@@ -339,8 +385,8 @@ public class DemoGenerationTests
         for (var i = 12; i < 15; i++) tracker.Observe(t.AddMinutes(i * 5), 95);
         tracker.Flush();
 
-        tracker.Episodes.Should().ContainSingle(e => e.RuleName == "Low");
-        var episode = tracker.Episodes.Single(e => e.RuleName == "Low");
+        tracker.Episodes.Should().ContainSingle(e => e.Kind == StarterAlertKind.Low);
+        var episode = tracker.Episodes.Single(e => e.Kind == StarterAlertKind.Low);
         (episode.EndUtc - episode.StartUtc).Should().BeGreaterThanOrEqualTo(TimeSpan.FromMinutes(15));
     }
 
@@ -367,7 +413,219 @@ public class DemoGenerationTests
         for (var i = 0; i < 6; i++) tracker.Observe(t.AddMinutes(i * 5), 280);
         tracker.Flush();
 
-        tracker.Episodes.Should().ContainSingle(e => e.RuleName == "High");
+        tracker.Episodes.Should().ContainSingle(e => e.Kind == StarterAlertKind.High);
+    }
+
+    private static DemoAlertSeeds.GlucoseEpisodeTracker TrackerFed(DateTime start, params double[] readings)
+    {
+        var tracker = new DemoAlertSeeds.GlucoseEpisodeTracker(DemoAlertSeeds.Defaults);
+        for (var i = 0; i < readings.Length; i++)
+            tracker.Observe(start.AddMinutes(i * 5), readings[i]);
+        tracker.Flush();
+        return tracker;
+    }
+
+    private static readonly DateTime EpisodeStart = new(2026, 3, 17, 2, 0, 0, DateTimeKind.Utc);
+
+    [Fact]
+    public void EpisodeTracker_TheStarterPresetsSupersedeLowWithUrgentLow()
+    {
+        AlertPresets.Supersedes(
+            AlertPresets.Starter(StarterAlertKind.UrgentLow).Id,
+            AlertPresets.Starter(StarterAlertKind.Low).Id).Should().BeTrue();
+    }
+
+    private static (DemoAlertSeeds.GlucoseEpisode Low, DemoAlertSeeds.GlucoseEpisode Urgent) LowAndUrgent(
+        DemoAlertSeeds.GlucoseEpisodeTracker tracker) =>
+        (tracker.Episodes.Single(e => e.Kind == StarterAlertKind.Low),
+         tracker.Episodes.Single(e => e.Kind == StarterAlertKind.UrgentLow));
+
+    [Fact]
+    public void EpisodeTracker_AGradualDipThatRecoversThroughTheLowBandReleasesLowWhenUrgentLowCloses()
+    {
+        var (low, urgent) = LowAndUrgent(TrackerFed(EpisodeStart, 110, 65, 62, 60, 50, 48, 45, 50, 62, 75, 100));
+
+        urgent.StartUtc.Should().Be(EpisodeStart.AddMinutes(20));
+        urgent.EndUtc.Should().Be(EpisodeStart.AddMinutes(40));
+        low.OpenedSilent.Should().BeFalse();
+        low.NotifiedAtUtc.Should().Be(low.StartUtc);
+        low.SilencedAtClose.Should().BeNull("Urgent low closed first, which released the silence");
+        urgent.OpenedSilent.Should().BeFalse();
+        urgent.SilencedAtClose.Should().BeNull();
+    }
+
+    [Fact]
+    public void EpisodeTracker_LowClosingWithUrgentLowStaysSilentFromUrgentLowsOpening()
+    {
+        var (low, urgent) = LowAndUrgent(TrackerFed(EpisodeStart, 110, 65, 62, 60, 50, 48, 45, 50, 100));
+
+        low.EndUtc.Should().Be(urgent.EndUtc);
+        low.OpenedSilent.Should().BeFalse();
+        low.NotifiedAtUtc.Should().Be(low.StartUtc);
+        low.SilencedAtClose.Should().Be(urgent.StartUtc);
+    }
+
+    [Fact]
+    public void EpisodeTracker_AStraightDropAndRiseOpensLowSilentAndNeverNotifies()
+    {
+        var (low, urgent) = LowAndUrgent(TrackerFed(EpisodeStart, 110, 45, 40, 42, 50, 100));
+
+        urgent.StartUtc.Should().Be(low.StartUtc);
+        low.OpenedSilent.Should().BeTrue();
+        low.NotifiedAtUtc.Should().BeNull();
+        low.SilencedAtClose.Should().Be(low.StartUtc);
+        urgent.NotifiedAtUtc.Should().Be(urgent.StartUtc);
+        urgent.SilencedAtClose.Should().BeNull();
+    }
+
+    [Fact]
+    public void EpisodeTracker_ASilentLowThatRecoversSlowlyIsNotifiedWhenUrgentLowCloses()
+    {
+        var (low, urgent) = LowAndUrgent(TrackerFed(EpisodeStart, 110, 45, 40, 42, 50, 62, 75, 100));
+
+        low.OpenedSilent.Should().BeTrue();
+        low.FirstReleaseUtc.Should().Be(urgent.EndUtc);
+        low.NotifiedAtUtc.Should().Be(urgent.EndUtc);
+        low.SilencedAtClose.Should().BeNull();
+    }
+
+    [Fact]
+    public void EpisodeTracker_LowKeepsTheSilenceOfTheUrgentLowOpenWhenItCloses()
+    {
+        var tracker = TrackerFed(EpisodeStart, 110, 65, 62, 50, 45, 48, 62, 60, 50, 45, 48, 75, 100);
+
+        var low = tracker.Episodes.Single(e => e.Kind == StarterAlertKind.Low);
+        var urgentLows = tracker.Episodes.Where(e => e.Kind == StarterAlertKind.UrgentLow).OrderBy(e => e.StartUtc).ToList();
+        urgentLows.Should().HaveCount(2);
+        low.SilencedAtClose.Should().Be(urgentLows[1].StartUtc);
+    }
+
+    [Fact]
+    public void EpisodeTracker_ADipAbove54IsAnUnsilencedLow()
+    {
+        var tracker = TrackerFed(EpisodeStart, 110, 65, 60, 58, 56, 75, 100);
+
+        var low = tracker.Episodes.Should().ContainSingle().Subject;
+        low.Kind.Should().Be(StarterAlertKind.Low);
+        low.OpenedSilent.Should().BeFalse();
+        low.SilencedAtClose.Should().BeNull();
+        low.NotifiedAtUtc.Should().Be(low.StartUtc);
+    }
+
+    [Fact]
+    public void EpisodeTracker_AnUrgentLowThatIsTooShortSilencesNothing()
+    {
+        var tracker = TrackerFed(EpisodeStart, 110, 65, 62, 50, 62, 60, 75, 100);
+
+        tracker.Episodes.Should().ContainSingle(e => e.Kind == StarterAlertKind.Low)
+            .Which.SilencedAtClose.Should().BeNull();
+        tracker.Episodes.Should().NotContain(e => e.Kind == StarterAlertKind.UrgentLow);
+    }
+
+    [Fact]
+    public void EpisodeTracker_AnUrgentLowThatIsTooShortSilencesNothingWhateverTheRuleOrder()
+    {
+        var tracker = new DemoAlertSeeds.GlucoseEpisodeTracker(DemoAlertSeeds.Defaults.Reverse().ToList());
+        double[] readings = [110, 65, 62, 50, 48, 100];
+        for (var i = 0; i < readings.Length; i++)
+            tracker.Observe(EpisodeStart.AddMinutes(i * 5), readings[i]);
+        tracker.Flush();
+
+        tracker.Episodes.Should().NotContain(e => e.Kind == StarterAlertKind.UrgentLow);
+        tracker.Episodes.Single(e => e.Kind == StarterAlertKind.Low).SilencedAtClose.Should().BeNull();
+    }
+
+    private static DemoAlertSeeds.GlucoseEpisode Episode(
+        DateTime start, int minutes, bool openedSilent = false, DateTime? silencedAtClose = null,
+        DateTime? firstRelease = null, StarterAlertKind kind = StarterAlertKind.Low) =>
+        new(kind, start, start.AddMinutes(minutes), openedSilent, silencedAtClose, firstRelease);
+
+    [Fact]
+    public void Episode_AcknowledgementFollowsItsNotificationAndEndsWithTheEpisode()
+    {
+        var acknowledged = 0;
+        for (var i = 0; i < 300; i++)
+        {
+            var start = EpisodeStart.AddHours(i);
+            var notified = Episode(start, 40);
+            var silentReleased = Episode(start, 40, openedSilent: true, firstRelease: start.AddMinutes(38));
+            var silentClosed = Episode(start, 40, openedSilent: true, silencedAtClose: start);
+
+            silentClosed.AcknowledgedAtUtc.Should().BeNull("no alarm reached anyone");
+            if (notified.AcknowledgedAtUtc is { } at)
+            {
+                acknowledged++;
+                at.Should().BeAfter(notified.NotifiedAtUtc!.Value).And.BeOnOrBefore(notified.EndUtc);
+            }
+            if (silentReleased.AcknowledgedAtUtc is { } released)
+                released.Should().BeAfter(silentReleased.FirstReleaseUtc!.Value).And.BeOnOrBefore(silentReleased.EndUtc);
+        }
+        acknowledged.Should().BeInRange(150, 250);
+    }
+
+    [Fact]
+    public void SeededExcursion_HoldsTheSilenceItClosedWithAndIsAcknowledgedOnlyAfterANotification()
+    {
+        var start = EpisodeStart;
+        var silentToTheEnd = SampleDataSeeder.ExcursionOf(
+            Episode(start, 30, openedSilent: true, silencedAtClose: start), Guid.NewGuid(), Guid.NewGuid());
+        var released = SampleDataSeeder.ExcursionOf(
+            Episode(start, 30, openedSilent: true, firstRelease: start.AddMinutes(20)), Guid.NewGuid(), Guid.NewGuid());
+
+        silentToTheEnd.SilencedAt.Should().Be(start);
+        silentToTheEnd.AcknowledgedAt.Should().BeNull();
+        silentToTheEnd.AcknowledgedBy.Should().BeNull();
+        released.SilencedAt.Should().BeNull();
+
+        var acknowledged = Enumerable.Range(0, 50)
+            .Select(i => SampleDataSeeder.ExcursionOf(Episode(start.AddHours(i), 30), Guid.NewGuid(), Guid.NewGuid()))
+            .ToList();
+        acknowledged.Where(e => e.AcknowledgedAt != null).Should().NotBeEmpty().And.OnlyContain(e => e.AcknowledgedBy == "demo");
+        acknowledged.Where(e => e.AcknowledgedAt == null).Should().NotBeEmpty().And.OnlyContain(e => e.AcknowledgedBy == null);
+        var instance = released.Instances.Should().ContainSingle().Subject;
+        instance.Status.Should().Be("resolved");
+        instance.ResolutionReason.Should().Be("hysteresis");
+        instance.TriggeredAt.Should().Be(released.StartedAt);
+        instance.ResolvedAt.Should().Be(released.EndedAt);
+    }
+
+    [Fact]
+    public void SeededNotifications_AreTheNewestNotificationTimesAndSkipEpisodesNeverNotified()
+    {
+        var episodes = new List<DemoAlertSeeds.GlucoseEpisode>();
+        for (var i = 0; i < 3; i++)
+            episodes.Add(Episode(EpisodeStart.AddHours(i * 3), 40));
+        var silentNever = Episode(EpisodeStart.AddHours(100), 40, openedSilent: true, silencedAtClose: EpisodeStart.AddHours(100));
+        var silentReleased = Episode(
+            EpisodeStart.AddHours(50), 40, openedSilent: true, firstRelease: EpisodeStart.AddHours(50).AddMinutes(30));
+        episodes.Add(silentNever);
+        episodes.Add(silentReleased);
+
+        var notifications = SampleDataSeeder.AlarmNotificationsOf(episodes, "user");
+
+        var expected = episodes
+            .Where(e => e.NotifiedAtUtc.HasValue)
+            .Select(e => e.NotifiedAtUtc!.Value)
+            .OrderByDescending(t => t)
+            .Take(SampleDataSeeder.MaxAlarmNotifications);
+        notifications.Select(n => n.CreatedAt).Should().Equal(expected);
+        notifications.Should().NotContain(n => n.CreatedAt == silentNever.StartUtc);
+        notifications.Should().Contain(n => n.CreatedAt == silentReleased.FirstReleaseUtc);
+        notifications.Where(n => n.ReadAt.HasValue).Should().OnlyContain(n => n.ReadAt > n.CreatedAt);
+        notifications.Should().OnlyContain(n => n.Icon == "bell" && n.Subtitle == "Resolved after 40 minutes");
+    }
+
+    [Fact]
+    public void SeededNotifications_AreCappedToTheNewestNotificationTimes()
+    {
+        var episodes = Enumerable.Range(0, 10)
+            .Select(i => Episode(EpisodeStart.AddHours(i * 3), 40))
+            .ToList();
+
+        var notifications = SampleDataSeeder.AlarmNotificationsOf(episodes, "user");
+
+        notifications.Select(n => n.CreatedAt).Should().Equal(
+            episodes.Select(e => e.StartUtc).OrderByDescending(t => t).Take(SampleDataSeeder.MaxAlarmNotifications));
     }
 
     [Fact]

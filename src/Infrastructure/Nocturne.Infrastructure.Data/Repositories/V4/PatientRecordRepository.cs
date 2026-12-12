@@ -82,14 +82,17 @@ public class PatientRecordRepository : IPatientRecordRepository
     }
 
     /// <inheritdoc/>
-    public async Task<DiabetesPopulation> GetTargetPopulationAsync(CancellationToken ct = default)
+    public async Task<DiabetesPopulation?> GetChosenTargetGroupAsync(CancellationToken ct = default)
     {
         await using var ctx = await _contextFactory.CreateAsync(ct);
-        var stored = await ctx.PatientRecords.AsNoTracking()
+        return await ctx.PatientRecords.AsNoTracking()
             .Select(r => r.TargetGroup)
             .FirstOrDefaultAsync(ct);
-        return stored ?? TargetGroups.Default;
     }
+
+    /// <inheritdoc/>
+    public async Task<DiabetesPopulation> GetTargetPopulationAsync(CancellationToken ct = default) =>
+        await GetChosenTargetGroupAsync(ct) ?? TargetGroups.Default;
 
     /// <inheritdoc/>
     public async Task SetTargetGroupAsync(DiabetesPopulation? group, CancellationToken ct = default)

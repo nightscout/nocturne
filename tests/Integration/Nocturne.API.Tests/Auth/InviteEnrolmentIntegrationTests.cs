@@ -77,7 +77,7 @@ public class InviteEnrolmentIntegrationTests : ApiIntegrationTestBase
         await using var conn = await OpenPostgresAsync();
         var tenantId = await AuthTestHelpers.GetTenantIdAsync(conn);
 
-        var username = $"dormant-{Guid.NewGuid():N}";
+        var username = $"dormant-{Guid.NewGuid():N}"[..32];
         var dormantId = Guid.CreateVersion7();
         var providerId = Guid.CreateVersion7();
         await conn.ExecuteAsync($"""

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Nocturne.Core.Models.Configuration;
 
 namespace Nocturne.API.Models;
 
@@ -53,6 +54,12 @@ public class ConnectorStatusDto
     /// Optional message providing detail about the current state (e.g. error description).
     /// </summary>
     public string? StateMessage { get; set; }
+
+    /// <summary>
+    /// Why the connector sends no write-back, or null when it does. Reading from the source is not
+    /// affected, so this does not change <see cref="State"/> or <see cref="IsHealthy"/>.
+    /// </summary>
+    public ConnectorWriteBackPause? WriteBackPause { get; set; }
 
     /// <summary>
     /// Whether the connector is considered healthy based on recent sync activity.

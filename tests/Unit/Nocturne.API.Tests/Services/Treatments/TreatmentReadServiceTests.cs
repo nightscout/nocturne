@@ -23,7 +23,7 @@ public class TreatmentReadServiceTests
 {
     private const string StoredLoopId = "69f15fd2-8075-4deb-aea3-4352f455840d";
 
-    private readonly Mock<IV4ToLegacyProjectionService> _projection = new();
+    private readonly Mock<IV4ToLegacyProjectionService> _projection = new Mock<IV4ToLegacyProjectionService>().AnswersNoDuplicateGroups();
     private readonly Mock<IPerTreatmentDecomposer> _decomposer = new Mock<IPerTreatmentDecomposer>().AnswersBatchPerTreatment();
     private readonly Mock<ITempBasalRepository> _tempBasalRepo = new();
     private readonly Mock<IBolusRepository> _bolusRepo = new();

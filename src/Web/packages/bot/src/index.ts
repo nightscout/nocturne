@@ -27,7 +27,7 @@ export { platformModule, resolvePlatforms, type PlatformSettings } from "./platf
 export { formatGlucose, trendArrow, TREND_ARROWS } from "./lib/format.js";
 export type {
   BotApiClient,
-  AlertDispatchEvent,
+  ChatAlertDispatch,
   AlertPayload,
   DirectoryCandidate,
   AcknowledgementOutcome,

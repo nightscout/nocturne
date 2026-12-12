@@ -260,7 +260,8 @@ public class MemberInviteController : ControllerBase
         invite.Permissions.Count > 0,
         Scope.IsViewOnlyForRecordsAndAccess(invite.Permissions),
         viewer,
-        invite.AccessEndsAt);
+        invite.AccessEndsAt,
+        MemberScopeResolver.AcknowledgesForEveryone(invite.Permissions.ToHashSet()));
 
     /// <summary>
     /// Accept an invite and join the tenant. The caller must be signed in but need not already belong to the tenant.

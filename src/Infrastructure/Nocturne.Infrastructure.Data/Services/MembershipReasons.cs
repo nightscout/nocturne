@@ -394,12 +394,13 @@ internal static class MembershipReasons
     }
 
     /// <summary>Sets when the member's direct reason ends.</summary>
-    public static async Task SetAccessEndAsync(
+    /// <returns>The end the row was lowered to (<see cref="Write"/>), null when it was not lowered.</returns>
+    public static async Task<DateTime?> SetAccessEndAsync(
         NocturneDbContext db, TenantMemberEntity member, DateTime? accessEndsAt, DateTime now, CancellationToken ct)
     {
         var direct = await DirectReasonAsync(db, member, now, ct);
         direct.AccessEndsAt = accessEndsAt;
-        Project(db, member, now);
+        return Project(db, member, now);
     }
 
     /// <summary>

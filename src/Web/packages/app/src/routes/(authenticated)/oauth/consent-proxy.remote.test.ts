@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { isHttpError, isRedirect } from "@sveltejs/kit";
+import { signInLocals } from "#lib/test-utils/sign-in-locals.js";
 
 let request: Request;
 let answer: () => Response;
@@ -7,7 +8,10 @@ const sent: { url: string; init: RequestInit }[] = [];
 
 vi.mock("$app/server", () => ({
   getRequestEvent: () => ({
-    locals: { apiClient: { baseUrl: "http://api.test" } },
+    locals: {
+      ...signInLocals(false, "/oauth/consent"),
+      apiClient: { baseUrl: "http://api.test" },
+    },
     request,
     fetch: (url: string, init: RequestInit) => {
       sent.push({ url, init });

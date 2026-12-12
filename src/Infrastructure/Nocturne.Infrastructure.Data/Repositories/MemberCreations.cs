@@ -28,7 +28,7 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 /// The member invites they made are not capped: a membership's end is read at accept
 /// (<see cref="MemberInviteRepository.TryClaimUseAsync"/>), and only removal revokes them, with an
 /// unstage when the removal is refused, so removal does that itself. Removal deletes the live alert
-/// invites they made (<see cref="StageRevokeAlertInvitesAsync"/>), as the invite's own revoke does.
+/// invites they made (<see cref="AlertInviteRepository.StageRevokeLiveMadeByAsync"/>), as the invite's own revoke does.
 /// </remarks>
 public static class MemberCreations
 {
@@ -45,7 +45,7 @@ public static class MemberCreations
         var lowered = await new OAuthGrantRepository(unit).CapGrantsCreatedByAsync(subjectId, end, now, ct);
         await CapAlertChannelsAsync(unit.Context, subjectId, end, ct);
         await CapImportsAsync(unit.Context, subjectId, end, ct);
-        await CapAlertInvitesAsync(unit.Context, subjectId, end, ct);
+        await new AlertInviteRepository(unit).CapLiveMadeByAsync(subjectId, end, ct);
         var routes = await CapWrappedLinksAsync(unit.Context, subjectId, end, now, ct);
         return new MemberCreationsCap(lowered, routes);
     }
@@ -86,44 +86,6 @@ public static class MemberCreations
             .Where(r => ids.Contains(r.LinkId) && r.ExpiresAt > end)
             .ExecuteUpdateAsync(r => r.SetProperty(x => x.ExpiresAt, end), ct);
         return routes;
-    }
-
-    /// <summary>
-    /// Lowers to <paramref name="end"/> the expiry of each alert invite <paramref name="subjectId"/> made that has
-    /// not been redeemed and expires later. An invite whose deletion is already staged is left alone.
-    /// </summary>
-    private static async Task CapAlertInvitesAsync(NocturneDbContext db, Guid subjectId, DateTime end, CancellationToken ct)
-    {
-        var tenantId = db.TenantId;
-        var invites = await db.AlertInvites
-            .Where(i => i.TenantId == tenantId && i.CreatedBy == subjectId && !i.IsUsed && i.ExpiresAt > end)
-            .ToListAsync(ct);
-        foreach (var invite in invites.Where(i => db.Entry(i).State != EntityState.Deleted))
-            invite.ExpiresAt = end;
-    }
-
-    /// <summary>
-    /// Stages on <paramref name="db"/>, without saving, the deletion of every alert invite
-    /// <paramref name="subjectId"/> made on the pinned tenant that has not been redeemed or expired at
-    /// <paramref name="now"/>. A redeemed invite has done its work, so it stays.
-    /// </summary>
-    /// <returns>The invites it staged, for <see cref="UnstageRevokeAlertInvites"/> when the removal is refused.</returns>
-    public static async Task<IReadOnlyList<Entities.AlertInviteEntity>> StageRevokeAlertInvitesAsync(
-        NocturneDbContext db, Guid subjectId, DateTime now, CancellationToken ct)
-    {
-        var tenantId = db.TenantId;
-        var live = await db.AlertInvites
-            .Where(i => i.TenantId == tenantId && i.CreatedBy == subjectId && !i.IsUsed && i.ExpiresAt > now)
-            .ToListAsync(ct);
-        db.AlertInvites.RemoveRange(live);
-        return live;
-    }
-
-    /// <summary>Takes back what <see cref="StageRevokeAlertInvitesAsync"/> staged.</summary>
-    public static void UnstageRevokeAlertInvites(NocturneDbContext db, IEnumerable<Entities.AlertInviteEntity> invites)
-    {
-        foreach (var invite in invites)
-            db.Entry(invite).State = EntityState.Detached;
     }
 
     private static async Task CapImportsAsync(NocturneDbContext db, Guid subjectId, DateTime end, CancellationToken ct)

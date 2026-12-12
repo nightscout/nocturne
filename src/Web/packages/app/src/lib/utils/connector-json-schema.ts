@@ -25,6 +25,8 @@ const JsonSchemaPropertySchema = z.looseObject({
   "x-hidden": optional(z.boolean()),
   /** Whether this property holds a secret (x-secret extension) */
   "x-secret": optional(z.boolean()),
+  /** The secret this property does nothing without (x-needsSecret extension) */
+  "x-needsSecret": optional(z.string()),
   /** Whether this property holds a free-text address (x-address extension) */
   "x-address": optional(z.boolean()),
 });

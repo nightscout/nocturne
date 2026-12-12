@@ -3,6 +3,7 @@ import { GlucoseStatus } from "@nocturne/api-client";
 import {
   glucoseStatusStyles,
   getGlucoseStatusClass,
+  getGlucoseStatusColor,
   getGlucoseTileVariant,
 } from "./glucose-status";
 import { glucoseTileVariant } from "@nocturne/ui/glucose";
@@ -49,6 +50,25 @@ describe("getGlucoseTileVariant", () => {
   it("is neutral for a missing status or one this build does not know", () => {
     expect(getGlucoseTileVariant(undefined)).toBe("neutral");
     expect(getGlucoseTileVariant("SomethingNew" as GlucoseStatus)).toBe("neutral");
+  });
+});
+
+describe("getGlucoseStatusColor", () => {
+  it.each([
+    [GlucoseStatus.UrgentLow, "var(--glucose-very-low)"],
+    [GlucoseStatus.Low, "var(--glucose-low)"],
+    [GlucoseStatus.InRange, "var(--glucose-in-range)"],
+    [GlucoseStatus.High, "var(--glucose-high)"],
+    [GlucoseStatus.UrgentHigh, "var(--glucose-very-high)"],
+  ])("colours %s as its tile is filled", (status, color) => {
+    expect(getGlucoseStatusColor(status)).toBe(color);
+  });
+
+  it("has no colour for the neutral fill", () => {
+    expect(getGlucoseStatusColor(GlucoseStatus.Stale)).toBeUndefined();
+    expect(getGlucoseStatusColor(GlucoseStatus.Unknown)).toBeUndefined();
+    expect(getGlucoseStatusColor(undefined)).toBeUndefined();
+    expect(getGlucoseStatusColor("SomethingNew" as GlucoseStatus)).toBeUndefined();
   });
 });
 

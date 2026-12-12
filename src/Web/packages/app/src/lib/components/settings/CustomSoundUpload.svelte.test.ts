@@ -2,33 +2,11 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadCustomSounds } from "#lib/audio/alarm-sounds.js";
+import { silentWav, storeCustomSound } from "#lib/test-stubs/custom-sound.js";
 import CustomSoundUpload from "./CustomSoundUpload.svelte";
 
 /** The playability probe's own load timeout in alarm-sounds.ts. */
 const PROBE_TIMEOUT_MS = 10_000;
-
-/** A tenth of a second of 8 kHz mono 16-bit silence. */
-function silentWav(): Uint8Array<ArrayBuffer> {
-  const samples = 800;
-  const bytes = new Uint8Array(44 + samples * 2);
-  const view = new DataView(bytes.buffer);
-  const ascii = (offset: number, text: string) =>
-    [...text].forEach((c, i) => view.setUint8(offset + i, c.charCodeAt(0)));
-  ascii(0, "RIFF");
-  view.setUint32(4, 36 + samples * 2, true);
-  ascii(8, "WAVE");
-  ascii(12, "fmt ");
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, 1, true);
-  view.setUint32(24, 8000, true);
-  view.setUint32(28, 16000, true);
-  view.setUint16(32, 2, true);
-  view.setUint16(34, 16, true);
-  ascii(36, "data");
-  view.setUint32(40, samples * 2, true);
-  return bytes;
-}
 
 async function upload(file: File) {
   render(CustomSoundUpload);
@@ -352,6 +330,51 @@ describe("CustomSoundUpload", () => {
 
       expect((await loadCustomSounds()).some((s) => s.fileName === fileName)).toBe(true);
       await expect.element(page.getByText(`${fileName} •`)).toBeVisible();
+    },
+    PROBE_TIMEOUT_MS + 10_000
+  );
+
+  it(
+    "warns first and names the profiles that use a custom sound when it is deleted",
+    async () => {
+      const confirmed = vi.fn(() => false);
+      vi.stubGlobal("confirm", confirmed);
+      const sound = await storeCustomSound(`used-${crypto.randomUUID()}`);
+      render(CustomSoundUpload, {
+        profiles: [
+          { id: "a", name: "Night high", audio: { soundId: sound.id } },
+          { id: "b", name: "Urgent Low", audio: { soundId: sound.id } },
+          { id: "c", name: "Low", audio: { soundId: "chime" } },
+        ],
+      });
+
+      await page.getByRole("button", { name: `Delete ${sound.name}` }).click();
+
+      expect(confirmed).toHaveBeenCalledTimes(1);
+      expect(confirmed).toHaveBeenCalledWith(
+        `Delete "${sound.name}"? These profiles use it: Night high, Urgent Low. They play the default sound instead. This cannot be undone.`
+      );
+      expect((await loadCustomSounds()).some((s) => s.id === sound.id)).toBe(true);
+    },
+    PROBE_TIMEOUT_MS + 10_000
+  );
+
+  it(
+    "deletes a custom sound that no profile uses without naming any profile",
+    async () => {
+      const confirmed = vi.fn(() => true);
+      vi.stubGlobal("confirm", confirmed);
+      const sound = await storeCustomSound(`unused-${crypto.randomUUID()}`);
+      render(CustomSoundUpload, {
+        profiles: [{ id: "c", name: "Low", audio: { soundId: "chime" } }],
+      });
+
+      await page.getByRole("button", { name: `Delete ${sound.name}` }).click();
+
+      expect(confirmed).toHaveBeenCalledWith(`Delete "${sound.name}"? This cannot be undone.`);
+      await expect
+        .poll(async () => (await loadCustomSounds()).some((s) => s.id === sound.id))
+        .toBe(false);
     },
     PROBE_TIMEOUT_MS + 10_000
   );

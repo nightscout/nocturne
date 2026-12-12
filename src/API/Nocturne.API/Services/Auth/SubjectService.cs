@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Authorization;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
@@ -91,14 +92,27 @@ public class SubjectService : ISubjectService
             return MapToModel(existing);
         }
 
-        var subjectId = await _subjects.CreateAsync(
-            new NewSubject(
-                Name: name ?? email ?? oidcSubjectId,
-                Email: verifiedEmail,
-                RoleNames: defaultRoles?.ToList(),
-                OidcIdentity: new NewOidcLink(providerId, oidcSubjectId, issuer, email, now),
-                EmailConfirmedAt: verifiedEmail is null ? null : now),
-            CancellationToken.None);
+        Guid subjectId;
+        try
+        {
+            subjectId = await _subjects.CreateAsync(
+                new NewSubject(
+                    Name: name ?? email ?? oidcSubjectId,
+                    Email: verifiedEmail,
+                    RoleNames: defaultRoles?.ToList(),
+                    OidcIdentity: new NewOidcLink(providerId, oidcSubjectId, issuer, email, now),
+                    EmailConfirmedAt: verifiedEmail is null ? null : now),
+                CancellationToken.None);
+        }
+        catch (DbUpdateException ex) when (ex.IsUniqueViolation())
+        {
+            var winner = await _subjects.FindByOidcIdentityAsync(oidcSubjectId, issuer, CancellationToken.None);
+            if (winner is null)
+                throw;
+
+            _logger.LogDebug(ex, "A concurrent sign-in created subject {SubjectId} for an OIDC identity", winner.Subject.Id);
+            return MapToModel(winner.Subject);
+        }
 
         _logger.LogInformation("Created new subject {SubjectId} for an OIDC identity", subjectId);
         return MapToModel((await _subjects.GetAsync(subjectId, CancellationToken.None))!);
@@ -303,6 +317,7 @@ public class SubjectService : ISubjectService
         Guid subjectId, Guid providerId, string oidcSubjectId, string issuer, string? email,
         bool emailVerified)
     {
+        issuer = OidcIssuer.Stored(issuer);
         var existing = await _subjects.FindByOidcIdentityAsync(oidcSubjectId, issuer, CancellationToken.None);
         if (existing != null)
         {

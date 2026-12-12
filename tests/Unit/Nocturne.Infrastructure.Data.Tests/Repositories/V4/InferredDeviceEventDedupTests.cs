@@ -249,7 +249,7 @@ public class InferredDeviceEventDedupTests : IDisposable
     [Fact]
     public async Task ASiteChangeCopyDatedEarlier_DoesNotTakeTheGroupFromTheFirstCopy()
     {
-        var first = await WriteAsync(Recorded(0, DataSources.GlookoConnector, DeviceEventType.SiteChange));
+        var first = await WriteAsync(Recorded(0, DataSources.MyLifeConnector, DeviceEventType.SiteChange));
         var earlier = await WriteAsync(new DeviceEvent
         {
             Timestamp = InferredAt.AddSeconds(-20),
@@ -262,12 +262,29 @@ public class InferredDeviceEventDedupTests : IDisposable
         survivors[first.Id].Should().Equal(earlier.Id);
     }
 
+    /// <summary>Within one precedence, the pump's own record takes the group from a relay's earlier copy.</summary>
+    [Fact]
+    public async Task ThePumpsOwnSiteChange_TakesTheGroupFromARelaysCopy()
+    {
+        var relayed = await WriteAsync(Recorded(0, DataSources.GlookoConnector, DeviceEventType.SiteChange));
+        var own = await WriteAsync(new DeviceEvent
+        {
+            Timestamp = InferredAt.AddSeconds(-20),
+            EventType = DeviceEventType.SiteChange,
+            DataSource = DataSources.CareLinkConnector,
+        });
+
+        var survivors = await SurvivorsAsync(relayed, own);
+        survivors.Keys.Should().Equal(own.Id);
+        survivors[own.Id].Should().Equal(relayed.Id);
+    }
+
     [Fact]
     public async Task ASiteChangeCopyDatedEarlier_InTheSameBatch_DoesNotTakeTheGroupFromTheFirstCopy()
     {
         var written = await _events.BulkCreateAsync(
         [
-            Recorded(0, DataSources.GlookoConnector, DeviceEventType.SiteChange),
+            Recorded(0, DataSources.MyLifeConnector, DeviceEventType.SiteChange),
             new DeviceEvent
             {
                 Timestamp = InferredAt.AddSeconds(-20),
@@ -275,7 +292,7 @@ public class InferredDeviceEventDedupTests : IDisposable
                 DataSource = DataSources.CareLinkConnector,
             },
         ], WriteOrigin.Live);
-        var first = written.Single(e => e.DataSource == DataSources.GlookoConnector);
+        var first = written.Single(e => e.DataSource == DataSources.MyLifeConnector);
         var earlier = written.Single(e => e.DataSource == DataSources.CareLinkConnector);
 
         var survivors = await SurvivorsAsync(first, earlier);
@@ -344,7 +361,7 @@ public class InferredDeviceEventDedupTests : IDisposable
     [Fact]
     public async Task RestoringASiteChange_KeepsTheCopyThatWasItsSurvivor()
     {
-        var first = await WriteAsync(Recorded(0, DataSources.GlookoConnector, DeviceEventType.SiteChange));
+        var first = await WriteAsync(Recorded(0, DataSources.MyLifeConnector, DeviceEventType.SiteChange));
         var earlier = await WriteAsync(new DeviceEvent
         {
             Timestamp = InferredAt.AddSeconds(-20),

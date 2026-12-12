@@ -1,8 +1,6 @@
 <script lang="ts">
   import { page } from "$app/state";
   import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
-  import { goto } from "$app/navigation";
-  import { signInAddress } from "#lib/navigation/sign-in-address.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import { Separator } from "#lib/components/ui/separator/index.js";
@@ -23,14 +21,6 @@
   import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import DeletionDisclosure from "#lib/components/auth/DeletionDisclosure.svelte";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
-
-  // Auth guard: redirect to login if not authenticated
-  $effect(() => {
-    if (!page.data.isAuthenticated) {
-      // eslint-disable-next-line svelte/no-navigation-without-resolve -- the sign-in address is a same-origin path
-      goto(signInAddress(page.url.pathname + page.url.search), { replace: true });
-    }
-  });
 
   // Parse OAuth parameters from URL
   const clientId = $derived(page.url.searchParams.get("client_id") ?? "");

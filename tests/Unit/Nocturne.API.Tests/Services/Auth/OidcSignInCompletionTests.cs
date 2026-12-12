@@ -21,6 +21,7 @@ using Nocturne.Infrastructure.Data.Services;
 using Xunit;
 using Subject = Nocturne.Core.Models.Authorization.Subject;
 using Nocturne.API.Tests.TestDoubles;
+using Npgsql;
 
 namespace Nocturne.API.Tests.Services.Auth;
 
@@ -292,11 +293,11 @@ public class OidcSignInCompletionTests
     public async Task A_failure_ending_the_handed_off_session_leaves_the_login_row_and_last_login_behind_the_error()
     {
         PresentAHandedOffSession();
-        _refreshTokens.Setup(r => r.FindOwnerAsync("presented")).ThrowsAsync(new InvalidOperationException("down"));
+        _refreshTokens.Setup(r => r.FindOwnerAsync("presented")).ThrowsAsync(new NpgsqlException("down"));
 
         var act = CallbackAsync;
 
-        await act.Should().ThrowAsync<InvalidOperationException>();
+        await act.Should().ThrowAsync<NpgsqlException>();
         _steps.Should().Equal("session", "last-login", "audit:login");
         _rows.Should().ContainSingle().Which.Success.Should().BeTrue();
         _refreshTokens.Verify(

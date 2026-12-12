@@ -253,16 +253,16 @@ async function show(event: AlarmEvent) {
 }
 
 /**
- * The volumes and the vibration are the server's to give once it has answered; a profile carried
- * over from an earlier alarm has no answer of its own, so it plays as it is stored.
+ * The sound, the volumes and the vibration are the server's to give once it has answered; a profile
+ * carried over from an earlier alarm has no answer of its own, so it plays as it is stored.
  */
 function playProfileSound(
   profile: AlarmProfileConfiguration,
   urgency: AlarmUrgency,
   vibrationPattern: number[] | undefined,
-  served?: Pick<EffectiveAlarm, "maxVolume" | "startVolume" | "vibrate">
+  served?: Pick<EffectiveAlarm, "soundId" | "maxVolume" | "startVolume" | "vibrate">
 ) {
-  playSound(profile.audio?.soundId ?? null, {
+  playSound(served?.soundId ?? profile.audio?.soundId ?? null, {
     urgency,
     volume: served ? served.maxVolume : profile.audio?.maxVolume,
     ascending: profile.audio?.ascendingVolume,

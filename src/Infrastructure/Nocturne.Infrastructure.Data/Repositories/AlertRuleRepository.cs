@@ -429,30 +429,63 @@ public class AlertRuleRepository : IAlertRuleRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task<SeededAlertRules> CreateMissingByNameAsync(
-        IReadOnlyList<NewAlertRule> rules, CancellationToken ct)
+    public virtual async Task<SeededStarterRules> SeedStarterRulesAsync(
+        IReadOnlyList<StarterRuleSeed> seeds, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
 
-        var idsByName = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
+        var idsByKind = new Dictionary<StarterAlertKind, Guid>();
         var created = 0;
-        foreach (var rule in rules)
+        var strandedIds = new List<Guid>();
+        foreach (var (rule, legacyNames) in seeds)
         {
-            var name = rule.Rule.Name;
-            var existing = await db.AlertRules.FirstOrDefaultAsync(r => r.Name == name, ct);
+            var kind = rule.StarterKind
+                ?? throw new ArgumentException("A starter rule seed names its starter kind.", nameof(seeds));
+            var existing = await db.AlertRules
+                .Where(r => r.StarterKind == kind)
+                .OrderBy(r => r.CreatedAt)
+                .FirstOrDefaultAsync(ct);
+            if (existing is null)
+            {
+                existing = await db.AlertRules
+                    .Where(r => r.StarterKind == null && r.ManagedBy == null && legacyNames.Contains(r.Name))
+                    .OrderBy(r => r.CreatedAt)
+                    .FirstOrDefaultAsync(ct);
+                if (existing is not null)
+                {
+                    var wasEnabled = existing.IsEnabled;
+                    Apply(existing, rule.Rule);
+                    StampEnabled(existing, wasEnabled, Now);
+                    existing.StarterKind = kind;
+                    existing.Preset = rule.Preset;
+                    existing.UpdatedAt = Now;
+                    await LinkPresetAsync(db, existing, ct);
+                }
+            }
+
             if (existing is null)
             {
                 existing = NewEntity(db.TenantId, rule, Now);
+                await LinkPresetAsync(db, existing, ct);
                 db.AlertRules.Add(existing);
                 created++;
             }
+            else
+            {
+                var keptId = existing.Id;
+                strandedIds.AddRange(await db.AlertRules
+                    .AsNoTracking()
+                    .Where(r => r.StarterKind == null && r.ManagedBy == null && r.Id != keptId && legacyNames.Contains(r.Name))
+                    .Select(r => r.Id)
+                    .ToListAsync(ct));
+            }
 
-            idsByName[name] = existing.Id;
+            idsByKind[kind] = existing.Id;
         }
 
         await SaveAsync(db, ct);
-        return new SeededAlertRules(idsByName, created);
+        return new SeededStarterRules(idsByKind, created, strandedIds);
     }
 
     private IQueryable<AlertRuleEntity> RulesWithChannels(NocturneDbContext db) =>

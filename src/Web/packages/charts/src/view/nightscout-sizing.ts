@@ -4,6 +4,8 @@
  * and focus range as there.
  */
 
+import type { GlucoseUnits } from "@nocturne/ui/glucose";
+
 const HOUR_MS = 60 * 60 * 1000;
 const WIDTH_SMALL_DOTS = 420;
 const WIDTH_BIG_DOTS = 800;
@@ -91,7 +93,7 @@ export function formatDose(insulin: number): string {
  * and target limits between fixed ends and middle.
  */
 export function nightscoutTicks(
-  units: "mg/dl" | "mmol",
+  units: GlucoseUnits,
   limits: { veryLow: number; low: number; high: number; veryHigh: number }
 ): number[] {
   const [bottom, middle, top] =

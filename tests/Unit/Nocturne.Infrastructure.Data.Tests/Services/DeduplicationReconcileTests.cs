@@ -613,6 +613,61 @@ public class DeduplicationReconcileTests : IDisposable
         DuplicateMatching.PickSurvivor(RecordType.StateSpan, rows, info).RecordId.Should().Be(LowerRecordId);
     }
 
+    public static TheoryData<RecordType, string> RelayCopies()
+    {
+        var data = new TheoryData<RecordType, string>();
+        foreach (var recordType in Enum.GetValues<RecordType>())
+            foreach (var relay in DataSources.RelayConnectors)
+                data.Add(recordType, relay);
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(RelayCopies))]
+    public void PickSurvivor_PrefersTheDevicesOwnRecordToARelaysEarlierCopy(RecordType recordType, string relay)
+    {
+        LinkedRecordEntity[] rows =
+        [
+            new() { RecordId = LowerRecordId, SourceTimestamp = 1_700_000_000_000, DataSource = relay, IsPrimary = true },
+            new() { RecordId = HigherRecordId, SourceTimestamp = 1_700_000_060_000, DataSource = DataSources.DexcomConnector },
+        ];
+
+        DuplicateMatching.PickSurvivor(recordType, rows, Promotable(LowerRecordId, HigherRecordId))
+            .RecordId.Should().Be(HigherRecordId);
+    }
+
+    [Theory]
+    [InlineData(RecordType.Bolus)]
+    [InlineData(RecordType.SensorGlucose)]
+    public void PickSurvivor_BetweenRecordsNoRelaySent_KeepsTheFirstArrival(RecordType recordType)
+    {
+        LinkedRecordEntity[] rows =
+        [
+            new() { RecordId = HigherRecordId, SourceTimestamp = 1_700_000_000_000, DataSource = DataSources.CareLinkConnector, IsPrimary = true },
+            new() { RecordId = LowerRecordId, SourceTimestamp = 1_700_000_060_000, DataSource = DataSources.DexcomConnector },
+        ];
+
+        DuplicateMatching.PickSurvivor(recordType, rows, Promotable(LowerRecordId, HigherRecordId))
+            .RecordId.Should().Be(HigherRecordId);
+    }
+
+    [Fact]
+    public void RankOf_PutsDeviceEventPrecedenceBeforeRelayness()
+    {
+        var recorded = new MatchCriteria { EventType = "ReservoirChange" };
+        var inferred = new MatchCriteria { EventType = "ReservoirChange", Inferred = true };
+
+        DuplicateMatching.RankOf(RecordType.DeviceEvent, recorded, DataSources.GlookoConnector)
+            .Should().BeLessThan(DuplicateMatching.RankOf(RecordType.DeviceEvent, inferred, DataSources.CareLinkConnector),
+                "a relayed recorded change still outranks an inference");
+        DuplicateMatching.RankOf(RecordType.DeviceEvent, recorded, DataSources.CareLinkConnector)
+            .Should().BeLessThan(DuplicateMatching.RankOf(RecordType.DeviceEvent, recorded, DataSources.GlookoConnector),
+                "within one precedence the device's own record outranks the relay's");
+        DuplicateMatching.RankOf(RecordType.DeviceEvent, null, DataSources.GlookoConnector)
+            .Should().BeLessThan(DuplicateMatching.RankOf(RecordType.DeviceEvent, recorded, DataSources.CareLinkConnector),
+                "a person's entry outranks a recorded change from any source");
+    }
+
     /// <summary>
     /// Two links sharing one source timestamp, in the given order.
     /// </summary>

@@ -7,7 +7,7 @@ import { SHARE_UNAVAILABLE_PATH } from "#lib/share-host.js";
 import { toIsoString } from "#lib/utils/api-date.js";
 import { toTenantSwitcherTargets, type TenantSwitcherTarget } from "#lib/utils/tenant-host.js";
 import { autoLoginEndpoint, autoLoginRedirect } from "#lib/server/auto-login.js";
-import { signInAddress } from "#lib/navigation/sign-in-address.js";
+import { refuseExpiredGuestLink } from "#lib/navigation/guest-link-expired.js";
 import { PILL_ROWS_COOKIE, parsePillRows } from "#lib/components/status-pills/pill-rows.js";
 import { SIDEBAR_COOKIE_NAME } from "#lib/components/ui/sidebar/constants.js";
 
@@ -155,14 +155,16 @@ export const load: LayoutServerLoad = async ({
   // Where auto-login applies (a demo tenant, or dev auto-login) the visitor goes straight to its
   // endpoint: the status in hand already decides it, and the login page would only fetch it again
   // to redirect onward, costing every first visit a round-trip. A demo visitor reaches this when
-  // no session was minted in hooks (mintDemoSession).
+  // no session was minted in hooks (mintDemoSession). A browser whose guest link has ended is
+  // refused here, ahead of the guards of the layouts below, which apply the same rule.
   if (!locals.isAuthenticated || !locals.user) {
     if (!publicViewAllowed) {
+      if (locals.guestLinkExpired) refuseExpiredGuestLink();
       const returnUrl = pathname + search;
       const endpoint = autoLoginEndpoint(status, locals.isShareHost);
       throw redirect(
         303,
-        (endpoint && autoLoginRedirect(endpoint, returnUrl, origin)) ?? signInAddress(returnUrl)
+        (endpoint && autoLoginRedirect(endpoint, returnUrl, origin)) ?? locals.signInAddress()
       );
     }
   }

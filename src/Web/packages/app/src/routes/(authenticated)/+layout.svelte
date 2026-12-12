@@ -21,9 +21,12 @@
   import MobileHeader from "#lib/components/layout/MobileHeader.svelte";
   import type { LayoutData } from "./$types";
   import { getTitleFaviconService } from "#lib/services/title-favicon-service.svelte.js";
-  import { getDefaultSettings } from "#lib/components/settings/constants.js";
+  import {
+    TITLE_FAVICON_STORAGE_KEY,
+    loadTitleFaviconSettings,
+    type TitleFaviconSettings,
+  } from "#lib/components/settings/title-favicon-settings.js";
   import type { AlarmVisualSettings } from "#lib/api/index.js";
-  import type { TitleFaviconSettings } from "#lib/stores/serverSettings.js";
   import { browser, dev } from "$app/env";
   import { invalidate } from "$app/navigation";
   import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
@@ -57,11 +60,10 @@
   import { ONBOARDING_CORE_GATE, coachAudience, sequences } from "#lib/coach-marks/sequences.js";
   import { coachFor, coachLabels } from "#lib/coach-marks/copy.svelte.js";
   import CoachParamHandler from "#lib/coach-marks/CoachParamHandler.svelte";
+  import CoachTakeover from "#lib/coach-marks/CoachTakeover.svelte";
+  import { createTakeoverQueue } from "#lib/takeovers/takeover-queue.svelte.js";
   import { STALE_THRESHOLD_MS } from "@nocturne/charts/core";
   import ChartPrintPatterns from "#lib/components/charts/print/ChartPrintPatterns.svelte";
-
-  // LocalStorage key for title/favicon settings
-  const SETTINGS_STORAGE_KEY = "nocturne-title-favicon-settings";
 
   interface Props {
     data: LayoutData;
@@ -122,10 +124,10 @@
     void authStore.loadSession();
   });
 
-  // Suppress the auth interceptor's login redirect for guest and public
-  // sessions — these have limited scopes so some endpoints return 401/403.
+  // Suppress the auth interceptor's login redirect for a guest, whose limited scopes make some
+  // endpoints refuse it. A public share viewer is exempt by its host.
   $effect(() => {
-    authInterceptorState.setGuestSession(data.isGuestSession || !data.isAuthenticated);
+    authInterceptorState.setGuestSession(data.isGuestSession);
   });
 
   const commandPalette = lazyComponent(
@@ -156,24 +158,15 @@
   // svelte-ignore state_referenced_locally
   const coachMarkAdapter = createCoachMarkAdapter(tenantless || audience !== "member");
   const coachRouter = createCoachRouter();
+  // A guest or a share viewer gets only its own short tour, so the queue is for members.
+  // svelte-ignore state_referenced_locally
+  const takeovers =
+    !tenantless && audience === "member"
+      ? createTakeoverQueue({ onboardingComplete: () => data.onboardingComplete === true })
+      : undefined;
 
   // Title/Favicon service for dynamic updates
   const titleFaviconService = getTitleFaviconService();
-  const defaultSettings = getDefaultSettings();
-
-  // Load settings from localStorage with defaults
-  function loadTitleFaviconSettings(): TitleFaviconSettings {
-    if (!browser) return defaultSettings.titleFavicon;
-    try {
-      const stored = localStorage.getItem(SETTINGS_STORAGE_KEY);
-      if (stored) {
-        return { ...defaultSettings.titleFavicon, ...JSON.parse(stored) };
-      }
-    } catch (e) {
-      console.error("Failed to load title/favicon settings:", e);
-    }
-    return defaultSettings.titleFavicon;
-  }
 
   // Reactive settings state - reloads when localStorage changes
   let titleFaviconSettings = $state<TitleFaviconSettings>(loadTitleFaviconSettings());
@@ -187,7 +180,7 @@
 
   // Listen for storage changes to update settings in real-time
   function handleStorageChange(e: StorageEvent) {
-    if (e.key === SETTINGS_STORAGE_KEY) {
+    if (e.key === TITLE_FAVICON_STORAGE_KEY) {
       titleFaviconSettings = loadTitleFaviconSettings();
     }
   }
@@ -296,6 +289,9 @@
   router={coachRouter}
 >
   <CoachParamHandler />
+  {#if takeovers}
+    <CoachTakeover />
+  {/if}
   <ChartPrintPatterns />
   <!-- Focuses the main element without adding #main-content to the URL, which a copied link would carry. -->
   <a
@@ -365,6 +361,7 @@
       {#if !tenantless && data.user && !data.isGuestSession && !data.isDemo}
         <WrappedAnnouncement
           allowed={satisfiesScope(data.effectivePermissions ?? [], "reports.read")}
+          importing={watchesImport && importWatcher.following}
         />
       {/if}
       <main

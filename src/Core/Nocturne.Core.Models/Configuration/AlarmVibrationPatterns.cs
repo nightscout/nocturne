@@ -64,9 +64,9 @@ public static class AlarmVibrationPatterns
     /// The pattern the profile vibrates: its <see cref="AlarmVibrationSettings.CustomPattern"/> when that
     /// vibrates at all and holds no negative duration, else the pattern its
     /// <see cref="AlarmVibrationSettings.Pattern"/> names. <see cref="Sound"/>, and a name this table does not
-    /// hold, give the pattern of the profile's sound.
+    /// hold, give the pattern of <paramref name="soundId"/>, the sound the alarm plays.
     /// </summary>
-    public static List<int> For(AlarmProfileConfiguration profile)
+    public static List<int> For(AlarmProfileConfiguration profile, string soundId)
     {
         var vibration = profile.Vibration;
         if (vibration?.CustomPattern is { } custom && custom.Any(ms => ms > 0) && custom.All(ms => ms >= 0))
@@ -80,7 +80,6 @@ public static class AlarmVibrationPatterns
             return [.. named];
         }
 
-        var soundId = profile.Audio?.SoundId;
-        return [.. (soundId is null ? null : BySound.GetValueOrDefault(soundId)) ?? Default];
+        return [.. BySound.GetValueOrDefault(soundId) ?? Default];
     }
 }

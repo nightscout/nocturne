@@ -315,8 +315,18 @@
   let fieldErrors = $state<Record<string, string[]>>({});
 
   // --- Configuration save ---
-  async function handleSave(config: Record<string, unknown>, newSecrets: Record<string, string>) {
-    if (!connectorInfo?.id) return;
+  async function handleSave(
+    config: Record<string, unknown>,
+    newSecrets: Record<string, string>
+  ): Promise<boolean> {
+    if (!connectorInfo?.id) {
+      fieldErrors = {};
+      saveMessage = {
+        type: "error",
+        text: "Nocturne did not save the connector. It has not loaded this connector yet. Your changes are still in this form.",
+      };
+      return false;
+    }
 
     saveMessage = null;
     fieldErrors = {};
@@ -362,6 +372,7 @@
     }
 
     clearMessageAfterDelay();
+    return true;
   }
 
   // --- Toggle ---
@@ -546,6 +557,7 @@
             bind:secrets
             {effectiveConfig}
             {hasSecrets}
+            storedSecrets={connectorStatus?.storedSecrets ?? []}
             {showEnvVarHints}
             {saveLabel}
             lockedKeys={existingConfig?.lockedKeys ?? []}

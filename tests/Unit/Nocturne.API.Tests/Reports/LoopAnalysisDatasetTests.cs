@@ -374,7 +374,7 @@ public partial class LoopAnalysisDatasetTests
     }
 
     [Fact]
-    public void An_hour_sentence_states_the_hour_and_its_glucose_spread()
+    public void An_hour_sentence_states_the_hour_and_its_readings_not_the_figures_the_tooltip_lists()
     {
         var hour = new AveragedStats
         {
@@ -382,9 +382,9 @@ public partial class LoopAnalysisDatasetTests
             Percentiles = new GlucosePercentiles { P25 = 108, P50 = 128, P75 = 155 },
         };
 
-        GlucoseDistributionByHourDataset.HourSentence(hour, useMmol: false)
-            .Should().Be("From 23:00 to 00:00: median 128 mg/dL, middle half 108 to 155 mg/dL, 168 readings on 14 days.");
-        GlucoseDistributionByHourDataset.HourSentence(new AveragedStats { Hour = 3 }, useMmol: false)
+        GlucoseDistributionByHourDataset.HourSentence(hour)
+            .Should().Be("From 23:00 to 00:00: 168 readings on 14 days.");
+        GlucoseDistributionByHourDataset.HourSentence(new AveragedStats { Hour = 3 })
             .Should().Be("From 03:00 to 04:00: no readings.");
     }
 

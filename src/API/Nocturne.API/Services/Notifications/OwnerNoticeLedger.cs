@@ -18,6 +18,11 @@ public interface IOwnerNoticeLedger
     /// Removes a claim whose notice was not sent, so the next check sends it.
     /// </summary>
     Task ReleaseAsync(string kind, string version, Guid tenantId, Guid subjectId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Whether any notice of one of <paramref name="kinds"/> is recorded for the owner, for any version.
+    /// </summary>
+    Task<bool> HasAnyAsync(IReadOnlyCollection<string> kinds, Guid tenantId, Guid subjectId, CancellationToken cancellationToken);
 }
 
 public class OwnerNoticeLedger(INocturneDbContextFactory contexts) : IOwnerNoticeLedger
@@ -43,5 +48,13 @@ public class OwnerNoticeLedger(INocturneDbContextFactory contexts) : IOwnerNotic
         await db.OwnerNotices
             .Where(n => n.Kind == kind && n.Version == version && n.TenantId == tenantId && n.SubjectId == subjectId)
             .ExecuteDeleteAsync(cancellationToken);
+    }
+
+    public async Task<bool> HasAnyAsync(
+        IReadOnlyCollection<string> kinds, Guid tenantId, Guid subjectId, CancellationToken cancellationToken)
+    {
+        await using var db = await contexts.CreatePlatformAsync(cancellationToken);
+        return await db.OwnerNotices
+            .AnyAsync(n => kinds.Contains(n.Kind) && n.TenantId == tenantId && n.SubjectId == subjectId, cancellationToken);
     }
 }

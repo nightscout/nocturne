@@ -21,7 +21,7 @@ public static class KnownOAuthClients
             SoftwareId = "org.nightscout.trio",
             DisplayName = "Trio",
             Homepage = "https://triodocs.org",
-            LogoUri = "/logos/trio.svg",
+            LogoUri = "/logos/trio.jpg",
             RedirectUris = ["org.nightscout.trio://oauth/callback"],
             TypicalScopes =
             [
@@ -37,7 +37,7 @@ public static class KnownOAuthClients
             SoftwareId = "com.eveningoutpost.dexdrip",
             DisplayName = "xDrip+",
             Homepage = "https://github.com/NightscoutFoundation/xDrip",
-            LogoUri = "/logos/xdrip.svg",
+            LogoUri = "/logos/xdrip.jpg",
             RedirectUris = ["com.eveningoutpost.dexdrip://oauth/callback"],
             TypicalScopes =
             [
@@ -53,13 +53,14 @@ public static class KnownOAuthClients
             SoftwareId = "org.loopkit.loop",
             DisplayName = "Loop",
             Homepage = "https://loopkit.github.io/loopdocs/",
-            LogoUri = "/logos/loop.svg",
+            LogoUri = "/logos/loop.png",
             RedirectUris = ["org.loopkit.loop://oauth/callback"],
             TypicalScopes =
             [
                 Scope.GlucoseReadWrite,
                 Scope.TreatmentsReadWrite,
                 Scope.DevicesReadWrite,
+                Scope.TherapyReadWrite,
             ],
         },
         new()
@@ -69,14 +70,15 @@ public static class KnownOAuthClients
             SoftwareId = "info.nightscout.androidaps",
             DisplayName = "AAPS",
             Homepage = "https://wiki.aaps.app",
-            LogoUri = "/logos/aaps.svg",
+            LogoUri = "/logos/aaps.png",
             RedirectUris = ["info.nightscout.androidaps://oauth/callback"],
             TypicalScopes =
             [
                 Scope.GlucoseReadWrite,
                 Scope.TreatmentsReadWrite,
-                Scope.TherapyRead,
+                Scope.TherapyReadWrite,
                 Scope.DevicesReadWrite,
+                Scope.FoodReadWrite,
             ],
         },
         new()
@@ -101,7 +103,7 @@ public static class KnownOAuthClients
             SoftwareId = "org.nightscout.cgm-remote-monitor",
             DisplayName = "Nightscout (server)",
             Homepage = "https://nightscout.github.io/",
-            LogoUri = "/logos/nightscout.svg",
+            LogoUri = "/logos/nightscout.png",
             RedirectUris = [],
             TypicalScopes =
             [
@@ -117,7 +119,7 @@ public static class KnownOAuthClients
             SoftwareId = "com.tandemdiabetes.sugarmate",
             DisplayName = "Sugarmate",
             Homepage = "https://sugarmate.io/",
-            LogoUri = "/logos/sugarmate.svg",
+            LogoUri = "/logos/sugarmate.png",
             RedirectUris = [],
             TypicalScopes = [Scope.GlucoseRead],
         },
@@ -127,7 +129,6 @@ public static class KnownOAuthClients
             SoftwareId = "se.cornixit.nightwatch",
             DisplayName = "Nightwatch",
             Homepage = "https://play.google.com/store/apps/details?id=se.cornixit.nightwatch",
-            LogoUri = "/logos/nightwatch.svg",
             RedirectUris = [],
             TypicalScopes = [Scope.GlucoseRead, Scope.TreatmentsRead],
         },
@@ -135,7 +136,7 @@ public static class KnownOAuthClients
         {
             SoftwareId = "com.nocturne.follower",
             DisplayName = "Nocturne Follower",
-            LogoUri = "/logos/nocturne.svg",
+            LogoUri = "/logos/nocturne.png",
             RedirectUris = [],
             TypicalScopes =
             [
@@ -166,7 +167,7 @@ public static class KnownOAuthClients
             SoftwareId = "dev.nocturne.pebble",
             DisplayName = "Nocturne for Pebble",
             Homepage = "https://github.com/nightscout/nocturne",
-            LogoUri = "/logos/nocturne.svg",
+            LogoUri = "/logos/nocturne.png",
             RedirectUris = [],
             TypicalScopes = [Scope.GlucoseRead, Scope.TreatmentsRead],
         },
@@ -175,7 +176,7 @@ public static class KnownOAuthClients
             SoftwareId = "com.nocturne.widget.windows",
             DisplayName = "Nocturne Windows Widget",
             Homepage = "https://github.com/nightscout/nocturne",
-            LogoUri = "/logos/nocturne.svg",
+            LogoUri = "/logos/nocturne.png",
             RedirectUris = ["com.nocturne.widget.windows://oauth/callback"],
             TypicalScopes =
             [
@@ -190,7 +191,7 @@ public static class KnownOAuthClients
             SoftwareId = "com.nocturne.tray",
             DisplayName = "Nocturne Tray",
             Homepage = "https://github.com/nightscout/nocturne",
-            LogoUri = "/logos/nocturne.svg",
+            LogoUri = "/logos/nocturne.png",
             // Auth-code + PKCE via a loopback listener (RFC 8252). The port varies per
             // login; loopback redirect matching is port-agnostic at authorize time.
             RedirectUris = ["http://127.0.0.1/callback"],
@@ -209,7 +210,7 @@ public static class KnownOAuthClients
             SoftwareId = "com.nocturne.extension.chrome",
             DisplayName = "Nocturne for Chrome",
             Homepage = "https://getnocturne.dev/docs/browser-extension",
-            LogoUri = "/logos/nocturne.svg",
+            LogoUri = "/logos/nocturne.png",
             RedirectUris = [],
             TypicalScopes =
             [
@@ -226,7 +227,7 @@ public static class KnownOAuthClients
             SoftwareId = "com.nocturne.extension.firefox",
             DisplayName = "Nocturne for Firefox",
             Homepage = "https://getnocturne.dev/docs/browser-extension",
-            LogoUri = "/logos/nocturne.svg",
+            LogoUri = "/logos/nocturne.png",
             RedirectUris = [],
             TypicalScopes =
             [
@@ -241,7 +242,7 @@ public static class KnownOAuthClients
             SoftwareId = "io.home-assistant.nocturne",
             DisplayName = "Home Assistant",
             Homepage = "https://www.home-assistant.io/",
-            LogoUri = "/logos/home-assistant.svg",
+            LogoUri = "/logos/home-assistant.png",
             RedirectUris = [],
             TypicalScopes =
             [
@@ -272,7 +273,28 @@ public static class KnownOAuthClients
     /// <returns>The matching <see cref="KnownClientEntry"/>, or <c>null</c> if not found.</returns>
     public static KnownClientEntry? MatchBySoftwareId(string softwareId) =>
         Entries.FirstOrDefault(e => string.Equals(e.SoftwareId, softwareId, StringComparison.Ordinal));
+
+    /// <summary>
+    /// The identity a client is shown with. A verified client takes its name, homepage and logo from
+    /// its entry, so a stored copy from before the directory changed never reaches a reader; any other
+    /// client keeps what it stored. The repositories call it for every client they read from a stored row.
+    /// </summary>
+    public static PresentedClientIdentity Present(
+        bool isKnown,
+        string? softwareId,
+        string? displayName,
+        string? clientName,
+        string? clientUri,
+        string? logoUri) =>
+        isKnown && softwareId is { } id && MatchBySoftwareId(id) is { } entry
+            ? new PresentedClientIdentity(entry.DisplayName, entry.DisplayName, entry.Homepage, entry.LogoUri)
+            : new PresentedClientIdentity(displayName, clientName, clientUri, logoUri);
 }
+
+/// <summary>The name, homepage and logo a client is shown with.</summary>
+/// <seealso cref="KnownOAuthClients.Present"/>
+public readonly record struct PresentedClientIdentity(
+    string? DisplayName, string? ClientName, string? ClientUri, string? LogoUri);
 
 /// <summary>
 /// Entry in the known OAuth client directory.

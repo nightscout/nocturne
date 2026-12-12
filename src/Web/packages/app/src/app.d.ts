@@ -4,16 +4,6 @@ import { ApiClient, RustValidationIssue, UserDisplayPreferences } from "#lib/api
 import type { LastSignIn } from "#lib/components/auth/last-sign-in.js";
 import type { MintedSession } from "#lib/server/demo-session.js";
 
-export interface ServerSettings {
-  name: string;
-  version: string;
-  head: string;
-  apiEnabled: boolean;
-  runtimeState: string;
-  settings: Record<string, unknown>;
-  authorized?: Record<string, unknown>;
-}
-
 /** Authenticated user information available in locals */
 export interface AuthUser {
   subjectId: string;
@@ -72,6 +62,8 @@ declare global {
       signInAddress: () => string;
       /** Answers a query whose caller is not signed in. See `answerUnauthorizedQuery`. */
       answerUnauthorizedQuery: () => never;
+      /** Answers a command or form whose caller is not signed in. See `answerUnauthorizedCommand`. */
+      answerUnauthorizedCommand: () => never;
       /**
        * Set-Cookie headers to append verbatim to the outgoing response, for the half of a
        * same-named pair SvelteKit's cookie jar cannot hold. See propagateAuthCookies.
@@ -92,6 +84,11 @@ declare global {
        * that an unauthenticated request is not known to be signed out.
        */
       sessionUnreadable?: boolean;
+      /**
+       * Whether this browser held a guest link that has ended, so a refusal answers it as an
+       * expired link rather than sending it to sign in. See `authenticateGuestSession`.
+       */
+      guestLinkExpired?: boolean;
       /** Current authenticated user, or null if not authenticated */
       user: AuthUser | null;
       /** Whether the current request is authenticated */
@@ -134,18 +131,7 @@ declare global {
 
     // Fields any page's data may carry, all optional; each route's own load types the rest.
     interface PageData {
-      loading?: boolean;
-      loadingMessage?: string;
       error?: string;
-      serverSettings?: ServerSettings | null;
-      entries?: Entry[];
-      treatments?: Treatment[];
-      deviceStatus?: DeviceStatus[];
-      initialData?: {
-        now: number;
-        history: number;
-        focusHours: number;
-      };
       /** Resolved by the root layout from the hint cookie the API writes. */
       lastSignIn?: LastSignIn | null;
       /** The viewer's granted scopes, resolved by the root layout. */

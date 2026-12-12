@@ -8,8 +8,8 @@ namespace Nocturne.Core.Models.Configuration;
 /// Per-user display preferences that follow the user across devices and tenants.
 /// Stored as a JSONB blob on the subject and served via the user preferences endpoint.
 /// Every property is nullable so a PATCH carries only the fields being changed and the
-/// server merges them over the stored value. String values mirror the frontend's literal
-/// unions (e.g. units "mg/dl"/"mmol") so the generated client stays a single shared shape.
+/// server merges them over the stored value. A constrained value stays a string, so one stored
+/// outside its enum (see <see cref="DisplayPreferenceOptionsMetadata"/>) never fails a load.
 /// Language is intentionally excluded: it lives in its own subject column because the
 /// session and server-side locale resolution depend on it.
 /// </summary>
@@ -64,31 +64,20 @@ public class UserDisplayPreferences
     /// <summary>Serializes this instance to the JSONB storage representation.</summary>
     public string Serialize() => JsonSerializer.Serialize(this, JsonOptions);
 
-    // Allowed values for the constrained string preferences (mirror the frontend literal unions).
-    internal static readonly HashSet<string> AllowedGlucoseUnits = new(StringComparer.Ordinal) { "mg/dl", "mmol" };
-    internal static readonly HashSet<string> AllowedTimeFormats = new(StringComparer.Ordinal) { "12", "24" };
-    private static readonly HashSet<string> AllowedA1cNames = new(StringComparer.Ordinal) { "HbA1c", "A1c" };
-    private static readonly HashSet<string> AllowedA1cUnits = new(StringComparer.Ordinal) { "percent", "mmol/mol" };
-    private static readonly HashSet<string> AllowedCarbRatioFormats = new(StringComparer.Ordinal) { "1:x", "g/U", "U/10g" };
+    internal static readonly HashSet<string> AllowedGlucoseUnits = AllowedOf<GlucoseUnitsPreference>();
+    internal static readonly HashSet<string> AllowedTimeFormats = AllowedOf<TimeFormatPreference>();
+    private static readonly HashSet<string> AllowedA1cNames = AllowedOf<A1cNamePreference>();
+    private static readonly HashSet<string> AllowedA1cUnits = AllowedOf<A1cUnitsPreference>();
+    private static readonly HashSet<string> AllowedCarbRatioFormats = AllowedOf<CarbRatioFormatPreference>();
+    internal static readonly HashSet<string> AllowedRegionFormats = AllowedOf<RegionFormatPreference>();
+    private static readonly HashSet<string> AllowedColorThemes = AllowedOf<ColorThemePreference>();
+    private static readonly HashSet<string> AllowedGlucoseRangePalettes = AllowedOf<GlucoseRangePalettePreference>();
+    internal static readonly HashSet<string> AllowedPredictionModes = AllowedOf<PredictionDisplayMode>();
+    internal static readonly HashSet<string> AllowedColorModes = AllowedOf<ChartColorMode>();
+    internal static readonly HashSet<string> AllowedAreaModes = AllowedOf<ChartAreaMode>();
 
-    /// <summary>
-    /// Regional formats offered to the user. Empty string means "follow the display language".
-    /// Each tag drives date ordering, month/weekday names and the first day of the week through
-    /// Intl on the frontend, so adding one here is all that a new region needs.
-    /// </summary>
-    internal static readonly HashSet<string> AllowedRegionFormats = new(StringComparer.Ordinal)
-    {
-        "",
-        "en-US", "en-GB", "en-AU", "en-CA", "en-IE", "en-NZ", "en-ZA",
-        "de-DE", "fr-FR", "es-ES", "it-IT", "nl-NL", "pl-PL", "pt-PT", "pt-BR",
-        "sv-SE", "nb-NO", "da-DK", "fi-FI", "cs-CZ", "ru-RU", "ja-JP",
-    };
-
-    private static readonly HashSet<string> AllowedColorThemes = new(StringComparer.Ordinal) { "nocturne", "trio", "aaps", "classic", "nightscout" };
-    private static readonly HashSet<string> AllowedGlucoseRangePalettes = new(StringComparer.Ordinal) { "theme", "clarity" };
-    internal static readonly HashSet<string> AllowedPredictionModes = new(EnumWireNames.Names(typeof(PredictionDisplayMode)), StringComparer.Ordinal);
-    internal static readonly HashSet<string> AllowedColorModes = new(EnumWireNames.Names(typeof(ChartColorMode)), StringComparer.Ordinal);
-    internal static readonly HashSet<string> AllowedAreaModes = new(EnumWireNames.Names(typeof(ChartAreaMode)), StringComparer.Ordinal);
+    internal static HashSet<string> AllowedOf<TEnum>()
+        where TEnum : struct, Enum => new(EnumWireNames.Names(typeof(TEnum)), StringComparer.Ordinal);
 
     /// <summary>
     /// Validates the constrained string values and numeric ranges. Returns a "field: message"
@@ -250,22 +239,25 @@ public class UserDisplayPreferences
         YearOverviewColors = YearOverviewColors,
     };
 
-    /// <summary>Glucose units: "mg/dl" or "mmol".</summary>
+    /// <summary>Glucose units, one of <see cref="GlucoseUnitsPreference"/>.</summary>
     [JsonPropertyName("glucoseUnits")]
     public string? GlucoseUnits { get; set; }
 
+    /// <summary>The A1c name, one of <see cref="A1cNamePreference"/>.</summary>
     public string? A1cName { get; set; }
+
+    /// <summary>The A1c units, one of <see cref="A1cUnitsPreference"/>.</summary>
     public string? A1cUnits { get; set; }
 
     /// <summary>
-    /// How insulin-to-carb ratios are written: "1:x" (grams covered by one unit), "g/U", or "U/10g"
-    /// (units for ten grams). Ratios are stored and served in grams per unit; this only changes the
-    /// display. Null means "1:x".
+    /// How insulin-to-carb ratios are written, one of <see cref="CarbRatioFormatPreference"/>. Ratios
+    /// are stored and served in grams per unit; this only changes the display. Null means
+    /// <see cref="CarbRatioFormatPreference.GramsPerUnitRatio"/>.
     /// </summary>
     [JsonPropertyName("carbRatioFormat")]
     public string? CarbRatioFormat { get; set; }
 
-    /// <summary>Time format: "12" or "24".</summary>
+    /// <summary>Time format, one of <see cref="TimeFormatPreference"/>.</summary>
     [JsonPropertyName("timeFormat")]
     public string? TimeFormat { get; set; }
 
@@ -277,7 +269,7 @@ public class UserDisplayPreferences
     [JsonPropertyName("regionFormat")]
     public string? RegionFormat { get; set; }
 
-    /// <summary>Food energy display unit: "kJ" or "kcal". Null follows <see cref="EffectiveEnergyUnit"/>.</summary>
+    /// <summary>Food energy display unit, one of <see cref="EnergyUnitPreference"/>. Null follows <see cref="EffectiveEnergyUnit"/>.</summary>
     [JsonPropertyName("energyUnit")]
     public string? EnergyUnit { get; set; }
 
@@ -288,13 +280,13 @@ public class UserDisplayPreferences
     [JsonPropertyName("effectiveEnergyUnit")]
     public string EffectiveEnergyUnit => EnergyUnits.Resolve(EnergyUnit, RegionFormat);
 
-    /// <summary>Color theme: "nocturne", "trio", "aaps", "classic", or "nightscout".</summary>
+    /// <summary>Color theme, one of <see cref="ColorThemePreference"/>.</summary>
     [JsonPropertyName("colorTheme")]
     public string? ColorTheme { get; set; }
 
     /// <summary>
-    /// Glucose range palette: "theme" (the colour theme's own range colours) or "clarity"
-    /// (distinct colours for each of the four out-of-range bands). Null means "theme".
+    /// Where the glucose range colours come from, one of <see cref="GlucoseRangePalettePreference"/>.
+    /// Null means <see cref="GlucoseRangePalettePreference.Theme"/>.
     /// </summary>
     [JsonPropertyName("glucoseRangePalette")]
     public string? GlucoseRangePalette { get; set; }
@@ -377,7 +369,7 @@ public class PredictionPreferences
     [JsonPropertyName("minutes")]
     public int? Minutes { get; set; }
 
-    /// <summary>Prediction display mode: "cone", "lines", "main", "iob", "zt", "uam", or "cob".</summary>
+    /// <summary>Prediction display mode, one of <see cref="PredictionDisplayMode"/>.</summary>
     [JsonPropertyName("displayMode")]
     public string? DisplayMode { get; set; }
 }
@@ -387,19 +379,19 @@ public class PredictionPreferences
 /// </summary>
 public class ChartPreferences
 {
-    /// <summary>Line color mode: "single", "threshold", or "continuous".</summary>
+    /// <summary>Line color mode, one of <see cref="ChartColorMode"/>.</summary>
     [JsonPropertyName("lineColorMode")]
     public string? LineColorMode { get; set; }
 
-    /// <summary>Line color as a hex string (used when line color mode is "single").</summary>
+    /// <summary>Line color as a hex string (used when line color mode is <see cref="ChartColorMode.Single"/>).</summary>
     [JsonPropertyName("lineColor")]
     public string? LineColor { get; set; }
 
-    /// <summary>Point color mode: "single", "threshold", or "continuous".</summary>
+    /// <summary>Point color mode, one of <see cref="ChartColorMode"/>.</summary>
     [JsonPropertyName("pointColorMode")]
     public string? PointColorMode { get; set; }
 
-    /// <summary>Point color as a hex string (used when point color mode is "single").</summary>
+    /// <summary>Point color as a hex string (used when point color mode is <see cref="ChartColorMode.Single"/>).</summary>
     [JsonPropertyName("pointColor")]
     public string? PointColor { get; set; }
 
@@ -407,7 +399,7 @@ public class ChartPreferences
     [JsonPropertyName("showPoints")]
     public bool? ShowPoints { get; set; }
 
-    /// <summary>Area fill mode: "off", "full", "baseline", or "deviation".</summary>
+    /// <summary>Area fill mode, one of <see cref="ChartAreaMode"/>.</summary>
     [JsonPropertyName("areaMode")]
     public string? AreaMode { get; set; }
 

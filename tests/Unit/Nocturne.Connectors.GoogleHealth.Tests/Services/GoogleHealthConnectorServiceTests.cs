@@ -1389,7 +1389,7 @@ public class GoogleHealthConnectorServiceTests
                     LastSavedConfiguration = document.RootElement.GetRawText();
                     StoredConfiguration = LastSavedConfiguration;
                 })
-                .ReturnsAsync(() => new ConnectorConfigurationResponse());
+                .ReturnsAsync(() => new StoredConnectorConfiguration(new ConnectorConfigurationResponse(), [], false));
             var coordinator = Coordinator;
             coordinator.Setup(value => value.WatchReadsAsync(tenantId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((Guid _, CancellationToken ct) => new TestReadLease(ct));

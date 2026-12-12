@@ -2,6 +2,7 @@ import type {
   AlertAcknowledgementOutcome,
   AlertMetPoint,
   AlertPayload as GeneratedAlertPayload,
+  ChatAlertDispatch as GeneratedChatAlertDispatch,
   ChatAcknowledgeRequest,
   DirectoryCandidate as GeneratedDirectoryCandidate,
   HeartbeatRequest,
@@ -123,15 +124,11 @@ export type MetPoint = Omit<AlertMetPoint, "kind" | "curve" | "limitFact"> & {
   limitFact?: string;
 };
 
-export interface AlertDispatchEvent {
-  deliveryId: string;
+/**
+ * The generated dispatch as the dispatch boundary hands it on: every field present, the channel
+ * type a plain string as the payload's enum fields are, and the payload an {@link AlertPayload}.
+ */
+export type ChatAlertDispatch = Required<Omit<GeneratedChatAlertDispatch, "channelType" | "payload">> & {
   channelType: string;
-  destination: string;
   payload: AlertPayload;
-  /**
-   * Slug of the tenant the alert belongs to. Sent by the API so the dispatch
-   * route resolves the tenant from the request body rather than a forwarded
-   * host header.
-   */
-  tenantSlug: string;
-}
+};

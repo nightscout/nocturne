@@ -4,7 +4,8 @@ import { WhatsAppApiError } from "@chat-adapter/whatsapp";
 import { NocturneWhatsAppAdapter } from "../adapters/nocturne-whatsapp.js";
 import { WINDOW_CLOSED_REASON, WhatsAppWindow } from "../whatsapp/window.js";
 import { AlertDeliveryHandler } from "./deliver.js";
-import type { AlertDispatchEvent, BotApiClient } from "../types.js";
+import { parseChatAlertDispatch } from "./parse-dispatch.js";
+import type { ChatAlertDispatch, BotApiClient } from "../types.js";
 import { cardButtons } from "../cards/card.test-utils.js";
 import { encodeActionValue } from "../lib/action-value.js";
 import { currentAlertAccent } from "../lib/severity.js";
@@ -61,7 +62,7 @@ function createApi() {
 function createEvent(
   channelType: string,
   destination: string,
-): AlertDispatchEvent {
+): ChatAlertDispatch {
   return {
     deliveryId: "delivery-1",
     channelType,
@@ -77,7 +78,7 @@ function createEvent(
       trendRate: -1.4,
       readingTimestamp: "2026-01-01T00:00:00.000Z",
       severity: "critical",
-    } as AlertDispatchEvent["payload"],
+    } as ChatAlertDispatch["payload"],
   };
 }
 
@@ -193,6 +194,40 @@ describe("AlertDeliveryHandler adapter routing", () => {
     expect(apiBits.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
       error: "Adapter 'resend' cannot open a direct message",
     });
+  });
+});
+
+describe("AlertDeliveryHandler and a dispatch from a newer API", () => {
+  it("delivers a payload with a field and enum members this build does not know", async () => {
+    const bits = createBot();
+    const apiBits = createApi();
+    const known = createEvent("discord_channel", "123456789012345678");
+    const event = parseChatAlertDispatch(
+      JSON.parse(
+        JSON.stringify({
+          ...known,
+          sentBy: "a later API",
+          payload: {
+            ...known.payload,
+            kind: "forecast",
+            severity: "catastrophic",
+            forecastCurve: [{ offsetMinutes: 30, value: 48 }],
+          },
+        }),
+      ),
+    );
+    expect(event).toBeDefined();
+
+    await new AlertDeliveryHandler(bits.bot, apiBits.api).deliver(event!);
+
+    expect(bits.channel).toHaveBeenCalledExactlyOnceWith("discord:123456789012345678");
+    expect(buttonValue(bits.post.mock.calls[0]?.[0], "ack_alert")).toBe(
+      encodeActionValue({ tenantId: TENANT, excursionId: EXCURSION }),
+    );
+    expect(apiBits.markDelivered).toHaveBeenCalledExactlyOnceWith("delivery-1", {
+      platformMessageId: "platform-message-1",
+    });
+    expect(apiBits.markFailed).not.toHaveBeenCalled();
   });
 });
 

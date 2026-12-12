@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Card } from "#lib/components/ui/card/index.js";
   import GoalPin from "#lib/components/goals/GoalPin.svelte";
+  import { goalHref } from "#lib/components/goals/goal-link.js";
   import type { PinnedGoal } from "#lib/components/goals/goal-phrases.svelte.js";
 
   export interface Figure {
@@ -11,7 +12,10 @@
     note?: string;
     /** A second caption line under the note, e.g. a breakdown of the figure. */
     detail?: string;
-    /** The goal in force on the figure, pinned against its scale; the note says the same in words. */
+    /**
+     * The goal in force on the figure, pinned against its scale; the note says the same in words. A
+     * saved goal's pin and note open the goal.
+     */
     pin?: PinnedGoal;
     /** What a screen reader says in place of a value that is only a placeholder mark. */
     valueLabel?: string;
@@ -52,14 +56,38 @@
             <span class="text-xs text-muted-foreground">{figure.unit}</span>
           {/if}
         </dd>
-        {#if figure.note}
-          <p class="mt-0.5 text-2xs text-muted-foreground">{figure.note}</p>
-        {/if}
-        {#if figure.detail}
-          <p class="text-2xs text-muted-foreground">{figure.detail}</p>
-        {/if}
-        {#if figure.pin}
-          <GoalPin goal={figure.pin} decorative size="sm" class="mt-1" />
+        {#if figure.pin?.id}
+          <!-- The note and the pin open the goal on the Goals page. -->
+          <!-- eslint-disable svelte/no-navigation-without-resolve -- goalHref resolves the route and adds its query -->
+          <a
+            href={goalHref(figure.pin.id)}
+            class="group -mx-1 block rounded-sm px-1 outline-none hover:bg-accent/50 focus-visible:ring-3 focus-visible:ring-ring/50"
+            data-testid="figure-goal-link"
+          >
+            {#if figure.note}
+              <span
+                class="mt-0.5 block text-2xs text-muted-foreground underline-offset-2 group-hover:underline"
+                data-testid="figure-note">{figure.note}</span
+              >
+            {/if}
+            <GoalPin goal={figure.pin} decorative size="sm" class="mt-1" />
+          </a>
+          <!-- eslint-enable svelte/no-navigation-without-resolve -->
+          {#if figure.detail}
+            <p class="text-2xs text-muted-foreground">{figure.detail}</p>
+          {/if}
+        {:else}
+          {#if figure.note}
+            <p class="mt-0.5 text-2xs text-muted-foreground" data-testid="figure-note">
+              {figure.note}
+            </p>
+          {/if}
+          {#if figure.detail}
+            <p class="text-2xs text-muted-foreground">{figure.detail}</p>
+          {/if}
+          {#if figure.pin}
+            <GoalPin goal={figure.pin} decorative size="sm" class="mt-1" />
+          {/if}
         {/if}
       </div>
     {/each}

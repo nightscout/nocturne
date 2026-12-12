@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { errorStatus } from "#lib/forms/submit-error.js";
 import { DISCORD_LINK_COOKIE, verifyDiscordLinkState } from "#lib/server/bot/oauth-state.js";
+import { signInLocals } from "#lib/test-utils/sign-in-locals.js";
 
 let event: Record<string, unknown>;
 
@@ -23,7 +24,7 @@ function request(locals: Record<string, unknown>) {
   const set = vi.fn();
   event = {
     url: new URL("https://sleepy.nocturne.test/settings/integrations/discord"),
-    locals,
+    locals: { ...signInLocals(false, "/settings/integrations/discord"), ...locals },
     cookies: { set },
     fetch,
   };

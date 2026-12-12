@@ -354,11 +354,8 @@ public class OAuthGrantRepository : IOAuthGrantRepository
             return new Dictionary<Guid, string?>();
 
         await using var lease = await OpenAsync(ct);
-        var ids = grantIds.ToList();
-        return await lease.Context.OAuthGrants
-            .Where(g => ids.Contains(g.Id))
-            .Select(g => new { g.Id, Name = g.Client!.DisplayName })
-            .ToDictionaryAsync(g => g.Id, g => g.Name, ct);
+        var grants = await lease.Context.ReadGrantClientsAsync(grantIds, ct);
+        return grants.ToDictionary(g => g.Key, g => g.Value.Client?.DisplayName);
     }
 
     /// <inheritdoc/>
@@ -677,14 +674,18 @@ public class OAuthGrantRepository : IOAuthGrantRepository
     private static IReadOnlyList<OAuthGrantRecord> ToRecords(List<OAuthGrantEntity> grants) =>
         grants.Select(g => ToRecord(g)!).ToList();
 
+    private static OAuthGrantClient ClientOf(OAuthClientEntity client)
+    {
+        var shown = client.Presented();
+        return new OAuthGrantClient(client.ClientId, shown.DisplayName, shown.ClientUri, shown.LogoUri, client.SoftwareId);
+    }
+
     private static OAuthGrantRecord? ToRecord(OAuthGrantEntity? grant) =>
         grant is null ? null : new OAuthGrantRecord(
             grant.Id,
             grant.TenantId,
             grant.ClientEntityId,
-            grant.Client is null ? null : new OAuthGrantClient(
-                grant.Client.ClientId, grant.Client.DisplayName, grant.Client.ClientUri, grant.Client.LogoUri,
-                grant.Client.SoftwareId),
+            grant.Client is null ? null : ClientOf(grant.Client),
             grant.ClientIdentity,
             grant.SubjectId,
             grant.CreatedBySubjectId,

@@ -60,15 +60,23 @@ describe("MobileHeader", () => {
     expect(page.getByText("Connection error").elements()).toHaveLength(0);
   });
 
-  it("speaks the reading, its direction in words and its range, and shows the range as text", async () => {
-    summary.current = { mills: store.now, status: GlucoseStatus.Low };
-    render(Harness);
+  it.each([
+    [GlucoseStatus.Low, "Low"],
+    [GlucoseStatus.InRange, "In range"],
+    [GlucoseStatus.High, "High"],
+  ])(
+    "speaks the reading, its direction in words and its %s range, and shows no range text",
+    async (status, label) => {
+      summary.current = { mills: store.now, status };
+      render(Harness);
 
-    await expect
-      .element(page.getByRole("status"))
-      .toHaveTextContent("123 mg/dL, trend stable, Low");
-    await expect.element(page.getByText("Low", { exact: true })).toBeVisible();
-  });
+      await expect
+        .element(page.getByRole("status"))
+        .toHaveTextContent(`123 mg/dL, trend stable, ${label}`);
+      await expect.element(page.getByText("123", { exact: true })).toBeVisible();
+      expect(page.getByText(label, { exact: true }).elements()).toHaveLength(0);
+    }
+  );
 
   it("says the connection failed in place of the reading age", async () => {
     store.connectionUnavailable = true;

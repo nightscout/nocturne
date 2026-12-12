@@ -1,3 +1,4 @@
+using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
 
 namespace Nocturne.Core.Models.Alerts;
@@ -10,19 +11,19 @@ namespace Nocturne.Core.Models.Alerts;
 [JsonConverter(typeof(JsonStringEnumConverter<ForecastCurve>))]
 public enum ForecastCurve
 {
-    [JsonStringEnumMemberName("default")] Default,
+    [EnumMember(Value = "default"), JsonStringEnumMemberName("default")] Default,
 
     /// <summary>The forecast from insulin on board alone.</summary>
-    [JsonStringEnumMemberName("iob")] Iob,
+    [EnumMember(Value = "iob"), JsonStringEnumMemberName("iob")] Iob,
 
     /// <summary>The forecast with the carbs on board absorbed as entered.</summary>
-    [JsonStringEnumMemberName("cob")] Cob,
+    [EnumMember(Value = "cob"), JsonStringEnumMemberName("cob")] Cob,
 
     /// <summary>The forecast that reads a current rise as unannounced carbs.</summary>
-    [JsonStringEnumMemberName("uam")] Uam,
+    [EnumMember(Value = "uam"), JsonStringEnumMemberName("uam")] Uam,
 
     /// <summary>The forecast if all basal stopped now (zero temp).</summary>
-    [JsonStringEnumMemberName("zt")] Zt,
+    [EnumMember(Value = "zt"), JsonStringEnumMemberName("zt")] Zt,
 }
 
 /// <summary>

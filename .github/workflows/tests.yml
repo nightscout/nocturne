@@ -84,6 +84,7 @@ jobs:
               - *shared
               - 'src/Web/**'
               - 'src/API/**'
+              - 'src/Core/Nocturne.Core.Models/Authorization/KnownOAuthClients.cs'
               - '.vale.ini'
               - '.vale/**'
             e2e:

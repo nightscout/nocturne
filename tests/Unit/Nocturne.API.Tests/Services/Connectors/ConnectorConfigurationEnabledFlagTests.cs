@@ -68,9 +68,9 @@ public class ConnectorConfigurationEnabledFlagTests : IDisposable
         await _service.SaveConfigurationAsync(ConnectorName, JsonDocument.Parse("""{"enabled":true}"""));
         await _service.SetActiveAsync(ConnectorName, isActive: false);
 
-        var response = await _service.SaveConfigurationAsync(ConnectorName, JsonDocument.Parse(saved));
+        var stored = await _service.SaveConfigurationAsync(ConnectorName, JsonDocument.Parse(saved));
 
-        response.IsActive.Should().BeFalse();
+        stored.Response.IsActive.Should().BeFalse();
         (await _service.GetConfigurationAsync(ConnectorName))!.IsActive.Should().BeFalse();
         (await StatusAsync()).IsEnabled.Should().BeFalse();
     }

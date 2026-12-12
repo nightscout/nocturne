@@ -280,7 +280,7 @@
                   size="sm"
                   pressed={!hidden.has(group.key)}
                   onPressedChange={(pressed: boolean) => setShown(group.key, pressed)}
-                  aria-label="Show {group.label.toLowerCase()}"
+                  aria-label="Show {group.label}"
                 >
                   {group.label}
                 </Toggle>

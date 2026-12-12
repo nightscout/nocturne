@@ -216,6 +216,86 @@ export function changeLine(goal: GoalView): string {
     : `Down ${size} from the previous ${period}.`;
 }
 
+/** The window a goal is judged over: "last 14 days", and "last 24 hours" for one day. */
+export function goalWindow(days: number): string {
+  // eslint-disable-next-line count/no-count-guard -- one day is worded "last 24 hours", not counted
+  return days === 1 ? "last 24 hours" : plural(days, ["last # day", "last # days"]);
+}
+
+/**
+ * The heading of a goal's chart: "Last 14 days, each week", and "Last 24 hours, each week" for one
+ * day.
+ */
+export function trajectoryWindow(days: number): string {
+  // eslint-disable-next-line count/no-count-guard -- one day is worded "last 24 hours", not counted
+  return days === 1
+    ? "Last 24 hours, each week"
+    : plural(days, ["Last # day, each week", "Last # days, each week"]);
+}
+
+/** The goal's terms on one line: "At least 70%, last 14 days, by Mar 1, 2027". */
+export function termsLine(goal: RuledGoal & Pick<GoalView, "days">): string {
+  const rule = goalRule({ ...goal, dueOn: undefined });
+  const terms = `${rule}, ${goalWindow(goal.days)}`;
+  return goal.dueOn ? `${terms}, by ${dueDate(goal.dueOn)}` : terms;
+}
+
+/**
+ * Where the figure stands, in a few words: "Met", "6 points below", "Too little data, 41% covered".
+ * Null when there is nothing to state. The judgement is the API's.
+ */
+function standingShort(goal: GoalView): string | null {
+  const progress = goal.progress;
+  if (!progress) return null;
+  switch (progress.outcome) {
+    case GoalOutcome.Met:
+      return "Met";
+    case GoalOutcome.NoData:
+      return "No data";
+    case GoalOutcome.TooLittleData:
+      return progress.coverage == null
+        ? "Too little data"
+        : `Too little data, ${written(progress.coverage, placesOf(progress.coverage))}% covered`;
+    default: {
+      if (progress.distance == null || progress.distance === 0) return "Not met";
+      const size = amount(goal, Math.abs(progress.distance));
+      return progress.distance < 0 ? `Not met, ${size} below` : `Not met, ${size} above`;
+    }
+  }
+}
+
+/** The change from the previous period in a few words: "Up 4 points", "No change"; null for none. */
+function changeShort(goal: GoalView): string | null {
+  const progress = goal.progress;
+  if (!progress || progress.value == null) return null;
+  const change = progress.change;
+  if (change == null) return null;
+  if (change === 0) return "No change";
+  const size = amount(goal, Math.abs(change));
+  return change > 0 ? `Up ${size}` : `Down ${size}`;
+}
+
+/**
+ * A goal's status on one line, for a summary: why there is no progress, or whether it is met and
+ * how it moved. "Overdue" leads for a goal the API says is past its due date.
+ */
+export function statusLine(goal: GoalView): string {
+  const unchecked = uncheckableLine(goal);
+  if (unchecked) return unchecked;
+  const parts = [goal.overdue ? "Overdue" : null, standingShort(goal), changeShort(goal)];
+  return parts.filter((part): part is string => !!part).join(" · ");
+}
+
+/**
+ * The change line's whole sentence, for a screen reader and a tooltip: the compact `statusLine`
+ * leaves out the period it compares with.
+ */
+export function statusDetail(goal: GoalView): string {
+  const unchecked = uncheckableLine(goal);
+  if (unchecked) return unchecked;
+  return [standing(goal), changeLine(goal)].filter(Boolean).join(" ");
+}
+
 /** The quiet statement of when the goal was first reached, if it was. */
 export function reachedLine(goal: Pick<GoalView, "reachedAt">): string | null {
   return goal.reachedAt ? `Reached ${formatMediumDate(goal.reachedAt)}.` : null;
@@ -244,13 +324,13 @@ export function uncheckableLine(
 
 /**
  * What a pin draws: a goal's terms and scale, and the figure it stands on. A goal that is not saved
- * has a figure without a judgement.
+ * has a figure without a judgement, and no id.
  */
 export type PinnedGoal = Pick<
   GoalView,
   "unit" | "comparison" | "value" | "dueOn" | "state" | "scaleMax" | "color"
 > &
-  Partial<Pick<GoalView, "glucose">> & {
+  Partial<Pick<GoalView, "glucose" | "id">> & {
     progress?: Partial<Pick<GoalProgress, "value" | "outcome" | "met">>;
   };
 

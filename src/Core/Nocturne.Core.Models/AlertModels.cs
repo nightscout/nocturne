@@ -1,3 +1,4 @@
+using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Alerts.Conditions;
@@ -372,14 +373,14 @@ public sealed record GlucoseSeriesPoint(DateTime At, decimal Mgdl);
 public enum TrendBucket
 {
     /// <summary>Trend cannot be determined (e.g. insufficient data).</summary>
-    [JsonStringEnumMemberName("unknown")] Unknown,
+    [EnumMember(Value = "unknown"), JsonStringEnumMemberName("unknown")] Unknown,
     /// <summary>Glucose rising rapidly.</summary>
-    [JsonStringEnumMemberName("rising_fast")] RisingFast,
-    [JsonStringEnumMemberName("rising")] Rising,
-    [JsonStringEnumMemberName("flat")] Flat,
-    [JsonStringEnumMemberName("falling")] Falling,
+    [EnumMember(Value = "rising_fast"), JsonStringEnumMemberName("rising_fast")] RisingFast,
+    [EnumMember(Value = "rising"), JsonStringEnumMemberName("rising")] Rising,
+    [EnumMember(Value = "flat"), JsonStringEnumMemberName("flat")] Flat,
+    [EnumMember(Value = "falling"), JsonStringEnumMemberName("falling")] Falling,
     /// <summary>Glucose falling rapidly.</summary>
-    [JsonStringEnumMemberName("falling_fast")] FallingFast,
+    [EnumMember(Value = "falling_fast"), JsonStringEnumMemberName("falling_fast")] FallingFast,
 }
 
 /// <summary>
@@ -692,14 +693,14 @@ public record DoNotDisturbCondition(
 public enum AlertComparisonOperator
 {
     /// <summary>Strictly greater than.</summary>
-    [JsonStringEnumMemberName(">")] Gt,
+    [EnumMember(Value = ">"), JsonStringEnumMemberName(">")] Gt,
     /// <summary>Greater than or equal.</summary>
-    [JsonStringEnumMemberName(">=")] Gte,
+    [EnumMember(Value = ">="), JsonStringEnumMemberName(">=")] Gte,
     /// <summary>Strictly less than.</summary>
-    [JsonStringEnumMemberName("<")] Lt,
+    [EnumMember(Value = "<"), JsonStringEnumMemberName("<")] Lt,
     /// <summary>Less than or equal.</summary>
-    [JsonStringEnumMemberName("<=")] Lte,
-    [JsonStringEnumMemberName("==")] Eq,
+    [EnumMember(Value = "<="), JsonStringEnumMemberName("<=")] Lte,
+    [EnumMember(Value = "=="), JsonStringEnumMemberName("==")] Eq,
 }
 
 /// <summary>Time-since-last-carb comparison, in minutes. A tenant with no carb record observed
@@ -719,13 +720,13 @@ public record DayOfWeekCondition(List<AlertWeekday> Days);
 [JsonConverter(typeof(JsonStringEnumConverter<AlertWeekday>))]
 public enum AlertWeekday
 {
-    [JsonStringEnumMemberName("sunday")] Sunday,
-    [JsonStringEnumMemberName("monday")] Monday,
-    [JsonStringEnumMemberName("tuesday")] Tuesday,
-    [JsonStringEnumMemberName("wednesday")] Wednesday,
-    [JsonStringEnumMemberName("thursday")] Thursday,
-    [JsonStringEnumMemberName("friday")] Friday,
-    [JsonStringEnumMemberName("saturday")] Saturday,
+    [EnumMember(Value = "sunday"), JsonStringEnumMemberName("sunday")] Sunday,
+    [EnumMember(Value = "monday"), JsonStringEnumMemberName("monday")] Monday,
+    [EnumMember(Value = "tuesday"), JsonStringEnumMemberName("tuesday")] Tuesday,
+    [EnumMember(Value = "wednesday"), JsonStringEnumMemberName("wednesday")] Wednesday,
+    [EnumMember(Value = "thursday"), JsonStringEnumMemberName("thursday")] Thursday,
+    [EnumMember(Value = "friday"), JsonStringEnumMemberName("friday")] Friday,
+    [EnumMember(Value = "saturday"), JsonStringEnumMemberName("saturday")] Saturday,
 }
 
 /// <summary>Pump-mode state condition. <see cref="PumpStateCondition.IsActive"/> selects which
@@ -768,20 +769,20 @@ public record TrackerAgeCondition(
 public enum TempBasalMetric
 {
     /// <summary>Compare absolute rate in U/hr.</summary>
-    [JsonStringEnumMemberName("rate")] Rate,
+    [EnumMember(Value = "rate"), JsonStringEnumMemberName("rate")] Rate,
     /// <summary>Compare percent of scheduled basal (100 = at schedule).</summary>
-    [JsonStringEnumMemberName("percent_of_scheduled")] PercentOfScheduled,
+    [EnumMember(Value = "percent_of_scheduled"), JsonStringEnumMemberName("percent_of_scheduled")] PercentOfScheduled,
 }
 
 /// <summary>Selects which <see cref="V4.TransmitterStatus"/> reading a TransmitterBatteryCondition compares.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<TransmitterBatteryMetric>))]
 public enum TransmitterBatteryMetric
 {
-    [JsonStringEnumMemberName("voltage_a")] VoltageA,
-    [JsonStringEnumMemberName("voltage_b")] VoltageB,
-    [JsonStringEnumMemberName("resistance")] Resistance,
+    [EnumMember(Value = "voltage_a"), JsonStringEnumMemberName("voltage_a")] VoltageA,
+    [EnumMember(Value = "voltage_b"), JsonStringEnumMemberName("voltage_b")] VoltageB,
+    [EnumMember(Value = "resistance"), JsonStringEnumMemberName("resistance")] Resistance,
     /// <summary>Days since the transmitter was activated.</summary>
-    [JsonStringEnumMemberName("days")] Days,
+    [EnumMember(Value = "days"), JsonStringEnumMemberName("days")] Days,
 }
 
 /// <summary>

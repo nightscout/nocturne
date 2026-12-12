@@ -67,6 +67,14 @@ internal interface ITreatmentDecomposer
     Task<int> DeleteByLegacyIdAsync(string legacyId, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
+    /// Deletes the Notes a treatment wrote beside each of <paramref name="spans"/>, which are served as
+    /// part of the span and would otherwise be served as a Note treatment once it is deleted. Only
+    /// Notes: another record under a span's legacy id belongs to a treatment that is not deleted.
+    /// </summary>
+    /// <returns>Total number of Notes deleted.</returns>
+    Task<int> DeleteNotesServedWithSpansAsync(IReadOnlyCollection<StateSpan> spans, CancellationToken ct = default);
+
+    /// <summary>
     /// Deletes the treatments stored under <paramref name="legacyIds"/> as their client's edit to
     /// <c>isValid: false</c> deletes them: as the system's delete, which a later upload of the id brings
     /// back, and leaving another source's copy of the same dose live.

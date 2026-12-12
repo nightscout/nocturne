@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Services.Notifications;
+using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models.Authorization;
 
@@ -20,7 +22,10 @@ public class NotificationsControllerMarkAllReadTests
         var httpContext = new DefaultHttpContext();
         httpContext.Items["AuthContext"] = new AuthContext { IsAuthenticated = true, SubjectId = subjectId };
         return new NotificationsController(
-            _service.Object, Mock.Of<INotificationBell>(), Mock.Of<ILogger<NotificationsController>>())
+            _service.Object,
+            new NotificationActionAccess([], Mock.Of<IAlertAcknowledgementService>(), Mock.Of<ITenantAccessor>()),
+            Mock.Of<INotificationBell>(),
+            Mock.Of<ILogger<NotificationsController>>())
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
         };

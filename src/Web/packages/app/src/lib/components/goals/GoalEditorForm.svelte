@@ -1,7 +1,7 @@
 <!--
-  The body of the goal editor: the consensus presets first, each with its source, then every period fact, then the
-  goal's terms. Presets and facts are the API's, and so is which fact has a goal in force. The preview shows the fact's value now beside the goal's pin. It states
-  no judgement: that is the API's, of a saved goal. It starts again each time the sheet mounts it.
+  The body of the goal editor: the measure (GoalMeasurePicker), then the goal's terms. Presets and facts are the API's,
+  and so is which fact has a goal in force. The preview shows the fact's value now beside the goal's pin. It states no
+  judgement: that is the API's, of a saved goal. It starts again each time the sheet mounts it.
 -->
 <script lang="ts">
   import { page } from "$app/state";
@@ -12,9 +12,6 @@
     GoalFigureData,
     GoalOutcome,
     GoalState,
-    type CustomReportFlagFact,
-    type GoalFact,
-    type GoalPreset,
     type GoalView,
   } from "@nocturne/api-client";
   import {
@@ -26,7 +23,6 @@
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
-  import * as Item from "#lib/components/ui/item/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import { SheetFooter } from "#lib/components/ui/sheet/index.js";
   import { Skeleton } from "#lib/components/ui/skeleton/index.js";
@@ -34,15 +30,9 @@
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { plural } from "#lib/utils/plural.js";
+  import GoalMeasurePicker from "./GoalMeasurePicker.svelte";
   import GoalPin from "./GoalPin.svelte";
-  import {
-    figureNote,
-    goalRefusals,
-    inForceLine,
-    missingScopeLine,
-    presetSetHeading,
-    presetSource,
-  } from "./goal-editor-phrases.svelte.js";
+  import { figureNote, goalRefusals } from "./goal-editor-phrases.svelte.js";
   import {
     dayChoices,
     draftOfFact,
@@ -50,9 +40,7 @@
     draftOfPreset,
     entersTenths,
     fieldErrorsOf,
-    findGoalFact,
     isComplete,
-    missingScopeOf,
     requestOf,
     storedValue,
     termsOf,
@@ -93,36 +81,6 @@
   const factsQuery = $derived(follows ? null : getGoalFacts());
   const catalogue = $derived(factsQuery?.current);
   const granted = $derived(page.data.effectivePermissions ?? []);
-
-  /**
-   * Why the reader cannot write a new goal on the fact, or null when they can. A fact with a goal
-   * in force takes only that goal's next step.
-   */
-  function unavailable(listed: GoalFact): string | null {
-    const scope = missingScopeOf(listed.fact, granted);
-    if (scope !== null) return missingScopeLine(scope);
-    return listed.goalInForceId ? inForceLine(isOwner) : null;
-  }
-
-  const presetSets = $derived(
-    (catalogue?.presets ?? []).map((set) => ({
-      set,
-      choices: set.goals.flatMap((preset) => {
-        const listed = findGoalFact(catalogue?.facts ?? [], preset.dataset, preset.field);
-        return listed ? [{ preset, listed }] : [];
-      }),
-    }))
-  );
-
-  function presetRule(preset: GoalPreset, fact: CustomReportFlagFact): string {
-    return goalRule({
-      unit: fact.field.unit,
-      glucose: fact.glucose,
-      comparison: preset.comparison,
-      value: preset.value,
-      dueOn: undefined,
-    });
-  }
 
   const figureQuery = $derived(
     draft
@@ -195,97 +153,23 @@
   {/if}
 {/snippet}
 
-{#snippet factRow(
-  listed: GoalFact,
-  detail: { rule: string } | { unit: string },
-  onpick: () => void,
-  testid: string
-)}
-  {@const fact = listed.fact}
-  {@const reason = unavailable(listed)}
-  {@const reasonId = `${testid}-${fact.dataset}-${fact.field.name}-unavailable`}
-  <li>
-    <Item.Root
-      variant="ghost"
-      class="w-full text-left"
-      onclick={onpick}
-      disabled={reason !== null}
-      aria-describedby={reason ? reasonId : undefined}
-      data-testid={testid}
-    >
-      <Item.Content>
-        <Item.Title>
-          {fact.field.label}
-          {#if "unit" in detail && detail.unit}
-            <span class="text-xs font-normal text-muted-foreground">{detail.unit}</span>
-          {/if}
-        </Item.Title>
-        {#if "rule" in detail}
-          <Item.Description>{detail.rule}</Item.Description>
-        {/if}
-      </Item.Content>
-    </Item.Root>
-    {#if reason}
-      <p id={reasonId} class="px-4 pb-2 text-xs text-pretty" data-testid="goal-unavailable">
-        {reason}
-      </p>
-    {/if}
-  </li>
-{/snippet}
-
 {#if !draft}
-  <div class="space-y-5 p-4" data-testid="goal-facts">
-    {#if factsQuery?.error}
-      <p class="px-3 text-sm" role="alert">
-        {remoteErrorMessage(factsQuery.error, "Could not get the measures. Try again.")}
-      </p>
-    {:else if !catalogue}
-      <Skeleton class="h-40 w-full" />
-    {:else}
-      {#if catalogue.historyLimited}
-        <p class="rounded-lg border px-3 py-2 text-sm" data-testid="goal-history-limited">
-          Your access includes only the last 24 hours. This page cannot show the value now for a
-          goal.
-        </p>
-      {/if}
-      {#each presetSets as { set, choices } (set.id)}
-        <section class="space-y-1">
-          <h3 class="px-3 text-sm font-medium">{presetSetHeading(set)}</h3>
-          <p class="px-3 text-xs text-muted-foreground">{presetSource(set)}</p>
-          <ul>
-            {#each choices as { preset, listed } (preset.dataset + preset.field)}
-              {@render factRow(
-                listed,
-                {
-                  rule: `${presetRule(preset, listed.fact)}, last ${plural(preset.days, ["# day", "# days"])}`,
-                },
-                () => (draft = draftOfPreset(preset, listed.fact, glucoseUnits.current)),
-                "goal-preset"
-              )}
-            {/each}
-          </ul>
-        </section>
-      {/each}
-      <section class="space-y-1">
-        <h3 class="px-3 text-sm font-medium">All measures</h3>
-        <ul>
-          {#each catalogue.facts as listed (listed.fact.dataset + listed.fact.field.name)}
-            {@render factRow(
-              listed,
-              {
-                unit: unitLabel({
-                  unit: listed.fact.field.unit,
-                  glucose: listed.fact.glucose,
-                }),
-              },
-              () => (draft = draftOfFact(listed.fact)),
-              "goal-fact"
-            )}
-          {/each}
-        </ul>
-      </section>
-    {/if}
-  </div>
+  {#if factsQuery?.error}
+    <p class="p-4 text-sm" role="alert">
+      {remoteErrorMessage(factsQuery.error, "Could not get the measures. Try again.")}
+    </p>
+  {:else if !catalogue}
+    <div class="p-4"><Skeleton class="h-40 w-full" /></div>
+  {:else}
+    <GoalMeasurePicker
+      {catalogue}
+      {isOwner}
+      {granted}
+      onpreset={({ preset, listed }) =>
+        (draft = draftOfPreset(preset, listed.fact, glucoseUnits.current))}
+      onfact={(fact) => (draft = draftOfFact(fact))}
+    />
+  {/if}
 {:else}
   <form class="flex flex-1 flex-col" onsubmit={submit} novalidate data-testid="goal-form">
     <div class="space-y-5 p-4">
