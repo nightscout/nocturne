@@ -28,6 +28,7 @@ using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Xunit;
+using Nocturne.API.Tests.Services.Auth;
 
 namespace Nocturne.API.Tests.Services.Identity;
 
@@ -474,6 +475,7 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
             new SubjectRepository(contexts, AccountLinkRoutes.Off),
             AccountLinkRoutes.Off,
             new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
+            new NoProviderGrants(),
             Mock.Of<IAuthAuditService>(),
             site.Clock,
             InertTeamStaff.Announcer(),

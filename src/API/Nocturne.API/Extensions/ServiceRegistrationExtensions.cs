@@ -739,6 +739,9 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IRoleService, RoleService>();
         services.AddScoped<IOidcProviderService, OidcProviderService>();
         services.AddScoped<IOidcAuthService, OidcAuthService>();
+        services.AddScoped<IOidcProviderGrantService, OidcProviderGrantService>();
+        services.AddSingleton<IOidcConfigurationSource, OidcConfigurationSource>();
+        services.AddScoped<AppleNotificationService>();
         services.AddScoped<PlatformAdminBootstrapService>();
 
         // OAuth services
@@ -885,6 +888,8 @@ public static class ServiceRegistrationExtensions
         ).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
         {
             ConnectCallback = new PinnedConnector(OutboundAddressPolicy.NotLinkLocal).ConnectAsync,
+            // OidcConfigurationSource holds one client for the life of the process.
+            PooledConnectionLifetime = TimeSpan.FromMinutes(15),
         });
 
         services.AddSingleton<ClientAddressResolver>();

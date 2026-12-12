@@ -22,6 +22,7 @@ using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 using Nocturne.API.Services.Caching;
 using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.API.Tests.Services.Auth;
 using Nocturne.API.Tests.Services.Identity;
 
 namespace Nocturne.API.Tests.Services.Demo;
@@ -76,7 +77,7 @@ public class DemoTenantServiceResetTests : IDisposable
         var deletion = new SubjectDeletion(
             contexts, subjects, AccountLinkRoutes.Off,
             new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
-            Mock.Of<IAuthAuditService>(), _time, InertTeamStaff.Announcer(), InertTeamStaff.Sites(), NullLogger<SubjectDeletion>.Instance);
+            new NoProviderGrants(), Mock.Of<IAuthAuditService>(), _time, InertTeamStaff.Announcer(), InertTeamStaff.Sites(), NullLogger<SubjectDeletion>.Instance);
         _service = new DemoTenantService(
             contexts, new TenantRepository(contexts), members, subjects, deletion,
             new EfFirstPartyTokenRepository(dbFactory.Object.AsNocturneFactory()),

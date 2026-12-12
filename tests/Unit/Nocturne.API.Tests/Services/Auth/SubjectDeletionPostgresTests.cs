@@ -168,6 +168,7 @@ public class SubjectDeletionPostgresTests(SubjectDeletionPostgresTests.Database 
             new SubjectRepository(contexts, AccountLinkRoutes.Off),
             AccountLinkRoutes.Off,
             new GrantRevocationService(_sessions, routes ?? new MemoryCache(new MemoryCacheOptions())),
+            new NoProviderGrants(),
             new AuthAuditService(
                 contexts, new HttpContextAccessor { HttpContext = new DefaultHttpContext() }, new AuditContext(),
                 NullLogger<AuthAuditService>.Instance),

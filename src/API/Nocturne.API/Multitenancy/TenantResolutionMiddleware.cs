@@ -226,6 +226,13 @@ public class TenantResolutionMiddleware
         // The callback also completes a link under a recovery session, which is a code on the
         // site's tenant, so the apex of a single-tenant install serves it as that tenant.
         new TenantlessPath("/api/auth/oidc/link/callback", HttpMethods.Get, SoleTenantAtApex: true),
+        // Apple's one registered redirect URI, which is the apex. It only reads the state it posts
+        // and answers with a redirect to the flow's GET callback above, which then resolves the
+        // tenant as any callback does.
+        new TenantlessPath("/api/auth/oidc/apple/callback", HttpMethods.Post),
+        // Apple's server-to-server notifications, about an Apple user rather than a tenant. The
+        // identity and sessions they act on are subject-scoped.
+        new TenantlessPath("/api/auth/oidc/apple/notifications", HttpMethods.Post),
         // The server's identity document for other Nocturne servers. It describes the server, not
         // a site, and reads nothing of the request, so another server fetches it from the apex.
         new TenantlessPath(PeerProtocol.IdentityDocumentPath, HttpMethods.Get),
