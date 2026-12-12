@@ -21,6 +21,7 @@ public class OidcProviderService : IOidcProviderService
     private readonly ILogger<OidcProviderService> _logger;
     private readonly IDataProtector _clientSecretProtector;
     private readonly OidcOptions _oidcOptions;
+    private readonly ConfiguredOidcProviderIds _configuredIds;
 
     /// <summary>
     /// Initialises a new <see cref="OidcProviderService"/>.
@@ -32,12 +33,14 @@ public class OidcProviderService : IOidcProviderService
     /// Used to create a scoped <see cref="IDataProtector"/> for encrypting client secrets at rest.
     /// </param>
     /// <param name="oidcOptions">Config-file OIDC provider definitions for config-managed mode.</param>
+    /// <param name="configuredIds">The ids the startup sync gave the configured providers' rows.</param>
     public OidcProviderService(
         IOidcProviderRepository providers,
         IHttpClientFactory httpClientFactory,
         ILogger<OidcProviderService> logger,
         IDataProtectionProvider dataProtectionProvider,
-        IOptions<OidcOptions> oidcOptions
+        IOptions<OidcOptions> oidcOptions,
+        ConfiguredOidcProviderIds configuredIds
     )
     {
         _providers = providers ?? throw new ArgumentNullException(nameof(providers));
@@ -47,6 +50,7 @@ public class OidcProviderService : IOidcProviderService
             "Nocturne.API.Services.Auth.OidcProviderService.ClientSecret.v1"
         );
         _oidcOptions = oidcOptions.Value;
+        _configuredIds = configuredIds;
     }
 
     /// <inheritdoc />
@@ -71,7 +75,7 @@ public class OidcProviderService : IOidcProviderService
         var configured = options.Providers.Select(config => new NewOidcProvider(
             config.Name,
             TypeToString(config.ProviderType),
-            config.IssuerUrl.TrimEnd('/'),
+            OidcIssuer.Stored(config.IssuerUrl),
             config.ClientId,
             Id: CreateDeterministicGuid(config.IssuerUrl),
             OAuth2SettingsJson: SerializeOAuth2(config.OAuth2),
@@ -82,7 +86,8 @@ public class OidcProviderService : IOidcProviderService
             Icon: config.Icon,
             ButtonColor: config.ButtonColor)).ToList();
 
-        await providers.SyncConfiguredAsync(configured, DateTime.UtcNow, CancellationToken.None);
+        var ids = await providers.SyncConfiguredAsync(configured, DateTime.UtcNow, CancellationToken.None);
+        scope.ServiceProvider.GetRequiredService<ConfiguredOidcProviderIds>().Replace(ids);
         logger.LogInformation("Synced {Count} config-managed OIDC providers to database", options.Providers.Count);
     }
 
@@ -90,12 +95,7 @@ public class OidcProviderService : IOidcProviderService
     public async Task<List<OidcProvider>> GetEnabledProvidersAsync()
     {
         if (IsConfigManaged)
-            return _oidcOptions.Providers
-                .Where(p => p.IsEnabled)
-                .OrderBy(p => p.DisplayOrder)
-                .ThenBy(p => p.Name)
-                .Select(MapConfigToModel)
-                .ToList();
+            return ServedConfigProviders(enabledOnly: true).ToList();
 
         var records = await _providers.ListAsync(enabledOnly: true, CancellationToken.None);
         return records.Select(MapToModel).ToList();
@@ -105,11 +105,7 @@ public class OidcProviderService : IOidcProviderService
     public async Task<List<OidcProvider>> GetAllProvidersAsync()
     {
         if (IsConfigManaged)
-            return _oidcOptions.Providers
-                .OrderBy(p => p.DisplayOrder)
-                .ThenBy(p => p.Name)
-                .Select(MapConfigToModel)
-                .ToList();
+            return ServedConfigProviders(enabledOnly: false).ToList();
 
         var records = await _providers.ListAsync(enabledOnly: false, CancellationToken.None);
         return records.Select(MapToModel).ToList();
@@ -119,9 +115,7 @@ public class OidcProviderService : IOidcProviderService
     public async Task<OidcProvider?> GetProviderByIdAsync(Guid providerId)
     {
         if (IsConfigManaged)
-            return _oidcOptions.Providers
-                .Select(MapConfigToModel)
-                .FirstOrDefault(p => p.Id == providerId);
+            return ServedConfigProviders(enabledOnly: false).FirstOrDefault(p => p.Id == providerId);
 
         var record = await _providers.GetAsync(providerId, CancellationToken.None);
         return record != null ? MapToModel(record) : null;
@@ -134,7 +128,7 @@ public class OidcProviderService : IOidcProviderService
             new NewOidcProvider(
                 provider.Name,
                 TypeToString(provider.ProviderType),
-                provider.IssuerUrl.TrimEnd('/'),
+                OidcIssuer.Stored(provider.IssuerUrl),
                 provider.ClientId,
                 OAuth2SettingsJson: SerializeOAuth2(provider.OAuth2),
                 ClientSecretEncrypted: !string.IsNullOrEmpty(provider.ClientSecret) ? EncryptSecret(provider.ClientSecret) : null,
@@ -156,7 +150,7 @@ public class OidcProviderService : IOidcProviderService
                 provider.Name,
                 TypeToString(provider.ProviderType),
                 SerializeOAuth2(provider.OAuth2),
-                provider.IssuerUrl.TrimEnd('/'),
+                OidcIssuer.Stored(provider.IssuerUrl),
                 provider.ClientId,
                 !string.IsNullOrEmpty(provider.ClientSecret) ? EncryptSecret(provider.ClientSecret) : null,
                 NormalizeScopes(provider.ProviderType, provider.Scopes),
@@ -188,9 +182,7 @@ public class OidcProviderService : IOidcProviderService
     {
         if (IsConfigManaged)
         {
-            var configProvider = _oidcOptions.Providers
-                .Select(MapConfigToModel)
-                .FirstOrDefault(p => p.Id == providerId);
+            var configProvider = ServedConfigProviders(enabledOnly: false).FirstOrDefault(p => p.Id == providerId);
             if (configProvider == null)
                 return null;
 
@@ -328,7 +320,7 @@ public class OidcProviderService : IOidcProviderService
         try
         {
             var httpClient = _httpClientFactory.CreateClient("OidcProvider");
-            var wellKnownUrl = $"{issuerUrl.TrimEnd('/')}/.well-known/openid-configuration";
+            var wellKnownUrl = $"{OidcIssuer.Stored(issuerUrl)}/.well-known/openid-configuration";
 
             var response = await httpClient.GetAsync(wellKnownUrl);
             response.EnsureSuccessStatusCode();
@@ -368,12 +360,13 @@ public class OidcProviderService : IOidcProviderService
     }
 
     /// <summary>
-    /// Creates a deterministic GUID from an input string using SHA-1.
+    /// Creates a deterministic GUID from an issuer URL using SHA-1, over its stored form so a
+    /// trailing slash in configuration does not change it.
     /// Used for config-defined providers so IDs survive app restarts.
     /// </summary>
-    public static Guid CreateDeterministicGuid(string input)
+    public static Guid CreateDeterministicGuid(string issuerUrl)
     {
-        var hash = SHA1.HashData(Encoding.UTF8.GetBytes("nocturne-oidc-provider:" + input));
+        var hash = SHA1.HashData(Encoding.UTF8.GetBytes("nocturne-oidc-provider:" + OidcIssuer.Stored(issuerUrl)));
         var bytes = hash[..16];
         bytes[6] = (byte)((bytes[6] & 0x0F) | 0x50); // version 5
         bytes[8] = (byte)((bytes[8] & 0x3F) | 0x80); // variant
@@ -442,13 +435,29 @@ public class OidcProviderService : IOidcProviderService
         }
     }
 
-    private static OidcProvider MapConfigToModel(OidcProviderConfig config) => new()
+    /// <summary>
+    /// The configured providers that have a synced row, by display order then name. One with no
+    /// row, as before the startup sync or after it failed, is not served: its id would have no row
+    /// for an identity's foreign key.
+    /// </summary>
+    private IEnumerable<OidcProvider> ServedConfigProviders(bool enabledOnly) =>
+        _oidcOptions.Providers
+            .Where(p => !enabledOnly || p.IsEnabled)
+            .OrderBy(p => p.DisplayOrder)
+            .ThenBy(p => p.Name)
+            .Select(MapConfigToModel)
+            .OfType<OidcProvider>();
+
+    private OidcProvider? MapConfigToModel(OidcProviderConfig config) =>
+        _configuredIds.TryGet(config.IssuerUrl, out var id) ? MapConfigToModel(config, id) : null;
+
+    private static OidcProvider MapConfigToModel(OidcProviderConfig config, Guid id) => new()
     {
-        Id = CreateDeterministicGuid(config.IssuerUrl),
+        Id = id,
         Name = config.Name,
         ProviderType = config.ProviderType,
         OAuth2 = config.OAuth2,
-        IssuerUrl = config.IssuerUrl.TrimEnd('/'),
+        IssuerUrl = OidcIssuer.Stored(config.IssuerUrl),
         ClientId = config.ClientId,
         ClientSecret = config.ClientSecret,
         Scopes = NormalizeScopes(config.ProviderType, config.Scopes),

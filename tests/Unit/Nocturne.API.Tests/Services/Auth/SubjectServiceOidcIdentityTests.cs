@@ -130,6 +130,24 @@ public class SubjectServiceOidcIdentityTests : IDisposable
 
     [Fact]
     [Trait("Category", "Unit")]
+    public async Task AttachOidcIdentityAsync_StoresTheIssuerInItsStoredFormSoTheLinkIsFoundByIt()
+    {
+        var subjectId = await SeedSubjectAsync();
+        var providerId = await SeedProviderAsync();
+
+        var (outcome, _) = await _service.AttachOidcIdentityAsync(
+            subjectId, providerId, "ext-sub-1", "https://issuer.example/", null, emailVerified: false);
+
+        outcome.Should().Be(OidcLinkOutcome.Created);
+        (await _service.FindFromOidcAsync("ext-sub-1", "https://issuer.example"))!.Id.Should().Be(subjectId);
+        var again = await _service.AttachOidcIdentityAsync(
+            subjectId, providerId, "ext-sub-1", " https://issuer.example// ", null, emailVerified: false);
+        again.Outcome.Should().Be(OidcLinkOutcome.AlreadyLinkedToSelf);
+        (await _db.SubjectOidcIdentities.CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
     public async Task AttachOidcIdentityAsync_WhenAlreadyLinkedToSameSubject_ReturnsIdempotent()
     {
         var subjectId = await SeedSubjectAsync();

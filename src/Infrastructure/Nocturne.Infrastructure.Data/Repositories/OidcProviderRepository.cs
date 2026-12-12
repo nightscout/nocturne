@@ -61,12 +61,9 @@ public class OidcProviderRepository : IOidcProviderRepository
     /// <inheritdoc/>
     public virtual async Task<OidcProviderRecord?> FindByIssuerAsync(string issuerUrl, CancellationToken ct)
     {
-        var normalized = issuerUrl.TrimEnd('/');
+        var normalized = OidcIssuer.Stored(issuerUrl);
         await using var lease = await OpenAsync(ct);
-        var provider = await Providers(lease.Context).FirstOrDefaultAsync(p =>
-            p.IssuerUrl == normalized
-            || p.IssuerUrl == normalized + "/"
-            || p.IssuerUrl.TrimEnd('/') == normalized, ct);
+        var provider = await Providers(lease.Context).FirstOrDefaultAsync(p => p.IssuerUrl == normalized, ct);
         return provider is null ? null : ToRecord(provider);
     }
 
@@ -166,20 +163,44 @@ public class OidcProviderRepository : IOidcProviderRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task SyncConfiguredAsync(IReadOnlyList<NewOidcProvider> configured, DateTime now, CancellationToken ct)
+    public virtual async Task<IReadOnlyDictionary<string, Guid>> SyncConfiguredAsync(IReadOnlyList<NewOidcProvider> configured, DateTime now, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
-        var configuredIds = configured.Select(p => p.Id ?? throw new ArgumentException(
-            "A configured provider names its id.", nameof(configured))).ToList();
         var existing = await db.OidcProviders.ToListAsync(ct);
+        var kept = new HashSet<Guid>();
+        var ids = new Dictionary<string, Guid>();
 
-        foreach (var config in configured)
+        var matched = new OidcProviderEntity?[configured.Count];
+        for (var i = 0; i < configured.Count; i++)
         {
-            var entity = existing.FirstOrDefault(p => p.Id == config.Id);
+            var id = configured[i].Id ?? throw new ArgumentException("A configured provider names its id.", nameof(configured));
+            matched[i] = existing.FirstOrDefault(p => p.Id == id);
+            if (matched[i] is { } byId)
+                kept.Add(byId.Id);
+        }
+
+        for (var i = 0; i < configured.Count; i++)
+        {
+            if (matched[i] is not null)
+                continue;
+
+            var issuer = OidcIssuer.Stored(configured[i].IssuerUrl);
+            var candidates = existing.Where(p => !kept.Contains(p.Id) && OidcIssuer.Stored(p.IssuerUrl) == issuer).ToList();
+            matched[i] = candidates.FirstOrDefault(p => p.IssuerUrl == issuer) ?? candidates.FirstOrDefault();
+            if (matched[i] is { } byIssuer)
+                kept.Add(byIssuer.Id);
+        }
+
+        for (var i = 0; i < configured.Count; i++)
+        {
+            var config = configured[i];
+            var id = config.Id!.Value;
+            var issuer = OidcIssuer.Stored(config.IssuerUrl);
+            var entity = matched[i];
             if (entity is null)
             {
-                entity = new OidcProviderEntity { Id = config.Id!.Value };
+                entity = new OidcProviderEntity { Id = id };
                 db.OidcProviders.Add(entity);
             }
             else
@@ -187,10 +208,13 @@ public class OidcProviderRepository : IOidcProviderRepository
                 entity.UpdatedAt = now;
             }
 
+            kept.Add(entity.Id);
+            ids[issuer] = entity.Id;
+
             entity.Name = config.Name;
             entity.ProviderType = config.ProviderType;
             entity.OAuth2SettingsJson = config.OAuth2SettingsJson;
-            entity.IssuerUrl = config.IssuerUrl;
+            entity.IssuerUrl = issuer;
             entity.ClientId = config.ClientId;
             entity.IsEnabled = config.IsEnabled;
             entity.DisplayOrder = config.DisplayOrder;
@@ -200,12 +224,13 @@ public class OidcProviderRepository : IOidcProviderRepository
             entity.ButtonColor = config.ButtonColor;
         }
 
-        foreach (var stale in existing.Where(p => !configuredIds.Contains(p.Id) && p.IsEnabled))
+        foreach (var stale in existing.Where(p => !kept.Contains(p.Id) && p.IsEnabled))
         {
             stale.IsEnabled = false;
         }
 
         await SaveAsync(db, ct);
+        return ids;
     }
 
     /// <inheritdoc/>
