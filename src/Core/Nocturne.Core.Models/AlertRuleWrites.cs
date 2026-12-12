@@ -225,7 +225,13 @@ public sealed record AlertRuleChannelWrite(
     int FromLevel = 0);
 
 /// <summary>
-/// The outcome of seeding rules by name: every seeded rule's id by its name, whether it was already
-/// stored or made by this call, and how many were made.
+/// A starter rule to seed, and the names an older seed gave it. <paramref name="Rule"/> carries the
+/// <see cref="NewAlertRule.StarterKind"/> it is found by.
 /// </summary>
-public sealed record SeededAlertRules(IReadOnlyDictionary<string, Guid> RuleIdsByName, int Created);
+public sealed record StarterRuleSeed(NewAlertRule Rule, IReadOnlyList<string> LegacyNames);
+
+/// <summary>
+/// The outcome of seeding starter rules: every one's id by its kind, whether it was already stored,
+/// adopted from a legacy name or made by this call, and how many were made.
+/// </summary>
+public sealed record SeededStarterRules(IReadOnlyDictionary<StarterAlertKind, Guid> RuleIdsByKind, int Created);

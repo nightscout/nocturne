@@ -2,7 +2,11 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
+using Nocturne.API.Services.Alerts;
+using Nocturne.API.Services.Alerts.Conditions;
 using Nocturne.API.Services.Glucose;
+using Nocturne.API.Services.Seeding;
+using Nocturne.API.Services.SetupHub;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Constants;
 using Nocturne.Core.Clinical.Statistics;
@@ -291,40 +295,61 @@ public class DemoGenerationTests
     }
 
     [Theory]
-    [InlineData("Urgent Low", StarterAlertKind.UrgentLow, 54, null)]
-    [InlineData("Low", StarterAlertKind.Low, 70, null)]
-    [InlineData("High", StarterAlertKind.High, null, 250)]
-    public void DemoAlertSeeds_ThresholdRulesAreTheStarterPresets(
-        string name, StarterAlertKind kind, int? below, int? above)
+    [InlineData(StarterAlertKind.UrgentLow, 54, null)]
+    [InlineData(StarterAlertKind.Low, 70, null)]
+    [InlineData(StarterAlertKind.High, null, 250)]
+    [InlineData(StarterAlertKind.NoReadings, null, null)]
+    public void DemoAlertSeeds_EpisodeLevelsAreTheStarterLevels(StarterAlertKind kind, int? below, int? above)
     {
-        var seed = DemoAlertSeeds.Defaults.Single(s => s.Name == name);
-        var preset = AlertPresets.Starter(kind);
+        var seed = DemoAlertSeeds.Defaults.Single(s => s.Kind == kind);
 
-        seed.ConditionType.Should().Be(preset.ConditionType);
-        seed.ConditionParamsJson.Should().Be(preset.ConditionParams);
-        seed.Severity.Should().Be(preset.Severity);
         seed.EpisodeBelow.Should().Be(below);
         seed.EpisodeAbove.Should().Be(above);
     }
 
     [Fact]
-    public void DemoAlertSeeds_SignalLossIsTheNoReadingsPreset()
+    public void DemoAlertSeeds_NameEveryStarterOnce()
     {
-        var seed = DemoAlertSeeds.Defaults.Single(s => s.Name == "Signal Loss");
-        var preset = AlertPresets.Starter(StarterAlertKind.NoReadings);
+        DemoAlertSeeds.Defaults.Select(s => s.Kind).Should().BeEquivalentTo(Enum.GetValues<StarterAlertKind>());
+    }
 
-        seed.ConditionType.Should().Be(preset.ConditionType);
-        seed.ConditionParamsJson.Should().Be(preset.ConditionParams);
-        seed.Severity.Should().Be(preset.Severity);
-        seed.Description.Should().Be("No CGM readings for 20 minutes");
+    [Theory]
+    [InlineData(StarterAlertKind.UrgentLow, "Urgent low", "urgent_low", AlertRuleSeverity.Critical, true, true, "Glucose below 54 mg/dL", ">")]
+    [InlineData(StarterAlertKind.Low, "Low", "low", AlertRuleSeverity.Warning, false, true, "Glucose below 70 mg/dL", ">")]
+    [InlineData(StarterAlertKind.High, "High", "high", AlertRuleSeverity.Warning, false, true, "Glucose above 250 mg/dL", "<")]
+    [InlineData(StarterAlertKind.NoReadings, "No readings for 20 minutes", "no_readings", AlertRuleSeverity.Warning, false, false, "No CGM readings for 20 minutes", null)]
+    public void DemoRule_IsTheRuleANewTenantGets(
+        StarterAlertKind kind, string name, string presetId, AlertRuleSeverity severity,
+        bool throughDnd, bool autoResolves, string description, string? resolveOperator)
+    {
+        var seed = SampleDataSeeder.StarterSeedOf(
+            DemoAlertSeeds.Defaults.Single(s => s.Kind == kind), new RuleScopeClassifier(NullLogger<RuleScopeClassifier>.Instance), []);
+        var rule = seed.Rule;
+        var preset = AlertPresets.Starter(kind);
+
+        rule.StarterKind.Should().Be(kind);
+        rule.Preset.Should().Be(presetId).And.Be(preset.Id);
+        rule.Rule.Name.Should().Be(name);
+        rule.Rule.Description.Should().Be(description);
+        rule.Rule.ConditionType.Should().Be(preset.ConditionType);
+        ConditionTreeEquality.Same(rule.Rule.ConditionParams, preset.ConditionParams!).Should().BeTrue();
+        rule.Rule.Severity.Should().Be(severity);
+        rule.Rule.AllowThroughDnd.Should().Be(throughDnd);
+        rule.Rule.AutoResolveEnabled.Should().Be(autoResolves);
+        (rule.Rule.AutoResolveParams is not null).Should().Be(autoResolves);
+        if (resolveOperator is not null)
+            System.Text.Json.JsonDocument.Parse(rule.Rule.AutoResolveParams!).RootElement
+                .GetProperty("threshold").GetProperty("operator").GetString().Should().Be(resolveOperator);
     }
 
     [Fact]
-    public void DemoAlertSeeds_DescriptionsNameTheLevelsOfTheirRules()
+    public void DemoRule_LevelsMatchTheSetupHubDefaults()
     {
-        DemoAlertSeeds.Defaults.Where(s => s.ConditionType == AlertConditionType.Threshold)
-            .Select(s => s.Description)
-            .Should().Equal("Glucose below 54 mg/dL", "Glucose below 70 mg/dL", "Glucose above 250 mg/dL");
+        foreach (var seed in DemoAlertSeeds.Defaults.Where(s => s.EpisodeBelow is not null || s.EpisodeAbove is not null))
+        {
+            var level = (decimal)(seed.EpisodeBelow ?? seed.EpisodeAbove)!.Value;
+            StarterAlertRules.Of(seed.Kind).DefaultMgdl.Should().Be(level);
+        }
     }
 
     [Fact]
@@ -339,8 +364,8 @@ public class DemoGenerationTests
         for (var i = 12; i < 15; i++) tracker.Observe(t.AddMinutes(i * 5), 95);
         tracker.Flush();
 
-        tracker.Episodes.Should().ContainSingle(e => e.RuleName == "Low");
-        var episode = tracker.Episodes.Single(e => e.RuleName == "Low");
+        tracker.Episodes.Should().ContainSingle(e => e.Kind == StarterAlertKind.Low);
+        var episode = tracker.Episodes.Single(e => e.Kind == StarterAlertKind.Low);
         (episode.EndUtc - episode.StartUtc).Should().BeGreaterThanOrEqualTo(TimeSpan.FromMinutes(15));
     }
 
@@ -367,7 +392,7 @@ public class DemoGenerationTests
         for (var i = 0; i < 6; i++) tracker.Observe(t.AddMinutes(i * 5), 280);
         tracker.Flush();
 
-        tracker.Episodes.Should().ContainSingle(e => e.RuleName == "High");
+        tracker.Episodes.Should().ContainSingle(e => e.Kind == StarterAlertKind.High);
     }
 
     [Fact]
