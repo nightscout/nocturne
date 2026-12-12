@@ -62,6 +62,8 @@ const LABEL_MAP: Record<NotificationLabel, string> = {
   [NotificationLabel.Dismiss]: "Dismiss",
   [NotificationLabel.Acknowledge]: "Acknowledge",
   [NotificationLabel.MuteForMe]: "Mute for me",
+  [NotificationLabel.Accept]: "Accept",
+  [NotificationLabel.ManageKeys]: "Manage keys",
   [NotificationLabel.DeclaredZoneChangedSubtitle]:
     "Your connected account now reports a different timezone, so a matching entry was added to your timezone timeline. You can review or edit it in settings.",
 };
