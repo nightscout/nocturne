@@ -21,7 +21,7 @@
   import MobileHeader from "#lib/components/layout/MobileHeader.svelte";
   import type { LayoutData } from "./$types";
   import { getTitleFaviconService } from "#lib/services/title-favicon-service.svelte.js";
-  import { getDefaultSettings } from "#lib/components/settings/constants.js";
+  import { defaultTitleFaviconSettings } from "#lib/components/settings/constants.js";
   import type { AlarmVisualSettings } from "#lib/api/index.js";
   import type { TitleFaviconSettings } from "#lib/stores/serverSettings.js";
   import { browser, dev } from "$app/env";
@@ -167,20 +167,20 @@
 
   // Title/Favicon service for dynamic updates
   const titleFaviconService = getTitleFaviconService();
-  const defaultSettings = getDefaultSettings();
+  const defaultTitleFavicon = defaultTitleFaviconSettings();
 
   // Load settings from localStorage with defaults
   function loadTitleFaviconSettings(): TitleFaviconSettings {
-    if (!browser) return defaultSettings.titleFavicon;
+    if (!browser) return defaultTitleFavicon;
     try {
       const stored = localStorage.getItem(SETTINGS_STORAGE_KEY);
       if (stored) {
-        return { ...defaultSettings.titleFavicon, ...JSON.parse(stored) };
+        return { ...defaultTitleFavicon, ...JSON.parse(stored) };
       }
     } catch (e) {
       console.error("Failed to load title/favicon settings:", e);
     }
-    return defaultSettings.titleFavicon;
+    return defaultTitleFavicon;
   }
 
   // Reactive settings state - reloads when localStorage changes

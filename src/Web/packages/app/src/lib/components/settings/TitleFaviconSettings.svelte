@@ -14,13 +14,13 @@
   import Bell from "@lucide/svelte/icons/bell";
   import { browser } from "$app/env";
   import type { TitleFaviconSettings } from "#lib/stores/serverSettings.js";
-  import { getDefaultSettings } from "#lib/components/settings/constants.js";
+  import { defaultTitleFaviconSettings } from "#lib/components/settings/constants.js";
 
   // Local storage key
   const STORAGE_KEY = "nocturne-title-favicon-settings";
 
   // Get default settings
-  const defaults = getDefaultSettings().titleFavicon;
+  const defaults = defaultTitleFaviconSettings();
 
   // Load settings from localStorage
   function loadSettings(): TitleFaviconSettings {
