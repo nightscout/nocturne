@@ -6,7 +6,7 @@
  */
 
 import { browser } from "$app/env";
-import type { TitleFaviconSettings } from "#lib/stores/serverSettings.js";
+import type { TitleFaviconSettings } from "#lib/components/settings/title-favicon-settings.js";
 import { bg as formatBg, bgDelta as formatBgDelta } from "#lib/utils/formatting.js";
 import { directionGlyph, type GlucoseTileVariant } from "@nocturne/ui/glucose";
 import { renderGlucoseIcon } from "@nocturne/ui/glucose-icon";
