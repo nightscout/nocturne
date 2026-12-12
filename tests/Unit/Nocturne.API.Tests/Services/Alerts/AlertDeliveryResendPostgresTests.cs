@@ -9,16 +9,19 @@ using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 
 namespace Nocturne.API.Tests.Services.Alerts;
 
 /// <summary>
-/// A resend picks the level again, so a pending row of a channel above the level it now sends at is
-/// no longer owed and is settled failed, while a report of that row's send that lands first is kept
-/// (docs/alerts/engine-semantics.md §6.5.7). On PostgreSQL under the runtime role, since the
-/// settling is a conditional update the in-memory store cannot run.
+/// A resend settles the pending rows it does not owe: those of a channel above the level it now sends
+/// at, of a channel muted for the excursion, and of a channel no longer on the rule. A channel is known
+/// across rule saves as <see cref="Nocturne.Core.Contracts.Alerts.IAlertDeliveryService.DispatchAsync"/>
+/// says. A report of a row's send that lands first is kept (docs/alerts/engine-semantics.md §6.5.7).
+/// On PostgreSQL under the runtime role, since the settling is a conditional update the in-memory store
+/// cannot run.
 /// </summary>
 [Trait("Category", "Integration")]
 public sealed class AlertDeliveryResendPostgresTests(AlertDeliveryResendPostgresTests.Database database)
@@ -109,9 +112,12 @@ public sealed class AlertDeliveryResendPostgresTests(AlertDeliveryResendPostgres
 
     private readonly Guid _rule = Guid.CreateVersion7();
 
-    private AlertRuleChannelSnapshot Webhook(int fromLevel, DateTime? stopsAt = null) =>
-        new(Guid.CreateVersion7(), _rule, ChannelType.Webhook, WebhookTestHarness.Url, null, fromLevel,
+    private AlertRuleChannelSnapshot Webhook(int fromLevel, DateTime? stopsAt = null, string? destination = null) =>
+        new(Guid.CreateVersion7(), _rule, ChannelType.Webhook, destination ?? WebhookTestHarness.Url, null, fromLevel,
             StopsAt: stopsAt, FromLevel: fromLevel);
+
+    private AlertRuleChannelSnapshot OtherWebhook(int fromLevel) =>
+        Webhook(fromLevel, destination: $"{WebhookTestHarness.Url}?other={Guid.NewGuid():N}");
 
     private AlertRuleChannelSnapshot InApp(int fromLevel) =>
         new(Guid.CreateVersion7(), _rule, ChannelType.InApp, Guid.NewGuid().ToString(), null, fromLevel, FromLevel: fromLevel);
@@ -159,6 +165,49 @@ public sealed class AlertDeliveryResendPostgresTests(AlertDeliveryResendPostgres
         return await db.AlertDeliveries.AsNoTracking()
             .Where(d => d.AlertRuleChannelId != null)
             .ToDictionaryAsync(d => d.AlertRuleChannelId!.Value);
+    }
+
+    private async Task<AlertRuleChannelSnapshot> MutedInAppAsync(Seeded seeded)
+    {
+        var muter = await MuteAsync(seeded);
+        var muted = new AlertRuleChannelSnapshot(
+            Guid.CreateVersion7(), _rule, ChannelType.InApp, muter.ToString(), null, 0, FromLevel: 0);
+        await using var db = seeded.Context();
+        db.AlertRuleChannels.Add(new AlertRuleChannelEntity
+        {
+            Id = muted.Id,
+            TenantId = seeded.Tenant,
+            AlertRuleId = _rule,
+            ChannelType = muted.ChannelType,
+            Destination = muted.Destination,
+            SortOrder = 5,
+            FromLevel = 0,
+        });
+        await db.SaveChangesAsync();
+        return muted;
+    }
+
+    private async Task<IReadOnlyList<AlertRuleChannelSnapshot>> ResaveAsync(
+        Seeded seeded, params AlertRuleChannelSnapshot[] channels)
+    {
+        var repository = new AlertRuleRepository(new SuppliedContextFactory(seeded.Context), TimeProvider.System);
+        (await repository.ReplaceChannelsAsync(
+            _rule,
+            [.. channels.Select(c => new AlertRuleChannelWrite(
+                c.ChannelType, c.Destination, null, null, null, FromLevel: c.FromLevel))],
+            kept: null,
+            CancellationToken.None)).Should().BeTrue();
+        await using var db = seeded.Context();
+        return [.. (await db.AlertRuleChannels.AsNoTracking().Where(c => c.AlertRuleId == _rule).ToListAsync())
+            .OrderBy(c => c.SortOrder)
+            .Select(c => new AlertRuleChannelSnapshot(
+                c.Id, _rule, c.ChannelType, c.Destination, null, c.SortOrder, FromLevel: c.FromLevel))];
+    }
+
+    private static async Task<List<AlertDeliveryEntity>> AllRowsAsync(Seeded seeded)
+    {
+        await using var db = seeded.Context();
+        return await db.AlertDeliveries.AsNoTracking().ToListAsync();
     }
 
     [Fact]
@@ -266,5 +315,306 @@ public sealed class AlertDeliveryResendPostgresTests(AlertDeliveryResendPostgres
         row.Status.Should().Be("delivered");
         row.LastError.Should().BeNull();
         row.PlatformMessageId.Should().Be("message-1");
+    }
+
+    private static async Task<Guid> MuteAsync(Seeded seeded, Guid? subject = null)
+    {
+        var muter = subject ?? Guid.CreateVersion7();
+        await using var db = seeded.Context();
+        db.Subjects.Add(new SubjectEntity { Id = muter, Name = "Member" });
+        db.AlertExcursionMutes.Add(new AlertExcursionMuteEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = seeded.Tenant,
+            SubjectId = muter,
+            AlertExcursionId = seeded.Excursion,
+        });
+        await db.SaveChangesAsync();
+        return muter;
+    }
+
+    private static async Task UnmuteAsync(Seeded seeded)
+    {
+        await using var db = seeded.Context();
+        await db.AlertExcursionMutes.ExecuteDeleteAsync();
+    }
+
+    private static async Task RemoveChannelAsync(Seeded seeded, AlertRuleChannelSnapshot channel)
+    {
+        await using var db = seeded.Context();
+        await db.AlertRuleChannels.Where(c => c.Id == channel.Id).ExecuteDeleteAsync();
+    }
+
+    private static async Task<AlertDeliveryEntity> RowAsync(Seeded seeded, Guid id)
+    {
+        await using var db = seeded.Context();
+        return await db.AlertDeliveries.AsNoTracking().SingleAsync(d => d.Id == id);
+    }
+
+    [Fact]
+    public async Task A_resend_settles_the_pending_row_of_a_channel_removed_from_the_rule_and_still_sends_an_owed_one()
+    {
+        var kept = Webhook(0);
+        var removed = OtherWebhook(0);
+        var seeded = await SeedAsync([kept, removed]);
+        var removedRow = await SeedRowAsync(seeded, removed);
+        await SeedRowAsync(seeded, kept);
+        await RemoveChannelAsync(seeded, removed);
+
+        await Service(seeded).DispatchAsync(seeded.Instance, [kept], Payload(seeded), CancellationToken.None);
+
+        var row = await RowAsync(seeded, removedRow);
+        row.Status.Should().Be("failed");
+        row.LastError.Should().Be("The channel was removed from the rule");
+        row.AlertRuleChannelId.Should().BeNull();
+        (await DeliveriesAsync(seeded))[kept.Id].Status.Should().Be("delivered");
+    }
+
+    [Fact]
+    public async Task A_resend_settles_the_pending_row_of_a_muted_channel_and_still_sends_an_owed_one()
+    {
+        var webhook = Webhook(0);
+        var seeded = await SeedAsync([webhook]);
+        var muted = await MutedInAppAsync(seeded);
+        var mutedRow = await SeedRowAsync(seeded, muted);
+        await SeedRowAsync(seeded, webhook);
+
+        await Service(seeded).DispatchAsync(seeded.Instance, [webhook, muted], Payload(seeded), CancellationToken.None);
+
+        var row = await RowAsync(seeded, mutedRow);
+        row.Status.Should().Be("failed");
+        row.LastError.Should().Be("The channel was muted");
+        (await DeliveriesAsync(seeded))[webhook.Id].Status.Should().Be("delivered");
+    }
+
+    [Fact]
+    public async Task A_resend_leaves_a_removed_or_muted_channels_row_that_is_not_pending()
+    {
+        var kept = Webhook(0);
+        var removed = OtherWebhook(0);
+        var seeded = await SeedAsync([kept, removed]);
+        var muted = await MutedInAppAsync(seeded);
+        var removedRow = await SeedRowAsync(seeded, removed, status: "delivered");
+        var mutedRow = await SeedRowAsync(seeded, muted, status: "failed");
+        await SeedRowAsync(seeded, kept);
+        await RemoveChannelAsync(seeded, removed);
+
+        await Service(seeded).DispatchAsync(seeded.Instance, [kept, muted], Payload(seeded), CancellationToken.None);
+
+        var delivered = await RowAsync(seeded, removedRow);
+        (delivered.Status, delivered.LastError).Should().Be(("delivered", null));
+        var failed = await RowAsync(seeded, mutedRow);
+        (failed.Status, failed.LastError).Should().Be(("failed", null));
+    }
+
+    [Fact]
+    public async Task An_unmute_does_not_revive_a_row_a_resend_settled_as_muted()
+    {
+        var webhook = Webhook(0);
+        var seeded = await SeedAsync([webhook]);
+        var muted = await MutedInAppAsync(seeded);
+        var mutedRow = await SeedRowAsync(seeded, muted);
+        await SeedRowAsync(seeded, webhook);
+        var service = Service(seeded);
+        await service.DispatchAsync(seeded.Instance, [webhook, muted], Payload(seeded), CancellationToken.None);
+
+        await UnmuteAsync(seeded);
+        await service.DispatchAsync(seeded.Instance, [webhook, muted], Payload(seeded), CancellationToken.None);
+
+        var row = await RowAsync(seeded, mutedRow);
+        (row.Status, row.LastError).Should().Be(("failed", "The channel was muted"));
+        await using var check = seeded.Context();
+        (await check.AlertDeliveries.CountAsync(d => d.AlertRuleChannelId == muted.Id)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_resend_after_a_rule_save_reuses_the_pending_row_of_a_re_saved_channel()
+    {
+        var webhook = Webhook(0);
+        var seeded = await SeedAsync([webhook]);
+        var pending = await SeedRowAsync(seeded, webhook);
+        var current = await ResaveAsync(seeded, webhook);
+
+        await Service(seeded).DispatchAsync(seeded.Instance, current, Payload(seeded), CancellationToken.None);
+
+        var rows = await AllRowsAsync(seeded);
+        var row = rows.Should().ContainSingle("the re-saved channel is the same channel").Subject;
+        (row.Id, row.AlertRuleChannelId, row.Status, row.LastError).Should().Be((pending, current[0].Id, "delivered", null));
+    }
+
+    [Fact]
+    public async Task A_resend_after_a_rule_save_does_not_send_again_to_a_re_saved_channel_it_delivered()
+    {
+        var webhook = Webhook(0);
+        var seeded = await SeedAsync([webhook]);
+        var delivered = await SeedRowAsync(seeded, webhook, status: "delivered");
+        var current = await ResaveAsync(seeded, webhook);
+
+        await Service(seeded).DispatchAsync(seeded.Instance, current, Payload(seeded), CancellationToken.None);
+
+        _webhook.CapturedBody.Should().BeNull("the channel was already sent to");
+        (await AllRowsAsync(seeded)).Should().ContainSingle().Which.Id.Should().Be(delivered);
+    }
+
+    [Fact]
+    public async Task A_resend_after_a_rule_save_settles_a_row_whose_channel_the_save_dropped_and_keeps_the_re_saved_one()
+    {
+        var kept = Webhook(0);
+        var dropped = OtherWebhook(0);
+        var seeded = await SeedAsync([kept, dropped]);
+        var droppedRow = await SeedRowAsync(seeded, dropped);
+        var keptRow = await SeedRowAsync(seeded, kept);
+        var current = await ResaveAsync(seeded, kept);
+
+        await Service(seeded).DispatchAsync(seeded.Instance, current, Payload(seeded), CancellationToken.None);
+
+        var removed = await RowAsync(seeded, droppedRow);
+        (removed.Status, removed.LastError).Should().Be(("failed", "The channel was removed from the rule"));
+        var reused = await RowAsync(seeded, keptRow);
+        (reused.Status, reused.AlertRuleChannelId).Should().Be(("delivered", current[0].Id));
+    }
+
+    [Fact]
+    public async Task A_resend_after_a_rule_save_settles_the_row_of_a_re_saved_muted_channel_as_muted()
+    {
+        var webhook = Webhook(0);
+        var seeded = await SeedAsync([webhook]);
+        var muted = await MutedInAppAsync(seeded);
+        var mutedRow = await SeedRowAsync(seeded, muted);
+        var current = await ResaveAsync(seeded, webhook, muted);
+
+        await Service(seeded).DispatchAsync(seeded.Instance, current, Payload(seeded), CancellationToken.None);
+
+        var row = await RowAsync(seeded, mutedRow);
+        (row.Status, row.LastError).Should().Be(("failed", "The channel was muted"));
+    }
+
+    [Fact]
+    public async Task A_resend_after_a_rule_save_settles_the_row_of_a_re_saved_channel_above_the_level_as_no_longer_owed()
+    {
+        var levelZero = Webhook(0);
+        var levelOne = OtherWebhook(1);
+        var seeded = await SeedAsync([levelZero, levelOne]);
+        var aboveRow = await SeedRowAsync(seeded, levelOne);
+        var current = await ResaveAsync(seeded, levelZero, levelOne);
+
+        await Service(seeded).DispatchAsync(seeded.Instance, current, Payload(seeded), CancellationToken.None);
+
+        var row = await RowAsync(seeded, aboveRow);
+        (row.Status, row.LastError).Should().Be(("failed", "Level 0 became reachable again"));
+    }
+
+    [Fact]
+    public async Task A_resend_settles_the_row_of_a_channel_missing_from_the_callers_list_though_its_id_is_still_stored()
+    {
+        var kept = Webhook(0);
+        var missing = OtherWebhook(0);
+        var seeded = await SeedAsync([kept, missing]);
+        var missingRow = await SeedRowAsync(seeded, missing);
+        await SeedRowAsync(seeded, kept);
+
+        await Service(seeded).DispatchAsync(seeded.Instance, [kept], Payload(seeded), CancellationToken.None);
+
+        var row = await RowAsync(seeded, missingRow);
+        (row.Status, row.LastError).Should().Be(("failed", "The channel was removed from the rule"));
+    }
+
+    [Fact]
+    public async Task A_resend_after_a_rule_save_sends_once_for_channels_that_share_a_type_and_destination()
+    {
+        var first = Webhook(0);
+        var second = Webhook(0);
+        var seeded = await SeedAsync([first, second]);
+        var pending = await SeedRowAsync(seeded, first);
+        var current = await ResaveAsync(seeded, first, second);
+
+        await Service(seeded).DispatchAsync(seeded.Instance, current, Payload(seeded), CancellationToken.None);
+
+        var row = (await AllRowsAsync(seeded)).Should().ContainSingle("both channels reach one place").Subject;
+        (row.Id, row.AlertRuleChannelId, row.Status, row.LastError).Should().Be((pending, current[0].Id, "delivered", null));
+    }
+
+    [Fact]
+    public async Task A_resend_after_a_rule_save_does_not_send_for_channels_that_share_a_type_and_destination_with_a_delivered_row()
+    {
+        var first = Webhook(0);
+        var second = Webhook(0);
+        var seeded = await SeedAsync([first, second]);
+        var delivered = await SeedRowAsync(seeded, first, status: "delivered");
+        var current = await ResaveAsync(seeded, first, second);
+
+        await Service(seeded).DispatchAsync(seeded.Instance, current, Payload(seeded), CancellationToken.None);
+
+        _webhook.CapturedBody.Should().BeNull("the place was already sent to");
+        (await AllRowsAsync(seeded)).Should().ContainSingle().Which.Id.Should().Be(delivered);
+    }
+
+    [Fact]
+    public async Task A_resend_after_a_rule_save_keeps_a_shared_row_while_one_of_its_channels_is_still_owed()
+    {
+        var levelZero = Webhook(0);
+        var levelOne = Webhook(1);
+        var seeded = await SeedAsync([levelZero, levelOne]);
+        var pending = await SeedRowAsync(seeded, levelZero);
+        var current = await ResaveAsync(seeded, levelZero, levelOne);
+
+        await Service(seeded).DispatchAsync(seeded.Instance, current, Payload(seeded), CancellationToken.None);
+
+        var row = (await AllRowsAsync(seeded)).Should().ContainSingle().Subject;
+        (row.Id, row.Status, row.LastError).Should().Be((pending, "delivered", null));
+    }
+
+    [Fact]
+    public async Task A_resend_settles_a_shared_row_as_muted_when_its_channels_are_one_above_the_level_and_one_muted()
+    {
+        var subject = Guid.CreateVersion7();
+        var above = new AlertRuleChannelSnapshot(
+            Guid.CreateVersion7(), _rule, ChannelType.InApp, subject.ToString(), null, 0, FromLevel: 1);
+        var mutedAtLevel = new AlertRuleChannelSnapshot(
+            Guid.CreateVersion7(), _rule, ChannelType.InApp, subject.ToString(), null, 1, FromLevel: 0);
+        var seeded = await SeedAsync([above, mutedAtLevel]);
+        await MuteAsync(seeded, subject);
+        var pending = await SeedRowAsync(seeded, above);
+        var current = await ResaveAsync(seeded, above, mutedAtLevel);
+
+        await Service(seeded).DispatchAsync(seeded.Instance, current, Payload(seeded), CancellationToken.None);
+
+        var row = await RowAsync(seeded, pending);
+        (row.Status, row.LastError).Should().Be(("failed", "The channel was muted"));
+    }
+
+    [Fact]
+    public async Task A_resend_after_a_rule_save_settles_the_pending_sibling_of_a_delivered_row_of_the_same_key()
+    {
+        var first = Webhook(0);
+        var second = Webhook(0);
+        var seeded = await SeedAsync([first, second]);
+        await SeedRowAsync(seeded, first, status: "delivered");
+        var pending = await SeedRowAsync(seeded, second);
+        var current = await ResaveAsync(seeded, first, second);
+
+        await Service(seeded).DispatchAsync(seeded.Instance, current, Payload(seeded), CancellationToken.None);
+
+        var row = await RowAsync(seeded, pending);
+        (row.Status, row.LastError).Should().Be(("failed", "Level 0 became reachable again"));
+        _webhook.CapturedBody.Should().BeNull("a delivered row of the key means nothing is owed");
+    }
+
+    [Fact]
+    public async Task A_resend_after_a_rule_save_settles_the_row_of_a_duplicate_channel_the_save_dropped_as_removed()
+    {
+        var first = Webhook(0);
+        var second = Webhook(0);
+        var seeded = await SeedAsync([first, second]);
+        var firstRow = await SeedRowAsync(seeded, first, createdAt: DateTime.UtcNow.AddMinutes(-2));
+        var secondRow = await SeedRowAsync(seeded, second, createdAt: DateTime.UtcNow.AddMinutes(-1));
+        var current = await ResaveAsync(seeded, first);
+
+        await Service(seeded).DispatchAsync(seeded.Instance, current, Payload(seeded), CancellationToken.None);
+
+        var reused = await RowAsync(seeded, firstRow);
+        (reused.Status, reused.AlertRuleChannelId).Should().Be(("delivered", current[0].Id));
+        var dropped = await RowAsync(seeded, secondRow);
+        (dropped.Status, dropped.LastError).Should().Be(("failed", "The channel was removed from the rule"));
     }
 }
