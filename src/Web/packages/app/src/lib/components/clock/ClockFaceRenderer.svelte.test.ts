@@ -562,16 +562,14 @@ describe("ClockFaceRenderer live reading", () => {
     [GlucoseStatus.High, "High", "--glucose-high"],
     [GlucoseStatus.UrgentHigh, "Very high", "--glucose-very-high"],
   ])(
-    "speaks the reading with its %s range and shows the range as text in the range's colour",
+    "speaks the reading with its %s range and paints the value in the range's colour, with no range text",
     async (status, label, color) => {
       render(Harness, { config, glucose: fresh(status), announce: true });
 
       await expect
         .element(page.getByRole("status"))
         .toHaveTextContent(`142 mg/dL, trend stable, ${label}`);
-      const rangeLabel = page.getByTestId("clock-range-label");
-      await expect.element(rangeLabel).toHaveTextContent(label);
-      expect(getComputedStyle(rangeLabel.element()).color).toBe(cssColor(color));
+      expect(page.getByText(label, { exact: true }).elements()).toHaveLength(0);
       const value = page.getByText("142 mg/dL", { exact: true });
       expect(getComputedStyle(value.element()).color).toBe(cssColor(color));
     }
@@ -581,7 +579,6 @@ describe("ClockFaceRenderer live reading", () => {
     render(Harness, { config, glucose: fresh(undefined), announce: true });
 
     await expect.element(page.getByRole("status")).toHaveTextContent("");
-    expect(page.getByTestId("clock-range-label").elements()).toHaveLength(0);
   });
 
   it("says nothing of a stale reading, and paints no range for it", async () => {
@@ -595,7 +592,7 @@ describe("ClockFaceRenderer live reading", () => {
     });
 
     await expect.element(page.getByRole("status")).toHaveTextContent("");
-    expect(page.getByTestId("clock-range-label").elements()).toHaveLength(0);
+    expect(page.getByText("High", { exact: true }).elements()).toHaveLength(0);
     const value = page.getByText("142 mg/dL", { exact: true });
     expect(getComputedStyle(value.element()).color).toBe(cssColor("--muted-foreground"));
     expect(getComputedStyle(container.firstElementChild!).backgroundColor).toBe(
