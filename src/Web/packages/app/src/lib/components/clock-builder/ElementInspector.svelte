@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { oneOfOr } from "#lib/utils/type-guards.js";
+  import { isStringEnumMember, oneOfOr } from "#lib/utils/type-guards.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import { Checkbox } from "#lib/components/ui/checkbox/index.js";
@@ -46,7 +46,6 @@
   import { trackerCategoryLabel } from "#lib/components/trackers/category-labels.svelte.js";
   import { hoursText, minutesText } from "#lib/utils/count-phrases.svelte.js";
   import { colorModeLabel, predictionModeLabel } from "#lib/utils/chart-option-labels.svelte.js";
-  import { isStringEnumMember } from "#lib/components/alerts/types.js";
   import TextStyleControls from "./TextStyleControls.svelte";
 
   interface Props {
