@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import type { AlertDispatchEvent, BotApiClient } from "@nocturne/bot";
+import type { ChatAlertDispatch, BotApiClient } from "@nocturne/bot";
 
 interface MemoryState {
   connect(): Promise<void>;
@@ -95,7 +95,7 @@ const TELEGRAM_SETTINGS = {
 const THREAD_NUMBER = "61400000000";
 const CURRENT_NUMBER = "61400000111";
 
-function alert(): AlertDispatchEvent {
+function alert(): ChatAlertDispatch {
   return {
     deliveryId: "delivery-1",
     channelType: "whatsapp_dm",
@@ -110,7 +110,7 @@ function alert(): AlertDispatchEvent {
       readingTimestamp: "2026-11-26T03:00:00Z",
       severity: "critical",
     },
-  } as AlertDispatchEvent;
+  } as ChatAlertDispatch;
 }
 
 describe("the bot an alert is delivered by", { timeout: 60_000 }, () => {
