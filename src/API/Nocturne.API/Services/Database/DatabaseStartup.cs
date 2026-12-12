@@ -1,6 +1,7 @@
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
+using Nocturne.API.Services.Migration;
 using Nocturne.Infrastructure.Data.Configuration;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Interceptors;
@@ -166,10 +167,14 @@ internal static class DatabaseStartup
             RunDataPasses: async ct =>
             {
                 await CredentialAtRestStartupTask.RunAsync(services, ct);
+                var unfinished = new List<string>();
                 var conditions = await ConditionSchemaMigration.RunAsync(services, ct);
-                return conditions.TenantsFailed > 0
-                    ? [$"the alert condition rewrite, which failed for {conditions.TenantsFailed} tenant(s) ({TenantIds(conditions.FailedTenants)})"]
-                    : [];
+                if (conditions.TenantsFailed > 0)
+                    unfinished.Add($"the alert condition rewrite, which failed for {conditions.TenantsFailed} tenant(s) ({TenantIds(conditions.FailedTenants)})");
+                var sources = await MigrationSourceHashRewrite.RunAsync(services, ct);
+                if (sources.TenantsFailed > 0)
+                    unfinished.Add($"the migration source digests, which failed for {sources.TenantsFailed} tenant(s) ({TenantIds(sources.FailedTenants)})");
+                return unfinished;
             });
     }
 

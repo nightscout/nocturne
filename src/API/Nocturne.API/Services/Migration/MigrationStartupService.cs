@@ -41,8 +41,6 @@ public class MigrationStartupService : IHostedService
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        await RewriteLegacySourceHashesAsync(cancellationToken);
-
         if (ConfiguredMigrationSource.Read(_configuration) is not { } configured)
         {
             _logger.LogDebug("No MIGRATION_MODE env var set, skipping migration startup check");
@@ -130,67 +128,6 @@ public class MigrationStartupService : IHostedService
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-    /// <summary>
-    /// App-side rewrite for legacy unsalted SHA-256 digests in <c>migration_sources</c>: wraps
-    /// each unwrapped <c>source_identifier</c> and <c>nightscout_api_secret_hash</c> with
-    /// HMAC-SHA256 using a key derived from the instance key, without requiring raw URLs or secrets.
-    /// </summary>
-    internal async Task RewriteLegacySourceHashesAsync(CancellationToken cancellationToken)
-    {
-        var instanceKey = MigrationJob.ResolveInstanceKey(_configuration);
-        if (string.IsNullOrEmpty(instanceKey))
-        {
-            _logger.LogDebug("Instance key not configured, skipping legacy migration source hash rewrite");
-            return;
-        }
-
-        var hmacKey = MigrationJob.DeriveSourceHmacKey(instanceKey);
-
-        try
-        {
-            await using var scope = _serviceProvider.CreateAsyncScope();
-            await using var dbContext = await scope.ServiceProvider
-                .GetRequiredService<INocturneDbContextFactory>()
-                .CreateAsync(cancellationToken);
-
-            var legacySources = await dbContext.MigrationSources
-                .Where(s => !s.SourceIdentifier.StartsWith(HashUtils.HmacSha256Prefix)
-                         || (s.NightscoutApiSecretHash != null
-                             && !s.NightscoutApiSecretHash.StartsWith(HashUtils.HmacSha256Prefix)))
-                .ToListAsync(cancellationToken);
-
-            if (legacySources.Count == 0)
-                return;
-
-            foreach (var source in legacySources)
-            {
-                if (!HashUtils.IsHmacSha256(source.SourceIdentifier))
-                {
-                    source.SourceIdentifier = HashUtils.HmacSha256OverDigest(
-                        hmacKey, source.SourceIdentifier);
-                }
-
-                if (!string.IsNullOrEmpty(source.NightscoutApiSecretHash)
-                    && !HashUtils.IsHmacSha256(source.NightscoutApiSecretHash))
-                {
-                    source.NightscoutApiSecretHash = HashUtils.HmacSha256OverDigest(
-                        hmacKey, source.NightscoutApiSecretHash);
-                }
-            }
-
-            await dbContext.SaveChangesAsync(cancellationToken);
-            _logger.LogInformation("Rewrote {Count} legacy migration source hash(es) to HMAC-SHA256", legacySources.Count);
-        }
-        catch (DbUpdateConcurrencyException ex)
-        {
-            _logger.LogDebug(ex, "Legacy migration source hashes were already rewritten concurrently by another instance");
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error rewriting legacy migration source hashes");
-        }
-    }
 
     /// <summary>
     /// The configured source's identifier, byte-identical to the one

@@ -9,11 +9,13 @@ using Moq;
 using Nocturne.API.Services.Migration;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Migrations;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Xunit;
@@ -26,10 +28,12 @@ namespace Nocturne.API.Tests.Integration.Migration;
 /// no scheme, a non-ASCII segment, segments either side of the mask's length), three of one tenant
 /// sharing a base, one tenant beside it with the same base, a tenant whose sites are only legacy
 /// rows ranked by their last migration and then their creation, and a MongoDB source. Then runs the
-/// rewrite a second time, and imports the same site again through the service.
+/// rewrite a second time, keys the digests as a start does (<see cref="MigrationSourceHashRewrite"/>), and
+/// imports the same site again through the service.
 /// </summary>
 public class MaskNightscoutSourceUrlsFixture : IAsyncLifetime
 {
+    private const string InstanceKey = "mask-nightscout-sources-test-instance-key";
     private const string PriorMigration = "20261124082620_RekeyConnectorResumeState";
     private const string ThisMigration = "20261124161251_MaskNightscoutSourceUrls";
 
@@ -141,11 +145,19 @@ public class MaskNightscoutSourceUrlsFixture : IAsyncLifetime
         await using (var context = new NocturneDbContext(Options(_migrator)))
             await context.GetService<IMigrator>().MigrateAsync();
 
+        await using (var provider = TestContexts.BuildProvider(database.AppConnectionString))
+            await MigrationSourceHashRewrite.RunAsync(
+                provider.GetRequiredService<ITenantRepository>(), provider.GetRequiredService<INocturneDbContextFactory>(),
+                InstanceKey, NullLogger.Instance, CancellationToken.None);
+
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { [ServiceNames.ConfigKeys.InstanceKey] = InstanceKey })
+            .Build();
         _reader = new NocturneDbContext(Options(database.AppConnectionString)) { TenantId = TenantA };
         var service = new MigrationJobService(
             NullLogger<MigrationJobService>.Instance,
-            new ServiceCollection().BuildServiceProvider(),
-            new ConfigurationBuilder().Build(),
+            new ServiceCollection().AddSingleton<IConfiguration>(configuration).BuildServiceProvider(),
+            configuration,
             _reader.AsFactory(),
             Mock.Of<ISecretEncryptionService>(s => s.Encrypt(It.IsAny<string>()) == "sealed"),
             TimeProvider.System);

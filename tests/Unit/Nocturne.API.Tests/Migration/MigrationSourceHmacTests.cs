@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.BackgroundServices;
 using Nocturne.API.Services.Migration;
@@ -101,15 +102,11 @@ public class MigrationSourceHmacTests
             await db.SaveChangesAsync();
         }
 
-        var startupService = new MigrationStartupService(
-            provider,
-            provider.GetRequiredService<ActiveTenantSnapshot>(),
-            config,
-            NullLogger<MigrationStartupService>.Instance);
+        var first = await KeyDigestsAsync(provider, KeyOne, tenantId);
+        var second = await KeyDigestsAsync(provider, KeyOne, tenantId);
 
-        // Run rewrite twice to verify idempotency (never double-wraps)
-        await startupService.RewriteLegacySourceHashesAsync(CancellationToken.None);
-        await startupService.RewriteLegacySourceHashesAsync(CancellationToken.None);
+        first.Rewritten.Should().Be(1);
+        second.Rewritten.Should().Be(0, "a keyed digest is never keyed again");
 
         var expectedIdentifier = MigrationJob.ApiSourceIdentifier(SiteUrl, KeyOne);
         var expectedSecretHash = MigrationJob.HashNightscoutApiSecret(ApiSecret, KeyOne);
@@ -178,13 +175,7 @@ public class MigrationSourceHmacTests
             .AddSingleton(newConfig)
             .BuildServiceProvider();
 
-        var startupWithNewKey = new MigrationStartupService(
-            newProvider,
-            newProvider.GetRequiredService<ActiveTenantSnapshot>(),
-            newConfig,
-            NullLogger<MigrationStartupService>.Instance);
-
-        await startupWithNewKey.RewriteLegacySourceHashesAsync(CancellationToken.None);
+        await KeyDigestsAsync(newProvider, KeyTwo, tenantId);
 
         var newJobService = MigrationJobHarness.CreateService(newProvider, newConfig);
         await newJobService.StartMigrationAsync(
@@ -203,29 +194,26 @@ public class MigrationSourceHmacTests
     }
 
     [Fact]
-    public async Task StartAsync_rewrites_legacy_rows_even_when_migration_mode_is_unset()
+    public async Task Each_tenant_the_repository_lists_has_its_sources_keyed()
     {
-        var dbName = $"hmac-start-nomode-{Guid.NewGuid():N}";
-        var tenantId = Guid.CreateVersion7();
-        var config = BuildConfig(KeyOne);
+        var dbName = $"hmac-tenants-{Guid.NewGuid():N}";
+        var tenants = new[] { Guid.CreateVersion7(), Guid.CreateVersion7() };
 
         await using var provider = new ServiceCollection()
             .AddDbContextFactory<NocturneDbContext>(o => o.UseInMemoryDatabase(dbName))
             .AddDataServices()
             .AddSingleton(AccountLinkRoutes.Off)
-            .AddActiveTenantSnapshot()
-            .AddSingleton(config)
+            .AddSingleton(BuildConfig(KeyOne))
             .BuildServiceProvider();
 
         var legacyIdentifier = HashUtils.Sha256Hex("https://example.nightscout.org/secret-path");
-        var sourceId = Guid.CreateVersion7();
-
-        await using (var db = await provider.GetRequiredService<INocturneDbContextFactory>().CreateAsync())
+        foreach (var tenant in tenants)
         {
+            await using var db = await provider.GetRequiredService<INocturneDbContextFactory>().CreateForTenantAsync(tenant);
             db.MigrationSources.Add(new MigrationSourceEntity
             {
-                Id = sourceId,
-                TenantId = tenantId,
+                Id = Guid.CreateVersion7(),
+                TenantId = tenant,
                 Mode = "Api",
                 SourceIdentifier = legacyIdentifier,
                 CreatedAt = DateTime.UtcNow,
@@ -233,19 +221,39 @@ public class MigrationSourceHmacTests
             await db.SaveChangesAsync();
         }
 
-        var startupService = new MigrationStartupService(
-            provider,
-            provider.GetRequiredService<ActiveTenantSnapshot>(),
-            config,
-            NullLogger<MigrationStartupService>.Instance);
+        var summary = await KeyDigestsAsync(provider, KeyOne, tenants);
 
-        await startupService.StartAsync(CancellationToken.None);
-
-        await using (var db = await provider.GetRequiredService<INocturneDbContextFactory>().CreateAsync())
+        summary.Should().BeEquivalentTo(new { TenantsChecked = 2, Rewritten = 2, TenantsFailed = 0 });
+        foreach (var tenant in tenants)
         {
-            var rewritten = await db.MigrationSources.SingleAsync(s => s.Id == sourceId);
-            rewritten.SourceIdentifier.Should().Be(MigrationJob.ApiSourceIdentifier(SiteUrl, KeyOne));
+            await using var db = await provider.GetRequiredService<INocturneDbContextFactory>().CreateForTenantAsync(tenant);
+            (await db.MigrationSources.SingleAsync(s => s.TenantId == tenant)).SourceIdentifier
+                .Should().Be(MigrationJob.ApiSourceIdentifier(SiteUrl, KeyOne));
         }
+    }
+
+    [Fact]
+    public async Task Without_an_instance_key_nothing_is_keyed()
+    {
+        var tenants = new Mock<ITenantRepository>(MockBehavior.Strict);
+
+        var summary = await MigrationSourceHashRewrite.RunAsync(
+            tenants.Object, Mock.Of<INocturneDbContextFactory>(MockBehavior.Strict), string.Empty,
+            NullLogger.Instance, CancellationToken.None);
+
+        summary.Rewritten.Should().Be(0);
+        tenants.VerifyNoOtherCalls();
+    }
+
+    /// <summary>Runs the startup pass over <paramref name="tenants"/>, as <c>DatabaseStartup</c> runs it over every tenant.</summary>
+    private static Task<MigrationSourceHashRewrite.Summary> KeyDigestsAsync(
+        IServiceProvider provider, string instanceKey, params Guid[] tenants)
+    {
+        var repository = new Mock<ITenantRepository>();
+        repository.Setup(r => r.ListIdsAsync(false, It.IsAny<CancellationToken>())).ReturnsAsync(tenants);
+        return MigrationSourceHashRewrite.RunAsync(
+            repository.Object, provider.GetRequiredService<INocturneDbContextFactory>(), instanceKey,
+            NullLogger.Instance, CancellationToken.None);
     }
 
     [Fact]
