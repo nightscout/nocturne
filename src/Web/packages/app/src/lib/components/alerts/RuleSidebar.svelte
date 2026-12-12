@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { unnamedLabel } from "./alert-labels.svelte";
   import { toggled } from "#lib/utils/collections.js";
   import { onMount, untrack } from "svelte";
   import * as Collapsible from "#lib/components/ui/collapsible/index.js";
@@ -286,7 +287,7 @@
               aria-hidden="true"
             ></span>
             <span class="flex-1 min-w-0 {isEditing ? 'font-semibold' : 'truncate'}">
-              {rule.name ?? "(unnamed)"}
+              {rule.name ?? unnamedLabel()}
             </span>
             {#if isEditing}
               <Badge>This alert</Badge>
