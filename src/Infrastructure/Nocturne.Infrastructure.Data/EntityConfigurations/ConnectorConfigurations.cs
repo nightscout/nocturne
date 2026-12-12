@@ -13,6 +13,8 @@ internal sealed class ConnectorConfigurationEntityConfiguration : IEntityTypeCon
             .HasDatabaseName("ix_connector_configurations_connector_name_tenant")
             .IsUnique();
 
+        entity.Property(c => c.LastErrorReason).HasConversion<string>().HasMaxLength(64);
+
         // The index above is case-sensitive, so it only means "one row per connector per tenant"
         // while the column holds one spelling of each name. Enforced here rather than trusted to
         // the writers: a writer that predates the rule — an instance still serving during a rolling

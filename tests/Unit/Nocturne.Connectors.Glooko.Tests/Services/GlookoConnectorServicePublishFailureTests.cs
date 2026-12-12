@@ -6,6 +6,7 @@ using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Xunit;
 
@@ -62,6 +63,7 @@ public class GlookoConnectorServicePublishFailureTests
 
         result.Success.Should().BeFalse();
         result.Message.Should().Be("Sync failed while publishing data");
+        result.Reason.Should().Be(ConnectorSyncReason.PublishFailed);
     }
 
     /// <summary>

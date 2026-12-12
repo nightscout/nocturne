@@ -1,3 +1,5 @@
+using Nocturne.Core.Models.Connectors;
+
 namespace Nocturne.Core.Models.Configuration;
 
 /// <summary>
@@ -12,8 +14,11 @@ public class ConnectorHealthStateDto
     /// <summary>When the most recent successful sync completed.</summary>
     public DateTime? LastSuccessfulSync { get; set; }
 
-    /// <summary>Error message from the most recent failed sync, if any.</summary>
+    /// <summary>Detail of the most recent failed sync, for logs; a reader shows <see cref="LastErrorReason"/>.</summary>
     public string? LastErrorMessage { get; set; }
+
+    /// <summary>Why the most recent sync failed, if it did.</summary>
+    public ConnectorSyncReason? LastErrorReason { get; set; }
 
     /// <summary>When the most recent error occurred.</summary>
     public DateTime? LastErrorAt { get; set; }

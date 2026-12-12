@@ -648,14 +648,15 @@ public class ConnectionServiceTests
         _statuses.Add(new ConnectorStatusDto
         {
             Id = "myfitnesspal", Name = "myfitnesspal", Status = "Error", State = "Error", IsEnabled = true,
-            HasDatabaseConfig = true, StateMessage = "Sign-in was rejected",
+            HasDatabaseConfig = true,
+            StateReason = ConnectorSyncReason.SignInFailed,
         });
 
         var overview = await ListAsync();
 
         var connector = overview.Connections.Single();
         connector.Status.Should().Be(ConnectionStatus.Error);
-        connector.ErrorMessage.Should().Be("Sign-in was rejected");
+        connector.ErrorReason.Should().Be(ConnectorSyncReason.SignInFailed);
     }
 
     [Fact]
@@ -664,13 +665,14 @@ public class ConnectionServiceTests
         _statuses.Add(new ConnectorStatusDto
         {
             Id = "dexcom", Name = "dexcom", Status = "Stalled", State = "Stalled", IsEnabled = true,
-            HasDatabaseConfig = true, StateMessage = "The sync works, but Dexcom has sent no new readings",
+            HasDatabaseConfig = true,
+            StateReason = ConnectorSyncReason.Stalled,
         });
 
         var connector = (await ListAsync()).Connections.Single();
 
         connector.Status.Should().Be(ConnectionStatus.Stopped);
-        connector.ErrorMessage.Should().BeNull();
+        connector.ErrorReason.Should().BeNull();
     }
 
     private ConnectionService Service() =>

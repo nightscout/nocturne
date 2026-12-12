@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { syncReasonText } from "#lib/connectors/connector-sync-reason.svelte.js";
   import { Card, CardContent } from "#lib/components/ui/card/index.js";
   import { EmptyState } from "#lib/components/shared/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -63,9 +64,9 @@
                 Waiting for the first sync from {connector.name ?? "your connector"}
               </h4>
               {#if hasSynced(connector)}
-                {#if connector.stateMessage}
+                {#if connector.stateReason || connector.isHealthy === false}
                   <p class="mt-1 text-sm text-muted-foreground" data-testid="connector-outcome">
-                    Last sync: {connector.stateMessage}
+                    Last sync: {syncReasonText(connector.stateReason)}
                   </p>
                 {:else}
                   <p

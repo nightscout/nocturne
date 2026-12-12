@@ -6,8 +6,9 @@ using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Utilities;
-using Nocturne.Core.Models;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Outbound;
 
 namespace Nocturne.Connectors.Core.Services;
@@ -161,6 +162,9 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         return new SyncResult
         {
             Success = false,
+            Reason = _authenticationFailureReason is null && _requestRefusal is not null
+                ? ConnectorSyncReason.RequestRefused
+                : ConnectorSyncReason.SignInFailed,
             Message = reason ?? "Authentication failed",
             Errors = { reason ?? $"Authentication failed for {ConnectorSource}" },
         };
@@ -195,6 +199,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
             result.ItemsSkipped = (_publisher?.SkippedDeleted ?? 0) - skippedBefore;
             result.ItemsRefused = (_publisher?.Refused ?? 0) - refusedBefore;
             StandInFailureMessage(result);
+            StandInFailureReason(result);
             await ReportSyncOutcomeAsync(result.Success, FailureMessage(result), cancellationToken);
             return result;
         }
@@ -240,6 +245,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         if (result.Success)
             result.Message = refusal;
         result.Success = false;
+        result.Reason = ConnectorSyncReason.RequestRefused;
         if (!result.Errors.Contains(refusal))
             result.Errors.Add(refusal);
 
@@ -284,7 +290,13 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     /// </summary>
     protected SyncResult? RefusedResult() =>
         _requestRefusal is { } refusal
-            ? new SyncResult { Success = false, Message = refusal, Errors = { refusal } }
+            ? new SyncResult
+            {
+                Success = false,
+                Reason = ConnectorSyncReason.RequestRefused,
+                Message = refusal,
+                Errors = { refusal },
+            }
             : null;
 
     /// <summary>
@@ -302,7 +314,13 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
                       + $"a character that Nocturne cannot send. {ConnectorHeaderValue.Remedy}";
         _logger.LogWarning("[{ConnectorSource}] {Message}", ConnectorSource, message);
 
-        return new SyncResult { Success = false, Message = message, Errors = { message } };
+        return new SyncResult
+        {
+            Success = false,
+            Reason = ConnectorSyncReason.SettingsNotSendable,
+            Message = message,
+            Errors = { message },
+        };
     }
 
     private Task ReportSyncOutcomeAsync(bool success, string? errorMessage, CancellationToken cancellationToken) =>
@@ -315,11 +333,12 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     ///     <see cref="SyncResult.Message"/>, standing in the failure that started it.
     /// </summary>
     /// <remarks>
-    ///     The manual-sync dialog shows <see cref="SyncResult.Message"/> and nothing else about a
-    ///     failure — not <see cref="SyncResult.Errors"/> — so a run that recorded its reason only in
-    ///     the errors puts that reason out of the tenant's reach entirely. Owned here because every
-    ///     connector's failure paths converge on this wrapper, unlike the per-type catch blocks that
-    ///     raise most of them: those sit in each connector separately and can hold no shared rule.
+    ///     A caller that reads <see cref="SyncResult.Message"/> (the sync service's log line and the
+    ///     result it returns) gets no text from a run that recorded its failure only in the errors.
+    ///     The background service reads the joined errors first, so it is not one of those callers.
+    ///     Owned here because every connector's failure paths converge on this wrapper, unlike the
+    ///     per-type catch blocks that raise most of them: those sit in each connector separately and
+    ///     can hold no shared rule.
     ///     A message an inner path chose stands, because <see cref="AuthenticationFailedResult"/>
     ///     and <see cref="RecordFailure"/> both summarise what the raw error text only implies; as
     ///     in the latter, the first recorded failure names the run.
@@ -330,6 +349,12 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
 
         if (string.IsNullOrWhiteSpace(result.Message))
             result.Message = result.Errors[0];
+    }
+
+    private static void StandInFailureReason(SyncResult result)
+    {
+        if (!result.Success)
+            result.Reason ??= ConnectorSyncReason.Failed;
     }
 
     private static string? FailureMessage(SyncResult result)
@@ -894,7 +919,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
 
         if (!success)
         {
-            RecordFailure(result, $"{dataType} publish failed", PublishFailedMessage);
+            RecordFailure(result, $"{dataType} publish failed", ConnectorSyncReason.PublishFailed, PublishFailedDetail);
         }
         else if (count > 0)
         {
@@ -934,7 +959,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
             return;
         }
 
-        RecordFailure(result, error ?? $"Failed to fetch {dataType}", FetchFailedMessage);
+        RecordFailure(result, error ?? $"Failed to fetch {dataType}", ConnectorSyncReason.FetchFailed, FetchFailedDetail);
     }
 
     /// <summary>
@@ -957,16 +982,6 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         new HttpRequestException(detail is null
             ? $"{operationName} fetch failed; see preceding connector logs"
             : $"{operationName} fetch failed: {detail}");
-
-    /// <summary>
-    ///     What a run says for itself when it failed and the reader has no <see cref="SyncResult.Errors"/>
-    ///     to go on. The first recorded failure names the run, so a fetch that fell over followed by a
-    ///     publish rejection still reads as the fetch failure that started it.
-    /// </summary>
-    protected const string FetchFailedMessage = "Sync failed while fetching data";
-
-    /// <inheritdoc cref="FetchFailedMessage"/>
-    protected const string PublishFailedMessage = "Sync failed while publishing data";
 
     /// <summary>
     ///     Records an exception that stopped one record type, so the run's other types still sync
@@ -997,10 +1012,27 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         result.Errors.Add($"Sync error: {ex.Message}");
     }
 
-    private static void RecordFailure(SyncResult result, string error, string message)
+    /// <summary>
+    ///     The log detail a run carries when it failed and the reader has no <see cref="SyncResult.Errors"/>
+    ///     to go on. The first recorded failure names the run, so a fetch that fell over followed by a
+    ///     publish rejection still reads as the fetch failure that started it.
+    /// </summary>
+    protected const string FetchFailedDetail = "Sync failed while fetching data";
+
+    /// <inheritdoc cref="FetchFailedDetail"/>
+    protected const string PublishFailedDetail = "Sync failed while publishing data";
+
+    /// <summary>
+    ///     The first recorded failure names the run, so a fetch that fell over followed by a publish
+    ///     rejection still reads as the fetch failure that started it.
+    /// </summary>
+    private static void RecordFailure(SyncResult result, string error, ConnectorSyncReason reason, string detail)
     {
         if (result.Errors.Count == 0)
-            result.Message = message;
+        {
+            result.Message = detail;
+            result.Reason = reason;
+        }
 
         result.Success = false;
 

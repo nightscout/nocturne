@@ -14,8 +14,7 @@ namespace Nocturne.API.Services;
 /// Every field here is published in a GitHub issue the reporter cannot retract, so this type is an
 /// allowlist and not a projection: fields are named one at a time, and nothing is copied wholesale
 /// from a DTO that might later grow a credential. <see cref="SupportConnectorSummary"/> exists for
-/// the same reason rather than reusing <c>ConnectorStatusDto</c>, which carries
-/// <c>StateMessage</c> — a connector's last error, which can quote a tenant-configured URL.
+/// the same reason rather than reusing <c>ConnectorStatusDto</c>, which another page owns.
 /// </remarks>
 public class SupportDiagnosticsResponse
 {

@@ -6,10 +6,11 @@ using Moq;
 using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Health.GoogleHealth;
 using Nocturne.API.Tests.TestDoubles;
-using Nocturne.Connectors.GoogleHealth.Configurations;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.GoogleHealth.Configurations;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
@@ -101,7 +102,7 @@ public class GoogleHealthWorkerTests
         var configurations = new Mock<IConnectorConfigurationService>();
         configurations.Setup(service => service.UpdateHealthStateAsync(
                 "GoogleHealth", It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string>(),
-                It.IsAny<DateTime?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<ConnectorSyncReason?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>()))
             .Callback(() => healthUpdated.TrySetResult()).Returns(Task.CompletedTask);
         var calls = 0;
         var sync = new Mock<IConnectorSyncService>();
@@ -263,7 +264,7 @@ public class GoogleHealthWorkerTests
         var configurations = new Mock<IConnectorConfigurationService>();
         configurations.Setup(service => service.UpdateHealthStateAsync(
                 "GoogleHealth", It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string>(),
-                It.IsAny<DateTime?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<ConnectorSyncReason?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>()))
             .Returns(() => Fail<bool>());
         var services = new ServiceCollection();
         services.AddSingleton(ConfiguredPlatform);
@@ -330,6 +331,51 @@ public class GoogleHealthWorkerTests
             var request = await sent.Task.WaitAsync(hang.Token);
 
             Assert.True(request.IsCatchUp);
+        }
+        finally { await worker.StopAsync(default); }
+    }
+
+    [Fact]
+    public async Task A_failed_import_records_its_reason_even_when_it_carries_no_message()
+    {
+        var tenant = Guid.NewGuid();
+        var clock = new TimerObservingClock();
+        var tenants = new Mock<ITenantService>();
+        tenants.Setup(service => service.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        tenants.Setup(service => service.GetByIdAsync(tenant, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TenantDetailDto(tenant, "tenant", "Tenant", true, DateTime.UtcNow, []));
+        var coordinator = InMemoryGoogleHealthCoordinator.Create(out _, clock, tenants.Object);
+        var written = new TaskCompletionSource<(string? Message, ConnectorSyncReason? Reason, bool? Healthy)>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var configurations = new Mock<IConnectorConfigurationService>();
+        configurations.Setup(service => service.UpdateHealthStateAsync(
+                "GoogleHealth", It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string>(),
+                It.IsAny<ConnectorSyncReason?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>()))
+            .Callback<string, DateTime?, DateTime?, string?, ConnectorSyncReason?, DateTime?, bool?, CancellationToken>(
+                (_, _, _, message, reason, _, healthy, _) => written.TrySetResult((message, reason, healthy)))
+            .Returns(Task.CompletedTask);
+        var sync = new Mock<IConnectorSyncService>();
+        sync.Setup(service => service.TriggerSyncAsync("googlehealth", It.IsAny<SyncRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SyncResult { Success = false, Reason = ConnectorSyncReason.GoogleHealthRateLimited });
+        var services = new ServiceCollection();
+        services.AddSingleton(tenants.Object);
+        services.AddSingleton(sync.Object);
+        services.AddSingleton(configurations.Object);
+        services.AddSingleton<IGoogleHealthPlatformSettings>(ConfiguredPlatform);
+        services.AddScoped<ITenantAccessor, SettableTenantAccessor>();
+        using var provider = services.BuildServiceProvider();
+        using var worker = new GoogleHealthWorker(provider.GetRequiredService<IServiceScopeFactory>(),
+            coordinator, TimeProvider.System, NullLogger<GoogleHealthWorker>.Instance);
+        Assert.True(await coordinator.QueueAsync(tenant, 1, default));
+        using var hang = new CancellationTokenSource(Eventually.DefaultPatience);
+        await worker.StartAsync(default);
+        try
+        {
+            var (message, reason, healthy) = await written.Task.WaitAsync(hang.Token);
+
+            Assert.Equal(ConnectorSyncReason.GoogleHealthRateLimited, reason);
+            Assert.False(healthy);
+            Assert.True(string.IsNullOrEmpty(message));
         }
         finally { await worker.StopAsync(default); }
     }

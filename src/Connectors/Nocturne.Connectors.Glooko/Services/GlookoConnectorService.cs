@@ -13,6 +13,7 @@ using Nocturne.Connectors.Glooko.Utilities;
 using Nocturne.Core.Contracts.Timezones;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Timezones;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Outbound;
@@ -621,7 +622,8 @@ public class GlookoConnectorService
                     "[{ConnectorSource}] Chunk {Chunk}/{Total} ({From:yyyy-MM-dd} to {To:yyyy-MM-dd}) failed, stopping sync",
                     ConnectorSource, i + 1, chunks.Count, chunkFrom, chunkTo);
                 result.Success = false;
-                result.Message = FetchFailedMessage;
+                result.Reason = ConnectorSyncReason.FetchFailed;
+                result.Message = "A chunk failed to fetch";
                 result.Errors.Add($"Chunk {i + 1}/{chunks.Count} failed ({chunkFrom:yyyy-MM-dd} to {chunkTo:yyyy-MM-dd})");
                 return;
             }

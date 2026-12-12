@@ -10,6 +10,7 @@ using Nocturne.Connectors.MyLife.Configurations;
 using Nocturne.Connectors.MyLife.Services;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models.Configuration;
+using Nocturne.Core.Models.Connectors;
 using Xunit;
 
 namespace Nocturne.Connectors.MyLife.Tests.Services;
@@ -35,7 +36,8 @@ public class MyLifeUnreadableServiceUrlTests
                 ConnectorName,
                 It.IsAny<DateTime?>(),
                 It.IsAny<DateTime?>(),
-                "Not syncing: Nocturne cannot read the stored address. Enter it again or clear it.",
+                "Not syncing: a stored address does not decrypt under the instance key.",
+                ConnectorSyncReason.UnreadableAddress,
                 It.IsAny<DateTime?>(),
                 false,
                 It.IsAny<CancellationToken>()),
@@ -82,8 +84,7 @@ public class MyLifeUnreadableServiceUrlTests
             .ExecuteSyncAsync(provider, new SyncRequest(), CancellationToken.None);
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Be(BaseConnectorConfiguration.UnreadableAddressMessage);
-        result.Errors.Should().Equal(BaseConnectorConfiguration.UnreadableAddressMessage);
+        result.Reason.Should().Be(ConnectorSyncReason.UnreadableAddress);
     }
 
     private static Mock<IConnectorConfigurationService> Store(IReadOnlyList<string> unreadable)

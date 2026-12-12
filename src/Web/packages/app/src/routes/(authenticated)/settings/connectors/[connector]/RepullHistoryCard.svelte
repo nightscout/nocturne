@@ -27,6 +27,7 @@
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { dataTypeLabel } from "#lib/utils/data-type-labels.svelte.js";
   import { formatList } from "#lib/utils/formatting.js";
+  import { syncReasonText } from "#lib/connectors/connector-sync-reason.svelte.js";
 
   let { connectorId }: { connectorId: string } = $props();
 
@@ -213,7 +214,7 @@
                 Nothing new was found for that range.
               {/if}
             {:else}
-              {result.message ?? FALLBACK_ERROR}
+              {syncReasonText(result.reason)}
             {/if}
           </Alert.Description>
         </Alert.Root>
