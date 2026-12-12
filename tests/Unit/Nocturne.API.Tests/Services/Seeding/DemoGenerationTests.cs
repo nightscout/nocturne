@@ -416,6 +416,218 @@ public class DemoGenerationTests
         tracker.Episodes.Should().ContainSingle(e => e.Kind == StarterAlertKind.High);
     }
 
+    private static DemoAlertSeeds.GlucoseEpisodeTracker TrackerFed(DateTime start, params double[] readings)
+    {
+        var tracker = new DemoAlertSeeds.GlucoseEpisodeTracker(DemoAlertSeeds.Defaults);
+        for (var i = 0; i < readings.Length; i++)
+            tracker.Observe(start.AddMinutes(i * 5), readings[i]);
+        tracker.Flush();
+        return tracker;
+    }
+
+    private static readonly DateTime EpisodeStart = new(2026, 3, 17, 2, 0, 0, DateTimeKind.Utc);
+
+    [Fact]
+    public void EpisodeTracker_TheStarterPresetsSupersedeLowWithUrgentLow()
+    {
+        AlertPresets.Supersedes(
+            AlertPresets.Starter(StarterAlertKind.UrgentLow).Id,
+            AlertPresets.Starter(StarterAlertKind.Low).Id).Should().BeTrue();
+    }
+
+    private static (DemoAlertSeeds.GlucoseEpisode Low, DemoAlertSeeds.GlucoseEpisode Urgent) LowAndUrgent(
+        DemoAlertSeeds.GlucoseEpisodeTracker tracker) =>
+        (tracker.Episodes.Single(e => e.Kind == StarterAlertKind.Low),
+         tracker.Episodes.Single(e => e.Kind == StarterAlertKind.UrgentLow));
+
+    [Fact]
+    public void EpisodeTracker_AGradualDipThatRecoversThroughTheLowBandReleasesLowWhenUrgentLowCloses()
+    {
+        var (low, urgent) = LowAndUrgent(TrackerFed(EpisodeStart, 110, 65, 62, 60, 50, 48, 45, 50, 62, 75, 100));
+
+        urgent.StartUtc.Should().Be(EpisodeStart.AddMinutes(20));
+        urgent.EndUtc.Should().Be(EpisodeStart.AddMinutes(40));
+        low.OpenedSilent.Should().BeFalse();
+        low.NotifiedAtUtc.Should().Be(low.StartUtc);
+        low.SilencedAtClose.Should().BeNull("Urgent low closed first, which released the silence");
+        urgent.OpenedSilent.Should().BeFalse();
+        urgent.SilencedAtClose.Should().BeNull();
+    }
+
+    [Fact]
+    public void EpisodeTracker_LowClosingWithUrgentLowStaysSilentFromUrgentLowsOpening()
+    {
+        var (low, urgent) = LowAndUrgent(TrackerFed(EpisodeStart, 110, 65, 62, 60, 50, 48, 45, 50, 100));
+
+        low.EndUtc.Should().Be(urgent.EndUtc);
+        low.OpenedSilent.Should().BeFalse();
+        low.NotifiedAtUtc.Should().Be(low.StartUtc);
+        low.SilencedAtClose.Should().Be(urgent.StartUtc);
+    }
+
+    [Fact]
+    public void EpisodeTracker_AStraightDropAndRiseOpensLowSilentAndNeverNotifies()
+    {
+        var (low, urgent) = LowAndUrgent(TrackerFed(EpisodeStart, 110, 45, 40, 42, 50, 100));
+
+        urgent.StartUtc.Should().Be(low.StartUtc);
+        low.OpenedSilent.Should().BeTrue();
+        low.NotifiedAtUtc.Should().BeNull();
+        low.SilencedAtClose.Should().Be(low.StartUtc);
+        urgent.NotifiedAtUtc.Should().Be(urgent.StartUtc);
+        urgent.SilencedAtClose.Should().BeNull();
+    }
+
+    [Fact]
+    public void EpisodeTracker_ASilentLowThatRecoversSlowlyIsNotifiedWhenUrgentLowCloses()
+    {
+        var (low, urgent) = LowAndUrgent(TrackerFed(EpisodeStart, 110, 45, 40, 42, 50, 62, 75, 100));
+
+        low.OpenedSilent.Should().BeTrue();
+        low.FirstReleaseUtc.Should().Be(urgent.EndUtc);
+        low.NotifiedAtUtc.Should().Be(urgent.EndUtc);
+        low.SilencedAtClose.Should().BeNull();
+    }
+
+    [Fact]
+    public void EpisodeTracker_LowKeepsTheSilenceOfTheUrgentLowOpenWhenItCloses()
+    {
+        var tracker = TrackerFed(EpisodeStart, 110, 65, 62, 50, 45, 48, 62, 60, 50, 45, 48, 75, 100);
+
+        var low = tracker.Episodes.Single(e => e.Kind == StarterAlertKind.Low);
+        var urgentLows = tracker.Episodes.Where(e => e.Kind == StarterAlertKind.UrgentLow).OrderBy(e => e.StartUtc).ToList();
+        urgentLows.Should().HaveCount(2);
+        low.SilencedAtClose.Should().Be(urgentLows[1].StartUtc);
+    }
+
+    [Fact]
+    public void EpisodeTracker_ADipAbove54IsAnUnsilencedLow()
+    {
+        var tracker = TrackerFed(EpisodeStart, 110, 65, 60, 58, 56, 75, 100);
+
+        var low = tracker.Episodes.Should().ContainSingle().Subject;
+        low.Kind.Should().Be(StarterAlertKind.Low);
+        low.OpenedSilent.Should().BeFalse();
+        low.SilencedAtClose.Should().BeNull();
+        low.NotifiedAtUtc.Should().Be(low.StartUtc);
+    }
+
+    [Fact]
+    public void EpisodeTracker_AnUrgentLowThatIsTooShortSilencesNothing()
+    {
+        var tracker = TrackerFed(EpisodeStart, 110, 65, 62, 50, 62, 60, 75, 100);
+
+        tracker.Episodes.Should().ContainSingle(e => e.Kind == StarterAlertKind.Low)
+            .Which.SilencedAtClose.Should().BeNull();
+        tracker.Episodes.Should().NotContain(e => e.Kind == StarterAlertKind.UrgentLow);
+    }
+
+    [Fact]
+    public void EpisodeTracker_AnUrgentLowThatIsTooShortSilencesNothingWhateverTheRuleOrder()
+    {
+        var tracker = new DemoAlertSeeds.GlucoseEpisodeTracker(DemoAlertSeeds.Defaults.Reverse().ToList());
+        double[] readings = [110, 65, 62, 50, 48, 100];
+        for (var i = 0; i < readings.Length; i++)
+            tracker.Observe(EpisodeStart.AddMinutes(i * 5), readings[i]);
+        tracker.Flush();
+
+        tracker.Episodes.Should().NotContain(e => e.Kind == StarterAlertKind.UrgentLow);
+        tracker.Episodes.Single(e => e.Kind == StarterAlertKind.Low).SilencedAtClose.Should().BeNull();
+    }
+
+    private static DemoAlertSeeds.GlucoseEpisode Episode(
+        DateTime start, int minutes, bool openedSilent = false, DateTime? silencedAtClose = null,
+        DateTime? firstRelease = null, StarterAlertKind kind = StarterAlertKind.Low) =>
+        new(kind, start, start.AddMinutes(minutes), openedSilent, silencedAtClose, firstRelease);
+
+    [Fact]
+    public void Episode_AcknowledgementFollowsItsNotificationAndEndsWithTheEpisode()
+    {
+        var acknowledged = 0;
+        for (var i = 0; i < 300; i++)
+        {
+            var start = EpisodeStart.AddHours(i);
+            var notified = Episode(start, 40);
+            var silentReleased = Episode(start, 40, openedSilent: true, firstRelease: start.AddMinutes(38));
+            var silentClosed = Episode(start, 40, openedSilent: true, silencedAtClose: start);
+
+            silentClosed.AcknowledgedAtUtc.Should().BeNull("no alarm reached anyone");
+            if (notified.AcknowledgedAtUtc is { } at)
+            {
+                acknowledged++;
+                at.Should().BeAfter(notified.NotifiedAtUtc!.Value).And.BeOnOrBefore(notified.EndUtc);
+            }
+            if (silentReleased.AcknowledgedAtUtc is { } released)
+                released.Should().BeAfter(silentReleased.FirstReleaseUtc!.Value).And.BeOnOrBefore(silentReleased.EndUtc);
+        }
+        acknowledged.Should().BeInRange(150, 250);
+    }
+
+    [Fact]
+    public void SeededExcursion_HoldsTheSilenceItClosedWithAndIsAcknowledgedOnlyAfterANotification()
+    {
+        var start = EpisodeStart;
+        var silentToTheEnd = SampleDataSeeder.ExcursionOf(
+            Episode(start, 30, openedSilent: true, silencedAtClose: start), Guid.NewGuid(), Guid.NewGuid());
+        var released = SampleDataSeeder.ExcursionOf(
+            Episode(start, 30, openedSilent: true, firstRelease: start.AddMinutes(20)), Guid.NewGuid(), Guid.NewGuid());
+
+        silentToTheEnd.SilencedAt.Should().Be(start);
+        silentToTheEnd.AcknowledgedAt.Should().BeNull();
+        silentToTheEnd.AcknowledgedBy.Should().BeNull();
+        released.SilencedAt.Should().BeNull();
+
+        var acknowledged = Enumerable.Range(0, 50)
+            .Select(i => SampleDataSeeder.ExcursionOf(Episode(start.AddHours(i), 30), Guid.NewGuid(), Guid.NewGuid()))
+            .ToList();
+        acknowledged.Where(e => e.AcknowledgedAt != null).Should().NotBeEmpty().And.OnlyContain(e => e.AcknowledgedBy == "demo");
+        acknowledged.Where(e => e.AcknowledgedAt == null).Should().NotBeEmpty().And.OnlyContain(e => e.AcknowledgedBy == null);
+        var instance = released.Instances.Should().ContainSingle().Subject;
+        instance.Status.Should().Be("resolved");
+        instance.ResolutionReason.Should().Be("hysteresis");
+        instance.TriggeredAt.Should().Be(released.StartedAt);
+        instance.ResolvedAt.Should().Be(released.EndedAt);
+    }
+
+    [Fact]
+    public void SeededNotifications_AreTheNewestNotificationTimesAndSkipEpisodesNeverNotified()
+    {
+        var episodes = new List<DemoAlertSeeds.GlucoseEpisode>();
+        for (var i = 0; i < 3; i++)
+            episodes.Add(Episode(EpisodeStart.AddHours(i * 3), 40));
+        var silentNever = Episode(EpisodeStart.AddHours(100), 40, openedSilent: true, silencedAtClose: EpisodeStart.AddHours(100));
+        var silentReleased = Episode(
+            EpisodeStart.AddHours(50), 40, openedSilent: true, firstRelease: EpisodeStart.AddHours(50).AddMinutes(30));
+        episodes.Add(silentNever);
+        episodes.Add(silentReleased);
+
+        var notifications = SampleDataSeeder.AlarmNotificationsOf(episodes, "user");
+
+        var expected = episodes
+            .Where(e => e.NotifiedAtUtc.HasValue)
+            .Select(e => e.NotifiedAtUtc!.Value)
+            .OrderByDescending(t => t)
+            .Take(SampleDataSeeder.MaxAlarmNotifications);
+        notifications.Select(n => n.CreatedAt).Should().Equal(expected);
+        notifications.Should().NotContain(n => n.CreatedAt == silentNever.StartUtc);
+        notifications.Should().Contain(n => n.CreatedAt == silentReleased.FirstReleaseUtc);
+        notifications.Where(n => n.ReadAt.HasValue).Should().OnlyContain(n => n.ReadAt > n.CreatedAt);
+        notifications.Should().OnlyContain(n => n.Icon == "bell" && n.Subtitle == "Resolved after 40 minutes");
+    }
+
+    [Fact]
+    public void SeededNotifications_AreCappedToTheNewestNotificationTimes()
+    {
+        var episodes = Enumerable.Range(0, 10)
+            .Select(i => Episode(EpisodeStart.AddHours(i * 3), 40))
+            .ToList();
+
+        var notifications = SampleDataSeeder.AlarmNotificationsOf(episodes, "user");
+
+        notifications.Select(n => n.CreatedAt).Should().Equal(
+            episodes.Select(e => e.StartUtc).OrderByDescending(t => t).Take(SampleDataSeeder.MaxAlarmNotifications));
+    }
+
     [Fact]
     public void DeviceLifecycle_EveryTriggerEventTypeDecomposesToADeviceEvent()
     {
