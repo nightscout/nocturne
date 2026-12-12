@@ -1,3 +1,4 @@
+using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
 
 namespace Nocturne.Core.Models.Wrapped;
@@ -7,10 +8,10 @@ namespace Nocturne.Core.Models.Wrapped;
 public enum WrappedLinkKind
 {
     /// <summary>The whole story, played by the public player.</summary>
-    [JsonStringEnumMemberName("story")] Story,
+    [EnumMember(Value = "story"), JsonStringEnumMemberName("story")] Story,
 
     /// <summary>One slide's card, as an image with its words.</summary>
-    [JsonStringEnumMemberName("card")] Card,
+    [EnumMember(Value = "card"), JsonStringEnumMemberName("card")] Card,
 }
 
 /// <summary>
@@ -21,10 +22,10 @@ public enum WrappedLinkKind
 public enum WrappedCardFormat
 {
     /// <summary>The 4:5 card, a 1080x1350 PNG, served at <c>/{token}/card.png</c>.</summary>
-    [JsonStringEnumMemberName("card")] Card,
+    [EnumMember(Value = "card"), JsonStringEnumMemberName("card")] Card,
 
     /// <summary>The link preview (<c>og:image</c>), a 1200x630 PNG, served at <c>/{token}/preview.png</c>.</summary>
-    [JsonStringEnumMemberName("preview")] Preview,
+    [EnumMember(Value = "preview"), JsonStringEnumMemberName("preview")] Preview,
 }
 
 /// <summary>
@@ -187,20 +188,20 @@ public sealed class WrappedPublicCard
 [JsonConverter(typeof(JsonStringEnumConverter<WrappedLinkProblem>))]
 public enum WrappedLinkProblem
 {
-    [JsonStringEnumMemberName(WrappedLinkProblemCodes.NotInWindow)] NotInWindow,
-    [JsonStringEnumMemberName(WrappedLinkProblemCodes.NotEnoughData)] NotEnoughData,
-    [JsonStringEnumMemberName(WrappedLinkProblemCodes.HistoryLimited)] HistoryLimited,
-    [JsonStringEnumMemberName(WrappedLinkProblemCodes.PublicShare)] PublicShare,
-    [JsonStringEnumMemberName(WrappedLinkProblemCodes.NoGlucoseAccess)] NoGlucoseAccess,
-    [JsonStringEnumMemberName(WrappedLinkProblemCodes.NoTimeZone)] NoTimeZone,
-    [JsonStringEnumMemberName(WrappedLinkProblemCodes.TooManyLinks)] TooManyLinks,
-    [JsonStringEnumMemberName(WrappedLinkProblemCodes.SlideNotInStory)] SlideNotInStory,
-    [JsonStringEnumMemberName(WrappedLinkProblemCodes.InvalidImage)] InvalidImage,
-    [JsonStringEnumMemberName(WrappedLinkProblemCodes.SnapshotTooLarge)] SnapshotTooLarge,
-    [JsonStringEnumMemberName(WrappedLinkProblemCodes.AccessEnds)] AccessEnds,
-    [JsonStringEnumMemberName(WrappedLinkProblemCodes.DemoMember)] DemoMember,
-    [JsonStringEnumMemberName(WrappedLinkProblemCodes.AccessFromTeam)] AccessFromTeam,
-    [JsonStringEnumMemberName(WrappedLinkProblemCodes.MissingScope)] MissingScope,
+    [EnumMember(Value = WrappedLinkProblemCodes.NotInWindow), JsonStringEnumMemberName(WrappedLinkProblemCodes.NotInWindow)] NotInWindow,
+    [EnumMember(Value = WrappedLinkProblemCodes.NotEnoughData), JsonStringEnumMemberName(WrappedLinkProblemCodes.NotEnoughData)] NotEnoughData,
+    [EnumMember(Value = WrappedLinkProblemCodes.HistoryLimited), JsonStringEnumMemberName(WrappedLinkProblemCodes.HistoryLimited)] HistoryLimited,
+    [EnumMember(Value = WrappedLinkProblemCodes.PublicShare), JsonStringEnumMemberName(WrappedLinkProblemCodes.PublicShare)] PublicShare,
+    [EnumMember(Value = WrappedLinkProblemCodes.NoGlucoseAccess), JsonStringEnumMemberName(WrappedLinkProblemCodes.NoGlucoseAccess)] NoGlucoseAccess,
+    [EnumMember(Value = WrappedLinkProblemCodes.NoTimeZone), JsonStringEnumMemberName(WrappedLinkProblemCodes.NoTimeZone)] NoTimeZone,
+    [EnumMember(Value = WrappedLinkProblemCodes.TooManyLinks), JsonStringEnumMemberName(WrappedLinkProblemCodes.TooManyLinks)] TooManyLinks,
+    [EnumMember(Value = WrappedLinkProblemCodes.SlideNotInStory), JsonStringEnumMemberName(WrappedLinkProblemCodes.SlideNotInStory)] SlideNotInStory,
+    [EnumMember(Value = WrappedLinkProblemCodes.InvalidImage), JsonStringEnumMemberName(WrappedLinkProblemCodes.InvalidImage)] InvalidImage,
+    [EnumMember(Value = WrappedLinkProblemCodes.SnapshotTooLarge), JsonStringEnumMemberName(WrappedLinkProblemCodes.SnapshotTooLarge)] SnapshotTooLarge,
+    [EnumMember(Value = WrappedLinkProblemCodes.AccessEnds), JsonStringEnumMemberName(WrappedLinkProblemCodes.AccessEnds)] AccessEnds,
+    [EnumMember(Value = WrappedLinkProblemCodes.DemoMember), JsonStringEnumMemberName(WrappedLinkProblemCodes.DemoMember)] DemoMember,
+    [EnumMember(Value = WrappedLinkProblemCodes.AccessFromTeam), JsonStringEnumMemberName(WrappedLinkProblemCodes.AccessFromTeam)] AccessFromTeam,
+    [EnumMember(Value = WrappedLinkProblemCodes.MissingScope), JsonStringEnumMemberName(WrappedLinkProblemCodes.MissingScope)] MissingScope,
 }
 
 /// <summary>

@@ -1,4 +1,4 @@
-using FluentAssertions;
+using System.Text.Json;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Platform;
 using Nocturne.Core.Models.Alerts;
@@ -23,6 +23,17 @@ public class BotHealthServiceTests
         var discord = statuses.First(s => s.ChannelType == ChannelType.DiscordDm);
         discord.Status.Should().Be(ChannelStatus.Unavailable);
         discord.Reason.Should().Be(ChannelUnavailableReason.AdapterNotConfigured);
+    }
+
+    [Fact]
+    public void GetChannelStatuses_ServesTheLowercaseWireValuesTheClientLists()
+    {
+        var discord = _sut.GetChannelStatuses().First(s => s.ChannelType == ChannelType.DiscordDm);
+
+        var json = JsonSerializer.SerializeToElement(discord);
+
+        json.GetProperty("Status").GetString().Should().Be("unavailable");
+        json.GetProperty("Reason").GetString().Should().Be("adapter_not_configured");
     }
 
     [Fact]
