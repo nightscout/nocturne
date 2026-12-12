@@ -1,3 +1,4 @@
+using System.Runtime.Serialization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -40,16 +41,16 @@ public sealed record RustMigrateRequest
 public enum RustMigrateOutcome
 {
     /// <summary>The tree already names schema 2; there is nothing to store.</summary>
-    [JsonStringEnumMemberName("current")] Current,
+    [EnumMember(Value = "current"), JsonStringEnumMemberName("current")] Current,
 
     /// <summary><see cref="RustMigrateResponse.Tree"/> is the tree in schema 2.</summary>
-    [JsonStringEnumMemberName("migrated")] Migrated,
+    [EnumMember(Value = "migrated"), JsonStringEnumMemberName("migrated")] Migrated,
 
     /// <summary>
     /// The tree cannot be read as schema 1 (<see cref="RustMigrateResponse.Issue"/>). It is kept as
     /// it is and reads as <c>unsupported_schema</c>.
     /// </summary>
-    [JsonStringEnumMemberName("failed")] Failed,
+    [EnumMember(Value = "failed"), JsonStringEnumMemberName("failed")] Failed,
 }
 
 /// <summary>Response envelope for <c>nocturne_alerts_migrate</c>.</summary>
