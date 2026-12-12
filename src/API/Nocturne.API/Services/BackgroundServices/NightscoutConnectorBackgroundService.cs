@@ -1,6 +1,7 @@
 using Nocturne.API.Multitenancy;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Nightscout;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Core.Contracts.Jobs;
@@ -147,7 +148,7 @@ public class NightscoutConnectorBackgroundService
         {
             config = await loader.LoadForTenantAsync(cancellationToken);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, cancellationToken))
         {
             Logger.LogWarning(
                 ex,

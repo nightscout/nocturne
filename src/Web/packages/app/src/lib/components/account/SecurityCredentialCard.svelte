@@ -65,54 +65,48 @@
         </Card.Description>
       </div>
       {#if !readOnly}
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={isAdding ||
-          (maxCredentials ? credentials.length >= maxCredentials : false)}
-        onclick={onAdd}
-      >
-        {#if isAdding}
-          <Loader2 class="mr-1.5 h-3.5 w-3.5 animate-spin" />
-        {:else}
-          <Plus class="mr-1.5 h-3.5 w-3.5" />
-        {/if}
-        {addLabel}
-      </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={isAdding || (maxCredentials ? credentials.length >= maxCredentials : false)}
+          onclick={onAdd}
+        >
+          {#if isAdding}
+            <Loader2 class="mr-1.5 h-3.5 w-3.5 animate-spin" />
+          {:else}
+            <Plus class="mr-1.5 h-3.5 w-3.5" />
+          {/if}
+          {addLabel}
+        </Button>
       {/if}
     </div>
   </Card.Header>
   <Card.Content class="space-y-3">
     {#if credentials.length === 0}
       <div class="flex flex-col items-center justify-center py-8 text-center">
-        <div
-          class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-muted"
-        >
+        <div class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-muted">
           <Icon class="h-6 w-6 text-muted-foreground" />
         </div>
         <p class="text-sm text-muted-foreground max-w-sm">
-          No {title.toLowerCase()} registered. Add one to enable additional sign-in
-          methods.
+          None registered. Add one to have more ways to sign in.
         </p>
       </div>
     {:else}
       {#each credentials as credential (credential.id)}
-        <div
-          class="flex items-center justify-between gap-4 rounded-md border p-3"
-        >
+        <div class="flex items-center justify-between gap-4 rounded-md border p-3">
           <div class="space-y-1 flex-1 min-w-0">
             <p class="flex flex-wrap items-center gap-2 text-sm font-medium">
-              {credential.label ?? `Unnamed ${title.toLowerCase()}`}
+              {credential.label ?? "Unnamed credential"}
               {#if credential.id === justAddedId}
                 <Badge variant="secondary" size="sm">Added just now</Badge>
               {/if}
             </p>
-            <div
-              class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground"
-            >
+            <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
               <span class="flex items-center gap-1">
                 <Clock class="h-3 w-3" />
-                Created {credential.createdAt ? formatMediumDateTime(credential.createdAt) : "Unknown"}
+                Created {credential.createdAt
+                  ? formatMediumDateTime(credential.createdAt)
+                  : "Unknown"}
               </span>
               {#if credential.lastUsedAt}
                 <span class="flex items-center gap-1">
@@ -123,20 +117,20 @@
             </div>
           </div>
           {#if !readOnly}
-          <Button
-            type="button"
-            variant="ghost-destructive"
-            size="sm"
-            class="shrink-0"
-            disabled={!canRemove || removingId === credential.id}
-            onclick={() => onRemove(credential)}
-          >
-            {#if removingId === credential.id}
-              <Loader2 class="h-3.5 w-3.5 animate-spin" />
-            {:else}
-              <Trash2 class="h-3.5 w-3.5" />
-            {/if}
-          </Button>
+            <Button
+              type="button"
+              variant="ghost-destructive"
+              size="sm"
+              class="shrink-0"
+              disabled={!canRemove || removingId === credential.id}
+              onclick={() => onRemove(credential)}
+            >
+              {#if removingId === credential.id}
+                <Loader2 class="h-3.5 w-3.5 animate-spin" />
+              {:else}
+                <Trash2 class="h-3.5 w-3.5" />
+              {/if}
+            </Button>
           {/if}
         </div>
       {/each}
@@ -144,14 +138,14 @@
 
     {#if maxCredentials && credentials.length >= maxCredentials}
       <p class="text-xs text-muted-foreground">
-        Maximum of {maxCredentials} {title.toLowerCase()} reached.
+        The maximum is {maxCredentials}. You cannot add more.
       </p>
     {/if}
 
     {#if !canRemove && credentials.length > 0}
       <p class="text-xs text-muted-foreground">
-        You cannot remove your only credential without an alternative sign-in
-        method linked to your account.
+        You cannot remove your only credential without an alternative sign-in method linked to your
+        account.
       </p>
     {/if}
   </Card.Content>

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -56,13 +57,10 @@ internal sealed class InAppProvider(
         _ => null,
     };
 
-    public const string AckActionId = "ack";
-    public const string DismissActionId = "dismiss";
-
     private static readonly List<NotificationActionDto> AlertActions = new()
     {
-        new NotificationActionDto { ActionId = AckActionId, Label = "Acknowledge" },
-        new NotificationActionDto { ActionId = DismissActionId, Label = "Dismiss" },
+        new NotificationActionDto { ActionId = NotificationActionId.Ack.ToWireString(), Label = "Acknowledge" },
+        new NotificationActionDto { ActionId = NotificationActionId.Dismiss.ToWireString(), Label = "Dismiss" },
     };
 
     /// <summary>
@@ -80,7 +78,7 @@ internal sealed class InAppProvider(
         var userId = subjectId.ToString();
 
         var notice = payload.Kind.IsNotice();
-        var urgency = MapSeverity(payload);
+        var urgency = payload.Severity.ToUrgency();
 
         await notificationService.CreateNotificationAsync(
             userId: userId,
@@ -99,14 +97,6 @@ internal sealed class InAppProvider(
         return true;
     }
 
-    private static NotificationUrgency MapSeverity(AlertPayload payload) => payload.Severity switch
-    {
-        AlertRuleSeverity.Critical => NotificationUrgency.Urgent,
-        AlertRuleSeverity.Warning => NotificationUrgency.Warn,
-        AlertRuleSeverity.Info => NotificationUrgency.Info,
-        _ => NotificationUrgency.Warn,
-    };
-
     private static string? BuildSubtitle(AlertPayload payload)
     {
         if (payload.GlucoseValue is null) return null;
@@ -116,15 +106,17 @@ internal sealed class InAppProvider(
             : $"{payload.GlucoseValue:0} {arrow}";
     }
 
-    private static string? TrendArrow(decimal? trendRate) => trendRate switch
-    {
-        null => null,
-        >= 3m => "↑↑",
-        >= 1m => "↑",
-        >= 0.5m => "↗",
-        > -0.5m => "→",
-        > -1m => "↘",
-        > -3m => "↓",
-        _ => "↓↓",
-    };
+    private static string? TrendArrow(decimal? trendRate) => trendRate is { } rate
+        ? DirectionExtensions.FromRate(rate) switch
+        {
+            Direction.DoubleUp => "↑↑",
+            Direction.SingleUp => "↑",
+            Direction.FortyFiveUp => "↗",
+            Direction.Flat => "→",
+            Direction.FortyFiveDown => "↘",
+            Direction.SingleDown => "↓",
+            Direction.DoubleDown => "↓↓",
+            _ => throw new UnreachableException(),
+        }
+        : null;
 }

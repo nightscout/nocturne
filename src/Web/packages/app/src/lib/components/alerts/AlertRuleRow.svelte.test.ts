@@ -167,9 +167,7 @@ describe("AlertRuleRow stored repeat issue", () => {
       },
     });
 
-    await expect
-      .element(page.getByText(/must be a whole number from 3 to 30\./))
-      .toBeVisible();
+    await expect.element(page.getByText(/must be a whole number from 3 to 30\./)).toBeVisible();
   });
 
   it("names no limit before the engine serves them, and does not call the value malformed", async () => {

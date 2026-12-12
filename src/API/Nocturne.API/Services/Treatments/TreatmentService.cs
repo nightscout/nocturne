@@ -7,6 +7,7 @@ using Nocturne.API.Services.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.Uploads;
@@ -40,6 +41,7 @@ internal class TreatmentService : ITreatmentService
     private readonly ITreatmentCache _cache;
     private readonly IDataEventSink<Treatment> _events;
     private readonly ILogger<TreatmentService> _logger;
+    private readonly IDocumentProcessingService _processing;
     private readonly IRejectedUploadRecorder? _rejected;
     private readonly ITreatmentUpstreamDeletion? _upstreamDeletion;
     private readonly IServiceProvider? _services;
@@ -52,6 +54,7 @@ internal class TreatmentService : ITreatmentService
     /// <param name="cache">The treatment cache for read-through caching.</param>
     /// <param name="events">The event sink for broadcasting create/update/delete events.</param>
     /// <param name="logger">The logger instance.</param>
+    /// <param name="processing">Settles the time a patch of <c>created_at</c> gives.</param>
     /// <param name="rejected">Keeps the treatments a create refused; none in tests that do not look.</param>
     /// <param name="upstreamDeletion">None where no write-back connector is installed.</param>
     /// <param name="services">The request's services; none in tests that send no history-clamped writer.</param>
@@ -61,6 +64,7 @@ internal class TreatmentService : ITreatmentService
         ITreatmentCache cache,
         IDataEventSink<Treatment> events,
         ILogger<TreatmentService> logger,
+        IDocumentProcessingService processing,
         IRejectedUploadRecorder? rejected = null,
         ITreatmentUpstreamDeletion? upstreamDeletion = null,
         IServiceProvider? services = null)
@@ -73,6 +77,7 @@ internal class TreatmentService : ITreatmentService
         _cache = cache;
         _events = events;
         _logger = logger;
+        _processing = processing;
     }
 
     /// <inheritdoc />
@@ -386,6 +391,8 @@ internal class TreatmentService : ITreatmentService
         if (split.Count == 0)
             return [.. meals.SelectMany(halves => halves)];
 
+        await _decomposer.SettleSplitCarbsIdsAsync([.. meals.Where(halves => halves.Count == 2).Select(halves => halves[1])], ct);
+
         var deleted = await _decomposer.GetDeletedByUserAsync(split, ct);
         return [.. meals.SelectMany(halves =>
             halves.Count == 2 && deleted.Contains(halves[0].Id!) ? halves.Take(1) : halves)];
@@ -475,7 +482,7 @@ internal class TreatmentService : ITreatmentService
         Treatment? merged = null;
         var existing = await RefusingAsync(() => merged, () => _store.EditAsync(id, async (stored, ct) =>
         {
-            ApplyJsonPatch(stored, patchData);
+            ApplyJsonPatch(stored, patchData, _processing);
             merged = stored;
             (await _decomposer.DecomposeBatchAsync([stored], WriteOrigin.Live, ct)).ThrowIfRejected(0);
             return new TreatmentEdit(stored);
@@ -507,11 +514,24 @@ internal class TreatmentService : ITreatmentService
             ? _events.OnDeletedAsync(written, ct)
             : _events.OnUpdatedAsync(written, ct);
 
-    internal static void ApplyJsonPatch(Treatment treatment, JsonElement patchData)
+    /// <summary>
+    /// Merges <paramref name="patchData"/> into <paramref name="treatment"/>, moving it as
+    /// <see cref="LegacyRetime"/> does on every path.
+    /// </summary>
+    /// <exception cref="UnreadablePatchException">
+    /// The patch cannot be merged, or it names a <c>created_at</c> that leaves no time: a dose is never
+    /// dated now by a patch that meant to move it.
+    /// </exception>
+    internal static void ApplyJsonPatch(
+        Treatment treatment, JsonElement patchData, IDocumentProcessingService processing)
     {
         var originalId = treatment.Id;
 
-        JsonMergePatch.ApplyClientPatch(treatment, patchData);
+        string[] fields = patchData.ValueKind == JsonValueKind.Object
+            ? [.. patchData.EnumerateObject().Select(field => field.Name)]
+            : [];
+        if (!LegacyRetime.Change(treatment, fields, () => JsonMergePatch.ApplyClientPatch(treatment, patchData), processing))
+            throw new UnreadablePatchException("The patch leaves created_at with no time.");
 
         // A PATCH updates the record identified by the URL; it never changes identity. Restore the
         // upsert key even if the client echoed an _id in the body (AAPS sends the derived ObjectId,

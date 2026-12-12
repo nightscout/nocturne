@@ -35,33 +35,40 @@
     type JsonSchema,
     type JsonSchemaProperty,
   } from "#lib/utils/connector-json-schema.js";
+  import type { PropertyCategory } from "#lib/config/connectorPropertyMeta.js";
   import {
     getPropertyMeta,
-    type PropertyCategory,
     type PropertyMeta,
-  } from "#lib/config/connectorPropertyMeta.js";
+  } from "#lib/config/connector-property-labels.svelte.js";
   import { plural } from "#lib/utils/plural.js";
   import type { ConnectorConfigurationResponse } from "@nocturne/api-client";
 
   interface Props {
     schema: JsonSchema;
-    /** The form takes the configuration it mounts with as the saved one, so mount it once that has loaded. */
+    /**
+     * The form takes the configuration it mounts with as the saved one, so mount it once that has
+     * loaded.
+     */
     configuration: Record<string, unknown>;
     secrets?: Record<string, string>;
     /** Effective configuration from the running connector (env var values) */
     effectiveConfig?: Record<string, unknown> | null;
     /** Whether secrets are configured (from API) */
     hasSecrets?: boolean;
+    /** The names of the secrets that hold a stored value (from API) */
+    storedSecrets?: readonly string[];
     /** Whether to show the .env variable name hints. False for non-platform-admin users. */
     showEnvVarHints?: boolean;
-    /** Names the save, for a form whose save also starts something. The save is then the form's one large action. */
+    /**
+     * Names the save, for a form whose save also starts something. The save is then the form's one
+     * large action.
+     */
     saveLabel?: string;
     /** The keys the viewer may not change, as the API reports them (`lockedKeys`). */
     lockedKeys?: readonly string[];
     /**
-     * The addresses the API cannot read, as it reports them. Each starts blank,
-     * and the save leaves it out until the viewer types an address or presses
-     * "Clear address".
+     * The addresses the API cannot read, as it reports them. Each starts blank, and the save leaves
+     * it out until the viewer types an address or presses "Clear address".
      */
     unreadableAddresses?: ConnectorConfigurationResponse["unreadableAddresses"];
     /**
@@ -70,10 +77,7 @@
      * the stored one.
      */
     storedConfiguration: Record<string, unknown>;
-    /**
-     * What the API refused in the last save, as the messages for each field it
-     * names.
-     */
+    /** What the API refused in the last save, as the messages for each field it names. */
     fieldErrors?: Record<string, string[]>;
     /**
      * `setup` shows only what connecting needs (the General and Credentials categories and any
@@ -89,6 +93,7 @@
     secrets = $bindable({}),
     effectiveConfig = null,
     hasSecrets = false,
+    storedSecrets = [],
     showEnvVarHints = true,
     saveLabel,
     lockedKeys = [],
@@ -129,23 +134,17 @@
   function isChangingAddress(propName: string): boolean {
     return (
       changingAddresses.has(propName) ||
-      (shownAddress(propName) === "" &&
-        !lockedKeys.includes(propName) &&
-        !isUnreadable(propName))
+      (shownAddress(propName) === "" && !lockedKeys.includes(propName) && !isUnreadable(propName))
     );
   }
 
   function isAddressInput(propName: string): boolean {
     return (
-      isChangingAddress(propName) ||
-      (isUnreadable(propName) && !lockedKeys.includes(propName))
+      isChangingAddress(propName) || (isUnreadable(propName) && !lockedKeys.includes(propName))
     );
   }
 
-  /**
-   * An unreadable address emptied again is left out of the save: only "Clear
-   * address" clears it.
-   */
+  /** An unreadable address emptied again is left out of the save: only "Clear address" clears it. */
   function typeAddress(propName: string, value: string) {
     if (isUnreadable(propName) && value.trim() === "") {
       changingAddresses.delete(propName);
@@ -181,10 +180,7 @@
     for (const key of changingAddresses) {
       if (isUnreadable(key)) return true;
     }
-    const allKeys = new Set([
-      ...Object.keys(configuration),
-      ...Object.keys(initialConfiguration),
-    ]);
+    const allKeys = new Set([...Object.keys(configuration), ...Object.keys(initialConfiguration)]);
     for (const key of allKeys) {
       if (String(configuration[key] ?? "") !== String(initialConfiguration[key] ?? "")) {
         return true;
@@ -366,6 +362,18 @@
     return propSchema.enum?.find((option) => String(option) === selected) ?? selected;
   }
 
+  /** Whether a property that is on needs a secret that is neither stored nor typed. */
+  function lacksNeededSecret(propName: string, propSchema: JsonSchemaProperty): boolean {
+    const needed = propSchema["x-needsSecret"];
+    return (
+      needed !== undefined &&
+      needed in schema.properties &&
+      Boolean(getPropertyValue(propName)) &&
+      !getSecretValue(needed) &&
+      !storedSecrets.some((stored) => stored.toLowerCase() === needed.toLowerCase())
+    );
+  }
+
   function getSecretValue(propName: string): string {
     return secrets[propName] ?? "";
   }
@@ -406,7 +414,6 @@
     visibleSecrets.clear();
     changingAddresses.clear();
   }
-
 </script>
 
 {#snippet envVarHint(envVar: string | undefined)}
@@ -419,11 +426,7 @@
 
 {#snippet fieldMessages(propName: string)}
   {#each fieldErrors[propName] ?? [] as message (message)}
-    <p
-      class="text-sm text-destructive"
-      role="alert"
-      data-testid="field-error-{propName}"
-    >
+    <p class="text-sm text-destructive" role="alert" data-testid="field-error-{propName}">
       {message}
     </p>
   {/each}
@@ -503,8 +506,7 @@
   {@const meta = getPropertyMeta(propName)}
   {@const shown = shownAddress(propName)}
   {@const locked = lockedKeys.includes(propName)}
-  {@const unread =
-    isUnreadable(propName) && !changingAddresses.has(propName) && !locked}
+  {@const unread = isUnreadable(propName) && !changingAddresses.has(propName) && !locked}
   <div class="flex flex-wrap items-center gap-2">
     <Label for={isAddressInput(propName) ? `address-${propName}` : undefined}>
       {meta.label}
@@ -530,11 +532,7 @@
           Keep current address
         </Button>
       {:else if unread && !(schema.required ?? []).includes(propName)}
-        <Button
-          variant="ghost"
-          size="sm"
-          onclick={() => changeAddress(propName)}
-        >
+        <Button variant="ghost" size="sm" onclick={() => changeAddress(propName)}>
           Clear address
         </Button>
       {/if}
@@ -568,7 +566,8 @@
   {/if}
   {#if locked}
     <p id="{propName}-locked" class="text-sm text-muted-foreground" data-testid="locked-{propName}">
-      Only members who can manage this site's settings can change this address while a secret is saved or data is sent to it.
+      Only members who can manage this site's settings can change this address while a secret is
+      saved or data is sent to it.
     </p>
   {/if}
   {#if meta.description}
@@ -596,18 +595,28 @@
             </p>
           {/if}
           {@render envVarHint(propSchema["x-envVar"])}
+          {#if lacksNeededSecret(propName, propSchema)}
+            <p class="text-sm text-warning" data-testid="needs-secret-{propName}">
+              Write-back needs an API secret. Enter one in the {getPropertyMeta(
+                propSchema["x-needsSecret"] ?? ""
+              ).label} field.
+            </p>
+          {/if}
         </div>
         <Switch
           class="shrink-0"
           checked={Boolean(getPropertyValue(propName))}
           disabled={lockedKeys.includes(propName)}
           aria-describedby={lockedKeys.includes(propName) ? `${propName}-locked` : undefined}
-          onCheckedChange={(checked: boolean) =>
-            setPropertyValue(propName, checked)}
+          onCheckedChange={(checked: boolean) => setPropertyValue(propName, checked)}
         />
       </div>
       {#if lockedKeys.includes(propName)}
-        <p id="{propName}-locked" class="text-sm text-muted-foreground" data-testid="locked-{propName}">
+        <p
+          id="{propName}-locked"
+          class="text-sm text-muted-foreground"
+          data-testid="locked-{propName}"
+        >
           Only members who can manage this site's settings can turn this on.
         </p>
       {/if}
@@ -625,7 +634,11 @@
         onValueChange={(value) => setPropertyValue(propName, optionValue(propSchema, value))}
       >
         <SelectTrigger>
-          <span>{chosen === undefined || chosen === null ? "Select..." : optionLabel(meta, chosen)}</span>
+          <span
+            >{chosen === undefined || chosen === null
+              ? "Select..."
+              : optionLabel(meta, chosen)}</span
+          >
         </SelectTrigger>
         <SelectContent>
           {#each propSchema.enum as option (option)}
@@ -651,9 +664,7 @@
         oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
           const target = e.currentTarget;
           const value =
-            propSchema.type === "integer"
-              ? parseInt(target.value)
-              : parseFloat(target.value);
+            propSchema.type === "integer" ? parseInt(target.value) : parseFloat(target.value);
           if (!isNaN(value)) {
             setPropertyValue(propName, value);
           }
@@ -753,10 +764,7 @@
                 <CardTitle class="flex items-center gap-2">
                   {advancedGroup.name}
                   <Badge variant="secondary">
-                    {plural(advancedGroup.properties.length, [
-                      "# setting",
-                      "# settings",
-                    ])}
+                    {plural(advancedGroup.properties.length, ["# setting", "# settings"])}
                   </Badge>
                 </CardTitle>
                 {#if advancedExpanded}
@@ -792,14 +800,11 @@
             Credentials
           </CardTitle>
           <CardDescription>
-            Sensitive credentials are stored encrypted and never displayed after
-            saving.
+            Sensitive credentials are stored encrypted and never displayed after saving.
             {#if hasSecrets}
               <Badge variant="outline" class="ml-2">Configured</Badge>
             {:else}
-              <Badge variant="destructive" class="ml-2">
-                Not configured
-              </Badge>
+              <Badge variant="destructive" class="ml-2">Not configured</Badge>
             {/if}
           </CardDescription>
         </CardHeader>
@@ -818,29 +823,28 @@
           {/each}
         </CardContent>
       </Card>
-
     {/if}
 
     <!-- Sticky Save Bar -->
     {#if hasAnyUnsavedChanges && saveLabel}
-      <div class="sticky bottom-0 -mx-3 @md:-mx-6 border-t bg-background px-3 @md:px-6 py-4 flex flex-col gap-2">
+      <div
+        class="sticky bottom-0 -mx-3 @md:-mx-6 border-t bg-background px-3 @md:px-6 py-4 flex flex-col gap-2"
+      >
         <Button size="xl" class="w-full" onclick={handleSave} disabled={isSaving}>
           {#if isSaving}
             <Loader2 class="animate-spin" />
           {/if}
           {saveLabel}
         </Button>
-        <Button variant="ghost" onclick={handleCancel} disabled={isSaving}>
-          Cancel
-        </Button>
+        <Button variant="ghost" onclick={handleCancel} disabled={isSaving}>Cancel</Button>
       </div>
     {:else if hasAnyUnsavedChanges}
-      <div class="sticky bottom-0 -mx-3 @md:-mx-6 border-t bg-background px-3 @md:px-6 py-4 flex items-center justify-between gap-4">
+      <div
+        class="sticky bottom-0 -mx-3 @md:-mx-6 border-t bg-background px-3 @md:px-6 py-4 flex items-center justify-between gap-4"
+      >
         <p class="text-sm text-muted-foreground">You have unsaved changes</p>
         <div class="flex gap-2">
-          <Button variant="outline" onclick={handleCancel} disabled={isSaving}>
-            Cancel
-          </Button>
+          <Button variant="outline" onclick={handleCancel} disabled={isSaving}>Cancel</Button>
           <Button onclick={handleSave} disabled={isSaving}>
             {#if isSaving}
               <Loader2 class="mr-2 h-4 w-4 animate-spin" />

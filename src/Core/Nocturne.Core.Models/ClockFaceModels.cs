@@ -134,6 +134,14 @@ public class ClockElement
     /// <summary>The hours a summary or chart element may read.</summary>
     public static readonly IReadOnlyList<int> OfferedHours = [1, 3, 6, 12, 24];
 
+    /// <summary>The minutes ahead a chart element may draw predictions.</summary>
+    public static readonly IReadOnlyList<int> OfferedPredictionMinutes = [15, 30, 60, 120, 180, 240];
+
+    internal static string? CheckPredictionMinutes(string field, int minutes) =>
+        OfferedPredictionMinutes.Contains(minutes)
+            ? null
+            : $"{field}: must be one of {string.Join(", ", OfferedPredictionMinutes)}";
+
     /// <summary>The minutes ahead a forecast element may read.</summary>
     public static readonly IReadOnlyList<int> OfferedMinutesAhead = [15, 30, 45, 60];
 
@@ -144,8 +152,8 @@ public class ClockElement
     public const int DefaultMinutesAhead = 30;
 
     /// <summary>
-    /// A "field: message" description of an hours or minutes-ahead value the element's type reads
-    /// but the editor does not offer, or null.
+    /// A "field: message" description of an hours, minutes-ahead or chart setting the element's type
+    /// reads but the editor does not offer, or null.
     /// </summary>
     public string? Validate() => Type switch
     {
@@ -154,7 +162,7 @@ public class ClockElement
         "forecast" when MinutesAhead is { } minutes && !OfferedMinutesAhead.Contains(minutes) =>
             $"minutesAhead: must be one of {string.Join(", ", OfferedMinutesAhead)}",
         _ => null,
-    };
+    } ?? (Type == "chart" ? ChartConfig?.Validate() : null);
 
     /// <summary>
     /// Element type: sg, delta, arrow, age, time, sparkline, forecast, iob, cob, basal, tracker, trackers, summary, text, chart
@@ -321,6 +329,39 @@ public class ClockChartConfig
     /// </summary>
     [JsonPropertyName("asBackground")]
     public bool AsBackground { get; set; }
+
+    /// <summary>Minutes ahead the chart draws predictions, one of <see cref="ClockElement.OfferedPredictionMinutes"/>.</summary>
+    [JsonPropertyName("predictionMinutes")]
+    public int PredictionMinutes { get; set; } = 30;
+
+    /// <summary>How the chart draws predictions, one of the <see cref="UserDisplayPreferences"/> prediction modes.</summary>
+    [JsonPropertyName("predictionDisplayMode")]
+    public string PredictionDisplayMode { get; set; } = EnumWireNames<PredictionDisplayMode>.Of(Configuration.PredictionDisplayMode.Cone);
+
+    /// <summary>How the glucose line is coloured, one of the <see cref="UserDisplayPreferences"/> color modes.</summary>
+    [JsonPropertyName("lineColorMode")]
+    public string LineColorMode { get; set; } = EnumWireNames<ChartColorMode>.Of(ChartColorMode.Continuous);
+
+    /// <summary>The glucose line colour as a hex string, drawn when <see cref="LineColorMode"/> is "single".</summary>
+    [JsonPropertyName("lineColor")]
+    public string LineColor { get; set; } = "#22c55e";
+
+    /// <summary>
+    /// A "field: message" description of the first chart setting outside the offered values, or null.
+    /// A face saved before these settings existed deserialises to the defaults, so only an explicit
+    /// value can fail.
+    /// </summary>
+    public string? Validate() =>
+        ClockElement.CheckPredictionMinutes("predictionMinutes", PredictionMinutes)
+        ?? (PredictionDisplayMode is null
+            ? "predictionDisplayMode: must not be null"
+            : UserDisplayPreferences.Check("predictionDisplayMode", PredictionDisplayMode, UserDisplayPreferences.AllowedPredictionModes))
+        ?? (LineColorMode is null
+            ? "lineColorMode: must not be null"
+            : UserDisplayPreferences.Check("lineColorMode", LineColorMode, UserDisplayPreferences.AllowedColorModes))
+        ?? (LineColor is not null && YearOverviewColorPreferences.IsHexColor(LineColor)
+            ? null
+            : "lineColor: must be a hex color such as #22c55e");
 }
 
 /// <summary>
@@ -365,15 +406,15 @@ public class ClockSettings
     public bool ScreensaverMode { get; set; }
 
     /// <summary>
-    /// Glucose units the face shows: "mg/dl" or "mmol". Carried by the face rather than read from
+    /// Glucose units the face shows, one of <see cref="GlucoseUnitsPreference"/>. Carried by the face rather than read from
     /// the viewer, because a clock link is opened by people who are not its owner.
     /// </summary>
     [JsonPropertyName("glucoseUnits")]
-    public string GlucoseUnits { get; set; } = "mg/dl";
+    public string GlucoseUnits { get; set; } = GlucoseUnitDefaults.MgDl;
 
-    /// <summary>Time format the face shows: "12" or "24". Every time element uses it.</summary>
+    /// <summary>Time format the face shows, one of <see cref="TimeFormatPreference"/>. Every time element uses it.</summary>
     [JsonPropertyName("timeFormat")]
-    public string TimeFormat { get; set; } = "12";
+    public string TimeFormat { get; set; } = EnumWireNames<TimeFormatPreference>.Of(TimeFormatPreference.TwelveHour);
 
     /// <summary>
     /// Whether the face shows an alarm that is firing. Off by default: the clock link is a

@@ -31,7 +31,9 @@
 
 {#snippet pumpAge()}
   {#if snapshotAt}
-    <span class="text-xs text-muted-foreground" data-testid="pump-age">{relativeAge(snapshotAt)}</span>
+    <span class="text-xs text-muted-foreground" data-testid="pump-age"
+      >{relativeAge(snapshotAt)}</span
+    >
   {/if}
 {/snippet}
 
@@ -42,9 +44,9 @@
   -->
   <div
     role="cell"
-    class="items-baseline gap-1 text-sm tabular-nums @2xl:flex {value == null ? 'hidden' : 'flex'} {notCurrent
-      ? 'opacity-60'
-      : ''}"
+    class="items-baseline gap-1 text-sm tabular-nums @2xl:flex {value == null
+      ? 'hidden'
+      : 'flex'} {notCurrent ? 'opacity-60' : ''}"
     data-testid={testid}
   >
     {#if therapy == null}
@@ -96,14 +98,22 @@
     {:else if column === PeopleColumn.Cob}
       {@render onBoard("COB", cob != null ? `${Math.round(cob)} g` : null, "cob-cell")}
     {:else if column === PeopleColumn.Reservoir}
-      <div role="cell" class="hidden flex-col text-sm tabular-nums @2xl:flex" data-testid="pump-cell">
+      <div
+        role="cell"
+        class="hidden flex-col text-sm tabular-nums @2xl:flex"
+        data-testid="pump-cell"
+      >
         {#if reservoirUnits != null}
           <span>{Math.round(reservoirUnits)} U</span>
           {@render pumpAge()}
         {/if}
       </div>
     {:else if column === PeopleColumn.PumpBattery}
-      <div role="cell" class="hidden flex-col text-sm tabular-nums @2xl:flex" data-testid="pump-battery-cell">
+      <div
+        role="cell"
+        class="hidden flex-col text-sm tabular-nums @2xl:flex"
+        data-testid="pump-battery-cell"
+      >
         {#if batteryPercent != null}
           <span>{batteryPercent}%</span>
           {@render pumpAge()}

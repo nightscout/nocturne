@@ -30,10 +30,5 @@
 </script>
 
 <div class="w-80">
-  <FoodPicker
-    {id}
-    value={value.map((f) => f.id)}
-    onchange={(ids) => void pick(ids)}
-    max={20}
-  />
+  <FoodPicker {id} value={value.map((f) => f.id)} onchange={(ids) => void pick(ids)} max={20} />
 </div>

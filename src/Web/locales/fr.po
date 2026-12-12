@@ -66,6 +66,7 @@ msgstr ""
 #: src/lib/components/connectors/ConnectorSetup.svelte
 #: src/lib/components/connectors/DeduplicationDialog.svelte
 #: src/lib/components/status-pills/LoopPill.svelte
+#: src/lib/utils/compatibility-match.svelte.ts
 #: src/routes/(authenticated)/compatibility/[id]/+page.svelte
 #: src/routes/(authenticated)/compatibility/test/+page.svelte
 #: src/routes/(authenticated)/compatibility/test/+page.svelte
@@ -275,7 +276,7 @@ msgstr ""
 #~ msgid "IsAuthenticated="
 #~ msgstr ""
 
-#: src/lib/components/profile/ProfileIconPicker.svelte
+#: src/lib/constants/profile-icon-labels.svelte.ts
 #: src/lib/stores/auth-store.svelte.ts
 msgid "User"
 msgstr ""
@@ -374,7 +375,10 @@ msgstr ""
 msgid "Connection error"
 msgstr ""
 
+#: src/lib/audio/alarm-sound-labels.svelte.ts
 #: src/lib/components/settings/alarm-preview/AlarmActiveView.svelte
+#: src/lib/components/settings/alarm-preview/AlarmBanner.svelte
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
 msgid "Alarm"
 msgstr ""
 
@@ -415,10 +419,8 @@ msgstr ""
 msgid "Last updated: February 21, 2026"
 msgstr ""
 
-#. 0: title.toLowerCase()
-#: src/lib/components/account/SecurityCredentialCard.svelte
-msgid "Unnamed {0}"
-msgstr ""
+#~ msgid "Unnamed {0}"
+#~ msgstr ""
 
 #: src/lib/components/account/SecurityCredentialCard.svelte
 #: src/lib/components/alerts/AlertBanner.svelte
@@ -449,6 +451,8 @@ msgstr ""
 #: src/lib/components/reports/loop-analysis/LoopHealthBody.svelte
 #: src/lib/components/reports/sleep/single-night/Hypnogram.svelte
 #: src/lib/components/status-pills/TrackerPill.svelte
+#: src/lib/utils/compatibility-match.svelte.ts
+#: src/lib/utils/uploader-labels.svelte.ts
 #: src/routes/(authenticated)/compatibility/[id]/+page.svelte
 #: src/routes/(authenticated)/compatibility/[id]/+page.svelte
 #: src/routes/(authenticated)/reports/battery/+page.svelte
@@ -477,10 +481,8 @@ msgstr ""
 msgid "<0/> Last used {0}"
 msgstr ""
 
-#. 0: maxCredentials; 1: title.toLowerCase()
-#: src/lib/components/account/SecurityCredentialCard.svelte
-msgid "Maximum of {0} {1} reached."
-msgstr ""
+#~ msgid "Maximum of {0} {1} reached."
+#~ msgstr ""
 
 #~ msgid "Verification failed. Check the code and try again."
 #~ msgstr ""
@@ -515,6 +517,7 @@ msgstr ""
 #: src/lib/components/admin/OidcProviderDialog.svelte
 #: src/lib/components/admin/RoleDialog.svelte
 #: src/lib/components/admin/SubjectEditDialog.svelte
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 #: src/lib/components/connectors/ConnectorSelectionGrid.svelte
 #: src/lib/components/connectors/DataSourceManageDialog.svelte
 #: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
@@ -647,6 +650,7 @@ msgstr ""
 #~ msgid "<0/> Log Out"
 #~ msgstr ""
 
+#: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/actogram/Actogram.svelte
 #: src/lib/components/actogram/ActogramRow.svelte
 #: src/lib/components/alerts/factText.svelte.ts
@@ -687,10 +691,10 @@ msgstr ""
 #~ msgstr ""
 
 #. 0: String(h).padStart(2, '0')
-#. 0: hour % 24 === 0 && hour < 48 ? '0' \\: hour % 24
+#. 0: hour % 24 === 0 && hour < 48 ? "0" \\: hour % 24
 #. 0: value.toFixed(1)
-#. 0: element.hours || 3
-#. 0: element.hours || 3
+#. 0: hours
+#. 0: hours
 #. 0: preview.hours
 #. 0: h
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
@@ -725,6 +729,7 @@ msgstr ""
 #: src/lib/components/admin/OidcProviderDialog.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 #: src/lib/components/connectors/ConnectorSetup.svelte
+#: src/lib/config/connector-property-labels.svelte.ts
 #: src/routes/(authenticated)/alerts/[id]/+page.svelte
 msgid "Enabled"
 msgstr ""
@@ -753,6 +758,7 @@ msgstr ""
 
 #: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 #: src/lib/components/members/MemberCard.svelte
 #: src/lib/components/reports/ReportPageSwitcher.svelte
 #: src/lib/components/teams/TeamStaffSection.svelte
@@ -827,9 +833,11 @@ msgid "Update role details and permissions."
 msgstr ""
 
 #: ../portal/src/routes/studio/+page.svelte
+#: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/admin/OidcProviderDialog.svelte
 #: src/lib/components/admin/RoleDialog.svelte
 #: src/lib/components/admin/SubjectEditDialog.svelte
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 #: src/lib/components/alerts/wizard/CheckStep.svelte
 #: src/lib/components/members/RolesSection.svelte
 #: src/lib/components/members/RolesSection.svelte
@@ -940,6 +948,7 @@ msgid "Issuer URL"
 msgstr ""
 
 #: src/lib/components/admin/OidcProviderDialog.svelte
+#: src/lib/config/connector-property-labels.svelte.ts
 msgid "Client ID"
 msgstr ""
 
@@ -965,6 +974,7 @@ msgstr ""
 msgid "Comma-separated roles assigned to new users from this provider"
 msgstr ""
 
+#: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/admin/OidcProviderDialog.svelte
 #: src/lib/components/profile/ProfileEditDialog.svelte
 msgid "Icon"
@@ -1196,6 +1206,7 @@ msgstr ""
 #~ msgid "Composite Alert"
 #~ msgstr ""
 
+#: src/lib/audio/alarm-sound-labels.svelte.ts
 #: src/lib/components/alerts/AlertBanner.svelte
 #: src/lib/components/alerts/CriticalAlertTakeover.svelte
 #: src/lib/components/alerts/RuleBuilderLeafEditor.svelte
@@ -1235,8 +1246,9 @@ msgstr ""
 msgid "Default"
 msgstr ""
 
-#~ msgid "Sun"
-#~ msgstr ""
+#: src/lib/constants/profile-icon-labels.svelte.ts
+msgid "Sun"
+msgstr ""
 
 #~ msgid "Mon"
 #~ msgstr ""
@@ -1279,15 +1291,14 @@ msgstr ""
 #~ msgid "Custom Sounds"
 #~ msgstr ""
 
-#: src/lib/components/clock-builder/TextStyleControls.svelte
+#: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/patient/InsulinFormFields.svelte
 #: src/lib/components/patient/InsulinFormFields.svelte
-#: src/lib/components/trackers/TrackerEditorDialog.svelte
+#: src/lib/components/trackers/category-labels.svelte.ts
 #: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 #: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 #: src/routes/(authenticated)/tools/packing/list/+page.svelte
 #: src/routes/(authenticated)/tools/packing/list/+page.svelte
-#: src/routes/(authenticated)/trackers/+page.svelte
 msgid "Custom"
 msgstr ""
 
@@ -1311,11 +1322,13 @@ msgstr ""
 #~ msgid "Service hasn't reported recently — alerts may be delayed"
 #~ msgstr ""
 
+#: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/entries/BolusSection.svelte
 msgid "Normal"
 msgstr ""
 
 #: src/lib/components/alerts/severityLabel.svelte.ts
+#: src/lib/utils/compatibility-match.svelte.ts
 #: src/routes/(authenticated)/alerts/[id]/+page.svelte
 #: src/routes/(authenticated)/compatibility/+page.svelte
 #: src/routes/(authenticated)/compatibility/[id]/+page.svelte
@@ -1358,6 +1371,7 @@ msgstr ""
 #: ../portal/src/routes/faq/+page.svelte
 #: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/settings/ConnectorConfigForm.svelte
+#: src/lib/config/connector-property-labels.svelte.ts
 msgid "General"
 msgstr ""
 
@@ -1428,6 +1442,7 @@ msgstr ""
 msgid "Restore"
 msgstr ""
 
+#: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/alerts/factText.svelte.ts
 #: src/lib/components/audit/AuditMutationsTable.svelte
 #: src/lib/components/audit/AuditReadsTable.svelte
@@ -1436,6 +1451,7 @@ msgstr ""
 #: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 #: src/lib/components/schedule/ScheduleView.svelte
+#: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/components/trackers/TrackerThresholdRow.svelte
 #: src/lib/components/treatments/TreatmentsDataTable.svelte
 #: src/routes/(authenticated)/compatibility/+page.svelte
@@ -1602,6 +1618,7 @@ msgstr ""
 #: src/lib/components/auth/LoginForm.svelte
 #: src/lib/components/auth/LoginForm.svelte
 #: src/lib/components/auth/PasskeyRegistrationForm.svelte
+#: src/lib/config/connector-property-labels.svelte.ts
 #: src/routes/(unauthenticated)/setup/steps/AccountCreation.svelte
 #: src/routes/(unauthenticated)/setup/steps/AccountCreation.svelte
 msgid "Username"
@@ -1784,6 +1801,7 @@ msgstr ""
 
 #: src/lib/components/calendar/CalendarHeader.svelte
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
+#: src/lib/constants/profile-icon-labels.svelte.ts
 #: src/lib/navigation/app-navigation.svelte.ts
 msgid "Calendar"
 msgstr ""
@@ -1966,6 +1984,7 @@ msgstr ""
 #~ msgid "DoubleDown"
 #~ msgstr ""
 
+#: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/alerts/RuleBuilderLeafEditor.svelte
 #: src/lib/components/alerts/wizard/SettingsStep.svelte
 #: src/lib/components/clock-builder/ElementInspector.svelte
@@ -2042,7 +2061,7 @@ msgstr ""
 
 #. 0: minutes
 #. 0: minutes
-#. 0: element.minutesAhead || 30
+#. 0: minutesAhead
 #. 0: m
 #: src/lib/components/alerts/AlertBanner.svelte
 #: src/lib/components/alerts/CriticalAlertTakeover.svelte
@@ -2053,6 +2072,7 @@ msgstr ""
 
 #. 0: editor.glucoseFreshnessMinutes
 #. 0: m
+#. 0: minutes
 #. 0: bolusCalc.preBolus
 #. 0: minutes
 #. 0: minutes
@@ -2062,6 +2082,7 @@ msgstr ""
 #. 0: therapy.delay ?? "-"
 #: src/lib/components/alerts/AdvancedSection.svelte
 #: src/lib/components/clock-builder/ElementInspector.svelte
+#: src/lib/components/dashboard/PredictionSettings.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/TreatmentInspectionDialog.svelte
 #: src/lib/components/people/attention-phrases.svelte.ts
 #: src/lib/components/reports/loop-analysis/EventCohortBuilder.svelte
@@ -2072,6 +2093,7 @@ msgstr ""
 msgid "{0} min"
 msgstr ""
 
+#: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/lib/components/entries/NoteSection.svelte
 msgid "Text"
@@ -2094,8 +2116,7 @@ msgstr ""
 msgid "Visibility threshold"
 msgstr ""
 
-#: src/lib/components/clock-builder/ElementInspector.svelte
-#: src/lib/components/clock-builder/ElementInspector.svelte
+#: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/trackers/TrackerVisibilityField.svelte
 msgid "Always show"
 msgstr ""
@@ -2156,7 +2177,7 @@ msgstr ""
 msgid "Font"
 msgstr ""
 
-#: src/lib/components/clock-builder/TextStyleControls.svelte
+#: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 msgid "System"
 msgstr ""
@@ -2169,7 +2190,7 @@ msgid "Weight"
 msgstr ""
 
 #: ../cms/src/lib/components/edra/shadcn/components/toolbar/FontSize.svelte
-#: src/lib/components/clock-builder/TextStyleControls.svelte
+#: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/food/GiLabel.svelte
 #: src/lib/components/reports/sensor-integrity/format.svelte.ts
 #: src/routes/(authenticated)/reports/data-quality/compression-lows/+page.svelte
@@ -2214,8 +2235,7 @@ msgstr ""
 #: src/lib/components/dashboard/PredictionSettings.svelte
 #: src/lib/components/reports/custom/workspace/SignalChips.svelte
 #: src/lib/components/reports/custom/workspace/SignalChips.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
+#: src/lib/utils/chart-option-labels.svelte.ts
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "Off"
 msgstr ""
@@ -2223,7 +2243,7 @@ msgstr ""
 #~ msgid "Dark Mode: {0}"
 #~ msgstr ""
 
-#. 0: getGlucoseUnits() === "mg/dl" ? "mg/dL" \\: "mmol/L"
+#. 0: bgLabel(getGlucoseUnits())
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 msgid "Units: {0}"
 msgstr ""
@@ -3162,8 +3182,8 @@ msgstr ""
 #~ msgid "Receiving Data"
 #~ msgstr ""
 
-#. 0: app ? getUploaderName(app) \\: ''; 1: ds.entriesLast24h ?? 0
-#. 0: app ? getUploaderName(app) \\: ''; 1: ds.entriesLast24h ?? 0
+#. 0: app ? getUploaderName(app) \\: ""; 1: ds.entriesLast24h ?? 0
+#. 0: app ? getUploaderName(app) \\: ""; 1: ds.entriesLast24h ?? 0
 #: src/lib/components/connectors/UploaderSetupView.svelte
 #: src/lib/components/connectors/UploaderSetupView.svelte
 msgid "{0} is sending data. {1} entries in the last 24 hours."
@@ -3215,7 +3235,7 @@ msgstr ""
 #~ msgid "Scan to Connect"
 #~ msgstr ""
 
-#. 0: app ? getUploaderName(app) \\: ''
+#. 0: app ? getUploaderName(app) \\: ""
 #: src/lib/components/connectors/UploaderSetupView.svelte
 msgid "Scan this QR code with your phone's camera to open {0} and start the connection."
 msgstr ""
@@ -3225,12 +3245,12 @@ msgstr ""
 msgid "QR code to connect {0}"
 msgstr ""
 
-#. 0: app ? getUploaderName(app) \\: ''
+#. 0: app ? getUploaderName(app) \\: ""
 #: src/lib/components/connectors/UploaderSetupView.svelte
 msgid "After scanning, {0} will show an 8-character code. Enter it here to approve the connection."
 msgstr ""
 
-#. 0: app ? getUploaderName(app) \\: 'your app'
+#. 0: app ? getUploaderName(app) \\: "your app"
 #: src/lib/components/connectors/UploaderSetupView.svelte
 msgid "Enter these values in {0}'s Nightscout settings."
 msgstr ""
@@ -3244,7 +3264,7 @@ msgstr ""
 msgid "Copy this now. It cannot be shown again."
 msgstr ""
 
-#. 0: app ? getUploaderName(app) \\: 'your app'
+#. 0: app ? getUploaderName(app) \\: "your app"
 #: src/lib/components/connectors/UploaderSetupView.svelte
 msgid "Configure {0} with the details above, then this page will update when data arrives."
 msgstr ""
@@ -3268,7 +3288,7 @@ msgstr ""
 msgid "Viewing:"
 msgstr ""
 
-#. 0: Math.round( (selectedXDomain[1].getTime() - selectedXDomain[0].getTime()) / (1000 * 60) )
+#. 0: Math.round((selectedXDomain[1].getTime() - selectedXDomain[0].getTime()) / (1000 * 60))
 #: src/lib/components/dashboard/MiniOverviewChart.svelte
 msgid "({0} min)"
 msgstr ""
@@ -3297,6 +3317,7 @@ msgstr ""
 #: src/lib/navigation/app-navigation.svelte.ts
 #: src/lib/setup-hub/items.svelte.ts
 #: src/routes/(authenticated)/alerts/+page.svelte
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Alerts"
 msgstr ""
 
@@ -3309,9 +3330,11 @@ msgstr ""
 #: src/lib/components/layout/BackupSignInPrompt.svelte
 #: src/lib/components/layout/NotificationItem.svelte
 #: src/lib/components/layout/RecoveryEmailPrompt.svelte
+#: src/lib/components/layout/SidebarNotifications.svelte
 #: src/lib/components/meal-matching/MealMatchReviewDialog.svelte
 #: src/lib/components/meals/MealSuggestionRow.svelte
 #: src/lib/components/members/JoinWelcome.svelte
+#: src/lib/components/settings/alarm-preview/AlarmBanner.svelte
 #: src/routes/(authenticated)/settings/account/+page.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 #: src/routes/(authenticated)/settings/connectors/+page.svelte
@@ -3326,29 +3349,31 @@ msgstr ""
 msgid "<0/> Retry"
 msgstr ""
 
-#: src/lib/components/dashboard/PredictionSettings.svelte
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "Cone of probabilities"
 msgstr ""
 
-#: src/lib/components/dashboard/PredictionSettings.svelte
+#: src/lib/utils/chart-option-labels.svelte.ts
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "Cone"
 msgstr ""
 
-#: src/lib/components/dashboard/PredictionSettings.svelte
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "All prediction lines"
 msgstr ""
 
-#: src/lib/components/dashboard/PredictionSettings.svelte
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+#: src/lib/utils/chart-option-labels.svelte.ts
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "Lines"
 msgstr ""
 
-#: src/lib/components/dashboard/PredictionSettings.svelte
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "IOB only"
 msgstr ""
 
+#: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
-#: src/lib/components/dashboard/PredictionSettings.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
@@ -3359,45 +3384,43 @@ msgstr ""
 #: src/lib/components/reports/RetrospectiveStats.svelte
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/navigation/report-navigation.svelte.ts
+#: src/lib/utils/chart-option-labels.svelte.ts
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "IOB"
 msgstr ""
 
 #~ msgid "Zero Temp"
 #~ msgstr ""
 
-#: src/lib/components/dashboard/PredictionSettings.svelte
 #: src/lib/navigation/report-navigation.svelte.ts
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "ZT"
 msgstr ""
 
-#: src/lib/components/dashboard/PredictionSettings.svelte
 #: src/lib/navigation/report-navigation.svelte.ts
+#: src/lib/utils/chart-option-labels.svelte.ts
+#: src/lib/utils/chart-option-labels.svelte.ts
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "UAM"
 msgstr ""
 
-#: src/lib/components/dashboard/PredictionSettings.svelte
-msgid "15 min"
-msgstr ""
+#~ msgid "15 min"
+#~ msgstr ""
 
-#: src/lib/components/dashboard/PredictionSettings.svelte
-msgid "30 min"
-msgstr ""
+#~ msgid "30 min"
+#~ msgstr ""
 
-#: src/lib/components/dashboard/PredictionSettings.svelte
-msgid "1 hour"
-msgstr ""
+#~ msgid "1 hour"
+#~ msgstr ""
 
-#: src/lib/components/dashboard/PredictionSettings.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "2 hours"
 msgstr ""
 
-#: src/lib/components/dashboard/PredictionSettings.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "3 hours"
 msgstr ""
 
-#: src/lib/components/dashboard/PredictionSettings.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "4 hours"
 msgstr ""
@@ -3643,9 +3666,8 @@ msgstr ""
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 #: src/lib/components/entries/BGCheckSection.svelte
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
-#: src/lib/components/trackers/TrackerEditorDialog.svelte
+#: src/lib/components/trackers/category-labels.svelte.ts
 #: src/lib/components/trackers/legacy-kind-label.svelte.ts
-#: src/routes/(authenticated)/trackers/+page.svelte
 msgid "Sensor"
 msgstr ""
 
@@ -3992,6 +4014,7 @@ msgstr ""
 #: src/lib/components/alerts/alert-labels.svelte.ts
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 #: src/lib/components/treatments/edit-dialog/BolusFormFields.svelte
+#: src/lib/config/connector-property-labels.svelte.ts
 msgid "Automatic"
 msgstr ""
 
@@ -4057,15 +4080,18 @@ msgstr ""
 #: src/lib/components/reports/loop-analysis/event-labels.svelte.ts
 #: src/lib/components/wrapped/slides/Meals.svelte
 #: src/lib/components/wrapped/slides/Meals.svelte
+#: src/lib/constants/meal-time-labels.svelte.ts
 #: src/routes/(authenticated)/meals/+page.svelte
 msgid "Meal"
 msgstr ""
 
 #: src/lib/components/dashboard/glucose-chart/meal-period-labels.svelte.ts
+#: src/lib/constants/meal-time-labels.svelte.ts
 msgid "Snack"
 msgstr ""
 
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
+#: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 #: src/lib/components/dashboard/glucose-chart/dialogs/GlucoseInspectionDialog.svelte
 #: src/lib/components/dashboard/glucose-chart/engine/point-inspection.svelte.ts
@@ -4096,9 +4122,8 @@ msgid "Site"
 msgstr ""
 
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
-#: src/lib/components/trackers/TrackerEditorDialog.svelte
+#: src/lib/components/trackers/category-labels.svelte.ts
 #: src/lib/navigation/report-navigation.svelte.ts
-#: src/routes/(authenticated)/trackers/+page.svelte
 msgid "Battery"
 msgstr ""
 
@@ -4217,6 +4242,7 @@ msgstr ""
 
 #: src/lib/components/alerts/receipts.svelte.ts
 #: src/lib/components/dashboard/widgets/ClockWidget.svelte
+#: src/lib/constants/profile-icon-labels.svelte.ts
 #: src/lib/navigation/app-navigation.svelte.ts
 msgid "Clock"
 msgstr ""
@@ -4389,7 +4415,9 @@ msgstr ""
 #: src/lib/components/layout/SidebarNotifications.svelte
 #: src/lib/components/ui/dropdown-menu/nested-in-popover.test.svelte
 #: src/lib/navigation/app-navigation.svelte.ts
+#: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/notifications/+page.svelte
+#: src/routes/(authenticated)/settings/notifications/+page.svelte
 msgid "Notifications"
 msgstr ""
 
@@ -4528,6 +4556,7 @@ msgstr ""
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/reports/year-overview/YearHeatmap.svelte
 #: src/lib/components/status-pills/BasalPill.svelte
+#: src/lib/components/tools/packing/packing-labels.svelte.ts
 #: src/lib/components/trackers/TrackerCoversField.svelte
 #: src/lib/components/treatments/edit-dialog/BolusFormFields.svelte
 #: src/lib/components/wrapped/slides/headlines.svelte.ts
@@ -5062,6 +5091,7 @@ msgstr ""
 
 #: src/lib/components/admin/IntegrationsTabContent.svelte
 #: src/lib/components/alerts/ChannelsSection.svelte
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 #: src/lib/components/members/MemberCard.svelte
 #: src/lib/components/settings/LinkedOidcIdentities.svelte
 #: src/lib/components/settings/TrustedDevices.svelte
@@ -5345,6 +5375,7 @@ msgstr ""
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/components/therapy-timeline/VersionList.svelte
+#: src/lib/constants/profile-icon-labels.svelte.ts
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Target"
 msgstr ""
@@ -5497,11 +5528,7 @@ msgid "Average"
 msgstr ""
 
 #. 0: Math.round(currentGlucose)
-#. 0: entry.data.mgdl
-#. 0: entry.data.mgdl
 #: ../portal/src/lib/components/features/AlarmsDemo.svelte
-#: src/lib/utils/entry-summary.svelte.ts
-#: src/lib/utils/entry-summary.svelte.ts
 msgid "{0} mg/dL"
 msgstr ""
 
@@ -5888,6 +5915,7 @@ msgstr ""
 msgid "Basal: {0}U"
 msgstr ""
 
+#: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
@@ -5898,6 +5926,7 @@ msgstr ""
 #: src/lib/components/reports/RetrospectiveStats.svelte
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/navigation/report-navigation.svelte.ts
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "COB"
 msgstr ""
 
@@ -5942,6 +5971,7 @@ msgstr ""
 #~ msgstr ""
 
 #: src/lib/components/wrapped/slides/Odd.svelte
+#: src/lib/constants/profile-icon-labels.svelte.ts
 msgid "Home"
 msgstr ""
 
@@ -6268,8 +6298,9 @@ msgstr ""
 #~ msgid "Click to enable notifications"
 #~ msgstr ""
 
-#~ msgid "Vibration"
-#~ msgstr ""
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
+msgid "Vibration"
+msgstr ""
 
 #~ msgid "Vibrating..."
 #~ msgstr ""
@@ -6771,6 +6802,7 @@ msgstr ""
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 #: src/lib/components/status-pills/IOBPill.svelte
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
+#: src/lib/constants/profile-icon-labels.svelte.ts
 #: src/lib/utils/data-type-labels.svelte.ts
 #: src/routes/(authenticated)/reports/year-overview/+page.svelte
 #: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
@@ -6779,8 +6811,10 @@ msgstr ""
 
 #: ../portal/src/lib/components/AuroraPool.svelte
 #: ../portal/src/lib/components/features/ConnectorsDemo.svelte
+#: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/status-pills/LoopPill.svelte
 #: src/lib/components/status-pills/LoopPill.svelte
+#: src/lib/utils/uploader-labels.svelte.ts
 msgid "Loop"
 msgstr ""
 
@@ -7065,6 +7099,7 @@ msgstr ""
 msgid "Add thresholds to get notified as the tracker ages"
 msgstr ""
 
+#: ../portal/src/lib/components/docs/KnownClientScopeTable.svelte
 #: src/lib/components/people/FlagRuleForm.svelte
 #: src/lib/components/trackers/TrackerThresholdRow.svelte
 msgid "Level"
@@ -7092,8 +7127,7 @@ msgstr ""
 #~ msgid "Positive = after start, Negative = before expiration."
 #~ msgstr ""
 
-#: src/lib/components/trackers/TrackerEditorDialog.svelte
-#: src/routes/(authenticated)/trackers/+page.svelte
+#: src/lib/components/trackers/category-labels.svelte.ts
 msgid "Cannula"
 msgstr ""
 
@@ -7104,27 +7138,23 @@ msgstr ""
 #: src/lib/components/people/people-column-text.svelte.ts
 #: src/lib/components/people/people-sort-text.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
-#: src/lib/components/trackers/TrackerEditorDialog.svelte
+#: src/lib/components/trackers/category-labels.svelte.ts
 #: src/lib/components/trackers/legacy-kind-label.svelte.ts
 #: src/lib/components/trackers/wizard/templates.svelte.ts
-#: src/routes/(authenticated)/trackers/+page.svelte
 msgid "Reservoir"
 msgstr ""
 
-#: src/lib/components/trackers/TrackerEditorDialog.svelte
+#: src/lib/components/trackers/category-labels.svelte.ts
 #: src/lib/components/trackers/wizard/templates.svelte.ts
-#: src/routes/(authenticated)/trackers/+page.svelte
 msgid "Appointment"
 msgstr ""
 
-#: src/lib/components/trackers/TrackerEditorDialog.svelte
+#: src/lib/components/trackers/category-labels.svelte.ts
 #: src/lib/components/trackers/wizard/templates.svelte.ts
-#: src/routes/(authenticated)/trackers/+page.svelte
 msgid "Reminder"
 msgstr ""
 
-#: src/lib/components/trackers/TrackerEditorDialog.svelte
-#: src/routes/(authenticated)/trackers/+page.svelte
+#: src/lib/components/trackers/category-labels.svelte.ts
 msgid "Consumable"
 msgstr ""
 
@@ -7513,10 +7543,8 @@ msgstr ""
 #~ msgid "No GI found."
 #~ msgstr ""
 
-#. 0: entryCategoryName(activeRecord.kind).toLowerCase()
-#: src/lib/components/treatments/TreatmentEditDialog.svelte
-msgid "Edit the details of this {0} record."
-msgstr ""
+#~ msgid "Edit the details of this {0} record."
+#~ msgstr ""
 
 #~ msgid "Both"
 #~ msgstr ""
@@ -7730,6 +7758,7 @@ msgstr ""
 msgid "Updated {0}"
 msgstr ""
 
+#: src/lib/components/layout/SidebarNotifications.svelte
 #: src/lib/components/wrapped/entry/WrappedAnnouncement.svelte
 #: src/routes/(authenticated)/clock/+page.svelte
 msgid "Open"
@@ -7743,6 +7772,7 @@ msgstr ""
 msgid "Are you sure you want to delete \"{0}\"? This action cannot be undone."
 msgstr ""
 
+#: src/lib/utils/compatibility-match.svelte.ts
 #: src/routes/(authenticated)/compatibility/+page.svelte
 msgid "Perfect"
 msgstr ""
@@ -7807,8 +7837,6 @@ msgstr ""
 #: src/lib/components/people/PeopleFilters.svelte
 #: src/lib/components/people/PeopleViewsManager.svelte
 #: src/routes/(authenticated)/compatibility/+page.svelte
-#: src/routes/(authenticated)/reports/+layout.svelte
-#: src/routes/(authenticated)/reports/+layout.svelte
 msgid "Filters"
 msgstr ""
 
@@ -8033,7 +8061,7 @@ msgstr ""
 #. 0: idx + 1; 1: REPORTS.length
 #. 0: current; 1: total
 #. 0: formatNumber(count.met); 1: formatNumber(count.judged)
-#. 0: r.wentBelowRange ?? 0; 1: plural(r.wentBelowRangeObserved ?? 0, ["# event", "# events"])
+#. 0: r.wentBelowRange ?? 0; 1: plural(r.wentBelowRangeObserved ?? 0, [ "# event", "# events", ])
 #. 0: b.count ?? 0; 1: of
 #. 0: tracked; 1: nights
 #. 0: state.filteredFoods.length; 1: state.foods.length
@@ -8193,7 +8221,7 @@ msgid "Add to favorites"
 msgstr ""
 
 #. 0: draft.portion ?? 100; 1: draft.unit ?? "g"
-#. 0: food.portion ?? 0; 1: food.unit ?? 'g'
+#. 0: food.portion ?? 0; 1: food.unit ?? "g"
 #: src/lib/components/food/FoodFields.svelte
 #: src/routes/(authenticated)/food/FoodRow.svelte
 msgid "per {0} {1}"
@@ -8412,7 +8440,7 @@ msgstr ""
 msgid "Pair carb intakes with foods when you want more detail."
 msgstr ""
 
-#. 0: unlinkTarget?.food.foodName ?? unlinkTarget?.food.note ?? 'this food'
+#. 0: unlinkTarget?.food.foodName ?? unlinkTarget?.food.note ?? "this food"
 #: src/routes/(authenticated)/meals/+page.svelte
 msgid "Remove \"{0}\" from this meal? The food will remain in your database."
 msgstr ""
@@ -8825,6 +8853,7 @@ msgstr ""
 #~ msgid "For questions about your specific Nocturne instance's privacy and data handling, contact your instance administrator (which might be you if you're self-hosting)."
 #~ msgstr ""
 
+#: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/members/RolesSection.svelte
 #: src/lib/components/members/RolesSection.svelte
 #: src/routes/(authenticated)/compatibility/[id]/+page.svelte
@@ -9240,7 +9269,7 @@ msgstr ""
 #~ msgid "Save & exit"
 #~ msgstr ""
 
-#. 0: String(stepIndex + 1).padStart(2, "0"); 1: String(STEPS.length).padStart(2, "0")
+#. 0: String(stepIndex + 1).padStart(2, "0"); 1: String(STEPS.length).padStart( 2, "0" )
 #: src/routes/(unauthenticated)/start/+page@.svelte
 msgid "Step {0} / {1}"
 msgstr ""
@@ -9437,6 +9466,8 @@ msgstr ""
 #~ msgid "Blood Glucose <0/>"
 #~ msgstr ""
 
+#: src/lib/clock-builder/labels.svelte.ts
+#: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/dashboard/widgets/TrackersWidget.svelte
 #: src/lib/components/people/PeopleRoster.svelte
@@ -9640,14 +9671,17 @@ msgstr ""
 #~ msgid "Select sound"
 #~ msgstr ""
 
-#~ msgid "Short"
-#~ msgstr ""
+#: src/lib/components/alerts/in-app-alarm/vibration-pattern-labels.svelte.ts
+msgid "Short"
+msgstr ""
 
-#~ msgid "Long"
-#~ msgstr ""
+#: src/lib/components/alerts/in-app-alarm/vibration-pattern-labels.svelte.ts
+msgid "Long"
+msgstr ""
 
-#~ msgid "Continuous"
-#~ msgstr ""
+#: src/lib/components/alerts/in-app-alarm/vibration-pattern-labels.svelte.ts
+msgid "Continuous"
+msgstr ""
 
 #~ msgid "Sound Enabled"
 #~ msgstr ""
@@ -10329,8 +10363,9 @@ msgstr ""
 #~ msgid "Your typical daily glucose pattern — a standardized clinical report"
 #~ msgstr ""
 
-#~ msgid "<0/> Print"
-#~ msgstr "<0/> Imprimer"
+#: src/lib/components/reports/ReportActionsMenu.svelte
+msgid "<0/> Print"
+msgstr "<0/> Imprimer"
 
 #~ msgid "Summary <0/>"
 #~ msgstr ""
@@ -11250,6 +11285,7 @@ msgstr ""
 
 #: src/lib/components/reports/AidSystemUseCard.svelte
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+#: src/lib/components/tools/packing/packing-labels.svelte.ts
 msgid "CGM"
 msgstr ""
 
@@ -11257,6 +11293,7 @@ msgstr ""
 #: src/lib/components/people/people-filter-text.svelte.ts
 #: src/lib/components/reports/AidSystemUseCard.svelte
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+#: src/lib/components/tools/packing/packing-labels.svelte.ts
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "Pump"
 msgstr ""
@@ -11484,13 +11521,11 @@ msgstr ""
 #. 0: def.name
 #. 0: preset.name
 #. 0: report.name
-#. 0: getRowLabel(rowToDelete)
 #: src/lib/components/people/PeopleViewsManager.svelte
 #: src/lib/components/settings/CustomSoundUpload.svelte
 #: src/lib/components/trackers/TrackerDefinitionsTab.svelte
 #: src/lib/components/trackers/TrackerPresetsTab.svelte
 #: src/routes/(authenticated)/reports/custom/+page.svelte
-#: src/routes/(authenticated)/reports/treatments/+page.svelte
 msgid "Delete {0}"
 msgstr ""
 
@@ -11804,6 +11839,7 @@ msgid "Custom palette designed for Nocturne"
 msgstr ""
 
 #: ../portal/src/lib/components/AuroraPool.svelte
+#: src/lib/utils/uploader-labels.svelte.ts
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "Trio"
 msgstr ""
@@ -12115,6 +12151,8 @@ msgstr ""
 #~ msgstr ""
 
 #: src/routes/(authenticated)/alerts/+page.svelte
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
 msgid "Unknown error"
 msgstr ""
 
@@ -13282,6 +13320,7 @@ msgstr ""
 msgid "Entries"
 msgstr ""
 
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
 #: src/lib/components/migration/CollectionLanes.svelte
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
@@ -13434,7 +13473,7 @@ msgstr ""
 msgid "Target BG"
 msgstr ""
 
-#. 0: snapshot.basalIob.toFixed(2)
+#. 0: snapshot.basalIob.toFixed( 2 )
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
 msgid "basal {0}"
 msgstr ""
@@ -13473,6 +13512,7 @@ msgstr ""
 msgid "<0/> Treatments"
 msgstr ""
 
+#: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/dashboard/glucose-chart/dialogs/GlucoseInspectionDialog.svelte
 msgid "Delta"
 msgstr ""
@@ -14112,6 +14152,7 @@ msgid "Since {0}"
 msgstr ""
 
 #: src/routes/(authenticated)/alerts/+page.svelte
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Alert rules"
 msgstr ""
 
@@ -14167,6 +14208,7 @@ msgstr ""
 #: src/routes/(authenticated)/alerts/[id]/+page.svelte
 #: src/routes/(authenticated)/alerts/dnd/+page.svelte
 #: src/routes/(authenticated)/alerts/history/+page.svelte
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
 #: src/routes/(authenticated)/alerts/simulator/+page.svelte
 #: src/routes/(authenticated)/alerts/sounds/+page.svelte
 msgid "Back to alerts"
@@ -14673,6 +14715,7 @@ msgid "Features"
 msgstr ""
 
 #: ../portal/src/routes/features/+page.svelte
+#: src/lib/clock-builder/labels.svelte.ts
 msgid "Alarms"
 msgstr ""
 
@@ -14692,6 +14735,8 @@ msgid "{0}u insulin"
 msgstr ""
 
 #: src/lib/components/alerts/channelText.svelte.ts
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
+#: src/lib/config/connector-property-labels.svelte.ts
 msgid "Email"
 msgstr ""
 
@@ -15436,10 +15481,8 @@ msgstr ""
 msgid "Passkey authentication and secure cookies require HTTPS to function."
 msgstr ""
 
-#. 0: title.toLowerCase()
-#: src/lib/components/account/SecurityCredentialCard.svelte
-msgid "No {0} registered. Add one to enable additional sign-in methods."
-msgstr ""
+#~ msgid "No {0} registered. Add one to enable additional sign-in methods."
+#~ msgstr ""
 
 #: src/lib/components/account/SecurityCredentialCard.svelte
 msgid "You cannot remove your only credential without an alternative sign-in method linked to your account."
@@ -15698,6 +15741,7 @@ msgid "US"
 msgstr ""
 
 #: src/lib/components/connectors/CareLinkConnectPanel.svelte
+#: src/lib/config/connector-property-labels.svelte.ts
 msgid "Region"
 msgstr ""
 
@@ -16089,6 +16133,7 @@ msgstr ""
 #: src/lib/components/members/PublicAccessCard.svelte
 #: src/lib/components/members/TeamAccessCard.svelte
 #: src/lib/components/teams/TeamSiteTerms.svelte
+#: src/lib/config/connector-property-labels.svelte.ts
 msgid "All history"
 msgstr ""
 
@@ -16103,15 +16148,11 @@ msgstr ""
 #~ msgid "Turn on a category above to start sharing."
 #~ msgstr ""
 
-#. 0: formatList(hiddenLabels)
-#: src/lib/components/members/PublicAccessCard.svelte
-msgid "They cannot see {0}."
-msgstr ""
+#~ msgid "They cannot see {0}."
+#~ msgstr ""
 
-#. 0: formatList(sharedLabels)
-#: src/lib/components/members/PublicAccessCard.svelte
-msgid "<0>Anyone with the link can see</0> your {0} from <1/>. <2/>"
-msgstr ""
+#~ msgid "<0>Anyone with the link can see</0> your {0} from <1/>. <2/>"
+#~ msgstr ""
 
 #~ msgid "<0>Public access is off.</0> Only signed-in members and people you've shared a guest link with can see your data. Turn it on to share a read-only public link."
 #~ msgstr ""
@@ -16543,10 +16584,8 @@ msgstr ""
 #~ msgid "Edit Record"
 #~ msgstr ""
 
-#. 0: entryCategoryName(activeRecord.kind).toLowerCase()
-#: src/lib/components/treatments/TreatmentEditDialog.svelte
-msgid "Log a new {0} record."
-msgstr ""
+#~ msgid "Log a new {0} record."
+#~ msgstr ""
 
 #~ msgid "Create Record"
 #~ msgstr ""
@@ -16869,10 +16908,8 @@ msgstr ""
 #~ msgid "<0/> Add Treatment"
 #~ msgstr ""
 
-#. 0: getRowLabel(rowToDelete)
-#: src/routes/(authenticated)/reports/treatments/+page.svelte
-msgid "Are you sure you want to delete this {0}? This action cannot be undone."
-msgstr ""
+#~ msgid "Are you sure you want to delete this {0}? This action cannot be undone."
+#~ msgstr ""
 
 #~ msgid "No pending access requests. When someone requests access to your data, they will appear here."
 #~ msgstr ""
@@ -16960,24 +16997,15 @@ msgstr ""
 msgid "Timezone is automatically detected from your device. Data is displayed in this timezone."
 msgstr ""
 
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "Threshold bands"
 msgstr ""
 
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "Continuous gradient"
 msgstr ""
 
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "Single color"
 msgstr ""
 
@@ -17796,14 +17824,17 @@ msgstr ""
 #~ msgid "Sugarmate"
 #~ msgstr ""
 
-#~ msgid "Spike"
-#~ msgstr ""
+#: src/lib/utils/uploader-labels.svelte.ts
+msgid "Spike"
+msgstr ""
 
-#~ msgid "Juggluco"
-#~ msgstr ""
+#: src/lib/utils/uploader-labels.svelte.ts
+msgid "Juggluco"
+msgstr ""
 
-#~ msgid "GlucoTracker"
-#~ msgstr ""
+#: src/lib/utils/uploader-labels.svelte.ts
+msgid "GlucoTracker"
+msgstr ""
 
 #~ msgid "Home Assistant"
 #~ msgstr ""
@@ -19437,15 +19468,11 @@ msgstr ""
 msgid "{0} must be at least {1} characters"
 msgstr ""
 
-#. 0: label.toLowerCase()
-#: src/lib/forms/availability.svelte.ts
-msgid "Could not validate {0}"
-msgstr ""
+#~ msgid "Could not validate {0}"
+#~ msgstr ""
 
-#. 0: label.toLowerCase()
-#: src/lib/forms/availability.svelte.ts
-msgid "Invalid {0}"
-msgstr ""
+#~ msgid "Invalid {0}"
+#~ msgstr ""
 
 #: src/lib/stores/realtime-store.svelte.ts
 msgid "Reconnected to real-time data"
@@ -19555,6 +19582,7 @@ msgstr ""
 
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
+#: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/dashboard/widgets/TirChartWidget.svelte
 #: src/lib/components/people/people-sort-text.svelte.ts
@@ -20791,6 +20819,7 @@ msgstr ""
 
 #: src/lib/components/dashboard/glucose-chart/MarkRegistrationHarness.test.svelte
 #: src/lib/components/dashboard/glucose-chart/meal-period-labels.svelte.ts
+#: src/lib/constants/meal-time-labels.svelte.ts
 msgid "Lunch"
 msgstr ""
 
@@ -20831,9 +20860,7 @@ msgstr ""
 msgid "Nights in {0}"
 msgstr ""
 
-#: src/lib/components/reports/sleep/SleepCompositionChart.svelte
-#: src/lib/components/reports/sleep/single-night/StageCompositionCard.svelte
-#: src/routes/(authenticated)/reports/sleep/+page.svelte
+#: src/lib/utils/sleep-stage-labels.svelte.ts
 msgid "Deep"
 msgstr ""
 
@@ -20843,8 +20870,7 @@ msgid "Sleep session on {0}"
 msgstr ""
 
 #: src/lib/components/reports/sleep/SleepCompositionChart.svelte
-#: src/lib/components/reports/sleep/single-night/StageCompositionCard.svelte
-#: src/routes/(authenticated)/reports/sleep/+page.svelte
+#: src/lib/utils/sleep-stage-labels.svelte.ts
 msgid "Awake"
 msgstr ""
 
@@ -20866,7 +20892,7 @@ msgstr ""
 msgid "Typical range{0} {1}–{2}%"
 msgstr ""
 
-#. 0: deepMinutesDelta > 0 ? "+" \\: deepMinutesDelta < 0 ? "−" \\: "±"; 1: Math.abs( Math.round(deepMinutesDelta) )
+#. 0: deepMinutesDelta > 0 ? "+" \\: deepMinutesDelta < 0 ? "−" \\: "±"; 1: Math.abs(Math.round(deepMinutesDelta))
 #: src/lib/components/reports/sleep/SleepCompositionChart.svelte
 msgid "Deep sleep vs prior 7 nights: {0}{1}m"
 msgstr ""
@@ -21069,13 +21095,11 @@ msgstr ""
 msgid "<0/> Biometrics"
 msgstr ""
 
-#: src/lib/components/reports/sleep/single-night/StageCompositionCard.svelte
-#: src/routes/(authenticated)/reports/sleep/+page.svelte
+#: src/lib/utils/sleep-stage-labels.svelte.ts
 msgid "Light"
 msgstr ""
 
-#: src/lib/components/reports/sleep/single-night/Hypnogram.svelte
-#: src/lib/components/reports/sleep/single-night/StageCompositionCard.svelte
+#: src/lib/utils/sleep-stage-labels.svelte.ts
 msgid "Unspecified"
 msgstr ""
 
@@ -21227,7 +21251,7 @@ msgstr ""
 msgid "Show the link"
 msgstr ""
 
-#. 0: formatDate(share?.lastAccessedAt)
+#. 0: formatDate( share?.lastAccessedAt )
 #: src/lib/components/members/PublicAccessCard.svelte
 msgid "Anyone you send this link to can open the read-only view without signing in. It stays hidden here until you show or copy it. Last viewed {0}."
 msgstr ""
@@ -21379,7 +21403,7 @@ msgstr ""
 msgid "<0/> Add lab result"
 msgstr ""
 
-#. 0: formatA1c(point.data.a1cDisplay); 1: formatLongDate(point.data.date); 2: point.data.note ? ` — ${point.data.note}` \\: ""
+#. 0: formatA1c(point.data.a1cDisplay); 1: formatLongDate(point.data.date); 2: point .data.note ? ` — ${point.data.note}` \\: ""
 #: src/routes/(authenticated)/reports/ehba1c/+page.svelte
 msgid "Lab result: {0} ({1}){2}"
 msgstr ""
@@ -21967,14 +21991,16 @@ msgstr ""
 
 #. 0: rule.name
 #. 0: perm
+#. 0: contact.name
 #. 0: food.current?.name ?? 'food'
 #. 0: layer.name
 #. 0: signalPhrase(id)
 #. 0: manager.displayName
 #. 0: member.displayName
-#. 0: item.l
+#. 0: itemText(item)
 #: ../portal/src/lib/components/docs/alert-simulator/AlertSimulator.svelte
 #: src/lib/components/admin/RoleDialog.svelte
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 #: src/lib/components/reports/custom/workspace/FoodPicker.svelte
 #: src/lib/components/reports/custom/workspace/GivenChartAdvanced.svelte
 #: src/lib/components/reports/custom/workspace/SignalRail.svelte
@@ -22049,9 +22075,8 @@ msgstr ""
 #~ msgid "With no conditions, only high and low glucose alerts are extended, and only while glucose is clearly moving back toward range. Every other alert fires again when its snooze ends."
 #~ msgstr ""
 
-#: src/lib/components/reports/print/PrintReportButton.svelte
-msgid "Print"
-msgstr ""
+#~ msgid "Print"
+#~ msgstr ""
 
 #. 0: bgRange(target.low, target.high)
 #: src/lib/components/actogram/Actogram.svelte
@@ -22078,7 +22103,7 @@ msgstr ""
 msgid "Zone {0} ({1})"
 msgstr ""
 
-#. 0: formatPeriodLabel(point.periodStart); 1: Math.round(point.gri?.score ?? 0)
+#. 0: formatPeriodLabel(point.periodStart); 1: Math.round( point.gri?.score ?? 0 )
 #: src/lib/components/reports/GlycemicRiskIndexChart.svelte
 msgid "<0/> {0} · GRI {1}"
 msgstr ""
@@ -22130,6 +22155,7 @@ msgstr ""
 #~ msgid "Metric"
 #~ msgstr ""
 
+#: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/goals/GoalEditorForm.svelte
 #: src/lib/components/settings/RecoveryEmailSection.svelte
 #: src/lib/components/teams/StaffReachLine.svelte
@@ -22172,12 +22198,12 @@ msgstr ""
 msgid "Heart rate"
 msgstr ""
 
-#. 0: insulinStats?.totalBasalPerDay?.toFixed(1) ?? "--"; 1: basalPct.toFixed(0)
+#. 0: insulinStats?.totalBasalPerDay?.toFixed(1) ?? "--"; 1: basalPct.toFixed( 0 )
 #: src/routes/(authenticated)/reports/idp/+page.svelte
 msgid "<0/> Basal: {0} U/day ({1}%)"
 msgstr ""
 
-#. 0: insulinStats?.totalBolusPerDay?.toFixed(1) ?? "--"; 1: bolusPct.toFixed(0)
+#. 0: insulinStats?.totalBolusPerDay?.toFixed(1) ?? "--"; 1: bolusPct.toFixed( 0 )
 #: src/routes/(authenticated)/reports/idp/+page.svelte
 msgid "<0/> Bolus: {0} U/day ({1}%)"
 msgstr ""
@@ -22214,6 +22240,7 @@ msgid "Range limits {0} / {1}"
 msgstr ""
 
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
+#: src/lib/components/dashboard/glucose-chart/dialogs/PointActionsDialog.svelte
 msgid "Fingerstick BG"
 msgstr ""
 
@@ -22829,9 +22856,8 @@ msgstr ""
 #~ msgid "This is a retrospective analysis of recorded readings. A flagged window indicates a pattern that is statistically unlikely to be physiologic; it does not by itself identify the cause. Boundaries are determined after the fact from surrounding readings."
 #~ msgstr ""
 
-#: src/lib/components/reports/print/PrintReportButton.svelte
-msgid "Print report"
-msgstr ""
+#~ msgid "Print report"
+#~ msgstr ""
 
 #~ msgid "The Big Picture"
 #~ msgstr ""
@@ -23706,9 +23732,11 @@ msgstr ""
 msgid "Bolus insulin: {0}U"
 msgstr ""
 
+#. 0: contact.name
 #. 0: member.displayName
 #. 0: def.name
 #. 0: row.displayName
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 #: src/lib/components/teams/TeamStaffSection.svelte
 #: src/lib/components/trackers/TrackerDefinitionsTab.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
@@ -24092,7 +24120,7 @@ msgstr "Connecteur serveur pour les données de santé et de forme physique"
 msgid "The import could not be completed."
 msgstr "L'importation n'a pas pu être terminée."
 
-#. 0: status.errorDataTypes?.length ? ` · ${formatList(status.errorDataTypes.map((key) => dataTypeLabel(key)), "unit")}` \\: ""
+#. 0: status.errorDataTypes?.length ? ` · ${formatList( status.errorDataTypes.map((key) => dataTypeLabel(key)), "unit" )}` \\: ""
 #: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
 msgid "Technical code: <0/> {0}"
 msgstr "Code technique : <0/> {0}"
@@ -24429,6 +24457,7 @@ msgstr ""
 #~ msgid "One or more connectors failed; review the connector details and retry the failed range."
 #~ msgstr "Un ou plusieurs connecteurs ont échoué ; consultez leurs détails et réessayez la période concernée."
 
+#: src/lib/components/members/data-category-labels.svelte.ts
 #: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
 msgid "Sleep sessions and stages"
 msgstr "Sessions et phases de sommeil"
@@ -24470,6 +24499,7 @@ msgstr "Journal alimentaire"
 msgid "Hydration"
 msgstr "Hydratation"
 
+#: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/constants/scope-labels.svelte.ts
 #: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
 msgid "Blood glucose"
@@ -24600,7 +24630,7 @@ msgstr ""
 msgid "<0>What is {0}?</0> This estimates what your lab {0} would be based on your average glucose."
 msgstr ""
 
-#. 0: a1cLabel(true)
+#. 0: a1cLabel( true )
 #: src/routes/(authenticated)/reports/glucose-distribution/+page.svelte
 msgid "Distribution, {0} estimation and variability statistics need glucose readings to be calculated. Try a wider date range."
 msgstr ""
@@ -24938,13 +24968,11 @@ msgstr ""
 msgid "View, update and remove device status"
 msgstr ""
 
-#: src/lib/constants/scope-labels.svelte.ts
-msgid "View treatment profile"
-msgstr ""
+#~ msgid "View treatment profile"
+#~ msgstr ""
 
-#: src/lib/constants/scope-labels.svelte.ts
-msgid "View, update and remove treatment profile"
-msgstr ""
+#~ msgid "View, update and remove treatment profile"
+#~ msgstr ""
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View alerts"
@@ -25230,34 +25258,31 @@ msgstr ""
 msgid "No devices found."
 msgstr ""
 
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "Full"
 msgstr ""
 
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "Fade (Trio style)"
 msgstr ""
 
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "Outside target only"
 msgstr ""
 
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "No fill under the glucose line."
 msgstr ""
 
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "Fills from the glucose line to the bottom of the chart at one opacity."
 msgstr ""
 
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "Fills from the glucose line to the bottom of the chart, fading out toward the bottom."
 msgstr ""
 
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "Fills only between the glucose line and the target range when it is out of range."
 msgstr ""
 
@@ -25623,13 +25648,11 @@ msgstr ""
 msgid "{0} is reporting the profile your pump runs. The switch will be recorded, but Nocturne's calculations follow the reported profile while it does."
 msgstr ""
 
-#: src/lib/components/profile/ProfileSwitchDialog.svelte
-msgid "Enter a whole number from 30 to 250."
-msgstr ""
+#~ msgid "Enter a whole number from 30 to 250."
+#~ msgstr ""
 
-#: src/lib/components/profile/ProfileSwitchDialog.svelte
-msgid "Enter a whole number from -23 to 23."
-msgstr ""
+#~ msgid "Enter a whole number from -23 to 23."
+#~ msgstr ""
 
 #: src/lib/components/profile/ProfileSwitchDialog.svelte
 msgid "Timeshift (hours)"
@@ -25648,9 +25671,8 @@ msgstr ""
 msgid "Minutes"
 msgstr ""
 
-#: src/lib/components/profile/ProfileSwitchDialog.svelte
-msgid "Enter a length from 1 minute to 7 days."
-msgstr ""
+#~ msgid "Enter a length from 1 minute to 7 days."
+#~ msgstr ""
 
 #: src/lib/components/profile/ProfileSwitchDialog.svelte
 msgid "Runs until another switch replaces it or it is ended."
@@ -25762,7 +25784,7 @@ msgstr ""
 #~ msgid "Automatic bolus {0}U"
 #~ msgstr ""
 
-#. 0: (insulinStats?.manualBolus ?? 0).toFixed(1); 1: (insulinStats?.automaticBolus ?? 0).toFixed(1)
+#. 0: (insulinStats?.manualBolus ?? 0).toFixed(1); 1: ( insulinStats?.automaticBolus ?? 0 ).toFixed(1)
 #: src/routes/(authenticated)/reports/idp/+page.svelte
 msgid "Bolus total: manual {0} U / automatic {1} U"
 msgstr ""
@@ -26750,6 +26772,7 @@ msgstr ""
 msgid "U per hour"
 msgstr ""
 
+#: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/alerts/factText.svelte.ts
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
@@ -26771,6 +26794,7 @@ msgstr ""
 msgid "Mostly calculated from doses"
 msgstr ""
 
+#: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/alerts/factText.svelte.ts
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/reports/RetrospectiveStats.svelte
@@ -26898,7 +26922,7 @@ msgstr ""
 msgid "{0} of {1} returned to the start glucose"
 msgstr ""
 
-#. 0: value?.n ?? 0; 1: plural(events, ["# event", "# events"]); 2: bg(backToStartMgdl); 3: bgLabel()
+#. 0: value?.n ?? 0; 1: plural(events, ["# event", "# events"]); 2: bg( backToStartMgdl ); 3: bgLabel()
 #: src/lib/components/reports/loop-analysis/EventMetricsTable.svelte
 msgid "{0} of {1} returned to within {2} {3} of the start glucose"
 msgstr ""
@@ -28069,7 +28093,7 @@ msgstr ""
 msgid "Middle half"
 msgstr ""
 
-#. 0: section.format(compared.observed); 1: compared.n ?? 0; 2: confidenceLabel(compared.confidence)
+#. 0: section.format( compared.observed ); 1: compared.n ?? 0; 2: confidenceLabel(compared.confidence)
 #: src/lib/components/reports/loop-analysis/SettingsEvidenceBody.svelte
 msgid "{0}, n {1}, {2}"
 msgstr ""
@@ -28295,8 +28319,9 @@ msgstr ""
 #~ msgid "Cannot load Loop Analysis"
 #~ msgstr ""
 
-#: src/lib/components/dashboard/PredictionSettings.svelte
 #: src/lib/components/reports/loop-analysis/prediction-labels.svelte.ts
+#: src/lib/utils/chart-option-labels.svelte.ts
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "Zero temp"
 msgstr ""
 
@@ -28866,10 +28891,8 @@ msgstr ""
 msgid "What they can see"
 msgstr ""
 
-#. 0: formatList( categoriesIn(link.scopes).map((c) => c.name.toLowerCase()) )
-#: src/lib/components/members/GuestLinksSection.svelte
-msgid "Sees {0}"
-msgstr ""
+#~ msgid "Sees {0}"
+#~ msgstr ""
 
 #~ msgid "Part of this rule's conditions is malformed, so the rule can't run as set. Edit its conditions and save it."
 #~ msgstr ""
@@ -29775,7 +29798,7 @@ msgstr ""
 msgid "Its first sync is not done yet. This can take a few minutes."
 msgstr ""
 
-#. 0: cohort ? cohortLabel(cohort) \\: ""; 1: plural(r.gramsPerUnitNotIsolated ?? 0, ["# meal had another event in its window", "# meals had another event in their window"]); 2: plural(r.gramsPerUnitUncovered ?? 0, [ "# had too little of its basal recorded", "# had too little of their basal recorded", ]); 3: plural(r.gramsPerUnitNoNetInsulin ?? 0, [ "# had no insulin above schedule", "# had no insulin above schedule", ])
+#. 0: cohort ? cohortLabel(cohort) \\: ""; 1: plural(r.gramsPerUnitNotIsolated ?? 0, [ "# meal had another event in its window", "# meals had another event in their window", ]); 2: plural(r.gramsPerUnitUncovered ?? 0, [ "# had too little of its basal recorded", "# had too little of their basal recorded", ]); 3: plural(r.gramsPerUnitNoNetInsulin ?? 0, [ "# had no insulin above schedule", "# had no insulin above schedule", ])
 #: src/lib/components/reports/loop-analysis/EventMetricsTable.svelte
 msgid "{0}: grams per unit comes only from a meal with no other meal, correction or rise in its window. The pump records must also show all the insulin in that window. {1}, {2}, {3}."
 msgstr ""
@@ -30005,7 +30028,7 @@ msgstr ""
 #~ msgid "<0>The shaded band</0> <1/> is the consensus target range. The consensus target is at least 70% of time in this range."
 #~ msgstr ""
 
-#. 0: bgRangeOr(edges?.targetBottom, edges?.targetTop)
+#. 0: bgRangeOr( edges?.targetBottom, edges?.targetTop )
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 msgid "Percentage of time in the consensus target range ({0})"
 msgstr ""
@@ -30119,6 +30142,7 @@ msgstr ""
 #: src/lib/navigation/report-navigation.svelte.ts
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/settings/data-quality/+page.svelte
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Data quality"
 msgstr ""
 
@@ -30375,10 +30399,12 @@ msgid "Your clock displays"
 msgstr ""
 
 #: src/lib/components/dashboard/glucose-chart/meal-period-labels.svelte.ts
+#: src/lib/constants/meal-time-labels.svelte.ts
 msgid "Breakfast"
 msgstr ""
 
 #: src/lib/components/dashboard/glucose-chart/meal-period-labels.svelte.ts
+#: src/lib/constants/meal-time-labels.svelte.ts
 msgid "Dinner"
 msgstr ""
 
@@ -30755,6 +30781,7 @@ msgid "Record the sensor, pump and insulins in use."
 msgstr ""
 
 #: src/lib/components/rbac/permission-categories.svelte.ts
+#: src/lib/constants/scope-labels.svelte.ts
 #: src/lib/setup-hub/items.svelte.ts
 msgid "Therapy settings"
 msgstr ""
@@ -32193,7 +32220,7 @@ msgstr ""
 msgid "Used"
 msgstr ""
 
-#. 0: formatNumber(capacity.usedPercent); 1: formatFileSize( capacity.budgetBytes ?? 0, )
+#. 0: formatNumber(capacity.usedPercent); 1: formatFileSize(capacity.budgetBytes ?? 0)
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 msgid "{0}% of {1}"
 msgstr ""
@@ -32245,9 +32272,8 @@ msgstr ""
 msgid "Food & meals"
 msgstr ""
 
-#: src/lib/constants/scope-labels.svelte.ts
-msgid "Treatment profile"
-msgstr ""
+#~ msgid "Treatment profile"
+#~ msgstr ""
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Silence alarms"
@@ -32499,7 +32525,7 @@ msgstr ""
 msgid "Configuration guide"
 msgstr ""
 
-#. 0: plural(needsReview, [ "# alert rule needs review.", "# alert rules need review.", ])
+#. 0: plural(needsReview, ["# alert rule needs review.", "# alert rules need review."])
 #: src/routes/(authenticated)/alerts/+page.svelte
 msgid "{0} Some rules were created in an older format. An update changed or turned off some of them. For others, the conditions possibly do not alert as set. Each one is marked below."
 msgstr ""
@@ -32529,10 +32555,12 @@ msgstr ""
 msgid "<0/> Create clock face"
 msgstr ""
 
+#: src/lib/utils/compatibility-match.svelte.ts
 #: src/routes/(authenticated)/compatibility/+page.svelte
 msgid "Minor differences"
 msgstr ""
 
+#: src/lib/utils/compatibility-match.svelte.ts
 #: src/routes/(authenticated)/compatibility/+page.svelte
 msgid "Major differences"
 msgstr ""
@@ -33258,7 +33286,7 @@ msgstr ""
 msgid "API key"
 msgstr ""
 
-#. 0: app ? getUploaderName(app) \\: ''
+#. 0: app ? getUploaderName(app) \\: ""
 #: src/lib/components/connectors/UploaderSetupView.svelte
 msgid "Could not load setup details for {0}. Try again."
 msgstr ""
@@ -33632,7 +33660,7 @@ msgstr ""
 msgid "Could not disable public access. Try again."
 msgstr ""
 
-#. 0: formatDate(share?.lastAccessedAt)
+#. 0: formatDate( share?.lastAccessedAt )
 #: src/lib/components/members/PublicAccessCard.svelte
 msgid "Anyone who already has your link can still open the read-only view without signing in. Nocturne can no longer show you what the link is. To get a link you can send, regenerate it. This stops the current link from working. Last viewed {0}."
 msgstr ""
@@ -35051,6 +35079,7 @@ msgstr ""
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/settings/access-requests/+page.svelte
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Access requests"
 msgstr ""
 
@@ -35171,6 +35200,7 @@ msgstr ""
 msgid "UTC offset"
 msgstr ""
 
+#: src/lib/clock-builder/labels.svelte.ts
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "Current time"
 msgstr ""
@@ -35315,8 +35345,9 @@ msgstr ""
 msgid "Migration source"
 msgstr ""
 
-#~ msgid "API secret"
-#~ msgstr ""
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "API secret"
+msgstr ""
 
 #: src/routes/(authenticated)/settings/migration/+page.svelte
 msgid "MongoDB connection string"
@@ -35721,8 +35752,8 @@ msgstr ""
 msgid "Open in day in review"
 msgstr ""
 
-#. 0: formatWeekdayDate(startOfDay(event.date ?? '')); 1: localTime(event.time)
-#. 0: formatWeekdayDate(startOfDay(episode.date ?? '')); 1: localTime(episode.time)
+#. 0: formatWeekdayDate(startOfDay(event.date ?? '')); 1: localTime( event.time )
+#. 0: formatWeekdayDate( startOfDay(episode.date ?? '') ); 1: localTime(episode.time)
 #: src/lib/components/reports/loop-analysis/EventList.svelte
 #: src/lib/components/reports/loop-analysis/SettingsEvidenceBlock.svelte
 msgid "Open {0} {1} in Day in review"
@@ -35777,6 +35808,7 @@ msgstr ""
 msgid "Dismiss alarm"
 msgstr ""
 
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 #: src/lib/components/settings/alarm-preview/EmergencyOverlay.svelte
 msgid "Emergency contacts"
 msgstr ""
@@ -35820,8 +35852,9 @@ msgstr ""
 #~ msgid "Ramp duration"
 #~ msgstr ""
 
-#~ msgid "Vibration pattern"
-#~ msgstr ""
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
+msgid "Vibration pattern"
+msgstr ""
 
 #~ msgid "Alarm name"
 #~ msgstr ""
@@ -35895,8 +35928,9 @@ msgstr ""
 #~ msgid "Wake the screen when alarm triggers"
 #~ msgstr ""
 
-#~ msgid "Show emergency contacts"
-#~ msgstr ""
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
+msgid "Show emergency contacts"
+msgstr ""
 
 #~ msgid "Specific instructions"
 #~ msgstr ""
@@ -36354,6 +36388,7 @@ msgstr ""
 msgid "Carbs on board (COB)"
 msgstr ""
 
+#: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/settings/DashboardRailConfigurator.svelte
 msgid "Basal rate"
 msgstr ""
@@ -36400,7 +36435,7 @@ msgstr ""
 
 #. 0: LABELS[id]
 #. 0: legacyKindLabelWithNightscoutName(kind)
-#. 0: group.label.toLowerCase()
+#. 0: group.label
 #: src/lib/components/settings/DashboardRailConfigurator.svelte
 #: src/lib/components/settings/DashboardRailConfigurator.svelte
 #: src/routes/(authenticated)/time-spans/+page.svelte
@@ -37442,10 +37477,11 @@ msgid "Uploader battery"
 msgstr ""
 
 #: src/lib/components/dashboard/widgets/CurrentGlucoseWidget.svelte
+#: src/lib/components/wrapped/entry/FirstRunTakeoverHarness.test.svelte
 msgid "Current glucose"
 msgstr ""
 
-#: src/lib/components/reports/print/PrintReportButton.svelte
+#: src/lib/components/reports/ReportActionsMenu.svelte
 msgid "Sent to print"
 msgstr ""
 
@@ -37481,7 +37517,7 @@ msgstr ""
 msgid "No items in this list"
 msgstr ""
 
-#. 0: item.l
+#. 0: itemText(item)
 #: src/routes/(authenticated)/tools/packing/list/+page.svelte
 msgid "Packed: {0}"
 msgstr ""
@@ -37512,9 +37548,8 @@ msgstr ""
 msgid "ICR"
 msgstr ""
 
-#: src/lib/components/trackers/TrackerEditorDialog.svelte
+#: src/lib/components/trackers/category-labels.svelte.ts
 #: src/lib/components/trackers/wizard/templates.svelte.ts
-#: src/routes/(authenticated)/trackers/+page.svelte
 msgid "Pod"
 msgstr ""
 
@@ -37998,6 +38033,7 @@ msgstr ""
 #: src/routes/(authenticated)/people/teams/[teamId]/+layout.svelte
 #: src/routes/(authenticated)/settings/admin/invites/+page.svelte
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+#: src/routes/(authenticated)/settings/notifications/+page.svelte
 #: src/routes/(authenticated)/settings/site/+page.svelte
 #: src/routes/(authenticated)/settings/teams/+page.svelte
 msgid "Reload the page to try again."
@@ -38856,6 +38892,7 @@ msgid "You cannot use this address."
 msgstr ""
 
 #: src/routes/(authenticated)/settings/admin/invites/+page.svelte
+#: src/routes/(authenticated)/settings/notifications/+page.svelte
 msgid "Could not save the setting. Try again."
 msgstr ""
 
@@ -39254,6 +39291,7 @@ msgstr ""
 msgid "Transmitter / Sensor Insert"
 msgstr ""
 
+#: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/constants/entry-category-labels.svelte.ts
 #: src/lib/utils/data-type-labels.svelte.ts
 msgid "Device events"
@@ -40634,6 +40672,7 @@ msgstr ""
 msgid "Add at least one place for the alert to go."
 msgstr ""
 
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 #: src/lib/components/trackers/TrackerEditorDialog.svelte
 #: src/routes/(authenticated)/alerts/new/+page.svelte
 #: src/routes/(authenticated)/trackers/new/+page.svelte
@@ -40837,13 +40876,11 @@ msgstr ""
 msgid "Alert when glucose is below"
 msgstr ""
 
-#: src/lib/components/alerts/wizard/SettingsStep.svelte
-msgid "Alert when glucose increases this fast, or faster"
-msgstr ""
+#~ msgid "Alert when glucose increases this fast, or faster"
+#~ msgstr ""
 
-#: src/lib/components/alerts/wizard/SettingsStep.svelte
-msgid "Alert when glucose decreases this fast, or faster"
-msgstr ""
+#~ msgid "Alert when glucose decreases this fast, or faster"
+#~ msgstr ""
 
 #. 0: bgLabel()
 #. 0: bgLabel()
@@ -41211,6 +41248,7 @@ msgstr ""
 #~ msgid "Direction"
 #~ msgstr ""
 
+#: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/alerts/RuleBuilderLeafEditor.svelte
 msgid "Trend"
 msgstr ""
@@ -41642,7 +41680,7 @@ msgstr ""
 msgid "<0/> Send request"
 msgstr ""
 
-#. 0: formatClock(waitUntil)
+#. 0: formatClock( waitUntil )
 #: src/lib/components/tenants/SiteAddressCard.svelte
 msgid "You can change the address one time each hour. You can change it again at {0}."
 msgstr ""
@@ -41842,6 +41880,7 @@ msgstr ""
 msgid "A tracker with no settings filled in."
 msgstr ""
 
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 #: src/routes/(authenticated)/trackers/new/+page.svelte
 msgid "Reminders"
 msgstr ""
@@ -42564,7 +42603,7 @@ msgstr ""
 msgid "Leave out"
 msgstr ""
 
-#. 0: formatList(ws.leaveOutMisses.map((id) => signalLabel(id)), "unit")
+#. 0: formatList( ws.leaveOutMisses.map((id) => signalLabel(id)), "unit" )
 #: src/lib/components/reports/custom/workspace/ChartOptions.svelte
 msgid "{0}: all time is shown. These signals cannot leave time out."
 msgstr ""
@@ -42618,7 +42657,7 @@ msgstr ""
 msgid "Group {0}"
 msgstr ""
 
-#. 0: GROUP_LETTERS[g]; 1: weekdaysText(days, ws.vocab.weekdays)
+#. 0: GROUP_LETTERS[g]; 1: weekdaysText( days, ws.vocab.weekdays )
 #: src/lib/components/reports/custom/workspace/DayGroups.svelte
 msgid "Weekdays of group {0}: {1}"
 msgstr ""
@@ -43046,7 +43085,9 @@ msgstr ""
 #~ msgid "Nocturne removed the {0}."
 #~ msgstr ""
 
+#: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/reports/custom/workspace/ReportWorkspace.svelte
+#: src/lib/components/wrapped/entry/FirstRunTakeoverHarness.test.svelte
 msgid "Chart"
 msgstr ""
 
@@ -43162,7 +43203,7 @@ msgstr ""
 msgid "Up to {0}"
 msgstr ""
 
-#. 0: formatList(lenses.map((l) => lensLabel(l)), "unit")
+#. 0: formatList( lenses.map((l) => lensLabel(l)), "unit" )
 #: src/lib/components/reports/custom/workspace/SignalCatalogue.svelte
 msgid "Views: {0}"
 msgstr ""
@@ -44170,6 +44211,7 @@ msgid "Phone and uploader"
 msgstr ""
 
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+#: src/lib/constants/profile-icon-labels.svelte.ts
 msgid "Heart"
 msgstr ""
 
@@ -45030,6 +45072,7 @@ msgstr ""
 msgid "Glucose, {0}"
 msgstr ""
 
+#: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/people/PeopleRoster.svelte
 #: src/lib/components/people/people-column-text.svelte.ts
 #: src/lib/components/people/people-sort-text.svelte.ts
@@ -45747,6 +45790,7 @@ msgstr ""
 msgid "by weekday"
 msgstr ""
 
+#: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 msgid "BG"
 msgstr ""
@@ -45993,6 +46037,7 @@ msgid "stages"
 msgstr ""
 
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+#: src/lib/utils/sleep-stage-labels.svelte.ts
 msgid "REM"
 msgstr ""
 
@@ -47052,6 +47097,7 @@ msgid "Glucose readings"
 msgstr ""
 
 #: src/lib/components/alerts/holdText.svelte.ts
+#: src/lib/utils/missing-therapy-setting.svelte.ts
 msgid "Glucose forecast"
 msgstr ""
 
@@ -47243,9 +47289,8 @@ msgstr ""
 msgid "{0}, clear margin {1}"
 msgstr ""
 
-#: src/lib/navigation/settings-navigation.svelte.ts
-msgid "Your sign-in, your display, your teams, and your linked chat accounts."
-msgstr ""
+#~ msgid "Your sign-in, your display, your teams, and your linked chat accounts."
+#~ msgstr ""
 
 #~ msgid "The teams that you are a member of, and their managers."
 #~ msgstr ""
@@ -47872,7 +47917,7 @@ msgstr ""
 msgid "Access ends {0}"
 msgstr ""
 
-#. 0: team.approvedByName ?? "a deleted member"; 1: formatMediumDateTime(team.givenAt)
+#. 0: team.approvedByName ?? "a deleted member"; 1: formatMediumDateTime( team.givenAt )
 #: src/lib/components/members/TeamAccessCard.svelte
 msgid "Approved by {0} · {1}"
 msgstr ""
@@ -48012,7 +48057,7 @@ msgstr ""
 msgid "· Only the last 24 hours"
 msgstr ""
 
-#. 0: formatMediumDate(accessEndDate(row.link.suggestion.accessEndsAt))
+#. 0: formatMediumDate( accessEndDate(row.link.suggestion.accessEndsAt) )
 #: src/lib/components/teams/WaitingLinks.svelte
 msgid "· Access ends by {0}"
 msgstr ""
@@ -48716,6 +48761,7 @@ msgstr ""
 msgid "Hours:"
 msgstr ""
 
+#: src/lib/clock-builder/labels.svelte.ts
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "Forecast"
 msgstr ""
@@ -49712,7 +49758,7 @@ msgstr ""
 msgid "You cannot give a team any role of this site, so you cannot change this access."
 msgstr ""
 
-#. 0: formatList(heldNotOffered.flatMap((r) => r.name ?? []))
+#. 0: formatList( heldNotOffered.flatMap((r) => r.name ?? []) )
 #: src/lib/components/members/TeamAccessEditForm.svelte
 msgid "The team has roles that you cannot give: {0}. If you save, the team loses them."
 msgstr ""
@@ -50204,7 +50250,7 @@ msgstr ""
 msgid "These people cannot see this site through any team. Access they have directly on this site does not change."
 msgstr ""
 
-#. 0: block.blockedByName ?? "a deleted member"; 1: formatMediumDateTime(block.blockedAt)
+#. 0: block.blockedByName ?? "a deleted member"; 1: formatMediumDateTime( block.blockedAt )
 #: src/lib/components/members/TeamStaffBlocksSection.svelte
 msgid "Stopped by {0} · {1}"
 msgstr ""
@@ -50674,18 +50720,22 @@ msgid "Create and inspect a backup archive that only you can read, while the dat
 msgstr ""
 
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "<0>Passkeys.</0> The relying party ID of a passkey is the host name in <1/>. A passkey works only on that domain and its subdomains. A passkey from the old domain does not work on a new domain."
 msgstr ""
 
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "<0>Sign-in providers.</0> The callback URL of each OpenID Connect provider is <1/>. On a new domain, register the new URL with each provider."
 msgstr ""
 
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "<0>Share links.</0> A public share link has the form <1/>. A link that you sent still names the old domain."
 msgstr ""
 
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "<0>Tenants.</0> Nocturne finds a tenant from the first label of the host name. A tenant answers at <1/>."
 msgstr ""
 
@@ -50722,6 +50772,7 @@ msgid "Restore the archive into the empty PostgreSQL volume:"
 msgstr ""
 
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "On the old server, update Nocturne to the latest release, as in \"Update Nocturne\" above. Check that Nocturne works. Then both servers use the same images."
 msgstr ""
 
@@ -50758,10 +50809,12 @@ msgid "Start the stack. Then do Step 4 to verify the installation, and check you
 msgstr ""
 
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "Move Nocturne to another server"
 msgstr ""
 
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "Use these steps to move Nocturne to new hardware. You copy the stopped PostgreSQL data to the new server and start the same stack there. Schedule downtime first. Nocturne is off from the time you stop the old server until the new server runs."
 msgstr ""
 
@@ -50774,6 +50827,7 @@ msgid "<0>Keep the same domain.</0> Do not change <1/> in <2/>. Nocturne uses th
 msgstr ""
 
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "Keep the old server and its volume until the new server is verified. Do not start the old stack again after the new server takes new data. Then the two databases are different, and you cannot merge them. When the new server is verified, delete <0/> on both servers. It holds your whole database."
 msgstr ""
 
@@ -50884,6 +50938,7 @@ msgstr ""
 
 #: src/lib/components/people/flag-rule-text.svelte.ts
 #: src/lib/components/reports/ClinicalInsights.svelte
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Information"
 msgstr ""
 
@@ -52628,7 +52683,7 @@ msgstr ""
 msgid "Filtered by search \"{0}\"."
 msgstr ""
 
-#. 0: formatList(selectedTypes.map((t) => (typeFilterOptions.find((o) => o.value === t)?.label ?? t)))
+#. 0: formatList(selectedTypes.map((t) => typeFilterOptions.find((o) => o.value === t)?.label ?? t))
 #: src/lib/components/treatments/TreatmentsDataTable.svelte
 msgid "Filtered by type: {0}."
 msgstr ""
@@ -54524,13 +54579,13 @@ msgid "You cannot remove the last platform admin. Make another person a platform
 msgstr ""
 
 #. 0: presetRule(preset, listed.fact); 1: plural(preset.days, ["# day", "# days"])
-#. 0: figure ? measureName(figure) \\: draft.measure.label; 1: plural( draft.days, ["# day", "# days"] )
+#. 0: figure ? measureName(figure) \\: draft.measure.label; 1: plural(draft.days, [ "# day", "# days", ])
 #: src/lib/components/goals/GoalEditorForm.svelte
 #: src/lib/components/goals/GoalEditorForm.svelte
 msgid "{0}, last {1}"
 msgstr ""
 
-#. 0: selectedGoal.label; 1: plural(selectedGoal.days, [ "# day", "# days", ])
+#. 0: selectedGoal.label; 1: plural(selectedGoal.days, ["# day", "# days"])
 #: src/lib/components/goals/GoalsPage.svelte
 msgid "{0}, last {1}, each week"
 msgstr ""
@@ -55144,6 +55199,7 @@ msgstr ""
 #: src/lib/components/dashboard/glucose-chart/dialogs/TreatmentInspectionDialog.svelte
 #: src/lib/components/reports/RetrospectiveStats.svelte
 #: src/lib/components/status-pills/IOBPill.svelte
+#: src/lib/utils/missing-therapy-setting.svelte.ts
 msgid "No insulin action time"
 msgstr ""
 
@@ -55172,7 +55228,7 @@ msgstr[1] ""
 #~ msgid "Data collected from {0} device{1} over {2}"
 #~ msgstr ""
 
-#. 0: offer.deviceName; 1: daysText(days)
+#. 0: offer.deviceName; 1: daysText( days )
 #: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
 msgid "{0}: no rated wear time. The tracker uses a typical wear time of {1}."
 msgstr ""
@@ -55224,7 +55280,7 @@ msgstr ""
 msgid "Hold to snooze for {0}"
 msgstr ""
 
-#. 0: minutesText( snoozeMinutes )
+#. 0: minutesText(snoozeMinutes)
 #: src/lib/components/clock/ClockScreenSetupDialog.svelte
 msgid "A person can hold a button to snooze the alert for {0} for each press."
 msgstr ""
@@ -55498,6 +55554,7 @@ msgid "Your crew"
 msgstr ""
 
 #: src/lib/components/wrapped/engine/chapter-titles.svelte.ts
+#: src/lib/constants/profile-icon-labels.svelte.ts
 msgid "Sunrise"
 msgstr ""
 
@@ -55507,7 +55564,9 @@ msgid "Your {0} in review is ready"
 msgstr ""
 
 #. 0: wrapped.year
+#. 0: wrapped.year
 #. 0: year
+#: src/lib/components/wrapped/entry/WrappedAnnouncement.svelte
 #: src/lib/components/wrapped/entry/WrappedAnnouncement.svelte
 #: src/lib/components/wrapped/entry/WrappedEntryPrompt.svelte
 msgid "See what went well in {0}."
@@ -55925,6 +55984,7 @@ msgstr ""
 
 #: src/lib/components/wrapped/slides/Growth.svelte
 #: src/lib/components/wrapped/slides/Growth.svelte
+#: src/lib/config/connector-property-labels.svelte.ts
 msgid "Last 90 days"
 msgstr ""
 
@@ -55983,7 +56043,7 @@ msgstr ""
 msgid "Lowest {0} {1}, {2}"
 msgstr ""
 
-#. 0: glucoseText(view.range.low, view.unit); 1: glucoseText(view.range.high, view.unit); 2: view.unitLabel
+#. 0: glucoseText(view.range.low, view.unit); 1: glucoseText( view.range.high, view.unit ); 2: view.unitLabel
 #: src/lib/components/wrapped/slides/Moments.svelte
 msgid "in range, {0} to {1} {2}, from midnight to midnight"
 msgstr ""
@@ -56010,7 +56070,7 @@ msgstr ""
 msgid "Each column is one day of your year, a week to a row, as tall as its time in range. The bright ones never left {0} to {1} {2}."
 msgstr ""
 
-#. 0: glucoseText(view.range.low, view.unit); 1: glucoseText(view.range.high, view.unit); 2: view.unitLabel
+#. 0: glucoseText(view.range.low, view.unit); 1: glucoseText( view.range.high, view.unit ); 2: view.unitLabel
 #: src/lib/components/wrapped/slides/Moments.svelte
 msgid "of the time in range, {0} to {1} {2}. Each dot is one day."
 msgstr ""
@@ -56023,7 +56083,7 @@ msgstr ""
 msgid "meals stayed steady."
 msgstr ""
 
-#. 0: numberText(steady.percent ?? 0, 1); 1: curves.length; 2: glucoseText(view.range.low, view.unit); 3: glucoseText(view.range.high, view.unit); 4: view.unitLabel
+#. 0: numberText(steady.percent ?? 0, 1); 1: curves.length; 2: glucoseText( view.range.low, view.unit ); 3: glucoseText(view.range.high, view.unit); 4: view.unitLabel
 #: src/lib/components/wrapped/slides/Meals.svelte
 msgid "That is {0}% of the meals with enough readings. Here are {1} of them. For three hours after each one, glucose stayed between {2} and {3} {4}."
 msgstr ""
@@ -56033,7 +56093,7 @@ msgstr ""
 msgid "You gave a pre-bolus for <0>{0} meals</0>."
 msgstr ""
 
-#. 0: numberText(typical); 1: numberText(pre.percent ?? 0, 1)
+#. 0: numberText( typical ); 1: numberText(pre.percent ?? 0, 1)
 #: src/lib/components/wrapped/slides/Meals.svelte
 msgid "Each dot is one meal, placed by the minutes before it that the insulin went in. Typically {0} minutes before you ate. That is {1}% of the meals you gave insulin for."
 msgstr ""
@@ -56063,7 +56123,7 @@ msgstr ""
 msgid "You went for a walk after <0>{0} meals</0>."
 msgstr ""
 
-#. 0: glucoseText(walks.smallerRiseMgdl ?? 0, view.unit); 1: view.unitLabel
+#. 0: glucoseText( walks.smallerRiseMgdl ?? 0, view.unit ); 1: view.unitLabel
 #: src/lib/components/wrapped/slides/Meals.svelte
 msgid "After a walk, the rise after your meal was {0} {1} smaller."
 msgstr ""
@@ -56199,7 +56259,7 @@ msgstr ""
 msgid "Your golden hour is <0>{0} to {1}</0>."
 msgstr ""
 
-#. 0: numberText(slide.goldenHour.tirPercent ?? 0)
+#. 0: numberText( slide.goldenHour.tirPercent ?? 0 )
 #: src/lib/components/wrapped/slides/Rhythm.svelte
 msgid "A sample of readings from across your year, by time of day. In this hour you were in range {0}% of the time, more than in any other waking hour."
 msgstr ""
@@ -56221,7 +56281,7 @@ msgstr ""
 msgid "The faint dots are a sample of readings from across your year, by time of day. The bright line is that one day. If your year were one day, it would look like this."
 msgstr ""
 
-#. 0: shownText(columnWidth(scale), view.unit); 1: view.unitLabel; 2: shownText(fav.value ?? 0, view.unit)
+#. 0: shownText(columnWidth(scale), view.unit); 1: view.unitLabel; 2: shownText( fav.value ?? 0, view.unit )
 #: src/lib/components/wrapped/slides/Odd.svelte
 msgid "Each column is {0} {1} wide, as tall as the count of readings in it. The bright column holds {2}."
 msgstr ""
@@ -56263,7 +56323,7 @@ msgstr ""
 msgid "<0/> Each bright dot is one of them, at its time of day."
 msgstr ""
 
-#. 0.0: clockText(startMinute, view.hour12); 0.1: clockText((startMinute + 60) % 1440, view.hour12); 0: weekdayDateText(parseIsoDate(flat.date))
+#. 0.0: clockText(startMinute, view.hour12); 0.1: clockText( (startMinute + 60) % 1440, view.hour12 ); 0: weekdayDateText(parseIsoDate(flat.date))
 #: src/lib/components/wrapped/slides/Odd.svelte
 msgid "Your flattest hour: <0>{0} to {1}</0> on {0}."
 msgstr ""
@@ -56359,7 +56419,7 @@ msgstr ""
 msgid "You walked <0>{0} steps</0> this year."
 msgstr ""
 
-#. 0: numberText(steps.km ?? 0); 1: route.phrase; 2: numberText(steps.routeKm ?? 0)
+#. 0: numberText(steps.km ?? 0); 1: route.phrase; 2: numberText( steps.routeKm ?? 0 )
 #: src/lib/components/wrapped/slides/Odd.svelte
 msgid "That is about {0} km, more than {1} ({2} km). Each dot is one day, placed by how far you walked to that day. Larger dots are days with more steps."
 msgstr ""
@@ -56847,6 +56907,7 @@ msgstr ""
 msgid "AID app"
 msgstr ""
 
+#: src/lib/components/tools/packing/packing-labels.svelte.ts
 #: src/lib/components/wrapped/slides/headlines.svelte.ts
 msgid "Sensors"
 msgstr ""
@@ -57027,7 +57088,7 @@ msgstr ""
 msgid "Each column is one value in {0}, as tall as the count of readings that showed it. The bright columns are the values with the same digit two times."
 msgstr ""
 
-#. 0: numberText(example.length ?? 0); 1: shownText(example.value ?? 0, view.unit); 2: view.unitLabel; 3: clockText(example.minute ?? 0, view.hour12); 4: weekdayDateText(dateOfDay(view, example.day))
+#. 0: numberText(example.length ?? 0); 1: shownText( example.value ?? 0, view.unit ); 2: view.unitLabel; 3: clockText(example.minute ?? 0, view.hour12); 4: weekdayDateText( dateOfDay(view, example.day) )
 #: src/lib/components/wrapped/slides/Trivia.svelte
 msgid "The longest: {0} readings at {1} {2}, from {3} on {4}."
 msgstr ""
@@ -57041,7 +57102,7 @@ msgstr ""
 msgid "Each bright dash is a run of readings with no change, at its time of day. <0/>"
 msgstr ""
 
-#. 0: hourText(0, view.hour12); 1: glucoseText(NOON.lo, view.unit); 2: glucoseText(NOON.hi, view.unit); 3: view.unitLabel
+#. 0: hourText(0, view.hour12); 1: glucoseText(NOON.lo, view.unit); 2: glucoseText( NOON.hi, view.unit ); 3: view.unitLabel
 #: src/lib/components/wrapped/slides/Trivia.svelte
 msgid "At {0}, {1} to {2} {3}"
 msgstr ""
@@ -57216,7 +57277,7 @@ msgstr ""
 msgid "Only members who can manage this site's settings can change this."
 msgstr ""
 
-#. 0: bgText( list.current.raisedTargetMgdl ); 1: bgLabel()
+#. 0: bgText(list.current.raisedTargetMgdl); 1: bgLabel()
 #: src/lib/components/reports/loop-analysis/ExerciseAdjustmentChoice.svelte
 msgid "At the start, the list selects temporary targets of {0} {1} or higher that are not for a low. It also selects overrides with less than 100% insulin."
 msgstr ""
@@ -57379,12 +57440,12 @@ msgstr[1] ""
 msgid "The page counts only rises with extra loop insulin."
 msgstr ""
 
-#. 0: rules.minimumMealGrams; 1: plural(minutes(rules.mealMergeMs), ["# minute or less", "# minutes or less"]); 2: bg(rules.riseMgdl ?? 0); 3: bgLabel(); 4: plural(minutes(rules.riseWindowMs), ["# minute", "# minutes"]); 5: plural(minutes(rules.stableMs), ["# minute", "# minutes"]); 6: plural(hours(rules.carbsBeforeMs), ["# hour", "# hours"]); 7: plural(minutes(rules.carbsAfterMs), ["# minute", "# minutes"]); 8: plural(minutes(rules.bolusBeforeRiseMs), ["# minute", "# minutes"]); 9: plural(minutes(rules.bolusAfterRiseMs), ["# minute", "# minutes"])
+#. 0: rules.minimumMealGrams; 1: plural(minutes(rules.mealMergeMs), ["# minute or less", "# minutes or less"]); 2: bg(rules.riseMgdl ?? 0); 3: bgLabel(); 4: plural(minutes(rules.riseWindowMs), ["# minute", "# minutes"]); 5: plural(minutes(rules.stableMs), ["# minute", "# minutes"]); 6: plural(hours(rules.carbsBeforeMs), ["# hour", "# hours"]); 7: plural(minutes(rules.carbsAfterMs), ["# minute", "# minutes"]); 8: plural( minutes(rules.bolusBeforeRiseMs), ["# minute", "# minutes"] ); 9: plural(minutes(rules.bolusAfterRiseMs), [ "# minute", "# minutes", ])
 #: src/lib/components/reports/loop-analysis/RangeDataFacts.svelte
 msgid "A logged meal has {0} g of carbs or more. Carb entries {1} after the first entry of a meal are part of that meal. A rise with no logged carbs is an increase of {2} {3} or more in {4} after glucose stays steady for {5}. No carbs are logged from {6} before the rise to {7} after it, and no carbs are on board. <0/> A manual bolus is near the start of a rise from {8} before the rise to {9} after it."
 msgstr ""
 
-#. 0: plural(shownDays(meals.days ?? 0), ["In the analyzed time (# day):", "In the analyzed time (# days):"]); 1: plural(meals.loggedMeals ?? 0, ["# logged meal", "# logged meals"]); 2: plural(rises, ["# rise with no logged carbs", "# rises with no logged carbs"])
+#. 0: plural(shownDays(meals.days ?? 0), [ "In the analyzed time (# day):", "In the analyzed time (# days):", ]); 1: plural(meals.loggedMeals ?? 0, ["# logged meal", "# logged meals"]); 2: plural(rises, ["# rise with no logged carbs", "# rises with no logged carbs"])
 #: src/lib/components/reports/loop-analysis/RangeDataFacts.svelte
 msgid "{0} {1} and {2}. <0/> <1/> <2/>"
 msgstr ""
@@ -57394,7 +57455,7 @@ msgstr ""
 msgid "CGM readings cover {0}% of this range."
 msgstr ""
 
-#. 0: plural(own.hours ?? 0, ["# hour", "# hours"]); 1: plural(own.boluses ?? 0, ["# bolus", "# boluses"]); 2: plural(own.tempBasals ?? 0, ["# temp basal", "# temp basals"])
+#. 0: plural(own.hours ?? 0, ["# hour", "# hours"]); 1: plural(own.boluses ?? 0, [ "# bolus", "# boluses", ]); 2: plural(own.tempBasals ?? 0, ["# temp basal", "# temp basals"])
 #: src/lib/components/reports/loop-analysis/RangeDataFacts.svelte
 msgid "{0}: {1} and {2}"
 msgstr ""
@@ -57977,7 +58038,7 @@ msgstr ""
 msgid "Post on Mastodon"
 msgstr ""
 
-#. 0: dayMonthYearText(parseIsoDate(linkEndDay(link.year ?? year)))
+#. 0: dayMonthYearText( parseIsoDate(linkEndDay(link.year ?? year)) )
 #. 0: endDay
 #: src/lib/components/wrapped/share/ShareDialog.svelte
 #: src/lib/components/wrapped/share/ShareDialog.svelte
@@ -58078,6 +58139,8 @@ msgstr ""
 msgid "New"
 msgstr ""
 
+#: src/lib/components/layout/SidebarNotificationsHarness.test.svelte
+#: src/lib/components/wrapped/entry/WrappedAnnouncement.svelte
 #: src/lib/components/wrapped/entry/WrappedAnnouncement.svelte
 msgid "Your year in review is ready"
 msgstr ""
@@ -58306,7 +58369,7 @@ msgid_plural "# teams"
 msgstr[0] ""
 msgstr[1] ""
 
-#. 0: plural( ruleTeams.length, ["# team", "# teams"] ); 1: formatList(ruleTeams.map((team) => team.name ?? ""))
+#. 0: plural(ruleTeams.length, [ "# team", "# teams", ]); 1: formatList(ruleTeams.map((team) => team.name ?? ""))
 #: src/lib/components/people/PeopleWall.svelte
 msgid "Flagged by Nocturne's fixed rules and the rules of {0}: {1}."
 msgstr ""
@@ -58334,7 +58397,7 @@ msgid_plural "Sign out # other sessions?"
 msgstr[0] ""
 msgstr[1] ""
 
-#. 0: plural(otherSessionCount, [ "Sign out # other session?", "Sign out # other sessions?", ])
+#. 0: plural(otherSessionCount, ["Sign out # other session?", "Sign out # other sessions?"])
 #: src/lib/components/settings/ActiveSessions.svelte
 msgid "{0} This device stays signed in. The other devices will need to sign in again, and Nocturne stops trusting them."
 msgstr ""
@@ -58393,7 +58456,7 @@ msgid_plural "Search # foods..."
 msgstr[0] ""
 msgstr[1] ""
 
-#. 0: shown; 1: plural(foodState.filteredFoods.length, [ "# food", "# foods", ])
+#. 0: shown; 1: plural(foodState.filteredFoods.length, ["# food", "# foods"])
 #: src/routes/(authenticated)/food/FoodList.svelte
 msgid "Showing {0} of {1}."
 msgstr ""
@@ -58475,7 +58538,7 @@ msgid_plural "# devices"
 msgstr[0] ""
 msgstr[1] ""
 
-#. 0: plural(allDevices.length, [ "# device", "# devices", ]); 1: plural(reportsParams.dayCount, ["# day", "# days"])
+#. 0: plural(allDevices.length, ["# device", "# devices"]); 1: plural( reportsParams.dayCount, ["# day", "# days"] )
 #: src/routes/(authenticated)/reports/battery/+page.svelte
 msgid "Data collected from {0} over {1}"
 msgstr ""
@@ -58548,7 +58611,7 @@ msgid_plural "# rules configured"
 msgstr[0] ""
 msgstr[1] ""
 
-#. 0: plural(stream.totalRecords ?? 0, [ "# record", "# records", ]); 1: windowDays
+#. 0: plural(stream.totalRecords ?? 0, ["# record", "# records"]); 1: windowDays
 #: src/routes/(authenticated)/settings/connectors/+page.svelte
 msgid "{0} in the last {1} days"
 msgstr ""
@@ -58599,7 +58662,7 @@ msgstr[1] ""
 msgid "Meal habits"
 msgstr ""
 
-#. 0: comparison.deviceAName; 1: plural(comparison.readingCountA ?? 0, ["# reading", "# readings"]); 2: comparison.unpairedCountA; 3: comparison.deviceBName; 4: plural(comparison.readingCountB ?? 0, ["# reading", "# readings"]); 5: comparison.unpairedCountB
+#. 0: comparison.deviceAName; 1: plural(comparison.readingCountA ?? 0, [ "# reading", "# readings", ]); 2: comparison.unpairedCountA; 3: comparison.deviceBName; 4: plural(comparison.readingCountB ?? 0, [ "# reading", "# readings", ]); 5: comparison.unpairedCountB
 #: src/routes/(authenticated)/reports/data-quality/cgm-comparison/+page.svelte
 msgid "{0}: {1}, {2} unpaired. {3}: {4}, {5} unpaired."
 msgstr ""
@@ -58787,7 +58850,7 @@ msgstr ""
 msgid "Choose a fact to show its goals."
 msgstr ""
 
-#. 0: (gap.turnsOff ?? []) .map(therapyCalculationLabel) .join(", ")
+#. 0: (gap.turnsOff ?? []).map(therapyCalculationLabel).join(", ")
 #: src/lib/setup-hub/TherapySettingGapList.svelte
 msgid "<0/> Not known without it: {0}."
 msgstr ""
@@ -58988,11 +59051,10 @@ msgstr ""
 msgid "The target group sets the consensus targets for the People review, its flags, the report figures and the statistics. The AGP report keeps the standard ranges. Your own target range changes only if you use the consensus range."
 msgstr ""
 
-#: src/lib/components/patient/TargetGroupCard.svelte
-msgid "Another app manages this profile, so its target range cannot change here."
-msgstr ""
+#~ msgid "Another app manages this profile, so its target range cannot change here."
+#~ msgstr ""
 
-#. 0: bgRange( offered.targetLow, offered.targetHigh )
+#. 0: bgRange(offered.targetLow, offered.targetHigh)
 #: src/lib/components/patient/TargetGroupCard.svelte
 msgid "The consensus range for this group is {0}."
 msgstr ""
@@ -59013,8 +59075,8 @@ msgstr ""
 msgid "Target: <{0}%"
 msgstr ""
 
-#. 0: formatNumber( targets.maxTBR )
-#. 0: formatNumber( targets.maxTAR )
+#. 0: formatNumber(targets.maxTBR)
+#. 0: formatNumber(targets.maxTAR)
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 msgid "(target: <{0}%)"
@@ -59273,9 +59335,8 @@ msgstr ""
 msgid "Enter a start date and an end date."
 msgstr ""
 
-#: src/lib/components/connectors/ConnectorSetup.svelte
-msgid "Sign in again to connect Nightscout."
-msgstr ""
+#~ msgid "Sign in again to connect Nightscout."
+#~ msgstr ""
 
 #: src/lib/components/connectors/ManualSyncDialog.svelte
 msgid "# item synced"
@@ -59451,9 +59512,8 @@ msgstr ""
 msgid "Sounds · Alerts · Nocturne"
 msgstr ""
 
-#: src/routes/(authenticated)/alerts/sounds/+page.svelte
-msgid "Add, play, and delete sounds here. Alert rules cannot use them at this time."
-msgstr ""
+#~ msgid "Add, play, and delete sounds here. Alert rules cannot use them at this time."
+#~ msgstr ""
 
 #: src/lib/stores/alarm-state.svelte.ts
 msgid "The alarm profile read timed out"
@@ -59587,15 +59647,22 @@ msgstr ""
 msgid "<0/> Meal matching"
 msgstr ""
 
-#: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
-msgid "Choose if Nocturne tells you when a MyFitnessPal meal possibly matches a treatment"
-msgstr ""
+#~ msgid "Choose if Nocturne tells you when a MyFitnessPal meal possibly matches a treatment"
+#~ msgstr ""
 
 #: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
 msgid "Tell me about a possible match"
 msgstr ""
 
-#. 0: minMinutes; 1: maxMinutes
+#. 0: min; 1: max
+#. 0: percentageRange.min; 1: percentageRange.max
+#. 0: timeshiftRange.min; 1: timeshiftRange.max
+#. 0: volumeMin; 1: volumeMax
+#. 0: range.min; 1: range.max
+#: src/lib/components/alerts/ruleIssueText.svelte.ts
+#: src/lib/components/profile/ProfileSwitchDialog.svelte
+#: src/lib/components/profile/ProfileSwitchDialog.svelte
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
 #: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
 msgid "Enter a whole number from {0} to {1}."
 msgstr ""
@@ -59604,6 +59671,1873 @@ msgstr ""
 msgid "Match window in minutes"
 msgstr ""
 
+#~ msgid "A meal and a treatment can match when they are this many minutes apart or less. <0/>"
+#~ msgstr ""
+
+#: src/lib/utils/chart-option-labels.svelte.ts
+msgid "Main"
+msgstr ""
+
+#: src/lib/components/clock-builder/ElementInspector.svelte
+#: src/lib/components/clock-builder/ElementInspector.svelte
+msgid "Line color"
+msgstr ""
+
+#: src/lib/components/clock-builder/ElementInspector.svelte
+msgid "Prediction range"
+msgstr ""
+
+#: src/lib/components/clock-builder/ElementInspector.svelte
+msgid "Prediction style"
+msgstr ""
+
+#: src/lib/components/settings/DataMaintenanceCard.svelte
+msgid "Deduplication is not available. It reads all of your history, and this access is limited to the last 24 hours."
+msgstr ""
+
+#: src/lib/components/alerts/lastLowCover.svelte.ts
+msgid "This is the only rule that alerts for low glucose. No alert for low glucose will remain."
+msgstr ""
+
+#: src/lib/components/alerts/reviewReason.svelte.ts
+msgid "This rule is from before the alerts redesign, and Nocturne converted it. Nocturne could not carry over its confirmation readings and hysteresis, so it alerts on the first reading that meets its condition. Check its conditions and save it."
+msgstr ""
+
+#: src/lib/components/alerts/reviewReason.svelte.ts
+msgid "This rule is from before the alerts redesign, and Nocturne converted it. Its glucose threshold is missing, is not a number, or is below 40 mg/dL. The value is possibly in mmol/L. Nocturne could not carry over its confirmation readings and hysteresis either. Check its threshold and save it."
+msgstr ""
+
+#: src/lib/components/alerts/reviewReason.svelte.ts
+msgid "Nocturne does not know the condition type of this rule, so the rule does not run. Edit its conditions and save it."
+msgstr ""
+
+#: src/lib/components/alerts/reviewReason.svelte.ts
+msgid "An update rounded the site age or sensor age of this rule to a whole minute. Check the age and save the rule."
+msgstr ""
+
+#: src/lib/components/alerts/reviewReason.svelte.ts
+msgid "Nocturne does not know the severity of this rule, so the rule shows it as critical. Check its severity and save it."
+msgstr ""
+
+#: src/lib/components/alerts/reviewReason.svelte.ts
+msgid "This rule was changed by an update. Check it and save it."
+msgstr ""
+
+#: src/lib/components/alerts/ruleIssueText.svelte.ts
+msgid "Enter a whole number of minutes."
+msgstr ""
+
+#: src/lib/components/alerts/ruleIssueText.svelte.ts
+msgid "The Device channel has no device kind selected. Choose a kind or remove the channel."
+msgstr ""
+
 #: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
-msgid "A meal and a treatment can match when they are this many minutes apart or less. <0/>"
+msgid "Choose when a MyFitnessPal meal matches a treatment, and if Nocturne tells you."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
+msgid "A meal and a treatment can match when they are this many minutes apart or less."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
+msgid "Carb tolerance in percent"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
+msgid "A meal and a treatment can match when their carbs differ by this percent of the treatment's carbs or less. A match needs only one of the two carb tolerances."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
+msgid "Carb tolerance in grams"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
+msgid "A meal and a treatment can match when their carbs differ by this many grams or less. A match needs only one of the two carb tolerances."
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/+page.svelte
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
+msgid "<0/> In-app alarm"
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
+msgid "The settings were not saved"
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
+msgid "In-app alarm · Alerts · Nocturne"
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
+msgid "The alarm that shows in Nocturne when a glucose alert is raised."
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
+msgid "The alarm settings did not load"
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
+msgid "You can see these settings but you cannot change them. Changing them needs the alerts.readwrite permission."
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
+msgid "Each change saves when you make it."
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
+msgid "In-app alarm"
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
+msgid "The alarm is off. The in-app alarm does not show at all."
+msgstr ""
+
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
+msgid "Sound"
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
+msgid "Vibration works when the sound is off."
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
+msgid "Global volume"
+msgstr ""
+
+#. 0: volumeMin; 1: volumeMax
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
+msgid "A number from {0} to {1}. Each profile plays at its own volume multiplied by this number as a percentage. 0 makes the alarm silent, as Sound off does."
+msgstr ""
+
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
+msgid "A profile that Nocturne supplies is saved as your own profile when you change it."
+msgstr ""
+
+#. 0: loadError
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
+msgid "The default profiles did not load: {0}"
+msgstr ""
+
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
+msgid "Default profile"
+msgstr ""
+
+#. 0: profile.name
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
+msgid "Sound and vibration during Do not disturb, {0}"
+msgstr ""
+
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
+msgid "Sound and vibration during Do not disturb"
+msgstr ""
+
+#. 0: profile.name
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
+msgid "Show emergency contacts, {0}"
+msgstr ""
+
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
+msgid "There are no profiles."
+msgstr ""
+
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
+msgid "The people the Emergency contacts button lists. A profile shows them only when its Show emergency contacts switch is on."
+msgstr ""
+
+#. 0: contact.name
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
+msgid "Offer {0}"
+msgstr ""
+
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
+msgid "There are no emergency contacts."
+msgstr ""
+
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
+msgid "Phone"
+msgstr ""
+
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
+msgid "Save contact"
+msgstr ""
+
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
+msgid "<0/> Add contact"
+msgstr ""
+
+#: src/lib/navigation/settings-navigation.svelte.ts
+msgid "Your sign-in, your display, your notifications, your teams, and your linked chat accounts."
+msgstr ""
+
+#: src/lib/navigation/settings-navigation.svelte.ts
+msgid "The notifications that show in your bell."
+msgstr ""
+
+#: src/lib/components/layout/SidebarNotifications.svelte
+msgid "No notifications in the bell"
+msgstr ""
+
+#: src/lib/components/layout/SidebarNotifications.svelte
+msgid "Notifications you hid from the bell are on the notifications page."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Things to do"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Alerts from alert rules"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "An alert from an alert rule with an in-app channel that sends to you."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Alert rule cannot run"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "An alert rule cannot run as set, so it sends no alerts."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Alert rule has no usable data"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "An alert rule got no usable data for 24 hours, so it cannot send alerts."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Alert channel does not send"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "A channel of an alert rule stopped, or it has no recipient."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Device clock is ahead"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "A device sent data with a time after the current time. Alerts do not use this data."
+msgstr ""
+
+#~ msgid "Predicted low"
+#~ msgstr ""
+
+#~ msgid "Nocturne predicts low glucose."
+#~ msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Team staff wait for approval"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "The staff of a team wait for you to approve their access to this site."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "New team staff"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "New staff of a team can see this site."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Team has a new name"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "A team that can see this site has a new name."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Nocturne update"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "A new release of Nocturne is available."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Nocturne is updated"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "This server now runs a new release of Nocturne."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Secrets to enter again"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Nocturne cannot read some saved secrets of this site."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Platform credentials to enter again"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Nocturne cannot read some saved credentials of this server."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Uploads not stored"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "An uploader sent a record that Nocturne could not store."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Profile values look like mmol/L"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Some target or ISF values look like mmol/L values stored as mg/dL."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Meal matches"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "A MyFitnessPal food entry possibly matches a carb entry."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "MyFitnessPal connector"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Compression lows to review"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Nocturne found possible compression lows during the night."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Notices from the operator"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Notices from the operator of this server."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Notices from apps"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Notices from the apps that you connected."
+msgstr ""
+
+#~ msgid "Tracker without settings"
+#~ msgstr ""
+
+#~ msgid "A tracker needs its settings before it can send reminders."
+#~ msgstr ""
+
+#~ msgid "Tracker reminders"
+#~ msgstr ""
+
+#~ msgid "A tracker is due, for example a site or sensor change."
+#~ msgstr ""
+
+#~ msgid "Statistics summary"
+#~ msgstr ""
+
+#~ msgid "A summary of your glucose statistics."
+#~ msgstr ""
+
+#~ msgid "Help replies"
+#~ msgstr ""
+
+#~ msgid "A reply to a help request that you sent."
+#~ msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "A person wants to become a member of this site."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Access approved"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "A site approved your request to become a member."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Access refused"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "A site refused your request to become a member."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Sharing link replaced"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Your public sharing link does not open your data now."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "API key to replace"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "An app uses an API key with full access."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Device clock deviation corrected"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Nocturne corrected the times of data from a device with a wrong clock."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Timezone changed"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Your connected account sends a different timezone."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/+page.svelte
+msgid "The in-app channel of each alert rule controls if its alerts come to you."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/+page.svelte
+msgid "This notice is about the safety of the person monitored."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/+page.svelte
+msgid "Notifications - Settings - Nocturne"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/+page.svelte
+msgid "Select the notifications that show in your bell on this site. The notifications page shows all of them."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/+page.svelte
+msgid "You cannot change these settings in the demo."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/+page.svelte
+msgid "Sign in again to change which notifications show in your bell."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/+page.svelte
+msgid "Could not load your notification settings"
+msgstr ""
+
+#. 0: type.setUp.label
+#: src/routes/(authenticated)/settings/notifications/+page.svelte
+msgid "Configure in {0} <0/>"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/+page.svelte
+msgid "Always on"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/+page.svelte
+msgid "Show in the bell"
+msgstr ""
+
+#: src/lib/stores/alarm-state.svelte.ts
+msgid "The alarm could not vibrate"
+msgstr ""
+
+#: src/lib/stores/alarm-state.svelte.ts
+msgid "The alarm sound could not be played"
+msgstr ""
+
+#: src/lib/components/alerts/wizard/SettingsStep.svelte
+msgid "Alert when glucose decreases faster than this"
+msgstr ""
+
+#: src/lib/components/alerts/wizard/SettingsStep.svelte
+msgid "Alert when glucose increases faster than this"
+msgstr ""
+
+#: src/lib/components/auth/LateSignInDialog.svelte
+msgid "Your new recovery codes"
+msgstr ""
+
+#: src/lib/components/auth/LateSignInDialog.svelte
+msgid "Your sign-in completed after the sign-in form closed."
+msgstr ""
+
+#: src/lib/components/auth/LateSignInDialog.svelte
+msgid "Finish your account recovery"
+msgstr ""
+
+#: src/lib/components/auth/LateSignInDialog.svelte
+msgid "The server accepted your recovery code after the sign-in form closed. You cannot use that code again."
+msgstr ""
+
+#: src/lib/components/auth/LateSignInDialog.svelte
+msgid "Create a passkey"
+msgstr ""
+
+#. 0: displayName
+#: src/lib/components/connectors/ConnectorSetup.svelte
+msgid "Sign in again to connect {0}."
+msgstr ""
+
+#. 0: maxDurationDays
+#: src/lib/components/profile/ProfileSwitchDialog.svelte
+msgid "Enter a length from 1 minute to {0} days."
+msgstr ""
+
+#: src/lib/components/settings/RecoveryEmailSection.svelte
+msgid "If you pay for this site, we try to also use each address that you confirm here for your subscription. Make sure that your subscription shows the correct email. <0>Manage your subscription</0>"
+msgstr ""
+
+#: src/lib/components/alerts/in-app-alarm/vibration-pattern-labels.svelte.ts
+msgid "Same as the sound"
+msgstr ""
+
+#: src/lib/components/alerts/in-app-alarm/vibration-pattern-labels.svelte.ts
+msgid "SOS"
+msgstr ""
+
+#. 0: profile.name
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
+msgid "Vibration pattern, {0}"
+msgstr ""
+
+#: src/lib/components/settings/alarm-preview/AlarmBanner.svelte
+msgid "Other alarm:"
+msgstr ""
+
+#. 0: title
+#: src/lib/components/settings/alarm-preview/AlarmBanner.svelte
+msgid "Dismiss {0}"
+msgstr ""
+
+#: src/lib/components/clock-builder/AddElementMenu.svelte
+msgid "The chart settings could not be loaded."
+msgstr ""
+
+#: src/lib/components/clock-builder/AddElementMenu.svelte
+msgid "The chart settings are loading."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "In Portainer on the old server, go to your <0>nocturne</0> stack and select <1>Editor</1>. Copy the <2>Environment variables</2> to a file and keep it safe. They include <3/> and the database passwords. The database does not hold them. For what you lose without them, see \"If you lose the .env file\" in the <4>Docker Compose guide</4>. Also note the name of the stack. If you edited the stack file, copy it too."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "On the new server, install Docker and Portainer. Do this before the downtime."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "In Portainer on the old server, go to the stack. In the <0>Stack details</0> section, stop the stack. Do not delete or remove the stack, and do not delete its volumes. Then, in a shell on the old server, find the volume of PostgreSQL. Its name is the name of the stack, an underscore, and <1/>. <2/>"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "On the old server, make an archive of the stopped PostgreSQL data, and list its first files. Replace <0/> with the name that you found. The archive holds your whole database, so only you can read it. The command keeps the numeric owner of each file. <1/> Look at the PostgreSQL image tag in the stack file on both servers. The two tags must be the same."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Copy <0/> to the new server. Use an encrypted channel, for example <1/>. Replace the values in angle brackets. <2/>"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "At your DNS provider, change each record that points at the old server to the address of the new server. Do this before you start the stack. Change the <0>A</0> record for <1/>. If you have a wildcard record for <2/>, change it also. The bundled proxy uses the HTTP-01 challenge to get its certificates, so the records must point at the new server on the first start. The old certificates stay on the old server."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "On the new server, create the volume. You will create the stack in the last step. The volume name is the name of that stack, an underscore, and <0/>. Portainer cannot create a stack without deploying it. So you make the volume first. The stack then uses it. <1/>"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "On the new server, check that the volume is empty. The command must show nothing. <0/> If it shows files, stop. Make sure that this is the new server, and that its database holds no data that you need. Then delete the stack that uses the volume in Portainer, run <1/>, and do the create step again."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Restore the archive into the empty volume. Run the command in the directory that holds <0/>: <1/>"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "In Portainer on the new server, create the stack with the same name. Use the same stack file and the environment values that you copied from the old stack, as in \"Deploy in Portainer\". Do not make new keys or passwords. Select <0>Deploy the stack</0>. Then do Step 3 to verify the installation, and check your existing Nocturne data."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "This copies PostgreSQL's physical data directory. The new server must use the same PostgreSQL major version and the same processor type, for example both x86_64 or both ARM64. PostgreSQL does not support a copy of its files between processor types. A Portainer stack keeps its database in a named Docker volume. It keeps its environment values in the stack, not in a file on disk. These commands assume that Docker runs on a Linux host and that you can open a shell on it."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "<0>Keep the same domain.</0> Do not change <1/>. Nocturne uses the domain in many places. For example:"
+msgstr ""
+
+#: src/lib/audio/alarm-sound-labels.svelte.ts
+msgid "Urgent Alarm"
+msgstr ""
+
+#: src/lib/audio/alarm-sound-labels.svelte.ts
+msgid "High Alert"
+msgstr ""
+
+#: src/lib/audio/alarm-sound-labels.svelte.ts
+msgid "Low Alert"
+msgstr ""
+
+#: src/lib/audio/alarm-sound-labels.svelte.ts
+msgid "Default Alarm"
+msgstr ""
+
+#: src/lib/audio/alarm-sound-labels.svelte.ts
+msgid "Chime"
+msgstr ""
+
+#: src/lib/audio/alarm-sound-labels.svelte.ts
+msgid "Bell"
+msgstr ""
+
+#: src/lib/audio/alarm-sound-labels.svelte.ts
+msgid "Siren"
+msgstr ""
+
+#: src/lib/audio/alarm-sound-labels.svelte.ts
+msgid "Beep"
+msgstr ""
+
+#: src/lib/audio/alarm-sound-labels.svelte.ts
+msgid "Soft"
+msgstr ""
+
+#: src/lib/audio/alarm-sound-labels.svelte.ts
+msgid "Loud, attention-grabbing alarm for critical alerts"
+msgstr ""
+
+#: src/lib/audio/alarm-sound-labels.svelte.ts
+msgid "Warning tone for high glucose"
+msgstr ""
+
+#: src/lib/audio/alarm-sound-labels.svelte.ts
+msgid "Warning tone for low glucose"
+msgstr ""
+
+#: src/lib/audio/alarm-sound-labels.svelte.ts
+msgid "Standard alarm sound"
+msgstr ""
+
+#: src/lib/audio/alarm-sound-labels.svelte.ts
+msgid "General alert sound"
+msgstr ""
+
+#: src/lib/audio/alarm-sound-labels.svelte.ts
+msgid "Pleasant chime"
+msgstr ""
+
+#: src/lib/audio/alarm-sound-labels.svelte.ts
+msgid "Bell ring"
+msgstr ""
+
+#: src/lib/audio/alarm-sound-labels.svelte.ts
+msgid "Emergency siren"
+msgstr ""
+
+#: src/lib/audio/alarm-sound-labels.svelte.ts
+msgid "Simple beep"
+msgstr ""
+
+#: src/lib/audio/alarm-sound-labels.svelte.ts
+msgid "Gentle, quiet notification"
+msgstr ""
+
+#: src/lib/audio/alarm-sound-labels.svelte.ts
+msgid "Custom alarm sound"
+msgstr ""
+
+#: src/lib/clock-builder/labels.svelte.ts
+msgid "Arrow"
+msgstr ""
+
+#: src/lib/clock-builder/labels.svelte.ts
+msgid "Age"
+msgstr ""
+
+#: src/lib/clock-builder/labels.svelte.ts
+msgid "Predicted BG"
+msgstr ""
+
+#: src/lib/clock-builder/labels.svelte.ts
+msgid "Single tracker"
+msgstr ""
+
+#: src/lib/clock-builder/labels.svelte.ts
+msgid "All trackers"
+msgstr ""
+
+#: src/lib/clock-builder/labels.svelte.ts
+msgid "Custom text"
+msgstr ""
+
+#: src/lib/clock-builder/labels.svelte.ts
+msgid "Full glucose chart"
+msgstr ""
+
+#: src/lib/clock-builder/labels.svelte.ts
+msgid "Display"
+msgstr ""
+
+#: src/lib/clock-builder/labels.svelte.ts
+msgid "Monospace"
+msgstr ""
+
+#: src/lib/clock-builder/labels.svelte.ts
+msgid "Serif"
+msgstr ""
+
+#: src/lib/clock-builder/labels.svelte.ts
+msgid "Sans-serif"
+msgstr ""
+
+#: src/lib/clock-builder/labels.svelte.ts
+msgid "Semibold"
+msgstr ""
+
+#: src/lib/clock-builder/labels.svelte.ts
+msgid "Bold"
+msgstr ""
+
+#: src/lib/clock-builder/labels.svelte.ts
+msgid "Dynamic (by glucose)"
+msgstr ""
+
+#: src/lib/clock-builder/labels.svelte.ts
+msgid "Muted"
+msgstr ""
+
+#: src/lib/clock-builder/labels.svelte.ts
+msgid "Info or higher"
+msgstr ""
+
+#: src/lib/clock-builder/labels.svelte.ts
+msgid "Warning or higher"
+msgstr ""
+
+#: src/lib/clock-builder/labels.svelte.ts
+msgid "Hazard or higher"
+msgstr ""
+
+#: src/lib/clock-builder/labels.svelte.ts
+msgid "Urgent only"
+msgstr ""
+
+#: src/lib/clock-builder/labels.svelte.ts
+msgid "Time left"
+msgstr ""
+
+#: src/lib/clock-builder/labels.svelte.ts
+msgid "Bolus markers"
+msgstr ""
+
+#: src/lib/clock-builder/labels.svelte.ts
+msgid "Carb markers"
+msgstr ""
+
+#: src/lib/clock-builder/labels.svelte.ts
+msgid "IOB track"
+msgstr ""
+
+#: src/lib/clock-builder/labels.svelte.ts
+msgid "COB track"
+msgstr ""
+
+#: src/lib/clock-builder/labels.svelte.ts
+msgid "Basal track"
+msgstr ""
+
+#: src/lib/clock-builder/labels.svelte.ts
+msgid "Predictions"
+msgstr ""
+
+#: src/lib/clock-builder/labels.svelte.ts
+msgid "Tracker markers"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Timezone offset"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Hours offset from UTC for timestamp adjustments"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Whether this connector is active and syncing data"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Max attempts"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Total connection attempts per sync before giving up (minimum 1)"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Batch size"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Number of records to process per batch"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync interval"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "How often to sync data from the source (in minutes)"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "How often to sync data from the source"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync glucose"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync continuous glucose monitor (CGM) readings"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync manual BG"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync manual blood glucose meter readings"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync boluses"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync insulin bolus delivery records"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync basal injections"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync long-acting basal insulin injections"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync carb intake"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync carb intake entries"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync bolus calculations"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync bolus calculator recommendations and inputs"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync notes"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync user notes and annotations"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync device events"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync device-specific events such as prime, rewind, and calibration"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync state spans"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync device state periods like suspend, resume, and mode changes. Turning this off also declines the active-profile and basal-program periods, so the therapy timeline and chart bands lose them."
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync temp basals"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync temporary basal rate adjustments"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync profiles"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync basal rate profiles and settings"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync device status"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync device status updates including battery and reservoir levels"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync activity"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync activity and exercise data"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync food"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync food database entries and meal records"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync steps"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync step-count measurements"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync heart rate"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync heart-rate measurements"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync body weight"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync body-weight measurements"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync sleep"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync sleep sessions"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Account username for authentication"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Password"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Account password for authentication"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Email address for account sign-in"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "OAuth client identifier issued by the provider"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Import from"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Earliest date to retrieve from the provider"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Preview only"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Inspect available data before enabling imports"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Granted scopes"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "OAuth permissions granted by the provider"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Server"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Server region (US, EU, or other regional endpoint)"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Regional server endpoint"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Patient ID"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Patient identifier for follower or caregiver accounts"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Shared user ID (optional)"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Keep this empty to get your own data. To get the data of a different person who shares it with this account, enter that person's user ID. Do not enter an email address."
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Patient username"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Username of the patient to follow when the account follows more than one"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Refresh token"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Long-lived token used in place of the password once issued"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Refresh token account"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Username the stored refresh token was issued for"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "URL"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Site URL (for example, https://yoursite.herokuapp.com)"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Realtime URL"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Optional Nightscout origin used for live Socket.IO updates when the data URL is an adapter"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "The API_SECRET of the site"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Max count"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Maximum number of records to fetch per request"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "History to import"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "How many days of history Nocturne imports the first time"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Last 30 days"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Last year"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "How much history Nocturne imports the first time. A shorter range is imported sooner. To add older history later, run an import with a date range from Move from Nightscout in Settings."
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Use V3 API"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Use the newer Glooko V3 API for data retrieval"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Use Granular Sync (Experimental)"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync each kind of data from its own Glooko feed, resuming where the last sync stopped instead of re-reading a date window. Imports pen injections, app-logged doses, extended boluses and more. Replaces the V3 API setting when on."
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Include CGM backfill"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Include historical CGM data when using V3 API"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Automatic clock correction"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Let device-clock evidence from the account correct imported timestamps and keep the timezone timeline current"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Service URL"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "MyLife service endpoint URL"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Consolidate meal carbs"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Combine multiple carb entries from the same meal"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Consolidate temp basals"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Combine consecutive temporary basal segments"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Temp basal window"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Time window in minutes for consolidating temp basals"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "App platform"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Mobile platform identifier (iOS/Android)"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "App version"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Mobile app version string"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Lookback days"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "How many days back each sync reaches"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Country code"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Two-letter country code of the CareLink account"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Language code"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Two-letter language code of the CareLink account"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Pump serial number"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Serial number of the pump to follow when the account has more than one"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Fetch all event types"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Read every pump history event type rather than the default filtered set"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Ignore zero-unit basal"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Skip basal entries that resolve to a near-zero rate"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Pump time zone"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "The IANA time zone of the pump clock, for example America/Los_Angeles. Daylight saving time changes apply automatically. If you leave this empty, the timezone offset applies. If that is 0 too, your Timezone history applies. If you have no history, your Timezone setting applies."
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Access token"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "OAuth access token for the service"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Webhook enabled"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Enable real-time updates via webhooks"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Webhook secret"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Secret key for validating webhook requests"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Active threshold (minutes)"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Minutes without new data before status changes from active to stale"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Stale threshold (minutes)"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Minutes without new data before status changes from stale to inactive"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Enable write-back"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Allow writing data back to the source service"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Write-back batch size"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Number of records to write back per batch"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Glucose processing"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "How the connector labels its glucose readings (smoothed or unsmoothed)"
+msgstr ""
+
+#: src/lib/constants/meal-time-labels.svelte.ts
+msgid "Late Night"
+msgstr ""
+
+#: src/lib/constants/profile-icon-labels.svelte.ts
+msgid "User circle"
+msgstr ""
+
+#: src/lib/constants/profile-icon-labels.svelte.ts
+msgid "Heart pulse"
+msgstr ""
+
+#: src/lib/constants/profile-icon-labels.svelte.ts
+msgid "Syringe"
+msgstr ""
+
+#: src/lib/constants/profile-icon-labels.svelte.ts
+msgid "Pill"
+msgstr ""
+
+#: src/lib/constants/profile-icon-labels.svelte.ts
+msgid "Droplet"
+msgstr ""
+
+#: src/lib/constants/profile-icon-labels.svelte.ts
+msgid "Moon"
+msgstr ""
+
+#: src/lib/constants/profile-icon-labels.svelte.ts
+msgid "Sunset"
+msgstr ""
+
+#: src/lib/constants/profile-icon-labels.svelte.ts
+msgid "Dumbbell"
+msgstr ""
+
+#: src/lib/constants/profile-icon-labels.svelte.ts
+msgid "Bike"
+msgstr ""
+
+#: src/lib/constants/profile-icon-labels.svelte.ts
+msgid "Footprints"
+msgstr ""
+
+#: src/lib/constants/profile-icon-labels.svelte.ts
+msgid "Utensils"
+msgstr ""
+
+#: src/lib/constants/profile-icon-labels.svelte.ts
+msgid "Coffee"
+msgstr ""
+
+#: src/lib/constants/profile-icon-labels.svelte.ts
+msgid "Cake"
+msgstr ""
+
+#: src/lib/constants/profile-icon-labels.svelte.ts
+msgid "Baby"
+msgstr ""
+
+#: src/lib/constants/profile-icon-labels.svelte.ts
+msgid "Briefcase"
+msgstr ""
+
+#: src/lib/constants/profile-icon-labels.svelte.ts
+msgid "Plane"
+msgstr ""
+
+#: src/lib/constants/profile-icon-labels.svelte.ts
+msgid "Zap"
+msgstr ""
+
+#: src/lib/constants/profile-icon-labels.svelte.ts
+msgid "Shield"
+msgstr ""
+
+#: src/lib/constants/profile-icon-labels.svelte.ts
+msgid "Star"
+msgstr ""
+
+#: src/lib/constants/profile-icon-labels.svelte.ts
+msgid "Sparkles"
+msgstr ""
+
+#: src/lib/constants/profile-icon-labels.svelte.ts
+msgid "Trending up"
+msgstr ""
+
+#: src/lib/utils/compatibility-match.svelte.ts
+msgid "Perfect match"
+msgstr ""
+
+#: src/lib/utils/compatibility-match.svelte.ts
+msgid "Minor diff"
+msgstr ""
+
+#: src/lib/utils/compatibility-match.svelte.ts
+msgid "Major diff"
+msgstr ""
+
+#: src/lib/utils/compatibility-match.svelte.ts
+msgid "Critical differences"
+msgstr ""
+
+#: src/lib/utils/compatibility-match.svelte.ts
+msgid "NS missing"
+msgstr ""
+
+#: src/lib/utils/compatibility-match.svelte.ts
+msgid "Nightscout missing"
+msgstr ""
+
+#: src/lib/utils/compatibility-match.svelte.ts
+#: src/lib/utils/compatibility-match.svelte.ts
+msgid "Nocturne missing"
+msgstr ""
+
+#: src/lib/utils/compatibility-match.svelte.ts
+#: src/lib/utils/compatibility-match.svelte.ts
+msgid "Both missing"
+msgstr ""
+
+#: src/lib/utils/compatibility-match.svelte.ts
+msgid "Comparison error"
+msgstr ""
+
+#: src/lib/utils/compatibility-match.svelte.ts
+msgid "Unknown result"
+msgstr ""
+
+#: src/lib/utils/connector-schema-copy.svelte.ts
+msgid "This connector does not support runtime configuration. Configure via environment variables."
+msgstr ""
+
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "Set a rapid-acting insulin and its action time in Devices."
+msgstr ""
+
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "No carb ratio"
+msgstr ""
+
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "Set a carb ratio in the therapy profile."
+msgstr ""
+
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "No carbs absorbed per hour"
+msgstr ""
+
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "Set the carbs absorbed per hour in the patient record."
+msgstr ""
+
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "No insulin sensitivity"
+msgstr ""
+
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "Set the insulin sensitivity in the therapy profile."
+msgstr ""
+
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "No basal rates"
+msgstr ""
+
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "Set the basal rates in the therapy profile."
+msgstr ""
+
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "No target range"
+msgstr ""
+
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "Set the target range in the therapy profile."
+msgstr ""
+
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "Insulin on board on the chart"
+msgstr ""
+
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "Insulin on board in the retrospective"
+msgstr ""
+
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "Insulin on board on the dashboard"
+msgstr ""
+
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "Carbs on board on the chart"
+msgstr ""
+
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "Carbs on board in the retrospective"
+msgstr ""
+
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "Carbs on board on the dashboard"
+msgstr ""
+
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "Compression low detection"
+msgstr ""
+
+#: src/lib/utils/uploader-labels.svelte.ts
+msgid "Open-source CGM app for Android"
+msgstr ""
+
+#: src/lib/utils/uploader-labels.svelte.ts
+msgid "Open-source CGM app for iOS"
+msgstr ""
+
+#: src/lib/utils/uploader-labels.svelte.ts
+msgid "CGM app for iOS"
+msgstr ""
+
+#: src/lib/utils/uploader-labels.svelte.ts
+msgid "Libre CGM app for Android"
+msgstr ""
+
+#: src/lib/utils/uploader-labels.svelte.ts
+msgid "Glucose tracking app for Android"
+msgstr ""
+
+#: src/lib/utils/uploader-labels.svelte.ts
+#: src/lib/utils/uploader-labels.svelte.ts
+#: src/lib/utils/uploader-labels.svelte.ts
+msgid "Automated insulin dosing for iOS"
+msgstr ""
+
+#: src/lib/utils/uploader-labels.svelte.ts
+msgid "AndroidAPS automated insulin dosing"
+msgstr ""
+
+#: src/lib/utils/uploader-labels.svelte.ts
+msgid "Rockit"
+msgstr ""
+
+#: src/lib/utils/uploader-labels.svelte.ts
+msgid "Automated insulin dosing"
+msgstr ""
+
+#: src/lib/utils/uploader-labels.svelte.ts
+msgid "Nightscout Uploader"
+msgstr ""
+
+#: src/lib/utils/uploader-labels.svelte.ts
+msgid "Android uploader for Nightscout-compatible sites"
+msgstr ""
+
+#: src/lib/utils/uploader-labels.svelte.ts
+msgid "Prelude"
+msgstr ""
+
+#: src/lib/utils/uploader-labels.svelte.ts
+msgid "CGM follower app for Android"
+msgstr ""
+
+#: src/lib/components/members/data-category-labels.svelte.ts
+msgid "CGM readings and current value"
+msgstr ""
+
+#: src/lib/components/members/data-category-labels.svelte.ts
+msgid "Insulin doses and carb entries"
+msgstr ""
+
+#: src/lib/components/members/data-category-labels.svelte.ts
+msgid "Pump, CGM, and closed-loop status, including IOB and automated insulin"
+msgstr ""
+
+#: src/lib/components/members/data-category-labels.svelte.ts
+msgid "Basal rates, carb ratios, sensitivity and targets"
+msgstr ""
+
+#: src/lib/components/members/data-category-labels.svelte.ts
+msgid "Alarms that are firing now"
+msgstr ""
+
+#: src/lib/components/members/data-category-labels.svelte.ts
+msgid "Data from wearables"
+msgstr ""
+
+#: src/lib/components/members/data-category-labels.svelte.ts
+msgid "Daily activity totals"
+msgstr ""
+
+#: src/lib/components/members/data-category-labels.svelte.ts
+msgid "Meals and nutrition log"
+msgstr ""
+
+#: src/lib/components/members/data-category-labels.svelte.ts
+msgid "Shareable reports"
+msgstr ""
+
+#: src/lib/components/tools/packing/packing-labels.svelte.ts
+msgid "Testing"
+msgstr ""
+
+#: src/lib/components/tools/packing/packing-labels.svelte.ts
+msgid "Emergency"
+msgstr ""
+
+#: src/lib/components/tools/packing/packing-labels.svelte.ts
+msgid "Rapid-acting pens/vials"
+msgstr ""
+
+#: src/lib/components/tools/packing/packing-labels.svelte.ts
+msgid "Long-acting pens/vials"
+msgstr ""
+
+#: src/lib/components/tools/packing/packing-labels.svelte.ts
+msgid "Pump cartridges/reservoirs"
+msgstr ""
+
+#: src/lib/components/tools/packing/packing-labels.svelte.ts
+msgid "Transmitters"
+msgstr ""
+
+#: src/lib/components/tools/packing/packing-labels.svelte.ts
+msgid "Infusion sets"
+msgstr ""
+
+#: src/lib/components/tools/packing/packing-labels.svelte.ts
+msgid "Cannulas"
+msgstr ""
+
+#: src/lib/components/tools/packing/packing-labels.svelte.ts
+msgid "Batteries"
+msgstr ""
+
+#: src/lib/components/tools/packing/packing-labels.svelte.ts
+msgid "Test strips"
+msgstr ""
+
+#: src/lib/components/tools/packing/packing-labels.svelte.ts
+msgid "Lancets"
+msgstr ""
+
+#: src/lib/components/tools/packing/packing-labels.svelte.ts
+msgid "Alcohol swabs"
+msgstr ""
+
+#: src/lib/components/tools/packing/packing-labels.svelte.ts
+msgid "Control solution"
+msgstr ""
+
+#: src/lib/components/tools/packing/packing-labels.svelte.ts
+msgid "Glucagon"
+msgstr ""
+
+#: src/lib/components/tools/packing/packing-labels.svelte.ts
+msgid "Glucose tabs / juice"
+msgstr ""
+
+#: src/lib/components/tools/packing/packing-labels.svelte.ts
+msgid "Ketone strips"
+msgstr ""
+
+#: src/lib/forms/submit-messages.svelte.ts
+msgid "This guest link has expired. Ask the person who shared it for a new link."
+msgstr ""
+
+#: src/lib/components/connectors/ConnectionDetailDialog.svelte
+msgid "Sign in again to change this access."
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
+msgid "Write-back is paused"
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
+msgid "The source refused a write because no API secret is set."
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
+msgid "The source refused the API secret."
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
+msgid "Reading from the source still works."
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
+msgid "<0/> <1/> Nocturne does not send the records it saves while write-back is paused. Save the connector settings with the correct API secret to start write-back again."
+msgstr ""
+
+#: src/lib/components/layout/SidebarNotifications.svelte
+msgid "To see"
+msgstr ""
+
+#: src/lib/components/layout/SidebarNotificationsHarness.test.svelte
+msgid "See what went well in 2026."
+msgstr ""
+
+#. 0: getPropertyMeta( propSchema["x-needsSecret"] ?? "" ).label
+#: src/lib/components/settings/ConnectorConfigForm.svelte
+msgid "Write-back needs an API secret. Enter one in the {0} field."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/KnownClientScopeTable.svelte
+msgid "Permission"
+msgstr ""
+
+#. 0: table.name
+#: ../portal/src/lib/components/docs/KnownClientScopeTable.svelte
+msgid "What {0} does with it"
+msgstr ""
+
+#: src/lib/components/wrapped/entry/FirstRunTakeoverHarness.test.svelte
+msgid "Widgets"
+msgstr ""
+
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+msgid "Estimated HbA1c (eHbA1c)"
+msgstr ""
+
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+msgid "The estimated HbA1c of each day, from the glucose of the 90 days before it."
+msgstr ""
+
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
+msgid "target group"
+msgstr ""
+
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
+msgid "consensus"
+msgstr ""
+
+#. 0: profileName
+#: src/lib/components/patient/TargetGroupCard.svelte
+msgid "Another app manages your default profile, “{0}”, so its target range cannot change here."
+msgstr ""
+
+#. 0: profileName
+#: src/lib/components/patient/TargetGroupCard.svelte
+msgid "This range becomes the target range of your default profile, “{0}”."
+msgstr ""
+
+#: src/lib/components/patient/TargetGroupCard.svelte
+msgid "You have no profile, so there is no target range to change."
+msgstr ""
+
+#. 0: bg(near.sensitivity ?? 0); 1: unit
+#: src/lib/components/therapy-timeline/TimelineStage.svelte
+msgid "{0} {1} from the loop"
+msgstr ""
+
+#: src/lib/audio/alarm-sound-labels.svelte.ts
+msgid "This sound is not on this browser. The default sound plays."
+msgstr ""
+
+#: src/lib/audio/alarm-sound-labels.svelte.ts
+msgid "Not on this browser"
+msgstr ""
+
+#. 0: soundName; 1: profileNames.join(", ")
+#: src/lib/audio/alarm-sound-labels.svelte.ts
+msgid "Delete \"{0}\"? These profiles use it: {1}. They play the default sound instead. This cannot be undone."
+msgstr ""
+
+#. 0: profile.name
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
+msgid "Sound, {0}"
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/sounds/+page.svelte
+msgid "Add, play, and delete sounds here. Alarm profiles can use these sounds on this browser."
+msgstr ""
+
+#: src/lib/constants/scope-labels.svelte.ts
+msgid "View therapy settings"
+msgstr ""
+
+#: src/lib/constants/scope-labels.svelte.ts
+msgid "View, update and remove therapy settings"
+msgstr ""
+
+#. 0: label
+#: src/lib/forms/availability.svelte.ts
+msgid "{0} could not be checked"
+msgstr ""
+
+#. 0: label
+#: src/lib/forms/availability.svelte.ts
+msgid "{0} is not valid"
+msgstr ""
+
+#. 0: formatList( categoriesIn(link.scopes).map((c) => dataCategoryName(c)) )
+#: src/lib/components/members/GuestLinksSection.svelte
+msgid "Sees: {0}"
+msgstr ""
+
+#. 0: formatList(hiddenLabels)
+#: src/lib/components/members/PublicAccessCard.svelte
+msgid "They cannot see: {0}."
+msgstr ""
+
+#. 0: formatList(sharedLabels)
+#: src/lib/components/members/PublicAccessCard.svelte
+msgid "<0>Anyone with the link can see</0> data from <1/>: {0}. <2/>"
+msgstr ""
+
+#: src/lib/components/treatments/TreatmentEditDialog.svelte
+msgid "Log a new record."
+msgstr ""
+
+#: src/lib/components/treatments/TreatmentEditDialog.svelte
+msgid "Edit the details of this record."
+msgstr ""
+
+#: src/lib/components/account/SecurityCredentialCard.svelte
+msgid "None registered. Add one to have more ways to sign in."
+msgstr ""
+
+#: src/lib/components/account/SecurityCredentialCard.svelte
+msgid "Unnamed credential"
+msgstr ""
+
+#. 0: maxCredentials
+#: src/lib/components/account/SecurityCredentialCard.svelte
+msgid "The maximum is {0}. You cannot add more."
+msgstr ""
+
+#: src/routes/(authenticated)/reports/treatments/+page.svelte
+msgid "Delete record"
+msgstr ""
+
+#: src/routes/(authenticated)/reports/treatments/+page.svelte
+msgid "Are you sure you want to delete this record? This action cannot be undone."
+msgstr ""
+
+#: src/lib/components/reports/ReportActionsMenu.svelte
+msgid "Report actions"
+msgstr ""
+
+#: src/lib/components/reports/ReportActionsMenu.svelte
+msgid "<0/> Filters"
 msgstr ""

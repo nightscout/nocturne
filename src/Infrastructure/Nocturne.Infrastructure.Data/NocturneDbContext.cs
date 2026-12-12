@@ -300,6 +300,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<InAppNotificationEntity> InAppNotifications { get; set; }
 
+    public DbSet<NotificationBellMuteEntity> NotificationBellMutes { get; set; }
+
     public DbSet<ClockFaceEntity> ClockFaces { get; set; }
 
     // OAuth 2.0 entities
@@ -465,6 +467,11 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<TargetRangeScheduleEntity> TargetRangeSchedules { get; set; }
 
+    public DbSet<RemoteControlRegistrationEntity> RemoteControlRegistrations { get; set; }
+
+    /// <summary>When each tenant's remote-control registrations last changed, deletes included.</summary>
+    public DbSet<RemoteControlChangeEntity> RemoteControlChanges { get; set; }
+
     // V4 Patient Profile Models
 
     public DbSet<PatientRecordEntity> PatientRecords { get; set; }
@@ -575,6 +582,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
         ModelConventions.ConfigureSharedRecordIndexes(modelBuilder);
 
         ModelConventions.ConfigureDuplicateFlags(modelBuilder);
+
+        ModelConventions.ConfigureLegacyIdCase(modelBuilder);
 
         ModelConventions.ConfigureCurrentTimestampDefaults(modelBuilder);
 
@@ -1151,6 +1160,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
             TruncateRecordTimes(entry);
             ApplyUpstreamFingerprint(entry);
             ApplyWrittenLive(entry);
+            ApplyLegacyIdCase(entry);
             if (isAdded && entry.Entity is IWriterStamped { WriterGrantId: null } written)
                 written.WriterGrantId = AuditContext?.WriterGrantId;
 
@@ -1212,6 +1222,16 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     {
         if (entry.State is EntityState.Added or EntityState.Modified)
             V4RecordTables.CutRecordTimes(entry);
+    }
+
+    /// <summary>Stores the legacy id of a row a save inserts or modifies under <see cref="LegacyIdCase.Stored"/>.</summary>
+    private static void ApplyLegacyIdCase(EntityEntry entry)
+    {
+        if (entry.State is EntityState.Added or EntityState.Modified
+            && entry.Entity is ILegacyIdentified { LegacyId: { } legacyId }
+            && LegacyIdCase.Stored(legacyId) is { } stored
+            && stored != legacyId)
+            entry.Property(nameof(ILegacyIdentified.LegacyId)).CurrentValue = stored;
     }
 
     /// <summary>Marks a row a live write inserts or modifies, per <see cref="LiveWriteScope"/>.</summary>

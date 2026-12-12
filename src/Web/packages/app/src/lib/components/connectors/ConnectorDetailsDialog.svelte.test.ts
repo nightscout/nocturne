@@ -2,7 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { page as pageState } from "$app/state";
-import { HistoryReachUnit, SyncDataType } from "@nocturne/api-client";
+import { ConnectorWriteBackPause, HistoryReachUnit, SyncDataType } from "@nocturne/api-client";
 import { SyncRequestSchema } from "@nocturne/api-client/schemas";
 
 import WithTooltipProvider from "#lib/test-stubs/WithTooltipProvider.test-stub.svelte";
@@ -73,9 +73,7 @@ describe("ConnectorDetailsDialog", () => {
     });
 
     await expect.element(page.getByText("Nightscout")).toBeVisible();
-    expect(
-      page.getByRole("button", { name: "Sync a date range" }).elements()
-    ).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Sync a date range" }).elements()).toHaveLength(0);
   });
 
   it("offers the manual sync controls to a member holding tenant.settings", async () => {
@@ -96,9 +94,7 @@ describe("ConnectorDetailsDialog", () => {
       },
     });
 
-    await expect
-      .element(page.getByRole("button", { name: "Sync a date range" }))
-      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Sync a date range" })).toBeVisible();
   });
 
   it("says a stalled connector brings no new readings, and still offers a sync", async () => {
@@ -122,16 +118,20 @@ describe("ConnectorDetailsDialog", () => {
 
     await expect.element(page.getByText("No new readings").first()).toBeVisible();
     await expect
-      .element(page.getByText("The sync works, but the source sends no glucose readings.", { exact: false }))
+      .element(
+        page.getByText("The sync works, but the source sends no glucose readings.", {
+          exact: false,
+        })
+      )
       .toBeVisible();
     expect(page.getByText("Server text that the dialog does not show").elements()).toHaveLength(0);
-    await expect
-      .element(page.getByRole("button", { name: "Sync a date range" }))
-      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Sync a date range" })).toBeVisible();
   });
 
   it("offers the manual sync controls to a caretaker, who sets up data sources", async () => {
-    pageState.data = { effectivePermissions: ["glucose.read", "treatments.readwrite", "connectors.readwrite"] };
+    pageState.data = {
+      effectivePermissions: ["glucose.read", "treatments.readwrite", "connectors.readwrite"],
+    };
 
     renderIn({
       props: {
@@ -150,9 +150,7 @@ describe("ConnectorDetailsDialog", () => {
       },
     });
 
-    await expect
-      .element(page.getByRole("button", { name: "Sync a date range" }))
-      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Sync a date range" })).toBeVisible();
   });
 
   it("offers the manual sync controls to an owner holding the wildcard scope", async () => {
@@ -175,9 +173,7 @@ describe("ConnectorDetailsDialog", () => {
       },
     });
 
-    await expect
-      .element(page.getByRole("button", { name: "Sync a date range" }))
-      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Sync a date range" })).toBeVisible();
   });
 
   /** The command validates its payload against this schema before it syncs. */
@@ -189,9 +185,7 @@ describe("ConnectorDetailsDialog", () => {
     expect(onSync).toHaveBeenCalledTimes(1);
     const [connectorId, request] = onSync.mock.calls[0];
     expect(connectorId).toBe("nightscout");
-    expect(SyncRequestSchema.safeParse(request).error?.issues ?? []).toEqual(
-      []
-    );
+    expect(SyncRequestSchema.safeParse(request).error?.issues ?? []).toEqual([]);
     expect(request).toMatchObject({
       from: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
       to: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
@@ -223,16 +217,12 @@ describe("ConnectorDetailsDialog", () => {
   it("passes the range and only food as the data type for a food download", async () => {
     renderDialog({ id: "myfitnesspal" });
 
-    await page
-      .getByRole("button", { name: "Download food definitions" })
-      .click();
+    await page.getByRole("button", { name: "Download food definitions" }).click();
 
     expect(onSync).toHaveBeenCalledTimes(1);
     const [connectorId, request] = onSync.mock.calls[0];
     expect(connectorId).toBe("myfitnesspal");
-    expect(SyncRequestSchema.safeParse(request).error?.issues ?? []).toEqual(
-      []
-    );
+    expect(SyncRequestSchema.safeParse(request).error?.issues ?? []).toEqual([]);
     expect(request.dataTypes).toEqual([SyncDataType.Food]);
     expect(request.from).toEqual(expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/));
     expect(request.to).toEqual(expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/));
@@ -240,10 +230,8 @@ describe("ConnectorDetailsDialog", () => {
 
   describe("a range that does not start before it ends", () => {
     const reason = "The start date must be before the end date.";
-    const rangeButton = () =>
-      page.getByRole("button", { name: "Sync a date range" });
-    const foodButton = () =>
-      page.getByRole("button", { name: "Download food definitions" });
+    const rangeButton = () => page.getByRole("button", { name: "Sync a date range" });
+    const foodButton = () => page.getByRole("button", { name: "Download food definitions" });
 
     it("disables both sync buttons and says why before any click, until the range is fixed", async () => {
       renderDialog({ id: "myfitnesspal" });
@@ -316,9 +304,7 @@ describe("ConnectorDetailsDialog", () => {
   it("disables both sync buttons while a manual sync runs, and says why", async () => {
     renderDialog({ manualSyncRunning: true, id: "myfitnesspal" });
 
-    await expect
-      .element(page.getByRole("button", { name: "Sync a date range" }))
-      .toBeDisabled();
+    await expect.element(page.getByRole("button", { name: "Sync a date range" })).toBeDisabled();
     await expect
       .element(page.getByRole("button", { name: "Download food definitions" }))
       .toBeDisabled();
@@ -330,9 +316,7 @@ describe("ConnectorDetailsDialog", () => {
   it("disables both sync buttons while a run of this connector is in progress, and says why", async () => {
     renderDialog({ syncing: true, id: "myfitnesspal" });
 
-    await expect
-      .element(page.getByRole("button", { name: "Sync a date range" }))
-      .toBeDisabled();
+    await expect.element(page.getByRole("button", { name: "Sync a date range" })).toBeDisabled();
     await expect
       .element(page.getByRole("button", { name: "Download food definitions" }))
       .toBeDisabled();
@@ -347,9 +331,9 @@ describe("ConnectorDetailsDialog", () => {
     await expect
       .element(page.getByText("Another sync is running. Wait for it to end."))
       .toBeVisible();
-    expect(
-      page.getByText("Another sync is running. Wait for it to end.").elements()
-    ).toHaveLength(1);
+    expect(page.getByText("Another sync is running. Wait for it to end.").elements()).toHaveLength(
+      1
+    );
   });
 
   it.each(["From", "To"])(
@@ -359,17 +343,11 @@ describe("ConnectorDetailsDialog", () => {
 
       await page.getByLabelText(label).fill("");
 
+      await expect.element(page.getByRole("button", { name: "Sync a date range" })).toBeDisabled();
       await expect
-        .element(page.getByRole("button", { name: "Sync a date range" }))
+        .element(page.getByRole("button", { name: "Download food definitions" }))
         .toBeDisabled();
-      await expect
-        .element(
-          page.getByRole("button", { name: "Download food definitions" })
-        )
-        .toBeDisabled();
-      await expect
-        .element(page.getByText("Enter a start date and an end date."))
-        .toBeVisible();
+      await expect.element(page.getByText("Enter a start date and an end date.")).toBeVisible();
       expect(onSync).not.toHaveBeenCalled();
     }
   );
@@ -380,29 +358,23 @@ describe("ConnectorDetailsDialog", () => {
 
     await page.getByLabelText("From").fill("2026-01-02T03:04");
 
-    await expect
-      .element(page.getByRole("button", { name: "Sync a date range" }))
-      .toBeEnabled();
+    await expect.element(page.getByRole("button", { name: "Sync a date range" })).toBeEnabled();
     await expect
       .element(page.getByRole("button", { name: "Download food definitions" }))
       .toBeEnabled();
-    expect(
-      page.getByText("Enter a start date and an end date.").elements()
-    ).toHaveLength(0);
+    expect(page.getByText("Enter a start date and an end date.").elements()).toHaveLength(0);
   });
 
   it("enables the sync buttons and gives no reason when no manual sync runs", async () => {
     renderDialog({ id: "myfitnesspal" });
 
-    await expect
-      .element(page.getByRole("button", { name: "Sync a date range" }))
-      .toBeEnabled();
+    await expect.element(page.getByRole("button", { name: "Sync a date range" })).toBeEnabled();
     await expect
       .element(page.getByRole("button", { name: "Download food definitions" }))
       .toBeEnabled();
-    expect(
-      page.getByText("Another sync is running. Wait for it to end.").elements()
-    ).toHaveLength(0);
+    expect(page.getByText("Another sync is running. Wait for it to end.").elements()).toHaveLength(
+      0
+    );
   });
 
   describe("history reach", () => {
@@ -460,6 +432,85 @@ describe("ConnectorDetailsDialog", () => {
       await expect
         .element(page.getByText("A date range with no start date gets all of the history."))
         .toBeVisible();
+    });
+  });
+
+  describe("a paused write-back", () => {
+    function renderPaused(
+      writeBackPause: ConnectorWriteBackPause | undefined,
+      health: { state: string; isHealthy: boolean } = {
+        state: "Running",
+        isHealthy: true,
+      }
+    ) {
+      renderIn({
+        props: {
+          open: true,
+          selectedConnector: {
+            id: "nightscout",
+            name: "Nightscout",
+            status: health.state,
+            state: health.state,
+            isHealthy: health.isHealthy,
+            writeBackPause,
+          },
+          selectedConnectorCapabilities: {
+            supportsManualSync: true,
+            supportsHistoricalSync: true,
+          },
+        },
+      });
+    }
+
+    it("says a blank secret is needed, and that reading still works", async () => {
+      renderPaused(ConnectorWriteBackPause.NeedsApiSecret);
+
+      await expect.element(page.getByText("Write-back is paused", { exact: true })).toBeVisible();
+      await expect
+        .element(page.getByText("because no API secret is set", { exact: false }))
+        .toBeVisible();
+      await expect
+        .element(
+          page.getByText("Reading from the source still works.", {
+            exact: false,
+          })
+        )
+        .toBeVisible();
+      await expect.element(page.getByText("Healthy")).toBeVisible();
+    });
+
+    it("does not say reading works when the connector is in error", async () => {
+      renderPaused(ConnectorWriteBackPause.NeedsApiSecret, {
+        state: "Error",
+        isHealthy: false,
+      });
+
+      await expect.element(page.getByText("Write-back is paused", { exact: true })).toBeVisible();
+      expect(
+        page.getByText("Reading from the source still works.", { exact: false }).elements()
+      ).toHaveLength(0);
+    });
+
+    it("says a wrong secret was refused", async () => {
+      renderPaused(ConnectorWriteBackPause.ApiSecretRefused);
+
+      await expect
+        .element(
+          page.getByText("The source refused the API secret.", {
+            exact: false,
+          })
+        )
+        .toBeVisible();
+      expect(
+        page.getByText("because no API secret is set", { exact: false }).elements()
+      ).toHaveLength(0);
+    });
+
+    it("says nothing when write-back is not paused", async () => {
+      renderPaused(undefined);
+
+      await expect.element(page.getByText("Healthy")).toBeVisible();
+      expect(page.getByText("Write-back is paused", { exact: true }).elements()).toHaveLength(0);
     });
   });
 });

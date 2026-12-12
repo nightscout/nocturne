@@ -32,8 +32,8 @@
   let hashApiSecret = $state(true); // Hash API secret with SHA1 by default
 
   /**
-   * Hash a string using SHA1 (compatible with Nightscout authentication) Uses
-   * SubtleCrypto API which is available in modern browsers
+   * Hash a string using SHA1 (compatible with Nightscout authentication) Uses SubtleCrypto API
+   * which is available in modern browsers
    */
   async function hashApiSecretSha1(secret: string): Promise<string> {
     const encoder = new TextEncoder();
@@ -55,9 +55,7 @@
   ];
 
   // Result state
-  let result = $state<Awaited<ReturnType<typeof runCompatibilityTest>> | null>(
-    null
-  );
+  let result = $state<Awaited<ReturnType<typeof runCompatibilityTest>> | null>(null);
   let isLoading = $state(false);
   let error = $state<string | null>(null);
 
@@ -152,9 +150,7 @@
     if (Array.isArray(nocturneObj)) {
       // If both are arrays, process element by element
       if (Array.isArray(nightscoutObj)) {
-        return nocturneObj.map((item, index) =>
-          stripExtraNulls(item, nightscoutObj[index])
-        );
+        return nocturneObj.map((item, index) => stripExtraNulls(item, nightscoutObj[index]));
       }
       return nocturneObj.map((item) => stripExtraNulls(item, undefined));
     }
@@ -293,11 +289,7 @@
 
     for (const line of lines) {
       // Skip meta lines (---, +++, @@)
-      if (
-        line.startsWith("---") ||
-        line.startsWith("+++") ||
-        line.startsWith("@@")
-      ) {
+      if (line.startsWith("---") || line.startsWith("+++") || line.startsWith("@@")) {
         continue;
       }
 
@@ -378,9 +370,7 @@
   <Card.Root>
     <Card.Header>
       <Card.Title>Test configuration</Card.Title>
-      <Card.Description>
-        Enter the Nightscout server details and API path to test
-      </Card.Description>
+      <Card.Description>Enter the Nightscout server details and API path to test</Card.Description>
     </Card.Header>
     <Card.Content class="space-y-4">
       <div class="grid grid-cols-1 @lg:grid-cols-2 gap-4">
@@ -411,12 +401,9 @@
             <Checkbox
               id="hashApiSecret"
               checked={hashApiSecret}
-              onCheckedChange={(checked: boolean) =>
-                (hashApiSecret = checked === true)}
+              onCheckedChange={(checked: boolean) => (hashApiSecret = checked === true)}
             />
-            <Label for="hashApiSecret" variant="option">
-              Hash API secret (SHA1)
-            </Label>
+            <Label for="hashApiSecret" variant="option">Hash API secret (SHA1)</Label>
           </div>
         </div>
 
@@ -460,8 +447,7 @@
           <Checkbox
             id="ignoreNocturneFields"
             checked={ignoreNocturneFields}
-            onCheckedChange={(checked: boolean) =>
-              (ignoreNocturneFields = checked === true)}
+            onCheckedChange={(checked: boolean) => (ignoreNocturneFields = checked === true)}
           />
           <Label for="ignoreNocturneFields" variant="option">
             Ignore Nocturne-specific fields
@@ -474,23 +460,17 @@
           <Checkbox
             id="hideNullValues"
             checked={hideNullValues}
-            onCheckedChange={(checked: boolean) =>
-              (hideNullValues = checked === true)}
+            onCheckedChange={(checked: boolean) => (hideNullValues = checked === true)}
           />
-          <Label for="hideNullValues" variant="option">
-            Hide null values
-          </Label>
+          <Label for="hideNullValues" variant="option">Hide null values</Label>
         </div>
         <div class="flex items-center gap-2">
           <Checkbox
             id="showSideBySide"
             checked={showSideBySide}
-            onCheckedChange={(checked: boolean) =>
-              (showSideBySide = checked === true)}
+            onCheckedChange={(checked: boolean) => (showSideBySide = checked === true)}
           />
-          <Label for="showSideBySide" variant="option">
-            Show side-by-side view
-          </Label>
+          <Label for="showSideBySide" variant="option">Show side-by-side view</Label>
         </div>
       </div>
     </Card.Content>
@@ -575,11 +555,7 @@
     <!-- Match Status -->
     <Card.Root variant={isIdentical ? "success" : "warning"}>
       <Card.Content class="py-4">
-        <p
-          class="font-semibold {isIdentical
-            ? 'text-success'
-            : 'text-warning'}"
-        >
+        <p class="font-semibold {isIdentical ? 'text-success' : 'text-warning'}">
           {isIdentical
             ? "✓ Responses are identical"
             : "⚠ Responses have differences (see diff below)"}
@@ -593,9 +569,7 @@
       <div class="grid grid-cols-1 @lg:grid-cols-2 gap-4">
         <Card.Root>
           <Card.Header class="py-3">
-            <Card.Title variant="destructive" class="text-base">
-              Nightscout response
-            </Card.Title>
+            <Card.Title variant="destructive" class="text-base">Nightscout response</Card.Title>
           </Card.Header>
           <Card.Content class="p-0">
             <div
@@ -609,15 +583,14 @@
                       ? 'bg-destructive/10 text-destructive'
                       : type === 'empty'
                         ? 'bg-muted/30'
-                        : ''}">{line}</span>{/each}</pre>
+                        : ''}">{line}</span
+                  >{/each}</pre>
             </div>
           </Card.Content>
         </Card.Root>
         <Card.Root>
           <Card.Header class="py-3">
-            <Card.Title variant="success" class="text-base">
-              Nocturne response
-            </Card.Title>
+            <Card.Title variant="success" class="text-base">Nocturne response</Card.Title>
           </Card.Header>
           <Card.Content class="p-0">
             <div
@@ -631,7 +604,8 @@
                       ? 'bg-success/10 text-success'
                       : type === 'empty'
                         ? 'bg-muted/30'
-                        : ''}">{line}</span>{/each}</pre>
+                        : ''}">{line}</span
+                  >{/each}</pre>
             </div>
           </Card.Content>
         </Card.Root>
@@ -642,7 +616,8 @@
         <Card.Header class="py-3 flex-row justify-between items-center">
           <Card.Title class="text-base">Unified diff</Card.Title>
           <span class="text-sm text-muted-foreground">
-            <span class="text-destructive">- Nightscout</span> / <span class="text-success">+ Nocturne</span>
+            <span class="text-destructive">- Nightscout</span> /
+            <span class="text-success">+ Nocturne</span>
           </span>
         </Card.Header>
         <Card.Content class="p-0">
@@ -657,7 +632,8 @@
                         ? 'bg-info/10 text-info'
                         : type === 'meta'
                           ? 'text-muted-foreground'
-                          : ''}">{line}</span>{/each}</pre>
+                          : ''}">{line}</span
+                >{/each}</pre>
           </div>
         </Card.Content>
       </Card.Root>

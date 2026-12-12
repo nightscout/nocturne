@@ -5,7 +5,7 @@
   import { getAnalysisDetail } from "../data.remote";
   import { formatDateTimeCompact } from "#lib/utils/formatting.js";
   import { formatElapsedMs } from "#lib/utils/duration.svelte.js";
-  import { getMatchTypeDisplay } from "#lib/utils/compatibility-match.js";
+  import { getMatchTypeDisplay } from "#lib/utils/compatibility-match.svelte.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { EmptyState } from "#lib/components/shared/index.js";
 
@@ -35,11 +35,9 @@
     return types[type] || "Unknown";
   }
 
-
   // Group discrepancies by severity
   const discrepanciesBySeverity = $derived({
-    critical:
-      analysis.discrepancies?.filter((d) => d.severity === 2) || [],
+    critical: analysis.discrepancies?.filter((d) => d.severity === 2) || [],
     major: analysis.discrepancies?.filter((d) => d.severity === 1) || [],
     minor: analysis.discrepancies?.filter((d) => d.severity === 0) || [],
   });
@@ -50,10 +48,7 @@
 <div class="@container container mx-auto p-3 @md:p-6 space-y-6">
   <!-- Header with Back Button -->
   <div class="flex items-center gap-4">
-    <Button
-      variant="secondary"
-      onclick={() => goto(resolve('compatibility'))}
-    >← Back</Button>
+    <Button variant="secondary" onclick={() => goto(resolve("compatibility"))}>← Back</Button>
 
     <h1 class="text-3xl font-bold">Request analysis detail</h1>
   </div>
@@ -72,9 +67,7 @@
       </div>
       <div>
         <p class="text-sm text-muted-foreground">Overall match</p>
-        <span
-          class="inline-block px-3 py-1 text-sm font-semibold rounded-full {matchType.class}"
-        >
+        <span class="inline-block px-3 py-1 text-sm font-semibold rounded-full {matchType.class}">
           {matchType.longLabel}
         </span>
       </div>
@@ -151,8 +144,7 @@
           </span>
         </div>
         {#if analysis.nightscoutResponseTimeMs && analysis.nocturneResponseTimeMs}
-          {@const diff =
-            analysis.nocturneResponseTimeMs - analysis.nightscoutResponseTimeMs}
+          {@const diff = analysis.nocturneResponseTimeMs - analysis.nightscoutResponseTimeMs}
           {@const faster = diff < 0 ? "Nocturne" : "Nightscout"}
           <div class="pt-2 border-t">
             <span class="text-muted-foreground">Faster</span>
@@ -171,9 +163,7 @@
       <h2 class="text-xl font-semibold mb-4">Response selection</h2>
       <div class="grid grid-cols-1 @lg:grid-cols-2 gap-4">
         <div>
-          <p class="text-sm text-muted-foreground">
-            Selected target
-          </p>
+          <p class="text-sm text-muted-foreground">Selected target</p>
           <p class="font-semibold">{analysis.selectedResponseTarget}</p>
         </div>
         <div>
@@ -207,9 +197,7 @@
           </h3>
           <div class="space-y-3">
             {#each discrepanciesBySeverity.critical as disc (disc.id)}
-              <div
-                class="bg-destructive/10 rounded-lg p-4 border border-destructive/30"
-              >
+              <div class="bg-destructive/10 rounded-lg p-4 border border-destructive/30">
                 <div class="flex justify-between items-start mb-2">
                   <div>
                     <span class="font-semibold">
@@ -228,22 +216,14 @@
                 <p class="text-sm mb-2">{disc.description}</p>
                 <div class="grid grid-cols-1 @lg:grid-cols-2 gap-2 mt-2">
                   <div>
-                    <p class="text-xs text-muted-foreground">
-                      Nightscout value
-                    </p>
-                    <p
-                      class="font-mono text-sm bg-muted p-2 rounded break-all"
-                    >
+                    <p class="text-xs text-muted-foreground">Nightscout value</p>
+                    <p class="font-mono text-sm bg-muted p-2 rounded break-all">
                       {disc.nightscoutValue || "null"}
                     </p>
                   </div>
                   <div>
-                    <p class="text-xs text-muted-foreground">
-                      Nocturne value
-                    </p>
-                    <p
-                      class="font-mono text-sm bg-muted p-2 rounded break-all"
-                    >
+                    <p class="text-xs text-muted-foreground">Nocturne value</p>
+                    <p class="font-mono text-sm bg-muted p-2 rounded break-all">
                       {disc.nocturneValue || "null"}
                     </p>
                   </div>
@@ -262,9 +242,7 @@
           </h3>
           <div class="space-y-3">
             {#each discrepanciesBySeverity.major as disc (disc.id)}
-              <div
-                class="bg-warning/10 rounded-lg p-4 border border-warning/30"
-              >
+              <div class="bg-warning/10 rounded-lg p-4 border border-warning/30">
                 <div class="flex justify-between items-start mb-2">
                   <div>
                     <span class="font-semibold">
@@ -283,22 +261,14 @@
                 <p class="text-sm mb-2">{disc.description}</p>
                 <div class="grid grid-cols-1 @lg:grid-cols-2 gap-2 mt-2">
                   <div>
-                    <p class="text-xs text-muted-foreground">
-                      Nightscout value
-                    </p>
-                    <p
-                      class="font-mono text-sm bg-muted p-2 rounded break-all"
-                    >
+                    <p class="text-xs text-muted-foreground">Nightscout value</p>
+                    <p class="font-mono text-sm bg-muted p-2 rounded break-all">
                       {disc.nightscoutValue || "null"}
                     </p>
                   </div>
                   <div>
-                    <p class="text-xs text-muted-foreground">
-                      Nocturne value
-                    </p>
-                    <p
-                      class="font-mono text-sm bg-muted p-2 rounded break-all"
-                    >
+                    <p class="text-xs text-muted-foreground">Nocturne value</p>
+                    <p class="font-mono text-sm bg-muted p-2 rounded break-all">
                       {disc.nocturneValue || "null"}
                     </p>
                   </div>
@@ -317,9 +287,7 @@
           </h3>
           <div class="space-y-3">
             {#each discrepanciesBySeverity.minor as disc (disc.id)}
-              <div
-                class="bg-info/10 rounded-lg p-4 border border-info/30"
-              >
+              <div class="bg-info/10 rounded-lg p-4 border border-info/30">
                 <div class="flex justify-between items-start mb-2">
                   <div>
                     <span class="font-semibold">
@@ -329,31 +297,21 @@
                       in field: <span class="font-mono">{disc.field}</span>
                     </span>
                   </div>
-                  <span
-                    class="px-2 py-1 text-xs font-semibold rounded-full bg-info/10 text-info"
-                  >
+                  <span class="px-2 py-1 text-xs font-semibold rounded-full bg-info/10 text-info">
                     Minor
                   </span>
                 </div>
                 <p class="text-sm mb-2">{disc.description}</p>
                 <div class="grid grid-cols-1 @lg:grid-cols-2 gap-2 mt-2">
                   <div>
-                    <p class="text-xs text-muted-foreground">
-                      Nightscout value
-                    </p>
-                    <p
-                      class="font-mono text-sm bg-muted p-2 rounded break-all"
-                    >
+                    <p class="text-xs text-muted-foreground">Nightscout value</p>
+                    <p class="font-mono text-sm bg-muted p-2 rounded break-all">
                       {disc.nightscoutValue || "null"}
                     </p>
                   </div>
                   <div>
-                    <p class="text-xs text-muted-foreground">
-                      Nocturne value
-                    </p>
-                    <p
-                      class="font-mono text-sm bg-muted p-2 rounded break-all"
-                    >
+                    <p class="text-xs text-muted-foreground">Nocturne value</p>
+                    <p class="font-mono text-sm bg-muted p-2 rounded break-all">
                       {disc.nocturneValue || "null"}
                     </p>
                   </div>
@@ -378,9 +336,7 @@
 
   <!-- Error Message -->
   {#if analysis.errorMessage}
-    <div
-      class="bg-destructive/10 rounded-lg shadow p-6 border border-destructive/30"
-    >
+    <div class="bg-destructive/10 rounded-lg shadow p-6 border border-destructive/30">
       <h2 class="text-xl font-semibold text-destructive mb-4">Error</h2>
       <p class="text-sm font-mono whitespace-pre-wrap">
         {analysis.errorMessage}

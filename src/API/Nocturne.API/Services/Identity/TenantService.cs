@@ -136,24 +136,26 @@ public partial class TenantService : ITenantService
         await using var unit = await DbUnitOfWork.OpenPlatformAsync(_factory, ct);
         var tenants = new TenantRepository(unit);
         var members = new TenantMembershipRepository(unit, _linkRoute);
-        var tenantId = await unit.CommitAsync(async token =>
-        {
-            await unit.LockSubjectRowSharedAsync(ownerSubjectId, token);
-            var id = await CreateSeededTenantAsync(unit, tenants, members, slug, displayName, token);
+        var tenant = await unit.CommitAsync(async token =>
+            {
+                await unit.LockSubjectRowSharedAsync(ownerSubjectId, token);
+                var id = await CreateSeededTenantAsync(unit, tenants, members, slug, displayName, token);
 
-            var ownerRoleId = await members.FindRoleIdBySlugAsync(id, RoleSeeds.Owner, token)
-                ?? throw new InvalidOperationException($"Tenant {id} has no owner role after seeding.");
-            await members.AddMemberAsync(
-                new NewTenantMember(
-                    id, ownerSubjectId, [ownerRoleId], Username: ownerUsername, MadeBy: MembershipMadeBy.Member)
+                var ownerRoleId = await members.FindRoleIdBySlugAsync(id, RoleSeeds.Owner, token)
+                    ?? throw new InvalidOperationException($"Tenant {id} has no owner role after seeding.");
+                await members.AddMemberAsync(
+                    new NewTenantMember(
+                        id, ownerSubjectId, [ownerRoleId], Username: ownerUsername, MadeBy: MembershipMadeBy.Member)
                     { How = MembershipJoinHow.Setup, By = null },
-                token);
-            await unit.Context.SaveChangesAsync(token);
+                    token);
+                await unit.Context.SaveChangesAsync(token);
 
-            return id;
-        }, ct: ct);
+                return await tenants.GetAsync(id, token)
+                    ?? throw new InvalidOperationException($"Tenant {id} is not readable in the transaction that made it.");
+            },
+            verifySucceeded: (made, token) => TenantLandedAsync(tenants, made.Id, token),
+            ct: ct);
 
-        var tenant = (await _tenants.GetAsync(tenantId, ct))!;
         TenantCacheEviction.Evict(_cache, tenant.Slug, tenant.ShareTokenHash);
         return new TenantCreatedDto(tenant.Id, tenant.Slug, tenant.DisplayName, tenant.IsActive, tenant.SysCreatedAt);
     }
@@ -161,7 +163,7 @@ public partial class TenantService : ITenantService
     public async Task<TenantCreatedDto> CreateWithoutOwnerAsync(
         string slug, string displayName, CancellationToken ct = default)
     {
-        var id = await _tenants.CreateAsync(new NewTenant(slug.ToLowerInvariant(), displayName), ct);
+        var id = await _tenants.CreateAsync(new NewTenant(ITenantService.NormalizeSlug(slug), displayName), ct);
         var tenant = (await _tenants.GetAsync(id, ct))!;
 
         await _roleService.SeedRolesForTenantAsync(tenant.Id, ct);
@@ -291,7 +293,7 @@ public partial class TenantService : ITenantService
         Guid id, string newSlug, CancellationToken ct = default)
     {
         var tenant = await RequireAsync(id, ct);
-        var normalized = newSlug.ToLowerInvariant().Trim();
+        var normalized = ITenantService.NormalizeSlug(newSlug);
 
         if (normalized == tenant.Slug)
             return new SlugValidationResult(false, "This is already the tenant's subdomain");
@@ -515,7 +517,7 @@ public partial class TenantService : ITenantService
     public async Task<SlugValidationResult> ValidateSlugAsync(
         string slug, bool allowReserved, CancellationToken ct = default)
     {
-        var normalized = slug.ToLowerInvariant().Trim();
+        var normalized = ITenantService.NormalizeSlug(slug);
 
         if (!SlugPattern().IsMatch(normalized))
             return new SlugValidationResult(false, "Slug must be 3-63 characters, alphanumeric and hyphens only, no leading/trailing hyphens");
@@ -653,12 +655,20 @@ public partial class TenantService : ITenantService
                 new NewTenantMember(tenantId, ownerSubjectId, [ownerRoleId]) { How = MembershipJoinHow.Setup, By = null }, token);
             await context.SaveChangesAsync(token);
 
-            return new ProvisionResult(tenantId, ownerSubjectId, slug.ToLowerInvariant());
-        }, ct: ct);
+            return new ProvisionResult(tenantId, ownerSubjectId, ITenantService.NormalizeSlug(slug));
+        }, verifySucceeded: (made, token) => TenantLandedAsync(tenants, made.TenantId, token), ct: ct);
 
         TenantCacheEviction.Evict(_cache, provisioned.Slug);
         return provisioned;
     }
+
+    /// <summary>
+    /// Whether a commit that reported failure made the tenant <paramref name="tenantId"/> names. The id
+    /// is made by <see cref="CreateSeededTenantAsync"/>, not by the store, so only the attempt that chose
+    /// it can have stored it.
+    /// </summary>
+    private static async Task<bool> TenantLandedAsync(TenantRepository tenants, Guid tenantId, CancellationToken ct) =>
+        await tenants.GetAsync(tenantId, ct) is not null;
 
     /// <summary>
     /// Creates the tenant row, its seeded roles and its Public membership on
@@ -669,7 +679,7 @@ public partial class TenantService : ITenantService
         string slug, string displayName, CancellationToken token)
     {
         var context = unit.Context;
-        var tenantId = await tenants.CreateAsync(new NewTenant(slug.ToLowerInvariant(), displayName), token);
+        var tenantId = await tenants.CreateAsync(new NewTenant(ITenantService.NormalizeSlug(slug), displayName), token);
         await context.SaveChangesAsync(token);
 
         // The tenant's id exists only once the row is saved, and the connection is already

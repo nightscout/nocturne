@@ -267,11 +267,28 @@ public class UserDisplayPreferencesTests
             .Validate().Should().NotBeNull().And.Contain("areaOpacity");
     }
 
-    [Fact]
-    public void Validate_rejects_negative_prediction_minutes()
+    [Theory]
+    [InlineData(15)]
+    [InlineData(30)]
+    [InlineData(60)]
+    [InlineData(120)]
+    [InlineData(180)]
+    [InlineData(240)]
+    public void Validate_accepts_each_offered_prediction_minutes(int minutes)
     {
-        new UserDisplayPreferences { Prediction = new PredictionPreferences { Minutes = -5 } }
-            .Validate().Should().NotBeNull().And.Contain("prediction.minutes");
+        new UserDisplayPreferences { Prediction = new PredictionPreferences { Minutes = minutes } }
+            .Validate().Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(45)]
+    [InlineData(300)]
+    [InlineData(-1)]
+    public void Validate_rejects_prediction_minutes_outside_the_offered_set(int minutes)
+    {
+        new UserDisplayPreferences { Prediction = new PredictionPreferences { Minutes = minutes } }
+            .Validate().Should().Be("prediction.minutes: must be one of 15, 30, 60, 120, 180, 240");
     }
 
     [Fact]

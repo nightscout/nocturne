@@ -1,6 +1,7 @@
 using Nocturne.Core.Constants;
 using System.Linq.Expressions;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.Logging;
@@ -430,7 +431,7 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
         CancellationToken ct
     )
     {
-        var keys = treatmentKeys.ToList();
+        var keys = LegacyIdCase.LookupForms(treatmentKeys);
         return await LiveAsync(
             context, e => keys.Contains(EF.Property<string?>(e, nameof(IV4Record.LegacyId))!), ct);
     }
@@ -611,7 +612,7 @@ internal sealed class LegacyStateSpanTable(
         CancellationToken ct
     )
     {
-        var keys = treatmentKeys.ToList();
+        var keys = LegacyIdCase.LookupForms(treatmentKeys);
         var spans = await Visible(context).Where(s => keys.Contains(s.LegacyId!)).ToListAsync(ct);
         return spans.Select(Fetched).ToList();
     }
@@ -815,7 +816,7 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
         CancellationToken ct
     )
     {
-        var keys = treatmentKeys.ToList();
+        var keys = LegacyIdCase.LookupForms(treatmentKeys);
         var rows = await Rows(context).Where(a => keys.Contains(a.LegacyId!)).ToListAsync(ct);
         return rows.Select(Fetched).ToList();
     }
@@ -928,10 +929,32 @@ internal static class LegacyTreatmentTables
     /// them as its own <c>notes</c> (<see cref="Assemble"/>): one treatment, served once. A state
     /// span's or activation's treatment wrote one only before <see cref="NotesKey"/> was kept on it.
     /// </summary>
-    internal static IQueryable<NoteEntity> NotesServedWithAnotherRecord(NocturneDbContext context)
+    internal static IQueryable<NoteEntity> NotesServedWithAnotherRecord(NocturneDbContext context) =>
+        NotesKeyedBy(context.Notes, TreatmentKeysOfRecords(context));
+
+    /// <summary>
+    /// The Notes of <paramref name="source"/> a treatment wrote beside one of <paramref name="spans"/>,
+    /// served as the span's <c>notes</c> (<see cref="NotesServedWithAnotherRecord"/>).
+    /// </summary>
+    internal static IQueryable<NoteEntity> NotesServedWithSpans(
+        NocturneDbContext context, string source, IQueryable<StateSpanEntity> spans) =>
+        NotesKeyedBy(context.Notes.Where(n => n.DataSource == source), spans.Select(s => s.LegacyId!));
+
+    /// <summary>
+    /// The Notes of <paramref name="notes"/> whose legacy id is one of <paramref name="keys"/>, a uuid in
+    /// either table in the case its uploader sent until the legacy id backfill job reaches it
+    /// (<see cref="LegacyIdCase.LookupForms(string)"/>).
+    /// </summary>
+    /// <remarks>
+    /// A uuid is compared in lower case on both sides, in one semi-join. An exact arm and a case arm
+    /// joined by OR are left as two subplans, hashed only while the tenant's keys fit in
+    /// <c>work_mem</c> and otherwise run again for every Note.
+    /// </remarks>
+    private static IQueryable<NoteEntity> NotesKeyedBy(IQueryable<NoteEntity> notes, IQueryable<string> keys)
     {
-        var keys = TreatmentKeysOfRecords(context);
-        return context.Notes.Where(n => n.LegacyId != null && keys.Contains(n.LegacyId));
+        var caseFolded = keys.Select(k => Regex.IsMatch(k, LegacyIdCase.UuidShapedPattern) ? k.ToLower() : k);
+        return notes.Where(n => n.LegacyId != null && caseFolded.Contains(
+            Regex.IsMatch(n.LegacyId, LegacyIdCase.UuidShapedPattern) ? n.LegacyId.ToLower() : n.LegacyId));
     }
 
     /// <summary>

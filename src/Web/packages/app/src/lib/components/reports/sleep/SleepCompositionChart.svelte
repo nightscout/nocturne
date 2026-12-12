@@ -1,9 +1,9 @@
 <script lang="ts">
   import { Key } from "@nocturne/ui/keys";
   /**
-   * Stacked sleep-stage composition chart for the trends page: one bar per
-   * calendar day across the full selected range (gaps for days with no
-   * recorded night), plus a compact stage-composition reference panel.
+   * Stacked sleep-stage composition chart for the trends page: one bar per calendar day across the
+   * full selected range (gaps for days with no recorded night), plus a compact stage-composition
+   * reference panel.
    */
   import { formatShortDate, formatWeekdayLabel } from "#lib/utils/formatting.js";
   import { Chart, Svg, Axis, Rect, Tooltip } from "layerchart";
@@ -12,6 +12,7 @@
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { SLEEP_COMPOSITION_SEGMENTS, laneTexture } from "#lib/utils/sleep-stages.js";
+  import { sleepLaneLabel } from "#lib/utils/sleep-stage-labels.svelte.js";
   import { patternClass } from "@nocturne/charts/core";
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
   import { localDayStart } from "#lib/utils/timezone.js";
@@ -74,7 +75,14 @@
         const minutes = night?.[seg.key] ?? 0;
         const y0 = cumulative;
         cumulative += minutes;
-        return { key: seg.key, label: seg.label, lane: seg.lane, minutes, y0, y1: cumulative };
+        return {
+          key: seg.key,
+          label: sleepLaneLabel(seg.lane),
+          lane: seg.lane,
+          minutes,
+          y0,
+          y1: cumulative,
+        };
       });
       return {
         dayKey: day,
@@ -133,7 +141,7 @@
 
   const referenceRows = $derived.by<ReferenceRow[]>(() => [
     {
-      label: "Deep",
+      label: sleepLaneLabel("deep"),
       lane: SLEEP_COMPOSITION_SEGMENTS[0].lane,
       meanPct: meanDeepPct,
       band:
@@ -142,7 +150,7 @@
           : undefined,
     },
     {
-      label: "REM",
+      label: sleepLaneLabel("rem"),
       lane: SLEEP_COMPOSITION_SEGMENTS[1].lane,
       meanPct: meanRemPct,
       band:
@@ -238,7 +246,10 @@
                         />
                       {/if}
                     {/each}
-                    <Tooltip.Item label="Awake" value={formatMinutesDuration(night.awakeMinutes ?? 0)} />
+                    <Tooltip.Item
+                      label="Awake"
+                      value={formatMinutesDuration(night.awakeMinutes ?? 0)}
+                    />
                     {#if night.sleepScore != null}
                       <Tooltip.Separator />
                       <Tooltip.Item
@@ -265,7 +276,10 @@
 
     <ChartKey
       class="mt-3 justify-start"
-      items={visibleSegments.map((seg) => ({ texture: laneTexture(seg.lane), label: seg.label }))}
+      items={visibleSegments.map((seg) => ({
+        texture: laneTexture(seg.lane),
+        label: sleepLaneLabel(seg.lane),
+      }))}
     />
   </div>
 
@@ -285,7 +299,10 @@
             <div
               class="absolute left-(--band-left) h-full w-(--band-w) rounded-full bg-muted-foreground/25"
               style:--band-left="{Math.min(row.band.min, 100)}%"
-              style:--band-w="{Math.max(Math.min(row.band.max, 100) - Math.min(row.band.min, 100), 0)}%"
+              style:--band-w="{Math.max(
+                Math.min(row.band.max, 100) - Math.min(row.band.min, 100),
+                0
+              )}%"
             ></div>
             {#if row.meanPct != null}
               <div
@@ -305,9 +322,11 @@
 
     {#if deepMinutesDelta != null}
       <p class="text-xs text-muted-foreground">
-        Deep sleep vs prior 7 nights: {deepMinutesDelta > 0 ? "+" : deepMinutesDelta < 0 ? "−" : "±"}{Math.abs(
-          Math.round(deepMinutesDelta)
-        )}m
+        Deep sleep vs prior 7 nights: {deepMinutesDelta > 0
+          ? "+"
+          : deepMinutesDelta < 0
+            ? "−"
+            : "±"}{Math.abs(Math.round(deepMinutesDelta))}m
       </p>
     {/if}
   </div>

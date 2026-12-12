@@ -53,8 +53,12 @@ describe("DeviceCodeApproval", () => {
     await reachConsent();
 
     expect(mocks.lookup).toHaveBeenCalledWith({ userCode: "ABCD-EFGH" });
-    await expect.element(page.getByRole("note")).toHaveTextContent("This request says it is from Trio");
-    await expect.element(page.getByText("This application is requesting permission to:")).toBeVisible();
+    await expect
+      .element(page.getByRole("note"))
+      .toHaveTextContent("This request says it is from Trio");
+    await expect
+      .element(page.getByText("This application is requesting permission to:"))
+      .toBeVisible();
     await expect.element(page.getByText(getOAuthScopeDescription("glucose.read"))).toBeVisible();
   });
 

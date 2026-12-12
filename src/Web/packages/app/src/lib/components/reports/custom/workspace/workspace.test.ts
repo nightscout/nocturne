@@ -41,9 +41,7 @@ function spec(ws: Workspace): Spec {
 }
 
 function layerIds(ws: Workspace): string[][] {
-  return spec(ws).panels[0].tracks.map((t) =>
-    t.layers.map((l) => String(l.id))
-  );
+  return spec(ws).panels[0].tracks.map((t) => t.layers.map((l) => String(l.id)));
 }
 
 describe("the starters", () => {
@@ -109,9 +107,7 @@ describe("the starters", () => {
       [{ layer: "glucose", cohort: 2 }],
     ]);
     expect(layer.bindings).toMatchObject({ y: ["deltaP50"] });
-    expect(ws.notes).toContain(
-      "Pick a food. Until then, the group shows all meals."
-    );
+    expect(ws.notes).toContain("Pick a food. Until then, the group shows all meals.");
   });
 
   it("offers everything else only beside a group that narrows its events", () => {
@@ -125,8 +121,7 @@ describe("the starters", () => {
     ws.addEverythingElse();
     expect(ws.everythingElseApplies).toBe(false);
     expect(
-      (spec(ws).panels[0].tracks[0].layers[0].dataset as { cohorts: unknown[] })
-        .cohorts
+      (spec(ws).panels[0].tracks[0].layers[0].dataset as { cohorts: unknown[] }).cohorts
     ).toEqual([
       { anchor: "Meal", minutesSinceMeal: { min: 240 } },
       { anchor: "Meal", others: true },
@@ -137,8 +132,7 @@ describe("the starters", () => {
     const ws = from("exercise-no-carbs");
 
     expect(
-      (spec(ws).panels[0].tracks[0].layers[0].dataset as { cohorts: unknown[] })
-        .cohorts
+      (spec(ws).panels[0].tracks[0].layers[0].dataset as { cohorts: unknown[] }).cohorts
     ).toEqual([
       { anchor: "ExerciseStart", minutesSinceMeal: { min: 240 } },
       { anchor: "ExerciseStart", others: true },
@@ -190,7 +184,9 @@ describe("the starters", () => {
       minutesAfter: 120,
     });
     expect(ws.beforeChoices).toContain(240);
-    expect(ws.anchorRule(EventAnchorKind.LowStart)).toMatch(/^A low starts after at least 15 minutes/);
+    expect(ws.anchorRule(EventAnchorKind.LowStart)).toMatch(
+      /^A low starts after at least 15 minutes/
+    );
     expect(ws.anchorRule(EventAnchorKind.Meal)).toBeNull();
     expect(ws.conditionReason("minutesSinceMeal")).toBeNull();
     expect(ws.conditionLimits("startGlucose")).toEqual({ min: 0, max: 600 });
@@ -200,9 +196,7 @@ describe("the starters", () => {
     const ws = from("weekdays-weekend");
     const layers = spec(ws).panels[0].tracks[0].layers;
 
-    expect(
-      layers.map((l) => [l.id, (l.dataset as { dayOfWeek: string[] }).dayOfWeek])
-    ).toEqual([
+    expect(layers.map((l) => [l.id, (l.dataset as { dayOfWeek: string[] }).dayOfWeek])).toEqual([
       ["glucose-1", ["Mon", "Tue", "Wed", "Thu", "Fri"]],
       ["glucose-2", ["Sat", "Sun"]],
     ]);
@@ -223,10 +217,7 @@ describe("the starters", () => {
   it("puts the three settings on two tracks, as a track has at most two units", () => {
     const ws = from("settings-data");
 
-    expect(layerIds(ws)).toEqual([
-      ["settingBasal", "settingIsf"],
-      ["settingCarbRatio"],
-    ]);
+    expect(layerIds(ws)).toEqual([["settingBasal", "settingIsf"], ["settingCarbRatio"]]);
     expect(spec(ws).panels[0].tracks[1].id).toBe("lane-settings-2");
     expect(spec(ws).panels[0].tracks[0].layers[1]).toMatchObject({
       dataset: { name: "settings_evidence", setting: "isf" },
@@ -237,9 +228,7 @@ describe("the starters", () => {
   it("smooths time in range over 7 days with a trend, day by day", () => {
     const ws = from("time-in-range-weekly");
 
-    expect(layerIds(ws)).toEqual([
-      ["timeInRange", "timeInRange-smooth", "timeInRange-trend"],
-    ]);
+    expect(layerIds(ws)).toEqual([["timeInRange", "timeInRange-smooth", "timeInRange-trend"]]);
     expect(spec(ws).panels[0].grid).toBeUndefined();
   });
 
@@ -350,8 +339,12 @@ describe("the events one by one", () => {
     const ws = from("later-breakfast");
     ws.setShow("spread");
 
-    expect(ws.comparisonReason).toBe("Each event, Spread and When show the events of the range only.");
-    expect(ws.setEvent({ comparison: { from: "2026-08-01", to: "2026-08-31" } })).toBe(ws.comparisonReason);
+    expect(ws.comparisonReason).toBe(
+      "Each event, Spread and When show the events of the range only."
+    );
+    expect(ws.setEvent({ comparison: { from: "2026-08-01", to: "2026-08-31" } })).toBe(
+      ws.comparisonReason
+    );
     expect(JSON.stringify(spec(ws))).not.toContain("comparisonRange");
   });
 });
@@ -390,15 +383,18 @@ describe("this round's engine features", () => {
     expect(ws.groupsApart).toBe(false);
     const panels = spec(ws).panels;
     expect(panels.map((p) => p.id)).toEqual(["chart-1", "chart-2", "chart-3", "chart-4"]);
-    expect(panels.map((p) => (p as { title?: string }).title)).toEqual([undefined, undefined, undefined, undefined]);
+    expect(panels.map((p) => (p as { title?: string }).title)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
     expect(panels[3].tracks[0].layers[0]).toMatchObject({
       id: "glucose-g4",
       dataset: { cohorts: [{ anchor: "HighStart" }] },
     });
     expect(ws.cohortsOf(3)).toEqual([{ layer: "glucose-g4", cohort: 1 }]);
-    expect(ws.everythingElseReason).toBe(
-      "Everything else can go with at most two other groups."
-    );
+    expect(ws.everythingElseReason).toBe("Everything else can go with at most two other groups.");
   });
 
   it("takes the figures for each anchor from the catalogue", () => {
@@ -413,7 +409,9 @@ describe("this round's engine features", () => {
       "netInsulin",
     ]);
     expect(spec(ws).panels[0].tracks[0].layers[0]).not.toHaveProperty("title");
-    expect(ws.anchorNote(EventAnchorKind.SiteChange)).toMatch(/^An infusion site, cannula or pod change/);
+    expect(ws.anchorNote(EventAnchorKind.SiteChange)).toMatch(
+      /^An infusion site, cannula or pod change/
+    );
     expect(ws.anchorRule(EventAnchorKind.LowStart)).toMatch(/^A low starts after/);
     expect(ws.anchorRule(EventAnchorKind.Meal)).toBeNull();
     expect(ws.anchorReason(EventAnchorKind.SleepStart)).toBeNull();
@@ -423,12 +421,16 @@ describe("this round's engine features", () => {
     const tl = from("heart-rate-glucose");
     expect(spec(tl).panels[0].tracks.map((t) => t.id)).toContain("lane-body");
     tl.setMark("heartRate", "band");
-    expect(
-      spec(tl).panels[0].tracks.find((t) => t.id === "lane-body")!.layers[0]
-    ).toMatchObject({ bindings: { edges: ["bpmMin", "bpmMax"] } });
+    expect(spec(tl).panels[0].tracks.find((t) => t.id === "lane-body")!.layers[0]).toMatchObject({
+      bindings: { edges: ["bpmMin", "bpmMax"] },
+    });
     const night = from("sleep-next-day");
     night.setMark("sleep", "bars");
-    expect(spec(night).panels[0].tracks.flatMap((t) => t.layers).find((l) => l.id === "sleep")).toMatchObject({
+    expect(
+      spec(night)
+        .panels[0].tracks.flatMap((t) => t.layers)
+        .find((l) => l.id === "sleep")
+    ).toMatchObject({
       dataset: { name: "sleep" },
       bindings: { x: "night", y: ["totalSleep"] },
     });
@@ -446,8 +448,17 @@ describe("answers before the click", () => {
 
     expect(ws.signals.map((s) => s.id)).not.toContain("boluses");
     expect(ws.catalogueEntries.map((e) => e.id)).toEqual(ws.vocab.signals.map((s) => s.id));
-    expect(entry("boluses")).toMatchObject({ drawable: false, placed: true, otherLenses: ["timeline"], reason: null });
-    expect(entry("readings")).toMatchObject({ drawable: true, placed: false, otherLenses: ["daily"] });
+    expect(entry("boluses")).toMatchObject({
+      drawable: false,
+      placed: true,
+      otherLenses: ["timeline"],
+      reason: null,
+    });
+    expect(entry("readings")).toMatchObject({
+      drawable: true,
+      placed: false,
+      otherLenses: ["daily"],
+    });
   });
 
   it("says once which signals need a shorter range, with the preset that fits, and keeps the reason off the row", () => {
@@ -486,9 +497,7 @@ describe("answers before the click", () => {
     expect(ws.signals.find((s) => s.id === "cob")?.reason).toBe(
       "This view shows two signals. Remove one first."
     );
-    expect(ws.toggleSignal("cob")).toBe(
-      "This view shows two signals. Remove one first."
-    );
+    expect(ws.toggleSignal("cob")).toBe("This view shows two signals. Remove one first.");
     expect(ws.againstPair).toEqual(["iob", "glucose"]);
   });
 
@@ -546,6 +555,16 @@ describe("relate", () => {
     ws.setRange(672);
     expect(spec(ws).panels[0].grid).toBe(30);
     ws.setRange(2160);
+    expect(spec(ws).panels[0].grid).toBe(120);
+  });
+
+  it("draws a long timeline of signals over days with no grid, since a day is one slot", () => {
+    const ws = new Workspace(liveCatalogue);
+    ws.toggleSignal("labHbA1c");
+    ws.setRange(2160);
+
+    expect(spec(ws).panels[0].grid).toBeUndefined();
+    ws.toggleSignal("glucose");
     expect(spec(ws).panels[0].grid).toBe(120);
   });
 
@@ -622,9 +641,7 @@ describe("options of the event and typical day lenses", () => {
       excludeIllness: false,
       profileName: "Weekend",
     });
-    expect(spec(ws).panels[0].tracks[0].layers[0].dataset).not.toHaveProperty(
-      "excludeOpenLoop"
-    );
+    expect(spec(ws).panels[0].tracks[0].layers[0].dataset).not.toHaveProperty("excludeOpenLoop");
     expect(ws.captionText()).toBe(
       "Glucose over a typical day over the last 28 days, Monday to Friday against Saturday and Sunday, without exercise and manual mode, only while Weekend was active"
     );
@@ -698,7 +715,7 @@ describe("groups of events", () => {
   const cohorts = (ws: Workspace) =>
     (spec(ws).panels[0].tracks[0].layers[0].dataset as { cohorts: unknown[] }).cohorts;
 
-  it("names a group that narrows nothing by its events, not as \"all\"", () => {
+  it('names a group that narrows nothing by its events, not as "all"', () => {
     const ws = new Workspace(liveCatalogue);
     ws.setLens("event");
     ws.toggleSignal("glucose");
@@ -773,7 +790,9 @@ describe("the report", () => {
     if (table.kind !== "table") throw new Error("table");
 
     expect(table.title).toBe("");
-    expect(report.spec().panels).toEqual(expect.arrayContaining([expect.not.objectContaining({ title: expect.anything() })]));
+    expect(report.spec().panels).toEqual(
+      expect.arrayContaining([expect.not.objectContaining({ title: expect.anything() })])
+    );
     report.setSource(table, "daily_summary");
     expect(report.blocks[1]).toMatchObject({ title: "" });
     report.setBlockTitle(report.blocks[1], "My days");
@@ -788,12 +807,7 @@ describe("the report", () => {
     for (const kind of ["figures", "table", "comparison"] as const)
       expect(report.add(kind)).toBeNull();
 
-    expect(report.blocks.map((b) => b.kind)).toEqual([
-      "chart",
-      "figures",
-      "table",
-      "comparison",
-    ]);
+    expect(report.blocks.map((b) => b.kind)).toEqual(["chart", "figures", "table", "comparison"]);
     expect(report.open).toBe(report.blocks[3].key);
     const panels = (report.spec() as unknown as Spec).panels;
     expect(panels.map((p) => p.kind)).toEqual(["stat_tiles", "table", "comparison"]);
@@ -804,9 +818,7 @@ describe("the report", () => {
     expect(report.addReason("comparison")).toBeNull();
     report.add("comparison");
     expect(report.add("table")).toBeNull();
-    expect(report.addReason("figures")).toBe(
-      "A report has at most 6 parts."
-    );
+    expect(report.addReason("figures")).toBe("A report has at most 6 parts.");
   });
 
   it("refuses a third comparison before it is added", () => {
@@ -814,9 +826,7 @@ describe("the report", () => {
     report.add("comparison");
     report.add("comparison");
 
-    expect(report.addReason("comparison")).toBe(
-      "A report has at most 2 comparisons."
-    );
+    expect(report.addReason("comparison")).toBe("A report has at most 2 comparisons.");
   });
 
   it("ticks the catalogue's figures and keeps at least one", () => {

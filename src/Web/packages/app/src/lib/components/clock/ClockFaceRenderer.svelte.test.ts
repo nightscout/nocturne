@@ -1,8 +1,9 @@
 import { render } from "vitest-browser-svelte";
 import { tick } from "svelte";
-import { afterEach, describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import {
   NotificationUrgency,
+  type ChartOptionsDto,
   TrackerCategory,
   type ClockFaceConfig,
   type ClockFaceData,
@@ -11,8 +12,23 @@ import type { ClockGlucoseSource } from "#lib/stores/realtime-store.svelte.js";
 import { chartLineColorMode, glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import { formatLocale } from "#lib/utils/formatting.js";
 import { resolveChartThresholds, transformChartData } from "@nocturne/charts/core";
+import { servedChartOptions } from "#lib/test-fixtures/served-chart-options.js";
 import type { ClockFaceDataSource } from "./clock-face-data.svelte";
 import Harness from "./ClockFaceRendererHarness.test.svelte";
+
+const served = vi.hoisted(() => ({ options: undefined as ChartOptionsDto | undefined }));
+
+vi.mock("#lib/api/generated/metadatas.generated.remote.js", () => ({
+  getChartOptions: () => ({
+    get current() {
+      return served.options;
+    },
+  }),
+}));
+
+/** Defaults no web constant holds, so a face that reads them read them from the API. */
+const SERVED_HOURS = 5;
+const SERVED_MINUTES_AHEAD = 45;
 
 const WHITE = "rgb(255, 255, 255)";
 
@@ -139,6 +155,14 @@ function face(
 }
 
 describe("ClockFaceRenderer", () => {
+  beforeEach(() => {
+    served.options = {
+      ...servedChartOptions,
+      defaultHours: SERVED_HOURS,
+      defaultMinutesAhead: SERVED_MINUTES_AHEAD,
+    };
+  });
+
   it("shows a placeholder in no glucose colour when there is no reading", () => {
     const { text, glucoseColor } = face(noReading);
 
@@ -228,27 +252,39 @@ describe("ClockFaceRenderer", () => {
   });
 
   it.each([
-    ["a chart", { type: "chart", hours: 3, width: 400, height: 200 }],
-    ["a background chart", { type: "chart", hours: 3, chartConfig: { asBackground: true } }],
-  ] as const)("draws %s's glucose line in the viewer's line colour mode", async (_, element) => {
-    chartLineColorMode.current = "threshold";
-    try {
-      const { container } = render(Harness, {
-        config: { rows: [{ elements: [element, { type: "sg", size: 40 }] }] },
-        glucose: reading,
-        faceData: withChart,
-        showCharts: true,
-      });
+    [
+      "a chart",
+      {
+        type: "chart",
+        hours: 3,
+        width: 400,
+        height: 200,
+        chartConfig: { lineColorMode: "threshold" },
+      },
+    ],
+    [
+      "a background chart",
+      {
+        type: "chart",
+        hours: 3,
+        chartConfig: { asBackground: true, lineColorMode: "threshold" },
+      },
+    ],
+  ] as const)("draws %s's glucose line in the face's line colour mode", async (_, element) => {
+    chartLineColorMode.current = "continuous";
+    const { container } = render(Harness, {
+      config: { rows: [{ elements: [element, { type: "sg", size: 40 }] }] },
+      glucose: reading,
+      faceData: withChart,
+      showCharts: true,
+    });
 
-      await vi.waitFor(() => {
-        const stopColors = [...container.querySelectorAll("linearGradient stop")].map(
-          (stop) => stop.getAttribute("stop-color")
-        );
-        expect(stopColors).toContain("var(--glucose-in-range)");
-      });
-    } finally {
-      chartLineColorMode.current = "continuous";
-    }
+    await vi.waitFor(() => {
+      const stopColors = [...container.querySelectorAll("linearGradient stop")].map((stop) =>
+        stop.getAttribute("stop-color")
+      );
+      expect(stopColors).toContain("var(--glucose-in-range)");
+    });
   });
 
   it("paints a muted element in the theme's muted foreground", () => {
@@ -257,9 +293,7 @@ describe("ClockFaceRenderer", () => {
       settings: config.settings,
     };
 
-    expect(face(reading, muted).glucoseColor(sevenMinutesAgo)).toBe(
-      cssColor("--muted-foreground")
-    );
+    expect(face(reading, muted).glucoseColor(sevenMinutesAgo)).toBe(cssColor("--muted-foreground"));
   });
 
   it("does not paint the whole face with a colour nothing reported", () => {
@@ -287,7 +321,12 @@ describe("ClockFaceRenderer", () => {
       rows: [
         {
           elements: [
-            { type: "trackers", size: 14, show: ["name", "remaining"], visibilityThreshold: "warn" },
+            {
+              type: "trackers",
+              size: 14,
+              show: ["name", "remaining"],
+              visibilityThreshold: "warn",
+            },
           ],
         },
       ],
@@ -297,6 +336,84 @@ describe("ClockFaceRenderer", () => {
     expect(text).toContain("Sensor");
     expect(text).toContain("3h late");
     expect(text).not.toContain("Site");
+  });
+
+  const readsAtDefault: [string, ClockFaceConfig["rows"], ClockFaceData, string][] = [
+    [
+      "a forecast",
+      [{ elements: [{ type: "forecast" }] }],
+      {
+        forecasts: [
+          { minutesAhead: 30, mgdl: 150 },
+          { minutesAhead: SERVED_MINUTES_AHEAD, mgdl: 160 },
+        ],
+      },
+      "160",
+    ],
+    [
+      "a summary",
+      [{ elements: [{ type: "summary" }] }],
+      {
+        summaries: [
+          { hours: 3, readings: 20, inRangePercent: 50 },
+          { hours: SERVED_HOURS, readings: 20, inRangePercent: 80 },
+        ],
+      },
+      "80% in range",
+    ],
+  ];
+
+  it.each(readsAtDefault)(
+    "reads %s that names no setting at the default the API serves",
+    (_name, rows, data, shown) => {
+      const { text } = face(
+        reading,
+        { rows, settings: {} },
+        { data, chart: null, predictions: null }
+      );
+
+      expect(text).toContain(shown);
+    }
+  );
+
+  it.each(readsAtDefault)(
+    "shows nothing for %s that names no setting until the API has served its defaults",
+    (_name, rows, data) => {
+      served.options = undefined;
+
+      const { text } = face(
+        reading,
+        { rows, settings: {} },
+        { data, chart: null, predictions: null }
+      );
+
+      expect(text).not.toMatch(/\d+% in range|160|150/);
+    }
+  );
+
+  it("draws no chart for an element that names no setting until the API has served its defaults", async () => {
+    served.options = undefined;
+    const { container } = render(Harness, {
+      config: {
+        rows: [
+          {
+            elements: [
+              { type: "text", text: "Beside the chart" },
+              { type: "chart", width: 400, height: 200 },
+            ],
+          },
+        ],
+      },
+      glucose: reading,
+      faceData: withChart,
+      showCharts: true,
+    });
+
+    await vi.waitFor(() => {
+      expect(container.textContent).toContain("Beside the chart");
+    });
+
+    expect(container.querySelector("[data-testid='clock-face-rows'] svg")).toBeNull();
   });
 
   it("shows insulin on board from the face's values", () => {
@@ -317,7 +434,15 @@ describe("ClockFaceRenderer", () => {
 
   it("draws the face the screen shows in the editor, with the editor's controls around it", () => {
     const iobFace: ClockFaceConfig = {
-      rows: [{ elements: [{ type: "iob", size: 20 }, { type: "sg", size: 40 }] }, { elements: [{ type: "time" }] }],
+      rows: [
+        {
+          elements: [
+            { type: "iob", size: 20 },
+            { type: "sg", size: 40 },
+          ],
+        },
+        { elements: [{ type: "time" }] },
+      ],
     };
     const { container } = render(Harness, {
       config: iobFace,
@@ -335,7 +460,9 @@ describe("ClockFaceRenderer", () => {
 
   it("names an element that shows nothing in the editor, so it can be selected", () => {
     const emptyFace: ClockFaceConfig = {
-      rows: [{ elements: [{ type: "iob" }, { type: "trackers" }, { type: "delta" }, { type: "sg" }] }],
+      rows: [
+        { elements: [{ type: "iob" }, { type: "trackers" }, { type: "delta" }, { type: "sg" }] },
+      ],
     };
     const { container } = render(Harness, { config: emptyFace, glucose: noReading, editing: true });
 
@@ -347,7 +474,11 @@ describe("ClockFaceRenderer", () => {
 
   it("puts the editor's control over a background chart", () => {
     const { container } = render(Harness, {
-      config: { rows: [{ elements: [{ type: "chart", chartConfig: { asBackground: true } }, { type: "sg" }] }] },
+      config: {
+        rows: [
+          { elements: [{ type: "chart", chartConfig: { asBackground: true } }, { type: "sg" }] },
+        ],
+      },
       glucose: reading,
       editing: true,
     });

@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.Infrastructure.Data.Repositories;
@@ -148,21 +150,16 @@ public static class MemberCreations
 
     /// <summary>
     /// Stages on <paramref name="db"/>, without saving, the stop at <paramref name="end"/> of every alert channel
-    /// of the pinned tenant whose typed destination is a chat account <paramref name="subjectId"/> linked to it,
-    /// whoever added the channel. Called where those links go. Such a channel is judged by its link while one is
-    /// reachable, and by its own stop once none is (<see cref="ChannelDestinations.IsTypedIn"/>), so without this
-    /// it would go on reaching that account under the stamps of whoever typed it. A stop that is sooner is kept.
+    /// of the pinned tenant whose typed destination is one of <paramref name="chatLinks"/>, the chat accounts a
+    /// subject linked to it (<see cref="ChatLinks.OfMemberInTenant"/>), whoever added the channel. Called where
+    /// those links go. Such a channel is judged by its link while one is reachable, and by its own stop once none
+    /// is (<see cref="ChannelDestinations.IsTypedIn"/>), so without this it would go on
+    /// reaching that account under the stamps of whoever typed it. A stop that is sooner is kept.
     /// </summary>
     public static async Task StopTypedDestinationsLinkedToAsync(
-        NocturneDbContext db, Guid subjectId, DateTime end, CancellationToken ct)
+        NocturneDbContext db, IReadOnlyCollection<ChatIdentityDirectoryEntry> chatLinks, DateTime end, CancellationToken ct)
     {
-        var tenantId = db.TenantId;
-        var links = (await db.ChatIdentityDirectory
-                .Where(d => d.TenantId == tenantId && d.NocturneUserId == subjectId)
-                .Select(d => new { d.Platform, d.PlatformUserId })
-                .ToListAsync(ct))
-            .Select(d => (d.Platform, d.PlatformUserId))
-            .ToHashSet();
+        var links = chatLinks.Select(d => (d.Platform, d.PlatformUserId)).ToHashSet();
         if (links.Count == 0)
             return;
 

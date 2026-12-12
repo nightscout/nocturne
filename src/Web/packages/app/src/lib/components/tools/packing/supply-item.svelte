@@ -3,6 +3,7 @@
   import { Checkbox } from "#lib/components/ui/checkbox/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import { plural } from "#lib/utils/plural.js";
+  import { supplyItemLabel } from "./packing-labels.svelte";
   import type { SupplyItemConfig } from "./packing-config";
 
   interface Props {
@@ -74,7 +75,7 @@
   <div class="py-2.5">
     <Label class="w-full">
       <Checkbox checked={enabled} onCheckedChange={toggleEnabled} />
-      <span class="flex-1">{config.label}</span>
+      <span class="flex-1">{supplyItemLabel(config.id)}</span>
       {#if enabled && autoQuantity > 0}
         <span
           class="inline-flex items-center rounded-md bg-primary/10 px-2 py-0.5 text-sm font-semibold tabular-nums text-primary"
@@ -104,14 +105,7 @@
           </div>
           <div class="flex items-center gap-1.5">
             <Label size="sm" variant="muted">+</Label>
-            <Input
-              type="number"
-              bind:value={buffer}
-              min={0}
-              step={1}
-              size="xs"
-              class="w-14"
-            />
+            <Input type="number" bind:value={buffer} min={0} step={1} size="xs" class="w-14" />
             <span class="text-muted-foreground text-xs">spare</span>
           </div>
         </div>
@@ -123,7 +117,6 @@
             ])}
           </p>
         {/if}
-
       {:else if config.mode === "insulin"}
         <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
           <div class="flex items-center gap-1.5">
@@ -161,18 +154,10 @@
             {insulinTotal}u total
           {/if}
         </p>
-
       {:else}
         <div class="flex items-center gap-1.5 text-sm">
           <Label size="sm" variant="muted">Quantity</Label>
-          <Input
-            type="number"
-            bind:value={flatQuantity}
-            min={0}
-            step={1}
-            size="xs"
-            class="w-16"
-          />
+          <Input type="number" bind:value={flatQuantity} min={0} step={1} size="xs" class="w-16" />
         </div>
       {/if}
     </div>

@@ -256,6 +256,10 @@ public class V4WriteScopeGatingTests
             // The heartbeat sets the instance-wide chat-channel availability; only the web app's own
             // bot process, which presents the instance key, reports it.
             ["SystemController"] = V4ScopeGuardExemptions.InstanceKey,
+
+            // Resolve is a POST only to keep the session token out of the URL; it reads a refresh
+            // token's owner and writes nothing. Only the hosting operator, with the instance key, asks.
+            ["SessionResolutionController"] = V4ScopeGuardExemptions.InstanceKey,
         };
 
     /// <summary>
@@ -275,12 +279,15 @@ public class V4WriteScopeGatingTests
             // DismissNotification sets the archive flags. Each is confined to a row whose UserId is
             // the caller's subject (InAppNotificationService checks it, and the mark-all repository
             // query is keyed by user), and none changes alert state — archiving an alert.firing
-            // notification neither acknowledges nor silences the excursion behind it. Same category
-            // as CoachMarkController and UserPreferencesController above; the rest of
-            // NotificationsController is gated on alerts.readwrite.
+            // notification neither acknowledges nor silences the excursion behind it. SetBellSetting
+            // writes which types the caller's own bell shows, keyed by their subject, needs the
+            // member's own sign-in ([RequireInteractiveSession]), and changes no notification or
+            // alert. Same category as CoachMarkController and UserPreferencesController above; the
+            // rest of NotificationsController is gated on alerts.readwrite.
             ["NotificationsController.MarkAsRead"] = NotDataCategory.PresentationState,
             ["NotificationsController.MarkAllAsRead"] = NotDataCategory.PresentationState,
             ["NotificationsController.DismissNotification"] = NotDataCategory.PresentationState,
+            ["NotificationsController.SetBellSetting"] = NotDataCategory.PresentationState,
 
             // Both open a pull request on the upstream repository through the GitHub API and
             // persist no tenant row, the same shape as SupportController above. The relay route is
@@ -455,6 +462,10 @@ public class V4WriteScopeGatingTests
             // therapy: an activation runs a stored profile, so recording, ending and deleting a
             // person's profile switch takes therapy.readwrite, as writing the profile does.
             ["ProfileActivationsController"] = Scope.TherapyReadWrite,
+
+            // therapy: a remote-control registration is served on the profile, which v1 uploaders
+            // write with therapy.readwrite.
+            ["RemoteControlRegistrationsController"] = Scope.TherapyReadWrite,
 
             // treatments: carb_intakes sits under treatments.read, POST /meals also writes a bolus,
             // and treatment_foods is keyed by carb intake (the food catalog is only read).

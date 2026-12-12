@@ -7,10 +7,8 @@
   import { FormError, FormField, useSubmission } from "#lib/forms/index.js";
   import { activateGuestCode } from "#lib/api/guest.remote.js";
 
-  let {
-    initialCode = "",
-    returnUrl = "/",
-  }: { initialCode?: string; returnUrl?: string } = $props();
+  let { initialCode = "", returnUrl = "/" }: { initialCode?: string; returnUrl?: string } =
+    $props();
 
   let code = $state(untrack(() => initialCode));
 
@@ -52,12 +50,7 @@
     {/snippet}
   </FormField>
 
-  <Button
-    type="submit"
-    class="w-full"
-    size="lg"
-    disabled={pending || !code.trim()}
-  >
+  <Button type="submit" class="w-full" size="lg" disabled={pending || !code.trim()}>
     {#if pending}
       <Loader2 class="mr-2 h-5 w-5 animate-spin" />
       Verifying...

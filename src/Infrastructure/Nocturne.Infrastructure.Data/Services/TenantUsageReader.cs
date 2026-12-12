@@ -111,7 +111,7 @@ public sealed class TenantUsageReader(INocturneDbContextFactory contexts, TimePr
             .ToLookup(m => m.TenantId);
 
         var chatLinked = (await db.ChatIdentityDirectory.AsNoTracking()
-                .Where(c => c.IsActive && ids.Contains(c.TenantId))
+                .Where(c => ids.Contains(c.TenantId))
                 .Select(c => c.TenantId)
                 .Distinct()
                 .ToListAsync(ct))

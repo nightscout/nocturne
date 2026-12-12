@@ -3,7 +3,7 @@ using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
-using Npgsql;
+using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Contracts.Glucose;
@@ -12,6 +12,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Npgsql;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Treatments;
@@ -72,7 +73,8 @@ public class TreatmentCreateBroadcastTests
             _decomposer.Object,
             Mock.Of<ITreatmentCache>(),
             new SignalRTreatmentEventSink(_broadcast.Object),
-            NullLogger<TreatmentService>.Instance);
+            NullLogger<TreatmentService>.Instance,
+            new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance));
     }
 
     /// <summary>

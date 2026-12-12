@@ -9,11 +9,18 @@ const mocks = vi.hoisted(() => ({
   stop: vi.fn(),
 }));
 
-vi.mock("#lib/audio/alarm-sounds.js", () => ({
-  playAlarmSound: mocks.play,
-  stopAlarmSound: mocks.stop,
-  stopAlarmSoundUpTo: vi.fn(),
-}));
+vi.mock("#lib/audio/alarm-sounds.js", async () => {
+  const { fakeTrackedAlarms } = await import("#lib/test-stubs/tracked-alarms.js");
+  const tracked = fakeTrackedAlarms((soundId, options) => mocks.play(soundId, options));
+  return {
+    trackAlarm: tracked.trackAlarm,
+    isOutrankedByAlarm: tracked.isOutrankedByAlarm,
+    stopAlarmSound: () => {
+      mocks.stop();
+      tracked.stopAll();
+    },
+  };
+});
 vi.mock("#lib/api/generated/uiSettings.generated.remote.js", () => ({
   getEffectiveAlarm: () => {
     let current: unknown;
@@ -52,7 +59,11 @@ let behind: HTMLButtonElement;
 describe("AlarmOverlays", () => {
   beforeEach(() => {
     mocks.read.mockReset();
-    mocks.play.mockReset().mockResolvedValue(undefined);
+    mocks.play.mockReset().mockReturnValue({
+      done: Promise.resolve(),
+      stop: vi.fn(),
+      stopUpTo: vi.fn(),
+    });
     mocks.stop.mockReset();
     behind = document.createElement("button");
     behind.textContent = "Page behind";
@@ -86,43 +97,51 @@ describe("AlarmOverlays", () => {
   it("starts focus on the heading, so a keystroke in flight presses nothing, and keeps Tab in the alarm", async () => {
     await raise(answer());
 
-    await expect
-      .element(page.getByRole("heading", { name: "Urgent low" }))
-      .toHaveFocus();
+    await expect.element(page.getByRole("heading", { name: "Urgent low" })).toHaveFocus();
     mocks.stop.mockClear();
     await keystrokesInFlightPressNothing();
 
     expect(mocks.stop).not.toHaveBeenCalled();
     expect(alarmState.getIsSnoozed()).toBe(false);
     expect(alarmState.getEmergencyView()).toBeNull();
-    await expect
-      .element(page.getByRole("button", { name: "Dismiss alarm" }))
-      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Dismiss alarm" })).toBeVisible();
 
     await userEvent.tab();
-    await expect
-      .element(page.getByRole("button", { name: "Emergency contacts" }))
-      .toHaveFocus();
+    await expect.element(page.getByRole("button", { name: "Emergency contacts" })).toHaveFocus();
     await tabNeverReachesThePageBehind();
+  });
+
+  it("shows a less urgent alarm as a banner in the urgent alarm's dialog and keeps the dialog's controls", async () => {
+    await raise(answer());
+    mocks.play.mockClear();
+
+    await alarmState.trigger({ level: "warn", title: "High" });
+
+    const banner = page.getByRole("status");
+    await expect.element(banner).toHaveTextContent("Other alarm: High");
+    await expect.element(page.getByRole("heading", { name: "Urgent low" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Dismiss alarm" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Emergency contacts" })).toBeVisible();
+    expect(mocks.play).not.toHaveBeenCalled();
+
+    await page.getByRole("button", { name: "Dismiss High" }).click();
+
+    await expect.element(banner).not.toBeInTheDocument();
+    await expect.element(page.getByRole("heading", { name: "Urgent low" })).toBeVisible();
+    expect(alarmState.getIsSnoozed()).toBe(false);
   });
 
   it("starts the emergency view's focus on its heading, so a keystroke in flight presses nothing", async () => {
     await raise(answer());
     await page.getByRole("button", { name: "Emergency contacts" }).click();
 
-    await expect
-      .element(page.getByRole("heading", { name: "Emergency contacts" }))
-      .toHaveFocus();
+    await expect.element(page.getByRole("heading", { name: "Emergency contacts" })).toHaveFocus();
     await keystrokesInFlightPressNothing();
 
-    await expect
-      .element(page.getByRole("button", { name: "Close emergency view" }))
-      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Close emergency view" })).toBeVisible();
 
     await userEvent.tab();
-    await expect
-      .element(page.getByRole("link", { name: "+1 555-0123" }))
-      .toHaveFocus();
+    await expect.element(page.getByRole("link", { name: "+1 555-0123" })).toHaveFocus();
     await tabNeverReachesThePageBehind();
   });
 
@@ -134,9 +153,7 @@ describe("AlarmOverlays", () => {
 
     expect(mocks.stop).toHaveBeenCalled();
     await expect.element(page.getByText("Jane Doe")).toBeVisible();
-    await expect
-      .element(page.getByRole("link", { name: "+1 555-0123" }))
-      .toBeVisible();
+    await expect.element(page.getByRole("link", { name: "+1 555-0123" })).toBeVisible();
     await expect
       .element(page.getByRole("button", { name: "Dismiss alarm" }))
       .not.toBeInTheDocument();
@@ -157,17 +174,13 @@ describe("AlarmOverlays", () => {
     alarmState.clear();
 
     await expect.element(page.getByText("Jane Doe")).toBeVisible();
-    await expect
-      .element(page.getByRole("button", { name: "Close emergency view" }))
-      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Close emergency view" })).toBeVisible();
   });
 
   it("hides the Emergency button when there are no contacts", async () => {
     await raise(answer({ emergencyContacts: [] }));
 
-    await expect
-      .element(page.getByRole("button", { name: "Dismiss alarm" }))
-      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Dismiss alarm" })).toBeVisible();
     await expect
       .element(page.getByRole("button", { name: "Emergency contacts" }))
       .not.toBeInTheDocument();
@@ -185,9 +198,7 @@ describe("AlarmOverlays", () => {
   it("shows the alarm without its sound when the answer mutes it", async () => {
     await raise(answer({ playSound: false }));
 
-    await expect
-      .element(page.getByRole("button", { name: "Dismiss alarm" }))
-      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Dismiss alarm" })).toBeVisible();
     expect(mocks.play).not.toHaveBeenCalled();
   });
 });

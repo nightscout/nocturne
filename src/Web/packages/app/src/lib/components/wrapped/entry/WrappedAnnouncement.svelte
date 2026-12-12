@@ -1,15 +1,16 @@
 <!--
   Says once that the year in review is open. Kept with the coach marks, per person per tenant, for
-  one year: opening the review, here or anywhere else, and closing the dialog all count as seen. It waits until no coach
-  mark tip is on screen, so it never opens over a tour.
+  one year: opening the review, here or anywhere else, and closing the dialog all count as seen. It
+  opens when the shell's takeover queue gives it the floor, so never over a tour, and waits in the
+  notification tray when the session's automatic opening went to something else.
 -->
 <script lang="ts">
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
-  import { getCoachMarkContext } from "@nocturne/coach";
   import { getAll, updateStatus } from "#lib/api/generated/coachMarks.generated.remote.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
+  import { getTakeoverQueue } from "#lib/takeovers/takeover-queue.svelte.js";
   import { CHAPTERS } from "../engine/chapters.js";
   import { makeStars } from "../engine/field.js";
   import { announcementKey } from "./announcement.js";
@@ -18,12 +19,11 @@
   interface Props {
     /** Whether the viewer may read reports, which a year in review is one of. */
     allowed: boolean;
+    /** Whether an import is still filling the history, which the review would count only part of. */
+    importing?: boolean;
   }
 
-  let { allowed }: Props = $props();
-
-  /** Longer than the coach marks take to settle on their next tip, so it opens only between tours. */
-  const QUIET_MS = 1500;
+  let { allowed, importing = false }: Props = $props();
 
   const wrapped = openWrapped(() => allowed);
   const marksQuery = $derived(wrapped.year ? getAll() : null);
@@ -31,26 +31,38 @@
 
   /** Set as the person answers, ahead of the refreshed coach marks that agree. */
   let answeredHere = $state<string | null>(null);
-  const seen = $derived(
-    !markKey ||
-      answeredHere === markKey ||
-      !marksQuery ||
-      marksQuery.current === undefined ||
-      marksQuery.current.some((mark) => mark.markKey === markKey && (mark.status === "dismissed" || mark.status === "completed")),
-  );
 
-  const coach = getCoachMarkContext();
-  /** Set once it opens, so a coach mark that starts behind it does not close it. */
-  let opened = $state(false);
-  $effect(() => {
-    if (seen || opened || coach?.tipShown) return;
-    if (!coach) {
-      opened = true;
-      return;
-    }
-    const timer = setTimeout(() => (opened = true), QUIET_MS);
-    return () => clearTimeout(timer);
+  /**
+   * Undefined until the availability and the coach marks are known. Marks that cannot be read count
+   * as seen, so it never shows twice.
+   */
+  function wants(): boolean | undefined {
+    if (importing) return false;
+    if (!wrapped.known) return undefined;
+    if (!markKey || !marksQuery) return false;
+    if (answeredHere === markKey || marksQuery.error !== undefined) return false;
+    const marks = marksQuery.current;
+    if (marks === undefined) return undefined;
+    return !marks.some(
+      (mark) =>
+        mark.markKey === markKey && (mark.status === "dismissed" || mark.status === "completed")
+    );
+  }
+
+  const slot = getTakeoverQueue()?.request({
+    id: "wrapped",
+    wants,
+    offer: () =>
+      wrapped.year
+        ? {
+            title: "Your year in review is ready",
+            description: `See what went well in ${wrapped.year}.`,
+            open: openReview,
+            dismiss: () => void answer("dismissed"),
+          }
+        : undefined,
   });
+  const shown = $derived((slot ? slot.granted : true) && wants() === true);
 
   const sky = `linear-gradient(to bottom, ${CHAPTERS.Cover.sky.top}, ${CHAPTERS.Rhythm.sky.low} 55%, ${CHAPTERS.Coda.sky.mid} 82%, ${CHAPTERS.Coda.sky.low})`;
   const stars = makeStars(24, 2026);
@@ -73,12 +85,22 @@
 </script>
 
 {#if wrapped.year}
-  <Dialog.Root open={opened && !seen} onOpenChange={(open) => !open && answer("dismissed")}>
-    <Dialog.Content class="overflow-hidden sm:max-w-sm" showClose={false} data-testid="wrapped-announcement">
+  <Dialog.Root open={shown} onOpenChange={(open) => !open && answer("dismissed")}>
+    <Dialog.Content
+      class="overflow-hidden sm:max-w-sm"
+      showClose={false}
+      data-testid="wrapped-announcement"
+    >
       <div class="relative -mx-6 -mt-6 h-28 bg-(image:--sky)" style:--sky={sky} aria-hidden="true">
         <svg viewBox="0 0 320 112" preserveAspectRatio="none" class="absolute inset-0 size-full">
           {#each stars as star, i (i)}
-            <circle cx={star.u * 320} cy={star.v * 112} r={star.r} class="fill-white" opacity={star.a} />
+            <circle
+              cx={star.u * 320}
+              cy={star.v * 112}
+              r={star.r}
+              class="fill-white"
+              opacity={star.a}
+            />
           {/each}
         </svg>
       </div>

@@ -1,25 +1,25 @@
 <script lang="ts">
-  import { FoodState } from './food-state.svelte.js';
-  import { setFoodState } from './food-context.js';
-  import { onMount } from 'svelte';
-  import { GiIcon, GiLabel, isGiLevel, type GiLevel } from '#lib/components/food/index.js';
+  import { FoodState } from "./food-state.svelte.js";
+  import { setFoodState } from "./food-context.js";
+  import { onMount } from "svelte";
+  import { GiIcon, GiLabel, isGiLevel, type GiLevel } from "#lib/components/food/index.js";
 
-  import FoodList from './FoodList.svelte';
-  import Composer from './Composer.svelte';
+  import FoodList from "./FoodList.svelte";
+  import Composer from "./Composer.svelte";
 
-  import Plus from '@lucide/svelte/icons/plus';
-  import Download from '@lucide/svelte/icons/download';
-  import Upload from '@lucide/svelte/icons/upload';
-  import Search from '@lucide/svelte/icons/search';
-  import Star from '@lucide/svelte/icons/star';
-  import X from '@lucide/svelte/icons/x';
-  import { EmptyState } from '#lib/components/shared/index.js';
-  import * as Select from '#lib/components/ui/select/index.js';
-  import { Button } from '#lib/components/ui/button/index.js';
-  import { Separator } from '#lib/components/ui/separator/index.js';
-  import * as InputGroup from '#lib/components/ui/input-group/index.js';
-  import { Toggle } from '#lib/components/ui/toggle/index.js';
-  import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
+  import Plus from "@lucide/svelte/icons/plus";
+  import Download from "@lucide/svelte/icons/download";
+  import Upload from "@lucide/svelte/icons/upload";
+  import Search from "@lucide/svelte/icons/search";
+  import Star from "@lucide/svelte/icons/star";
+  import X from "@lucide/svelte/icons/x";
+  import { EmptyState } from "#lib/components/shared/index.js";
+  import * as Select from "#lib/components/ui/select/index.js";
+  import { Button } from "#lib/components/ui/button/index.js";
+  import { Separator } from "#lib/components/ui/separator/index.js";
+  import * as InputGroup from "#lib/components/ui/input-group/index.js";
+  import { Toggle } from "#lib/components/ui/toggle/index.js";
+  import * as ToggleGroup from "#lib/components/ui/toggle-group/index.js";
   import { plural } from "#lib/utils/plural.js";
 
   const state = new FoodState();
@@ -27,8 +27,8 @@
 
   onMount(() => void state.load());
 
-  const giLevels: GiLevel[] = ['low', 'medium', 'high'];
-  const ALL_CATEGORIES = '__all';
+  const giLevels: GiLevel[] = ["low", "medium", "high"];
+  const ALL_CATEGORIES = "__all";
 </script>
 
 <svelte:head>
@@ -51,7 +51,9 @@
     <div class="flex flex-wrap gap-2">
       <Button variant="outline" size="sm"><Download class="h-3.5 w-3.5" /> Export</Button>
       <Button variant="outline" size="sm"><Upload class="h-3.5 w-3.5" /> Import CSV</Button>
-      <Button size="sm" onclick={() => (state.composerOpen = true)}><Plus class="h-3.5 w-3.5" /> Add food</Button>
+      <Button size="sm" onclick={() => (state.composerOpen = true)}
+        ><Plus class="h-3.5 w-3.5" /> Add food</Button
+      >
     </div>
   </div>
 
@@ -64,15 +66,17 @@
           <Search />
         </InputGroup.Addon>
         <InputGroup.Input
-          placeholder={plural(state.foods.length, [
-            "Search # food...",
-            "Search # foods...",
-          ])}
+          placeholder={plural(state.foods.length, ["Search # food...", "Search # foods..."])}
           bind:value={state.query}
         />
         {#if state.query}
           <InputGroup.Addon align="inline-end">
-            <Button variant="ghost" size="icon-xs" aria-label="Clear search" onclick={() => (state.query = '')}><X class="h-3 w-3" /></Button>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label="Clear search"
+              onclick={() => (state.query = "")}><X class="h-3 w-3" /></Button
+            >
           </InputGroup.Addon>
         {/if}
       </InputGroup.Root>
@@ -90,7 +94,11 @@
 
       <Select.Root type="single" bind:value={state.sort}>
         <Select.Trigger data-testid="food-sort" size="sm">
-          {state.sort === 'name' ? 'Sort: A → Z' : state.sort === 'carbs' ? 'Sort: Carbs (high)' : 'Sort: Recently added'}
+          {state.sort === "name"
+            ? "Sort: A → Z"
+            : state.sort === "carbs"
+              ? "Sort: Carbs (high)"
+              : "Sort: Recently added"}
         </Select.Trigger>
         <Select.Content>
           <Select.Item value="name" label="Sort: A → Z" />
@@ -102,7 +110,9 @@
 
     <!-- Filter chips -->
     <div class="flex flex-wrap items-center gap-1.5 border-b border-border px-4 py-2.5">
-      <span class="mr-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground/60">Category</span>
+      <span class="mr-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground/60"
+        >Category</span
+      >
       <ToggleGroup.Root
         type="single"
         variant="outline"
@@ -120,13 +130,15 @@
 
       <Separator orientation="vertical" class="mx-1 h-4" />
 
-      <span class="mr-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground/60">GI</span>
+      <span class="mr-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground/60"
+        >GI</span
+      >
       <ToggleGroup.Root
         type="single"
         variant="outline"
         size="xs"
         spacing={1}
-        value={state.giFilter ?? ''}
+        value={state.giFilter ?? ""}
         onValueChange={(v: string) => (state.giFilter = isGiLevel(v) ? v : null)}
       >
         {#each giLevels as g (g)}
@@ -144,7 +156,10 @@
 
     <!-- Composer -->
     {#if state.composerOpen}
-      <Composer onadd={(food) => state.addFood(food)} onclose={() => (state.composerOpen = false)} />
+      <Composer
+        onadd={(food) => state.addFood(food)}
+        onclose={() => (state.composerOpen = false)}
+      />
     {/if}
 
     <!-- Content -->
@@ -158,7 +173,9 @@
         body="Add the foods you eat regularly with their carb counts. When they are in this list, you can log a meal from anywhere in Nocturne in a few steps."
       >
         {#snippet action()}
-          <Button size="sm" onclick={() => (state.composerOpen = true)}><Plus class="h-3.5 w-3.5" /> Add your first food</Button>
+          <Button size="sm" onclick={() => (state.composerOpen = true)}
+            ><Plus class="h-3.5 w-3.5" /> Add your first food</Button
+          >
           <Button variant="outline" size="sm"><Upload class="h-3.5 w-3.5" /> Import CSV</Button>
         {/snippet}
         {#snippet footnote()}
@@ -168,7 +185,9 @@
     {:else if state.filteredFoods.length === 0}
       <EmptyState art="magnifying-glass" title={`No matches for "${state.query}"`}>
         {#snippet action()}
-          <Button variant="outline" size="sm" onclick={() => state.clearFilters()}>Clear filters</Button>
+          <Button variant="outline" size="sm" onclick={() => state.clearFilters()}
+            >Clear filters</Button
+          >
         {/snippet}
       </EmptyState>
     {:else}

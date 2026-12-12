@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getTakeoverQueue } from "#lib/takeovers/takeover-queue.svelte.js";
   import { resolve } from "$app/paths";
   import { Key } from "@nocturne/ui/keys";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
@@ -12,6 +13,11 @@
   const status = $derived(watcher.status);
   const open = $derived(status !== undefined && !watcher.acknowledged);
   const percent = $derived(Math.round(status?.progressPercentage ?? 0));
+
+  const takeovers = getTakeoverQueue();
+  $effect(() => {
+    if (open) return takeovers?.hold("import-notice");
+  });
 
   let continueButton = $state<HTMLElement | null>(null);
   $effect(() => {
@@ -48,12 +54,11 @@
       </h2>
       <p id="import-notice-text" class="text-base leading-relaxed text-muted-foreground">
         {#if status?.recentDataReady}
-          Nocturne is still importing the older history from Nightscout. You
-          can use Nocturne while the import continues. Older dates show data
-          when their history arrives.
+          Nocturne is still importing the older history from Nightscout. You can use Nocturne while
+          the import continues. Older dates show data when their history arrives.
         {:else}
-          Nocturne imports the newest data from Nightscout first. You can use
-          Nocturne while the import continues.
+          Nocturne imports the newest data from Nightscout first. You can use Nocturne while the
+          import continues.
         {/if}
       </p>
     </div>
@@ -73,7 +78,11 @@
         Continue to Nocturne
         <ArrowRight class="h-4 w-4" />
       </Button>
-      <Button variant="ghost" href={resolve("settings/migration")} onclick={() => watcher.acknowledge()}>
+      <Button
+        variant="ghost"
+        href={resolve("settings/migration")}
+        onclick={() => watcher.acknowledge()}
+      >
         See the import
       </Button>
     </div>

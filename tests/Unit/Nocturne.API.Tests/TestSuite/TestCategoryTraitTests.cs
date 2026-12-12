@@ -23,6 +23,7 @@ namespace Nocturne.API.Tests.TestSuite;
 /// process loads the others, so reflection can only ever see the project it runs in.
 /// </para>
 /// </remarks>
+[Trait("Category", "Guard")]
 public class TestCategoryTraitTests
 {
     private const string IntegrationTrait = "Integration";

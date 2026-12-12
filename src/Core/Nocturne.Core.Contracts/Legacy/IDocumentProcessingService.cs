@@ -19,7 +19,11 @@ public interface IDocumentProcessingService
     string SanitizeHtml(string? htmlContent);
 
     /// <summary>
-    /// Convert timezone-aware timestamps to UTC and set utcOffset
+    /// Convert timezone-aware timestamps to UTC and set utcOffset. An entry's own time wins over
+    /// <c>created_at</c>, as in Nightscout. For a treatment or activity, a <c>created_at</c> that names
+    /// an offset sets the time and offset, and one that names none never moves a time it already
+    /// holds. A <c>created_at</c> that does not parse never overrides a record's own time; a record
+    /// with no time of its own and such a <c>created_at</c> is dated now.
     /// </summary>
     void ProcessTimestamp(IProcessableDocument document);
 

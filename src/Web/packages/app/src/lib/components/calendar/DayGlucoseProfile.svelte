@@ -1,8 +1,7 @@
 <script lang="ts">
   /**
    * Clickable calendar-day cell that fills the cell with a mini CGM curve via
-   * {@link GlucoseSparkline}. Falls back to a "No data" label when `entries` is
-   * empty.
+   * {@link GlucoseSparkline}. Falls back to a "No data" label when `entries` is empty.
    */
   import GlucoseSparkline from "./GlucoseSparkline.svelte";
   import ChartSummary from "#lib/components/charts/ChartSummary.svelte";

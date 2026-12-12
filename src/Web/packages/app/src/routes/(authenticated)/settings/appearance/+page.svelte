@@ -1,5 +1,23 @@
 <script lang="ts">
-  import { GlucoseProcessing } from "#lib/api/index.js";
+  import {
+    A1cNamePreference,
+    A1cUnitsPreference,
+    ChartAreaMode,
+    ChartColorMode,
+    ColorThemePreference,
+    EnergyUnitPreference,
+    GlucoseProcessing,
+    GlucoseRangePalettePreference,
+    GlucoseUnitsPreference,
+    RegionFormatPreference,
+    TimeFormatPreference,
+  } from "#lib/api/index.js";
+  import {
+    areaModeDescription,
+    areaModeLabel,
+    colorModeLabel,
+  } from "#lib/utils/chart-option-labels.svelte.js";
+  import { isStringEnumMember } from "#lib/components/alerts/types.js";
   import { a1cLabel } from "#lib/utils/a1c-formatting.js";
   import { time } from "#lib/utils/formatting.js";
   import {
@@ -32,12 +50,8 @@
     chartAlwaysShowPatterns,
     regionFormat,
     regionFormatLabel,
-    REGION_FORMATS,
-    type AreaMode,
     type ColorScheme,
-    type RegionFormat,
   } from "#lib/stores/appearance-store.svelte.js";
-  import { ENERGY_UNITS } from "@nocturne/ui/energy";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import TitleFaviconSettings from "#lib/components/settings/TitleFaviconSettings.svelte";
   import DashboardWidgetConfigurator from "#lib/components/settings/DashboardWidgetConfigurator.svelte";
@@ -124,9 +138,7 @@
   }
 
   // Reactive derived value for current color scheme (light/dark/system)
-  const currentColorScheme = $derived<ColorScheme>(
-    userPrefersMode.current ?? "system"
-  );
+  const currentColorScheme = $derived<ColorScheme>(userPrefersMode.current ?? "system");
 
   // Get browser timezone
   const browserTimezone = $derived.by(() => {
@@ -168,7 +180,7 @@
   const preferenceQuery = tenantless ? null : getPreference();
   const sourceDefaultsQuery = tenantless ? null : getSourceDefaults();
   const glucoseProcessingPreference: string | null = $derived(
-    preferenceQuery?.current?.preferredGlucoseProcessing ?? null,
+    preferenceQuery?.current?.preferredGlucoseProcessing ?? null
   );
   const sourceDefaults = $derived(sourceDefaultsQuery?.current?.rules ?? []);
   // The dialog drafts from the rules it opens with and saves the whole list, so it opens only
@@ -176,7 +188,7 @@
   const sourceDefaultsLoaded = $derived(sourceDefaultsQuery?.current !== undefined);
   let sourceDefaultsDialogOpen = $state(false);
   const canChangeGlucoseProcessing = $derived(
-    canChangeTenantSettings(page.data.effectivePermissions, page.data.refusedAsDemoSubject),
+    canChangeTenantSettings(page.data.effectivePermissions, page.data.refusedAsDemoSubject)
   );
 
   async function saveGlucoseProcessing(save: () => Promise<unknown>): Promise<boolean> {
@@ -184,9 +196,7 @@
       await save();
       return true;
     } catch (err) {
-      toast.error(
-        describeSubmitError(err, "Could not save. Check your connection and try again.")
-      );
+      toast.error(describeSubmitError(err, "Could not save. Check your connection and try again."));
       return false;
     } finally {
       await Promise.allSettled([preferenceQuery?.refresh(), sourceDefaultsQuery?.refresh()]);
@@ -206,9 +216,7 @@
     try {
       await patchFeatureSettings(patch);
     } catch (err) {
-      toast.error(
-        describeSubmitError(err, "Could not save. Check your connection and try again.")
-      );
+      toast.error(describeSubmitError(err, "Could not save. Check your connection and try again."));
     }
     await uiSettingsQuery?.refresh();
   }
@@ -247,9 +255,7 @@
           <Palette class="h-5 w-5" />
           Color theme
         </CardTitle>
-        <CardDescription>
-          Choose a color theme and light/dark mode
-        </CardDescription>
+        <CardDescription>Choose a color theme and light/dark mode</CardDescription>
       </CardHeader>
       <CardContent class="space-y-4">
         <RadioGroup.Root
@@ -257,27 +263,16 @@
           aria-label="Color theme"
           value={currentTheme}
           onValueChange={(theme) => {
-            if (
-              theme === "nocturne" ||
-              theme === "trio" ||
-              theme === "aaps" ||
-              theme === "classic" ||
-              theme === "nightscout"
-            )
-              handleThemeChange(theme);
+            if (isStringEnumMember(ColorThemePreference, theme)) handleThemeChange(theme);
           }}
         >
           <!-- Nocturne Theme -->
-          <RadioGroup.Card value="nocturne">
+          <RadioGroup.Card value={ColorThemePreference.Nocturne}>
             {#if currentTheme === "nocturne"}
-              <Badge class="absolute right-2 top-2" variant="default">
-                Active
-              </Badge>
+              <Badge class="absolute right-2 top-2" variant="default">Active</Badge>
             {/if}
             <div class="font-semibold">Nocturne</div>
-            <p class="text-sm text-muted-foreground">
-              Custom palette designed for Nocturne
-            </p>
+            <p class="text-sm text-muted-foreground">Custom palette designed for Nocturne</p>
             <div class="flex gap-1 mt-2">
               <div
                 class="h-4 w-4 rounded-full"
@@ -294,11 +289,7 @@
                 style="background: oklch(0.577 0.245 27.325)"
                 title="Very low"
               ></div>
-              <div
-                class="h-4 w-4 rounded-full"
-                style="background: #7928ca"
-                title="High"
-              ></div>
+              <div class="h-4 w-4 rounded-full" style="background: #7928ca" title="High"></div>
               <div
                 class="h-4 w-4 rounded-full"
                 style="background: oklch(0.769 0.188 70.08)"
@@ -308,16 +299,12 @@
           </RadioGroup.Card>
 
           <!-- Trio Theme -->
-          <RadioGroup.Card value="trio">
+          <RadioGroup.Card value={ColorThemePreference.Trio}>
             {#if currentTheme === "trio"}
-              <Badge class="absolute right-2 top-2" variant="default">
-                Active
-              </Badge>
+              <Badge class="absolute right-2 top-2" variant="default">Active</Badge>
             {/if}
             <div class="font-semibold">Trio</div>
-            <p class="text-sm text-muted-foreground">
-              Match the Trio iOS app color scheme
-            </p>
+            <p class="text-sm text-muted-foreground">Match the Trio iOS app color scheme</p>
             <div class="flex gap-1 mt-2">
               <div
                 class="h-4 w-4 rounded-full"
@@ -348,16 +335,12 @@
           </RadioGroup.Card>
 
           <!-- AAPS Theme -->
-          <RadioGroup.Card value="aaps">
+          <RadioGroup.Card value={ColorThemePreference.Aaps}>
             {#if currentTheme === "aaps"}
-              <Badge class="absolute right-2 top-2" variant="default">
-                Active
-              </Badge>
+              <Badge class="absolute right-2 top-2" variant="default">Active</Badge>
             {/if}
             <div class="font-semibold">AAPS</div>
-            <p class="text-sm text-muted-foreground">
-              Match the AndroidAPS color scheme
-            </p>
+            <p class="text-sm text-muted-foreground">Match the AndroidAPS color scheme</p>
             <div class="flex gap-1 mt-2">
               <div
                 class="h-4 w-4 rounded-full"
@@ -369,35 +352,19 @@
                 style="background: #006A5F"
                 title="Teal secondary"
               ></div>
-              <div
-                class="h-4 w-4 rounded-full"
-                style="background: #00FF00"
-                title="In range"
-              ></div>
-              <div
-                class="h-4 w-4 rounded-full"
-                style="background: #FFFF00"
-                title="Warning"
-              ></div>
-              <div
-                class="h-4 w-4 rounded-full"
-                style="background: #40bbaa"
-                title="Accent"
-              ></div>
+              <div class="h-4 w-4 rounded-full" style="background: #00FF00" title="In range"></div>
+              <div class="h-4 w-4 rounded-full" style="background: #FFFF00" title="Warning"></div>
+              <div class="h-4 w-4 rounded-full" style="background: #40bbaa" title="Accent"></div>
             </div>
           </RadioGroup.Card>
 
           <!-- Classic Theme -->
-          <RadioGroup.Card value="classic">
+          <RadioGroup.Card value={ColorThemePreference.Classic}>
             {#if currentTheme === "classic"}
-              <Badge class="absolute right-2 top-2" variant="default">
-                Active
-              </Badge>
+              <Badge class="absolute right-2 top-2" variant="default">Active</Badge>
             {/if}
             <div class="font-semibold">Classic</div>
-            <p class="text-sm text-muted-foreground">
-              Legacy Nightscout dark theme
-            </p>
+            <p class="text-sm text-muted-foreground">Legacy Nightscout dark theme</p>
             <div class="flex gap-1 mt-2">
               <div
                 class="h-4 w-4 rounded-full"
@@ -409,16 +376,8 @@
                 style="background: #4cff00"
                 title="Neon green"
               ></div>
-              <div
-                class="h-4 w-4 rounded-full"
-                style="background: #808080"
-                title="Pill gray"
-              ></div>
-              <div
-                class="h-4 w-4 rounded-full"
-                style="background: #bdbdbd"
-                title="Text gray"
-              ></div>
+              <div class="h-4 w-4 rounded-full" style="background: #808080" title="Pill gray"></div>
+              <div class="h-4 w-4 rounded-full" style="background: #bdbdbd" title="Text gray"></div>
               <div
                 class="h-4 w-4 rounded-full"
                 style="background: #0099ff"
@@ -428,42 +387,20 @@
           </RadioGroup.Card>
 
           <!-- Nightscout Theme -->
-          <RadioGroup.Card value="nightscout">
+          <RadioGroup.Card value={ColorThemePreference.Nightscout}>
             {#if currentTheme === "nightscout"}
-              <Badge class="absolute right-2 top-2" variant="default">
-                Active
-              </Badge>
+              <Badge class="absolute right-2 top-2" variant="default">Active</Badge>
             {/if}
             <div class="font-semibold">Nightscout</div>
             <p class="text-sm text-muted-foreground">
               Use the Nightscout dashboard layout, pills, and chart
             </p>
             <div class="flex gap-1 mt-2">
-              <div
-                class="h-4 w-4 rounded-full"
-                style="background: #4cff00"
-                title="In range"
-              ></div>
-              <div
-                class="h-4 w-4 rounded-full"
-                style="background: #ffff00"
-                title="Warning"
-              ></div>
-              <div
-                class="h-4 w-4 rounded-full"
-                style="background: #ff0000"
-                title="Urgent"
-              ></div>
-              <div
-                class="h-4 w-4 rounded-full"
-                style="background: #0099ff"
-                title="Insulin"
-              ></div>
-              <div
-                class="h-4 w-4 rounded-full"
-                style="background: #ff00ff"
-                title="Forecast"
-              ></div>
+              <div class="h-4 w-4 rounded-full" style="background: #4cff00" title="In range"></div>
+              <div class="h-4 w-4 rounded-full" style="background: #ffff00" title="Warning"></div>
+              <div class="h-4 w-4 rounded-full" style="background: #ff0000" title="Urgent"></div>
+              <div class="h-4 w-4 rounded-full" style="background: #0099ff" title="Insulin"></div>
+              <div class="h-4 w-4 rounded-full" style="background: #ff00ff" title="Forecast"></div>
             </div>
           </RadioGroup.Card>
         </RadioGroup.Root>
@@ -477,23 +414,27 @@
             aria-label="Glucose range colors"
             value={glucoseRangePalette.current}
             onValueChange={(palette) => {
-              if (palette === "theme" || palette === "clarity") setGlucoseRangePalette(palette);
+              if (isStringEnumMember(GlucoseRangePalettePreference, palette))
+                setGlucoseRangePalette(palette);
             }}
           >
-            <RadioGroup.Card value="theme">
+            <RadioGroup.Card value={GlucoseRangePalettePreference.Theme}>
               <div class="font-semibold">Theme</div>
               <p class="text-sm text-muted-foreground">
                 The range colors of the selected color theme
               </p>
             </RadioGroup.Card>
-            <RadioGroup.Card value="clarity">
+            <RadioGroup.Card value={GlucoseRangePalettePreference.Clarity}>
               <div class="font-semibold">Distinct</div>
               <p class="text-sm text-muted-foreground">
                 Maroon, red, yellow and orange for the four out-of-range bands on every theme
               </p>
             </RadioGroup.Card>
           </RadioGroup.Root>
-          <ul class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm" aria-label="Range color preview">
+          <ul
+            class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm"
+            aria-label="Range color preview"
+          >
             <li class="flex items-center gap-1.5">
               <TextureSwatch texture="very-high" />
               Very high
@@ -570,9 +511,7 @@
           <div class="flex items-center justify-between">
             <div class="space-y-0.5">
               <Label>Night mode schedule</Label>
-              <p class="text-sm text-muted-foreground">
-                Auto-switch to dark at night
-              </p>
+              <p class="text-sm text-muted-foreground">Auto-switch to dark at night</p>
             </div>
             <Switch
               checked={nightModeSchedule.current}
@@ -583,9 +522,7 @@
           </div>
         </div>
 
-        <p class="text-xs text-muted-foreground">
-          Theme changes take effect immediately
-        </p>
+        <p class="text-xs text-muted-foreground">Theme changes take effect immediately</p>
       </CardContent>
     </Card>
 
@@ -596,9 +533,7 @@
           <Languages class="h-5 w-5" />
           Language
         </CardTitle>
-        <CardDescription>
-          Choose your preferred language for the interface
-        </CardDescription>
+        <CardDescription>Choose your preferred language for the interface</CardDescription>
       </CardHeader>
       <CardContent class="space-y-4">
         <div class="space-y-2">
@@ -627,8 +562,7 @@
           Illustrations
         </CardTitle>
         <CardDescription>
-          How the watercolour paintings are shown. This applies to this device
-          only.
+          How the watercolour paintings are shown. This applies to this device only.
         </CardDescription>
       </CardHeader>
       <CardContent class="space-y-4">
@@ -644,21 +578,17 @@
           <RadioGroup.Card value="animated">
             <div class="font-semibold">Animated</div>
             <p class="text-sm text-muted-foreground">
-              Paint each illustration in as it appears. Follows your device's
-              reduced-motion setting.
+              Paint each illustration in as it appears. Follows your device's reduced-motion
+              setting.
             </p>
           </RadioGroup.Card>
           <RadioGroup.Card value="still">
             <div class="font-semibold">Still</div>
-            <p class="text-sm text-muted-foreground">
-              Show finished paintings without animation.
-            </p>
+            <p class="text-sm text-muted-foreground">Show finished paintings without animation.</p>
           </RadioGroup.Card>
           <RadioGroup.Card value="off">
             <div class="font-semibold">Off</div>
-            <p class="text-sm text-muted-foreground">
-              Hide decorative paintings.
-            </p>
+            <p class="text-sm text-muted-foreground">Hide decorative paintings.</p>
           </RadioGroup.Card>
         </RadioGroup.Root>
       </CardContent>
@@ -672,8 +602,8 @@
           Units & formats
         </CardTitle>
         <CardDescription>
-          Configure measurement units and display formats. These preferences sync
-          across your devices.
+          Configure measurement units and display formats. These preferences sync across your
+          devices.
         </CardDescription>
       </CardHeader>
       <CardContent class="space-y-4">
@@ -684,18 +614,17 @@
               type="single"
               value={glucoseUnits.current}
               onValueChange={(value) => {
-                // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- value is constrained to the glucose unit options by the sibling SelectItems
-                glucoseUnits.current = value as "mg/dl" | "mmol";
+                if (isStringEnumMember(GlucoseUnitsPreference, value)) glucoseUnits.current = value;
               }}
             >
               <SelectTrigger>
                 <span>
-                  {glucoseUnits.current === "mg/dl" ? "mg/dL" : "mmol/L"}
+                  {glucoseUnits.current === GlucoseUnitsPreference.MgDl ? "mg/dL" : "mmol/L"}
                 </span>
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="mg/dl">mg/dL</SelectItem>
-                <SelectItem value="mmol">mmol/L</SelectItem>
+                <SelectItem value={GlucoseUnitsPreference.MgDl}>mg/dL</SelectItem>
+                <SelectItem value={GlucoseUnitsPreference.Mmol}>mmol/L</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -706,18 +635,19 @@
               type="single"
               value={getEnergyUnit()}
               onValueChange={(value) => {
-                const unit = ENERGY_UNITS.find((u) => u === value);
-                if (unit) energyUnit.current = unit;
+                if (isStringEnumMember(EnergyUnitPreference, value)) energyUnit.current = value;
               }}
             >
               <SelectTrigger id="energy-unit">
                 <span>
-                  {getEnergyUnit() === "kJ" ? "Kilojoules (kJ)" : "Calories (kcal)"}
+                  {getEnergyUnit() === EnergyUnitPreference.Kilojoules
+                    ? "Kilojoules (kJ)"
+                    : "Calories (kcal)"}
                 </span>
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="kJ">Kilojoules (kJ)</SelectItem>
-                <SelectItem value="kcal">Calories (kcal)</SelectItem>
+                <SelectItem value={EnergyUnitPreference.Kilojoules}>Kilojoules (kJ)</SelectItem>
+                <SelectItem value={EnergyUnitPreference.Kilocalories}>Calories (kcal)</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -731,18 +661,19 @@
               type="single"
               value={timeFormat.current}
               onValueChange={(value) => {
-                // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- value is constrained to the time format options by the sibling SelectItems
-                timeFormat.current = value as "12" | "24";
+                if (isStringEnumMember(TimeFormatPreference, value)) timeFormat.current = value;
               }}
             >
               <SelectTrigger>
                 <span>
-                  {timeFormat.current === "12" ? "12-hour (AM/PM)" : "24-hour"}
+                  {timeFormat.current === TimeFormatPreference.TwelveHour
+                    ? "12-hour (AM/PM)"
+                    : "24-hour"}
                 </span>
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="12">12-hour (AM/PM)</SelectItem>
-                <SelectItem value="24">24-hour</SelectItem>
+                <SelectItem value={TimeFormatPreference.TwelveHour}>12-hour (AM/PM)</SelectItem>
+                <SelectItem value={TimeFormatPreference.TwentyFourHour}>24-hour</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -754,54 +685,69 @@
             type="single"
             value={regionFormat.current}
             onValueChange={(value) => {
-              // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- value is constrained to REGION_FORMATS by the sibling SelectItems
-              regionFormat.current = value as RegionFormat;
+              if (isStringEnumMember(RegionFormatPreference, value)) regionFormat.current = value;
             }}
           >
             <SelectTrigger>
               <span>{regionFormatLabel(regionFormat.current)}</span>
             </SelectTrigger>
             <SelectContent>
-              {#each REGION_FORMATS as region (region)}
+              {#each Object.values(RegionFormatPreference) as region (region)}
                 <SelectItem value={region}>{regionFormatLabel(region)}</SelectItem>
               {/each}
             </SelectContent>
           </Select>
           <p class="text-xs text-muted-foreground">
-            Sets date order, month and weekday names, and the day your calendars
-            start on. Each option shows the date it writes and the day its weeks
-            begin, so pick whichever matches how you read a calendar. Your
-            interface stays in the language above.
+            Sets date order, month and weekday names, and the day your calendars start on. Each
+            option shows the date it writes and the day its weeks begin, so pick whichever matches
+            how you read a calendar. Your interface stays in the language above.
           </p>
         </div>
         <div class="grid gap-4 @sm:grid-cols-2">
           <div class="space-y-2">
             <Label for="a1c-name">{a1cLabel()} display name</Label>
             <!-- @wc-ignore -->
-            <Select type="single" value={a1cName.current} onValueChange={(value) => {
-              if (value === "HbA1c" || value === "A1c") a1cName.current = value;
-            }}>
+            <Select
+              type="single"
+              value={a1cName.current}
+              onValueChange={(value) => {
+                if (isStringEnumMember(A1cNamePreference, value)) a1cName.current = value;
+              }}
+            >
               <SelectTrigger id="a1c-name">{a1cName.current}</SelectTrigger>
               <SelectContent>
-                <SelectItem value="HbA1c">HbA1c</SelectItem>
-                <SelectItem value="A1c">A1c</SelectItem>
+                <SelectItem value={A1cNamePreference.HbA1c}>HbA1c</SelectItem>
+                <SelectItem value={A1cNamePreference.A1c}>A1c</SelectItem>
               </SelectContent>
             </Select>
-            <p class="text-xs text-muted-foreground">Estimated values retain the e prefix: eHbA1c or eA1c.</p>
+            <p class="text-xs text-muted-foreground">
+              Estimated values retain the e prefix: eHbA1c or eA1c.
+            </p>
           </div>
           <div class="space-y-2">
             <Label for="a1c-units">{a1cLabel()} display unit</Label>
             <!-- @wc-ignore -->
-            <Select type="single" value={a1cUnits.current} onValueChange={(value) => {
-              if (value === "percent" || value === "mmol/mol") a1cUnits.current = value;
-            }}>
-              <SelectTrigger id="a1c-units">{a1cUnits.current === "percent" ? "% (NGSP)" : "mmol/mol (IFCC)"}</SelectTrigger>
+            <Select
+              type="single"
+              value={a1cUnits.current}
+              onValueChange={(value) => {
+                if (isStringEnumMember(A1cUnitsPreference, value)) a1cUnits.current = value;
+              }}
+            >
+              <SelectTrigger id="a1c-units"
+                >{a1cUnits.current === A1cUnitsPreference.Percent
+                  ? "% (NGSP)"
+                  : "mmol/mol (IFCC)"}</SelectTrigger
+              >
               <SelectContent>
-                <SelectItem value="percent">% (NGSP)</SelectItem>
-                <SelectItem value="mmol/mol">mmol/mol (IFCC)</SelectItem>
+                <SelectItem value={A1cUnitsPreference.Percent}>% (NGSP)</SelectItem>
+                <SelectItem value={A1cUnitsPreference.MmolPerMol}>mmol/mol (IFCC)</SelectItem>
               </SelectContent>
             </Select>
-            <p class="text-xs text-muted-foreground">Use % (NGSP) or mmol/mol (IFCC) for measured and estimated {a1cLabel()}. Blood glucose units are set separately.</p>
+            <p class="text-xs text-muted-foreground">
+              Use % (NGSP) or mmol/mol (IFCC) for measured and estimated {a1cLabel()}. Blood glucose
+              units are set separately.
+            </p>
           </div>
         </div>
       </CardContent>
@@ -814,9 +760,7 @@
           <Clock class="h-5 w-5" />
           Timezone
         </CardTitle>
-        <CardDescription>
-          Your device's current timezone settings
-        </CardDescription>
+        <CardDescription>Your device's current timezone settings</CardDescription>
       </CardHeader>
       <CardContent>
         <div class="grid gap-4 @sm:grid-cols-2">
@@ -834,8 +778,7 @@
           </div>
         </div>
         <p class="text-xs text-muted-foreground mt-4">
-          Timezone is automatically detected from your device. Data is displayed
-          in this timezone.
+          Timezone is automatically detected from your device. Data is displayed in this timezone.
         </p>
       </CardContent>
     </Card>
@@ -888,26 +831,23 @@
                 type="single"
                 value={chartLineColorMode.current}
                 onValueChange={(value: string) => {
-                  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- value is constrained to the line color mode options by the sibling SelectItems
-                  chartLineColorMode.current = value as "single" | "threshold" | "continuous";
+                  if (isStringEnumMember(ChartColorMode, value)) chartLineColorMode.current = value;
                 }}
               >
                 <SelectTrigger>
                   <span>
-                    {chartLineColorMode.current === "threshold"
-                      ? "Threshold bands"
-                      : chartLineColorMode.current === "continuous"
-                        ? "Continuous gradient"
-                        : "Single color"}
+                    {colorModeLabel(chartLineColorMode.current)}
                   </span>
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="continuous">Continuous gradient</SelectItem>
-                  <SelectItem value="threshold">Threshold bands</SelectItem>
-                  <SelectItem value="single">Single color</SelectItem>
+                  {#each Object.values(ChartColorMode) as mode (mode)}
+                    <SelectItem value={mode}>
+                      {colorModeLabel(mode)}
+                    </SelectItem>
+                  {/each}
                 </SelectContent>
               </Select>
-              {#if chartLineColorMode.current === "single"}
+              {#if chartLineColorMode.current === ChartColorMode.Single}
                 <!-- eslint-disable-next-line no-restricted-syntax -- native colour picker -->
                 <input
                   type="color"
@@ -941,26 +881,24 @@
                   type="single"
                   value={chartPointColorMode.current}
                   onValueChange={(value: string) => {
-                    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- value is constrained to the point color mode options by the sibling SelectItems
-                    chartPointColorMode.current = value as "single" | "threshold" | "continuous";
+                    if (isStringEnumMember(ChartColorMode, value))
+                      chartPointColorMode.current = value;
                   }}
                 >
                   <SelectTrigger>
                     <span>
-                      {chartPointColorMode.current === "threshold"
-                        ? "Threshold bands"
-                        : chartPointColorMode.current === "continuous"
-                          ? "Continuous gradient"
-                          : "Single color"}
+                      {colorModeLabel(chartPointColorMode.current)}
                     </span>
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="continuous">Continuous gradient</SelectItem>
-                    <SelectItem value="threshold">Threshold bands</SelectItem>
-                    <SelectItem value="single">Single color</SelectItem>
+                    {#each Object.values(ChartColorMode) as mode (mode)}
+                      <SelectItem value={mode}>
+                        {colorModeLabel(mode)}
+                      </SelectItem>
+                    {/each}
                   </SelectContent>
                 </Select>
-                {#if chartPointColorMode.current === "single"}
+                {#if chartPointColorMode.current === ChartColorMode.Single}
                   <!-- eslint-disable-next-line no-restricted-syntax -- native colour picker -->
                   <input
                     type="color"
@@ -982,42 +920,26 @@
               type="single"
               value={chartAreaMode.current}
               onValueChange={(value: string) => {
-                // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- value is constrained to the area fill options by the sibling SelectItems
-                chartAreaMode.current = value as AreaMode;
+                if (isStringEnumMember(ChartAreaMode, value)) chartAreaMode.current = value;
               }}
             >
               <SelectTrigger>
-                <span>
-                  {chartAreaMode.current === "off"
-                    ? "Off"
-                    : chartAreaMode.current === "full"
-                      ? "Full"
-                      : chartAreaMode.current === "baseline"
-                        ? "Fade (Trio style)"
-                        : "Outside target only"}
-                </span>
+                <span>{areaModeLabel(chartAreaMode.current)}</span>
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="off">Off</SelectItem>
-                <SelectItem value="full">Full</SelectItem>
-                <SelectItem value="baseline">Fade (Trio style)</SelectItem>
-                <SelectItem value="deviation">Outside target only</SelectItem>
+                {#each Object.values(ChartAreaMode) as mode (mode)}
+                  <SelectItem value={mode}>{areaModeLabel(mode)}</SelectItem>
+                {/each}
               </SelectContent>
             </Select>
             <p class="text-sm text-muted-foreground">
-              {chartAreaMode.current === "off"
-                ? "No fill under the glucose line."
-                : chartAreaMode.current === "full"
-                  ? "Fills from the glucose line to the bottom of the chart at one opacity."
-                  : chartAreaMode.current === "baseline"
-                    ? "Fills from the glucose line to the bottom of the chart, fading out toward the bottom."
-                    : "Fills only between the glucose line and the target range when it is out of range."}
+              {areaModeDescription(chartAreaMode.current)}
             </p>
           </div>
         </div>
 
         <!-- Area Opacity (visible only when area fill is not off) -->
-        {#if chartAreaMode.current !== "off"}
+        {#if chartAreaMode.current !== ChartAreaMode.Off}
           <div class="mt-4 space-y-2">
             <FormLabel>Area opacity: {Math.round(chartAreaOpacity.current * 100)}%</FormLabel>
             <Slider
@@ -1040,8 +962,8 @@
           <div class="space-y-0.5">
             <FormLabel>Always show chart patterns</FormLabel>
             <p class="text-sm text-muted-foreground">
-              Add textures to chart colors so series stay distinguishable for
-              color-blind and low-vision readers. Patterns always appear when printing.
+              Add textures to chart colors so series stay distinguishable for color-blind and
+              low-vision readers. Patterns always appear when printing.
             </p>
           </div>
           <Switch
@@ -1055,10 +977,12 @@
     </Card>
 
     <!-- Dashboard Widgets -->
-    <div {@attach coachmark({
-      ...coachFor("feature-intro.appearance-widgets"),
-      completeOn: { event: "dragend" },
-    })}>
+    <div
+      {@attach coachmark({
+        ...coachFor("feature-intro.appearance-widgets"),
+        completeOn: { event: "dragend" },
+      })}
+    >
       <DashboardWidgetConfigurator
         value={dashboardTopWidgets.current}
         onchange={handleWidgetsChange}
@@ -1069,25 +993,25 @@
     <div {@attach coachmark({ ...coachFor("tracker-intro.rail") })}>
       <DashboardRailConfigurator
         value={dashboardRail.current}
-        trackerPillsEnabled={trackerPillsEnabled}
-        onchange={(preference) => dashboardRail.current = preference}
+        {trackerPillsEnabled}
+        onchange={(preference) => (dashboardRail.current = preference)}
         hiddenLegacyFallbacks={hiddenLegacyFallbacks.current}
-        onhiddenlegacyfallbackschange={(kinds) => hiddenLegacyFallbacks.current = kinds}
+        onhiddenlegacyfallbackschange={(kinds) => (hiddenLegacyFallbacks.current = kinds)}
       />
     </div>
-
 
     {#if !tenantless}
       <!-- Glucose Processing -->
       <Card>
         <CardHeader>
-        <CardTitle class="flex items-center gap-2">
-          <Activity class="h-5 w-5" />
-          Glucose processing
-        </CardTitle>
-        <CardDescription>
-          Choose how glucose values are displayed when both smoothed and unsmoothed readings are available
-        </CardDescription>
+          <CardTitle class="flex items-center gap-2">
+            <Activity class="h-5 w-5" />
+            Glucose processing
+          </CardTitle>
+          <CardDescription>
+            Choose how glucose values are displayed when both smoothed and unsmoothed readings are
+            available
+          </CardDescription>
         </CardHeader>
         <CardContent class="space-y-4">
           {#if !canChangeGlucoseProcessing}
@@ -1106,7 +1030,7 @@
                     void saveGlucoseProcessing(() =>
                       setPreference({
                         preferredGlucoseProcessing: value === "default" ? null : value,
-                      }),
+                      })
                     )
                 }
                 disabled={!canChangeGlucoseProcessing}
@@ -1131,23 +1055,20 @@
             </div>
           </div>
           <p class="text-xs text-muted-foreground">
-          This only affects values where both smoothed and unsmoothed readings are present.
-          "Default" uses the value as reported by the data source.
+            This only affects values where both smoothed and unsmoothed readings are present.
+            "Default" uses the value as reported by the data source.
           </p>
 
           <Separator />
 
-        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="space-y-0.5">
               <Label>Client upload source defaults</Label>
               <p class="text-sm text-muted-foreground">
                 {#if sourceDefaults.length === 0}
                   No source rules configured. All uploads use the default processing.
                 {:else}
-                  {plural(sourceDefaults.length, [
-                    "# rule configured",
-                    "# rules configured",
-                  ])}
+                  {plural(sourceDefaults.length, ["# rule configured", "# rules configured"])}
                 {/if}
               </p>
             </div>
@@ -1156,8 +1077,8 @@
               variant="outline"
               size="sm"
               disabled={!canChangeGlucoseProcessing || !sourceDefaultsLoaded}
-              onclick={() => sourceDefaultsDialogOpen = true}
-            >Configure</Button>
+              onclick={() => (sourceDefaultsDialogOpen = true)}>Configure</Button
+            >
           </div>
 
           <GlucoseSourceDefaultsDialog
@@ -1168,7 +1089,7 @@
                 sourceDefaultsDialogOpen = false;
               }
             }}
-            onCancel={() => sourceDefaultsDialogOpen = false}
+            onCancel={() => (sourceDefaultsDialogOpen = false)}
           />
         </CardContent>
       </Card>
@@ -1176,40 +1097,36 @@
       <!-- Tracker Pills -->
       <Card>
         <CardHeader>
-        <CardTitle class="flex items-center gap-2">
-          <Timer class="h-5 w-5" />
-          Tracker pills
-        </CardTitle>
-        <CardDescription>
-          Show active tracker ages on the dashboard
-        </CardDescription>
+          <CardTitle class="flex items-center gap-2">
+            <Timer class="h-5 w-5" />
+            Tracker pills
+          </CardTitle>
+          <CardDescription>Show active tracker ages on the dashboard</CardDescription>
         </CardHeader>
         <CardContent class="space-y-6">
           <div class="flex items-center justify-between">
             <div class="space-y-0.5">
               <Label>Show tracker pills</Label>
-            <p class="text-sm text-muted-foreground">
-              Display active tracker ages (such as sensor and pump site) on homepage
-            </p>
-            <p class="text-sm text-muted-foreground">
-              When this is off, tracker pills do not show for any user.
-            </p>
+              <p class="text-sm text-muted-foreground">
+                Display active tracker ages (such as sensor and pump site) on homepage
+              </p>
+              <p class="text-sm text-muted-foreground">
+                When this is off, tracker pills do not show for any user.
+              </p>
             </div>
             <Switch
               checked={trackerPillsEnabled}
-            onCheckedChange={(checked: boolean) =>
-              saveFeatures({ trackerPills: { enabled: checked } })}
+              onCheckedChange={(checked: boolean) =>
+                saveFeatures({ trackerPills: { enabled: checked } })}
             />
           </div>
 
-        <p class="text-xs text-muted-foreground">
-          Each tracker's dashboard visibility is configured in
-          <a href={resolve("trackers")} class="text-primary hover:underline">
-            Trackers
-          </a>
-        </p>
-      </CardContent>
-    </Card>
+          <p class="text-xs text-muted-foreground">
+            Each tracker's dashboard visibility is configured in
+            <a href={resolve("trackers")} class="text-primary hover:underline"> Trackers </a>
+          </p>
+        </CardContent>
+      </Card>
     {/if}
 
     <!-- Browser Tab Settings (Favicon) -->

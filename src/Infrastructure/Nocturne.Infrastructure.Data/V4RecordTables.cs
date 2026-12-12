@@ -200,13 +200,15 @@ internal static class V4RecordTables
     /// <summary>The newest-stamp reads of the tables behind each legacy collection the V4 records hold.</summary>
     /// <remarks>
     /// Treatments reads every state span and profile activation, those v3 does not serve too: a client over-fetches one empty history page.
+    /// Profile reads when the remote-control registrations last changed too, a delete included, since the newest
+    /// document serves the newest of them.
     /// </remarks>
     internal static readonly IReadOnlyDictionary<string, IReadOnlyList<Func<NocturneDbContext, CancellationToken, Task<DateTime?>>>> LastModified =
         new Dictionary<string, IReadOnlyList<Func<NocturneDbContext, CancellationToken, Task<DateTime?>>>>
         {
             [ApplicationConstants.ApiRoutes.Native.Entries] = StampsOf(V4RecordKind.Glucose),
             [ApplicationConstants.ApiRoutes.Native.Treatments] = StampsOf(V4RecordKind.Treatment, V4RecordKind.StateSpan),
-            [ApplicationConstants.ApiRoutes.Native.Profile] = StampsOf(V4RecordKind.Profile),
+            [ApplicationConstants.ApiRoutes.Native.Profile] = [.. StampsOf(V4RecordKind.Profile), RemoteControlChangedAt],
             [ApplicationConstants.ApiRoutes.Native.DeviceStatus] = StampsOf(V4RecordKind.DeviceStatus),
         };
 
@@ -309,6 +311,9 @@ internal static class V4RecordTables
     private static IReadOnlyList<Func<NocturneDbContext, CancellationToken, Task<DateTime?>>> StampsOf(params V4RecordKind[] kinds) =>
         [.. OfKind(kinds).Select(t => t.LastModifiedAsync
             ?? throw new InvalidOperationException($"{t.Entity.Name} moves a collection's stamp but has no SysUpdatedAt."))];
+
+    private static Task<DateTime?> RemoteControlChangedAt(NocturneDbContext db, CancellationToken ct) =>
+        db.RemoteControlChanges.AsNoTracking().Select(c => (DateTime?)c.ChangedAt).FirstOrDefaultAsync(ct);
 
     private static Task<DateTime?> NewestStamp<T>(IQueryable<T> rows, CancellationToken ct)
         where T : class, ISystemTimestamped =>

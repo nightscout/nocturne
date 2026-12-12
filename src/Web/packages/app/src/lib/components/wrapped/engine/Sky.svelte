@@ -90,7 +90,8 @@
       if (!canvas) return;
       let settled = false;
       return mountPlayer(frame, canvas, {
-        scene: (module, width, height, dpr) => horizonScene(module, width, height, { palette: p, dpr }),
+        scene: (module, width, height, dpr) =>
+          horizonScene(module, width, height, { palette: p, dpr }),
         fit: "fill",
         surface: "dark",
         autoplay: "never",
@@ -145,7 +146,12 @@
     position: absolute;
     inset: 0;
     overflow: hidden;
-    background: linear-gradient(to bottom, var(--sky-top) 0%, var(--sky-mid) 58%, var(--sky-low) 100%);
+    background: linear-gradient(
+      to bottom,
+      var(--sky-top) 0%,
+      var(--sky-mid) 58%,
+      var(--sky-low) 100%
+    );
   }
   .layer:not(:first-child) {
     animation: sky-in 1.8s ease both;

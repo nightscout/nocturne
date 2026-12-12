@@ -17,6 +17,7 @@
 
 <script lang="ts">
   import { browser } from "$app/env";
+  import { elementName } from "#lib/clock-builder/labels.svelte.js";
   import { Now } from "#lib/hooks/now.svelte.js";
   import { getClockGlucoseSource } from "#lib/stores/realtime-store.svelte.js";
   import {
@@ -33,7 +34,12 @@
   import TrendArrow from "#lib/components/clock/TrendArrow.svelte";
   import ClockChart from "#lib/components/clock/ClockChart.svelte";
   import ClockTrackers from "#lib/components/clock/ClockTrackers.svelte";
-  import { getClockFaceDataSource, visibleTrackers } from "#lib/components/clock/clock-face-data.svelte.js";
+  import {
+    clockDefaultsOf,
+    getClockFaceDataSource,
+    visibleTrackers,
+  } from "#lib/components/clock/clock-face-data.svelte.js";
+  import { getChartOptions } from "#lib/api/generated/metadatas.generated.remote.js";
   import type { ClockElement, ClockFaceConfig } from "#lib/api/index.js";
   import {
     advance,
@@ -73,6 +79,9 @@
   const glucose = getClockGlucoseSource();
   // Everything else the elements show: IOB, COB, basal, forecast, time in range, trackers, charts.
   const faceData = getClockFaceDataSource();
+  // What an element draws for a setting it does not name; none until the API has served them.
+  const chartOptions = getChartOptions();
+  const defaults = $derived(clockDefaultsOf(chartOptions.current));
 
   const currentBG = $derived(glucose.currentBG);
   const direction = $derived(glucose.direction);
@@ -82,11 +91,7 @@
   const currentTime = $derived(new Date(clock.current));
 
   const isStale = $derived(
-    isClockReadingStale(
-      config?.settings?.staleMinutes,
-      lastUpdated,
-      currentTime.getTime()
-    )
+    isClockReadingStale(config?.settings?.staleMinutes, lastUpdated, currentTime.getTime())
   );
 
   function isBackgroundChart(element: ClockElement): boolean {
@@ -108,9 +113,7 @@
   );
 
   const overlayOpacity = $derived(
-    config?.settings?.backgroundImage
-      ? (100 - (config.settings.backgroundOpacity ?? 100)) / 100
-      : 0
+    config?.settings?.backgroundImage ? (100 - (config.settings.backgroundOpacity ?? 100)) / 100 : 0
   );
 
   // Screensaver bouncing state
@@ -258,11 +261,12 @@
 </script>
 
 {#snippet placeholder(element: ClockElement)}
+  {@const info = elementInfo(element.type)}
   <span
     class="leading-none italic opacity-60"
     style={buildStyleString(element, currentBG, scale, glucose.thresholds)}
   >
-    {elementInfo(element.type)?.name ?? element.type}
+    {info ? elementName(info.type) : element.type}
   </span>
 {/snippet}
 
@@ -270,13 +274,15 @@
   {#if element.type === "chart"}
     <div
       class="overflow-hidden rounded {showCharts ? '' : 'border border-current/10'}"
-      style="width: {(element.width || 400) * scale}px; height: {(element.height || 200) * scale}px;"
+      style="width: {(element.width || 400) * scale}px; height: {(element.height || 200) *
+        scale}px;"
     >
-      {#if showCharts}
+      {#if showCharts && defaults}
         <ClockChart
           chartConfig={element.chartConfig}
           hours={element.hours}
           glucoseUnits={faceUnits(config?.settings)}
+          {defaults}
         />
       {/if}
     </div>
@@ -285,7 +291,8 @@
     {@const customCss = buildCustomCssString(element)}
     <div
       class="flex items-center"
-      style="color: {getElementColor(element, currentBG, glucose.thresholds)}; opacity: {element.style?.opacity ?? 1.0};{customCss ? ` ${customCss}` : ''}"
+      style="color: {getElementColor(element, currentBG, glucose.thresholds)}; opacity: {element
+        .style?.opacity ?? 1.0};{customCss ? ` ${customCss}` : ''}"
     >
       <TrendArrow {direction} {size} />
     </div>
@@ -300,16 +307,26 @@
         show={element.show}
         size={elementSize(element) * scale}
         class="{getFontClass(element.style?.font)} {getFontWeightClass(element.style?.fontWeight)}"
-        style="color: {getElementColor(element, currentBG, glucose.thresholds)}; opacity: {element.style?.opacity ?? 1.0};{customCss ? ` ${customCss}` : ''}"
+        style="color: {getElementColor(element, currentBG, glucose.thresholds)}; opacity: {element
+          .style?.opacity ?? 1.0};{customCss ? ` ${customCss}` : ''}"
       />
     {/if}
   {:else}
-    {@const value = renderClockElementValue(element, config.settings, glucose, currentTime, faceData.data)}
+    {@const value = renderClockElementValue(
+      element,
+      config.settings,
+      glucose,
+      currentTime,
+      faceData.data,
+      defaults
+    )}
     {#if editor && !value}
       {@render placeholder(element)}
     {:else}
       <span
-        class="leading-none tabular-nums {getFontClass(element.style?.font)} {getFontWeightClass(element.style?.fontWeight)} {isStale && element.type === 'sg' ? 'line-through opacity-60' : ''}"
+        class="leading-none tabular-nums {getFontClass(element.style?.font)} {getFontWeightClass(
+          element.style?.fontWeight
+        )} {isStale && element.type === 'sg' ? 'line-through opacity-60' : ''}"
         style={buildStyleString(element, currentBG, scale, glucose.thresholds)}
       >
         {value}
@@ -321,19 +338,17 @@
 {#snippet body()}
   <!-- Background overlay for image opacity -->
   {#if config?.settings?.backgroundImage}
-    <div
-      class="absolute inset-0 bg-black"
-      style="opacity: {overlayOpacity}"
-    ></div>
+    <div class="absolute inset-0 bg-black" style="opacity: {overlayOpacity}"></div>
   {/if}
 
   {#if backgroundChart}
     <div class="absolute inset-0 z-0">
-      {#if showCharts}
+      {#if showCharts && defaults}
         <ClockChart
           chartConfig={backgroundChart.element.chartConfig}
           hours={backgroundChart.element.hours}
           glucoseUnits={faceUnits(config?.settings)}
+          {defaults}
         />
       {/if}
     </div>

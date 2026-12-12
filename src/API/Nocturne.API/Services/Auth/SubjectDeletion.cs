@@ -11,14 +11,18 @@ namespace Nocturne.API.Services.Auth;
 
 /// <inheritdoc cref="ISubjectDeletion"/>
 /// <remarks>
-/// The delete runs on one unit (<see cref="SubjectRepository.DeleteAsync(Guid, bool, Func{Guid, CancellationToken, Task}, CancellationToken)"/>),
-/// which stages each tenant's stop (<see cref="MadeByStop"/>) once nothing refuses it, so the stop
-/// commits with the delete or not at all, and no reader sees what it stopped while the subject still
-/// exists. Sessions are evicted once the unit commits, those of the grants the subject owns included,
-/// which the delete removes by cascade. The teams and sites where the subject is staff
-/// are read before anything goes, since their rows go with the account, and their owners' waiting
-/// notices are recounted once it is deleted. The notices the delete removed from other people are
-/// broadcast as archived once it commits, each from a scope opened for its site, so an open app drops them.
+/// The delete runs on one unit
+/// (<see cref="SubjectRepository.DeleteAsync(Guid, bool, Func{Guid, CancellationToken, Task}, CancellationToken)"/>),
+/// which stages each tenant's stop (<see cref="MadeByStop"/>) once nothing refuses it, so the stop commits
+/// with the delete or not at all, and no reader sees what it stopped while the subject still exists. A
+/// commit that reports failure is judged by whether its transaction committed
+/// (<see cref="DbUnitOfWork.CommitJudgedByCommitAsync{T}"/>), so a delete that landed is not retried into
+/// <see cref="SubjectChange.NotFound"/> and still runs what follows the commit. Sessions are evicted once
+/// the unit commits, those of the grants the subject owns included, which the delete removes by cascade.
+/// The teams and sites where the subject is staff are read before anything goes, since their rows go with
+/// the account, and their owners' waiting notices are recounted once it is deleted. The notices the delete
+/// removed from other people are broadcast as archived once it commits, each from a scope opened for its
+/// site, so an open app drops them.
 /// </remarks>
 public sealed class SubjectDeletion(
     INocturneDbContextFactory contexts,
@@ -49,7 +53,7 @@ public sealed class SubjectDeletion(
         var now = time.GetUtcNow().UtcDateTime;
         var stopped = new List<OAuthGrantRecord>();
         await using var unit = await DbUnitOfWork.OpenAsync(contexts, ct);
-        var outcome = await unit.CommitAsync(
+        var outcome = await unit.CommitJudgedByCommitAsync(
             token =>
             {
                 stopped.Clear();
@@ -63,7 +67,8 @@ public sealed class SubjectDeletion(
                     },
                     token);
             },
-            ct: ct);
+            standsWithoutCheck: attempt => attempt.Change is not SubjectChange.Changed,
+            ct);
 
         if (outcome.Change is SubjectChange.Changed changed)
         {

@@ -13,6 +13,7 @@ namespace Nocturne.API.Tests.Reports;
 /// Advanced drawers make), from <c>produced-specs.fixture.json</c>, which the web's <c>produced-specs.test.ts</c>
 /// keeps in step with the workspace. Each is taken, and the form the API stores it in normalises to itself.
 /// </summary>
+[Trait("Category", "Guard")]
 public class ProducedSpecRoundTripTests
 {
     private const string FixturePath = "src/Web/packages/app/src/lib/components/reports/custom/workspace/produced-specs.fixture.json";

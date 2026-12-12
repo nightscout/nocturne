@@ -16,18 +16,10 @@
   interface Props {
     showDaysPresets?: boolean;
     defaultDays?: number;
-    onDateChange?: (params: {
-      from?: string;
-      to?: string;
-      days?: number;
-    }) => void;
+    onDateChange?: (params: { from?: string; to?: string; days?: number }) => void;
   }
 
-  let {
-    showDaysPresets = true,
-    defaultDays = 7,
-    onDateChange,
-  }: Props = $props();
+  let { showDaysPresets = true, defaultDays = 7, onDateChange }: Props = $props();
 
   // URL search params using sveltekit-search-params
   const params = queryParameters({
@@ -102,11 +94,7 @@
         const endDate = parseDate(params.to);
 
         // Only update if the dates are actually different
-        if (
-          !value ||
-          value.start?.compare(startDate) !== 0 ||
-          value.end?.compare(endDate) !== 0
-        ) {
+        if (!value || value.start?.compare(startDate) !== 0 || value.end?.compare(endDate) !== 0) {
           value = { start: startDate, end: endDate };
 
           // Call the callback for explicit date ranges
@@ -175,15 +163,11 @@
   <Popover.Root bind:open>
     <Popover.Trigger>
       {#snippet child({ props }: { props: Record<string, unknown> })}
-        <Button
-          {...props}
-          variant="outline"
-          class="w-56 justify-between font-normal"
-        >
+        <Button {...props} variant="outline" class="w-56 justify-between font-normal">
           {value?.start && value?.end
             ? formatMediumDateRange(
                 value.start.toDate(getLocalTimeZone()),
-                value.end.toDate(getLocalTimeZone()),
+                value.end.toDate(getLocalTimeZone())
               )
             : "Select date"}
           <ChevronDownIcon />

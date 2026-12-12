@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.Core.Contracts.Platform;
 using Nocturne.API.Controllers.V3;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.DeviceStatuses;
@@ -43,7 +44,7 @@ public class V3CreateResponseTests
             Mock.Of<IProfileProjectionService>(),
             writer.Object,
             Mock.Of<IDocumentProcessingService>(),
-            NullLogger<ProfileController>.Instance));
+            NullLogger<ProfileController>.Instance, Mock.Of<ICollectionLastModifiedReader>()));
 
         var result = await controller.CreateProfile(Json("""{"defaultProfile":"Default","startDate":"2024-09-30T00:00:00.000Z"}"""));
 
@@ -166,7 +167,7 @@ public class V3CreateResponseTests
             Mock.Of<IProfileProjectionService>(),
             writer.Object,
             Mock.Of<IDocumentProcessingService>(),
-            NullLogger<ProfileController>.Instance));
+            NullLogger<ProfileController>.Instance, Mock.Of<ICollectionLastModifiedReader>()));
 
         var result = await controller.CreateProfile(Json("""[{"defaultProfile":"A"},{"defaultProfile":"B"}]"""));
 

@@ -10,7 +10,9 @@
     SelectItem,
     SelectTrigger,
   } from "#lib/components/ui/select/index.js";
-  import { carbRatioFormat, CARB_RATIO_FORMATS } from "#lib/stores/appearance-store.svelte.js";
+  import { CarbRatioFormatPreference } from "#lib/api/index.js";
+  import { isStringEnumMember } from "#lib/components/alerts/types.js";
+  import { carbRatioFormat } from "#lib/stores/appearance-store.svelte.js";
   import { formatInsulinToCarbRatio } from "#lib/utils/formatting.js";
 </script>
 
@@ -20,21 +22,20 @@
     type="single"
     value={carbRatioFormat.current}
     onValueChange={(value) => {
-      const format = CARB_RATIO_FORMATS.find((f) => f === value);
-      if (format) carbRatioFormat.current = format;
+      if (isStringEnumMember(CarbRatioFormatPreference, value)) carbRatioFormat.current = value;
     }}
   >
     <SelectTrigger id="carb-ratio-format">
       <span>{formatInsulinToCarbRatio(10, carbRatioFormat.current)}</span>
     </SelectTrigger>
     <SelectContent>
-      {#each CARB_RATIO_FORMATS as format (format)}
+      {#each Object.values(CarbRatioFormatPreference) as format (format)}
         <SelectItem value={format}>{formatInsulinToCarbRatio(10, format)}</SelectItem>
       {/each}
     </SelectContent>
   </Select>
   <p class="text-xs text-muted-foreground">
-    How carb ratios are written in reports and bolus details. Each option shows the same ratio:
-    10 g of carbs per unit of insulin.
+    How carb ratios are written in reports and bolus details. Each option shows the same ratio: 10 g
+    of carbs per unit of insulin.
   </p>
 </div>

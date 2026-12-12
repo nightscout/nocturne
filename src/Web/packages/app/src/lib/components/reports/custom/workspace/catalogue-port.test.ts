@@ -16,18 +16,26 @@ describe("the starting questions against the catalogue", () => {
     const unknown: string[] = [];
     for (const s of STARTERS) {
       if (!vocab.lenses.includes(s.lens)) unknown.push(`${s.id}: lens ${s.lens}`);
-      if (!vocab.rangePresets.some((p) => p.hours === s.rangeHours)) unknown.push(`${s.id}: range ${s.rangeHours}`);
+      if (!vocab.rangePresets.some((p) => p.hours === s.rangeHours))
+        unknown.push(`${s.id}: range ${s.rangeHours}`);
       for (const sig of s.signals) {
         if (!signals.has(sig.id)) unknown.push(`${s.id}: signal ${sig.id}`);
-        else if (!vocab.cellOf(s.lens, sig.id)) unknown.push(`${s.id}: ${s.lens} cannot draw ${sig.id}`);
+        else if (!vocab.cellOf(s.lens, sig.id))
+          unknown.push(`${s.id}: ${s.lens} cannot draw ${sig.id}`);
       }
-      for (const m of s.moments ?? []) if (!anchors.has(m.what)) unknown.push(`${s.id}: event ${m.what}`);
-      for (const day of [...(s.dayGroups ?? []).flat(), ...(s.moments ?? []).flatMap((m) => m.weekdays ?? [])])
+      for (const m of s.moments ?? [])
+        if (!anchors.has(m.what)) unknown.push(`${s.id}: event ${m.what}`);
+      for (const day of [
+        ...(s.dayGroups ?? []).flat(),
+        ...(s.moments ?? []).flatMap((m) => m.weekdays ?? []),
+      ])
         if (!vocab.weekdays.includes(day)) unknown.push(`${s.id}: weekday ${day}`);
-      if (s.dayFilter && !vocab.dayKinds.some((k) => k.id === s.dayFilter?.kind)) unknown.push(`${s.id}: day kind ${s.dayFilter.kind}`);
+      if (s.dayFilter && !vocab.dayKinds.some((k) => k.id === s.dayFilter?.kind))
+        unknown.push(`${s.id}: day kind ${s.dayFilter.kind}`);
       const ev = s.event ?? {};
       if (ev.show && !vocab.shows.includes(ev.show)) unknown.push(`${s.id}: view ${ev.show}`);
-      for (const o of [ev.up, ev.figure]) if (o && !vocab.outcomes.some((x) => x.id === o)) unknown.push(`${s.id}: figure ${o}`);
+      for (const o of [ev.up, ev.figure])
+        if (o && !vocab.outcomes.some((x) => x.id === o)) unknown.push(`${s.id}: figure ${o}`);
       if (ev.along && !vocab.alongs.includes(ev.along)) unknown.push(`${s.id}: along ${ev.along}`);
       if (ev.when && !vocab.whenAxes.includes(ev.when)) unknown.push(`${s.id}: when ${ev.when}`);
     }
@@ -39,7 +47,10 @@ describe("the starting questions against the catalogue", () => {
       const ws = new Workspace(liveCatalogue, s);
       expect(ws.toSpec(), s.id).not.toBeNull();
       const report = new Report(liveCatalogue, s);
-      expect(parseSavedReport(BUILDER_VERSION, JSON.parse(JSON.stringify(report.toState())), vocab), s.id).not.toBeNull();
+      expect(
+        parseSavedReport(BUILDER_VERSION, JSON.parse(JSON.stringify(report.toState())), vocab),
+        s.id
+      ).not.toBeNull();
     }
   });
 });
@@ -59,7 +70,11 @@ describe("a report saved before the vocabulary came from the catalogue", () => {
   // the spec with the group, and no code reads a spec without one.
   it("names one group on the panels of a chart's small multiples, the block's own", () => {
     const saved = savedBefore["four-groups"];
-    const panels = Report.fromState(liveCatalogue, BUILDER_VERSION, saved.state)!.spec().panels as { id: string; group?: string; title?: string }[];
+    const panels = Report.fromState(liveCatalogue, BUILDER_VERSION, saved.state)!.spec().panels as {
+      id: string;
+      group?: string;
+      title?: string;
+    }[];
 
     expect(panels.map((p) => p.group)).toEqual(["b0", "b0", "b0", "b0"]);
     expect(panels.every((p) => p.title === undefined)).toBe(true);
@@ -79,7 +94,11 @@ describe("the catalogue's empty members", () => {
         ws.toggleSignal(s.id);
       }
     }
-    expect(offered).toEqual(vocab.ws.cells.filter((c) => (c.fromStartMarks ?? []).length > 0).map((c) => `${c.lens}/${c.signal}`));
+    expect(offered).toEqual(
+      vocab.ws.cells
+        .filter((c) => (c.fromStartMarks ?? []).length > 0)
+        .map((c) => `${c.lens}/${c.signal}`)
+    );
     expect(offered.every((o) => o.startsWith("event/"))).toBe(true);
   });
 });
@@ -115,7 +134,9 @@ describe("the engine's flags", () => {
     ws.setLens("typical_day");
     ws.toggleSignal("glucose");
 
-    expect(ws.leaveOutReason("exercise")).toBe("Your access cannot read treatments, which this needs.");
+    expect(ws.leaveOutReason("exercise")).toBe(
+      "Your access cannot read treatments, which this needs."
+    );
     expect(ws.setLeaveOut("exercise", true)).toBe(ws.leaveOutReason("exercise"));
     expect(ws.leaveOut.exercise).toBe(false);
     expect(ws.leaveOutReason("overrides")).toBeNull();

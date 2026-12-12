@@ -17,15 +17,12 @@
   import { EmptyState } from "#lib/components/shared/index.js";
   import { TrackerCategoryIcon } from "#lib/components/icons/index.js";
   import { cn } from "#lib/utils/index.js";
+  import { trackerCategoryLabel } from "./category-labels.svelte.js";
   import { plural } from "#lib/utils/plural.js";
-  import {
-    TrackerCategory,
-    type TrackerDefinitionDto,
-  } from "#lib/api/index.js";
+  import { TrackerCategory, type TrackerDefinitionDto } from "#lib/api/index.js";
 
   interface Props {
     definitions: TrackerDefinitionDto[];
-    categoryLabels: Record<TrackerCategory, string>;
     categoryColors: Record<TrackerCategory, string>;
     openStartDialog: (def: TrackerDefinitionDto) => void;
     openEditDefinition: (def: TrackerDefinitionDto) => void;
@@ -34,7 +31,6 @@
 
   let {
     definitions,
-    categoryLabels,
     categoryColors,
     openStartDialog,
     openEditDefinition,
@@ -47,11 +43,13 @@
     <CardHeader class="flex flex-col gap-3 @lg:flex-row @lg:items-center @lg:justify-between">
       <div>
         <CardTitle>Tracker definitions</CardTitle>
-        <CardDescription>
-          Reusable tracker templates with notification thresholds
-        </CardDescription>
+        <CardDescription>Reusable tracker templates with notification thresholds</CardDescription>
       </div>
-      <Button size="touch" class="w-full @md:w-auto" href={resolve("/(authenticated)/trackers/new")}>
+      <Button
+        size="touch"
+        class="w-full @md:w-auto"
+        href={resolve("/(authenticated)/trackers/new")}
+      >
         <Plus class="h-4 w-4 mr-2" />
         New tracker
       </Button>
@@ -72,12 +70,7 @@
               class="flex flex-col gap-3 p-4 rounded-lg border @md:flex-row @md:items-center @md:justify-between"
             >
               <div class="flex min-w-0 items-center gap-3">
-                <div
-                  class={cn(
-                    "shrink-0 p-2 rounded-lg bg-muted",
-                    categoryColors[category]
-                  )}
-                >
+                <div class={cn("shrink-0 p-2 rounded-lg bg-muted", categoryColors[category])}>
                   <TrackerCategoryIcon {category} class="h-5 w-5" />
                 </div>
                 <div class="min-w-0">
@@ -88,17 +81,12 @@
                     {/if}
                   </div>
                   <div class="text-sm text-muted-foreground">
-                    {categoryLabels[
-                      def.category ?? TrackerCategory.Consumable
-                    ]}
+                    {trackerCategoryLabel(def.category ?? TrackerCategory.Consumable)}
                     {#if def.lifespanHours}
                       · {def.lifespanHours}h lifespan
                     {/if}
                     {#if def.notificationThresholds && def.notificationThresholds.length > 0}
-                      · {plural(def.notificationThresholds.length, [
-                        "# threshold",
-                        "# thresholds",
-                      ])}
+                      · {plural(def.notificationThresholds.length, ["# threshold", "# thresholds"])}
                     {/if}
                   </div>
                 </div>

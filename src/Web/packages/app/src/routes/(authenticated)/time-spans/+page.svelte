@@ -14,14 +14,20 @@
   import { Skeleton } from "#lib/components/ui/skeleton/index.js";
   import DateRangePicker from "#lib/components/ui/date-range-picker.svelte";
   import VersionRibbon from "#lib/components/therapy-timeline/VersionRibbon.svelte";
-  import TimelineStage, { type LaneGroup } from "#lib/components/therapy-timeline/TimelineStage.svelte";
+  import TimelineStage, {
+    type LaneGroup,
+  } from "#lib/components/therapy-timeline/TimelineStage.svelte";
   import VersionList from "#lib/components/therapy-timeline/VersionList.svelte";
   import ChangeDetail from "#lib/components/therapy-timeline/ChangeDetail.svelte";
   import { DAY_MS } from "#lib/components/therapy-timeline/timeline-format.js";
   import { tenantChartThresholds } from "#lib/stores/realtime-store.svelte.js";
   import { toggled } from "#lib/utils/collections.js";
   import { endOfDay, resolveDayRange, startOfDay } from "#lib/utils/date-range.js";
-  import { formatList, formatMediumDateRange, formatMediumDateTime } from "#lib/utils/formatting.js";
+  import {
+    formatList,
+    formatMediumDateRange,
+    formatMediumDateTime,
+  } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
   import { getChangeGlucose, getTimelineOverview, getTimelineStage } from "./data.remote";
 
@@ -32,7 +38,10 @@
   /** Now, to the five minutes, so the server render and the browser ask for the same window. */
   const loadedAt = Math.floor(Date.now() / 300_000) * 300_000;
 
-  /** The picker's range: explicit days when the URL names them, else the last `days` of them, else seven. */
+  /**
+   * The picker's range: explicit days when the URL names them, else the last `days` of them, else
+   * seven.
+   */
   const dayRange = $derived.by(() => {
     const params = page.url.searchParams;
     const days = Number(params.get("days"));
@@ -46,7 +55,9 @@
 
   const rangeFrom = $derived(startOfDay(fromParam).getTime());
   // A range that ends today stops at now, so the lanes do not end in empty time.
-  const rangeTo = $derived(Math.max(rangeFrom + 1, Math.min(endOfDay(toParam).getTime(), loadedAt)));
+  const rangeTo = $derived(
+    Math.max(rangeFrom + 1, Math.min(endOfDay(toParam).getTime(), loadedAt))
+  );
   const rangeDays = $derived((rangeTo - rangeFrom) / DAY_MS);
 
   const view = useSearchParams(
@@ -105,7 +116,12 @@
 
   function setShown(key: LaneGroup, shown: boolean) {
     const next = toggled(hidden, key, !shown);
-    view.hide = next.size > 0 ? GROUPS.filter((g) => next.has(g.key)).map((g) => g.key).join(",") : null;
+    view.hide =
+      next.size > 0
+        ? GROUPS.filter((g) => next.has(g.key))
+            .map((g) => g.key)
+            .join(",")
+        : null;
   }
 
   function moveWindow(start: number) {
@@ -124,7 +140,10 @@
     const versionCount = versions.length;
     const changeCount = changes.length;
     return formatList(
-      [plural(versionCount, ["# version", "# versions"]), plural(changeCount, ["# change", "# changes"])],
+      [
+        plural(versionCount, ["# version", "# versions"]),
+        plural(changeCount, ["# change", "# changes"]),
+      ],
       "unit"
     );
   });
@@ -151,7 +170,9 @@
     <Card.Header class="pb-2">
       <Card.Title>Profile versions</Card.Title>
       <Card.Description>
-        {formatMediumDateRange(new Date(rangeFrom), new Date(rangeTo))}{summary ? ` · ${summary}` : ""}
+        {formatMediumDateRange(new Date(rangeFrom), new Date(rangeTo))}{summary
+          ? ` · ${summary}`
+          : ""}
       </Card.Description>
     </Card.Header>
     <Card.Content>
@@ -176,7 +197,9 @@
           onSelectChange={selectChange}
         />
         {#if changes.length === 0}
-          <p class="mt-3 text-sm text-muted-foreground">The profile did not change in this range.</p>
+          <p class="mt-3 text-sm text-muted-foreground">
+            The profile did not change in this range.
+          </p>
         {/if}
       {/if}
     </Card.Content>
@@ -245,7 +268,9 @@
 
         {#if mode === "timeline"}
           <p class="text-sm text-muted-foreground tabular-nums">
-            {formatMediumDateTime(new Date(stageWindow[0]))} – {formatMediumDateTime(new Date(stageWindow[1]))}
+            {formatMediumDateTime(new Date(stageWindow[0]))} – {formatMediumDateTime(
+              new Date(stageWindow[1])
+            )}
           </p>
           <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
             <div class="flex flex-wrap gap-2">
@@ -255,7 +280,7 @@
                   size="sm"
                   pressed={!hidden.has(group.key)}
                   onPressedChange={(pressed: boolean) => setShown(group.key, pressed)}
-                  aria-label="Show {group.label.toLowerCase()}"
+                  aria-label="Show {group.label}"
                 >
                   {group.label}
                 </Toggle>
@@ -277,7 +302,9 @@
       <Card.Content>
         {#if mode === "timeline"}
           {#if stageQuery?.error}
-            <p class="text-sm text-muted-foreground">The timeline did not load. Load the page again.</p>
+            <p class="text-sm text-muted-foreground">
+              The timeline did not load. Load the page again.
+            </p>
           {:else if stage === undefined}
             <Skeleton class="h-96 w-full" />
           {:else}

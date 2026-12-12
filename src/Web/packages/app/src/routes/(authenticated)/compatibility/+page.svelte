@@ -7,7 +7,7 @@
   import { getCompatibilityData } from "./data.remote";
   import { formatDateTimeCompact } from "#lib/utils/formatting.js";
   import { formatElapsedMs } from "#lib/utils/duration.svelte.js";
-  import { getMatchTypeDisplay } from "#lib/utils/compatibility-match.js";
+  import { getMatchTypeDisplay } from "#lib/utils/compatibility-match.svelte.js";
   import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
   import { EmptyState } from "#lib/components/shared/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -35,14 +35,17 @@
   const analyses = $derived(compatibilityQuery.current?.analyses ?? []);
   const metrics = $derived(
     compatibilityQuery.current?.metrics ?? {
-    totalRequests: 0,
-    compatibilityScore: 0,
-    criticalDifferences: 0,
-    averageNocturneResponseTime: 0
-  });
+      totalRequests: 0,
+      compatibilityScore: 0,
+      criticalDifferences: 0,
+      averageNocturneResponseTime: 0,
+    }
+  );
 
   const config = $derived(compatibilityQuery.current?.config ?? { nightscoutUrl: "" });
-  const filters = $derived(compatibilityQuery.current?.filters ?? { requestPath: "", requestMethod: "", overallMatch: "" });
+  const filters = $derived(
+    compatibilityQuery.current?.filters ?? { requestPath: "", requestMethod: "", overallMatch: "" }
+  );
 
   let isPolling = $state(true);
   let lastUpdate = $state<Date | null>(null);
@@ -52,7 +55,11 @@
     if (compatibilityQuery.current) lastUpdate = new Date();
   });
 
-  refreshOnVisible(() => void compatibilityQuery.refresh(), POLL_INTERVAL_MS, () => isPolling);
+  refreshOnVisible(
+    () => void compatibilityQuery.refresh(),
+    POLL_INTERVAL_MS,
+    () => isPolling
+  );
 
   let filterPath = $state("");
   let filterMethod = $state("");
@@ -90,10 +97,11 @@
   function applyFilters() {
     const params = new URLSearchParams(
       Object.entries({
-      requestPath: filterPath,
-      requestMethod: filterMethod,
-      overallMatch: filterMatch
-    }).filter(([, value]) => value));
+        requestPath: filterPath,
+        requestMethod: filterMethod,
+        overallMatch: filterMatch,
+      }).filter(([, value]) => value)
+    );
 
     goto(resolve(`compatibility?${params.toString()}`));
   }
@@ -102,15 +110,12 @@
     filterPath = "";
     filterMethod = "";
     filterMatch = "";
-    goto(resolve('compatibility'));
+    goto(resolve("compatibility"));
   }
 
   let filteredAnalyses = $derived(
-    showCompatible
-      ? analyses
-      : analyses.filter((a) => !isCompatible(a.overallMatch))
+    showCompatible ? analyses : analyses.filter((a) => !isCompatible(a.overallMatch))
   );
-
 </script>
 
 <div class="@container container mx-auto p-3 @md:p-6 space-y-6">
@@ -158,7 +163,9 @@
       <p class="text-3xl font-bold">{metrics.totalRequests || 0}</p>
     </Card.Root>
     <Card.Root size="sm">
-      <Card.Title variant="muted"><h3 class="text-sm font-normal">Compatibility score</h3></Card.Title>
+      <Card.Title variant="muted"
+        ><h3 class="text-sm font-normal">Compatibility score</h3></Card.Title
+      >
       <p class="text-3xl font-bold">
         {(metrics.compatibilityScore || 0).toFixed(1)}%
       </p>
@@ -170,7 +177,8 @@
       </p>
     </Card.Root>
     <Card.Root size="sm">
-      <Card.Title variant="muted"><h3 class="text-sm font-normal">Avg response time</h3></Card.Title>
+      <Card.Title variant="muted"><h3 class="text-sm font-normal">Avg response time</h3></Card.Title
+      >
       <p class="text-3xl font-bold">
         {formatElapsedMs(metrics.averageNocturneResponseTime || 0)}
       </p>
@@ -235,9 +243,7 @@
   <Card.Root size="flush">
     <div class="px-6 py-4 border-b">
       <h2 class="text-xl font-semibold">
-        Recent requests ({filteredAnalyses.length}{showCompatible
-          ? ""
-          : " incompatible"})
+        Recent requests ({filteredAnalyses.length}{showCompatible ? "" : " incompatible"})
       </h2>
     </div>
     <Table.Root>
@@ -265,10 +271,15 @@
             }}
           >
             <Table.Cell variant={cellVariant}>
-              <a {href} class="hover:underline">{formatDateTimeCompact(analysis.analysisTimestamp)}</a>
+              <a {href} class="hover:underline"
+                >{formatDateTimeCompact(analysis.analysisTimestamp)}</a
+              >
             </Table.Cell>
-            <Table.Cell variant={cellVariant} class="font-mono">{analysis.requestMethod}</Table.Cell>
-            <Table.Cell variant={cellVariant} class="max-w-md truncate font-mono">{analysis.requestPath}</Table.Cell>
+            <Table.Cell variant={cellVariant} class="font-mono">{analysis.requestMethod}</Table.Cell
+            >
+            <Table.Cell variant={cellVariant} class="max-w-md truncate font-mono"
+              >{analysis.requestPath}</Table.Cell
+            >
             <Table.Cell variant={cellVariant}>
               <span class="font-mono">{analysis.nightscoutStatusCode || "N/A"}</span>
 
@@ -280,9 +291,7 @@
               {/if}
             </Table.Cell>
             <Table.Cell variant={cellVariant}>
-              <span
-                class="px-2 py-1 text-xs font-semibold rounded-full {matchType.class}"
-              >
+              <span class="px-2 py-1 text-xs font-semibold rounded-full {matchType.class}">
                 {matchType.label}
               </span>
             </Table.Cell>

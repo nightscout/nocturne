@@ -17,7 +17,9 @@ vi.mock("water-ui", async (importOriginal) => ({
   watchSurface: () => () => {},
   getEngineHost: () => ({ ready: true, booting: null }),
 }));
-const migrationHistory = vi.hoisted(() => ({ jobs: [] as { id: string; state: MigrationJobState }[] }));
+const migrationHistory = vi.hoisted(() => ({
+  jobs: [] as { id: string; state: MigrationJobState }[],
+}));
 vi.mock("#lib/api/generated/migrations.generated.remote.js", () => ({
   getHistory: () => remoteQuery(() => migrationHistory.jobs),
   startFromConnector: vi.fn(),
@@ -78,10 +80,8 @@ import { goto } from "$app/navigation";
 import { MigrationJobState } from "#lib/api/index.js";
 import SetupPage from "./SetupWizard.svelte";
 
-const freshCard = () =>
-  page.getByRole("radio", { name: /Start with a blank slate/ });
-const migrationCard = () =>
-  page.getByRole("radio", { name: /Migrate .*Nightscout data/ });
+const freshCard = () => page.getByRole("radio", { name: /Start with a blank slate/ });
+const migrationCard = () => page.getByRole("radio", { name: /Migrate .*Nightscout data/ });
 const continueButton = () => page.getByRole("button", { name: "Continue" });
 const skipButton = () => page.getByRole("button", { name: "Skip for now" });
 
@@ -206,7 +206,10 @@ describe("setup who-for step", () => {
     await page.getByLabelText("What is their name?").fill("Alex");
     await continueButton().click();
 
-    expect(relationship.set).toHaveBeenCalledWith({ relationship: "Caregiver", patientName: "Alex" });
+    expect(relationship.set).toHaveBeenCalledWith({
+      relationship: "Caregiver",
+      patientName: "Alex",
+    });
     await expect
       .element(page.getByRole("radio", { name: /Migrate Alex's Nightscout data/ }))
       .toBeVisible();
@@ -240,9 +243,7 @@ describe("setup path step", () => {
     await renderAtPath();
 
     await expect.element(freshCard()).toHaveAttribute("aria-checked", "true");
-    await expect
-      .element(page.getByText("Fresh start", { exact: true }))
-      .toBeVisible();
+    await expect.element(page.getByText("Fresh start", { exact: true })).toBeVisible();
   });
 
   it("stays on the path step when a card is selected", async () => {
@@ -250,13 +251,9 @@ describe("setup path step", () => {
 
     await migrationCard().click();
 
-    await expect
-      .element(migrationCard())
-      .toHaveAttribute("aria-checked", "true");
+    await expect.element(migrationCard()).toHaveAttribute("aria-checked", "true");
     await expect.element(page.getByText("Step 2 of 6")).toBeVisible();
-    await expect
-      .element(page.getByText("Nightscout migration", { exact: true }))
-      .toBeVisible();
+    await expect.element(page.getByText("Nightscout migration", { exact: true })).toBeVisible();
   });
 
   it("advances along the chosen path on Continue", async () => {
@@ -266,9 +263,7 @@ describe("setup path step", () => {
     await continueButton().click();
 
     await expect.element(page.getByText("Step 3 of 6")).toBeVisible();
-    await expect
-      .element(page.getByText("Nightscout migration", { exact: true }))
-      .toBeVisible();
+    await expect.element(page.getByText("Nightscout migration", { exact: true })).toBeVisible();
     await expect.element(migrationCard()).not.toBeInTheDocument();
   });
 
@@ -289,9 +284,7 @@ describe("setup path step", () => {
     await continueButton().click();
     await page.getByRole("button", { name: "Back" }).click();
 
-    await expect
-      .element(migrationCard())
-      .toHaveAttribute("aria-checked", "true");
+    await expect.element(migrationCard()).toHaveAttribute("aria-checked", "true");
     await expect.element(freshCard()).toHaveAttribute("aria-checked", "false");
   });
 });
@@ -365,9 +358,7 @@ describe("setup import step", () => {
     await expect
       .element(page.getByRole("button", { name: "Skip for now" }))
       .not.toBeInTheDocument();
-    await expect
-      .element(page.getByRole("button", { name: "Back" }))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Back" })).not.toBeInTheDocument();
 
     await page.getByRole("button", { name: "Finish" }).click();
 
@@ -481,7 +472,10 @@ describe("setup units step", () => {
     await continueButton().click();
 
     expect(unitsAnswer.set).toHaveBeenCalledWith({ glucoseUnits: "mg/dl", timezone: browserZone });
-    expect(applyPreferences).toHaveBeenCalledWith({ glucoseUnits: "mg/dl" }, { refreshCookie: true });
+    expect(applyPreferences).toHaveBeenCalledWith(
+      { glucoseUnits: "mg/dl" },
+      { refreshCookie: true }
+    );
     await expect.element(sendingCopy()).toBeVisible();
   });
 
@@ -491,7 +485,10 @@ describe("setup units step", () => {
 
     await continueButton().click();
 
-    expect(unitsAnswer.set).toHaveBeenCalledWith({ glucoseUnits: "mmol", timezone: "Pacific/Auckland" });
+    expect(unitsAnswer.set).toHaveBeenCalledWith({
+      glucoseUnits: "mmol",
+      timezone: "Pacific/Auckland",
+    });
   });
 
   // The step shows a checked unit; leaving it any way but with that unit saved would put the
@@ -502,7 +499,10 @@ describe("setup units step", () => {
     await skipButton().click();
 
     expect(unitsAnswer.set).toHaveBeenCalledWith({ glucoseUnits: "mmol", timezone: browserZone });
-    expect(applyPreferences).toHaveBeenCalledWith({ glucoseUnits: "mmol" }, { refreshCookie: true });
+    expect(applyPreferences).toHaveBeenCalledWith(
+      { glucoseUnits: "mmol" },
+      { refreshCookie: true }
+    );
     await expect.element(sendingCopy()).toBeVisible();
   });
 

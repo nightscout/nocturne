@@ -8,7 +8,6 @@ import COBPill from "./COBPill.svelte";
 const withCarbs = (): COBPillData => ({
   cob: 12,
   display: "12g",
-  label: "COB",
   info: [],
   level: "none",
 });
@@ -19,11 +18,7 @@ const SETTINGS = [
     "No insulin action time",
     "Set a rapid-acting insulin and its action time in Devices.",
   ],
-  [
-    MissingTherapySetting.CarbRatio,
-    "No carb ratio",
-    "Set a carb ratio in the therapy profile.",
-  ],
+  [MissingTherapySetting.CarbRatio, "No carb ratio", "Set a carb ratio in the therapy profile."],
   [
     MissingTherapySetting.AbsorptionRate,
     "No carbs absorbed per hour",
@@ -51,9 +46,7 @@ describe("COBPill with an unknown COB", () => {
     render(COBPill, { data: null });
 
     await expect.element(page.getByText("---g")).toBeVisible();
-    expect(page.getByRole("button", { name: /COB/ }).elements()).toHaveLength(
-      0
-    );
+    expect(page.getByRole("button", { name: /COB/ }).elements()).toHaveLength(0);
   });
 
   it("shows the COB it has, not a reason", async () => {

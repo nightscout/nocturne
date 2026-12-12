@@ -16,7 +16,10 @@ vi.mock("$app/navigation", async (importOriginal) => ({
 
 vi.mock("../oauth.remote", async () => {
   const { remoteForm } = await import("#lib/test-stubs/remote-resource.js");
-  return { getClientInfo: () => clientInfo, consentForm: remoteForm((data: unknown) => consent(data)) };
+  return {
+    getClientInfo: () => clientInfo,
+    consentForm: remoteForm((data: unknown) => consent(data)),
+  };
 });
 
 import ConsentPage from "./+page.svelte";
@@ -24,28 +27,8 @@ import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js
 
 const approve = () => browserPage.getByRole("button", { name: "Approve" });
 
-describe("consent without a session", () => {
-  it("goes to sign in, returning to the consent request with its query", async () => {
-    page.data.isAuthenticated = false;
-    const search =
-      "?client_id=trio&redirect_uri=trio%3A%2F%2Fcb&scope=treatments.readwrite&code_challenge=abc";
-    page.url = new URL(`http://localhost/oauth/consent${search}`) as typeof page.url;
-    goto.mockClear();
-
-    render(ConsentPage);
-
-    await vi.waitFor(() =>
-      expect(goto).toHaveBeenCalledWith(
-        `/auth/login?returnUrl=${encodeURIComponent(`/oauth/consent${search}`)}`,
-        { replace: true }
-      )
-    );
-  });
-});
-
 describe("consent approval", () => {
   beforeEach(() => {
-    page.data.isAuthenticated = true;
     page.data.isHandedOffSession = false;
     page.url = new URL(
       "http://localhost/oauth/consent?client_id=trio&redirect_uri=trio%3A%2F%2Fcb&scope=treatments.readwrite&code_challenge=abc"
@@ -74,7 +57,9 @@ describe("consent approval", () => {
     render(ConsentPage);
 
     await expect
-      .element(browserPage.getByText("This app can change and delete the data in the categories above."))
+      .element(
+        browserPage.getByText("This app can change and delete the data in the categories above.")
+      )
       .toBeVisible();
     await expect.element(approve()).toBeEnabled();
   });
@@ -91,11 +76,18 @@ describe("consent approval", () => {
 
   it("offers a session opened from a sign-in link the sign-in, in place of Approve and Deny", async () => {
     page.data.isHandedOffSession = true;
-    clientInfo.current = { clientId: "trio", displayName: "Trio", isKnown: true, deletionAccess: "ReadWrite" };
+    clientInfo.current = {
+      clientId: "trio",
+      displayName: "Trio",
+      isKnown: true,
+      deletionAccess: "ReadWrite",
+    };
     const prompt = vi.spyOn(confirmIdentity, "request").mockResolvedValue(false);
     render(ConsentPage);
 
-    await expect.element(browserPage.getByText("Sign in again to approve or deny this app.")).toBeVisible();
+    await expect
+      .element(browserPage.getByText("Sign in again to approve or deny this app."))
+      .toBeVisible();
     await expect.element(approve()).not.toBeInTheDocument();
     await expect.element(browserPage.getByRole("button", { name: "Deny" })).not.toBeInTheDocument();
 
@@ -105,13 +97,23 @@ describe("consent approval", () => {
   });
 
   it("shows why the server refused, and keeps Approve usable", async () => {
-    consent.mockRejectedValueOnce({ status: 400, body: { message: "The redirect address is not allowed" } });
-    clientInfo.current = { clientId: "trio", displayName: "Trio", isKnown: true, deletionAccess: "ReadWrite" };
+    consent.mockRejectedValueOnce({
+      status: 400,
+      body: { message: "The redirect address is not allowed" },
+    });
+    clientInfo.current = {
+      clientId: "trio",
+      displayName: "Trio",
+      isKnown: true,
+      deletionAccess: "ReadWrite",
+    };
     render(ConsentPage);
 
     await approve().click();
 
-    await expect.element(browserPage.getByRole("alert")).toHaveTextContent("The redirect address is not allowed");
+    await expect
+      .element(browserPage.getByRole("alert"))
+      .toHaveTextContent("The redirect address is not allowed");
     await expect.element(approve()).toBeEnabled();
   });
 });

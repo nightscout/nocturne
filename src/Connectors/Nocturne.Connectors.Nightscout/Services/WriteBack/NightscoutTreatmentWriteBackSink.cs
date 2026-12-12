@@ -1,13 +1,14 @@
-using System.Data.Common;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Core.Constants;
-using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
@@ -86,9 +87,10 @@ public class NightscoutTreatmentWriteBackSink(
     HttpClient httpClient,
     IConnectorConfigurationLoader<NightscoutConnectorConfiguration> configLoader,
     NightscoutCircuitBreaker circuitBreaker,
+    ITenantAccessor tenant,
     IWriteBackSentRecords sentRecords,
     ILogger<NightscoutTreatmentWriteBackSink> logger)
-    : NightscoutWriteBackSink<Treatment>(httpClient, configLoader, circuitBreaker, logger), ITreatmentUpstreamDeletion
+    : NightscoutWriteBackSink<Treatment>(httpClient, configLoader, circuitBreaker, tenant, logger), ITreatmentUpstreamDeletion
 {
     protected override string Endpoint => "/api/v1/treatments";
 
@@ -136,15 +138,11 @@ public class NightscoutTreatmentWriteBackSink(
                 await RemoveAsync(config, forms, ct);
             }
         }
-        catch (InvalidOperationException ex)
+        catch (UnusableConnectorAddressException ex)
         {
             LogNotSent(ex, HttpMethod.Delete);
         }
-        catch (DbException ex)
-        {
-            LogNotSent(ex, HttpMethod.Delete);
-        }
-        catch (OperationCanceledException ex) when (CallerCancellation.IsTimeout(ex, ct))
+        catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, ct))
         {
             LogNotSent(ex, HttpMethod.Delete);
         }
@@ -153,17 +151,17 @@ public class NightscoutTreatmentWriteBackSink(
     /// <summary>
     /// The forms of <see cref="UpstreamIdentityJson.TreatmentWireForms"/> only write-back puts in an
     /// <c>identifier</c>, with those of the carbs it splits off a meal
-    /// (<see cref="PreBolusSplit.WriteBackCarbsId"/>). The legacy id as it is, unless it is already
-    /// the wire key, is left out: it is the uploader's own id, which from 15.0.7 Nightscout keeps as
-    /// the <c>identifier</c> of the copy that uploader sent it.
+    /// (<see cref="WriteBackCarbsForms"/>). The legacy id in any spelling, unless it is
+    /// already the wire key, is left out: it is the uploader's own id, which from 15.0.7 Nightscout keeps
+    /// as the <c>identifier</c> of the copy that uploader sent it.
     /// </summary>
     private static IReadOnlyList<string> WrittenForms(Treatment treatment)
     {
         var key = UpstreamIdentityJson.TreatmentWireKey(treatment);
         var forms = UpstreamIdentityJson.TreatmentWireForms(treatment)
-            .Where(form => form == key || form != treatment.LegacyId);
+            .Where(form => form == key || treatment.LegacyId is null || !LegacyIdCase.NamesUpstream(form, treatment.LegacyId));
         if (treatment.LegacyId is { Length: > 0 } legacyId)
-            forms = forms.Concat(UpstreamIdentityJson.TreatmentWireForms(new Treatment { Id = PreBolusSplit.WriteBackCarbsId(legacyId) }));
+            forms = forms.Concat(WriteBackCarbsForms(legacyId));
         return [.. forms.Distinct(StringComparer.Ordinal)];
     }
 
@@ -258,8 +256,15 @@ public class NightscoutTreatmentWriteBackSink(
             && value == ImmutableFieldCode;
     }
 
+    /// <summary>
+    /// The <see cref="UpstreamIdentityJson.TreatmentWireForms"/> of each id the carbs write-back splits off the
+    /// meal <paramref name="legacyId"/> may have gone upstream under (<see cref="PreBolusSplit.WriteBackCarbsIdLookupForms"/>),
+    /// the current one first.
+    /// </summary>
     private static IReadOnlyList<string> WriteBackCarbsForms(string legacyId) =>
-        UpstreamIdentityJson.TreatmentWireForms(new Treatment { Id = PreBolusSplit.WriteBackCarbsId(legacyId) });
+        [.. PreBolusSplit.WriteBackCarbsIdLookupForms(legacyId)
+            .SelectMany(carbsId => UpstreamIdentityJson.TreatmentWireForms(new Treatment { Id = carbsId }))
+            .Distinct(StringComparer.Ordinal)];
 
     /// <summary>
     /// <see cref="PreBolusSplit.ForWriteBack"/> of <paramref name="item"/>. The split-off carbs go to
@@ -291,9 +296,9 @@ public class NightscoutTreatmentWriteBackSink(
 
     /// <remarks>
     /// The identifier lookup also asks for the carbs an earlier write-back split off the meal
-    /// (<see cref="PreBolusSplit.WriteBackCarbsId"/> of its legacy id), which only write-back sends.
+    /// (<see cref="WriteBackCarbsForms"/> of its legacy id), which only write-back sends.
     /// Once the bolus is accepted, an edit that stops the split removes them, and one that keeps it
-    /// writes them in place as any edit is. Up to 15.0.6 a copy held under its identifier as its
+    /// writes them in place as any edit is, onto the copy held under any of those forms. Up to 15.0.6 a copy held under its identifier as its
     /// <c>_id</c> is written by a POST that upserts by time, which a moved time turns into a refused
     /// insert, so such a copy is removed and its carbs created again.
     /// </remarks>
@@ -303,12 +308,12 @@ public class NightscoutTreatmentWriteBackSink(
         await sentRecords.RecordSendingAsync([SentRecord(item)], ct);
         var halves = await SplitAsync(config, item, ct);
         if (item.LegacyId is not { Length: > 0 } legacyId)
-            return await SendEditAsync(config, halves[0], null, ct);
+            return await SendEditAsync(config, halves[0], null, null, ct);
 
         var carbsForms = WriteBackCarbsForms(legacyId);
         var forms = UpstreamIdentityJson.TreatmentWireForms(halves[0]);
         if (await FindAsync(config, IdentifierQuery($"{Endpoint}.json", [.. forms, .. carbsForms]), ct) is not { } found
-            || !await SendEditAsync(config, halves[0], found, ct))
+            || !await SendEditAsync(config, halves[0], found, forms, ct))
             return false;
 
         var carbsCopy = Preferred(found, carbsForms);
@@ -322,7 +327,7 @@ public class NightscoutTreatmentWriteBackSink(
             found = [];
         }
 
-        return await SendEditAsync(config, halves[1], found, ct);
+        return await SendEditAsync(config, halves[1], found, carbsForms, ct);
     }
 
     /// <summary>
@@ -337,14 +342,22 @@ public class NightscoutTreatmentWriteBackSink(
             ? at.ToUnixTimeMilliseconds()
             : null;
 
-    /// <param name="byIdentifier">What a lookup under the item's identifier forms found, or null to look.</param>
+    /// <summary>
+    /// Writes <paramref name="item"/> onto the copy held under the earliest of <paramref name="forms"/>
+    /// (null for <see cref="UpstreamIdentityJson.TreatmentWireForms"/> of it) that
+    /// <paramref name="byIdentifier"/> holds, looked up under them when it is null.
+    /// </summary>
     private async Task<bool> SendEditAsync(
-        NightscoutConnectorConfiguration config, Treatment item, IReadOnlyList<UpstreamCopy>? byIdentifier, CancellationToken ct)
+        NightscoutConnectorConfiguration config,
+        Treatment item,
+        IReadOnlyList<UpstreamCopy>? byIdentifier,
+        IReadOnlyList<string>? forms,
+        CancellationToken ct)
     {
         if (UpstreamIdentityJson.TreatmentWireKey(item) is not { } key)
             return await SendAsync(config, HttpMethod.Post, new[] { item }, SerializerOptions, ct);
 
-        var forms = UpstreamIdentityJson.TreatmentWireForms(item);
+        forms ??= UpstreamIdentityJson.TreatmentWireForms(item);
         if ((byIdentifier ?? await FindAsync(config, IdentifierQuery($"{Endpoint}.json", forms), ct)) is not { } copies)
             return false;
 
@@ -375,8 +388,8 @@ public class NightscoutTreatmentWriteBackSink(
         {
             if (await FindAsync(config, StringIdQuery(legacyId), ct) is not { } byStringId)
                 return false;
-            if (byStringId.FirstOrDefault(c => c.Id == legacyId) is { } imported)
-                return await PostAsync(config, item, legacyId, imported.Identifier ?? legacyId, ct);
+            if (byStringId.FirstOrDefault(c => LegacyIdCase.NamesUpstream(c.Id, legacyId)) is { Id: { } importedId } imported)
+                return await PostAsync(config, item, importedId, imported.Identifier ?? importedId, ct);
         }
 
         return await SendCreateAsync(config, new[] { UpstreamIdentityJson.TreatmentPayload(item, key, key) }, [item], null, ct);
@@ -412,7 +425,10 @@ public class NightscoutTreatmentWriteBackSink(
 
     private string IdQuery(string objectId) => $"{Endpoint}.json?find[_id]={Uri.EscapeDataString(objectId)}&count=1";
 
-    private string StringIdQuery(string id) => $"{Endpoint}.json?find[_id][$in][0]={Uri.EscapeDataString(id)}&count=1";
+    private string StringIdQuery(string legacyId) =>
+        $"{Endpoint}.json?"
+        + string.Concat(LegacyIdCase.UpstreamForms(legacyId).Select((form, i) => $"find[_id][$in][{i}]={Uri.EscapeDataString(form)}&"))
+        + "count=1";
 
     /// <summary>The copy held under the earliest of <paramref name="forms"/> any copy is held under.</summary>
     private static UpstreamCopy? Preferred(IReadOnlyList<UpstreamCopy> copies, IReadOnlyList<string> forms) =>

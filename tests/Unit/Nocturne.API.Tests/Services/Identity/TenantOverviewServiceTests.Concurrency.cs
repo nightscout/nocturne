@@ -151,7 +151,7 @@ public partial class TenantOverviewServiceTests
             public async Task<ViewerJudgement> JudgeAsync(
                 GlucoseReadTenant person, IServiceProvider personScope, SensorGlucose? latest,
                 IReadOnlyList<TrackerInstance>? activeTrackers, PumpSnapshot? pump, OnBoardFigures? onBoard, CancellationToken ct,
-                IReadOnlyList<Goal>? goals = null, DateOnly? today = null)
+                IReadOnlyList<Goal>? goals = null, DateOnly? today = null, decimal? glucoseRate = null)
             {
                 try
                 {
@@ -240,7 +240,7 @@ public partial class TenantOverviewServiceTests
             public async Task<ViewerJudgement> JudgeAsync(
                 GlucoseReadTenant person, IServiceProvider personScope, SensorGlucose? latest,
                 IReadOnlyList<TrackerInstance>? activeTrackers, PumpSnapshot? pump, OnBoardFigures? onBoard, CancellationToken ct,
-                IReadOnlyList<Goal>? goals = null, DateOnly? today = null)
+                IReadOnlyList<Goal>? goals = null, DateOnly? today = null, decimal? glucoseRate = null)
             {
                 var judging = Interlocked.Increment(ref owner._judging);
                 owner.MostJudgingAtOnce = Math.Max(owner.MostJudgingAtOnce, judging);

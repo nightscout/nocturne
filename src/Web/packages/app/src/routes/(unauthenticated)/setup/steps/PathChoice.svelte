@@ -64,8 +64,7 @@
       How are you <em class="not-italic font-light text-primary">arriving</em>?
     </h1>
     <p class="max-w-140 text-base leading-relaxed text-muted-foreground">
-      Nocturne can copy the history from a Nightscout site, or start with no
-      data.
+      Nocturne can copy the history from a Nightscout site, or start with no data.
     </p>
   </div>
 

@@ -10,6 +10,7 @@ using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Xunit;
@@ -46,6 +47,7 @@ public class TreatmentWriteBackDeleteTests
             new HttpClient(upstream) { BaseAddress = new Uri(_config.Url) },
             loader.Object,
             _breaker,
+            Mock.Of<ITenantAccessor>(),
             Mock.Of<IWriteBackSentRecords>(),
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
     }
@@ -188,12 +190,33 @@ public class TreatmentWriteBackDeleteTests
         upstream.Methods.Should().Equal(HttpMethod.Delete);
         upstream.Uris[0].AbsolutePath.Should().Be("/api/v1/treatments");
         var carbs = PreBolusSplit.WriteBackCarbsId(UploaderId);
+        var carbsBeforeLowerCase = PreBolusSplit.WriteBackCarbsIdLookupForms(UploaderId)[1];
         Parameters(upstream.Uris[0]).Should().Equal(IdentifierDelete(
             "7c2d5a103b4e4f6a9b8c1d2e",
             "019a00000000700080000000",
             RecordId.ToString(),
             MongoObjectId.Coerce(carbs)!,
-            carbs));
+            carbs,
+            MongoObjectId.Coerce(carbsBeforeLowerCase)!,
+            carbsBeforeLowerCase));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_carbs_copy_written_under_the_upper_case_of_a_uuid_is_removed_and_the_uploaders_copy_stays(bool v15_0_8)
+    {
+        var carbs = PreBolusSplit.WriteBackCarbsIdLookupForms(UploaderId.ToUpperInvariant())[1];
+        var upstream = new PreBolusSplittingNightscout(v15_0_8);
+        upstream.Post(JsonNode.Parse($$"""
+            [{"_id":"{{UploaderId.ToUpperInvariant()}}","identifier":"{{UploaderId.ToUpperInvariant()}}","eventType":"Meal Bolus","created_at":"{{BolusTime}}","insulin":2,"enteredBy":"uploader"},
+             {"_id":"{{MongoObjectId.Coerce(carbs)}}","identifier":"{{carbs}}","eventType":"Carb Correction","created_at":"2026-09-30T10:15:00.000Z","carbs":30}]
+            """)!.AsArray());
+        upstream.Documents.Should().HaveCount(2);
+
+        await Sink(upstream).DeleteUpstreamAsync(Meal(UploaderId), [UploaderId]);
+
+        upstream.Documents.Should().ContainSingle().Which["enteredBy"]!.GetValue<string>().Should().Be("uploader");
     }
 
     [Fact]
@@ -267,7 +290,7 @@ public class TreatmentWriteBackDeleteTests
         _config.Url = url;
         var upstream = new RecordingHttpMessageHandler();
         var sink = new NightscoutTreatmentWriteBackSink(
-            new HttpClient(upstream), Loader(_config).Object, new NightscoutCircuitBreaker(), Mock.Of<IWriteBackSentRecords>(),
+            new HttpClient(upstream), Loader(_config).Object, new NightscoutCircuitBreaker(), Mock.Of<ITenantAccessor>(), Mock.Of<IWriteBackSentRecords>(),
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
 
         var delete = () => sink.DeleteUpstreamAsync(Meal(), [Key]);
@@ -277,17 +300,35 @@ public class TreatmentWriteBackDeleteTests
     }
 
     [Fact]
-    public async Task A_configuration_that_fails_to_load_is_not_thrown()
+    public async Task A_store_that_is_down_when_the_configuration_loads_is_not_thrown()
     {
         var loader = new Mock<IConnectorConfigurationLoader<NightscoutConnectorConfiguration>>();
-        loader.Setup(l => l.LoadForTenantAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new UnreadableConfiguration());
+        loader.Setup(l => l.LoadForTenantAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ConnectorStoreUnavailableException("The connection broke.", new InvalidOperationException()));
         var sink = new NightscoutTreatmentWriteBackSink(
-            new HttpClient(new RecordingHttpMessageHandler()), loader.Object, new NightscoutCircuitBreaker(), Mock.Of<IWriteBackSentRecords>(),
+            new HttpClient(new RecordingHttpMessageHandler()), loader.Object, new NightscoutCircuitBreaker(), Mock.Of<ITenantAccessor>(), Mock.Of<IWriteBackSentRecords>(),
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
 
         var delete = () => sink.DeleteUpstreamAsync(Meal(), [Key]);
 
         await delete.Should().NotThrowAsync();
+    }
+
+    [Theory]
+    [InlineData(typeof(InvalidOperationException))]
+    [InlineData(typeof(NullReferenceException))]
+    public async Task A_defect_loading_the_configuration_is_thrown(Type defect)
+    {
+        var loader = new Mock<IConnectorConfigurationLoader<NightscoutConnectorConfiguration>>();
+        loader.Setup(l => l.LoadForTenantAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync((Exception)Activator.CreateInstance(defect)!);
+        var sink = new NightscoutTreatmentWriteBackSink(
+            new HttpClient(new RecordingHttpMessageHandler()), loader.Object, new NightscoutCircuitBreaker(), Mock.Of<ITenantAccessor>(), Mock.Of<IWriteBackSentRecords>(),
+            NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
+
+        var delete = () => sink.DeleteUpstreamAsync(Meal(), [Key]);
+
+        await delete.Should().ThrowAsync<Exception>().Where(ex => ex.GetType() == defect);
     }
 
     [Fact]
@@ -308,8 +349,6 @@ public class TreatmentWriteBackDeleteTests
         loader.Setup(l => l.LoadForTenantAsync(It.IsAny<CancellationToken>())).ReturnsAsync(config);
         return loader;
     }
-
-    private sealed class UnreadableConfiguration() : System.Data.Common.DbException("The connection broke.");
 
     /// <summary>
     /// A request the outbound guard refuses for good is a fault of the configured address, not of the

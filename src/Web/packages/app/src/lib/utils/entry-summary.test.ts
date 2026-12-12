@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 
 import type {
   BGCheck,
@@ -18,16 +18,20 @@ import type { EntryRecord } from "#lib/constants/entry-categories.js";
 // none of the amount formatters read a preference.
 vi.mock("$app/env", () => ({ browser: false }));
 vi.mock("mode-watcher", () => ({}));
+const preferences = vi.hoisted(() => ({ units: "mg/dl" }));
 vi.mock("#lib/stores/appearance-store.svelte.js", () => ({
-  glucoseUnits: { current: "mg/dl" },
+  glucoseUnits: {
+    get current() {
+      return preferences.units;
+    },
+  },
   timeFormat: { current: "12" },
   regionFormat: { current: "" },
   preferredLanguage: { current: "en" },
 }));
 
 // Dynamic import so the mocks are established first
-const { entryDetails, entryLabel, entrySummary } =
-  await import("./entry-summary.svelte");
+const { entryDetails, entryLabel, entrySummary } = await import("./entry-summary.svelte");
 
 const bolus = (data: Bolus): EntryRecord => ({ kind: "bolus", data });
 const carbs = (data: CarbIntake): EntryRecord => ({ kind: "carbs", data });
@@ -95,39 +99,26 @@ describe("entryLabel", () => {
   });
 
   it("prints a long-acting injection at the same insulin precision", () => {
-    expect(entryLabel(basalInjection({ units: INEXACT_BOLUS }))).toBe(
-      "0.30u basal"
-    );
+    expect(entryLabel(basalInjection({ units: INEXACT_BOLUS }))).toBe("0.30u basal");
     expect(entryLabel(basalInjection({ units: 24 }))).toBe("24.00u basal");
     expect(entryLabel(basalInjection({}))).toBe("Long-acting injection");
   });
 
-  it("passes glucose, note and device text through untouched", () => {
-    expect(entryLabel(bgCheck({ mgdl: 112 }))).toBe("112 mg/dL");
+  it("passes note and device text through untouched", () => {
     expect(entryLabel(note({ text: "felt low" }))).toBe("felt low");
-    expect(entryLabel(deviceEvent({ eventType: enums.siteChange }))).toBe(
-      "SiteChange"
-    );
+    expect(entryLabel(deviceEvent({ eventType: enums.siteChange }))).toBe("SiteChange");
   });
 });
 
 describe("entryDetails", () => {
   it("gives the qualifier behind the amount", () => {
-    expect(entryDetails(bolus({ bolusType: enums.normalBolus }))).toBe(
-      "Normal"
-    );
-    expect(entryDetails(bgCheck({ glucoseType: enums.fingerStick }))).toBe(
-      "Finger"
-    );
+    expect(entryDetails(bolus({ bolusType: enums.normalBolus }))).toBe("Normal");
+    expect(entryDetails(bgCheck({ glucoseType: enums.fingerStick }))).toBe("Finger");
     expect(entryDetails(note({ isAnnouncement: true }))).toBe("Announcement");
-    expect(entryDetails(deviceEvent({ notes: "reservoir low" }))).toBe(
-      "reservoir low"
+    expect(entryDetails(deviceEvent({ notes: "reservoir low" }))).toBe("reservoir low");
+    expect(entryDetails(basalInjection({ insulinContext: { insulinName: "Tresiba" } }))).toBe(
+      "Tresiba"
     );
-    expect(
-      entryDetails(
-        basalInjection({ insulinContext: { insulinName: "Tresiba" } })
-      )
-    ).toBe("Tresiba");
   });
 
   it("is empty where a record has no qualifier", () => {
@@ -141,11 +132,9 @@ describe("entryDetails", () => {
 describe("entrySummary", () => {
   it("prints a binary-inexact bolus at two places", () => {
     expect(entrySummary(bolus({ insulin: INEXACT_BOLUS }))).toBe("0.30U");
-    expect(
-      entrySummary(
-        bolus({ insulin: INEXACT_BOLUS, bolusType: enums.normalBolus })
-      )
-    ).toBe("0.30U · Normal");
+    expect(entrySummary(bolus({ insulin: INEXACT_BOLUS, bolusType: enums.normalBolus }))).toBe(
+      "0.30U · Normal"
+    );
   });
 
   it("prints carbs as whole grams", () => {
@@ -165,5 +154,29 @@ describe("entrySummary", () => {
     expect(entrySummary(carbs({}))).toBe("Carbs");
     expect(entrySummary(deviceEvent({}))).toBe("Device events");
     expect(entrySummary(basalInjection({}))).toBe("Long-acting injection");
+  });
+});
+
+describe("a BG check in the person's unit", () => {
+  afterEach(() => {
+    preferences.units = "mg/dl";
+  });
+
+  it("reads in mg/dL for a person who uses mg/dL", () => {
+    preferences.units = "mg/dl";
+    expect(entryLabel(bgCheck({ mgdl: 112 }))).toBe("112 mg/dL");
+    expect(entrySummary(bgCheck({ mgdl: 112 }))).toBe("112 mg/dL");
+  });
+
+  it("reads in mmol/L for a person who uses mmol/L", () => {
+    preferences.units = "mmol";
+    expect(entryLabel(bgCheck({ mgdl: 180 }))).toBe("10 mmol/L");
+    expect(entrySummary(bgCheck({ mgdl: 180 }))).toBe("10 mmol/L");
+  });
+
+  it("names the category when the check holds no reading", () => {
+    preferences.units = "mmol";
+    expect(entryLabel(bgCheck({}))).toBe("BG check");
+    expect(entrySummary(bgCheck({}))).toBe("BG checks");
   });
 });

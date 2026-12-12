@@ -2,23 +2,23 @@ import type { LayoutServerLoad } from "./$types";
 import { PUBLIC_DEFAULT_LANGUAGE } from "$app/env/public";
 import type { UserDisplayPreferences } from "#lib/api/index.js";
 import { resolvePermissions } from "#lib/server/resolve-permissions.js";
-import { displayPreferenceLayers, displayPreferenceSources } from "#lib/server/display-preference-layers.js";
+import {
+  displayPreferenceLayers,
+  displayPreferenceSources,
+} from "#lib/server/display-preference-layers.js";
 import { classifyRequestHost, isTenantlessHost } from "#lib/server/tenantless-host.js";
 import { getRequestStatus } from "#lib/server/request-status.js";
 import { AUTH_COOKIE_NAMES } from "#lib/config/auth-cookies.js";
 import { SHELL_DATA_KEY } from "#lib/constants/shell-data.js";
 import { parseLastSignIn } from "#lib/components/auth/last-sign-in.js";
-import {
-  LANGUAGE_COOKIE_NAME,
-  resolveLanguage,
-} from "#lib/stores/appearance-store.svelte.js";
+import { LANGUAGE_COOKIE_NAME, resolveLanguage } from "#lib/stores/appearance-store.svelte.js";
 
 /**
  * The owner's presentation settings, for the viewers with no account of their own to save any: a
- * public share and a guest link. They should see the data the way its owner reads it (their
- * units, their clock, their colours) rather than the frontend's defaults. Only presentation
- * crosses; the owner's display language does not, because adopting it would rewrite the viewer's
- * own base-domain-wide language cookie. A refused call leaves the viewer on the defaults instead of
+ * public share and a guest link. They should see the data the way its owner reads it (their units,
+ * their clock, their colours) rather than the frontend's defaults. Only presentation crosses; the
+ * owner's display language does not, because adopting it would rewrite the viewer's own
+ * base-domain-wide language cookie. A refused call leaves the viewer on the defaults instead of
  * failing the page.
  */
 async function resolveTenantPresentation(
@@ -34,10 +34,8 @@ async function resolveTenantPresentation(
 }
 
 /**
- * Root layout server load function.
- * Provides session data to all routes.
- * Auth gating is handled by route group layouts.
- * Setup/recovery mode detection is in hooks.server.ts.
+ * Root layout server load function. Provides session data to all routes. Auth gating is handled by
+ * route group layouts. Setup/recovery mode detection is in hooks.server.ts.
  */
 export const load: LayoutServerLoad = async ({ locals, request, cookies, depends }) => {
   depends(SHELL_DATA_KEY);
@@ -50,12 +48,7 @@ export const load: LayoutServerLoad = async ({ locals, request, cookies, depends
   // so the browser never has to guess it by counting hostname labels. A share
   // host carries a token rather than a slug, so it has no tenant to name, and a
   // reserved dashboard slug names no single tenant either.
-  const {
-    kind,
-    slug: tenantSlug,
-    baseDomain,
-    dashboardSlugs,
-  } = classifyRequestHost(request);
+  const { kind, slug: tenantSlug, baseDomain, dashboardSlugs } = classifyRequestHost(request);
 
   // Resolved once here, for every route: the apex needs the API's answer (does a sole tenant
   // resolve behind it?) and asking per-page would repeat both the question and the round-trip.

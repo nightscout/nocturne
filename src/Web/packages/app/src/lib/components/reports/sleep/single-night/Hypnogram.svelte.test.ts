@@ -3,6 +3,7 @@ import { page } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { paddedAxisMax } from "@nocturne/charts/core";
+import { SleepStageType } from "#lib/api/index.js";
 
 const start = new Date("2026-09-01T00:00:00Z");
 const end = new Date("2026-09-01T06:00:00Z");
@@ -10,8 +11,7 @@ const end = new Date("2026-09-01T06:00:00Z");
 let basal: unknown;
 
 vi.mock("#lib/api/actogram.remote.js", () => ({
-  getActogramData: () =>
-    remoteQuery(() => ({ glucoseData: [], thresholds: {} })),
+  getActogramData: () => remoteQuery(() => ({ glucoseData: [], thresholds: {} })),
 }));
 
 vi.mock("#lib/api/generated/chartDatas.generated.remote.js", () => ({
@@ -66,17 +66,44 @@ describe("Hypnogram basal lane", () => {
     render(Hypnogram, { stages: [], startTime: start, endTime: end });
 
     await new Promise((resolve) => setTimeout(resolve, 200));
-    await expect
-      .element(page.getByText("Basal", { exact: true }))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByText("Basal", { exact: true })).not.toBeInTheDocument();
   });
 
   it("draws no basal lane before the server has answered", async () => {
     basal = undefined;
     render(Hypnogram, { stages: [], startTime: start, endTime: end });
 
-    await expect
-      .element(page.getByText("Basal", { exact: true }))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByText("Basal", { exact: true })).not.toBeInTheDocument();
+  });
+});
+
+describe("Hypnogram stage spans", () => {
+  beforeEach(() => {
+    basal = undefined;
+  });
+
+  it("marks each span with its display lane, not the stage's text", async () => {
+    const { container } = render(Hypnogram, {
+      stages: [
+        {
+          stage: SleepStageType.AwakeInBed,
+          startTime: start.toISOString(),
+          endTime: "2026-09-01T01:00:00Z",
+        },
+        {
+          stage: SleepStageType.Deep,
+          startTime: "2026-09-01T01:00:00Z",
+          endTime: end.toISOString(),
+        },
+      ],
+      startTime: start,
+      endTime: end,
+    });
+
+    await expect.element(page.getByText("Sleep stages through the night")).toBeInTheDocument();
+    const lanes = [...container.querySelectorAll("rect[data-lane]")].map((rect) =>
+      rect.getAttribute("data-lane")
+    );
+    expect(lanes).toEqual(["awake", "deep"]);
   });
 });

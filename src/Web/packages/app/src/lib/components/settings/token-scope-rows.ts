@@ -1,10 +1,7 @@
 import type { DirectGrantScopeOptions } from "@nocturne/api-client";
 import type { AccessLevel } from "#lib/components/rbac/permission-categories.svelte.js";
 
-/**
- * Why a level cannot be picked: another row already gives more, or the caller
- * does not hold it.
- */
+/** Why a level cannot be picked: another row already gives more, or the caller does not hold it. */
 export type LevelBlock = "parent" | "ceiling";
 
 export interface LevelChoice {
@@ -23,10 +20,7 @@ export interface RowState {
   locked: boolean;
 }
 
-export function coversOf(
-  options: DirectGrantScopeOptions,
-  scope: string
-): string[] {
+export function coversOf(options: DirectGrantScopeOptions, scope: string): string[] {
   return options.coverage?.find((c) => c.scope === scope)?.covers ?? [];
 }
 
@@ -38,11 +32,10 @@ function highestHeld(levels: AccessLevel[], held: Set<string>): number {
 }
 
 /**
- * One row of the token picker. `levels` starts with the no-access level, as
- * `levelsOf` builds it. The shown level is the highest one that the selected
- * scopes give, with what each selected scope covers. Levels below what other
- * rows already give cannot be picked, and neither can a level with a scope
- * outside the caller's delegable scopes.
+ * One row of the token picker. `levels` starts with the no-access level, as `levelsOf` builds it.
+ * The shown level is the highest one that the selected scopes give, with what each selected scope
+ * covers. Levels below what other rows already give cannot be picked, and neither can a level with
+ * a scope outside the caller's delegable scopes.
  */
 export function rowState(
   levels: AccessLevel[],
@@ -55,14 +48,10 @@ export function rowState(
 
   const fromParents = new Set(parents.flatMap((p) => coversOf(options, p)));
   const floor = highestHeld(levels, fromParents);
-  const held = new Set([
-    ...selected,
-    ...selected.flatMap((s) => coversOf(options, s)),
-  ]);
+  const held = new Set([...selected, ...selected.flatMap((s) => coversOf(options, s))]);
   const shown = highestHeld(levels, held);
 
-  const outside = (level: AccessLevel) =>
-    level.atoms.some((a) => !delegable.has(a));
+  const outside = (level: AccessLevel) => level.atoms.some((a) => !delegable.has(a));
   const choices = levels.map((level, i): LevelChoice => {
     if (i < floor) return { level, block: "parent" };
     return outside(level) ? { level, block: "ceiling" } : { level };

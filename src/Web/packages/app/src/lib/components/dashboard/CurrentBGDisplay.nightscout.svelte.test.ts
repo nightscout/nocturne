@@ -37,7 +37,6 @@ const { now, store, settings, summary } = vi.hoisted(() => {
         },
         loop: {
           display: "",
-          label: "Loop",
           info: [],
           level: "none",
           status: "looping",
@@ -72,18 +71,21 @@ vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({
   getSummary: () => remoteQuery(() => ({ current: summary.current })),
 }));
 
-vi.mock("#lib/watercolour-deferral.svelte.js", () => import("#lib/test-stubs/watercolour-deferral.svelte.js"));
+vi.mock(
+  "#lib/watercolour-deferral.svelte.js",
+  () => import("#lib/test-stubs/watercolour-deferral.svelte.js")
+);
 
 import CurrentBGDisplay from "./current-bg-display-test-wrapper.svelte";
 
 const header = () => page.getByTestId("nightscout-status");
 const pills = () =>
-  Array.from(document.querySelectorAll<HTMLElement>("[data-testid=nightscout-status] [data-pill]")).map(
-    (pill) => ({
-      label: pill.querySelector("[data-pill-label]")?.textContent?.trim(),
-      value: pill.querySelector("[data-pill-value]")?.textContent?.trim(),
-    })
-  );
+  Array.from(
+    document.querySelectorAll<HTMLElement>("[data-testid=nightscout-status] [data-pill]")
+  ).map((pill) => ({
+    label: pill.querySelector("[data-pill-label]")?.textContent?.trim(),
+    value: pill.querySelector("[data-pill-value]")?.textContent?.trim(),
+  }));
 
 describe("CurrentBGDisplay layout=nightscout", () => {
   beforeEach(() => {
@@ -104,9 +106,12 @@ describe("CurrentBGDisplay layout=nightscout", () => {
     expect(root.querySelector(".ns-current-bg")?.textContent).toContain("160");
     expect(root.querySelector(".ns-direction")?.textContent).toContain("↘");
     expect(root.querySelector(".ns-clock")?.textContent?.trim()).not.toBe("");
-    expect(page.getByRole("radio").elements().map((e) => e.textContent?.trim())).toEqual([
-      "2", "3", "4", "6", "12", "24", "48",
-    ]);
+    expect(
+      page
+        .getByRole("radio")
+        .elements()
+        .map((e) => e.textContent?.trim())
+    ).toEqual(["2", "3", "4", "6", "12", "24", "48"]);
   });
 
   it("colours the reading by its status", async () => {

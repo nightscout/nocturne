@@ -2,8 +2,10 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** The value if it is a non-empty string, so `a || b` fallback chains over
- *  untyped payload fields can be written as `nonEmptyString(a) ?? b`. */
+/**
+ * The value if it is a non-empty string, so `a || b` fallback chains over untyped payload fields
+ * can be written as `nonEmptyString(a) ?? b`.
+ */
 export function nonEmptyString(value: unknown): string | undefined {
   return typeof value === "string" && value !== "" ? value : undefined;
 }
@@ -14,4 +16,13 @@ export function isOneOf<T extends string | number>(
   value: unknown
 ): value is T {
   return values.some((candidate) => candidate === value);
+}
+
+/** The value when it is one of the list, else the fallback: a stored string read as a known option. */
+export function oneOfOr<T extends string | number>(
+  values: readonly T[],
+  value: unknown,
+  fallback: T
+): T {
+  return isOneOf(values, value) ? value : fallback;
 }

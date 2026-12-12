@@ -6,6 +6,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Alerts.Providers;
+using Nocturne.API.Services.Notifications;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
@@ -26,7 +27,7 @@ namespace Nocturne.API.Controllers.V4.Monitoring;
 /// <para>
 /// <see cref="ExecuteAction"/> additionally accepts <see cref="Scope.DeviceNotify"/>, for the
 /// same reason <see cref="AlertsController.AcknowledgeExcursion"/> does, but only for an
-/// <c>alert.firing</c> notification — see that action's remarks.
+/// <c>alert.firing</c> notification or a <c>dismiss</c>; see that action's remarks.
 /// </para>
 /// <para>
 /// <see cref="MarkAsRead"/>, <see cref="MarkAllAsRead"/> and <see cref="DismissNotification"/>
@@ -49,19 +50,23 @@ namespace Nocturne.API.Controllers.V4.Monitoring;
 public class NotificationsController : ControllerBase
 {
     private readonly IInAppNotificationService _notificationService;
+    private readonly INotificationBell _bell;
     private readonly ILogger<NotificationsController> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="NotificationsController"/> class.
     /// </summary>
     /// <param name="notificationService">The notification service</param>
+    /// <param name="bell">Which types the caller's bell shows</param>
     /// <param name="logger">The logger</param>
     public NotificationsController(
         IInAppNotificationService notificationService,
+        INotificationBell bell,
         ILogger<NotificationsController> logger
     )
     {
         _notificationService = notificationService;
+        _bell = bell;
         _logger = logger;
     }
 
@@ -133,12 +138,58 @@ public class NotificationsController : ControllerBase
         return Ok(notifications);
     }
 
+    /// <summary>
+    /// Every notification type, with whether the caller's bell in this site shows it and, for a type that
+    /// always shows, why.
+    /// </summary>
+    [HttpGet("bell-settings")]
+    [RemoteQuery]
+    [Authorize]
+    [ProducesResponseType(typeof(IReadOnlyList<NotificationBellSetting>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<IReadOnlyList<NotificationBellSetting>>> GetBellSettings()
+    {
+        if (HttpContext.GetSubjectId() is not { } subjectId)
+        {
+            return Unauthorized();
+        }
+
+        return Ok(await _bell.GetSettingsAsync(subjectId, HttpContext.RequestAborted));
+    }
+
+    /// <summary>
+    /// Turns one notification type on or off in the caller's own bell in this site. Notifications of a type
+    /// turned off are still raised and listed on the notifications page. A type that always shows is refused.
+    /// </summary>
+    [HttpPut("bell-settings")]
+    [DenyDemoSubject]
+    [RequireInteractiveSession]
+    [RemoteCommand(Invalidates = ["GetBellSettings", "GetNotifications"])]
+    [Authorize]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult> SetBellSetting([FromBody] SetNotificationBellRequest request)
+    {
+        if (HttpContext.GetSubjectId() is not { } subjectId)
+        {
+            return Unauthorized();
+        }
+
+        if (!await _bell.SetShownInBellAsync(subjectId, request.Type, request.ShownInBell, HttpContext.RequestAborted))
+        {
+            return this.BadRequestProblem($"Notifications of type '{request.Type.ToWireString()}' always show in the bell.");
+        }
+
+        return NoContent();
+    }
+
     /// <inheritdoc cref="IInAppNotificationService.ExecuteActionAsync"/>
     /// <summary>
     /// Run an action on one of the caller's own notifications; another user's notification is
     /// refused. Also accepts <c>device.notify</c>, which every member holding a permission has, but
-    /// with it alone only <c>alert.firing</c> notifications can be acted on; other types need
-    /// <c>alerts.readwrite</c>.
+    /// with it alone a caller may run any action on an <c>alert.firing</c> notification and only
+    /// <c>dismiss</c> on another type; other actions on other types need <c>alerts.readwrite</c>.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -156,22 +207,19 @@ public class NotificationsController : ControllerBase
     /// <para>
     /// <see cref="IInAppNotificationService.ExecuteActionAsync"/> is a generic dispatcher, not an
     /// acknowledgement endpoint: it hands the action to whichever
-    /// <see cref="INotificationActionHandler"/> is registered for the notification's type (the
-    /// built-in <c>dismiss</c>/<c>navigate</c> archive applies only where that handler declines),
-    /// and those handlers mutate their own domains, each gated as its own controller gates it: the
-    /// meal-match <c>dismiss</c> moves a food entry out of Pending, a write
-    /// <c>MealMatchingController.DismissMatch</c> gates on <c>food.readwrite</c>, so that handler
-    /// declines the write for a caller without it. The meal-match <c>accept</c> is gated the same way, as
-    /// <see cref="Services.NotificationActionHandlers.MealMatchActionHandler"/> states, and a refused
-    /// accept answers 403 naming its scope, leaving the notification in place. So the
-    /// capability arm is confined here to <see cref="InAppNotificationType.AlertFiring"/>: a caller holding only
-    /// <c>device.notify</c> is refused any other notification type, and only a holder of
-    /// <c>alerts.readwrite</c> reaches the rest of the dispatch table.
+    /// <see cref="INotificationActionHandler"/> is registered for the notification's type, and those
+    /// handlers mutate their own domains, each gated as its own controller gates it (the meal-match
+    /// <c>dismiss</c> and <c>accept</c>, as
+    /// <see cref="Services.NotificationActionHandlers.MealMatchActionHandler"/> states). So a caller
+    /// holding only <c>device.notify</c> reaches the dispatcher for
+    /// <see cref="InAppNotificationType.AlertFiring"/> alone. Its <c>dismiss</c> on any type never
+    /// reaches the dispatcher: it is the archive <see cref="DismissNotification"/> runs with no
+    /// scope, so it changes the caller's own bookkeeping and no handler's domain.
     /// </para>
     /// <para>
-    /// Ownership is enforced downstream rather than by the scope: <c>ExecuteActionAsync</c> rejects
-    /// the call unless <c>notification.UserId</c> equals the caller's subject, so the wider gate
-    /// reaches only the caller's own notifications.
+    /// Ownership is enforced downstream rather than by the scope: the service rejects the call
+    /// unless <c>notification.UserId</c> equals the caller's subject, so the wider gate reaches only
+    /// the caller's own notifications.
     /// </para>
     /// </remarks>
     [HttpPost("{id:guid}/actions/{actionId}")]
@@ -179,6 +227,7 @@ public class NotificationsController : ControllerBase
     [Authorize]
     [RequireScope(Scope.AlertsReadWrite, Scope.DeviceNotify)]
     [ScopeDecidedBy(typeof(InAppNotificationType), nameof(InAppNotificationType.AlertFiring))]
+    [ScopeDecidedBy(typeof(NotificationActionId), nameof(NotificationActionId.Dismiss))]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -194,6 +243,18 @@ public class NotificationsController : ControllerBase
 
         if (!HttpContext.HasScope(Scope.AlertsReadWrite))
         {
+            if (actionId.ParseNotificationActionId() == NotificationActionId.Dismiss)
+            {
+                var archived = await _notificationService.ArchiveNotificationAsync(
+                    id,
+                    NotificationArchiveReason.Dismissed,
+                    userId,
+                    HttpContext.RequestAborted
+                );
+
+                return archived ? NoContent() : NotFound();
+            }
+
             var type = await _notificationService.GetNotificationTypeAsync(
                 id,
                 userId,

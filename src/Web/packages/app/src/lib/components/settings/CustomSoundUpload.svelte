@@ -12,6 +12,8 @@
     type CustomAlarmSound,
     type CustomSoundRejection,
   } from "#lib/audio/alarm-sounds.js";
+  import type { AlarmProfileConfiguration } from "#lib/api/index.js";
+  import { deleteUsedSoundWarning } from "#lib/audio/alarm-sound-labels.svelte.js";
   import { formatFileSize } from "#lib/utils/formatting.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
@@ -34,6 +36,15 @@
   import FileAudio from "@lucide/svelte/icons/file-headphone";
   import AlertCircle from "@lucide/svelte/icons/circle-alert";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
+
+  interface Props {
+    /** The alarm profiles, so deleting a sound that one uses can warn first. */
+    profiles?: AlarmProfileConfiguration[];
+    /** Called after a sound is added or deleted. */
+    onChange?: () => void;
+  }
+
+  let { profiles = [], onChange }: Props = $props();
 
   let customSounds = $state<CustomAlarmSound[]>([]);
   let isLoading = $state(true);
@@ -98,11 +109,9 @@
     uploadError = null;
 
     try {
-      const sound = await uploadCustomSound(
-        selectedFile,
-        customName || undefined
-      );
+      const sound = await uploadCustomSound(selectedFile, customName || undefined);
       customSounds = [...customSounds, sound];
+      onChange?.();
 
       selectedFile = null;
       customName = "";
@@ -119,7 +128,15 @@
   }
 
   async function handleDelete(sound: CustomAlarmSound) {
-    if (!confirm(`Delete "${sound.name}"? This cannot be undone.`)) {
+    const users = profiles.filter((profile) => profile.audio?.soundId === sound.id);
+    const warning =
+      users.length > 0
+        ? deleteUsedSoundWarning(
+            sound.name,
+            users.map((profile) => profile.name ?? "(unnamed)")
+          )
+        : `Delete "${sound.name}"? This cannot be undone.`;
+    if (!confirm(warning)) {
       return;
     }
 
@@ -127,6 +144,7 @@
     try {
       await deleteCustomSound(sound.id);
       customSounds = customSounds.filter((s) => s.id !== sound.id);
+      onChange?.();
     } catch {
       error = "Nocturne could not delete the sound. Try again.";
     }
@@ -183,9 +201,7 @@
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Upload custom sound</DialogTitle>
-          <DialogDescription>
-            Choose an audio file to add to your sounds.
-          </DialogDescription>
+          <DialogDescription>Choose an audio file to add to your sounds.</DialogDescription>
         </DialogHeader>
 
         <div class="space-y-4 py-4">
@@ -233,13 +249,8 @@
         </div>
 
         <DialogFooter>
-          <Button variant="outline" onclick={() => (uploadDialogOpen = false)}>
-            Cancel
-          </Button>
-          <Button
-            onclick={handleUpload}
-            disabled={!selectedFile || isUploading}
-          >
+          <Button variant="outline" onclick={() => (uploadDialogOpen = false)}>Cancel</Button>
+          <Button onclick={handleUpload} disabled={!selectedFile || isUploading}>
             {#if isUploading}
               <Loader2 class="h-4 w-4 mr-2 animate-spin" />
               Uploading...
@@ -281,9 +292,7 @@
       {#each customSounds as sound (sound.id)}
         <div class="flex items-center gap-3 p-3 rounded-lg border bg-muted/30">
           <div class="flex flex-1 items-center gap-3 min-w-0">
-            <div
-              class="flex items-center justify-center w-10 h-10 rounded-lg bg-primary/10"
-            >
+            <div class="flex items-center justify-center w-10 h-10 rounded-lg bg-primary/10">
               <FileAudio class="h-5 w-5 text-primary" />
             </div>
             <div class="flex-1 min-w-0">
@@ -299,9 +308,7 @@
               variant={previewingId === sound.id ? "default" : "ghost"}
               size="icon"
               onclick={() => handlePreview(sound)}
-              aria-label={previewingId === sound.id
-                ? "Stop"
-                : `Play ${sound.name}`}
+              aria-label={previewingId === sound.id ? "Stop" : `Play ${sound.name}`}
             >
               {#if previewingId === sound.id}
                 <Square class="h-4 w-4 fill-current" />

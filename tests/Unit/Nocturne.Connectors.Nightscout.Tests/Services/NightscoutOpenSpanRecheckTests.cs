@@ -94,6 +94,61 @@ public class NightscoutOpenSpanRecheckTests
         harness.Published.SelectMany(b => b).Should().ContainSingle().Which.Duration.Should().Be(4320);
     }
 
+    /// <summary>
+    /// A uuid is stored in lower case and the source keeps the case its uploader sent, so the batch read asks
+    /// for each case of it, and the copy it returns names the span.
+    /// </summary>
+    [Fact]
+    public async Task An_override_stored_in_lower_case_is_found_under_the_upper_case_string_id_its_uploader_sent()
+    {
+        const string loopId = "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f";
+        var harness = new Harness("15.0.6");
+        harness.Upstream.Add(loopId.ToUpperInvariant(), DaysAgo, t => { Indefinite(t); Ended(t); }, asObjectId: false);
+        harness.Open.Add(new StoredTreatmentKey(loopId, DaysAgo.UtcDateTime));
+
+        await harness.SyncAsync();
+
+        harness.Upstream.IdReads.Should().ContainSingle().Which.Should().Contain($"find[_id][$in][1]={loopId.ToUpperInvariant()}");
+        harness.Published.SelectMany(b => b).Should().ContainSingle().Which.Duration.Should().Be(4320);
+        harness.Deleted.Should().BeEmpty();
+    }
+
+    /// <summary>Trio's own <c>id</c> is an upper-case uuid, which the span holds in lower case.</summary>
+    [Fact]
+    public async Task An_override_stored_in_lower_case_is_kept_while_the_source_holds_it_under_its_uploaders_upper_case_id()
+    {
+        const string servedClientId = "11111111-1111-4111-8111-111111111111";
+        const string spanId = "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f";
+        var harness = new Harness("15.0.8");
+        harness.Upstream.Add("ccccccccccccccccccccccc1", Now.AddHours(-1), t => { Carbs(t); t["id"] = servedClientId; });
+        harness.Upstream.Add("ccccccccccccccccccccccc2", DaysAgo, t => { Indefinite(t); t["id"] = spanId.ToUpperInvariant(); });
+        harness.Open.Add(new StoredTreatmentKey(spanId, DaysAgo.UtcDateTime));
+
+        await harness.SyncAsync();
+
+        harness.Upstream.IdReads.Should().Contain(q => q.Contains($"find[id][$in][1]={spanId.ToUpperInvariant()}"));
+        harness.Deleted.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// The source serves Trio's upper-case <c>id</c>, and the treatment is stored under it in lower case, so the
+    /// delete pass finds it among what the read returned and asks the source for nothing.
+    /// </summary>
+    [Fact]
+    public async Task A_stored_treatment_under_a_lower_case_uuid_is_matched_to_the_upper_case_id_the_source_serves()
+    {
+        const string trioId = "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f";
+        var harness = new Harness("15.0.8");
+        harness.Upstream.Add(Override1, Now.AddMinutes(-10), t => { Carbs(t); t["id"] = trioId.ToUpperInvariant(); });
+        harness.Stored = [Override1, trioId];
+
+        var result = await harness.SyncAsync();
+
+        result.Success.Should().BeTrue();
+        harness.Upstream.IdReads.Should().BeEmpty("every stored key is among those the read served");
+        harness.Deleted.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task An_override_still_open_upstream_is_not_written_again()
     {
@@ -191,7 +246,11 @@ public class NightscoutOpenSpanRecheckTests
 
         await harness.SyncAsync();
 
-        harness.Upstream.IdReads.Should().Contain(q => q.Contains($"find[id]={servedClientId}"), "the canary is looked up by its id");
+        if (copyStillUpstream)
+            harness.Upstream.IdReads.Should().NotContain(q => q.Contains($"find[id]={servedClientId}"),
+                "the batch read finds the copy under the other case of its id, so no lookup needs a canary");
+        else
+            harness.Upstream.IdReads.Should().Contain(q => q.Contains($"find[id]={servedClientId}"), "the canary is looked up by its id");
         harness.Deleted.Should().HaveCount(deleted ? 1 : 0);
         if (deleted)
             harness.Deleted.Single().Should().BeEquivalentTo([spanId]);

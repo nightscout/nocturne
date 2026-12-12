@@ -1,9 +1,11 @@
 <script lang="ts">
+  import { getTakeoverQueue } from "#lib/takeovers/takeover-queue.svelte.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import CircleAlert from "@lucide/svelte/icons/circle-alert";
   import BellOff from "@lucide/svelte/icons/bell-off";
   import Check from "@lucide/svelte/icons/check";
-  import { playAlarmSound, stopAlarmSound } from "#lib/audio/alarm-sounds.js";
+  import { trackAlarm } from "#lib/audio/alarm-sounds.js";
+  import AlarmBanner from "#lib/components/settings/alarm-preview/AlarmBanner.svelte";
   import { AlarmUrgency } from "#lib/api/index.js";
   import { minutesText } from "#lib/utils/count-phrases.svelte.js";
   import { Now } from "#lib/hooks/now.svelte.js";
@@ -12,10 +14,9 @@
   import { createAlertActions, SNOOZE_MINUTES } from "./alert-actions.svelte";
 
   /**
-   * Covers the app while a critical alert is outstanding and not snoozed. Only an action
-   * that the server records clears it: acknowledge, mute, snooze, or Seen on a link
-   * without an account. It also goes when the server closes the excursion. Warning and
-   * info alerts stay in the banner.
+   * Covers the app while a critical alert is outstanding and not snoozed. Only an action that the
+   * server records clears it: acknowledge, mute, snooze, or Seen on a link without an account. It
+   * also goes when the server closes the excursion. Warning and info alerts stay in the banner.
    */
   const actions = createAlertActions();
   const clock = new Now();
@@ -31,23 +32,35 @@
 
   let dialog = $state<HTMLDialogElement | null>(null);
 
+  const alarm = trackAlarm();
+
   // Keyed on the id, so the sound starts once for each new critical alert and not
   // on every poll. The browser can block audio until the page has had a click;
-  // the screen still shows.
+  // the screen still shows. Lowering stops only its own playback, so an in-app
+  // alarm that took over the sound plays on, or comes back.
   $effect(() => {
-    if (!currentId) return;
-    void playAlarmSound("alarm-urgent", {
+    if (!currentId) {
+      alarm.lower();
+      return;
+    }
+    const playback = alarm.play(null, {
       urgency: AlarmUrgency.Urgent,
       minDurationSeconds: 60,
-    }).catch((err: unknown) => {
+    });
+    playback?.done.catch((err: unknown) => {
       console.warn("Critical alert sound did not play", err);
     });
-    return () => stopAlarmSound();
   });
+  $effect(() => () => alarm.lower());
 
   // A new alert can replace the one shown without the dialog closing.
   $effect(() => {
     if (currentId && dialog) focusHeading(dialog);
+  });
+
+  const takeovers = getTakeoverQueue();
+  $effect(() => {
+    if (currentId) return takeovers?.hold("critical-alert");
   });
 </script>
 
@@ -84,6 +97,8 @@
         </span>
       {/if}
     </div>
+
+    <AlarmBanner />
 
     <div class="flex w-full max-w-sm flex-col gap-3">
       {#if !actions.hasAccount}

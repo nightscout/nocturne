@@ -15,7 +15,11 @@
     formatActogramDay,
     type ActogramRowContext,
   } from "#lib/components/actogram/index.js";
-  import { MS_PER_HOUR, HOURS_PER_ROW, type ActogramPoint } from "#lib/components/actogram/actogram.js";
+  import {
+    MS_PER_HOUR,
+    HOURS_PER_ROW,
+    type ActogramPoint,
+  } from "#lib/components/actogram/actogram.js";
   import { getSleepTrends } from "#lib/api/reports.remote.js";
   import { useActogramReport } from "#lib/hooks/actogram-report.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
@@ -27,7 +31,8 @@
   import SleepWeeklyBreakdown from "#lib/components/reports/sleep/SleepWeeklyBreakdown.svelte";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import { SleepSource } from "#lib/api/index.js";
-  import { laneForStage, laneTexture } from "#lib/utils/sleep-stages.js";
+  import { laneForStage, laneTexture, type SleepLane } from "#lib/utils/sleep-stages.js";
+  import { sleepLaneLabel } from "#lib/utils/sleep-stage-labels.svelte.js";
   import { patternClass } from "@nocturne/charts/core";
   import { useSearchParams } from "runed/kit";
   import { z } from "zod";
@@ -40,8 +45,8 @@
   const { params: reportsParams, resource: actogramResource } = report;
 
   /**
-   * "All sources" is a frontend-only sentinel; omitted from the request when
-   * selected. Held in the URL so a filtered report can be refreshed and shared.
+   * "All sources" is a frontend-only sentinel; omitted from the request when selected. Held in the
+   * URL so a filtered report can be refreshed and shared.
    */
   const viewParams = useSearchParams(
     z.object({ source: z.enum(SleepSource).nullable().default(null) }),
@@ -97,22 +102,25 @@
     };
   }
 
+  function actogramLaneLabel(lane: SleepLane): string {
+    return lane === "unspecified" ? "Asleep (unstaged)" : sleepLaneLabel(lane);
+  }
+
   const actogramLegend = $derived.by(() => {
     const lanes = new Set(sleepPoints.map((p) => laneForStage(String(p.state ?? ""))));
-    return [
-      { lane: "deep", label: "Deep" },
-      { lane: "rem", label: "REM" },
-      { lane: "light", label: "Light" },
-      { lane: "awake", label: "Awake" },
-      { lane: "unspecified", label: "Asleep (unstaged)" },
-    ]
-      .filter((s) => lanes.has(s.lane))
-      .map((s) => ({ texture: laneTexture(s.lane), label: s.label }));
+    const legendLanes: SleepLane[] = ["deep", "rem", "light", "awake", "unspecified"];
+    return legendLanes
+      .filter((lane) => lanes.has(lane))
+      .map((lane) => ({ texture: laneTexture(lane), label: actogramLaneLabel(lane) }));
   });
 
   // BG data as GlucosePoints
   const bgPoints = $derived(
-    (actogramResource.current?.glucoseData ?? []).map((g) => ({ mills: g.mills, sgv: g.sgv, color: g.color }))
+    (actogramResource.current?.glucoseData ?? []).map((g) => ({
+      mills: g.mills,
+      sgv: g.sgv,
+      color: g.color,
+    }))
   );
 
   const sleepSummary = $derived(trendsResource.current?.summary);
@@ -148,26 +156,15 @@
 
   const scoredNightsCount = $derived(sleepSummary?.scoredNightCount ?? 0);
   const scoreCaption = $derived.by(() => {
-    const base = plural(scoredNightsCount, [
-      "avg of # scored night",
-      "avg of # scored nights",
-    ]);
-    return sleepSummary?.includesEstimatedScore
-      ? `${base} · includes estimated`
-      : base;
+    const base = plural(scoredNightsCount, ["avg of # scored night", "avg of # scored nights"]);
+    return sleepSummary?.includesEstimatedScore ? `${base} · includes estimated` : base;
   });
 
   const tirNightsCount = $derived(sleepSummary?.tirNightCount ?? 0);
-  const tirCaption = $derived(
-    plural(tirNightsCount, ["# night with CGM", "# nights with CGM"])
-  );
+  const tirCaption = $derived(plural(tirNightsCount, ["# night with CGM", "# nights with CGM"]));
 
-  const nightsTrackedCaption = $derived(
-    `${Math.round(sleepSummary?.coveragePct ?? 0)}% of nights`
-  );
-  const lowsCaption = $derived(
-    `${Math.round(sleepSummary?.nightsWithHypoPct ?? 0)}% of nights`
-  );
+  const nightsTrackedCaption = $derived(`${Math.round(sleepSummary?.coveragePct ?? 0)}% of nights`);
+  const lowsCaption = $derived(`${Math.round(sleepSummary?.nightsWithHypoPct ?? 0)}% of nights`);
 
   const sleepFigures = $derived.by((): Figure[] => {
     const s = sleepSummary;
@@ -240,11 +237,8 @@
 
 <div class="@container space-y-6">
   <div class="print:hidden">
-    <p class="text-muted-foreground">
-      Sleep patterns with overnight glucose overlay
-    </p>
+    <p class="text-muted-foreground">Sleep patterns with overnight glucose overlay</p>
   </div>
-
 
   {#if fullyEmpty}
     <EmptyState
@@ -262,7 +256,8 @@
     {#if trendsResource.current?.timeZoneUnavailableReason}
       <p class="text-sm text-muted-foreground">
         <TimeZoneNote reason={trendsResource.current.timeZoneUnavailableReason}>
-          Days in range, the weekly breakdown, the composition chart and the actogram rows use UTC days.
+          Days in range, the weekly breakdown, the composition chart and the actogram rows use UTC
+          days.
         </TimeZoneNote>
       </p>
     {/if}
@@ -274,7 +269,9 @@
             <CalendarRange class="h-5 w-5 text-report-lifestyle" />
             Weekly breakdown
           </CardTitle>
-          <CardDescription class="print:hidden">Each tracked night links to its full report.</CardDescription>
+          <CardDescription class="print:hidden"
+            >Each tracked night links to its full report.</CardDescription
+          >
         </CardHeader>
         <CardContent>
           <SleepWeeklyBreakdown weeks={sleepWeeks} nights={sleepNights} />
@@ -348,9 +345,9 @@
         >
           {#snippet tooltipValue({ point })}
             {@const span = sleepSpanOf(point)}
-            <div class="size-2 rounded-full bg-lane" data-lane={span.state.toLowerCase()}></div>
+            <div class="size-2 rounded-full bg-lane" data-lane={laneForStage(span.state)}></div>
             <span class="text-muted-foreground">Sleep</span>
-            <span class="ml-auto font-medium capitalize">{span.state.toLowerCase()}</span>
+            <span class="ml-auto font-medium">{actogramLaneLabel(laneForStage(span.state))}</span>
           {/snippet}
           {#snippet rowLabel({ day })}
             {#if sleepNights.some((night) => night.displayDate === day.date)}
@@ -380,8 +377,12 @@
                 y={4}
                 width={rectWidth}
                 height={ctx.height - 8}
-                data-lane={span.state.toLowerCase()}
-                class={["fill-lane", patternClass(laneTexture(laneForStage(span.state))), !isExtended && "print:opacity-90"]}
+                data-lane={laneForStage(span.state)}
+                class={[
+                  "fill-lane",
+                  patternClass(laneTexture(laneForStage(span.state))),
+                  !isExtended && "print:opacity-90",
+                ]}
                 opacity={isExtended ? 0.25 : 0.5}
               />
             {/each}

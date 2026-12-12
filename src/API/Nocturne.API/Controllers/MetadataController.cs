@@ -58,6 +58,42 @@ public class MetadataController : ControllerBase
     }
 
     /// <summary>
+    /// The values a chart or clock element setting may take, which the clock editor, the dashboard and
+    /// the appearance settings offer and the checks of a saved preference or clock face accept.
+    /// </summary>
+    [HttpGet("chart-options")]
+    [RemoteQuery]
+    [ApiExplorerSettings(IgnoreApi = false)]
+    [ProducesResponseType(typeof(ChartOptionsDto), 200)]
+    public ActionResult<ChartOptionsDto> GetChartOptions() => Ok(new ChartOptionsDto());
+
+    /// <summary>
+    /// Exists solely so NSwag generates the TypeScript enums of the chart's prediction display,
+    /// color and area modes, which the web reads instead of a served list.
+    /// </summary>
+    [HttpGet("chart-modes")]
+    [ApiExplorerSettings(IgnoreApi = false)]
+    [ProducesResponseType(typeof(ChartModesMetadata), 200)]
+    public ActionResult<ChartModesMetadata> GetChartModes() => Ok(new ChartModesMetadata());
+
+    /// <summary>
+    /// Exists solely so NSwag generates the TypeScript enums of the constrained display preferences
+    /// (units, formats, themes, palettes and regions), which the web reads instead of a list of its own.
+    /// </summary>
+    [HttpGet("display-preference-options")]
+    [ApiExplorerSettings(IgnoreApi = false)]
+    [ProducesResponseType(typeof(DisplayPreferenceOptionsMetadata), 200)]
+    public ActionResult<DisplayPreferenceOptionsMetadata> GetDisplayPreferenceOptions() =>
+        Ok(new DisplayPreferenceOptionsMetadata());
+
+    /// <summary>Exists solely for NSwag: see <see cref="AlarmVibrationPatternsMetadata"/>.</summary>
+    [HttpGet("alarm-vibration-patterns")]
+    [ApiExplorerSettings(IgnoreApi = false)]
+    [ProducesResponseType(typeof(AlarmVibrationPatternsMetadata), 200)]
+    public ActionResult<AlarmVibrationPatternsMetadata> GetAlarmVibrationPatterns() =>
+        Ok(new AlarmVibrationPatternsMetadata());
+
+    /// <summary>
     /// Get the alert condition tree shape. Exists solely so NSwag generates TypeScript
     /// interfaces for <see cref="ConditionNode"/> and every condition payload record
     /// — they're stored as opaque JSON on the rule entity and not otherwise reachable
@@ -172,6 +208,15 @@ public class MetadataController : ControllerBase
     }
 
     /// <summary>
+    /// Get the body the API posts to the web app's chat dispatch route. Exists so the generated client
+    /// carries <see cref="ChatAlertDispatch"/>, which the chat bot parses.
+    /// </summary>
+    [HttpGet("chat-alert-dispatch")]
+    [ApiExplorerSettings(IgnoreApi = false)]
+    [ProducesResponseType(typeof(ChatAlertDispatchMetadata), 200)]
+    public ActionResult<ChatAlertDispatchMetadata> GetChatAlertDispatch() => Ok(new ChatAlertDispatchMetadata());
+
+    /// <summary>
     /// Get TOTP setup failure codes metadata
     /// This endpoint ensures NSwag generates TypeScript types for TotpSetupFailure, which the
     /// verify-setup endpoint returns as the <c>detail</c> of its 400 and the web app turns into copy
@@ -231,9 +276,10 @@ public class MetadataController : ControllerBase
     }
 
     /// <summary>
-    /// Get the notification label keys and in-app notification types metadata
-    /// This endpoint ensures NSwag generates TypeScript enums for NotificationLabel and
-    /// InAppNotificationType, which the web app's label map and notification components are checked against
+    /// Get the notification label keys, in-app notification types and built-in action ids
+    /// This endpoint ensures NSwag generates TypeScript enums for NotificationLabel,
+    /// InAppNotificationType and NotificationActionId, which the web app's label map and notification
+    /// components are checked against
     /// </summary>
     /// <returns>Notification labels metadata</returns>
     [HttpGet("notification-labels")]
@@ -247,7 +293,8 @@ public class MetadataController : ControllerBase
             {
                 AvailableLabels = Enum.GetValues<NotificationLabel>(),
                 Types = Enum.GetValues<InAppNotificationType>(),
-                Description = "Keys the backend files as a notification's title, subtitle or action label, and the type of every in-app notification",
+                ActionIds = Enum.GetValues<NotificationActionId>(),
+                Description = "Keys the backend files as a notification's title, subtitle or action label, the type of every in-app notification, and the id of every built-in action",
             }
         );
     }
@@ -358,6 +405,12 @@ public class HomeAssistantHubMessagesMetadata
     public string Description { get; set; } = string.Empty;
 }
 
+/// <summary>The body of a chat alert dispatch. The property is null in the response; it exists for its type.</summary>
+public class ChatAlertDispatchMetadata
+{
+    public ChatAlertDispatch? Dispatch { get; set; }
+}
+
 /// <summary>
 /// Metadata about TOTP setup failure codes for NSwag generation
 /// </summary>
@@ -404,6 +457,11 @@ public class NotificationLabelsMetadata
     /// Every in-app notification type
     /// </summary>
     public InAppNotificationType[] Types { get; set; } = [];
+
+    /// <summary>
+    /// Every built-in notification action id
+    /// </summary>
+    public NotificationActionId[] ActionIds { get; set; } = [];
 
     /// <summary>
     /// Description of the notification labels

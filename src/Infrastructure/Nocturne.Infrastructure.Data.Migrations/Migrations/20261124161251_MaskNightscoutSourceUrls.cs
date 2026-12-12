@@ -16,7 +16,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
         /// </summary>
         /// <remarks>
         /// A source may still hold the raw URL it was first stored under, query and all, so the base is
-        /// read here as <c>NightscoutAddress.Display</c> reads it: cut at its query or fragment, no user
+        /// read here as <c>ConnectorAddress.Display</c> reads it: cut at its query or fragment, no user
         /// info, a scheme-less value taken for https, scheme and host lower-cased, a default port
         /// dropped, no trailing slash. Sources of one tenant can then share a base, which the unique
         /// <c>(tenant_id, source_identifier)</c> index forbids once both hold its digest: the one

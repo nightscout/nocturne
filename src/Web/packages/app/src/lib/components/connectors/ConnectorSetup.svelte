@@ -8,7 +8,10 @@
     getEffectiveConfiguration as getConnectorEffectiveConfig,
     setActive as setConnectorActive,
   } from "#lib/api/generated/configurations.generated.remote.js";
-  import { normalizeConnectorJsonSchema, type JsonSchema } from "#lib/utils/connector-json-schema.js";
+  import {
+    normalizeConnectorJsonSchema,
+    type JsonSchema,
+  } from "#lib/utils/connector-json-schema.js";
   import {
     saveConfiguration,
     saveSecrets,
@@ -24,7 +27,7 @@
   import { describeSubmitError, errorFields } from "#lib/forms/submit-error.js";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
-  import { page } from "$app/state";
+  import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
   import SuccessBanner from "#lib/forms/SuccessBanner.svelte";
   import {
     Card,
@@ -63,7 +66,10 @@
     onCancel?: () => void;
     /** Show enable/disable toggle. Default: false for setup, true when connectorId set */
     showToggle?: boolean;
-    /** Show the configuration form. False for a connector that has nothing to configure. Default: true */
+    /**
+     * Show the configuration form. False for a connector that has nothing to configure. Default:
+     * true
+     */
     showConfiguration?: boolean;
     /** Show danger zone (delete config/data). Default: false */
     showDangerZone?: boolean;
@@ -71,16 +77,17 @@
     showCapabilities?: boolean;
     /** Default: "save-and-finish" when picking from the grid, "save-only" when a connector is given */
     primaryAction?: "save-and-finish" | "save-only";
-    /** Whether to show .env variable name hints in the config form. False for non-platform-admin users. */
+    /**
+     * Whether to show .env variable name hints in the config form. False for non-platform-admin
+     * users.
+     */
     showEnvVarHints?: boolean;
     /** See the config form's `saveLabel`. */
     saveLabel?: string;
     /** `setup` is the form inside a setup or migration step. See the config form's `variant`. */
     variant?: "settings" | "setup";
     /** Extra UI after config form */
-    extras?: Snippet<
-      [{ connector: AvailableConnector; isActive: boolean; isSaving: boolean }]
-    >;
+    extras?: Snippet<[{ connector: AvailableConnector; isActive: boolean; isSaving: boolean }]>;
   }
 
   let {
@@ -125,9 +132,7 @@
   // --- Reactive queries ---
   const servicesOverviewQuery = getServicesOverview();
   const schemaQuery = $derived(activeId ? getConnectorSchema(activeId) : null);
-  const configQuery = $derived(
-    activeId && canSetUp ? getConnectorConfiguration(activeId) : null
-  );
+  const configQuery = $derived(activeId && canSetUp ? getConnectorConfiguration(activeId) : null);
   const effectiveConfigQuery = $derived(
     activeId && canSetUp ? getConnectorEffectiveConfig(activeId) : null
   );
@@ -146,9 +151,9 @@
 
   const connectorInfo = $derived(
     activeId && servicesOverview
-      ? servicesOverview.availableConnectors?.find(
+      ? (servicesOverview.availableConnectors?.find(
           (c) => c.id?.toLowerCase() === activeId!.toLowerCase()
-        ) ?? null
+        ) ?? null)
       : null
   );
 
@@ -159,7 +164,10 @@
   );
 
   const existingConfig = $derived(configQuery?.current ?? null);
-  /** The API answers 404 when nothing is stored for the connector. A query's error is the error body. */
+  /**
+   * The API answers 404 when nothing is stored for the connector. A query's error is the error
+   * body.
+   */
   const configNotStored = $derived(configQuery?.error?.status === 404);
   const configSettled = $derived(
     !!configQuery && !configQuery.loading && (!configQuery.error || configNotStored)
@@ -183,9 +191,7 @@
   const connectorStatus = $derived.by(() => {
     const statuses = statusQuery?.current;
     if (!statuses || !activeId) return null;
-    return statuses.find(
-      (s) => s.connectorName?.toLowerCase() === activeId!.toLowerCase()
-    ) ?? null;
+    return statuses.find((s) => s.connectorName?.toLowerCase() === activeId!.toLowerCase()) ?? null;
   });
 
   // --- User-editable state ---
@@ -230,34 +236,39 @@
 
   const error = $derived.by(() => {
     if (servicesOverviewQuery.error) return "Failed to load available connectors";
-    if (activeId && !servicesOverviewQuery.loading && connectorInfo === null) return `Connector "${activeId}" not found`;
+    if (activeId && !servicesOverviewQuery.loading && connectorInfo === null)
+      return `Connector "${activeId}" not found`;
     if (schemaQuery?.error) return "Failed to load connector configuration";
-    if (configFailed && seededConnectorId !== activeId) return "Failed to load connector configuration";
+    if (configFailed && seededConnectorId !== activeId)
+      return "Failed to load connector configuration";
     return null;
   });
 
   // --- Derived ---
   const displayName = $derived(connectorInfo?.name || connectorId || "");
-  const hasExistingConfig = $derived(
-    !!existingConfig || !!connectorStatus?.hasDatabaseConfig
-  );
-  const isActive = $derived(
-    existingConfig?.isActive ?? connectorStatus?.isEnabled ?? false
-  );
+  const hasExistingConfig = $derived(!!existingConfig || !!connectorStatus?.hasDatabaseConfig);
+  const isActive = $derived(existingConfig?.isActive ?? connectorStatus?.isEnabled ?? false);
   const hasSecrets = $derived(connectorStatus?.hasSecrets ?? false);
-  const handedOffNightscout = $derived(
-    page.data.isHandedOffSession === true && activeId?.toLowerCase() === "nightscout"
+  const handedOffAdoptsSecret = $derived(
+    isHandedOffSession() && connectorCapabilities?.adoptsSecret === true
   );
   /**
-   * The server adopts a Nightscout API secret as a credential, which a handed-off session may not
-   * do. A status still loading shows a skeleton; a failed status is unknown, so the form stays and
-   * the server's refusal is the backstop.
+   * A connector that adopts a saved API secret as a credential, which a handed-off session may not
+   * make. A capability or status still loading shows a skeleton; a failed one is unknown, so the
+   * form stays and the server's refusal is the backstop.
    */
   const needsSignInForSecret = $derived(
-    handedOffNightscout && statusQuery?.current !== undefined && !hasSecrets
+    handedOffAdoptsSecret && statusQuery?.current !== undefined && !hasSecrets
   );
+  /**
+   * Loading with no answer yet: a query that reloads keeps its answer, and a failed one waits for
+   * nothing.
+   */
+  const unanswered = (query: { current?: unknown; loading: boolean } | null) =>
+    query?.current === undefined && query?.loading === true;
   const waitingForStatus = $derived(
-    handedOffNightscout && statusQuery?.current === undefined && statusQuery?.loading === true
+    isHandedOffSession() &&
+      (unanswered(capabilitiesQuery) || (handedOffAdoptsSecret && unanswered(statusQuery)))
   );
   const hasRuntimeConfig = $derived(
     schema && schema.properties && Object.keys(schema.properties).length > 0
@@ -408,7 +419,7 @@
     {onCancel}
   />
 
-<!-- CONFIGURING STEP -->
+  <!-- CONFIGURING STEP -->
 {:else if step === "configuring"}
   {#if isLoading}
     <SettingsPageSkeleton cardCount={2} />
@@ -488,8 +499,8 @@
       <!-- Configuration Form -->
       {#if !canSetUp}
         <ReadOnlyNotice data-testid="connector-read-only">
-          Only members who can set up this site's data sources can configure or
-          enable this connector.
+          Only members who can set up this site's data sources can configure or enable this
+          connector.
         </ReadOnlyNotice>
       {:else if showConfiguration && hasRuntimeConfig}
         {#if connectorCapabilities?.savedSecretMakesNoCredential}
@@ -525,7 +536,7 @@
           </p>
         {/if}
         {#if needsSignInForSecret}
-          <SignInGate reason="Sign in again to connect Nightscout." />
+          <SignInGate reason="Sign in again to connect {displayName}." />
         {:else if waitingForStatus}
           <SettingsPageSkeleton cardCount={1} />
         {:else if seededConnectorId === activeId}
@@ -535,6 +546,7 @@
             bind:secrets
             {effectiveConfig}
             {hasSecrets}
+            storedSecrets={connectorStatus?.storedSecrets ?? []}
             {showEnvVarHints}
             {saveLabel}
             lockedKeys={existingConfig?.lockedKeys ?? []}
@@ -572,15 +584,11 @@
         <Card>
           <CardHeader>
             <CardTitle>Sync capabilities</CardTitle>
-            <CardDescription>
-              What this connector supports for manual sync
-            </CardDescription>
+            <CardDescription>What this connector supports for manual sync</CardDescription>
           </CardHeader>
           <CardContent class="space-y-3">
             <div class="flex items-center justify-between gap-4">
-              <span class="shrink-0 text-sm text-muted-foreground"
-                >Supported data types</span
-              >
+              <span class="shrink-0 text-sm text-muted-foreground">Supported data types</span>
               <div class="flex flex-wrap gap-1 justify-end">
                 {#if connectorCapabilities.supportedDataTypes && connectorCapabilities.supportedDataTypes.length > 0}
                   {#each connectorCapabilities.supportedDataTypes as dataType (dataType)}
@@ -594,17 +602,11 @@
               </div>
             </div>
             <div class="flex items-center justify-between gap-4">
-              <span class="text-sm text-muted-foreground"
-                >Historical sync</span
-              >
+              <span class="text-sm text-muted-foreground">Historical sync</span>
               <Badge
-                variant={connectorCapabilities.supportsHistoricalSync
-                  ? "default"
-                  : "secondary"}
+                variant={connectorCapabilities.supportsHistoricalSync ? "default" : "secondary"}
               >
-                {connectorCapabilities.supportsHistoricalSync
-                  ? "Supported"
-                  : "Not supported"}
+                {connectorCapabilities.supportsHistoricalSync ? "Supported" : "Not supported"}
               </Badge>
             </div>
             {#if connectorCapabilities.supportsHistoricalSync}
@@ -614,14 +616,8 @@
             {/if}
             <div class="flex items-center justify-between gap-4">
               <span class="text-sm text-muted-foreground">Manual sync</span>
-              <Badge
-                variant={connectorCapabilities.supportsManualSync
-                  ? "default"
-                  : "secondary"}
-              >
-                {connectorCapabilities.supportsManualSync
-                  ? "Enabled"
-                  : "Disabled"}
+              <Badge variant={connectorCapabilities.supportsManualSync ? "default" : "secondary"}>
+                {connectorCapabilities.supportsManualSync ? "Enabled" : "Disabled"}
               </Badge>
             </div>
           </CardContent>
@@ -659,7 +655,7 @@
       {#if showDangerZone && connectorInfo?.id}
         <ConnectorDangerZone
           connectorId={connectorInfo.id}
-          displayName={displayName}
+          {displayName}
           {hasExistingConfig}
           hasData={hasData ?? false}
           {dataSummary}
@@ -671,12 +667,9 @@
       <!-- Navigation for wizard flow -->
       {#if !connectorId}
         <div class="flex justify-start pt-2">
-          <Button variant="ghost" onclick={resetToSelection}>
-            Back to connectors
-          </Button>
+          <Button variant="ghost" onclick={resetToSelection}>Back to connectors</Button>
         </div>
       {/if}
     </div>
   {/if}
 {/if}
-

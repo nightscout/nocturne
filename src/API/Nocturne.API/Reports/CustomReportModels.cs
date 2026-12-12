@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.Configuration;
 
 namespace Nocturne.API.Reports;
 
@@ -48,13 +50,13 @@ public sealed record CustomReportTemplateRun(int? Hours, DateTimeOffset? From, D
     public CustomReportTemplatePeriods? Periods { get; init; }
 
     /// <summary>The units a template run may be asked for, as the web app names them.</summary>
-    public static readonly IReadOnlyList<string> UnitNames = ["mg/dl", "mmol"];
+    public static readonly IReadOnlyList<string> UnitNames = EnumWireNames.Names(typeof(GlucoseUnitsPreference)).ToArray();
 
     /// <summary>Whether the run is in mmol/L, false for mg/dL, null for the tenant's unit or a unit not known.</summary>
-    internal bool? UseMmol => Units switch
+    internal bool? UseMmol => EnumWireNames<GlucoseUnitsPreference>.Parse(Units) switch
     {
-        "mmol" => true,
-        "mg/dl" => false,
+        GlucoseUnitsPreference.Mmol => true,
+        GlucoseUnitsPreference.MgDl => false,
         _ => null,
     };
 }

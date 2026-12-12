@@ -10,14 +10,15 @@
   import { resolve } from "$app/paths";
   import { markAllAsRead } from "#lib/api/generated/notifications.generated.remote.js";
   import CheckCheck from "@lucide/svelte/icons/check-check";
+  import Sparkles from "@lucide/svelte/icons/sparkles";
+  import X from "@lucide/svelte/icons/x";
+  import { getTakeoverQueue } from "#lib/takeovers/takeover-queue.svelte.js";
   import { NotificationUrgency } from "@nocturne/api-client";
+  import { urgencyRank } from "#lib/utils/notification-urgency.js";
   import { EmptyState } from "#lib/components/shared/index.js";
   import NotificationItem from "./NotificationItem.svelte";
   import NotificationDialogs from "./NotificationDialogs.svelte";
-  import {
-    createNotificationActions,
-    sortNotifications,
-  } from "./notification-actions.svelte.js";
+  import { createNotificationActions, sortNotifications } from "./notification-actions.svelte.js";
   import DndPanel from "#lib/components/alerts/DndPanel.svelte";
 
   // Get the realtime store for reactive notification data
@@ -25,28 +26,35 @@
 
   // State
   let isOpen = $state(false);
-  const sortedNotifications = $derived(sortNotifications(realtimeStore?.inAppNotifications ?? []));
+  const inBell = $derived((realtimeStore?.inAppNotifications ?? []).filter((n) => n.shownInBell));
+  const sortedNotifications = $derived(sortNotifications(inBell));
   const actions = createNotificationActions(() => (isOpen = false));
 
   // Total active notifications drive the list / empty state; unread ones drive the
   // bell badge so the count clears when everything is marked read.
-  const totalCount = $derived((realtimeStore?.inAppNotifications ?? []).length);
-  const unread = $derived(
-    (realtimeStore?.inAppNotifications ?? []).filter((n) => !n.readAt)
-  );
+  const totalCount = $derived(inBell.length);
+  const hiddenCount = $derived((realtimeStore?.inAppNotifications.length ?? 0) - totalCount);
+  const unread = $derived(inBell.filter((n) => !n.readAt));
   const unreadCount = $derived(unread.length);
 
+  // What waits for a later session after this one's automatic opening went to something else.
+  const takeovers = getTakeoverQueue();
+  const toSee = $derived(takeovers?.waiting ?? []);
+  const toSeeHeadingId = $props.id();
+  const badgeCount = $derived(unreadCount + toSee.length);
+
   // Badge color reflects the highest urgency among unread notifications
+  const highestUnread = $derived(Math.max(-1, ...unread.map((n) => urgencyRank(n.urgency))));
   const badgeVariant = $derived<"destructive" | "warning" | "secondary">(
-    unread.some((n) => n.urgency === NotificationUrgency.Urgent)
+    highestUnread >= urgencyRank(NotificationUrgency.Urgent)
       ? "destructive"
-      : unread.some((n) => n.urgency === NotificationUrgency.Hazard)
+      : highestUnread >= urgencyRank(NotificationUrgency.Hazard)
         ? "warning"
         : "secondary"
   );
 
   async function handleMarkAllRead() {
-    const restore = realtimeStore?.markNotificationsRead();
+    const restore = realtimeStore?.markNotificationsRead((n) => n.shownInBell);
     try {
       await markAllAsRead();
     } catch (err) {
@@ -68,16 +76,17 @@
           aria-label="Notifications"
         >
           <Bell class="h-4 w-4" />
-          {#if unreadCount > 0}
+          {#if badgeCount > 0}
             <span
               class={cn(
                 "absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-2xs font-medium",
-                badgeVariant === "destructive" && "bg-severity-urgent text-severity-urgent-foreground",
+                badgeVariant === "destructive" &&
+                  "bg-severity-urgent text-severity-urgent-foreground",
                 badgeVariant === "warning" && "bg-severity-hazard text-severity-hazard-foreground",
                 badgeVariant === "secondary" && "bg-severity-warn text-severity-warn-foreground"
               )}
             >
-              {unreadCount}
+              {badgeCount}
             </span>
           {/if}
         </Button>
@@ -88,48 +97,74 @@
         <h4 class="text-sm font-semibold">Notifications</h4>
         <div class="flex items-center gap-3">
           {#if unreadCount > 0}
-            <Button
-              variant="ghost-muted"
-              size="xs"
-              onclick={handleMarkAllRead}
-            >
+            <Button variant="ghost-muted" size="xs" onclick={handleMarkAllRead}>
               <CheckCheck class="h-3.5 w-3.5" />
               Mark all read
             </Button>
           {/if}
-          {#if sortedNotifications.length > 0}
-            <a
-              href={resolve("notifications")}
-              class="text-xs text-muted-foreground hover:underline"
-            >
-              Manage
-            </a>
-          {/if}
+          <a
+            href={resolve("/(authenticated)/settings/notifications")}
+            class="text-xs text-muted-foreground hover:underline"
+          >
+            Manage
+          </a>
         </div>
       </div>
 
-      <DndPanel onNavigate={() => isOpen = false} />
+      <DndPanel onNavigate={() => (isOpen = false)} />
 
-      {#if totalCount === 0}
+      {#if toSee.length > 0}
+        <section aria-labelledby={toSeeHeadingId} class="border-b" data-testid="to-see">
+          <h5 id={toSeeHeadingId} class="px-3 pt-3 text-xs font-medium text-muted-foreground">
+            To see
+          </h5>
+          <ul>
+            {#each toSee as item (item.id)}
+              <li class="flex items-start gap-3 p-3">
+                <Sparkles class="mt-0.5 h-4 w-4 shrink-0" />
+                <div class="min-w-0 flex-1">
+                  <p class="text-sm font-semibold">{item.title}</p>
+                  <p class="mt-0.5 text-xs opacity-75">{item.description}</p>
+                </div>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onclick={() => {
+                    isOpen = false;
+                    item.open();
+                  }}
+                >
+                  Open
+                </Button>
+                <Button size="icon-xs" variant="ghost" aria-label="Dismiss" onclick={item.dismiss}>
+                  <X />
+                </Button>
+              </li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
+
+      {#if totalCount === 0 && toSee.length === 0}
         <EmptyState
           art="chat-bubble"
           size="compact"
-          title="No active notifications"
+          title={hiddenCount > 0 ? "No notifications in the bell" : "No active notifications"}
+          body={hiddenCount > 0
+            ? "Notifications you hid from the bell are on the notifications page."
+            : undefined}
         >
           {#snippet action()}
-            <a
-              href={resolve("notifications")}
-              class="text-xs text-primary hover:underline"
-            >
+            <a href={resolve("notifications")} class="text-xs text-primary hover:underline">
               View notifications
             </a>
           {/snippet}
         </EmptyState>
-      {:else}
+      {:else if totalCount > 0}
         <div class="max-h-[350px] overflow-y-auto">
           {#each sortedNotifications as notification (notification.id)}
             <NotificationItem
-              notification={notification}
+              {notification}
               onAction={(actionId) => actions.handleAction(notification, actionId)}
             />
           {/each}
@@ -138,9 +173,9 @@
 
       <div class="border-t p-2">
         <a
-          href={resolve('notifications')}
+          href={resolve("notifications")}
           class="flex items-center justify-between rounded-md px-2 py-1.5 text-sm hover:bg-muted"
-          onclick={() => isOpen = false}
+          onclick={() => (isOpen = false)}
         >
           <span>View all notifications</span>
           <ChevronRight class="h-4 w-4" />

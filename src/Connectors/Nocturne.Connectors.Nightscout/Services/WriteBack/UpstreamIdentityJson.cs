@@ -71,7 +71,8 @@ internal static class UpstreamIdentityJson
     /// (<c>TempBasalToTreatmentMapper</c> served the uuid), and every create and edit of v0.3, which
     /// announced the treatment as reads serve it (#1960);</item>
     /// <item>its key as it is, which v0.0.1 to v0.2.3 sent a create under with no coercion: the
-    /// legacy id, else the record's uuid;</item>
+    /// legacy id in each spelling an upstream may hold (<see cref="LegacyIdCase.UpstreamForms"/>), else
+    /// the record's uuid;</item>
     /// <item>its record's uuid in full, which v0.0.1 to v0.2.3 sent every edit under, legacy id or
     /// not: the edit carried the projection the update read back, served by that uuid.</item>
     /// </list>
@@ -84,7 +85,7 @@ internal static class UpstreamIdentityJson
         [
             TreatmentWireKey(treatment),
             treatment.RecordId is { } recordId ? MongoObjectId.FromGuid(recordId) : null,
-            treatment.LegacyId ?? treatment.RecordId?.ToString() ?? treatment.Id,
+            .. treatment.LegacyId is { } legacyId ? LegacyIdCase.UpstreamForms(legacyId) : [treatment.RecordId?.ToString() ?? treatment.Id],
             treatment.RecordId?.ToString(),
         ];
         return forms.OfType<string>().Where(f => f.Length > 0).Distinct(StringComparer.Ordinal).ToList();

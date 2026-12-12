@@ -6,10 +6,12 @@
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { GlucoseUnitsPreference } from "@nocturne/api-client";
   import { ReportView } from "@nocturne/charts";
   import { readReport, type ReportResult } from "@nocturne/charts/core";
   import { getTemplateRun } from "#lib/api/report-template-run.remote.js";
   import type { DateRangeInput } from "#lib/api/report-range.js";
+  import { isStringEnumMember } from "#lib/components/alerts/types.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { customReportLabels } from "#lib/components/reports/custom/custom-report-labels.svelte.js";
   import SpecErrorList from "#lib/components/reports/custom/SpecErrorList.svelte";
@@ -34,16 +36,29 @@
 
   const { template, panels, range = {}, periods, children }: Props = $props();
 
-  const query = $derived(getTemplateRun({ ...range, template, units: glucoseUnits.current, ...(periods ? { periods } : {}) }));
+  const query = $derived(
+    getTemplateRun({
+      ...range,
+      template,
+      units: isStringEnumMember(GlucoseUnitsPreference, glucoseUnits.current)
+        ? glucoseUnits.current
+        : undefined,
+      ...(periods ? { periods } : {}),
+    })
+  );
   const run = $derived(query.current);
   const errors = $derived(run?.errors ?? []);
   const read = $derived(run ? readReport(run.result) : null);
-  const report = $derived(read ? { ...read, panels: read.panels.filter((p) => panels.includes(p.id)) } : null);
+  const report = $derived(
+    read ? { ...read, panels: read.panels.filter((p) => panels.includes(p.id)) } : null
+  );
 </script>
 
 <div data-testid="template-chart" data-template={template}>
   {#if query.error && !run}
-    <p class="text-sm" role="alert">{remoteErrorMessage(query.error, "Could not get the chart. Try again.")}</p>
+    <p class="text-sm" role="alert">
+      {remoteErrorMessage(query.error, "Could not get the chart. Try again.")}
+    </p>
   {:else if !run}
     <Skeleton class="h-60 w-full" />
   {:else if errors.length > 0}
@@ -60,6 +75,8 @@
     />
     {@render children?.(report)}
   {:else}
-    <p class="text-sm text-muted-foreground" role="alert">The report data has a form that this page cannot show.</p>
+    <p class="text-sm text-muted-foreground" role="alert">
+      The report data has a form that this page cannot show.
+    </p>
   {/if}
 </div>

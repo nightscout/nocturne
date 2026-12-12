@@ -5,6 +5,13 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      overlap_previous_api_image:
+        description: >-
+          The image migration-overlap runs as the previous version (default: the :develop image).
+          Name an older main-<sha> build so that this commit has migrations to apply beside it.
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -32,6 +39,7 @@ jobs:
       pull-requests: read
     outputs:
       dotnet: ${{ steps.filter.outputs.dotnet == 'true' || github.event_name != 'pull_request' }}
+      guards: ${{ steps.filter.outputs.guards == 'true' || github.event_name != 'pull_request' }}
       web: ${{ steps.filter.outputs.web == 'true' || github.event_name != 'pull_request' }}
       e2e: ${{ steps.filter.outputs.e2e == 'true' || github.event_name != 'pull_request' }}
       migrations: ${{ steps.filter.outputs.migrations == 'true' || github.event_name != 'pull_request' }}
@@ -53,7 +61,7 @@ jobs:
               - '.github/scripts/**'
               - 'Directory.Packages.props'
               - 'global.json'
-            dotnet:
+            dotnet: &dotnet
               - *shared
               - 'src/**/*.cs'
               - 'src/**/*.csproj'
@@ -67,10 +75,16 @@ jobs:
               - &alert-crates 'crates/nocturne-alerts-*/**'
               - &crates-workspace 'crates/Cargo.*'
               - 'crates/clippy.toml'
+            # Some guards read files under src/Web and deploy. A change there runs them without the full suites.
+            guards:
+              - *dotnet
+              - 'src/Web/**'
+              - 'deploy/**'
             web:
               - *shared
               - 'src/Web/**'
               - 'src/API/**'
+              - 'src/Core/Nocturne.Core.Models/Authorization/KnownOAuthClients.cs'
               - '.vale.ini'
               - '.vale/**'
             e2e:
@@ -125,17 +139,18 @@ jobs:
 
   # Compiles every test project once and runs the API client codegen (NSwag, then the
   # Zod schemas and remote functions through pnpm) as the API build's post-build step. The test jobs
-  # run the assemblies with --no-build; the web jobs read the generated client. A web-only change
-  # builds just the API, for the client.
+  # run the assemblies with --no-build; the web jobs read the generated client. A change that
+  # reaches no .NET test builds just the API, for the client.
   build:
     needs: changes
     if: >-
       needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.crates == 'true'
+      || needs.changes.outputs.guards == 'true'
       || needs.changes.outputs.web == 'true' || needs.changes.outputs.sdk == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      BUILD_TESTS: ${{ needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.crates == 'true' }}
+      BUILD_TESTS: ${{ needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.crates == 'true' || needs.changes.outputs.guards == 'true' }}
       # A pull request may not add or keep a package with a moderate-or-worse advisory (see
       # Directory.Packages.props); a push to main only warns, like the release builds.
       NuGetAuditAsErrors: ${{ github.event_name == 'pull_request' }}
@@ -319,6 +334,32 @@ jobs:
           path: TestResults/unit/**/*.trx
           if-no-files-found: ignore
           retention-days: 30
+
+  # Every guard: the tests tagged Category=Guard (rules over the repository's files and compiled
+  # types, see GuardTraitTests), on the build job's assemblies, so a broken rule reports minutes
+  # before the unit job ends. The unit job runs them again with the rest of its suite, and the app's
+  # source-scanning node tests run in web-app-unit. Locally: scripts/test-gate.sh guards.
+  guards:
+    needs: [changes, build]
+    if: needs.changes.outputs.guards == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup-dotnet
+      - uses: ./.github/actions/dotnet-build-output
+      - name: Guards
+        run: |
+          set -euo pipefail
+          projects=()
+          while read -r dir; do
+            projects+=("$dir"/*.csproj)
+          done < <(grep -rlF --include='*.cs' 'Trait("Category", "Guard")' tests/Unit | cut -d/ -f1-3 | sort -u)
+          sln="$RUNNER_TEMP/guards/guards.slnx"
+          dotnet new sln -n guards -o "$RUNNER_TEMP/guards" --format slnx
+          dotnet sln "$sln" add --include-references false "${projects[@]}"
+          dotnet test "$sln" --no-build --filter "Category=Guard" \
+            -- RunConfiguration.TreatNoTestsAsError=true
 
   # Rust alert engine: tests, lints and formats the crates workspace, including the golden corpus
   # (tests/Parity/AlertEngineCorpus), the engine's normative spec. The corpus is frozen: a missing
@@ -540,6 +581,15 @@ jobs:
         run: |
           pnpm --filter @nocturne/portal exec svelte-kit sync
           pnpm --filter @nocturne/portal exec vitest run --coverage
+      # One source builds the Chrome and the Firefox package; web-ext lint runs the checks of
+      # addons.mozilla.org's review on the Firefox one. The package's lint:ci runs in Lint packages.
+      - name: Browser extension
+        if: ${{ !cancelled() && steps.client.outcome == 'success' }}
+        run: |
+          pnpm --filter @nocturne/browser-extension run check
+          pnpm --filter @nocturne/browser-extension run test
+          pnpm --filter @nocturne/browser-extension run build
+          pnpm --filter @nocturne/browser-extension run lint:firefox
       - name: Documentation screenshots
         if: ${{ !cancelled() && steps.client.outcome == 'success' }}
         run: |
@@ -1010,6 +1060,48 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # The previous build of main (:develop) writes a database and keeps serving while this commit's
+  # `migrate` runs beside it (e2e/scripts/migration-overlap.ts). It fails only when the pending
+  # migrations are all declared overlap-safe and the previous image broke beside them.
+  migration-overlap:
+    needs: [changes, images]
+    if: needs.changes.outputs.migrations == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      # The script needs Node and docker, none of the e2e package's dependencies (`pnpm e2e:upgrade`
+      # runs the same script).
+      - uses: ./.github/actions/setup-pnpm
+      - uses: actions/download-artifact@v5
+        with:
+          name: e2e-image-api
+          path: ${{ runner.temp }}/images
+      - name: Load the API image
+        run: zstd -dc "$RUNNER_TEMP/images/api.tar.zst" | docker load
+      - name: Migrate beside the previous build of main
+        working-directory: e2e
+        env:
+          E2E_SKIP_BUILD: "1"
+          # Empty except on a manual run that names one; the script then uses :develop.
+          E2E_OVERLAP_PREVIOUS_API_IMAGE: ${{ inputs.overlap_previous_api_image }}
+        run: node scripts/migration-overlap.ts
+      # As in the e2e job.
+      - name: Collect crash diagnostics
+        if: failure()
+        run: |
+          sudo dmesg --ctime | grep -iE 'segfault|general protection|traps:|oom|killed process' || true
+          if [ -d e2e/crash-dumps ]; then sudo chmod -R a+rX e2e/crash-dumps; fi
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with:
+          name: migration-overlap-logs
+          path: |
+            e2e/docker-compose-logs.txt
+            e2e/crash-dumps/
+          if-no-files-found: ignore
+          retention-days: 7
+
   # Merges the coverage every job above uploaded, writes the summary, posts it as the pull
   # request's sticky comment, and applies the patch coverage gate. A pull request has no app
   # coverage (see APP_COVERAGE), so neither its table nor its gate covers the app. A fork's pull request runs with
@@ -1343,6 +1435,7 @@ jobs:
     needs:
       - changes
       - build
+      - guards
       - unit
       - alerts-ffi-parity
       - alerts-swift
@@ -1357,6 +1450,7 @@ jobs:
       - images
       - e2e
       - migration-upgrade
+      - migration-overlap
       - compose-bundle-drift
       - sdk-tolerant-models
       - sdk-rust

@@ -2,11 +2,13 @@ using Nocturne.API.Tests.TestDoubles;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Treatments;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -31,6 +33,7 @@ public class TreatmentServiceUpstreamDeleteTests
     private TreatmentService Service(ITreatmentUpstreamDeletion? upstream) => new(
         _store.Object, _decomposer.Object, new Mock<ITreatmentCache>().Object, _events.Object,
         NullLogger<TreatmentService>.Instance,
+        new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
         upstreamDeletion: upstream);
 
     private static Treatment Served(string id) => new() { Id = id, LegacyId = id, EventType = "Correction Bolus", Insulin = 1 };
@@ -100,7 +103,7 @@ public class TreatmentServiceUpstreamDeleteTests
     }
 
     private static NightscoutTreatmentWriteBackSink WriteBack(Mock<IConnectorConfigurationLoader<NightscoutConnectorConfiguration>> loader) =>
-        new(new HttpClient(), loader.Object, new NightscoutCircuitBreaker(), new NeverSentUpstream(),
+        new(new HttpClient(), loader.Object, new NightscoutCircuitBreaker(), Mock.Of<ITenantAccessor>(), new NeverSentUpstream(),
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
 
     [Theory]
@@ -125,7 +128,7 @@ public class TreatmentServiceUpstreamDeleteTests
         var served = Served("a");
         _store.Setup(s => s.DeleteAsync("a", true, It.IsAny<CancellationToken>())).ReturnsAsync(new TreatmentDeletion(served, ["a"]));
         var loader = new Mock<IConnectorConfigurationLoader<NightscoutConnectorConfiguration>>();
-        loader.Setup(l => l.LoadForTenantAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new UnreadableConfiguration());
+        loader.Setup(l => l.LoadForTenantAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new ConnectorStoreUnavailableException("The connection broke.", new UnreadableConfiguration()));
 
         (await Service(WriteBack(loader)).DeleteTreatmentAsync("a")).Should().BeTrue();
 

@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models.Configuration;
 using Xunit;
 
@@ -214,10 +215,10 @@ public class AlarmProfileSelectionTests
     }
 
     [Theory]
-    [InlineData(AlarmTriggerType.UrgentLow, 55, "alarm-urgent", 5, AlarmPriority.Critical, true)]
-    [InlineData(AlarmTriggerType.UrgentHigh, 250, "alarm-urgent", 15, AlarmPriority.Critical, true)]
-    [InlineData(AlarmTriggerType.Low, 70, "alarm-low", 15, AlarmPriority.High, false)]
-    [InlineData(AlarmTriggerType.High, 180, "alarm-high", 30, AlarmPriority.Normal, false)]
+    [InlineData(AlarmTriggerType.UrgentLow, (int)GlucoseConstants.VeryLowMgdl, "alarm-urgent", 5, AlarmPriority.Critical, true)]
+    [InlineData(AlarmTriggerType.UrgentHigh, (int)GlucoseConstants.VeryHighMgdl, "alarm-urgent", 15, AlarmPriority.Critical, true)]
+    [InlineData(AlarmTriggerType.Low, (int)GlucoseConstants.TargetBottomMgdl, "alarm-low", 15, AlarmPriority.High, false)]
+    [InlineData(AlarmTriggerType.High, (int)GlucoseConstants.TargetTopMgdl, "alarm-high", 30, AlarmPriority.Normal, false)]
     public void TheGenericProfileCarriesTheTypeDefaults(
         AlarmTriggerType type, int threshold, string sound, int snooze, AlarmPriority priority, bool urgent)
     {
@@ -286,10 +287,10 @@ public class AlarmProfileSelectionTests
     }
 
     [Theory]
-    [InlineData(AlarmTriggerType.High, "default-high", "High", "Above target range", 180, "alarm-high", "var(--glucose-high)", 30, AlarmPriority.Normal)]
-    [InlineData(AlarmTriggerType.Low, "default-low", "Low", "Below target range", 70, "alarm-low", "var(--glucose-low)", 15, AlarmPriority.High)]
-    [InlineData(AlarmTriggerType.UrgentHigh, "default-urgenthigh", "Urgent High", "Critical high glucose alert", 250, "alarm-urgent", "var(--glucose-very-high)", 15, AlarmPriority.Critical)]
-    [InlineData(AlarmTriggerType.UrgentLow, "default-urgentlow", "Urgent Low", "Critical low glucose alert", 55, "alarm-urgent", "var(--glucose-very-high)", 5, AlarmPriority.Critical)]
+    [InlineData(AlarmTriggerType.High, "default-high", "High", "Above target range", (int)GlucoseConstants.TargetTopMgdl, "alarm-high", "var(--glucose-high)", 30, AlarmPriority.Normal)]
+    [InlineData(AlarmTriggerType.Low, "default-low", "Low", "Below target range", (int)GlucoseConstants.TargetBottomMgdl, "alarm-low", "var(--glucose-low)", 15, AlarmPriority.High)]
+    [InlineData(AlarmTriggerType.UrgentHigh, "default-urgenthigh", "Urgent High", "Critical high glucose alert", (int)GlucoseConstants.VeryHighMgdl, "alarm-urgent", "var(--glucose-very-high)", 15, AlarmPriority.Critical)]
+    [InlineData(AlarmTriggerType.UrgentLow, "default-urgentlow", "Urgent Low", "Critical low glucose alert", (int)GlucoseConstants.VeryLowMgdl, "alarm-urgent", "var(--glucose-very-high)", 5, AlarmPriority.Critical)]
     [InlineData(AlarmTriggerType.RisingFast, "default-risingfast", "Rising Fast", "Glucose rising rapidly", 3, "alert", "var(--glucose-high)", 30, AlarmPriority.Normal)]
     [InlineData(AlarmTriggerType.FallingFast, "default-fallingfast", "Falling Fast", "Glucose falling rapidly", 3, "alert", "var(--primary)", 15, AlarmPriority.High)]
     [InlineData(AlarmTriggerType.StaleData, "default-staledata", "Stale Data", "No new readings received", 15, "alert", "var(--muted-foreground)", 30, AlarmPriority.Normal)]
@@ -370,6 +371,258 @@ public class AlarmProfileSelectionTests
     public void ResolvePlaysSoundForAStoredProfileWithoutAudioSettings()
     {
         Resolve(WithUrgentProfile(p => p.Audio = null!)).PlaySound.Should().BeTrue();
+    }
+
+    [Fact]
+    public void ResolveSaysThereIsNoStoredProfileWhenTheUrgencyHasNone()
+    {
+        var config = new UserAlarmConfiguration { Profiles = [Profile("warn", AlarmTriggerType.High)] };
+
+        var alarm = Resolve(config);
+
+        alarm.HasStoredProfile.Should().BeFalse();
+        alarm.Profile.Id.Should().Be("default-urgentlow");
+    }
+
+    [Fact]
+    public void ResolveSaysThereIsAStoredProfileWhenItsScheduleIsNotActive()
+    {
+        var config = new UserAlarmConfiguration
+        {
+            Profiles = [Profile("night", AlarmTriggerType.UrgentLow, schedule: Schedule("22:00", "06:00"))],
+        };
+
+        var alarm = Resolve(config);
+
+        alarm.HasStoredProfile.Should().BeTrue();
+        alarm.Profile.Id.Should().Be("default-urgentlow");
+    }
+
+    [Fact]
+    public void ResolveSaysThereIsAStoredProfileWhenItIsDisabled()
+    {
+        var config = new UserAlarmConfiguration
+        {
+            Profiles = [Profile("off", AlarmTriggerType.UrgentHigh, enabled: false)],
+        };
+
+        Resolve(config).HasStoredProfile.Should().BeTrue();
+    }
+
+    [Fact]
+    public void ResolveSaysThereIsNoStoredProfileForAConfigurationWithoutAList()
+    {
+        Resolve(new UserAlarmConfiguration { Profiles = null! }).HasStoredProfile.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, false)]
+    public void ResolveVibratesWhenTheAlarmAndTheProfileBothVibrate(bool alarmOn, bool profileOn, bool vibrates)
+    {
+        var config = WithUrgentProfile(p => p.Vibration.Enabled = profileOn);
+        config.VibrationEnabled = alarmOn;
+
+        Resolve(config).Vibrate.Should().Be(vibrates);
+    }
+
+    [Fact]
+    public void VibrationDoesNotNeedTheSound()
+    {
+        var config = WithUrgentProfile(_ => { });
+        config.SoundEnabled = false;
+
+        var alarm = Resolve(config);
+
+        alarm.Vibrate.Should().BeTrue();
+        alarm.PlaySound.Should().BeFalse();
+    }
+
+    [Fact]
+    public void VibrationDoesNotNeedTheProfileAudio()
+    {
+        var alarm = Resolve(WithUrgentProfile(p => p.Audio.Enabled = false));
+
+        alarm.Vibrate.Should().BeTrue();
+        alarm.PlaySound.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    public void QuietHoursMuteTheVibrationAndTheSoundTogether(bool quietHours, bool overrides, bool expected)
+    {
+        var alarm = Resolve(WithUrgentProfile(p => p.OverrideQuietHours = overrides), quietHours);
+
+        alarm.Vibrate.Should().Be(expected);
+        alarm.PlaySound.Should().Be(expected);
+    }
+
+    [Fact]
+    public void QuietHoursDoNotBringBackVibrationThatIsSwitchedOff()
+    {
+        var config = WithUrgentProfile(p => p.OverrideQuietHours = true);
+        config.VibrationEnabled = false;
+
+        Resolve(config, quietHours: true).Vibrate.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ResolveServesTheCustomPatternOverTheNamedOne()
+    {
+        var alarm = Resolve(WithUrgentProfile(p =>
+        {
+            p.Vibration.Pattern = "long";
+            p.Vibration.CustomPattern = [50, 25, 0, 75];
+        }));
+
+        alarm.VibrationPattern.Should().Equal(50, 25, 0, 75);
+    }
+
+    [Theory]
+    [InlineData("short", new[] { 200, 100, 200 })]
+    [InlineData("long", new[] { 600, 200, 600 })]
+    [InlineData("sos", new[] { 100, 100, 100, 100, 100, 300, 300, 100, 300, 100, 300, 300, 100, 100, 100, 100, 100 })]
+    [InlineData("continuous", new[] { 1000 })]
+    public void ResolveServesTheNamedPattern(string name, int[] pattern)
+    {
+        Resolve(WithUrgentProfile(p => p.Vibration.Pattern = name)).VibrationPattern.Should().Equal(pattern);
+    }
+
+    [Fact]
+    public void EveryPatternButSoundVibratesAPatternOfItsOwn()
+    {
+        var soundPattern = Resolve(WithUrgentProfile(p => p.Audio.SoundId = "chime")).VibrationPattern;
+
+        foreach (var pattern in Enum.GetValues<AlarmVibrationPattern>().Where(p => p != AlarmVibrationPattern.Sound))
+        {
+            var name = EnumWireNames<AlarmVibrationPattern>.Of(pattern);
+            Resolve(WithUrgentProfile(p =>
+            {
+                p.Audio.SoundId = "chime";
+                p.Vibration.Pattern = name;
+            })).VibrationPattern.Should().NotEqual(soundPattern, "{0} must have an entry in the pattern table", name);
+        }
+    }
+
+    [Fact]
+    public void SoundNamesTheSoundMemberOnTheWire()
+    {
+        AlarmVibrationPatterns.Sound.Should().Be("sound");
+    }
+
+    [Theory]
+    [InlineData("alarm-urgent", new[] { 200, 100, 200, 100, 400, 200, 200, 100, 200, 100, 400 })]
+    [InlineData("alarm-high", new[] { 300, 150, 300, 150, 300 })]
+    [InlineData("alarm-low", new[] { 400, 200, 400, 200, 600 })]
+    [InlineData("alarm-default", new[] { 200, 100, 200, 100, 200 })]
+    [InlineData("alert", new[] { 150, 75, 150, 75, 150 })]
+    [InlineData("chime", new[] { 100, 50, 100 })]
+    [InlineData("bell", new[] { 500, 200, 500 })]
+    [InlineData("siren", new[] { 100, 50, 100, 50, 100, 50, 100, 50, 100 })]
+    [InlineData("beep", new[] { 200 })]
+    [InlineData("soft", new[] { 100, 100, 150 })]
+    [InlineData("custom-3f2a", new[] { 200, 100, 200 })]
+    public void ResolveServesThePatternOfTheSoundForSound(string soundId, int[] pattern)
+    {
+        var alarm = Resolve(WithUrgentProfile(p =>
+        {
+            p.Audio.SoundId = soundId;
+            p.Vibration.Pattern = AlarmVibrationPatterns.Sound;
+        }));
+
+        alarm.VibrationPattern.Should().Equal(pattern);
+    }
+
+    [Fact]
+    public void ANewProfileVibratesThePatternOfItsSound()
+    {
+        new AlarmVibrationSettings().Pattern.Should().Be(AlarmVibrationPatterns.Sound);
+        Resolve(WithUrgentProfile(p => p.Audio.SoundId = "chime")).VibrationPattern.Should().Equal(100, 50, 100);
+    }
+
+    [Theory]
+    [InlineData(new int[0])]
+    [InlineData(new[] { 0, 0 })]
+    [InlineData(new[] { 200, -100, 200 })]
+    public void ResolveTreatsACustomPatternThatCannotVibrateAsUnset(int[] custom)
+    {
+        var alarm = Resolve(WithUrgentProfile(p =>
+        {
+            p.Vibration.Pattern = "long";
+            p.Vibration.CustomPattern = [.. custom];
+        }));
+
+        alarm.VibrationPattern.Should().Equal(600, 200, 600);
+    }
+
+    [Fact]
+    public void ResolveServesThePatternOfTheSoundForANameItDoesNotKnow()
+    {
+        var alarm = Resolve(WithUrgentProfile(p =>
+        {
+            p.Audio.SoundId = "bell";
+            p.Vibration.Pattern = "pulse";
+        }));
+
+        alarm.VibrationPattern.Should().Equal(500, 200, 500);
+    }
+
+    [Fact]
+    public void ResolveServesThePatternOfTheSoundForAProfileWithoutVibrationOrAudioSettings()
+    {
+        Resolve(WithUrgentProfile(p => p.Vibration = null!)).VibrationPattern.Should().Equal(200, 100, 200, 100, 200);
+        Resolve(WithUrgentProfile(p =>
+        {
+            p.Vibration = null!;
+            p.Audio = null!;
+        })).VibrationPattern.Should().Equal(200, 100, 200);
+    }
+
+    [Fact]
+    public void ResolveVibratesForAStoredProfileWithoutVibrationSettings()
+    {
+        Resolve(WithUrgentProfile(p => p.Vibration = null!)).Vibrate.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(100, 80, 20, 80, 20)]
+    [InlineData(50, 80, 20, 40, 10)]
+    [InlineData(0, 80, 20, 0, 0)]
+    [InlineData(33, 75, 15, 25, 5)]
+    [InlineData(25, 90, 50, 23, 13)]
+    [InlineData(100, 100, 0, 100, 0)]
+    [InlineData(250, 80, 20, 80, 20)]
+    [InlineData(-10, 80, 20, 0, 0)]
+    public void ResolveScalesTheProfileVolumesByTheGlobalVolume(
+        int global, int max, int start, int servedMax, int servedStart)
+    {
+        var config = WithUrgentProfile(p =>
+        {
+            p.Audio.MaxVolume = max;
+            p.Audio.StartVolume = start;
+        });
+        config.GlobalVolume = global;
+
+        var alarm = Resolve(config);
+
+        alarm.MaxVolume.Should().Be(servedMax);
+        alarm.StartVolume.Should().Be(servedStart);
+    }
+
+    [Fact]
+    public void ResolveServesTheDefaultVolumesOfAStoredProfileWithoutAudioSettings()
+    {
+        var config = WithUrgentProfile(p => p.Audio = null!);
+        config.GlobalVolume = 50;
+
+        var alarm = Resolve(config);
+
+        alarm.MaxVolume.Should().Be(50);
+        alarm.StartVolume.Should().Be(10);
     }
 
     [Fact]

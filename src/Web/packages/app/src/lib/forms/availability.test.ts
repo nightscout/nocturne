@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
 /**
- * `debounceOverride` stands in for "the debounce hasn't settled on the current
- * keystroke yet"; null means it has settled on the latest value.
+ * `debounceOverride` stands in for "the debounce hasn't settled on the current keystroke yet"; null
+ * means it has settled on the latest value.
  */
 let debounceOverride: string | null = null;
 
@@ -131,7 +131,7 @@ describe("useAvailability", () => {
       { label: "Username" }
     );
 
-    expect(availability.error).toBe("Invalid username");
+    expect(availability.error).toBe("Username is not valid");
   });
 
   it("reports a failed check without claiming the value is taken", () => {
@@ -141,7 +141,7 @@ describe("useAvailability", () => {
       { label: "Slug" }
     );
 
-    expect(availability.error).toBe("Could not validate slug");
+    expect(availability.error).toBe("Slug could not be checked");
     expect(availability.valid).toBe(false);
   });
 
@@ -157,7 +157,7 @@ describe("useAvailability", () => {
     // disabled button until the page is reloaded.
     expect(availability.submittable).toBe(true);
     expect(availability.valid).toBe(false);
-    expect(availability.error).toBe("Could not validate slug");
+    expect(availability.error).toBe("Slug could not be checked");
   });
 
   it("does not latch the failure: the same value settles again on a later answer", () => {
@@ -171,7 +171,7 @@ describe("useAvailability", () => {
       { label: "Slug" }
     );
 
-    expect(availability.error).toBe("Could not validate slug");
+    expect(availability.error).toBe("Slug could not be checked");
     expect(availability.submittable).toBe(true);
 
     throttled = false;
@@ -192,9 +192,13 @@ describe("useAvailability", () => {
   });
 
   it("holds back a value too short to ask about", () => {
-    const availability = useAvailability(() => "ab", () => query({}), {
-      label: "Slug",
-    });
+    const availability = useAvailability(
+      () => "ab",
+      () => query({}),
+      {
+        label: "Slug",
+      }
+    );
 
     expect(availability.submittable).toBe(false);
   });

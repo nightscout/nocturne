@@ -7,7 +7,7 @@
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import { BasalDeliveryOrigin } from "@nocturne/charts/core";
   import { bg, bgLabel, formatLocale, time } from "#lib/utils/formatting.js";
-  import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.js";
+  import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.svelte.js";
   import type { MissingTherapySetting } from "@nocturne/charts/core";
   import { getDataSourceDisplayName } from "#lib/utils/data-source-display.js";
   import { useApsPrediction } from "./aps-prediction.svelte";
@@ -75,7 +75,7 @@
 
   const aps = useApsPrediction(
     () => open,
-    () => timestamp,
+    () => timestamp
   );
   const snapshot = $derived(aps.snapshot);
 
@@ -128,7 +128,7 @@
     !!overrideState ||
       (!!profileName && profileName !== DEFAULT_PROFILE_NAME) ||
       tempBasalRate != null ||
-      (activityStates != null && activityStates.length > 0),
+      (activityStates != null && activityStates.length > 0)
   );
 </script>
 
@@ -182,13 +182,9 @@
           <span class="text-muted-foreground">Status</span>
           <span>
             {#if snapshot.enacted}
-              <Badge variant="success">
-                Enacted
-              </Badge>
+              <Badge variant="success">Enacted</Badge>
             {:else}
-              <Badge variant="warning">
-                Suggested only
-              </Badge>
+              <Badge variant="warning">Suggested only</Badge>
             {/if}
           </span>
 
@@ -209,17 +205,23 @@
 
           {#if snapshot.currentBg != null}
             <span class="text-muted-foreground">Current BG</span>
-            <span class="font-medium">{bg(snapshot.currentBg, glucoseUnits)} {bgLabel(glucoseUnits)}</span>
+            <span class="font-medium"
+              >{bg(snapshot.currentBg, glucoseUnits)} {bgLabel(glucoseUnits)}</span
+            >
           {/if}
 
           {#if snapshot.eventualBg != null}
             <span class="text-muted-foreground">Eventual BG</span>
-            <span class="font-medium">{bg(snapshot.eventualBg, glucoseUnits)} {bgLabel(glucoseUnits)}</span>
+            <span class="font-medium"
+              >{bg(snapshot.eventualBg, glucoseUnits)} {bgLabel(glucoseUnits)}</span
+            >
           {/if}
 
           {#if snapshot.targetBg != null}
             <span class="text-muted-foreground">Target BG</span>
-            <span class="font-medium">{bg(snapshot.targetBg, glucoseUnits)} {bgLabel(glucoseUnits)}</span>
+            <span class="font-medium"
+              >{bg(snapshot.targetBg, glucoseUnits)} {bgLabel(glucoseUnits)}</span
+            >
           {/if}
 
           {#if snapshot.iob != null}
@@ -228,7 +230,10 @@
               {snapshot.iob.toFixed(2)} U
               {#if snapshot.basalIob != null || snapshot.bolusIob != null}
                 <span class="text-xs text-muted-foreground">
-                  ({#if snapshot.basalIob != null}basal {snapshot.basalIob.toFixed(2)}{/if}{#if snapshot.basalIob != null && snapshot.bolusIob != null}, {/if}{#if snapshot.bolusIob != null}bolus {snapshot.bolusIob.toFixed(2)}{/if})
+                  ({#if snapshot.basalIob != null}basal {snapshot.basalIob.toFixed(
+                      2
+                    )}{/if}{#if snapshot.basalIob != null && snapshot.bolusIob != null},
+                  {/if}{#if snapshot.bolusIob != null}bolus {snapshot.bolusIob.toFixed(2)}{/if})
                 </span>
               {/if}
             </span>

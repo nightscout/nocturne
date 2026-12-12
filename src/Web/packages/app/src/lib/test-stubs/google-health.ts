@@ -12,8 +12,7 @@ export const googleHealthMocks = {
   preview: vi.fn<() => Promise<GoogleHealthStatus>>(),
 };
 
-export const getGoogleHealth = () =>
-  createQueryResource(googleHealthMocks.status);
+export const getGoogleHealth = () => createQueryResource(googleHealthMocks.status);
 export const saveGoogleHealth = googleHealthMocks.save;
 export const startGoogleHealth = googleHealthMocks.start;
 export const disconnectGoogleHealth = googleHealthMocks.disconnect;

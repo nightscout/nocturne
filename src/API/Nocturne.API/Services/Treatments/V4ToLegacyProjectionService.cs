@@ -282,9 +282,13 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     public async Task<bool> HoldsStateSpanTreatmentIdAsync(string id, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);
+        var forms = LegacyIdCase.LookupForms([id]);
         foreach (var table in LegacyTreatmentTables.StateSpanTables)
         {
-            var stored = await table.Rows(db).Where(s => s.LegacyId == id).Select(s => s.Id).ToListAsync(ct);
+            var stored = await table.Rows(db)
+                .Where(s => s.LegacyId != null && forms.Contains(s.LegacyId))
+                .Select(s => s.Id)
+                .ToListAsync(ct);
             if (stored.Count > 0 && (await table.ReachedAsync(db, stored, ct)).Count > 0)
                 return true;
         }
@@ -351,7 +355,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
             {
                 var bounds = SpanIdBounds.Of(id);
                 if (spans.Where(bounds.Matches)
-                        .OrderBy(s => s.LegacyId == id ? 0 : 1)
+                        .OrderBy(s => s.LegacyId == bounds.Id ? 0 : 1)
                         .ThenBy(s => s.Id.ToString("N"), StringComparer.Ordinal)
                         .FirstOrDefault() is { } span)
                     named[id] = span.Id;
@@ -374,23 +378,35 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     /// <summary>
     /// The spans one id names, as <see cref="MatchingId"/> finds them, in one form for every kind of id:
     /// the span keyed to it, the uuids <see cref="Low"/> through <see cref="High"/>, and the original ids
-    /// from <see cref="From"/> through <see cref="To"/> in lower case or upper case. A uuid names one
-    /// uuid; an id that is neither names only the span keyed to it.
+    /// from <see cref="From"/> through <see cref="To"/>, each in the forms of
+    /// <see cref="LegacyIdCase.LookupForms(string)"/>. A uuid names one uuid; an id that is neither names
+    /// only the span keyed to it. <see cref="Matches"/> tests a span read back, whose key reads in its
+    /// stored form, so only the lower-case bounds.
     /// </summary>
     private readonly record struct SpanIdBounds(
-        string Id, Guid Low, Guid High, string From, string To, string UpperFrom, string UpperTo)
+        string Id, string UpperId, Guid Low, Guid High, string From, string To, string UpperFrom, string UpperTo)
     {
         public static SpanIdBounds Of(string id)
         {
+            var (lowerId, upperId) = Forms(id);
             if (Guid.TryParse(id, out var guid))
-                return new(id, guid, guid, guid.ToString(), guid.ToString(),
-                    guid.ToString().ToUpperInvariant(), guid.ToString().ToUpperInvariant());
+            {
+                var (from, upperFrom) = Forms(guid.ToString());
+                return new(lowerId, upperId, guid, guid, from, from, upperFrom, upperFrom);
+            }
 
-            return MongoObjectId.TryGetGuidPrefixRange(id, out var low, out var high)
-                ? new(id, low, high, low.ToString(), high.ToString(),
-                    low.ToString().ToUpperInvariant(), high.ToString().ToUpperInvariant())
-                : new(id, Guid.Empty, Guid.Empty, id, id, id, id);
+            if (MongoObjectId.TryGetGuidPrefixRange(id, out var low, out var high))
+            {
+                var (from, upperFrom) = Forms(low.ToString());
+                var (to, upperTo) = Forms(high.ToString());
+                return new(lowerId, upperId, low, high, from, to, upperFrom, upperTo);
+            }
+
+            return new(lowerId, upperId, Guid.Empty, Guid.Empty, lowerId, lowerId, upperId, upperId);
         }
+
+        private static (string Lower, string Upper) Forms(string id) =>
+            LegacyIdCase.LookupForms(id) is [var lower, var upper] ? (lower, upper) : (id, id);
 
         public bool Matches(StateSpanEntity span)
         {
@@ -398,8 +414,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
                 value is not null && string.CompareOrdinal(value, from) >= 0 && string.CompareOrdinal(value, to) <= 0;
             return span.LegacyId == Id
                 || Between(span.Id.ToString(), Low.ToString(), High.ToString())
-                || Between(span.LegacyId, From, To)
-                || Between(span.LegacyId, UpperFrom, UpperTo);
+                || Between(span.LegacyId, From, To);
         }
 
         public static Expression<Func<StateSpanEntity, bool>> MatchingAny(IEnumerable<SpanIdBounds> bounds)
@@ -407,9 +422,10 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
             Expression<Func<StateSpanEntity, bool>> none = s => false;
             var row = none.Parameters[0];
             Expression? matches = null;
-            foreach (var (id, low, high, from, to, upperFrom, upperTo) in bounds)
+            foreach (var (id, upperId, low, high, from, to, upperFrom, upperTo) in bounds)
             {
                 Expression<Func<StateSpanEntity, bool>> term = s => s.LegacyId == id
+                    || s.LegacyId == upperId
                     || (s.Id >= low && s.Id <= high)
                     || (string.Compare(s.LegacyId, from) >= 0 && string.Compare(s.LegacyId, to) <= 0)
                     || (string.Compare(s.LegacyId, upperFrom) >= 0 && string.Compare(s.LegacyId, upperTo) <= 0);
@@ -433,8 +449,9 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     {
         foreach (var table in LegacyTreatmentTables.StateSpanTables)
         {
+            var bounds = SpanIdBounds.Of(id);
             var span = await MatchingId(table.Named(db), id)
-                .OrderBy(s => s.LegacyId == id ? 0 : 1)
+                .OrderBy(s => s.LegacyId == bounds.Id || s.LegacyId == bounds.UpperId ? 0 : 1)
                 .ThenBy(s => s.Id)
                 .FirstOrDefaultAsync(ct);
 
@@ -475,26 +492,8 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         return count;
     }
 
-    private static IQueryable<StateSpanEntity> MatchingId(IQueryable<StateSpanEntity> rows, string id)
-    {
-        if (Guid.TryParse(id, out var guid))
-        {
-            string[] forms = [id, guid.ToString(), guid.ToString().ToUpperInvariant()];
-            return rows.Where(s => s.Id == guid || forms.Contains(s.LegacyId!));
-        }
-
-        if (MongoObjectId.TryGetGuidPrefixRange(id, out var low, out var high))
-        {
-            var (lowerFrom, lowerTo) = (low.ToString(), high.ToString());
-            var (upperFrom, upperTo) = (lowerFrom.ToUpperInvariant(), lowerTo.ToUpperInvariant());
-            return rows.Where(s => s.LegacyId == id
-                || (s.Id >= low && s.Id <= high)
-                || (string.Compare(s.LegacyId, lowerFrom) >= 0 && string.Compare(s.LegacyId, lowerTo) <= 0)
-                || (string.Compare(s.LegacyId, upperFrom) >= 0 && string.Compare(s.LegacyId, upperTo) <= 0));
-        }
-
-        return rows.Where(s => s.LegacyId == id);
-    }
+    private static IQueryable<StateSpanEntity> MatchingId(IQueryable<StateSpanEntity> rows, string id) =>
+        rows.Where(SpanIdBounds.MatchingAny([SpanIdBounds.Of(id)]));
 
     /// <summary>
     /// Reads every record type through <paramref name="fetch"/>. Types are read sequentially: they
@@ -610,8 +609,9 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         Dictionary<string, DateTime> noteStamps = [];
         if (keys.Count > 0)
         {
+            var forms = LegacyIdCase.LookupForms(keys);
             var written = await db.Notes.IncludingDeleted().AsNoTracking()
-                .Where(n => n.LegacyId != null && keys.Contains(n.LegacyId))
+                .Where(n => n.LegacyId != null && forms.Contains(n.LegacyId))
                 .OrderBy(n => n.Id)
                 .Select(n => new { Key = n.LegacyId!, n.Text, Live = n.DeletedAt == null, n.SysUpdatedAt })
                 .ToListAsync(ct);

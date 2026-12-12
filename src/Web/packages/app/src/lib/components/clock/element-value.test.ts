@@ -5,11 +5,10 @@ import {
   type ClockFaceData,
   type ClockSettings,
 } from "#lib/api/index.js";
-import type {
-  GlucoseUnits,
-  TimeFormat,
-} from "#lib/stores/appearance-store.svelte.js";
+import type { GlucoseUnits, TimeFormat } from "#lib/stores/appearance-store.svelte.js";
 import { resolveChartThresholds } from "@nocturne/charts/core";
+import { servedChartOptions } from "#lib/test-fixtures/served-chart-options.js";
+import { clockDefaultsOf, type ClockDefaults } from "./clock-face-data.svelte";
 import type { ClockGlucoseSource } from "#lib/stores/realtime-store.svelte.js";
 
 // formatting.ts pulls in appearance-store, which pulls in mode-watcher (no node
@@ -45,10 +44,7 @@ const glucose = {
   thresholds: resolveChartThresholds(),
 };
 
-/**
- * A tenant with no readings at all: a new tenant, or a connector not yet
- * syncing.
- */
+/** A tenant with no readings at all: a new tenant, or a connector not yet syncing. */
 const noReading = {
   currentBG: null,
   bgDelta: null,
@@ -64,21 +60,14 @@ const mgdl12: ClockSettings = { glucoseUnits: "mg/dl", timeFormat: "12" };
 const mmol24: ClockSettings = { glucoseUnits: "mmol", timeFormat: "24" };
 
 /** The viewer's own preferences, as a signed-in viewer's cookie would set them. */
-function asViewer(
-  units: GlucoseUnits,
-  timeFormat: TimeFormat,
-  run: () => void
-) {
+function asViewer(units: GlucoseUnits, timeFormat: TimeFormat, run: () => void) {
   const previous = [store.glucoseUnits.current, store.timeFormat.current];
   store.glucoseUnits.current = units;
   store.timeFormat.current = timeFormat;
   try {
     run();
   } finally {
-    [store.glucoseUnits.current, store.timeFormat.current] = previous as [
-      GlucoseUnits,
-      TimeFormat,
-    ];
+    [store.glucoseUnits.current, store.timeFormat.current] = previous as [GlucoseUnits, TimeFormat];
   }
 }
 
@@ -86,8 +75,9 @@ const render = (
   element: ClockElement,
   settings: ClockSettings | undefined = mgdl12,
   source: ClockGlucoseSource = glucose,
-  data: ClockFaceData | null = null
-) => renderClockElementValue(element, settings, source, now, data);
+  data: ClockFaceData | null = null,
+  defaults: ClockDefaults | null = null
+) => renderClockElementValue(element, settings, source, now, data, defaults);
 
 const faceData: ClockFaceData = {
   iob: 2.35,
@@ -134,18 +124,17 @@ describe("renderClockElementValue", () => {
     for (const type of ["sg", "delta"]) {
       const value = type === "sg" ? "6.7" : "+0.3";
       expect(render(el({ type, showUnits: false }), mmol24)).toBe(value);
-      expect(render(el({ type, showUnits: true }), mmol24)).toBe(
-        `${value} mmol/L`
-      );
-      expect(render(el({ type, showUnits: undefined }), mmol24)).toBe(
-        `${value} mmol/L`
-      );
+      expect(render(el({ type, showUnits: true }), mmol24)).toBe(`${value} mmol/L`);
+      expect(render(el({ type, showUnits: undefined }), mmol24)).toBe(`${value} mmol/L`);
     }
   });
 
   it("renders the reading age from the reading, not a sample", () => {
     expect(render(el({ type: "age" }))).toBe(
-      new Intl.RelativeTimeFormat("en-GB", { style: "narrow", numeric: "auto" }).format(-7, "minute")
+      new Intl.RelativeTimeFormat("en-GB", { style: "narrow", numeric: "auto" }).format(
+        -7,
+        "minute"
+      )
     );
   });
 
@@ -155,7 +144,9 @@ describe("renderClockElementValue", () => {
         ...glucose,
         lastUpdated: now.getTime(),
       })
-    ).toBe(new Intl.RelativeTimeFormat("en-GB", { style: "narrow", numeric: "auto" }).format(0, "second"));
+    ).toBe(
+      new Intl.RelativeTimeFormat("en-GB", { style: "narrow", numeric: "auto" }).format(0, "second")
+    );
   });
 
   it("renders a placeholder, not a number, when there is no reading", () => {
@@ -169,9 +160,7 @@ describe("renderClockElementValue", () => {
   });
 
   it("renders no delta from a lone reading", () => {
-    expect(
-      render(el({ type: "delta" }), mgdl12, { ...glucose, bgDelta: null })
-    ).toBe("");
+    expect(render(el({ type: "delta" }), mgdl12, { ...glucose, bgDelta: null })).toBe("");
   });
 
   it("still renders the wall clock when there is no reading", () => {
@@ -188,13 +177,47 @@ describe("renderClockElementValue", () => {
   });
 
   it("renders a forecast in the face's units, at the minutes ahead the element names", () => {
+    expect(render(el({ type: "forecast", minutesAhead: 30 }), mgdl12, glucose, faceData)).toBe(
+      "150 mg/dL"
+    );
     expect(
-      render(el({ type: "forecast", minutesAhead: 30 }), mgdl12, glucose, faceData)
-    ).toBe("150 mg/dL");
-    expect(
-      render(el({ type: "forecast", minutesAhead: 30, showUnits: false }), mmol24, glucose, faceData)
+      render(
+        el({ type: "forecast", minutesAhead: 30, showUnits: false }),
+        mmol24,
+        glucose,
+        faceData
+      )
     ).toBe("8.3");
     expect(render(el({ type: "forecast", minutesAhead: 60 }), mgdl12, glucose, faceData)).toBe("");
+  });
+
+  it("reads a forecast and a summary that name no setting at the defaults it is given", () => {
+    const served = clockDefaultsOf({
+      ...servedChartOptions,
+      defaultHours: 5,
+      defaultMinutesAhead: 45,
+    });
+    const data: ClockFaceData = {
+      forecasts: [
+        { minutesAhead: 30, mgdl: 150 },
+        { minutesAhead: 45, mgdl: 160 },
+      ],
+      summaries: [
+        { hours: 3, inRangePercent: 50, readings: 10 },
+        { hours: 5, inRangePercent: 90, readings: 10 },
+      ],
+    };
+
+    expect(render(el({ type: "forecast" }), mgdl12, glucose, data, served)).toBe("160 mg/dL");
+    expect(render(el({ type: "summary" }), mgdl12, glucose, data, served)).toBe("90% in range");
+    expect(render(el({ type: "forecast", minutesAhead: 30 }), mgdl12, glucose, data, served)).toBe(
+      "150 mg/dL"
+    );
+  });
+
+  it("renders nothing for a forecast or summary that names no setting while no defaults are known", () => {
+    expect(render(el({ type: "forecast" }), mgdl12, glucose, faceData)).toBe("");
+    expect(render(el({ type: "summary" }), mgdl12, glucose, faceData)).toBe("");
   });
 
   it("renders nothing, not a stand-in number, for a value the API did not read", () => {
@@ -206,6 +229,12 @@ describe("renderClockElementValue", () => {
 
   it("renders no time in range for a window with no readings", () => {
     expect(render(el({ type: "summary", hours: 24 }), mgdl12, glucose, faceData)).toBe("");
+  });
+
+  it("renders no time in range for a window whose readings have no percentage", () => {
+    const data = { summaries: [{ hours: 3, readings: 10 }] } as ClockFaceData;
+
+    expect(render(el({ type: "summary", hours: 3 }), mgdl12, glucose, data)).toBe("");
   });
 
   it("renders custom text and nothing for icon-rendered types", () => {
@@ -220,7 +249,16 @@ describe("ELEMENT_GROUPS", () => {
   it("offers every element type a face can show", async () => {
     const { ELEMENT_GROUPS } = await import("#lib/clock-builder/types.js");
     const offered = ELEMENT_GROUPS.flatMap((g) => g.types);
-    for (const type of ["iob", "cob", "basal", "forecast", "summary", "tracker", "trackers", "chart"]) {
+    for (const type of [
+      "iob",
+      "cob",
+      "basal",
+      "forecast",
+      "summary",
+      "tracker",
+      "trackers",
+      "chart",
+    ]) {
       expect(offered).toContain(type);
     }
   });

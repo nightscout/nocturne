@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Alerts.Providers;
+using Nocturne.Core.Constants;
 using Nocturne.Tests.Shared.Logging;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models;
@@ -65,20 +66,18 @@ public class InAppProviderTests
             payload.ExcursionId.ToString(),
             It.Is<List<NotificationActionDto>>(a =>
                 a.Count == 2
-                && a.Any(x => x.ActionId == InAppProvider.AckActionId)
-                && a.Any(x => x.ActionId == InAppProvider.DismissActionId)),
+                && a.Any(x => x.ActionId == NotificationActionId.Ack.ToWireString())
+                && a.Any(x => x.ActionId == NotificationActionId.Dismiss.ToWireString())),
             null,
             null,
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    [Theory]
-    [InlineData(AlertRuleSeverity.Critical, NotificationUrgency.Urgent)]
-    [InlineData(AlertRuleSeverity.Warning, NotificationUrgency.Warn)]
-    [InlineData(AlertRuleSeverity.Info, NotificationUrgency.Info)]
-    public async Task SendAsync_MapsSeverityToUrgency(AlertRuleSeverity severity, NotificationUrgency expected)
+    [Fact]
+    public async Task SendAsync_TakesTheUrgencyFromTheSeverityMap()
     {
-        var payload = MakePayload(severity);
+        var expected = NotificationUrgency.Urgent;
+        var payload = MakePayload(AlertRuleSeverity.Critical);
 
         await _sut.SendAsync(Recipient, payload, CancellationToken.None);
 
@@ -91,6 +90,72 @@ public class InAppProviderTests
             It.IsAny<string?>(),
             It.IsAny<string?>(),
             It.IsAny<string?>(),
+            It.IsAny<string?>(),
+            It.IsAny<List<NotificationActionDto>?>(),
+            It.IsAny<ResolutionConditions?>(),
+            It.IsAny<Dictionary<string, object>?>(),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData((double)GlucoseConstants.DoubleArrowMgdlPerMinute + 0.001, "65 ↑↑")]
+    [InlineData((double)GlucoseConstants.DoubleArrowMgdlPerMinute, "65 ↑")]
+    [InlineData((double)GlucoseConstants.SingleArrowMgdlPerMinute + 0.001, "65 ↑")]
+    [InlineData((double)GlucoseConstants.SingleArrowMgdlPerMinute, "65 ↗")]
+    [InlineData((double)GlucoseConstants.AngledArrowMgdlPerMinute + 0.001, "65 ↗")]
+    [InlineData((double)GlucoseConstants.AngledArrowMgdlPerMinute, "65 →")]
+    [InlineData(-(double)GlucoseConstants.AngledArrowMgdlPerMinute, "65 →")]
+    [InlineData(-(double)GlucoseConstants.AngledArrowMgdlPerMinute - 0.001, "65 ↘")]
+    [InlineData(-(double)GlucoseConstants.SingleArrowMgdlPerMinute, "65 ↘")]
+    [InlineData(-(double)GlucoseConstants.SingleArrowMgdlPerMinute - 0.001, "65 ↓")]
+    [InlineData(-(double)GlucoseConstants.DoubleArrowMgdlPerMinute, "65 ↓")]
+    [InlineData(-(double)GlucoseConstants.DoubleArrowMgdlPerMinute - 0.001, "65 ↓↓")]
+    public async Task SendAsync_ChangesTheArrowAtTheEdgesOfTheArrowRule(double rate, string expected)
+    {
+        await _sut.SendAsync(Recipient, MakePayload(trendRate: rate.ToDecimal()), CancellationToken.None);
+
+        _notification.Verify(n => n.CreateNotificationAsync(
+            It.IsAny<string>(),
+            It.IsAny<string>(),
+            It.IsAny<string>(),
+            It.IsAny<NotificationCategory?>(),
+            It.IsAny<NotificationUrgency?>(),
+            It.IsAny<string?>(),
+            It.IsAny<string?>(),
+            expected,
+            It.IsAny<string?>(),
+            It.IsAny<List<NotificationActionDto>?>(),
+            It.IsAny<ResolutionConditions?>(),
+            It.IsAny<Dictionary<string, object>?>(),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(3.01, "65 ↑↑")]
+    [InlineData(3.0, "65 ↑")]
+    [InlineData(2.01, "65 ↑")]
+    [InlineData(2.0, "65 ↗")]
+    [InlineData(1.01, "65 ↗")]
+    [InlineData(1.0, "65 →")]
+    [InlineData(-1.0, "65 →")]
+    [InlineData(-1.01, "65 ↘")]
+    [InlineData(-2.0, "65 ↘")]
+    [InlineData(-2.01, "65 ↓")]
+    [InlineData(-3.0, "65 ↓")]
+    [InlineData(-3.01, "65 ↓↓")]
+    public async Task SendAsync_DrawsTheArrowACgmClientDrawsForTheRate(double rate, string expected)
+    {
+        await _sut.SendAsync(Recipient, MakePayload(trendRate: rate.ToDecimal()), CancellationToken.None);
+
+        _notification.Verify(n => n.CreateNotificationAsync(
+            It.IsAny<string>(),
+            It.IsAny<string>(),
+            It.IsAny<string>(),
+            It.IsAny<NotificationCategory?>(),
+            It.IsAny<NotificationUrgency?>(),
+            It.IsAny<string?>(),
+            It.IsAny<string?>(),
+            expected,
             It.IsAny<string?>(),
             It.IsAny<List<NotificationActionDto>?>(),
             It.IsAny<ResolutionConditions?>(),
@@ -155,7 +220,7 @@ public class InAppProviderTests
             Subtitle = subtitle,
             Category = category!.Value,
             Urgency = urgency!.Value,
-        }).Should().BeFalse("its subtitle is a label key the desktop cannot resolve");
+        }, typeMirrored: true).Should().BeFalse("its subtitle is a label key the desktop cannot resolve");
     }
 
     [Fact]

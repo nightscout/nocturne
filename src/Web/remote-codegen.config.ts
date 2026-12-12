@@ -52,24 +52,15 @@ export default {
       `import { parseCode, parseErrorBody, parseFieldErrors, parseIssues } from '#lib/api/error-body.js';`,
     ],
 
-    // The default redirects queries to /auth/login on 401. For a public share
-    // host ({token}.share.{baseDomain}) the viewer is anonymous by design and has
-    // no account to sign into — and the dashboard fetches categories the tenant
-    // may not have shared, each 401ing — so the default bounces them to login
-    // ("flash of dashboard, then redirect"). On a share host, surface 401 as a
-    // normal error instead so unshared categories just fail their widget rather
-    // than navigating away. A command or form throws error(401), since a command
-    // may not redirect; the browser sends the person to sign in from there
-    // (`createRemoteSignInFetch` in `#lib/api/auth-interceptor`).
-    //
-    // The redirect returns to the page the call was made from, taken from
-    // `locals.signInAddress` (`signInAddressForRequest`).
+    // See `answerUnauthorizedQuery` and `answerUnauthorizedCommand` in
+    // `#lib/server/unauthorized-query`. They are reached through `locals`
+    // rather than an import because the codegen writes every `imports` line
+    // into every generated file, and a file with no query would then fail the
+    // type check on an unused import.
     on401: (kind: string) =>
       kind === 'query'
-        ? `const { locals } = getRequestEvent();\n` +
-          `    if (locals.isShareHost) throw error(401, 'Unauthorized');\n` +
-          `    throw redirect(302, locals.signInAddress())`
-        : `throw error(401, 'Unauthorized')`,
+        ? `getRequestEvent().locals.answerUnauthorizedQuery()`
+        : `getRequestEvent().locals.answerUnauthorizedCommand()`,
 
     // Forward the server's actual error message for 403 so the FE can show
     // a meaningful reason (e.g. "Insufficient permissions for …") instead of

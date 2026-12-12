@@ -78,8 +78,9 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         foreach (var table in DecomposedTreatmentTables.All)
             held.AddRange(await table.HeldClientIdsAsync(db, ids, ct));
 
+        var forms = LegacyIdCase.LookupForms(ids);
         held.AddRange((await db.StateSpans.IncludingDeleted().AsNoTracking()
-                .Where(s => s.LegacyId != null && ids.Contains(s.LegacyId))
+                .Where(s => s.LegacyId != null && forms.Contains(s.LegacyId))
                 .WhereBlocksSpanRecreation()
                 .Select(s => new { Key = s.LegacyId!, Live = s.DeletedAt == null, s.MetadataJson })
                 .ToListAsync(ct))
@@ -99,9 +100,10 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         foreach (var table in DecomposedTreatmentTables.All)
             deleted.UnionWith(await table.DeletedAsync(db, ids, ct));
 
+        var forms = LegacyIdCase.LookupForms(ids);
         deleted.UnionWith(await db.StateSpans.IncludingDeleted().AsNoTracking()
             .WhereCategoryIsCurrent()
-            .Where(s => s.DeletedAt != null && s.LegacyId != null && ids.Contains(s.LegacyId))
+            .Where(s => s.DeletedAt != null && s.LegacyId != null && forms.Contains(s.LegacyId))
             .Select(s => s.LegacyId!)
             .ToListAsync(ct));
         deleted.UnionWith(await db.HeldKeysAsync<StateSpanEntity>(RecreationBlockKind.LegacyId, ids, ct));
@@ -163,8 +165,9 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         var groups = new Dictionary<string, List<ClientIdEquivalent>>(StringComparer.Ordinal);
         foreach (var equivalent in equivalents)
         {
-            if (!groups.TryGetValue(equivalent.ClientId, out var group))
-                groups[equivalent.ClientId] = group = [];
+            var clientId = LegacyIdCase.Stored(equivalent.ClientId)!;
+            if (!groups.TryGetValue(clientId, out var group))
+                groups[clientId] = group = [];
             group.Add(equivalent);
         }
 
@@ -216,7 +219,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
                     moved += await table.RekeyAsync(db, source, from, to, ct);
 
                 moved += await StateSpansFromSource(db, source, [from])
-                    .ExecuteUpdateAsync(u => u.SetProperty(s => s.LegacyId, to), ct);
+                    .ExecuteUpdateAsync(u => u.SetProperty(s => s.LegacyId, LegacyIdCase.Stored(to)), ct);
             }
 
             foreach (var (from, to) in copies)
@@ -451,8 +454,5 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
 
     private static IQueryable<StateSpanEntity> StateSpansFromSource(
         NocturneDbContext db, string source, string[] legacyIds) =>
-        db.StateSpans.IncludingDeleted()
-            .Where(s => s.Source == source
-                     && s.LegacyId != null && legacyIds.Contains(s.LegacyId))
-            .WhereBlocksSpanRecreation();
+        db.StateSpans.IncludingDeleted().FromSource(SourcedLegacyRows.Spans, source, legacyIds).WhereBlocksSpanRecreation();
 }

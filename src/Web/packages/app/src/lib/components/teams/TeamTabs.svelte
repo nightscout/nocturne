@@ -44,7 +44,7 @@
       aria-current={tab.current ? "page" : undefined}
       class={cn(
         "inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-muted hover:text-foreground max-sm:min-h-11",
-        tab.current && "bg-muted text-foreground",
+        tab.current && "bg-muted text-foreground"
       )}
     >
       {tab.label}

@@ -92,9 +92,7 @@ describe("eHbA1c chart tooltips", () => {
     const chartElement = (await chart.elements())[0] as HTMLElement;
     const chartBounds = chartElement.getBoundingClientRect();
 
-    const marker = (
-      await page.getByTestId("lab-marker").elements()
-    )[0] as SVGPolygonElement;
+    const marker = (await page.getByTestId("lab-marker").elements())[0] as SVGPolygonElement;
     const markerBounds = marker.getBoundingClientRect();
     await userEvent.hover(chart, {
       position: {
@@ -109,16 +107,11 @@ describe("eHbA1c chart tooltips", () => {
     expect(tooltipText).toContain("Annual lab test");
     expect(tooltipText).not.toContain("eHbA1c");
 
-    const line = (
-      await page.getByTestId("ehba1c-line").elements()
-    )[0] as SVGPathElement;
+    const line = (await page.getByTestId("ehba1c-line").elements())[0] as SVGPathElement;
     const screenLineEnd = line.getPointAtLength(line.getTotalLength() - 1);
     const matrix = line.getScreenCTM();
     if (!matrix) throw new Error("eHbA1c curve is not positioned in the chart");
-    const linePoint = new DOMPoint(
-      screenLineEnd.x,
-      screenLineEnd.y
-    ).matrixTransform(matrix);
+    const linePoint = new DOMPoint(screenLineEnd.x, screenLineEnd.y).matrixTransform(matrix);
 
     await userEvent.hover(chart, {
       position: {
@@ -136,12 +129,8 @@ describe("eHbA1c chart tooltips", () => {
   it("uses global names and units while preserving the estimate prefix and lab distinction", async () => {
     applyPreferences({ a1cName: "A1c", a1cUnits: "mmol/mol" });
     await expect.element(page.getByTestId("lab-marker").first()).toBeVisible();
-    await expect
-      .element(page.getByText("Estimated A1c (eA1c)", { exact: true }))
-      .toBeVisible();
-    await expect
-      .element(page.getByLabelText("Result (mmol/mol)"))
-      .toBeVisible();
+    await expect.element(page.getByText("Estimated A1c (eA1c)", { exact: true })).toBeVisible();
+    await expect.element(page.getByLabelText("Result (mmol/mol)")).toBeVisible();
     await expect.element(page.getByTestId("lab-marker").first()).toHaveTextContent("48.6 mmol/mol");
     await expect.element(page.getByRole("group", { name: /A1c units/i })).not.toBeInTheDocument();
   });
@@ -150,9 +139,7 @@ describe("eHbA1c chart tooltips", () => {
     await expect.element(page.getByTestId("lab-marker").first()).toBeVisible();
     await page.getByLabelText("Result (%)").fill("7");
     applyPreferences({ a1cUnits: "mmol/mol" });
-    await expect
-      .element(page.getByLabelText("Result (mmol/mol)"))
-      .toHaveValue(null);
+    await expect.element(page.getByLabelText("Result (mmol/mol)")).toHaveValue(null);
     await page.getByLabelText("Date of blood draw").fill("2025-02-01");
     await page.getByLabelText("Result (mmol/mol)").fill("53");
     await page.getByRole("button", { name: "Add lab result" }).click();
@@ -168,9 +155,7 @@ describe("eHbA1c chart tooltips", () => {
         .getByTestId("lab-marker")
         .elements()
         .find((marker) =>
-          marker
-            .querySelector("title")
-            ?.textContent?.includes("Before glucose history")
+          marker.querySelector("title")?.textContent?.includes("Before glucose history")
         ) as SVGPolygonElement | undefined;
     await expect.poll(beforeHistory).toBeDefined();
     const beforeHistoryMarker = beforeHistory()!;
