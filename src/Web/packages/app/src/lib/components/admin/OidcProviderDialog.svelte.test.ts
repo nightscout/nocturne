@@ -28,7 +28,7 @@ function default_props(overrides: Record<string, unknown> = {}) {
     open: false,
     editingProvider: null,
     roles: NO_ROLES,
-    onSave: vi.fn(async () => {}),
+    onSave: vi.fn(async () => true),
     onCancel: vi.fn(),
     ...overrides,
   };
@@ -39,6 +39,30 @@ describe("OidcProviderDialog", () => {
     render(OidcProviderDialog, default_props({ open: false }));
 
     await expect.element(page.getByText("Add identity provider")).not.toBeInTheDocument();
+  });
+
+  it("closes after a save that went through", async () => {
+    const onSave = vi.fn(async () => true);
+    render(OidcProviderDialog, default_props({ open: true, onSave }));
+
+    await page.getByRole("button", { name: "Create provider" }).click();
+
+    await vi.waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    await expect.element(page.getByText("Add identity provider")).not.toBeInTheDocument();
+  });
+
+  it("stays open and says nothing was saved when the save did not happen", async () => {
+    const onSave = vi.fn(async () => false);
+    render(OidcProviderDialog, default_props({ open: true, onSave }));
+
+    await page.getByRole("button", { name: "Create provider" }).click();
+
+    await expect
+      .element(
+        page.getByText("Nocturne did not save the provider. Your changes are still in this form.")
+      )
+      .toBeVisible();
+    await expect.element(page.getByText("Add identity provider")).toBeVisible();
   });
 
   it("renders Add Identity Provider title when open with no editingProvider", async () => {

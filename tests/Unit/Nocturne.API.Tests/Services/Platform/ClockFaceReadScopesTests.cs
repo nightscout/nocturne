@@ -152,7 +152,7 @@ public class ClockFaceReadScopesTests
     }
 
     [Fact]
-    public void TheEditor_IsToldWhichActionsTheCallerMayTurnOn()
+    public void TheEditor_IsToldWhichAlertSettingsTheCallerMayTurnOn()
     {
         var parts = ClockFaceReadScopes.Access(new HashSet<string> { Scope.GlucoseRead, Scope.AlertsRead })
             .Where(p => p.Type == ClockFaceReadScopes.SettingsPart)
@@ -160,9 +160,21 @@ public class ClockFaceReadScopesTests
 
         parts.Should().BeEquivalentTo(new Dictionary<string, string?>
         {
+            ["showAlerts"] = null,
+            ["allowMarkSeen"] = null,
             ["allowAcknowledge"] = Scope.AlertsReadWrite,
             ["allowSnooze"] = Scope.AlertsReadWrite,
         });
+        ClockFaceReadScopes.Access(new HashSet<string> { Scope.GlucoseRead })
+            .Where(p => p.Type == ClockFaceReadScopes.SettingsPart)
+            .ToDictionary(p => p.Feature!, p => p.MissingScope)
+            .Should().BeEquivalentTo(new Dictionary<string, string?>
+            {
+                ["showAlerts"] = Scope.AlertsRead,
+                ["allowMarkSeen"] = Scope.AlertsRead,
+                ["allowAcknowledge"] = Scope.AlertsReadWrite,
+                ["allowSnooze"] = Scope.AlertsReadWrite,
+            });
         ClockFaceReadScopes.Access(new HashSet<string> { Scope.AlertsReadWrite })
             .Where(p => p.Type == ClockFaceReadScopes.SettingsPart)
             .Should().OnlyContain(p => p.MissingScope == null);

@@ -6,7 +6,6 @@
   import Clock from "@lucide/svelte/icons/clock";
   import Eye from "@lucide/svelte/icons/eye";
   import PermissionSummary from "#lib/components/rbac/PermissionSummary.svelte";
-  import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { accessEndDate } from "#lib/components/members/access-end.js";
   import { formatList, formatMediumDate } from "#lib/utils/formatting.js";
   import type { JoinInviteInfo } from "@nocturne/api-client";
@@ -23,9 +22,6 @@
   const roleNames = $derived(invite.roleNames ?? []);
   const accessEnd = $derived(
     invite.accessEndsAt ? formatMediumDate(accessEndDate(invite.accessEndsAt)) : null
-  );
-  const acknowledgesForEveryone = $derived(
-    satisfiesScope(invite.permissions ?? [], "alerts.readwrite")
   );
 </script>
 
@@ -103,7 +99,7 @@
       <li class="flex items-start gap-2">
         <BellOff class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
         <span>
-          {#if acknowledgesForEveryone}
+          {#if invite.acknowledgesForEveryone}
             You can press Acknowledge on an alert to mark it as seen. This stops the alert being
             passed on to other people.
           {:else}

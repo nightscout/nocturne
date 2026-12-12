@@ -96,10 +96,11 @@ public class AlertSurfaceWriteScopeTests
     /// Acknowledge button. <c>NotificationsController.ExecuteAction</c> is a generic dispatcher:
     /// <c>InAppNotificationService.ExecuteActionAsync</c> hands the action to whichever
     /// <c>INotificationActionHandler</c> is registered for the notification's type, of which
-    /// <c>AlertActionHandler</c> — the one that acknowledges the excursion — is only one. The
-    /// action confines the <c>device.notify</c> arm to <c>InAppNotificationType.AlertFiring</c> before
-    /// dispatching, so a caller admitted only by that scope reaches no other handler; that check is
-    /// pinned by <c>NotificationsControllerExecuteActionScopeTests</c>. Membership here is asserted
+    /// <c>AlertActionHandler</c> — the one that acknowledges the excursion — is only one.
+    /// <c>NotificationActionAccess.Admit</c> confines the <c>device.notify</c> arm to
+    /// <c>InAppNotificationType.AlertFiring</c> before dispatching, so a caller admitted only by that
+    /// scope reaches no other handler; that check is pinned by <c>NotificationActionAccessTests</c>
+    /// and <c>NotificationsControllerExecuteActionScopeTests</c>. Membership here is asserted
     /// exhaustively by <see cref="OnlyTheExcursionAckPaths_AcceptADeviceCapabilityScope"/> so the
     /// exception cannot spread to a third action unnoticed.
     /// </summary>
@@ -358,7 +359,7 @@ public class AlertSurfaceWriteScopeTests
             "device.notify / device.actuate are held by every member with any permission, so "
             + "accepting one widens the gate to a read-only member — only the two excursion "
             + "acknowledgement paths may do so, and ExecuteAction narrows its arm to an "
-            + "alert.firing notification in the action body");
+            + "alert.firing notification through NotificationActionAccess.Admit");
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────────────────────

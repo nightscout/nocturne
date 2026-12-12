@@ -63,8 +63,6 @@ public class WrappedDataReaderTests
                 .ReturnsAsync(new Dictionary<StateSpanCategory, List<StateSpan>>());
             SourceData.Setup(s => s.WriterBucketsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new List<WriterBucket>());
-            SourceData.Setup(s => s.DuplicateCreditsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new List<DuplicateCredit>());
             SourceData.Setup(s => s.ApsSnapshotDevicesAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new List<ApsDeviceLastSeen>());
         }
@@ -252,30 +250,26 @@ public class WrappedDataReaderTests
     }
 
     [Fact]
-    public async Task AReadingARelayHoldsAsPrimaryIsCountedForTheDeviceThatSentItsCopy()
+    public async Task ADeviceWhoseReadingsARelayAlsoHoldsIsInTheLineupAsTheDeviceThatSentThem()
     {
         var harness = new Harness();
-        var glooko = new WriterBucket(SourceDataTypes.Glucose, null, DataSources.GlookoConnector, null, 3_000, 0, To, From);
-        var dexcom = new WriterBucket(SourceDataTypes.Glucose, null, DataSources.DexcomConnector, null, 10, 0, To, From);
-        var xdrip = new WriterBucket(SourceDataTypes.Glucose, null, null, "xDrip-DexcomG6", 5, 0, To, From);
-        var nightscoutCopies = new WriterBucket(SourceDataTypes.Glucose, null, DataSources.NightscoutConnector, null, 7, 0, To, From);
-        harness.SourceData.Setup(s => s.WriterBucketsAsync(From, To, true, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([glooko, dexcom]);
         harness.SourceData.Setup(s => s.WriterBucketsAsync(From, To, false, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([glooko, dexcom, xdrip, nightscoutCopies]);
-        harness.SourceData.Setup(s => s.DuplicateCreditsAsync(
-                From, To,
-                It.Is<IReadOnlyCollection<string>>(r => r.SequenceEqual(new[] { StreamKey.Of(DataSources.GlookoConnector, null), StreamKey.Of(DataSources.NightscoutConnector, null) })),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new DuplicateCredit(SourceDataTypes.Glucose, DataSources.GlookoConnector, null, DataSources.DexcomConnector, null, 2_990, 0)]);
+            .ReturnsAsync(
+            [
+                new WriterBucket(SourceDataTypes.Glucose, null, DataSources.GlookoConnector, null, 10_000, 0, To, From),
+                new WriterBucket(SourceDataTypes.Glucose, null, DataSources.DexcomConnector, null, 9_900, 0, To, From),
+            ]);
+        harness.SourceData.Setup(s => s.WriterBucketsAsync(From, To, true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+            [
+                new WriterBucket(SourceDataTypes.Glucose, null, DataSources.GlookoConnector, null, 100, 0, To, From),
+                new WriterBucket(SourceDataTypes.Glucose, null, DataSources.DexcomConnector, null, 9_900, 0, To, From),
+            ]);
 
         var sources = await harness.ReadAsync(Scopes(Scope.GlucoseRead, Scope.DevicesRead));
 
-        sources.Sources.Should().BeEquivalentTo(
-        [
-            new WrappedOtherFacts.SourceSeen("Glooko", "connector", SourceDataTypes.Glucose, 10, Relay: true),
-            new WrappedOtherFacts.SourceSeen("Dexcom", "cgm", SourceDataTypes.Glucose, 3_000),
-        ]);
+        WrappedOtherFacts.Lineup(sources.Sources, null)!.Devices.Select(d => d.Name).Should().Equal(
+            ["Dexcom"], "the device's reading leads each group the relay also holds, however much earlier the relay's copy arrived");
     }
 
     [Fact]

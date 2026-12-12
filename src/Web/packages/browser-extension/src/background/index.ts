@@ -41,7 +41,8 @@ function run(task: () => Promise<void>): void {
 }
 
 const handlers: RealtimeHandlers = {
-  notificationCreated: (notification) => run(() => notifier.raise(notification)),
+  // A push carries no actions; the list serves this credential's, and the toast's buttons come from it.
+  notificationCreated: () => run(reconcileNotifications),
   notificationUpdated: (notification) => {
     const id = notification.id;
     if (id && notification.readAt) run(() => notifier.withdraw(id));

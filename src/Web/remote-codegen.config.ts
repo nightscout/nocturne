@@ -53,7 +53,7 @@ export default {
     ],
 
     // See `answerUnauthorizedQuery` and `answerUnauthorizedCommand` in
-    // `#lib/server/unauthorized-query`. They are reached through `locals`
+    // `#lib/server/unauthorized`. They are reached through `locals`
     // rather than an import because the codegen writes every `imports` line
     // into every generated file, and a file with no query would then fail the
     // type check on an unused import.

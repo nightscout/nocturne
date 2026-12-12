@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Platform;
+using Nocturne.API.Services.SetupHub;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Connectors;
@@ -86,6 +87,8 @@ internal sealed class SampleDataSeeder
     private readonly ISleepService _sleepService;
     private readonly ITrackerRepository _trackerRepository;
     private readonly IAlertRuleRepository _alertRules;
+    private readonly IAlertReferenceService _alertReferences;
+    private readonly AlertRuleRetirement _alertRetirement;
     private readonly IRuleScopeClassifier _scopeClassifier;
     private readonly IProfileWriteService _profileWriteService;
     private readonly ISampleDataHistoryWriter _history;
@@ -117,6 +120,16 @@ internal sealed class SampleDataSeeder
     /// <summary>Most recent alarm episodes to mirror as in-app notifications.</summary>
     private const int MaxAlarmNotifications = 6;
 
+    /// <summary>The names the demo gave its rules before they carried a starter kind, which a re-seed finds them by.</summary>
+    private static readonly IReadOnlyDictionary<StarterAlertKind, IReadOnlyList<string>> PreStarterNames =
+        new Dictionary<StarterAlertKind, IReadOnlyList<string>>
+        {
+            [StarterAlertKind.UrgentLow] = ["Urgent Low"],
+            [StarterAlertKind.Low] = ["Low"],
+            [StarterAlertKind.High] = ["High"],
+            [StarterAlertKind.NoReadings] = ["Signal Loss"],
+        };
+
     private const string SeededNotificationSource = "sample-seed";
 
     /// <summary>
@@ -136,6 +149,8 @@ internal sealed class SampleDataSeeder
         ISleepService sleepService,
         ITrackerRepository trackerRepository,
         IAlertRuleRepository alertRules,
+        IAlertReferenceService alertReferences,
+        AlertRuleRetirement alertRetirement,
         IRuleScopeClassifier scopeClassifier,
         IProfileWriteService profileWriteService,
         ISampleDataHistoryWriter history,
@@ -161,6 +176,8 @@ internal sealed class SampleDataSeeder
         _sleepService = sleepService;
         _trackerRepository = trackerRepository;
         _alertRules = alertRules;
+        _alertReferences = alertReferences;
+        _alertRetirement = alertRetirement;
         _scopeClassifier = scopeClassifier;
         _profileWriteService = profileWriteService;
         _history = history;
@@ -667,13 +684,26 @@ internal sealed class SampleDataSeeder
         return (definitionsCreated, instancesCreated);
     }
 
+    internal static StarterRuleSeed StarterSeedOf(
+        AlertRuleSeed seed, IRuleScopeClassifier scopeClassifier, IReadOnlyList<AlertRuleChannelWrite> channels)
+    {
+        var rule = StarterAlertRules.Build(
+            seed.Kind, StarterAlertRules.Of(seed.Kind).DefaultMgdl, AlertRouting.ToYou, scopeClassifier,
+            isEnabled: true, channels);
+        return new StarterRuleSeed(
+            rule with { Rule = rule.Rule with { Description = seed.Description } },
+            PreStarterNames[seed.Kind]);
+    }
+
     /// <summary>
     /// A standard alert rule set (urgent low / low / high / signal loss, each
     /// with an in-app channel to <paramref name="ownerSubjectId"/>, and no channel
     /// without one) plus historical excursions and resolved alert
     /// instances taken from the threshold crossings of the generated glucose
     /// stream — so /alerts/history lines up with the chart. Rules are
-    /// found-or-created by name; their alarm history is wiped and rebuilt.
+    /// found by starter kind; their alarm history is wiped and rebuilt. A rule an older seed
+    /// named beside a starter rule of its kind is retired, with its history; one that another
+    /// rule's condition names is closed and switched off instead, so that reference stays whole.
     /// </summary>
     private async Task<(int Rules, int Excursions)> SeedAlertsAsync(
         NocturneDbContext db,
@@ -685,30 +715,30 @@ internal sealed class SampleDataSeeder
         IReadOnlyList<AlertRuleChannelWrite> channels = ownerSubjectId is { } owner
             ? [new AlertRuleChannelWrite(ChannelType.InApp, owner.ToString(), AddedBySubjectId: null, StopsAt: null, RecipientSubjectId: null)]
             : [];
-        var seeded = await _alertRules.CreateMissingByNameAsync(
-            DemoAlertSeeds.Defaults
-                .Select(seed => new NewAlertRule(
-                    new AlertRuleWrite(
-                        seed.Name,
-                        seed.Description,
-                        seed.ConditionType,
-                        seed.ConditionParamsJson,
-                        _scopeClassifier.Classify(seed.ConditionType, seed.ConditionParamsJson),
-                        seed.Severity,
-                        IsEnabled: true,
-                        SortOrder: 0,
-                        AllowThroughDnd: false,
-                        AutoResolveEnabled: false,
-                        AutoResolveParams: null,
-                        ClientConfiguration: "{}"),
-                    channels))
-                .ToList(),
+        var seeded = await _alertRules.SeedStarterRulesAsync(
+            DemoAlertSeeds.Defaults.Select(seed => StarterSeedOf(seed, _scopeClassifier, channels)).ToList(),
             ct);
-        var rulesByName = seeded.RuleIdsByName;
+        var rulesByKind = seeded.RuleIdsByKind;
         var rulesCreated = seeded.Created;
 
-        // Rebuild alarm history for the seeded rules (idempotent re-seed).
-        var seededRuleIds = rulesByName.Values.ToList();
+        var seededRuleIds = rulesByKind.Values.ToList();
+        var strandedRuleIds = new List<Guid>();
+        var referencedRuleIds = new List<Guid>();
+        foreach (var strandedId in seeded.StrandedRuleIds)
+        {
+            var referencing = await _alertReferences.FindReferencingRulesAsync(strandedId, ct);
+            (referencing.Count == 0 ? strandedRuleIds : referencedRuleIds).Add(strandedId);
+        }
+        foreach (var referencedId in referencedRuleIds)
+            await _alertRules.SetManagedFieldsAsync(referencedId, new AlertRuleManagedFields(IsEnabled: false), ct);
+        if (seeded.StrandedRuleIds.Count > 0)
+            await _alertRetirement.CloseAsync(seeded.StrandedRuleIds, tenantId, ct);
+        await db.AlertInstances.PurgeAsync(
+            i => i.AlertExcursion != null && strandedRuleIds.Contains(i.AlertExcursion.AlertRuleId), ct);
+        await db.AlertExcursions.PurgeAsync(e => strandedRuleIds.Contains(e.AlertRuleId), ct);
+        foreach (var strandedId in strandedRuleIds)
+            await _alertRules.DeleteAsync(strandedId, ct);
+
         await db.AlertInstances.PurgeAsync(
             i => i.AlertExcursion != null && seededRuleIds.Contains(i.AlertExcursion.AlertRuleId), ct);
         await db.AlertExcursions.PurgeAsync(e => seededRuleIds.Contains(e.AlertRuleId), ct);
@@ -716,10 +746,10 @@ internal sealed class SampleDataSeeder
         var excursionsCreated = 0;
         foreach (var episode in episodes.OrderByDescending(e => e.StartUtc).Take(MaxAlarmEpisodes))
         {
-            if (!rulesByName.TryGetValue(episode.RuleName, out var ruleId))
+            if (!rulesByKind.TryGetValue(episode.Kind, out var ruleId))
                 continue;
 
-            var rng = DayScenarios.RngFor(episode.StartUtc.Date, $"ack:{episode.RuleName}");
+            var rng = DayScenarios.RngFor(episode.StartUtc.Date, $"ack:{episode.Kind}");
             var acknowledged = rng.NextDouble() < 0.7;
             var acknowledgedAt = acknowledged
                 ? episode.StartUtc.AddMinutes(rng.Next(2, 12))
@@ -1264,6 +1294,9 @@ internal sealed class SampleDataSeeder
         return 1;
     }
 
+    internal static NotificationUrgency AlarmUrgencyOf(StarterAlertKind kind) =>
+        kind == StarterAlertKind.UrgentLow ? NotificationUrgency.Urgent : NotificationUrgency.Warn;
+
     /// <summary>
     /// In-app notifications mirroring the most recent seeded alarm episodes
     /// (read where the excursion was acknowledged), so /notifications shows the
@@ -1281,7 +1314,7 @@ internal sealed class SampleDataSeeder
         var seeded = new List<InAppNotification>();
         foreach (var episode in episodes.OrderByDescending(e => e.StartUtc).Take(MaxAlarmNotifications))
         {
-            var rng = DayScenarios.RngFor(episode.StartUtc.Date, $"ack:{episode.RuleName}");
+            var rng = DayScenarios.RngFor(episode.StartUtc.Date, $"ack:{episode.Kind}");
             var acknowledged = rng.NextDouble() < 0.7;
 
             seeded.Add(new InAppNotification
@@ -1290,12 +1323,10 @@ internal sealed class SampleDataSeeder
                 UserId = userId,
                 Type = InAppNotificationType.AlertFiring.ToWireString(),
                 Category = NotificationCategory.Alert,
-                Urgency = episode.RuleName.Contains("Urgent", StringComparison.OrdinalIgnoreCase)
-                    ? NotificationUrgency.Urgent
-                    : NotificationUrgency.Warn,
+                Urgency = AlarmUrgencyOf(episode.Kind),
                 Icon = "bell",
                 Source = SeededNotificationSource,
-                Title = episode.RuleName,
+                Title = StarterAlertRules.Of(episode.Kind).Name,
                 Subtitle = $"Resolved after {(episode.EndUtc - episode.StartUtc).TotalMinutes:0} minutes",
                 CreatedAt = episode.StartUtc,
                 ReadAt = acknowledged ? episode.StartUtc.AddMinutes(rng.Next(2, 12)) : null,
