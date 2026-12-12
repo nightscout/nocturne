@@ -38,14 +38,14 @@
     },
     {
       id: "proxmox",
-      href: resolve("/docs/installation/proxmox"),
+      href: resolve("/docs/[...slug]", { slug: "installation/proxmox" }),
       logo: "/logos/proxmox.svg",
       title: "Proxmox VE",
       desc: "One command in the shell of a Proxmox VE node makes a container and installs Nocturne in it. Run the command again to update or repair it.",
     },
     {
       id: "home-assistant",
-      href: resolve("/docs/installation/home-assistant"),
+      href: resolve("/docs/[...slug]", { slug: "installation/home-assistant" }),
       logo: "/logos/home-assistant.png",
       title: "Home Assistant",
       desc: "Install Nocturne as an app on Home Assistant OS. Home Assistant backups include its data.",

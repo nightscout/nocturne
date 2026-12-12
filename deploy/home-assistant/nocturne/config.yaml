@@ -12,8 +12,6 @@ image: ghcr.io/nightscout/nocturne/nocturne-home-assistant-{arch}
 stage: experimental
 # The image brings its own init (s6-overlay).
 init: false
-startup: application
-boot: auto
 # Reads the app's own port mapping, to say in the log when it cannot work.
 hassio_api: true
 # The database writes as it runs; a copy taken while it is stopped is the one that restores.
