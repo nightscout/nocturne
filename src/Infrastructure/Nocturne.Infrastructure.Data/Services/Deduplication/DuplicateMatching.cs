@@ -323,7 +323,7 @@ internal static class DuplicateMatching
     /// planned one.
     /// </para>
     /// <para>
-    /// Among device events the record of highest <see cref="DeviceEventPrecedence"/> comes first, and
+    /// The record of lowest <see cref="RankOf(RecordType, MatchCriteria?, string?)"/> comes first, and
     /// the earliest only among records of one rank.
     /// </para>
     /// </summary>
@@ -373,15 +373,18 @@ internal static class DuplicateMatching
 
     /// <summary>
     /// The rank of a record of <paramref name="recordType"/> in its duplicate group; the lowest survives.
-    /// Device events rank by <see cref="DeviceEventPrecedence"/>, and every other type ranks alike.
+    /// Device events rank first by <see cref="DeviceEventPrecedence"/>. Within one precedence, and for
+    /// every other type, a relay's copy (<see cref="DataSources.IsRelay"/>) ranks below any other: a
+    /// relay is a pipe, so the record belongs to the source it would otherwise hide.
     /// </summary>
     /// <param name="recordType">The record's type.</param>
     /// <param name="criteria">The record's criteria, or null when it is not known.</param>
     /// <param name="dataSource">The record's source.</param>
     internal static int RankOf(RecordType recordType, MatchCriteria? criteria, string? dataSource) =>
-        recordType == RecordType.DeviceEvent && criteria is not null && TryKind(criteria, out var eventType)
+        (recordType == RecordType.DeviceEvent && criteria is not null && TryKind(criteria, out var eventType)
             ? DeviceEventPrecedence.Rank(eventType, dataSource, criteria.Inferred)
-            : DeviceEventPrecedence.PersonsEntry;
+            : DeviceEventPrecedence.PersonsEntry) * 2
+        + (DataSources.IsRelay(dataSource) ? 1 : 0);
 
     private static bool TryKind(MatchCriteria criteria, out DeviceEventType kind) =>
         Enum.TryParse(criteria.EventType, ignoreCase: true, out kind);

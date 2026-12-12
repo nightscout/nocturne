@@ -142,7 +142,8 @@ public class DeletedInclusiveWindowPlanTests(RlsCompletenessFixture fx)
 
         await read(new TestNocturneDbContextFactory(ctx));
 
-        var plan = await QueryPlans.ExplainAsync(conn, capture.Command!);
+        // A legacy entries read serves duplicate groups after the window read, which reads the links.
+        var plan = await QueryPlans.ExplainAsync(conn, capture.Commands.Last(c => c.CommandText.Contains($"FROM {table} ")));
         plan.Descendants("Node Type").Should().NotContain("Seq Scan", plan.ToString());
         plan.Descendants("Index Name").Should().Equal(
             [index], $"the tenant's rows are read off the tenant-led index, not past every tenant's; plan: {plan}");
