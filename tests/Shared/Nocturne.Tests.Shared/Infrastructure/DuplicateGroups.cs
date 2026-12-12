@@ -15,7 +15,8 @@ public static class DuplicateGroups
 {
     /// <summary>
     /// Saves <paramref name="context"/>'s pending changes, then links <paramref name="primary"/> and
-    /// <paramref name="copies"/> as one group of <paramref name="recordType"/> with every copy demoted.
+    /// <paramref name="copies"/> as one group of <paramref name="recordType"/> with every copy demoted,
+    /// each link carrying the source of the row it links.
     /// </summary>
     /// <param name="primary">The group's primary, or null for a group seen only through its copies.</param>
     /// <returns>The group's canonical id.</returns>
@@ -25,6 +26,9 @@ public static class DuplicateGroups
         var canonical = Guid.CreateVersion7();
         var key = RecordTypeKeys.Key(recordType);
         Guid[] members = primary is { } p ? [p, .. copies] : copies;
+        await context.SaveChangesAsync();
+        var sources = await (V4RecordTables.Of(recordType) ?? throw new ArgumentOutOfRangeException(nameof(recordType), recordType, null))
+            .SourcesAsync(context, members, default);
         context.LinkedRecords.AddRange(members.Select(record => new LinkedRecordEntity
         {
             Id = Guid.CreateVersion7(),
@@ -32,7 +36,7 @@ public static class DuplicateGroups
             CanonicalId = canonical,
             RecordType = key,
             RecordId = record,
-            DataSource = "test",
+            DataSource = sources[record],
             IsPrimary = true,
             SysCreatedAt = DateTime.UtcNow,
         }));

@@ -811,11 +811,8 @@ internal abstract class DeduplicatedTable(RecordType recordType)
 {
     public RecordType RecordType { get; } = recordType;
 
-    /// <summary>
-    /// Stamps promoted copies with the given instant, or null when the table's rows carry no
-    /// <c>SysUpdatedAt</c>.
-    /// </summary>
-    public abstract Func<NocturneDbContext, IReadOnlyList<Guid>, DateTime, CancellationToken, Task<int>>? Touch { get; }
+    /// <summary>Stamps promoted copies with the given instant.</summary>
+    public abstract Func<NocturneDbContext, IReadOnlyList<Guid>, DateTime, CancellationToken, Task<int>> Touch { get; }
 
     /// <summary>
     /// A new full-run phase of the table. <see cref="LinkedRecordTypes.TypePhases"/> builds each once,
@@ -838,6 +835,9 @@ internal abstract class DeduplicatedTable(RecordType recordType)
     /// what a duplicate group's served identity is picked by (<see cref="DuplicateGroupServing.IdentityOf"/>).
     /// </summary>
     public abstract Task<Dictionary<Guid, GroupArrival>> ArrivalsAsync(NocturneDbContext ctx, Guid[] ids, CancellationToken ct);
+
+    /// <summary>The source each of <paramref name="ids"/> names, soft-deleted rows included, as its link carries it.</summary>
+    public abstract Task<Dictionary<Guid, string>> SourcesAsync(NocturneDbContext ctx, Guid[] ids, CancellationToken ct);
 }
 
 /// <inheritdoc cref="DeduplicatedTable"/>
@@ -845,8 +845,7 @@ internal abstract class DeduplicatedTable(RecordType recordType)
 /// <c>createdAt</c> is the insert stamp <see cref="LinkedRecordTypes.SingletonLinkRetention"/> is
 /// measured on. <c>spanEnd</c> is how a row ended, for a table of spans; every other row reads as the
 /// default. <c>pages</c> is the walk <see cref="DuplicateGroupPrimaries.DisagreeingPagesAsync"/> takes
-/// over the table, and <c>touch</c> stamps a promoted copy, null for a table with no
-/// <c>SysUpdatedAt</c>.
+/// over the table, and <c>touch</c> stamps a promoted copy.
 /// </remarks>
 internal sealed class DeduplicatedTable<T>(
     RecordType recordType,
@@ -855,14 +854,14 @@ internal sealed class DeduplicatedTable<T>(
     Func<T, MatchCriteria> criteria,
     Func<T, SpanEnd>? spanEnd,
     Func<NocturneDbContext, DbSet<T>, RecordType, int, CancellationToken, IAsyncEnumerable<DisagreeingRow[]>> pages,
-    Func<IQueryable<T>, IReadOnlyList<Guid>, DateTime, CancellationToken, Task<int>>? touch)
+    Func<IQueryable<T>, IReadOnlyList<Guid>, DateTime, CancellationToken, Task<int>> touch)
     : DeduplicatedTable(recordType)
     where T : class, ITenantScoped, ISoftDeletable, ILegacyIdentified, IDuplicateFlagged, IWriterStamped
 {
     private V4RecordTable<T> Table => timed.Table;
 
-    public override Func<NocturneDbContext, IReadOnlyList<Guid>, DateTime, CancellationToken, Task<int>>? Touch { get; } =
-        touch is null ? null : (ctx, ids, touchAt, ct) => touch(timed.Table.Set(ctx), ids, touchAt, ct);
+    public override Func<NocturneDbContext, IReadOnlyList<Guid>, DateTime, CancellationToken, Task<int>> Touch { get; } =
+        (ctx, ids, touchAt, ct) => touch(timed.Table.Set(ctx), ids, touchAt, ct);
 
     public override LinkedRecordTypes.TypePhase CreatePhase() => LinkedRecordTypes.Phase(
         RecordType, Table.Name, db => Table.Set(db), timed.EventTime, static e => e.Id, createdAt,
@@ -902,4 +901,15 @@ internal sealed class DeduplicatedTable<T>(
                     .Select(e => new { e.Id, Arrived = EF.Property<DateTime>(e, ArrivedColumn), e.DeletedAt })
                     .ToListAsync(ct))
                 .ToDictionary(e => e.Id, e => new GroupArrival(e.Arrived, e.DeletedAt == null));
+
+    public override async Task<Dictionary<Guid, string>> SourcesAsync(
+        NocturneDbContext ctx, Guid[] ids, CancellationToken ct)
+    {
+        var column = V4RecordTables.MemberName(Table.Source);
+        return (await Table.Set(ctx).AsNoTracking().IncludingDeleted()
+                .Where(e => ids.Contains(e.Id))
+                .Select(e => new { e.Id, Source = EF.Property<string?>(e, column) })
+                .ToListAsync(ct))
+            .ToDictionary(e => e.Id, e => e.Source ?? DeduplicationInput.UnknownDataSource);
+    }
 }
