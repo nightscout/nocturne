@@ -10567,7 +10567,7 @@ msgstr "Introduce el código que aparece en tu dispositivo"
 
 #: src/lib/components/reports/ReportActionsMenu.svelte
 msgid "<0/> Print"
-msgstr ""
+msgstr "<0/> Imprimir"
 
 #~ msgid "Summary <0/>"
 #~ msgstr "Resumen <0/>"
@@ -62304,312 +62304,312 @@ msgstr "Tiras de cetonas"
 
 #: src/lib/forms/submit-messages.svelte.ts
 msgid "This guest link has expired. Ask the person who shared it for a new link."
-msgstr ""
+msgstr "Este enlace de invitado ha caducado. Pide un enlace nuevo a la persona que lo compartió."
 
 #: src/lib/components/connectors/ConnectionDetailDialog.svelte
 msgid "Sign in again to change this access."
-msgstr ""
+msgstr "Vuelve a iniciar sesión para cambiar este acceso."
 
 #: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 msgid "Write-back is paused"
-msgstr ""
+msgstr "La escritura en el origen está en pausa"
 
 #: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 msgid "The source refused a write because no API secret is set."
-msgstr ""
+msgstr "El servicio de origen ha rechazado la escritura porque no se ha configurado ningún secreto de API."
 
 #: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 msgid "The source refused the API secret."
-msgstr ""
+msgstr "El servicio de origen ha rechazado el secreto de API."
 
 #: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 msgid "Reading from the source still works."
-msgstr ""
+msgstr "La lectura desde el servicio de origen sigue funcionando."
 
 #: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 msgid "<0/> <1/> Nocturne does not send the records it saves while write-back is paused. Save the connector settings with the correct API secret to start write-back again."
-msgstr ""
+msgstr "<0/> <1/> Nocturne no envía los registros que guarda mientras la escritura en el origen está en pausa. Guarda la configuración del conector con el secreto de API correcto para reanudarla."
 
 #: src/lib/components/layout/SidebarNotifications.svelte
 msgid "To see"
-msgstr ""
+msgstr "Por ver"
 
 #: src/lib/components/layout/SidebarNotificationsHarness.test.svelte
 msgid "See what went well in 2026."
-msgstr ""
+msgstr "Descubre qué fue bien en 2026."
 
 #. 0: getPropertyMeta( propSchema["x-needsSecret"] ?? "" ).label
 #: src/lib/components/settings/ConnectorConfigForm.svelte
 msgid "Write-back needs an API secret. Enter one in the {0} field."
-msgstr ""
+msgstr "La escritura en el origen necesita un secreto de API. Introduce uno en el campo {0}."
 
 #: ../portal/src/lib/components/docs/KnownClientScopeTable.svelte
 msgid "Permission"
-msgstr ""
+msgstr "Permiso"
 
 #. 0: table.name
 #: ../portal/src/lib/components/docs/KnownClientScopeTable.svelte
 msgid "What {0} does with it"
-msgstr ""
+msgstr "Qué hace {0} con este permiso"
 
 #: src/lib/components/wrapped/entry/FirstRunTakeoverHarness.test.svelte
 msgid "Widgets"
-msgstr ""
+msgstr "Widgets"
 
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 msgid "Estimated HbA1c (eHbA1c)"
-msgstr ""
+msgstr "HbA1c estimada (eHbA1c)"
 
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 msgid "The estimated HbA1c of each day, from the glucose of the 90 days before it."
-msgstr ""
+msgstr "La HbA1c estimada de cada día, calculada a partir de las glucemias de los 90 días anteriores."
 
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 msgid "target group"
-msgstr ""
+msgstr "grupo de objetivos"
 
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 msgid "consensus"
-msgstr ""
+msgstr "consenso"
 
 #. 0: profileName
 #: src/lib/components/patient/TargetGroupCard.svelte
 msgid "Another app manages your default profile, “{0}”, so its target range cannot change here."
-msgstr ""
+msgstr "Otra aplicación gestiona tu perfil predeterminado, «{0}», por lo que aquí no se puede cambiar su rango objetivo."
 
 #. 0: profileName
 #: src/lib/components/patient/TargetGroupCard.svelte
 msgid "This range becomes the target range of your default profile, “{0}”."
-msgstr ""
+msgstr "Este rango pasará a ser el rango objetivo de tu perfil predeterminado, «{0}»."
 
 #: src/lib/components/patient/TargetGroupCard.svelte
 msgid "You have no profile, so there is no target range to change."
-msgstr ""
+msgstr "No tienes ningún perfil, así que no hay ningún rango objetivo que cambiar."
 
 #. 0: bg(near.sensitivity ?? 0); 1: unit
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 msgid "{0} {1} from the loop"
-msgstr ""
+msgstr "{0} {1} del lazo"
 
 #: src/lib/audio/alarm-sound-labels.svelte.ts
 msgid "This sound is not on this browser. The default sound plays."
-msgstr ""
+msgstr "Este sonido no está disponible en este navegador. Se reproducirá el sonido predeterminado."
 
 #: src/lib/audio/alarm-sound-labels.svelte.ts
 msgid "Not on this browser"
-msgstr ""
+msgstr "No disponible en este navegador"
 
 #. 0: soundName; 1: profileNames.join(", ")
 #: src/lib/audio/alarm-sound-labels.svelte.ts
 msgid "Delete \"{0}\"? These profiles use it: {1}. They play the default sound instead. This cannot be undone."
-msgstr ""
+msgstr "¿Eliminar «{0}»? Lo utilizan estos perfiles: {1}. En su lugar, reproducirán el sonido predeterminado. Esta acción no se puede deshacer."
 
 #. 0: profile.name
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
 msgid "Sound, {0}"
-msgstr ""
+msgstr "Sonido, {0}"
 
 #: src/routes/(authenticated)/alerts/sounds/+page.svelte
 msgid "Add, play, and delete sounds here. Alarm profiles can use these sounds on this browser."
-msgstr ""
+msgstr "Aquí puedes añadir, reproducir y eliminar sonidos. Los perfiles de alarma pueden utilizar estos sonidos en este navegador."
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View therapy settings"
-msgstr ""
+msgstr "Ver los ajustes del tratamiento"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View, update and remove therapy settings"
-msgstr ""
+msgstr "Ver, actualizar y eliminar los ajustes del tratamiento"
 
 #. 0: label
 #: src/lib/forms/availability.svelte.ts
 msgid "{0} could not be checked"
-msgstr ""
+msgstr "No se ha podido comprobar {0}"
 
 #. 0: label
 #: src/lib/forms/availability.svelte.ts
 msgid "{0} is not valid"
-msgstr ""
+msgstr "{0} no es válido"
 
 #. 0: formatList( categoriesIn(link.scopes).map((c) => dataCategoryName(c)) )
 #: src/lib/components/members/GuestLinksSection.svelte
 msgid "Sees: {0}"
-msgstr ""
+msgstr "Puede ver: {0}"
 
 #. 0: formatList(hiddenLabels)
 #: src/lib/components/members/PublicAccessCard.svelte
 msgid "They cannot see: {0}."
-msgstr ""
+msgstr "No pueden ver: {0}."
 
 #. 0: formatList(sharedLabels)
 #: src/lib/components/members/PublicAccessCard.svelte
 msgid "<0>Anyone with the link can see</0> data from <1/>: {0}. <2/>"
-msgstr ""
+msgstr "<0>Cualquier persona que tenga el enlace puede ver</0> datos de <1/>: {0}. <2/>"
 
 #: src/lib/components/treatments/TreatmentEditDialog.svelte
 msgid "Log a new record."
-msgstr ""
+msgstr "Añadir un nuevo registro."
 
 #: src/lib/components/treatments/TreatmentEditDialog.svelte
 msgid "Edit the details of this record."
-msgstr ""
+msgstr "Editar los detalles de este registro."
 
 #: src/lib/components/account/SecurityCredentialCard.svelte
 msgid "None registered. Add one to have more ways to sign in."
-msgstr ""
+msgstr "No hay ninguna registrada. Añade una para disponer de más formas de iniciar sesión."
 
 #: src/lib/components/account/SecurityCredentialCard.svelte
 msgid "Unnamed credential"
-msgstr ""
+msgstr "Credencial sin nombre"
 
 #. 0: maxCredentials
 #: src/lib/components/account/SecurityCredentialCard.svelte
 msgid "The maximum is {0}. You cannot add more."
-msgstr ""
+msgstr "El máximo es {0}. No puedes añadir más."
 
 #: src/routes/(authenticated)/reports/treatments/+page.svelte
 msgid "Delete record"
-msgstr ""
+msgstr "Eliminar registro"
 
 #: src/routes/(authenticated)/reports/treatments/+page.svelte
 msgid "Are you sure you want to delete this record? This action cannot be undone."
-msgstr ""
+msgstr "¿Seguro que quieres eliminar este registro? Esta acción no se puede deshacer."
 
 #: src/lib/components/reports/ReportActionsMenu.svelte
 msgid "Report actions"
-msgstr ""
+msgstr "Acciones del informe"
 
 #: src/lib/components/reports/ReportActionsMenu.svelte
 msgid "<0/> Filters"
-msgstr ""
+msgstr "<0/> Filtros"
 
 #: src/lib/components/goals/GoalEditor.svelte
 msgid "Set the value and the number of days of the next step."
-msgstr ""
+msgstr "Establece el valor y el número de días del siguiente paso."
 
 #: src/lib/components/goals/GoalEditor.svelte
 msgid "Find a measure, then set its value and the number of days."
-msgstr ""
+msgstr "Busca un indicador y, después, establece su valor y el número de días."
 
 #: src/lib/components/goals/GoalMeasurePicker.svelte
 msgid "In force"
-msgstr ""
+msgstr "Vigente"
 
 #: src/lib/components/goals/GoalMeasurePicker.svelte
 msgid "Name, unit or kind of data"
-msgstr ""
+msgstr "Nombre, unidad o tipo de dato"
 
 #: src/lib/components/goals/GoalMeasurePicker.svelte
 msgid "Find a measure"
-msgstr ""
+msgstr "Buscar un indicador"
 
 #: src/lib/components/goals/GoalMeasurePicker.svelte
 msgid "# result."
 msgid_plural "# results."
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "# resultado."
+msgstr[1] "# resultados."
 
 #: src/lib/components/goals/GoalMeasurePicker.svelte
 msgid "No measure has that name. Try a different word."
-msgstr ""
+msgstr "No hay ningún indicador con ese nombre. Prueba con otra palabra."
 
 #: src/lib/components/goals/GoalMeasurePicker.svelte
 msgid "Measures"
-msgstr ""
+msgstr "Indicadores"
 
 #: src/lib/components/goals/GoalMeasurePicker.svelte
 msgid "Consensus goals for other target groups"
-msgstr ""
+msgstr "Objetivos de consenso para otros grupos de objetivos"
 
 #: src/lib/components/goals/GoalsPage.svelte
 msgid "Key"
-msgstr ""
+msgstr "Clave"
 
 #: src/lib/components/goals/GoalsPage.svelte
 msgid "<0/> Step reached"
-msgstr ""
+msgstr "<0/> Paso alcanzado"
 
 #: src/lib/components/goals/GoalsPage.svelte
 msgid "<0/> Measured"
-msgstr ""
+msgstr "<0/> Medido"
 
 #: src/lib/components/goals/GoalsPage.svelte
 msgid "<0/> Goal"
-msgstr ""
+msgstr "<0/> Objetivo"
 
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "Last 24 hours, each week"
-msgstr ""
+msgstr "Últimas 24 horas de cada semana"
 
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "Last # day, each week"
 msgid_plural "Last # days, each week"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "Último # día de cada semana"
+msgstr[1] "Últimos # días de cada semana"
 
 #. 0: terms; 1: dueDate(goal.dueOn)
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "{0}, by {1}"
-msgstr ""
+msgstr "{0}, antes del {1}"
 
 #. 0: written(progress.coverage, placesOf(progress.coverage))
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "Too little data, {0}% covered"
-msgstr ""
+msgstr "Muy pocos datos: cobertura del {0}%"
 
 #. 0: size
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "Not met, {0} below"
-msgstr ""
+msgstr "No alcanzado: {0} por debajo"
 
 #. 0: size
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "Not met, {0} above"
-msgstr ""
+msgstr "No alcanzado: {0} por encima"
 
 #. 0: size
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "Up {0}"
-msgstr ""
+msgstr "Aumento de {0}"
 
 #. 0: size
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "Down {0}"
-msgstr ""
+msgstr "Descenso de {0}"
 
 #: src/lib/components/dashboard/widgets/GoalsWidget.svelte
 msgid "Previous goal"
-msgstr ""
+msgstr "Objetivo anterior"
 
 #: src/lib/components/dashboard/widgets/GoalsWidget.svelte
 msgid "Next goal"
-msgstr ""
+msgstr "Objetivo siguiente"
 
 #: src/lib/components/dashboard/widgets/GoalsWidget.svelte
 msgid "Goals are not available on this page."
-msgstr ""
+msgstr "Los objetivos no están disponibles en esta página."
 
 #: src/lib/components/dashboard/widgets/GoalsWidget.svelte
 msgid "Could not get the goals."
-msgstr ""
+msgstr "No se han podido obtener los objetivos."
 
 #: src/lib/components/dashboard/widgets/GoalsWidget.svelte
 msgid "No goals in force."
-msgstr ""
+msgstr "No hay objetivos vigentes."
 
 #. 0: formatNumber(at + 1); 1: measureName(goal)
 #: src/lib/components/dashboard/widgets/GoalsWidget.svelte
 msgid "Show goal {0}: {1}"
-msgstr ""
+msgstr "Mostrar objetivo {0}: {1}"
 
 #: src/lib/forms/submit-messages.svelte.ts
 msgid "This guest link does not give access to this page."
-msgstr ""
+msgstr "Este enlace de invitado no da acceso a esta página."
 
 #: src/lib/components/admin/OidcProviderDialog.svelte
 msgid "Nocturne did not save the provider. Your changes are still in this form."
-msgstr ""
+msgstr "Nocturne no ha guardado el proveedor. Los cambios siguen en este formulario."
 
 #: src/lib/components/connectors/ConnectorSetup.svelte
 msgid "Nocturne did not save the connector. It has not loaded this connector yet. Your changes are still in this form."
-msgstr ""
+msgstr "Nocturne no ha guardado el conector. Todavía no ha cargado este conector. Los cambios siguen en este formulario."
