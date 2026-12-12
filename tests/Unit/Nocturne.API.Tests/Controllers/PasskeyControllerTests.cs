@@ -2111,9 +2111,9 @@ public class PasskeyControllerTests : IDisposable
             .ReturnsAsync((string _, string challengeToken, PasskeyRegistrationFlow redeemedIn, Guid _, Guid expectedSubjectId, string? _) =>
             {
                 if (challengeToken != EnrolmentChallenge || redeemedIn != flow)
-                    throw new InvalidOperationException("Registration challenge was issued for a different flow.");
+                    throw new PasskeyRefusedException("Registration challenge was issued for a different flow.");
                 if (expectedSubjectId != subjectId)
-                    throw new InvalidOperationException("Registration challenge was not issued for the enrolling subject.");
+                    throw new PasskeyRefusedException("Registration challenge was not issued for the enrolling subject.");
 
                 using var db = _db.CreateContext();
                 db.PasskeyCredentials.Add(new PasskeyCredentialEntity
@@ -2651,7 +2651,7 @@ public class PasskeyControllerTests : IDisposable
 
     public static TheoryData<Exception> RefusedRegistrations() => new()
     {
-        new InvalidOperationException("Registration challenge was not issued for the enrolling subject."),
+        new PasskeyRefusedException("Registration challenge was not issued for the enrolling subject."),
         new System.Text.Json.JsonException("not an attestation"),
         new PasskeyRegistrationRefusedException(
             "The attestation was refused.", new System.Formats.Asn1.AsnContentException("Must be a primitive")),
@@ -2941,6 +2941,34 @@ public class PasskeyControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task LoginOptions_ForAUsernameWithNoActiveMember_AnswersWithOptionsThatAllowNoCredential()
+    {
+        _passkeyService.Setup(s => s.GenerateAssertionOptionsAsync("nobody", _tenantId))
+            .ThrowsAsync(new PasskeyRefusedException("No active subject found with username 'nobody' in this tenant."));
+        _passkeyService.Setup(s => s.GenerateDiscoverableAssertionOptionsAsync(_tenantId))
+            .ReturnsAsync(new PasskeyAssertionOptions("{\"challenge\":\"xyz\"}", "assertion-token"));
+
+        var result = await _controller.LoginOptions(new PasskeyLoginOptionsRequest { Username = "nobody" });
+
+        var response = Assert.IsType<PasskeyOptionsResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
+        response.ChallengeToken.Should().Be("assertion-token");
+        response.Options.Should().Be("{\"challenge\":\"xyz\"}");
+    }
+
+    [Fact]
+    public async Task LoginOptions_ForAUsernameInAnotherCase_LooksUpTheNormalizedUsername()
+    {
+        _passkeyService.Setup(s => s.GenerateAssertionOptionsAsync("sam", _tenantId))
+            .ReturnsAsync(new PasskeyAssertionOptions("{\"challenge\":\"for-sam\"}", "sam-token"));
+
+        var result = await _controller.LoginOptions(new PasskeyLoginOptionsRequest { Username = " Sam " });
+
+        Assert.Equal("sam-token", Assert.IsType<PasskeyOptionsResponse>(Assert.IsType<OkObjectResult>(result.Result).Value).ChallengeToken);
+        _passkeyService.Verify(s => s.GenerateAssertionOptionsAsync("sam", _tenantId), Times.Once);
+        _passkeyService.Verify(s => s.GenerateAssertionOptionsAsync(It.Is<string>(u => u != "sam"), It.IsAny<Guid>()), Times.Never);
+    }
+
+    [Fact]
     public async Task InviteComplete_WhenTheRegistrationIsRefused_LogsAWarningWithTheRefusalAndTheFlow()
     {
         var inviteeId = await SeedEnrollingSubjectAsync("invitee");
@@ -2962,8 +2990,16 @@ public class PasskeyControllerTests : IDisposable
             Times.Once);
     }
 
-    [Fact]
-    public async Task InviteComplete_WhenTheRegistrationFailsForAnotherReason_IsNotAnsweredAsARefusal()
+    public static TheoryData<Exception> RegistrationFailuresThatAreNotRefusals() => new()
+    {
+        new TimeoutException("the database did not answer"),
+        new InvalidOperationException("a defect in the ceremony"),
+        new ObjectDisposedException("the ceremony's context"),
+    };
+
+    [Theory]
+    [MemberData(nameof(RegistrationFailuresThatAreNotRefusals))]
+    public async Task InviteComplete_WhenTheRegistrationFailsForAnotherReason_IsNotAnsweredAsARefusal(Exception failure)
     {
         var inviteeId = await SeedEnrollingSubjectAsync("invitee");
         var inviteService = StubValidInvite();
@@ -2971,11 +3007,11 @@ public class PasskeyControllerTests : IDisposable
         _passkeyService
             .Setup(s => s.CompleteRegistrationAsync(
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<PasskeyRegistrationFlow>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string?>()))
-            .ThrowsAsync(new TimeoutException("the database did not answer"));
+            .ThrowsAsync(failure);
 
         var complete = () => InviteCompleteAsync("invitee", inviteService);
 
-        await complete.Should().ThrowAsync<TimeoutException>();
+        (await complete.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(failure);
         inviteService.Verify(s => s.AcceptInviteAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<Guid>()), Times.Never);
     }
 
@@ -3003,8 +3039,10 @@ public class PasskeyControllerTests : IDisposable
         SetCookies().Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task TenantInviteComplete_WhenTheRegistrationFailsForAnotherReason_ReleasesTheClaimAndIsNotAnsweredAsARefusal()
+    [Theory]
+    [MemberData(nameof(RegistrationFailuresThatAreNotRefusals))]
+    public async Task TenantInviteComplete_WhenTheRegistrationFailsForAnotherReason_ReleasesTheClaimAndIsNotAnsweredAsARefusal(
+        Exception failure)
     {
         var ownerId = await SeedEnrollingSubjectAsync("founder");
         StubRegistrationChallengeMintedFor(ownerId, PasskeyRegistrationFlow.CreationLink);
@@ -3012,11 +3050,11 @@ public class PasskeyControllerTests : IDisposable
         _passkeyService
             .Setup(s => s.CompleteRegistrationAsync(
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<PasskeyRegistrationFlow>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string?>()))
-            .ThrowsAsync(new TimeoutException("the database did not answer"));
+            .ThrowsAsync(failure);
 
         var complete = () => TenantInviteCompleteAsync(invites);
 
-        await complete.Should().ThrowAsync<TimeoutException>();
+        (await complete.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(failure);
         invites.Verify(s => s.ReleaseAsync(_creationLinkId), Times.Once);
     }
 
@@ -3298,6 +3336,84 @@ public class PasskeyControllerTests : IDisposable
         VerifyNoDeletionRow(ownerId);
     }
 
+    [Fact]
+    public async Task TenantInviteComplete_WhenTheTenantCannotBeCreatedForAStoreFailure_SignsTheAccountInBesideTheRefusal()
+    {
+        var ownerId = await SeedEnrollingSubjectAsync("founder");
+        StubRegistrationChallengeMintedFor(ownerId, PasskeyRegistrationFlow.CreationLink);
+        var invites = StubCreationLink(ownerId, () => throw new NpgsqlException("database unavailable"));
+        StoreSessionsAndCodes();
+
+        var result = await TenantInviteCompleteAsync(invites);
+
+        var response = Assert.IsType<TenantInviteRegistrationResponse>(Assert.IsType<OkObjectResult>(result).Value);
+        response.Success.Should().BeTrue();
+        response.Tenant.Should().BeNull();
+        response.TenantRefusal.Should().Be("We could not make your site.");
+        (await HoldsPasskeyAsync(ownerId)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task TenantInviteComplete_WhenCreatingTheTenantHitsADefect_ReachesTheErrorHandlerNotTheTenantRefusal()
+    {
+        var ownerId = await SeedEnrollingSubjectAsync("founder");
+        StubRegistrationChallengeMintedFor(ownerId, PasskeyRegistrationFlow.CreationLink);
+        var defect = new InvalidOperationException("Tenant has no owner role after seeding.");
+        var invites = StubCreationLink(ownerId, () => throw defect);
+        StoreSessionsAndCodes();
+
+        var complete = () => TenantInviteCompleteAsync(invites);
+
+        (await complete.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(defect);
+        SetCookies().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task TenantInviteComplete_WhenAStepAfterARefusedTenantHitsADefect_ReachesTheErrorHandlerAfterTheAccountIsRemoved()
+    {
+        var rows = RecordRows(_auditService);
+        var ownerId = await SeedEnrollingSubjectAsync("founder");
+        StubRegistrationChallengeMintedFor(ownerId, PasskeyRegistrationFlow.CreationLink);
+        var invites = StubCreationLink(ownerId, () => Task.FromResult(
+            TenantInviteOutcome<TenantCreationInviteRedeemed>.Refused(TenantInviteRefusalCode.InvalidSlug, "This name is already taken")));
+        StoreSessionsAndCodes();
+        var defect = new InvalidOperationException("a defect in the sign-in");
+        _subjectService.Setup(s => s.UpdateLastLoginAsync(ownerId)).ThrowsAsync(defect);
+
+        var complete = () => TenantInviteCompleteAsync(invites);
+
+        (await complete.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(defect);
+        (await _dbContext.Subjects.AsNoTracking().AnyAsync(s => s.Id == ownerId)).Should().BeFalse("an account that could never sign in is not left behind");
+        (await HoldsPasskeyAsync(ownerId)).Should().BeFalse();
+        rows.Should().ContainSingle(r => r.Type == AuthAuditEventType.SubjectDeleted && r.Subject == ownerId);
+    }
+
+    [Fact]
+    public async Task TenantInviteComplete_WhenTheRollbackFailsAfterADefect_ReachesTheErrorHandlerWithTheDefect()
+    {
+        var ownerId = await SeedEnrollingSubjectAsync("founder");
+        StubRegistrationChallengeMintedFor(ownerId, PasskeyRegistrationFlow.CreationLink);
+        var invites = StubCreationLink(ownerId, () => Task.FromResult(
+            TenantInviteOutcome<TenantCreationInviteRedeemed>.Refused(TenantInviteRefusalCode.InvalidSlug, "This name is already taken")));
+        StoreSessionsAndCodes();
+        var defect = new InvalidOperationException("a defect in the sign-in");
+        var rollbackFailure = new DbUpdateException("the rollback could not write");
+        _subjectService.Setup(s => s.UpdateLastLoginAsync(ownerId)).ThrowsAsync(defect);
+        _auditService.Setup(a => a.LogAsync(
+                AuthAuditEventType.SubjectDeleted, It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<AuthAuditActor?>(), It.IsAny<Guid?>()))
+            .ThrowsAsync(rollbackFailure);
+
+        var complete = () => TenantInviteCompleteAsync(invites);
+
+        (await complete.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(defect);
+        _logger.Verify(
+            l => l.Log(
+                LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
+                rollbackFailure, It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.Once);
+    }
+
     public static TheoryData<Exception> FailedStepErrors() => new()
     {
         new DbUpdateException("the write failed"),
@@ -3442,8 +3558,7 @@ public class PasskeyControllerTests : IDisposable
         var complete = () => TenantInviteCompleteAsync(invites);
 
         await complete.Should().ThrowAsync<NullReferenceException>();
-        (await HoldsPasskeyAsync(ownerId)).Should().BeTrue();
-        VerifyNoDeletionRow(ownerId);
+        (await HoldsPasskeyAsync(ownerId)).Should().BeFalse();
     }
 
     /// <summary>
@@ -3696,8 +3811,8 @@ public class PasskeyControllerTests : IDisposable
 
     public static TheoryData<Exception> RefusedAssertions() => new()
     {
-        new InvalidOperationException("Credential not found."),
-        new InvalidOperationException("Challenge token has already been presented. Please restart the authentication flow."),
+        new PasskeyRefusedException("Credential not found."),
+        new PasskeyRefusedException("Challenge token has already been presented. Please restart the authentication flow."),
         new Fido2NetLib.Fido2VerificationException("Invalid signature"),
         new System.Text.Json.JsonException("not an assertion"),
     };
@@ -3727,17 +3842,24 @@ public class PasskeyControllerTests : IDisposable
     /// Only a refused assertion is answered as one. A proof that cannot be checked, here because a
     /// read timed out, is an error and records no failed sign-in.
     /// </summary>
-    [Fact]
-    public async Task LoginComplete_WhenTheProofFailsForAnotherReason_IsAnErrorAndNotARefusal()
+    public static TheoryData<Exception> AssertionFailuresThatAreNotRefusals() => new()
+    {
+        new TimeoutException("the credential read timed out"),
+        new InvalidOperationException("a defect in the ceremony"),
+    };
+
+    [Theory]
+    [MemberData(nameof(AssertionFailuresThatAreNotRefusals))]
+    public async Task LoginComplete_WhenTheProofFailsForAnotherReason_IsAnErrorAndNotARefusal(Exception failure)
     {
         var rows = RecordRows(_auditService);
         _passkeyService
             .Setup(s => s.CompleteAssertionAsync("{}", "assertion-token", _tenantId))
-            .ThrowsAsync(new TimeoutException("the credential read timed out"));
+            .ThrowsAsync(failure);
 
         var act = () => LoginCompleteAsync();
 
-        await act.Should().ThrowAsync<TimeoutException>();
+        (await act.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(failure);
         rows.Should().BeEmpty();
     }
 

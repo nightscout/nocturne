@@ -489,7 +489,17 @@ public class PasskeyController : ControllerBase
         }
 
         var tenantId = _tenantAccessor.TenantId;
-        var result = await _passkeyService.GenerateAssertionOptionsAsync(request.Username, tenantId);
+        PasskeyAssertionOptions result;
+        try
+        {
+            result = await _passkeyService.GenerateAssertionOptionsAsync(UsernameRules.Normalize(request.Username), tenantId);
+        }
+        catch (PasskeyRefusedException ex)
+        {
+            // An unknown username gets options that allow no credential, not a 500.
+            _logger.LogDebug(ex, "Passkey login options requested for a username with no active member");
+            result = await _passkeyService.GenerateDiscoverableAssertionOptionsAsync(tenantId);
+        }
 
         return Ok(new PasskeyOptionsResponse
         {
@@ -528,7 +538,7 @@ public class PasskeyController : ControllerBase
             assertionResult = await _passkeyService.CompleteAssertionAsync(
                 request.AssertionResponseJson, request.ChallengeToken, tenantId);
         }
-        catch (InvalidOperationException ex)
+        catch (PasskeyRefusedException ex)
         {
             _logger.LogWarning(ex, "Passkey login completion failed");
             return await RefuseLoginAsync(ex.Message, ip, ua);
@@ -1156,12 +1166,11 @@ public class PasskeyController : ControllerBase
     }
 
     /// <summary>
-    /// The refusals <see cref="IPasskeyService.CompleteRegistrationAsync"/> names, and so also
-    /// anything of those types the store raises, which rolls back and leaves only the spent
-    /// challenge.
+    /// The refusals <see cref="IPasskeyService.CompleteRegistrationAsync"/> names. A
+    /// <see cref="JsonException"/> is a body that is not an attestation.
     /// </summary>
     private static bool IsRegistrationRefusal(Exception ex) =>
-        ex is InvalidOperationException or JsonException or PasskeyRegistrationRefusedException;
+        ex is PasskeyRefusedException or JsonException;
 
     /// <summary>
     /// Generate passkey registration options for someone without an account who holds a tenant
@@ -1225,7 +1234,8 @@ public class PasskeyController : ControllerBase
     /// refusal: the page then redeems the link again for the signed-in account through
     /// <c>TenantCreationInviteController.Redeem</c>. Passkey sign-in needs a tenant, so this
     /// session is that account's way in. After a refused tenant only, a sign-in that fails removes
-    /// the account (<see cref="AbandonCreationLinkEnrolmentAsync"/>); a created tenant's failure
+    /// the account (<see cref="RemoveAbandonedEnrolmentAsync"/>), whatever the failure was, and the
+    /// link and username can be used again; a created tenant's failure
     /// keeps it, since its membership lets it sign in.
     /// <para>
     /// The challenge must have been minted by <see cref="TenantInviteOptions"/>
@@ -1291,7 +1301,7 @@ public class PasskeyController : ControllerBase
             created = await tenantInvites.CreateTenantAsync(
                 claim.Value, request.Slug, request.SiteName, credResult.SubjectId, username, CancellationToken.None);
         }
-        catch (Exception ex) when (StoreFailure.Is(ex) || ex is InvalidOperationException)
+        catch (Exception ex) when (StoreFailure.Is(ex))
         {
             _logger.LogError(ex, "Tenant invite: the passkey was stored but the tenant could not be created");
             created = TenantInviteOutcome<TenantCreationInviteRedeemed>.Refused(
@@ -1325,9 +1335,21 @@ public class PasskeyController : ControllerBase
 
             await HttpContext.ApplySignInAsync(outcome, _oidcOptions);
         }
-        catch (Exception ex) when (created.Value is null && (StoreFailure.Is(ex) || ex is InvalidOperationException))
+        catch (Exception ex) when (created.Value is null)
         {
-            return await AbandonCreationLinkEnrolmentAsync(ex, credResult, username, cookiesBefore);
+            // A refused tenant leaves an account that is a member nowhere and never got its
+            // session, so any failure here leaves one that could never sign in.
+            Response.Headers.SetCookie = cookiesBefore;
+            await TryRemoveAbandonedEnrolmentAsync(credResult, Guid.Empty, username, "creation_link_rollback", removePasskeyOfAKeptAccount: false);
+            if (!StoreFailure.Is(ex))
+                throw;
+
+            _logger.LogError(
+                ex, "Tenant invite: the sign-in failed after the tenant was refused, so the new account is removed");
+            return Problem(
+                detail: "We could not finish setting up your account. Open the link again to start over.",
+                statusCode: StatusCodes.Status500InternalServerError,
+                title: "Registration Failed");
         }
 
         // The account exists and is signed in either way, so a refused tenant is reported beside
@@ -1359,33 +1381,46 @@ public class PasskeyController : ControllerBase
     }
 
     /// <summary>
-    /// Removes the account a creation link enrolled when its tenant was refused and its sign-in then
-    /// failed. Such an account is a member nowhere and was never handed its session, so it could
-    /// never sign in. The link's use was already given back, so the person can start again with the
-    /// same link and username.
+    /// <see cref="RemoveAbandonedEnrolmentAsync"/> for a caller that is already failing: a store
+    /// failure of the rollback is logged, so it cannot replace the failure being handled.
     /// </summary>
-    private async Task<IActionResult> AbandonCreationLinkEnrolmentAsync(
-        Exception failure, PasskeyCredentialResult credResult, string username, StringValues cookiesBefore)
+    private async Task TryRemoveAbandonedEnrolmentAsync(
+        PasskeyCredentialResult credResult, Guid tenantId, string username, string reason,
+        bool removePasskeyOfAKeptAccount)
     {
-        _logger.LogError(
-            failure, "Tenant invite: the sign-in failed after the tenant was refused, so the new account is removed");
-        Response.Headers.SetCookie = cookiesBefore;
+        try
+        {
+            await RemoveAbandonedEnrolmentAsync(credResult, tenantId, username, reason, removePasskeyOfAKeptAccount);
+        }
+        catch (Exception rollbackFailure) when (StoreFailure.Is(rollbackFailure))
+        {
+            _logger.LogError(rollbackFailure, "Enrolment: the rollback of an abandoned account failed");
+        }
+    }
+
+    /// <summary>
+    /// Removes the account an enrolment made when it joined no one, so the link and the username can
+    /// be used again. A subject that is no longer an enrolment (it joined meanwhile) keeps its
+    /// account; with <paramref name="removePasskeyOfAKeptAccount"/> the passkey this ceremony stored
+    /// goes, otherwise it stays as the account's way in.
+    /// </summary>
+    private async Task RemoveAbandonedEnrolmentAsync(
+        PasskeyCredentialResult credResult, Guid tenantId, string username, string reason,
+        bool removePasskeyOfAKeptAccount)
+    {
         if (await _subjects.DeleteAbandonedEnrolmentAsync(
                 credResult.SubjectId, new EnrolmentMatch.Invite(username), credResult.CredentialId, CancellationToken.None))
         {
             await _auditService.LogAsync(AuthAuditEventType.SubjectDeleted, credResult.SubjectId, success: true,
-                detailsJson: JsonSerializer.Serialize(new { reason = "creation_link_rollback" }));
+                detailsJson: JsonSerializer.Serialize(new { reason }));
         }
         else
         {
             _logger.LogWarning(
-                "Tenant invite: subject {SubjectId} was no longer an enrolment, so it was kept", credResult.SubjectId);
+                "Enrolment: subject {SubjectId} was no longer an enrolment, so it was kept", credResult.SubjectId);
+            if (removePasskeyOfAKeptAccount)
+                await _passkeyService.RemoveCredentialAsync(credResult.CredentialId, credResult.SubjectId, tenantId);
         }
-
-        return Problem(
-            detail: "We could not finish setting up your account. Open the link again to start over.",
-            statusCode: StatusCodes.Status500InternalServerError,
-            title: "Registration Failed");
     }
 }
 

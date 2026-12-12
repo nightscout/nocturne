@@ -1435,7 +1435,7 @@ public class SetupControllerTests : IDisposable
 
     public static TheoryData<Exception> PasskeyProofRefusals => new()
     {
-        new InvalidOperationException("Registration challenge was not issued for the enrolling subject."),
+        new PasskeyRefusedException("Registration challenge was not issued for the enrolling subject."),
         new JsonException("The attestation is not JSON."),
         new PasskeyRegistrationRefusedException(
             "The attestation was refused.", new System.Formats.Asn1.AsnContentException("Must be a primitive")),
@@ -2070,7 +2070,7 @@ public class SetupControllerTests : IDisposable
             .ReturnsAsync((string _, string _, PasskeyRegistrationFlow _, Guid _, Guid expectedSubjectId, string? _) =>
                 expectedSubjectId == subjectId
                     ? new PasskeyCredentialResult(Guid.CreateVersion7(), subjectId)
-                    : throw new InvalidOperationException(
+                    : throw new PasskeyRefusedException(
                         "Registration challenge was not issued for the enrolling subject."));
     }
 

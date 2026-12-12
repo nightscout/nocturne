@@ -37,7 +37,7 @@ public interface IPasskeyService
     /// one the request supplied.
     /// </param>
     /// <param name="label">Optional user-assigned label for the credential.</param>
-    /// <exception cref="InvalidOperationException">
+    /// <exception cref="PasskeyRefusedException">
     /// The challenge token does not read, has expired, was issued for another flow or subject, or has
     /// been presented already; its options carry no challenge; the attestation response is the JSON
     /// literal <c>null</c>; or the subject holds the most credentials allowed.
@@ -68,8 +68,13 @@ public interface IPasskeyService
     /// <summary>
     /// Validates the assertion response and returns the authenticated subject. The credential's
     /// holder must be an active member of <paramref name="tenantId"/>; any other holder is refused
-    /// with <see cref="InvalidOperationException"/>, as an unknown credential is.
+    /// with <see cref="PasskeyRefusedException"/>, as an unknown credential is.
     /// </summary>
+    /// <exception cref="PasskeyRefusedException">
+    /// The challenge token does not read, has expired or has been presented already; the response is
+    /// the JSON literal <c>null</c>; the credential is unknown; or its holder is not an active member.
+    /// </exception>
+    /// <exception cref="System.Text.Json.JsonException">The assertion response is not JSON of its shape.</exception>
     Task<PasskeyAssertionResult> CompleteAssertionAsync(string assertionResponseJson, string challengeToken, Guid tenantId);
 
     Task<List<PasskeyCredentialInfo>> GetCredentialsAsync(Guid subjectId);
@@ -136,9 +141,18 @@ public sealed class SetupOwnerTakenException()
     : Exception("Another completion has claimed the setup.");
 
 /// <summary>
+/// Thrown when a passkey ceremony is refused for what the caller presented: a challenge that does
+/// not read, is spent, expired or minted for another ceremony, a response with no content, an
+/// unknown credential or a holder who may not sign in. A failure of the store or a defect is not
+/// one.
+/// </summary>
+public class PasskeyRefusedException(string message, Exception? innerException = null)
+    : Exception(message, innerException);
+
+/// <summary>
 /// Thrown when the attestation verifier refuses a passkey registration, or the credential it
 /// presents is already registered. The verifier's own failure, whatever its type, is the inner
 /// exception.
 /// </summary>
 public sealed class PasskeyRegistrationRefusedException(string message, Exception? innerException = null)
-    : Exception(message, innerException);
+    : PasskeyRefusedException(message, innerException);

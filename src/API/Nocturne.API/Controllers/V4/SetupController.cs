@@ -242,15 +242,11 @@ public partial class SetupController : ControllerBase
                 request.AttestationResponseJson, request.ChallengeToken, PasskeyRegistrationFlow.SetupOwner, tenant!.Id,
                 expectedSubjectId: ownerSubjectId.Value);
         }
-        catch (InvalidOperationException ex)
+        catch (PasskeyRefusedException ex)
         {
             return RegistrationFailed(ex);
         }
         catch (JsonException ex)
-        {
-            return RegistrationFailed(ex);
-        }
-        catch (PasskeyRegistrationRefusedException ex)
         {
             return RegistrationFailed(ex);
         }
