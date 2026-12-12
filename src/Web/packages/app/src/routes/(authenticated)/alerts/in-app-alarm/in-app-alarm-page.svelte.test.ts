@@ -50,6 +50,7 @@ vi.mock("#lib/api/generated/uiSettings.generated.remote.js", () => ({
   addOrUpdateAlarmProfile: remoteCommand((arg) => saveProfileImpl(arg)),
 }));
 
+import { storeCustomSound } from "#lib/test-stubs/custom-sound.js";
 import InAppAlarmPage from "./+page.svelte";
 import {
   saveAlarmConfiguration,
@@ -66,6 +67,8 @@ const baseConfig = (): UserAlarmConfiguration => ({
 });
 
 const toggle = (name: string) => page.getByRole("switch", { name, exact: true });
+const sound = (profileName: string) => page.getByLabelText(`Sound, ${profileName}`);
+const missingNotice = "This sound is not on this browser. The default sound plays.";
 const pattern = (profileName: string) => page.getByLabelText(`Vibration pattern, ${profileName}`);
 
 describe("alerts/in-app-alarm page", () => {
@@ -370,6 +373,74 @@ describe("alerts/in-app-alarm page", () => {
     const saved = profileCalls[0] as AlarmProfileConfiguration;
     expect(saved.vibration).toEqual({ enabled: false, pattern: "long" });
     expect(saved.vibration).not.toHaveProperty("customPattern");
+  });
+
+  it("lists the built-in sounds and this browser's custom sounds and saves the one chosen", async () => {
+    const custom = await storeCustomSound(`Ding ${crypto.randomUUID()}`);
+    render(InAppAlarmPage, {});
+
+    await sound("Night high").click();
+    const options = page
+      .getByRole("option")
+      .elements()
+      .map((option) => option.textContent?.trim());
+    expect(options).toEqual(
+      expect.arrayContaining(["Urgent Alarm", "Default Alarm", "Soft", custom.name])
+    );
+    await page.getByRole("option", { name: custom.name, exact: true }).click();
+
+    await vi.waitFor(() => expect(profileCalls).toHaveLength(1));
+    expect(profileCalls[0]).toEqual({ ...nightHigh, audio: { soundId: custom.id } });
+  });
+
+  it("saves the served default as a stored profile with the sound chosen for an urgency without one", async () => {
+    render(InAppAlarmPage, {});
+
+    await sound("Urgent Low").click();
+    await page.getByRole("option", { name: "Bell", exact: true }).click();
+
+    await vi.waitFor(() => expect(profileCalls).toHaveLength(1));
+    expect(profileCalls[0]).toEqual({ ...urgentDefault, audio: { soundId: "bell" } });
+  });
+
+  it("says a profile's custom sound is not on this browser, beside that profile", async () => {
+    config = {
+      ...baseConfig(),
+      profiles: [{ ...nightHigh, audio: { soundId: `custom-${crypto.randomUUID()}` } }],
+    };
+    render(InAppAlarmPage, {});
+
+    await expect.element(page.getByText(missingNotice)).toBeVisible();
+    await expect.element(sound("Night high")).toHaveTextContent("Not on this browser");
+  });
+
+  it("says a built-in sound id the player does not hold is not on this browser", async () => {
+    config = {
+      ...baseConfig(),
+      profiles: [{ ...nightHigh, audio: { soundId: "alarm-renamed" } }],
+    };
+    render(InAppAlarmPage, {});
+
+    await expect.element(page.getByText(missingNotice)).toBeVisible();
+  });
+
+  it("says nothing about a sound that plays on this browser, or about a profile with no sound", async () => {
+    const custom = await storeCustomSound(`Kept ${crypto.randomUUID()}`);
+    config = {
+      ...baseConfig(),
+      profiles: [
+        { ...nightHigh, audio: { soundId: custom.id } },
+        { ...nightHigh, id: "second", name: "Second", audio: { soundId: "chime" } },
+        { ...nightHigh, id: "third", name: "Third" },
+        { ...nightHigh, id: "gone", name: "Gone", audio: { soundId: "custom-gone-away" } },
+      ],
+    };
+    render(InAppAlarmPage, {});
+
+    await expect.element(page.getByText(missingNotice)).toBeVisible();
+    expect(page.getByText(missingNotice).elements()).toHaveLength(1);
+    await expect.element(sound("Night high")).toHaveTextContent(custom.name);
+    await expect.element(sound("Gone")).toHaveTextContent("Not on this browser");
   });
 
   it("saves the served default with the pattern chosen for an urgency without a stored profile", async () => {
