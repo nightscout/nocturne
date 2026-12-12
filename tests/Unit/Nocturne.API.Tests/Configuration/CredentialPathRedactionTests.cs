@@ -12,6 +12,8 @@ using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging.Console;
 using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Tests.Infrastructure;
@@ -28,20 +30,39 @@ namespace Nocturne.API.Tests.Configuration;
 
 /// <summary>
 /// A credential in a route segment must not reach a log record, a log scope or a span, since anyone
-/// who can read telemetry could replay it.
+/// who can read telemetry could replay it. Logs are read from each sink a deployment registers: the
+/// redacting console provider, which is all a self-hosted service without an OTLP endpoint has, and
+/// the OpenTelemetry processor, which a service with an OTLP endpoint has.
 /// </summary>
 [Trait("Category", "Unit")]
-public partial class CredentialPathRedactionTests : IClassFixture<CredentialPathRedactionTests.TelemetryCaptureFactory>
+public partial class CredentialPathRedactionTests
+    : IClassFixture<CredentialPathRedactionTests.ConsoleSinkFactory>,
+        IClassFixture<CredentialPathRedactionTests.OtlpSinkFactory>
 {
-    private readonly TelemetryCaptureFactory _factory;
+    private readonly ConsoleSinkFactory _factory;
+    private readonly OtlpSinkFactory _otlpFactory;
     private readonly HttpClient _client;
     private HttpStatusCode? _lastStatus;
 
-    public CredentialPathRedactionTests(TelemetryCaptureFactory factory)
+    public CredentialPathRedactionTests(ConsoleSinkFactory factory, OtlpSinkFactory otlpFactory)
     {
         _factory = factory;
+        _otlpFactory = otlpFactory;
         _factory.Services.GetRequiredService<TracerProvider>();
+        _otlpFactory.Services.GetRequiredService<TracerProvider>();
         _client = factory.CreateClient();
+    }
+
+    private IEnumerable<(string Sink, TelemetryCaptureFactory Factory)> Sinks =>
+        [("console", _factory), ("OpenTelemetry", _otlpFactory)];
+
+    [Fact]
+    public void EachSinkIsTheOneItsDeploymentRegisters()
+    {
+        _factory.Services.GetServices<ILoggerProvider>().Should().NotContain(p => p is OpenTelemetryLoggerProvider);
+        _factory.Services.GetServices<ILoggerProvider>()
+            .Should().Contain(p => p.GetType().Name == "RequestPathRedactingLoggerProvider");
+        _otlpFactory.Services.GetServices<ILoggerProvider>().Should().ContainSingle(p => p is OpenTelemetryLoggerProvider);
     }
 
     [Theory]
@@ -73,15 +94,22 @@ public partial class CredentialPathRedactionTests : IClassFixture<CredentialPath
         string redactedPath
     )
     {
-        var token = $"noc_{Guid.NewGuid():N}";
+        foreach (var (sink, factory) in Sinks)
+        {
+            var token = $"noc_{Guid.NewGuid():N}";
 
-        var (logs, spans) = await SendAsync(method, string.Format(pathFormat, token), redactedPath);
+            var (logs, spans) = await SendAsync(method, string.Format(pathFormat, token), redactedPath, factory);
 
-        logs.Should().Contain(l => l.ScopeValues.Contains(redactedPath), "the hosting scope carries the path");
-        logs.Should().Contain(l => l.Message.StartsWith("Request starting") && l.Message.Contains(redactedPath));
-        logs.Should().Contain(l => l.AttributeValues.Contains(redactedPath), "the request line carries the path");
-        logs.SelectMany(l => l.AllText).Should().NotContain(text => text.Contains(token));
-        spans.SelectMany(s => s.AllText).Should().NotContain(text => text.Contains(token));
+            logs.Should().Contain(l => l.ScopeValues.Contains(redactedPath), "the {0} hosting scope carries the path", sink);
+            logs.Should().Contain(
+                l => l.Message.StartsWith("Request starting") && l.Message.Contains(redactedPath),
+                "the {0} request line carries the path",
+                sink
+            );
+            logs.Should().Contain(l => l.AttributeValues.Contains(redactedPath), "the {0} request line carries the path", sink);
+            logs.SelectMany(l => l.AllText).Should().NotContain(text => text.Contains(token), "the {0} sink is redacted", sink);
+            spans.SelectMany(s => s.AllText).Should().NotContain(text => text.Contains(token));
+        }
     }
 
     [Theory]
@@ -91,46 +119,64 @@ public partial class CredentialPathRedactionTests : IClassFixture<CredentialPath
     [InlineData("access_token", "?access_token={0}", "?access_token={access_token}")]
     public async Task QueryCredential_LeavesNoValueInLogsScopesOrSpans(string name, string queryFormat, string redactedQuery)
     {
-        var guid = Guid.NewGuid().ToString("N");
-        var secret = $"noc_{guid}%2Fz";
+        foreach (var (sink, factory) in Sinks)
+        {
+            var guid = Guid.NewGuid().ToString("N");
+            var secret = $"noc_{guid}%2Fz";
 
-        var (logs, spans) = await SendAsync("GET", "/api/v1/entries" + string.Format(queryFormat, secret), "/api/v1/entries");
+            var (logs, spans) = await SendAsync(
+                "GET",
+                "/api/v1/entries" + string.Format(queryFormat, secret),
+                "/api/v1/entries",
+                factory
+            );
 
-        logs.Should().Contain(
-            l => l.Message.StartsWith("Request starting") && l.Message.Contains("/api/v1/entries" + redactedQuery),
-            $"the {name} value is replaced and the parameter name kept"
-        );
-        logs.SelectMany(l => l.AllText).Should().NotContain(text => text.Contains(guid));
-        spans.SelectMany(s => s.AllText).Should().NotContain(text => text.Contains(guid));
+            logs.Should().Contain(
+                l => l.Message.StartsWith("Request starting") && l.Message.Contains("/api/v1/entries" + redactedQuery),
+                $"the {name} value is replaced and the parameter name kept in the {sink} sink"
+            );
+            logs.SelectMany(l => l.AllText).Should().NotContain(text => text.Contains(guid), "the {0} sink is redacted", sink);
+            spans.SelectMany(s => s.AllText).Should().NotContain(text => text.Contains(guid));
+        }
     }
 
     [Fact]
     public void UriLogAttribute_HasItsQueryCredentialRedacted()
     {
-        var guid = Guid.NewGuid().ToString("N");
-        var uri = new Uri($"https://nightscout.example/api/v1/entries?count=1&token=noc_{guid}");
-        var logger = _factory.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Nocturne.Tests.UriAttribute");
+        foreach (var (sink, factory) in Sinks)
+        {
+            var guid = Guid.NewGuid().ToString("N");
+            var uri = new Uri($"https://nightscout.example/api/v1/entries?count=1&token=noc_{guid}");
+            var logger = factory.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Nocturne.Tests.UriAttribute");
 
-        logger.LogWarning("Sending request to Nightscout: {Uri}", uri);
+            logger.LogWarning("Sending request to Nightscout: {Uri} {Guid}", uri, guid);
 
-        var log = _factory.Logs.Single(l => l.Message.StartsWith("Sending request to Nightscout"));
-        log.Message.Should().Contain("?count=1&token={token}");
-        log.AllText.Should().NotContain(text => text.Contains(guid));
+            var log = factory.Logs.Single(l => l.AttributeValues.Contains(guid));
+            log.Message.Should().Contain("?count=1&token={token}", "the {0} sink is redacted", sink);
+            log.AllText.Should().NotContain(text => text.Contains($"noc_{guid}"), "the {0} sink is redacted", sink);
+        }
     }
 
     [Fact]
     public void RecordMixingARedactedValueAndAnUntouchedUri_LogsWithoutThrowing()
     {
-        var guid = Guid.NewGuid().ToString("N");
-        var clean = new Uri("https://nightscout.example/api/v1/entries?count=1");
-        var logger = _factory.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Nocturne.Tests.MixedAttributes");
+        foreach (var (sink, factory) in Sinks)
+        {
+            var guid = Guid.NewGuid().ToString("N");
+            var clean = new Uri("https://nightscout.example/api/v1/entries?count=1");
+            var logger = factory.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Nocturne.Tests.MixedAttributes");
 
-        var log = () => logger.LogWarning("Forwarding {Path} to {Uri}", $"?token=noc_{guid}", clean);
+            var log = () => logger.LogWarning("Forwarding {Path} to {Uri}", $"?token=noc_{guid}", clean);
 
-        log.Should().NotThrow();
-        var record = _factory.Logs.Single(l => l.Message.StartsWith("Forwarding"));
-        record.Message.Should().Be("Forwarding ?token={token} to https://nightscout.example/api/v1/entries?count=1");
-        record.AllText.Should().NotContain(text => text.Contains(guid));
+            log.Should().NotThrow();
+            var record = factory.Logs.Single(l => l.Message.StartsWith("Forwarding"));
+            record.Message.Should().Be(
+                "Forwarding ?token={token} to https://nightscout.example/api/v1/entries?count=1",
+                "the {0} sink is redacted",
+                sink
+            );
+            record.AllText.Should().NotContain(text => text.Contains(guid));
+        }
     }
 
     [Theory]
@@ -355,21 +401,24 @@ public partial class CredentialPathRedactionTests : IClassFixture<CredentialPath
     private async Task<(List<CapturedLog> Logs, List<CapturedSpan> Spans)> SendAsync(
         string method,
         string path,
-        string expectedPath
+        string expectedPath,
+        TelemetryCaptureFactory? on = null
     )
     {
-        var logsBefore = _factory.Logs.Count;
-        var spansBefore = _factory.Spans.Count;
+        var factory = on ?? _factory;
+        var client = on is null ? _client : on.CreateClient();
+        var logsBefore = factory.Logs.Count;
+        var spansBefore = factory.Spans.Count;
 
-        _lastStatus = (await _client.SendAsync(new HttpRequestMessage(new HttpMethod(method), path))).StatusCode;
+        _lastStatus = (await client.SendAsync(new HttpRequestMessage(new HttpMethod(method), path))).StatusCode;
 
         await Eventually.UntilAsync(
             "the request's server span and closing request line to be captured",
-            () => _factory.Spans.Skip(spansBefore).Any(s => s.UrlPath == expectedPath)
-                && _factory.Logs.Skip(logsBefore).Any(l => l.Message.StartsWith("Request finished")),
+            () => factory.Spans.Skip(spansBefore).Any(s => s.UrlPath == expectedPath)
+                && factory.Logs.Skip(logsBefore).Any(l => l.Message.StartsWith("Request finished")),
             step: TimeSpan.FromMilliseconds(20));
 
-        return (_factory.Logs.Skip(logsBefore).ToList(), _factory.Spans.Skip(spansBefore).ToList());
+        return (factory.Logs.Skip(logsBefore).ToList(), factory.Spans.Skip(spansBefore).ToList());
     }
 
     private async Task<Guid> SeedClockFaceAsync()
@@ -426,14 +475,17 @@ public partial class CredentialPathRedactionTests : IClassFixture<CredentialPath
     }
 
     /// <summary>
-    /// Captures what the OpenTelemetry exporters would receive, with the hosting request lines
-    /// raised to Information as an operator debugging a request would.
+    /// Captures what the exporters would receive, with the hosting request lines raised to
+    /// Information as an operator debugging a request would. A subclass captures logs at the one
+    /// sink its deployment registers, without changing which logger providers the host registers.
     /// </summary>
-    public sealed class TelemetryCaptureFactory : AuthenticationTestFactory
+    public abstract class TelemetryCaptureFactory : AuthenticationTestFactory
     {
         public ConcurrentQueue<CapturedLog> Logs { get; } = new();
 
         public ConcurrentQueue<CapturedSpan> Spans { get; } = new();
+
+        protected abstract void CaptureLogs(IServiceCollection services);
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -441,7 +493,7 @@ public partial class CredentialPathRedactionTests : IClassFixture<CredentialPath
 
             builder.ConfigureServices(services =>
             {
-                services.ConfigureOpenTelemetryLoggerProvider(logging => logging.AddProcessor(new LogCapture(Logs)));
+                CaptureLogs(services);
                 services.ConfigureOpenTelemetryTracerProvider(tracing => tracing.AddProcessor(new SpanCapture(Spans)));
             });
         }
@@ -453,6 +505,65 @@ public partial class CredentialPathRedactionTests : IClassFixture<CredentialPath
             logging.AddFilter("Nocturne.API.Services.Platform", LogLevel.Debug);
             logging.AddFilter("Nocturne.API.Controllers", LogLevel.Debug);
             logging.AddFilter("Microsoft.AspNetCore", LogLevel.Debug);
+        }
+    }
+
+    /// <summary>
+    /// No OTLP endpoint: the host registers the redacting console provider and no OpenTelemetry
+    /// logger. The console formatter reads each record after the redacting wrapper has rewritten it.
+    /// </summary>
+    public sealed class ConsoleSinkFactory : TelemetryCaptureFactory
+    {
+        protected override void CaptureLogs(IServiceCollection services)
+        {
+            services.AddSingleton<ConsoleFormatter>(new ConsoleCapture(Logs));
+            services.Configure<ConsoleLoggerOptions>(options => options.FormatterName = ConsoleCapture.FormatterName);
+        }
+    }
+
+    /// <summary>An OTLP endpoint is set, so the host registers the OpenTelemetry logger and its processor.</summary>
+    public sealed class OtlpSinkFactory : TelemetryCaptureFactory
+    {
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            base.ConfigureWebHost(builder);
+            builder.UseSetting("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:1");
+        }
+
+        protected override void CaptureLogs(IServiceCollection services) =>
+            services.ConfigureOpenTelemetryLoggerProvider(logging => logging.AddProcessor(new LogCapture(Logs)));
+    }
+
+    private sealed class ConsoleCapture(ConcurrentQueue<CapturedLog> logs) : ConsoleFormatter(FormatterName)
+    {
+        public const string FormatterName = "credential-capture";
+
+        public override void Write<TState>(
+            in LogEntry<TState> logEntry,
+            IExternalScopeProvider? scopeProvider,
+            TextWriter textWriter
+        )
+        {
+            var scopes = new List<string>();
+            scopeProvider?.ForEachScope(
+                (scope, values) =>
+                {
+                    values.Add(scope?.ToString() ?? "");
+                    if (scope is IEnumerable<KeyValuePair<string, object?>> pairs)
+                    {
+                        values.AddRange(pairs.Select(p => p.Value?.ToString() ?? ""));
+                    }
+                },
+                scopes
+            );
+
+            logs.Enqueue(new CapturedLog(
+                logEntry.Formatter(logEntry.State, logEntry.Exception),
+                logEntry.State is IEnumerable<KeyValuePair<string, object?>> state
+                    ? state.Select(a => a.Value?.ToString() ?? "").ToList()
+                    : [],
+                scopes
+            ));
         }
     }
 
