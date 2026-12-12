@@ -34,6 +34,8 @@ internal sealed class AlertActionHandler(
 {
     public string NotificationType => InAppNotificationType.AlertFiring.ToWireString();
 
+    public string? RequiredScope(string actionId) => null;
+
     public async Task<NotificationActionResult> HandleAsync(
         Guid notificationId,
         string actionId,

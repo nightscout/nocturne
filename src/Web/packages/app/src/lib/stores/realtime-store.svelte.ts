@@ -1160,11 +1160,33 @@ export class RealtimeStore {
     };
   }
 
-  /** Handle new in-app notification from SignalR */
+  /**
+   * Handle new in-app notification from SignalR. A push carries no actions, since one push reaches
+   * connections of different credentials; the list serves this one's, so it is read at once.
+   */
   private handleNotificationCreated(notification: InAppNotificationDto): void {
     this.archivedIds = this.archivedIds.filter((id) => id !== notification.id);
     if (!this.addNotification(notification)) return;
     raiseAlertNotification(notification);
+    void this.refreshNotificationActions();
+  }
+
+  /** Takes each listed notification's actions from the list the server serves this session. */
+  private async refreshNotificationActions(): Promise<void> {
+    let served: InAppNotificationDto[];
+    try {
+      served = await notificationsClient().getNotifications();
+    } catch {
+      return;
+    }
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a lookup for this merge; nothing renders from it
+    const actions = new Map(served.map((n) => [n.id, n.actions]));
+    const withServed = (n: InAppNotificationDto) =>
+      actions.has(n.id) ? { ...n, actions: actions.get(n.id) } : n;
+    this.inAppNotifications = this.inAppNotifications.map(withServed);
+    for (const [id, pending] of Object.entries(this.pendingRemovals)) {
+      this.pendingRemovals[id] = withServed(pending);
+    }
   }
 
   /** Adds a notification not yet listed; false when it already was. */
@@ -1193,19 +1215,17 @@ export class RealtimeStore {
   /** Handle notification updated from SignalR */
   private handleNotificationUpdated(notification: InAppNotificationDto): void {
     if (notification.id && this.archivedIds.includes(notification.id)) return;
-    if (notification.id && this.pendingRemovals[notification.id]) {
-      this.pendingRemovals[notification.id] = notification;
+    const pending = notification.id ? this.pendingRemovals[notification.id] : undefined;
+    if (notification.id && pending) {
+      this.pendingRemovals[notification.id] = { ...notification, actions: pending.actions };
       return;
     }
-    const index = this.inAppNotifications.findIndex((n) => n.id === notification.id);
-    if (index !== -1) {
-      this.inAppNotifications = [
-        ...this.inAppNotifications.slice(0, index),
-        notification,
-        ...this.inAppNotifications.slice(index + 1),
-      ];
-    } else {
-      this.addNotification(notification);
+    if (this.inAppNotifications.some((n) => n.id === notification.id)) {
+      this.inAppNotifications = this.inAppNotifications.map((n) =>
+        n.id === notification.id ? { ...notification, actions: n.actions } : n
+      );
+    } else if (this.addNotification(notification)) {
+      void this.refreshNotificationActions();
     }
   }
 
