@@ -149,8 +149,7 @@ internal static class ReportTemplates
                                 title = "Consensus target range",
                                 dataset = new { name = GlucoseDistributionByHourParameters.Name },
                                 mark = "band",
-                                // No middle line: the dataset's band would otherwise draw its median here too.
-                                bindings = new { x = "hour", y = Array.Empty<string>(), edges = new[] { "targetLow", "targetHigh" } },
+                                bindings = new { x = "hour", edges = new[] { "targetLow", "targetHigh" } },
                             },
                             new
                             {
