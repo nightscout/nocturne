@@ -342,6 +342,20 @@ public class TenantMembershipRepository : ITenantMembershipRepository
     }
 
     /// <inheritdoc/>
+    public virtual async Task<bool> MemberHoldsUsernameAsync(
+        Guid tenantId, string username, CancellationToken ct, Guid? exceptSubjectId = null)
+    {
+        await using var lease = await OpenForTenantAsync(tenantId, ct);
+        var db = lease.Context;
+        return await db.TenantMembers.AsNoTracking()
+            .Where(m => m.TenantId == tenantId && m.SubjectId != exceptSubjectId)
+            .AnyAsync(
+                m => m.Username == username
+                    || db.Subjects.Any(s => s.Id == m.SubjectId && s.Username == username),
+                ct);
+    }
+
+    /// <inheritdoc/>
     public virtual async Task<TenantMemberRecord?> FindPublicMemberAsync(Guid tenantId, CancellationToken ct)
     {
         await using var lease = await OpenForTenantAsync(tenantId, ct);

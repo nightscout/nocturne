@@ -454,7 +454,10 @@ public class SetupControllerTests : IDisposable
 
         _dbContext.Set<TenantEntity>().Add(new TenantEntity
         {
-            Id = tenantId, Slug = "my-instance", DisplayName = "My Instance",
+            Id = tenantId,
+            Slug = "my-instance",
+            DisplayName = "My Instance",
+            SetupOwnerSubjectId = subjectId,
         });
         _dbContext.Subjects.Add(new SubjectEntity
         {
@@ -754,6 +757,161 @@ public class SetupControllerTests : IDisposable
         var context = FreshContext();
         (await context.TenantMembers.CountAsync(m => m.TenantId == tenantId)).Should().Be(1);
         (await context.Subjects.CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task OwnerOptions_WhenTheSubjectOfAFormerMemberHoldsTheUsername_Returns400AndIssuesNoOptions()
+    {
+        var (tenantId, _) = await SeedSoleTenantWithOwnerRoleAsync();
+        var formerId = Guid.CreateVersion7();
+        _dbContext.Subjects.Add(new SubjectEntity { Id = formerId, Name = "Former", Username = "taken", IsActive = true });
+        _dbContext.TenantMembers.Add(new TenantMemberEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = tenantId,
+            SubjectId = formerId,
+        });
+        await _dbContext.SaveChangesAsync();
+
+        var result = await _controller.OwnerOptions(
+            new SetupOwnerOptionsRequest { Username = "taken", DisplayName = "Owner" },
+            CancellationToken.None);
+
+        var problem = result.Should().BeOfType<ObjectResult>().Subject;
+        problem.StatusCode.Should().Be(400);
+        problem.Value.Should().BeOfType<ProblemDetails>().Subject.Detail.Should().Be("This username is already taken");
+        _passkeyService.Verify(
+            s => s.GenerateRegistrationOptionsAsync(It.IsAny<Guid>(), It.IsAny<string>(), PasskeyRegistrationFlow.SetupOwner), Times.Never);
+    }
+
+    [Fact]
+    public async Task OwnerOptions_WhenARerunOwnerHoldsTheUsernameOnItsSubjectAndMembership_IsNotRefused()
+    {
+        var (tenantId, subjectId) = await SeedSoleTenantWithOwnerRoleAsync();
+        var membership = await _dbContext.TenantMembers.SingleAsync(m => m.TenantId == tenantId && m.SubjectId == subjectId);
+        membership.Username = "owner";
+        await _dbContext.SaveChangesAsync();
+        _passkeyService
+            .Setup(s => s.GenerateRegistrationOptionsAsync(It.IsAny<Guid>(), It.IsAny<string>(), PasskeyRegistrationFlow.SetupOwner))
+            .ReturnsAsync(new PasskeyRegistrationOptions("{}", "challenge-token"));
+
+        var result = await _controller.OwnerOptions(
+            new SetupOwnerOptionsRequest { Username = "owner", DisplayName = "Owner" },
+            CancellationToken.None);
+
+        result.Should().BeOfType<OkObjectResult>();
+        _passkeyService.Verify(
+            s => s.GenerateRegistrationOptionsAsync(subjectId, "owner", PasskeyRegistrationFlow.SetupOwner), Times.Once);
+    }
+
+    [Fact]
+    public async Task ValidateUsername_WhenTheSubjectOfAMemberHoldsTheUsername_ReportsItTaken()
+    {
+        var (tenantId, _) = await SeedSoleTenantWithOwnerRoleAsync();
+        var formerId = Guid.CreateVersion7();
+        _dbContext.Subjects.Add(new SubjectEntity { Id = formerId, Name = "Former", Username = "taken", IsActive = true });
+        _dbContext.TenantMembers.Add(new TenantMemberEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = tenantId,
+            SubjectId = formerId,
+        });
+        await _dbContext.SaveChangesAsync();
+
+        var result = await _controller.ValidateUsername("taken", CancellationToken.None);
+
+        var validation = result.Should().BeOfType<OkObjectResult>().Subject.Value
+            .Should().BeOfType<SlugValidationResult>().Subject;
+        validation.IsValid.Should().BeFalse();
+        validation.Message.Should().Be(UsernameRules.TakenMessage);
+    }
+
+    public static TheoryData<bool, bool> CandidateHolders() => new()
+    {
+        { true, false },
+        { false, true },
+        { true, true },
+    };
+
+    private async Task HoldOwnerAsync(Guid tenantId, Guid candidateId, bool onSubject, bool onMembership)
+    {
+        var subject = await _dbContext.Subjects.SingleAsync(x => x.Id == candidateId);
+        subject.Username = onSubject ? "owner" : "candidate";
+        var membership = await _dbContext.TenantMembers.SingleAsync(m => m.TenantId == tenantId && m.SubjectId == candidateId);
+        membership.Username = onMembership ? "owner" : null;
+        await _dbContext.SaveChangesAsync();
+    }
+
+    private async Task AnotherMemberHoldsOwnerAsync(Guid tenantId)
+    {
+        var otherId = Guid.CreateVersion7();
+        _dbContext.Subjects.Add(new SubjectEntity { Id = otherId, Name = "Other", Username = "owner", IsActive = true });
+        _dbContext.TenantMembers.Add(new TenantMemberEntity { Id = Guid.CreateVersion7(), TenantId = tenantId, SubjectId = otherId });
+        await _dbContext.SaveChangesAsync();
+    }
+
+    [Theory]
+    [MemberData(nameof(CandidateHolders))]
+    public async Task OwnerOptions_WhenTheCandidateAndAnotherMemberBothHoldTheUsername_Returns400AndIssuesNoOptions(
+        bool onSubject, bool onMembership)
+    {
+        var (tenantId, candidateId) = await SeedSoleTenantWithOwnerRoleAsync();
+        await HoldOwnerAsync(tenantId, candidateId, onSubject, onMembership);
+        await AnotherMemberHoldsOwnerAsync(tenantId);
+
+        var result = await _controller.OwnerOptions(
+            new SetupOwnerOptionsRequest { Username = "owner", DisplayName = "Owner" },
+            CancellationToken.None);
+
+        result.Should().BeOfType<ObjectResult>().Subject.StatusCode.Should().Be(400);
+        _passkeyService.Verify(
+            s => s.GenerateRegistrationOptionsAsync(It.IsAny<Guid>(), It.IsAny<string>(), PasskeyRegistrationFlow.SetupOwner), Times.Never);
+    }
+
+    [Theory]
+    [MemberData(nameof(CandidateHolders))]
+    public async Task OwnerOptions_WhenOnlyTheCandidateHoldsTheUsername_IsNotRefused(bool onSubject, bool onMembership)
+    {
+        var (tenantId, candidateId) = await SeedSoleTenantWithOwnerRoleAsync();
+        await HoldOwnerAsync(tenantId, candidateId, onSubject, onMembership);
+        _passkeyService
+            .Setup(s => s.GenerateRegistrationOptionsAsync(It.IsAny<Guid>(), It.IsAny<string>(), PasskeyRegistrationFlow.SetupOwner))
+            .ReturnsAsync(new PasskeyRegistrationOptions("{}", "challenge-token"));
+
+        var result = await _controller.OwnerOptions(
+            new SetupOwnerOptionsRequest { Username = "owner", DisplayName = "Owner" },
+            CancellationToken.None);
+
+        result.Should().BeOfType<OkObjectResult>();
+    }
+
+    [Theory]
+    [MemberData(nameof(CandidateHolders))]
+    public async Task ValidateUsername_WhenTheCandidateAndAnotherMemberBothHoldTheUsername_ReportsItTaken(
+        bool onSubject, bool onMembership)
+    {
+        var (tenantId, candidateId) = await SeedSoleTenantWithOwnerRoleAsync();
+        await HoldOwnerAsync(tenantId, candidateId, onSubject, onMembership);
+        await AnotherMemberHoldsOwnerAsync(tenantId);
+
+        var result = await _controller.ValidateUsername("owner", CancellationToken.None);
+
+        var validation = result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeOfType<SlugValidationResult>().Subject;
+        validation.IsValid.Should().BeFalse();
+        validation.Message.Should().Be(UsernameRules.TakenMessage);
+    }
+
+    [Theory]
+    [MemberData(nameof(CandidateHolders))]
+    public async Task ValidateUsername_WhenOnlyTheCandidateHoldsTheUsername_ReportsItFree(bool onSubject, bool onMembership)
+    {
+        var (tenantId, candidateId) = await SeedSoleTenantWithOwnerRoleAsync();
+        await HoldOwnerAsync(tenantId, candidateId, onSubject, onMembership);
+
+        var result = await _controller.ValidateUsername("owner", CancellationToken.None);
+
+        result.Should().BeOfType<OkObjectResult>().Subject.Value
+            .Should().BeOfType<SlugValidationResult>().Subject.IsValid.Should().BeTrue();
     }
 
     // SoftLock_TenantWithOnlySystemMembers_OwnerOptionsSucceeds is an integration test — it
@@ -1435,7 +1593,7 @@ public class SetupControllerTests : IDisposable
 
     public static TheoryData<Exception> PasskeyProofRefusals => new()
     {
-        new InvalidOperationException("Registration challenge was not issued for the enrolling subject."),
+        new PasskeyRefusedException("Registration challenge was not issued for the enrolling subject."),
         new JsonException("The attestation is not JSON."),
         new PasskeyRegistrationRefusedException(
             "The attestation was refused.", new System.Formats.Asn1.AsnContentException("Must be a primitive")),
@@ -2070,7 +2228,7 @@ public class SetupControllerTests : IDisposable
             .ReturnsAsync((string _, string _, PasskeyRegistrationFlow _, Guid _, Guid expectedSubjectId, string? _) =>
                 expectedSubjectId == subjectId
                     ? new PasskeyCredentialResult(Guid.CreateVersion7(), subjectId)
-                    : throw new InvalidOperationException(
+                    : throw new PasskeyRefusedException(
                         "Registration challenge was not issued for the enrolling subject."));
     }
 
