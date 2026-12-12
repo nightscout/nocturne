@@ -798,7 +798,7 @@ proxy_instructions() {
   printf '\n      %s\n      %s\n      %s\n\n' "$BASE_DOMAIN" "*.$BASE_DOMAIN" "*.share.$BASE_DOMAIN"
   info "It must keep the Host header and set X-Forwarded-Proto and X-Forwarded-Host."
   info "Worked nginx, Traefik and Caddy configurations:"
-  info "  https://getnocturne.dev/docs/installation/reverse-proxy"
+  info "  @@DOCS@@/installation/reverse-proxy"
   if [[ "$PROXY_BIND" == 127.0.0.1 ]]; then
     info "Port $PROXY_PORT listens on this server only. For a proxy on another machine, run this"
     info "again with PROXY_BIND set to this server's LAN address."

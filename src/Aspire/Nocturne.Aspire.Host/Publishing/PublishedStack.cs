@@ -16,6 +16,9 @@ internal static partial class PublishedStack
     /// <summary>Where the source, the releases and the issues are.</summary>
     public const string SourceRepository = "https://github.com/nightscout/nocturne";
 
+    /// <summary>The documentation on the portal, which the deploy files link to rather than repeat.</summary>
+    public const string Docs = "https://getnocturne.dev/docs";
+
     /// <summary>The bundled edge, as <c>{CaddyImage}:{CaddyTag}</c>.</summary>
     public const string CaddyImage = "caddy";
     public const string CaddyTag = "2";
@@ -40,6 +43,7 @@ internal static partial class PublishedStack
     {
         ["IMAGE_REPOSITORY"] = ImageRepository,
         ["SOURCE_REPOSITORY"] = SourceRepository,
+        ["DOCS"] = Docs,
         // Fully named, for builders that do not assume Docker Hub.
         ["CADDY_IMAGE"] = $"docker.io/library/{CaddyImage}:{CaddyTag}",
         ["PROXY_PORT"] = ProxyPort.ToString(CultureInfo.InvariantCulture),

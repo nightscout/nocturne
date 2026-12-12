@@ -94,6 +94,9 @@ port for `8080/tcp` in the **Network** section.
 [Bring your own reverse proxy](/docs/installation/reverse-proxy) has
 configurations for nginx, Traefik and Caddy.
 
+Nocturne reads the client address headers only from private network addresses. To
+change which addresses it trusts, set **Trusted proxies**.
+
 <Callout type="warning" title="Do not forward port 8080 from the internet">
 
   Port 8080 does not use HTTPS, and requests to it do not go through your proxy.
