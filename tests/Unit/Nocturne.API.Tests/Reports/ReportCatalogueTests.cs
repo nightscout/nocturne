@@ -23,7 +23,7 @@ public class ReportCatalogueTests(AuthenticationTestFactory factory) : IClassFix
     private IReportDatasetRegistry Registry => factory.Services.GetRequiredService<IReportDatasetRegistry>();
 
     internal static CustomReportCatalogue Catalogue(bool useMmol = false, params string[] scopes) =>
-        new ReportCatalogue(ReportSpecValidatorTests.Registry, Validator, null!, null!, null!)
+        new ReportCatalogue(ReportSpecValidatorTests.Registry, Validator, null!, null!, null!, null!)
             .Build(new HashSet<string>(scopes), useMmol);
 
     /// <summary>
@@ -51,7 +51,7 @@ public class ReportCatalogueTests(AuthenticationTestFactory factory) : IClassFix
     private static readonly string[] DatasetNames =
     [
         "aid_use", "alert_excursions", "alert_instances", "basal_delivery", "body_weight", "compression_lows", "current_status",
-        "daily_profile", "daily_summary", "device_events", "device_status", "dnd_windows", "event_occurrence",
+        "daily_profile", "daily_summary", "device_events", "device_status", "dnd_windows", "ehba1c", "event_occurrence",
         "event_outcome_spread", "event_outcomes", "event_response", "glucose_distribution", "glucose_distribution_by_hour",
         "glucose_episodes", "glucose_series", "glucose_statistics", "goals", "heart_rate", "lab_hba1c", "meal_habits", "meter_glucose",
         "period_comparison", "rolling_figures", "sensor_detail", "settings_evidence", "sleep", "sleep_biometrics",
@@ -219,7 +219,7 @@ public class ReportCatalogueTests(AuthenticationTestFactory factory) : IClassFix
     private static CustomReportCatalogue CatalogueOf(IReportDataset dataset)
     {
         var registry = new ReportDatasetRegistry([.. ReportSpecValidatorTests.Registry.All, dataset]);
-        return new ReportCatalogue(registry, new ReportSpecValidator(registry, TimeProvider.System), null!, null!, null!)
+        return new ReportCatalogue(registry, new ReportSpecValidator(registry, TimeProvider.System), null!, null!, null!, null!)
             .Build(new HashSet<string>(), false);
     }
 

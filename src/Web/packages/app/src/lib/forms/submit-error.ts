@@ -1,8 +1,10 @@
 import type { RustValidationIssue } from "@nocturne/api-client";
 import { parseCode, parseFieldErrors, parseIssues } from "#lib/api/error-body.js";
 import { recordApiFailure } from "#lib/support/api-failure-log.js";
+import { GUEST_LINK_EXPIRED_CODE } from "#lib/navigation/guest-link-expired.js";
 import {
   genericSubmitError,
+  guestLinkExpiredError,
   missingItemError,
   missingScopeError,
   rateLimitedError,
@@ -188,6 +190,9 @@ function serverWrittenReason(err: unknown): string | undefined {
  * `missing` and `fault` are therefore the two axes the fallback sentence rather than the operation
  * decides, and the two {@link PERMISSION_GATED_MUTATION} sets.
  *
+ * A `guest_link_expired` 401 answers with {@link guestLinkExpiredError} ahead of every policy
+ * answer: whatever the guest tried, the link is what ended.
+ *
  * A `sign_in_required` 403 answers with {@link signInRequiredError} ahead of all of them except 429:
  * the session started from a sign-in link someone else issued, and the person's own sign-in is what
  * the action needs, so no caller's sentence fits. Describing it opens nothing: callers format
@@ -287,6 +292,7 @@ function describe(
 
   const code = errorCode(err);
   if (status === 403 && code === SIGN_IN_REQUIRED_CODE) return signInRequiredError();
+  if (status === 401 && code === GUEST_LINK_EXPIRED_CODE) return guestLinkExpiredError();
 
   if (code !== undefined && codes !== undefined && Object.hasOwn(codes, code)) {
     return codes[code];

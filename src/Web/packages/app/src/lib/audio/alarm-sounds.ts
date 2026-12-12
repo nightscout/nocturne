@@ -152,9 +152,11 @@ const ALARM_DEFINITIONS: Record<BuiltInSoundId, AlarmDefinition> = {
 
 /**
  * What a playback vibrates when no answer from the server gave it a pattern: an alarm whose profile
- * read failed, the critical alert takeover and a preview.
+ * read failed, the critical alert takeover and a preview. It mirrors
+ * `AlarmVibrationPatterns.Default` on the server, which `AlarmVibrationDefaultMirrorTests` holds it
+ * to.
  */
-const UNSERVED_VIBRATION_PATTERN = [200, 100, 200];
+const SERVER_DEFAULT_VIBRATION_PATTERN = [200, 100, 200];
 
 /** The built-in sound an alarm plays when it names no sound, or one that cannot be found. */
 const DEFAULT_SOUND_BY_URGENCY: Readonly<Record<AlarmUrgency, BuiltInSoundId>> = {
@@ -255,11 +257,11 @@ function startPlayback(
  * - A less urgent alarm does not take the screen from a more urgent one that is up
  *   ({@link isOutrankedByAlarm}); its surface puts it up waiting instead.
  * - An alarm whose sound another playback replaced, or {@link stopAlarmSound} stopped, also waits.
- * - When a playback stops by its own handle, or an alarm is lowered, the most urgent waiting alarm
- *   comes back, the one that began to wait last among equals, unless a more urgent alarm is still
- *   up and not waiting, or a playback at least as urgent still holds the channel. It comes back by
- *   the `onReturn` given to {@link trackAlarm}, else by playing its last sound or vibration again
- *   from the beginning.
+ * - When a playback stops by its own handle, a preview ends ({@link previewAlarmSound}), or an alarm
+ *   is lowered, the most urgent waiting alarm comes back, the one that began to wait last among
+ *   equals, unless a more urgent alarm is still up and not waiting, or a playback at least as
+ *   urgent still holds the channel. It comes back by the `onReturn` given to {@link trackAlarm},
+ *   else by playing its last sound or vibration again from the beginning.
  */
 export interface TrackedAlarm {
   /** Puts the alarm up at this urgency, on screen. It keeps waiting if it waits. */
@@ -676,17 +678,30 @@ function startSound(
     );
   }
 
-  let builtIn: BuiltInSoundId;
-  if (isBuiltInSoundId(soundId)) {
-    builtIn = soundId;
-  } else {
-    console.warn(`Alarm sound not found: ${soundId}`);
-    if (fallback === null) return null;
-    builtIn = fallback;
-  }
+  const builtIn = isBuiltInSoundId(soundId) ? soundId : substituteForMissing(soundId, fallback);
   return startPlayback(options.urgency, (playback) =>
     playBuiltIn(builtIn, options, playback, repeatVibration)
   );
+}
+
+/**
+ * The built-in sound that plays in place of one that cannot be found.
+ *
+ * @throws {AlarmSoundNotFoundError} When there is no `fallback`.
+ */
+function substituteForMissing(soundId: string, fallback: BuiltInSoundId | null): BuiltInSoundId {
+  const notFound = new AlarmSoundNotFoundError(soundId);
+  if (fallback === null) throw notFound;
+  console.warn(notFound.message);
+  return fallback;
+}
+
+/** A sound that cannot be found, built-in or custom, where nothing plays in its place. */
+export class AlarmSoundNotFoundError extends Error {
+  constructor(readonly soundId: string) {
+    super(`Alarm sound not found: ${soundId}`);
+    this.name = "AlarmSoundNotFoundError";
+  }
 }
 
 async function playBuiltIn(
@@ -802,7 +817,7 @@ function beginPlayback(
   if (options.vibrate !== false) {
     startVibration(
       playback,
-      options.vibrationPattern ?? UNSERVED_VIBRATION_PATTERN,
+      options.vibrationPattern ?? SERVER_DEFAULT_VIBRATION_PATTERN,
       repeatVibration
     );
   }
@@ -824,7 +839,7 @@ function endSound(playback: number): void {
 export function vibrateAlarm(
   options: Pick<AlarmSoundOptions, "urgency" | "vibrationPattern">
 ): AlarmPlayback | null {
-  const pattern = options.vibrationPattern ?? UNSERVED_VIBRATION_PATTERN;
+  const pattern = options.vibrationPattern ?? SERVER_DEFAULT_VIBRATION_PATTERN;
   if (!vibrates(pattern)) return null;
   const repeat = repeatsVibration(options.urgency);
   return startPlayback(options.urgency, async (playback) => {
@@ -898,17 +913,26 @@ export function watchAlarmAudio(onChange: (running: boolean) => void): () => voi
   return () => ctx.removeEventListener("statechange", listener);
 }
 
+// The playback of the preview that is running, which {@link stopPreview} stops.
+let previewPlayback: AlarmPlayback | null = null;
+
 /**
  * A preview is the person's own action, so it replaces whatever plays, an urgent alarm included. It
- * plays as urgent for that reason. A preview of a sound that cannot be found plays nothing rather
- * than another sound in its place.
+ * plays as urgent for that reason. When it ends, by itself or by {@link stopPreview}, a waiting
+ * {@link TrackedAlarm} it silenced comes back.
+ *
+ * @throws {AlarmSoundNotFoundError} When the sound cannot be found, built-in or custom: a preview
+ *   plays nothing rather than another sound in its place.
  */
 export async function previewAlarmSound(
   soundId: string,
   options: Omit<AlarmSoundOptions, "urgency"> = {}
 ): Promise<void> {
+  if (!(await isSoundOnThisBrowser(soundId))) {
+    substituteForMissing(soundId, null);
+  }
   // For preview, disable notifications and wake lock by default
-  await startSound(
+  const playback = startSound(
     soundId,
     {
       ...options,
@@ -918,11 +942,20 @@ export async function previewAlarmSound(
     },
     false,
     null
-  )?.done;
+  );
+  if (!playback) return;
+  previewPlayback = playback;
+  try {
+    await playback.done;
+  } finally {
+    if (previewPlayback === playback) previewPlayback = null;
+    playback.stop();
+  }
 }
 
+/** Stops the preview that is playing and nothing else; with no preview playing it does nothing. */
 export function stopPreview(): void {
-  stopAlarmSound();
+  previewPlayback?.stop();
 }
 
 // ============================================================================
@@ -1168,6 +1201,15 @@ export async function getCustomSound(soundId: string): Promise<CustomAlarmSound 
   return customSoundsCache.get(soundId) ?? null;
 }
 
+/**
+ * Whether the sound an alarm names plays on this browser: a built-in sound, or a custom sound this
+ * browser holds. No sound id is not missing, since the alarm plays the default for its urgency.
+ */
+export async function isSoundOnThisBrowser(soundId: string | null | undefined): Promise<boolean> {
+  if (soundId == null || isBuiltInSoundId(soundId)) return true;
+  return isCustomSound(soundId) && (await getCustomSound(soundId)) !== null;
+}
+
 /** Check if a sound ID is a custom sound */
 export function isCustomSound(soundId: string): boolean {
   return soundId.startsWith("custom-");
@@ -1228,9 +1270,7 @@ async function playCustom(
   const sound = await getCustomSound(soundId);
   if (ended()) return;
   if (!sound) {
-    if (fallback === null) throw new Error(`Custom sound not found: ${soundId}`);
-    console.warn(`Alarm sound not found: ${soundId}`);
-    return playBuiltIn(fallback, options, playback, repeatVibration);
+    return playBuiltIn(substituteForMissing(soundId, fallback), options, playback, repeatVibration);
   }
 
   let audio: HTMLAudioElement | undefined;

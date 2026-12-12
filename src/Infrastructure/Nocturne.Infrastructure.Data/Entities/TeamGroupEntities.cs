@@ -7,6 +7,7 @@ namespace Nocturne.Infrastructure.Data.Entities;
 /// A named group inside a team, holding some of the sites it follows and some of its staff. It has no end.
 /// Not tenant-scoped. Its <c>subject_pin</c> policy lets a context pinned to a subject read every group of the
 /// teams they manage and the groups they are in as staff, and write only those of the teams they manage.
+/// A trigger refuses an update that moves it to another team, or moves a site or a staff place to another group.
 /// </summary>
 /// <remarks>
 /// While the team narrows to groups (<see cref="Nocturne.Core.Models.Identity.TeamStaffReach.TheirGroups"/>),
@@ -93,7 +94,8 @@ public class TeamGroupStaffEntity : ISystemCreated
     /// <summary>
     /// The group's team, held here so that this table's policy does not read <c>team_groups</c>, whose own
     /// policy reads this table to let a staff member see the groups they are in. PostgreSQL refuses policies
-    /// that read each other's tables.
+    /// that read each other's tables. A trigger refuses a place whose team is not its group's, on every context,
+    /// or not its staff member's, wherever the membership is readable.
     /// </summary>
     [Column("team_id")]
     public Guid TeamId { get; set; }

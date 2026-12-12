@@ -419,10 +419,8 @@ msgstr ""
 msgid "Last updated: February 21, 2026"
 msgstr ""
 
-#. 0: title.toLowerCase()
-#: src/lib/components/account/SecurityCredentialCard.svelte
-msgid "Unnamed {0}"
-msgstr ""
+#~ msgid "Unnamed {0}"
+#~ msgstr ""
 
 #: src/lib/components/account/SecurityCredentialCard.svelte
 #: src/lib/components/alerts/AlertBanner.svelte
@@ -483,10 +481,8 @@ msgstr ""
 msgid "<0/> Last used {0}"
 msgstr ""
 
-#. 0: maxCredentials; 1: title.toLowerCase()
-#: src/lib/components/account/SecurityCredentialCard.svelte
-msgid "Maximum of {0} {1} reached."
-msgstr ""
+#~ msgid "Maximum of {0} {1} reached."
+#~ msgstr ""
 
 #~ msgid "Verification failed. Check the code and try again."
 #~ msgstr ""
@@ -1455,6 +1451,7 @@ msgstr ""
 #: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 #: src/lib/components/schedule/ScheduleView.svelte
+#: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/components/trackers/TrackerThresholdRow.svelte
 #: src/lib/components/treatments/TreatmentsDataTable.svelte
 #: src/routes/(authenticated)/compatibility/+page.svelte
@@ -3312,7 +3309,6 @@ msgstr ""
 
 #: src/lib/components/alerts/factText.svelte.ts
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
-#: src/lib/components/members/data-category-labels.svelte.ts
 #: src/lib/components/people/PeopleRoster.svelte
 #: src/lib/components/people/people-column-text.svelte.ts
 #: src/lib/components/people/people-sort-text.svelte.ts
@@ -3334,6 +3330,7 @@ msgstr ""
 #: src/lib/components/layout/BackupSignInPrompt.svelte
 #: src/lib/components/layout/NotificationItem.svelte
 #: src/lib/components/layout/RecoveryEmailPrompt.svelte
+#: src/lib/components/layout/SidebarNotifications.svelte
 #: src/lib/components/meal-matching/MealMatchReviewDialog.svelte
 #: src/lib/components/meals/MealSuggestionRow.svelte
 #: src/lib/components/members/JoinWelcome.svelte
@@ -4036,7 +4033,6 @@ msgstr ""
 
 #: src/lib/components/alerts/alert-labels.svelte.ts
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
-#: src/lib/components/members/data-category-labels.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
@@ -4237,7 +4233,6 @@ msgstr ""
 #: ../portal/src/routes/features/+page.svelte
 #: src/lib/coach-marks/copy.svelte.ts
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
-#: src/lib/components/members/data-category-labels.svelte.ts
 #: src/lib/constants/scope-labels.svelte.ts
 #: src/lib/navigation/app-navigation.svelte.ts
 #: src/routes/(authenticated)/reports/+layout.svelte
@@ -5294,7 +5289,6 @@ msgstr ""
 #~ msgid "Blood Glucose"
 #~ msgstr ""
 
-#: src/lib/components/members/data-category-labels.svelte.ts
 #: src/lib/components/migration/CollectionLanes.svelte
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/constants/scope-labels.svelte.ts
@@ -7105,6 +7099,7 @@ msgstr ""
 msgid "Add thresholds to get notified as the tracker ages"
 msgstr ""
 
+#: ../portal/src/lib/components/docs/KnownClientScopeTable.svelte
 #: src/lib/components/people/FlagRuleForm.svelte
 #: src/lib/components/trackers/TrackerThresholdRow.svelte
 msgid "Level"
@@ -7548,10 +7543,8 @@ msgstr ""
 #~ msgid "No GI found."
 #~ msgstr ""
 
-#. 0: entryCategoryName(activeRecord.kind).toLowerCase()
-#: src/lib/components/treatments/TreatmentEditDialog.svelte
-msgid "Edit the details of this {0} record."
-msgstr ""
+#~ msgid "Edit the details of this {0} record."
+#~ msgstr ""
 
 #~ msgid "Both"
 #~ msgstr ""
@@ -7765,6 +7758,7 @@ msgstr ""
 msgid "Updated {0}"
 msgstr ""
 
+#: src/lib/components/layout/SidebarNotifications.svelte
 #: src/lib/components/wrapped/entry/WrappedAnnouncement.svelte
 #: src/routes/(authenticated)/clock/+page.svelte
 msgid "Open"
@@ -7843,8 +7837,6 @@ msgstr ""
 #: src/lib/components/people/PeopleFilters.svelte
 #: src/lib/components/people/PeopleViewsManager.svelte
 #: src/routes/(authenticated)/compatibility/+page.svelte
-#: src/routes/(authenticated)/reports/+layout.svelte
-#: src/routes/(authenticated)/reports/+layout.svelte
 msgid "Filters"
 msgstr ""
 
@@ -10368,8 +10360,9 @@ msgstr ""
 #~ msgid "Your typical daily glucose pattern — a standardized clinical report"
 #~ msgstr ""
 
-#~ msgid "<0/> Print"
-#~ msgstr ""
+#: src/lib/components/reports/ReportActionsMenu.svelte
+msgid "<0/> Print"
+msgstr ""
 
 #~ msgid "Summary <0/>"
 #~ msgstr ""
@@ -11525,13 +11518,11 @@ msgstr ""
 #. 0: def.name
 #. 0: preset.name
 #. 0: report.name
-#. 0: getRowLabel(rowToDelete)
 #: src/lib/components/people/PeopleViewsManager.svelte
 #: src/lib/components/settings/CustomSoundUpload.svelte
 #: src/lib/components/trackers/TrackerDefinitionsTab.svelte
 #: src/lib/components/trackers/TrackerPresetsTab.svelte
 #: src/routes/(authenticated)/reports/custom/+page.svelte
-#: src/routes/(authenticated)/reports/treatments/+page.svelte
 msgid "Delete {0}"
 msgstr ""
 
@@ -15487,10 +15478,8 @@ msgstr ""
 msgid "Passkey authentication and secure cookies require HTTPS to function."
 msgstr ""
 
-#. 0: title.toLowerCase()
-#: src/lib/components/account/SecurityCredentialCard.svelte
-msgid "No {0} registered. Add one to enable additional sign-in methods."
-msgstr ""
+#~ msgid "No {0} registered. Add one to enable additional sign-in methods."
+#~ msgstr ""
 
 #: src/lib/components/account/SecurityCredentialCard.svelte
 msgid "You cannot remove your only credential without an alternative sign-in method linked to your account."
@@ -16156,15 +16145,11 @@ msgstr ""
 #~ msgid "Turn on a category above to start sharing."
 #~ msgstr ""
 
-#. 0: formatList(hiddenLabels)
-#: src/lib/components/members/PublicAccessCard.svelte
-msgid "They cannot see {0}."
-msgstr ""
+#~ msgid "They cannot see {0}."
+#~ msgstr ""
 
-#. 0: formatList(sharedLabels)
-#: src/lib/components/members/PublicAccessCard.svelte
-msgid "<0>Anyone with the link can see</0> your {0} from <1/>. <2/>"
-msgstr ""
+#~ msgid "<0>Anyone with the link can see</0> your {0} from <1/>. <2/>"
+#~ msgstr ""
 
 #~ msgid "<0>Public access is off.</0> Only signed-in members and people you've shared a guest link with can see your data. Turn it on to share a read-only public link."
 #~ msgstr ""
@@ -16596,10 +16581,8 @@ msgstr ""
 #~ msgid "Edit Record"
 #~ msgstr ""
 
-#. 0: entryCategoryName(activeRecord.kind).toLowerCase()
-#: src/lib/components/treatments/TreatmentEditDialog.svelte
-msgid "Log a new {0} record."
-msgstr ""
+#~ msgid "Log a new {0} record."
+#~ msgstr ""
 
 #~ msgid "Create Record"
 #~ msgstr ""
@@ -16922,10 +16905,8 @@ msgstr ""
 #~ msgid "<0/> Add Treatment"
 #~ msgstr ""
 
-#. 0: getRowLabel(rowToDelete)
-#: src/routes/(authenticated)/reports/treatments/+page.svelte
-msgid "Are you sure you want to delete this {0}? This action cannot be undone."
-msgstr ""
+#~ msgid "Are you sure you want to delete this {0}? This action cannot be undone."
+#~ msgstr ""
 
 #~ msgid "No pending access requests. When someone requests access to your data, they will appear here."
 #~ msgstr ""
@@ -19484,15 +19465,11 @@ msgstr ""
 msgid "{0} must be at least {1} characters"
 msgstr ""
 
-#. 0: label.toLowerCase()
-#: src/lib/forms/availability.svelte.ts
-msgid "Could not validate {0}"
-msgstr ""
+#~ msgid "Could not validate {0}"
+#~ msgstr ""
 
-#. 0: label.toLowerCase()
-#: src/lib/forms/availability.svelte.ts
-msgid "Invalid {0}"
-msgstr ""
+#~ msgid "Invalid {0}"
+#~ msgstr ""
 
 #: src/lib/stores/realtime-store.svelte.ts
 msgid "Reconnected to real-time data"
@@ -21119,7 +21096,6 @@ msgstr ""
 msgid "Light"
 msgstr ""
 
-#: src/lib/components/reports/sleep/single-night/Hypnogram.svelte
 #: src/lib/utils/sleep-stage-labels.svelte.ts
 msgid "Unspecified"
 msgstr ""
@@ -22018,7 +21994,7 @@ msgstr ""
 #. 0: signalPhrase(id)
 #. 0: manager.displayName
 #. 0: member.displayName
-#. 0: item.l
+#. 0: itemText(item)
 #: ../portal/src/lib/components/docs/alert-simulator/AlertSimulator.svelte
 #: src/lib/components/admin/RoleDialog.svelte
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
@@ -22096,9 +22072,8 @@ msgstr ""
 #~ msgid "With no conditions, only high and low glucose alerts are extended, and only while glucose is clearly moving back toward range. Every other alert fires again when its snooze ends."
 #~ msgstr ""
 
-#: src/lib/components/reports/print/PrintReportButton.svelte
-msgid "Print"
-msgstr ""
+#~ msgid "Print"
+#~ msgstr ""
 
 #. 0: bgRange(target.low, target.high)
 #: src/lib/components/actogram/Actogram.svelte
@@ -22209,7 +22184,6 @@ msgstr ""
 #~ msgid "Est. A1c (DCCT %)"
 #~ msgstr ""
 
-#: src/lib/components/members/data-category-labels.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/constants/scope-labels.svelte.ts
@@ -22879,9 +22853,8 @@ msgstr ""
 #~ msgid "This is a retrospective analysis of recorded readings. A flagged window indicates a pattern that is statistically unlikely to be physiologic; it does not by itself identify the cause. Boundaries are determined after the fact from surrounding readings."
 #~ msgstr ""
 
-#: src/lib/components/reports/print/PrintReportButton.svelte
-msgid "Print report"
-msgstr ""
+#~ msgid "Print report"
+#~ msgstr ""
 
 #~ msgid "The Big Picture"
 #~ msgstr ""
@@ -24524,7 +24497,6 @@ msgid "Hydration"
 msgstr "Vochtinname"
 
 #: src/lib/clock-builder/labels.svelte.ts
-#: src/lib/components/members/data-category-labels.svelte.ts
 #: src/lib/constants/scope-labels.svelte.ts
 #: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
 msgid "Blood glucose"
@@ -24993,13 +24965,11 @@ msgstr ""
 msgid "View, update and remove device status"
 msgstr ""
 
-#: src/lib/constants/scope-labels.svelte.ts
-msgid "View treatment profile"
-msgstr ""
+#~ msgid "View treatment profile"
+#~ msgstr ""
 
-#: src/lib/constants/scope-labels.svelte.ts
-msgid "View, update and remove treatment profile"
-msgstr ""
+#~ msgid "View, update and remove treatment profile"
+#~ msgstr ""
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View alerts"
@@ -28918,10 +28888,8 @@ msgstr ""
 msgid "What they can see"
 msgstr ""
 
-#. 0: formatList( categoriesIn(link.scopes).map((c) => dataCategoryName(c).toLowerCase()) )
-#: src/lib/components/members/GuestLinksSection.svelte
-msgid "Sees {0}"
-msgstr ""
+#~ msgid "Sees {0}"
+#~ msgstr ""
 
 #~ msgid "Part of this rule's conditions is malformed, so the rule can't run as set. Edit its conditions and save it."
 #~ msgstr ""
@@ -30809,8 +30777,8 @@ msgstr ""
 msgid "Record the sensor, pump and insulins in use."
 msgstr ""
 
-#: src/lib/components/members/data-category-labels.svelte.ts
 #: src/lib/components/rbac/permission-categories.svelte.ts
+#: src/lib/constants/scope-labels.svelte.ts
 #: src/lib/setup-hub/items.svelte.ts
 msgid "Therapy settings"
 msgstr ""
@@ -32286,27 +32254,23 @@ msgstr ""
 msgid "This list shows the gaps in the loop, with the longest gap first. Select a gap to open it in Day in review."
 msgstr ""
 
-#: src/lib/components/members/data-category-labels.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/constants/scope-labels.svelte.ts
 #: src/lib/utils/data-type-labels.svelte.ts
 msgid "Device status"
 msgstr ""
 
-#: src/lib/components/members/data-category-labels.svelte.ts
 #: src/lib/constants/scope-labels.svelte.ts
 #: src/lib/navigation/report-navigation.svelte.ts
 msgid "Step count"
 msgstr ""
 
-#: src/lib/components/members/data-category-labels.svelte.ts
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Food & meals"
 msgstr ""
 
-#: src/lib/constants/scope-labels.svelte.ts
-msgid "Treatment profile"
-msgstr ""
+#~ msgid "Treatment profile"
+#~ msgstr ""
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Silence alarms"
@@ -36468,7 +36432,7 @@ msgstr ""
 
 #. 0: LABELS[id]
 #. 0: legacyKindLabelWithNightscoutName(kind)
-#. 0: group.label.toLowerCase()
+#. 0: group.label
 #: src/lib/components/settings/DashboardRailConfigurator.svelte
 #: src/lib/components/settings/DashboardRailConfigurator.svelte
 #: src/routes/(authenticated)/time-spans/+page.svelte
@@ -37510,10 +37474,11 @@ msgid "Uploader battery"
 msgstr ""
 
 #: src/lib/components/dashboard/widgets/CurrentGlucoseWidget.svelte
+#: src/lib/components/wrapped/entry/FirstRunTakeoverHarness.test.svelte
 msgid "Current glucose"
 msgstr ""
 
-#: src/lib/components/reports/print/PrintReportButton.svelte
+#: src/lib/components/reports/ReportActionsMenu.svelte
 msgid "Sent to print"
 msgstr ""
 
@@ -37549,7 +37514,7 @@ msgstr ""
 msgid "No items in this list"
 msgstr ""
 
-#. 0: item.l
+#. 0: itemText(item)
 #: src/routes/(authenticated)/tools/packing/list/+page.svelte
 msgid "Packed: {0}"
 msgstr ""
@@ -43119,6 +43084,7 @@ msgstr ""
 
 #: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/reports/custom/workspace/ReportWorkspace.svelte
+#: src/lib/components/wrapped/entry/FirstRunTakeoverHarness.test.svelte
 msgid "Chart"
 msgstr ""
 
@@ -55595,7 +55561,9 @@ msgid "Your {0} in review is ready"
 msgstr ""
 
 #. 0: wrapped.year
+#. 0: wrapped.year
 #. 0: year
+#: src/lib/components/wrapped/entry/WrappedAnnouncement.svelte
 #: src/lib/components/wrapped/entry/WrappedAnnouncement.svelte
 #: src/lib/components/wrapped/entry/WrappedEntryPrompt.svelte
 msgid "See what went well in {0}."
@@ -58168,6 +58136,8 @@ msgstr ""
 msgid "New"
 msgstr ""
 
+#: src/lib/components/layout/SidebarNotificationsHarness.test.svelte
+#: src/lib/components/wrapped/entry/WrappedAnnouncement.svelte
 #: src/lib/components/wrapped/entry/WrappedAnnouncement.svelte
 msgid "Your year in review is ready"
 msgstr ""
@@ -59078,9 +59048,8 @@ msgstr ""
 msgid "The target group sets the consensus targets for the People review, its flags, the report figures and the statistics. The AGP report keeps the standard ranges. Your own target range changes only if you use the consensus range."
 msgstr ""
 
-#: src/lib/components/patient/TargetGroupCard.svelte
-msgid "Another app manages this profile, so its target range cannot change here."
-msgstr ""
+#~ msgid "Another app manages this profile, so its target range cannot change here."
+#~ msgstr ""
 
 #. 0: bgRange(offered.targetLow, offered.targetHigh)
 #: src/lib/components/patient/TargetGroupCard.svelte
@@ -59540,9 +59509,8 @@ msgstr ""
 msgid "Sounds · Alerts · Nocturne"
 msgstr ""
 
-#: src/routes/(authenticated)/alerts/sounds/+page.svelte
-msgid "Add, play, and delete sounds here. Alert rules cannot use them at this time."
-msgstr ""
+#~ msgid "Add, play, and delete sounds here. Alert rules cannot use them at this time."
+#~ msgstr ""
 
 #: src/lib/stores/alarm-state.svelte.ts
 msgid "The alarm profile read timed out"
@@ -59821,6 +59789,7 @@ msgstr ""
 msgid "The alarm is off. The in-app alarm does not show at all."
 msgstr ""
 
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
 #: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
 msgid "Sound"
 msgstr ""
@@ -61387,4 +61356,185 @@ msgstr ""
 
 #: src/lib/components/tools/packing/packing-labels.svelte.ts
 msgid "Ketone strips"
+msgstr ""
+
+#: src/lib/forms/submit-messages.svelte.ts
+msgid "This guest link has expired. Ask the person who shared it for a new link."
+msgstr ""
+
+#: src/lib/components/connectors/ConnectionDetailDialog.svelte
+msgid "Sign in again to change this access."
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
+msgid "Write-back is paused"
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
+msgid "The source refused a write because no API secret is set."
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
+msgid "The source refused the API secret."
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
+msgid "Reading from the source still works."
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
+msgid "<0/> <1/> Nocturne does not send the records it saves while write-back is paused. Save the connector settings with the correct API secret to start write-back again."
+msgstr ""
+
+#: src/lib/components/layout/SidebarNotifications.svelte
+msgid "To see"
+msgstr ""
+
+#: src/lib/components/layout/SidebarNotificationsHarness.test.svelte
+msgid "See what went well in 2026."
+msgstr ""
+
+#. 0: getPropertyMeta( propSchema["x-needsSecret"] ?? "" ).label
+#: src/lib/components/settings/ConnectorConfigForm.svelte
+msgid "Write-back needs an API secret. Enter one in the {0} field."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/KnownClientScopeTable.svelte
+msgid "Permission"
+msgstr ""
+
+#. 0: table.name
+#: ../portal/src/lib/components/docs/KnownClientScopeTable.svelte
+msgid "What {0} does with it"
+msgstr ""
+
+#: src/lib/components/wrapped/entry/FirstRunTakeoverHarness.test.svelte
+msgid "Widgets"
+msgstr ""
+
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+msgid "Estimated HbA1c (eHbA1c)"
+msgstr ""
+
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+msgid "The estimated HbA1c of each day, from the glucose of the 90 days before it."
+msgstr ""
+
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
+msgid "target group"
+msgstr ""
+
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
+msgid "consensus"
+msgstr ""
+
+#. 0: profileName
+#: src/lib/components/patient/TargetGroupCard.svelte
+msgid "Another app manages your default profile, “{0}”, so its target range cannot change here."
+msgstr ""
+
+#. 0: profileName
+#: src/lib/components/patient/TargetGroupCard.svelte
+msgid "This range becomes the target range of your default profile, “{0}”."
+msgstr ""
+
+#: src/lib/components/patient/TargetGroupCard.svelte
+msgid "You have no profile, so there is no target range to change."
+msgstr ""
+
+#. 0: bg(near.sensitivity ?? 0); 1: unit
+#: src/lib/components/therapy-timeline/TimelineStage.svelte
+msgid "{0} {1} from the loop"
+msgstr ""
+
+#: src/lib/audio/alarm-sound-labels.svelte.ts
+msgid "This sound is not on this browser. The default sound plays."
+msgstr ""
+
+#: src/lib/audio/alarm-sound-labels.svelte.ts
+msgid "Not on this browser"
+msgstr ""
+
+#. 0: soundName; 1: profileNames.join(", ")
+#: src/lib/audio/alarm-sound-labels.svelte.ts
+msgid "Delete \"{0}\"? These profiles use it: {1}. They play the default sound instead. This cannot be undone."
+msgstr ""
+
+#. 0: profile.name
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
+msgid "Sound, {0}"
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/sounds/+page.svelte
+msgid "Add, play, and delete sounds here. Alarm profiles can use these sounds on this browser."
+msgstr ""
+
+#: src/lib/constants/scope-labels.svelte.ts
+msgid "View therapy settings"
+msgstr ""
+
+#: src/lib/constants/scope-labels.svelte.ts
+msgid "View, update and remove therapy settings"
+msgstr ""
+
+#. 0: label
+#: src/lib/forms/availability.svelte.ts
+msgid "{0} could not be checked"
+msgstr ""
+
+#. 0: label
+#: src/lib/forms/availability.svelte.ts
+msgid "{0} is not valid"
+msgstr ""
+
+#. 0: formatList( categoriesIn(link.scopes).map((c) => dataCategoryName(c)) )
+#: src/lib/components/members/GuestLinksSection.svelte
+msgid "Sees: {0}"
+msgstr ""
+
+#. 0: formatList(hiddenLabels)
+#: src/lib/components/members/PublicAccessCard.svelte
+msgid "They cannot see: {0}."
+msgstr ""
+
+#. 0: formatList(sharedLabels)
+#: src/lib/components/members/PublicAccessCard.svelte
+msgid "<0>Anyone with the link can see</0> data from <1/>: {0}. <2/>"
+msgstr ""
+
+#: src/lib/components/treatments/TreatmentEditDialog.svelte
+msgid "Log a new record."
+msgstr ""
+
+#: src/lib/components/treatments/TreatmentEditDialog.svelte
+msgid "Edit the details of this record."
+msgstr ""
+
+#: src/lib/components/account/SecurityCredentialCard.svelte
+msgid "None registered. Add one to have more ways to sign in."
+msgstr ""
+
+#: src/lib/components/account/SecurityCredentialCard.svelte
+msgid "Unnamed credential"
+msgstr ""
+
+#. 0: maxCredentials
+#: src/lib/components/account/SecurityCredentialCard.svelte
+msgid "The maximum is {0}. You cannot add more."
+msgstr ""
+
+#: src/routes/(authenticated)/reports/treatments/+page.svelte
+msgid "Delete record"
+msgstr ""
+
+#: src/routes/(authenticated)/reports/treatments/+page.svelte
+msgid "Are you sure you want to delete this record? This action cannot be undone."
+msgstr ""
+
+#: src/lib/components/reports/ReportActionsMenu.svelte
+msgid "Report actions"
+msgstr ""
+
+#: src/lib/components/reports/ReportActionsMenu.svelte
+msgid "<0/> Filters"
 msgstr ""

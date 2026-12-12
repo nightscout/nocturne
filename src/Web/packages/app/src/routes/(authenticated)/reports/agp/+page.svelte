@@ -7,7 +7,6 @@
     CardHeader,
     CardTitle,
   } from "#lib/components/ui/card/index.js";
-  import { Button } from "#lib/components/ui/button/index.js";
   import TemplateChart from "#lib/components/reports/TemplateChart.svelte";
   import { openAsCustomQuery } from "#lib/components/reports/custom/workspace/open-as-custom.js";
   import { satisfiesAllScopes } from "#lib/authorization/scopes.js";
@@ -38,6 +37,8 @@
   import { plural } from "#lib/utils/plural.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
+  import { useReportMenuLinks } from "#lib/hooks/report-slots.svelte.js";
+  import LayoutDashboard from "@lucide/svelte/icons/layout-dashboard";
 
   const reportsParams = requireDateParamsContext(14);
 
@@ -64,6 +65,11 @@
         from: reportsParams.fromDay,
         to: reportsParams.toDay,
       })
+  );
+  useReportMenuLinks(() =>
+    canOpenAsCustom
+      ? [{ label: "Open as custom report", href: openAsCustomHref, icon: LayoutDashboard }]
+      : []
   );
 
   const analysis = $derived(analysisResource.current?.analysis);
@@ -339,27 +345,14 @@
 
     <section aria-labelledby="agp-profile" data-testid="agp-section" data-section="profile">
       <Card size="compactPrint">
-        <CardHeader class="flex flex-row flex-wrap items-start justify-between gap-2 print:px-3">
-          <div class="space-y-1.5">
-            <CardTitle>
-              <h2 id="agp-profile">Ambulatory glucose profile (AGP)</h2>
-            </CardTitle>
-            <CardDescription>
-              The glucose of all days in the period, shown on one day from midnight to midnight. It
-              shows the median, the 25th to 75th percentiles and the 5th to 95th percentiles.
-            </CardDescription>
-          </div>
-          {#if canOpenAsCustom}
-            <Button
-              href={openAsCustomHref}
-              variant="outline"
-              size="sm"
-              class="print:hidden"
-              data-testid="open-as-custom-report"
-            >
-              Open as custom report
-            </Button>
-          {/if}
+        <CardHeader class="print:px-3">
+          <CardTitle>
+            <h2 id="agp-profile">Ambulatory glucose profile (AGP)</h2>
+          </CardTitle>
+          <CardDescription>
+            The glucose of all days in the period, shown on one day from midnight to midnight. It
+            shows the median, the 25th to 75th percentiles and the 5th to 95th percentiles.
+          </CardDescription>
         </CardHeader>
         <CardContent class="w-full print:px-3">
           <TemplateChart template="agp" panels={["profile"]} range={reportsParams.dateRangeInput} />
@@ -396,34 +389,42 @@
             <ol class="grid grid-cols-7 gap-1" data-testid="agp-days">
               {#each days as day (day.date)}
                 <li class="min-w-0" data-testid="agp-day">
-                  <p class="truncate text-2xs text-muted-foreground">
-                    {formatCalendarDate(day.date!, formatLocale(), {
-                      weekday: "short",
-                      day: "numeric",
-                    })}
-                  </p>
-                  <div class="relative h-16 rounded-sm border border-border print:h-6">
-                    {#if day.entries?.length && consensusThresholds}
-                      <GlucoseSparkline
-                        entries={day.entries.map((e) => ({
-                          mills: e.mills ?? 0,
-                          mgdl: e.mgdl ?? 0,
-                        }))}
-                        day={{
-                          startMills: day.timestamp ?? 0,
-                          endMills: day.endTimestamp ?? 0,
-                        }}
-                        thresholds={consensusThresholds}
-                        rangeBand
-                      />
-                    {:else}
-                      <p
-                        class="flex h-full items-center justify-center text-2xs text-muted-foreground"
-                      >
-                        No data
-                      </p>
-                    {/if}
-                  </div>
+                  <a
+                    href={resolve(`reports/day-in-review?date=${day.date}`)}
+                    class="group block rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    data-testid="agp-day-link"
+                  >
+                    <p class="truncate text-2xs text-muted-foreground group-hover:text-foreground">
+                      {formatCalendarDate(day.date!, formatLocale(), {
+                        weekday: "short",
+                        day: "numeric",
+                      })}
+                    </p>
+                    <div
+                      class="relative h-16 rounded-sm border border-border group-hover:border-primary print:h-6"
+                    >
+                      {#if day.entries?.length && consensusThresholds}
+                        <GlucoseSparkline
+                          entries={day.entries.map((e) => ({
+                            mills: e.mills ?? 0,
+                            mgdl: e.mgdl ?? 0,
+                          }))}
+                          day={{
+                            startMills: day.timestamp ?? 0,
+                            endMills: day.endTimestamp ?? 0,
+                          }}
+                          thresholds={consensusThresholds}
+                          rangeBand
+                        />
+                      {:else}
+                        <p
+                          class="flex h-full items-center justify-center text-2xs text-muted-foreground"
+                        >
+                          No data
+                        </p>
+                      {/if}
+                    </div>
+                  </a>
                 </li>
               {/each}
             </ol>
