@@ -56,10 +56,10 @@
     /** A step-up token from an identity-provider sign-in that still needs the authenticator code. */
     pendingStepUpToken?: string;
     /**
-     * Told when a passkey sign-in starts and stops being in flight, and while first recovery codes
-     * show. A dialog that holds the form must not close in between: the request finishes whether or
-     * not the form is still there, and the codes are shown nowhere else. Told false when the form
-     * unmounts.
+     * Told when a passkey sign-in, an authenticator-code submission or a recovery-code submission
+     * starts and stops being in flight, and while first recovery codes show. A dialog that holds
+     * the form must not close in between: the request finishes whether or not the form is still
+     * there, and the codes are shown nowhere else. Told false when the form unmounts.
      */
     onBusyChange?: (busy: boolean) => void;
     /**
@@ -133,7 +133,12 @@
 
   let issuedRecoveryCodes = $state<string[]>([]);
 
-  const busy = $derived(isLoading || mode === "recovery-codes");
+  const busy = $derived(
+    isLoading ||
+      signInWithRecoveryCode.pending > 0 ||
+      signInWithAuthenticator.pending > 0 ||
+      mode === "recovery-codes"
+  );
 
   $effect(() => onBusyChange?.(busy));
   $effect(() => () => onBusyChange?.(false));

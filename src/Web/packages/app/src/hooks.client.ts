@@ -12,17 +12,20 @@ const PRELOAD_RELOAD_WINDOW_MS = 10_000;
  * fails to load.
  *
  * A chunk that fails to load after a deploy usually belongs to the build this tab started on, so
- * one reload fetches the current one. A second failure within the window is left to surface, so a
- * chunk that is genuinely missing cannot reload the tab in a loop.
+ * one reload fetches the current one. The window slides from the last failure: a failure that
+ * follows another within it is left to surface, so an import a page retries reloads the tab at most
+ * once. A missing chunk whose first failure on each page comes later than the window still reloads
+ * every time (#5612).
  */
 export const init: ClientInit = () => {
   clearIfSignedOut();
   window.fetch = createRemoteSignInFetch(window.fetch.bind(window));
   window.addEventListener("vite:preloadError", () => {
     try {
+      const now = Date.now();
       const last = Number(sessionStorage.getItem(PRELOAD_RELOAD_KEY));
-      if (Date.now() - last < PRELOAD_RELOAD_WINDOW_MS) return;
-      sessionStorage.setItem(PRELOAD_RELOAD_KEY, String(Date.now()));
+      sessionStorage.setItem(PRELOAD_RELOAD_KEY, String(now));
+      if (now - last < PRELOAD_RELOAD_WINDOW_MS) return;
     } catch {
       return;
     }
