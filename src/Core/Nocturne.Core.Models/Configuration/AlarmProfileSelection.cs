@@ -46,7 +46,7 @@ public static class AlarmProfileSelection
     )
     {
         var profile = Effective(config.Profiles, urgency, now, tenantZone);
-        var soundId = profile.Audio?.SoundId is { Length: > 0 } own ? own : AlarmDefaultSounds.For(urgency);
+        var soundId = profile.Audio?.SoundId is { } own && !string.IsNullOrWhiteSpace(own) ? own : AlarmDefaultSounds.For(urgency);
 
         return new EffectiveAlarm
         {

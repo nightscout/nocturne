@@ -60,6 +60,9 @@ public static class AlarmVibrationPatterns
         ["soft"] = [100, 100, 150],
     };
 
+    /// <summary>The built-in sound ids, which the web's <c>BUILT_IN_SOUND_IDS</c> holds a copy of.</summary>
+    public static IReadOnlyCollection<string> BuiltInSoundIds => BySound.Keys;
+
     /// <summary>
     /// The pattern the profile vibrates: its <see cref="AlarmVibrationSettings.CustomPattern"/> when that
     /// vibrates at all and holds no negative duration, else the pattern its

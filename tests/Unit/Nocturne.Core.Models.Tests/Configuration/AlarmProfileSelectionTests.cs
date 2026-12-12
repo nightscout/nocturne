@@ -367,6 +367,16 @@ public class AlarmProfileSelectionTests
         Resolve(config, quietHours: true).PlaySound.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void ResolveServesTheUrgencyDefaultForABlankSoundId(string? soundId)
+    {
+        Resolve(WithUrgentProfile(p => p.Audio.SoundId = soundId)).SoundId
+            .Should().Be(AlarmDefaultSounds.For(AlarmUrgency.Urgent));
+    }
+
     [Fact]
     public void ResolvePlaysSoundForAStoredProfileWithoutAudioSettings()
     {
@@ -632,11 +642,28 @@ public class AlarmProfileSelectionTests
     [Fact]
     public void ResolveServesThePatternOfTheSoundForAProfileWithoutVibrationOrAudioSettings()
     {
-        Resolve(WithUrgentProfile(p => p.Vibration = null!)).VibrationPattern.Should().Equal(200, 100, 200, 100, 200);
+        Resolve(WithUrgentProfile(p =>
+        {
+            p.Vibration = null!;
+            p.Audio.SoundId = "alarm-default";
+        })).VibrationPattern.Should().Equal(200, 100, 200, 100, 200);
         Resolve(WithUrgentProfile(p =>
         {
             p.Vibration = null!;
             p.Audio = null!;
+        })).VibrationPattern.Should().Equal(200, 100, 200, 100, 400, 200, 200, 100, 200, 100, 400);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void ResolveServesTheUrgencyDefaultPatternForAProfileWithNoSoundId(string? soundId)
+    {
+        Resolve(WithUrgentProfile(p =>
+        {
+            p.Audio.SoundId = soundId;
+            p.Vibration.Pattern = AlarmVibrationPatterns.Sound;
         })).VibrationPattern.Should().Equal(200, 100, 200, 100, 400, 200, 200, 100, 200, 100, 400);
     }
 

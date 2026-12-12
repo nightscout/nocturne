@@ -19,6 +19,7 @@
     CardHeader,
     CardTitle,
   } from "#lib/components/ui/card/index.js";
+  import { withSound } from "./profile-sound";
   import { vibrationPatternOptions } from "./vibration-pattern-labels.svelte";
 
   interface Props {
@@ -128,8 +129,7 @@
               type="single"
               value={profile.audio?.soundId ?? ""}
               disabled={!canWrite || saving}
-              onValueChange={(soundId) =>
-                onSave({ ...profile, audio: { ...profile.audio, soundId } })}
+              onValueChange={(soundId) => onSave(withSound(profile, soundId))}
             >
               <Select.Trigger
                 id="sound-{profile.id}"
