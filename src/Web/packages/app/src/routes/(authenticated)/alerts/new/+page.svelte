@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { unnamedLabel } from "#lib/components/alerts/alert-labels.svelte.js";
   import { untrack } from "svelte";
   import { expoOut } from "svelte/easing";
   import { prefersReducedMotion } from "svelte/motion";
@@ -71,7 +72,7 @@
 
   const rulesQuery = getRules();
   const availableRules = $derived(
-    (rulesQuery.current ?? []).map((r) => ({ id: r.id ?? "", name: r.name ?? "(unnamed)" }))
+    (rulesQuery.current ?? []).map((r) => ({ id: r.id ?? "", name: r.name ?? unnamedLabel() }))
   );
 
   // The wizard edits the same state the rule editor does. A new rule's defaults
