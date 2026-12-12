@@ -322,6 +322,122 @@ jobs:
             --push \
             .
 
+  # The Home Assistant app: one image per architecture, as Home Assistant pulls
+  # image-{arch}:<version>, built from the committed deploy/home-assistant (drift-checked like the
+  # compose bundles) over the API and web images this run pushed.
+  home-assistant-image:
+    needs: [dotnet-images, web-image]
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: amd64
+            platform: linux/amd64
+          - arch: aarch64
+            platform: linux/arm64
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Determine image tags
+        id: tags
+        run: .github/scripts/image-tags.sh
+
+      - name: Build and push the Home Assistant app image
+        working-directory: deploy/home-assistant/nocturne
+        run: |
+          set -euo pipefail
+          base=$(sed -n 's/^  ${{ matrix.arch }}: //p' build.yaml)
+          [[ -n "$base" ]] || { echo "::error::build.yaml has no base image for ${{ matrix.arch }}"; exit 1; }
+          image="${{ env.REGISTRY }}/${{ env.IMAGE_REPOSITORY }}/nocturne-home-assistant-${{ matrix.arch }}"
+          # The API and web images of this commit: main-<sha7> on main rather than :develop, which a
+          # newer merge can move while this job runs. A release tag pushes both under its version.
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            source_tag="${{ steps.tags.outputs.version }}"
+          else
+            source_tag="main-${GITHUB_SHA::7}"
+          fi
+          tag_args=(--tag "${image}:${{ steps.tags.outputs.version }}")
+          for tag in ${{ steps.tags.outputs.extra_tags }}; do
+            tag_args+=(--tag "${image}:${tag}")
+          done
+          docker buildx build \
+            --platform ${{ matrix.platform }} \
+            "${tag_args[@]}" \
+            --build-arg "BUILD_FROM=${base}" \
+            --build-arg "BUILD_ARCH=${{ matrix.arch }}" \
+            --build-arg "BUILD_VERSION=${{ steps.tags.outputs.version }}" \
+            --build-arg "NOCTURNE_IMAGES=${{ env.REGISTRY }}/${{ env.IMAGE_REPOSITORY }}" \
+            --build-arg "NOCTURNE_TAG=${source_tag}" \
+            --build-arg "GIT_COMMIT=${GITHUB_SHA}" \
+            --build-arg "BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --cache-from "type=registry,ref=${image}:buildcache" \
+            --cache-to "type=registry,ref=${image}:buildcache,mode=max" \
+            --push \
+            .
+
+  # The app store reads a repository of its own: the Nocturne repository holds other config.yaml
+  # files that Home Assistant would take for apps. A release copies deploy/home-assistant there
+  # with the version set, once the images it names exist. HOME_ASSISTANT_REPOSITORY names the
+  # repository and HOME_ASSISTANT_REPOSITORY_TOKEN may push to it; without the token the step
+  # only reports. A pre-release stays out of the store, which offers only the newest version.
+  home-assistant-repository:
+    needs: [home-assistant-image]
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      TARGET_REPOSITORY: ${{ vars.HOME_ASSISTANT_REPOSITORY || 'nightscout/nocturne-home-assistant' }}
+      PUSH_TOKEN: ${{ secrets.HOME_ASSISTANT_REPOSITORY_TOKEN }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Publish the app repository
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF#refs/tags/v}"
+          if [[ -z "$PUSH_TOKEN" ]]; then
+            echo "::warning::HOME_ASSISTANT_REPOSITORY_TOKEN is not set, so ${TARGET_REPOSITORY} keeps its current version"
+            exit 0
+          fi
+          target="$RUNNER_TEMP/home-assistant"
+          git clone --depth 1 "https://x-access-token:${PUSH_TOKEN}@github.com/${TARGET_REPOSITORY}.git" "$target"
+          find "$target" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -R deploy/home-assistant/. "$target/"
+          sed -i "s/^version: .*/version: \"${version}\"/" "$target/nocturne/config.yaml"
+          grep -qx "version: \"${version}\"" "$target/nocturne/config.yaml" \
+            || { echo "::error::could not set the version in nocturne/config.yaml"; exit 1; }
+          cd "$target"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add --all
+          if git diff --cached --quiet; then
+            echo "${TARGET_REPOSITORY} already holds ${version}"
+            exit 0
+          fi
+          git commit -m "Nocturne ${version}"
+          git push origin HEAD
+
   report:
     needs: [dotnet-images, web-image]
     if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
@@ -445,6 +561,7 @@ jobs:
             "$RUNNER_TEMP/default.env.example"
             deploy/install/install.sh
             deploy/oracle-cloud/oracle-cloud-install.sh
+            deploy/proxmox/proxmox-install.sh
           )
           if gh release view "$VERSION" > /dev/null 2>&1; then
             gh release upload "$VERSION" "${assets[@]}" --clobber

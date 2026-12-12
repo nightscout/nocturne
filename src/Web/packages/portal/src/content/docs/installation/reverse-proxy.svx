@@ -21,10 +21,13 @@ certificates for you. If you already run a reverse proxy (nginx, Traefik,
 HAProxy, your own Caddy, a homelab edge) you can terminate TLS there instead
 and forward plain HTTP to Nocturne's gateway.
 
-The [install script](/docs/installation/install-script) always starts the bundled
-Caddy. To use your own proxy, install with the
-[Docker Compose guide](/docs/installation/docker-compose) and select your own
-reverse proxy there.
+To use your own proxy, run the
+[install script](/docs/installation/install-script) or the
+[Proxmox VE installer](/docs/installation/proxmox) with `EDGE=proxy`. You can also
+use the [Docker Compose guide](/docs/installation/docker-compose) and select your
+own reverse proxy there. The
+[Home Assistant app](/docs/installation/home-assistant) has a `reverse_proxy`
+option.
 
 Nocturne needs three request headers from your proxy to work. Everything else on
 this page is ordinary reverse-proxy configuration. The headers are the part that
@@ -39,6 +42,12 @@ publishes the gateway on host port `8080` as plain HTTP:
 ```bash
 docker compose -f docker-compose.yaml -f docker-compose.byo-proxy.yaml up -d
 ```
+
+Port 8080 listens on every address of the host when `NOCTURNE_PROXY_BIND` in `.env`
+is empty. To limit it to one address, set `NOCTURNE_PROXY_BIND`, for example
+`NOCTURNE_PROXY_BIND=127.0.0.1` for a proxy on the same host. Put an IPv6 address in
+brackets, such as `[::1]`. The install script sets it from `PROXY_BIND`, and its
+default is `127.0.0.1`.
 
 Run `docker compose ps` afterwards and confirm no `caddy` container is listed. If
 one is running it still holds host ports 80 and 443, and it will fight your proxy
@@ -304,10 +313,10 @@ left unread. Declare all of them, or none.
 <Callout type="warning" title="Do not leave port 8080 open to the world">
 
   A caller that reaches the gateway directly, bypassing your proxy, does get to
-  choose its own <code>X-Forwarded-For</code>. Publish the port on the interface
-  your proxy uses rather than all of them: in the override, change
-  <code>"8080:5000"</code> to <code>"127.0.0.1:8080:5000"</code> when the proxy runs
-  on the same host.
+  choose its own <code>X-Forwarded-For</code>. Publish the port only on the
+  interface that your proxy uses. Set <code>NOCTURNE_PROXY_BIND</code> in
+  <code>.env</code> to the address of that interface, such as
+  <code>127.0.0.1</code> when the proxy runs on the same host.
 
 </Callout>
 

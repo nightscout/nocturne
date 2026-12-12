@@ -1,0 +1,153 @@
+---
+title: Home Assistant
+installSteps:
+  step-1-add-the-repository: "1"
+  step-2-set-the-options: "2"
+  step-3-start-the-app: "3"
+  step-4-create-your-first-site: "4"
+  next-steps: next-steps
+---
+
+<script>
+  import Callout from '@nocturne/cms/components/Callout.svelte';
+</script>
+
+# Home Assistant
+
+The Nocturne app runs all of Nocturne on Home Assistant: the database, the API, the
+web app and the HTTPS server. It keeps its data in the app, and Home Assistant
+backups include it.
+
+You need Home Assistant OS or a Home Assistant Supervised installation. These are
+the installation types that can install apps. Home Assistant Container and Home
+Assistant Core cannot install apps.
+
+## Before you start
+
+- **A domain name.** Nocturne gives each site its own subdomain, so the DNS provider
+  must support wildcard records. If you do not have a domain, a free one from
+  [DuckDNS](https://www.duckdns.org) is sufficient. Nocturne needs a domain of its
+  own. Do not use the domain of Home Assistant.
+- **HTTPS.** Passkeys work only on HTTPS. The app has three ways to serve HTTPS, in
+  Step 2.
+- **Memory.** Nocturne uses approximately 1.5 GB of memory. A Raspberry Pi 4 or 5 with
+  4 GB of memory or more is sufficient.
+- **A 64-bit system.** The app runs on 64-bit Intel or AMD processors and on 64-bit
+  ARM processors.
+
+## Step 1: Add the repository
+
+1. In Home Assistant, go to **Settings**, then **Apps**, then the app store.
+2. Open the menu at the top right, then select **Repositories**.
+3. Add this address, then select **Add**:
+
+   ```text
+   https://github.com/nightscout/nocturne-home-assistant
+   ```
+
+4. Find **Nocturne** in the app store, then select **Install**.
+
+## Step 2: Set the options
+
+On the **Configuration** tab of the app, set **Domain** to your domain, such as
+`nocturne.example.com`. Then select one of the three ways to serve HTTPS:
+
+| HTTPS option | Use it when | What to do |
+| --- | --- | --- |
+| `lets_encrypt` | Nocturne is reachable from the internet. | On your router, forward ports 80 and 443 to Home Assistant. Create the two DNS records below. |
+| `certificate_files` | You have a certificate for the domain in `/ssl`, for example from the Let's Encrypt app. | Set **Certificate file** and **Private key file**. |
+| `reverse_proxy` | You already use a reverse proxy, such as the NGINX Proxy Manager app or the Cloudflared app. | In the **Network** section, clear ports 80 and 443. Then configure your proxy as described below. |
+
+Select **Save**.
+
+### DNS records
+
+For a domain under `duckdns.org`, set **Domain** to a name under your DuckDNS name,
+such as `nocturne.yourname.duckdns.org`. DuckDNS answers for every name under yours,
+so you do not create records. The DuckDNS app keeps the record pointed at your
+public address.
+
+For any other domain, create two **A** records at your domain provider. Both point at
+the public IP address of your home network:
+
+```text
+nocturne.example.com      A   <your public IP address>
+*.nocturne.example.com    A   <your public IP address>
+```
+
+### Certificate files
+
+The certificate must include the domain. A certificate that also includes
+`*.nocturne.example.com` lets you make more than one site, and one that includes
+`*.share.nocturne.example.com` lets you make share links. The app reads the
+certificate when it starts. Restart the app after the certificate is renewed.
+
+### A reverse proxy
+
+Your proxy must send these three names to the app: `nocturne.example.com`,
+`*.nocturne.example.com` and `*.share.nocturne.example.com`. Your proxy must keep
+the `Host` header and set the `X-Forwarded-Proto` and `X-Forwarded-Host` headers.
+
+Another app reaches Nocturne at `http://<app hostname>:8080`. The log of the app
+shows the hostname when the app starts. For a proxy on another computer, set a host
+port for `8080/tcp` in the **Network** section.
+[Bring your own reverse proxy](/docs/installation/reverse-proxy) has
+configurations for nginx, Traefik and Caddy.
+
+Nocturne reads the client address headers only from private network addresses. To
+change which addresses it trusts, set **Trusted proxies**.
+
+<Callout type="warning" title="Do not forward port 8080 from the internet">
+
+  Port 8080 does not use HTTPS, and requests to it do not go through your proxy.
+  Let only your proxy connect to it.
+
+</Callout>
+
+## Step 3: Start the app
+
+Select **Start**, then open the **Log** tab. The first start takes a few minutes,
+because Nocturne makes its database. The log tells you the next step. If an option is
+wrong, the app stops, and the log tells you which option to change.
+
+The app writes your **instance key** to the file `instance-key.txt`, in the folder
+`addon_configs` of Home Assistant, in the folder of this app. The File editor app and
+the Samba app can open this folder. The instance key is the master credential for
+this installation. You use it for administrative API access and to recover an
+account. Save it in a password manager.
+
+## Step 4: Create your first site
+
+Open `https://nocturne.example.com` in a browser, with your domain. The setup page
+opens. Name your first site and create the owner account, with a passkey or a
+sign-in provider. If you use a passkey, register a second device as soon as you can,
+because there is no password to fall back on.
+
+## Next steps
+
+- [Connect your apps and devices](/docs/connecting-apps).
+- To show Nocturne on a Home Assistant dashboard in a webpage card, set **Show in a
+  dashboard** to the address of Home Assistant, such as `https://ha.example.com:8123`.
+
+## Backups
+
+Home Assistant stops the app while it makes a backup that includes the app. A copy
+of a database that is in use can fail to restore. The backup holds the database and
+the keys that read it.
+
+<Callout type="warning" title="Keep the database and its keys together">
+
+  A database without its keys cannot be read. Restore the full backup of the app,
+  not only some of its files.
+
+</Callout>
+
+## Updates
+
+Home Assistant shows when an update of the app is available. Install each update
+soon after it shows. Each release of Nocturne updates a database from the release
+before it, and the app store offers only the newest release.
+
+If the app does not start after an update, the log names the release that the
+database needs. Restore the backup that Home Assistant made before the update. Then
+open an [issue](https://github.com/nightscout/nocturne/issues) that includes the log.

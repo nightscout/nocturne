@@ -1,0 +1,538 @@
+using System.Text.RegularExpressions;
+using FluentAssertions;
+using Nocturne.Aspire.Host.Publishing;
+using Nocturne.Core.Constants;
+using Nocturne.Tests.Shared.Infrastructure;
+using Xunit;
+using YamlDotNet.RepresentationModel;
+
+namespace Nocturne.Aspire.Host.Tests.Publishing;
+
+public class HomeAssistantAppTests
+{
+    private static readonly string[] Secrets = ["INSTANCE_KEY", "POSTGRES_APP_PASSWORD", "POSTGRES_PASSWORD", "WATCHTOWER_API_TOKEN"];
+
+    private static readonly Dictionary<string, string> Defaults = new()
+    {
+        ["POSTGRES_USERNAME"] = "nocturne",
+        ["PAGE_COUNTS_ENABLED"] = "false",
+    };
+
+    private const string Caddyfile = """
+        {
+        	on_demand_tls {
+        		ask http://nocturne-api:8080/api/v4/platform/tls-authorize
+        	}
+        }
+        """;
+
+    private const string Compose = """
+        services:
+          nocturne-postgres-server:
+            command: ["-c", "max_connections=130"]
+            environment:
+              POSTGRES_USER: "${POSTGRES_USERNAME}"
+              POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}"
+            expose: ["5432"]
+          nocturne-api:
+            environment:
+              HTTP_PORTS: "8080"
+              INSTANCE_KEY: "${INSTANCE_KEY}"
+              ConnectionStrings__nocturne-postgres: "Host=nocturne-postgres-server;Port=5432;Password=${POSTGRES_APP_PASSWORD}"
+              WEB_URL: "http://nocturne-web:8000"
+              BASE_DOMAIN: "${BASE_DOMAIN}"
+              Telemetry__PageCounts__Enabled: "${PAGE_COUNTS_ENABLED}"
+              ReleaseCheck__Watchtower__Token: "${WATCHTOWER_API_TOKEN}"
+            expose: ["8080"]
+          nocturne-web:
+            environment:
+              PORT: "8000"
+              NOCTURNE_API_URL: "http://nocturne-api:8080"
+              DISCORD_BOT_TOKEN: "${DISCORD_BOT_TOKEN}"
+            expose: ["8000"]
+          gateway:
+            environment:
+              REVERSEPROXY__CLUSTERS__cluster_nocturne-web__HTTPREQUEST__ACTIVITYTIMEOUT: "00:05:00"
+              REVERSEPROXY__ROUTES__route0__MATCH__PATH: "/api/{**catch-all}"
+              REVERSEPROXY__ROUTES__route0__CLUSTERID: "cluster_nocturne-web"
+              REVERSEPROXY__ROUTES__route0__TRANSFORMS__0__X-Forwarded: "Off"
+              REVERSEPROXY__ROUTES__route0__TRANSFORMS__0__HeaderPrefix: "X-Forwarded-"
+              REVERSEPROXY__ROUTES__route0__TRANSFORMS__1__RequestHeaderOriginalHost: "True"
+              REVERSEPROXY__ROUTES__route1__MATCH__PATH: "/api/oauth/{**catch-all}"
+              REVERSEPROXY__ROUTES__route1__CLUSTERID: "cluster_nocturne-api"
+              REVERSEPROXY__ROUTES__route2__MATCH__PATH: "/{**catchall}"
+              REVERSEPROXY__ROUTES__route2__CLUSTERID: "cluster_nocturne-web"
+              REVERSEPROXY__ROUTES__route3__MATCH__PATH: "/pebble"
+              REVERSEPROXY__ROUTES__route3__CLUSTERID: "cluster_nocturne-api"
+              REVERSEPROXY__CLUSTERS__cluster_nocturne-api__DESTINATIONS__destination1__ADDRESS: "http://nocturne-api"
+              REVERSEPROXY__CLUSTERS__cluster_nocturne-web__DESTINATIONS__destination1__ADDRESS: "http://nocturne-web"
+              NOCTURNE_API_HTTP: "http://nocturne-api:8080"
+            expose: ["5000"]
+        """;
+
+    private static readonly WebImage Web = new(
+        "24",
+        new Dictionary<string, string> { ["NODE_ENV"] = "production", ["BODY_SIZE_LIMIT"] = "44M" },
+        "RUN node -e \"import('zod')\"");
+
+    private static IReadOnlyDictionary<string, string> Render(string compose = Compose, string caddyfile = Caddyfile)
+        => HomeAssistantApp.Render(compose, Defaults, Secrets, caddyfile, Web).Files;
+
+    private static Dictionary<string, string> Env(string file)
+        => file.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Where(line => !line.StartsWith('#'))
+            .ToDictionary(line => line[..line.IndexOf('=')], line => line[(line.IndexOf('=') + 1)..]);
+
+    [Fact]
+    public void WhatTheInitScriptFillsStaysAPlaceholder()
+    {
+        var api = Env(Render()["api.env"]);
+
+        api["INSTANCE_KEY"].Should().Be("${INSTANCE_KEY}");
+        api["BASE_DOMAIN"].Should().Be("${BASE_DOMAIN}");
+    }
+
+    [Fact]
+    public void ASettingWithAPublishedDefaultTakesIt()
+    {
+        Env(Render()["api.env"])["Telemetry__PageCounts__Enabled"].Should().Be("false");
+        Env(Render()["postgres.env"])["POSTGRES_USER"].Should().Be("nocturne");
+    }
+
+    [Fact]
+    public void AFeatureTheAppDoesNotOfferRunsEmpty()
+    {
+        Env(Render()["web.env"])["DISCORD_BOT_TOKEN"].Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ASecretOfAFeatureTheAppDoesNotOfferIsNeitherGeneratedNorFilled()
+    {
+        var files = Render();
+
+        files["secrets"].Should().Be("INSTANCE_KEY\nPOSTGRES_APP_PASSWORD\nPOSTGRES_PASSWORD\n");
+        files["variables"].Should().NotContain("WATCHTOWER_API_TOKEN");
+        Env(files["api.env"])["ReleaseCheck__Watchtower__Token"].Should().BeEmpty();
+    }
+
+    [Fact]
+    public void AServiceTheAppDoesNotRunFailsThePublish()
+    {
+        var compose = Compose + "\n  nocturne-worker:\n    image: \"worker\"\n";
+
+        var render = () => Render(compose);
+
+        render.Should().Throw<InvalidOperationException>().WithMessage("*nocturne-worker service, which the app does not run*");
+    }
+
+    [Fact]
+    public void ServicesTheAppReplacesAreLeftOut()
+    {
+        var compose = Compose + "\n  watchtower:\n    image: \"watchtower\"\n    volumes: [\"/var/run/docker.sock:/var/run/docker.sock\"]\n";
+
+        var render = () => Render(compose);
+
+        render.Should().NotThrow();
+    }
+
+    [Fact]
+    public void ASettingOfAServiceTheAppDoesNotReproduceFailsThePublish()
+    {
+        var compose = Compose.Replace(
+            "  nocturne-web:\n    environment:",
+            "  nocturne-web:\n    volumes: [\"uploads:/app/uploads\"]\n    environment:");
+
+        var render = () => Render(compose);
+
+        render.Should().Throw<InvalidOperationException>().WithMessage("*nocturne-web sets volumes*does not reproduce*");
+    }
+
+    [Fact]
+    public void AUrlOfAServiceWithoutAPortFailsThePublish()
+    {
+        var compose = Compose.Replace("\"http://nocturne-web:8000\"", "\"http://nocturne-web\"");
+
+        var render = () => Render(compose);
+
+        render.Should().Throw<InvalidOperationException>().WithMessage("*WEB_URL to a URL of nocturne-web without a port*");
+    }
+
+    [Fact]
+    public void AnExactRouteKeepsTheBarePrefixACatchAllAlsoMatches()
+    {
+        var compose = Compose
+            .Replace(
+                "      REVERSEPROXY__ROUTES__route3__MATCH__PATH: \"/pebble\"",
+                "      REVERSEPROXY__ROUTES__route3__MATCH__PATH: \"/pebble\"\n      REVERSEPROXY__ROUTES__route4__MATCH__PATH: \"/pebble/{**rest}\"\n      REVERSEPROXY__ROUTES__route4__CLUSTERID: \"cluster_nocturne-web\"");
+
+        var routes = Render(compose)["routes.caddy"];
+
+        Regex.Matches(routes, @"handle /pebble \{").Should().HaveCount(1);
+        routes.Should().MatchRegex(@"handle /pebble \{\s*import to_nocturne_api");
+        routes.Should().MatchRegex(@"handle /pebble/\* \{\s*import to_nocturne_web");
+    }
+
+    [Fact]
+    public void ASettingNobodyDecidedForTheAppFailsThePublish()
+    {
+        var compose = Compose.Replace("\"${DISCORD_BOT_TOKEN}\"", "\"${SOMETHING_NEW}\"");
+
+        var render = () => Render(compose);
+
+        render.Should().Throw<InvalidOperationException>().WithMessage("*${SOMETHING_NEW}*does not decide*");
+    }
+
+    [Fact]
+    public void AnInterpolationTheInitScriptCannotFillFailsThePublish()
+    {
+        var compose = Compose.Replace("\"${DISCORD_BOT_TOKEN}\"", "\"${DISCORD_BOT_TOKEN:-none}\"");
+
+        var render = () => Render(compose);
+
+        render.Should().Throw<InvalidOperationException>().WithMessage("*only ${NAME} is supported*");
+    }
+
+    [Fact]
+    public void ServicesReachEachOtherOnLoopback()
+    {
+        var files = Render();
+        var api = Env(files["api.env"]);
+        var web = Env(files["web.env"]);
+
+        api["ConnectionStrings__nocturne-postgres"].Should().Be("Host=127.0.0.1;Port=5432;Password=${POSTGRES_APP_PASSWORD}");
+        api["WEB_URL"].Should().Be("http://127.0.0.1:5173");
+        web["NOCTURNE_API_URL"].Should().Be("http://127.0.0.1:5080");
+    }
+
+    [Fact]
+    public void TheApiAndTheWebAppListenOnLoopbackOnly()
+    {
+        var files = Render();
+        var api = Env(files["api.env"]);
+        var web = Env(files["web.env"]);
+
+        api.Should().NotContainKey("HTTP_PORTS");
+        api["ASPNETCORE_URLS"].Should().Be("http://127.0.0.1:5080");
+        web["PORT"].Should().Be("5173");
+        web["HOST"].Should().Be("127.0.0.1");
+    }
+
+    [Fact]
+    public void AServiceOnAPortTheAppDoesNotKnowFailsThePublish()
+    {
+        var compose = Compose.Replace("\"http://nocturne-api:8080\"\n      DISCORD", "\"http://nocturne-api:9090\"\n      DISCORD");
+
+        var render = () => Render(compose);
+
+        render.Should().Throw<InvalidOperationException>().WithMessage("*port 9090*");
+    }
+
+    [Fact]
+    public void AnAddressOfAServiceTheAppDoesNotRunFailsThePublish()
+    {
+        var compose = Compose.Replace("\"http://nocturne-web:8000\"", "\"http://gateway:5000\"");
+
+        var render = () => Render(compose);
+
+        render.Should().Throw<InvalidOperationException>().WithMessage("*gateway, which the app does not run*");
+    }
+
+    [Fact]
+    public void AServiceThatMovedPortIsReachedWhereTheAppRunsIt()
+    {
+        var compose = Compose.Replace("8000", "8001");
+
+        Env(Render(compose)["api.env"])["WEB_URL"].Should().Be("http://127.0.0.1:5173");
+    }
+
+    [Fact]
+    public void AnAddressOnAPortTheServiceDoesNotExposeFailsThePublish()
+    {
+        var compose = Compose.Replace("expose: [\"8000\"]", "expose: [\"8001\"]");
+
+        var render = () => Render(compose);
+
+        render.Should().Throw<InvalidOperationException>().WithMessage("*nocturne-web on port 8000, where the app only knows port 8001*");
+    }
+
+    [Fact]
+    public void AServiceThatExposesTwoPortsFailsThePublish()
+    {
+        var compose = Compose.Replace("expose: [\"8000\"]", "expose: [\"8000\", \"9000\"]");
+
+        var render = () => Render(compose);
+
+        render.Should().Throw<InvalidOperationException>().WithMessage("*nocturne-web exposes [8000, 9000]*one port*");
+    }
+
+    [Fact]
+    public void TheWebAppGetsTheEnvironmentOfItsImage()
+    {
+        Env(Render()["web.env"])["NODE_ENV"].Should().Be("production");
+    }
+
+    [Fact]
+    public void TheComposeEnvironmentWinsOverTheImagesAsInDocker()
+    {
+        var compose = Compose.Replace("PORT: \"8000\"", "PORT: \"8000\"\n      BODY_SIZE_LIMIT: \"1M\"");
+
+        Env(Render(compose)["web.env"])["BODY_SIZE_LIMIT"].Should().Be("1M");
+    }
+
+    [Fact]
+    public void TheWebImageIsReadFromItsRuntimeStage()
+    {
+        var web = WebImage.Read("""
+            FROM --platform=$BUILDPLATFORM node:24-alpine AS builder
+            ENV NODE_OPTIONS=--max-old-space-size=8192
+            RUN node -e "build"
+            FROM node:22-alpine
+            RUN node -e "import('zod'); \
+              import('x')"
+            env NODE_ENV=production
+            ENV PORT=5173
+            """);
+
+        web.NodeMajor.Should().Be("22");
+        web.Environment.Should().BeEquivalentTo(new Dictionary<string, string> { ["NODE_ENV"] = "production" });
+        web.ImportCheck.Should().Be("RUN node -e \"import('zod');   import('x')\"", "Docker joins a continued line to the next");
+    }
+
+    [Fact]
+    public void TheWebImageIsReadAsDockerReadsItsLines()
+    {
+        var web = WebImage.Read(
+            "FROM node:24\n"
+            + "# a comment that ends in a backslash \\\n"
+            + "ENV A=1\n"
+            + "\tenv B=2\n"
+            + "RUN  node -e \"import('a'); \\  \t\n"
+            + "# a comment inside the instruction\n"
+            + "import('b')\"\n");
+
+        web.Environment.Should().BeEquivalentTo(new Dictionary<string, string> { ["A"] = "1", ["B"] = "2" });
+        web.ImportCheck.Should().Be("RUN  node -e \"import('a'); import('b')\"");
+    }
+
+    [Theory]
+    [InlineData("FROM node:24\nENV A=1 B=2\nRUN node -e \"x\"\n", "*ENV A=1 B=2*")]
+    [InlineData("FROM node:24\nENV A=\"x\"\nRUN node -e \"x\"\n", "*ENV A=\"x\"*")]
+    [InlineData("FROM node:24\nENV A=$B\nRUN node -e \"x\"\n", "*ENV A=$B*")]
+    [InlineData("FROM node:24\nENV A=1\n", "*0 import checks*")]
+    [InlineData("FROM alpine\nRUN node -e \"x\"\n", "*node:<major>*")]
+    public void AWebImageTheAppCannotFollowFailsThePublish(string dockerfile, string message)
+    {
+        var read = () => WebImage.Read(dockerfile);
+
+        read.Should().Throw<InvalidOperationException>().WithMessage(message);
+    }
+
+    [Fact]
+    public void RoutesAreMatchedMostSpecificFirstAndEndWithTheWebApp()
+    {
+        var routes = Render()["routes.caddy"];
+
+        var handles = Regex.Matches(routes, @"handle( [^{]*)? \{\s*import (\w+)")
+            .Select(match => $"{match.Groups[1].Value.Trim()} -> {match.Groups[2].Value}")
+            .ToList();
+
+        handles.Should().Equal(
+            "/api/oauth -> to_nocturne_api",
+            "/api/oauth/* -> to_nocturne_api",
+            "/pebble -> to_nocturne_api",
+            "/api -> to_nocturne_web",
+            "/api/* -> to_nocturne_web",
+            " -> to_nocturne_web");
+        handles.Should().OnlyContain(handle => !handle.Split(" -> ")[0].Contains(' '),
+            "Caddy refuses a handle with more than one path matcher");
+        routes.Should().Contain("reverse_proxy 127.0.0.1:5080 {");
+        routes.Should().Contain("header_up X-Forwarded-For {http.request.client_ip}");
+    }
+
+    [Fact]
+    public void ARouteTransformCaddyWouldNotReproduceFailsThePublish()
+    {
+        var compose = Compose.Replace(
+            "TRANSFORMS__1__RequestHeaderOriginalHost: \"True\"",
+            "TRANSFORMS__1__PathRemovePrefix: \"/api\"");
+
+        var render = () => Render(compose);
+
+        render.Should().Throw<InvalidOperationException>().WithMessage("*route0 has transforms*");
+    }
+
+    [Fact]
+    public void ARouteMatchOnMoreThanThePathFailsThePublish()
+    {
+        var compose = Compose.Replace(
+            "REVERSEPROXY__ROUTES__route3__CLUSTERID",
+            "REVERSEPROXY__ROUTES__route3__MATCH__HOSTS__0: \"a.example\"\n      REVERSEPROXY__ROUTES__route3__CLUSTERID");
+
+        var render = () => Render(compose);
+
+        render.Should().Throw<InvalidOperationException>().WithMessage("*MATCH__HOSTS__0*");
+    }
+
+    [Fact]
+    public void ARoutePatternWithParametersFailsThePublish()
+    {
+        var compose = Compose.Replace("\"/pebble\"", "\"/pebble/{id}\"");
+
+        var render = () => Render(compose);
+
+        render.Should().Throw<InvalidOperationException>().WithMessage("*/pebble/{id}*literal paths*");
+    }
+
+    [Fact]
+    public void AGatewayWithoutARouteForEveryOtherPathFailsThePublish()
+    {
+        var compose = Compose.Replace("\"/{**catchall}\"", "\"/other\"");
+
+        var render = () => Render(compose);
+
+        render.Should().Throw<InvalidOperationException>().WithMessage("*no route for every other path*");
+    }
+
+    [Fact]
+    public void PostgresGetsTheComposeCommandLine()
+    {
+        Render()["postgres.args"].Should().Be("-c\nmax_connections=130\n");
+    }
+
+    [Fact]
+    public void APostgresCommandThatIsNotSettingsFailsThePublish()
+    {
+        var compose = Compose.Replace("[\"-c\", \"max_connections=130\"]", "[\"postgres\", \"-c\", \"max_connections=130\"]");
+
+        var render = () => Render(compose);
+
+        render.Should().Throw<InvalidOperationException>().WithMessage("*-c name=value*");
+    }
+
+    [Fact]
+    public void TheOnDemandTlsCheckAsksTheApiOnLoopback()
+    {
+        Render()["tls-ask.caddy"].Should().EndWith("ask http://127.0.0.1:5080/api/v4/platform/tls-authorize\n");
+    }
+
+    [Fact]
+    public void ACaddyfileWithoutTheOnDemandTlsCheckFailsThePublish()
+    {
+        var render = () => Render(caddyfile: "{\n}\n");
+
+        render.Should().Throw<InvalidOperationException>().WithMessage("*no on_demand_tls ask*");
+    }
+}
+
+/// <summary>
+/// The hand-written parts of the app in <c>src/Aspire/Nocturne.Aspire.Host/home-assistant</c> agree
+/// with each other and with what they stand in for.
+/// </summary>
+[Trait("Category", "Guard")]
+public class HomeAssistantAppSourceTests
+{
+    private static readonly string App = Path.Combine(
+        RepoTree.Root, "src", "Aspire", "Nocturne.Aspire.Host", "home-assistant", "nocturne");
+
+    private static IReadOnlyDictionary<string, string> Placeholders
+        => HomeAssistantApp.Placeholders(WebImage.Read(File.ReadAllText(Path.Combine(RepoTree.Root, "Dockerfile.web"))));
+
+    /// <summary>The file as the publisher writes it: a <c>@@NAME@@</c> cannot start a YAML scalar.</summary>
+    private static YamlMappingNode Yaml(string relative)
+    {
+        var yaml = new YamlStream();
+        using var reader = new StringReader(PublishedStack.Fill(File.ReadAllText(Path.Combine(App, relative)), Placeholders, relative));
+        yaml.Load(reader);
+        return (YamlMappingNode)yaml.Documents[0].RootNode;
+    }
+
+    private static IEnumerable<string> Keys(YamlNode node)
+        => ((YamlMappingNode)node).Children.Keys.Select(key => ((YamlScalarNode)key).Value!);
+
+    private static string InitScript
+        => File.ReadAllText(Path.Combine(App, "rootfs", "etc", "s6-overlay", "scripts", "init-nocturne"));
+
+    [Fact]
+    public void EveryOptionHasATranslationAndNoTranslationIsLeftOver()
+    {
+        var config = Yaml("config.yaml");
+        var translations = Yaml(Path.Combine("translations", "en.yaml"));
+
+        Keys(translations["configuration"]).Should().BeEquivalentTo(Keys(config["schema"]));
+        Keys(translations["network"]).Should().BeEquivalentTo(Keys(config["ports"]));
+        Keys(config["ports_description"]).Should().BeEquivalentTo(Keys(config["ports"]));
+    }
+
+    [Fact]
+    public void TheInitScriptReadsEveryOption()
+    {
+        var script = InitScript;
+
+        foreach (var option in Keys(Yaml("config.yaml")["schema"]))
+            script.Should().Contain($"option {option})", $"the app offers {option}");
+    }
+
+    [Fact]
+    public void TheHttpsChoicesAreTheOnesTheEdgeServes()
+    {
+        var schema = ((YamlScalarNode)Yaml("config.yaml")["schema"]["https"]).Value!;
+        var choices = Regex.Match(schema, @"^list\((?<choices>.+)\)$").Groups["choices"].Value.Split('|');
+        var served = Directory.GetFiles(Path.Combine(App, "rootfs", "etc", "nocturne", "https"), "*.caddy")
+            .Select(Path.GetFileNameWithoutExtension);
+
+        served.Should().BeEquivalentTo(choices);
+        InitScript.Should().Contain(string.Join(" | ", choices));
+    }
+
+    private static IEnumerable<string> TextFiles
+        => Directory.GetFiles(App, "*", SearchOption.AllDirectories).Where(file => Path.GetExtension(file) != ".png");
+
+    [Fact]
+    public void ThePostgresMajorVersionComesFromTheAppHost()
+    {
+        var literal = TextFiles
+            .Where(file => Regex.IsMatch(File.ReadAllText(file), @"postgresql[/-]\d|PG_MAJOR=\d|pg_dropcluster --stop \d"))
+            .Select(file => Path.GetRelativePath(App, file));
+
+        literal.Should().BeEmpty("a database directory opens only with the major version that made it, which is the compose bundle's");
+    }
+
+    [Fact]
+    public void APlaceholderWithoutAValueFailsThePublish()
+    {
+        var fill = () => PublishedStack.Fill("a @@NOT_A_FACT@@ b", Placeholders, "file");
+
+        fill.Should().Throw<InvalidOperationException>().WithMessage("*file holds @@NOT_A_FACT@@*");
+    }
+
+    [Fact]
+    public void ThePublisherFillsEveryPlaceholderOfTheApp()
+    {
+        var placeholders = Placeholders;
+
+        foreach (var file in TextFiles)
+        {
+            var fill = () => PublishedStack.Fill(File.ReadAllText(file), placeholders, file);
+            fill.Should().NotThrow();
+        }
+    }
+
+    [Fact]
+    public void HomeAssistantWaitsForTheApiToShutDownBeforeKillingIt()
+    {
+        var timeout = int.Parse(((YamlScalarNode)Yaml("config.yaml")["timeout"]).Value!, System.Globalization.CultureInfo.InvariantCulture);
+
+        timeout.Should().BeGreaterThan(
+            ApplicationConstants.Shutdown.HostTimeoutSeconds + ApplicationConstants.Shutdown.ContainerMarginSeconds,
+            "s6 stops the API before Postgres, and Postgres needs its own time after");
+    }
+
+    [Fact]
+    public void TheRequiredOptionHasNoDefault()
+    {
+        var config = Yaml("config.yaml");
+
+        Keys(config["options"]).Should().NotContain("domain", "Home Assistant starts no app whose required option is unset");
+        Keys(config["schema"]).Should().Contain("domain");
+    }
+}

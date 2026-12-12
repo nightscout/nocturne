@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Nocturne on Oracle Cloud. Run from Oracle Cloud Shell:
 #
-#   BASE_DOMAIN=nocturne.example.com bash <(curl -fsSL https://github.com/nightscout/nocturne/releases/latest/download/oracle-cloud-install.sh)
+#   BASE_DOMAIN=nocturne.example.com bash <(curl -fsSL @@SOURCE_REPOSITORY@@/releases/latest/download/oracle-cloud-install.sh)
 #
 # Creates a VCN with one public subnet, a reserved public IP and an Always Free
 # Ampere A1 instance, then converges the instance over SSH with install.sh, the
@@ -79,6 +79,11 @@ cat > "$WORK/nocturne-up" <<'NOCTURNE_EMBED_EOF'
 NOCTURNE_EMBED_EOF
 # shellcheck disable=SC1091
 NOCTURNE_INSTALL_LIB=1 . "$WORK/nocturne-up"
+# The instance answers HTTPS itself with the bundled Caddy, whatever the caller's environment says.
+# shellcheck disable=SC2034 # read by the library's functions
+EDGE=caddy PROXY_BIND=127.0.0.1
+require_dns_wait
+normalise_version
 
 cat > "$WORK/nocturne-folding-unpause" <<'NOCTURNE_EMBED_EOF'
 #@embed oracle-folding-unpause.py
@@ -153,7 +158,7 @@ fi
 HOME_REGION=$(oci iam region-subscription list --query 'data[?"is-home-region"] | [0]."region-name"' --raw-output)
 export OCI_CLI_REGION="$HOME_REGION"
 
-[[ -n "$NOCTURNE_VERSION" ]] || NOCTURNE_VERSION=$(latest_version)
+resolve_version
 
 log "Nocturne $NOCTURNE_VERSION on $BASE_DOMAIN, region $HOME_REGION"
 
@@ -391,6 +396,7 @@ push_file() {  # push_file <local> <remote path> <mode>
 }
 
 log "Instance setup"
+converged=""
 if [[ ! -f "$SSH_PRIVATE_KEY" ]]; then
   info "No private key at $SSH_PRIVATE_KEY, so this script cannot configure the instance."
   info "Copy the files yourself, or re-run without SSH_PUBLIC_KEY_FILE to use a generated key."
@@ -424,10 +430,18 @@ else
   log "Configuring the instance"
   info "Docker, the Nocturne $NOCTURNE_VERSION bundle, secrets, then the stack. Safe to repeat."
   printf '\n'
-  if ssh_run "sudo env NOCTURNE_DNS_TIMEOUT=$((DNS_WAIT_MINUTES * 60)) /usr/local/sbin/nocturne-up --converge" </dev/null 2>&1 | sed 's/^/    /'; then
+  converged=0
+  ssh_run "sudo env NOCTURNE_DNS_TIMEOUT=$((DNS_WAIT_MINUTES * 60)) /usr/local/sbin/nocturne-up --converge" </dev/null 2>&1 \
+    | sed 's/^/    /' || converged=${PIPESTATUS[0]}
+  if (( converged == 0 || converged == DNS_PENDING )); then
     # --no-block, because systemd's own run of nocturne-up has no DNS deadline:
     # a blocking start could sit here for ever with its output going nowhere.
     ssh_run "sudo systemctl start --no-block nocturne" </dev/null >/dev/null 2>&1 || true
+    if (( converged == DNS_PENDING )); then
+      printf '\n'
+      info "The instance carries on by itself: it starts Nocturne once $BASE_DOMAIN and *.$BASE_DOMAIN"
+      info "point at $PUBLIC_IP."
+    fi
   else
     printf '\n'
     info "The instance did not finish configuring itself. Nothing is lost: fix what it reported"
@@ -509,23 +523,34 @@ fi
 
 # ── Wait for Nocturne ────────────────────────────────────────────────────────
 
-log "Waiting for https://$BASE_DOMAIN"
-info "Certificates are issued on the first request, which takes a minute or so."
-deadline=$((SECONDS + 10 * 60))
-until curl -fsS -o /dev/null --max-time 10 "https://$BASE_DOMAIN/api/v1/status.json"; do
-  if (( SECONDS >= deadline )); then
-    printf '\n'
-    info "Not answering yet. That is expected if the DNS records are new. Check again with:"
-    info "  curl https://$BASE_DOMAIN/api/v1/status.json"
-    info "or re-run this script, which is safe and repairs anything that did not finish."
-    break
-  fi
-  sleep 15
-done
+# Nothing answers before the DNS records do, so a run that stopped for them does not wait here.
+if [[ "$converged" == "$DNS_PENDING" ]]; then
+  finished="Waiting for DNS"
+else
+  log "Waiting for https://$BASE_DOMAIN"
+  info "Certificates are issued on the first request, which takes a minute or so."
+  finished="Done"
+  deadline=$((SECONDS + 10 * 60))
+  until nocturne_answers "https://$BASE_DOMAIN/api/v1/status.json"; do
+    if (( SECONDS >= deadline )); then
+      printf '\n'
+      info "Not answering yet. That is expected if the DNS records are new. Check again with:"
+      info "  curl https://$BASE_DOMAIN/api/v1/status.json"
+      info "or re-run this script, which is safe and repairs anything that did not finish."
+      finished="Installed, not answering yet"
+      break
+    fi
+    sleep 15
+  done
+fi
 
 printf '\n'
-log "Done"
-info "Open https://$BASE_DOMAIN to create your first site and passkey."
+log "$finished"
+if [[ "$converged" == "$DNS_PENDING" ]]; then
+  info "When the DNS records point at $PUBLIC_IP, open https://$BASE_DOMAIN to create your first site and passkey."
+else
+  info "Open https://$BASE_DOMAIN to create your first site and passkey."
+fi
 info "SSH:   ssh -i ~/.ssh/nocturne_oci ubuntu@$PUBLIC_IP"
 info "Files: /opt/nocturne on the instance. Database passwords are in .env; Nocturne generated them and only it needs them."
 info "Logs:  sudo journalctl -u nocturne   and   cd /opt/nocturne && sudo docker compose logs"
