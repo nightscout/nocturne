@@ -224,9 +224,9 @@ public class Connection
     [JsonPropertyName("connectorId")]
     public string? ConnectorId { get; set; }
 
-    /// <summary>The connector's last error, for a connection whose status is an error.</summary>
-    [JsonPropertyName("errorMessage")]
-    public string? ErrorMessage { get; set; }
+    /// <summary>Why the connector's last sync failed, for a connection whose status is an error.</summary>
+    [JsonPropertyName("errorReason")]
+    public ConnectorSyncReason? ErrorReason { get; set; }
 
     [JsonPropertyName("lastRecordAt")]
     public DateTimeOffset? LastRecordAt { get; set; }

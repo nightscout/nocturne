@@ -5,6 +5,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.Connectors.Core.Services;
 
@@ -35,7 +36,7 @@ public class ConnectorConfigurationLoader<TConfig>(
                 // "configuration not found" health-state noise across all tenants. The secrets live
                 // on the same row, so there is nothing to read for them either.
                 config = ConnectorConfigurationReader<TConfig>.Seed(registration.Defaults, null);
-                config.StopSyncing(BaseConnectorConfiguration.NotConfiguredMessage);
+                config.StopSyncing(ConnectorSyncReason.NotSetUp, "Not syncing: the connector has no stored configuration.");
                 return config;
             }
 
@@ -47,15 +48,17 @@ public class ConnectorConfigurationLoader<TConfig>(
                 "Failed to load database configuration for {ConnectorName}",
                 registration.ConnectorName);
             config ??= ConnectorConfigurationReader<TConfig>.Seed(registration.Defaults, null);
-            config.StopSyncing(BaseConnectorConfiguration.UnreadableConfigurationMessage);
-            await ReportNotSyncingAsync(BaseConnectorConfiguration.UnreadableConfigurationMessage, ct);
+            const string unreadable = "Not syncing: the stored settings failed to load.";
+            config.StopSyncing(ConnectorSyncReason.UnreadableSettings, unreadable);
+            await ReportNotSyncingAsync(ConnectorSyncReason.UnreadableSettings, unreadable, ct);
             return config;
         }
 
         if (config.Enabled && config.UnreadableAddresses.Count > 0)
         {
-            config.StopSyncing(BaseConnectorConfiguration.UnreadableAddressMessage);
-            await ReportNotSyncingAsync(BaseConnectorConfiguration.UnreadableAddressMessage, ct);
+            const string unreadable = "Not syncing: a stored address does not decrypt under the instance key.";
+            config.StopSyncing(ConnectorSyncReason.UnreadableAddress, unreadable);
+            await ReportNotSyncingAsync(ConnectorSyncReason.UnreadableAddress, unreadable, ct);
         }
 
         // A connector can have a config row that is enabled yet missing its required credentials —
@@ -75,11 +78,11 @@ public class ConnectorConfigurationLoader<TConfig>(
 
                 // The tenant turned this connector on, so silence is the wrong answer: skipping with
                 // only a debug log leaves it reporting healthy while it never syncs at all.
-                var reason =
+                var detail =
                     $"Not syncing: {string.Join(", ", missing)} {(missing.Count == 1 ? "is" : "are")} required "
                     + "but not configured.";
-                config.StopSyncing(reason);
-                await ReportNotSyncingAsync(reason, ct);
+                config.StopSyncing(ConnectorSyncReason.NotSetUp, detail);
+                await ReportNotSyncingAsync(ConnectorSyncReason.NotSetUp, detail, ct);
             }
         }
 
@@ -91,17 +94,18 @@ public class ConnectorConfigurationLoader<TConfig>(
     ///     only when it differs from what is already stored. This runs on every poll cycle, and
     ///     rewriting an unchanged message would be a needless write each time.
     /// </summary>
-    private async Task ReportNotSyncingAsync(string message, CancellationToken ct)
+    private async Task ReportNotSyncingAsync(ConnectorSyncReason reason, string message, CancellationToken ct)
     {
         try
         {
             var health = await configService.GetHealthStateAsync(registration.ConnectorName, ct);
-            if (health is { IsHealthy: false } && health.LastErrorMessage == message)
+            if (health is { IsHealthy: false } && health.LastErrorReason == reason && health.LastErrorMessage == message)
                 return;
 
             await configService.UpdateHealthStateAsync(
                 registration.ConnectorName,
                 lastErrorMessage: message,
+                lastErrorReason: reason,
                 lastErrorAt: _timeProvider.GetUtcNow().UtcDateTime,
                 isHealthy: false,
                 ct: ct);

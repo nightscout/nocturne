@@ -200,6 +200,7 @@
   let isManualSyncing = $state(false);
   let showManualSyncDialog = $state(false);
   let manualSyncResults = $state<Record<string, SyncResult> | null>(null);
+  let manualSyncRefusals = $state<Record<string, string>>({});
   let manualSyncConnectorIds = $state<string[]>([]);
   let manualSyncProgressAtStart = $state.raw<Record<string, SyncProgressEvent>>({});
   let isSyncingAll = $state(false);
@@ -339,24 +340,28 @@
     manualSyncProgressAtStart = { ...syncProgressByConnector };
     manualSyncConnectorIds = connectorIds;
     manualSyncResults = null;
+    manualSyncRefusals = {};
     showDetailDialog = false;
     showConnectorDialog = false;
     showManualSyncDialog = true;
 
     const results: Record<string, SyncResult> = {};
+    const refusals: Record<string, string> = {};
 
     try {
       for (const connectorId of connectorIds) {
         try {
           results[connectorId] = await triggerConnectorSync({ id: connectorId, request });
         } catch (e) {
-          results[connectorId] = {
-            success: false,
-            message: describeSubmitError(e, "We could not start this sync. Try again."),
-          };
+          results[connectorId] = { success: false };
+          refusals[connectorId] = describeSubmitError(
+            e,
+            "We could not start this sync. Try again."
+          );
         }
       }
 
+      manualSyncRefusals = refusals;
       manualSyncResults = results;
 
       if (Object.values(results).some((r) => r.success)) {
@@ -726,6 +731,7 @@
   bind:open={showManualSyncDialog}
   {isManualSyncing}
   {manualSyncResults}
+  {manualSyncRefusals}
   {connectorNames}
   connectorIds={manualSyncConnectorIds}
   {syncProgressByConnector}

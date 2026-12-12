@@ -1,3 +1,4 @@
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Tests.Shared.Infrastructure;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -35,7 +36,7 @@ public class ConnectorCursorResetJobServiceTests
         tenantId, "erik",
         [
             new TenantConnectorSummary("nightscout", true, null, null, null),
-            new TenantConnectorSummary("dexcom", false, null, null, "boom"),
+            new TenantConnectorSummary("dexcom", false, null, null, ConnectorSyncReason.Failed),
         ]);
 
     /// <summary>
@@ -155,7 +156,7 @@ public class ConnectorCursorResetJobServiceTests
                         "nightscout", new SyncResult { Success = true, Message = "ok" }));
                     progress.ConnectorStarted("dexcom");
                     progress.ConnectorCompleted(new ConnectorCursorResetResult(
-                        "dexcom", new SyncResult { Success = false, Message = "nope" }));
+                        "dexcom", new SyncResult { Success = false, Message = "nope", Reason = ConnectorSyncReason.FetchFailed }));
                     return Task.FromResult<TenantCursorResetResult?>(
                         new TenantCursorResetResult(tenantId, "erik", []));
                 });
@@ -173,7 +174,8 @@ public class ConnectorCursorResetJobServiceTests
         status.Connectors.Should().Contain(c =>
             c.ConnectorName == "nightscout" && c.State == ConnectorResetConnectorState.Succeeded);
         status.Connectors.Should().Contain(c =>
-            c.ConnectorName == "dexcom" && c.State == ConnectorResetConnectorState.Failed && c.Message == "nope");
+            c.ConnectorName == "dexcom" && c.State == ConnectorResetConnectorState.Failed
+            && c.Reason == ConnectorSyncReason.FetchFailed);
     }
 
     [Fact]

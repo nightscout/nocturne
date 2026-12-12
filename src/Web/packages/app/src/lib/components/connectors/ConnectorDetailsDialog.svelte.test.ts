@@ -1,3 +1,4 @@
+import { ConnectorSyncReason } from "#lib/api/index.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -107,7 +108,7 @@ describe("ConnectorDetailsDialog", () => {
           status: "Stalled",
           state: "Stalled",
           isHealthy: false,
-          stateMessage: "Server text that the dialog does not show",
+          stateReason: ConnectorSyncReason.Stalled,
         },
         selectedConnectorCapabilities: {
           supportsManualSync: true,
@@ -124,7 +125,7 @@ describe("ConnectorDetailsDialog", () => {
         })
       )
       .toBeVisible();
-    expect(page.getByText("Server text that the dialog does not show").elements()).toHaveLength(0);
+    expect(page.getByText("The sync stopped getting data.").elements()).toHaveLength(0);
     await expect.element(page.getByRole("button", { name: "Sync a date range" })).toBeVisible();
   });
 

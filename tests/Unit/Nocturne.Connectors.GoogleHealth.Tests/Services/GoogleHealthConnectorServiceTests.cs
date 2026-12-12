@@ -17,12 +17,13 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Health;
 using Nocturne.Infrastructure.Outbound;
 using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Infrastructure;
-using Xunit;
 using Nocturne.Tests.Shared.Logging;
+using Xunit;
 
 namespace Nocturne.Connectors.GoogleHealth.Tests.Services;
 
@@ -144,6 +145,7 @@ public class GoogleHealthConnectorServiceTests
         var result = await fixture.Service.SyncDataAsync(new SyncRequest { From = sample.AddHours(-23).UtcDateTime, To = sample.AddHours(1).UtcDateTime }, config, CancellationToken.None);
         Assert.False(result.Success);
         Assert.Contains("invalid_google_data", result.Message);
+        Assert.Equal(ConnectorSyncReason.GoogleHealthInvalidGoogleData, result.Reason);
         fixture.Writer.Verify(writer => writer.CompleteReconciliationAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
         fixture.Writer.Verify(writer => writer.AbandonReconciliationAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Once);
         Assert.Null(fixture.LastSavedConfiguration);
@@ -167,6 +169,7 @@ public class GoogleHealthConnectorServiceTests
 
         Assert.False(result.Success);
         Assert.Equal("client_changed", result.Message);
+        Assert.Equal(ConnectorSyncReason.GoogleHealthClientChanged, result.Reason);
         Assert.Equal(["/revoke token=refresh"], requests);
         Assert.False(fixture.Secrets.ContainsKey("refreshToken"));
     }
@@ -209,6 +212,7 @@ public class GoogleHealthConnectorServiceTests
         var config = fixture.Configuration();
         var result = await fixture.Service.SyncDataAsync(new SyncRequest(), config, default);
         Assert.Equal("reconnect_required", result.Message);
+        Assert.Equal(ConnectorSyncReason.GoogleHealthReconnectRequired, result.Reason);
         Assert.False(fixture.Secrets.ContainsKey("refreshToken"));
         using var saved = JsonDocument.Parse(fixture.StoredConfiguration);
         Assert.Equal("2026-01-01T00:00:00Z", saved.RootElement.GetProperty("importFrom").GetString());
@@ -395,6 +399,7 @@ public class GoogleHealthConnectorServiceTests
 
         Assert.True(result.Success);
         Assert.StartsWith("partial_consent", result.Message);
+        Assert.Equal(ConnectorSyncReason.GoogleHealthPartialConsent, result.Reason);
         Assert.False(fixture.ImportFromWasConsumed);
         using var stored = JsonDocument.Parse(fixture.StoredConfiguration);
         Assert.True(stored.RootElement.TryGetProperty("importFrom", out var importFrom));
@@ -778,6 +783,7 @@ public class GoogleHealthConnectorServiceTests
         Assert.True(cleanupToken.IsCancellationRequested);
         Assert.False(result.Success);
         Assert.Equal("internal_sync_native_write:weight", result.Message);
+        Assert.Equal(ConnectorSyncReason.GoogleHealthInternalSyncNativeWrite, result.Reason);
     }
 
     private static Fixture FixtureWhoseWriteFails(Exception? cleanupFailure, Exception? writeFailure = null)
@@ -1068,6 +1074,7 @@ public class GoogleHealthConnectorServiceTests
 
         Assert.False(result.Success);
         Assert.Equal("history_too_large:heart-rate", result.Message);
+        Assert.Equal(ConnectorSyncReason.GoogleHealthHistoryTooLarge, result.Reason);
         Assert.Equal(1, pagesRead);
         fixture.Writer.Verify(value => value.StageReconciliationIdsAsync(
             It.IsAny<Guid>(), "heart-rate",

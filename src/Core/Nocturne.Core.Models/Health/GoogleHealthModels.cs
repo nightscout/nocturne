@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.Core.Models.Health;
 
@@ -176,6 +177,8 @@ public class GoogleHealthStatus
     public DateTimeOffset? BackfillSyncedThrough { get; set; }
     public bool BackfillComplete { get; set; }
     public string? ErrorCode { get; set; }
+    /// <summary>The reason <see cref="ErrorCode"/> stands for, which the web app translates; null when there is no error.</summary>
+    public ConnectorSyncReason? ErrorReason { get; set; }
     public string[] ErrorDataTypes { get; set; } = [];
     public bool PreviewRequired { get; set; }
     public bool IsSyncing { get; set; }

@@ -1,5 +1,6 @@
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.Connectors.GoogleHealth.Configurations;
 
@@ -15,11 +16,6 @@ public sealed class GoogleHealthConfigurationLoader(
     IGoogleHealthPlatformSettings platform)
     : IConnectorConfigurationLoader<GoogleHealthConnectorConfiguration>
 {
-    public const string NotConnectedMessage = "Not syncing: Google Health is not connected. Connect it again.";
-
-    public const string NoClientMessage =
-        "Not syncing: this server has no Google Health client. Ask the server administrator to set one up.";
-
     public async Task<GoogleHealthConnectorConfiguration> LoadForTenantAsync(CancellationToken ct)
     {
         var configuration = await inner.LoadForTenantAsync(ct);
@@ -28,9 +24,11 @@ public sealed class GoogleHealthConfigurationLoader(
 
         var settings = await platform.GetAsync(ct);
         if (!settings.IsConfigured)
-            configuration.StopSyncing(NoClientMessage);
+            configuration.StopSyncing(
+                ConnectorSyncReason.GoogleHealthNoClient, "Not syncing: this server has no Google Health client.");
         else if (string.IsNullOrWhiteSpace(configuration.RefreshToken) || configuration.IssuedToAnotherClient(settings))
-            configuration.StopSyncing(NotConnectedMessage);
+            configuration.StopSyncing(
+                ConnectorSyncReason.GoogleHealthNotConnected, "Not syncing: Google Health is not connected.");
         else
             configuration.Enabled = true;
         return configuration;

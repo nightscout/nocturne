@@ -10,6 +10,7 @@ using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Services;
 using Xunit;
 
@@ -104,10 +105,11 @@ public class ConnectorDataStallTests
                 c.IsHealthy = false;
                 c.LastErrorAt = Now.AddMinutes(-2);
                 c.LastErrorMessage = "Dexcom did not accept this sign-in";
+                c.LastErrorReason = ConnectorSyncReason.SignInFailed;
             });
 
         status.State.Should().Be("Error");
-        status.StateMessage.Should().Be("Dexcom did not accept this sign-in");
+        status.StateReason.Should().Be(ConnectorSyncReason.SignInFailed);
     }
 
     /// <summary>

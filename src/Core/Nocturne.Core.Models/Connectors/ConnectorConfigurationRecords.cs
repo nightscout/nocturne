@@ -7,6 +7,7 @@ namespace Nocturne.Core.Models.Connectors;
 /// The full addresses as stored: a JSON object of encrypted values by configuration key, whose
 /// <see cref="ConfigurationJson"/> holds each in its shown form; null when none is held.
 /// </param>
+/// <param name="LastErrorReason">Why the last sync failed, for the web app to translate; <paramref name="LastErrorMessage"/> is detail for logs.</param>
 /// <param name="VendorStateJson">The connector's vendor state, a JSON object keyed by the connector; null when none is held.</param>
 /// <param name="ResumeStateJson">The connector's resume state, a JSON map of named UTC times; null when none is held.</param>
 public sealed record ConnectorConfigurationRecord(
@@ -21,6 +22,7 @@ public sealed record ConnectorConfigurationRecord(
     DateTime? LastSyncAttempt,
     DateTime? LastSuccessfulSync,
     string? LastErrorMessage,
+    ConnectorSyncReason? LastErrorReason,
     DateTime? LastErrorAt,
     bool IsHealthy,
     string? VendorStateJson,
@@ -58,6 +60,8 @@ public sealed record ConnectorHealthUpdate(
     DateTime? LastSuccessfulSync = null,
     string? LastErrorMessage = null,
     bool ClearLastErrorMessage = false,
+    ConnectorSyncReason? LastErrorReason = null,
+    bool ClearLastErrorReason = false,
     DateTime? LastErrorAt = null,
     bool ClearLastErrorAt = false,
     bool? IsHealthy = null);

@@ -1,3 +1,4 @@
+import { ConnectorSyncReason } from "#lib/api/index.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect } from "vitest";
@@ -53,20 +54,31 @@ describe("ManualSyncDialog", () => {
   });
 
   it("shows no duration for a connector the server did not time", async () => {
-    renderDialog({ dexcom: { success: false, message: "Authentication failed" } });
+    renderDialog({
+      dexcom: {
+        success: false,
+        reason: ConnectorSyncReason.SignInFailed,
+        message: "raw vendor text",
+      },
+    });
 
-    await expect.element(page.getByText("Authentication failed")).toBeVisible();
+    await expect
+      .element(page.getByText("Sign-in to the connector failed. Check the connector settings."))
+      .toBeVisible();
+    expect(page.getByText("raw vendor text").elements()).toHaveLength(0);
     await expect.element(page.getByText(/\dms$/)).not.toBeInTheDocument();
   });
 
   it("reports a partial outcome with the failed connector's message", async () => {
     renderDialog({
       dexcom: { success: true, durationMs: 900 },
-      libre: { success: false, message: "Rate limited", durationMs: 40 },
+      libre: { success: false, reason: ConnectorSyncReason.RequestRefused, durationMs: 40 },
     });
 
     await expect.element(page.getByText("Sync finished with 1 failed")).toBeVisible();
-    await expect.element(page.getByText("Rate limited")).toBeVisible();
+    await expect
+      .element(page.getByText("The service refused the request. Try again later."))
+      .toBeVisible();
     await expect.element(page.getByText("40ms")).toBeVisible();
   });
 
@@ -74,14 +86,14 @@ describe("ManualSyncDialog", () => {
     renderDialog({
       dexcom: {
         success: false,
-        message: "Failed to sync Notes: the source refused the request",
+        reason: ConnectorSyncReason.PublishFailed,
         errors: ["Failed to sync Notes: the source refused the request"],
         itemsSynced: { Glucose: 288, Boluses: 12 },
       },
     });
 
     await expect
-      .element(page.getByText("Failed to sync Notes: the source refused the request"))
+      .element(page.getByText("Nocturne could not save the data it fetched. Try again later."))
       .toBeVisible();
     await expect.element(page.getByText("300 items synced")).toBeVisible();
   });
@@ -90,7 +102,7 @@ describe("ManualSyncDialog", () => {
     renderDialog({
       dexcom: {
         success: false,
-        message: "Sync failed while fetching data",
+        reason: ConnectorSyncReason.FetchFailed,
         errors: ["Failed to fetch Glucose"],
         itemsSynced: { Glucose: 0 },
       },

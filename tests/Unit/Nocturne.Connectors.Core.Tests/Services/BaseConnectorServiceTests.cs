@@ -9,6 +9,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Services;
 using Nocturne.Infrastructure.Outbound;
 using Nocturne.Tests.Shared.Connectors;
@@ -183,6 +184,8 @@ public class BaseConnectorServiceTests
         probe.Track(new OutboundRefusedException("not sent", isFinal: true)).Should().BeTrue();
 
         probe.Refused()!.Errors.Should().ContainSingle().Which.Should().Be("not sent");
+        probe.Refused()!.Success.Should().BeFalse();
+        probe.Refused()!.Reason.Should().Be(ConnectorSyncReason.RequestRefused);
         Messages(logger).Should().ContainSingle().Which.Should().Contain("A lookup was not sent");
     }
 

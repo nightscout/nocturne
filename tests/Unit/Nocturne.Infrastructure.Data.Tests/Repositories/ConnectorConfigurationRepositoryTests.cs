@@ -257,20 +257,22 @@ public class ConnectorConfigurationRepositoryTests : IDisposable
         var attempt = new DateTime(2026, 10, 31, 8, 0, 0, DateTimeKind.Utc);
 
         var failed = await Configurations().RecordHealthAsync("dexcom",
-            new ConnectorHealthUpdate(LastSyncAttempt: attempt, LastErrorMessage: "boom", LastErrorAt: attempt, IsHealthy: false),
+            new ConnectorHealthUpdate(LastSyncAttempt: attempt, LastErrorMessage: "boom", LastErrorReason: ConnectorSyncReason.SignInFailed, LastErrorAt: attempt, IsHealthy: false),
             CancellationToken.None);
 
         failed!.IsHealthy.Should().BeFalse();
         failed.LastErrorMessage.Should().Be("boom");
+        failed.LastErrorReason.Should().Be(ConnectorSyncReason.SignInFailed);
         failed.LastErrorAt.Should().Be(attempt);
         failed.LastSuccessfulSync.Should().BeNull();
 
         var recovered = await Configurations().RecordHealthAsync("dexcom",
-            new ConnectorHealthUpdate(LastSuccessfulSync: attempt.AddMinutes(5), ClearLastErrorMessage: true, ClearLastErrorAt: true, IsHealthy: true),
+            new ConnectorHealthUpdate(LastSuccessfulSync: attempt.AddMinutes(5), ClearLastErrorMessage: true, ClearLastErrorReason: true, ClearLastErrorAt: true, IsHealthy: true),
             CancellationToken.None);
 
         recovered!.IsHealthy.Should().BeTrue();
         recovered.LastErrorMessage.Should().BeNull();
+        recovered.LastErrorReason.Should().BeNull();
         recovered.LastErrorAt.Should().BeNull();
         recovered.LastSyncAttempt.Should().Be(attempt);
         recovered.LastSuccessfulSync.Should().Be(attempt.AddMinutes(5));

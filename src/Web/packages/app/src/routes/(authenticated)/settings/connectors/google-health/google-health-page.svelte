@@ -45,6 +45,7 @@
   import GoogleHealthCategoryTable from "./GoogleHealthCategoryTable.svelte";
   import GoogleHealthSyncProgress from "./GoogleHealthSyncProgress.svelte";
   import { fresh } from "#lib/api/fresh-query.js";
+  import { knownSyncReasonText } from "#lib/connectors/connector-sync-reason.svelte.js";
   import { formatList } from "#lib/utils/formatting.js";
 
   let status = $state<GoogleHealthStatus | null>(null);
@@ -249,7 +250,7 @@
   {/if}
   {#if status?.errorCode && !status.isSyncing}
     <div role="status" class="rounded-lg border p-4">
-      <p>{errorMessage(status.errorCode)}</p>
+      <p>{knownSyncReasonText(status.errorReason) ?? errorMessage(status.errorCode)}</p>
       <p class="mt-2 text-sm text-muted-foreground">
         Technical code: <code>{status.errorCode}</code>
         {status.errorDataTypes?.length

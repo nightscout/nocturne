@@ -16,6 +16,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -181,6 +182,7 @@ public class ConnectorSyncServiceTests
 
         result.Success.Should().BeFalse();
         result.Message.Should().Contain("'from'");
+        result.Reason.Should().Be(ConnectorSyncReason.InvalidRange);
         Mock.Get(executor).Verify(
             x => x.ExecuteSyncAsync(
                 It.IsAny<IServiceProvider>(),
@@ -248,6 +250,7 @@ public class ConnectorSyncServiceTests
         // Assert
         result.Success.Should().BeFalse();
         result.Message.Should().Contain("Unknown connector");
+        result.Reason.Should().Be(ConnectorSyncReason.ConnectorUnavailable);
     }
 
     [Fact]
@@ -350,6 +353,7 @@ public class ConnectorSyncServiceTests
         second.AlreadyRunning.Should().BeTrue();
         second.LedgerHeld.Should().BeFalse("a run in this process refused it");
         second.Message.Should().Contain("already running");
+        second.Reason.Should().Be(ConnectorSyncReason.AlreadyRunning);
 
         release.SetResult();
         (await first).Success.Should().BeTrue();

@@ -46,6 +46,8 @@ const codes = [
   "activation_failed",
 ] as const;
 
+export const googleHealthErrorCodes: readonly GoogleHealthErrorCode[] = codes;
+
 export type GoogleHealthErrorCode = (typeof codes)[number];
 
 const known: ReadonlySet<string> = new Set(codes);
