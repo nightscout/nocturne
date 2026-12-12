@@ -166,6 +166,54 @@ public class AlertExcursionEventLogTests
             .Should().Be((AlertActorKind.Member, (Guid?)Member, "Alex", (Guid?)Grant, (DateTime?)at.AddMinutes(15)));
     }
 
+    [Theory]
+    [InlineData(true, "Stale", null, null, "Trio")]
+    [InlineData(false, "Stale", null, null, "Stale")]
+    [InlineData(false, null, "Registered", null, "Registered")]
+    [InlineData(false, "Stale", "Registered", null, "Stale")]
+    [InlineData(false, "Stale", "Registered", "Grant label", "Grant label")]
+    public async Task ReadAsync_names_an_app_by_its_grant_label_then_the_identity_a_reader_is_shown(
+        bool isKnown, string? displayName, string? clientName, string? label, string expected)
+    {
+        var store = $"event_log_{Guid.NewGuid()}";
+        var tenant = Guid.NewGuid();
+        var excursion = Guid.NewGuid();
+        var client = Guid.NewGuid();
+        var at = new DateTime(2026, 11, 29, 3, 0, 0, DateTimeKind.Utc);
+        await using (var seed = TestDbContextFactory.CreateInMemoryContext(store))
+        {
+            seed.TenantId = tenant;
+            seed.OAuthClients.Add(new Nocturne.Infrastructure.Data.Entities.OAuthClientEntity
+            {
+                Id = client,
+                TenantId = tenant,
+                ClientId = "c",
+                SoftwareId = "org.nightscout.trio",
+                DisplayName = displayName,
+                ClientName = clientName,
+                IsKnown = isKnown,
+                RedirectUris = "[]",
+            });
+            seed.OAuthGrants.Add(new Nocturne.Infrastructure.Data.Entities.OAuthGrantEntity
+            {
+                Id = Grant,
+                TenantId = tenant,
+                ClientEntityId = client,
+                Label = label,
+                GrantType = OAuthGrantTypes.App,
+            });
+            AlertExcursionEventLog.Add(seed, tenant, excursion, AlertExcursionEventKind.Acknowledged,
+                new AlertActor(AlertActorKind.App, Grant), at);
+            await seed.SaveChangesAsync();
+        }
+        await using var db = TestDbContextFactory.CreateInMemoryContext(store);
+        db.TenantId = tenant;
+
+        var all = await AlertExcursionEventLog.ReadAsync(db, [excursion], CancellationToken.None);
+
+        all.Should().ContainSingle().Which.ActorName.Should().Be(expected);
+    }
+
     [Fact]
     public async Task ReadAsync_names_an_actor_with_no_id_by_its_stored_label_and_never_names_the_system()
     {
