@@ -150,29 +150,32 @@ openObjectSchemas(filteredPaths);
 // Kotlin, `NUMBER_0` in Python), which says nothing of what the value means. A string enum's
 // members are already named from their values, so string enums are left as they are.
 //
-// The generators write these names verbatim, without the escaping they give names they derive,
-// so a name reserved in a target language would break that SDK: None, True and False in Python,
-// Self in Rust. The other targets' reserved words are lowercase and cannot match a PascalCase name.
-const RESERVED_MEMBER_NAMES = new Set(['None', 'True', 'False', 'Self']);
+// The generator writes `x-enum-varnames` verbatim. A PascalCase name is how the C# and Kotlin
+// generators would name the member anyway, and sdk/name-integer-enum-members.js restyles it for
+// the other targets as they would. Neither holds for other shapes (iOS, Type_1), so such a name
+// stops the build rather than reach an SDK in a style unlike its other members.
+const PASCAL_CASE = /^[A-Z][A-Za-z0-9]*$/;
 
-function nameIntegerEnums(node) {
+function nameIntegerEnums(node, path) {
   if (node === null || typeof node !== 'object') return;
   const names = node['x-enumNames'];
-  if (node.type === 'integer' && Array.isArray(node.enum) && Array.isArray(names)
-      && names.length === node.enum.length && node['x-enum-varnames'] === undefined) {
-    const reserved = names.filter((name) => RESERVED_MEMBER_NAMES.has(name));
-    if (reserved.length > 0) {
-      throw new Error(`An integer enum has members named ${reserved.join(', ')}, which an SDK cannot use: rename them in the API.`);
+  if (node.type === 'integer' && Array.isArray(node.enum) && Array.isArray(names)) {
+    if (names.length !== node.enum.length) {
+      throw new Error(`${path} has ${node.enum.length} values but ${names.length} x-enumNames.`);
+    }
+    const unusable = names.filter((name) => !PASCAL_CASE.test(name));
+    if (unusable.length > 0) {
+      throw new Error(`${path} has members ${unusable.join(', ')}, which are not PascalCase: rename them in the API.`);
     }
     node['x-enum-varnames'] = names;
   }
-  for (const value of Object.values(node)) {
-    nameIntegerEnums(value);
+  for (const [key, value] of Object.entries(node)) {
+    nameIntegerEnums(value, `${path}/${key}`);
   }
 }
 
-nameIntegerEnums(filteredSchemas);
-nameIntegerEnums(filteredPaths);
+nameIntegerEnums(filteredSchemas, '#/components/schemas');
+nameIntegerEnums(filteredPaths, '#/paths');
 
 const output = {
   openapi: spec.openapi,
