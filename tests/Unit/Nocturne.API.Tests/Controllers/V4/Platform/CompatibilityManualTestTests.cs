@@ -174,7 +174,7 @@ public class CompatibilityManualTestTests
         {
             NightscoutUrl = $"http://{Unanswered}",
             QueryPath = queryPath,
-        });
+        }, nocturne: new RecordingHandler { Unreachable = true });
 
         response.Result.Should().BeOfType<OkObjectResult>()
             .Which.Value.Should().BeOfType<ManualTestResult>()
