@@ -84,8 +84,14 @@ public abstract class TokenConnectorService<TConfig, TTokenProvider> : BaseConne
 
         return await SignInAsync(config, cancellationToken) is { } session
             ? await SyncWithTokenAsync(request, config, session, cancellationToken)
-            : AuthenticationFailedResult();
+            : SignInFailedResult(config);
     }
+
+    /// <summary>
+    ///     The result of a run whose sign-in got no token. A connector adds what only the tenant can
+    ///     do about it, such as a <see cref="SyncResult.Attention"/>.
+    /// </summary>
+    protected virtual SyncResult SignInFailedResult(TConfig config) => AuthenticationFailedResult();
 
     /// <summary>
     ///     Signs in as a sync does, for work that reads the source outside one; <c>null</c> when the

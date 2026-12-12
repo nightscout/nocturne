@@ -2046,7 +2046,8 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
         DateTime arrivedAt, string id, DateTime start, DateTime end, string source = "openaps://test")
     {
         _clock.AdjustTime(new DateTimeOffset(arrivedAt));
-        await _spans.UpsertStateSpanAsync(new StateSpan
+        // Stored as given: UpsertStateSpanAsync would fold it into the touching suspension already stored.
+        await _spans.BulkUpsertAsync([new StateSpan
         {
             Category = StateSpanCategory.PumpMode,
             State = PumpModeState.Suspended.ToString(),
@@ -2054,7 +2055,7 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
             EndTimestamp = end,
             Source = source,
             OriginalId = id,
-        });
+        }]);
     }
 
     /// <summary>

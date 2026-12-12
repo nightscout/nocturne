@@ -14,6 +14,7 @@ using SocketIOClient;
 using SocketIOClient.Common;
 using SocketIOClient.Protocol.WebSocket;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Connectors.Core.Services;
 
 namespace Nocturne.API.Services.BackgroundServices;
 

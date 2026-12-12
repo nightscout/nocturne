@@ -122,6 +122,10 @@ public class StateSpanService : IStateSpanService
         _exclusions?.ClearForAsync(spans) ?? Task.CompletedTask;
 
     /// <inheritdoc />
+    public Task<StateSpanFoldResult> FoldStoredSpansAsync(CancellationToken cancellationToken = default) =>
+        _repository.FoldStoredSpansAsync(cancellationToken);
+
+    /// <inheritdoc />
     public async Task<StateSpan> UpsertStateSpanAsync(
         StateSpan stateSpan,
         CancellationToken cancellationToken = default)

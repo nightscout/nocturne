@@ -105,6 +105,9 @@ public interface IStateSpanService
         int following,
         CancellationToken cancellationToken = default);
 
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.FoldStoredSpansAsync"/>
+    Task<StateSpanFoldResult> FoldStoredSpansAsync(CancellationToken cancellationToken = default);
+
     /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.GetStateSpansKeyedOrEndingAsync"/>
     Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedOrEndingAsync(
         StateSpanCategory category,

@@ -119,6 +119,20 @@ export function notificationDestination(
     return { kind: "page", href: resolve("settings/profile") };
   }
 
+  // A connector asking for a new sign-in is answered in its settings page, which the server
+  // cannot open; the notice comes down by itself once a sync no longer asks.
+  if (
+    (type === InAppNotificationType.ConnectorReconnectRequired ||
+      type === InAppNotificationType.ConnectorReconnectSoon) &&
+    actionId === NotificationActionId.Open &&
+    notification.sourceId
+  ) {
+    return {
+      kind: "page",
+      href: resolve(`settings/connectors/${notification.sourceId.toLowerCase()}`),
+    };
+  }
+
   if (
     type === InAppNotificationType.SystemInstanceKeyChanged ||
     type === InAppNotificationType.SystemInstanceKeyChangedPlatform

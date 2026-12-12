@@ -138,6 +138,15 @@ public enum NotificationLabel
     /// <summary>The label served on an <c>ack</c> action that mutes the alert for the caller only.</summary>
     [EnumMember(Value = "mute_for_me"), JsonStringEnumMemberName("mute_for_me")]
     MuteForMe,
+
+    [EnumMember(Value = "connector_reconnect_required"), JsonStringEnumMemberName("connector_reconnect_required")]
+    ConnectorReconnectRequired,
+
+    [EnumMember(Value = "connector_reconnect_soon"), JsonStringEnumMemberName("connector_reconnect_soon")]
+    ConnectorReconnectSoon,
+
+    [EnumMember(Value = "connector_open_settings"), JsonStringEnumMemberName("connector_open_settings")]
+    ConnectorOpenSettings,
 }
 
 public static class NotificationLabelExtensions

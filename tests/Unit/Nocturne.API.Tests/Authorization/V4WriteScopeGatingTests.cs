@@ -186,6 +186,7 @@ public class V4WriteScopeGatingTests
 
             ["DeduplicationController"] = NotDataCategory.SuperuserAttribute,
             ["MigrationController"] = NotDataCategory.SuperuserAttribute,
+            ["StateSpanMaintenanceController"] = NotDataCategory.SuperuserAttribute,
 
             // CompatibilityController repeats [RequireSuperuser] per action rather than carrying it on
             // the class.
@@ -217,6 +218,7 @@ public class V4WriteScopeGatingTests
             // checked in the action.
             ["WrappedLinksController"] = NotDataCategory.IdentityAndDelegation,
 
+            ["GlookoXtConnectController"] = NotDataCategory.TenantSettingsScope,
             ["MyFitnessPalSettingsController"] = NotDataCategory.TenantSettingsScope,
             // Which temporary targets and overrides Loop Analysis counts as exercise: one definition
             // for the whole tenant, applied to every member's analysis.

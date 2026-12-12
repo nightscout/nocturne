@@ -51,7 +51,7 @@ const ALLOWED: Record<string, [reason: string, hits: number]> = {
   "lib/constants/entry-categories.ts": [LABEL_MODULES, 3],
   "lib/constants/nightscout-event-types.ts": [LABEL_MODULES, 18],
   "lib/utils/data-source-display.ts": [LABEL_MODULES, 7],
-  "lib/utils/notification-labels.ts": [LABEL_MODULES, 38],
+  "lib/utils/notification-labels.ts": [LABEL_MODULES, 41],
   "lib/utils/platform-categories.ts": [LABEL_MODULES, 2],
   "hooks.client.ts": [SERVER_SENTENCES, 1],
   "hooks.server.ts": [SERVER_SENTENCES, 3],

@@ -635,6 +635,11 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
                     secretSchema["x-hidden"] = true;
                 }
 
+                if (VisibilityCondition(connectorPropAttr) is { } secretCondition)
+                {
+                    secretSchema["x-visibleWhen"] = secretCondition;
+                }
+
                 if (!string.IsNullOrEmpty(envPrefix))
                 {
                     secretSchema["x-envVar"] = connectorPropAttr.GetFullEnvVarName(envPrefix);
@@ -842,6 +847,11 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             schema["x-hidden"] = true;
         }
 
+        if (VisibilityCondition(connectorAttr) is { } condition)
+        {
+            schema["x-visibleWhen"] = condition;
+        }
+
         if (!string.IsNullOrEmpty(connectorAttr.NeedsSecret))
         {
             schema["x-needsSecret"] = ToCamelCase(connectorAttr.NeedsSecret);
@@ -849,6 +859,19 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
 
         return schema;
     }
+
+    /// <summary>
+    ///     The <c>x-visibleWhen</c> extension: the master property, camelCased as the form names
+    ///     it, and the values under which this property is shown. Null when unconditional.
+    /// </summary>
+    private static Dictionary<string, object>? VisibilityCondition(ConnectorPropertyAttribute connectorAttr) =>
+        connectorAttr.HasVisibilityCondition
+            ? new Dictionary<string, object>
+            {
+                ["property"] = ToCamelCase(connectorAttr.VisibleWhen.ToString()),
+                ["values"] = connectorAttr.VisibleWhenValues!,
+            }
+            : null;
 
     /// <summary>
     /// Checks if a value is the default/empty value for its type.

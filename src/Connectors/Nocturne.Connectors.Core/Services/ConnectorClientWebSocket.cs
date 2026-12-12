@@ -3,14 +3,14 @@ using System.Net.WebSockets;
 using SocketIOClient.Protocol.WebSocket;
 using WebSocketMessageType = System.Net.WebSockets.WebSocketMessageType;
 
-namespace Nocturne.API.Services.BackgroundServices;
+namespace Nocturne.Connectors.Core.Services;
 
 /// <summary>
 /// A WebSocket SocketIOClient opens, through the handlers of a named <see cref="IHttpClientFactory"/>
 /// client in place of a bare <see cref="ClientWebSocket"/>, with the client's default headers
 /// (<see cref="ConnectorClientHandler"/>).
 /// </summary>
-internal sealed class ConnectorClientWebSocket : IWebSocketClient
+public sealed class ConnectorClientWebSocket : IWebSocketClient
 {
     private readonly ClientWebSocket _ws = new();
     private readonly IHttpMessageHandlerFactory _handlers;
