@@ -69,7 +69,9 @@ public class LabHbA1cControllerTests
     {
         var response = await new LabHbA1cController(new Mock<ILabHbA1cResultRepository>().Object).Create(new CreateLabHbA1cResultRequest
         {
-            Value = 7.0, Unit = "mmol/L", MeasuredAt = new DateOnly(2025, 1, 1),
+            Value = 7.0,
+            Unit = "mmol/L",
+            MeasuredAt = new DateOnly(2025, 1, 1),
         });
         var problem = response.Result.Should().BeOfType<ObjectResult>().Subject.Value.Should().BeAssignableTo<ProblemDetails>().Subject;
         problem.Detail.Should().Be("Unit must be percent or mmol/mol");
