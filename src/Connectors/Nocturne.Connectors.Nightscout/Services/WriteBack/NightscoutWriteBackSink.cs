@@ -104,9 +104,13 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
         if (config is null || ShouldSkip(item))
             return;
 
+        item = await AsHeldUpstreamAsync(item, ct);
         if (await SendUpdatedAsync(config, item, ct))
             await AfterWrittenAsync(config, [item], ct);
     }
+
+    /// <summary>An updated record as the document upstream holds for it: the record itself, unless a sink knows otherwise.</summary>
+    protected virtual Task<T> AsHeldUpstreamAsync(T item, CancellationToken ct) => Task.FromResult(item);
 
     /// <summary>Sends an updated record upstream: a PUT of it, unless a sink writes it otherwise.</summary>
     /// <returns>Whether upstream accepted the write.</returns>

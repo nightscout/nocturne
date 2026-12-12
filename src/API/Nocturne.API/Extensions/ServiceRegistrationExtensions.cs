@@ -1246,6 +1246,7 @@ public static class ServiceRegistrationExtensions
         // In-app notifications
         services.AddScoped<IInAppNotificationService, InAppNotificationService>();
         services.AddScoped<INotificationBell, NotificationBell>();
+        services.AddScoped<NotificationActionAccess>();
         services.AddScheduledJob<NotificationResolutionJob>();
         services.AddScheduledJob<NotificationCleanupJob>();
 
@@ -1391,6 +1392,7 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<DeduplicationReconciliationJob>();
         services.AddScheduledJob<DuplicateFlagAuditJob>();
         services.AddScheduledJob<DeduplicationRunJob>();
+        services.AddScheduledJob<RelayPrimaryRepickJob>();
         services.AddScheduledJob<GlucoseStreamRecomputeJob>();
 
         return services;

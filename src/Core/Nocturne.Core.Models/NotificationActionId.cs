@@ -79,4 +79,29 @@ public static class NotificationActionIdExtensions
     /// <summary>The built-in action an incoming id names, or null when it names none.</summary>
     public static NotificationActionId? ParseNotificationActionId(this string? actionId) =>
         EnumWireNames<NotificationActionId>.Parse(actionId, ignoreCase: true);
+
+    /// <summary>
+    /// Whether the action only opens a page or dialog in the client and writes nothing on the server,
+    /// so a client shows it to anyone who can see the notification. The server still answers a run of
+    /// one as it answers any other action.
+    /// </summary>
+    public static bool OnlyOpensPage(this NotificationActionId id) =>
+        id is NotificationActionId.Review
+            or NotificationActionId.ReleaseNotes
+            or NotificationActionId.OpenConnectors
+            or NotificationActionId.OpenAlerts
+            or NotificationActionId.OpenPlatformSettings
+            or NotificationActionId.OpenRule
+            or NotificationActionId.OpenTeam;
+
+    /// <summary>
+    /// How the server archives a notification for an action when no handler takes it: the archive is
+    /// the whole of <c>dismiss</c> and <c>navigate</c>, and null for any other action.
+    /// </summary>
+    public static NotificationArchiveReason? BuiltInArchive(this NotificationActionId? id) => id switch
+    {
+        NotificationActionId.Dismiss => NotificationArchiveReason.Dismissed,
+        NotificationActionId.Navigate => NotificationArchiveReason.Completed,
+        _ => null,
+    };
 }

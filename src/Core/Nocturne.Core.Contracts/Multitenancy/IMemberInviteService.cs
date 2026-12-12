@@ -161,6 +161,10 @@ public record MemberInviteInfo(
 /// </param>
 /// <param name="Viewer">Where the caller stands relative to the invite.</param>
 /// <param name="AccessEndsAt">When the membership the invite creates ends, in UTC; null when it does not.</param>
+/// <param name="AcknowledgesForEveryone">
+/// Whether an acknowledgement by the invitee, once they join, applies to everyone the alert reaches rather than
+/// muting it for them alone (<see cref="Nocturne.Core.Models.Authorization.MemberScopeResolver.AcknowledgesForEveryone"/>).
+/// </param>
 public record JoinInviteInfo(
     string TenantName,
     string CreatedByName,
@@ -171,7 +175,8 @@ public record JoinInviteInfo(
     bool GrantsAccess,
     bool IsViewOnlyForRecordsAndAccess,
     InviteViewer? Viewer,
-    DateTime? AccessEndsAt);
+    DateTime? AccessEndsAt,
+    bool AcknowledgesForEveryone);
 
 /// <summary>
 /// Where the caller of the join page's invite lookup stands relative to the invite.

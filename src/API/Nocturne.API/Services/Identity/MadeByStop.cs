@@ -31,27 +31,30 @@ internal sealed class MadeByStop
 {
     private readonly DbUnitOfWork _unit;
     private readonly MemberInviteRepository _invites;
+    private readonly AlertInviteRepository _alertInviteRepository;
     private readonly Guid _subjectId;
     private readonly DateTime _now;
     private readonly IReadOnlyList<OAuthGrantRecord> _guestLinks;
     private readonly IReadOnlyList<AuthAuditLogEntity> _auditRows;
     private readonly IReadOnlyList<Guid> _revokedInvites;
     private readonly IReadOnlyList<Guid> _wrappedLinks;
-    private readonly IReadOnlyList<AlertInviteEntity> _alertInvites;
+    private readonly IReadOnlyList<Guid> _alertInvites;
 
     private MadeByStop(
         DbUnitOfWork unit,
         MemberInviteRepository invites,
+        AlertInviteRepository alertInviteRepository,
         Guid subjectId,
         DateTime now,
         IReadOnlyList<OAuthGrantRecord> guestLinks,
         IReadOnlyList<AuthAuditLogEntity> auditRows,
         IReadOnlyList<Guid> revokedInvites,
         IReadOnlyList<Guid> wrappedLinks,
-        IReadOnlyList<AlertInviteEntity> alertInvites)
+        IReadOnlyList<Guid> alertInvites)
     {
         _unit = unit;
         _invites = invites;
+        _alertInviteRepository = alertInviteRepository;
         _subjectId = subjectId;
         _now = now;
         _guestLinks = guestLinks;
@@ -98,9 +101,10 @@ internal sealed class MadeByStop
         var wrappedLinks = await WrappedLinksMadeBy.StageMemberRemovalAuditAsync(unit, tenantId, subjectId, now, ct);
         var invites = new MemberInviteRepository(unit);
         var revokedInvites = await invites.StageRevokeLiveMadeByAsync(tenantId, subjectId, now, ct);
-        var alertInvites = await MemberCreations.StageRevokeAlertInvitesAsync(context, subjectId, now, ct);
+        var alertInviteRepository = new AlertInviteRepository(unit);
+        var alertInvites = await alertInviteRepository.StageRevokeLiveMadeByAsync(subjectId, now, ct);
         var auditRows = AddedAuditRows(context).Except(before).ToList();
-        return new MadeByStop(unit, invites, subjectId, now, guestLinks, auditRows, revokedInvites, wrappedLinks, alertInvites);
+        return new MadeByStop(unit, invites, alertInviteRepository, subjectId, now, guestLinks, auditRows, revokedInvites, wrappedLinks, alertInvites);
     }
 
     /// <summary>Takes back everything <see cref="StageAsync"/> staged.</summary>
@@ -109,7 +113,7 @@ internal sealed class MadeByStop
         foreach (var row in _auditRows)
             _unit.Context.Entry(row).State = EntityState.Detached;
         _invites.UnstageRevokeLiveMadeBy(_revokedInvites.ToHashSet());
-        MemberCreations.UnstageRevokeAlertInvites(_unit.Context, _alertInvites);
+        _alertInviteRepository.UnstageRevokeLiveMadeBy(_alertInvites);
     }
 
     /// <summary>

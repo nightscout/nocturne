@@ -61,6 +61,7 @@ public class CredentialWriterGuardTests
         "IGuestLinkService.CreateGuestLinkAsync",
         "IMemberInviteService.CreateInviteAsync",
         "IMemberInviteRepository.CreateAsync",
+        "IAlertInviteRepository.CreateAsync",
         "IShareLinkService.RotateAsync",
         "IShareLinkService.RevealAsync",
         "IDirectGrantService.KeepDeviceCredentialAsync",
@@ -129,7 +130,7 @@ public class CredentialWriterGuardTests
             ["TeamAccessLinkEntity"] = [Repositories + "TeamRepository.Access.cs"],
             ["TenantCreationInviteEntity"] = [Repositories + "TenantCreationInviteRepository.cs"],
             ["LoginCodeEntity"] = [ApiServices + "Auth/LoginCodeService.cs"],
-            ["AlertInviteEntity"] = [ControllersDirectory + "/V4/Monitoring/AlertInvitesController.cs"],
+            ["AlertInviteEntity"] = [Repositories + "AlertInviteRepository.cs"],
             ["ChatIdentityDirectoryEntry"] = [ApiServices + "Chat/ChatIdentityDirectoryService.cs"],
             ["TenantMemberEntity"] =
             [

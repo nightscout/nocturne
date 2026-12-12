@@ -62,6 +62,49 @@ public class TreatmentCreateServedIdReadsTests
         fifty.Created.Select(c => c.Id).Should().Equal(fifty.Spans.Values.Select(s => s.Id));
     }
 
+    [Fact]
+    public async Task AResendOfIdsDuplicateGroupsAreServedUnderLooksUpTheirPrimariesOnceForTheBatch()
+    {
+        var one = await ResendGroupIdsAsync(1);
+        var fifty = await ResendGroupIdsAsync(50);
+
+        fifty.Lookups.Should().Be(one.Lookups);
+        fifty.BolusReads.Should().Be(one.BolusReads);
+        one.Lookups.Should().Be(1, "the primaries of every group named are looked up together");
+        fifty.Keys.Should().Equal(fifty.PrimaryKeys, "each treatment is written onto the primary its id reaches");
+    }
+
+    /// <returns>
+    /// The lookups of the primaries the ids reach, the bolus reads, which find the named records and
+    /// then their primaries, the keys the treatments were decomposed under, and the primaries' keys.
+    /// </returns>
+    private async Task<(int Lookups, int BolusReads, List<string?> Keys, List<string?> PrimaryKeys)> ResendGroupIdsAsync(int count)
+    {
+        var named = Enumerable.Range(0, count)
+            .Select(i => new Bolus { Id = Guid.CreateVersion7(), LegacyId = $"relay-{i}", Insulin = 1, Timestamp = DateTime.UnixEpoch.AddMilliseconds(1_780_000_000_000 + i) })
+            .ToList();
+        var primaries = named.ToDictionary(
+            b => b.Id, b => new Bolus { Id = Guid.CreateVersion7(), LegacyId = $"pump-{b.LegacyId}", Insulin = 1, Timestamp = b.Timestamp });
+        var resent = named
+            .Select(b => new Treatment { Id = MongoObjectId.FromGuid(b.Id), EventType = "Correction Bolus", Insulin = 1, Mills = b.Mills })
+            .ToList();
+
+        var keys = new List<string?>();
+        await CreateAsync(resent, treatment =>
+        {
+            keys.Add(treatment.Id);
+            return new DecompositionResult();
+        }, boluses: [.. named, .. primaries.Values], primaryOf: primaries.ToDictionary(p => p.Key, p => p.Value.Id));
+
+        return (Calls(nameof(IV4ToLegacyProjectionService.GetServedPrimaryIdsAsync)),
+            _bolusReads!.Invocations.Count(i => i.Method.Name == nameof(IBolusRepository.GetByServedIdsAsync)),
+            keys, [.. named.Select(b => primaries[b.Id].LegacyId)]);
+    }
+
+    private Mock<IBolusRepository>? _bolusReads;
+
+    private int Calls(string method) => _stores.Sum(s => s.Invocations.Count(i => i.Method.Name == method));
+
     private async Task<int> ReadsAsync(int count)
     {
         var resent = Enumerable.Range(0, count)
@@ -110,7 +153,8 @@ public class TreatmentCreateServedIdReadsTests
 
     private async Task<(int Reads, IReadOnlyList<Treatment> Created, IReadOnlyList<StoredTreatment> Stored)> CreateAsync(
         IReadOnlyList<Treatment> treatments, Func<Treatment, DecompositionResult> decompose,
-        List<IV4Record>? meals = null, IReadOnlyDictionary<string, Treatment>? spans = null)
+        List<IV4Record>? meals = null, IReadOnlyDictionary<string, Treatment>? spans = null,
+        IReadOnlyList<Bolus>? boluses = null, IReadOnlyDictionary<Guid, Guid>? primaryOf = null)
     {
         _stores.Clear();
         var decomposer = new Mock<IPerTreatmentDecomposer>().AnswersBatchPerTreatment();
@@ -119,10 +163,19 @@ public class TreatmentCreateServedIdReadsTests
         var projection = Store<IV4ToLegacyProjectionService>();
         projection.Setup(p => p.GetStateSpanTreatmentIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<string, string>());
+        projection.Setup(p => p.GetServedPrimaryIdsAsync(It.IsAny<IReadOnlyCollection<IV4Record>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<IV4Record> records, CancellationToken _) =>
+                (IReadOnlyDictionary<Guid, Guid>)records.Where(r => primaryOf?.ContainsKey(r.Id) == true)
+                    .ToDictionary(r => r.Id, r => primaryOf![r.Id]));
         projection.Setup(p => p.GetProjectedStateSpanTreatmentsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<string> keys, CancellationToken _) =>
                 (IReadOnlyDictionary<string, Treatment>)keys.ToDictionary(k => k, k => spans![k]));
         var bolusRepository = Table<IBolusRepository, Bolus>();
+        _bolusReads = bolusRepository;
+        if (boluses is not null)
+            bolusRepository.Setup(r => r.GetByServedIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) =>
+                    boluses.Where(b => ids.Contains(MongoObjectId.FromGuid(b.Id))).ToList());
         bolusRepository.Setup(r => r.GetByCorrelationIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<Guid> ids, CancellationToken _) => meals?.OfType<Bolus>().Where(b => ids.Contains(b.CorrelationId!.Value)) ?? []);
         var carbRepository = Table<ICarbIntakeRepository, CarbIntake>();

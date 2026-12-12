@@ -20,8 +20,9 @@ public class NotificationLabelWireFormatTests
         "share_link_reset_subtitle", "device_clock_deviation", "device_clock_deviation_subtitle",
         "device_clock_ahead", "device_clock_ahead_subtitle", "declared_zone_changed",
         "declared_zone_changed_subtitle", "rejected_uploads", "rejected_uploads_subtitle",
-        "raw_mmol_profile_values", "raw_mmol_profile_values_subtitle", "dismiss",
-        "connector_reconnect_required", "connector_reconnect_soon", "connector_open_settings",
+        "raw_mmol_profile_values", "raw_mmol_profile_values_subtitle", "dismiss", "acknowledge",
+        "mute_for_me", "connector_reconnect_required", "connector_reconnect_soon",
+        "connector_open_settings",
     ];
 
     private static readonly string[] FiledTypes =

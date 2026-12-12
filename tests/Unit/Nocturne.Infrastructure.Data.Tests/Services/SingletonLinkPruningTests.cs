@@ -185,7 +185,7 @@ public class SingletonLinkPruningTests
 
         var groups = await AssertPruningIsInvisible(
             w => w.IngestBolus(dose, Event, "mylife-connector", 2.0),
-            w => w.IngestBolus(copy, Event.AddMinutes(-4), "glooko-connector", 2.0));
+            w => w.IngestBolus(copy, Event.AddMinutes(-4), "carelink-connector", 2.0));
 
         groups.Should().ContainSingle().Which.Should().Be(Group(copy, dose),
             "a wide join re-derives the primary, so the earlier copy leads");

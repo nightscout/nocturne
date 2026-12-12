@@ -6,7 +6,6 @@ import {
   type ClockSettings,
 } from "#lib/api/index.js";
 import type { GlucoseUnits, TimeFormat } from "#lib/stores/appearance-store.svelte.js";
-import { resolveChartThresholds } from "@nocturne/charts/core";
 import { servedChartOptions } from "#lib/test-fixtures/served-chart-options.js";
 import { clockDefaultsOf, type ClockDefaults } from "./clock-face-data.svelte";
 import type { ClockGlucoseSource } from "#lib/stores/realtime-store.svelte.js";
@@ -41,7 +40,6 @@ const glucose = {
   direction: "Flat",
   lastUpdated: now.getTime() - 7 * 60_000,
   demoMode: false,
-  thresholds: resolveChartThresholds(),
 };
 
 /** A tenant with no readings at all: a new tenant, or a connector not yet syncing. */
@@ -51,7 +49,6 @@ const noReading = {
   direction: "",
   lastUpdated: null,
   demoMode: false,
-  thresholds: resolveChartThresholds(),
 };
 
 const el = (element: ClockElement): ClockElement => element;

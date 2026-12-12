@@ -172,7 +172,6 @@
         {isLoading}
         {isStale}
         {isDisconnected}
-        rangeLabel={readingText.rangeLabel}
         {announcement}
         size="xl"
         class="w-full"
