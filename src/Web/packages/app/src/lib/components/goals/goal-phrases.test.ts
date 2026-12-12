@@ -24,6 +24,7 @@ import {
   endedLine,
   figureParts,
   goalRule,
+  goalWindow,
   isJudged,
   measureName,
   measureValue,
@@ -32,6 +33,10 @@ import {
   reachedLine,
   recordLine,
   standing,
+  statusDetail,
+  statusLine,
+  termsLine,
+  trajectoryWindow,
   uncheckableLine,
 } from "./goal-phrases.svelte.js";
 
@@ -662,5 +667,70 @@ describe("what the page states for a goal", () => {
       pinLabel(makeGoal({ progress: makeProgress({ outcome: GoalOutcome.TooLittleData }) }))
     ).toBe("54%. Goal: at least 60%.");
     expect(pinLabel(makeGoal({ progress: undefined }))).toBe("Goal: at least 60%.");
+  });
+});
+
+describe("a goal in a few words", () => {
+  it("names the window as the last 24 hours for one day, and in days for more", () => {
+    expect(goalWindow(1)).toBe("last 24 hours");
+    expect(goalWindow(2)).toBe("last 2 days");
+    expect(goalWindow(14)).toBe("last 14 days");
+    expect(trajectoryWindow(1)).toBe("Last 24 hours, each week");
+    expect(trajectoryWindow(30)).toBe("Last 30 days, each week");
+  });
+
+  it("puts the rule, the window and the due date on one line", () => {
+    expect(termsLine(makeGoal())).toBe("At least 60%, last 14 days");
+    expect(termsLine(makeGoal({ dueOn: "2027-03-01" }))).toBe(
+      "At least 60%, last 14 days, by Mar 1, 2027"
+    );
+    expect(termsLine(mean({ days: 1 }))).toBe("At most 154 mg/dL, last 24 hours");
+  });
+
+  it("states where the goal stands and its change, apart by a dot", () => {
+    expect(statusLine(makeGoal())).toBe("Not met, 6 points below · Up 4 points");
+    const met = makeProgress({ outcome: GoalOutcome.Met, met: true, value: 64, distance: 4, change: -2 });
+    expect(statusLine(makeGoal({ progress: met }))).toBe("Met · Down 2 points");
+    expect(statusLine(makeGoal({ progress: makeProgress({ change: 0 }) }))).toBe(
+      "Not met, 6 points below · No change"
+    );
+  });
+
+  it("says overdue first for a goal the API says is overdue", () => {
+    expect(statusLine(makeGoal({ dueOn: "2027-03-01", overdue: true }))).toBe(
+      "Overdue · Not met, 6 points below · Up 4 points"
+    );
+  });
+
+  it("states too little data with its coverage, and no data", () => {
+    expect(
+      statusLine(
+        makeGoal({
+          progress: makeProgress({ outcome: GoalOutcome.TooLittleData, coverage: 41, change: undefined }),
+        })
+      )
+    ).toBe("Too little data, 41% covered");
+    expect(
+      statusLine(
+        makeGoal({
+          progress: makeProgress({ outcome: GoalOutcome.NoData, value: undefined, change: undefined }),
+        })
+      )
+    ).toBe("No data");
+  });
+
+  it("states why a reader gets no progress in place of the status", () => {
+    const limited = makeGoal({
+      progress: undefined,
+      uncheckable: GoalUncheckableReason.HistoryLimited,
+    });
+    expect(statusLine(limited)).toBe("24 hours only. Progress over a period is not available.");
+    expect(statusDetail(limited)).toBe("24 hours only. Progress over a period is not available.");
+  });
+
+  it("keeps the whole sentences, with the period compared, for a screen reader", () => {
+    expect(statusDetail(makeGoal())).toBe(
+      "6 points below the goal. Up 4 points from the previous 14 days."
+    );
   });
 });

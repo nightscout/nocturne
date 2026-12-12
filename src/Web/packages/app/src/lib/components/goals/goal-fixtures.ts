@@ -1,5 +1,6 @@
 import {
   ChartColor,
+  DiabetesPopulation,
   FlagFactGlucose,
   GoalAcceptRefusal,
   GoalComparison,
@@ -214,9 +215,12 @@ function fact(
   label: string,
   unit: string,
   scopes: string[],
-  permitted = true
+  permitted = true,
+  [section, group]: [string, string] = ["glucose", "ranges"]
 ): GoalFact {
   return {
+    section,
+    group,
     fact: {
       dataset: "glucose_statistics",
       field: {
@@ -254,6 +258,7 @@ export function makeFacts(over: Partial<GoalFactsResponse> = {}): GoalFactsRespo
       {
         id: "consensus-2019",
         source: "International consensus on time in range, 2019",
+        population: DiabetesPopulation.Type1Adult,
         goals: [
           at("timeInRangePercent", GoalComparison.AtLeast, 70),
           at("timeBelow", GoalComparison.AtMost, 4),
@@ -264,6 +269,7 @@ export function makeFacts(over: Partial<GoalFactsResponse> = {}): GoalFactsRespo
       {
         id: "consensus-2019-older-or-high-risk",
         source: "International consensus on time in range, 2019: older or high-risk adults",
+        population: DiabetesPopulation.Elderly,
         goals: [
           at("timeInRangePercent", GoalComparison.AtLeast, 50),
           at("timeBelow", GoalComparison.AtMost, 1),
@@ -274,10 +280,11 @@ export function makeFacts(over: Partial<GoalFactsResponse> = {}): GoalFactsRespo
       fact("timeInRangePercent", "Time in consensus range", "%", general),
       fact("timeBelow", "Time below consensus range", "%", general),
       fact("timeAbove", "Time above consensus range", "%", general),
-      fact("cv", "CV", "%", general),
-      fact("mean", "Mean glucose", "mg/dL", general),
+      fact("cv", "CV", "%", general, true, ["glucose", "statistics"]),
+      fact("mean", "Mean glucose", "mg/dL", general, true, ["glucose", "statistics"]),
       fact("timeInOwnRange", "Time in own range", "%", [...general, "therapy.read"], false),
     ],
+    otherGroupPresets: [],
     historyLimited: false,
     ...over,
   };
