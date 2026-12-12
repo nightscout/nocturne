@@ -3,6 +3,7 @@ using System.Text;
 using Nocturne.API.Reports.Derived;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Configuration;
 
 namespace Nocturne.API.Reports;
 
@@ -110,7 +111,7 @@ internal sealed class ReportSpecRunner(IReportDatasetRegistry registry, TimeProv
         return new ReportResult
         {
             Spec = spec with { Builder = null },
-            Units = context.UseMmol ? "mmol" : "mg/dl",
+            Units = context.UseMmol ? GlucoseUnitDefaults.Mmol : GlucoseUnitDefaults.MgDl,
             GlucoseColorMode = ReportResult.DefaultGlucoseColorMode,
             Panels = panels,
             Summary = JoinSummaries(spec, panels),
