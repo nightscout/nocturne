@@ -702,8 +702,8 @@ internal sealed class SampleDataSeeder
     /// instances taken from the threshold crossings of the generated glucose
     /// stream — so /alerts/history lines up with the chart. Rules are
     /// found by starter kind; their alarm history is wiped and rebuilt. A rule an older seed
-    /// named beside a starter rule of its kind is retired, with its history, unless another
-    /// rule's condition names it.
+    /// named beside a starter rule of its kind is retired, with its history; one that another
+    /// rule's condition names is closed and switched off instead, so that reference stays whole.
     /// </summary>
     private async Task<(int Rules, int Excursions)> SeedAlertsAsync(
         NocturneDbContext db,
@@ -723,11 +723,16 @@ internal sealed class SampleDataSeeder
 
         var seededRuleIds = rulesByKind.Values.ToList();
         var strandedRuleIds = new List<Guid>();
+        var referencedRuleIds = new List<Guid>();
         foreach (var strandedId in seeded.StrandedRuleIds)
-            if ((await _alertReferences.FindReferencingRulesAsync(strandedId, ct)).Count == 0)
-                strandedRuleIds.Add(strandedId);
-        if (strandedRuleIds.Count > 0)
-            await _alertRetirement.CloseAsync(strandedRuleIds, tenantId, ct);
+        {
+            var referencing = await _alertReferences.FindReferencingRulesAsync(strandedId, ct);
+            (referencing.Count == 0 ? strandedRuleIds : referencedRuleIds).Add(strandedId);
+        }
+        if (seeded.StrandedRuleIds.Count > 0)
+            await _alertRetirement.CloseAsync(seeded.StrandedRuleIds, tenantId, ct);
+        foreach (var referencedId in referencedRuleIds)
+            await _alertRules.SetManagedFieldsAsync(referencedId, new AlertRuleManagedFields(IsEnabled: false), ct);
         await db.AlertInstances.PurgeAsync(
             i => i.AlertExcursion != null && strandedRuleIds.Contains(i.AlertExcursion.AlertRuleId), ct);
         await db.AlertExcursions.PurgeAsync(e => strandedRuleIds.Contains(e.AlertRuleId), ct);

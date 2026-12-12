@@ -63,7 +63,9 @@ public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgre
         return tenant;
     }
 
-    private SampleDataSeeder CreateSeeder(Guid tenantId, RecordingHistoryWriter? history = null, Action? onDeviceChanges = null)
+    private SampleDataSeeder CreateSeeder(
+        Guid tenantId, RecordingHistoryWriter? history = null, Action? onDeviceChanges = null,
+        Mock<IExcursionTracker>? excursions = null)
     {
         var contexts = Contexts(tenantId);
         var tenant = SettableTenantAccessor.Resolved(tenantId);
@@ -100,7 +102,7 @@ public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgre
             new TrackerRepository(contexts, time),
             new AlertRuleRepository(contexts, time),
             new AlertReferenceService(new AlertRepository(contexts), tenant, NullLogger<AlertReferenceService>.Instance),
-            new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
+            new AlertRuleRetirement((excursions ?? new Mock<IExcursionTracker>()).Object, Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
             Mock.Of<IRuleScopeClassifier>(),
             Mock.Of<IProfileWriteService>(),
             history ?? new RecordingHistoryWriter(treatments.Object),
@@ -209,7 +211,7 @@ public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgre
 
     private async Task<Guid> InsertOldRuleAsync(
         Guid tenant, string name, StarterAlertKind? kind = null, string? managedBy = null,
-        AlertConditionType? conditionType = null, string? conditionParams = null)
+        AlertConditionType? conditionType = null, string? conditionParams = null, DateTime? createdAt = null)
     {
         await using var db = Context(tenant);
         var rule = new AlertRuleEntity
@@ -218,6 +220,7 @@ public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgre
             TenantId = tenant,
             Name = name,
             ManagedBy = managedBy,
+            CreatedAt = createdAt ?? Instant.UtcDateTime,
             StarterKind = kind,
             Preset = kind is null ? null : AlertPresets.Starter(kind.Value).Id,
             Severity = AlertRuleSeverity.Info,
@@ -252,8 +255,8 @@ public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgre
         return rule.Id;
     }
 
-    private async Task SeedAsync(Guid tenant) =>
-        await CreateSeeder(tenant).SeedAsync(
+    private async Task SeedAsync(Guid tenant, Mock<IExcursionTracker>? excursions = null) =>
+        await CreateSeeder(tenant, excursions: excursions).SeedAsync(
             new TenantContext(tenant, "alert-seed", "Alert seed", true, false), days: 30, ownerSubjectId: Guid.NewGuid());
 
     [Fact]
@@ -299,8 +302,9 @@ public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgre
         var kept = await InsertOldRuleAsync(tenant, "Urgent low", StarterAlertKind.UrgentLow);
         var oldUrgent = await InsertOldRuleAsync(tenant, "Urgent Low");
         var yours = await InsertOldRuleAsync(tenant, "Before bed");
+        var excursions = new Mock<IExcursionTracker>();
 
-        await SeedAsync(tenant);
+        await SeedAsync(tenant, excursions);
 
         await using var db = Context(tenant);
         var rules = await db.AlertRules.ToListAsync();
@@ -309,15 +313,16 @@ public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgre
         rules.Should().Contain(r => r.Id == yours, "a rule with any other name is never touched");
         (await db.AlertExcursions.CountAsync(e => e.AlertRuleId == oldUrgent)).Should().Be(0);
         (await db.AlertExcursions.CountAsync(e => e.AlertRuleId == yours && e.StartedAt == OldHistoryAt)).Should().Be(1);
+        excursions.Verify(e => e.ForceCloseAsync(oldUrgent, ExcursionCloseReason.RuleDisabled, It.IsAny<CancellationToken>()), Times.Once);
+        excursions.Verify(e => e.ForceCloseAsync(It.Is<Guid>(id => id != oldUrgent), It.IsAny<ExcursionCloseReason>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [NativeFact]
     public async Task Seeding_adopts_one_of_two_old_rules_of_a_kind_and_retires_the_other_on_the_first_re_seed()
     {
         var tenant = await InsertTenantAsync();
-        var first = await InsertOldRuleAsync(tenant, "Urgent Low");
-        await Task.Delay(10);
-        var second = await InsertOldRuleAsync(tenant, "Urgent Low");
+        var first = await InsertOldRuleAsync(tenant, "Urgent Low", createdAt: Instant.UtcDateTime.AddDays(-2));
+        var second = await InsertOldRuleAsync(tenant, "Urgent Low", createdAt: Instant.UtcDateTime.AddDays(-1));
 
         await SeedAsync(tenant);
 
@@ -329,7 +334,7 @@ public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgre
     }
 
     [NativeFact]
-    public async Task Seeding_leaves_an_old_named_rule_that_another_rule_references_and_one_that_is_managed()
+    public async Task Seeding_switches_off_an_old_named_rule_that_another_rule_references_and_leaves_a_managed_one()
     {
         var tenant = await InsertTenantAsync();
         var kept = await InsertOldRuleAsync(tenant, "Urgent low", StarterAlertKind.UrgentLow);
@@ -339,14 +344,21 @@ public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgre
             conditionParams: ConditionSchema.Stamp($$"""{"alert_id":"{{referenced}}","state":"firing"}"""));
         var managed = await InsertOldRuleAsync(tenant, "Low", StarterAlertKind.Low);
         var managedOld = await InsertOldRuleAsync(tenant, "Low", managedBy: "tracker");
+        var excursions = new Mock<IExcursionTracker>();
 
-        await SeedAsync(tenant);
+        await SeedAsync(tenant, excursions);
 
         await using var db = Context(tenant);
-        var ids = (await db.AlertRules.ToListAsync()).Select(r => r.Id).ToList();
-        ids.Should().Contain([kept, referenced, referencer, managed, managedOld]);
+        var rules = await db.AlertRules.ToListAsync();
+        rules.Select(r => r.Id).Should().Contain([kept, referenced, referencer, managed, managedOld]);
+        rules.Single(r => r.Id == referenced).IsEnabled.Should().BeFalse("it is closed and switched off, and its reference stays whole");
+        rules.Single(r => r.Id == managedOld).IsEnabled.Should().BeTrue();
+        rules.Single(r => r.Id == managedOld).Name.Should().Be("Low");
         (await db.AlertExcursions.CountAsync(e => e.AlertRuleId == referenced && e.StartedAt == OldHistoryAt)).Should().Be(1);
         (await db.AlertExcursions.CountAsync(e => e.AlertRuleId == managedOld && e.StartedAt == OldHistoryAt)).Should().Be(1);
+        excursions.Verify(e => e.ForceCloseAsync(referenced, ExcursionCloseReason.RuleDisabled, It.IsAny<CancellationToken>()), Times.Once);
+        foreach (var untouched in new[] { managedOld, kept, managed, referencer })
+            excursions.Verify(e => e.ForceCloseAsync(untouched, It.IsAny<ExcursionCloseReason>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
