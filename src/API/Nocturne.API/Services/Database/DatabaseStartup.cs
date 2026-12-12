@@ -167,9 +167,13 @@ internal static class DatabaseStartup
             {
                 await CredentialAtRestStartupTask.RunAsync(services, ct);
                 var conditions = await ConditionSchemaMigration.RunAsync(services, ct);
-                return conditions.TenantsFailed > 0
-                    ? [$"the alert condition rewrite, which failed for {conditions.TenantsFailed} tenant(s) ({TenantIds(conditions.FailedTenants)})"]
-                    : [];
+                var usernames = await MemberUsernameBackfill.RunAsync(services, ct);
+                var unfinished = new List<string>();
+                if (conditions.TenantsFailed > 0)
+                    unfinished.Add($"the alert condition rewrite, which failed for {conditions.TenantsFailed} tenant(s) ({TenantIds(conditions.FailedTenants)})");
+                if (usernames.TenantsFailed > 0)
+                    unfinished.Add($"the member username copy, which failed for {usernames.TenantsFailed} tenant(s) ({TenantIds(usernames.FailedTenants)})");
+                return unfinished;
             });
     }
 

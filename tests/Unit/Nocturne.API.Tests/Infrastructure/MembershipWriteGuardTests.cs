@@ -80,6 +80,11 @@ public partial class MembershipWriteGuardTests
         // holds a membership. It holds the subject's row FOR UPDATE first, so a membership committed
         // before it is seen and one written after it waits; no member row goes by cascade.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/SubjectRepository.cs: SubjectRepository.DeleteAbandonedEnrolmentAsync",
+        // The startup copy of a subject's username onto its membership: the row's own display name, written
+        // only where the tenant has no other claim on it, in one statement. Its reads name the table too.
+        "src/API/Nocturne.API/Services/Auth/MemberUsernameBackfill.cs: MemberUsernameBackfill.CopySql",
+        "src/API/Nocturne.API/Services/Auth/MemberUsernameBackfill.cs: MemberUsernameBackfill.SkippedSql",
+        "src/API/Nocturne.API/Services/Auth/MemberUsernameBackfill.cs: MemberUsernameBackfill.TenantsWithWorkSql",
     ];
 
     /// <summary>The columns that say whose membership a row is and of which tenant.</summary>
