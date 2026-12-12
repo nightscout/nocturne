@@ -846,10 +846,16 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         foreach (var (documentId, rows) in stored)
         {
             await KeyUnderDocumentAsync([.. rows.Where(row => !IsKeyedUnder(row, documentId))], documentId, origin, ct);
-            changes.LoopSettings.AddRange(rows.Select(row => row.Timestamp));
         }
 
         await DecomposeBatchAsync(replacing, origin, stamp, result, changes, ct);
+        var changed = result.CreatedRecords.Concat(result.UpdatedRecords)
+            .OfType<V4Models.TherapySettings>()
+            .Select(row => row.LegacyId)
+            .ToHashSet(StringComparer.Ordinal);
+        changes.LoopSettings.AddRange(stored.Values.SelectMany(rows => rows)
+            .Where(row => changed.Contains(row.LegacyId))
+            .Select(row => row.Timestamp));
         var written = result.StoredRecords.OfType<V4Models.TherapySettings>()
             .Select(row => row.LegacyId)
             .ToHashSet(StringComparer.Ordinal);
@@ -870,6 +876,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
                     await _sensitivityScheduleRepo.DeleteByLegacyIdAsync(dropped.LegacyId!, origin, ct);
                     await _targetRangeScheduleRepo.DeleteByLegacyIdAsync(dropped.LegacyId!, origin, ct);
                     changes.Versions.Add((dropped.ProfileName, dropped.Timestamp));
+                    changes.LoopSettings.Add(dropped.Timestamp);
                 }
             }
         }

@@ -4,6 +4,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
+using V4Models = Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Profiles;
 
@@ -54,15 +55,7 @@ public class ProfileWriteService : IProfileWriteService
         IEnumerable<Profile> profiles,
         CancellationToken cancellationToken = default
     ) =>
-        CreateProfilesAsync(profiles, RemoteControlStamp.Received, cancellationToken);
-
-    /// <inheritdoc />
-    public Task<BulkWrite<Profile>> CreateProfilesAsync(
-        IEnumerable<Profile> profiles,
-        RemoteControlStamp stamp,
-        CancellationToken cancellationToken = default
-    ) =>
-        WriteAsync(profiles, stamp, _decomposer.DecomposeBatchAsync, cancellationToken);
+        WriteAsync(profiles, RemoteControlStamp.Received, _decomposer.DecomposeBatchAsync, cancellationToken);
 
     /// <inheritdoc />
     public Task<BulkWrite<Profile>> ReplaceProfilesAsync(
@@ -72,10 +65,13 @@ public class ProfileWriteService : IProfileWriteService
     ) =>
         WriteAsync(profiles, stamp, _decomposer.ReplaceBatchAsync, cancellationToken);
 
+    private delegate Task<V4Models.InvalidatingDecomposition<Profile>> Decompose(
+        IReadOnlyList<Profile> profiles, WriteOrigin origin, RemoteControlStamp stamp, CancellationToken cancellationToken);
+
     private async Task<BulkWrite<Profile>> WriteAsync(
         IEnumerable<Profile> profiles,
         RemoteControlStamp stamp,
-        Func<IReadOnlyList<Profile>, WriteOrigin, RemoteControlStamp, CancellationToken, Task<Nocturne.Core.Models.V4.InvalidatingDecomposition<Profile>>> decompose,
+        Decompose decompose,
         CancellationToken cancellationToken
     )
     {

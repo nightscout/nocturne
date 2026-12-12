@@ -20,18 +20,9 @@ public interface IProfileWriteService
     );
 
     /// <summary>
-    /// <see cref="CreateProfilesAsync(IEnumerable{Profile}, CancellationToken)"/>, stamping the documents'
-    /// remote-control fields as <paramref name="stamp"/> says rather than when they are received.
-    /// </summary>
-    Task<BulkWrite<Profile>> CreateProfilesAsync(
-        IEnumerable<Profile> profiles,
-        RemoteControlStamp stamp,
-        CancellationToken cancellationToken = default
-    );
-
-    /// <summary>
-    /// <see cref="CreateProfilesAsync(IEnumerable{Profile}, RemoteControlStamp, CancellationToken)"/> for
-    /// documents that are whole, each replacing the stored document of its id through
+    /// <see cref="CreateProfilesAsync(IEnumerable{Profile}, CancellationToken)"/> for
+    /// documents that are whole, stamping their remote-control fields as <paramref name="stamp"/> says,
+    /// each replacing the stored document of its id through
     /// <see cref="V4.IProfileDecomposer.ReplaceBatchAsync"/>: the stores a document no longer carries are
     /// deleted.
     /// </summary>

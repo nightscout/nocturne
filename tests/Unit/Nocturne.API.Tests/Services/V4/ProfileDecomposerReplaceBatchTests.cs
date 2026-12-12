@@ -230,12 +230,16 @@ public class ProfileDecomposerReplaceBatchTests
     [Fact]
     public async Task ADocumentWithoutAnId_IsLeftToTheWriteThatMintsOne()
     {
+        Holds("Weekday", "Old name");
         var anonymous = Document(("Weekday", 1.0));
         anonymous.Id = null;
 
-        var act = () => Decomposer().ReplaceBatchAsync([anonymous], WriteOrigin.Live, RemoteControlStamp.DocumentTime);
+        await Decomposer().ReplaceBatchAsync([anonymous], WriteOrigin.Live, RemoteControlStamp.DocumentTime);
 
-        await act.Should().NotThrowAsync();
+        _settings.Verify(r => r.BulkUpsertByLegacyIdAsync(
+            It.IsAny<IReadOnlyList<TherapySettings>>(), It.IsAny<WriteOrigin>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+        VerifyDeleted("Old name", Times.Never());
+        VerifyDeleted("Weekday", Times.Never());
     }
 
     [Fact]
@@ -327,5 +331,61 @@ public class ProfileDecomposerReplaceBatchTests
         _reresolver.Verify(r => r.AfterSchedulesWrittenAsync(
             It.Is<IReadOnlyCollection<(string ProfileName, DateTime Start)>>(v => v.Any(version => version.ProfileName == "Old name" && version.Start == start)),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ABatchOfTwoDocuments_ReadsTheStoredRowsOnce()
+    {
+        var other = Document(("Weekday", 1.0));
+        other.Id = "glooko_1800000000000";
+
+        await Decomposer().ReplaceBatchAsync(
+            [Document(("Weekday", 1.0)), other], WriteOrigin.Live, RemoteControlStamp.DocumentTime);
+
+        _settings.Verify(r => r.GetDocumentRowsAsync(
+            It.Is<IReadOnlyCollection<string>>(ids => ids.Count == 2), It.IsAny<CancellationToken>()), Times.Once);
+        _settings.Verify(r => r.GetDocumentRowsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    private void VerifyStampedStart(DateTime start, Times times) =>
+        _stamper.Verify(s => s.AfterLoopSettingsWrittenAsync(
+            It.Is<IReadOnlyCollection<DateTime>>(starts => starts.Contains(start)), It.IsAny<CancellationToken>()), times);
+
+    [Fact]
+    public async Task AnUnchangedDocument_StampsNoStoredStart()
+    {
+        Holds("Weekday", "Weekend");
+        _outcome = UpsertOutcome.Unchanged;
+
+        await Decomposer().ReplaceBatchAsync(
+            [Document(("Weekday", 1.0), ("Weekend", 0.8))], WriteOrigin.Live, RemoteControlStamp.DocumentTime);
+
+        VerifyStampedStart(StoredStart, Times.Never());
+    }
+
+    [Theory]
+    [InlineData(UpsertOutcome.Created)]
+    [InlineData(UpsertOutcome.Updated)]
+    public async Task AChangedStoredVersion_StampsItsStart(UpsertOutcome outcome)
+    {
+        Holds("Weekday");
+        _outcome = outcome;
+
+        await Decomposer().ReplaceBatchAsync(
+            [Document(("Weekday", 1.0))], WriteOrigin.Live, RemoteControlStamp.DocumentTime);
+
+        VerifyStampedStart(StoredStart, Times.Once());
+    }
+
+    [Fact]
+    public async Task ADroppedStoredVersion_StampsItsStart_WhateverTheRestDid()
+    {
+        Holds("Weekday", "Old name");
+        _outcome = UpsertOutcome.Unchanged;
+
+        await Decomposer().ReplaceBatchAsync(
+            [Document(("Weekday", 1.0))], WriteOrigin.Live, RemoteControlStamp.DocumentTime);
+
+        VerifyStampedStart(StoredStart, Times.Once());
     }
 }
