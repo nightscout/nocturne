@@ -12,16 +12,20 @@
     getTargetGroup,
     setTargetGroup,
   } from "#lib/api/generated/patientRecords.generated.remote.js";
-  import { createTargetRangeSchedule } from "#lib/api/generated/profiles.generated.remote.js";
+  import {
+    createTargetRangeSchedule,
+    getProfileSummary,
+  } from "#lib/api/generated/profiles.generated.remote.js";
 
-  interface Props {
-    /** The profile the page edits, whose target range the offer writes. */
-    profileName: string;
-    /** Disables writing the target range (externally-managed profiles). */
-    readOnly?: boolean;
-  }
-
-  let { profileName, readOnly = false }: Props = $props();
+  /** The default profile, whose target range the offer writes. */
+  const profiles = getProfileSummary(undefined);
+  const defaultProfile = $derived.by(() => {
+    const settings = profiles.current?.therapySettings ?? [];
+    return settings.find((ts) => ts.isDefault) ?? settings[0];
+  });
+  const profileName = $derived(defaultProfile?.profileName ?? undefined);
+  /** Another app manages the profile, so its target range does not change here. */
+  const readOnly = $derived(defaultProfile?.isExternallyManaged === true);
 
   const setting = getTargetGroup();
   const group = $derived(setting.current?.group ?? setting.current?.default);
@@ -53,7 +57,7 @@
   async function useConsensusRange() {
     const low = offered?.targetLow;
     const high = offered?.targetHigh;
-    if (low == null || high == null) return;
+    if (low == null || high == null || profileName === undefined) return;
     saving = true;
     error = undefined;
     try {
@@ -113,17 +117,26 @@
         <p class="text-sm">
           The consensus range for this group is {bgRange(offered.targetLow, offered.targetHigh)}.
         </p>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={saving || readOnly}
-          onclick={useConsensusRange}
-        >
-          Use the consensus range
-        </Button>
-        {#if readOnly}
-          <p class="text-xs text-muted-foreground">
-            Another app manages this profile, so its target range cannot change here.
+        {#if profileName !== undefined}
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={saving || readOnly}
+            onclick={useConsensusRange}
+          >
+            Use the consensus range
+          </Button>
+          <p class="basis-full text-xs text-muted-foreground">
+            {#if readOnly}
+              Another app manages your default profile, “{profileName}”, so its target range cannot
+              change here.
+            {:else}
+              This range becomes the target range of your default profile, “{profileName}”.
+            {/if}
+          </p>
+        {:else if profiles.current}
+          <p class="basis-full text-xs text-muted-foreground">
+            You have no profile, so there is no target range to change.
           </p>
         {/if}
       </div>

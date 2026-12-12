@@ -20,7 +20,6 @@
     bg,
     bgLabel,
     formatDateTimeCompact,
-    formatList,
     formatMediumDateTime,
     formatShortDate,
     hourLabel,
@@ -249,72 +248,99 @@
     return (steps ?? []).find((s) => (s.startMills ?? 0) <= at && at < (s.endMills ?? 0));
   }
 
-  /** The readings of the lanes at the pointer, as the lanes draw them. */
-  const readout = $derived.by(() => {
-    if (hoverAt === null) return [];
-    const at = hoverAt;
-    const items: { label: string; value: string }[] = [];
+  interface ReadoutSlot {
+    key: "basal" | "sensitivity" | "carbRatio" | "target" | "glucose";
+    label: string;
+    value: string | null;
+    detail: string | null;
+  }
 
-    const basal = stepAt(lanes?.basal, at);
-    const rate = (basalDelivery ?? []).find(
-      (s) => (s.startMills ?? 0) <= at && at < (s.endMills ?? to)
-    );
-    if (basal || rate) {
-      const scheduled = basal ? `${attributeValue(ProfileAttribute.Basal, basal.value)} U/h` : null;
-      const given = rate ? `${(rate.rate ?? 0).toFixed(2)} U/h delivered` : null;
-      items.push({
-        label: "Basal",
-        value: formatList(
-          [scheduled, given].filter((part) => part !== null),
-          "unit"
-        ),
-      });
-    }
-
-    const sensitivity = stepAt(lanes?.sensitivity, at);
-    if (sensitivity) {
-      const loop = (lanes?.loop ?? []).reduce<{ mills?: number; sensitivity?: number } | null>(
-        (nearest, p) =>
-          Math.abs((p.mills ?? 0) - at) < Math.abs((nearest?.mills ?? Infinity) - at) ? p : nearest,
-        null
-      );
-      const near = loop && Math.abs((loop.mills ?? 0) - at) <= 10 * 60_000 ? loop : null;
-      items.push({
-        label: "Sensitivity",
-        value:
-          `${attributeValue(ProfileAttribute.Sensitivity, sensitivity.value)} ${attributeUnit(ProfileAttribute.Sensitivity)}` +
-          (near
-            ? `, ${bg(near.sensitivity ?? 0)} ${attributeUnit(ProfileAttribute.Sensitivity)} from the loop`
-            : ""),
-      });
-    }
-
-    const carbRatio = stepAt(lanes?.carbRatio, at);
-    if (carbRatio) {
-      items.push({
-        label: "Carb ratio",
-        value: attributeValue(ProfileAttribute.CarbRatio, carbRatio.value),
-      });
-    }
-
-    const target = stepAt(lanes?.temporaryTargets, at) ?? stepAt(lanes?.targets, at);
-    if (target) {
-      items.push({
-        label: stepAt(lanes?.temporaryTargets, at) ? "Temporary target" : "Target",
-        value: `${attributeValue(ProfileAttribute.TargetRange, target.value, target.high)} ${bgLabel()}`,
-      });
-    }
-
-    if (trace.length > 0) {
-      const nearest = trace.reduce((a, b) => (Math.abs(b.t - at) < Math.abs(a.t - at) ? b : a));
-      const bucket = trace.length > 1 ? trace[1].t - trace[0].t : 0;
-      if (Math.abs(nearest.t - at) <= Math.max(bucket, 5 * 60_000)) {
-        items.push({ label: "Glucose", value: `${bg(nearest.v)} ${bgLabel()}` });
-      }
-    }
-
-    return items;
+  /**
+   * The slots of the readout, one per value lane on screen. Which slots there are follows the lanes
+   * shown, never the pointer, so a slot holds its place while the values under it change.
+   */
+  const readoutKeys = $derived.by(() => {
+    const keys: ReadoutSlot["key"][] = [];
+    if (!hidden.has("profile") && lanes !== null && hasProfile)
+      keys.push("basal", "sensitivity", "carbRatio", "target");
+    if (!hidden.has("glucose") && glucose !== null) keys.push("glucose");
+    return keys;
   });
+
+  /** The readings of the lanes at the pointer, as the lanes draw them. */
+  function readoutAt(at: number): ReadoutSlot[] {
+    return readoutKeys.map((key): ReadoutSlot => {
+      switch (key) {
+        case "basal": {
+          const basal = stepAt(lanes?.basal, at);
+          const rate = (basalDelivery ?? []).find(
+            (s) => (s.startMills ?? 0) <= at && at < (s.endMills ?? to)
+          );
+          return {
+            key,
+            label: "Basal",
+            value: basal ? `${attributeValue(ProfileAttribute.Basal, basal.value)} U/h` : null,
+            detail: rate ? `${(rate.rate ?? 0).toFixed(2)} U/h delivered` : null,
+          };
+        }
+        case "sensitivity": {
+          const sensitivity = stepAt(lanes?.sensitivity, at);
+          const loop = (lanes?.loop ?? []).reduce<{ mills?: number; sensitivity?: number } | null>(
+            (nearest, p) =>
+              Math.abs((p.mills ?? 0) - at) < Math.abs((nearest?.mills ?? Infinity) - at)
+                ? p
+                : nearest,
+            null
+          );
+          const near = loop && Math.abs((loop.mills ?? 0) - at) <= 10 * 60_000 ? loop : null;
+          const unit = attributeUnit(ProfileAttribute.Sensitivity);
+          return {
+            key,
+            label: "Sensitivity",
+            value: sensitivity
+              ? `${attributeValue(ProfileAttribute.Sensitivity, sensitivity.value)} ${unit}`
+              : null,
+            detail: near ? `${bg(near.sensitivity ?? 0)} ${unit} from the loop` : null,
+          };
+        }
+        case "carbRatio": {
+          const carbRatio = stepAt(lanes?.carbRatio, at);
+          return {
+            key,
+            label: "Carb ratio",
+            value: carbRatio ? attributeValue(ProfileAttribute.CarbRatio, carbRatio.value) : null,
+            detail: null,
+          };
+        }
+        case "target": {
+          const temporary = stepAt(lanes?.temporaryTargets, at);
+          const target = temporary ?? stepAt(lanes?.targets, at);
+          return {
+            key,
+            label: "Target",
+            value: target
+              ? `${attributeValue(ProfileAttribute.TargetRange, target.value, target.high)} ${bgLabel()}`
+              : null,
+            detail: temporary ? "Temporary target" : null,
+          };
+        }
+        case "glucose": {
+          let value: string | null = null;
+          if (trace.length > 0) {
+            const nearest = trace.reduce((a, b) =>
+              Math.abs(b.t - at) < Math.abs(a.t - at) ? b : a
+            );
+            const bucket = trace.length > 1 ? trace[1].t - trace[0].t : 0;
+            if (Math.abs(nearest.t - at) <= Math.max(bucket, 5 * 60_000))
+              value = `${bg(nearest.v)} ${bgLabel()}`;
+          }
+          return { key, label: "Glucose", value, detail: null };
+        }
+      }
+    });
+  }
+
+  const readout = $derived(hoverAt === null ? null : readoutAt(hoverAt));
 </script>
 
 <div
@@ -324,18 +350,38 @@
   onpointermove={onPointerMove}
   onpointerleave={() => (hoverAt = null)}
 >
-  <!-- A fixed-height readout, so lanes do not move when the pointer enters. -->
-  <div class="flex min-h-8 flex-wrap items-baseline gap-x-4 gap-y-0.5 pb-2 text-xs" aria-live="off">
-    {#if hoverAt !== null}
-      <span class="font-medium tabular-nums">{formatMediumDateTime(new Date(hoverAt))}</span>
-      {#each readout as item (item.label)}
-        <span class="tabular-nums">
-          <span class="text-muted-foreground">{item.label}</span>
-          {item.value}
-        </span>
+  <!-- Every slot is three single lines in a column whose width follows the stage, never the
+       values, so neither the lanes nor the slots move while the pointer reads across them. -->
+  <div class="relative pb-2 text-xs" aria-live="off" data-testid="timeline-readout">
+    <dl class="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-x-4 gap-y-1 tabular-nums">
+      <div class="min-w-0">
+        <dt class="h-4 truncate leading-4 text-muted-foreground">
+          {#if readout}Time{/if}
+        </dt>
+        <dd class="h-4 truncate leading-4 font-medium">
+          {hoverAt === null ? "" : formatMediumDateTime(new Date(hoverAt))}
+        </dd>
+      </div>
+      {#each readoutKeys as key, i (key)}
+        {@const slot = readout?.[i]}
+        <div class="min-w-0">
+          <dt class="h-4 truncate leading-4 text-muted-foreground">{slot?.label ?? ""}</dt>
+          <dd class="h-4 truncate leading-4" title={slot?.value ?? undefined}>
+            {slot ? (slot.value ?? "—") : ""}
+          </dd>
+          <dd
+            class="h-4 truncate leading-4 text-muted-foreground"
+            title={slot?.detail ?? undefined}
+          >
+            {slot?.detail ?? ""}
+          </dd>
+        </div>
       {/each}
-    {:else}
-      <span class="text-muted-foreground">Point at the lanes to read the values at a time.</span>
+    </dl>
+    {#if hoverAt === null}
+      <p class="absolute inset-x-0 top-0 leading-4 text-muted-foreground">
+        Point at the lanes to read the values at a time.
+      </p>
     {/if}
   </div>
 

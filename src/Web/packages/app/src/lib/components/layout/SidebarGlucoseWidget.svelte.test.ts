@@ -86,9 +86,10 @@ describe("SidebarGlucoseWidget", () => {
   });
 
   it.each([
+    [GlucoseStatus.UrgentLow, "Very low"],
     [GlucoseStatus.Low, "Low"],
-    [GlucoseStatus.InRange, "In range"],
     [GlucoseStatus.High, "High"],
+    [GlucoseStatus.UrgentHigh, "Very high"],
   ])("shows the %s range as text beside the reading", async (status, label) => {
     reading(141);
     summary.current = { mills: store.currentEntry!.mills, status };
@@ -96,6 +97,17 @@ describe("SidebarGlucoseWidget", () => {
     render(SidebarGlucoseWidget);
 
     await expect.element(page.getByText(label, { exact: true }).first()).toBeVisible();
+  });
+
+  it("shows no range text for a reading in range, expanded or collapsed", async () => {
+    reading(141);
+    summary.current = { mills: store.currentEntry!.mills, status: GlucoseStatus.InRange };
+
+    render(SidebarGlucoseWidget);
+    render(CollapsedHarness);
+
+    await expect.element(page.getByText("141").first()).toBeInTheDocument();
+    expect(page.getByText("In range").elements()).toHaveLength(0);
   });
 
   it("shows no range text before the server has classified the reading", async () => {

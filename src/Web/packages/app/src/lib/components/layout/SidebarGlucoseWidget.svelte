@@ -20,6 +20,7 @@
   import { displayedGlucose } from "#lib/stores/current-glucose-status.svelte.js";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
   import { glucoseReadingText } from "#lib/utils/glucose-reading-text.svelte.js";
+  import { GlucoseStatus } from "@nocturne/api-client";
 
   const realtimeStore = tryGetRealtimeStore();
 
@@ -62,8 +63,11 @@
   const isLoading = $derived(value === null && !(realtimeStore?.currentReadingLoaded ?? true));
   const units = $derived(glucoseUnits.current);
   const displayBG = $derived(value === null ? "—" : formatGlucoseValue(value, units));
+  // The sidebar names only a reading out of range; the tile's colour already says in range.
   const rangeLabel = $derived(
-    glucoseReadingText(glucose, units, !isLoading && !isStale && !isDisconnected).rangeLabel
+    glucose.status === GlucoseStatus.InRange
+      ? undefined
+      : glucoseReadingText(glucose, units, !isLoading && !isStale && !isDisconnected).rangeLabel
   );
 
   // Trend metadata
