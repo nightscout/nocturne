@@ -23606,9 +23606,8 @@ msgstr "검사 결과"
 msgid "<0/> Mute for me"
 msgstr ""
 
-#: src/lib/components/layout/NotificationItem.svelte
-msgid "Mute for me"
-msgstr ""
+#~ msgid "Mute for me"
+#~ msgstr ""
 
 #: src/lib/components/members/InviteSummary.svelte
 msgid "You can press Mute for me on an alert to stop it reaching you. Other people keep getting it until someone who manages alerts acknowledges it, or it ends."
@@ -61661,4 +61660,12 @@ msgstr ""
 #. 0: formatNumber(at + 1); 1: measureName(goal)
 #: src/lib/components/dashboard/widgets/GoalsWidget.svelte
 msgid "Show goal {0}: {1}"
+msgstr ""
+
+#: src/lib/forms/submit-messages.svelte.ts
+msgid "This guest link does not give access to this page."
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "Nocturne did not save the provider. Your changes are still in this form."
 msgstr ""
