@@ -258,8 +258,10 @@ public class ProfileController : BaseV3Controller<Profile>
     /// <param name="profile">Updated profile data</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns><c>{"status": 200, "lastModified": ...}</c> on success</returns>
+    /// <response code="400">The body is invalid, or changes a field the client may not modify, such as <c>date</c> or <c>isValid</c>.</response>
     [HttpPut("{id}")]
     [Authorize]
+    [BufferRequestBody]
     [RequireScope(Scope.TherapyReadWrite)]
     [NightscoutEndpoint("/api/v3/profile/{id}")]
     [ProducesResponseType(200)]
@@ -289,8 +291,15 @@ public class ProfileController : BaseV3Controller<Profile>
             );
         }
 
-        if (profile.IsValid == false)
-            return IsValidImmutable();
+        var stored = await _projectionService.GetProfileByIdAsync(id, cancellationToken);
+        if (stored is null && profile.IsValid == false)
+            return ImmutableFieldRefusal("isValid");
+
+        if (stored is not null
+            && UnwrittenUpdateAnswer(
+                V3Collection.Profile, await SentBodyAsync(cancellationToken),
+                ToV3Document(stored, stored.Id), id, replace: true) is { } refused)
+            return refused;
 
         ProcessProfileForCreation(profile);
 
