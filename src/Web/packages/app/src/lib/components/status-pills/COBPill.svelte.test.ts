@@ -8,7 +8,6 @@ import COBPill from "./COBPill.svelte";
 const withCarbs = (): COBPillData => ({
   cob: 12,
   display: "12g",
-  label: "COB",
   info: [],
   level: "none",
 });

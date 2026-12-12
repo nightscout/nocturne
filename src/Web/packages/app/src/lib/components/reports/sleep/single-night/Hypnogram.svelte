@@ -10,9 +10,10 @@
   import {
     laneForStage,
     HYPNOGRAM_LANE_ORDER,
-    HYPNOGRAM_LANE_LABELS,
     laneTexture,
+    type SleepLane,
   } from "#lib/utils/sleep-stages.js";
+  import { sleepLaneLabel } from "#lib/utils/sleep-stage-labels.svelte.js";
   import { patternClass } from "@nocturne/charts/core";
   import { BasalDeliveryOrigin } from "#lib/api/index.js";
   import type { SleepStageInterval, SleepDawnPhenomenon } from "#lib/api/index.js";
@@ -71,7 +72,7 @@
   interface StageSpan {
     start: Date;
     end: Date;
-    lane: string;
+    lane: SleepLane;
     label: string;
   }
 
@@ -96,7 +97,7 @@
   const hasUnspecified = $derived(normalizedStages.some((s) => s.lane === "unspecified"));
 
   // Classic hypnogram order top-to-bottom; Unspecified only added when it occurs.
-  const lanes = $derived<string[]>(
+  const lanes = $derived<SleepLane[]>(
     hasStages
       ? [...HYPNOGRAM_LANE_ORDER, ...(hasUnspecified ? (["unspecified"] as const) : [])]
       : ["unspecified"]
@@ -204,7 +205,7 @@
   interface TooltipData {
     time: Date;
     glucose: { sgv: number; color: string } | null;
-    stageLane: string | null;
+    stageLane: SleepLane | null;
     basalRate: number | null;
     scheduledBasalRate: number | null;
   }
@@ -223,7 +224,7 @@
     return { sgv: best.sgv, color: best.color };
   }
 
-  function stageAt(at: number): string | null {
+  function stageAt(at: number): SleepLane | null {
     const span = displaySpans.find((s) => s.start.getTime() <= at && at < s.end.getTime());
     return span ? span.lane : null;
   }
@@ -284,7 +285,7 @@
               y={y + LANE_HEIGHT / 2 + 4}
               class="text-2xs fill-muted-foreground font-medium"
             >
-              {HYPNOGRAM_LANE_LABELS[lane]}
+              {sleepLaneLabel(lane)}
             </text>
           {/each}
 
@@ -452,9 +453,7 @@
                   <div class="flex items-center gap-1.5">
                     <div class="size-2 rounded-full bg-lane" data-lane={d.stageLane}></div>
                     <span class="text-muted-foreground">Stage</span>
-                    <span class="ml-auto pl-3 font-medium"
-                      >{HYPNOGRAM_LANE_LABELS[d.stageLane]}</span
-                    >
+                    <span class="ml-auto pl-3 font-medium">{sleepLaneLabel(d.stageLane)}</span>
                   </div>
                 {/if}
                 {#if d.basalRate != null}

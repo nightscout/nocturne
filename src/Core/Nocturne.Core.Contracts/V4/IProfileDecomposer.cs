@@ -27,8 +27,20 @@ public interface IProfileDecomposer
     /// <see cref="DecompositionResult.CorrelationId"/> is the id minted for the first profile that has
     /// a store entry.
     /// </returns>
+    /// <remarks>
+    /// The remote-control fields are stamped as <paramref name="origin"/> implies: an import
+    /// (<see cref="WriteOrigin.Backfill"/>) not at all, any other write when it is received
+    /// (<see cref="Profiles.RemoteControlStamp"/>).
+    /// </remarks>
     Task<InvalidatingDecomposition<Profile>> DecomposeBatchAsync(
         IReadOnlyList<Profile> profiles, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>
+    /// <see cref="DecomposeBatchAsync(IReadOnlyList{Profile}, WriteOrigin, CancellationToken)"/>, stamping the
+    /// documents' remote-control fields as <paramref name="stamp"/> says.
+    /// </summary>
+    Task<InvalidatingDecomposition<Profile>> DecomposeBatchAsync(
+        IReadOnlyList<Profile> profiles, WriteOrigin origin, Profiles.RemoteControlStamp stamp, CancellationToken ct = default);
 
     /// <summary>
     /// Deletes all V4 records that were decomposed from a legacy Profile with the given ID.

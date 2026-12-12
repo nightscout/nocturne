@@ -9,14 +9,18 @@ const face = vi.hoisted(() => ({ settings: {} as Record<string, unknown> }));
 const store = vi.hoisted(() => ({ alerts: [] as unknown[], missing: false }));
 const audio = vi.hoisted(() => ({
   unlockAlarmAudio: vi.fn(async () => true),
-  startAlarmSound: vi.fn((id: string) => ({
+  startAlarmSound: vi.fn((id: string | null, _options?: unknown) => ({
     done: id === "chime" ? Promise.resolve() : new Promise<void>(() => {}),
     stop: () => {},
     stopUpTo: () => {},
   })),
   watchAlarmAudio: vi.fn(() => () => {}),
 }));
-vi.mock("#lib/audio/alarm-sounds.js", () => audio);
+vi.mock("#lib/audio/alarm-sounds.js", async () => {
+  const { fakeTrackedAlarms } = await import("#lib/test-stubs/tracked-alarms.js");
+  const tracked = fakeTrackedAlarms((id, options) => audio.startAlarmSound(id, options));
+  return { ...audio, trackAlarm: tracked.trackAlarm };
+});
 vi.mock("$app/navigation", () => navigation);
 vi.mock("#lib/stores/public-clock-store.svelte.js", () => ({
   PublicClockStore: class {
@@ -79,6 +83,7 @@ const rejected = (status: number, code?: string) => ({
 
 import ClockFaceView from "./+page@.svelte";
 import { words } from "#lib/test-utils/words.js";
+import { AlarmUrgency } from "@nocturne/api-client";
 
 describe("clock face view", () => {
   beforeEach(() => {
@@ -190,7 +195,10 @@ describe("clock face view", () => {
     await browserPage.getByRole("button", { name: /Sound on this screen/ }).click();
 
     await vi.waitFor(() =>
-      expect(audio.startAlarmSound).toHaveBeenCalledWith("alarm-urgent", expect.anything())
+      expect(audio.startAlarmSound).toHaveBeenCalledWith(
+        null,
+        expect.objectContaining({ urgency: AlarmUrgency.Urgent })
+      )
     );
   });
 

@@ -2,7 +2,8 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Popover from "#lib/components/ui/popover/index.js";
   import Plus from "@lucide/svelte/icons/plus";
-  import { ELEMENT_GROUPS, ELEMENT_INFO, type ClockElementType } from "#lib/clock-builder/index.js";
+  import { elementGroupName, elementName } from "#lib/clock-builder/labels.svelte.js";
+  import { ELEMENT_GROUPS, type ClockElementType } from "#lib/clock-builder/index.js";
   import type { ClockPartAccessDto } from "#lib/api/index.js";
   import {
     canAdd,
@@ -18,11 +19,34 @@
      * disabled with the reason; every element is disabled until it is read.
      */
     parts: ClockPartAccessDto[] | undefined;
+    /** Whether the chart settings a new chart starts from are read; a chart is disabled until then. */
+    chartOptionsReady: boolean;
+    chartOptionsFailed: boolean;
     onOpenChange: (open: boolean) => void;
     onAddElement: (type: ClockElementType, position: "top" | "bottom") => void;
   }
 
-  let { position, open, parts, onOpenChange, onAddElement }: Props = $props();
+  let {
+    position,
+    open,
+    parts,
+    chartOptionsReady,
+    chartOptionsFailed,
+    onOpenChange,
+    onAddElement,
+  }: Props = $props();
+
+  const chartReason = $derived(
+    chartOptionsReady
+      ? null
+      : chartOptionsFailed
+        ? "The chart settings could not be loaded."
+        : "The chart settings are loading."
+  );
+
+  function addable(type: ClockElementType): boolean {
+    return canAdd(parts, type) && (type !== "chart" || chartOptionsReady);
+  }
 
   /** The group's unavailable elements, by the reason they are unavailable. */
   function unavailable(types: ClockElementType[]): { reason: string; names: string }[] {
@@ -32,13 +56,20 @@
       .map((type) => ({ type, scope: missingScopeFor(known, type) }))
       .filter((m): m is { type: ClockElementType; scope: string } => m.scope !== null);
     const scopes = missing.map((m) => m.scope).filter((scope, i, all) => all.indexOf(scope) === i);
-    return scopes.map((scope) => ({
-      reason: missingScopeReason(scope),
-      names: missing
-        .filter((m) => m.scope === scope)
-        .map((m) => ELEMENT_INFO[m.type].name)
-        .join(", "),
-    }));
+    const chart =
+      chartReason !== null && types.includes("chart") && canAdd(known, "chart")
+        ? [{ reason: chartReason, names: elementName("chart") }]
+        : [];
+    return [
+      ...scopes.map((scope) => ({
+        reason: missingScopeReason(scope),
+        names: missing
+          .filter((m) => m.scope === scope)
+          .map((m) => elementName(m.type))
+          .join(", "),
+      })),
+      ...chart,
+    ];
   }
 </script>
 
@@ -53,20 +84,20 @@
   <Popover.Content class="w-64" side={position === "top" ? "bottom" : "top"} align="center">
     <div class="space-y-3">
       <h4 class="font-medium">Add element</h4>
-      {#each ELEMENT_GROUPS as group (group.name)}
+      {#each ELEMENT_GROUPS as group (group.id)}
         <div>
           <p class="mb-1 text-xs font-medium text-muted-foreground">
-            {group.name}
+            {elementGroupName(group.id)}
           </p>
           <div class="flex flex-wrap gap-1">
             {#each group.types as type (type)}
               <Button
                 variant="outline"
                 size="xs"
-                disabled={!canAdd(parts, type)}
+                disabled={!addable(type)}
                 onclick={() => onAddElement(type, position)}
               >
-                {ELEMENT_INFO[type].name}
+                {elementName(type)}
               </Button>
             {/each}
           </div>

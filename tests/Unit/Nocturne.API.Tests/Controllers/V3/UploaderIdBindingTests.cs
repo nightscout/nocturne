@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.Core.Contracts.Platform;
 using Nocturne.API.Controllers.V3;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Legacy;
@@ -90,7 +91,7 @@ public class UploaderIdBindingTests
             Mock.Of<IProfileProjectionService>(),
             writeService.Object,
             Mock.Of<IDocumentProcessingService>(),
-            NullLogger<ProfileController>.Instance));
+            NullLogger<ProfileController>.Instance, Mock.Of<ICollectionLastModifiedReader>()));
 
         await controller.CreateProfile(Body(ids, """ "defaultProfile":"Default" """));
 

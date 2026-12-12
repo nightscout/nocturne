@@ -1,4 +1,5 @@
 import {
+  FlagFactGlucose,
   GoalComparison,
   type CustomReportFlagFact,
   type GoalFact,
@@ -11,9 +12,7 @@ import { convertFromDisplayUnits, convertToDisplayUnits } from "@nocturne/ui/glu
 import { satisfiesScope } from "#lib/authorization/scopes.js";
 import { errorFields } from "#lib/forms/submit-error.js";
 import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-
-/** The unit the API gives a glucose fact's values in; the editor takes them in the reader's unit. */
-const GLUCOSE_UNIT = "mg/dL";
+import { opening, sentBack, type Opened } from "#lib/utils/opened-value.js";
 
 /** The numbers of days the editor offers. */
 export const GOAL_DAYS: readonly number[] = [7, 14, 30, 90];
@@ -28,6 +27,8 @@ export interface GoalMeasure {
   label: string;
   /** The fact's own unit, mg/dL for glucose. */
   unit?: string;
+  /** What the API says the values measure in glucose; the editor takes a level in the reader's unit. */
+  glucose?: FlagFactGlucose;
 }
 
 /** A goal as the editor holds it: its value in the unit the reader reads the fact in. */
@@ -41,12 +42,8 @@ export interface GoalDraft {
   dueOn: string;
   /** The goal this one is the next step of. */
   followsId?: string;
-  /**
-   * The value the draft opened with, where the reader's unit cannot hold it exactly: as the API
-   * stores it, and as the field shows it. While the field still holds `shown`, the draft's value is
-   * `stored`, so a goal the reader does not change is sent as it was.
-   */
-  opened?: { stored: number; shown: number };
+  /** See {@link Opened}: a goal the reader does not change is sent as it was. */
+  opened?: Opened;
 }
 
 export function measureOfFact(fact: CustomReportFlagFact): GoalMeasure {
@@ -55,6 +52,7 @@ export function measureOfFact(fact: CustomReportFlagFact): GoalMeasure {
     field: fact.field.name,
     label: fact.field.label,
     unit: fact.field.unit,
+    glucose: fact.glucose,
   };
 }
 
@@ -72,37 +70,32 @@ export function findGoalFact(
  */
 export function toDisplayValue(
   value: number,
-  unit: string | undefined,
+  glucose: FlagFactGlucose | undefined,
   units: GlucoseUnits
 ): number {
-  return entersTenths(unit, units) ? convertToDisplayUnits(value, units) : value;
+  return entersTenths(glucose, units) ? convertToDisplayUnits(value, units) : value;
 }
 
 /** A value the reader entered, in the fact's unit: glucose in mg/dL. */
 export function fromDisplayValue(
   value: number,
-  unit: string | undefined,
+  glucose: FlagFactGlucose | undefined,
   units: GlucoseUnits
 ): number {
-  return entersTenths(unit, units) ? convertFromDisplayUnits(value, units) : value;
+  return entersTenths(glucose, units) ? convertFromDisplayUnits(value, units) : value;
 }
 
-/**
- * A stored value as a draft opens with it: what the field shows, and the stored value where the two
- * differ.
- */
-function opening(
+function opened(
   stored: number,
-  unit: string | undefined,
+  measure: GoalMeasure,
   units: GlucoseUnits
 ): Pick<GoalDraft, "value" | "opened"> {
-  const shown = toDisplayValue(stored, unit, units);
-  return shown === stored ? { value: shown } : { value: shown, opened: { stored, shown } };
+  return opening(stored, toDisplayValue(stored, measure.glucose, units));
 }
 
 /** Whether the reader enters the fact's values in mmol/L, which takes one decimal place. */
-export function entersTenths(unit: string | undefined, units: GlucoseUnits): boolean {
-  return unit === GLUCOSE_UNIT && units === "mmol";
+export function entersTenths(glucose: FlagFactGlucose | undefined, units: GlucoseUnits): boolean {
+  return glucose === FlagFactGlucose.Level && units === "mmol";
 }
 
 export function draftOfPreset(
@@ -114,7 +107,7 @@ export function draftOfPreset(
   return {
     measure,
     comparison: preset.comparison,
-    ...opening(preset.value, measure.unit, units),
+    ...opened(preset.value, measure, units),
     days: preset.days,
     dueOn: "",
   };
@@ -133,10 +126,17 @@ export function draftOfFact(fact: CustomReportFlagFact): GoalDraft {
 
 /** The next step of a goal: the same fact, starting from the goal's own terms, with no due date. */
 export function draftOfNextStep(goal: GoalView, units: GlucoseUnits): GoalDraft {
+  const measure = {
+    dataset: goal.dataset,
+    field: goal.field,
+    label: goal.label,
+    unit: goal.unit,
+    glucose: goal.glucose,
+  };
   return {
-    measure: { dataset: goal.dataset, field: goal.field, label: goal.label, unit: goal.unit },
+    measure,
     comparison: goal.comparison,
-    ...opening(goal.value, goal.unit, units),
+    ...opened(goal.value, measure, units),
     days: goal.days,
     dueOn: "",
     followsId: goal.id,
@@ -169,8 +169,9 @@ export function storedValue(draft: GoalDraft, units: GlucoseUnits): number | nul
 }
 
 function sentValue(draft: GoalDraft & { value: number }, units: GlucoseUnits): number {
-  if (draft.opened && draft.value === draft.opened.shown) return draft.opened.stored;
-  return fromDisplayValue(draft.value, draft.measure.unit, units);
+  return sentBack(draft.value, draft.opened, (value) =>
+    fromDisplayValue(value, draft.measure.glucose, units)
+  );
 }
 
 /** The terms the API takes for a draft: the value in the fact's unit. */

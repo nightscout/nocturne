@@ -86,9 +86,9 @@ public class UserDisplayPreferences
 
     private static readonly HashSet<string> AllowedColorThemes = new(StringComparer.Ordinal) { "nocturne", "trio", "aaps", "classic", "nightscout" };
     private static readonly HashSet<string> AllowedGlucoseRangePalettes = new(StringComparer.Ordinal) { "theme", "clarity" };
-    internal static readonly HashSet<string> AllowedPredictionModes = new(StringComparer.Ordinal) { "cone", "lines", "main", "iob", "zt", "uam", "cob" };
-    internal static readonly HashSet<string> AllowedColorModes = new(StringComparer.Ordinal) { "single", "threshold", "continuous" };
-    private static readonly HashSet<string> AllowedAreaModes = new(StringComparer.Ordinal) { "off", "full", "baseline", "deviation" };
+    internal static readonly HashSet<string> AllowedPredictionModes = new(EnumWireNames.Names(typeof(PredictionDisplayMode)), StringComparer.Ordinal);
+    internal static readonly HashSet<string> AllowedColorModes = new(EnumWireNames.Names(typeof(ChartColorMode)), StringComparer.Ordinal);
+    internal static readonly HashSet<string> AllowedAreaModes = new(EnumWireNames.Names(typeof(ChartAreaMode)), StringComparer.Ordinal);
 
     /// <summary>
     /// Validates the constrained string values and numeric ranges. Returns a "field: message"
@@ -120,9 +120,10 @@ public class UserDisplayPreferences
         {
             return "chart.areaOpacity: must be between 0 and 1";
         }
-        if (Prediction?.Minutes is { } minutes && minutes < 0)
+        if (Prediction?.Minutes is { } minutes
+            && ClockElement.CheckPredictionMinutes("prediction.minutes", minutes) is { } minutesError)
         {
-            return "prediction.minutes: must be non-negative";
+            return minutesError;
         }
         if (Chart?.Lookback is { } lookback && lookback <= 0)
         {

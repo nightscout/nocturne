@@ -9,11 +9,18 @@ const mocks = vi.hoisted(() => ({
   stop: vi.fn(),
 }));
 
-vi.mock("#lib/audio/alarm-sounds.js", () => ({
-  startAlarmSound: mocks.play,
-  vibrateAlarm: vi.fn(() => null),
-  stopAlarmSound: mocks.stop,
-}));
+vi.mock("#lib/audio/alarm-sounds.js", async () => {
+  const { fakeTrackedAlarms } = await import("#lib/test-stubs/tracked-alarms.js");
+  const tracked = fakeTrackedAlarms((soundId, options) => mocks.play(soundId, options));
+  return {
+    trackAlarm: tracked.trackAlarm,
+    isOutrankedByAlarm: tracked.isOutrankedByAlarm,
+    stopAlarmSound: () => {
+      mocks.stop();
+      tracked.stopAll();
+    },
+  };
+});
 vi.mock("#lib/api/generated/uiSettings.generated.remote.js", () => ({
   getEffectiveAlarm: () => {
     let current: unknown;
@@ -102,6 +109,26 @@ describe("AlarmOverlays", () => {
     await userEvent.tab();
     await expect.element(page.getByRole("button", { name: "Emergency contacts" })).toHaveFocus();
     await tabNeverReachesThePageBehind();
+  });
+
+  it("shows a less urgent alarm as a banner in the urgent alarm's dialog and keeps the dialog's controls", async () => {
+    await raise(answer());
+    mocks.play.mockClear();
+
+    await alarmState.trigger({ level: "warn", title: "High" });
+
+    const banner = page.getByRole("status");
+    await expect.element(banner).toHaveTextContent("Other alarm: High");
+    await expect.element(page.getByRole("heading", { name: "Urgent low" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Dismiss alarm" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Emergency contacts" })).toBeVisible();
+    expect(mocks.play).not.toHaveBeenCalled();
+
+    await page.getByRole("button", { name: "Dismiss High" }).click();
+
+    await expect.element(banner).not.toBeInTheDocument();
+    await expect.element(page.getByRole("heading", { name: "Urgent low" })).toBeVisible();
+    expect(alarmState.getIsSnoozed()).toBe(false);
   });
 
   it("starts the emergency view's focus on its heading, so a keystroke in flight presses nothing", async () => {

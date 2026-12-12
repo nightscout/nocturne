@@ -1,8 +1,9 @@
 import { render } from "vitest-browser-svelte";
 import { tick } from "svelte";
-import { afterEach, describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import {
   NotificationUrgency,
+  type ChartOptionsDto,
   TrackerCategory,
   type ClockFaceConfig,
   type ClockFaceData,
@@ -11,8 +12,23 @@ import type { ClockGlucoseSource } from "#lib/stores/realtime-store.svelte.js";
 import { chartLineColorMode, glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import { formatLocale } from "#lib/utils/formatting.js";
 import { resolveChartThresholds, transformChartData } from "@nocturne/charts/core";
+import { servedChartOptions } from "#lib/test-fixtures/served-chart-options.js";
 import type { ClockFaceDataSource } from "./clock-face-data.svelte";
 import Harness from "./ClockFaceRendererHarness.test.svelte";
+
+const served = vi.hoisted(() => ({ options: undefined as ChartOptionsDto | undefined }));
+
+vi.mock("#lib/api/generated/metadatas.generated.remote.js", () => ({
+  getChartOptions: () => ({
+    get current() {
+      return served.options;
+    },
+  }),
+}));
+
+/** Defaults no web constant holds, so a face that reads them read them from the API. */
+const SERVED_HOURS = 5;
+const SERVED_MINUTES_AHEAD = 45;
 
 const WHITE = "rgb(255, 255, 255)";
 
@@ -139,6 +155,14 @@ function face(
 }
 
 describe("ClockFaceRenderer", () => {
+  beforeEach(() => {
+    served.options = {
+      ...servedChartOptions,
+      defaultHours: SERVED_HOURS,
+      defaultMinutesAhead: SERVED_MINUTES_AHEAD,
+    };
+  });
+
   it("shows a placeholder in no glucose colour when there is no reading", () => {
     const { text, glucoseColor } = face(noReading);
 
@@ -312,6 +336,84 @@ describe("ClockFaceRenderer", () => {
     expect(text).toContain("Sensor");
     expect(text).toContain("3h late");
     expect(text).not.toContain("Site");
+  });
+
+  const readsAtDefault: [string, ClockFaceConfig["rows"], ClockFaceData, string][] = [
+    [
+      "a forecast",
+      [{ elements: [{ type: "forecast" }] }],
+      {
+        forecasts: [
+          { minutesAhead: 30, mgdl: 150 },
+          { minutesAhead: SERVED_MINUTES_AHEAD, mgdl: 160 },
+        ],
+      },
+      "160",
+    ],
+    [
+      "a summary",
+      [{ elements: [{ type: "summary" }] }],
+      {
+        summaries: [
+          { hours: 3, readings: 20, inRangePercent: 50 },
+          { hours: SERVED_HOURS, readings: 20, inRangePercent: 80 },
+        ],
+      },
+      "80% in range",
+    ],
+  ];
+
+  it.each(readsAtDefault)(
+    "reads %s that names no setting at the default the API serves",
+    (_name, rows, data, shown) => {
+      const { text } = face(
+        reading,
+        { rows, settings: {} },
+        { data, chart: null, predictions: null }
+      );
+
+      expect(text).toContain(shown);
+    }
+  );
+
+  it.each(readsAtDefault)(
+    "shows nothing for %s that names no setting until the API has served its defaults",
+    (_name, rows, data) => {
+      served.options = undefined;
+
+      const { text } = face(
+        reading,
+        { rows, settings: {} },
+        { data, chart: null, predictions: null }
+      );
+
+      expect(text).not.toMatch(/\d+% in range|160|150/);
+    }
+  );
+
+  it("draws no chart for an element that names no setting until the API has served its defaults", async () => {
+    served.options = undefined;
+    const { container } = render(Harness, {
+      config: {
+        rows: [
+          {
+            elements: [
+              { type: "text", text: "Beside the chart" },
+              { type: "chart", width: 400, height: 200 },
+            ],
+          },
+        ],
+      },
+      glucose: reading,
+      faceData: withChart,
+      showCharts: true,
+    });
+
+    await vi.waitFor(() => {
+      expect(container.textContent).toContain("Beside the chart");
+    });
+
+    expect(container.querySelector("[data-testid='clock-face-rows'] svg")).toBeNull();
   });
 
   it("shows insulin on board from the face's values", () => {

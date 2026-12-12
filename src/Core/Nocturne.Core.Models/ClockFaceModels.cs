@@ -137,6 +137,11 @@ public class ClockElement
     /// <summary>The minutes ahead a chart element may draw predictions.</summary>
     public static readonly IReadOnlyList<int> OfferedPredictionMinutes = [15, 30, 60, 120, 180, 240];
 
+    internal static string? CheckPredictionMinutes(string field, int minutes) =>
+        OfferedPredictionMinutes.Contains(minutes)
+            ? null
+            : $"{field}: must be one of {string.Join(", ", OfferedPredictionMinutes)}";
+
     /// <summary>The minutes ahead a forecast element may read.</summary>
     public static readonly IReadOnlyList<int> OfferedMinutesAhead = [15, 30, 45, 60];
 
@@ -331,11 +336,11 @@ public class ClockChartConfig
 
     /// <summary>How the chart draws predictions, one of the <see cref="UserDisplayPreferences"/> prediction modes.</summary>
     [JsonPropertyName("predictionDisplayMode")]
-    public string PredictionDisplayMode { get; set; } = "cone";
+    public string PredictionDisplayMode { get; set; } = EnumWireNames<PredictionDisplayMode>.Of(Configuration.PredictionDisplayMode.Cone);
 
     /// <summary>How the glucose line is coloured, one of the <see cref="UserDisplayPreferences"/> color modes.</summary>
     [JsonPropertyName("lineColorMode")]
-    public string LineColorMode { get; set; } = "continuous";
+    public string LineColorMode { get; set; } = EnumWireNames<ChartColorMode>.Of(ChartColorMode.Continuous);
 
     /// <summary>The glucose line colour as a hex string, drawn when <see cref="LineColorMode"/> is "single".</summary>
     [JsonPropertyName("lineColor")]
@@ -347,9 +352,7 @@ public class ClockChartConfig
     /// value can fail.
     /// </summary>
     public string? Validate() =>
-        (ClockElement.OfferedPredictionMinutes.Contains(PredictionMinutes)
-            ? null
-            : $"predictionMinutes: must be one of {string.Join(", ", ClockElement.OfferedPredictionMinutes)}")
+        ClockElement.CheckPredictionMinutes("predictionMinutes", PredictionMinutes)
         ?? (PredictionDisplayMode is null
             ? "predictionDisplayMode: must not be null"
             : UserDisplayPreferences.Check("predictionDisplayMode", PredictionDisplayMode, UserDisplayPreferences.AllowedPredictionModes))

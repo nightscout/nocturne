@@ -33,7 +33,7 @@ public class SubjectServiceOidcIdentityTests : IDisposable
             _audit.Object,
             Mock.Of<IRecoveryCodeService>(),
             NullLogger<SubjectService>.Instance,
-            _time
+            _time, Mock.Of<IEmailConfirmedNotifier>()
         );
     }
 

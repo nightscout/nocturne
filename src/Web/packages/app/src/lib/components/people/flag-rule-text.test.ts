@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   FlagFactBandKind,
+  FlagFactGlucose,
   FlagRuleComparison,
   FlagRuleSource,
   NotificationUrgency,
@@ -22,15 +23,33 @@ import {
   ruleReasonPhrase,
   ruleReasonShort,
   ruleSentence,
+  factUnitLabel,
+  measureOf,
 } from "./flag-rule-text.svelte.js";
 
 const meanReason = makeRuleReason({
   field: "mean",
   label: "Mean glucose",
   unit: "mg/dL",
+  glucose: FlagFactGlucose.Level,
   range: undefined,
   value: 180,
   ruleValue: 160,
+});
+
+const rateReason = makeRuleReason({
+  dataset: "current_status",
+  field: "glucoseRate",
+  label: "Glucose rate of change",
+  unit: "mg/dL/min",
+  glucose: FlagFactGlucose.RatePerMinute,
+  range: undefined,
+  value: -3.5,
+  comparison: FlagRuleComparison.Below,
+  ruleValue: -2,
+  days: undefined,
+  from: undefined,
+  to: undefined,
 });
 
 afterEach(() => {
@@ -91,6 +110,42 @@ describe("rule reason phrases", () => {
     expect(ruleReasonPhrase(meanReason)).toBe(
       "Mean glucose: 10 mmol/L in the last 14 days. Your rule: above 8.9 mmol/L"
     );
+  });
+
+  it("states a glucose rate and the rule's value in mg/dL per minute", () => {
+    glucoseUnits.current = "mg/dl";
+
+    expect(ruleReasonPhrase(rateReason)).toBe(
+      "Glucose rate of change: -3.5 mg/dL per minute. Your rule: below -2 mg/dL per minute"
+    );
+  });
+
+  it("states a glucose rate and the rule's value in mmol/L per minute", () => {
+    glucoseUnits.current = "mmol";
+
+    expect(ruleReasonPhrase(rateReason)).toBe(
+      "Glucose rate of change: -0.19 mmol/L per minute. Your rule: below -0.11 mmol/L per minute"
+    );
+  });
+
+  it("converts what the API says is glucose, not what its unit reads", () => {
+    glucoseUnits.current = "mmol";
+
+    expect(
+      ruleReasonPhrase({
+        ...meanReason,
+        glucose: FlagFactGlucose.None,
+        days: undefined,
+      })
+    ).toBe("Mean glucose: 180 mg/dL. Your rule: above 160 mg/dL");
+    expect(
+      ruleReasonPhrase({
+        ...meanReason,
+        unit: "units",
+        glucose: FlagFactGlucose.Level,
+        days: undefined,
+      })
+    ).toBe("Mean glucose: 10 mmol/L. Your rule: above 8.9 mmol/L");
   });
 
   it("states a live figure with no period, below and above", () => {
@@ -306,6 +361,21 @@ describe("rule chips", () => {
     ).toBe("Hours since the last reading < 2 h");
   });
 
+  it("states a glucose rate rule's value in the viewer's unit per minute", () => {
+    glucoseUnits.current = "mmol";
+    const rule = makeRule({
+      dataset: "current_status",
+      field: "glucoseRate",
+      days: undefined,
+      comparison: FlagRuleComparison.Below,
+      value: -2,
+    });
+
+    expect(ruleChipText(rule, FLAG_FACTS[4], "Glucose rate of change")).toBe(
+      "Glucose rate of change < -0.11 mmol/L per minute"
+    );
+  });
+
   it("states a glucose rule's value in the viewer's unit, and a rule of an unknown fact by its label", () => {
     glucoseUnits.current = "mmol";
 
@@ -389,14 +459,14 @@ describe("rule reason details", () => {
 
 describe("rule sentences", () => {
   it("says a period rule and a live rule as facts", () => {
-    expect(ruleSentence(makeRule(), "Time below consensus range", "%")).toBe(
+    expect(ruleSentence(makeRule(), "Time below consensus range", { unit: "%" })).toBe(
       "Time below consensus range in the last 14 days is above 4%"
     );
     expect(
       ruleSentence(
         makeRule({ field: "hoursSinceReading", days: undefined, value: 2 }),
         "Hours since the last reading",
-        "h"
+        { unit: "h" }
       )
     ).toBe("Hours since the last reading is above 2 h");
   });
@@ -406,11 +476,50 @@ describe("rule sentences", () => {
 
     expect(
       ruleSentence(
-        makeRule({ field: "mean", comparison: FlagRuleComparison.Below, value: 72 }),
+        makeRule({
+          field: "mean",
+          comparison: FlagRuleComparison.Below,
+          value: 72,
+        }),
         "Mean glucose",
-        "mg/dL"
+        {
+          unit: "mg/dL",
+          glucose: FlagFactGlucose.Level,
+        }
       )
     ).toBe("Mean glucose in the last 14 days is below 4 mmol/L");
+  });
+});
+
+describe("rule sentences of a glucose rate", () => {
+  it("says the rule's value in the viewer's unit per minute", () => {
+    const rule = makeRule({
+      field: "glucoseRate",
+      days: undefined,
+      comparison: FlagRuleComparison.Below,
+      value: -2,
+    });
+    const measure = measureOf(FLAG_FACTS[4]);
+
+    glucoseUnits.current = "mg/dl";
+    expect(ruleSentence(rule, "Glucose rate of change", measure)).toBe(
+      "Glucose rate of change is below -2 mg/dL per minute"
+    );
+    glucoseUnits.current = "mmol";
+    expect(ruleSentence(rule, "Glucose rate of change", measure)).toBe(
+      "Glucose rate of change is below -0.11 mmol/L per minute"
+    );
+  });
+});
+
+describe("the unit a fact is entered in", () => {
+  it("is the viewer's glucose unit for a level, per minute for a rate, and the fact's own otherwise", () => {
+    glucoseUnits.current = "mmol";
+
+    expect(factUnitLabel(measureOf(FLAG_FACTS[2]))).toBe("mmol/L");
+    expect(factUnitLabel(measureOf(FLAG_FACTS[4]))).toBe("mmol/L/min");
+    expect(factUnitLabel(measureOf(FLAG_FACTS[3]))).toBe("h");
+    expect(factUnitLabel(undefined)).toBeNull();
   });
 });
 

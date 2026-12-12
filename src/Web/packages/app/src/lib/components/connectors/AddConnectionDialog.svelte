@@ -23,7 +23,7 @@
   import { resolve } from "$app/paths";
   import { createCopyFeedback } from "#lib/hooks/copy-feedback.svelte.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
-  import { getUploaderDescription, getUploaderName } from "#lib/utils/uploader-labels.js";
+  import { getUploaderDescription, getUploaderName } from "#lib/utils/uploader-labels.svelte.js";
 
   let {
     open = $bindable(false),

@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using OpenApi.Remote.Attributes;
 using Nocturne.Core.Contracts.ClientDevices;
@@ -96,8 +97,9 @@ public class ConnectedAppsController : ControllerBase
     /// request, so no residual access survives the revocation. Access tokens minted before the
     /// grant id was added to them are not covered and remain usable until they expire.
     /// </summary>
-    /// <inheritdoc cref="IOAuthGrantService.RevokeGrantAsync"/>
+    /// <remarks>Who may revoke which grant: <see cref="IOAuthGrantService.RevokeOwnAppGrantAsync"/>.</remarks>
     [HttpDelete("{grantId}")]
+    [RequireInteractiveSession]
     [RemoteCommand(Invalidates = ["List", "Services_GetConnections"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -109,13 +111,11 @@ public class ConnectedAppsController : ControllerBase
             return Unauthorized();
         }
 
-        var grant = await _grantService.GetGrantForSubjectAsync(grantId, subjectId.Value, ct);
-        if (grant is null || grant.GrantType != OAuthGrantTypes.App)
+        var grant = await _grantService.RevokeOwnAppGrantAsync(grantId, subjectId.Value, ct);
+        if (grant is null)
         {
             return NotFound();
         }
-
-        await _grantService.RevokeGrantAsync(grantId, ct);
 
         _logger.LogInformation(
             "Connected app revoked: grant_id={GrantId} subject_id={SubjectId} client_id={ClientId}",

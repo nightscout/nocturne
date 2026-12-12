@@ -591,16 +591,16 @@ public class NightscoutWriteBackSinkTests
     /// Nightscout 15.0.7 and later upsert an entry by sysTime and type with <c>$set</c>, so any
     /// <c>_id</c> other than the stored reading's is an immutable-field error that aborts the batch.
     /// An entry whose id is not an ObjectId, the id Nightscout keeps, therefore goes out with no
-    /// <c>_id</c>; every entry carries its own key verbatim as <c>identifier</c>, for the pull-back
-    /// to find the record by.
+    /// <c>_id</c>; every entry carries its own key as it is stored as <c>identifier</c>, a uuid in lower
+    /// case, for the pull-back to find the record by.
     /// </summary>
     [Theory]
-    [InlineData("dexcom_7f3c2a91", false)]
-    [InlineData("5f1a2b3c4d5e6f7a8b9c0d1e", true)]
-    [InlineData("5F1A2B3C4D5E6F7A8B9C0D1E", false)]
-    [InlineData("0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f", false)]
-    [InlineData("0198C2A4-1F3B-7C2D-9E55-6A1B2C3D4E5F", false)]
-    public async Task EntryWriteBack_SendsAnIdOnlyForAnObjectIdAndTheRecordsOwnKeyAsItsIdentifier(string id, bool sendsId)
+    [InlineData("dexcom_7f3c2a91", false, "dexcom_7f3c2a91")]
+    [InlineData("5f1a2b3c4d5e6f7a8b9c0d1e", true, "5f1a2b3c4d5e6f7a8b9c0d1e")]
+    [InlineData("5F1A2B3C4D5E6F7A8B9C0D1E", false, "5F1A2B3C4D5E6F7A8B9C0D1E")]
+    [InlineData("0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f", false, "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f")]
+    [InlineData("0198C2A4-1F3B-7C2D-9E55-6A1B2C3D4E5F", false, "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f")]
+    public async Task EntryWriteBack_SendsAnIdOnlyForAnObjectIdAndTheRecordsOwnKeyAsItsIdentifier(string id, bool sendsId, string identifier)
     {
         var handler = new RecordingHttpMessageHandler();
         var sut = CreateSink(handler);
@@ -609,7 +609,7 @@ public class NightscoutWriteBackSinkTests
         await sut.OnCreatedAsync(new[] { entry });
         await sut.OnUpdatedAsync(entry);
 
-        var expected = new Dictionary<string, string?> { ["identifier"] = id };
+        var expected = new Dictionary<string, string?> { ["identifier"] = identifier };
         if (sendsId)
             expected["_id"] = id;
         var posted = JsonSerializer.Deserialize<JsonElement>(handler.Bodies[0])[0];
@@ -784,6 +784,26 @@ public class NightscoutWriteBackSinkTests
 
         handler.Methods.Should().Equal(HttpMethod.Get, HttpMethod.Get, HttpMethod.Get, HttpMethod.Post);
         IdKeys(Sent(handler)).Should().BeEquivalentTo(new Dictionary<string, string?> { ["_id"] = legacyId, ["identifier"] = heldIdentifier ?? legacyId });
+    }
+
+    /// <summary>
+    /// A uuid legacy id is stored in lower case, while up to 15.0.6 the original keeps the case its uploader
+    /// sent as its string <c>_id</c>. The find asks for each case, and the edit is posted under the <c>_id</c>
+    /// the original holds.
+    /// </summary>
+    [Fact]
+    public async Task TreatmentEdit_OfAnOriginalHeldUnderItsUuidInUpperCase_IsPostedUnderTheIdItHolds()
+    {
+        const string legacyId = "a3c1f2e4-5b6d-4e7f-8a9b-0c1d2e3f4a5b";
+        var held = legacyId.ToUpperInvariant();
+        var handler = Upstream("[]", byStringId: $$"""[{"_id":"{{held}}"}]""");
+
+        await TreatmentSink(handler).OnUpdatedAsync(Edit(legacyId));
+
+        handler.Methods.Should().Equal(HttpMethod.Get, HttpMethod.Get, HttpMethod.Get, HttpMethod.Post);
+        handler.Uris[2].PathAndQuery.Should().Be(
+            $"/api/v1/treatments.json?find[_id][$in][0]={legacyId}&find[_id][$in][1]={held}&count=1");
+        IdKeys(Sent(handler)).Should().BeEquivalentTo(new Dictionary<string, string?> { ["_id"] = held, ["identifier"] = held });
     }
 
     /// <summary>

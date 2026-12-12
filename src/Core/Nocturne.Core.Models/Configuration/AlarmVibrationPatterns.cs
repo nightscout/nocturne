@@ -1,4 +1,30 @@
+using System.Runtime.Serialization;
+using System.Text.Json.Serialization;
+
 namespace Nocturne.Core.Models.Configuration;
+
+/// <summary>
+/// The patterns an <see cref="AlarmVibrationSettings.Pattern"/> can name. The wire names are what a profile
+/// stores; <see cref="AlarmVibrationPatterns"/> holds what each one vibrates.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter<AlarmVibrationPattern>))]
+public enum AlarmVibrationPattern
+{
+    [EnumMember(Value = "sound"), JsonStringEnumMemberName("sound")] Sound,
+    [EnumMember(Value = "short"), JsonStringEnumMemberName("short")] Short,
+    [EnumMember(Value = "long"), JsonStringEnumMemberName("long")] Long,
+    [EnumMember(Value = "sos"), JsonStringEnumMemberName("sos")] Sos,
+    [EnumMember(Value = "continuous"), JsonStringEnumMemberName("continuous")] Continuous,
+}
+
+/// <summary>
+/// Pulls <see cref="AlarmVibrationPattern"/> into the generated client, which is where the web reads the
+/// patterns a profile can choose from; the web never reads this response.
+/// </summary>
+public class AlarmVibrationPatternsMetadata
+{
+    public IReadOnlyList<AlarmVibrationPattern> Patterns { get; set; } = Enum.GetValues<AlarmVibrationPattern>();
+}
 
 /// <summary>
 /// The vibration an in-app alarm plays, as milliseconds of vibration and pause by turns: the patterns an
@@ -7,17 +33,17 @@ namespace Nocturne.Core.Models.Configuration;
 public static class AlarmVibrationPatterns
 {
     /// <summary>The <see cref="AlarmVibrationSettings.Pattern"/> that vibrates the pattern of the profile's sound.</summary>
-    public const string Sound = "sound";
+    public static readonly string Sound = EnumWireNames<AlarmVibrationPattern>.Of(AlarmVibrationPattern.Sound);
 
     /// <summary>What a sound with no pattern of its own vibrates, a custom sound among them.</summary>
     private static readonly int[] Default = [200, 100, 200];
 
-    private static readonly Dictionary<string, int[]> Named = new(StringComparer.Ordinal)
+    private static readonly Dictionary<AlarmVibrationPattern, int[]> Named = new()
     {
-        ["short"] = Default,
-        ["long"] = [600, 200, 600],
-        ["sos"] = [100, 100, 100, 100, 100, 300, 300, 100, 300, 100, 300, 300, 100, 100, 100, 100, 100],
-        ["continuous"] = [1000],
+        [AlarmVibrationPattern.Short] = Default,
+        [AlarmVibrationPattern.Long] = [600, 200, 600],
+        [AlarmVibrationPattern.Sos] = [100, 100, 100, 100, 100, 300, 300, 100, 300, 100, 300, 300, 100, 100, 100, 100, 100],
+        [AlarmVibrationPattern.Continuous] = [1000],
     };
 
     private static readonly Dictionary<string, int[]> BySound = new(StringComparer.Ordinal)
@@ -48,7 +74,8 @@ public static class AlarmVibrationPatterns
             return [.. custom];
         }
 
-        if (vibration?.Pattern is { } name && Named.TryGetValue(name, out var named))
+        if (EnumWireNames<AlarmVibrationPattern>.Parse(vibration?.Pattern) is { } name
+            && Named.TryGetValue(name, out var named))
         {
             return [.. named];
         }

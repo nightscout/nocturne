@@ -2,6 +2,7 @@
   import { Card, CardContent, CardHeader, CardTitle } from "#lib/components/ui/card/index.js";
   import ChartPie from "@lucide/svelte/icons/chart-pie";
   import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
+  import { sleepLaneLabel } from "#lib/utils/sleep-stage-labels.svelte.js";
   import type { SleepStageBreakdown } from "#lib/api/index.js";
 
   interface Props {
@@ -24,7 +25,7 @@
     const ranges = b.referenceRanges;
     const list: Row[] = [
       {
-        label: "Deep",
+        label: sleepLaneLabel("deep"),
         minutes: b.deepMinutes ?? 0,
         pct: b.deepPct ?? 0,
         lane: "deep",
@@ -34,7 +35,7 @@
             : undefined,
       },
       {
-        label: "REM",
+        label: sleepLaneLabel("rem"),
         minutes: b.remMinutes ?? 0,
         pct: b.remPct ?? 0,
         lane: "rem",
@@ -44,7 +45,7 @@
             : undefined,
       },
       {
-        label: "Light",
+        label: sleepLaneLabel("light"),
         minutes: b.lightMinutes ?? 0,
         pct: b.lightPct ?? 0,
         lane: "light",
@@ -54,7 +55,7 @@
             : undefined,
       },
       {
-        label: "Awake",
+        label: sleepLaneLabel("awake"),
         minutes: b.awakeMinutes ?? 0,
         pct: b.awakePct ?? 0,
         lane: "awake",
@@ -66,7 +67,7 @@
     ];
     if ((b.unspecifiedMinutes ?? 0) > 0) {
       list.push({
-        label: "Unspecified",
+        label: sleepLaneLabel("unspecified"),
         minutes: b.unspecifiedMinutes ?? 0,
         pct: b.unspecifiedPct ?? 0,
         lane: "unspecified",

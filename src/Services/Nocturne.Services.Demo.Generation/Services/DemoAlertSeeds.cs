@@ -14,8 +14,8 @@ public sealed record AlertRuleSeed(
 
 /// <summary>
 /// Default alert rules for seeded tenants, plus an episode tracker that derives
-/// realistic historical alarm firings from the generated glucose stream itself
-/// — so the alert history lines up with the excursions visible on the chart.
+/// realistic historical alarm firings from the generated glucose stream itself,
+/// so the alert history lines up with the excursions visible on the chart.
 /// </summary>
 public static class DemoAlertSeeds
 {
@@ -26,19 +26,32 @@ public static class DemoAlertSeeds
     /// </summary>
     public static IReadOnlyList<AlertRuleSeed> Defaults { get; } =
     [
-        new("Urgent Low", AlertConditionType.Threshold,
-            ConditionSchema.Stamp("""{"operator":"<","value":55}"""),
-            AlertRuleSeverity.Critical, "Glucose below 55 mg/dL", EpisodeBelow: 55),
-        new("Low", AlertConditionType.Threshold,
-            ConditionSchema.Stamp("""{"operator":"<","value":70}"""),
-            AlertRuleSeverity.Warning, "Glucose below 70 mg/dL", EpisodeBelow: 70),
-        new("High", AlertConditionType.Threshold,
-            ConditionSchema.Stamp("""{"operator":">","value":250}"""),
-            AlertRuleSeverity.Warning, "Glucose above 250 mg/dL", EpisodeAbove: 250),
-        new("Signal Loss", AlertConditionType.SignalLoss,
-            ConditionSchema.Stamp("""{"timeout_minutes":30}"""),
-            AlertRuleSeverity.Warning, "No CGM readings for 30 minutes"),
+        Threshold("Urgent Low", StarterAlertKind.UrgentLow),
+        Threshold("Low", StarterAlertKind.Low),
+        Threshold("High", StarterAlertKind.High),
+        SignalLoss("Signal Loss", StarterAlertKind.NoReadings),
     ];
+
+    private static AlertRuleSeed Threshold(string name, StarterAlertKind kind)
+    {
+        var preset = AlertPresets.Starter(kind);
+        var condition = AlertPresets.StarterThreshold(kind);
+        var below = condition.Operator == "<";
+        var level = (int)condition.Value!.Value;
+        return new AlertRuleSeed(
+            name, preset.ConditionType!.Value, preset.ConditionParams!, preset.Severity,
+            $"Glucose {(below ? "below" : "above")} {level} mg/dL",
+            EpisodeBelow: below ? level : null,
+            EpisodeAbove: below ? null : level);
+    }
+
+    private static AlertRuleSeed SignalLoss(string name, StarterAlertKind kind)
+    {
+        var preset = AlertPresets.Starter(kind);
+        return new AlertRuleSeed(
+            name, preset.ConditionType!.Value, preset.ConditionParams!, preset.Severity,
+            $"No CGM readings for {AlertPresets.StarterSignalLoss(kind).TimeoutMinutes} minutes");
+    }
 
     /// <summary>A contiguous out-of-range episode for one seeded rule.</summary>
     public sealed record GlucoseEpisode(string RuleName, DateTime StartUtc, DateTime EndUtc);
@@ -48,7 +61,7 @@ public static class DemoAlertSeeds
     /// chronological order; completed episodes accumulate in
     /// <see cref="Episodes"/> (call <see cref="Flush"/> after the last reading
     /// to close any still-open episode at the stream end). Episodes shorter
-    /// than 15 minutes are dropped — a single stray reading is not an alarm.
+    /// than 15 minutes are dropped: a single stray reading is not an alarm.
     /// </summary>
     public sealed class GlucoseEpisodeTracker
     {

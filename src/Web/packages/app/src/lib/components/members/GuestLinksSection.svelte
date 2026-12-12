@@ -12,6 +12,7 @@
   import { Switch } from "#lib/components/ui/switch/index.js";
   import { toggled } from "#lib/utils/collections.js";
   import { categoriesIn } from "./data-categories";
+  import { dataCategoryDescription, dataCategoryName } from "./data-category-labels.svelte";
   import { EmptyState } from "#lib/components/shared/index.js";
   import UserAvatar from "#lib/components/account/UserAvatar.svelte";
   import { slide } from "svelte/transition";
@@ -353,16 +354,16 @@
                           <ScopeIcon class="h-4 w-4" />
                         </div>
                         <div class="min-w-0 flex-1">
-                          <div class="text-sm font-medium">{cat.name}</div>
+                          <div class="text-sm font-medium">{dataCategoryName(cat)}</div>
                           <div class="truncate text-xs text-muted-foreground">
-                            {cat.description}
+                            {dataCategoryDescription(cat)}
                           </div>
                         </div>
                         <Switch
                           checked={on}
                           onCheckedChange={() =>
                             (pickedScopes = [...toggled(new Set(chosenScopes), cat.scope)])}
-                          aria-label={cat.name}
+                          aria-label={dataCategoryName(cat)}
                         />
                       </label>
                     {/each}
@@ -428,7 +429,7 @@
                     {#if categoriesIn(link.scopes).length > 0}
                       <span>
                         Sees {formatList(
-                          categoriesIn(link.scopes).map((c) => c.name.toLowerCase())
+                          categoriesIn(link.scopes).map((c) => dataCategoryName(c).toLowerCase())
                         )}
                       </span>
                     {/if}

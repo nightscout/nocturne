@@ -30,7 +30,12 @@
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import FlagRuleForm from "./FlagRuleForm.svelte";
   import { draftOfRule, findFact, type FlagRuleOwner } from "./flag-rule-form.js";
-  import { cannotCheckSentence, ruleLevelLabel, ruleSentence } from "./flag-rule-text.svelte.js";
+  import {
+    cannotCheckSentence,
+    measureOf,
+    ruleLevelLabel,
+    ruleSentence,
+  } from "./flag-rule-text.svelte.js";
 
   interface Props {
     owner: FlagRuleOwner;
@@ -120,7 +125,7 @@
   function sentenceOf(summary: FlagRuleSummary): string {
     const rule = summary.rule;
     const fact = findFact(facts, rule.dataset, rule.field);
-    return ruleSentence(rule, fact?.field.label ?? rule.field ?? "", fact?.field.unit);
+    return ruleSentence(rule, fact?.field.label ?? rule.field ?? "", measureOf(fact));
   }
 </script>
 

@@ -230,51 +230,38 @@ public class OAuthGrantServiceTests : IDisposable
     }
 
     // ---------------------------------------------------------------
-    // GetGrantForSubjectAsync
+    // RevokeOwnAppGrantAsync
     // ---------------------------------------------------------------
 
     [Fact]
-    public async Task GetGrantForSubjectAsync_ReturnsTheSubjectsActiveGrant()
+    public async Task RevokeOwnAppGrantAsync_RevokesTheSubjectsAppGrantAndReturnsIt()
     {
         using var db = CreateDbContext();
         await SeedClientAsync(db);
         await SeedSubjectAsync(db, _ownerSubjectId, "Owner");
         var grantId = await SeedGrantAsync(db, subjectId: _ownerSubjectId);
 
-        var service = CreateService(db);
-        var grant = await service.GetGrantForSubjectAsync(grantId, _ownerSubjectId);
+        var grant = await CreateService(db).RevokeOwnAppGrantAsync(grantId, _ownerSubjectId);
 
         grant.Should().NotBeNull();
         grant!.Id.Should().Be(grantId);
         grant.ClientId.Should().Be(TestClientId, "the caller audits the revocation by client id");
+        (await db.OAuthGrants.AsNoTracking().SingleAsync(g => g.Id == grantId))
+            .RevokedAt.Should().NotBeNull();
     }
 
     [Fact]
-    public async Task GetGrantForSubjectAsync_ReturnsNullForAnotherSubjectsGrant()
-    {
-        using var db = CreateDbContext();
-        await SeedClientAsync(db);
-        var otherSubjectId = Guid.CreateVersion7();
-        await SeedSubjectAsync(db, otherSubjectId, "Other");
-        var grantId = await SeedGrantAsync(db, subjectId: otherSubjectId);
-
-        var service = CreateService(db);
-
-        (await service.GetGrantForSubjectAsync(grantId, _ownerSubjectId)).Should().BeNull();
-    }
-
-    [Fact]
-    public async Task GetGrantForSubjectAsync_ReturnsNullForARevokedGrant()
+    public async Task RevokeOwnAppGrantAsync_ReturnsNullForARevokedGrant()
     {
         using var db = CreateDbContext();
         await SeedClientAsync(db);
         await SeedSubjectAsync(db, _ownerSubjectId, "Owner");
-        var grantId = await SeedGrantAsync(
-            db, subjectId: _ownerSubjectId, revokedAt: DateTime.UtcNow);
+        var revokedAt = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+        var grantId = await SeedGrantAsync(db, subjectId: _ownerSubjectId, revokedAt: revokedAt);
 
-        var service = CreateService(db);
-
-        (await service.GetGrantForSubjectAsync(grantId, _ownerSubjectId)).Should().BeNull();
+        (await CreateService(db).RevokeOwnAppGrantAsync(grantId, _ownerSubjectId)).Should().BeNull();
+        (await db.OAuthGrants.AsNoTracking().SingleAsync(g => g.Id == grantId))
+            .RevokedAt.Should().Be(revokedAt, "a revoked grant is not revoked again");
     }
 
     // ---------------------------------------------------------------

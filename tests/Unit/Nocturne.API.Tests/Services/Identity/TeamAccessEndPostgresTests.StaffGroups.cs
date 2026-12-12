@@ -1,6 +1,5 @@
 using System.Text.Json;
 using FluentAssertions;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -15,7 +14,6 @@ using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Abstractions;
-using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -235,15 +233,7 @@ public partial class TeamAccessEndPostgresTests
         var southGroup = await GroupAsync(south, "Ward");
         await PutSiteAsync(south, southGroup, site);
 
-        await using (var db = await Contexts(Guid.Empty).CreatePlatformAsync(Ct))
-        {
-            var member = await db.TeamMembers.SingleAsync(m => m.TeamId == north.Id && m.SubjectId == staff, Ct);
-            db.TeamGroupStaff.Add(new TeamGroupStaffEntity
-            {
-                Id = Guid.CreateVersion7(), TeamGroupId = southGroup, TeamId = north.Id, TeamMemberId = member.Id,
-            });
-            await db.SaveChangesAsync(Ct);
-        }
+        await PlaceWrittenBeforeTheTriggerAsync(southGroup, north.Id, north.Id, staff);
 
         (await Teams().GetGroupsOfStaffAsync(staff, Now, Ct)).Should().BeEmpty("they manage South, and are staff only of North");
         (await Teams().GetPeopleOfStaffGroupAsync(southGroup, staff, Now, Ct))
@@ -259,15 +249,7 @@ public partial class TeamAccessEndPostgresTests
         await HoldsNoTeamReasonAsync(site, staff, access);
         var group = await GroupAsync(north, "Ward");
 
-        await using (var db = await Contexts(Guid.Empty).CreatePlatformAsync(Ct))
-        {
-            var member = await db.TeamMembers.SingleAsync(m => m.TeamId == north.Id && m.SubjectId == staff, Ct);
-            db.TeamGroupStaff.Add(new TeamGroupStaffEntity
-            {
-                Id = Guid.CreateVersion7(), TeamGroupId = group, TeamId = south.Id, TeamMemberId = member.Id,
-            });
-            await db.SaveChangesAsync(Ct);
-        }
+        await PlaceWrittenBeforeTheTriggerAsync(group, south.Id, north.Id, staff);
 
         await PutSiteAsync(north, group, site);
 
@@ -275,6 +257,21 @@ public partial class TeamAccessEndPostgresTests
         (await Teams().GetPeopleOfStaffGroupAsync(group, staff, Now, Ct)).Should().BeNull();
         await HoldsNoTeamReasonAsync(site, staff, access);
     }
+
+    /// <summary>
+    /// Writes <paramref name="staff"/>'s place of <paramref name="memberTeam"/> in <paramref name="group"/>, naming
+    /// <paramref name="team"/>, as a place written before the <c>in_one_team</c> trigger may be: the trigger refuses one
+    /// whose team is not its group's or its staff member's.
+    /// </summary>
+    private Task PlaceWrittenBeforeTheTriggerAsync(Guid group, Guid team, Guid memberTeam, Guid staff) =>
+        NpgsqlTestCommands.ExecuteAsync(database.MigratorConnectionString, $"""
+            BEGIN;
+            ALTER TABLE team_group_staff DISABLE TRIGGER in_one_team;
+            INSERT INTO team_group_staff (id, team_group_id, team_id, team_member_id)
+            SELECT '{Guid.CreateVersion7()}', '{group}', '{team}', id FROM team_members WHERE team_id = '{memberTeam}' AND subject_id = '{staff}';
+            ALTER TABLE team_group_staff ENABLE TRIGGER in_one_team;
+            COMMIT;
+            """);
 
     /// <summary>The overview on this database, reading as nobody but the subject it is asked for; only <paramref name="withReading"/> has a reading.</summary>
     private TenantOverviewService Overview(ListLogger<TenantOverviewService> errors, Guid withReading)

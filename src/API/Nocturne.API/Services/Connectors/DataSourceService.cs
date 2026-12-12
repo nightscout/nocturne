@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Nocturne.API.Services.ConnectorPublishing;
+using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.ProfileActivations;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
@@ -40,6 +41,7 @@ public class DataSourceService : IDataSourceService
     private readonly ISensorGlucoseRepository _sensorGlucose;
     private readonly IMeterGlucoseRepository _meterGlucose;
     private readonly ICalibrationRepository _calibrations;
+    private readonly IRemoteControlRegistrationPurge _remoteControl;
     private readonly IAuditContext _auditContext;
     private readonly IConnectorConfigurationService _connectorConfiguration;
     private readonly ProfileActivationWriter _profileActivationWriter;
@@ -56,6 +58,7 @@ public class DataSourceService : IDataSourceService
         ISensorGlucoseRepository sensorGlucose,
         IMeterGlucoseRepository meterGlucose,
         ICalibrationRepository calibrations,
+        IRemoteControlRegistrationPurge remoteControl,
         IAuditContext auditContext,
         IConnectorConfigurationService connectorConfiguration,
         ProfileActivationWriter profileActivationWriter,
@@ -73,6 +76,7 @@ public class DataSourceService : IDataSourceService
         _sensorGlucose = sensorGlucose;
         _meterGlucose = meterGlucose;
         _calibrations = calibrations;
+        _remoteControl = remoteControl;
         _auditContext = auditContext;
         _connectorConfiguration = connectorConfiguration;
         _purgeGuards = purgeGuards;
@@ -972,7 +976,9 @@ public class DataSourceService : IDataSourceService
     /// <summary>
     /// Deletes every data type <paramref name="selector"/> names: glucose through its V4 repositories,
     /// everything else through <see cref="ISourceOwnedDataPurge"/>, whose remarks give the path each
-    /// table takes. Returns the per-type deleted counts (non-zero only).
+    /// table takes, and the source's remote-control registration, which is not a record and is not
+    /// counted (its delete is announced as a change of the profile it was served on). Returns the per-type
+    /// deleted counts (non-zero only).
     /// </summary>
     /// <remarks>
     /// With <paramref name="allowReimport"/>, every user tombstone the selector names is released after
@@ -1000,6 +1006,7 @@ public class DataSourceService : IDataSourceService
         var purged = await _sourcePurge.SoftDeleteAsync(selector, cancellationToken);
         foreach (var (type, deleted) in purged.DeletedCounts)
             Add(type, deleted);
+        await _remoteControl.PurgeAsync(selector, cancellationToken);
         await _profileActivationWriter.AfterBulkRemovalAsync(cancellationToken);
 
         if (allowReimport)
@@ -1010,10 +1017,11 @@ public class DataSourceService : IDataSourceService
 
     /// <summary>
     /// The source <paramref name="key"/> names under either origin handle, however long ago it last
-    /// wrote: the connections list drops a source after the discovery window but keeps its records.
+    /// wrote: the connections list drops a source after the discovery window but keeps its records. A
+    /// source whose only data is its remote-control registration is found too, so it can be deleted.
     /// </summary>
     private async Task<DataSourceInfo?> FindStoredSourceAsync(string key, CancellationToken ct) =>
-        (await _sourceData.CountsBySourceAsync(key, ct)).Count > 0
+        (await _sourceData.CountsBySourceAsync(key, ct)).Count > 0 || await _remoteControl.HoldsAsync(key, ct)
             ? CreateDataSourceInfo(key, key, SourceHandle.Unknown)
             : null;
 

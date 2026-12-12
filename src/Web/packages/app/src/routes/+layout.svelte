@@ -10,24 +10,21 @@
   import { setPreferencesContext } from "#lib/stores/appearance-store.svelte.js";
   import AlarmOverlays from "#lib/components/settings/alarm-preview/AlarmOverlays.svelte";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
-  import { lateSignIn } from "#lib/components/auth/late-sign-in.svelte.js";
+  import LateSignInDialog from "#lib/components/auth/LateSignInDialog.svelte";
   import { lazyComponent } from "#lib/utils/lazy-component.svelte.js";
   import { createPageViewBeacon } from "#lib/telemetry/page-view-beacon.js";
 
   let { children, data } = $props();
 
   // Mounted here rather than in a group layout so the error page and the setup routes can open it.
+  // A prompt whose chunk never loads is answered as not signed in, so the caller's promise settles
+  // and the next request opens it again.
   const confirmIdentityDialog = lazyComponent(
-    () => import("#lib/components/auth/ConfirmIdentityDialog.svelte")
+    () => import("#lib/components/auth/ConfirmIdentityDialog.svelte"),
+    { onGiveUp: () => confirmIdentity.settle(false) }
   );
   $effect(() => {
     if (confirmIdentity.open) confirmIdentityDialog.open = true;
-  });
-  const lateSignInDialog = lazyComponent(
-    () => import("#lib/components/auth/LateSignInDialog.svelte")
-  );
-  $effect(() => {
-    if (lateSignIn.waiting) lateSignInDialog.open = true;
   });
 
   setPreferencesContext(() => ({
@@ -63,8 +60,7 @@
 {#if confirmIdentityDialog.component}
   <confirmIdentityDialog.component />
 {/if}
-{#if lateSignInDialog.component}
-  <lateSignInDialog.component />
-{/if}
+<!-- Imported with the layout, not lazily: a stale chunk must not hide the codes held by lateSignIn. -->
+<LateSignInDialog />
 
 {@render children()}

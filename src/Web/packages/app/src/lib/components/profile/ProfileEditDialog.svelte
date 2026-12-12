@@ -237,7 +237,7 @@
                   </Select.Trigger>
                   <Select.Content>
                     {#each BG_UNITS as unit (unit.value)}
-                      <Select.Item value={unit.value}>{unit.label}</Select.Item>
+                      <Select.Item value={unit.value}>{unit.symbol}</Select.Item>
                     {/each}
                   </Select.Content>
                 </Select.Root>

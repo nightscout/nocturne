@@ -70,11 +70,11 @@ public class CurrentStatusGlucoseRateTests
     }
 
     [Fact]
-    public async Task A_reader_in_mmol_is_told_the_rate_in_mmol_while_the_row_stays_in_mg_dl_for_the_rules()
+    public async Task A_reader_in_mmol_is_given_the_rate_in_mmol()
     {
         var output = await RunAsync(Reading(0, 215), previous: Reading(5, 200), useMmol: true);
 
-        output.Rows.Single()[CurrentStatusDataset.GlucoseRate].Should().Be(3d);
+        output.Rows.Single()[CurrentStatusDataset.GlucoseRate].Should().Be(0.17);
         output.Summary.Should().Contain("Glucose rate of change: 0.17 mmol/L per minute.");
         output.Facts.Should().Contain(f => f.Label == "Glucose rate" && f.Value == "0.17" && f.Unit == "mmol/L/min");
     }
@@ -99,11 +99,13 @@ public class CurrentStatusGlucoseRateTests
     }
 
     [Fact]
-    public void The_rate_is_a_live_flag_fact_in_mg_dl_per_minute_under_glucose_read()
+    public void The_rate_is_a_live_flag_fact_in_the_glucose_rate_unit_under_glucose_read()
     {
         var field = new CurrentStatusDataset().Fields.Single(f => f.Name == CurrentStatusDataset.GlucoseRate);
 
-        (field.Unit, field.Scope, field.FlagFact?.Kind).Should().Be(("mg/dL/min", null, ReportFlagFactKind.Live));
+        (field.Unit, field.Scope, field.FlagFact?.Kind).Should().Be((ReportField.GlucoseRateUnit, null, ReportFlagFactKind.Live));
+        field.ResolveUnit(useMmol: true).Unit.Should().Be("mmol/L/min");
+        field.ResolveUnit(useMmol: false).Unit.Should().Be("mg/dL/min");
         field.Label.Should().NotBeNullOrWhiteSpace("the rule editor lists the fact by it");
         field.Description.Should().NotBeNullOrWhiteSpace("the rule editor explains the fact with it");
     }

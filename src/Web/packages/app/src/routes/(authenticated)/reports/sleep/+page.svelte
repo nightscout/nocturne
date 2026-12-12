@@ -31,7 +31,8 @@
   import SleepWeeklyBreakdown from "#lib/components/reports/sleep/SleepWeeklyBreakdown.svelte";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import { SleepSource } from "#lib/api/index.js";
-  import { laneForStage, laneTexture } from "#lib/utils/sleep-stages.js";
+  import { laneForStage, laneTexture, type SleepLane } from "#lib/utils/sleep-stages.js";
+  import { sleepLaneLabel } from "#lib/utils/sleep-stage-labels.svelte.js";
   import { patternClass } from "@nocturne/charts/core";
   import { useSearchParams } from "runed/kit";
   import { z } from "zod";
@@ -103,13 +104,14 @@
 
   const actogramLegend = $derived.by(() => {
     const lanes = new Set(sleepPoints.map((p) => laneForStage(String(p.state ?? ""))));
-    return [
-      { lane: "deep", label: "Deep" },
-      { lane: "rem", label: "REM" },
-      { lane: "light", label: "Light" },
-      { lane: "awake", label: "Awake" },
+    const legend: { lane: SleepLane; label: string }[] = [
+      { lane: "deep", label: sleepLaneLabel("deep") },
+      { lane: "rem", label: sleepLaneLabel("rem") },
+      { lane: "light", label: sleepLaneLabel("light") },
+      { lane: "awake", label: sleepLaneLabel("awake") },
       { lane: "unspecified", label: "Asleep (unstaged)" },
-    ]
+    ];
+    return legend
       .filter((s) => lanes.has(s.lane))
       .map((s) => ({ texture: laneTexture(s.lane), label: s.label }));
   });

@@ -1,5 +1,5 @@
 import type { Chat } from "chat";
-import type { BotApiClient, AlertDispatchEvent } from "../types.js";
+import type { BotApiClient, ChatAlertDispatch } from "../types.js";
 import { AlertCard } from "../cards/alert.js";
 import { withAlertAccent } from "../lib/severity.js";
 import { createLogger } from "../lib/logger.js";
@@ -44,7 +44,7 @@ export class AlertDeliveryHandler {
     return this.bot.thread(await adapter.openDM(destination));
   }
 
-  async deliver(event: AlertDispatchEvent): Promise<void> {
+  async deliver(event: ChatAlertDispatch): Promise<void> {
     const { deliveryId, channelType, destination, payload } = event;
     const window = channelType === "whatsapp_dm" ? new WhatsAppWindow(this.bot.getState()) : null;
     let threadId: string | undefined;
@@ -141,7 +141,7 @@ export class AlertDeliveryHandler {
    * caller's error handling cannot send it again or fail a delivery that went out.
    */
   private async sendTemplateOrFail(
-    event: AlertDispatchEvent,
+    event: ChatAlertDispatch,
     window: WhatsAppWindow,
     threadId: string,
     failedCardId?: string,
