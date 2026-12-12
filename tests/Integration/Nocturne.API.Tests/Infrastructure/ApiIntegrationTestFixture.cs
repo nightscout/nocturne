@@ -311,6 +311,10 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
     public string AppConnectionString =>
         _database?.AppConnectionString ?? throw new InvalidOperationException("The database has not been created.");
 
+    /// <summary>The migrator role's connection string, which owns the schema and row level security still binds.</summary>
+    public string MigratorConnectionString =>
+        _database?.MigratorConnectionString ?? throw new InvalidOperationException("The database has not been created.");
+
     /// <summary>
     /// A context from the API's own factory (the runtime role, with the interceptor that carries
     /// the tenant to row level security) pinned to <paramref name="tenantId"/>, for seeding rows
