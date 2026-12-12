@@ -251,7 +251,7 @@ describe("ConnectorConfigForm", () => {
   });
 
   it("offers a numeric choice by name and saves the number", async () => {
-    const onSave = vi.fn().mockResolvedValue(undefined);
+    const onSave = vi.fn().mockResolvedValue(true);
     render(ConnectorConfigForm, {
       props: {
         storedConfiguration: {},
@@ -280,7 +280,7 @@ describe("ConnectorConfigForm", () => {
   });
 
   it("names the save and makes it the one large action when a label is given", async () => {
-    const onSave = vi.fn().mockResolvedValue(undefined);
+    const onSave = vi.fn().mockResolvedValue(true);
     render(ConnectorConfigForm, {
       props: {
         storedConfiguration: {},
@@ -301,6 +301,63 @@ describe("ConnectorConfigForm", () => {
     await vi.waitFor(() => expect(onSave).toHaveBeenCalled());
   });
 
+  describe("when the parent answers the save", () => {
+    const secretPlaceholder = "Enter to update (leave blank to keep current)";
+
+    async function saveAnswering(answer: boolean, edit: () => Promise<void>) {
+      let settle: (saved: boolean) => void = () => {};
+      const onSave = vi.fn(() => new Promise<boolean>((resolve) => (settle = resolve)));
+      render(ConnectorConfigForm, {
+        props: {
+          storedConfiguration: { serverUrl: "", pollingInterval: 300 },
+          schema: schemaWithSecretProp,
+          configuration: { serverUrl: "", pollingInterval: 300 },
+          onSave,
+        },
+      });
+
+      await edit();
+      await expect.element(page.getByText("You have unsaved changes")).toBeVisible();
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect.element(page.getByRole("button", { name: "Saving..." })).toBeDisabled();
+      settle(answer);
+      await expect.element(page.getByRole("button", { name: "Saving..." })).not.toBeInTheDocument();
+      return onSave;
+    }
+
+    const typeSecret = () => page.getByPlaceholder(secretPlaceholder).fill("hunter2");
+    const typeServerUrl = () => page.getByRole("textbox").first().fill("https://typed.example");
+
+    it("keeps the typed secret and the unsaved state when nothing was saved", async () => {
+      const onSave = await saveAnswering(false, typeSecret);
+
+      expect(onSave).toHaveBeenCalledTimes(1);
+      await expect.element(page.getByPlaceholder(secretPlaceholder)).toHaveValue("hunter2");
+      await expect.element(page.getByText("You have unsaved changes")).toBeVisible();
+    });
+
+    it("keeps a typed value and marks it unsaved when nothing was saved", async () => {
+      await saveAnswering(false, typeServerUrl);
+
+      await expect.element(page.getByRole("textbox").first()).toHaveValue("https://typed.example");
+      await expect.element(page.getByText("You have unsaved changes")).toBeVisible();
+    });
+
+    it("clears the typed secret and the unsaved state once it was saved", async () => {
+      await saveAnswering(true, typeSecret);
+
+      await expect.element(page.getByPlaceholder(secretPlaceholder)).toHaveValue("");
+      await expect.element(page.getByText("You have unsaved changes")).not.toBeInTheDocument();
+    });
+
+    it("marks a typed value as saved once it was saved", async () => {
+      await saveAnswering(true, typeServerUrl);
+
+      await expect.element(page.getByRole("textbox").first()).toHaveValue("https://typed.example");
+      await expect.element(page.getByText("You have unsaved changes")).not.toBeInTheDocument();
+    });
+  });
+
   describe("with nothing saved and no defaults", () => {
     const noDefaults = {
       type: "object",
@@ -309,7 +366,7 @@ describe("ConnectorConfigForm", () => {
     };
 
     it("counts the first edit as unsaved and saves it", async () => {
-      const onSave = vi.fn().mockResolvedValue(undefined);
+      const onSave = vi.fn().mockResolvedValue(true);
       render(ConnectorConfigForm, {
         props: { storedConfiguration: {}, schema: noDefaults, configuration: {}, onSave },
       });
@@ -352,7 +409,7 @@ describe("ConnectorConfigForm", () => {
 
     function renderUnreadable(
       unreadableAddresses: string[],
-      onSave = vi.fn().mockResolvedValue(undefined),
+      onSave = vi.fn().mockResolvedValue(true),
       lockedKeys: string[] = []
     ) {
       const stored = {
@@ -475,6 +532,22 @@ describe("ConnectorConfigForm", () => {
       expect(onSave.mock.calls[0][0]).toEqual({ pollingInterval: 500 });
     });
 
+    it("keeps an address being changed when nothing was saved", async () => {
+      let settle: (saved: boolean) => void = () => {};
+      const onSave = vi.fn(() => new Promise<boolean>((resolve) => (settle = resolve)));
+      renderUnreadable(["url"], onSave);
+
+      await page.getByRole("button", { name: "Change address" }).click();
+      await page.getByLabelText("Backup Url").fill("https://typed.example");
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect.element(page.getByRole("button", { name: "Saving..." })).toBeDisabled();
+      settle(false);
+      await expect.element(page.getByRole("button", { name: "Saving..." })).not.toBeInTheDocument();
+
+      await expect.element(page.getByLabelText("Backup Url")).toHaveValue("https://typed.example");
+      expect(page.getByRole("button", { name: "Change address" }).elements()).toHaveLength(0);
+    });
+
     it("sends a blank when the viewer empties a readable address they are changing", async () => {
       const onSave = renderUnreadable(["url"]);
 
@@ -592,7 +665,7 @@ describe("ConnectorConfigForm", () => {
     });
 
     it("offers the save before anything changes", async () => {
-      const onSave = vi.fn().mockResolvedValue(undefined);
+      const onSave = vi.fn().mockResolvedValue(true);
       render(ConnectorConfigForm, {
         props: {
           storedConfiguration: {},
