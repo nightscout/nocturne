@@ -81,7 +81,7 @@ public class SubjectRepositoryDeleteAuditScrubTests : IAsyncLifetime
             await InsertNoticeAsync(conn, tenant, _bystander, "sharing.link_rotated", "share_link_rotated", null,
                 tenant.ToString());
             await InsertNoticeAsync(conn, tenant, _leaver, "system.update_available", "update_available", null, "1.2.3");
-            await InsertNoticeAsync(conn, tenant, _leaver, "membership.approved", "Your membership request has been approved",
+            await InsertNoticeAsync(conn, tenant, _leaver, "membership.approved", NotificationLabel.MembershipApproved.ToWireString(),
                 null, _requests[(tenant, _leaver)].ToString());
 
             foreach (var (key, named) in ChannelNotices)
