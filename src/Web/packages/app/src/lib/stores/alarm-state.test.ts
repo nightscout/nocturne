@@ -50,6 +50,7 @@ vi.mock("#lib/api/generated/uiSettings.generated.remote.js", () => ({
                 profile: read,
                 fire: true,
                 playSound: true,
+                soundId: read?.audio?.soundId,
                 vibrate: read?.vibration?.enabled,
                 maxVolume: read?.audio?.maxVolume,
                 startVolume: read?.audio?.startVolume,
@@ -106,6 +107,7 @@ const answer = (overrides: Partial<EffectiveAlarm> = {}): EffectiveAlarm => ({
   profile: profile(),
   fire: true,
   playSound: true,
+  soundId: overrides.profile?.audio?.soundId ?? "my-sound",
   vibrate: false,
   maxVolume: 60,
   startVolume: 10,
@@ -707,6 +709,14 @@ describe("alarm-state", () => {
       expect(mocks.play).not.toHaveBeenCalled();
     });
 
+    it("plays the sound the server served over the one the stored profile names", async () => {
+      mocks.read.mockResolvedValue(answer({ soundId: "served-sound" }));
+
+      await alarmState.trigger(urgentEvent);
+
+      expect(mocks.play.mock.calls[0][0]).toBe("served-sound");
+    });
+
     it("vibrates the served pattern without the sound when the answer mutes the sound and asks to vibrate", async () => {
       mocks.read.mockResolvedValue(
         answer({
@@ -853,12 +863,14 @@ describe("alarm-state", () => {
       expect(alarmState.getIsFlashing()).toBe(true);
     });
 
-    it("plays the urgency's default sound for a profile with no audio or vibration settings", async () => {
-      mocks.read.mockResolvedValue(answer({ profile: { id: "bare", name: "Bare" } }));
+    it("plays the sound the server served for a profile with no audio or vibration settings", async () => {
+      mocks.read.mockResolvedValue(
+        answer({ profile: { id: "bare", name: "Bare" }, soundId: "alarm-urgent" })
+      );
 
       await alarmState.trigger(urgentEvent);
 
-      expect(mocks.play).toHaveBeenCalledWith(null, {
+      expect(mocks.play).toHaveBeenCalledWith("alarm-urgent", {
         urgency: AlarmUrgency.Urgent,
         volume: 60,
         ascending: undefined,
