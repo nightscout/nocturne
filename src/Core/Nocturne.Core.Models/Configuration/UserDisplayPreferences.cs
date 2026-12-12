@@ -243,7 +243,10 @@ public class UserDisplayPreferences
     [JsonPropertyName("glucoseUnits")]
     public string? GlucoseUnits { get; set; }
 
+    /// <summary>The A1c name, one of <see cref="A1cNamePreference"/>.</summary>
     public string? A1cName { get; set; }
+
+    /// <summary>The A1c units, one of <see cref="A1cUnitsPreference"/>.</summary>
     public string? A1cUnits { get; set; }
 
     /// <summary>

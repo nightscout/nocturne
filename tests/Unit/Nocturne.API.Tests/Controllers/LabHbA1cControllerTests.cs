@@ -64,6 +64,17 @@ public class LabHbA1cControllerTests
         repository.Verify(r => r.CreateAsync(It.IsAny<LabHbA1cResult>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    [Fact]
+    public async Task Create_names_the_allowed_units_when_the_unit_is_unknown()
+    {
+        var response = await new LabHbA1cController(new Mock<ILabHbA1cResultRepository>().Object).Create(new CreateLabHbA1cResultRequest
+        {
+            Value = 7.0, Unit = "mmol/L", MeasuredAt = new DateOnly(2025, 1, 1),
+        });
+        var problem = response.Result.Should().BeOfType<ObjectResult>().Subject.Value.Should().BeAssignableTo<ProblemDetails>().Subject;
+        problem.Detail.Should().Be("Unit must be percent or mmol/mol");
+    }
+
     [Theory]
     [InlineData(null, null, "percent")]
     [InlineData(7.0, 7.0, "percent")]
