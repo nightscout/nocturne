@@ -55,6 +55,9 @@ public class DataPassPinTests
             credentials at rest: bcd0c429d681623f
             storage parameters: 7df19af30bcf6e19
             """),
+        ("20261212094023_KeyTheMigrationSourceDigests", """
+            migration source digests: caf29af7869823a9
+            """),
     ];
 
     /// <summary>
@@ -288,6 +291,9 @@ public class DataPassPinTests
             ["credentials at rest"] = SourceHash(
                 "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/CredentialAtRestInitializationExtensions.cs",
                 "src/API/Nocturne.API/Services/Auth/CredentialAtRestStartupTask.cs"),
+            ["migration source digests"] = SourceHash(
+                "src/API/Nocturne.API/Services/Migration/MigrationSourceHashRewrite.cs",
+                "src/Connectors/Nocturne.Connectors.Core/Utilities/HashUtils.cs"),
             ["storage parameters"] = Hash(string.Join("\n", TenantTableStorageParameters.All.Select(p => $"{p.Name}={p.Ceiling}"))),
         };
         foreach (var table in ShareRlsPolicy.TenantScopedTableNames(context.Model))
