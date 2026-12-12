@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { enumValue } from "#lib/components/ui/enum-value.js";
   import {
     Card,
     CardAction,
@@ -297,8 +298,7 @@
             <Select.Root
               type="single"
               value={sourceFilter}
-              onValueChange={(v) =>
-                (viewParams.source = Object.values(SleepSource).find((s) => s === v) ?? null)}
+              onValueChange={(v) => (viewParams.source = enumValue(SleepSource, v) ?? null)}
             >
               <Select.Trigger class="w-36 @sm/card-header:w-44">
                 {sourceLabel}

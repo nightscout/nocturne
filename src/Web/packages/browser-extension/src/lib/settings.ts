@@ -1,11 +1,11 @@
 import { isGlucoseUnits, type GlucoseTileVariant, type GlucoseUnits } from "@nocturne/ui/glucose";
-import type { UserDisplayPreferences } from "@nocturne/api-client";
 import {
-  isColorTheme,
-  isGlucoseRangePalette,
-  type ColorTheme,
-  type GlucoseRangePalette,
-} from "@nocturne/app/stores/appearance-values.ts";
+  ColorThemePreference,
+  GlucoseRangePalettePreference,
+  type UserDisplayPreferences,
+} from "@nocturne/api-client";
+import type { ColorTheme, GlucoseRangePalette } from "@nocturne/app/stores/appearance-values.ts";
+import { isStringEnumMember } from "@nocturne/app/utils/type-guards";
 import { isRecord } from "./guards";
 
 /** What this browser shows. Kept in `chrome.storage.sync`, so it follows the person's browser sign-in (Chrome profile, Firefox account). */
@@ -72,8 +72,8 @@ const DISPLAY_KEY = "display";
 export function displayFrom(preferences: UserDisplayPreferences | undefined): Display {
   return {
     units: isGlucoseUnits(preferences?.glucoseUnits) ? preferences.glucoseUnits : "mg/dl",
-    colorTheme: isColorTheme(preferences?.colorTheme) ? preferences.colorTheme : null,
-    rangePalette: isGlucoseRangePalette(preferences?.glucoseRangePalette) ? preferences.glucoseRangePalette : null,
+    colorTheme: isStringEnumMember(ColorThemePreference, preferences?.colorTheme) ? preferences.colorTheme : null,
+    rangePalette: isStringEnumMember(GlucoseRangePalettePreference, preferences?.glucoseRangePalette) ? preferences.glucoseRangePalette : null,
   };
 }
 
@@ -81,8 +81,8 @@ function isDisplay(value: unknown): value is Display {
   return (
     isRecord(value) &&
     isGlucoseUnits(value.units) &&
-    (value.colorTheme === null || isColorTheme(value.colorTheme)) &&
-    (value.rangePalette === null || isGlucoseRangePalette(value.rangePalette))
+    (value.colorTheme === null || isStringEnumMember(ColorThemePreference, value.colorTheme)) &&
+    (value.rangePalette === null || isStringEnumMember(GlucoseRangePalettePreference, value.rangePalette))
   );
 }
 

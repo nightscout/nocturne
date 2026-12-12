@@ -1,3 +1,4 @@
+import { enumValue } from "#lib/components/ui/enum-value.js";
 import { DayOfWeek, LoopAnalysisComparison } from "#lib/api/index.js";
 import type { getDailyProfile } from "#lib/api/generated/loopAnalysis.generated.remote.js";
 import { isDayString } from "#lib/utils/date-range.js";
@@ -52,7 +53,7 @@ const COMPARISONS: Record<string, LoopAnalysisComparison> = {
 };
 
 export function toComparison(value: string): LoopAnalysisComparison | null {
-  return Object.values(LoopAnalysisComparison).find((c) => c === value) ?? null;
+  return enumValue(LoopAnalysisComparison, value) ?? null;
 }
 
 const WEEKDAYS: DayOfWeek[] = [

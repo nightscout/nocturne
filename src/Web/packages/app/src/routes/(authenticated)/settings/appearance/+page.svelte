@@ -17,7 +17,7 @@
     areaModeLabel,
     colorModeLabel,
   } from "#lib/utils/chart-option-labels.svelte.js";
-  import { isStringEnumMember } from "#lib/components/alerts/types.js";
+  import { isStringEnumMember } from "#lib/utils/type-guards.js";
   import { a1cLabel } from "#lib/utils/a1c-formatting.js";
   import { time } from "#lib/utils/formatting.js";
   import {

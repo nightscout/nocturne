@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { unnamedLabel } from "#lib/components/alerts/alert-labels.svelte.js";
   import { onMount } from "svelte";
   import {
     uploadCustomSound,
@@ -133,7 +134,7 @@
       users.length > 0
         ? deleteUsedSoundWarning(
             sound.name,
-            users.map((profile) => profile.name ?? "(unnamed)")
+            users.map((profile) => profile.name ?? unnamedLabel())
           )
         : `Delete "${sound.name}"? This cannot be undone.`;
     if (!confirm(warning)) {

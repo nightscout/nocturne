@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
 using Nocturne.Infrastructure.Data.Extensions;
 
@@ -8,14 +9,14 @@ namespace Nocturne.Infrastructure.Data;
 [JsonConverter(typeof(JsonStringEnumConverter<MigrationOverlap>))]
 public enum MigrationOverlap
 {
-    [JsonStringEnumMemberName("safe")]
+    [EnumMember(Value = "safe"), JsonStringEnumMemberName("safe")]
     Safe,
 
-    [JsonStringEnumMemberName("unsafe")]
+    [EnumMember(Value = "unsafe"), JsonStringEnumMemberName("unsafe")]
     Unsafe,
 
     /// <summary>Carries neither declaration: a migration older than the rule, or the baseline.</summary>
-    [JsonStringEnumMemberName("undeclared")]
+    [EnumMember(Value = "undeclared"), JsonStringEnumMemberName("undeclared")]
     Undeclared,
 }
 

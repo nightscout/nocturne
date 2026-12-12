@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { enumValue } from "#lib/components/ui/enum-value.js";
   import { BolusType, InsulinRole, type PatientInsulin } from "#lib/api/index.js";
   import * as Select from "#lib/components/ui/select/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
@@ -70,7 +71,7 @@
       type="single"
       value={form.bolusType ?? ""}
       onValueChange={(v) => {
-        form.bolusType = Object.values(BolusType).find((t) => t === v);
+        form.bolusType = enumValue(BolusType, v);
       }}
     >
       <Select.Trigger>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { enumValue } from "#lib/components/ui/enum-value.js";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import ArrowLeftRight from "@lucide/svelte/icons/arrow-left-right";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
@@ -200,7 +201,7 @@
 
   /** The run's reason for having no time zone, when it is one the note knows. */
   function timeZoneReason(reason: string | null | undefined): TimeZoneUnavailableReason | null {
-    return Object.values(TimeZoneUnavailableReason).find((known) => known === reason) ?? null;
+    return enumValue(TimeZoneUnavailableReason, reason) ?? null;
   }
 
   // Only the compared windows need reloading; labels are excluded.

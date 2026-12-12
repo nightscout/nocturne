@@ -1,5 +1,5 @@
 import { SyncPhase, TrackerRealtimeAction, type InAppNotificationDto } from "@nocturne/api-client";
-import { isOneOf, isRecord, nonEmptyString } from "#lib/utils/type-guards.js";
+import { isOneOf, isRecord, isStringEnumMember, nonEmptyString } from "#lib/utils/type-guards.js";
 import { isoNow } from "#lib/utils/now.js";
 import { toIsoString } from "#lib/utils/api-date.js";
 import type {
@@ -144,7 +144,7 @@ export function parseArchivedNotification(data: unknown): InAppNotificationDto |
  */
 export function parseTrackerUpdate(data: unknown): TrackerUpdateEvent | null {
   const fields = fieldsOf(data);
-  if (!isOneOf(Object.values(TrackerRealtimeAction), fields.action)) return null;
+  if (!isStringEnumMember(TrackerRealtimeAction, fields.action)) return null;
 
   const instance = fields.instance;
   if (!isRecord(instance) || nonEmptyString(instance.id) === undefined) return null;
@@ -160,8 +160,6 @@ export function parseTrackerDefinitionUpdate(data: unknown): TrackerDefinitionUp
   const definitionId = nonEmptyString(fieldsOf(data).definitionId);
   return definitionId === undefined ? null : { definitionId };
 }
-
-const SYNC_PHASES: readonly SyncPhase[] = Object.values(SyncPhase);
 
 const SYNC_MESSAGE_TYPES = [
   "Authenticating",
@@ -184,7 +182,7 @@ const stringOr = <T>(value: unknown, fallback: T): string | T =>
  */
 export function parseSyncProgress(data: unknown): SyncProgressEvent | null {
   if (!isRecord(data) || typeof data.connectorId !== "string") return null;
-  if (!isOneOf(SYNC_PHASES, data.phase)) return null;
+  if (!isStringEnumMember(SyncPhase, data.phase)) return null;
 
   return {
     connectorId: data.connectorId,
