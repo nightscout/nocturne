@@ -6,6 +6,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -44,6 +45,7 @@ public class ProfileWriteServiceWriteBackEchoTests
             new HttpClient(_upstream),
             loader.Object,
             new NightscoutCircuitBreaker(new FakeTimeProvider()),
+            Mock.Of<ITenantAccessor>(),
             NullLogger<NightscoutProfileWriteBackSink>.Instance);
 
         return new ProfileWriteService(

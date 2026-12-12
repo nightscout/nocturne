@@ -420,6 +420,15 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         return Task.FromResult<IReadOnlyDictionary<string, Type>?>(configType is null ? null : ConnectorConfigurationBinder.BoundKeyTypes(configType));
     }
 
+    private static string[] StoredSecretNames(string? secretsJson)
+    {
+        if (string.IsNullOrEmpty(secretsJson))
+            return [];
+
+        var stored = JsonSerializer.Deserialize<Dictionary<string, string>>(secretsJson, _jsonOptions);
+        return stored?.Where(secret => !string.IsNullOrEmpty(secret.Value)).Select(secret => secret.Key).ToArray() ?? [];
+    }
+
     /// <inheritdoc />
     public async Task<IReadOnlyList<ConnectorStatusInfo>> GetAllConnectorStatusAsync(CancellationToken ct = default)
     {
@@ -443,6 +452,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
                 IsEnabled = isEnabled,
                 HasDatabaseConfig = hasDbConfig,
                 HasSecrets = hasDbConfig && dbConfig!.HoldsSecrets,
+                StoredSecrets = hasDbConfig ? StoredSecretNames(dbConfig!.SecretsJson) : [],
                 LastModified = hasDbConfig ? dbConfig!.LastModified : null
             };
 
@@ -830,6 +840,11 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         if (connectorAttr.Hidden)
         {
             schema["x-hidden"] = true;
+        }
+
+        if (!string.IsNullOrEmpty(connectorAttr.NeedsSecret))
+        {
+            schema["x-needsSecret"] = ToCamelCase(connectorAttr.NeedsSecret);
         }
 
         return schema;

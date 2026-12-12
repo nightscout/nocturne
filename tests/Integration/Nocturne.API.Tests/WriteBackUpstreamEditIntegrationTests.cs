@@ -65,6 +65,7 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
             new HttpClient(upstream, disposeHandler: false),
             loader.Object,
             new NightscoutCircuitBreaker(),
+            Mock.Of<ITenantAccessor>(),
             services.GetRequiredService<IWriteBackSentRecords>(),
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
     }

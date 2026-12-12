@@ -55,6 +55,8 @@
     effectiveConfig?: Record<string, unknown> | null;
     /** Whether secrets are configured (from API) */
     hasSecrets?: boolean;
+    /** The names of the secrets that hold a stored value (from API) */
+    storedSecrets?: readonly string[];
     /** Whether to show the .env variable name hints. False for non-platform-admin users. */
     showEnvVarHints?: boolean;
     /**
@@ -91,6 +93,7 @@
     secrets = $bindable({}),
     effectiveConfig = null,
     hasSecrets = false,
+    storedSecrets = [],
     showEnvVarHints = true,
     saveLabel,
     lockedKeys = [],
@@ -359,6 +362,18 @@
     return propSchema.enum?.find((option) => String(option) === selected) ?? selected;
   }
 
+  /** Whether a property that is on needs a secret that is neither stored nor typed. */
+  function lacksNeededSecret(propName: string, propSchema: JsonSchemaProperty): boolean {
+    const needed = propSchema["x-needsSecret"];
+    return (
+      needed !== undefined &&
+      needed in schema.properties &&
+      Boolean(getPropertyValue(propName)) &&
+      !getSecretValue(needed) &&
+      !storedSecrets.some((stored) => stored.toLowerCase() === needed.toLowerCase())
+    );
+  }
+
   function getSecretValue(propName: string): string {
     return secrets[propName] ?? "";
   }
@@ -580,6 +595,13 @@
             </p>
           {/if}
           {@render envVarHint(propSchema["x-envVar"])}
+          {#if lacksNeededSecret(propName, propSchema)}
+            <p class="text-sm text-warning" data-testid="needs-secret-{propName}">
+              Write-back needs an API secret. Enter one in the {getPropertyMeta(
+                propSchema["x-needsSecret"] ?? ""
+              ).label} field.
+            </p>
+          {/if}
         </div>
         <Switch
           class="shrink-0"
