@@ -304,18 +304,18 @@ public static class AuditedBulkDeleteExtensions
             : null;
         if (recordType is { } linked && duplicates == DuplicateDelete.PromoteSurvivor)
             await DuplicateGroupPrimaries.LockGroupsOfAsync(context, linked, ids, ct);
-        var groups = ids.Chunk(NocturneDbContext.SystemTimestampGroupSize).ToList();
-        // The ids were chosen by the caller's own query, which may have lifted the filter hiding
-        // inferred sensor starts; stamping them by id must not bring it back.
-        var unstamped = context.Set<T>().IgnoreQueryFilters([NocturneDbContext.InferredSensorSessionFilterKey])
+        var groupCount = NocturneDbContext.StampGroups(ids, deletedAt).Count();
+        // The ids are the caller's own selection, made under whatever filters it lifted, so stamping
+        // them by id keeps only the tenant's.
+        var unstamped = context.Set<T>()
+            .IgnoreQueryFilters([NocturneDbContext.SoftDeleteFilterKey, NocturneDbContext.InferredSensorSessionFilterKey])
             .Where(e => e.DeletedAt == null);
-        var total = await StampAsync(unstamped, groups, 0, ct);
+        var total = await StampAsync(unstamped, ids, 0, ct);
         var hiddenTotal = 0;
         if (hidden.Count > 0)
         {
-            var hiddenGroups = hidden.Order().Chunk(NocturneDbContext.SystemTimestampGroupSize).ToList();
             hiddenTotal = await context.WriteWithHistoryClampLiftedAsync(
-                token => StampAsync(unstamped, hiddenGroups, groups.Count, token),
+                token => StampAsync(unstamped, hidden.Order(), groupCount, token),
                 ct);
         }
 
@@ -325,18 +325,17 @@ public static class AuditedBulkDeleteExtensions
 
         var repoint = recordType is { } type && duplicates == DuplicateDelete.PromoteSurvivor
             ? await DuplicateGroupPrimaries.RepointAwayFromAsync(
-                context, type, ids, deletedAt.AddMilliseconds(groups.Count), ct)
+                context, type, ids, deletedAt.AddMilliseconds(groupCount), ct)
             : GroupRepoint.None;
         if (typeof(T) == typeof(SensorGlucoseEntity))
             await GlucoseStreamFlags.AfterRowsChangedAsync(context, written, ct);
         return (total, hiddenTotal, repoint);
 
-        async Task<int> StampAsync(IQueryable<T> source, List<Guid[]> idGroups, int firstGroup, CancellationToken token)
+        async Task<int> StampAsync(IQueryable<T> source, IEnumerable<Guid> toStamp, int firstGroup, CancellationToken token)
         {
             var stamped = 0;
-            foreach (var (group, index) in idGroups.Select((g, i) => (g, firstGroup + i)))
+            foreach (var (group, stamp) in NocturneDbContext.StampGroups(toStamp, deletedAt, firstGroup))
             {
-                var stamp = deletedAt.AddMilliseconds(index);
                 var rows = source.Where(e => group.Contains(EF.Property<Guid>(e, "Id")));
                 stamped += stampColumn switch
                 {
