@@ -253,7 +253,7 @@ public class DisplaySettings
     public string TimeFormat { get; set; } = "12";
 
     [JsonPropertyName("units")]
-    public string Units { get; set; } = "mg/dl";
+    public string Units { get; set; } = GlucoseUnitDefaults.MgDl;
 
     [JsonPropertyName("showRawBG")]
     public bool ShowRawBG { get; set; }
