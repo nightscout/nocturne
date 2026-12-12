@@ -84,21 +84,25 @@ public static class Extensions
     {
         var otlpConfigured = builder.Configuration.IsOtlpConfigured();
 
-        builder.Logging.ClearProviders();
-        builder.Logging.AddOpenTelemetry(logging =>
-        {
-            logging.IncludeFormattedMessage = true;
-            logging.IncludeScopes = true;
-            logging.AddProcessor(sp =>
-                new RequestPathRedactingLogProcessor(sp.GetService<IRequestPathRedactor>())
-            );
-            if (builder.Environment.IsDevelopment())
-            {
-                logging.AddConsoleExporter();
-            }
-        });
+        var development = builder.Environment.IsDevelopment();
 
-        if (!builder.Environment.IsDevelopment() && !otlpConfigured)
+        builder.Logging.ClearProviders();
+        if (development || otlpConfigured)
+        {
+            builder.Logging.AddOpenTelemetry(logging =>
+            {
+                logging.IncludeFormattedMessage = true;
+                logging.IncludeScopes = true;
+                logging.AddProcessor(sp =>
+                    new RequestPathRedactingLogProcessor(sp.GetService<IRequestPathRedactor>())
+                );
+                if (development)
+                {
+                    logging.AddConsoleExporter();
+                }
+            });
+        }
+        else
         {
             builder.AddLineConsoleLogging();
         }
