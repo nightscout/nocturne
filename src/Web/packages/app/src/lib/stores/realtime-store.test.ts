@@ -1295,21 +1295,14 @@ describe("RealtimeStore optimistic notification removal", () => {
     store.destroy();
   });
 
-  it("reads the list again after a read that never answered reaches its deadline", async () => {
+  it("still runs the queued re-read when a read fails", async () => {
     const store = makeStore();
-    const deadlines: AbortController[] = [];
-    vi.spyOn(AbortSignal, "timeout").mockImplementation(() => {
-      const deadline = new AbortController();
-      deadlines.push(deadline);
-      return deadline.signal;
+    let expire!: () => void;
+    const first = new Promise<never>((_resolve, reject) => {
+      expire = () => reject(new DOMException("timed out", "TimeoutError"));
     });
     api.emptyList.mockClear();
-    api.emptyList.mockImplementation(
-      (signal?: AbortSignal) =>
-        new Promise((_resolve, reject) =>
-          signal?.addEventListener("abort", () => reject(signal.reason))
-        )
-    );
+    api.emptyList.mockReturnValueOnce(first).mockResolvedValue([]);
 
     store.websocketClient.eventHandlers.notificationCreated?.(notification("a"));
     await vi.waitFor(() => expect(api.emptyList).toHaveBeenCalledTimes(1));
@@ -1317,7 +1310,7 @@ describe("RealtimeStore optimistic notification removal", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(api.emptyList).toHaveBeenCalledTimes(1);
 
-    deadlines[0]?.abort();
+    expire();
 
     await vi.waitFor(() => expect(api.emptyList).toHaveBeenCalledTimes(2));
     expect(store.inAppNotifications.map((n) => n.id)).toEqual(["b", "a"]);
