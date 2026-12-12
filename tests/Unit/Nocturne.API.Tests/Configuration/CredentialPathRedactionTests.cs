@@ -149,11 +149,11 @@ public partial class CredentialPathRedactionTests
             var uri = new Uri($"https://nightscout.example/api/v1/entries?count=1&token=noc_{guid}");
             var logger = factory.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Nocturne.Tests.UriAttribute");
 
-            logger.LogWarning("Sending request to Nightscout: {Uri} {Guid}", uri, guid);
+            logger.LogWarning("Sending request to Nightscout: {Uri}", uri);
 
-            var log = factory.Logs.Single(l => l.AttributeValues.Contains(guid));
+            var log = factory.Logs.Single(l => l.Message.StartsWith("Sending request to Nightscout"));
             log.Message.Should().Contain("?count=1&token={token}", "the {0} sink is redacted", sink);
-            log.AllText.Should().NotContain(text => text.Contains($"noc_{guid}"), "the {0} sink is redacted", sink);
+            log.AllText.Should().NotContain(text => text.Contains(guid), "the {0} sink is redacted", sink);
         }
     }
 
@@ -211,14 +211,21 @@ public partial class CredentialPathRedactionTests
     [InlineData("/api/v4/clockfaces/{0}/alerts", "/api/v4/clockfaces/{id}/alerts")]
     public async Task An_existing_clock_faces_id_reaches_no_log_scope_or_span(string pathFormat, string redactedPath)
     {
-        var faceId = await SeedClockFaceAsync();
+        foreach (var (sink, factory) in Sinks)
+        {
+            var faceId = await SeedClockFaceAsync(factory);
 
-        var (logs, spans) = await SendAsync("GET", string.Format(pathFormat, faceId), redactedPath);
+            var (logs, spans) = await SendAsync("GET", string.Format(pathFormat, faceId), redactedPath, factory);
 
-        _lastStatus.Should().Be(HttpStatusCode.OK, "the face exists, so the controller and service ran");
-        logs.Should().Contain(l => l.Message.StartsWith("Request starting") && l.Message.Contains(redactedPath));
-        logs.SelectMany(l => l.AllText).Should().NotContain(text => text.Contains(faceId.ToString()));
-        spans.SelectMany(s => s.AllText).Should().NotContain(text => text.Contains(faceId.ToString()));
+            _lastStatus.Should().Be(HttpStatusCode.OK, "the face exists, so the controller and service ran");
+            logs.Should().Contain(
+                l => l.Message.StartsWith("Request starting") && l.Message.Contains(redactedPath),
+                "the {0} request line carries the path",
+                sink
+            );
+            logs.SelectMany(l => l.AllText).Should().NotContain(text => text.Contains(faceId.ToString()), "the {0} sink is redacted", sink);
+            spans.SelectMany(s => s.AllText).Should().NotContain(text => text.Contains(faceId.ToString()));
+        }
     }
 
     /// <summary>A clock face id is the face's public link, so no read or mutation audit row records it.</summary>
@@ -252,26 +259,33 @@ public partial class CredentialPathRedactionTests
     public async Task TokenExchange_RejectionWarning_CarriesTheRedactedPathScope()
     {
         const string redactedPath = "/api/v2/authorization/request/{accessToken}";
-        var token = $"noc_{Guid.NewGuid():N}";
 
-        var (logs, _) = await SendAsync("GET", $"/api/v2/authorization/request/{token}", redactedPath);
+        foreach (var (sink, factory) in Sinks)
+        {
+            var token = $"noc_{Guid.NewGuid():N}";
 
-        var warning = logs.Should()
-            .ContainSingle(l => l.Message == "JWT generation failed - invalid access token")
-            .Subject;
-        warning.ScopeValues.Should().Contain(redactedPath);
-        warning.AllText.Should().NotContain(text => text.Contains(token));
+            var (logs, _) = await SendAsync("GET", $"/api/v2/authorization/request/{token}", redactedPath, factory);
+
+            var warning = logs.Should()
+                .ContainSingle(l => l.Message == "JWT generation failed - invalid access token", "the {0} sink carries the warning", sink)
+                .Subject;
+            warning.ScopeValues.Should().Contain(redactedPath, "the {0} scope carries the redacted path", sink);
+            warning.AllText.Should().NotContain(text => text.Contains(token), "the {0} sink is redacted", sink);
+        }
     }
 
     [Fact]
     public async Task NonCredentialRoute_KeepsItsPathInLogsAndSpans()
     {
-        var path = $"/api/v4/member-invites/members/{Guid.NewGuid()}/effective-permissions";
+        foreach (var (sink, factory) in Sinks)
+        {
+            var path = $"/api/v4/member-invites/members/{Guid.NewGuid()}/effective-permissions";
 
-        var (logs, spans) = await SendAsync("GET", path, path);
+            var (logs, spans) = await SendAsync("GET", path, path, factory);
 
-        logs.Should().Contain(l => l.ScopeValues.Contains(path));
-        spans.Should().Contain(s => s.UrlPath == path);
+            logs.Should().Contain(l => l.ScopeValues.Contains(path), "the {0} sink keeps a path with no credential", sink);
+            spans.Should().Contain(s => s.UrlPath == path);
+        }
     }
 
     /// <summary>
@@ -421,9 +435,9 @@ public partial class CredentialPathRedactionTests
         return (factory.Logs.Skip(logsBefore).ToList(), factory.Spans.Skip(spansBefore).ToList());
     }
 
-    private async Task<Guid> SeedClockFaceAsync()
+    private static async Task<Guid> SeedClockFaceAsync(TelemetryCaptureFactory factory)
     {
-        await using var db = await _factory.Services.GetRequiredService<IDbContextFactory<NocturneDbContext>>()
+        await using var db = await factory.Services.GetRequiredService<IDbContextFactory<NocturneDbContext>>()
             .CreateDbContextAsync();
         db.TenantId = TestDatabaseSeeder.TenantId;
         var face = new ClockFaceEntity

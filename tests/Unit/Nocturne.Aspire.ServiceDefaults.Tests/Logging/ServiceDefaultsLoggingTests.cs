@@ -414,6 +414,7 @@ public class ServiceDefaultsLoggingTests
 
     [Theory]
     [InlineData("Production", "", true)]
+    [InlineData("Development", "", true)]
     [InlineData("Development", OtlpEndpoint, true)]
     [InlineData("Production", OtlpEndpoint, false)]
     public void Console_IsWrittenUnlessOtlpIsConfiguredOutsideDevelopment(
