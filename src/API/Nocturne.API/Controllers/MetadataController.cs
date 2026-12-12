@@ -76,6 +76,16 @@ public class MetadataController : ControllerBase
     [ProducesResponseType(typeof(ChartModesMetadata), 200)]
     public ActionResult<ChartModesMetadata> GetChartModes() => Ok(new ChartModesMetadata());
 
+    /// <summary>
+    /// Exists solely so NSwag generates the TypeScript enums of the constrained display preferences
+    /// (units, formats, themes, palettes and regions), which the web reads instead of a list of its own.
+    /// </summary>
+    [HttpGet("display-preference-options")]
+    [ApiExplorerSettings(IgnoreApi = false)]
+    [ProducesResponseType(typeof(DisplayPreferenceOptionsMetadata), 200)]
+    public ActionResult<DisplayPreferenceOptionsMetadata> GetDisplayPreferenceOptions() =>
+        Ok(new DisplayPreferenceOptionsMetadata());
+
     /// <summary>Exists solely for NSwag: see <see cref="AlarmVibrationPatternsMetadata"/>.</summary>
     [HttpGet("alarm-vibration-patterns")]
     [ApiExplorerSettings(IgnoreApi = false)]

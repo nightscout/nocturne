@@ -6,10 +6,10 @@ namespace Nocturne.Core.Models.Configuration;
 /// </summary>
 public static class EnergyUnits
 {
-    public const string Kilojoules = "kJ";
-    public const string Kilocalories = "kcal";
+    internal static readonly HashSet<string> Allowed = UserDisplayPreferences.AllowedOf<EnergyUnitPreference>();
 
-    internal static readonly HashSet<string> Allowed = new(StringComparer.Ordinal) { Kilojoules, Kilocalories };
+    private static readonly string Kilojoules = EnumWireNames<EnergyUnitPreference>.Of(EnergyUnitPreference.Kilojoules);
+    private static readonly string Kilocalories = EnumWireNames<EnergyUnitPreference>.Of(EnergyUnitPreference.Kilocalories);
 
     /// <summary>
     /// Regions whose food labels lead with kilojoules. Display languages carry no region, so an

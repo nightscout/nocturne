@@ -8,8 +8,8 @@ namespace Nocturne.Core.Models.Configuration;
 /// Per-user display preferences that follow the user across devices and tenants.
 /// Stored as a JSONB blob on the subject and served via the user preferences endpoint.
 /// Every property is nullable so a PATCH carries only the fields being changed and the
-/// server merges them over the stored value. String values mirror the frontend's literal
-/// unions (e.g. units "mg/dl"/"mmol") so the generated client stays a single shared shape.
+/// server merges them over the stored value. A constrained value stays a string, so one stored
+/// outside its enum (see <see cref="DisplayPreferenceOptionsMetadata"/>) never fails a load.
 /// Language is intentionally excluded: it lives in its own subject column because the
 /// session and server-side locale resolution depend on it.
 /// </summary>
@@ -64,31 +64,20 @@ public class UserDisplayPreferences
     /// <summary>Serializes this instance to the JSONB storage representation.</summary>
     public string Serialize() => JsonSerializer.Serialize(this, JsonOptions);
 
-    // Allowed values for the constrained string preferences (mirror the frontend literal unions).
-    internal static readonly HashSet<string> AllowedGlucoseUnits = new(StringComparer.Ordinal) { "mg/dl", "mmol" };
-    internal static readonly HashSet<string> AllowedTimeFormats = new(StringComparer.Ordinal) { "12", "24" };
-    private static readonly HashSet<string> AllowedA1cNames = new(StringComparer.Ordinal) { "HbA1c", "A1c" };
-    private static readonly HashSet<string> AllowedA1cUnits = new(StringComparer.Ordinal) { "percent", "mmol/mol" };
-    private static readonly HashSet<string> AllowedCarbRatioFormats = new(StringComparer.Ordinal) { "1:x", "g/U", "U/10g" };
+    internal static readonly HashSet<string> AllowedGlucoseUnits = AllowedOf<GlucoseUnitsPreference>();
+    internal static readonly HashSet<string> AllowedTimeFormats = AllowedOf<TimeFormatPreference>();
+    private static readonly HashSet<string> AllowedA1cNames = AllowedOf<A1cNamePreference>();
+    private static readonly HashSet<string> AllowedA1cUnits = AllowedOf<A1cUnitsPreference>();
+    private static readonly HashSet<string> AllowedCarbRatioFormats = AllowedOf<CarbRatioFormatPreference>();
+    internal static readonly HashSet<string> AllowedRegionFormats = AllowedOf<RegionFormatPreference>();
+    private static readonly HashSet<string> AllowedColorThemes = AllowedOf<ColorThemePreference>();
+    private static readonly HashSet<string> AllowedGlucoseRangePalettes = AllowedOf<GlucoseRangePalettePreference>();
+    internal static readonly HashSet<string> AllowedPredictionModes = AllowedOf<PredictionDisplayMode>();
+    internal static readonly HashSet<string> AllowedColorModes = AllowedOf<ChartColorMode>();
+    internal static readonly HashSet<string> AllowedAreaModes = AllowedOf<ChartAreaMode>();
 
-    /// <summary>
-    /// Regional formats offered to the user. Empty string means "follow the display language".
-    /// Each tag drives date ordering, month/weekday names and the first day of the week through
-    /// Intl on the frontend, so adding one here is all that a new region needs.
-    /// </summary>
-    internal static readonly HashSet<string> AllowedRegionFormats = new(StringComparer.Ordinal)
-    {
-        "",
-        "en-US", "en-GB", "en-AU", "en-CA", "en-IE", "en-NZ", "en-ZA",
-        "de-DE", "fr-FR", "es-ES", "it-IT", "nl-NL", "pl-PL", "pt-PT", "pt-BR",
-        "sv-SE", "nb-NO", "da-DK", "fi-FI", "cs-CZ", "ru-RU", "ja-JP",
-    };
-
-    private static readonly HashSet<string> AllowedColorThemes = new(StringComparer.Ordinal) { "nocturne", "trio", "aaps", "classic", "nightscout" };
-    private static readonly HashSet<string> AllowedGlucoseRangePalettes = new(StringComparer.Ordinal) { "theme", "clarity" };
-    internal static readonly HashSet<string> AllowedPredictionModes = new(EnumWireNames.Names(typeof(PredictionDisplayMode)), StringComparer.Ordinal);
-    internal static readonly HashSet<string> AllowedColorModes = new(EnumWireNames.Names(typeof(ChartColorMode)), StringComparer.Ordinal);
-    internal static readonly HashSet<string> AllowedAreaModes = new(EnumWireNames.Names(typeof(ChartAreaMode)), StringComparer.Ordinal);
+    internal static HashSet<string> AllowedOf<TEnum>()
+        where TEnum : struct, Enum => new(EnumWireNames.Names(typeof(TEnum)), StringComparer.Ordinal);
 
     /// <summary>
     /// Validates the constrained string values and numeric ranges. Returns a "field: message"
