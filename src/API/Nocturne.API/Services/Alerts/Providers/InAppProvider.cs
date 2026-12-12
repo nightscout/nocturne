@@ -59,8 +59,8 @@ internal sealed class InAppProvider(
 
     private static readonly List<NotificationActionDto> AlertActions = new()
     {
-        new NotificationActionDto { ActionId = NotificationActionId.Ack.ToWireString(), Label = "Acknowledge" },
-        new NotificationActionDto { ActionId = NotificationActionId.Dismiss.ToWireString(), Label = "Dismiss" },
+        new NotificationActionDto { ActionId = NotificationActionId.Ack.ToWireString(), Label = NotificationLabel.Acknowledge.ToWireString() },
+        new NotificationActionDto { ActionId = NotificationActionId.Dismiss.ToWireString(), Label = NotificationLabel.Dismiss.ToWireString() },
     };
 
     /// <summary>
