@@ -1455,6 +1455,7 @@ msgstr "Restore"
 #: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 #: src/lib/components/schedule/ScheduleView.svelte
+#: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/components/trackers/TrackerThresholdRow.svelte
 #: src/lib/components/treatments/TreatmentsDataTable.svelte
 #: src/routes/(authenticated)/compatibility/+page.svelte
@@ -59087,9 +59088,8 @@ msgstr "Target group"
 msgid "The target group sets the consensus targets for the People review, its flags, the report figures and the statistics. The AGP report keeps the standard ranges. Your own target range changes only if you use the consensus range."
 msgstr "The target group sets the consensus targets for the People review, its flags, the report figures and the statistics. The AGP report keeps the standard ranges. Your own target range changes only if you use the consensus range."
 
-#: src/lib/components/patient/TargetGroupCard.svelte
-msgid "Another app manages this profile, so its target range cannot change here."
-msgstr "Another app manages this profile, so its target range cannot change here."
+#~ msgid "Another app manages this profile, so its target range cannot change here."
+#~ msgstr "Another app manages this profile, so its target range cannot change here."
 
 #. 0: bgRange(offered.targetLow, offered.targetHigh)
 #: src/lib/components/patient/TargetGroupCard.svelte
@@ -61459,3 +61459,30 @@ msgstr "Estimated HbA1c (eHbA1c)"
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 msgid "The estimated HbA1c of each day, from the glucose of the 90 days before it."
 msgstr "The estimated HbA1c of each day, from the glucose of the 90 days before it."
+
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
+msgid "target group"
+msgstr "target group"
+
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
+msgid "consensus"
+msgstr "consensus"
+
+#. 0: profileName
+#: src/lib/components/patient/TargetGroupCard.svelte
+msgid "Another app manages your default profile, “{0}”, so its target range cannot change here."
+msgstr "Another app manages your default profile, “{0}”, so its target range cannot change here."
+
+#. 0: profileName
+#: src/lib/components/patient/TargetGroupCard.svelte
+msgid "This range becomes the target range of your default profile, “{0}”."
+msgstr "This range becomes the target range of your default profile, “{0}”."
+
+#: src/lib/components/patient/TargetGroupCard.svelte
+msgid "You have no profile, so there is no target range to change."
+msgstr "You have no profile, so there is no target range to change."
+
+#. 0: bg(near.sensitivity ?? 0); 1: unit
+#: src/lib/components/therapy-timeline/TimelineStage.svelte
+msgid "{0} {1} from the loop"
+msgstr "{0} {1} from the loop"
