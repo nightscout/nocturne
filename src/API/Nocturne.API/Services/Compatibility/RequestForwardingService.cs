@@ -9,6 +9,7 @@ using Nocturne.API.Models.Compatibility;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
+using Nocturne.Core.Contracts.Multitenancy;
 using Polly;
 
 namespace Nocturne.API.Services.Compatibility;
@@ -55,7 +56,8 @@ public interface IRequestForwardingService
 /// <para>
 /// The <c>NightscoutCircuitBreaker</c> is consulted before each request; when open, the method
 /// returns <see langword="null"/> immediately. Successful responses call
-/// <c>RecordSuccess()</c> and exceptions call <c>RecordFailure()</c> to update breaker state.
+/// <c>RecordSuccess()</c> and exceptions call <c>RecordFailure()</c> to update breaker state, which
+/// is kept for the request's tenant and for proxy traffic only.
 /// </para>
 /// <para>
 /// Error messages are filtered through <see cref="Configuration.CompatibilityProxyConfiguration"/>
@@ -72,6 +74,7 @@ public class RequestForwardingService : IRequestForwardingService
     private readonly IOptions<CompatibilityProxyConfiguration> _configuration;
     private readonly NightscoutConnectorConfiguration _nightscoutConfig;
     private readonly NightscoutCircuitBreaker _circuitBreaker;
+    private readonly ITenantAccessor _tenant;
     private readonly ICorrelationService _correlationService;
     private readonly CredentialPathRedactor _pathRedactor;
     private readonly ILogger<RequestForwardingService> _logger;
@@ -84,6 +87,7 @@ public class RequestForwardingService : IRequestForwardingService
         IOptions<CompatibilityProxyConfiguration> configuration,
         NightscoutConnectorConfiguration nightscoutConfig,
         NightscoutCircuitBreaker circuitBreaker,
+        ITenantAccessor tenant,
         ICorrelationService correlationService,
         CredentialPathRedactor pathRedactor,
         ILogger<RequestForwardingService> logger)
@@ -92,6 +96,7 @@ public class RequestForwardingService : IRequestForwardingService
         _configuration = configuration;
         _nightscoutConfig = nightscoutConfig;
         _circuitBreaker = circuitBreaker;
+        _tenant = tenant;
         _correlationService = correlationService;
         _pathRedactor = pathRedactor;
         _logger = logger;
@@ -102,7 +107,7 @@ public class RequestForwardingService : IRequestForwardingService
         ClonedRequest request,
         CancellationToken cancellationToken = default)
     {
-        if (_circuitBreaker.IsOpen)
+        if (_circuitBreaker.IsOpen(_tenant.TenantId, NightscoutBreakerTraffic.CompatibilityProxy))
         {
             _logger.LogWarning(
                 "Circuit breaker is open, skipping Nightscout forwarding for {Method} {Path}",
@@ -237,7 +242,7 @@ public class RequestForwardingService : IRequestForwardingService
 
             if (configured)
             {
-                _circuitBreaker.RecordSuccess();
+                _circuitBreaker.RecordSuccess(_tenant.TenantId, NightscoutBreakerTraffic.CompatibilityProxy);
             }
 
             _logger.LogDebug(
@@ -250,7 +255,7 @@ public class RequestForwardingService : IRequestForwardingService
         {
             if (configured)
             {
-                _circuitBreaker.RecordFailure();
+                _circuitBreaker.RecordFailure(_tenant.TenantId, NightscoutBreakerTraffic.CompatibilityProxy);
             }
             _logger.LogWarning(
                 "Request to Nightscout timed out after {Timeout}s [CorrelationId: {CorrelationId}]",
@@ -268,7 +273,7 @@ public class RequestForwardingService : IRequestForwardingService
         {
             if (configured)
             {
-                _circuitBreaker.RecordFailure();
+                _circuitBreaker.RecordFailure(_tenant.TenantId, NightscoutBreakerTraffic.CompatibilityProxy);
             }
             _logger.LogError(
                 ex,

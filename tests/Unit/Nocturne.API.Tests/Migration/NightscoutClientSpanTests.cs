@@ -24,6 +24,7 @@ using Nocturne.Connectors.Nightscout;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Outbound;
 using OpenTelemetry.Trace;
 
@@ -96,6 +97,7 @@ public class NightscoutClientSpanTests
                 Options.Create(new CompatibilityProxyConfiguration()),
                 new NightscoutConnectorConfiguration { Url = $"http://127.0.0.1:{port}/{ShortSecret}?token={Token}" },
                 new NightscoutCircuitBreaker(),
+                Mock.Of<ITenantAccessor>(),
                 Mock.Of<ICorrelationService>(),
                 CredentialRouteRedactor.Create(),
                 NullLogger<RequestForwardingService>.Instance);
