@@ -35,12 +35,20 @@ internal interface IEntryStore
 
     /// <summary>
     /// Returns the stored record <see cref="GetByIdAsync"/> projects for <paramref name="id"/>: a
-    /// <see cref="SensorGlucose"/>, <see cref="MeterGlucose"/> or <see cref="Calibration"/>.
+    /// <see cref="SensorGlucose"/>, <see cref="MeterGlucose"/> or <see cref="Calibration"/>. An id
+    /// naming the reading a duplicate group is served under reaches the group's primary
+    /// (<see cref="Nocturne.Core.Contracts.V4.Repositories.ISensorGlucoseRepository.GetServedPrimaryIdAsync"/>).
     /// </summary>
     /// <param name="id">The entry identifier, resolved exactly as <see cref="GetByIdAsync"/> resolves it.</param>
     /// <param name="ct">Cancels the operation.</param>
     /// <returns>The stored record, or <c>null</c>.</returns>
     Task<IV4Record?> GetStoredByIdAsync(string id, CancellationToken ct = default);
+
+    /// <summary>
+    /// <see cref="GetByIdAsync"/> of <paramref name="id"/>, resolved once for an edit, with the reading the
+    /// edit is written onto when it is not the one <paramref name="id"/> names (<see cref="EditedEntry.PrimaryId"/>).
+    /// </summary>
+    Task<EditedEntry?> GetForEditAsync(string id, CancellationToken ct = default);
 
     /// <inheritdoc cref="IEntryService.GetEntryTombstonesAsync"/>
     Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct = default);
@@ -70,3 +78,10 @@ internal interface IEntryStore
     /// <inheritdoc cref="IEntryService.GetEntriesModifiedSinceAsync"/>
     Task<ModifiedSincePage<Entry>> GetModifiedSinceAsync(long cursorMills, int limit, CancellationToken ct = default);
 }
+
+/// <summary>
+/// An entry as <see cref="IEntryStore.GetByIdAsync"/> serves it, and the primary of the duplicate group
+/// served under the identity the id named when an edit is written onto it rather than onto the reading
+/// the id names.
+/// </summary>
+internal sealed record EditedEntry(Entry Entry, Guid? PrimaryId);

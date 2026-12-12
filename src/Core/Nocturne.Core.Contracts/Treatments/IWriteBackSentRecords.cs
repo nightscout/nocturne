@@ -37,6 +37,13 @@ public interface IWriteBackSentRecords
     /// or another row under the same legacy id does not count.
     /// </summary>
     Task<IReadOnlySet<Guid>> GetSentRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
+
+    /// <summary>
+    /// The legacy id of a live copy the Nightscout connector pulled into the duplicate group of the stored
+    /// record <paramref name="recordId"/>, other than the record itself, or null: the id of the document
+    /// upstream already holds for the record.
+    /// </summary>
+    Task<string?> GetPulledCopyLegacyIdAsync(Guid recordId, CancellationToken ct = default);
 }
 
 /// <summary>A stored treatment and the documents it goes upstream as.</summary>

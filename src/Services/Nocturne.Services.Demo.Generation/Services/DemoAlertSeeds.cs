@@ -2,12 +2,13 @@ using Nocturne.Core.Models.Alerts;
 
 namespace Nocturne.Services.Demo.Services;
 
-/// <summary>An alert rule to seed. ConditionParams is the stored JSONB payload.</summary>
+/// <summary>
+/// A starter alert the demo seeds. The rule itself is what a new tenant gets for the
+/// <paramref name="Kind"/>; the seed adds only the description and, for a glucose threshold, the
+/// level its historical episodes are cut at.
+/// </summary>
 public sealed record AlertRuleSeed(
-    string Name,
-    AlertConditionType ConditionType,
-    string ConditionParamsJson,
-    AlertRuleSeverity Severity,
+    StarterAlertKind Kind,
     string Description,
     double? EpisodeBelow = null,
     double? EpisodeAbove = null);
@@ -26,35 +27,29 @@ public static class DemoAlertSeeds
     /// </summary>
     public static IReadOnlyList<AlertRuleSeed> Defaults { get; } =
     [
-        Threshold("Urgent Low", StarterAlertKind.UrgentLow),
-        Threshold("Low", StarterAlertKind.Low),
-        Threshold("High", StarterAlertKind.High),
-        SignalLoss("Signal Loss", StarterAlertKind.NoReadings),
+        Threshold(StarterAlertKind.UrgentLow),
+        Threshold(StarterAlertKind.Low),
+        Threshold(StarterAlertKind.High),
+        SignalLoss(StarterAlertKind.NoReadings),
     ];
 
-    private static AlertRuleSeed Threshold(string name, StarterAlertKind kind)
+    private static AlertRuleSeed Threshold(StarterAlertKind kind)
     {
-        var preset = AlertPresets.Starter(kind);
         var condition = AlertPresets.StarterThreshold(kind);
         var below = condition.Operator == "<";
         var level = (int)condition.Value!.Value;
         return new AlertRuleSeed(
-            name, preset.ConditionType!.Value, preset.ConditionParams!, preset.Severity,
+            kind,
             $"Glucose {(below ? "below" : "above")} {level} mg/dL",
             EpisodeBelow: below ? level : null,
             EpisodeAbove: below ? null : level);
     }
 
-    private static AlertRuleSeed SignalLoss(string name, StarterAlertKind kind)
-    {
-        var preset = AlertPresets.Starter(kind);
-        return new AlertRuleSeed(
-            name, preset.ConditionType!.Value, preset.ConditionParams!, preset.Severity,
-            $"No CGM readings for {AlertPresets.StarterSignalLoss(kind).TimeoutMinutes} minutes");
-    }
+    private static AlertRuleSeed SignalLoss(StarterAlertKind kind) =>
+        new(kind, $"No CGM readings for {AlertPresets.StarterSignalLoss(kind).TimeoutMinutes} minutes");
 
     /// <summary>A contiguous out-of-range episode for one seeded rule.</summary>
-    public sealed record GlucoseEpisode(string RuleName, DateTime StartUtc, DateTime EndUtc);
+    public sealed record GlucoseEpisode(StarterAlertKind Kind, DateTime StartUtc, DateTime EndUtc);
 
     /// <summary>
     /// Streaming threshold-crossing detector. Feed glucose readings in
@@ -124,7 +119,7 @@ public static class DemoAlertSeeds
         {
             state.OpenedAt = null;
             if (endedAt - openedAt >= MinDuration)
-                _episodes.Add(new GlucoseEpisode(state.Rule.Name, openedAt, endedAt));
+                _episodes.Add(new GlucoseEpisode(state.Rule.Kind, openedAt, endedAt));
         }
     }
 }

@@ -2,7 +2,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Models.Requests.V4;
-using Nocturne.API.Models.Responses;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Conditions;
 using Nocturne.API.Services.Identity;
@@ -10,7 +9,6 @@ using Nocturne.API.Services.Migration;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
-using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Configuration;
@@ -59,42 +57,6 @@ public class AlertSetupService(
     private const decimal MinThresholdMgdl = 40;
     private const decimal MaxThresholdMgdl = 400;
 
-    /// <summary>
-    /// A starter rule as its preset in <see cref="AlertPresets"/> gives it. <paramref name="Operator"/>
-    /// is null for the one that is not a glucose threshold, which has no level to set.
-    /// </summary>
-    private sealed record Starter(string Name, AlertPreset Preset, string? Operator, decimal DefaultMgdl);
-
-    private static readonly IReadOnlyDictionary<StarterAlertKind, Starter> Starters =
-        Enum.GetValues<StarterAlertKind>().ToDictionary(kind => kind, StarterOf);
-
-    private static Starter StarterOf(StarterAlertKind kind)
-    {
-        var preset = AlertPresets.Starter(kind);
-        return kind switch
-        {
-            StarterAlertKind.UrgentLow => Threshold("Urgent low"),
-            StarterAlertKind.Low => Threshold("Low"),
-            StarterAlertKind.High => Threshold("High"),
-            StarterAlertKind.NoReadings => new(
-                $"No readings for {AlertPresets.StarterSignalLoss(kind).TimeoutMinutes} minutes", preset, null, 0),
-            _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
-        };
-
-        Starter Threshold(string name)
-        {
-            var condition = AlertPresets.StarterThreshold(kind);
-            return new(name, preset, condition.Operator, condition.Value!.Value);
-        }
-    }
-
-    /// <summary>
-    /// The resolve condition of a threshold starter whose preset closes on the opposite: glucose on
-    /// the other side of the same level, as the rule editor stores a resolve tree of one condition.
-    /// </summary>
-    private static string OppositeOf(string @operator, decimal mgdl) => AutoResolveSuggestion.For(
-        ConditionSchema.Stamp(JsonSerializer.Serialize(new { type = "threshold", threshold = new { @operator, value = mgdl } })))!;
-
     /// <summary>What can be chosen instead of this device.</summary>
     private static readonly IReadOnlyList<ChannelType> ChannelTypesOffered = ChannelDestinations.Offered
         .Where(AlertDeliveryCheck.DeliversWhileClosed)
@@ -115,7 +77,7 @@ public class AlertSetupService(
             var rule = starters.GetValueOrDefault(kind);
             var start = startingPoints[kind];
             var mgdl = rule is null ? start.Mgdl : StoredMgdl(kind, rule);
-            var threshold = Starters[kind].Operator is not null;
+            var threshold = StarterAlertRules.Of(kind).Operator is not null;
             return new StarterAlertRule(
                 kind, rule?.Rule.Id, rule?.IsEnabled ?? start.IsEnabled,
                 threshold && mgdl is { } shown ? Display(shown, units) : null,
@@ -216,49 +178,40 @@ public class AlertSetupService(
 
         foreach (var kind in Enum.GetValues<StarterAlertKind>())
         {
-            var (name, preset, @operator, defaultMgdl) = Starters[kind];
+            var (_, _, @operator, defaultMgdl) = StarterAlertRules.Of(kind);
             var asked = request.Rules.FirstOrDefault(r => r.Kind == kind);
             var rule = starters.GetValueOrDefault(kind);
 
             var enabled = asked?.IsEnabled ?? rule?.IsEnabled ?? true;
-            var stored = rule is null ? defaultMgdl : StoredMgdl(kind, rule);
-            var conditionType = preset.ConditionType!.Value;
+            decimal Starting(decimal level) =>
+                @operator is null || asked is null || (asked.Threshold is null && !enabled)
+                    ? level
+                    : ToMgdl(kind, asked.Threshold, level, units);
+
+            if (rule is null)
+            {
+                rearmed.Add(await writer.CreateAsync(
+                    StarterAlertRules.Build(kind, Starting(defaultMgdl), routing, scopeClassifier, enabled, channelWrites), ct));
+                continue;
+            }
+
+            var stored = StoredMgdl(kind, rule);
+            var mgdl = stored is { } storedMgdl ? Starting(storedMgdl) : stored;
+
             string conditionParams;
             string? autoResolve;
-            if (@operator is null || stored is not { } storedMgdl)
+            if (@operator is null || stored is not { } storedLevel || mgdl is not { } level)
             {
-                conditionParams = rule?.Rule.ConditionParams ?? preset.ConditionParams!;
+                conditionParams = rule.Rule.ConditionParams;
                 autoResolve = null;
             }
             else
             {
-                var mgdl = asked is null || (asked.Threshold is null && !enabled)
-                    ? storedMgdl
-                    : ToMgdl(kind, asked.Threshold, storedMgdl, units);
-                conditionParams = rule is null
-                    ? ConditionSchema.Stamp(JsonSerializer.Serialize(new { @operator, value = mgdl }))
-                    : WithValue(rule.Rule.ConditionParams, storedMgdl, mgdl);
-                autoResolve = preset.AutoResolve ? OppositeOf(@operator, mgdl) : null;
+                conditionParams = WithValue(rule.Rule.ConditionParams, storedLevel, level);
+                autoResolve = StarterAlertRules.AutoResolveFor(kind, level);
             }
 
-            var throughDnd = kind == StarterAlertKind.UrgentLow || routing == AlertRouting.ToYouAsCaregiver;
-            if (rule is null)
-            {
-                rearmed.Add(await writer.CreateAsync(
-                    new NewAlertRule(
-                        new AlertRuleWrite(
-                            name, null, conditionType, conditionParams,
-                            scopeClassifier.Classify(conditionType, conditionParams), preset.Severity,
-                            IsEnabled: enabled, SortOrder: (int)kind, AllowThroughDnd: throughDnd,
-                            AutoResolveEnabled: autoResolve is not null, AutoResolveParams: autoResolve,
-                            ClientConfiguration: "{}"),
-                        channelWrites,
-                        StarterKind: kind,
-                        Preset: preset.Id),
-                    ct));
-                continue;
-            }
-
+            var throughDnd = StarterAlertRules.ThroughDnd(kind, routing);
             var ruleId = rule.Rule.Id;
             if (rule.IsEnabled != enabled || !ConditionTreeEquality.Same(rule.Rule.ConditionParams, conditionParams))
                 rearmed.Add(ruleId);
@@ -270,7 +223,7 @@ public class AlertSetupService(
                 && autoResolve is not null
                 && stored is { } before
                 && rule.Rule.AutoResolveEnabled
-                && ConditionTreeEquality.Same(rule.Rule.AutoResolveParams, OppositeOf(@operator, before));
+                && ConditionTreeEquality.Same(rule.Rule.AutoResolveParams, StarterAlertRules.AutoResolveFor(kind, before));
             await writer.SetManagedFieldsAsync(ruleId, AlertRuleManagedFields.StandInsOf(rule) with
             {
                 ConditionParams = conditionParams,
@@ -459,7 +412,7 @@ public class AlertSetupService(
         {
             var inRange = threshold is >= MinThresholdMgdl and <= MaxThresholdMgdl;
             return new StartingPoint(
-                inRange ? threshold!.Value : Starters[kind].DefaultMgdl,
+                inRange ? threshold!.Value : StarterAlertRules.Of(kind).DefaultMgdl,
                 enabled ?? true,
                 inRange || enabled is not null);
         }
@@ -524,7 +477,7 @@ public class AlertSetupService(
     /// </summary>
     private static decimal? StoredMgdl(StarterAlertKind kind, AlertRuleRecord rule)
     {
-        if (rule.Rule.ConditionType != Starters[kind].Preset.ConditionType)
+        if (rule.Rule.ConditionType != StarterAlertRules.Of(kind).Preset.ConditionType)
             return null;
         using var json = JsonDocument.Parse(rule.Rule.ConditionParams);
         var root = json.RootElement;
@@ -558,7 +511,7 @@ public class AlertSetupService(
     private static decimal ToMgdl(StarterAlertKind kind, decimal? threshold, decimal stored, string units)
     {
         if (threshold is not { } value)
-            throw new ArgumentException($"The {Starters[kind].Name} alert needs a threshold.");
+            throw new ArgumentException($"The {StarterAlertRules.Of(kind).Name} alert needs a threshold.");
         if (value == Display(stored, units))
             return stored;
 
@@ -568,7 +521,7 @@ public class AlertSetupService(
         return mgdl is >= MinThresholdMgdl and <= MaxThresholdMgdl
             ? mgdl
             : throw new ArgumentException(
-                $"The {Starters[kind].Name} alert's threshold must be between "
+                $"The {StarterAlertRules.Of(kind).Name} alert's threshold must be between "
                 + $"{Display(MinThresholdMgdl, units)} and {Display(MaxThresholdMgdl, units)}.");
     }
 }

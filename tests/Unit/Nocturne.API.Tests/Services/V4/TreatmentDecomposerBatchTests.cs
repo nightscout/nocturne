@@ -1180,6 +1180,9 @@ public class TreatmentDecomposerBatchTests : IDisposable
         public Task<IReadOnlySet<Guid>> GetSentRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
             => keys.GetSentRowsAsync(rowIds, ct);
 
+        public Task<string?> GetPulledCopyLegacyIdAsync(Guid recordId, CancellationToken ct = default)
+            => keys.GetPulledCopyLegacyIdAsync(recordId, ct);
+
         public Task<HeldLegacyIds> GetHeldLegacyIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
             => keys.GetHeldLegacyIdsAsync(legacyIds, ct);
 

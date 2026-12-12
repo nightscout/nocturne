@@ -4,18 +4,19 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
+using Nocturne.Core.Models.Projections;
+using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Services;
-using Nocturne.Core.Contracts.V4;
-using Nocturne.Core.Models.Projections;
-using Nocturne.Core.Models.Queries;
+using Nocturne.Infrastructure.Data.Services.Deduplication;
 
 namespace Nocturne.Infrastructure.Data.Repositories.V4;
 
@@ -156,13 +157,55 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
                 Deleted = e.DeletedAt != null || e.Quality == SensorGlucoseQualityRules.InvalidStored,
             })
             .ToListAsync(ct);
-        return rows
+        var read = rows
             .Select(r =>
             {
                 r.Record.AdditionalProperties = V4RecordHeaderMapper.ReadAdditionalProperties(r.AdditionalPropertiesJson);
                 return new HistoryRecord<SensorGlucose>(r.Record, r.Deleted);
             })
             .ToList();
+        return await ServeForEntriesAsync(ctx, read, ct);
+    }
+
+    /// <summary>
+    /// <paramref name="rows"/> as the legacy entries serve them, each duplicate group once
+    /// (<see cref="DuplicateGroupServing"/>), the group's identity carried as the served record's legacy id.
+    /// </summary>
+    private async Task<IReadOnlyList<HistoryRecord<SensorGlucose>>> ServeForEntriesAsync(
+        NocturneDbContext ctx, IReadOnlyList<HistoryRecord<SensorGlucose>> rows, CancellationToken ct)
+    {
+        var served = await DuplicateGroupServing.ServeAsync<SensorGlucoseEntity, SensorGlucose>(
+            ctx, [.. rows.Select(r => r.Record)], ToDomain, ct);
+        return
+        [
+            .. rows.Zip(served, (row, record) => (row, record))
+                .Where(r => r.record is not null)
+                .Select(r => r.row with { Record = ServedUnderIdentity(r.record!) }),
+        ];
+    }
+
+    private static SensorGlucose ServedUnderIdentity(ServedRecord<SensorGlucose> served)
+    {
+        if (served.ServedAsAnother)
+            served.Record.LegacyId = EntryProjection.ServedId(served.Id, served.LegacyId);
+        return served.Record;
+    }
+
+    /// <inheritdoc />
+    public async Task<SensorGlucose?> GetServedForEntriesAsync(SensorGlucose reading, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var served = await DuplicateGroupServing.ServeAsync<SensorGlucoseEntity, SensorGlucose>(ctx, [reading], ToDomain, ct);
+        return served[0] is { } record && (record.ServedAsAnother || !ReferenceEquals(record.Record, reading))
+            ? ServedUnderIdentity(record)
+            : null;
+    }
+
+    /// <inheritdoc />
+    public async Task<Guid?> GetServedPrimaryIdAsync(Guid id, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await DuplicateGroupServing.ServedPrimaryIdAsync<SensorGlucoseEntity>(ctx, id, ct);
     }
 
     /// <inheritdoc />
@@ -172,9 +215,10 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
     /// Canonical-stream gate for the single-stream surfaces: a live write reaches v1/v3 realtime
     /// clients and the Home Assistant relay only as a canonical read shows it, so neither a duplicate
     /// copy, another stream's losing reading nor an untrusted one
-    /// (<see cref="SensorGlucoseQualityRules.IsTrusted"/>) interleaves into their feed. Runs after the
-    /// write's dedup, so it reads the flags both left. Failures fail open: a broadcast is better than a
-    /// silent drop.
+    /// (<see cref="SensorGlucoseQualityRules.IsTrusted"/>) interleaves into their feed, and a duplicate
+    /// group's primary goes out as the group, under the id its clients hold (<see cref="DuplicateGroupServing"/>).
+    /// Runs after the write's dedup, so it reads the flags both left. Failures fail open: a broadcast is
+    /// better than a silent drop.
     /// </summary>
     /// <remarks>
     /// This read and the one in <see cref="OnLiveVisibleCreatedAsync"/> run after the write has
@@ -197,7 +241,9 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
                     .Select(e => e.Id)
                     .ToListAsync(ct))
                 .ToHashSet();
-            return models.Where(m => shown.Contains(m.Id)).ToList();
+            var served = await DuplicateGroupServing.ServeAsync<SensorGlucoseEntity, SensorGlucose>(
+                ctx, [.. models.Where(m => shown.Contains(m.Id))], ToDomain, ct, fresh: true);
+            return [.. served.OfType<ServedRecord<SensorGlucose>>().Select(ServedUnderIdentity)];
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
@@ -749,10 +795,9 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
             nameof(SensorGlucose),
             ct);
 
-        return entities
+        return await ServeForEntriesAsync(ctx, [.. entities
             .Select(e => (Reading: ToDomain(e), e.DeletedAt))
-            .Select(r => new HistoryRecord<SensorGlucose>(r.Reading, r.DeletedAt is not null || !r.Reading.IsTrusted()))
-            .ToList();
+            .Select(r => new HistoryRecord<SensorGlucose>(r.Reading, r.DeletedAt is not null || !r.Reading.IsTrusted()))], ct);
     }
 
     /// <inheritdoc />
