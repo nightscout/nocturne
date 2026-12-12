@@ -198,6 +198,7 @@ builder.Services.AddScoped<ReadAccessAuditFilter>();
 builder.Services.AddControllers(options =>
 {
     options.Filters.Add<NightscoutJsonFilter>();
+    options.Filters.Add<ScheduleConventionFilter>();
     options.Filters.Add<TenantCacheVaryFilter>();
     options.Filters.Add<RecreationBlockedFilter>();
     options.Filters.Add<RemoteAccountAccessFilter>();

@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Caching.Memory;
 using Moq;
 using Nocturne.API.Services.Caching;
+using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.API.Tests.Infrastructure;
@@ -26,12 +27,13 @@ public sealed class BasalSegmentServiceCacheTests : IDisposable
 
     public void Dispose() => _cache.Dispose();
 
-    private BasalSegmentService Service(ITenantCache cache) => new(
+    private BasalSegmentService Service(ITenantCache cache, ScheduleReading reading = ScheduleReading.Aaps) => new(
         _activeProfile.Object,
         Mock.Of<IBasalScheduleRepository>(),
         Mock.Of<ITherapySettingsRepository>(),
         Mock.Of<IPatientRecordRepository>(),
-        cache);
+        cache,
+        new ScheduleConvention { Reading = reading });
 
     private BasalSegmentService Service() => Service(TestTenantCache.Create(_cache));
 
@@ -66,6 +68,19 @@ public sealed class BasalSegmentServiceCacheTests : IDisposable
         await DrainAsync(owner);
         await DrainAsync(narrowed);
         await DrainAsync(owner);
+
+        VerifySpanReads(2);
+    }
+
+    [Fact]
+    public async Task A_window_read_as_Nightscout_reads_it_is_never_served_as_AAPS_reads_it()
+    {
+        var cache = TestTenantCache.Create(_cache);
+
+        await DrainAsync(Service(cache, ScheduleReading.Nightscout));
+        await DrainAsync(Service(cache, ScheduleReading.Aaps));
+        await DrainAsync(Service(cache, ScheduleReading.Nightscout));
+        await DrainAsync(Service(cache, ScheduleReading.Aaps));
 
         VerifySpanReads(2);
     }

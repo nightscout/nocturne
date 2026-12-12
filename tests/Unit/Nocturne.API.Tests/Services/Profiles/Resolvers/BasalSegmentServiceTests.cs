@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Microsoft.Extensions.Caching.Memory;
 using Moq;
+using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
@@ -41,7 +42,8 @@ public sealed class BasalSegmentServiceTests : IDisposable
         _schedules.Object,
         Mock.Of<ITherapySettingsRepository>(),
         Mock.Of<IPatientRecordRepository>(),
-        TestTenantCache.Create(_cache));
+        TestTenantCache.Create(_cache),
+        new ScheduleConvention());
 
     private async Task<IReadOnlyList<BasalSegment>> SegmentsAsync() =>
         await Service().GetSegmentsAsync(From, To).ToListAsync();
@@ -97,7 +99,7 @@ public sealed class BasalSegmentServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task ANamedProfile_IsReadOverTheWholeWindow_UnderTheAdjustmentInForceAtEachInstant()
+    public async Task ANamedProfile_IsReadOverTheWholeWindow_WithoutTheActivationsAdjustment()
     {
         _activeProfile
             .Setup(a => a.GetProfileSpansForRangeAsync(From, To, It.IsAny<CancellationToken>()))
@@ -112,11 +114,7 @@ public sealed class BasalSegmentServiceTests : IDisposable
 
         var segments = await Service().GetSegmentsAsync(From, To, "Night").ToListAsync();
 
-        segments.Should().OnlyContain(s => s.ProfileName == "Night");
-        segments.Where(s => s.StartMills < From + Hour)
-            .Should().NotBeEmpty().And.OnlyContain(s => s.UnitsPerHour == 0.4 && s.EndMills <= From + Hour);
-        segments.Where(s => s.StartMills >= From + Hour)
-            .Should().NotBeEmpty().And.OnlyContain(s => s.UnitsPerHour == 1.6);
+        segments.Should().OnlyContain(s => s.ProfileName == "Night" && s.UnitsPerHour == 0.8);
         segments[0].StartMills.Should().Be(From);
         segments[^1].EndMills.Should().Be(To);
     }

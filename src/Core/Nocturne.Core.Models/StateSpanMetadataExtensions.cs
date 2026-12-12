@@ -92,6 +92,9 @@ public static class StateSpanMetadataExtensions
         };
     }
 
+    /// <summary>Whether a metadata value is a boolean true, as written or as read back from JSON.</summary>
+    public static bool IsTrue(object? value) => value is true or JsonElement { ValueKind: JsonValueKind.True };
+
     /// <summary>Whether <see cref="CollectionKey"/> says the span was decomposed from a devicestatus <c>override</c>.</summary>
     public static bool IsFromDeviceStatus(this IDictionary<string, object>? metadata) =>
         metadata.TryReadString(CollectionKey) == DeviceStatusCollection;

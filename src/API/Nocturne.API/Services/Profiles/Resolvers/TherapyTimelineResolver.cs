@@ -56,9 +56,7 @@ internal sealed class TherapyTimelineResolver : ITherapyTimelineResolver
         // When an explicit profile is supplied, no profile-switch logic applies — single segment.
         if (specProfile is not null)
         {
-            var anchor = toMills - 1;
-            var snapshot = await ResolveSegmentSnapshotAsync(
-                anchor, specProfile, await _activeProfileResolver.GetCircadianAdjustmentAsync(anchor, ct), null, ct);
+            var snapshot = await ResolveSegmentSnapshotAsync(toMills - 1, specProfile, null, null, ct);
             return new TherapyTimeline([new TherapySegment(fromMills, toMills, snapshot)]);
         }
 
@@ -102,12 +100,15 @@ internal sealed class TherapyTimelineResolver : ITherapyTimelineResolver
         CancellationToken ct = default
     )
     {
-        var profileName = specProfile ?? await _activeProfileResolver.GetProfileNameAsync(timeMills, ct);
-        var schedules = specProfile is null
-            ? await _activeProfileResolver.GetActiveSchedulesAsync(timeMills, ct)
-            : null;
+        if (specProfile is not null)
+            return await ResolveSegmentSnapshotAsync(timeMills, specProfile, null, null, ct);
+
         return await ResolveSegmentSnapshotAsync(
-            timeMills, profileName, await _activeProfileResolver.GetCircadianAdjustmentAsync(timeMills, ct), schedules, ct);
+            timeMills,
+            await _activeProfileResolver.GetProfileNameAsync(timeMills, ct),
+            await _activeProfileResolver.GetCircadianAdjustmentAsync(timeMills, ct),
+            await _activeProfileResolver.GetActiveSchedulesAsync(timeMills, ct),
+            ct);
     }
 
     /// <summary>

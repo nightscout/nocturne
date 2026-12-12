@@ -52,6 +52,10 @@
 
   const percentageValid = $derived(fields.percentage.safeParse(percentage).success);
   const timeshiftValid = $derived(fields.timeshiftHours.safeParse(timeshiftHours).success);
+  const signedShift = $derived(`${timeshiftHours > 0 ? "+" : ""}${timeshiftHours}`);
+  const shiftedSixOClock = $derived(
+    `${String((((6 + timeshiftHours) % 24) + 24) % 24).padStart(2, "0")}:00`
+  );
   const durationMinutes = $derived(durationUnit === "hours" ? durationValue * 60 : durationValue);
   const durationValid = $derived(
     !temporary || (durationMinutes > 0 && fields.durationMinutes.safeParse(durationMinutes).success)
@@ -156,10 +160,17 @@
           step={1}
           bind:value={timeshiftHours}
           aria-invalid={!timeshiftValid}
+          aria-describedby={timeshiftValid && timeshiftHours !== 0
+            ? "profile-switch-timeshift-hint"
+            : undefined}
         />
         {#if !timeshiftValid}
           <p class="text-xs text-destructive">
             Enter a whole number from {timeshiftRange.min} to {timeshiftRange.max}.
+          </p>
+        {:else if timeshiftHours !== 0}
+          <p id="profile-switch-timeshift-hint" class="text-xs text-muted-foreground">
+            {signedShift} h: your 06:00 settings start at {shiftedSixOClock}
           </p>
         {/if}
       </div>

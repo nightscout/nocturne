@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Services.Glucose;
+using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.Services.Profiles.Resolvers;
@@ -21,6 +22,7 @@ public class ProfileSnapshotServiceTests
 {
     private const long Hour = 3_600_000L;
     private const long Day = 24 * Hour;
+    private const long HalfMinute = 30_000L;
 
     private const double FallbackLow = 70.0;
     private const double FallbackHigh = 180.0;
@@ -106,13 +108,10 @@ public class ProfileSnapshotServiceTests
 
         var result = (await _sut.BuildAsync(null)).Snapshot!;
 
-        result.Segments.Should().HaveCount(2);
-        result.Segments[0].StartMills.Should().Be(_now);
-        result.Segments[0].EndMills.Should().Be(_now + 6 * Hour);
-        result.Segments[0].Basal.Should().Be(0.8);
-        result.Segments[1].StartMills.Should().Be(_now + 6 * Hour);
-        result.Segments[1].EndMills.Should().Be(_now + Day);
-        result.Segments[1].Basal.Should().Be(1.0);
+        result.Segments.Select(s => (s.StartMills, s.EndMills, s.Basal)).Should().Equal(
+            (_now, _now + 6 * Hour - HalfMinute, 0.8),
+            (_now + 6 * Hour - HalfMinute, _now + Day - HalfMinute, 1.0),
+            (_now + Day - HalfMinute, _now + Day, 0.8));
     }
 
     [Fact]
@@ -337,7 +336,7 @@ public class ProfileSnapshotServiceTests
     }
 
     [Fact]
-    public async Task ANamedProfileUnderATemporaryPercentageSwitch_SendsTheRateThePointResolverReads()
+    public async Task ANamedProfileUnderATemporaryPercentageSwitch_IsSentUnscaled_AsThePointResolverReadsIt()
     {
         var switchEnd = _now + 2 * Hour;
         var activeProfile = ActiveProfileResolverMock.WithDefault();
@@ -369,7 +368,7 @@ public class ProfileSnapshotServiceTests
             _timeline.Object,
             new BasalSegmentService(
                 activeProfile.Object, schedules.Object, Mock.Of<ITherapySettingsRepository>(),
-                Mock.Of<IPatientRecordRepository>(), cache),
+                Mock.Of<IPatientRecordRepository>(), cache, new ScheduleConvention()),
             _targetRange.Object,
             _insulins.Object,
             _clock,
@@ -384,8 +383,8 @@ public class ProfileSnapshotServiceTests
         var read = new List<double?>();
         foreach (var t in instants)
             read.Add(await pointResolver.GetBasalRateAsync(t, "Night"));
-        sent.Should().Equal(1.5, 1.5, 1.0, 1.0, 1.0);
-        read.Should().Equal(1.5, 1.5, 1.0, 1.0, 1.0);
+        sent.Should().Equal(1.0, 1.0, 1.0, 1.0, 1.0);
+        read.Should().Equal(1.0, 1.0, 1.0, 1.0, 1.0);
     }
 
     [Fact]

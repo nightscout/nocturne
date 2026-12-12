@@ -1,11 +1,13 @@
 using Nocturne.API.Tests.TestDoubles;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data;
@@ -270,6 +272,44 @@ public class TreatmentDecomposerProfileActivationTests : IDisposable
         var projected = await ProjectAsync("ps-careportal");
         projected.Timeshift.Should().Be(2);
         projected.DurationInMilliseconds.Should().Be(1_800_000, "a switch uploaded with minutes alone is served its length in both");
+    }
+
+    [Fact]
+    public async Task ACircadianPercentageSwitchKeepsItsFlag_ReadAsNightscoutReadsOne_AndServedBackWithIt()
+    {
+        await _decomposer.DecomposeOneAsync(new Treatment
+        {
+            Id = "ps-ccp",
+            EventType = "Profile Switch",
+            Mills = SwitchMills,
+            EnteredBy = "careportal",
+            Profile = "Weekend",
+            CircadianPercentageProfile = true,
+            Percentage = 150,
+            Timeshift = 2,
+        }, WriteOrigin.Live);
+
+        var stored = ProfileActivationMapper.ToDomainModel(await StoredAsync("ps-ccp"));
+        new ScheduleConvention { Reading = ScheduleReading.Nightscout }.AdjustmentOf(stored)
+            .Should().Be(new CircadianAdjustment(150, 0), "Nightscout scales a circadian percentage switch but does not shift it");
+        (await ProjectAsync("ps-ccp")).CircadianPercentageProfile.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task AnyOtherSwitchIsServedBackWithoutTheFlag()
+    {
+        await _decomposer.DecomposeOneAsync(new Treatment
+        {
+            Id = "ps-plain",
+            EventType = "Profile Switch",
+            Mills = SwitchMills,
+            EnteredBy = "careportal",
+            Profile = "Weekend",
+            Percentage = 150,
+            Timeshift = 2,
+        }, WriteOrigin.Live);
+
+        (await ProjectAsync("ps-plain")).CircadianPercentageProfile.Should().BeNull();
     }
 
     [Fact]
