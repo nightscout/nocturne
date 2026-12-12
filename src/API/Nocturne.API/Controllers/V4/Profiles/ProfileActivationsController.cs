@@ -19,7 +19,8 @@ namespace Nocturne.API.Controllers.V4.Profiles;
 /// </summary>
 /// <remarks>
 /// Reads the <see cref="ProfileActivation"/>s, each one stored and the one in force, and writes the
-/// profile switches a person records in Nocturne (<see cref="NativeProfileSwitches"/>).
+/// profile switches a person records in Nocturne (<see cref="NativeProfileSwitches"/>) and those an AID
+/// uploader sends (<see cref="UploadedProfileSwitches"/>).
 ///
 /// Never response-cached: an activation an uploader posts must read back on the next poll, and the
 /// one in force changes with it. See <see cref="ProfileController.GetProfileSummary"/>.
@@ -37,15 +38,18 @@ public class ProfileActivationsController : ControllerBase
     private readonly IProfileActivationRepository _activations;
     private readonly IProfileActivationResolver _resolver;
     private readonly NativeProfileSwitches _native;
+    private readonly UploadedProfileSwitches _uploaded;
 
     public ProfileActivationsController(
         IProfileActivationRepository activations,
         IProfileActivationResolver resolver,
-        NativeProfileSwitches native)
+        NativeProfileSwitches native,
+        UploadedProfileSwitches uploaded)
     {
         _activations = activations;
         _resolver = resolver;
         _native = native;
+        _uploaded = uploaded;
     }
 
     /// <summary>
@@ -136,6 +140,76 @@ public class ProfileActivationsController : ControllerBase
         [FromBody] CreateProfileActivationRequest request,
         CancellationToken ct = default) =>
         Recorded(await _native.CreateAsync(request, ct), StatusCodes.Status201Created);
+
+    /// <summary>
+    /// Writes a profile switch an AID uploader made, or updates in place the one its
+    /// <c>(dataSource, syncIdentifier)</c> already names. It supersedes, and is superseded by, only that
+    /// uploader's switches, and like a connector's it is not served on the v1 or v3 treatments feeds
+    /// (<see cref="UploadedProfileSwitches"/>).
+    /// </summary>
+    /// <remarks>
+    /// Answers <c>201 Created</c> for a new switch and <c>200 OK</c> for one updated, or stored as sent
+    /// already. A key held by a switch the owner deleted is refused with <c>409 Conflict</c>, since deleting
+    /// a record stops its source from uploading it again, as is a key that names a treatment's,
+    /// connector's or person's activation.
+    /// </remarks>
+    [HttpPost("uploads")]
+    [RequireScope(Scope.TherapyReadWrite)]
+    [ProducesResponseType(typeof(ProfileActivationDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProfileActivationDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ProfileActivationDto>> UpsertUploadedActivation(
+        [FromBody] UpsertProfileActivationRequest request,
+        CancellationToken ct = default)
+    {
+        var result = await _uploaded.UpsertAsync(request, ct);
+        return result switch
+        {
+            { Outcome: UploadedProfileSwitchOutcome.Created, Activation: { } created } =>
+                StatusCode(StatusCodes.Status201Created, ProfileActivationDto.From(created)),
+            { Activation: { } written } => Ok(ProfileActivationDto.From(written)),
+            { Outcome: UploadedProfileSwitchOutcome.UnknownDevice, Problem: var problem } =>
+                this.BadRequestProblem(problem ?? "The patient device was not found."),
+            _ => UploadRefused(result.Outcome),
+        };
+    }
+
+    /// <summary>
+    /// Deletes the switch an uploader sent under <paramref name="syncIdentifier"/>, and settles again the
+    /// switches it ended. As for any record deleted through the API, the key is not uploaded again.
+    /// </summary>
+    /// <param name="dataSource">The uploader that sent the switch.</param>
+    /// <param name="syncIdentifier">The switch's identifier within <paramref name="dataSource"/>.</param>
+    /// <param name="ct">Cancels the operation.</param>
+    [HttpDelete("uploads")]
+    [RequireScope(Scope.TherapyReadWrite)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<ActionResult> DeleteUploadedActivation(
+        [FromQuery] string dataSource,
+        [FromQuery] string syncIdentifier,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrEmpty(dataSource) || string.IsNullOrEmpty(syncIdentifier))
+            return this.BadRequestProblem("dataSource and syncIdentifier are required");
+
+        var outcome = await _uploaded.DeleteAsync(dataSource, syncIdentifier, ct);
+        return outcome == UploadedProfileSwitchOutcome.Deleted ? NoContent() : UploadRefused(outcome);
+    }
+
+    private ObjectResult UploadRefused(UploadedProfileSwitchOutcome outcome) => outcome switch
+    {
+        UploadedProfileSwitchOutcome.DeletedByOwner => Problem(
+            statusCode: StatusCodes.Status409Conflict, title: "Deleted switch",
+            detail: "The switch with this dataSource and syncIdentifier was deleted, so it is not uploaded again."),
+        UploadedProfileSwitchOutcome.OwnedByAnother => Problem(
+            statusCode: StatusCodes.Status409Conflict, title: "Switch owned elsewhere",
+            detail: "This dataSource and syncIdentifier name a switch a treatment, connector or person recorded."),
+        _ => Problem(statusCode: StatusCodes.Status404NotFound, title: "Switch not found"),
+    };
 
     /// <summary>
     /// Records a running switch again with its profile's current schedules, the same percentage and shift,

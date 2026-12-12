@@ -14,6 +14,10 @@ on:
       - 'src/Web/packages/app/src/lib/stores/**'
       - 'src/Web/packages/app/src/lib/constants/**'
       - 'src/Web/packages/app/src/lib/components/dashboard/top-widget-ids.ts'
+      # The API key guide's tables are the known clients' typical scopes.
+      - 'src/Core/Nocturne.Core.Models/Authorization/KnownOAuthClients.cs'
+      - 'src/API/Nocturne.API/OpenApi/KnownOAuthClientsDocumentProcessor.cs'
+      - 'src/Web/utils/generateKnownOAuthClients/**'
       # The alerts docs run the alert engine, compiled to WebAssembly at build time.
       - 'crates/**'
       - 'src/Web/pnpm-lock.yaml'

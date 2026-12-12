@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { notConfigurableDescription } from "./connector-schema-copy.svelte.js";
 import { isRecord } from "./type-guards";
 
 /** Malformed optional keywords are dropped rather than failing the whole schema. */
@@ -29,6 +30,8 @@ const JsonSchemaPropertySchema = z.looseObject({
    * backend also stops requiring the property outside that condition.
    */
   "x-visibleWhen": optional(z.object({ property: z.string(), values: z.array(z.string()) })),
+  /** The secret this property does nothing without (x-needsSecret extension) */
+  "x-needsSecret": optional(z.string()),
   /** Whether this property holds a free-text address (x-address extension) */
   "x-address": optional(z.boolean()),
 });
@@ -63,8 +66,7 @@ export function normalizeConnectorJsonSchema(result: unknown, connectorName: str
     return {
       type: "object",
       title: connectorName,
-      description:
-        "This connector does not support runtime configuration. Configure via environment variables.",
+      description: notConfigurableDescription(),
       properties: {},
       required: [],
       categories: {},

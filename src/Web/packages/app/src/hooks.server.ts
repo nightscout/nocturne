@@ -8,7 +8,10 @@ import { PUBLIC_DEFAULT_LANGUAGE } from "$app/env/public";
 import { building, dev } from "$app/env";
 import { getApiBaseUrl, createServerApiClient } from "#lib/server/api-client-factory.js";
 import { signInAddressForRequest } from "#lib/server/request-sign-in.js";
-import { answerUnauthorizedQuery } from "#lib/server/unauthorized-query.js";
+import {
+  answerUnauthorizedCommand,
+  answerUnauthorizedQuery,
+} from "#lib/server/unauthorized-query.js";
 import { isApiOutage } from "#lib/server/api-outage.js";
 import { forgetSession, getCachedSession, sessionCacheKey } from "#lib/server/session-cache.js";
 import { authenticateGuestSession } from "#lib/server/guest-session-auth.js";
@@ -166,6 +169,10 @@ const authHandle: Handle = async ({ event, resolve }) => {
       event.locals.isPlatformAdmin = session.isPlatformAdmin ?? false;
       event.locals.isPlatformAccessGrant = session.isPlatformAccessGrant ?? false;
       event.locals.isHandedOffSession = session.isHandedOff ?? false;
+      // A person with a session of their own goes to sign in once it ends, not to the guest link.
+      if (event.cookies.get(AUTH_COOKIE_NAMES.guestLinkMarker) !== undefined) {
+        event.cookies.delete(AUTH_COOKIE_NAMES.guestLinkMarker, { path: "/" });
+      }
 
       // Effective permissions (granted scopes and history window) for the current tenant. Absent
       // where the permissions endpoint would refuse the caller, which leaves them defaulting empty.
@@ -620,6 +627,7 @@ const requestContextHandle: Handle = async ({ event, resolve }) => {
   event.locals.rawSetCookies = [];
   event.locals.signInAddress = () => signInAddressForRequest(event);
   event.locals.answerUnauthorizedQuery = () => answerUnauthorizedQuery(event.locals);
+  event.locals.answerUnauthorizedCommand = () => answerUnauthorizedCommand(event.locals);
   const tracedUrl = redactCapabilityUrl(event.url.href);
   if (tracedUrl !== undefined) event.tracing?.root?.setAttribute("http.url", tracedUrl);
 

@@ -5,7 +5,6 @@
  * identity links, use #lib/api/generated/chatIdentities.generated.remote.ts.
  */
 import { getRequestEvent, query, command } from "$app/server";
-import { error } from "@sveltejs/kit";
 import {
   DISCORD_LINK_COOKIE,
   DISCORD_LINK_LIFETIME_MS,
@@ -36,7 +35,7 @@ export const getDiscordConfig = query(async () => {
 export const initiateDiscordLink = command(async () => {
   const { url, fetch, locals, cookies } = getRequestEvent();
   const subjectId = locals.isAuthenticated ? locals.user?.subjectId : undefined;
-  if (!subjectId) throw error(401, "Unauthorized");
+  if (!subjectId) return locals.answerUnauthorizedCommand();
 
   const { applicationId: clientId } = await getDiscordOAuthConfig(fetch);
   const baseDomain = process.env.BASE_DOMAIN;

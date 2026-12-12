@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.js";
+  import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.svelte.js";
   import type { MissingTherapySetting } from "@nocturne/charts/core";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";

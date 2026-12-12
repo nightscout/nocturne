@@ -98,6 +98,11 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             return null;
         }
 
+        return StoredOf(entity);
+    }
+
+    private StoredConnectorConfiguration StoredOf(ConnectorConfigurationRecord entity)
+    {
         var response = ResponseOf(entity);
         var ciphertexts = response.UnreadableAddresses.Count == 0
             ? new Dictionary<string, string>()
@@ -172,7 +177,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
     }
 
     /// <inheritdoc />
-    public async Task<ConnectorConfigurationResponse> SaveConfigurationAsync(
+    public async Task<StoredConnectorConfiguration> SaveConfigurationAsync(
         string connectorName,
         JsonDocument configuration,
         string? modifiedBy = null,
@@ -197,7 +202,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             ModifiedBy = modifiedBy
         });
 
-        return ResponseOf(entity);
+        return StoredOf(entity);
     }
 
     /// <inheritdoc />
@@ -415,6 +420,15 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         return Task.FromResult<IReadOnlyDictionary<string, Type>?>(configType is null ? null : ConnectorConfigurationBinder.BoundKeyTypes(configType));
     }
 
+    private static string[] StoredSecretNames(string? secretsJson)
+    {
+        if (string.IsNullOrEmpty(secretsJson))
+            return [];
+
+        var stored = JsonSerializer.Deserialize<Dictionary<string, string>>(secretsJson, _jsonOptions);
+        return stored?.Where(secret => !string.IsNullOrEmpty(secret.Value)).Select(secret => secret.Key).ToArray() ?? [];
+    }
+
     /// <inheritdoc />
     public async Task<IReadOnlyList<ConnectorStatusInfo>> GetAllConnectorStatusAsync(CancellationToken ct = default)
     {
@@ -438,6 +452,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
                 IsEnabled = isEnabled,
                 HasDatabaseConfig = hasDbConfig,
                 HasSecrets = hasDbConfig && dbConfig!.HoldsSecrets,
+                StoredSecrets = hasDbConfig ? StoredSecretNames(dbConfig!.SecretsJson) : [],
                 LastModified = hasDbConfig ? dbConfig!.LastModified : null
             };
 
@@ -835,6 +850,11 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         if (VisibilityCondition(connectorAttr) is { } condition)
         {
             schema["x-visibleWhen"] = condition;
+        }
+
+        if (!string.IsNullOrEmpty(connectorAttr.NeedsSecret))
+        {
+            schema["x-needsSecret"] = ToCamelCase(connectorAttr.NeedsSecret);
         }
 
         return schema;

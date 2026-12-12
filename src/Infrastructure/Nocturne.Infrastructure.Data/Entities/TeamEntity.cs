@@ -6,7 +6,8 @@ namespace Nocturne.Infrastructure.Data.Entities;
 
 /// <summary>
 /// A team: people who run something together, above any one tenant. Not tenant-scoped. Its
-/// <c>subject_pin</c> policy shows a pinned context only the teams its subject is a member of.
+/// <c>subject_pin</c> policy shows a pinned context only the teams its subject is a member of, and lets it
+/// change and delete only those it manages.
 /// </summary>
 /// <remarks>
 /// The name is not unique: an index on it would tell anyone creating a team that one of that name exists.
@@ -48,7 +49,8 @@ public class TeamEntity : ISystemTimestamped
 
 /// <summary>
 /// A subject's place in a team. Not tenant-scoped; the <c>subject_pin</c> policy shows a pinned
-/// context only its subject's rows.
+/// context only its subject's rows, and the <c>unpinned_*</c> policies let only a context with no subject
+/// pinned write one.
 /// </summary>
 [Table("team_members")]
 public class TeamMemberEntity : ISystemTimestamped

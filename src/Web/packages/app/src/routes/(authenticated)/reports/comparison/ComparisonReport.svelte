@@ -12,6 +12,8 @@
   import TemplateChart from "#lib/components/reports/TemplateChart.svelte";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import { openAsCustomQuery } from "#lib/components/reports/custom/workspace/open-as-custom.js";
+  import { useReportMenuLinks } from "#lib/hooks/report-slots.svelte.js";
+  import LayoutDashboard from "@lucide/svelte/icons/layout-dashboard";
   import { setReportPrintMeta } from "#lib/components/reports/print/report-print.svelte.js";
   import { getV4ApiLimits } from "#lib/api/generated/metadatas.generated.remote.js";
   import { TimeZoneUnavailableReason } from "#lib/api/index.js";
@@ -190,6 +192,11 @@
   const openAsCustomHref = $derived(
     resolve("/(authenticated)/reports/custom/new") + openAsCustomQuery("comparison", {}, committed)
   );
+  useReportMenuLinks(() =>
+    canOpenAsCustom
+      ? [{ label: "Open as custom report", href: openAsCustomHref, icon: LayoutDashboard }]
+      : []
+  );
 
   /** The run's reason for having no time zone, when it is one the note knows. */
   function timeZoneReason(reason: string | null | undefined): TimeZoneUnavailableReason | null {
@@ -322,16 +329,6 @@
           <ArrowRight class="mx-1 inline h-3 w-3" />
           {rangeDisplay(committed.b.from, committed.b.to)}
         </span>
-        {#if canOpenAsCustom}
-          <Button
-            href={openAsCustomHref}
-            variant="outline"
-            size="sm"
-            data-testid="open-as-custom-report"
-          >
-            Open as custom report
-          </Button>
-        {/if}
       </div>
 
       <TemplateChart template="comparison" panels={["comparison"]} periods={committed}>

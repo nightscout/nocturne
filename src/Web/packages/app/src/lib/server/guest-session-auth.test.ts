@@ -36,6 +36,7 @@ function guestRequest(guestCookie: string) {
     request: new Request("https://sleepy.nocturne.run/"),
     cookies: {
       get: (name: string) => (name === AUTH_COOKIE_NAMES.guestSession ? guestCookie : undefined),
+      set: () => {},
     },
     locals: { isAuthenticated: false, user: null },
   } as unknown as Parameters<typeof authenticateGuestSession>[0];

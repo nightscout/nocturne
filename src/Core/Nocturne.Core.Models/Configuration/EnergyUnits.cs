@@ -6,16 +6,21 @@ namespace Nocturne.Core.Models.Configuration;
 /// </summary>
 public static class EnergyUnits
 {
-    public const string Kilojoules = "kJ";
-    public const string Kilocalories = "kcal";
+    internal static readonly HashSet<string> Allowed = UserDisplayPreferences.AllowedOf<EnergyUnitPreference>();
 
-    internal static readonly HashSet<string> Allowed = new(StringComparer.Ordinal) { Kilojoules, Kilocalories };
+    private static readonly string Kilojoules = EnumWireNames<EnergyUnitPreference>.Of(EnergyUnitPreference.Kilojoules);
+    private static readonly string Kilocalories = EnumWireNames<EnergyUnitPreference>.Of(EnergyUnitPreference.Kilocalories);
 
     /// <summary>
     /// Regions whose food labels lead with kilojoules. Display languages carry no region, so an
     /// empty region format never selects one.
     /// </summary>
-    private static readonly HashSet<string> KilojouleRegions = new(StringComparer.Ordinal) { "en-AU", "en-NZ", "en-ZA" };
+    private static readonly HashSet<string> KilojouleRegions = new(StringComparer.Ordinal)
+    {
+        EnumWireNames<RegionFormatPreference>.Of(RegionFormatPreference.EnAu),
+        EnumWireNames<RegionFormatPreference>.Of(RegionFormatPreference.EnNz),
+        EnumWireNames<RegionFormatPreference>.Of(RegionFormatPreference.EnZa),
+    };
 
     /// <summary>The unit to display: the user's explicit choice, else the default for their region format.</summary>
     public static string Resolve(string? energyUnit, string? regionFormat) =>

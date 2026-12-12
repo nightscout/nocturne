@@ -4,7 +4,7 @@ import {
   markGlucoseRuns,
   type TransformedChartData,
 } from "@nocturne/charts/core";
-import { missingInEither } from "./missing-therapy-setting.js";
+import { missingInEither } from "./missing-therapy-setting.svelte.js";
 
 // The greater of two values either half may lack.
 const highestOf = (a: number | null, b: number | null): number | null =>

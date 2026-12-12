@@ -1,7 +1,9 @@
 using Nocturne.API.Models;
 using Nocturne.Connectors.Core.Extensions;
+using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Configuration;
 
 namespace Nocturne.API.Services.Connectors;
@@ -16,6 +18,8 @@ public class ConnectorHealthService(
     IConfiguration configuration,
     IDataSourceService dataSourceService,
     IConnectorConfigurationService connectorConfigService,
+    IEnumerable<IConnectorWriteBackPauses> writeBackPauses,
+    ITenantAccessor tenantAccessor,
     ILogger<ConnectorHealthService> logger,
     TimeProvider timeProvider
 ) : IConnectorHealthService
@@ -205,6 +209,9 @@ public class ConnectorHealthService(
             IsHealthy = healthy,
             State = state,
             StateMessage = healthState?.LastErrorMessage,
+            WriteBackPause = writeBackPauses
+                .Select(pauses => pauses.Get(connector.Id, tenantAccessor.TenantId))
+                .FirstOrDefault(pause => pause is not null),
             LastSyncAttempt = healthState?.LastSyncAttempt,
             LastSuccessfulSync = healthState?.LastSuccessfulSync,
             LastErrorAt = healthState?.LastErrorAt,

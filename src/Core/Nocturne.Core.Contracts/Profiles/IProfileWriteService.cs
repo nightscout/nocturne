@@ -20,6 +20,16 @@ public interface IProfileWriteService
     );
 
     /// <summary>
+    /// <see cref="CreateProfilesAsync(IEnumerable{Profile}, CancellationToken)"/>, stamping the documents'
+    /// remote-control fields as <paramref name="stamp"/> says rather than when they are received.
+    /// </summary>
+    Task<BulkWrite<Profile>> CreateProfilesAsync(
+        IEnumerable<Profile> profiles,
+        RemoteControlStamp stamp,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
     /// Replace the profile document <paramref name="id"/> resolves to through
     /// <see cref="IProfileProjectionService.ResolveDocumentIdAsync"/> with <paramref name="profile"/>,
     /// inserting it under <paramref name="id"/> when none is stored, through

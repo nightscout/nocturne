@@ -5,7 +5,7 @@
   import { getAnalysisDetail } from "../data.remote";
   import { formatDateTimeCompact } from "#lib/utils/formatting.js";
   import { formatElapsedMs } from "#lib/utils/duration.svelte.js";
-  import { getMatchTypeDisplay } from "#lib/utils/compatibility-match.js";
+  import { getMatchTypeDisplay } from "#lib/utils/compatibility-match.svelte.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { EmptyState } from "#lib/components/shared/index.js";
 

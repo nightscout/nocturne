@@ -137,6 +137,12 @@ public class ConnectorPropertyAttribute : Attribute
     public bool SendsRecords { get; set; }
 
     /// <summary>
+    ///     The name of the secret property this property does nothing without. A form says so when this
+    ///     property is on and that secret is not stored.
+    /// </summary>
+    public string? NeedsSecret { get; set; }
+
+    /// <summary>
     ///     Whether the connector sends this value in a request header, which holds it to
     ///     <see cref="Utilities.ConnectorHeaderValue"/>.
     /// </summary>

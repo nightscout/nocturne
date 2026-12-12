@@ -58,6 +58,42 @@ public class MetadataController : ControllerBase
     }
 
     /// <summary>
+    /// The values a chart or clock element setting may take, which the clock editor, the dashboard and
+    /// the appearance settings offer and the checks of a saved preference or clock face accept.
+    /// </summary>
+    [HttpGet("chart-options")]
+    [RemoteQuery]
+    [ApiExplorerSettings(IgnoreApi = false)]
+    [ProducesResponseType(typeof(ChartOptionsDto), 200)]
+    public ActionResult<ChartOptionsDto> GetChartOptions() => Ok(new ChartOptionsDto());
+
+    /// <summary>
+    /// Exists solely so NSwag generates the TypeScript enums of the chart's prediction display,
+    /// color and area modes, which the web reads instead of a served list.
+    /// </summary>
+    [HttpGet("chart-modes")]
+    [ApiExplorerSettings(IgnoreApi = false)]
+    [ProducesResponseType(typeof(ChartModesMetadata), 200)]
+    public ActionResult<ChartModesMetadata> GetChartModes() => Ok(new ChartModesMetadata());
+
+    /// <summary>
+    /// Exists solely so NSwag generates the TypeScript enums of the constrained display preferences
+    /// (units, formats, themes, palettes and regions), which the web reads instead of a list of its own.
+    /// </summary>
+    [HttpGet("display-preference-options")]
+    [ApiExplorerSettings(IgnoreApi = false)]
+    [ProducesResponseType(typeof(DisplayPreferenceOptionsMetadata), 200)]
+    public ActionResult<DisplayPreferenceOptionsMetadata> GetDisplayPreferenceOptions() =>
+        Ok(new DisplayPreferenceOptionsMetadata());
+
+    /// <summary>Exists solely for NSwag: see <see cref="AlarmVibrationPatternsMetadata"/>.</summary>
+    [HttpGet("alarm-vibration-patterns")]
+    [ApiExplorerSettings(IgnoreApi = false)]
+    [ProducesResponseType(typeof(AlarmVibrationPatternsMetadata), 200)]
+    public ActionResult<AlarmVibrationPatternsMetadata> GetAlarmVibrationPatterns() =>
+        Ok(new AlarmVibrationPatternsMetadata());
+
+    /// <summary>
     /// Get the alert condition tree shape. Exists solely so NSwag generates TypeScript
     /// interfaces for <see cref="ConditionNode"/> and every condition payload record
     /// — they're stored as opaque JSON on the rule entity and not otherwise reachable
@@ -170,6 +206,15 @@ public class MetadataController : ControllerBase
             }
         );
     }
+
+    /// <summary>
+    /// Get the body the API posts to the web app's chat dispatch route. Exists so the generated client
+    /// carries <see cref="ChatAlertDispatch"/>, which the chat bot parses.
+    /// </summary>
+    [HttpGet("chat-alert-dispatch")]
+    [ApiExplorerSettings(IgnoreApi = false)]
+    [ProducesResponseType(typeof(ChatAlertDispatchMetadata), 200)]
+    public ActionResult<ChatAlertDispatchMetadata> GetChatAlertDispatch() => Ok(new ChatAlertDispatchMetadata());
 
     /// <summary>
     /// Get TOTP setup failure codes metadata
@@ -358,6 +403,12 @@ public class HomeAssistantHubMessagesMetadata
     /// Description of the messages
     /// </summary>
     public string Description { get; set; } = string.Empty;
+}
+
+/// <summary>The body of a chat alert dispatch. The property is null in the response; it exists for its type.</summary>
+public class ChatAlertDispatchMetadata
+{
+    public ChatAlertDispatch? Dispatch { get; set; }
 }
 
 /// <summary>

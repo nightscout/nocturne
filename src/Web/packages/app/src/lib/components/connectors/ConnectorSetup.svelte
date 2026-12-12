@@ -572,6 +572,7 @@
             bind:secrets
             {effectiveConfig}
             {hasSecrets}
+            storedSecrets={connectorStatus?.storedSecrets ?? []}
             {showEnvVarHints}
             credentials={isGlookoXt ? glookoXtCredentials : undefined}
             {saveLabel}

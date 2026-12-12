@@ -148,7 +148,7 @@ public class GoogleHealthGenericWriteTests
         service
             .Setup(s => s.SaveConfigurationAsync(
                 connectorName, It.IsAny<JsonDocument>(), It.IsAny<string?>(), It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ConnectorConfigurationResponse { ConnectorName = connectorName });
+            .ReturnsAsync(new StoredConnectorConfiguration(new ConnectorConfigurationResponse { ConnectorName = connectorName }, [], false));
         var controller = NewController(service);
 
         return await controller.SaveConfiguration(
