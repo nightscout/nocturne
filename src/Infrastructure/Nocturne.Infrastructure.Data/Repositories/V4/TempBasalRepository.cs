@@ -105,7 +105,7 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
     internal static IQueryable<TempBasalEntity> AbsentFromSource(
         NocturneDbContext ctx, string source, DateTime from, DateTime to, IReadOnlySet<string> keepLegacyIds)
     {
-        var keep = keepLegacyIds.ToArray();
+        var keep = LegacyIdCase.LookupForms(keepLegacyIds);
         return ctx.TempBasals.Where(e => e.DataSource == source
             && e.Timestamp >= from && e.Timestamp <= to
             && (e.LegacyId == null || !keep.Contains(e.LegacyId)));

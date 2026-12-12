@@ -26,11 +26,20 @@ import { PersistedState } from "runed";
 import { setMode, mode, userPrefersMode } from "mode-watcher";
 import supportedLocales from "@nocturne/locales";
 import {
+  ChartAreaMode,
+  ChartColorMode,
   LegacyConsumableKind,
+  PredictionDisplayMode as PredictionDisplayModeName,
   WidgetId,
   type DashboardRailPreference,
   type UserDisplayPreferences,
 } from "@nocturne/api-client";
+import {
+  DEFAULT_CHART_COLOR_MODE,
+  DEFAULT_CHART_LINE_COLOR,
+  DEFAULT_PREDICTION_DISPLAY_MODE,
+  DEFAULT_PREDICTION_MINUTES,
+} from "./chart-defaults";
 import { DEFAULT_TOP_WIDGETS } from "../components/dashboard/top-widget-ids";
 import { parseRailPreference } from "../components/status-pills/rail";
 import { weekStartName } from "../components/calendar/calendar-date";
@@ -707,7 +716,7 @@ export function getEnergyUnit(): EnergyUnit {
 /** Prediction time horizon in minutes Controls how far into the future predictions are shown */
 export const predictionMinutes = new SyncedPref<number>(
   "nocturne-prediction-minutes",
-  30,
+  DEFAULT_PREDICTION_MINUTES,
   (p) => p.prediction?.minutes,
   numberPref
 );
@@ -744,19 +753,19 @@ export function setPredictionEnabled(enabled: boolean): void {
 // Prediction Display Mode
 // ==========================================
 
-const PREDICTION_DISPLAY_MODES = ["cone", "lines", "main", "iob", "zt", "uam", "cob"] as const;
-export type PredictionDisplayMode = (typeof PREDICTION_DISPLAY_MODES)[number];
+export type PredictionDisplayMode = `${PredictionDisplayModeName}`;
+const PREDICTION_DISPLAY_MODES: readonly PredictionDisplayMode[] =
+  Object.values(PredictionDisplayModeName);
 
-const LINE_COLOR_MODES = ["single", "threshold", "continuous"] as const;
-export type LineColorMode = (typeof LINE_COLOR_MODES)[number];
+export type LineColorMode = `${ChartColorMode}`;
+const LINE_COLOR_MODES: readonly LineColorMode[] = Object.values(ChartColorMode);
 
-const AREA_MODES = ["off", "full", "baseline", "deviation"] as const;
-export type AreaMode = (typeof AREA_MODES)[number];
+export type AreaMode = `${ChartAreaMode}`;
 
 /** Prediction display mode preference */
 export const predictionDisplayMode = new SyncedPref<PredictionDisplayMode>(
   "nocturne-prediction-display-mode",
-  "cone",
+  DEFAULT_PREDICTION_DISPLAY_MODE,
   (p) => p.prediction?.displayMode,
   oneOfPref(PREDICTION_DISPLAY_MODES)
 );
@@ -790,28 +799,28 @@ export const GLUCOSE_CHART_FETCH_HOURS = 48;
 
 export const chartLineColorMode = new SyncedPref<LineColorMode>(
   "nocturne-chart-line-color-mode",
-  "continuous",
+  DEFAULT_CHART_COLOR_MODE,
   (p) => p.chart?.lineColorMode,
   oneOfPref(LINE_COLOR_MODES)
 );
 
 export const chartLineColor = new SyncedPref<string>(
   "nocturne-chart-line-color",
-  "#22c55e",
+  DEFAULT_CHART_LINE_COLOR,
   (p) => p.chart?.lineColor,
   stringPref
 );
 
 export const chartPointColorMode = new SyncedPref<LineColorMode>(
   "nocturne-chart-point-color-mode",
-  "continuous",
+  DEFAULT_CHART_COLOR_MODE,
   (p) => p.chart?.pointColorMode,
   oneOfPref(LINE_COLOR_MODES)
 );
 
 export const chartPointColor = new SyncedPref<string>(
   "nocturne-chart-point-color",
-  "#22c55e",
+  DEFAULT_CHART_LINE_COLOR,
   (p) => p.chart?.pointColor,
   stringPref
 );
@@ -825,9 +834,9 @@ export const chartShowPoints = new SyncedPref<boolean>(
 
 export const chartAreaMode = new SyncedPref<AreaMode>(
   "nocturne-chart-area-mode",
-  "off",
+  ChartAreaMode.Off,
   (p) => p.chart?.areaMode,
-  oneOfPref(AREA_MODES)
+  oneOfPref<AreaMode>(Object.values(ChartAreaMode))
 );
 
 export const chartAreaOpacity = new SyncedPref<number>(

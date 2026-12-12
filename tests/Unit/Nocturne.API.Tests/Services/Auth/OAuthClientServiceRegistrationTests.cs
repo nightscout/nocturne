@@ -75,7 +75,7 @@ public class OAuthClientServiceRegistrationTests : IDisposable
         info.SoftwareId.Should().Be(Trio);
         info.DisplayName.Should().Be("Trio");
         info.ClientUri.Should().Be("https://triodocs.org");
-        info.LogoUri.Should().Be("/logos/trio.svg");
+        info.LogoUri.Should().Be("/logos/trio.jpg");
     }
 
     [Fact]

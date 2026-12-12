@@ -4,6 +4,7 @@ import {
   GoalFigureData,
   GoalSetRefusal,
   GoalUncheckableReason,
+  FlagFactGlucose,
 } from "@nocturne/api-client";
 import { makeFacts, makeFigure } from "./goal-fixtures.js";
 import {
@@ -147,7 +148,7 @@ describe("the editor's words", () => {
   });
 
   it("labels a glucose fact with the reader's unit and any other fact with its own", () => {
-    expect(unitLabel({ unit: "mg/dL" })).toBe("mg/dL");
+    expect(unitLabel({ unit: "mg/dL", glucose: FlagFactGlucose.Level })).toBe("mg/dL");
     expect(unitLabel({ unit: "%" })).toBe("%");
     expect(unitLabel({})).toBe("");
   });

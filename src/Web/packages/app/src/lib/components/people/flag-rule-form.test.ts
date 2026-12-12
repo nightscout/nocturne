@@ -13,7 +13,7 @@ import {
   toDisplayValue,
 } from "./flag-rule-form.js";
 
-const [timeBelow, , mean, hoursSinceReading] = FLAG_FACTS;
+const [timeBelow, , mean, hoursSinceReading, glucoseRate] = FLAG_FACTS;
 
 describe("flag rule drafts", () => {
   it("shows a glucose value in the viewer's unit and sends it in mg/dL", () => {
@@ -21,6 +21,18 @@ describe("flag rule drafts", () => {
     expect(toDisplayValue(180, mean, "mmol")).toBeCloseTo(10, 1);
     expect(fromDisplayValue(10, mean, "mmol")).toBeCloseTo(180, 0);
     expect(fromDisplayValue(10, mean, "mg/dl")).toBe(10);
+  });
+
+  it("shows a glucose rate in the viewer's unit per minute and sends it in mg/dL per minute", () => {
+    expect(toDisplayValue(-2, glucoseRate, "mg/dl")).toBe(-2);
+    expect(toDisplayValue(-2, glucoseRate, "mmol")).toBe(-0.11);
+    expect(fromDisplayValue(-0.11, glucoseRate, "mmol")).toBeCloseTo(-1.98, 2);
+    expect(fromDisplayValue(-1.5, glucoseRate, "mg/dl")).toBe(-1.5);
+  });
+
+  it("keeps the fraction of a rate a mmol/L reader enters, which a level rounds away", () => {
+    expect(fromDisplayValue(0.1, glucoseRate, "mmol")).toBeCloseTo(1.8, 1);
+    expect(fromDisplayValue(0.1, mean, "mmol")).toBe(2);
   });
 
   it("leaves a value that is not glucose in its own unit", () => {
@@ -71,6 +83,56 @@ describe("flag rule request bodies", () => {
     expect(body.value).toBeCloseTo(180, 0);
     expect(body.comparison).toBe(FlagRuleComparison.Below);
     expect(body.level).toBe(NotificationUrgency.Warn);
+  });
+
+  it("sends the rate a mmol/L reader entered in mg/dL per minute", () => {
+    const draft = {
+      ...draftOfFact(glucoseRate),
+      value: -0.11,
+      comparison: FlagRuleComparison.Below,
+    };
+
+    const body = FlagRuleRequestSchema.parse(requestOf(draft, glucoseRate, "mmol"));
+
+    expect(body.value).toBeCloseTo(-1.98, 2);
+    expect(body.comparison).toBe(FlagRuleComparison.Below);
+  });
+
+  it("sends a saved rate back as stored when a mmol/L reader leaves it unchanged", () => {
+    const rule = makeRule({
+      dataset: "current_status",
+      field: "glucoseRate",
+      days: undefined,
+      value: 3,
+    });
+    const draft = draftOfRule(rule, glucoseRate, "mmol");
+
+    expect(draft.value).toBe(0.17);
+    expect(requestOf(draft, glucoseRate, "mmol").value).toBe(3);
+    expect(requestOf({ ...draft, value: 0.2 }, glucoseRate, "mmol").value).toBeCloseTo(3.6, 1);
+  });
+
+  it("sends a saved level back as stored when a mmol/L reader leaves it unchanged", () => {
+    const rule = makeRule({
+      dataset: "glucose_statistics",
+      field: "mean",
+      value: 71,
+    });
+    const draft = draftOfRule(rule, mean, "mmol");
+
+    expect(requestOf(draft, mean, "mmol").value).toBe(71);
+    expect(requestOf({ ...draft, value: 5 }, mean, "mmol").value).toBeCloseTo(90, 0);
+  });
+
+  it("opens a saved rate rule in the viewer's unit", () => {
+    const rule = makeRule({
+      dataset: "current_status",
+      field: "glucoseRate",
+      days: undefined,
+      value: -1.98,
+    });
+
+    expect(draftOfRule(rule, glucoseRate, "mmol").value).toBe(-0.11);
   });
 
   it("parses a live rule with no days, which the API reads as a fact as it is now", () => {

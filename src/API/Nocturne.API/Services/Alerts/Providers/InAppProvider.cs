@@ -1,4 +1,4 @@
-using Nocturne.Core.Constants;
+using System.Diagnostics;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -106,15 +106,17 @@ internal sealed class InAppProvider(
             : $"{payload.GlucoseValue:0} {arrow}";
     }
 
-    private static string? TrendArrow(decimal? trendRate) => trendRate switch
-    {
-        null => null,
-        > GlucoseConstants.DoubleArrowMgdlPerMinute => "↑↑",
-        > GlucoseConstants.SingleArrowMgdlPerMinute => "↑",
-        > GlucoseConstants.AngledArrowMgdlPerMinute => "↗",
-        >= -GlucoseConstants.AngledArrowMgdlPerMinute => "→",
-        >= -GlucoseConstants.SingleArrowMgdlPerMinute => "↘",
-        >= -GlucoseConstants.DoubleArrowMgdlPerMinute => "↓",
-        _ => "↓↓",
-    };
+    private static string? TrendArrow(decimal? trendRate) => trendRate is { } rate
+        ? DirectionExtensions.FromRate(rate) switch
+        {
+            Direction.DoubleUp => "↑↑",
+            Direction.SingleUp => "↑",
+            Direction.FortyFiveUp => "↗",
+            Direction.Flat => "→",
+            Direction.FortyFiveDown => "↘",
+            Direction.SingleDown => "↓",
+            Direction.DoubleDown => "↓↓",
+            _ => throw new UnreachableException(),
+        }
+        : null;
 }

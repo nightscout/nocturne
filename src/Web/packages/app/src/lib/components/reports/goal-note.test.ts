@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  FlagFactGlucose,
   GoalComparison,
   GoalState,
   GoalUncheckableReason,
@@ -84,7 +85,13 @@ describe("goal notes", () => {
     glucoseUnits.current = "mg/dl";
     expect(
       goalNote(
-        makeGoal({ field: "mean", comparison: GoalComparison.AtMost, value: 154.5, unit: "mg/dL" }),
+        makeGoal({
+          field: "mean",
+          comparison: GoalComparison.AtMost,
+          value: 154.5,
+          unit: "mg/dL",
+          glucose: FlagFactGlucose.Level,
+        }),
         LAST_14_DAYS,
         NOW
       )
@@ -95,11 +102,27 @@ describe("goal notes", () => {
     glucoseUnits.current = "mmol";
     expect(
       goalNote(
-        makeGoal({ field: "mean", comparison: GoalComparison.AtMost, value: 154, unit: "mg/dL" }),
+        makeGoal({
+          field: "mean",
+          comparison: GoalComparison.AtMost,
+          value: 154,
+          unit: "mg/dL",
+          glucose: FlagFactGlucose.Level,
+        }),
         LAST_14_DAYS,
         NOW
       )
     ).toBe("Goal: at most 8.5 mmol/L, last 14 days");
+  });
+});
+
+describe("goal notes of a value the API does not say is glucose", () => {
+  it("leaves it in its own unit for a mmol/L reader", () => {
+    glucoseUnits.current = "mmol";
+
+    expect(
+      goalNote(makeGoal({ field: "mean", value: 154, unit: "mg/dL" }), LAST_14_DAYS, NOW)
+    ).toBe("Goal: at least 154 mg/dL, last 14 days");
   });
 });
 

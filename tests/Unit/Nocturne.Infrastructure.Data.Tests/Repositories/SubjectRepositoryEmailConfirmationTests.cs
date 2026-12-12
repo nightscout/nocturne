@@ -1,5 +1,7 @@
+using Microsoft.EntityFrameworkCore;
 using FluentAssertions;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -125,7 +127,7 @@ public class SubjectRepositoryEmailConfirmationTests : IDisposable
 
         var result = await Subjects().ConfirmEmailAsync(id, "A@example.test ", First, CancellationToken.None);
 
-        result.Should().Be(new EmailConfirmation.Confirmed(First));
+        result.Should().Be(new EmailConfirmation.Confirmed(First, JustNow: true));
         (await GetAsync(id)).EmailConfirmedAt.Should().Be(First);
     }
 
@@ -207,40 +209,8 @@ public class SubjectRepositoryEmailConfirmationTests : IDisposable
         (await GetAsync(id)).EmailConfirmedAt.Should().BeNull();
     }
 
-    [Fact]
-    public async Task UpdateAsync_AdoptingAnAddressWithAConfirmationTime_StoresItConfirmedInOneSave()
-    {
-        var id = await Subjects().CreateAsync(new NewSubject("Person", Email: "a@example.test"), CancellationToken.None);
-
-        await Subjects().UpdateAsync(id, new SubjectEdit(Email: "b@example.test", EmailConfirmedAt: Later), CancellationToken.None);
-
-        var record = await GetAsync(id);
-        record.Email.Should().Be("b@example.test");
-        record.EmailConfirmedAt.Should().Be(Later);
-    }
-
-    [Fact]
-    public async Task UpdateAsync_ConfirmingAnAddressAlreadyConfirmed_KeepsTheFirstTime()
-    {
-        var id = await ConfirmedSubjectAsync();
-
-        await Subjects().UpdateAsync(id, new SubjectEdit(Email: "a@example.test", EmailConfirmedAt: Later), CancellationToken.None);
-
-        (await GetAsync(id)).EmailConfirmedAt.Should().Be(First);
-    }
-
     private async Task<DbUnitOfWork> OpenUnitAsync() =>
         await DbUnitOfWork.OpenAsync(new TestNocturneDbContextFactory(_db.CreateContext(_tenant)));
-
-    [Fact]
-    public async Task UpdateAsync_WithAConfirmationTimeAndNoAddress_ConfirmsNothing()
-    {
-        var id = await Subjects().CreateAsync(new NewSubject("Person", Email: "a@example.test"), CancellationToken.None);
-
-        await Subjects().UpdateAsync(id, new SubjectEdit(EmailConfirmedAt: Later), CancellationToken.None);
-
-        (await GetAsync(id)).EmailConfirmedAt.Should().BeNull();
-    }
 
     [Theory]
     [InlineData("a@example.test", "a@example.test", true)]
@@ -324,30 +294,180 @@ public class SubjectRepositoryEmailConfirmationTests : IDisposable
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task AProviderEditRacingAnAdministratorsChange_EndsAsAConsistentPair(bool providerSavesLast)
+    public async Task AnOperatorSetRacingAnAdministratorsChange_EndsAsAConsistentPair(bool adminSavesLast)
     {
         var id = await Subjects().CreateAsync(new NewSubject("Person", Email: "a@example.test"), CancellationToken.None);
-        await using var provider = await OpenUnitAsync();
         await using var admin = await OpenUnitAsync();
-        await new SubjectRepository(provider, AccountLinkRoutes.Off).UpdateAsync(
-            id, new SubjectEdit(Email: "v@example.test", EmailConfirmedAt: Later), CancellationToken.None);
         await new SubjectRepository(admin, AccountLinkRoutes.Off).UpdateProfileAsync(
             id, new SubjectProfile("Person", "m@example.test", null), CancellationToken.None);
+        if (!adminSavesLast)
+            await admin.Context.SaveChangesAsync();
 
-        var (first, last) = providerSavesLast ? (admin, provider) : (provider, admin);
-        await first.Context.SaveChangesAsync();
-        await last.Context.SaveChangesAsync();
+        (await Subjects().SetConfirmedEmailAsync(id, "v@example.test", Later, EmailReplacement.Any, CancellationToken.None))
+            .Should().BeOfType<EmailConfirmation.Confirmed>();
+        if (adminSavesLast)
+            await admin.Context.SaveChangesAsync();
 
         var record = await GetAsync(id);
-        if (providerSavesLast)
-        {
-            record.Email.Should().Be("v@example.test");
-            record.EmailConfirmedAt.Should().Be(Later);
-        }
-        else
+        if (adminSavesLast)
         {
             record.Email.Should().Be("m@example.test");
             record.EmailConfirmedAt.Should().BeNull();
         }
+        else
+        {
+            record.Email.Should().Be("v@example.test");
+            record.EmailConfirmedAt.Should().Be(Later);
+        }
+    }
+
+    private async Task<Guid> SubjectAsync(string? email, DateTime? confirmedAt = null) =>
+        await Subjects().CreateAsync(new NewSubject("Person", Email: email, EmailConfirmedAt: confirmedAt), CancellationToken.None);
+
+    [Theory]
+    [InlineData(null, false, EmailReplacement.None, false)]
+    [InlineData(null, false, EmailReplacement.Empty, true)]
+    [InlineData(null, false, EmailReplacement.Any, true)]
+    [InlineData("a@example.test", false, EmailReplacement.None, false)]
+    [InlineData("a@example.test", false, EmailReplacement.Empty, false)]
+    [InlineData("a@example.test", false, EmailReplacement.Any, true)]
+    [InlineData("a@example.test", true, EmailReplacement.None, false)]
+    [InlineData("a@example.test", true, EmailReplacement.Empty, false)]
+    [InlineData("a@example.test", true, EmailReplacement.Any, true)]
+    public async Task SetConfirmedEmailAsync_PutsADifferentAddressInPlaceOnlyAsFarAsItMay(
+        string? stored, bool storedConfirmed, EmailReplacement replace, bool written)
+    {
+        var id = await SubjectAsync(stored, storedConfirmed ? First : null);
+
+        var result = await Subjects().SetConfirmedEmailAsync(id, " b@example.test ", Later, replace, CancellationToken.None);
+
+        var record = await GetAsync(id);
+        if (written)
+        {
+            result.Should().Be(new EmailConfirmation.Confirmed(Later, JustNow: true, ReplacedConfirmed: storedConfirmed));
+            record.Email.Should().Be("b@example.test");
+            record.EmailConfirmedAt.Should().Be(Later);
+        }
+        else
+        {
+            result.Should().BeOfType<EmailConfirmation.AddressMismatch>();
+            record.Email.Should().Be(stored);
+            record.EmailConfirmedAt.Should().Be(storedConfirmed ? First : null);
+        }
+    }
+
+    [Theory]
+    [InlineData(EmailReplacement.None)]
+    [InlineData(EmailReplacement.Empty)]
+    [InlineData(EmailReplacement.Any)]
+    public async Task SetConfirmedEmailAsync_OfTheAddressHeld_KeepsItsSpellingAndConfirmsIt(EmailReplacement replace)
+    {
+        var id = await SubjectAsync("a@Example.test");
+
+        var result = await Subjects().SetConfirmedEmailAsync(id, "a@example.TEST", Later, replace, CancellationToken.None);
+
+        result.Should().Be(new EmailConfirmation.Confirmed(Later, JustNow: true));
+        var record = await GetAsync(id);
+        record.Email.Should().Be("a@Example.test");
+        record.EmailConfirmedAt.Should().Be(Later);
+    }
+
+    [Fact]
+    public async Task SetConfirmedEmailAsync_OnARemoteAccount_StoresNothing()
+    {
+        var remote = SubjectEntity.NewRemote(Guid.CreateVersion7(), "remote");
+        await using (var db = _db.CreateContext())
+        {
+            db.Subjects.Add(remote);
+            await db.SaveChangesAsync();
+        }
+
+        (await Subjects().SetConfirmedEmailAsync(remote.Id, "a@example.test", Later, EmailReplacement.Any, CancellationToken.None))
+            .Should().BeOfType<EmailConfirmation.RemoteAccount>();
+        (await GetAsync(remote.Id)).Email.Should().BeNull();
+    }
+
+    private SubjectRepository SubjectsWith(BeforeStatement hook) => new(
+        TestDbContextFactory.ForOptions(
+            new DbContextOptionsBuilder<NocturneDbContext>(_db.Options).AddInterceptors(hook).Options, _tenant),
+        AccountLinkRoutes.Off);
+
+    /// <summary>Commits the pair <paramref name="next"/> names for the n-th time it runs, through a context of its own.</summary>
+    private Func<Task> Commits(Guid id, Func<int, (string Email, DateTime? ConfirmedAt)> next)
+    {
+        var n = 0;
+        return async () =>
+        {
+            var (email, confirmedAt) = next(++n);
+            await using var db = _db.CreateContext();
+            await db.Subjects.Where(s => s.Id == id).ExecuteUpdateAsync(s => s
+                .SetProperty(x => x.Email, email)
+                .SetProperty(x => x.EmailConfirmedAt, confirmedAt));
+        };
+    }
+
+    [Fact]
+    public async Task AnAddressConfirmedBetweenTheReadAndTheWrite_IsNotReplacedByAFill()
+    {
+        var id = await SubjectAsync(null);
+        var hook = new BeforeStatement(
+            BeforeStatement.UpdateOf("subjects"), 1, Commits(id, _ => ("chosen@example.test", First)));
+
+        var result = await SubjectsWith(hook).SetConfirmedEmailAsync(
+            id, "provider@example.test", Later, EmailReplacement.Empty, CancellationToken.None);
+
+        hook.Fired.Should().Be(1);
+        result.Should().BeOfType<EmailConfirmation.AddressMismatch>();
+        var record = await GetAsync(id);
+        record.Email.Should().Be("chosen@example.test");
+        record.EmailConfirmedAt.Should().Be(First);
+    }
+
+    [Fact]
+    public async Task AChangeBetweenTheReadAndTheWrite_IsReadAgainBeforeItIsReplaced()
+    {
+        var id = await SubjectAsync("a@example.test");
+        var hook = new BeforeStatement(
+            BeforeStatement.UpdateOf("subjects"), 1, Commits(id, _ => ("x@example.test", First)));
+
+        var result = await SubjectsWith(hook).SetConfirmedEmailAsync(
+            id, "new@example.test", Later, EmailReplacement.Any, CancellationToken.None);
+
+        result.Should().Be(new EmailConfirmation.Confirmed(Later, JustNow: true, ReplacedConfirmed: true));
+        (await GetAsync(id)).Email.Should().Be("new@example.test");
+    }
+
+    [Fact]
+    public async Task AnAddressThatChangesUnderEveryAttempt_IsContendedAndKeepsTheLastChange()
+    {
+        var id = await SubjectAsync("a@example.test");
+        var hook = new BeforeStatement(
+            BeforeStatement.UpdateOf("subjects"), 3, Commits(id, n => ($"x{n}@example.test", null)));
+
+        var result = await SubjectsWith(hook).SetConfirmedEmailAsync(
+            id, "new@example.test", Later, EmailReplacement.Any, CancellationToken.None);
+
+        result.Should().BeOfType<EmailConfirmation.Contended>();
+        hook.Fired.Should().Be(2);
+        var record = await GetAsync(id);
+        record.Email.Should().Be("x2@example.test");
+        record.EmailConfirmedAt.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task SetConfirmedEmailAsync_InAUnitOfWork_RefreshesThePairTheUnitHolds()
+    {
+        var id = await SubjectAsync("a@example.test", First);
+        await using var unit = await OpenUnitAsync();
+        var inUnit = new SubjectRepository(unit, AccountLinkRoutes.Off);
+        await inUnit.UpdateAsync(id, new SubjectEdit(Name: "Renamed"), CancellationToken.None);
+
+        await inUnit.SetConfirmedEmailAsync(id, "b@example.test", Later, EmailReplacement.Any, CancellationToken.None);
+        await unit.Context.SaveChangesAsync();
+
+        var record = await GetAsync(id);
+        record.Name.Should().Be("Renamed");
+        record.Email.Should().Be("b@example.test");
+        record.EmailConfirmedAt.Should().Be(Later);
     }
 }

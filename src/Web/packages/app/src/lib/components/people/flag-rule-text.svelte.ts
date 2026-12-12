@@ -1,5 +1,6 @@
 import {
   FlagFactBandKind,
+  FlagFactGlucose,
   FlagRuleComparison,
   FlagRuleSource,
   NotificationUrgency,
@@ -10,20 +11,39 @@ import {
   type TenantOverviewRuleReason,
 } from "@nocturne/api-client";
 import { bg, bgLabel, bgRange, formatLocale } from "#lib/utils/formatting.js";
+import { ratePerMinuteText } from "#lib/components/alerts/summarizeCondition.svelte.js";
 import { daysText } from "#lib/utils/count-phrases.svelte.js";
 import { plural } from "#lib/utils/plural.js";
 import { isMarkedLevel } from "./flag-reasons.js";
 import { aboveLabel, belowLabel } from "./review-phrases.svelte.js";
 
-/** The unit the API gives every glucose fact and rule value in. */
-export const GLUCOSE_FACT_UNIT = "mg/dL";
+/** What the API says a fact's value is: its unit, and whether and how it measures glucose. */
+export type FactMeasure = Pick<TenantOverviewRuleReason, "unit" | "glucose">;
+
+export function measureOf(
+  fact: Pick<CustomReportFlagFact, "field" | "glucose"> | undefined
+): FactMeasure | undefined {
+  return fact && { unit: fact.field.unit, glucose: fact.glucose };
+}
 
 /**
- * A fact's value as the viewer reads it: glucose in the viewer's unit, anything else in the fact's
- * own unit.
+ * The unit a viewer enters and reads a fact in: the viewer's glucose unit, per minute for a rate,
+ * else the fact's own.
  */
-export function factValue(value: number, unit: string | null | undefined): string {
-  if (unit === GLUCOSE_FACT_UNIT) return `${bg(value)} ${bgLabel()}`;
+export function factUnitLabel(measure: FactMeasure | undefined): string | null {
+  if (measure?.glucose === FlagFactGlucose.Level) return bgLabel();
+  if (measure?.glucose === FlagFactGlucose.RatePerMinute) return `${bgLabel()}/min`;
+  return measure?.unit || null;
+}
+
+/**
+ * A fact's value as the viewer reads it: glucose, and glucose per minute, in the viewer's unit,
+ * anything else in the fact's own unit.
+ */
+export function factValue(value: number, measure: FactMeasure | undefined): string {
+  if (measure?.glucose === FlagFactGlucose.Level) return `${bg(value)} ${bgLabel()}`;
+  if (measure?.glucose === FlagFactGlucose.RatePerMinute) return ratePerMinuteText(value);
+  const unit = measure?.unit;
   const figure = value.toLocaleString(formatLocale(), { maximumFractionDigits: 1 });
   if (!unit) return figure;
   return unit === "%" ? `${figure}%` : `${figure} ${unit}`;
@@ -36,8 +56,8 @@ export function factValue(value: number, unit: string | null | undefined): strin
  */
 export function ruleReasonPhrase(rule: TenantOverviewRuleReason): string {
   const label = rule.label ?? "";
-  const value = factValue(rule.value ?? 0, rule.unit);
-  const threshold = factValue(rule.ruleValue ?? 0, rule.unit);
+  const value = factValue(rule.value ?? 0, rule);
+  const threshold = factValue(rule.ruleValue ?? 0, rule);
   const below = rule.comparison === FlagRuleComparison.Below;
   const yours = rule.source !== FlagRuleSource.Team;
   if (rule.days == null) {
@@ -118,7 +138,7 @@ export function ruleReasonShort(
       ? { ...fact.band, fromMgdl: rule.band.fromMgdl, toMgdl: rule.band.toMgdl }
       : fact?.band;
   const name = factShortLabel(fact && { ...fact, band }, rule.label ?? "");
-  const figure = `${name} ${factValue(rule.value ?? 0, rule.unit)}`;
+  const figure = `${name} ${factValue(rule.value ?? 0, rule)}`;
   return rule.days == null ? figure : `${figure} (${daysText(rule.days)})`;
 }
 
@@ -132,7 +152,7 @@ export function ruleReasonLine(
   fact: Pick<CustomReportFlagFact, "band" | "range"> | undefined
 ): string {
   const short = ruleReasonShort(rule, fact);
-  const threshold = factValue(rule.ruleValue ?? 0, rule.unit);
+  const threshold = factValue(rule.ruleValue ?? 0, rule);
   const below = rule.comparison === FlagRuleComparison.Below;
   if (rule.source !== FlagRuleSource.Team)
     return below
@@ -147,11 +167,11 @@ export function ruleReasonLine(
  */
 export function ruleChipText(
   rule: Pick<FlagRule, "days" | "comparison" | "value">,
-  fact: Pick<CustomReportFlagFact, "band" | "field" | "range"> | undefined,
+  fact: Pick<CustomReportFlagFact, "band" | "field" | "glucose" | "range"> | undefined,
   label: string
 ): string {
   const name = factShortLabel(fact, label);
-  const value = factValue(rule.value ?? 0, fact?.field.unit);
+  const value = factValue(rule.value ?? 0, measureOf(fact));
   const below = rule.comparison === FlagRuleComparison.Below;
   if (rule.days == null) return below ? `${name} < ${value}` : `${name} > ${value}`;
   const period = daysText(rule.days);
@@ -198,9 +218,9 @@ export function ruleReasonLines(
 export function ruleSentence(
   rule: Pick<FlagRule, "days" | "comparison" | "value">,
   label: string,
-  unit: string | null | undefined
+  measure: FactMeasure | undefined
 ): string {
-  const value = factValue(rule.value ?? 0, unit);
+  const value = factValue(rule.value ?? 0, measure);
   const below = rule.comparison === FlagRuleComparison.Below;
   if (rule.days == null) {
     return below ? `${label} is below ${value}` : `${label} is above ${value}`;

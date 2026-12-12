@@ -20,7 +20,10 @@ public class ProfileStoreTimelineTests
         new(id, true, store, At(at), isDefault, documentDefault);
 
     private static ProfileStoreRow V4Row(long at, string store, bool isDefault = false) =>
-        new(Guid.NewGuid().ToString(), false, store, At(at), isDefault);
+        V4Row(Guid.NewGuid().ToString(), at, store, isDefault);
+
+    private static ProfileStoreRow V4Row(string id, long at, string store, bool isDefault = false) =>
+        new(id, false, store, At(at), isDefault);
 
     [Fact]
     public void WithNoDocument_DefaultIsReadAndASwitchReadsTheStoreItNames()
@@ -140,5 +143,65 @@ public class ProfileStoreTimelineTests
         ]);
 
         timeline.DefaultAt(T0).Should().Be("Night");
+    }
+
+    [Fact]
+    public void ARowWrittenOnItsOwn_JoinsEachOtherStoreFromTheNewestDocumentHoldingItAtOrBeforeIt()
+    {
+        var timeline = ProfileStoreTimeline.From(
+        [
+            Document("doc", -96 * Hour, "Day"),
+            Document("doc", -96 * Hour, "Night", isDefault: true),
+            V4Row("night1", -72 * Hour, "Night"),
+            V4Row("day1", -48 * Hour, "Day"),
+            V4Row("night2", -24 * Hour, "Night"),
+        ]);
+
+        timeline.JoinedStoresOf("day1").Should().BeEquivalentTo(new Dictionary<string, string> { ["Night"] = "night1" });
+        timeline.JoinedStoresOf("night2").Should().BeEquivalentTo(new Dictionary<string, string> { ["Day"] = "day1" });
+        timeline.JoinedStoresOf("doc").Should().BeEmpty("a document carries all of its stores");
+        timeline.JoinedStoresOf("missing").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ADocumentsDependents_AreTheRowsJoiningIt_TheRowsUpToTheNextDocument_TheRowBeforeTheNewest_AndThoseReadingItsDefault()
+    {
+        var timeline = ProfileStoreTimeline.From(
+        [
+            Document("first", -96 * Hour, "Day"),
+            Document("first", -96 * Hour, "Night", isDefault: true),
+            V4Row("exercise", -72 * Hour, "Exercise"),
+            V4Row("day", -60 * Hour, "Day"),
+            Document("second", -48 * Hour, "Night"),
+            V4Row("sick", -24 * Hour, "Sick"),
+            V4Row("newest", -12 * Hour, "Day"),
+        ]);
+
+        timeline.DependentsOf("first").Should().BeEquivalentTo(
+            ["exercise", "day", "sick", "newest"], "it holds the default row the newest and the next document read");
+        timeline.DependentsOf("exercise").Should().BeEquivalentTo("day", "sick");
+        timeline.DependentsOf("day").Should().BeEquivalentTo(
+            ["sick"], "the next document replaces the store set, but reads its default off the one before it");
+        timeline.DependentsOf("second").Should().BeEquivalentTo("sick", "newest");
+        timeline.DependentsOf("newest").Should().BeEquivalentTo("sick");
+        timeline.HasRowsWrittenThroughV4.Should().BeTrue();
+        ProfileStoreTimeline.From([Document("a", -1, "Day")]).HasRowsWrittenThroughV4.Should().BeFalse();
+    }
+
+    [Fact]
+    public void TheDefaultRowsDocument_HasEveryDocumentWhoseDefaultIsReadOffIt_AsADependent()
+    {
+        var timeline = ProfileStoreTimeline.From(
+        [
+            V4Row("night1", -5 * Hour, "Night"),
+            V4Row("day1", -4 * Hour, "Day", isDefault: true),
+            V4Row("day2", -3 * Hour, "Day"),
+            V4Row("night2", -2 * Hour, "Night"),
+            V4Row("ex", -1 * Hour, "Ex"),
+        ]);
+
+        timeline.DependentsOf("day1").Should().BeEquivalentTo("night1", "day2", "night2", "ex");
+        timeline.JoinersOf("day1").Should().BeEmpty("a newer row holds its store before any row joins it");
+        timeline.JoinersOf("day2").Should().BeEquivalentTo("night2", "ex");
     }
 }

@@ -28,7 +28,9 @@ public class DeviceStatus : ProcessableDocumentBase
     /// </summary>
     [JsonPropertyName("_id")]
     [JsonConverter(typeof(ObjectIdJsonConverter))]
-    public override string? Id { get; set; }
+    public override string? Id { get => _id; set => _id = LegacyIdCase.Stored(value); }
+
+    private string? _id;
 
     /// <summary>
     /// Timestamp in milliseconds since Unix epoch

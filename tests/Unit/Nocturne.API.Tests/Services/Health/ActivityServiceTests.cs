@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using FluentAssertions;
@@ -1338,6 +1339,7 @@ public class ActivityServiceTests
             new HttpClient(upstream),
             loader.Object,
             new Nocturne.Connectors.Nightscout.Services.WriteBack.NightscoutCircuitBreaker(new Microsoft.Extensions.Time.Testing.FakeTimeProvider()),
+            Mock.Of<ITenantAccessor>(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<Nocturne.Connectors.Nightscout.Services.WriteBack.NightscoutActivityWriteBackSink>.Instance);
 
         await sink.OnCreatedAsync(sleep);

@@ -6,6 +6,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -28,7 +29,7 @@ public class ProfileWriteServiceWriteBackEchoTests
     {
         var decomposer = new Mock<IProfileDecomposer>();
         decomposer
-            .Setup(d => d.DecomposeBatchAsync(It.IsAny<IReadOnlyList<Profile>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Setup(d => d.DecomposeBatchAsync(It.IsAny<IReadOnlyList<Profile>>(), It.IsAny<WriteOrigin>(), It.IsAny<RemoteControlStamp>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new InvalidatingDecomposition<Profile>());
         var loader = new Mock<IConnectorConfigurationLoader<NightscoutConnectorConfiguration>>();
         loader
@@ -44,11 +45,14 @@ public class ProfileWriteServiceWriteBackEchoTests
             new HttpClient(_upstream),
             loader.Object,
             new NightscoutCircuitBreaker(new FakeTimeProvider()),
+            Mock.Of<ITenantAccessor>(),
             NullLogger<NightscoutProfileWriteBackSink>.Instance);
 
         return new ProfileWriteService(
             decomposer.Object,
-            Mock.Of<IProfileProjectionService>(),
+            Mock.Of<IProfileProjectionService>(p => p.GetProfilesByIdAsync(
+                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>())
+                == Task.FromResult<IReadOnlyDictionary<string, Profile>>(new Dictionary<string, Profile>())),
             Mock.Of<ITherapySettingsRepository>(),
             new RecordingDocumentChanges<Profile>(),
             sink,

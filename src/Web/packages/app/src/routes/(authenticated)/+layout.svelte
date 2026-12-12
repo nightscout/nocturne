@@ -57,6 +57,8 @@
   import { ONBOARDING_CORE_GATE, coachAudience, sequences } from "#lib/coach-marks/sequences.js";
   import { coachFor, coachLabels } from "#lib/coach-marks/copy.svelte.js";
   import CoachParamHandler from "#lib/coach-marks/CoachParamHandler.svelte";
+  import CoachTakeover from "#lib/coach-marks/CoachTakeover.svelte";
+  import { createTakeoverQueue } from "#lib/takeovers/takeover-queue.svelte.js";
   import { STALE_THRESHOLD_MS } from "@nocturne/charts/core";
   import ChartPrintPatterns from "#lib/components/charts/print/ChartPrintPatterns.svelte";
 
@@ -156,6 +158,12 @@
   // svelte-ignore state_referenced_locally
   const coachMarkAdapter = createCoachMarkAdapter(tenantless || audience !== "member");
   const coachRouter = createCoachRouter();
+  // A guest or a share viewer gets only its own short tour, so the queue is for members.
+  // svelte-ignore state_referenced_locally
+  const takeovers =
+    !tenantless && audience === "member"
+      ? createTakeoverQueue({ onboardingComplete: () => data.onboardingComplete === true })
+      : undefined;
 
   // Title/Favicon service for dynamic updates
   const titleFaviconService = getTitleFaviconService();
@@ -296,6 +304,9 @@
   router={coachRouter}
 >
   <CoachParamHandler />
+  {#if takeovers}
+    <CoachTakeover />
+  {/if}
   <ChartPrintPatterns />
   <!-- Focuses the main element without adding #main-content to the URL, which a copied link would carry. -->
   <a
@@ -365,6 +376,7 @@
       {#if !tenantless && data.user && !data.isGuestSession && !data.isDemo}
         <WrappedAnnouncement
           allowed={satisfiesScope(data.effectivePermissions ?? [], "reports.read")}
+          importing={watchesImport && importWatcher.following}
         />
       {/if}
       <main

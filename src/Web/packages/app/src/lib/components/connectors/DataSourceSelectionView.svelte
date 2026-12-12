@@ -1,7 +1,7 @@
 <script lang="ts">
   import { UploaderPlatform, UploaderCategory } from "@nocturne/api-client";
   import type { UploaderApp, DataSourceInfo, AvailableConnector } from "@nocturne/api-client";
-  import { getUploaderName, getUploaderDescription } from "#lib/utils/uploader-labels.js";
+  import { getUploaderName, getUploaderDescription } from "#lib/utils/uploader-labels.svelte.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";

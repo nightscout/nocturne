@@ -29,8 +29,6 @@ export function createDefaultElement(type: ClockElementType): ClockElement {
       opacity: 1.0,
     },
   };
-  if (info.hasHoursOption) element.hours = 3;
-  if (info.hasMinutesAheadOption) element.minutesAhead = 30;
   if (type === "tracker") {
     element.show = ["name", "remaining"];
     element.visibilityThreshold = "always";
@@ -49,21 +47,6 @@ export function createDefaultElement(type: ClockElementType): ClockElement {
   if (type === "chart") {
     element.width = 400;
     element.height = 200;
-    element.hours = 3;
-    element.chartConfig = {
-      showIob: false,
-      showCob: false,
-      showBasal: false,
-      showBolus: true,
-      showCarbs: true,
-      showDeviceEvents: false,
-      showAlarms: false,
-      showTrackers: false,
-      showPredictions: false,
-      lockToggles: true,
-      showLegend: false,
-      asBackground: false,
-    };
   }
   return element;
 }

@@ -32,13 +32,6 @@ vi.mock("#lib/api/generated/coachMarks.generated.remote.js", () => ({
   updateStatus: (arg: unknown) => remote.updateStatus(arg),
 }));
 
-/** The page's coach marks: absent unless a test puts one on the page. */
-const coach = vi.hoisted(() => ({ context: undefined as { tipShown: boolean } | undefined }));
-vi.mock("@nocturne/coach", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@nocturne/coach")>()),
-  getCoachMarkContext: () => coach.context,
-}));
-
 vi.mock("$app/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("$app/navigation")>()),
   goto: (url: string) => remote.goto(url),
@@ -61,7 +54,6 @@ beforeEach(() => {
   remote.asked = 0;
   remote.updateStatus.mockReset().mockResolvedValue(undefined);
   remote.goto.mockReset().mockResolvedValue(undefined);
-  coach.context = undefined;
 });
 
 describe("WrappedAnnouncement", () => {
@@ -84,24 +76,6 @@ describe("WrappedAnnouncement", () => {
     render(WrappedAnnouncement, { allowed: true });
     await expect.poll(() => remote.asked).toBeGreaterThan(1);
     await expect.element(announcement()).not.toBeInTheDocument();
-  });
-
-  it("waits while a coach mark tip is on screen, then stays open when the next tip shows", async () => {
-    const tour = $state({ tipShown: true });
-    coach.context = tour;
-    render(WrappedAnnouncement, { allowed: true });
-
-    await expect.poll(() => remote.asked).toBe(1);
-    await new Promise((done) => setTimeout(done, 2000));
-    await expect.element(announcement()).not.toBeInTheDocument();
-
-    tour.tipShown = false;
-    await expect.element(announcement(), { timeout: 4000 }).toBeVisible();
-
-    tour.tipShown = true;
-    await new Promise((done) => setTimeout(done, 100));
-    await expect.element(announcement()).toBeVisible();
-    expect(remote.updateStatus).not.toHaveBeenCalled();
   });
 
   it("opens the review and keeps the announcement as seen", async () => {
@@ -143,6 +117,14 @@ describe("WrappedAnnouncement", () => {
     render(WrappedAnnouncement, { allowed: true });
 
     await expect.poll(() => remote.asked).toBe(1);
+    await expect.element(announcement()).not.toBeInTheDocument();
+  });
+
+  it("says nothing while an import is still filling the history", async () => {
+    render(WrappedAnnouncement, { allowed: true, importing: true });
+
+    await expect.poll(() => remote.asked).toBe(1);
+    await new Promise((done) => setTimeout(done, 50));
     await expect.element(announcement()).not.toBeInTheDocument();
   });
 

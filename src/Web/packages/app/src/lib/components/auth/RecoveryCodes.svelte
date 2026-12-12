@@ -7,6 +7,7 @@
   import ShieldCheck from "@lucide/svelte/icons/shield-check";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { copyToClipboard } from "#lib/utils/index.js";
+  import { registerCodesOnScreen } from "./unsaved-sign-in";
 
   interface Props {
     codes: string[];
@@ -15,6 +16,8 @@
   }
 
   let { codes, onContinue, continueLabel = "Continue" }: Props = $props();
+
+  $effect(() => (codes.length > 0 ? registerCodesOnScreen() : undefined));
 
   let copyFailed = $state(false);
   let copied = $state(false);

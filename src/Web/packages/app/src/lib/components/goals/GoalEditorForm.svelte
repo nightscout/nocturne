@@ -117,6 +117,7 @@
   function presetRule(preset: GoalPreset, fact: CustomReportFlagFact): string {
     return goalRule({
       unit: fact.field.unit,
+      glucose: fact.glucose,
       comparison: preset.comparison,
       value: preset.value,
       dueOn: undefined,
@@ -135,13 +136,14 @@
   const figure = $derived(figureQuery?.current);
   const stored = $derived(draft ? storedValue(draft, glucoseUnits.current) : null);
   const unit = $derived(draft ? unitLabel(draft.measure) : "");
-  const tenths = $derived(!!draft && entersTenths(draft.measure.unit, glucoseUnits.current));
+  const tenths = $derived(!!draft && entersTenths(draft.measure.glucose, glucoseUnits.current));
 
   /** The draft as a pin draws it: the fact's value now, and no judgement of it. */
   const pinned = $derived.by((): PinnedGoal | null => {
     if (!draft || !figure || stored == null) return null;
     return {
       unit: figure.unit,
+      glucose: figure.glucose,
       comparison: draft.comparison,
       value: stored,
       dueOn: draft.dueOn || undefined,
@@ -270,7 +272,12 @@
           {#each catalogue.facts as listed (listed.fact.dataset + listed.fact.field.name)}
             {@render factRow(
               listed,
-              { unit: unitLabel({ unit: listed.fact.field.unit }) },
+              {
+                unit: unitLabel({
+                  unit: listed.fact.field.unit,
+                  glucose: listed.fact.glucose,
+                }),
+              },
               () => (draft = draftOfFact(listed.fact)),
               "goal-fact"
             )}
@@ -389,7 +396,14 @@
         {:else}
           {@const note = figureNote(figure)}
           {#if figure.value != null}
-            {@const now = figureParts({ unit: figure.unit, value: figure.value }, figure.value)}
+            {@const now = figureParts(
+              {
+                unit: figure.unit,
+                glucose: figure.glucose,
+                value: figure.value,
+              },
+              figure.value
+            )}
             <p class="flex items-baseline gap-1">
               <span class="text-xl font-semibold tabular-nums" data-testid="goal-preview-value"
                 >{now.value}</span
@@ -411,6 +425,7 @@
               <CircleDashed class="size-2.5 shrink-0 stroke-3" aria-hidden="true" />
               {goalRule({
                 unit: pinned.unit,
+                glucose: pinned.glucose,
                 comparison: pinned.comparison,
                 value: pinned.value,
                 dueOn: pinned.dueOn,

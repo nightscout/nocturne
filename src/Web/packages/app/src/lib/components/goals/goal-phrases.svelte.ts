@@ -1,4 +1,5 @@
 import {
+  FlagFactGlucose,
   GoalComparison,
   GoalEventKind,
   GoalOutcome,
@@ -21,10 +22,12 @@ import {
 } from "#lib/utils/formatting.js";
 import { plural } from "#lib/utils/plural.js";
 
-/** The unit the API gives a glucose fact's values in; the page shows them in the reader's unit. */
-const GLUCOSE_UNIT = "mg/dL";
-
-const isGlucose = (goal: Pick<GoalView, "unit">) => goal.unit === GLUCOSE_UNIT;
+/**
+ * Whether the API says the goal's values are glucose levels, which the page shows in the reader's
+ * unit.
+ */
+const isGlucose = (goal: Partial<Pick<GoalView, "glucose">>) =>
+  goal.glucose === FlagFactGlucose.Level;
 
 /** The places the app writes glucose at in the reader's unit: one in mmol/L, none in mg/dL. */
 const glucosePlaces = () => (glucoseUnits.current === "mmol" ? 1 : 0);
@@ -45,7 +48,7 @@ function written(value: number, places: number): string {
 }
 
 /** The goal's terms: its fact's unit and its value. */
-type FiguredGoal = Pick<GoalView, "unit" | "value">;
+type FiguredGoal = Partial<Pick<GoalView, "unit" | "glucose">> & Pick<GoalView, "value">;
 
 /**
  * A value of the goal's fact as a number. A glucose value is written as the app writes glucose
@@ -58,7 +61,7 @@ function valueNumber(goal: FiguredGoal, value: number): string {
 }
 
 /** The unit as the page writes it after a number. */
-function unitWords(goal: Pick<GoalView, "unit">): string {
+function unitWords(goal: Partial<Pick<GoalView, "unit" | "glucose">>): string {
   return isGlucose(goal) ? bgLabel() : (goal.unit ?? "");
 }
 
@@ -139,7 +142,7 @@ export function measureName(goal: Pick<GoalView, "label" | "range">): string {
  * there is "less than" the least amount those places hold, so an amount the API gives is never
  * written as zero.
  */
-function amount(goal: Pick<GoalView, "unit">, size: number): string {
+function amount(goal: Partial<Pick<GoalView, "unit" | "glucose">>, size: number): string {
   if (goal.unit === "%") return plural(size, ["# point", "# points"]);
   if (isGlucose(goal)) {
     const places = glucosePlaces();
@@ -246,9 +249,10 @@ export function uncheckableLine(
 export type PinnedGoal = Pick<
   GoalView,
   "unit" | "comparison" | "value" | "dueOn" | "state" | "scaleMax" | "color"
-> & {
-  progress?: Partial<Pick<GoalProgress, "value" | "outcome" | "met">>;
-};
+> &
+  Partial<Pick<GoalView, "glucose">> & {
+    progress?: Partial<Pick<GoalProgress, "value" | "outcome" | "met">>;
+  };
 
 /**
  * Whether the page states a met or not met judgement for the goal: only for a goal in force with a
@@ -304,10 +308,12 @@ export function recordLine(
  * The terms of the goal a next step follows, in brackets after a sentence's words for that goal: "
  * (at most 36%)". Empty where the goal's steps do not hold the goal it follows.
  */
-function followedTerms(goal: Pick<GoalView, "previousGoalId" | "steps" | "unit">): string {
+function followedTerms(
+  goal: Pick<GoalView, "previousGoalId" | "steps" | "unit"> & Partial<Pick<GoalView, "glucose">>
+): string {
   const followed = goal.steps.find((step) => step.goalId === goal.previousGoalId);
   return followed
-    ? ` (${ruleInSentence({ unit: goal.unit, comparison: followed.comparison, value: followed.value, dueOn: undefined })})`
+    ? ` (${ruleInSentence({ unit: goal.unit, glucose: goal.glucose, comparison: followed.comparison, value: followed.value, dueOn: undefined })})`
     : "";
 }
 
@@ -327,7 +333,9 @@ export function proposalLine(goal: GoalView, viewerId: string | undefined): stri
 }
 
 /** What accepting a next step does to the goal it follows, for the confirmation an owner gets. */
-export function acceptStepLine(goal: Pick<GoalView, "previousGoalId" | "steps" | "unit">): string {
+export function acceptStepLine(
+  goal: Pick<GoalView, "previousGoalId" | "steps" | "unit"> & Partial<Pick<GoalView, "glucose">>
+): string {
   return `The goal in force${followedTerms(goal)} moves to Past goals. Its record stays.`;
 }
 
@@ -335,9 +343,12 @@ export function acceptStepLine(goal: Pick<GoalView, "previousGoalId" | "steps" |
  * What an owner's next step does to the goal it follows: the sentence `acceptStepLine` gives for a
  * proposal.
  */
-export function setStepLine(follows: Pick<GoalView, "unit" | "comparison" | "value">): string {
+export function setStepLine(
+  follows: Pick<GoalView, "unit" | "comparison" | "value"> & Partial<Pick<GoalView, "glucose">>
+): string {
   const terms = ruleInSentence({
     unit: follows.unit,
+    glucose: follows.glucose,
     comparison: follows.comparison,
     value: follows.value,
     dueOn: undefined,
@@ -388,6 +399,6 @@ export function pinLabel(goal: PinnedGoal): string {
  * The unit a reader enters and reads a fact's values in: the reader's glucose unit, or the fact's
  * own.
  */
-export function unitLabel(goal: Pick<GoalView, "unit">): string {
+export function unitLabel(goal: Partial<Pick<GoalView, "unit" | "glucose">>): string {
   return isGlucose(goal) ? bgLabel() : (goal.unit ?? "");
 }
