@@ -80,7 +80,7 @@ import {
 } from "#lib/api/pills-processor.js";
 import { isEntryDocument, isRecordDocument } from "#lib/websocket/payloads.js";
 import { isRecord } from "#lib/utils/type-guards.js";
-import { SyncPhase, type V4BasalInjectionStatus } from "@nocturne/api-client";
+import { SyncPhase, type GlucoseStatus, type V4BasalInjectionStatus } from "@nocturne/api-client";
 import { NightscoutEventType } from "#lib/constants/nightscout-event-types.js";
 import { toIsoString } from "#lib/utils/api-date.js";
 import { resolveChartThresholds, type ChartThresholds } from "@nocturne/charts/core";
@@ -1756,8 +1756,8 @@ export interface ClockGlucoseSource {
   /** Null when there is no reading, so age and staleness have nothing to measure. */
   readonly lastUpdated: number | null;
   readonly demoMode: boolean;
-  /** The shared fallbacks when the source has no tenant thresholds, as the public clock has none. */
-  readonly thresholds: ChartThresholds;
+  /** The server's range for the reading, absent until it has classified it. */
+  readonly status?: GlucoseStatus;
 }
 
 /**
@@ -1779,10 +1779,8 @@ export function glucoseDelta(
  * tiles, which cannot tell an absent reading from a real one.
  */
 export function clockGlucoseSourceOf(
-  store: Pick<
-    RealtimeStore,
-    "currentEntry" | "previousEntry" | "direction" | "demoMode" | "chartThresholds"
-  >
+  store: Pick<RealtimeStore, "currentEntry" | "previousEntry" | "direction" | "demoMode">,
+  statusOf?: (mills: number | undefined) => GlucoseStatus | undefined
 ): ClockGlucoseSource {
   const mgdlOf = (entry: Entry | null) => entry?.sgv ?? entry?.mgdl ?? null;
   return {
@@ -1805,8 +1803,8 @@ export function clockGlucoseSourceOf(
     get demoMode() {
       return store.demoMode;
     },
-    get thresholds() {
-      return resolveChartThresholds(store.chartThresholds);
+    get status() {
+      return statusOf?.(store.currentEntry?.mills);
     },
   };
 }
@@ -1821,10 +1819,14 @@ export function setClockGlucoseSource(source: ClockGlucoseSource): void {
 /**
  * Get the clock's glucose source. Prefers an explicitly-provided {@link ClockGlucoseSource} (public
  * clock); falls back to the realtime store so authenticated clock previews keep working unchanged.
+ * `statusOf` gives the fallback source the server's range for a reading; a provided source carries
+ * its own.
  */
-export function getClockGlucoseSource(): ClockGlucoseSource {
+export function getClockGlucoseSource(
+  statusOf?: (mills: number | undefined) => GlucoseStatus | undefined
+): ClockGlucoseSource {
   return (
     getContext<ClockGlucoseSource>(CLOCK_GLUCOSE_SOURCE_KEY) ??
-    clockGlucoseSourceOf(getRealtimeStore())
+    clockGlucoseSourceOf(getRealtimeStore(), statusOf)
   );
 }

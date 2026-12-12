@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page as browserPage } from "vitest/browser";
 import { page } from "$app/state";
-import { resolveChartThresholds } from "@nocturne/charts/core";
 import { pendingQuery, remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 import { changeTabVisibility, setTabHidden } from "#lib/test-stubs/tab-visibility.js";
 
@@ -96,7 +95,6 @@ vi.mock("#lib/stores/realtime-store.svelte.js", async () => {
       direction: "Flat",
       lastUpdated: Date.now(),
       demoMode: false,
-      thresholds: resolveChartThresholds(),
     }),
     setClockGlucoseSource: (source: unknown) => setContext("clock-glucose", source),
     getClockGlucoseSource: () => getContext("clock-glucose"),

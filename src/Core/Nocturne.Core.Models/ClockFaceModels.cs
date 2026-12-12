@@ -2,6 +2,7 @@ using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Configuration;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Models;
 
@@ -529,6 +530,14 @@ public class ClockGlucoseDto
 
     /// <summary>Origin data source identifier (used to surface demo data), or null.</summary>
     public string? DataSource { get; set; }
+
+    /// <summary>
+    /// The server's classification of the newest reading: against the tenant's thresholds when the face itself
+    /// reads <c>alerts.read</c> (it shows alerts or trackers) and its owner may still give it, otherwise against
+    /// the defaults. A read on a public share host always gets the defaults. Null on the older reading, and when
+    /// the reading could not be classified.
+    /// </summary>
+    public GlucoseStatus? Status { get; set; }
 }
 
 /// <summary>
