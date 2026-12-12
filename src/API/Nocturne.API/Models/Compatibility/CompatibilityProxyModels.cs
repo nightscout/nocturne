@@ -80,6 +80,12 @@ public class TargetResponse
     /// Error message if request failed
     /// </summary>
     public string? ErrorMessage { get; set; }
+
+    /// <summary>
+    /// Whether the request was not sent because its path holds a Nocturne credential or leaves the
+    /// Nightscout address. <see cref="ErrorMessage"/> says which.
+    /// </summary>
+    public bool Refused { get; set; }
 }
 
 /// <summary>

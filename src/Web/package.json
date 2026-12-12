@@ -16,6 +16,7 @@
     "lint:copy": "pnpm run test:copy-guard && cd packages/app && wuchale -l warn && cd ../.. && node utils/lintUiCopy/index.ts",
     "clean": "pnpm --recursive clean && rm -rf node_modules",
     "generate-zod-schemas": "node utils/generateZodSchemas/index.ts",
+    "generate-known-oauth-clients": "node utils/generateKnownOAuthClients/index.ts",
     "generate-remote-functions": "openapi-remote-codegen",
     "generate-api": "dotnet build ../API/Nocturne.API/Nocturne.API.csproj -p:GenerateNSwagClient=true",
     "translations:stage": "cd ../.. && git ls-files src/Web/locales/ | xargs git update-index --no-skip-worktree && git add src/Web/locales/",

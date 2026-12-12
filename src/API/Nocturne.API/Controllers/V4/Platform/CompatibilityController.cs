@@ -6,6 +6,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
+using Nocturne.API.Models.Compatibility;
 using Nocturne.API.Services.Compatibility;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Nightscout.Configurations;
@@ -29,7 +30,6 @@ public class CompatibilityController : ControllerBase
     private readonly IDiscrepancyPersistenceService _persistenceService;
     private readonly IDiscrepancyAnalysisRepository _repository;
     private readonly IHttpClientFactory _httpClientFactory;
-    private readonly IRequestPathRedactor _pathRedactor;
 
     private readonly CompatibilityProxyConfiguration _configuration;
     private readonly NightscoutConnectorConfiguration? _nightscoutConfig;
@@ -42,7 +42,6 @@ public class CompatibilityController : ControllerBase
         IDiscrepancyPersistenceService persistenceService,
         IDiscrepancyAnalysisRepository repository,
         IHttpClientFactory httpClientFactory,
-        IRequestPathRedactor pathRedactor,
         IOptions<CompatibilityProxyConfiguration> configuration,
         ILogger<CompatibilityController> logger,
         NightscoutConnectorConfiguration? nightscoutConfig = null
@@ -51,7 +50,6 @@ public class CompatibilityController : ControllerBase
         _persistenceService = persistenceService;
         _repository = repository;
         _httpClientFactory = httpClientFactory;
-        _pathRedactor = pathRedactor;
 
         _configuration = configuration.Value;
         _nightscoutConfig = nightscoutConfig;
@@ -252,7 +250,7 @@ public class CompatibilityController : ControllerBase
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<ManualTestResult>> TestApiComparison(
         [FromBody] ManualTestRequest request,
-        [FromServices] CredentialPathRedactor credentialRoutes,
+        [FromServices] IRequestForwardingService forwarding,
         CancellationToken cancellationToken = default
     )
     {
@@ -272,14 +270,25 @@ public class CompatibilityController : ControllerBase
         }
 
         var queryPath = request.QueryPath.StartsWith("/") ? request.QueryPath : "/" + request.QueryPath;
-        if (credentialRoutes.CarriesCredentialRoute(queryPath))
+        var isPost = request.Method?.ToUpperInvariant() == "POST";
+        var forwarded = new ClonedRequest
         {
-            return this.BadRequestProblem(CredentialPathRedactor.CredentialRouteMessage);
+            Method = isPost ? "POST" : "GET",
+            Path = queryPath,
+            ContentType = "application/json",
+            Body = isPost && !string.IsNullOrEmpty(request.RequestBody)
+                ? System.Text.Encoding.UTF8.GetBytes(request.RequestBody)
+                : null,
+        };
+        if (!string.IsNullOrWhiteSpace(request.ApiSecret))
+        {
+            forwarded.Headers["api-secret"] = [request.ApiSecret];
         }
 
-        if (!address.TryFor(queryPath, out var nightscoutUrl))
+        var nightscout = await forwarding.ForwardManualTestAsync(address, forwarded, cancellationToken);
+        if (nightscout.Refused)
         {
-            return this.BadRequestProblem(NightscoutAddress.OutsideBaseMessage);
+            return this.BadRequestProblem(nightscout.ErrorMessage!);
         }
 
         var result = new ManualTestResult
@@ -287,16 +296,20 @@ public class CompatibilityController : ControllerBase
             QueryPath = request.QueryPath,
             Method = request.Method ?? "GET",
             Timestamp = DateTimeOffset.UtcNow,
+            NightscoutResponseTimeMs = nightscout.ResponseTimeMs,
         };
 
-        using var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-        using var nightscoutClient = _httpClientFactory.CreateClient(
-            CompatibilityProxyServiceExtensions.ManualTestHttpClientName
-        );
+        if (nightscout.ErrorMessage is null)
+        {
+            result.NightscoutStatusCode = nightscout.StatusCode;
+            result.NightscoutResponse = Indented(System.Text.Encoding.UTF8.GetString(nightscout.Body ?? []));
+        }
+        else
+        {
+            result.NightscoutError = $"Failed to connect: {nightscout.ErrorMessage}";
+        }
 
-        // Get Nocturne base URL from current request
-        var nocturneBaseUrl = $"{Request.PublicScheme()}://{Request.Host}";
-        var nocturneUrl = nocturneBaseUrl + queryPath;
+        var nocturneUrl = $"{Request.PublicScheme()}://{Request.Host}{queryPath}";
 
         _logger.LogInformation(
             "Manual compatibility test: Nightscout={NightscoutOrigin}, Nocturne={NocturneUrl}",
@@ -304,74 +317,20 @@ public class CompatibilityController : ControllerBase
             nocturneUrl
         );
 
-        // Fetch from Nightscout
-        var nsStopwatch = System.Diagnostics.Stopwatch.StartNew();
-        try
-        {
-            var nsRequest = new HttpRequestMessage(
-                request.Method?.ToUpperInvariant() == "POST" ? HttpMethod.Post : HttpMethod.Get,
-                nightscoutUrl
-            );
-            nsRequest.ShowRedacted(address, queryPath, _pathRedactor);
-
-            if (!string.IsNullOrWhiteSpace(request.ApiSecret))
-            {
-                nsRequest.Headers.Add("api-secret", request.ApiSecret);
-            }
-
-            if (!string.IsNullOrEmpty(request.RequestBody) && nsRequest.Method == HttpMethod.Post)
-            {
-                nsRequest.Content = new StringContent(
-                    request.RequestBody,
-                    System.Text.Encoding.UTF8,
-                    "application/json"
-                );
-            }
-
-            var nsResponse = await nightscoutClient.SendAsync(nsRequest, cancellationToken);
-            nsStopwatch.Stop();
-
-            result.NightscoutStatusCode = (int)nsResponse.StatusCode;
-            result.NightscoutResponseTimeMs = nsStopwatch.ElapsedMilliseconds;
-            result.NightscoutResponse = await nsResponse.Content.ReadAsStringAsync(cancellationToken);
-
-            // Try to format JSON for better diffing
-            try
-            {
-                var json = System.Text.Json.JsonDocument.Parse(result.NightscoutResponse);
-                result.NightscoutResponse = System.Text.Json.JsonSerializer.Serialize(
-                    json,
-                    new System.Text.Json.JsonSerializerOptions { WriteIndented = true }
-                );
-            }
-            catch
-            {
-                // Not JSON, keep raw response
-            }
-        }
-        catch (Exception ex)
-        {
-            nsStopwatch.Stop();
-            result.NightscoutResponseTimeMs = nsStopwatch.ElapsedMilliseconds;
-            result.NightscoutError = $"Failed to connect: {ex.Message}";
-            _logger.LogWarning(ex, "Error fetching from Nightscout {NightscoutOrigin}", address.Origin);
-        }
-
-        // Fetch from Nocturne
         var ncStopwatch = System.Diagnostics.Stopwatch.StartNew();
         try
         {
-            var ncRequest = new HttpRequestMessage(
-                request.Method?.ToUpperInvariant() == "POST" ? HttpMethod.Post : HttpMethod.Get,
-                nocturneUrl
+            using var nocturneClient = _httpClientFactory.CreateClient(
+                CompatibilityProxyServiceExtensions.ManualTestNocturneHttpClientName
             );
+            using var ncRequest = new HttpRequestMessage(isPost ? HttpMethod.Post : HttpMethod.Get, nocturneUrl);
 
             if (!string.IsNullOrWhiteSpace(request.ApiSecret))
             {
                 ncRequest.Headers.Add("api-secret", request.ApiSecret);
             }
 
-            if (!string.IsNullOrEmpty(request.RequestBody) && ncRequest.Method == HttpMethod.Post)
+            if (!string.IsNullOrEmpty(request.RequestBody) && isPost)
             {
                 ncRequest.Content = new StringContent(
                     request.RequestBody,
@@ -380,28 +339,14 @@ public class CompatibilityController : ControllerBase
                 );
             }
 
-            var ncResponse = await httpClient.SendAsync(ncRequest, cancellationToken);
+            using var ncResponse = await nocturneClient.SendAsync(ncRequest, cancellationToken);
             ncStopwatch.Stop();
 
             result.NocturneStatusCode = (int)ncResponse.StatusCode;
             result.NocturneResponseTimeMs = ncStopwatch.ElapsedMilliseconds;
-            result.NocturneResponse = await ncResponse.Content.ReadAsStringAsync(cancellationToken);
-
-            // Try to format JSON for better diffing
-            try
-            {
-                var json = System.Text.Json.JsonDocument.Parse(result.NocturneResponse);
-                result.NocturneResponse = System.Text.Json.JsonSerializer.Serialize(
-                    json,
-                    new System.Text.Json.JsonSerializerOptions { WriteIndented = true }
-                );
-            }
-            catch
-            {
-                // Not JSON, keep raw response
-            }
+            result.NocturneResponse = Indented(await ncResponse.Content.ReadAsStringAsync(cancellationToken));
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
             ncStopwatch.Stop();
             result.NocturneResponseTimeMs = ncStopwatch.ElapsedMilliseconds;
@@ -410,6 +355,22 @@ public class CompatibilityController : ControllerBase
         }
 
         return Ok(result);
+    }
+
+    private static string Indented(string body)
+    {
+        try
+        {
+            using var json = System.Text.Json.JsonDocument.Parse(body);
+            return System.Text.Json.JsonSerializer.Serialize(
+                json,
+                new System.Text.Json.JsonSerializerOptions { WriteIndented = true }
+            );
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return body;
+        }
     }
 }
 
