@@ -140,15 +140,12 @@ internal static class DuplicateGroupPrimaries
     /// false. A client holds such a group under its old identity and is sent nothing of a hidden copy, so
     /// the primary is stamped and sent again as a promoted copy is (<see cref="GroupRepoint.Reidentified"/>).
     /// Read with the history clamp lifted, as the repick is.
-    /// A table with nothing to stamp (<see cref="DeduplicatedTable.Touch"/>) is not read.
     /// </summary>
     private static async Task<IReadOnlyList<Guid>> ReidentifiedAsync(
         NocturneDbContext ctx, RecordType recordType, Guid[] changed, bool deleted, IReadOnlyList<Guid> promoted,
         CancellationToken ct)
     {
-        if (V4RecordTables.Of(recordType) is not { Touch: not null } table)
-            return [];
-
+        var table = Table(recordType);
         var changedIds = changed.ToHashSet();
         var skipped = promoted.ToHashSet();
         var seen = new HashSet<Guid>();
@@ -772,7 +769,7 @@ internal static class DuplicateGroupPrimaries
     /// <summary>
     /// Every row of <paramref name="recordType"/>, soft-deleted included, whose flag disagrees with its
     /// link, read <paramref name="pageSize"/> rows at a time and yielded a page at a time when the page
-    /// holds any. Each page is two statements in key order over a tenant-leading index, the page's keys
+    /// holds any. Each page is two statements in key order, the page's keys
     /// and then its disagreeing rows, each read whole, so no reader is open while the caller repairs a
     /// page on the same context. A row whose key moves on during the walk is read again at its new
     /// place. <c>sys_updated_at</c> is stamped from the API clock before the save commits, so a row
@@ -899,24 +896,19 @@ internal static class DuplicateGroupPrimaries
     /// Stamps the promoted copies with the history clamp lifted (<see cref="HistoryClampLiftExtensions"/>):
     /// a copy promoted from outside a clamped caller's window must still reach v3 history clients.
     /// </summary>
-    /// <remarks>
-    /// A table whose rows carry no <c>SysUpdatedAt</c> (<see cref="DeduplicatedTable.Touch"/>) has no v3
-    /// history, so it is not touched.
-    /// </remarks>
     private static Task TouchAsync(
         NocturneDbContext ctx, RecordType recordType, IReadOnlyList<Guid> ids, DateTime touchAt, CancellationToken ct) =>
-        ids.Count == 0 || V4RecordTables.Of(recordType)?.Touch is not { } touch
+        ids.Count == 0
             ? Task.CompletedTask
-            : ctx.WriteWithHistoryClampLiftedAsync(token => touch(ctx, ids, touchAt, token), ct);
+            : ctx.WriteWithHistoryClampLiftedAsync(token => Table(recordType).Touch(ctx, ids, touchAt, token), ct);
 
     internal static async Task<int> Touch<TEntity>(
         IQueryable<TEntity> rows, IReadOnlyList<Guid> ids, DateTime touchAt, CancellationToken ct)
         where TEntity : class, IIdentified, ISystemTimestamped
     {
         var touched = 0;
-        foreach (var (group, index) in ids.Order().Chunk(NocturneDbContext.SystemTimestampGroupSize).Select((g, i) => (g, i)))
+        foreach (var (group, stamp) in NocturneDbContext.StampGroups(ids.Order(), touchAt))
         {
-            var stamp = touchAt.AddMilliseconds(index);
             touched += await rows.Where(e => group.Contains(e.Id))
                 .ExecuteUpdateAsync(
                     s => s.SetProperty(e => EF.Property<DateTime>(e, nameof(ISystemTimestamped.SysUpdatedAt)), stamp), ct);
