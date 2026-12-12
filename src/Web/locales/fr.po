@@ -1455,6 +1455,7 @@ msgstr ""
 #: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 #: src/lib/components/schedule/ScheduleView.svelte
+#: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/components/trackers/TrackerThresholdRow.svelte
 #: src/lib/components/treatments/TreatmentsDataTable.svelte
 #: src/routes/(authenticated)/compatibility/+page.svelte
@@ -59090,9 +59091,8 @@ msgstr ""
 msgid "The target group sets the consensus targets for the People review, its flags, the report figures and the statistics. The AGP report keeps the standard ranges. Your own target range changes only if you use the consensus range."
 msgstr ""
 
-#: src/lib/components/patient/TargetGroupCard.svelte
-msgid "Another app manages this profile, so its target range cannot change here."
-msgstr ""
+#~ msgid "Another app manages this profile, so its target range cannot change here."
+#~ msgstr ""
 
 #. 0: bgRange(offered.targetLow, offered.targetHigh)
 #: src/lib/components/patient/TargetGroupCard.svelte
@@ -59552,9 +59552,8 @@ msgstr ""
 msgid "Sounds · Alerts · Nocturne"
 msgstr ""
 
-#: src/routes/(authenticated)/alerts/sounds/+page.svelte
-msgid "Add, play, and delete sounds here. Alert rules cannot use them at this time."
-msgstr ""
+#~ msgid "Add, play, and delete sounds here. Alert rules cannot use them at this time."
+#~ msgstr ""
 
 #: src/lib/stores/alarm-state.svelte.ts
 msgid "The alarm profile read timed out"
@@ -59833,6 +59832,7 @@ msgstr ""
 msgid "The alarm is off. The in-app alarm does not show at all."
 msgstr ""
 
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
 #: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
 msgid "Sound"
 msgstr ""
@@ -61461,4 +61461,53 @@ msgstr ""
 
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 msgid "The estimated HbA1c of each day, from the glucose of the 90 days before it."
+msgstr ""
+
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
+msgid "target group"
+msgstr ""
+
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
+msgid "consensus"
+msgstr ""
+
+#. 0: profileName
+#: src/lib/components/patient/TargetGroupCard.svelte
+msgid "Another app manages your default profile, “{0}”, so its target range cannot change here."
+msgstr ""
+
+#. 0: profileName
+#: src/lib/components/patient/TargetGroupCard.svelte
+msgid "This range becomes the target range of your default profile, “{0}”."
+msgstr ""
+
+#: src/lib/components/patient/TargetGroupCard.svelte
+msgid "You have no profile, so there is no target range to change."
+msgstr ""
+
+#. 0: bg(near.sensitivity ?? 0); 1: unit
+#: src/lib/components/therapy-timeline/TimelineStage.svelte
+msgid "{0} {1} from the loop"
+msgstr ""
+
+#: src/lib/audio/alarm-sound-labels.svelte.ts
+msgid "This sound is not on this browser. The default sound plays."
+msgstr ""
+
+#: src/lib/audio/alarm-sound-labels.svelte.ts
+msgid "Not on this browser"
+msgstr ""
+
+#. 0: soundName; 1: profileNames.join(", ")
+#: src/lib/audio/alarm-sound-labels.svelte.ts
+msgid "Delete \"{0}\"? These profiles use it: {1}. They play the default sound instead. This cannot be undone."
+msgstr ""
+
+#. 0: profile.name
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
+msgid "Sound, {0}"
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/sounds/+page.svelte
+msgid "Add, play, and delete sounds here. Alarm profiles can use these sounds on this browser."
 msgstr ""

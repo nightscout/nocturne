@@ -43,3 +43,18 @@ export function builtInSoundDescription(id: BuiltInSoundId): string {
 export function customSoundNotice(): { title: string; body: string } {
   return { title: "Alarm", body: "Custom alarm sound" };
 }
+
+/** What an alarm profile says when the sound it names is not on this browser. */
+export function missingSoundNotice(): string {
+  return "This sound is not on this browser. The default sound plays.";
+}
+
+/** What the sound picker shows for a sound that is not on this browser. */
+export function missingSoundOption(): string {
+  return "Not on this browser";
+}
+
+/** The warning before a custom sound that alarm profiles use is deleted. */
+export function deleteUsedSoundWarning(soundName: string, profileNames: string[]): string {
+  return `Delete "${soundName}"? These profiles use it: ${profileNames.join(", ")}. They play the default sound instead. This cannot be undone.`;
+}
