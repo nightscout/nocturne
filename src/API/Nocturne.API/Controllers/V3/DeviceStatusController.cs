@@ -239,6 +239,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
     /// <param name="request">Updated device status data</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns><c>{"status": 200, "lastModified": ...}</c> on success</returns>
+    /// <response code="400">The body is invalid, or changes a field the client may not modify, such as <c>date</c> or <c>isValid</c>.</response>
     [HttpPut("{id}")]
     [Authorize]
     [RequireScope(Scope.DevicesReadWrite)]
@@ -281,8 +282,13 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
             );
         }
 
-        if (deviceStatus.IsValid == false)
-            return IsValidImmutable();
+        var stored = await _deviceStatuses.GetDeviceStatusByIdAsync(id, cancellationToken);
+        if (stored is null && deviceStatus.IsValid == false)
+            return ImmutableFieldRefusal("isValid");
+
+        if (stored is not null
+            && UnwrittenUpdateAnswer(V3Collection.DeviceStatus, request, ToDocument(stored), id, replace: true) is { } refused)
+            return refused;
 
         // Ensure ID matches
         if (deviceStatus.Id != null && deviceStatus.Id != id)

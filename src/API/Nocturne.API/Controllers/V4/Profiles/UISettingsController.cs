@@ -334,9 +334,7 @@ public class UISettingsController : ControllerBase, IWriteScopedController
 
         try
         {
-            Request.Body.Position = 0;
-            // Decoded with the request's charset, as the typed binder decodes it.
-            var patch = await Request.ReadFromJsonAsync<JsonElement>(cancellationToken);
+            var patch = await Request.ReadBufferedJsonAsync(cancellationToken);
 
             if (_demoMode.IsEnabled)
             {

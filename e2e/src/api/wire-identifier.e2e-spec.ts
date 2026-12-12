@@ -168,7 +168,8 @@ describe("one wire identifier for entries and devicestatus", () => {
 
   it("v3 devicestatus uploaded without an identifier: the create, update and delete events carry it", async () => {
     const device = `e2e-wire-v3ds-${objectId().slice(0, 6)}`;
-    const created = await tenant.api.post<V3CreateResponse>("/api/v3/devicestatus", { device, app: "e2e", created_at: minutesAgo(4), uploader: { battery: 61 }, pump: pump(minutesAgo(4)) });
+    const createdAt = minutesAgo(4);
+    const created = await tenant.api.post<V3CreateResponse>("/api/v3/devicestatus", { device, app: "e2e", created_at: createdAt, uploader: { battery: 61 }, pump: pump(createdAt) });
     expect(created.status, created.text).toBe(201);
     expect(created.body.status).toBe(201);
     const id = created.body.identifier;
@@ -178,7 +179,7 @@ describe("one wire identifier for entries and devicestatus", () => {
     expect(storage([createEvent]).doc?._id).toBe(id);
     expect(result<Doc>(await tenant.api.ok("GET", `/api/v3/devicestatus/${id}`)).identifier).toBe(id);
 
-    const put = await tenant.api.request("PUT", `/api/v3/devicestatus/${id}`, { device, app: "e2e", created_at: minutesAgo(4), uploader: { battery: 42 }, pump: pump(minutesAgo(4)) });
+    const put = await tenant.api.request("PUT", `/api/v3/devicestatus/${id}`, { device, app: "e2e", created_at: createdAt, uploader: { battery: 42 }, pump: pump(createdAt) });
     expect(put.status).toBe(200);
     expect(put.body).toMatchObject({ status: 200 });
     expect(result<Doc>(await tenant.api.ok("GET", `/api/v3/devicestatus/${id}`)).identifier).toBe(id);

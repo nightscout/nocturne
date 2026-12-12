@@ -344,7 +344,9 @@ public class LegacyTreatmentIdWriteIntegrationTests : ApiIntegrationTestBase
         HttpClient client, MealEdit edit, string id, DateTimeOffset at)
     {
         var edited = Edited(id, at);
-        edited["eventType"] = "Correction Bolus";
+        // A v3 PUT may not change eventType.
+        if (edit != MealEdit.V3Put)
+            edited["eventType"] = "Correction Bolus";
         edited.Remove("carbs");
         return edit switch
         {

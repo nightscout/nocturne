@@ -61673,3 +61673,7 @@ msgstr ""
 #: src/lib/components/admin/OidcProviderDialog.svelte
 msgid "Nocturne did not save the provider. Your changes are still in this form."
 msgstr ""
+
+#: src/lib/components/connectors/ConnectorSetup.svelte
+msgid "Nocturne did not save the connector. It has not loaded this connector yet. Your changes are still in this form."
+msgstr ""

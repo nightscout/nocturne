@@ -24,7 +24,7 @@ public sealed class EntrySocketCollection(IEntryService entries, IDocumentProces
     {
         if (retimed)
             processing.ProcessTimestamp(record);
-        SanitizeNamed(record, named, processing);
+        processing.SanitizeNamed(record, named);
     }
 
     protected override JsonElement PatchOf(JsonObject set)

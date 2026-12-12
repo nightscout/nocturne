@@ -84,7 +84,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     {
         try
         {
-            var list = treatments.ToList();
+            var list = Disowned(treatments);
             using (PushSystemAudit())
             {
                 var echoes = await _treatmentService.ResolveStoredIdentitiesAsync(list, cancellationToken);
@@ -253,6 +253,18 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Not a treatment type."),
         };
 
+    /// <summary>
+    /// The treatments with their durations taken as Nocturne's own (<see cref="Treatment.DisownDuration"/>):
+    /// a connector copies another server's record, so it serves whole, adding no fraction to what AAPS reads.
+    /// </summary>
+    private static List<Treatment> Disowned(IEnumerable<Treatment> treatments)
+    {
+        var list = treatments.ToList();
+        foreach (var treatment in list)
+            treatment.DisownDuration();
+        return list;
+    }
+
     private static Dictionary<(string? Source, string LegacyId), string?> FingerprintsOf(
         IEnumerable<Treatment> treatments, string source)
         => FingerprintsOf(treatments, source, t => t.DataSource, TreatmentDecomposer.UpstreamFingerprint);
@@ -268,7 +280,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         try
         {
             using (PushSystemAudit())
-                selected = await _treatmentService.SelectForRepublishAsync(source, treatments.ToList(), cancellationToken);
+                selected = await _treatmentService.SelectForRepublishAsync(source, Disowned(treatments), cancellationToken);
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {

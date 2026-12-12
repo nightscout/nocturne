@@ -250,7 +250,7 @@ public class MembershipRequestService : IMembershipRequestService
         await _notificationService.CreateNotificationAsync(
             request.SubjectId.ToString(),
             InAppNotificationType.MembershipApproved.ToWireString(),
-            "Your membership request has been approved",
+            NotificationLabel.MembershipApproved.ToWireString(),
             sourceId: requestId.ToString(),
             cancellationToken: ct);
 
@@ -309,7 +309,7 @@ public class MembershipRequestService : IMembershipRequestService
         await _notificationService.CreateNotificationAsync(
             request.SubjectId.ToString(),
             InAppNotificationType.MembershipDenied.ToWireString(),
-            "Your membership request has been denied",
+            NotificationLabel.MembershipDenied.ToWireString(),
             sourceId: requestId.ToString(),
             cancellationToken: ct);
 

@@ -463,6 +463,43 @@ public class DDataServiceTests
     }
 
     [Fact]
+    public void ProcessTreatments_ServesAnUploadedDurationAsTheTreatmentsReadServesIt()
+    {
+        var uploaded = new Treatment
+        {
+            Id = "5f0c00000000000000000010",
+            EventType = "Temp Basal",
+            Mills = 2000,
+            Duration = 4.962561716636022,
+            DurationIsUploaded = true,
+            Absolute = 0.4,
+        };
+
+        var result = _ddataService.ProcessTreatments([uploaded], preserveOriginalTreatments: true);
+
+        var copy = Assert.Single(result.TempBasalTreatments);
+        Assert.NotSame(uploaded, copy);
+        Assert.Equal(uploaded.DurationOnWire, copy.DurationOnWire);
+        Assert.Equal(4.962561716636022, copy.DurationOnWire);
+    }
+
+    [Fact]
+    public void ProcessDurations_ServesADurationItCutWhole()
+    {
+        var treatments = new List<Treatment>
+        {
+            new() { Mills = 1000, Duration = 60.5, DurationIsUploaded = true },
+            new() { Mills = 1000 + 90_000, Duration = 0 },
+        };
+
+        var cut = _ddataService.ProcessDurations(treatments, false).Single(t => t.Mills == 1000);
+
+        Assert.Equal(1.5, cut.Duration);
+        Assert.False(cut.DurationIsUploaded);
+        Assert.Equal(2, cut.DurationOnWire);
+    }
+
+    [Fact]
     public void ConvertTempTargetUnits_MultipliesByNightscoutsFactorWithoutRounding()
     {
         var treatments = new List<Treatment>

@@ -144,6 +144,12 @@ public enum NotificationLabel
 
     [EnumMember(Value = "manage_keys"), JsonStringEnumMemberName("manage_keys")]
     ManageKeys,
+
+    [EnumMember(Value = "membership_approved"), JsonStringEnumMemberName("membership_approved")]
+    MembershipApproved,
+
+    [EnumMember(Value = "membership_denied"), JsonStringEnumMemberName("membership_denied")]
+    MembershipDenied,
 }
 
 public static class NotificationLabelExtensions
