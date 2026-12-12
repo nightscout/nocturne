@@ -542,7 +542,7 @@ public class AlarmProfileSelectionTests
     [InlineData(AlarmUrgency.Warning, "alarm-default", new[] { 200, 100, 200, 100, 200 })]
     public void AProfileWithNoSoundPlaysAndVibratesTheDefaultSoundOfTheUrgency(AlarmUrgency urgency, string sound, int[] pattern)
     {
-        foreach (var audio in new AlarmAudioSettings?[] { null, new AlarmAudioSettings { SoundId = null! } })
+        foreach (var audio in new AlarmAudioSettings?[] { null, new AlarmAudioSettings { SoundId = null! }, new AlarmAudioSettings { SoundId = "" } })
         {
             var profile = Profile("mine", urgency == AlarmUrgency.Urgent ? AlarmTriggerType.UrgentLow : AlarmTriggerType.Low);
             profile.Audio = audio!;

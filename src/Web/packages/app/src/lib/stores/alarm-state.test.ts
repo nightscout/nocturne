@@ -35,8 +35,9 @@ vi.mock("#lib/audio/alarm-sounds.js", async () => {
     },
   };
 });
-// A test that answers with a bare profile gets an alarm that fires with sound, at the volumes
-// and vibration the profile stores, as the server serves them with the global volume at 100.
+// A test that answers with a bare profile gets an alarm that fires with sound, at the sound,
+// volumes and vibration the profile stores, with the global volume at 100. Unlike the server, it
+// serves no urgency default for a profile that names no sound.
 vi.mock("#lib/api/generated/uiSettings.generated.remote.js", () => ({
   getEffectiveAlarm: (args: unknown) => {
     let current: unknown;
