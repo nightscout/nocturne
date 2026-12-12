@@ -162,6 +162,30 @@ public class CompatibilityManualTestTests
             !line.Contains("synthetic-token") && !line.Contains("AGYLdvgzOeq") && !line.Contains("nightscout/"));
     }
 
+    [Theory]
+    [InlineData("/api/v1/entries.json?token=synthetic-value")]
+    [InlineData("/api/v1/entries.json?count=1&secret=synthetic-value")]
+    [InlineData("/api/v1/entries.json?key=synthetic-value")]
+    public async Task No_log_line_carries_the_query_of_the_nocturne_request(string queryPath)
+    {
+        var logger = new ListLogger<CompatibilityController>();
+
+        var response = await Controller(logger).TestApiComparison(new ManualTestRequest
+        {
+            NightscoutUrl = $"http://{Unanswered}",
+            QueryPath = queryPath,
+        }, CredentialRouteRedactor.Create());
+
+        response.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<ManualTestResult>()
+            .Which.NocturneError.Should().NotBeNull("the Nocturne side was tried and its failure logged");
+        logger.Properties.Should().Contain(p => p.ContainsKey("NocturneUrl"))
+            .Which["NocturneUrl"].Should().Be($"http://{Unanswered}/api/v1/entries.json");
+        logger.Properties.Should().Contain(p => p.ContainsKey("Url"))
+            .Which["Url"].Should().Be($"http://{Unanswered}/api/v1/entries.json");
+        logger.Text.Should().NotBeEmpty().And.OnlyContain(line => !line.Contains("synthetic-value"));
+    }
+
     [Fact]
     public async Task An_address_that_is_not_http_is_refused()
     {

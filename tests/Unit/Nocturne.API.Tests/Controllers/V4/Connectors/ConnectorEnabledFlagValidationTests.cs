@@ -64,7 +64,7 @@ public class ConnectorEnabledFlagValidationTests
             .Setup(s => s.SaveConfigurationAsync(
                 ConnectorName, It.IsAny<JsonDocument>(), It.IsAny<string?>(), It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<CancellationToken>()))
             .Callback<string, JsonDocument, string?, IReadOnlyCollection<UnreadableAddress>?, CancellationToken>((_, document, _, _, _) => calls.Add(document))
-            .ReturnsAsync(new ConnectorConfigurationResponse { ConnectorName = ConnectorName });
+            .ReturnsAsync(new StoredConnectorConfiguration(new ConnectorConfigurationResponse { ConnectorName = ConnectorName }, [], false));
         return service.Object;
     }
 

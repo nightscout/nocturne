@@ -2167,7 +2167,7 @@ public class GoogleHealthTests : IDisposable
                         document.RootElement.GetRawText(), configuration?.RootElement.GetRawText() ?? "{}"));
                     OnSave?.Invoke();
                 })
-                .ReturnsAsync(() => response!);
+                .ReturnsAsync(() => new StoredConnectorConfiguration(response!, [], false));
             configurations.Setup(value => value.SetActiveAsync(
                     "GoogleHealth", It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
                 .Callback<string, bool, string?, CancellationToken>((_, isActive, _, _) =>

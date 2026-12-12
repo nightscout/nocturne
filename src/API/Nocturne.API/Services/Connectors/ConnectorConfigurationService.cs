@@ -98,6 +98,11 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             return null;
         }
 
+        return StoredOf(entity);
+    }
+
+    private StoredConnectorConfiguration StoredOf(ConnectorConfigurationRecord entity)
+    {
         var response = ResponseOf(entity);
         var ciphertexts = response.UnreadableAddresses.Count == 0
             ? new Dictionary<string, string>()
@@ -172,7 +177,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
     }
 
     /// <inheritdoc />
-    public async Task<ConnectorConfigurationResponse> SaveConfigurationAsync(
+    public async Task<StoredConnectorConfiguration> SaveConfigurationAsync(
         string connectorName,
         JsonDocument configuration,
         string? modifiedBy = null,
@@ -197,7 +202,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             ModifiedBy = modifiedBy
         });
 
-        return ResponseOf(entity);
+        return StoredOf(entity);
     }
 
     /// <inheritdoc />
