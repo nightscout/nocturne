@@ -115,6 +115,10 @@ public static partial class ChannelDestinations
         ModeOf(channelType) == ChannelDestinationMode.UserSupplied
         || (ReachesUnlinked.Contains(channelType) && recipientSubjectId is null);
 
+    /// <summary>A channel as a rule save identifies it: its type and its destination, compared exactly.</summary>
+    public static (ChannelType, string) Key(ChannelType channelType, string destination) =>
+        (channelType, destination);
+
     /// <summary>
     /// The destination as the chat identity directory stores the platform user: a WhatsApp number
     /// without its <c>+</c>, as Meta sends it.

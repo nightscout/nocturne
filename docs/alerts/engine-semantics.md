@@ -2042,10 +2042,24 @@ the rows still hold the clock, the count, the send and the snooze the decision r
 one sends, and an acknowledgement that lands after the read leaves nothing recorded or sent. The send comes after the write, and the sweep finishes a run that dies after
 it as an owed opening, delivering at the stored level with the stored cause, even if the rule's steps
 were edited since. The owed delivery rule holds per level: a rerun sends what the latest send left
-without an answer among the channels at its level. A rerun picks the level it sends at again, as delivery does, and settles the
-pending row of each channel above that level as failed, without a provider call, with the reason
-`Level n became reachable again` for the level n it sends at. A lapse and a release record their level and cause
-in their own writes the same way.
+without an answer among the channels at its level. A rerun picks the level it sends at again, as
+delivery does, and settles as failed, without a provider call, every pending row it does not send.
+The reason is `The channel was muted` when any channel of the row is muted for the excursion (by the
+same test the send uses to skip a muted channel). Failing that, it is `The channel was removed from
+the rule` when a channel of the row is owed and another row answers it, which is an extra row of a
+duplicate channel that a rule save dropped. Otherwise it is `Level n became reachable again` for the
+level n it sends at, which covers the row of a channel above that level and a row whose place
+another row of the same type and destination already answered. The pending row of a channel that is
+no longer among the rule's channels is settled with the reason `The channel was removed from the
+rule`. A rule save replaces every channel with a new id, so a channel is known across saves by its
+type and destination: the row of a replaced channel is a row of every channel that now holds its
+type and destination. A delivered or failed one means none of them is owed in the rerun, and a
+pending one is reused by the first of them in sort order while the others are not owed, since
+channels of one type and destination reach the same place. A row that matches no channel of the rule
+is settled as removed. An unmute does not revive a settled row: a later re-notification writes a
+fresh row when the channel is owed. A row already delivered, failed or expired is left alone, and a
+report of the send that lands first keeps its outcome. A lapse and a release record their level and
+cause in their own writes the same way.
 
 Do Not Disturb, a rule disabled or unreadable, and building the payload gate the send. For a repeat
 they are checked before the write, so a repeat they stop is not recorded: nothing is owed for a send
