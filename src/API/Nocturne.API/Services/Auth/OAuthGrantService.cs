@@ -1,4 +1,3 @@
-using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
@@ -18,7 +17,6 @@ public class OAuthGrantService : IOAuthGrantService
     private readonly INocturneDbContextFactory _contexts;
     private readonly IOAuthGrantRepository _grants;
     private readonly IOAuthClientService _clientService;
-    private readonly GuestSessionCacheService _guestSessionCache;
     private readonly GrantRevocationService _grantRevocation;
     private readonly GrantConsentService _consent;
     private readonly TimeProvider _time;
@@ -32,7 +30,6 @@ public class OAuthGrantService : IOAuthGrantService
     /// tenant rather than reading its scope's: it runs inside the authentication handlers, which may
     /// hold a scope with no tenant resolved.</param>
     /// <param name="clientService">Used to resolve client metadata (currently unused in this implementation).</param>
-    /// <param name="guestSessionCache">Cache evicted when a grant's scopes are narrowed.</param>
     /// <param name="grantRevocation">Applies the consequences of a revoke.</param>
     /// <param name="consent">Writes the grant a consent creates or widens.</param>
     /// <param name="time">The clock a grant's expiry is judged against.</param>
@@ -41,7 +38,6 @@ public class OAuthGrantService : IOAuthGrantService
         INocturneDbContextFactory contexts,
         IOAuthGrantRepository grants,
         IOAuthClientService clientService,
-        GuestSessionCacheService guestSessionCache,
         GrantRevocationService grantRevocation,
         GrantConsentService consent,
         TimeProvider time,
@@ -51,7 +47,6 @@ public class OAuthGrantService : IOAuthGrantService
         _contexts = contexts;
         _grants = grants;
         _clientService = clientService;
-        _guestSessionCache = guestSessionCache;
         _grantRevocation = grantRevocation;
         _consent = consent;
         _logger = logger;
@@ -90,19 +85,22 @@ public class OAuthGrantService : IOAuthGrantService
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<OAuthGrantInfo>> GetGrantsForSubjectAsync(
+    public async Task<IReadOnlyList<OAuthGrantInfo>> GetOwnAppGrantsAsync(
         Guid subjectId,
         CancellationToken ct = default)
     {
         var grants = await _grants.GetActiveForSubjectAsync(subjectId, ct);
-        return grants.Select(OAuthGrantMapper.ToInfo).ToList();
+        return grants.Where(IsLiveApp).Select(OAuthGrantMapper.ToInfo).ToList();
     }
 
-    private async Task<OAuthGrantRecord?> FindUnrevokedOfSubjectAsync(
+    private static bool IsLiveApp(OAuthGrantRecord grant) =>
+        grant is { IsRevoked: false, GrantType: OAuthGrantTypes.App };
+
+    private async Task<OAuthGrantRecord?> FindOwnAppGrantAsync(
         Guid grantId, Guid ownerSubjectId, CancellationToken ct)
     {
         var grant = await _grants.FindOfSubjectAsync(grantId, ownerSubjectId, ct);
-        return grant is { IsRevoked: false } ? grant : null;
+        return grant is not null && IsLiveApp(grant) ? grant : null;
     }
 
     /// <inheritdoc />
@@ -132,8 +130,8 @@ public class OAuthGrantService : IOAuthGrantService
         Guid ownerSubjectId,
         CancellationToken ct = default)
     {
-        var grant = await FindUnrevokedOfSubjectAsync(grantId, ownerSubjectId, ct);
-        if (grant is not { GrantType: OAuthGrantTypes.App })
+        var grant = await FindOwnAppGrantAsync(grantId, ownerSubjectId, ct);
+        if (grant is null)
             return null;
 
         await RevokeGrantAsync(grantId, ct);
@@ -161,27 +159,22 @@ public class OAuthGrantService : IOAuthGrantService
         _grants.RecordUseAsync(grantId, _time.GetUtcNow().UtcDateTime, new GrantPresentation(ipAddress, userAgent), ct);
 
     /// <inheritdoc />
-    public async Task<OAuthGrantInfo?> UpdateGrantAsync(
+    public async Task<OAuthGrantInfo?> UpdateOwnAppGrantAsync(
         Guid grantId,
         Guid ownerSubjectId,
-        GrantScopeBounds bounds,
+        IReadOnlySet<string> ownCredential,
         string? label = null,
         IEnumerable<string>? scopes = null,
         CancellationToken ct = default)
     {
-        var grant = await FindUnrevokedOfSubjectAsync(grantId, ownerSubjectId, ct);
+        var grant = await FindOwnAppGrantAsync(grantId, ownerSubjectId, ct);
 
         if (grant == null)
             return null;
 
-        if (Scope.ValidateDelegation(scopes, bounds.OwnCredential) is { } exceedsOwner)
+        if (Scope.ValidateDelegation(scopes, ownCredential) is { } exceedsOwner)
             throw new GrantCeilingViolationException(exceedsOwner);
 
-        // Validated before anything is written, so a rejected update leaves the stored grant
-        // untouched. This method filters on the grant id and the owning subject with no GrantType
-        // filter, and a guest grant records the DATA OWNER's subject id, so the owner reaches their
-        // own guest link here; the cap is what stops a PATCH turning a read-only share into full
-        // access.
         var validatedScopes = scopes is null
             ? null
             : Scope.ValidateGrantScopes(scopes, grant.GrantType);
@@ -193,21 +186,8 @@ public class OAuthGrantService : IOAuthGrantService
             throw new ArgumentException("A grant needs at least one scope.");
         }
 
-        if (validatedScopes is not null && grant.GrantType == OAuthGrantTypes.Guest)
-        {
-            var violation = bounds.GivenToOthers is null
-                ? new GrantCeilingViolation(CallerAccessFromTeam.Code, CallerAccessFromTeam.Detail)
-                : Scope.ValidateDelegation(validatedScopes, bounds.GivenToOthers);
-            if (violation is not null)
-                throw new GrantCeilingViolationException(violation);
-        }
-
         var updated = await _grants.UpdateAsync(grant.Id, new OAuthGrantEdit(label, validatedScopes), ct)
             ?? throw new InvalidOperationException($"Grant {grant.Id} vanished while it was edited.");
-
-        // The cached guest session carries the grant's scopes, so narrowing a guest link's scopes
-        // would otherwise leave the wider set live for the rest of the 30-second TTL.
-        _guestSessionCache.Evict(grant.TenantId, grant.Id);
 
         _logger.LogInformation(
             "OAuthAudit: {Event} grant_id={GrantId} subject_id={SubjectId}",

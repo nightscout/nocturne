@@ -85,7 +85,7 @@ public class CredentialWriterGuardTests
         "TenantMembershipRepository.ReplaceRolesUnlessLastOwnerAsync",
         "ITenantRoleService.UpdateRoleAsync",
         "IAuthorizationService.UpdateRoleAsync",
-        "IOAuthGrantService.UpdateGrantAsync",
+        "IOAuthGrantService.UpdateOwnAppGrantAsync",
         "IShareLinkService.SetScopesAsync",
         "IShareLinkService.SetFullHistoryAsync",
         "IMigrationJobService.StartMigrationAsync",
