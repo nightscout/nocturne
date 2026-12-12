@@ -7,8 +7,8 @@ namespace Nocturne.Core.Models.Configuration;
 [JsonConverter(typeof(JsonStringEnumConverter<GlucoseUnitsPreference>))]
 public enum GlucoseUnitsPreference
 {
-    [EnumMember(Value = "mg/dl"), JsonStringEnumMemberName("mg/dl")] MgDl,
-    [EnumMember(Value = "mmol"), JsonStringEnumMemberName("mmol")] Mmol,
+    [EnumMember(Value = GlucoseUnitDefaults.MgDl), JsonStringEnumMemberName(GlucoseUnitDefaults.MgDl)] MgDl,
+    [EnumMember(Value = GlucoseUnitDefaults.Mmol), JsonStringEnumMemberName(GlucoseUnitDefaults.Mmol)] Mmol,
 }
 
 /// <summary>The clock formats a person may display. The wire names are what a saved preference or clock face holds.</summary>

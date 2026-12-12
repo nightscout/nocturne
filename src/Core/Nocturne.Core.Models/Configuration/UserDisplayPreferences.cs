@@ -239,7 +239,7 @@ public class UserDisplayPreferences
         YearOverviewColors = YearOverviewColors,
     };
 
-    /// <summary>Glucose units: "mg/dl" or "mmol".</summary>
+    /// <summary>Glucose units, one of <see cref="GlucoseUnitsPreference"/>.</summary>
     [JsonPropertyName("glucoseUnits")]
     public string? GlucoseUnits { get; set; }
 
@@ -247,14 +247,14 @@ public class UserDisplayPreferences
     public string? A1cUnits { get; set; }
 
     /// <summary>
-    /// How insulin-to-carb ratios are written: "1:x" (grams covered by one unit), "g/U", or "U/10g"
-    /// (units for ten grams). Ratios are stored and served in grams per unit; this only changes the
-    /// display. Null means "1:x".
+    /// How insulin-to-carb ratios are written, one of <see cref="CarbRatioFormatPreference"/>. Ratios
+    /// are stored and served in grams per unit; this only changes the display. Null means
+    /// <see cref="CarbRatioFormatPreference.GramsPerUnitRatio"/>.
     /// </summary>
     [JsonPropertyName("carbRatioFormat")]
     public string? CarbRatioFormat { get; set; }
 
-    /// <summary>Time format: "12" or "24".</summary>
+    /// <summary>Time format, one of <see cref="TimeFormatPreference"/>.</summary>
     [JsonPropertyName("timeFormat")]
     public string? TimeFormat { get; set; }
 
@@ -266,7 +266,7 @@ public class UserDisplayPreferences
     [JsonPropertyName("regionFormat")]
     public string? RegionFormat { get; set; }
 
-    /// <summary>Food energy display unit: "kJ" or "kcal". Null follows <see cref="EffectiveEnergyUnit"/>.</summary>
+    /// <summary>Food energy display unit, one of <see cref="EnergyUnitPreference"/>. Null follows <see cref="EffectiveEnergyUnit"/>.</summary>
     [JsonPropertyName("energyUnit")]
     public string? EnergyUnit { get; set; }
 
@@ -277,13 +277,13 @@ public class UserDisplayPreferences
     [JsonPropertyName("effectiveEnergyUnit")]
     public string EffectiveEnergyUnit => EnergyUnits.Resolve(EnergyUnit, RegionFormat);
 
-    /// <summary>Color theme: "nocturne", "trio", "aaps", "classic", or "nightscout".</summary>
+    /// <summary>Color theme, one of <see cref="ColorThemePreference"/>.</summary>
     [JsonPropertyName("colorTheme")]
     public string? ColorTheme { get; set; }
 
     /// <summary>
-    /// Glucose range palette: "theme" (the colour theme's own range colours) or "clarity"
-    /// (distinct colours for each of the four out-of-range bands). Null means "theme".
+    /// Where the glucose range colours come from, one of <see cref="GlucoseRangePalettePreference"/>.
+    /// Null means <see cref="GlucoseRangePalettePreference.Theme"/>.
     /// </summary>
     [JsonPropertyName("glucoseRangePalette")]
     public string? GlucoseRangePalette { get; set; }
@@ -366,7 +366,7 @@ public class PredictionPreferences
     [JsonPropertyName("minutes")]
     public int? Minutes { get; set; }
 
-    /// <summary>Prediction display mode: "cone", "lines", "main", "iob", "zt", "uam", or "cob".</summary>
+    /// <summary>Prediction display mode, one of <see cref="PredictionDisplayMode"/>.</summary>
     [JsonPropertyName("displayMode")]
     public string? DisplayMode { get; set; }
 }
@@ -376,19 +376,19 @@ public class PredictionPreferences
 /// </summary>
 public class ChartPreferences
 {
-    /// <summary>Line color mode: "single", "threshold", or "continuous".</summary>
+    /// <summary>Line color mode, one of <see cref="ChartColorMode"/>.</summary>
     [JsonPropertyName("lineColorMode")]
     public string? LineColorMode { get; set; }
 
-    /// <summary>Line color as a hex string (used when line color mode is "single").</summary>
+    /// <summary>Line color as a hex string (used when line color mode is <see cref="ChartColorMode.Single"/>).</summary>
     [JsonPropertyName("lineColor")]
     public string? LineColor { get; set; }
 
-    /// <summary>Point color mode: "single", "threshold", or "continuous".</summary>
+    /// <summary>Point color mode, one of <see cref="ChartColorMode"/>.</summary>
     [JsonPropertyName("pointColorMode")]
     public string? PointColorMode { get; set; }
 
-    /// <summary>Point color as a hex string (used when point color mode is "single").</summary>
+    /// <summary>Point color as a hex string (used when point color mode is <see cref="ChartColorMode.Single"/>).</summary>
     [JsonPropertyName("pointColor")]
     public string? PointColor { get; set; }
 
@@ -396,7 +396,7 @@ public class ChartPreferences
     [JsonPropertyName("showPoints")]
     public bool? ShowPoints { get; set; }
 
-    /// <summary>Area fill mode: "off", "full", "baseline", or "deviation".</summary>
+    /// <summary>Area fill mode, one of <see cref="ChartAreaMode"/>.</summary>
     [JsonPropertyName("areaMode")]
     public string? AreaMode { get; set; }
 

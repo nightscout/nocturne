@@ -58,7 +58,7 @@ import { isWrappedHostDocument } from "../wrapped-host-document";
 import { type ColorTheme, type GlucoseRangePalette } from "./appearance-values";
 
 /** The unit food energy is shown in. */
-export type EnergyUnit = `${EnergyUnitPreference}`;
+type EnergyUnit = `${EnergyUnitPreference}`;
 
 // ==========================================
 // Type Definitions

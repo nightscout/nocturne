@@ -6,10 +6,12 @@
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { GlucoseUnitsPreference } from "@nocturne/api-client";
   import { ReportView } from "@nocturne/charts";
   import { readReport, type ReportResult } from "@nocturne/charts/core";
   import { getTemplateRun } from "#lib/api/report-template-run.remote.js";
   import type { DateRangeInput } from "#lib/api/report-range.js";
+  import { isStringEnumMember } from "#lib/components/alerts/types.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { customReportLabels } from "#lib/components/reports/custom/custom-report-labels.svelte.js";
   import SpecErrorList from "#lib/components/reports/custom/SpecErrorList.svelte";
@@ -38,7 +40,9 @@
     getTemplateRun({
       ...range,
       template,
-      units: glucoseUnits.current,
+      units: isStringEnumMember(GlucoseUnitsPreference, glucoseUnits.current)
+        ? glucoseUnits.current
+        : undefined,
       ...(periods ? { periods } : {}),
     })
   );

@@ -406,15 +406,15 @@ public class ClockSettings
     public bool ScreensaverMode { get; set; }
 
     /// <summary>
-    /// Glucose units the face shows: "mg/dl" or "mmol". Carried by the face rather than read from
+    /// Glucose units the face shows, one of <see cref="GlucoseUnitsPreference"/>. Carried by the face rather than read from
     /// the viewer, because a clock link is opened by people who are not its owner.
     /// </summary>
     [JsonPropertyName("glucoseUnits")]
-    public string GlucoseUnits { get; set; } = "mg/dl";
+    public string GlucoseUnits { get; set; } = GlucoseUnitDefaults.MgDl;
 
-    /// <summary>Time format the face shows: "12" or "24". Every time element uses it.</summary>
+    /// <summary>Time format the face shows, one of <see cref="TimeFormatPreference"/>. Every time element uses it.</summary>
     [JsonPropertyName("timeFormat")]
-    public string TimeFormat { get; set; } = "12";
+    public string TimeFormat { get; set; } = EnumWireNames<TimeFormatPreference>.Of(TimeFormatPreference.TwelveHour);
 
     /// <summary>
     /// Whether the face shows an alarm that is firing. Off by default: the clock link is a

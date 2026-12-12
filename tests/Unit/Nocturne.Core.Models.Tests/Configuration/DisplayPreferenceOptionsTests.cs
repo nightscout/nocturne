@@ -1,4 +1,7 @@
+using System.Reflection;
+using System.Runtime.Serialization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using FluentAssertions;
 using Nocturne.Core.Models.Configuration;
 using Xunit;
@@ -63,6 +66,33 @@ public class DisplayPreferenceOptionsTests
         prefs.Validate().Should().StartWith($"{field}: '{memberName}' is not allowed.");
     }
 
+    public static TheoryData<Type> Enums => new(typeof(GlucoseUnitsPreference), typeof(TimeFormatPreference),
+        typeof(A1cNamePreference), typeof(A1cUnitsPreference), typeof(CarbRatioFormatPreference),
+        typeof(EnergyUnitPreference), typeof(ColorThemePreference), typeof(GlucoseRangePalettePreference),
+        typeof(RegionFormatPreference));
+
+    [Theory]
+    [MemberData(nameof(Enums))]
+    public void A_wire_name_is_what_the_serialiser_writes_and_parses_back_to_its_member(Type enumType) =>
+        typeof(DisplayPreferenceOptionsTests)
+            .GetMethod(nameof(CheckWireNames), BindingFlags.NonPublic | BindingFlags.Static)!
+            .MakeGenericMethod(enumType)
+            .Invoke(null, null);
+
+    private static void CheckWireNames<T>() where T : struct, Enum
+    {
+        foreach (var field in typeof(T).GetFields(BindingFlags.Public | BindingFlags.Static))
+        {
+            var value = (T)field.GetValue(null)!;
+            var name = field.GetCustomAttribute<EnumMemberAttribute>()!.Value;
+
+            field.GetCustomAttribute<JsonStringEnumMemberNameAttribute>()!.Name.Should().Be(name, "{0}.{1}", typeof(T).Name, field.Name);
+            JsonSerializer.Serialize(value).Should().Be(JsonSerializer.Serialize(name), "{0}.{1}", typeof(T).Name, field.Name);
+            JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(name)).Should().Be(value, "{0}.{1}", typeof(T).Name, field.Name);
+            EnumWireNames<T>.Parse(name).Should().Be(value, "{0}.{1}", typeof(T).Name, field.Name);
+        }
+    }
+
     [Fact]
     public void The_wire_names_are_the_strings_preferences_were_stored_with()
     {
@@ -74,7 +104,9 @@ public class DisplayPreferenceOptionsTests
         EnumWireNames.Names(typeof(EnergyUnitPreference)).Should().Equal("kJ", "kcal");
         EnumWireNames.Names(typeof(ColorThemePreference)).Should().Equal("nocturne", "trio", "aaps", "classic", "nightscout");
         EnumWireNames.Names(typeof(GlucoseRangePalettePreference)).Should().Equal("theme", "clarity");
-        EnumWireNames.Names(typeof(RegionFormatPreference)).Should().StartWith("", "en-US", "en-GB").And.HaveCount(23);
+        EnumWireNames.Names(typeof(RegionFormatPreference)).Should().Equal(
+            "", "en-US", "en-GB", "en-AU", "en-CA", "en-IE", "en-NZ", "en-ZA", "de-DE", "fr-FR", "es-ES", "it-IT",
+            "nl-NL", "pl-PL", "pt-PT", "pt-BR", "sv-SE", "nb-NO", "da-DK", "fi-FI", "cs-CZ", "ru-RU", "ja-JP");
     }
 
     [Fact]

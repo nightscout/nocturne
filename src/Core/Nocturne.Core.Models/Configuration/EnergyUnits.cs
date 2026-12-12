@@ -15,7 +15,12 @@ public static class EnergyUnits
     /// Regions whose food labels lead with kilojoules. Display languages carry no region, so an
     /// empty region format never selects one.
     /// </summary>
-    private static readonly HashSet<string> KilojouleRegions = new(StringComparer.Ordinal) { "en-AU", "en-NZ", "en-ZA" };
+    private static readonly HashSet<string> KilojouleRegions = new(StringComparer.Ordinal)
+    {
+        EnumWireNames<RegionFormatPreference>.Of(RegionFormatPreference.EnAu),
+        EnumWireNames<RegionFormatPreference>.Of(RegionFormatPreference.EnNz),
+        EnumWireNames<RegionFormatPreference>.Of(RegionFormatPreference.EnZa),
+    };
 
     /// <summary>The unit to display: the user's explicit choice, else the default for their region format.</summary>
     public static string Resolve(string? energyUnit, string? regionFormat) =>

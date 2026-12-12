@@ -267,7 +267,7 @@
           }}
         >
           <!-- Nocturne Theme -->
-          <RadioGroup.Card value="nocturne">
+          <RadioGroup.Card value={ColorThemePreference.Nocturne}>
             {#if currentTheme === "nocturne"}
               <Badge class="absolute right-2 top-2" variant="default">Active</Badge>
             {/if}
@@ -299,7 +299,7 @@
           </RadioGroup.Card>
 
           <!-- Trio Theme -->
-          <RadioGroup.Card value="trio">
+          <RadioGroup.Card value={ColorThemePreference.Trio}>
             {#if currentTheme === "trio"}
               <Badge class="absolute right-2 top-2" variant="default">Active</Badge>
             {/if}
@@ -335,7 +335,7 @@
           </RadioGroup.Card>
 
           <!-- AAPS Theme -->
-          <RadioGroup.Card value="aaps">
+          <RadioGroup.Card value={ColorThemePreference.Aaps}>
             {#if currentTheme === "aaps"}
               <Badge class="absolute right-2 top-2" variant="default">Active</Badge>
             {/if}
@@ -359,7 +359,7 @@
           </RadioGroup.Card>
 
           <!-- Classic Theme -->
-          <RadioGroup.Card value="classic">
+          <RadioGroup.Card value={ColorThemePreference.Classic}>
             {#if currentTheme === "classic"}
               <Badge class="absolute right-2 top-2" variant="default">Active</Badge>
             {/if}
@@ -387,7 +387,7 @@
           </RadioGroup.Card>
 
           <!-- Nightscout Theme -->
-          <RadioGroup.Card value="nightscout">
+          <RadioGroup.Card value={ColorThemePreference.Nightscout}>
             {#if currentTheme === "nightscout"}
               <Badge class="absolute right-2 top-2" variant="default">Active</Badge>
             {/if}
@@ -418,13 +418,13 @@
                 setGlucoseRangePalette(palette);
             }}
           >
-            <RadioGroup.Card value="theme">
+            <RadioGroup.Card value={GlucoseRangePalettePreference.Theme}>
               <div class="font-semibold">Theme</div>
               <p class="text-sm text-muted-foreground">
                 The range colors of the selected color theme
               </p>
             </RadioGroup.Card>
-            <RadioGroup.Card value="clarity">
+            <RadioGroup.Card value={GlucoseRangePalettePreference.Clarity}>
               <div class="font-semibold">Distinct</div>
               <p class="text-sm text-muted-foreground">
                 Maroon, red, yellow and orange for the four out-of-range bands on every theme
@@ -811,8 +811,8 @@
                   <SelectItem value="3">3 hours</SelectItem>
                   <SelectItem value="4">4 hours</SelectItem>
                   <SelectItem value="6">6 hours</SelectItem>
-                  <SelectItem value={TimeFormatPreference.TwelveHour}>12 hours</SelectItem>
-                  <SelectItem value={TimeFormatPreference.TwentyFourHour}>24 hours</SelectItem>
+                  <SelectItem value="12">12 hours</SelectItem>
+                  <SelectItem value="24">24 hours</SelectItem>
                 </SelectContent>
               </Select>
             </div>
