@@ -449,7 +449,7 @@ public class AlertRuleRepository : IAlertRuleRepository
             if (existing is null)
             {
                 existing = await db.AlertRules
-                    .Where(r => r.StarterKind == null && legacyNames.Contains(r.Name))
+                    .Where(r => r.StarterKind == null && r.ManagedBy == null && legacyNames.Contains(r.Name))
                     .OrderBy(r => r.CreatedAt)
                     .FirstOrDefaultAsync(ct);
                 if (existing is not null)
@@ -464,22 +464,21 @@ public class AlertRuleRepository : IAlertRuleRepository
                 }
             }
 
-            else
-            {
-                var existingId = existing.Id;
-                strandedIds.AddRange(await db.AlertRules
-                    .AsNoTracking()
-                    .Where(r => r.StarterKind == null && r.Id != existingId && legacyNames.Contains(r.Name))
-                    .Select(r => r.Id)
-                    .ToListAsync(ct));
-            }
-
             if (existing is null)
             {
                 existing = NewEntity(db.TenantId, rule, Now);
                 await LinkPresetAsync(db, existing, ct);
                 db.AlertRules.Add(existing);
                 created++;
+            }
+            else
+            {
+                var keptId = existing.Id;
+                strandedIds.AddRange(await db.AlertRules
+                    .AsNoTracking()
+                    .Where(r => r.StarterKind == null && r.ManagedBy == null && r.Id != keptId && legacyNames.Contains(r.Name))
+                    .Select(r => r.Id)
+                    .ToListAsync(ct));
             }
 
             idsByKind[kind] = existing.Id;

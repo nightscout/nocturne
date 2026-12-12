@@ -183,22 +183,20 @@ public class AlertSetupService(
             var rule = starters.GetValueOrDefault(kind);
 
             var enabled = asked?.IsEnabled ?? rule?.IsEnabled ?? true;
+            decimal Starting(decimal level) =>
+                @operator is null || asked is null || (asked.Threshold is null && !enabled)
+                    ? level
+                    : ToMgdl(kind, asked.Threshold, level, units);
+
             if (rule is null)
             {
-                var created = @operator is null || asked is null || (asked.Threshold is null && !enabled)
-                    ? defaultMgdl
-                    : ToMgdl(kind, asked.Threshold, defaultMgdl, units);
                 rearmed.Add(await writer.CreateAsync(
-                    StarterAlertRules.Build(kind, created, routing, scopeClassifier, enabled, channelWrites), ct));
+                    StarterAlertRules.Build(kind, Starting(defaultMgdl), routing, scopeClassifier, enabled, channelWrites), ct));
                 continue;
             }
 
             var stored = StoredMgdl(kind, rule);
-            var mgdl = @operator is null || stored is not { } storedMgdl
-                ? stored
-                : asked is null || (asked.Threshold is null && !enabled)
-                    ? storedMgdl
-                    : ToMgdl(kind, asked.Threshold, storedMgdl, units);
+            var mgdl = stored is { } storedMgdl ? Starting(storedMgdl) : stored;
 
             string conditionParams;
             string? autoResolve;

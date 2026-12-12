@@ -87,6 +87,8 @@ internal sealed class SampleDataSeeder
     private readonly ISleepService _sleepService;
     private readonly ITrackerRepository _trackerRepository;
     private readonly IAlertRuleRepository _alertRules;
+    private readonly IAlertReferenceService _alertReferences;
+    private readonly AlertRuleRetirement _alertRetirement;
     private readonly IRuleScopeClassifier _scopeClassifier;
     private readonly IProfileWriteService _profileWriteService;
     private readonly ISampleDataHistoryWriter _history;
@@ -147,6 +149,8 @@ internal sealed class SampleDataSeeder
         ISleepService sleepService,
         ITrackerRepository trackerRepository,
         IAlertRuleRepository alertRules,
+        IAlertReferenceService alertReferences,
+        AlertRuleRetirement alertRetirement,
         IRuleScopeClassifier scopeClassifier,
         IProfileWriteService profileWriteService,
         ISampleDataHistoryWriter history,
@@ -172,6 +176,8 @@ internal sealed class SampleDataSeeder
         _sleepService = sleepService;
         _trackerRepository = trackerRepository;
         _alertRules = alertRules;
+        _alertReferences = alertReferences;
+        _alertRetirement = alertRetirement;
         _scopeClassifier = scopeClassifier;
         _profileWriteService = profileWriteService;
         _history = history;
@@ -695,7 +701,9 @@ internal sealed class SampleDataSeeder
     /// without one) plus historical excursions and resolved alert
     /// instances taken from the threshold crossings of the generated glucose
     /// stream — so /alerts/history lines up with the chart. Rules are
-    /// found by starter kind; their alarm history is wiped and rebuilt.
+    /// found by starter kind; their alarm history is wiped and rebuilt. A rule an older seed
+    /// named beside a starter rule of its kind is retired, with its history, unless another
+    /// rule's condition names it.
     /// </summary>
     private async Task<(int Rules, int Excursions)> SeedAlertsAsync(
         NocturneDbContext db,
@@ -714,7 +722,12 @@ internal sealed class SampleDataSeeder
         var rulesCreated = seeded.Created;
 
         var seededRuleIds = rulesByKind.Values.ToList();
-        var strandedRuleIds = seeded.StrandedRuleIds;
+        var strandedRuleIds = new List<Guid>();
+        foreach (var strandedId in seeded.StrandedRuleIds)
+            if ((await _alertReferences.FindReferencingRulesAsync(strandedId, ct)).Count == 0)
+                strandedRuleIds.Add(strandedId);
+        if (strandedRuleIds.Count > 0)
+            await _alertRetirement.CloseAsync(strandedRuleIds, tenantId, ct);
         await db.AlertInstances.PurgeAsync(
             i => i.AlertExcursion != null && strandedRuleIds.Contains(i.AlertExcursion.AlertRuleId), ct);
         await db.AlertExcursions.PurgeAsync(e => strandedRuleIds.Contains(e.AlertRuleId), ct);
@@ -1276,6 +1289,9 @@ internal sealed class SampleDataSeeder
         return 1;
     }
 
+    internal static NotificationUrgency AlarmUrgencyOf(StarterAlertKind kind) =>
+        kind == StarterAlertKind.UrgentLow ? NotificationUrgency.Urgent : NotificationUrgency.Warn;
+
     /// <summary>
     /// In-app notifications mirroring the most recent seeded alarm episodes
     /// (read where the excursion was acknowledged), so /notifications shows the
@@ -1302,9 +1318,7 @@ internal sealed class SampleDataSeeder
                 UserId = userId,
                 Type = InAppNotificationType.AlertFiring.ToWireString(),
                 Category = NotificationCategory.Alert,
-                Urgency = episode.Kind == StarterAlertKind.UrgentLow
-                    ? NotificationUrgency.Urgent
-                    : NotificationUrgency.Warn,
+                Urgency = AlarmUrgencyOf(episode.Kind),
                 Icon = "bell",
                 Source = SeededNotificationSource,
                 Title = StarterAlertRules.Of(episode.Kind).Name,

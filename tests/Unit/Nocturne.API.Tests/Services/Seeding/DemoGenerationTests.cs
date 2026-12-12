@@ -355,6 +355,14 @@ public class DemoGenerationTests
         seed.LegacyNames.Should().Equal(oldName);
     }
 
+    [Theory]
+    [InlineData(StarterAlertKind.UrgentLow, NotificationUrgency.Urgent)]
+    [InlineData(StarterAlertKind.Low, NotificationUrgency.Warn)]
+    [InlineData(StarterAlertKind.High, NotificationUrgency.Warn)]
+    [InlineData(StarterAlertKind.NoReadings, NotificationUrgency.Warn)]
+    public void AlarmNotification_IsUrgentOnlyForAnUrgentLow(StarterAlertKind kind, NotificationUrgency urgency) =>
+        SampleDataSeeder.AlarmUrgencyOf(kind).Should().Be(urgency);
+
     [Fact]
     public void DemoRule_LevelsMatchTheSetupHubDefaults()
     {

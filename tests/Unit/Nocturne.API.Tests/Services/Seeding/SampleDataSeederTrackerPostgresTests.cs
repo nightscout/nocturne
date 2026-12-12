@@ -4,12 +4,13 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
+using Nocturne.Alerts.Corpus;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Seeding;
 using Nocturne.API.Services.SetupHub;
-using Nocturne.Core.Models.Alerts;
-using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -20,6 +21,7 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -97,6 +99,8 @@ public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgre
             sleep.Object,
             new TrackerRepository(contexts, time),
             new AlertRuleRepository(contexts, time),
+            new AlertReferenceService(new AlertRepository(contexts), tenant, NullLogger<AlertReferenceService>.Instance),
+            new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
             Mock.Of<IRuleScopeClassifier>(),
             Mock.Of<IProfileWriteService>(),
             history ?? new RecordingHistoryWriter(treatments.Object),
@@ -203,7 +207,9 @@ public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgre
 
     private static readonly DateTime OldHistoryAt = Instant.UtcDateTime.AddYears(-1);
 
-    private async Task<Guid> InsertOldRuleAsync(Guid tenant, string name, StarterAlertKind? kind = null)
+    private async Task<Guid> InsertOldRuleAsync(
+        Guid tenant, string name, StarterAlertKind? kind = null, string? managedBy = null,
+        AlertConditionType? conditionType = null, string? conditionParams = null)
     {
         await using var db = Context(tenant);
         var rule = new AlertRuleEntity
@@ -211,12 +217,17 @@ public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgre
             Id = Guid.CreateVersion7(),
             TenantId = tenant,
             Name = name,
+            ManagedBy = managedBy,
             StarterKind = kind,
             Preset = kind is null ? null : AlertPresets.Starter(kind.Value).Id,
             Severity = AlertRuleSeverity.Info,
             AutoResolveEnabled = false,
             AllowThroughDnd = false,
         };
+        if (conditionType is { } type)
+            rule.ConditionType = type;
+        if (conditionParams is not null)
+            rule.ConditionParams = conditionParams;
         var excursion = new AlertExcursionEntity
         {
             Id = Guid.CreateVersion7(),
@@ -281,7 +292,7 @@ public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgre
         (await db.AlertInstances.CountAsync()).Should().Be(excursions.Count);
     }
 
-    [Fact]
+    [NativeFact]
     public async Task Seeding_next_to_a_starter_rule_retires_the_old_demo_rule_of_its_kind_and_its_history_only()
     {
         var tenant = await InsertTenantAsync();
@@ -300,6 +311,44 @@ public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgre
         (await db.AlertExcursions.CountAsync(e => e.AlertRuleId == yours && e.StartedAt == OldHistoryAt)).Should().Be(1);
     }
 
+    [NativeFact]
+    public async Task Seeding_adopts_one_of_two_old_rules_of_a_kind_and_retires_the_other_on_the_first_re_seed()
+    {
+        var tenant = await InsertTenantAsync();
+        var first = await InsertOldRuleAsync(tenant, "Urgent Low");
+        await Task.Delay(10);
+        var second = await InsertOldRuleAsync(tenant, "Urgent Low");
+
+        await SeedAsync(tenant);
+
+        await using var db = Context(tenant);
+        var rules = await db.AlertRules.ToListAsync();
+        rules.Where(r => r.StarterKind == StarterAlertKind.UrgentLow).Should().ContainSingle().Which.Id.Should().Be(first);
+        rules.Should().NotContain(r => r.Id == second);
+        (await db.AlertExcursions.CountAsync(e => e.AlertRuleId == second)).Should().Be(0);
+    }
+
+    [NativeFact]
+    public async Task Seeding_leaves_an_old_named_rule_that_another_rule_references_and_one_that_is_managed()
+    {
+        var tenant = await InsertTenantAsync();
+        var kept = await InsertOldRuleAsync(tenant, "Urgent low", StarterAlertKind.UrgentLow);
+        var referenced = await InsertOldRuleAsync(tenant, "Urgent Low");
+        var referencer = await InsertOldRuleAsync(
+            tenant, "Watcher", conditionType: AlertConditionType.AlertState,
+            conditionParams: ConditionSchema.Stamp($$"""{"alert_id":"{{referenced}}","state":"firing"}"""));
+        var managed = await InsertOldRuleAsync(tenant, "Low", StarterAlertKind.Low);
+        var managedOld = await InsertOldRuleAsync(tenant, "Low", managedBy: "tracker");
+
+        await SeedAsync(tenant);
+
+        await using var db = Context(tenant);
+        var ids = (await db.AlertRules.ToListAsync()).Select(r => r.Id).ToList();
+        ids.Should().Contain([kept, referenced, referencer, managed, managedOld]);
+        (await db.AlertExcursions.CountAsync(e => e.AlertRuleId == referenced && e.StartedAt == OldHistoryAt)).Should().Be(1);
+        (await db.AlertExcursions.CountAsync(e => e.AlertRuleId == managedOld && e.StartedAt == OldHistoryAt)).Should().Be(1);
+    }
+
     [Fact]
     public async Task Each_seeded_alarm_notification_is_urgent_for_an_urgent_low_and_a_warning_otherwise_under_the_starter_name()
     {
@@ -310,10 +359,8 @@ public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgre
         await using var db = Context(tenant);
         var notifications = await db.InAppNotifications.ToListAsync();
         notifications.Should().NotBeEmpty();
-        var urgentName = StarterAlertRules.Of(StarterAlertKind.UrgentLow).Name;
-        var starterNames = Enum.GetValues<StarterAlertKind>().Select(k => StarterAlertRules.Of(k).Name).ToList();
-        notifications.Should().OnlyContain(n => starterNames.Contains(n.Title));
-        notifications.Where(n => n.Title == urgentName).Should().OnlyContain(n => n.Urgency == NotificationUrgency.Urgent);
-        notifications.Where(n => n.Title != urgentName).Should().OnlyContain(n => n.Urgency == NotificationUrgency.Warn);
+        var kindsByName = Enum.GetValues<StarterAlertKind>().ToDictionary(k => StarterAlertRules.Of(k).Name);
+        notifications.Should().OnlyContain(n => kindsByName.ContainsKey(n.Title));
+        notifications.Should().OnlyContain(n => n.Urgency == SampleDataSeeder.AlarmUrgencyOf(kindsByName[n.Title]));
     }
 }
