@@ -25,6 +25,10 @@ const FIXTURE = /[.-]fixtures?\.ts$/;
 
 /** One entry per file: why its properties are not text a person reads, and how many it holds. */
 const ALLOWED: Record<string, [reason: string, hits: number]> = {
+  "app-builds/keystore.ts": [
+    "the WebCrypto algorithm and the X.509 attribute a signing key is made with: identifiers the libraries read, never shown",
+    2,
+  ],
   "components/wrapped/share/intents.ts": [
     "product names of the networks a link is shared to, which no locale translates",
     9,

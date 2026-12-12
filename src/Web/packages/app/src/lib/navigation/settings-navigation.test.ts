@@ -68,6 +68,19 @@ describe("visibleSettingsGroups", () => {
     ]);
   });
 
+  it("offers App builds only to a member who can change the site settings", () => {
+    expect(hrefs(OWNER).site).toContain("/settings/app-builds");
+    expect(hrefs({ grantedScopes: ["tenant.settings"], isPlatformAdmin: false }).site).toContain(
+      "/settings/app-builds"
+    );
+    expect(
+      hrefs({
+        grantedScopes: ["therapy.readwrite", "members.manage"],
+        isPlatformAdmin: false,
+      }).site
+    ).not.toContain("/settings/app-builds");
+  });
+
   it("offers every member Connectors & apps, where their own apps and API keys are", () => {
     expect(hrefs({ grantedScopes: ["glucose.read"], isPlatformAdmin: false }).site).toEqual([
       "/settings/connectors",
