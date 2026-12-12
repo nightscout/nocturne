@@ -73,13 +73,9 @@ public sealed record SubjectRecord(
 /// <summary>
 /// What a subject edit changes; a null member leaves the stored value as it is. A field that can
 /// be stored as null (email, notes, the access-request message) is set through
-/// <see cref="SubjectProfile"/> or its own method instead.
+/// <see cref="SubjectProfile"/> or its own method instead. An address it stores is unconfirmed
+/// unless it is the one already confirmed.
 /// </summary>
-/// <param name="EmailConfirmedAt">
-/// Confirms <paramref name="Email"/> of this edit at that time, in the same save that stores it, so
-/// the address and its confirmation are written as a pair. Without an <paramref name="Email"/> it
-/// confirms nothing.
-/// </param>
 public sealed record SubjectEdit(
     string? Name = null,
     string? Username = null,
@@ -89,8 +85,7 @@ public sealed record SubjectEdit(
     string? ApprovalStatus = null,
     string? PreferredLanguage = null,
     string? Preferences = null,
-    DateTime? LastLoginAt = null,
-    DateTime? EmailConfirmedAt = null)
+    DateTime? LastLoginAt = null)
 {
     /// <summary>Grants a subject that asked for access: it becomes active and can sign in.</summary>
     public static readonly SubjectEdit AccessApproved =
@@ -109,14 +104,43 @@ public abstract record EmailConfirmation
 {
     private EmailConfirmation() { }
 
-    /// <summary>The address is confirmed, since <paramref name="At"/>.</summary>
-    public sealed record Confirmed(DateTime At) : EmailConfirmation;
+    /// <summary>
+    /// The address is confirmed, since <paramref name="At"/>. <paramref name="JustNow"/> when this
+    /// call is what confirmed it, false when it already was. <paramref name="ReplacedConfirmed"/>
+    /// when this call replaced a different address that was confirmed.
+    /// </summary>
+    public sealed record Confirmed(DateTime At, bool JustNow = false, bool ReplacedConfirmed = false) : EmailConfirmation;
 
     /// <summary>There is no such subject.</summary>
     public sealed record NotFound : EmailConfirmation;
 
-    /// <summary>The address named is not the one the subject holds, or the subject holds none.</summary>
+    /// <summary>
+    /// The address named is not the one the subject holds, or the subject holds none, and the write
+    /// may not put it in place (<see cref="EmailReplacement"/>).
+    /// </summary>
     public sealed record AddressMismatch : EmailConfirmation;
+
+    /// <summary>The account is another server's, which stores no address here. Asking again gets the same answer.</summary>
+    public sealed record RemoteAccount : EmailConfirmation;
+
+    /// <summary>
+    /// The address or its confirmation changed twice while this ran, and nothing was written. Asking
+    /// again reads the account again.
+    /// </summary>
+    public sealed record Contended : EmailConfirmation;
+}
+
+/// <summary>What a confirmed write of an address may do when the account holds a different one.</summary>
+public enum EmailReplacement
+{
+    /// <summary>Nothing: it only confirms the address the account holds.</summary>
+    None,
+
+    /// <summary>Store the address on an account that holds none.</summary>
+    Empty,
+
+    /// <summary>Replace any address, confirmed or not.</summary>
+    Any,
 }
 
 /// <summary>A tenant whose last owner a subject is, by <c>TenantOwnerFilter.IsLastOwnerAsync</c>.</summary>

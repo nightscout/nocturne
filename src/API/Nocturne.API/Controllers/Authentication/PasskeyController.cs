@@ -1,11 +1,8 @@
-using System.Data.Common;
 using System.Text.Json;
 using Fido2NetLib;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Primitives;
 using OpenApi.Remote.Attributes;
@@ -22,6 +19,7 @@ using Nocturne.API.Controllers.V4.Identity;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Data.Extensions;
 
@@ -1293,13 +1291,7 @@ public class PasskeyController : ControllerBase
             created = await tenantInvites.CreateTenantAsync(
                 claim.Value, request.Slug, request.SiteName, credResult.SubjectId, username, CancellationToken.None);
         }
-        catch (DbUpdateException ex)
-        {
-            _logger.LogError(ex, "Tenant invite: the passkey was stored but the tenant could not be created");
-            created = TenantInviteOutcome<TenantCreationInviteRedeemed>.Refused(
-                TenantInviteRefusalCode.InvalidRequest, "We could not make your site.");
-        }
-        catch (InvalidOperationException ex)
+        catch (Exception ex) when (StoreFailure.Is(ex) || ex is InvalidOperationException)
         {
             _logger.LogError(ex, "Tenant invite: the passkey was stored but the tenant could not be created");
             created = TenantInviteOutcome<TenantCreationInviteRedeemed>.Refused(
@@ -1333,19 +1325,7 @@ public class PasskeyController : ControllerBase
 
             await HttpContext.ApplySignInAsync(outcome, _oidcOptions);
         }
-        catch (DbUpdateException ex) when (created.Value is null)
-        {
-            return await AbandonCreationLinkEnrolmentAsync(ex, credResult, username, cookiesBefore);
-        }
-        catch (DbException ex) when (created.Value is null)
-        {
-            return await AbandonCreationLinkEnrolmentAsync(ex, credResult, username, cookiesBefore);
-        }
-        catch (RetryLimitExceededException ex) when (created.Value is null)
-        {
-            return await AbandonCreationLinkEnrolmentAsync(ex, credResult, username, cookiesBefore);
-        }
-        catch (InvalidOperationException ex) when (created.Value is null)
+        catch (Exception ex) when (created.Value is null && (StoreFailure.Is(ex) || ex is InvalidOperationException))
         {
             return await AbandonCreationLinkEnrolmentAsync(ex, credResult, username, cookiesBefore);
         }

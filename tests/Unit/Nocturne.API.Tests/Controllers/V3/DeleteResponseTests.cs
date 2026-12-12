@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.Core.Contracts.Platform;
 using Nocturne.API.Controllers.V3;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Legacy;
@@ -53,7 +54,7 @@ public class DeleteResponseTests
                 Mock.Of<IProfileProjectionService>(),
                 writes.Object,
                 Mock.Of<IDocumentProcessingService>(),
-                NullLogger<ProfileController>.Instance));
+                NullLogger<ProfileController>.Instance, Mock.Of<ICollectionLastModifiedReader>()));
 
         AssertStatusEnvelope(await controller.DeleteProfile("abc", null, TombstoneStoreDoubles.LiveOnly()));
     }

@@ -6,6 +6,7 @@ using Moq;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Demo;
+using Nocturne.API.Services.Profiles;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data;
@@ -72,6 +73,7 @@ public class DataSourceServiceDeleteDataSourceTests : IDisposable
         _sensorGlucose.Object,
         _meterGlucose.Object,
         _calibrations.Object,
+        Mock.Of<IRemoteControlRegistrationPurge>(),
         _auditContext,
         _connectorConfig.Object,
         Nocturne.API.Tests.Infrastructure.ProfileActivationTestDeps.Writer(context),

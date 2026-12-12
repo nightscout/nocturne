@@ -3307,6 +3307,26 @@ public class PasskeyControllerTests : IDisposable
 
     [Theory]
     [MemberData(nameof(FailedStepErrors))]
+    public async Task TenantInviteComplete_WhenTheTenantCannotBeMadeForAnyStoreError_SignsTheAccountInWithTheTenantRefused(
+        Exception failure)
+    {
+        var ownerId = await SeedEnrollingSubjectAsync("founder");
+        StubRegistrationChallengeMintedFor(ownerId, PasskeyRegistrationFlow.CreationLink);
+        var invites = StubCreationLink(ownerId, () => throw failure);
+        StubSignInFor(ownerId);
+
+        var result = await TenantInviteCompleteAsync(invites);
+
+        var response = Assert.IsType<TenantInviteRegistrationResponse>(Assert.IsType<OkObjectResult>(result).Value);
+        response.AccessToken.Should().Be("access");
+        response.Tenant.Should().BeNull();
+        response.TenantRefusal.Should().Be("We could not make your site.");
+        (await HoldsPasskeyAsync(ownerId)).Should().BeTrue();
+        VerifyLogged(LogLevel.Error, "the tenant could not be created", failure);
+    }
+
+    [Theory]
+    [MemberData(nameof(FailedStepErrors))]
     public async Task TenantInviteComplete_WhenAStepAfterARefusedTenantFailsWithAnyStoreError_RemovesTheAccount(Exception failure)
     {
         var ownerId = await SeedEnrollingSubjectAsync("founder");

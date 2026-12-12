@@ -34,7 +34,7 @@ internal abstract record LegacyRecordKey
         if (Guid.TryParse(id, out var guid))
         {
             yield return new RecordId(guid);
-            yield return new LegacyId(id);
+            yield return new LegacyId(LegacyIdCase.Stored(id)!);
             yield break;
         }
 
@@ -66,24 +66,10 @@ internal abstract record LegacyRecordKey
         LegacyId k => record.LegacyId == k.Id,
         RecordIdPrefix k => string.CompareOrdinal(record.Id.ToString("N"), k.Low.ToString("N")) >= 0
             && string.CompareOrdinal(record.Id.ToString("N"), k.High.ToString("N")) <= 0,
-        LegacyIdUuidPrefix k => record.LegacyId is { } legacyId && HasUuidPrefix(legacyId, k.ObjectId),
+        LegacyIdUuidPrefix k => record.LegacyId is { } legacyId && LegacyWireIdLookups.HasUuidPrefix(legacyId, k.ObjectId),
         LegacyIdHash k => record.LegacyId is { } legacyId && MongoObjectId.Coerce(legacyId) == k.ObjectId,
         _ => throw new UnreachableException(),
     };
-
-    /// <summary>
-    /// Whether <paramref name="legacyId"/> is a UUID, dashed or not and in one case, whose 24-hex prefix
-    /// is <paramref name="objectId"/>, as <see cref="ILegacyKeyedRepository{TRecord}.GetByLegacyIdUuidPrefixAsync"/> matches it.
-    /// </summary>
-    private static bool HasUuidPrefix(string legacyId, string objectId)
-    {
-        var dashed = string.Join('-', objectId[..8], objectId[8..12], objectId[12..16], objectId[16..20], objectId[20..]);
-        var prefix = legacyId.Length switch { 36 => dashed, 32 => objectId, _ => null };
-        return prefix is not null
-            && Guid.TryParse(legacyId, out _)
-            && (legacyId == legacyId.ToLowerInvariant() || legacyId == legacyId.ToUpperInvariant())
-            && legacyId.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
-    }
 
     internal async Task<T?> FindInAsync<T>(ILegacyKeyedRepository<T> repository, CancellationToken ct)
         where T : class, IV4Record =>

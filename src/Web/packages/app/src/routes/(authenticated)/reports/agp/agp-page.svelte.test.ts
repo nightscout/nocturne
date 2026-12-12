@@ -26,6 +26,7 @@ import { formatCalendarDate } from "#lib/components/calendar/calendar-date.js";
 import ReportPrintHarness, {
   printContexts,
 } from "#lib/components/reports/ReportPrintHarness.test.svelte";
+import ReportMenuHarness from "#lib/components/reports/ReportMenuHarness.test.svelte";
 import { bandsPanel } from "#lib/server/report-image/report-image.fixtures.js";
 import { formatLocale } from "#lib/utils/formatting.js";
 
@@ -595,6 +596,25 @@ describe("the AGP page's daily glucose profiles", () => {
     expect(getReportDays).toHaveBeenCalledWith(RANGE);
   });
 
+  it("opens each day in the day in review", async () => {
+    render(Agp);
+
+    await expect.poll(() => page.getByTestId("agp-day-link").elements().length).toBe(14);
+    const links = page.getByTestId("agp-day-link").elements();
+    expect(links[0].getAttribute("href")).toBe("/reports/day-in-review?date=2026-11-17");
+    expect(links[13].getAttribute("href")).toBe("/reports/day-in-review?date=2026-11-30");
+  });
+
+  it("opens a day without readings too", async () => {
+    render(Agp);
+
+    const second = page.getByTestId("agp-day").nth(1);
+    await expect.element(second.getByRole("link")).toHaveTextContent("No data");
+    await expect
+      .element(second.getByRole("link"))
+      .toHaveAttribute("href", "/reports/day-in-review?date=2026-11-18");
+  });
+
   it("shades the consensus range behind each day with readings, and says when a day has none", async () => {
     render(Agp);
 
@@ -801,12 +821,21 @@ describe("the AGP page's glucose pattern", () => {
     });
   });
 
-  it("offers a member who reads reports the same report in the builder, over the page's days", async () => {
-    render(Agp);
+  it("offers a member who reads reports the same report in the builder, over the page's days, from the header's menu", async () => {
+    render(ReportMenuHarness, { report: Agp });
+
+    await page.getByRole("button", { name: "Report actions" }).click();
 
     await expect
-      .element(page.getByRole("link", { name: "Open as custom report" }))
+      .element(page.getByRole("menuitem", { name: "Open as custom report" }))
       .toHaveAttribute("href", "/reports/custom/new?template=agp&from=2026-11-17&to=2026-11-30");
+  });
+
+  it("has no builder link in the page itself", async () => {
+    render(Agp);
+
+    await expect.element(page.getByTestId("template-chart")).toBeInTheDocument();
+    expect(page.getByText("Open as custom report").query()).toBeNull();
   });
 
   it.each([
@@ -820,10 +849,12 @@ describe("the AGP page's glucose pattern", () => {
     },
   ])("offers no builder to a reader $reader", async ({ data }) => {
     pageState.data = data;
-    render(Agp);
+    render(ReportMenuHarness, { report: Agp });
 
     await expect.element(page.getByTestId("template-chart")).toBeInTheDocument();
-    expect(page.getByRole("link", { name: "Open as custom report" }).query()).toBeNull();
+    await page.getByRole("button", { name: "Report actions" }).click();
+    await expect.element(page.getByRole("menuitem", { name: "Print" })).toBeVisible();
+    expect(page.getByRole("menuitem", { name: "Open as custom report" }).query()).toBeNull();
   });
 
   it("says when the run fails, and the rest of the page stays", async () => {

@@ -9,6 +9,10 @@ namespace Nocturne.API.Services.Legacy.Socket;
 /// with none and the same <c>startDate</c>, replaces that one in place and keeps its <c>_id</c>, as
 /// upstream's socket <c>dbAdd</c> replaces it.
 /// </summary>
+/// <remarks>
+/// Reads the documents as stored (<see cref="IProfileProjectionService.GetStoredProfileByIdAsync"/>): a
+/// <c>dbUpdate</c> merges into what it read and writes the whole document back.
+/// </remarks>
 public sealed class ProfileSocketCollection(IProfileProjectionService profiles, IProfileWriteService writes)
     : LegacySocketCollection<Profile>
 {
@@ -18,7 +22,7 @@ public sealed class ProfileSocketCollection(IProfileProjectionService profiles, 
     public override string Name => "profile";
 
     protected override async Task<IReadOnlyList<Profile>> GetAsync(string id, CancellationToken cancellationToken) =>
-        NoneOrOne(await profiles.GetProfileByIdAsync(id, cancellationToken));
+        NoneOrOne(await profiles.GetStoredProfileByIdAsync(id, cancellationToken));
 
     protected override async Task<IReadOnlyList<Profile>> CreateAsync(Profile record, CancellationToken cancellationToken) =>
         Stored(await writes.CreateProfilesAsync([record], cancellationToken));
@@ -38,7 +42,7 @@ public sealed class ProfileSocketCollection(IProfileProjectionService profiles, 
         if (nsClientId is null && string.IsNullOrEmpty(record.StartDate))
             return null;
 
-        var stored = await profiles.GetProfilesAsync(AllProfiles, ct: cancellationToken);
+        var stored = await profiles.GetStoredProfilesAsync(AllProfiles, ct: cancellationToken);
         var match = stored.FirstOrDefault(candidate => nsClientId is null
             ? candidate.StartDate == record.StartDate
             : NsClientIdOf(candidate) == nsClientId);

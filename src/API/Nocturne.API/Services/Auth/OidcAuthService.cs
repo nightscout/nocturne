@@ -475,6 +475,8 @@ public class OidcAuthService : IOidcAuthService
             case SignInOutcome.SignedIn signedIn:
                 session = signedIn.Session;
                 usedTrustedDevice = signedIn.TrustedDevice;
+                await _subjectService.AdoptSignInEmailAsync(
+                    subject.Id, idTokenClaims.Email, idTokenClaims.EmailVerified == true);
                 break;
             case SignInOutcome.Refused:
                 _logger.LogWarning(

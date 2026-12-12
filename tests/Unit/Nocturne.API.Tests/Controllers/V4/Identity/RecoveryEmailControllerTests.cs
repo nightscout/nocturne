@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
+using Nocturne.API.Configuration;
 using Nocturne.API.Controllers.V4.Identity;
 using Nocturne.API.Extensions;
 using Nocturne.API.Multitenancy;
@@ -15,6 +16,7 @@ using Nocturne.API.Tests.Services.Auth;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
@@ -41,6 +43,8 @@ public class RecoveryEmailControllerTests : IDisposable
     private readonly INocturneDbContextFactory _contexts;
     private readonly Mock<IAuthAuditService> _audit = new();
     private readonly List<(string EventType, string? Details)> _audited = [];
+    private readonly Mock<ITenantService> _tenants = new();
+    private OperatorConfiguration _operator = new();
 
     public RecoveryEmailControllerTests()
     {
@@ -83,8 +87,9 @@ public class RecoveryEmailControllerTests : IDisposable
             Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.example" }),
             TimeProvider.System);
         var service = new SubjectService(
-            subjects, _audit.Object, Mock.Of<IRecoveryCodeService>(), new NoProviderGrants(), NullLogger<SubjectService>.Instance, TimeProvider.System);
-        return new RecoveryEmailController(subjects, service, links, AccountLinkRoutes.Of(deliveryConfigured))
+            subjects, _audit.Object, Mock.Of<IRecoveryCodeService>(), new NoProviderGrants(), NullLogger<SubjectService>.Instance, TimeProvider.System, Mock.Of<IEmailConfirmedNotifier>());
+        return new RecoveryEmailController(
+            subjects, service, links, AccountLinkRoutes.Of(deliveryConfigured), _tenants.Object, Options.Create(_operator))
         {
             ControllerContext = new ControllerContext { HttpContext = http },
         };
@@ -127,6 +132,55 @@ public class RecoveryEmailControllerTests : IDisposable
         var response = await ReadAsync(Controller(id));
 
         response.Should().BeEquivalentTo(new RecoveryEmailResponse { Available = true, Email = null, Confirmed = false });
+    }
+
+    private void Owns(Guid subjectId, bool owner = true) =>
+        _tenants.Setup(t => t.IsOwnerAsync(_tenantId, subjectId, It.IsAny<CancellationToken>())).ReturnsAsync(owner);
+
+    private void HasAccountPortal(string url = "https://operator.example/account", bool toldOfConfirmations = true) =>
+        _operator = new OperatorConfiguration
+        {
+            Support = new OperatorSupportConfiguration { AccountPortal = new OperatorAccountPortalConfiguration { Url = url } },
+            EmailConfirmedWebhookUrl = toldOfConfirmations ? "https://operator.example/email-confirmed" : null,
+        };
+
+    [Fact]
+    public async Task Get_ForAnOwner_WhereTheOperatorHasAnAccountPage_NamesIt()
+    {
+        var id = await SeedMemberAsync(Address, confirmed: true);
+        Owns(id);
+        HasAccountPortal();
+
+        (await ReadAsync(Controller(id))).AccountPortalUrl.Should().Be("https://operator.example/account");
+    }
+
+    [Fact]
+    public async Task Get_ForAMemberWhoIsNotAnOwner_NamesNoAccountPage()
+    {
+        var id = await SeedMemberAsync(Address, confirmed: true);
+        Owns(id, owner: false);
+        HasAccountPortal();
+
+        (await ReadAsync(Controller(id))).AccountPortalUrl.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Get_ForAnOwner_WhereTheOperatorIsNotToldOfConfirmations_NamesNoAccountPage()
+    {
+        var id = await SeedMemberAsync(Address, confirmed: true);
+        Owns(id);
+        HasAccountPortal(toldOfConfirmations: false);
+
+        (await ReadAsync(Controller(id))).AccountPortalUrl.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Get_ForAnOwner_WhereTheOperatorHasNoAccountPage_NamesNone()
+    {
+        var id = await SeedMemberAsync(Address, confirmed: true);
+        Owns(id);
+
+        (await ReadAsync(Controller(id))).AccountPortalUrl.Should().BeNull();
     }
 
     [Fact]

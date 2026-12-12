@@ -431,7 +431,7 @@ public class SubjectRepository : ISubjectRepository
         if (edit.Username is not null)
             entity.Username = edit.Username;
         if (edit.Email is not null)
-            StageEmail(db, entity, edit.Email, edit.EmailConfirmedAt);
+            StageEmail(db, entity, edit.Email);
         if (edit.IsActive is { } active)
             entity.IsActive = active;
         if (edit.IsPlatformAdmin is { } platformAdmin)
@@ -460,7 +460,7 @@ public class SubjectRepository : ISubjectRepository
             return null;
 
         entity.Name = profile.Name;
-        StageEmail(db, entity, profile.Email, confirmedAt: null);
+        StageEmail(db, entity, profile.Email);
         entity.Notes = profile.Notes;
 
         await SaveAsync(db, ct);
@@ -468,18 +468,15 @@ public class SubjectRepository : ISubjectRepository
     }
 
     /// <summary>
-    /// Stages <paramref name="email"/> on the subject, confirmed at <paramref name="confirmedAt"/>
-    /// when one is given. A save writes only the columns the tracker saw change, so a changed
-    /// address whose confirmation was already null would write the address alone, and a
-    /// confirmation that committed in between would then outlive it. Both columns are marked
-    /// modified whenever the address changed or a confirmation rides with it, so the row always
-    /// takes the pair this edit holds. See <see cref="SubjectEntity.SetEmail"/> for the rule.
+    /// Stages <paramref name="email"/> on the subject by the rule of <see cref="SubjectEntity.SetEmail"/>.
+    /// A save writes only the columns the tracker saw change, so a changed address whose
+    /// confirmation was already null would write the address alone, and a confirmation that
+    /// committed in between would then outlive it. Both columns are marked modified whenever the
+    /// address changed, so the row always takes the pair this edit holds.
     /// </summary>
-    private static void StageEmail(NocturneDbContext db, SubjectEntity entity, string? email, DateTime? confirmedAt)
+    private static void StageEmail(NocturneDbContext db, SubjectEntity entity, string? email)
     {
-        var changed = entity.SetEmail(email);
-        var confirmed = confirmedAt is { } at && entity.ConfirmEmail(email, NocturneDbContext.AtStoredPrecision(at));
-        if (!changed && !confirmed)
+        if (!entity.SetEmail(email))
             return;
 
         var entry = db.Entry(entity);
@@ -488,55 +485,80 @@ public class SubjectRepository : ISubjectRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task<EmailConfirmation> ConfirmEmailAsync(
-        Guid subjectId, string email, DateTime now, CancellationToken ct)
+    public virtual Task<EmailConfirmation> ConfirmEmailAsync(
+        Guid subjectId, string email, DateTime now, CancellationToken ct) =>
+        SetConfirmedEmailAsync(subjectId, email, now, EmailReplacement.None, ct);
+
+    /// <inheritdoc/>
+    public virtual async Task<EmailConfirmation> SetConfirmedEmailAsync(
+        Guid subjectId, string email, DateTime now, EmailReplacement replace, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
         var at = NocturneDbContext.AtStoredPrecision(now);
+        var address = email.Trim();
 
-        // The rule is decided in .NET on the row just read. The statement is an exact
-        // compare-and-set on that string, so it states no comparison of its own and still
-        // confirms nothing for an address that changed in between. One more attempt covers a
-        // row that changed underneath; a second change is refused.
+        // The statement is an exact compare-and-set on the pair just read, so it states no
+        // comparison of its own. One more attempt covers a row that changed underneath.
         for (var attempt = 0; ; attempt++)
         {
-            var stored = await db.Subjects.AsNoTracking().FirstOrDefaultAsync(s => s.Id == subjectId, ct);
+            var stored = await db.Subjects.AsNoTracking()
+                .Where(s => s.Id == subjectId)
+                .Select(s => new { s.Email, s.EmailConfirmedAt, s.Kind })
+                .FirstOrDefaultAsync(ct);
             if (stored is null)
                 return new EmailConfirmation.NotFound();
-            if (!EmailAddresses.AreSame(stored.Email, email))
-                return new EmailConfirmation.AddressMismatch();
-            if (stored.EmailConfirmedAt is { } first)
-                return new EmailConfirmation.Confirmed(first);
-            if (attempt == 2)
-                return new EmailConfirmation.AddressMismatch();
 
-            var storedEmail = stored.Email;
+            var same = EmailAddresses.AreSame(stored.Email, address);
+            if (same && stored.EmailConfirmedAt is { } first)
+                return new EmailConfirmation.Confirmed(first);
+            if (!same && !Replaces(replace, stored.Email))
+                return new EmailConfirmation.AddressMismatch();
+            if (!same && !AccountOfThisServer.Is(stored.Kind))
+                return new EmailConfirmation.RemoteAccount();
+            if (attempt == 2)
+                return new EmailConfirmation.Contended();
+
+            var written = same ? stored.Email! : address;
             var updated = await db.Subjects
-                .Where(s => s.Id == subjectId && s.EmailConfirmedAt == null && s.Email == storedEmail)
+                .Where(s => s.Id == subjectId && s.Email == stored.Email && s.EmailConfirmedAt == stored.EmailConfirmedAt)
                 .ExecuteUpdateAsync(s => s
-                    .SetProperty(x => x.EmailConfirmedAt, at)
+                    .SetProperty(x => x.Email, written)
+                    .SetProperty(x => x.EmailConfirmedAt, (DateTime?)at)
                     .SetProperty(x => x.UpdatedAt, db.NowAtStoredPrecision()), ct);
             if (updated == 1)
             {
-                RefreshTrackedConfirmation(db, subjectId, at);
-                return new EmailConfirmation.Confirmed(at);
+                RefreshTrackedEmail(db, subjectId, written, at);
+                return new EmailConfirmation.Confirmed(
+                    at, JustNow: true, ReplacedConfirmed: !same && stored.EmailConfirmedAt is not null);
             }
         }
     }
 
+    private static bool Replaces(EmailReplacement replace, string? stored) => replace switch
+    {
+        EmailReplacement.Any => true,
+        EmailReplacement.Empty => string.IsNullOrWhiteSpace(stored),
+        _ => false,
+    };
+
     /// <summary>
-    /// The confirmation statement bypasses the tracker, so a copy a unit of work holds would
-    /// otherwise be written back stale. A reload would drop the unit's staged edits, so only the
-    /// confirmation is brought up to date, unless the unit stages a pair of its own, which
-    /// overwrites it.
+    /// <see cref="SetConfirmedEmailAsync"/> bypasses the tracker, so a copy a unit of work holds
+    /// would otherwise be written back stale. A reload would drop the unit's staged edits, so only
+    /// the pair is brought up to date, unless the unit stages a pair of its own, which overwrites it.
     /// </summary>
-    private void RefreshTrackedConfirmation(NocturneDbContext db, Guid subjectId, DateTime at)
+    private void RefreshTrackedEmail(NocturneDbContext db, Guid subjectId, string email, DateTime at)
     {
         if (_unit is null
             || db.ChangeTracker.Entries<SubjectEntity>().FirstOrDefault(e => e.Entity.Id == subjectId) is not { } tracked
-            || tracked.Property(s => s.EmailConfirmedAt).IsModified)
+            || tracked.Property(s => s.EmailConfirmedAt).IsModified
+            || tracked.Property(s => s.Email).IsModified)
             return;
+
+        var address = tracked.Property(s => s.Email);
+        address.OriginalValue = email;
+        address.CurrentValue = email;
+        address.IsModified = false;
 
         var confirmation = tracked.Property(s => s.EmailConfirmedAt);
         confirmation.OriginalValue = at;

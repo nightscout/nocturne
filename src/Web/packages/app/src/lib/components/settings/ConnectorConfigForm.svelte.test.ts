@@ -608,4 +608,76 @@ describe("ConnectorConfigForm", () => {
       await vi.waitFor(() => expect(onSave).toHaveBeenCalled());
     });
   });
+
+  describe("write-back without a secret", () => {
+    const writeBackSchema = {
+      type: "object",
+      properties: {
+        apiSecret: { type: "string", default: "" },
+        writeBackEnabled: {
+          type: "boolean",
+          default: false,
+          "x-needsSecret": "apiSecret",
+        },
+        otherSecret: { type: "string", default: "" },
+      },
+      secrets: ["apiSecret", "otherSecret"],
+    };
+
+    async function renderForm(
+      writeBackEnabled: boolean,
+      extra: { secrets?: Record<string, string>; storedSecrets?: string[] } = {}
+    ) {
+      render(ConnectorConfigForm, {
+        props: {
+          storedConfiguration: {},
+          schema: writeBackSchema,
+          configuration: { writeBackEnabled: writeBackEnabled },
+          onSave: vi.fn(),
+          ...extra,
+        },
+      });
+      await page.getByText("Advanced").click();
+    }
+
+    it("says write-back needs a secret when it is on and the secret is blank", async () => {
+      await renderForm(true);
+
+      await expect
+        .element(page.getByText("Write-back needs an API secret.", { exact: false }))
+        .toBeVisible();
+    });
+
+    it("says nothing when write-back is off", async () => {
+      await renderForm(false);
+
+      expect(
+        page.getByText("Write-back needs an API secret.", { exact: false }).elements()
+      ).toHaveLength(0);
+    });
+
+    it("says nothing when that secret is stored", async () => {
+      await renderForm(true, { storedSecrets: ["apiSecret"] });
+
+      expect(
+        page.getByText("Write-back needs an API secret.", { exact: false }).elements()
+      ).toHaveLength(0);
+    });
+
+    it("still says it when only another secret is stored", async () => {
+      await renderForm(true, { storedSecrets: ["otherSecret"] });
+
+      await expect
+        .element(page.getByText("Write-back needs an API secret.", { exact: false }))
+        .toBeVisible();
+    });
+
+    it("says nothing once a secret is typed", async () => {
+      await renderForm(true, { secrets: { apiSecret: "typed" } });
+
+      expect(
+        page.getByText("Write-back needs an API secret.", { exact: false }).elements()
+      ).toHaveLength(0);
+    });
+  });
 });

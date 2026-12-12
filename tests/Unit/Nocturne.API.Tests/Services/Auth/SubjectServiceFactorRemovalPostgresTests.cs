@@ -38,7 +38,7 @@ public class SubjectServiceFactorRemovalPostgresTests(SubjectServiceFactorRemova
 
     private static SubjectService CreateService(NocturneDbContext db, IOidcProviderGrantService? grants = null) =>
         new(new SubjectRepository(db.AsFactory(), AccountLinkRoutes.Off), Mock.Of<IAuthAuditService>(), Mock.Of<IRecoveryCodeService>(),
-            grants ?? new NoProviderGrants(), NullLogger<SubjectService>.Instance, TimeProvider.System);
+            grants ?? new NoProviderGrants(), NullLogger<SubjectService>.Instance, TimeProvider.System, Mock.Of<IEmailConfirmedNotifier>());
 
     private static Mock<IOidcProviderGrantService> GrantsHolding(Guid subjectId, Guid identityId, HeldProviderGrant grant)
     {

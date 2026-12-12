@@ -11505,6 +11505,140 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.ToTable("pump_snapshots");
                 });
 
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.V4.RemoteControlChangeEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("ChangedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("changed_at");
+
+                    b.Property<string>("ServedEchoes")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("served_echoes");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_remote_control_changes_tenant");
+
+                    b.ToTable("remote_control_changes");
+                });
+
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.V4.RemoteControlRegistrationEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("App")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("app");
+
+                    b.Property<string>("BundleIdentifier")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("bundle_identifier");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<string>("DataSource")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("data_source");
+
+                    b.Property<string>("Device")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("device");
+
+                    b.Property<string>("DeviceToken")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("device_token");
+
+                    b.Property<DateTime?>("ExpirationDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expiration_date");
+
+                    b.Property<string>("ExtraFields")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("extra_fields");
+
+                    b.Property<bool>("IsAPNSProduction")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_apns_production");
+
+                    b.Property<string>("OverridePresets")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("override_presets");
+
+                    b.Property<string>("ProfileEditLimits")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("profile_edit_limits");
+
+                    b.Property<string>("ProfileFingerprints")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("profile_fingerprints");
+
+                    b.PrimitiveCollection<List<string>>("RemoteCommands")
+                        .HasColumnType("text[]")
+                        .HasColumnName("remote_commands");
+
+                    b.Property<string>("ScheduledSwitches")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("scheduled_switches");
+
+                    b.Property<string>("ScheduledSwitchesFingerprint")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("scheduled_switches_fingerprint");
+
+                    b.Property<string>("TeamId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("team_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<Guid?>("WriterGrantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("writer_grant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "DataSource")
+                        .IsUnique()
+                        .HasDatabaseName("ix_remote_control_registrations_tenant_data_source");
+
+                    b.ToTable("remote_control_registrations");
+                });
+
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.V4.SensitivityScheduleEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -11956,6 +12090,9 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.HasIndex("TenantId", "Device", "DataSource")
                         .HasDatabaseName("ix_sensor_state_reports_tenant_device_source")
                         .HasFilter("deleted_at IS NULL");
+
+                    b.HasIndex("TenantId", "SysUpdatedAt", "Id")
+                        .HasDatabaseName("ix_sensor_state_reports_tenant_history");
 
                     b.HasIndex("TenantId", "Timestamp", "Id")
                         .IsDescending(false, true, true)
@@ -14753,6 +14890,24 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasForeignKey("PatientDeviceId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("Nocturne.Infrastructure.Data.Entities.TenantEntity", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.V4.RemoteControlChangeEntity", b =>
+                {
+                    b.HasOne("Nocturne.Infrastructure.Data.Entities.TenantEntity", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.V4.RemoteControlRegistrationEntity", b =>
+                {
                     b.HasOne("Nocturne.Infrastructure.Data.Entities.TenantEntity", null)
                         .WithMany()
                         .HasForeignKey("TenantId")

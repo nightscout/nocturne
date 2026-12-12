@@ -33,7 +33,7 @@ public class SubjectServiceSignInMethodTests : IDisposable
             _recoveryCodes.Object,
             new NoProviderGrants(),
             NullLogger<SubjectService>.Instance,
-            TimeProvider.System
+            TimeProvider.System, Mock.Of<IEmailConfirmedNotifier>()
         );
     }
 

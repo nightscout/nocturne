@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import type { UploaderApp, UploaderSetupResponse, DataSourceInfo } from "@nocturne/api-client";
-  import { getUploaderName, getUploaderDescription } from "#lib/utils/uploader-labels.js";
+  import { getUploaderName, getUploaderDescription } from "#lib/utils/uploader-labels.svelte.js";
   import { getActiveDataSources } from "#lib/api/generated/services.generated.remote.js";
   import { create as createGrant } from "#lib/api/generated/directGrants.generated.remote.js";
   import * as Card from "#lib/components/ui/card/index.js";

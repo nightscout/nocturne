@@ -34,7 +34,7 @@ public class SubjectServiceOidcIdentityTests : IDisposable
             Mock.Of<IRecoveryCodeService>(),
             new NoProviderGrants(),
             NullLogger<SubjectService>.Instance,
-            _time
+            _time, Mock.Of<IEmailConfirmedNotifier>()
         );
     }
 

@@ -17,12 +17,12 @@
   import { EmptyState } from "#lib/components/shared/index.js";
   import { TrackerCategoryIcon } from "#lib/components/icons/index.js";
   import { cn } from "#lib/utils/index.js";
+  import { trackerCategoryLabel } from "./category-labels.svelte.js";
   import { plural } from "#lib/utils/plural.js";
   import { TrackerCategory, type TrackerDefinitionDto } from "#lib/api/index.js";
 
   interface Props {
     definitions: TrackerDefinitionDto[];
-    categoryLabels: Record<TrackerCategory, string>;
     categoryColors: Record<TrackerCategory, string>;
     openStartDialog: (def: TrackerDefinitionDto) => void;
     openEditDefinition: (def: TrackerDefinitionDto) => void;
@@ -31,7 +31,6 @@
 
   let {
     definitions,
-    categoryLabels,
     categoryColors,
     openStartDialog,
     openEditDefinition,
@@ -82,7 +81,7 @@
                     {/if}
                   </div>
                   <div class="text-sm text-muted-foreground">
-                    {categoryLabels[def.category ?? TrackerCategory.Consumable]}
+                    {trackerCategoryLabel(def.category ?? TrackerCategory.Consumable)}
                     {#if def.lifespanHours}
                       · {def.lifespanHours}h lifespan
                     {/if}
