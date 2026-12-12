@@ -194,6 +194,17 @@ public class UISettingsControllerAlarmProfileTests
     }
 
     [Fact]
+    public async Task GetEffectiveAlarm_servesTheSoundOfTheGenericProfile_whenNoProfileIsStored()
+    {
+        var controller = NewController(NewDatabase());
+
+        var alarm = OkValue<EffectiveAlarm>((await controller.GetEffectiveAlarm(AlarmUrgency.Warning)).Result);
+
+        alarm.SoundId.Should().Be("alarm-low");
+        JsonSerializer.Serialize(alarm).Should().Contain("\"soundId\":\"alarm-low\"");
+    }
+
+    [Fact]
     public async Task GetEffectiveAlarm_servesThePatternOfTheSound_forAStoredProfileThatNamesNone()
     {
         var database = NewDatabase();

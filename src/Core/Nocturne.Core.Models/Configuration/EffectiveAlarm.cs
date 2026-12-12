@@ -23,6 +23,10 @@ public class EffectiveAlarm
     [JsonPropertyName("playSound")]
     public bool PlaySound { get; set; }
 
+    /// <summary>The sound the device plays: the profile's, else the default of the alarm's urgency.</summary>
+    [JsonPropertyName("soundId")]
+    public string SoundId { get; set; } = string.Empty;
+
     /// <summary>
     /// Whether the tenant stores any profile of this urgency, however its schedule or its switch is set.
     /// False means <see cref="Profile"/> is the generic profile of the urgency.
@@ -39,7 +43,7 @@ public class EffectiveAlarm
 
     /// <summary>
     /// What the device vibrates when it <see cref="Vibrate"/>s, as <see cref="AlarmVibrationPatterns.For"/>
-    /// resolves it from the profile.
+    /// resolves it from the profile and <see cref="SoundId"/>.
     /// </summary>
     [JsonPropertyName("vibrationPattern")]
     public List<int> VibrationPattern { get; set; } = new();

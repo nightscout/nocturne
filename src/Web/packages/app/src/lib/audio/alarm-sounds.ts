@@ -153,12 +153,15 @@ const ALARM_DEFINITIONS: Record<BuiltInSoundId, AlarmDefinition> = {
 /**
  * What a playback vibrates when no answer from the server gave it a pattern: an alarm whose profile
  * read failed, the critical alert takeover and a preview. It mirrors
- * `AlarmVibrationPatterns.Default` on the server, which `AlarmVibrationDefaultMirrorTests` holds it
- * to.
+ * `AlarmVibrationPatterns.Default` on the server, which `AlarmDefaultMirrorTests` holds it to.
  */
 const SERVER_DEFAULT_VIBRATION_PATTERN = [200, 100, 200];
 
-/** The built-in sound an alarm plays when it names no sound, or one that cannot be found. */
+/**
+ * The built-in sound an alarm plays when no answer from the server named one, or when the one it
+ * named cannot be found. It mirrors `AlarmDefaultSounds` on the server, which
+ * `AlarmDefaultMirrorTests` holds it to.
+ */
 const DEFAULT_SOUND_BY_URGENCY: Readonly<Record<AlarmUrgency, BuiltInSoundId>> = {
   [AlarmUrgency.Urgent]: "alarm-urgent",
   [AlarmUrgency.Warning]: "alarm-default",
