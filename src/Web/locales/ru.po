@@ -50356,6 +50356,30 @@ msgstr ""
 msgid "Alerts outside the 24-hour window"
 msgstr ""
 
+#. 0: formatLongDate(zoom[0]); 1: formatLongDate(zoom[1])
+#: src/lib/components/reports/ehba1c/EHbA1cTimelineChart.svelte
+msgid "Showing {0} to {1}"
+msgstr ""
+
+#: src/lib/components/reports/ehba1c/EHbA1cTimelineChart.svelte
+msgid "Drag the edges of the strip to zoom in on a period."
+msgstr ""
+
+#: src/routes/(authenticated)/reports/ehba1c/+page.svelte
+msgid "Boundary: the lower limit of the range in its color"
+msgstr ""
+
+#: src/routes/(authenticated)/reports/ehba1c/+page.svelte
+msgid "3 months"
+msgstr ""
+
+#: src/routes/(authenticated)/reports/ehba1c/+page.svelte
+msgid "6 months"
+msgstr ""
+
+#: src/routes/(authenticated)/reports/ehba1c/+page.svelte
+msgid "1 year"
+
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Show you notices in your notifications. If you are an owner or an administrator, also show them to the owners or to all members"
 msgstr ""
