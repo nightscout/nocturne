@@ -5096,6 +5096,7 @@ msgstr "· Principal"
 #~ msgid "No insulins added yet. Add your first insulin to get started."
 #~ msgstr "Todavía no hay insulinas añadidas. Añade la primera para empezar."
 
+#: src/lib/components/alerts/alert-labels.svelte.ts
 #: src/lib/components/members/RolesSection.svelte
 #: src/lib/components/members/RolesSection.svelte
 #: src/lib/components/patient/PatientInsulinManager.svelte

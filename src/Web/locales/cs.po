@@ -5009,6 +5009,7 @@ msgstr "· Hlavní"
 #~ msgid "No insulins added yet. Add your first insulin to get started."
 #~ msgstr "Zatím nebyly přidány žádné inzuliny. Začněte přidáním svého prvního inzulinu."
 
+#: src/lib/components/alerts/alert-labels.svelte.ts
 #: src/lib/components/members/RolesSection.svelte
 #: src/lib/components/members/RolesSection.svelte
 #: src/lib/components/patient/PatientInsulinManager.svelte
