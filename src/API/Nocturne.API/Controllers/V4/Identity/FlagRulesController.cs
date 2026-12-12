@@ -108,7 +108,7 @@ public class FlagRulesController(
         var held = await rules.GetOfSubjectAsync(subjectId, ct);
         var people = held.Count == 0
             ? []
-            : await overview.GetGlucoseReadTenantsAsync(subjectId, HttpContext.GetTenantlessTokenScopes(caller), caller.AuthType, ct);
+            : await overview.GetGlucoseReadTenantsAsync(subjectId, ct);
         return Ok(Summaries(held, people, caller, FlagRuleLimits.PerViewer));
     }
 
@@ -166,8 +166,7 @@ public class FlagRulesController(
         }
 
         var caller = HttpContext.GetAuthContext() ?? AuthContext.Unauthenticated();
-        var readable = await overview.GetGlucoseReadTenantsAsync(
-            subjectId, HttpContext.GetTenantlessTokenScopes(caller), caller.AuthType, ct);
+        var readable = await overview.GetGlucoseReadTenantsAsync(subjectId, ct);
         IReadOnlyList<GlucoseReadTenant> people = ofTeam is null ? readable : [.. readable.Where(p => ofTeam.Contains(p.Tenant.Id))];
 
         var cannotCheck = catalogue.CannotCheckCount(dataset, field, days, comparison, value, people, caller.LimitTo24Hours);
@@ -255,8 +254,7 @@ public class FlagRulesController(
         if (held.Count > 0
             && (await teams.GetTeamsAndTheirPeopleAsync(subjectId, now, ct)).FirstOrDefault(t => t.Id == teamId) is { } team)
         {
-            var readable = await overview.GetGlucoseReadTenantsAsync(
-                subjectId, HttpContext.GetTenantlessTokenScopes(caller), caller.AuthType, ct);
+            var readable = await overview.GetGlucoseReadTenantsAsync(subjectId, ct);
             people = [.. readable.Where(person => team.People.Contains(person.Tenant.Id))];
         }
         return Ok(Summaries(held, people, caller, FlagRuleLimits.PerTeam));

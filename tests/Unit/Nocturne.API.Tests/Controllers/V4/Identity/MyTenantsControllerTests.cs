@@ -59,7 +59,7 @@ public class MyTenantsControllerTests
             .Which.Tenants.Should().BeEmpty();
         _overviewService.Verify(
             s => s.GetOverviewAsync(
-                It.IsAny<Guid>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<AuthType>(),
+                It.IsAny<Guid>(),
                 It.IsAny<OverviewRuleSet>(), It.IsAny<PeopleQuery>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
@@ -73,7 +73,7 @@ public class MyTenantsControllerTests
         var review = new TenantReviewResponse(default, default, default, default, [], 0, new(54, 70, 180, 250, 70), 70);
         _overviewService
             .Setup(s => s.GetReviewAsync(
-                _subjectId, It.IsAny<IReadOnlySet<string>>(), AuthType.SessionCookie, days, It.IsAny<OverviewRuleSet>(), It.IsAny<PeopleQuery>(),
+                _subjectId, days, It.IsAny<OverviewRuleSet>(), It.IsAny<PeopleQuery>(),
                 false, It.IsAny<CancellationToken>()))
             .ReturnsAsync(review);
 
@@ -100,7 +100,7 @@ public class MyTenantsControllerTests
             .Which.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
         _overviewService.Verify(
             s => s.GetReviewAsync(
-                It.IsAny<Guid?>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<AuthType>(), It.IsAny<int>(), It.IsAny<OverviewRuleSet>(), It.IsAny<PeopleQuery>(),
+                It.IsAny<Guid?>(), It.IsAny<int>(), It.IsAny<OverviewRuleSet>(), It.IsAny<PeopleQuery>(),
                 It.IsAny<bool>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
@@ -112,7 +112,7 @@ public class MyTenantsControllerTests
         var review = new TenantReviewResponse(default, default, default, default, [], 0, new(54, 70, 180, 250, 70), 70);
         _overviewService
             .Setup(s => s.GetReviewAsync(
-                null, It.IsAny<IReadOnlySet<string>>(), authType, 14, It.IsAny<OverviewRuleSet>(), It.IsAny<PeopleQuery>(),
+                null, 14, It.IsAny<OverviewRuleSet>(), It.IsAny<PeopleQuery>(),
                 It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(review);
 
@@ -128,7 +128,7 @@ public class MyTenantsControllerTests
         var overview = new TenantOverviewResponse([], 2, 0, []);
         _overviewService
             .Setup(s => s.GetGroupOverviewAsync(
-                _subjectId, group, It.IsAny<IReadOnlySet<string>>(), AuthType.SessionCookie, OverviewRuleSet.All, It.IsAny<PeopleQuery>(), false,
+                _subjectId, group, OverviewRuleSet.All, It.IsAny<PeopleQuery>(), false,
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(overview);
 
@@ -137,7 +137,7 @@ public class MyTenantsControllerTests
         result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().Be(overview);
         _overviewService.Verify(
             s => s.GetOverviewAsync(
-                It.IsAny<Guid>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<AuthType>(),
+                It.IsAny<Guid>(),
                 It.IsAny<OverviewRuleSet>(), It.IsAny<PeopleQuery>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
@@ -154,12 +154,12 @@ public class MyTenantsControllerTests
         var overview = new TenantOverviewResponse([], ofAGroup ? 0 : null, 0, []);
         _overviewService
             .Setup(s => s.GetOverviewAsync(
-                _subjectId, It.IsAny<IReadOnlySet<string>>(), AuthType.SessionCookie, OverviewRuleSet.Fixed, It.IsAny<PeopleQuery>(), false,
+                _subjectId, OverviewRuleSet.Fixed, It.IsAny<PeopleQuery>(), false,
                 It.IsAny<CancellationToken>(), expected))
             .ReturnsAsync(overview);
         _overviewService
             .Setup(s => s.GetGroupOverviewAsync(
-                _subjectId, group, It.IsAny<IReadOnlySet<string>>(), AuthType.SessionCookie, OverviewRuleSet.Fixed, It.IsAny<PeopleQuery>(), false,
+                _subjectId, group, OverviewRuleSet.Fixed, It.IsAny<PeopleQuery>(), false,
                 It.IsAny<CancellationToken>(), expected))
             .ReturnsAsync(overview);
 
@@ -182,7 +182,7 @@ public class MyTenantsControllerTests
             [], null, default, default);
         _overviewService
             .Setup(s => s.GetPersonAsync(
-                _subjectId, tenantId, It.IsAny<IReadOnlySet<string>>(), AuthType.SessionCookie,
+                _subjectId, tenantId,
                 OverviewRuleSet.Fixed, false, It.IsAny<CancellationToken>(), goals))
             .ReturnsAsync(detail);
 
@@ -212,12 +212,12 @@ public class MyTenantsControllerTests
         var overview = new TenantOverviewResponse([], ofAGroup ? 0 : null, 4, []);
         _overviewService
             .Setup(s => s.GetOverviewAsync(
-                _subjectId, It.IsAny<IReadOnlySet<string>>(), AuthType.SessionCookie, expected, It.IsAny<PeopleQuery>(), false,
+                _subjectId, expected, It.IsAny<PeopleQuery>(), false,
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(overview);
         _overviewService
             .Setup(s => s.GetGroupOverviewAsync(
-                _subjectId, group, It.IsAny<IReadOnlySet<string>>(), AuthType.SessionCookie, expected, It.IsAny<PeopleQuery>(), false,
+                _subjectId, group, expected, It.IsAny<PeopleQuery>(), false,
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(overview);
 
@@ -346,7 +346,7 @@ public class MyTenantsControllerTests
         var review = new TenantReviewResponse(default, default, default, default, [], 0, new(54, 70, 180, 250, 70), 70);
         _overviewService
             .Setup(s => s.GetGroupReviewAsync(
-                _subjectId, group, It.IsAny<IReadOnlySet<string>>(), AuthType.SessionCookie, 30, It.IsAny<OverviewRuleSet>(), It.IsAny<PeopleQuery>(), false, It.IsAny<CancellationToken>()))
+                _subjectId, group, 30, It.IsAny<OverviewRuleSet>(), It.IsAny<PeopleQuery>(), false, It.IsAny<CancellationToken>()))
             .ReturnsAsync(review);
 
         (await CreateController(Member()).GetReview(new(group, 30, null, null), CancellationToken.None)).Result.Should().BeOfType<OkObjectResult>()
@@ -355,7 +355,7 @@ public class MyTenantsControllerTests
             .Which.StatusCode.Should().Be(StatusCodes.Status404NotFound);
         _overviewService.Verify(
             s => s.GetReviewAsync(
-                It.IsAny<Guid?>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<AuthType>(), It.IsAny<int>(), It.IsAny<OverviewRuleSet>(), It.IsAny<PeopleQuery>(),
+                It.IsAny<Guid?>(), It.IsAny<int>(), It.IsAny<OverviewRuleSet>(), It.IsAny<PeopleQuery>(),
                 It.IsAny<bool>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
@@ -371,7 +371,7 @@ public class MyTenantsControllerTests
             [], null, default, default);
         _overviewService
             .Setup(s => s.GetPersonAsync(
-                _subjectId, tenantId, It.IsAny<IReadOnlySet<string>>(), AuthType.SessionCookie,
+                _subjectId, tenantId,
                 OverviewRuleSet.Fixed, false, It.IsAny<CancellationToken>()))
             .ReturnsAsync(detail);
 
@@ -396,7 +396,7 @@ public class MyTenantsControllerTests
             [], null, default, default);
         _overviewService
             .Setup(s => s.GetPersonAsync(
-                _subjectId, tenantId, It.IsAny<IReadOnlySet<string>>(), AuthType.SessionCookie,
+                _subjectId, tenantId,
                 expected, false, It.IsAny<CancellationToken>()))
             .ReturnsAsync(detail);
 
@@ -447,7 +447,7 @@ public class MyTenantsControllerTests
             .Which.StatusCode.Should().Be(StatusCodes.Status404NotFound);
         _overviewService.Verify(
             s => s.GetPersonAsync(
-                null, tenantId, It.IsAny<IReadOnlySet<string>>(), authType,
+                null, tenantId,
                 It.IsAny<OverviewRuleSet>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
@@ -459,7 +459,7 @@ public class MyTenantsControllerTests
         var review = new TenantReviewResponse(default, default, default, default, [], 0, new(54, 70, 180, 250, 70), 70);
         _overviewService
             .Setup(s => s.GetPersonReviewAsync(
-                _subjectId, tenantId, It.IsAny<IReadOnlySet<string>>(), AuthType.SessionCookie, 30, false,
+                _subjectId, tenantId, 30, false,
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(review);
 
@@ -504,14 +504,14 @@ public class MyTenantsControllerTests
     private void VerifyNoPersonReviewRead() =>
         _overviewService.Verify(
             s => s.GetPersonReviewAsync(
-                It.IsAny<Guid?>(), It.IsAny<Guid>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<AuthType>(),
+                It.IsAny<Guid?>(), It.IsAny<Guid>(),
                 It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
             Times.Never);
 
     private void VerifyNoPersonRead() =>
         _overviewService.Verify(
             s => s.GetPersonAsync(
-                It.IsAny<Guid?>(), It.IsAny<Guid>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<AuthType>(),
+                It.IsAny<Guid?>(), It.IsAny<Guid>(),
                 It.IsAny<OverviewRuleSet>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
             Times.Never);
 
@@ -572,6 +572,86 @@ public class MyTenantsControllerTests
         _tenantService.Verify(
             s => s.GetTenantsForSubjectAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    private static readonly Guid PinnedTenant = Guid.CreateVersion7();
+
+    private void BelongsTo(params Guid[] tenants)
+    {
+        var dtos = tenants.Select(id => new TenantDto(id, id.ToString("N")[..8], "T", true, DateTime.UtcNow)).ToList();
+        _tenantService.Setup(s => s.GetTenantsForSubjectAsync(_subjectId, It.IsAny<CancellationToken>())).ReturnsAsync(dtos);
+        _tenantService.Setup(s => s.GetReachableTenantsForSubjectAsync(_subjectId, It.IsAny<CancellationToken>())).ReturnsAsync(dtos);
+    }
+
+    private static IEnumerable<Guid> Listed(IActionResult result) =>
+        result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeAssignableTo<IEnumerable<TenantDto>>()
+            .Which.Select(t => t.Id);
+
+    /// <summary>The credentials a subject is issued for one tenant: a token, a direct grant, its api-secret form, a platform admin's grant.</summary>
+    public static TheoryData<AuthType, bool> CredentialsIssuedForOneTenant()
+    {
+        var data = new TheoryData<AuthType, bool>();
+        foreach (var type in new[] { AuthType.OAuthAccessToken, AuthType.DirectGrant, AuthType.ApiKey, AuthType.PlatformAccess })
+        {
+            data.Add(type, false);
+            data.Add(type, true);
+        }
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(CredentialsIssuedForOneTenant))]
+    public async Task A_credential_issued_for_one_tenant_lists_only_that_tenant(AuthType authType, bool reachableOnly)
+    {
+        BelongsTo(Guid.CreateVersion7(), PinnedTenant, Guid.CreateVersion7());
+        var controller = CreateController(new AuthContext
+        {
+            IsAuthenticated = true,
+            AuthType = authType,
+            SubjectId = _subjectId,
+            TenantId = PinnedTenant,
+        });
+
+        var result = await controller.GetMyTenants(reachableOnly, CancellationToken.None);
+
+        Listed(result).Should().Equal(PinnedTenant);
+    }
+
+    [Theory]
+    [MemberData(nameof(CredentialsIssuedForOneTenant))]
+    public async Task A_credential_issued_for_one_tenant_lists_nothing_where_no_tenant_was_resolved(AuthType authType, bool reachableOnly)
+    {
+        BelongsTo(Guid.CreateVersion7(), PinnedTenant);
+        var controller = CreateController(new AuthContext { IsAuthenticated = true, AuthType = authType, SubjectId = _subjectId });
+
+        var result = await controller.GetMyTenants(reachableOnly, CancellationToken.None);
+
+        Listed(result).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(AuthType.SessionCookie, false)]
+    [InlineData(AuthType.SessionCookie, true)]
+    [InlineData(AuthType.LegacyJwt, false)]
+    [InlineData(AuthType.LegacyJwt, true)]
+    [InlineData(AuthType.RemoteSession, false)]
+    [InlineData(AuthType.RemoteSession, true)]
+    public async Task A_session_on_a_tenant_host_lists_every_tenant_of_its_subject(AuthType authType, bool reachableOnly)
+    {
+        var other = Guid.CreateVersion7();
+        BelongsTo(other, PinnedTenant);
+        var controller = CreateController(new AuthContext
+        {
+            IsAuthenticated = true,
+            AuthType = authType,
+            SubjectId = _subjectId,
+            TenantId = PinnedTenant,
+        });
+
+        var result = await controller.GetMyTenants(reachableOnly, CancellationToken.None);
+
+        Listed(result).Should().Equal(other, PinnedTenant);
     }
 
     [Fact]

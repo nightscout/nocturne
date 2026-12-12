@@ -122,8 +122,7 @@ public class FlagRulesControllerTests
         var held = new[] { RuleOf(Request), RuleOf(Request with { Field = "timeAbove" }) };
         IReadOnlyList<GlucoseReadTenant> people = [];
         _rules.Setup(r => r.GetOfSubjectAsync(_subjectId, It.IsAny<CancellationToken>())).ReturnsAsync(held);
-        _overview.Setup(o => o.GetGlucoseReadTenantsAsync(_subjectId, It.IsAny<IReadOnlySet<string>>(), AuthType.SessionCookie,
-            It.IsAny<CancellationToken>())).ReturnsAsync(people);
+        _overview.Setup(o => o.GetGlucoseReadTenantsAsync(_subjectId, It.IsAny<CancellationToken>())).ReturnsAsync(people);
         _catalogue.Setup(c => c.CannotCheckCounts(held, people, true)).Returns([3, 0]);
 
         var result = await Controller(limitTo24Hours: true).GetFlagRules(CancellationToken.None);
@@ -281,8 +280,7 @@ public class FlagRulesControllerTests
         _rules.Setup(r => r.GetOfTeamAsync(_teamId, _subjectId, now, It.IsAny<CancellationToken>())).ReturnsAsync(held);
         _teams.Setup(t => t.GetTeamsAndTheirPeopleAsync(_subjectId, now, It.IsAny<CancellationToken>()))
             .ReturnsAsync([new TeamAndItsPeople(_teamId, "Ward 4", true, new HashSet<Guid> { followed.Tenant.Id, inTeamOnly })]);
-        _overview.Setup(o => o.GetGlucoseReadTenantsAsync(_subjectId, It.IsAny<IReadOnlySet<string>>(), AuthType.SessionCookie,
-            It.IsAny<CancellationToken>())).ReturnsAsync([followed, outside]);
+        _overview.Setup(o => o.GetGlucoseReadTenantsAsync(_subjectId, It.IsAny<CancellationToken>())).ReturnsAsync([followed, outside]);
         IReadOnlyList<GlucoseReadTenant>? counted = null;
         _catalogue.Setup(c => c.CannotCheckCounts(held, It.IsAny<IReadOnlyList<GlucoseReadTenant>>(), true))
             .Callback<IReadOnlyList<FlagRule>, IReadOnlyList<GlucoseReadTenant>, bool>((_, people, _) => counted = people)
@@ -300,8 +298,7 @@ public class FlagRulesControllerTests
     public async Task A_preview_counts_the_people_the_rule_flags_out_of_those_it_is_checked_for_and_saves_nothing()
     {
         var people = new[] { Person(), Person(), Person(), Person(), Person() };
-        _overview.Setup(o => o.GetGlucoseReadTenantsAsync(_subjectId, It.IsAny<IReadOnlySet<string>>(), AuthType.SessionCookie,
-            It.IsAny<CancellationToken>())).ReturnsAsync(people);
+        _overview.Setup(o => o.GetGlucoseReadTenantsAsync(_subjectId, It.IsAny<CancellationToken>())).ReturnsAsync(people);
         _catalogue.Setup(c => c.CannotCheckCount("glucose_statistics", "timeBelow", 14, FlagRuleComparison.Above, 4, people, true))
             .Returns(1);
         PeopleFilter? judged = null;
@@ -322,8 +319,7 @@ public class FlagRulesControllerTests
     public async Task A_preview_no_one_can_be_checked_for_reads_no_figure()
     {
         var people = new[] { Person(), Person() };
-        _overview.Setup(o => o.GetGlucoseReadTenantsAsync(_subjectId, It.IsAny<IReadOnlySet<string>>(), AuthType.SessionCookie,
-            It.IsAny<CancellationToken>())).ReturnsAsync(people);
+        _overview.Setup(o => o.GetGlucoseReadTenantsAsync(_subjectId, It.IsAny<CancellationToken>())).ReturnsAsync(people);
         _catalogue.Setup(c => c.CannotCheckCount(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int?>(),
             It.IsAny<FlagRuleComparison>(), It.IsAny<double>(), people, false)).Returns(2);
 
@@ -343,8 +339,7 @@ public class FlagRulesControllerTests
         var now = _time.GetUtcNow().UtcDateTime;
         _teams.Setup(t => t.GetTeamsAndTheirPeopleAsync(_subjectId, now, It.IsAny<CancellationToken>()))
             .ReturnsAsync([new TeamAndItsPeople(_teamId, "Ward 4", true, new HashSet<Guid> { followed.Tenant.Id })]);
-        _overview.Setup(o => o.GetGlucoseReadTenantsAsync(_subjectId, It.IsAny<IReadOnlySet<string>>(), AuthType.SessionCookie,
-            It.IsAny<CancellationToken>())).ReturnsAsync([followed, outside]);
+        _overview.Setup(o => o.GetGlucoseReadTenantsAsync(_subjectId, It.IsAny<CancellationToken>())).ReturnsAsync([followed, outside]);
         IReadOnlyList<GlucoseReadTenant>? counted = null;
         _overview.Setup(o => o.CountFactMatchesAsync(_subjectId, It.IsAny<IReadOnlyList<GlucoseReadTenant>>(),
                 It.IsAny<PeopleFilter>(), false, It.IsAny<CancellationToken>()))
