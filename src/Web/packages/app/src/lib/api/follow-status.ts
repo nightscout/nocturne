@@ -3,9 +3,9 @@ import { errorStatus } from "#lib/forms/submit-error.js";
 const MAX_CONSECUTIVE_FAILURES = 5;
 
 /**
- * Polls a background job's status until it ends. Returns the function that stops it.
- * `gone` is called when the server refuses the job (`refused`: a 403 or 404, so this session cannot
- * see it or the server no longer has it) or does not answer five times in a row.
+ * Polls a background job's status until it ends. Returns the function that stops it. `gone` is
+ * called when the server refuses the job (`refused`: a 403 or 404, so this session cannot see it or
+ * the server no longer has it) or does not answer five times in a row.
  */
 export function followStatus<T>(options: {
   read: () => Promise<T>;

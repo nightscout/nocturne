@@ -83,7 +83,6 @@ public class LinkedPlatformsEndpointTests : IDisposable
                     Label = "main",
                     DisplayName = "Main",
                     IsDefault = true,
-                    IsActive = true,
                 },
                 new ChatIdentityDirectoryEntry
                 {
@@ -95,7 +94,6 @@ public class LinkedPlatformsEndpointTests : IDisposable
                     Label = "alt",
                     DisplayName = "Alt",
                     IsDefault = false,
-                    IsActive = true,
                 },
                 new ChatIdentityDirectoryEntry
                 {
@@ -107,7 +105,6 @@ public class LinkedPlatformsEndpointTests : IDisposable
                     Label = "tg",
                     DisplayName = "Telegram",
                     IsDefault = true,
-                    IsActive = true,
                 });
             await db.SaveChangesAsync();
         }

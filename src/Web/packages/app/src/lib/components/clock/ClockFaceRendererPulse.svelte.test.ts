@@ -2,16 +2,13 @@ import { render } from "vitest-browser-svelte";
 import { describe, expect, it, vi } from "vitest";
 import type { ClockFaceConfig } from "#lib/api/index.js";
 import type { ClockGlucoseSource } from "#lib/stores/realtime-store.svelte.js";
-import { resolveChartThresholds } from "@nocturne/charts/core";
 import Harness from "./ClockFaceRendererHarness.test.svelte";
 
 const mathStub = vi.hoisted(() => ({ hits: 1 }));
 
 vi.mock("#lib/components/clock/screensaver-math.js", async (importOriginal) => {
   const original =
-    await importOriginal<
-      typeof import("#lib/components/clock/screensaver-math.js")
-    >();
+    await importOriginal<typeof import("#lib/components/clock/screensaver-math.js")>();
   return {
     ...original,
     advance: (...args: Parameters<typeof original.advance>) => {
@@ -34,7 +31,6 @@ const glucose: ClockGlucoseSource = {
   direction: "Flat",
   lastUpdated: Date.now(),
   demoMode: false,
-  thresholds: resolveChartThresholds(),
 };
 
 describe("ClockFaceRenderer corner pulse", () => {
@@ -45,17 +41,13 @@ describe("ClockFaceRenderer corner pulse", () => {
       screensaver: true,
     });
 
-    await vi.waitFor(() =>
-      expect(container.querySelector("circle")).not.toBeNull()
-    );
+    await vi.waitFor(() => expect(container.querySelector("circle")).not.toBeNull());
     const animations = container.querySelector("circle")!.getAnimations();
     expect(animations).toHaveLength(1);
 
     animations[0].finish();
 
-    await vi.waitFor(() =>
-      expect(container.querySelector("circle")).toBeNull()
-    );
+    await vi.waitFor(() => expect(container.querySelector("circle")).toBeNull());
   });
 
   it("drops a pulse still running when the screensaver is switched off, so it does not replay", async () => {
@@ -65,9 +57,7 @@ describe("ClockFaceRenderer corner pulse", () => {
       glucose,
       screensaver: true,
     });
-    await vi.waitFor(() =>
-      expect(container.querySelector("circle")).not.toBeNull()
-    );
+    await vi.waitFor(() => expect(container.querySelector("circle")).not.toBeNull());
 
     await rerender({ config, glucose, screensaver: false });
     await rerender({ config, glucose, screensaver: true });

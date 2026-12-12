@@ -18,9 +18,7 @@ const span = (id: string, start: number, end: number) => ({
 
 function shades(container: HTMLElement) {
   return Array.from(
-    container.querySelectorAll<SVGRectElement>(
-      '[data-testid="data-exclusion-span"]'
-    )
+    container.querySelectorAll<SVGRectElement>('[data-testid="data-exclusion-span"]')
   );
 }
 
@@ -34,9 +32,7 @@ describe("DataExclusionTrack", () => {
 
     const drawn = shades(container);
     expect(drawn).toHaveLength(2);
-    const lane = container.querySelector<SVGGElement>(
-      '[data-testid="glucose-lane"]'
-    )!;
+    const lane = container.querySelector<SVGGElement>('[data-testid="glucose-lane"]')!;
     const top = Number(lane.dataset.top);
     const bottom = Number(lane.dataset.bottom);
     const box = drawn[1].getBBox();

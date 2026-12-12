@@ -16,7 +16,7 @@ public class ProfilesRefusalTests
     public async Task ProfileActivations_FromAfterTo_IsABadRequestProblem()
     {
         var controller = new ProfileActivationsController(
-            Mock.Of<IProfileActivationRepository>(), Mock.Of<IProfileActivationResolver>(), null!);
+            Mock.Of<IProfileActivationRepository>(), Mock.Of<IProfileActivationResolver>(), null!, null!);
 
         var result = await controller.GetActivations(
             from: new DateTime(2026, 7, 2, 0, 0, 0, DateTimeKind.Utc),

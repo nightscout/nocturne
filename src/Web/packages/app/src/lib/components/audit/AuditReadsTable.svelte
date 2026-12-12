@@ -112,9 +112,7 @@
     return "destructive";
   }
 
-  function parseQueryParameters(
-    json: string | undefined
-  ): Record<string, string> {
+  function parseQueryParameters(json: string | undefined): Record<string, string> {
     if (!json) return {};
     try {
       return JSON.parse(json);
@@ -141,9 +139,7 @@
   function applyEntityTypeFilter() {
     const column = table.getColumn("entityType");
     if (column) {
-      column.setFilterValue(
-        selectedEntityTypes.length > 0 ? selectedEntityTypes : undefined
-      );
+      column.setFilterValue(selectedEntityTypes.length > 0 ? selectedEntityTypes : undefined);
     }
   }
 
@@ -164,9 +160,7 @@
   function applyStatusCodeFilter() {
     const column = table.getColumn("status");
     if (column) {
-      column.setFilterValue(
-        selectedStatusCodes.length > 0 ? selectedStatusCodes : undefined
-      );
+      column.setFilterValue(selectedStatusCodes.length > 0 ? selectedStatusCodes : undefined);
     }
   }
 
@@ -183,28 +177,21 @@
         }),
       cell: ({ row }) => formatCompactDateTime(row.original.createdAt),
       sortingFn: (rowA, rowB) => {
-        const a = rowA.original.createdAt
-          ? new Date(rowA.original.createdAt).getTime()
-          : 0;
-        const b = rowB.original.createdAt
-          ? new Date(rowB.original.createdAt).getTime()
-          : 0;
+        const a = rowA.original.createdAt ? new Date(rowA.original.createdAt).getTime() : 0;
+        const b = rowB.original.createdAt ? new Date(rowB.original.createdAt).getTime() : 0;
         return a - b;
       },
     },
     {
       id: "readBy",
-      accessorFn: (row) =>
-        row.actorName ?? row.credentialFingerprint ?? "anonymous",
+      accessorFn: (row) => row.actorName ?? row.credentialFingerprint ?? "anonymous",
       header: ({ column }) =>
         renderSnippet(sortableHeaderSnippet, {
           column,
           label: "Read by",
         }),
       cell: ({ row }) =>
-        row.original.actorName ??
-        row.original.credentialFingerprint ??
-        "anonymous",
+        row.original.actorName ?? row.original.credentialFingerprint ?? "anonymous",
     },
     // Endpoint column
     {
@@ -247,8 +234,7 @@
           label: "Records",
         }),
       cell: ({ row }) =>
-        row.original.recordCount !== undefined &&
-        row.original.recordCount !== null
+        row.original.recordCount !== undefined && row.original.recordCount !== null
           ? String(row.original.recordCount)
           : "",
     },
@@ -277,8 +263,7 @@
       id: "ipAddress",
       accessorFn: (row) => row.ipAddress,
       header: "IP address",
-      cell: ({ row }) =>
-        renderSnippet(ipCellSnippet, { ip: row.original.ipAddress }),
+      cell: ({ row }) => renderSnippet(ipCellSnippet, { ip: row.original.ipAddress }),
       enableSorting: false,
     },
   ];
@@ -298,20 +283,16 @@
       sorting = typeof updater === "function" ? updater(sorting) : updater;
     },
     onColumnFiltersChange: (updater) => {
-      columnFilters =
-        typeof updater === "function" ? updater(columnFilters) : updater;
+      columnFilters = typeof updater === "function" ? updater(columnFilters) : updater;
     },
     onColumnVisibilityChange: (updater) => {
-      columnVisibility =
-        typeof updater === "function" ? updater(columnVisibility) : updater;
+      columnVisibility = typeof updater === "function" ? updater(columnVisibility) : updater;
     },
     onPaginationChange: (updater) => {
-      pagination =
-        typeof updater === "function" ? updater(pagination) : updater;
+      pagination = typeof updater === "function" ? updater(pagination) : updater;
     },
     onGlobalFilterChange: (updater) => {
-      globalFilter =
-        typeof updater === "function" ? updater(globalFilter) : updater;
+      globalFilter = typeof updater === "function" ? updater(globalFilter) : updater;
     },
     globalFilterFn: (row, _columnId, filterValue) => {
       const search = filterValue.toLowerCase();
@@ -357,12 +338,7 @@
   column: Column<ReadAccessAuditDto, unknown>;
   label: string;
 })}
-  <Button
-    variant="ghost"
-    size="sm"
-    class="-ml-3"
-    onclick={() => column.toggleSorting()}
-  >
+  <Button variant="ghost" size="sm" class="-ml-3" onclick={() => column.toggleSorting()}>
     {label}
     {#if column.getIsSorted() === "asc"}
       <ArrowUp class="ml-2 h-4 w-4" />
@@ -382,11 +358,7 @@
   <span class="text-xs text-muted-foreground">{ip ?? "\u2014"}</span>
 {/snippet}
 
-{#snippet statusBadgeSnippet({
-  statusCode,
-}: {
-  statusCode: number | undefined;
-})}
+{#snippet statusBadgeSnippet({ statusCode }: { statusCode: number | undefined })}
   <Badge variant={getStatusBadgeVariant(statusCode)}>
     {statusCode ?? "\u2014"}
   </Badge>
@@ -442,14 +414,10 @@
       {@const params = parseQueryParameters(row.queryParameters)}
       {#if Object.keys(params).length > 0}
         <div class="@sm:col-span-2">
-          <span class="font-medium text-muted-foreground"
-            >Query parameters</span
-          >
+          <span class="font-medium text-muted-foreground">Query parameters</span>
           <div class="mt-1 flex flex-wrap gap-2">
             {#each Object.entries(params) as [key, value] (key)}
-              <span
-                class="inline-flex rounded-md bg-muted px-2 py-0.5 font-mono text-xs"
-              >
+              <span class="inline-flex rounded-md bg-muted px-2 py-0.5 font-mono text-xs">
                 {key}:{value}
               </span>
             {/each}
@@ -466,12 +434,7 @@
 <!-- Table UI -->
 <div class="space-y-4">
   <!-- Toolbar -->
-  <DataTableToolbar
-    bind:globalFilter
-    {table}
-    selectedCount={0}
-    onClearSelection={() => {}}
-  />
+  <DataTableToolbar bind:globalFilter {table} selectedCount={0} onClearSelection={() => {}} />
 
   <!-- Table -->
   <div class="rounded-md border">
@@ -482,9 +445,7 @@
             {#each headerGroup.headers as header (header.id)}
               <Table.Head
                 class="whitespace-nowrap w-(--col-w)"
-                style={header.getSize()
-                  ? `--col-w: ${header.getSize()}px`
-                  : undefined}
+                style={header.getSize() ? `--col-w: ${header.getSize()}px` : undefined}
               >
                 {#if !header.isPlaceholder}
                   <FlexRender
@@ -505,9 +466,7 @@
               const target = e.target;
               if (
                 target instanceof Element &&
-                target.closest(
-                  'button, input[type="checkbox"], [role="checkbox"]'
-                )
+                target.closest('button, input[type="checkbox"], [role="checkbox"]')
               )
                 return;
               expandedId = expandedId === row.id ? null : row.id;
@@ -515,10 +474,7 @@
           >
             {#each row.getVisibleCells() as cell (cell.id)}
               <Table.Cell class="py-2">
-                <FlexRender
-                  content={cell.column.columnDef.cell}
-                  context={cell.getContext()}
-                />
+                <FlexRender content={cell.column.columnDef.cell} context={cell.getContext()} />
               </Table.Cell>
             {/each}
           </Table.Row>
@@ -526,14 +482,8 @@
             <Table.Row variant="detail">
               <Table.Cell colspan={columns.length} class="p-0">
                 <div class="flex items-center justify-between border-b px-4 py-1">
-                  <span class="text-xs font-medium text-muted-foreground"
-                    >Details</span
-                  >
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    onclick={() => (expandedId = null)}
-                  >
+                  <span class="text-xs font-medium text-muted-foreground">Details</span>
+                  <Button variant="ghost" size="icon-xs" onclick={() => (expandedId = null)}>
                     <ChevronUp class="h-3 w-3" />
                   </Button>
                 </div>
@@ -543,11 +493,7 @@
           {/if}
         {:else}
           <Table.Row>
-            <Table.Cell
-              variant="muted"
-              colspan={columns.length}
-              class="h-24 text-center"
-            >
+            <Table.Cell variant="muted" colspan={columns.length} class="h-24 text-center">
               No audit records found.
             </Table.Cell>
           </Table.Row>

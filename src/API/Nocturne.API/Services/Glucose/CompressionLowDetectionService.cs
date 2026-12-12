@@ -437,7 +437,7 @@ public class CompressionLowDetectionService
             {
                 new()
                 {
-                    ActionId = "review",
+                    ActionId = NotificationActionId.Review.ToWireString(),
                     Label = NotificationLabel.Review.ToWireString(),
                     Icon = "eye",
                     Variant = "default"

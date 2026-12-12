@@ -3,8 +3,18 @@ import { covers } from "./daily-profile-view";
 
 export type EventMetricKey = keyof EventMetrics & keyof EventMetricsSummary;
 
-/** How a figure is shown: as glucose in the viewer's units, minutes, insulin units, or a ratio per unit. */
-export type MetricKind = "glucose" | "glucoseChange" | "glucoseDrop" | "minutes" | "units" | "gramsPerUnit" | "glucosePerUnit";
+/**
+ * How a figure is shown: as glucose in the viewer's units, minutes, insulin units, or a ratio per
+ * unit.
+ */
+export type MetricKind =
+  | "glucose"
+  | "glucoseChange"
+  | "glucoseDrop"
+  | "minutes"
+  | "units"
+  | "gramsPerUnit"
+  | "glucosePerUnit";
 
 /** The slots where the relative axis is ticked: each whole hour from the event. */
 export function hourTicks(minutes: readonly number[]): number[] {
@@ -20,7 +30,10 @@ export function slotMinute(minutes: readonly number[], slot: number): number {
 }
 
 /** The events behind a slot: those with a glucose reading in it. */
-export function eventsAtSlot(events: readonly EventResponseEvent[], slot: number): EventResponseEvent[] {
+export function eventsAtSlot(
+  events: readonly EventResponseEvent[],
+  slot: number
+): EventResponseEvent[] {
   return events.filter((e) => covers(e.glucoseCoverage, slot));
 }
 

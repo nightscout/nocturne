@@ -2,11 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-import {
-  RawMmolReason,
-  RawMmolScheduleKind,
-  type RawMmolSchedule,
-} from "@nocturne/api-client";
+import { RawMmolReason, RawMmolScheduleKind, type RawMmolSchedule } from "@nocturne/api-client";
 
 const saved = vi.hoisted(() => ({ sensitivity: [] as unknown[], target: [] as unknown[] }));
 

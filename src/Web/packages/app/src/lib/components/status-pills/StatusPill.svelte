@@ -62,7 +62,10 @@
 
 {#snippet item()}
   <span class={labelClasses} data-pill-label>{label}</span>
-  <span class="flex items-center gap-1 text-sm font-medium tabular-nums {valueTone[level]}" data-pill-value>
+  <span
+    class="flex items-center gap-1 text-sm font-medium tabular-nums {valueTone[level]}"
+    data-pill-value
+  >
     {#if level === "warn" || level === "urgent"}
       <TriangleAlert class="size-3.5" aria-hidden="true" />
       <span class="sr-only">{level === "urgent" ? "Urgent:" : "Warning:"}</span>

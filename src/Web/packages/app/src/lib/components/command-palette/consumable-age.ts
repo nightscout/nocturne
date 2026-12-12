@@ -24,12 +24,8 @@ export function consumableAgeHours(
   const covering = coverage.find((c) => c.kind === kind)?.definitionIds ?? [];
   const latest = instances
     .filter((i) => i.definitionId && covering.includes(i.definitionId) && i.startedAt)
-    .reduce<TrackerInstanceDto | undefined>(
-      (newest, i) =>
-        !newest || Date.parse(i.startedAt!) > Date.parse(newest.startedAt!)
-          ? i
-          : newest,
-      undefined
-    );
+    .reduce<
+      TrackerInstanceDto | undefined
+    >((newest, i) => (!newest || Date.parse(i.startedAt!) > Date.parse(newest.startedAt!) ? i : newest), undefined);
   return latest ? (ageHoursSince(latest.startedAt, now) ?? latest.ageHours) : undefined;
 }

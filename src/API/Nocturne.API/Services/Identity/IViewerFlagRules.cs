@@ -68,7 +68,8 @@ public interface IViewerFlagRuleRun
     /// those in force are judged by the same judging, so a goal and a rule on one fact and days share its read, and
     /// stated as the person's own goals read states them for the viewer. Null where the overview read none.
     /// <paramref name="today"/> is the date on the person's calendar, which says whether a goal's due date has passed;
-    /// null where no goal in force has one.
+    /// null where no goal in force has one. <paramref name="glucoseRate"/> is the rate of change of <paramref name="latest"/>
+    /// in mg/dL per minute, as the overview derived it from the readings it read; null when it has none.
     /// </summary>
     Task<ViewerJudgement> JudgeAsync(
         GlucoseReadTenant person,
@@ -79,7 +80,8 @@ public interface IViewerFlagRuleRun
         OnBoardFigures? onBoard,
         CancellationToken ct,
         IReadOnlyList<Goal>? goals = null,
-        DateOnly? today = null);
+        DateOnly? today = null,
+        decimal? glucoseRate = null);
 
     /// <summary>Starts the reads left to the background. Called once, after the last person.</summary>
     void Finish();

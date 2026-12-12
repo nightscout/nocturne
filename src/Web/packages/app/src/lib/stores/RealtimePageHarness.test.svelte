@@ -5,10 +5,7 @@
   import { createTestRealtimeStore } from "#lib/test-stubs/test-realtime-store.js";
   import type { RealtimeStore } from "./realtime-store.svelte";
 
-  let {
-    Page,
-    onstore,
-  }: { Page: Component; onstore: (store: RealtimeStore) => void } = $props();
+  let { Page, onstore }: { Page: Component; onstore: (store: RealtimeStore) => void } = $props();
 
   const store = createTestRealtimeStore();
   // svelte-ignore state_referenced_locally

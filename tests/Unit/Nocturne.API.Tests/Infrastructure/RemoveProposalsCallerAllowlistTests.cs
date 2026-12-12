@@ -7,6 +7,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// The callers are listed here with their reason, and a new one is added deliberately or not at all.
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class RemoveProposalsCallerAllowlistTests
 {
     private static readonly AllowlistFence Removers = new(

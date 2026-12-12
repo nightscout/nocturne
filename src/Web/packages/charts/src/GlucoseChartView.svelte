@@ -22,7 +22,7 @@
   import BasalInjectionMarkers from "./markers/BasalInjectionMarkers.svelte";
   import BgCheckMarkers from "./markers/BgCheckMarkers.svelte";
   import { createLegendState } from "./legend-state.svelte.js";
-  import { BasalDeliveryOrigin } from "./enums.js";
+  import { BasalDeliveryOrigin, LineColorMode, PredictionDisplayMode } from "./enums.js";
   import type { ChartInspector, LegendState } from "./context.svelte.js";
   import type { LegendToggle } from "./options.js";
   import type { ChartDataView } from "./view/chart-data-view.svelte.js";
@@ -152,8 +152,8 @@
           <GlucoseTrack
             showLine={false}
             showPoints={true}
-            lineColorMode="single"
-            pointColorMode="threshold"
+            lineColorMode={LineColorMode.Single}
+            pointColorMode={LineColorMode.Threshold}
             pointRadius={sgvDotRadius(plotWidth, focusMs)}
             pointClass=""
             axisPlacement="inside-right"
@@ -162,7 +162,9 @@
           {#if predictions?.show}
             <!-- Nightscout has no cone: that mode draws the main forecast's dots. -->
             <PredictionTrack
-              displayMode={predictions.displayMode === "cone" ? "main" : predictions.displayMode}
+              displayMode={predictions.displayMode === PredictionDisplayMode.Cone
+                  ? PredictionDisplayMode.Main
+                  : predictions.displayMode}
               enabled={predictions.enabled}
               markStyle="dots"
               dotRadius={forecastDotRadius(plotWidth, focusMs)}

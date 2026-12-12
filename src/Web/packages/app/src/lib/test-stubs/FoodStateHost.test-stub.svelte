@@ -19,9 +19,6 @@
   } as unknown as FoodState);
 </script>
 
-<div
-  class="w-(--stub-width)"
-  style:--stub-width={width === undefined ? "auto" : `${width}px`}
->
+<div class="w-(--stub-width)" style:--stub-width={width === undefined ? "auto" : `${width}px`}>
   <Rendered {...formProps} />
 </div>

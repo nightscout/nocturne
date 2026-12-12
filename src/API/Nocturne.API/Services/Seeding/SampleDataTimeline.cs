@@ -30,7 +30,9 @@ internal sealed record SampleDataTimeline(
     /// <summary>
     /// Held by a seed for its whole run and by each live advance, one at a time per tenant, so the
     /// feed neither writes the old simulation into a re-seed nor saves the old timeline over the new
-    /// one. In-process only: one API writes a dev stack.
+    /// one. In-process only, so it assumes one API process per database: the row is written when a seed ends, so it
+    /// claims nothing while one runs, and a transaction-scoped advisory lock cannot span a seed's many transactions.
+    /// Two APIs seeding one unseeded person would both purge and both write treatments.
     /// </summary>
     public static SemaphoreSlim GateFor(Guid tenantId) => Gates.GetOrAdd(tenantId, _ => new SemaphoreSlim(1, 1));
 

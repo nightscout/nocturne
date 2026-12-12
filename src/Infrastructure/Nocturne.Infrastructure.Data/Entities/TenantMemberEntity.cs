@@ -10,6 +10,9 @@ namespace Nocturne.Infrastructure.Data.Entities;
 [Table("tenant_members")]
 public class TenantMemberEntity : ISystemTimestamped
 {
+    /// <summary>The unique index over a tenant's non-null member usernames.</summary>
+    public const string UsernameIndexName = "ix_tenant_members_tenant_username";
+
     /// <summary>
     /// Unique identifier for the tenant member link
     /// </summary>

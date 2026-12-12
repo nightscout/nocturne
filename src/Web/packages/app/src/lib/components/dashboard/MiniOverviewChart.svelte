@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { DEFAULT_CHART_COLOR_MODE } from "#lib/stores/chart-defaults.js";
   import {
     Chart,
     Svg,
@@ -30,12 +31,7 @@
     type GlucoseThresholds,
   } from "@nocturne/charts/core";
   import { glucoseRangePalette } from "#lib/stores/appearance-store.svelte.js";
-  import {
-    lineStopsFor,
-    fillStopsFor,
-    type AreaMode,
-    type LineColorMode,
-  } from "@nocturne/charts/core";
+  import { lineStopsFor, fillStopsFor, AreaMode, type LineColorMode } from "@nocturne/charts/core";
 
   interface GlucosePoint {
     time: Date;
@@ -67,13 +63,13 @@
     /** Whether to show predictions */
     showPredictions?: boolean;
     /**
-     * Whether the main chart is zoomed by a brush. Governs the reset button;
-     * when omitted, any selection narrower than the full domain counts.
+     * Whether the main chart is zoomed by a brush. Governs the reset button; when omitted, any
+     * selection narrower than the full domain counts.
      */
     isZoomed?: boolean;
     /**
-     * Plot gutters. Keep `left`/`right` equal to the main chart's so the brush
-     * lines up with it. `top` must hold the range label: 18px plus a gap.
+     * Plot gutters. Keep `left`/`right` equal to the main chart's so the brush lines up with it.
+     * `top` must hold the range label: 18px plus a gap.
      */
     padding?: { left: number; right: number; top: number; bottom: number };
     /** Mirrors the main chart's glucose line style. */
@@ -83,9 +79,9 @@
     areaMode?: AreaMode;
     areaOpacity?: number;
     /**
-     * "nightscout" draws cgm-remote-monitor's context chart: each reading as a 2px dot on
-     * a log scale (36-420 mg/dL), half-faded outside the selection, the selection outlined,
-     * and no header, line or forecast.
+     * "nightscout" draws cgm-remote-monitor's context chart: each reading as a 2px dot on a log
+     * scale (36-420 mg/dL), half-faded outside the selection, the selection outlined, and no
+     * header, line or forecast.
      */
     variant?: "default" | "nightscout";
   }
@@ -102,9 +98,9 @@
     isZoomed,
     padding = { left: 48, right: 48, top: 20, bottom: 20 },
     thresholds,
-    lineColorMode = "continuous",
+    lineColorMode = DEFAULT_CHART_COLOR_MODE,
     lineColor = "var(--glucose-in-range)",
-    areaMode = "off",
+    areaMode = AreaMode.Off,
     areaOpacity = 0.5,
     variant = "default",
   }: Props = $props();
@@ -196,18 +192,16 @@
 
 <div class={styles.root()} class:mini-overview-chart={!nightscout}>
   {#if !nightscout}
-  <!-- Header with reset button -->
-  <div
-    class="w-full flex items-center justify-between px-3 py-1.5 text-xs text-muted-foreground"
-  >
-    <span class="font-medium">Full range overview</span>
-    {#if showReset}
-      <Button variant="link" size="xs" onclick={resetSelection}>
-        <RotateCcw size={10} />
-        Reset zoom
-      </Button>
-    {/if}
-  </div>
+    <!-- Header with reset button -->
+    <div class="w-full flex items-center justify-between px-3 py-1.5 text-xs text-muted-foreground">
+      <span class="font-medium">Full range overview</span>
+      {#if showReset}
+        <Button variant="link" size="xs" onclick={resetSelection}>
+          <RotateCcw size={10} />
+          Reset zoom
+        </Button>
+      {/if}
+    </div>
   {/if}
 
   <!-- Mini chart -->
@@ -232,12 +226,7 @@
             context.height,
             distinctRangeStops(glucoseRangePalette.current, thresholds)
           )}
-          {@const fillStops = fillStopsFor(
-            areaMode,
-            lineStops,
-            lineColor,
-            areaOpacity
-          )}
+          {@const fillStops = fillStopsFor(areaMode, lineStops, lineColor, areaOpacity)}
           <Svg>
             {#if nightscout}
               {#each [thresholds.high, thresholds.low] as level (level)}
@@ -263,84 +252,84 @@
                 />
               </ChartClipPath>
             {:else}
-            <ChartClipPath>
-              {#if fillStops}
-                <LinearGradient
-                  stops={fillStops}
-                  units="userSpaceOnUse"
-                  vertical
-                  y1="0"
-                  y2={String(context.height)}
-                >
-                  {#snippet children({ gradient })}
-                    <Area
-                      data={lineData}
-                      defined={isDrawn}
-                      x={(d: GlucosePoint) => d.time}
-                      y="sgv"
-                      y0={() => yDomain[0]}
-                      curve={curveMonotoneX}
-                      fill={gradient}
-                    />
-                  {/snippet}
-                </LinearGradient>
-              {/if}
+              <ChartClipPath>
+                {#if fillStops}
+                  <LinearGradient
+                    stops={fillStops}
+                    units="userSpaceOnUse"
+                    vertical
+                    y1="0"
+                    y2={String(context.height)}
+                  >
+                    {#snippet children({ gradient })}
+                      <Area
+                        data={lineData}
+                        defined={isDrawn}
+                        x={(d: GlucosePoint) => d.time}
+                        y="sgv"
+                        y0={() => yDomain[0]}
+                        curve={curveMonotoneX}
+                        fill={gradient}
+                      />
+                    {/snippet}
+                  </LinearGradient>
+                {/if}
 
-              {#if lineStops}
-                <LinearGradient
-                  stops={lineStops}
-                  units="userSpaceOnUse"
-                  vertical
-                  y1="0"
-                  y2={String(context.height)}
-                >
-                  {#snippet children({ gradient })}
-                    <Spline
-                      data={lineData}
-                      defined={isDrawn}
-                      x={(d: GlucosePoint) => d.time}
-                      y="sgv"
-                      curve={curveMonotoneX}
-                      stroke={gradient}
-                      class="stroke-1 fill-none"
-                    />
-                  {/snippet}
-                </LinearGradient>
-              {:else}
-                <Spline
-                  data={lineData}
-                  defined={isDrawn}
-                  x={(d: GlucosePoint) => d.time}
-                  y="sgv"
-                  curve={curveMonotoneX}
-                  stroke={lineColor}
-                  class="stroke-1 fill-none"
-                />
-              {/if}
+                {#if lineStops}
+                  <LinearGradient
+                    stops={lineStops}
+                    units="userSpaceOnUse"
+                    vertical
+                    y1="0"
+                    y2={String(context.height)}
+                  >
+                    {#snippet children({ gradient })}
+                      <Spline
+                        data={lineData}
+                        defined={isDrawn}
+                        x={(d: GlucosePoint) => d.time}
+                        y="sgv"
+                        curve={curveMonotoneX}
+                        stroke={gradient}
+                        class="stroke-1 fill-none"
+                      />
+                    {/snippet}
+                  </LinearGradient>
+                {:else}
+                  <Spline
+                    data={lineData}
+                    defined={isDrawn}
+                    x={(d: GlucosePoint) => d.time}
+                    y="sgv"
+                    curve={curveMonotoneX}
+                    stroke={lineColor}
+                    class="stroke-1 fill-none"
+                  />
+                {/if}
 
-              {#if loneRuns.length > 0}
-                <Circle
-                  data={loneRuns}
-                  key={(d) => d.time.getTime()}
-                  cx={(d) => d.time}
-                  cy={(d) => d.sgv}
-                  r={1.5}
-                  fill={(d) => getGlucoseColor(d.sgv, thresholds)}
-                />
-              {/if}
+                {#if loneRuns.length > 0}
+                  <Circle
+                    data={loneRuns}
+                    key={(d) => d.time.getTime()}
+                    cx={(d) => d.time}
+                    cy={(d) => d.sgv}
+                    r={1.5}
+                    fill={(d) => getGlucoseColor(d.sgv, thresholds)}
+                  />
+                {/if}
 
-              <!-- Prediction line -->
-              {#if showPredictions && predictionData && predictionData.length > 0}
-                <Spline
-                  data={predictionData}
-                  x={(d: PredictionPoint) => d.time}
-                  y={(d: PredictionPoint) => d.value}
-                  curve={curveMonotoneX}
-                  class="stroke-primary/60 stroke-1 fill-none"
-                  stroke-dasharray="3,3"
-                />
-              {/if}
-            </ChartClipPath>
+                <!-- Prediction line -->
+                {#if showPredictions && predictionData && predictionData.length > 0}
+                  <Spline
+                    data={predictionData}
+                    x={(d: PredictionPoint) => d.time}
+                    y={(d: PredictionPoint) => d.value}
+                    curve={curveMonotoneX}
+                    class="stroke-primary/60 stroke-1 fill-none"
+                    stroke-dasharray="3,3"
+                  />
+                {/if}
+              </ChartClipPath>
             {/if}
             <!-- X axis -->
             <Axis
@@ -378,9 +367,7 @@
                     bc.range.width / 2}px, calc(100% - {RANGE_LABEL_HALF_WIDTH}px))"
                   style:--label-top="{padding.top + bc.range.y - 18}px"
                 >
-                  {formatDateTime(new Date(bc.x[0]))} - {formatDateTime(
-                    new Date(bc.x[1])
-                  )}
+                  {formatDateTime(new Date(bc.x[0]))} - {formatDateTime(new Date(bc.x[1]))}
                 </div>
               {/if}
             {/snippet}
@@ -396,15 +383,10 @@
       >
         <span>Viewing:</span>
         <span class="font-medium text-foreground">
-          {formatDateTime(selectedXDomain[0])} - {formatDateTime(
-            selectedXDomain[1]
-          )}
+          {formatDateTime(selectedXDomain[0])} - {formatDateTime(selectedXDomain[1])}
         </span>
         <span class="text-muted-foreground/70">
-          ({Math.round(
-            (selectedXDomain[1].getTime() - selectedXDomain[0].getTime()) /
-              (1000 * 60)
-          )} min)
+          ({Math.round((selectedXDomain[1].getTime() - selectedXDomain[0].getTime()) / (1000 * 60))} min)
         </span>
       </div>
     {/if}

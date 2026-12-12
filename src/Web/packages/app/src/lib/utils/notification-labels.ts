@@ -60,17 +60,23 @@ const LABEL_MAP: Record<NotificationLabel, string> = {
   [NotificationLabel.RawMmolProfileValuesSubtitle]:
     "Some target or ISF values look like mmol/L values stored as mg/dL. These values change insulin and alert calculations. Go to your profile settings to check and correct them.",
   [NotificationLabel.Dismiss]: "Dismiss",
+  [NotificationLabel.Acknowledge]: "Acknowledge",
+  [NotificationLabel.MuteForMe]: "Mute for me",
+  [NotificationLabel.Accept]: "Accept",
+  [NotificationLabel.ManageKeys]: "Manage keys",
+  [NotificationLabel.MembershipApproved]: "Your membership request has been approved",
+  [NotificationLabel.MembershipDenied]: "Your membership request has been denied",
   [NotificationLabel.DeclaredZoneChangedSubtitle]:
     "Your connected account now reports a different timezone, so a matching entry was added to your timezone timeline. You can review or edit it in settings.",
 };
 
 const LABEL_TEXT: Readonly<Record<string, string>> = LABEL_MAP;
 
-/** Resolve a notification title/subtitle/action label, mapping known i18n keys
- *  to human text and passing through anything already human-readable. */
-export function resolveNotificationLabel(
-  value: string | undefined | null,
-): string {
+/**
+ * Resolve a notification title/subtitle/action label, mapping known i18n keys to human text and
+ * passing through anything already human-readable.
+ */
+export function resolveNotificationLabel(value: string | undefined | null): string {
   if (!value) return "";
   return Object.hasOwn(LABEL_TEXT, value) ? (LABEL_TEXT[value] ?? value) : value;
 }

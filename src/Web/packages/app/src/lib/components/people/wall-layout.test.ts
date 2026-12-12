@@ -58,9 +58,9 @@ describe("intoColumns", () => {
   });
 
   it("puts the people under no heading first, then the headings", () => {
-    expect(rows(intoColumns([section(null, "x"), section("A", "a"), section("B", "b")], 5, 1))).toEqual([
-      ["x", "[A]", "a", "[B]", "b"],
-    ]);
+    expect(
+      rows(intoColumns([section(null, "x"), section("A", "a"), section("B", "b")], 5, 1))
+    ).toEqual([["x", "[A]", "a", "[B]", "b"]]);
   });
 
   it("draws no heading whose people do not fit", () => {
@@ -83,14 +83,20 @@ describe("intoColumns", () => {
 
     expect(
       columns.map((column) =>
-        column.flatMap((slot) => (slot.kind === "heading" ? [`${slot.heading}:${slot.repeated}`] : []))
+        column.flatMap((slot) =>
+          slot.kind === "heading" ? [`${slot.heading}:${slot.repeated}`] : []
+        )
       )
     ).toEqual([["A:false"], ["A:true"], ["B:false"]]);
   });
 
   it("shows 38 of 42 people under three headings in 11 rows by 4 columns, where all 42 fit with none", () => {
     const run = (prefix: string) => Array.from({ length: 14 }, (_, i) => `${prefix}${i + 1}`);
-    const headed = intoColumns([section("B", ...run("b")), section("O", ...run("o")), section("N", ...run("n"))], 11, 4);
+    const headed = intoColumns(
+      [section("B", ...run("b")), section("O", ...run("o")), section("N", ...run("n"))],
+      11,
+      4
+    );
 
     expect(rows(headed).map((column) => [column[0], column.length])).toEqual([
       ["[B]", 11],
@@ -99,7 +105,9 @@ describe("intoColumns", () => {
       ["[N]", 11],
     ]);
     expect(headed.flat().filter((slot) => slot.kind === "person")).toHaveLength(38);
-    expect(intoColumns([section(null, ...run("b"), ...run("o"), ...run("n"))], 11, 4).flat()).toHaveLength(42);
+    expect(
+      intoColumns([section(null, ...run("b"), ...run("o"), ...run("n"))], 11, 4).flat()
+    ).toHaveLength(42);
   });
 
   it("places nobody in no rows", () => {
@@ -107,7 +115,12 @@ describe("intoColumns", () => {
   });
 });
 
-const birch: StaffGroup = { id: "g-birch", name: "Birch cabin", teamName: "Camp", sharesName: false };
+const birch: StaffGroup = {
+  id: "g-birch",
+  name: "Birch cabin",
+  teamName: "Camp",
+  sharesName: false,
+};
 const oak: StaffGroup = { id: "g-oak", name: "Oak cabin", teamName: "Camp", sharesName: false };
 const pine: StaffGroup = { id: "g-pine", name: "Pine cabin", teamName: "Camp", sharesName: false };
 
@@ -115,7 +128,9 @@ function flagged(slug: string, firstGroupId?: string) {
   return makePerson({
     slug,
     firstGroupId,
-    attention: [{ kind: TenantOverviewAttentionKind.GlucoseOutOfRange, level: NotificationUrgency.Urgent }],
+    attention: [
+      { kind: TenantOverviewAttentionKind.GlucoseOutOfRange, level: NotificationUrgency.Urgent },
+    ],
   });
 }
 
@@ -151,13 +166,22 @@ describe("wallSections", () => {
       { heading: "none", people: ["bo"] },
     ]);
     const inNone = [makePerson({ slug: "bo" }), makePerson({ slug: "cy" })];
-    expect(described(wallSections(inNone, [birch]))).toEqual([{ heading: "none", people: ["bo", "cy"] }]);
+    expect(described(wallSections(inNone, [birch]))).toEqual([
+      { heading: "none", people: ["bo", "cy"] },
+    ]);
   });
 
   it("lists the others under no heading while a group a person is under is not among the groups read", () => {
-    const people = [makePerson({ slug: "bo", firstGroupId: birch.id }), makePerson({ slug: "cy", firstGroupId: "g-new" })];
-    expect(described(wallSections(people, [birch]))).toEqual([{ heading: "none", people: ["bo", "cy"] }]);
-    expect(described(wallSections(people, undefined))).toEqual([{ heading: "none", people: ["bo", "cy"] }]);
+    const people = [
+      makePerson({ slug: "bo", firstGroupId: birch.id }),
+      makePerson({ slug: "cy", firstGroupId: "g-new" }),
+    ];
+    expect(described(wallSections(people, [birch]))).toEqual([
+      { heading: "none", people: ["bo", "cy"] },
+    ]);
+    expect(described(wallSections(people, undefined))).toEqual([
+      { heading: "none", people: ["bo", "cy"] },
+    ]);
   });
 
   it("keeps every person when one names a group the groups read does not hold, with people under two other runs", () => {

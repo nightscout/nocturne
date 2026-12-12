@@ -125,7 +125,9 @@
   let focusEditor = false;
 
   const atLimit = $derived(filters.length >= MAX_FILTERS);
-  const limitReason = $derived(`You have ${MAX_FILTERS} filters, the maximum. Remove a filter to add a new filter.`);
+  const limitReason = $derived(
+    `You have ${MAX_FILTERS} filters, the maximum. Remove a filter to add a new filter.`
+  );
   const needsFacts = $derived(
     choice === "fact" || filters.some((filter) => filter.kind === PeopleFilterKind.Fact)
   );
@@ -139,10 +141,15 @@
   const factsFailed = $derived(!!factsQuery?.error && !factsQuery.current);
 
   const listedViews = $derived(
-    (views?.views ?? []).flatMap((summary) => (summary.view.id ? [{ summary, id: summary.view.id }] : []))
+    (views?.views ?? []).flatMap((summary) =>
+      summary.view.id ? [{ summary, id: summary.view.id }] : []
+    )
   );
 
-  function entryIn<T extends { id?: string }>(list: readonly T[] | undefined, id: string | undefined) {
+  function entryIn<T extends { id?: string }>(
+    list: readonly T[] | undefined,
+    id: string | undefined
+  ) {
     if (list === undefined) return undefined;
     return list.find((entry) => entry.id === id) ?? null;
   }
@@ -179,10 +186,17 @@
   }
 
   const unreadReason = $derived(
-    views?.unread === "loading" ? "Loading your views…" : views?.unread === "failed" ? "Your views did not load." : undefined
+    views?.unread === "loading"
+      ? "Loading your views…"
+      : views?.unread === "failed"
+        ? "Your views did not load."
+        : undefined
   );
 
-  /** Adds the filter of a kind that takes no value, or opens the editor for the value of any other kind. */
+  /**
+   * Adds the filter of a kind that takes no value, or opens the editor for the value of any other
+   * kind.
+   */
   function start(next: Choice) {
     const whole = INSTANT[next];
     if (whole) {
@@ -219,7 +233,9 @@
     void tick().then(() => editor?.focus());
   }
 
-  const yearsValid = $derived(years != null && Number.isInteger(years) && years >= 0 && years <= 120);
+  const yearsValid = $derived(
+    years != null && Number.isInteger(years) && years >= 0 && years <= 120
+  );
 
   function filterOfChoice(): PeopleFilter | null {
     switch (choice) {
@@ -274,7 +290,13 @@
     <DropdownMenu.Root>
       <DropdownMenu.Trigger>
         {#snippet child({ props })}
-          <Button {...props} bind:ref={trigger} variant="outline" size="sm" data-testid="people-filter-menu">
+          <Button
+            {...props}
+            bind:ref={trigger}
+            variant="outline"
+            size="sm"
+            data-testid="people-filter-menu"
+          >
             <ListFilter aria-hidden="true" />
             {views ? "Filter" : "Add a filter"}
             <ChevronDown aria-hidden="true" />
@@ -366,7 +388,10 @@
   {#if filters.length > 0 || views?.open}
     <div class="flex flex-wrap items-center gap-2" data-testid="people-filter-line">
       {#if views?.open}
-        <span class="flex min-w-0 items-center gap-1.5 text-sm font-medium" data-testid="people-view-open">
+        <span
+          class="flex min-w-0 items-center gap-1.5 text-sm font-medium"
+          data-testid="people-view-open"
+        >
           <Bookmark class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <span class="sr-only">View:</span>
           <span class="truncate">{views.open.view.name}</span>
@@ -395,9 +420,15 @@
         </ul>
       {/if}
       {#if views?.open && views.changed}
-        <span class="text-sm text-muted-foreground" data-testid="people-view-unsaved">Changes not saved</span>
-        <Button size="xs" disabled={views.saving || !views.canKeep} onclick={views.onSave}>Save changes</Button>
-        <Button variant="ghost" size="xs" disabled={views.saving} onclick={views.onDiscard}>Discard changes</Button>
+        <span class="text-sm text-muted-foreground" data-testid="people-view-unsaved"
+          >Changes not saved</span
+        >
+        <Button size="xs" disabled={views.saving || !views.canKeep} onclick={views.onSave}
+          >Save changes</Button
+        >
+        <Button variant="ghost" size="xs" disabled={views.saving} onclick={views.onDiscard}
+          >Discard changes</Button
+        >
       {/if}
     </div>
     {#if views?.open && views.changed && !views.canKeep}
@@ -408,7 +439,9 @@
   {/if}
   {#if factsFailed && filters.some((filter) => filter.kind === PeopleFilterKind.Fact)}
     <div class="flex flex-wrap items-center gap-2" data-testid="people-filter-facts-failed">
-      <p class="text-sm text-muted-foreground">The list of figures did not load. The data filters show no values.</p>
+      <p class="text-sm text-muted-foreground">
+        The list of figures did not load. The data filters show no values.
+      </p>
       <Button variant="outline" size="sm" onclick={() => factsQuery?.refresh()}>Try again</Button>
     </div>
   {/if}
@@ -426,14 +459,17 @@
       <div class="space-y-1">
         <p id="{editorId}-title" class="text-sm font-medium">{choiceLabel(choice)}</p>
         <p class="text-sm text-muted-foreground">
-          Filters combine with AND: the list shows a person only if the person matches all the filters.
+          Filters combine with AND: the list shows a person only if the person matches all the
+          filters.
         </p>
       </div>
 
       {#if choice === "fact"}
         {#if factsQuery?.error}
           <p class="text-sm text-muted-foreground">The list of figures did not load.</p>
-          <Button variant="outline" size="sm" onclick={() => factsQuery?.refresh()}>Try again</Button>
+          <Button variant="outline" size="sm" onclick={() => factsQuery?.refresh()}
+            >Try again</Button
+          >
         {:else if !factsQuery?.current}
           <p class="text-sm text-muted-foreground">Loading…</p>
         {:else}

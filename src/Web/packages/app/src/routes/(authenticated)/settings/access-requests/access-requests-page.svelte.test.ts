@@ -71,15 +71,13 @@ describe("access requests approval", () => {
 
   it("shows a refused approval once, on the request it belongs to", async () => {
     mocks.approve.mockImplementation(async () =>
-      error(400, "'statistics.read' is not a known permission."),
+      error(400, "'statistics.read' is not a known permission.")
     );
 
     await approveSamAsViewer();
 
     const alerts = page.getByRole("alert");
-    await expect
-      .element(alerts)
-      .toHaveTextContent("'statistics.read' is not a known permission.");
+    await expect.element(alerts).toHaveTextContent("'statistics.read' is not a known permission.");
     expect(alerts.elements()).toHaveLength(1);
 
     const alert = alerts.element();

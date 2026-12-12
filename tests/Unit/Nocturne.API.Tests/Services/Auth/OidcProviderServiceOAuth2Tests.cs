@@ -30,7 +30,15 @@ public class OidcProviderServiceOAuth2Tests
             new Mock<IHttpClientFactory>().Object,
             NullLogger<OidcProviderService>.Instance,
             new EphemeralDataProtectionProvider(),
-            options);
+            options,
+            SyncedIds(providers));
+    }
+
+    private static ConfiguredOidcProviderIds SyncedIds(IEnumerable<OidcProviderConfig> providers)
+    {
+        var ids = new ConfiguredOidcProviderIds();
+        ids.Replace(providers.ToDictionary(p => OidcIssuer.Stored(p.IssuerUrl), _ => Guid.CreateVersion7()));
+        return ids;
     }
 
     private static OidcProviderConfig OAuth2Config() => new()
@@ -118,5 +126,52 @@ public class OidcProviderServiceOAuth2Tests
         var provider = (await service.GetEnabledProvidersAsync()).Single();
 
         provider.Scopes.Should().Equal("openid", "profile", "email");
+    }
+
+    private static OidcProviderConfig Oidc(string name, string issuer, int order, bool enabled = true) => new()
+    {
+        Name = name,
+        IssuerUrl = issuer,
+        ClientId = name,
+        DisplayOrder = order,
+        IsEnabled = enabled,
+    };
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task Configured_providers_are_listed_by_display_order_then_name_and_only_enabled_ones_are_enabled()
+    {
+        var service = BuildService(
+            Oidc("b", "https://b.example", 1),
+            Oidc("a", "https://a.example", 1),
+            Oidc("off", "https://off.example", 0, enabled: false),
+            Oidc("z", "https://z.example", 0));
+
+        (await service.GetAllProvidersAsync()).Select(p => p.Name).Should().Equal("off", "z", "a", "b");
+        (await service.GetEnabledProvidersAsync()).Select(p => p.Name).Should().Equal("z", "a", "b");
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task A_disabled_configured_provider_is_found_by_its_id_and_an_unknown_id_is_not()
+    {
+        var service = BuildService(Oidc("off", "https://off.example", 0, enabled: false));
+        var id = (await service.GetAllProvidersAsync()).Single().Id;
+
+        (await service.GetProviderByIdAsync(id))!.Name.Should().Be("off");
+        (await service.GetProviderByIdAsync(Guid.NewGuid())).Should().BeNull();
+        (await service.GetDiscoveryDocumentAsync(Guid.NewGuid())).Should().BeNull();
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task The_discovery_document_of_a_disabled_configured_provider_is_still_served()
+    {
+        var config = OAuth2Config();
+        config.IsEnabled = false;
+        var service = BuildService(config);
+        var id = (await service.GetAllProvidersAsync()).Single().Id;
+
+        (await service.GetDiscoveryDocumentAsync(id)).Should().NotBeNull();
     }
 }

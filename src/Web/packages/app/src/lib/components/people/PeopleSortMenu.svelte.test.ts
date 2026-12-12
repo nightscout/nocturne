@@ -11,8 +11,14 @@ import {
 import PeopleSortMenu from "./PeopleSortMenu.svelte";
 import { DEFAULT_COLUMNS } from "./people-columns.js";
 
-const ascending = (column: PeopleSortColumn): PeopleSort => ({ column, direction: PeopleSortDirection.Ascending });
-const descending = (column: PeopleSortColumn): PeopleSort => ({ column, direction: PeopleSortDirection.Descending });
+const ascending = (column: PeopleSortColumn): PeopleSort => ({
+  column,
+  direction: PeopleSortDirection.Ascending,
+});
+const descending = (column: PeopleSortColumn): PeopleSort => ({
+  column,
+  direction: PeopleSortDirection.Descending,
+});
 
 function renderMenu(
   props: {
@@ -24,7 +30,13 @@ function renderMenu(
   } = {}
 ) {
   return render(PeopleSortMenu, {
-    props: { sort: null, onSort: () => {}, columns: DEFAULT_COLUMNS.now, flaggedFirst: true, ...props },
+    props: {
+      sort: null,
+      onSort: () => {},
+      columns: DEFAULT_COLUMNS.now,
+      flaggedFirst: true,
+      ...props,
+    },
   });
 }
 

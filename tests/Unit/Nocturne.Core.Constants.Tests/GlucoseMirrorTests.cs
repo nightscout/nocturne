@@ -39,6 +39,7 @@ namespace Nocturne.Core.Constants.Tests;
 /// named somewhere besides its own declaration, not that it is named at the read site it belongs to.
 /// </para>
 /// </summary>
+[Trait("Category", "Guard")]
 public class GlucoseMirrorTests
 {
     private const string UiGlucose = "@nocturne/ui glucose.ts";

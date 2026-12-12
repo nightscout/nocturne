@@ -52,15 +52,11 @@ describe("extractTenantSlug", () => {
   // hostname label-counting got wrong: it read the apex's own first label as a
   // tenant slug.
   it("strips a base domain with more than two labels", () => {
-    expect(
-      extractTenantSlug("bob.nocturne.example.com", "nocturne.example.com"),
-    ).toBe("bob");
+    expect(extractTenantSlug("bob.nocturne.example.com", "nocturne.example.com")).toBe("bob");
   });
 
   it("returns null on the apex of a base domain with more than two labels", () => {
-    expect(
-      extractTenantSlug("nocturne.example.com", "nocturne.example.com"),
-    ).toBeNull();
+    expect(extractTenantSlug("nocturne.example.com", "nocturne.example.com")).toBeNull();
   });
 
   it("returns null for a host outside the base domain", () => {
@@ -69,11 +65,11 @@ describe("extractTenantSlug", () => {
   });
 
   it("ignores ports on either side", () => {
-    expect(
-      extractTenantSlug("sleepy.nocturne.localhost:1612", "nocturne.localhost:1612"),
-    ).toBe("sleepy");
+    expect(extractTenantSlug("sleepy.nocturne.localhost:1612", "nocturne.localhost:1612")).toBe(
+      "sleepy"
+    );
     expect(extractTenantSlug("sleepy.nocturne.localhost", "nocturne.localhost:1612")).toBe(
-      "sleepy",
+      "sleepy"
     );
   });
 
@@ -101,7 +97,9 @@ describe("getEffectiveHost", () => {
   }
 
   /** A browser presenting the setup cookie left by whoever last ran the wizard here. */
-  const setupCookie = { get: (name: string) => (name === SETUP_TENANT_COOKIE ? "acme" : undefined) };
+  const setupCookie = {
+    get: (name: string) => (name === SETUP_TENANT_COOKIE ? "acme" : undefined),
+  };
 
   const noCookies = { get: () => undefined };
 
@@ -118,7 +116,9 @@ describe("getEffectiveHost", () => {
   it("leaves the wrapped host alone, so the API sees the exact host it serves links on", () => {
     vi.stubEnv("BASE_DOMAIN", "nocturne.run");
     try {
-      expect(getEffectiveHost(requestOn("wrapped.nocturne.run"), setupCookie)).toBe("wrapped.nocturne.run");
+      expect(getEffectiveHost(requestOn("wrapped.nocturne.run"), setupCookie)).toBe(
+        "wrapped.nocturne.run"
+      );
     } finally {
       vi.unstubAllEnvs();
     }

@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.Core.Contracts.Platform;
 using Nocturne.API.Controllers.V3;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.DeviceStatuses;
@@ -191,7 +192,7 @@ public class V3HistoryCursorLoopTests
         {
             var controller = new ProfileController(
                 projection.Object, Mock.Of<IProfileWriteService>(), Mock.Of<IDocumentProcessingService>(),
-                NullLogger<ProfileController>.Instance) { ControllerContext = Context() };
+                NullLogger<ProfileController>.Instance, Mock.Of<ICollectionLastModifiedReader>()) { ControllerContext = Context() };
             return (await controller.GetProfileHistory(since, PageSize), controller);
         });
 
@@ -226,7 +227,7 @@ public class V3HistoryCursorLoopTests
             .ReturnsAsync(new ModifiedSincePage<Profile>([], null));
         var controller = new ProfileController(
             projection.Object, Mock.Of<IProfileWriteService>(), Mock.Of<IDocumentProcessingService>(),
-            NullLogger<ProfileController>.Instance) { ControllerContext = Context() };
+            NullLogger<ProfileController>.Instance, Mock.Of<ICollectionLastModifiedReader>()) { ControllerContext = Context() };
 
         await controller.GetProfileHistory(0, 5_000);
 

@@ -16,7 +16,7 @@ public static class LegacyWireIdLookups
 {
     /// <summary>
     /// One range per form a UUID legacy id with <paramref name="objectId"/> as its 24-hex prefix is stored
-    /// in: dashed and dashless, each in lower and upper case.
+    /// in: dashed and dashless, each in every case of <see cref="LegacyIdCase.LookupForms(string)"/>.
     /// </summary>
     /// <remarks>
     /// Each range spans one case of one form, so it is correct under any collation that orders
@@ -28,9 +28,9 @@ public static class LegacyWireIdLookups
     {
         var dashed = string.Join('-', objectId[..8], objectId[8..12], objectId[12..16], objectId[16..20], objectId[20..]);
 
-        Expression<Func<TEntity, bool>> InRange(string prefix, string lowSuffix, string highSuffix, int length)
+        Expression<Func<TEntity, bool>> InRange(string low, string high, int length)
         {
-            var (low, high) = (prefix + lowSuffix, prefix + highSuffix);
+            var prefix = low[..^8];
             return e => e.LegacyId != null
                 && string.Compare(e.LegacyId, low) >= 0
                 && string.Compare(e.LegacyId, high) <= 0
@@ -38,10 +38,30 @@ public static class LegacyWireIdLookups
                 && e.LegacyId.StartsWith(prefix);
         }
 
-        yield return InRange(dashed, "00000000", "ffffffff", 36);
-        yield return InRange(dashed.ToUpperInvariant(), "00000000", "FFFFFFFF", 36);
-        yield return InRange(objectId, "00000000", "ffffffff", 32);
-        yield return InRange(objectId.ToUpperInvariant(), "00000000", "FFFFFFFF", 32);
+        foreach (var (form, length) in new[] { (dashed, 36), (objectId, 32) })
+        {
+            var lows = LegacyIdCase.LookupForms(form + "00000000");
+            var highs = LegacyIdCase.LookupForms(form + "ffffffff");
+            for (var i = 0; i < lows.Count; i++)
+                yield return InRange(lows[i], highs[i], length);
+        }
+    }
+
+    /// <summary>Whether <see cref="UuidPrefixRanges{TEntity}"/> of <paramref name="objectId"/> admits <paramref name="legacyId"/>.</summary>
+    public static bool HasUuidPrefix(string legacyId, string objectId) =>
+        legacyId.Length is 32 or 36
+        && LegacyIdCase.Stored(legacyId) == legacyId
+        && Guid.TryParse(legacyId, out var uuid)
+        && MongoObjectId.FromGuid(uuid) == objectId;
+
+    /// <summary>The rows any of <paramref name="predicates"/> keeps, as one predicate over one row.</summary>
+    public static Expression<Func<TEntity, bool>> AnyOf<TEntity>(IEnumerable<Expression<Func<TEntity, bool>>> predicates)
+    {
+        var all = predicates.ToList();
+        var row = all[0].Parameters[0];
+        var any = all.Skip(1).Aggregate(all[0].Body, (matches, predicate) =>
+            Expression.OrElse(matches, ReplacingExpressionVisitor.Replace(predicate.Parameters[0], row, predicate.Body)));
+        return Expression.Lambda<Func<TEntity, bool>>(any, row);
     }
 
     /// <summary>Ids a lookup over <see cref="UuidPrefixRanges{TEntity}"/> reads in one statement.</summary>
@@ -60,11 +80,7 @@ public static class LegacyWireIdLookups
         var legacyIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var chunk in prefixes.Chunk(IdsPerStatement))
         {
-            var ranges = chunk.SelectMany(UuidPrefixRanges<TEntity>).ToList();
-            var row = ranges[0].Parameters[0];
-            var any = ranges.Skip(1).Aggregate(ranges[0].Body, (matches, range) =>
-                Expression.OrElse(matches, ReplacingExpressionVisitor.Replace(range.Parameters[0], row, range.Body)));
-            legacyIds.UnionWith(await LiveAndDeletedWhere(rows, Expression.Lambda<Func<TEntity, bool>>(any, row))
+            legacyIds.UnionWith(await LiveAndDeletedWhere(rows, AnyOf(chunk.SelectMany(UuidPrefixRanges<TEntity>)))
                 .Select(e => e.LegacyId!)
                 .ToListAsync(ct));
         }
@@ -89,25 +105,25 @@ public static class LegacyWireIdLookups
             .Concat(rows.Where(e => e.DeletedAt != null).Where(match));
 
     /// <summary>
-    /// The hash a treatment's legacy id goes upstream as (<see cref="MongoObjectId.Coerce"/>), or null
+    /// The hash a treatment's legacy id goes upstream as (<see cref="MongoObjectId.Coerce"/>), or none
     /// for an ObjectId or a uuid, which go as themselves and as their prefix.
     /// </summary>
-    public static string? HashedWireId(string legacyId) =>
-        MongoObjectId.IsObjectId(legacyId) || Guid.TryParse(legacyId, out _) ? null : MongoObjectId.Coerce(legacyId);
+    public static IEnumerable<string> HashedWireIds(string legacyId) =>
+        MongoObjectId.IsObjectId(legacyId) || Guid.TryParse(legacyId, out _) ? [] : [MongoObjectId.Coerce(legacyId)!];
 
-    /// <summary>The legacy ids among <paramref name="windowLegacyIds"/> whose <paramref name="wireOf"/> is one of <paramref name="ids"/>.</summary>
-    /// <param name="windowLegacyIds">The distinct legacy ids, live or deleted, of the rows timed within the window.</param>
+    /// <summary>
+    /// The legacy ids among <paramref name="windowLegacyIds"/>, the distinct legacy ids, live or deleted, of the
+    /// rows timed within the window, one of whose <paramref name="wiresOf"/> is one of <paramref name="ids"/>.
+    /// </summary>
     public static async Task<IEnumerable<WireLegacyId>> ResolveWindowLegacyIdsAsync(
-        IQueryable<string> windowLegacyIds, IReadOnlyCollection<string> ids, Func<string, string?> wireOf, CancellationToken ct)
+        IQueryable<string> windowLegacyIds, IReadOnlyCollection<string> ids, Func<string, IEnumerable<string>> wiresOf, CancellationToken ct)
     {
         var hashes = ids.Where(MongoObjectId.IsObjectId).ToHashSet(StringComparer.Ordinal);
         if (hashes.Count == 0)
             return [];
 
         return (await windowLegacyIds.ToListAsync(ct))
-            .Select(legacyId => (Wire: wireOf(legacyId), LegacyId: legacyId))
-            .Where(r => r.Wire is not null && hashes.Contains(r.Wire))
-            .Select(r => new WireLegacyId(r.Wire!, r.LegacyId))
+            .SelectMany(legacyId => wiresOf(legacyId).Where(hashes.Contains).Select(wire => new WireLegacyId(wire, legacyId)))
             .ToList();
     }
 

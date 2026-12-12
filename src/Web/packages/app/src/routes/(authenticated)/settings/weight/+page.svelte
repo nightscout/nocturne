@@ -57,9 +57,11 @@
     pendingDelete = null;
     if (!entry?._id) return;
     try {
-      await bw.deleteBodyWeight(entry._id).updates(
-        weightsQuery.withOverride((current) => current.filter((e) => e._id !== entry._id))
-      );
+      await bw
+        .deleteBodyWeight(entry._id)
+        .updates(
+          weightsQuery.withOverride((current) => current.filter((e) => e._id !== entry._id))
+        );
     } catch (e) {
       errorMessage = describeSubmitError(e, "Failed to delete entry");
     }
@@ -82,8 +84,9 @@
     <div class="space-y-1">
       <h1 class="text-xl font-semibold">Weight history</h1>
       <p class="text-muted-foreground text-sm">
-        Your weight over time. Each entry is dated when it was recorded. When you edit your current weight
-        on the Patient record page, a new entry is added here. The last entry is not overwritten.
+        Your weight over time. Each entry is dated when it was recorded. When you edit your current
+        weight on the Patient record page, a new entry is added here. The last entry is not
+        overwritten.
       </p>
     </div>
   </div>
@@ -129,11 +132,23 @@
       <div class="grid gap-3 @md:grid-cols-2">
         <div class="space-y-1.5">
           <Label for="weight-kg">Weight (kg)</Label>
-          <Input id="weight-kg" type="number" step="0.1" min="0" bind:value={newWeightKg} placeholder="e.g. 70" />
+          <Input
+            id="weight-kg"
+            type="number"
+            step="0.1"
+            min="0"
+            bind:value={newWeightKg}
+            placeholder="e.g. 70"
+          />
         </div>
         <div class="space-y-1.5">
           <Label for="weight-date">Recorded at</Label>
-          <Input id="weight-date" type="datetime-local" bind:value={newDate} placeholder="Defaults to now" />
+          <Input
+            id="weight-date"
+            type="datetime-local"
+            bind:value={newDate}
+            placeholder="Defaults to now"
+          />
         </div>
       </div>
 
@@ -155,7 +170,9 @@
 
 <ConfirmDialog
   open={pendingDelete !== null}
-  onOpenChange={(o) => { if (!o) pendingDelete = null; }}
+  onOpenChange={(o) => {
+    if (!o) pendingDelete = null;
+  }}
   title="Delete this entry?"
   confirmLabel="Delete"
   onConfirm={confirmDelete}

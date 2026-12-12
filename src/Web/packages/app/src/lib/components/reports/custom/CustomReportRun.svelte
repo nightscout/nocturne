@@ -7,7 +7,12 @@
   import type { Snippet } from "svelte";
   import { ReportView } from "@nocturne/charts";
   import { isHttpError } from "@sveltejs/kit";
-  import { readReport, staticPanel, staticPanelHasData, type ReportPanel } from "@nocturne/charts/core";
+  import {
+    readReport,
+    staticPanel,
+    staticPanelHasData,
+    type ReportPanel,
+  } from "@nocturne/charts/core";
   import Download from "@lucide/svelte/icons/download";
   import ExternalLink from "@lucide/svelte/icons/external-link";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -31,14 +36,28 @@
     headingLevel?: 1 | 2 | 3;
   }
 
-  let { run, legend = true, facts = true, heading, pageHeading, headingLevel = 2 }: Props = $props();
+  let {
+    run,
+    legend = true,
+    facts = true,
+    heading,
+    pageHeading,
+    headingLevel = 2,
+  }: Props = $props();
 
   const read = $derived(readReport(run.result));
   const report = $derived(
-    read && pageHeading && read.spec.title?.trim() === pageHeading.trim() ? { ...read, spec: { ...read.spec, title: undefined } } : read
+    read && pageHeading && read.spec.title?.trim() === pageHeading.trim()
+      ? { ...read, spec: { ...read.spec, title: undefined } }
+      : read
   );
-  /** The level `ReportView` heads the report with: one up when the report draws no title, so its panels sit one level below the page's heading. */
-  const level = $derived<1 | 2 | 3>(report?.spec.title?.trim() ? headingLevel : headingLevel === 3 ? 2 : 1);
+  /**
+   * The level `ReportView` heads the report with: one up when the report draws no title, so its
+   * panels sit one level below the page's heading.
+   */
+  const level = $derived<1 | 2 | 3>(
+    report?.spec.title?.trim() ? headingLevel : headingLevel === 3 ? 2 : 1
+  );
   const errors = $derived(run.errors ?? []);
 
   let drawing = $state<string | null>(null);
@@ -46,11 +65,17 @@
 
   /** The panel's file name: its title in lower case, words joined by hyphens. */
   function fileName(panel: ReportPanel): string {
-    const words = (panel.title ?? panel.dataset ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    const words = (panel.title ?? panel.dataset ?? "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
     return `${words || panel.id}.png`;
   }
 
-  /** What the page says for each refusal the image command gives (`ReportImageFailure`); anything else is the general sentence. */
+  /**
+   * What the page says for each refusal the image command gives (`ReportImageFailure`); anything
+   * else is the general sentence.
+   */
   function failureText(err: unknown): string {
     const code = isHttpError(err) ? err.body.message : null;
     switch (code) {
@@ -89,7 +114,10 @@
     }
   }
 
-  /** The panel's built-in report as a path on this site: the API writes the link with its own view of the host. */
+  /**
+   * The panel's built-in report as a path on this site: the API writes the link with its own view
+   * of the host.
+   */
   function localPath(link: string): string | null {
     try {
       const url = new URL(link, "http://local");
@@ -102,15 +130,21 @@
 
 {#snippet panelLink(panel: ReportPanel)}
   {@const path = panel.link ? localPath(panel.link) : null}
-  {@const drawable = !!report && panel.status === "ok" && staticPanel(panel) && staticPanelHasData(panel)}
+  {@const drawable =
+    !!report && panel.status === "ok" && staticPanel(panel) && staticPanelHasData(panel)}
   {#if path || drawable}
     <div class="mt-1 flex flex-wrap items-center gap-3">
       {#if path}
-        <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- a path the API built from the report registry's own routes -->
-        <a href={path} class="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground" data-touch-hit>
+        <!-- eslint-disable svelte/no-navigation-without-resolve -- a path the API built from the report registry's own routes -->
+        <a
+          href={path}
+          class="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+          data-touch-hit
+        >
           <ExternalLink class="size-3.5" aria-hidden="true" />
           Open the matching report
         </a>
+        <!-- eslint-enable svelte/no-navigation-without-resolve -->
       {/if}
       {#if drawable}
         <Button
@@ -134,7 +168,18 @@
 {#if errors.length > 0}
   <SpecErrorList {errors} spec={run.spec} />
 {:else if report}
-  <ReportView {report} format={chartFormat()} labels={customReportLabels()} headingLevel={level} controls={panelLink} {legend} {facts} {heading} />
+  <ReportView
+    {report}
+    format={chartFormat()}
+    labels={customReportLabels()}
+    headingLevel={level}
+    controls={panelLink}
+    {legend}
+    {facts}
+    {heading}
+  />
 {:else}
-  <p class="text-sm text-muted-foreground" role="alert">The report data has a form that this page cannot show.</p>
+  <p class="text-sm text-muted-foreground" role="alert">
+    The report data has a form that this page cannot show.
+  </p>
 {/if}

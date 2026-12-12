@@ -3,10 +3,16 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { engine } from "#lib/test-stubs/Watercolour.test-stub.svelte";
 import { illustrations } from "#lib/stores/illustrations.svelte.js";
-import { releaseWatercolour, resetWatercolour } from "#lib/test-stubs/watercolour-deferral.svelte.js";
+import {
+  releaseWatercolour,
+  resetWatercolour,
+} from "#lib/test-stubs/watercolour-deferral.svelte.js";
 import GlucoseTileWashHarness from "./GlucoseTileWashHarness.test.svelte";
 
-vi.mock("#lib/watercolour-deferral.svelte.js", () => import("#lib/test-stubs/watercolour-deferral.svelte.js"));
+vi.mock(
+  "#lib/watercolour-deferral.svelte.js",
+  () => import("#lib/test-stubs/watercolour-deferral.svelte.js")
+);
 
 vi.mock("water-ui", async (importOriginal) => {
   const fake = await import("#lib/test-stubs/Watercolour.test-stub.svelte");
@@ -33,7 +39,11 @@ function paintBloom(progress: number) {
 
 /** A tile that has shown the loading skeleton and then a settled reading in `variant`. */
 async function settledTile(variant: "high" | "low") {
-  const view = render(GlucoseTileWashHarness, { mills: undefined, variant: "neutral", isLoading: true });
+  const view = render(GlucoseTileWashHarness, {
+    mills: undefined,
+    variant: "neutral",
+    isLoading: true,
+  });
   await view.rerender({ mills: newReading(), variant, isLoading: false });
   await expect.element(bloom()).toBeInTheDocument();
   paintBloom(0.7);
@@ -50,7 +60,11 @@ afterEach(() => {
 
 describe("GlucoseTileWash", () => {
   it("blooms the first reading over the loading skeleton", async () => {
-    const view = render(GlucoseTileWashHarness, { mills: undefined, variant: "neutral", isLoading: true });
+    const view = render(GlucoseTileWashHarness, {
+      mills: undefined,
+      variant: "neutral",
+      isLoading: true,
+    });
 
     await view.rerender({ mills: newReading(), variant: "high", isLoading: false });
 
@@ -82,7 +96,11 @@ describe("GlucoseTileWash", () => {
 
   it("takes the grey wash for a range change inside the first-interaction window, and blooms after it", async () => {
     resetWatercolour();
-    const view = render(GlucoseTileWashHarness, { mills: undefined, variant: "neutral", isLoading: true });
+    const view = render(GlucoseTileWashHarness, {
+      mills: undefined,
+      variant: "neutral",
+      isLoading: true,
+    });
     await view.rerender({ mills: newReading(), variant: "high", isLoading: false });
     await expect.element(greyWash()).toBeInTheDocument();
     await view.rerender({ mills: newReading(), variant: "low" });
@@ -117,11 +135,17 @@ describe("GlucoseTileWash", () => {
 
     for (const painting of engine.live()) painting.paint(1, true);
 
-    await expect.element(page.getByTestId("artwork-wash").element().closest<HTMLElement>(".wash-fade")!).toHaveClass("faded");
+    await expect
+      .element(page.getByTestId("artwork-wash").element().closest<HTMLElement>(".wash-fade")!)
+      .toHaveClass("faded");
   });
 
   it("blooms over the neutral fill when the first reading showed before its status", async () => {
-    const view = render(GlucoseTileWashHarness, { mills: undefined, variant: "neutral", isLoading: true });
+    const view = render(GlucoseTileWashHarness, {
+      mills: undefined,
+      variant: "neutral",
+      isLoading: true,
+    });
     const mills = newReading();
     await view.rerender({ mills, variant: "neutral", isLoading: false });
 
@@ -201,7 +225,11 @@ describe("GlucoseTileWash", () => {
 
   it("starts from the range fill the Still preference showed when animation comes back", async () => {
     illustrations.current = "still";
-    const view = render(GlucoseTileWashHarness, { mills: undefined, variant: "neutral", isLoading: true });
+    const view = render(GlucoseTileWashHarness, {
+      mills: undefined,
+      variant: "neutral",
+      isLoading: true,
+    });
     await view.rerender({ mills: newReading(), variant: "high", isLoading: false });
     await view.rerender({ mills: newReading(), variant: "low" });
 

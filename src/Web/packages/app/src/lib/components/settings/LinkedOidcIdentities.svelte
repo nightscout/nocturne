@@ -59,9 +59,7 @@
   );
 
   const availableProviders = $derived(
-    (providersQuery.current?.providers ?? []).filter(
-      (p) => p.id && !linkedProviderIds.has(p.id)
-    )
+    (providersQuery.current?.providers ?? []).filter((p) => p.id && !linkedProviderIds.has(p.id))
   );
 
   function clearMessagesSoon() {
@@ -71,11 +69,7 @@
     }, 5000);
   }
 
-  function confirmRemove(identity: {
-    id?: string;
-    providerName?: string;
-    email?: string | null;
-  }) {
+  function confirmRemove(identity: { id?: string; providerName?: string; email?: string | null }) {
     removeTarget = identity;
     showRemoveDialog = true;
   }
@@ -98,8 +92,7 @@
     } catch (err) {
       confirmIdentity.askAfterRefusal(err);
       if (errorStatus(err) === 409 || errorBodyCode(err) === "last_factor") {
-        errorMessage =
-          "Cannot remove your only sign-in method. Add another first.";
+        errorMessage = "Cannot remove your only sign-in method. Add another first.";
       } else {
         errorMessage = describeSubmitError(err, "Failed to remove sign-in method.");
       }
@@ -131,20 +124,20 @@
           Linked sign-in methods
         </Card.Title>
         <Card.Description>
-          Sign in to Nocturne with an external identity provider such as
-          Google, Microsoft, or GitHub.
+          Sign in to Nocturne with an external identity provider such as Google, Microsoft, or
+          GitHub.
         </Card.Description>
       </div>
       {#if !readOnly}
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={availableProviders.length === 0}
-        onclick={openPicker}
-      >
-        <Plus class="mr-1.5 h-3.5 w-3.5" />
-        Link an account
-      </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={availableProviders.length === 0}
+          onclick={openPicker}
+        >
+          <Plus class="mr-1.5 h-3.5 w-3.5" />
+          Link an account
+        </Button>
       {/if}
     </div>
   </Card.Header>
@@ -174,9 +167,7 @@
       />
     {:else}
       {#each identities as identity (identity.id)}
-        <div
-          class="flex items-center justify-between gap-4 rounded-md border p-3"
-        >
+        <div class="flex items-center justify-between gap-4 rounded-md border p-3">
           <div class="space-y-1 flex-1 min-w-0">
             <p class="flex flex-wrap items-center gap-2 text-sm font-medium">
               {identity.providerName ?? "Unknown provider"}
@@ -189,9 +180,7 @@
                 {identity.email}
               </p>
             {/if}
-            <div
-              class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground"
-            >
+            <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
               {#if identity.linkedAt}
                 <span class="flex items-center gap-1">
                   <Clock class="h-3 w-3" />
@@ -207,21 +196,21 @@
             </div>
           </div>
           {#if !readOnly}
-          <Button
-            type="button"
-            variant="ghost-destructive"
-            size="sm"
-            class="shrink-0"
-            disabled={!canRemove || isRemoving === identity.id}
-            title={!canRemove ? "This is your only sign-in method." : undefined}
-            onclick={() => confirmRemove(identity)}
-          >
-            {#if isRemoving === identity.id}
-              <Loader2 class="h-3.5 w-3.5 animate-spin" />
-            {:else}
-              <Trash2 class="h-3.5 w-3.5" />
-            {/if}
-          </Button>
+            <Button
+              type="button"
+              variant="ghost-destructive"
+              size="sm"
+              class="shrink-0"
+              disabled={!canRemove || isRemoving === identity.id}
+              title={!canRemove ? "This is your only sign-in method." : undefined}
+              onclick={() => confirmRemove(identity)}
+            >
+              {#if isRemoving === identity.id}
+                <Loader2 class="h-3.5 w-3.5 animate-spin" />
+              {:else}
+                <Trash2 class="h-3.5 w-3.5" />
+              {/if}
+            </Button>
           {/if}
         </div>
       {/each}
@@ -234,9 +223,7 @@
     {/if}
 
     {#if availableProviders.length === 0 && identities.length > 0}
-      <p class="text-xs text-muted-foreground">
-        All available providers are already linked.
-      </p>
+      <p class="text-xs text-muted-foreground">All available providers are already linked.</p>
     {/if}
   </Card.Content>
 </Card.Root>
@@ -247,16 +234,13 @@
     <Dialog.Header>
       <Dialog.Title>Remove sign-in method</Dialog.Title>
       <Dialog.Description>
-        Are you sure you want to remove the {removeTarget?.providerName ??
-          "linked"} sign-in method{removeTarget?.email
+        Are you sure you want to remove the {removeTarget?.providerName ?? "linked"} sign-in method{removeTarget?.email
           ? ` for ${removeTarget.email}`
           : ""}? You will no longer be able to sign in with this provider.
       </Dialog.Description>
     </Dialog.Header>
     <Dialog.Footer>
-      <Button variant="outline" onclick={() => (showRemoveDialog = false)}>
-        Cancel
-      </Button>
+      <Button variant="outline" onclick={() => (showRemoveDialog = false)}>Cancel</Button>
       <Button variant="destructive" onclick={handleRemove}>Remove</Button>
     </Dialog.Footer>
   </Dialog.Content>
@@ -292,9 +276,7 @@
       {/if}
     </div>
     <Dialog.Footer>
-      <Button variant="outline" onclick={() => (showPickerDialog = false)}>
-        Cancel
-      </Button>
+      <Button variant="outline" onclick={() => (showPickerDialog = false)}>Cancel</Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>

@@ -62,7 +62,9 @@
         app: "Nocturne",
       });
       toast.success(
-        kind === ReservoirReportKind.Fill ? `Fill of ${units}U recorded` : `Reservoir level of ${units}U recorded`
+        kind === ReservoirReportKind.Fill
+          ? `Fill of ${units}U recorded`
+          : `Reservoir level of ${units}U recorded`
       );
       open = false;
       await tick();
@@ -81,8 +83,8 @@
     <Dialog.Header>
       <Dialog.Title>Record reservoir value</Dialog.Title>
       <Dialog.Description>
-        Enter the units shown on your pump, or the amount you just filled into a
-        fresh reservoir or pod. A fill also resets the reservoir age.
+        Enter the units shown on your pump, or the amount you just filled into a fresh reservoir or
+        pod. A fill also resets the reservoir age.
       </Dialog.Description>
     </Dialog.Header>
     <div class="space-y-4 py-4">
@@ -117,9 +119,7 @@
       </div>
     </div>
     <Dialog.Footer>
-      <Button variant="outline" onclick={handleClose} disabled={submission.busy}>
-        Cancel
-      </Button>
+      <Button variant="outline" onclick={handleClose} disabled={submission.busy}>Cancel</Button>
       <Button onclick={handleSubmit} disabled={submission.busy || !units || units <= 0}>
         <Droplet class="h-4 w-4 mr-2" />
         Record

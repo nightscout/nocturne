@@ -29,7 +29,8 @@ vi.mock("#lib/api/generated/passkeys.generated.remote.js", () => ({
   registerComplete: vi.fn(),
   removeCredential: vi.fn(),
   regenerateRecoveryCodes: vi.fn(),
-  getRecoveryStatus: () => remoteQuery(() => ({ hasCodes: true, remainingCodes: 5, totalCodes: 10 })),
+  getRecoveryStatus: () =>
+    remoteQuery(() => ({ hasCodes: true, remainingCodes: 5, totalCodes: 10 })),
   listCredentials: () =>
     remoteQuery(() => ({
       primaryAuthFactorCount: 3,
@@ -58,10 +59,22 @@ vi.mock("#lib/api/generated/oidcs.generated.remote.js", () => ({
 vi.mock("#routes/(unauthenticated)/auth/auth.remote.js", () => ({
   getProvidersInfo: () => remoteQuery(() => ({ providers: [] })),
 }));
-vi.mock("#lib/components/settings/ActiveSessions.svelte", () => import("#lib/test-stubs/Empty.test-stub.svelte"));
-vi.mock("#lib/components/settings/TrustedDevices.svelte", () => import("#lib/test-stubs/Empty.test-stub.svelte"));
-vi.mock("#lib/components/account/UserProfileCard.svelte", () => import("#lib/test-stubs/Empty.test-stub.svelte"));
-vi.mock("#lib/components/account/TotpSetupDialog.svelte", () => import("#lib/test-stubs/Empty.test-stub.svelte"));
+vi.mock(
+  "#lib/components/settings/ActiveSessions.svelte",
+  () => import("#lib/test-stubs/Empty.test-stub.svelte")
+);
+vi.mock(
+  "#lib/components/settings/TrustedDevices.svelte",
+  () => import("#lib/test-stubs/Empty.test-stub.svelte")
+);
+vi.mock(
+  "#lib/components/account/UserProfileCard.svelte",
+  () => import("#lib/test-stubs/Empty.test-stub.svelte")
+);
+vi.mock(
+  "#lib/components/account/TotpSetupDialog.svelte",
+  () => import("#lib/test-stubs/Empty.test-stub.svelte")
+);
 
 import AccountPage from "./+page.svelte";
 

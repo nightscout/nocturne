@@ -4,6 +4,7 @@ using Nocturne.API.Extensions;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Identity;
 
 namespace Nocturne.API.Reports;
 
@@ -74,7 +75,9 @@ internal enum ReportAggregate
 /// <param name="Kind">What it holds.</param>
 /// <param name="Unit">
 /// Its unit as printed, null for none. <c>glucose</c> stands for the tenant's display unit until
-/// <see cref="ResolveUnit"/>, and so does a leading <c>glucose/</c> (<c>glucose/U</c> for an ISF).
+/// <see cref="ResolveUnit"/>, and so does a leading <c>glucose/</c> (<c>glucose/U</c> for an ISF);
+/// <c>a1c</c> stands for the caller's HbA1c unit, percent or mmol/mol, until a resolve that knows it: the validator
+/// does not, so a validated layer keeps the token and the run writes it out (<see cref="ReportA1c.Shown"/>).
 /// </param>
 /// <param name="Description">What it is.</param>
 /// <param name="Scope">The read scope it needs beyond the dataset's own, or null.</param>
@@ -112,6 +115,10 @@ internal sealed record ReportField(
     ReportSetting Setting = ReportSetting.None)
 {
     public const string GlucoseUnit = "glucose";
+
+    /// <summary>The unit of an HbA1c field: the caller's HbA1c unit (<see cref="ReportDatasetRequest.A1cMmolMol"/>).</summary>
+    public const string A1cUnit = "a1c";
+    public const string GlucoseRateUnit = GlucoseUnit + "/min";
 
     /// <summary>
     /// A row field holding one sentence the API wrote about the row; a <see cref="Companion"/> field.
@@ -158,8 +165,18 @@ internal sealed record ReportField(
     /// <summary>Whether the field's values are glucose, or glucose per something, so written in the display unit.</summary>
     public bool InGlucoseUnit => Unit is not null && (Unit == GlucoseUnit || Unit.StartsWith(GlucoseUnit + "/", StringComparison.Ordinal));
 
-    public ReportField ResolveUnit(bool useMmol) =>
-        InGlucoseUnit ? this with { Unit = (useMmol ? "mmol/L" : "mg/dL") + Unit![GlucoseUnit.Length..] } : this;
+    /// <summary>What the field's values measure in glucose, read off the unit before <see cref="ResolveUnit"/> replaces it.</summary>
+    public FlagFactGlucose Glucose => Unit switch
+    {
+        GlucoseUnit => FlagFactGlucose.Level,
+        GlucoseRateUnit => FlagFactGlucose.RatePerMinute,
+        _ => FlagFactGlucose.None,
+    };
+
+    public ReportField ResolveUnit(bool useMmol, bool? a1cMmolMol = null) =>
+        InGlucoseUnit ? this with { Unit = (useMmol ? "mmol/L" : "mg/dL") + Unit![GlucoseUnit.Length..] }
+        : Unit == A1cUnit && a1cMmolMol is { } mmolMol ? this with { Unit = ReportA1c.Unit(mmolMol) }
+        : this;
 }
 
 /// <summary>How fresh a flag fact is read: over a range and kept for a while, or as it is now on every read.</summary>
@@ -389,6 +406,7 @@ internal interface IReportDataset
 /// <param name="X">The field a chart layer lays along, for a dataset whose rows take the shape they are drawn in.</param>
 /// <param name="Hour12">Whether the tenant reads a 12-hour clock, for times written in words; null when it chose none.</param>
 /// <param name="Region">The reader's region format, for the order dates are written in (<see cref="ReportClock"/>); null for none.</param>
+/// <param name="A1cMmolMol">Whether the caller reads HbA1c in mmol/mol (IFCC) rather than percent (NGSP).</param>
 internal sealed record ReportDatasetRequest(
     ReportDatasetParameters Parameters,
     ReportPanelKind Kind,
@@ -406,7 +424,8 @@ internal sealed record ReportDatasetRequest(
     IReadOnlyList<string>? Fields = null,
     bool Whole = false,
     bool? Hour12 = null,
-    string? Region = null)
+    string? Region = null,
+    bool A1cMmolMol = false)
 {
     /// <summary>
     /// The most rows a <see cref="Whole"/> read of a dense series keeps, so a run holds a bounded number however long

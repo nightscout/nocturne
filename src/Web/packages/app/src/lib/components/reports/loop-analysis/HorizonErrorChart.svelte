@@ -7,7 +7,11 @@
 <script lang="ts">
   import { Key } from "@nocturne/ui/keys";
   import { Axis, Chart, Rule, Svg } from "layerchart";
-  import type { PredictionCurve, PredictionCurveAccuracy, PredictionHorizonAccuracy } from "#lib/api/index.js";
+  import type {
+    PredictionCurve,
+    PredictionCurveAccuracy,
+    PredictionHorizonAccuracy,
+  } from "#lib/api/index.js";
   import { plural } from "#lib/utils/plural.js";
   import HorizonErrorMarks from "./HorizonErrorMarks.svelte";
   import { curveCaption, curveLabel, horizonLabel } from "./prediction-labels.svelte";
@@ -27,7 +31,17 @@
     unit: string;
   }
 
-  let { kind, curve, comparison = null, color, yDomain, scale, formatError, formatMae, unit }: Props = $props();
+  let {
+    kind,
+    curve,
+    comparison = null,
+    color,
+    yDomain,
+    scale,
+    formatError,
+    formatMae,
+    unit,
+  }: Props = $props();
 
   const horizons = $derived(curve?.horizons ?? []);
   const compared = $derived(comparison?.horizons ?? null);
@@ -86,7 +100,11 @@
 <div class="space-y-1">
   <div class="space-y-0.5 px-1">
     <h3 class="flex items-center gap-2 text-sm font-medium">
-      <span class="inline-block h-0.5 w-3 rounded-full bg-(--curve)" style:--curve={color} aria-hidden="true"></span>
+      <span
+        class="inline-block h-0.5 w-3 rounded-full bg-(--curve)"
+        style:--curve={color}
+        aria-hidden="true"
+      ></span>
       {title}
     </h3>
     <p class="text-xs text-muted-foreground">{curveCaption(kind)}</p>
@@ -120,7 +138,15 @@
           tickLabelProps={{ class: "text-2xs fill-muted-foreground" }}
         />
         <Rule y={0} class="stroke-foreground/50" />
-        <HorizonErrorMarks {axis} {horizons} comparison={compared} {color} {scale} {formatMae} selected={shown} />
+        <HorizonErrorMarks
+          {axis}
+          {horizons}
+          comparison={compared}
+          {color}
+          {scale}
+          {formatMae}
+          selected={shown}
+        />
         <Axis
           placement="bottom"
           rule={{ class: "stroke-border" }}
@@ -163,11 +189,15 @@
           {/if}
           {#if compared}
             <dt class="text-muted-foreground">Compared bias</dt>
-            <dd class="text-right">{c?.error ? `${formatError(c.error.mean ?? 0)} ${unit}` : "–"}</dd>
+            <dd class="text-right">
+              {c?.error ? `${formatError(c.error.mean ?? 0)} ${unit}` : "–"}
+            </dd>
           {/if}
         </dl>
         {#if axis[shown].settingsSignal}
-          <p class="mt-1 text-muted-foreground">A settings signal. At this horizon, the loop has not yet acted on the prediction.</p>
+          <p class="mt-1 text-muted-foreground">
+            A settings signal. At this horizon, the loop has not yet acted on the prediction.
+          </p>
         {/if}
         {#if h?.error?.sparse}
           <p class="mt-1 text-muted-foreground">Too few days to show a pattern</p>

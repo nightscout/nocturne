@@ -9,7 +9,11 @@ const sam = { kind: "named", name: "Sam" } as const;
 describe("InsulinActionTimeNote", () => {
   it("names the primary insulin whose action time replaces the profile's", async () => {
     render(InsulinActionTimeNote, {
-      actionTime: { source: InsulinActionTimeSource.PrimaryInsulin, hours: 3.5, primaryInsulinName: "Fiasp" },
+      actionTime: {
+        source: InsulinActionTimeSource.PrimaryInsulin,
+        hours: 3.5,
+        primaryInsulinName: "Fiasp",
+      },
       voice: { kind: "self" },
     });
 
@@ -21,7 +25,11 @@ describe("InsulinActionTimeNote", () => {
 
   it("says an externally managed profile's time still wins over a picked insulin", async () => {
     render(InsulinActionTimeNote, {
-      actionTime: { source: InsulinActionTimeSource.ExternalProfile, hours: 6, primaryInsulinName: "Fiasp" },
+      actionTime: {
+        source: InsulinActionTimeSource.ExternalProfile,
+        hours: 6,
+        primaryInsulinName: "Fiasp",
+      },
       voice: sam,
     });
 
@@ -47,30 +55,22 @@ describe("InsulinActionTimeNote", () => {
       { kind: "self" } as const,
       /You have not set an insulin, so Nocturne cannot calculate your insulin on board/,
     ],
-    [
-      sam,
-      /No insulin is set for Sam, so Nocturne cannot calculate Sam's insulin on board/,
-    ],
+    [sam, /No insulin is set for Sam, so Nocturne cannot calculate Sam's insulin on board/],
     [
       { kind: "neutral" } as const,
       /No insulin is set, so Nocturne cannot calculate insulin on board/,
     ],
-  ])(
-    "says insulin on board is unknown when nothing sets an action time",
-    async (voice, text) => {
-      render(InsulinActionTimeNote, {
-        actionTime: { source: InsulinActionTimeSource.Unset },
-        voice,
-      });
+  ])("says insulin on board is unknown when nothing sets an action time", async (voice, text) => {
+    render(InsulinActionTimeNote, {
+      actionTime: { source: InsulinActionTimeSource.Unset },
+      voice,
+    });
 
-      const note = page.getByTestId("action-time");
-      await expect.element(note).toHaveTextContent(text);
-      await expect
-        .element(note)
-        .toHaveTextContent(/rapid-acting insulin in Devices/);
-      await expect.element(note).not.toHaveTextContent(/default|hours/);
-    }
-  );
+    const note = page.getByTestId("action-time");
+    await expect.element(note).toHaveTextContent(text);
+    await expect.element(note).toHaveTextContent(/rapid-acting insulin in Devices/);
+    await expect.element(note).not.toHaveTextContent(/default|hours/);
+  });
 
   it("says a set insulin has no action time when it has none", async () => {
     render(InsulinActionTimeNote, {
@@ -84,9 +84,7 @@ describe("InsulinActionTimeNote", () => {
     const note = page.getByTestId("action-time");
     await expect
       .element(note)
-      .toHaveTextContent(
-        /Fiasp has no action time, so Nocturne cannot calculate insulin on board/
-      );
+      .toHaveTextContent(/Fiasp has no action time, so Nocturne cannot calculate insulin on board/);
     await expect.element(note).not.toHaveTextContent(/No insulin is set/);
   });
 
@@ -110,14 +108,10 @@ describe("InsulinActionTimeNote", () => {
         );
       await expect
         .element(note)
-        .toHaveTextContent(
-          /Make Fiasp the primary insulin in Devices to use its action time/
-        );
+        .toHaveTextContent(/Make Fiasp the primary insulin in Devices to use its action time/);
       await expect
         .element(note)
-        .not.toHaveTextContent(
-          /has no action time|not set an insulin|No insulin is set/
-        );
+        .not.toHaveTextContent(/has no action time|not set an insulin|No insulin is set/);
     }
   );
 });

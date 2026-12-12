@@ -1,9 +1,5 @@
 <script lang="ts">
-  import {
-    formatClock,
-    formatInsulinDisplay,
-    formatLocale,
-  } from "#lib/utils/formatting.js";
+  import { formatClock, formatInsulinDisplay, formatLocale } from "#lib/utils/formatting.js";
   import type { MealEvent, Bolus, BolusType, PatientInsulin } from "#lib/api/index.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -70,9 +66,7 @@
   let formRef = $state<HTMLFormElement | null>(null);
 
   // Determine which form action to use
-  const activeForm = $derived(
-    editingBolus ? updateBolusForm : createBolusForm,
-  );
+  const activeForm = $derived(editingBolus ? updateBolusForm : createBolusForm);
 
   // Fetch patient insulins for the form dropdown
   const insulinsResource = patientRemote.getInsulins();
@@ -96,7 +90,7 @@
           dateStyle: "medium",
           timeStyle: "short",
         })
-      : "",
+      : ""
   );
 
   function startEdit(bolus: Bolus | null) {
@@ -197,10 +191,20 @@
         <input {...updateBolusForm.fields.request.insulinType.as("hidden", editForm.insulinType)} />
       {/if}
       {#if editForm.patientInsulinId}
-        <input {...updateBolusForm.fields.request.patientInsulinId.as("hidden", editForm.patientInsulinId)} />
+        <input
+          {...updateBolusForm.fields.request.patientInsulinId.as(
+            "hidden",
+            editForm.patientInsulinId
+          )}
+        />
       {/if}
     {:else}
-      <input {...createBolusForm.fields.timestamp.as("hidden", new Date(meal.carbIntakes?.[0]?.mills ?? Date.now()).toISOString())} />
+      <input
+        {...createBolusForm.fields.timestamp.as(
+          "hidden",
+          new Date(meal.carbIntakes?.[0]?.mills ?? Date.now()).toISOString()
+        )}
+      />
       <input {...createBolusForm.fields.insulin.as("hidden", editForm.insulin ?? 0)} />
       <input {...createBolusForm.fields.kind.as("hidden", "Manual")} />
       <input {...createBolusForm.fields.automatic.as("hidden", editForm.automatic)} />
@@ -220,7 +224,9 @@
         <input {...createBolusForm.fields.insulinType.as("hidden", editForm.insulinType)} />
       {/if}
       {#if editForm.patientInsulinId}
-        <input {...createBolusForm.fields.patientInsulinId.as("hidden", editForm.patientInsulinId)} />
+        <input
+          {...createBolusForm.fields.patientInsulinId.as("hidden", editForm.patientInsulinId)}
+        />
       {/if}
       {#if meal.correlationId}
         <input {...createBolusForm.fields.correlationId.as("hidden", meal.correlationId)} />
@@ -234,11 +240,7 @@
     <Dialog.Header>
       {#if mode === "edit"}
         <div class="flex items-center gap-2">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            onclick={returnToList}
-          >
+          <Button variant="ghost" size="icon-sm" onclick={returnToList}>
             <ArrowLeft class="h-4 w-4" />
           </Button>
           <Dialog.Title>
@@ -260,14 +262,10 @@
       <div class="max-h-[60vh] space-y-2 overflow-y-auto">
         {#if meal?.boluses?.length}
           {#each meal.boluses as bolus (bolus.id)}
-            <div
-              class="flex items-center justify-between rounded-md border p-3"
-            >
+            <div class="flex items-center justify-between rounded-md border p-3">
               {#if deletingBolusId === bolus.id}
                 <div class="flex w-full items-center justify-between">
-                  <span class="text-sm text-muted-foreground"
-                    >Delete this bolus?</span
-                  >
+                  <span class="text-sm text-muted-foreground">Delete this bolus?</span>
                   <div class="flex gap-2">
                     <Button
                       variant="ghost"
@@ -336,11 +334,7 @@
 
       {#if meal?.correlationId}
         <div class="pt-2">
-          <Button
-            variant="outline"
-            class="w-full"
-            onclick={() => startEdit(null)}
-          >
+          <Button variant="outline" class="w-full" onclick={() => startEdit(null)}>
             <Plus class="mr-2 h-4 w-4" />
             Add bolus
           </Button>
@@ -356,9 +350,7 @@
       </div>
 
       <div class="flex justify-end gap-2 pt-4">
-        <Button variant="outline" onclick={returnToList} disabled={isSaving}>
-          Cancel
-        </Button>
+        <Button variant="outline" onclick={returnToList} disabled={isSaving}>Cancel</Button>
         <Button onclick={handleSave} disabled={isSaving}>
           {isSaving ? "Saving..." : "Save"}
         </Button>

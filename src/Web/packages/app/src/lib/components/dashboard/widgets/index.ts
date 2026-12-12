@@ -7,3 +7,4 @@ export { default as MealsWidget } from "./MealsWidget.svelte";
 export { default as TrackersWidget } from "./TrackersWidget.svelte";
 export { default as TirChartWidget } from "./TirChartWidget.svelte";
 export { default as DailySummaryWidget } from "./DailySummaryWidget.svelte";
+export { default as GoalsWidget } from "./GoalsWidget.svelte";

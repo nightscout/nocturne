@@ -17,6 +17,7 @@
     TrackerMode,
     type TrackerDefinitionDto,
   } from "#lib/api/index.js";
+  import { trackerCategoryLabel } from "./category-labels.svelte.js";
   import { beginLifespanEdit, holdsInsulin, showsCovers, type TrackerDraft } from "./draft";
   import TrackerAutomationFields from "./TrackerAutomationFields.svelte";
   import TrackerCoversField from "./TrackerCoversField.svelte";
@@ -31,10 +32,9 @@
     definition: TrackerDefinitionDto | null;
     /** The definition as the form edits it; the opener sets it from {@link definition}. */
     draft: TrackerDraft;
-    categoryLabels: Record<TrackerCategory, string>;
   }
 
-  let { open = $bindable(false), definition, draft = $bindable(), categoryLabels }: Props = $props();
+  let { open = $bindable(false), definition, draft = $bindable() }: Props = $props();
 
   // Replaced each time the lifespan field takes the focus; see {@link beginLifespanEdit}.
   let setLifespan = untrack(() => beginLifespanEdit(draft));
@@ -70,10 +70,7 @@
 </script>
 
 <Dialog.Root bind:open>
-  <Dialog.Content
-    class="@container max-h-[90vh] overflow-y-auto"
-    data-testid="tracker-editor"
-  >
+  <Dialog.Content class="@container max-h-[90vh] overflow-y-auto" data-testid="tracker-editor">
     <Dialog.Header>
       <Dialog.Title>Edit definition</Dialog.Title>
     </Dialog.Header>
@@ -92,26 +89,51 @@
             <Label for="category">Category</Label>
             <Select.Root type="single" bind:value={draft.category} onValueChange={changeCategory}>
               <Select.Trigger id="category" data-testid="tracker-category-trigger">
-                {categoryLabels[draft.category]}
+                {trackerCategoryLabel(draft.category)}
               </Select.Trigger>
               <Select.Content>
-                <Select.Item value={TrackerCategory.Sensor} label="Sensor" />
-                <Select.Item value={TrackerCategory.Cannula} label="Cannula" />
-                <Select.Item value={TrackerCategory.Pod} label="Pod" />
-                <Select.Item value={TrackerCategory.Battery} label="Battery" />
-                <Select.Item value={TrackerCategory.Reservoir} label="Reservoir" />
-                <Select.Item value={TrackerCategory.Appointment} label="Appointment" />
-                <Select.Item value={TrackerCategory.Reminder} label="Reminder" />
-                <Select.Item value={TrackerCategory.Consumable} label="Consumable" />
-                <Select.Item value={TrackerCategory.Custom} label="Custom" />
+                <Select.Item
+                  value={TrackerCategory.Sensor}
+                  label={trackerCategoryLabel(TrackerCategory.Sensor)}
+                />
+                <Select.Item
+                  value={TrackerCategory.Cannula}
+                  label={trackerCategoryLabel(TrackerCategory.Cannula)}
+                />
+                <Select.Item
+                  value={TrackerCategory.Pod}
+                  label={trackerCategoryLabel(TrackerCategory.Pod)}
+                />
+                <Select.Item
+                  value={TrackerCategory.Battery}
+                  label={trackerCategoryLabel(TrackerCategory.Battery)}
+                />
+                <Select.Item
+                  value={TrackerCategory.Reservoir}
+                  label={trackerCategoryLabel(TrackerCategory.Reservoir)}
+                />
+                <Select.Item
+                  value={TrackerCategory.Appointment}
+                  label={trackerCategoryLabel(TrackerCategory.Appointment)}
+                />
+                <Select.Item
+                  value={TrackerCategory.Reminder}
+                  label={trackerCategoryLabel(TrackerCategory.Reminder)}
+                />
+                <Select.Item
+                  value={TrackerCategory.Consumable}
+                  label={trackerCategoryLabel(TrackerCategory.Consumable)}
+                />
+                <Select.Item
+                  value={TrackerCategory.Custom}
+                  label={trackerCategoryLabel(TrackerCategory.Custom)}
+                />
               </Select.Content>
             </Select.Root>
           </div>
         </div>
 
-        {#if draft.category === TrackerCategory.Battery ||
-          draft.category === TrackerCategory.Sensor ||
-          draft.category === TrackerCategory.Cannula}
+        {#if draft.category === TrackerCategory.Battery || draft.category === TrackerCategory.Sensor || draft.category === TrackerCategory.Cannula}
           <div class="flex justify-center py-2">
             {#if draft.category === TrackerCategory.Battery}
               <Artwork
@@ -153,10 +175,7 @@
               {/if}
             </Select.Trigger>
             <Select.Content>
-              <Select.Item
-                value={TrackerMode.Duration}
-                label="Duration - runs for a time period"
-              />
+              <Select.Item value={TrackerMode.Duration} label="Duration - runs for a time period" />
               <Select.Item
                 value={TrackerMode.Event}
                 label="Event - scheduled for specific datetime"
@@ -219,11 +238,11 @@
 
       <Dialog.Footer class="sm:items-center">
         {#if blocked}
-          <p class="text-sm text-muted-foreground max-sm:order-last sm:mr-auto" role="status">{blocked}</p>
+          <p class="text-sm text-muted-foreground max-sm:order-last sm:mr-auto" role="status">
+            {blocked}
+          </p>
         {/if}
-        <Button type="button" variant="outline" onclick={() => (open = false)}>
-          Cancel
-        </Button>
+        <Button type="button" variant="outline" onclick={() => (open = false)}>Cancel</Button>
         <Button type="submit" disabled={blocked !== null || !!form.pending}>
           {form.pending ? "Saving..." : "Save"}
         </Button>

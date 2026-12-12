@@ -13,7 +13,10 @@
   let {
     applied,
     exercise = null,
-  }: { applied: LoopAnalysisMasks | null | undefined; exercise?: AppliedExerciseAdjustments | null } = $props();
+  }: {
+    applied: LoopAnalysisMasks | null | undefined;
+    exercise?: AppliedExerciseAdjustments | null;
+  } = $props();
 
   const days = $derived(applied?.days ?? []);
   const someDays = $derived(days.length > 0 && days.length < 7);
@@ -24,7 +27,10 @@
 </script>
 
 {#if applied && (someDays || applied.profileName || excluded.length > 0)}
-  <p class="flex items-start gap-2 text-sm text-muted-foreground" data-testid="loop-analysis-applied-filters">
+  <p
+    class="flex items-start gap-2 text-sm text-muted-foreground"
+    data-testid="loop-analysis-applied-filters"
+  >
     <Funnel class="mt-0.5 size-4 shrink-0" />
     <span>
       {#if someDays}Days: {formatList(days.map(weekdayLabel))}.{/if}

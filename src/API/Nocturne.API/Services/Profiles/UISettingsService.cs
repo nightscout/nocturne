@@ -417,7 +417,7 @@ public class UISettingsService : IUISettingsService
                     return null;
                 }
 
-                row.AlarmConfiguration = JsonSerializer.Serialize(changed, JsonOptions);
+                row.AlarmConfiguration = SerializeAlarmConfiguration(changed);
                 await db.SaveChangesAsync(token);
 
                 return changed;
@@ -505,6 +505,23 @@ public class UISettingsService : IUISettingsService
             ?? new UserAlarmConfiguration();
     }
 
+    /// <summary>
+    /// The JSON the alarm column stores. A blank sound id is cleared to null first, so the alarm plays
+    /// the default of its urgency.
+    /// </summary>
+    private static string SerializeAlarmConfiguration(UserAlarmConfiguration? config)
+    {
+        foreach (var audio in (config?.Profiles ?? []).Select(p => p.Audio))
+        {
+            if (audio is not null && string.IsNullOrWhiteSpace(audio.SoundId))
+            {
+                audio.SoundId = null;
+            }
+        }
+
+        return JsonSerializer.Serialize(config, JsonOptions);
+    }
+
     private static bool IsAlarmConfigurationName(string sectionName)
     {
         return sectionName.ToLowerInvariant() is "alarms" or "alarmconfiguration";
@@ -524,7 +541,7 @@ public class UISettingsService : IUISettingsService
     {
         if (sectionSettings is NotificationSettings notifications)
         {
-            row.AlarmConfiguration = JsonSerializer.Serialize(notifications.AlarmConfiguration, JsonOptions);
+            row.AlarmConfiguration = SerializeAlarmConfiguration(notifications.AlarmConfiguration);
         }
 
         SectionColumns[sectionName].Set(row, SerializeForRow(sectionName, sectionSettings));

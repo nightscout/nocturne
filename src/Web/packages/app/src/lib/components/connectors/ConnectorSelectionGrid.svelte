@@ -1,8 +1,5 @@
 <script lang="ts">
-  import type {
-    AvailableConnector,
-    ServicesOverview,
-  } from "@nocturne/api-client";
+  import type { AvailableConnector, ServicesOverview } from "@nocturne/api-client";
   import { Card, CardContent } from "#lib/components/ui/card/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
@@ -22,8 +19,7 @@
     onCancel?: () => void;
   }
 
-  const { servicesOverview, isLoading, error, onSelect, onCancel }: Props =
-    $props();
+  const { servicesOverview, isLoading, error, onSelect, onCancel }: Props = $props();
 </script>
 
 {#if isLoading}
@@ -42,9 +38,7 @@
   <div class="@container space-y-4">
     <div>
       <h3 class="text-lg font-semibold">Choose a connector</h3>
-      <p class="text-sm text-muted-foreground">
-        Select a data source to configure
-      </p>
+      <p class="text-sm text-muted-foreground">Select a data source to configure</p>
     </div>
     <div class="grid gap-3 @xl:grid-cols-2">
       {#each servicesOverview.availableConnectors as connector (connector.id)}

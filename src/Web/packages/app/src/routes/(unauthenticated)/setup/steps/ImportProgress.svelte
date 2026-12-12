@@ -31,11 +31,14 @@
     onProgressChange?: (pct: number) => void;
     /** Fires once the server reports the run ended, including a run that ended before this mounted. */
     onResult?: (result: Exclude<ImportResult, null>) => void;
-    /** Fires once there is nothing left to wait for here: the run ended, none exists, or status polling was lost. */
+    /**
+     * Fires once there is nothing left to wait for here: the run ended, none exists, or status
+     * polling was lost.
+     */
     onSettled?: () => void;
     /**
-     * Fires once a live run has its recent data in and only older history left. Watching ends
-     * here: the app follows the rest of the run.
+     * Fires once a live run has its recent data in and only older history left. Watching ends here:
+     * the app follows the rest of the run.
      */
     onRecentReady?: (jobId: string) => void;
     onComplete: () => void;
@@ -77,9 +80,7 @@
 
       if (!resolvedJobId) {
         try {
-          resolvedJobId = findSessionJob(
-            await fresh(migrationRemote.getHistory())
-          );
+          resolvedJobId = findSessionJob(await fresh(migrationRemote.getHistory()));
         } catch (err) {
           error = remoteErrorMessage(err, "Could not look for the import.");
           loading = false;
@@ -266,17 +267,15 @@
     </h1>
     {#if !nothingToShow}
       <p class="max-w-140 text-base leading-relaxed text-muted-foreground">
-        Nocturne is copying entries, treatments, and profiles from Nightscout.
-        The import continues on the server if you close this page.
+        Nocturne is copying entries, treatments, and profiles from Nightscout. The import continues
+        on the server if you close this page.
       </p>
     {/if}
   </div>
 
   {#if loading}
     <div class="flex flex-col items-center justify-center py-16 gap-4">
-      <Loader2
-        class="h-12 w-12 animate-spin text-primary"
-      />
+      <Loader2 class="h-12 w-12 animate-spin text-primary" />
       <p class="text-sm text-muted-foreground">Looking for the import...</p>
     </div>
   {:else if nothingToShow}
@@ -324,4 +323,3 @@
     {/if}
   {/if}
 </div>
-

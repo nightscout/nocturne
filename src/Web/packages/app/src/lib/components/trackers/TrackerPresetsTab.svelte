@@ -22,13 +22,8 @@
     openDeletePresetDialog: (id: string) => void;
   }
 
-  let {
-    definitions,
-    presets,
-    openNewPreset,
-    applyPresetHandler,
-    openDeletePresetDialog,
-  }: Props = $props();
+  let { definitions, presets, openNewPreset, applyPresetHandler, openDeletePresetDialog }: Props =
+    $props();
 </script>
 
 <Tabs.Content value="presets">

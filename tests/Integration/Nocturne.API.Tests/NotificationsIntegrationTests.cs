@@ -4,6 +4,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models;
@@ -133,13 +134,13 @@ public class NotificationsIntegrationTests : ApiIntegrationTestBase
     public async Task ATypeTurnedOffLeavesTheBellButStaysListed()
     {
         var due = await WithServiceAsync(s => s.CreateNotificationAsync(
-            OwnerUserId, InAppNotificationType.TrackerAlert.ToWireString(), "Change site"));
+            OwnerUserId, InAppNotificationType.MealMatchingSuggestedMatch.ToWireString(), "Change site"));
         var approved = await WithServiceAsync(s => s.CreateNotificationAsync(
             OwnerUserId, InAppNotificationType.MembershipApproved.ToWireString(), "Approved"));
         using var owner = await OwnerSessionClientAsync();
 
         var off = await owner.PutAsJsonAsync(
-            "/api/v4/notifications/bell-settings", new { type = "tracker.alert", shownInBell = false });
+            "/api/v4/notifications/bell-settings", new { type = "meal_matching.suggested_match", shownInBell = false });
         off.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
         var listed = await GetActiveOverHttpAsync();
@@ -148,10 +149,10 @@ public class NotificationsIntegrationTests : ApiIntegrationTestBase
 
         var settings = await AuthenticatedClient.GetFromJsonAsync<List<NotificationBellSetting>>(
             "/api/v4/notifications/bell-settings");
-        settings!.Where(s => !s.ShownInBell).Select(s => s.Type).Should().Equal(InAppNotificationType.TrackerAlert);
+        settings!.Where(s => !s.ShownInBell).Select(s => s.Type).Should().Equal(InAppNotificationType.MealMatchingSuggestedMatch);
 
         var on = await owner.PutAsJsonAsync(
-            "/api/v4/notifications/bell-settings", new { type = "tracker.alert", shownInBell = true });
+            "/api/v4/notifications/bell-settings", new { type = "meal_matching.suggested_match", shownInBell = true });
         on.StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await GetActiveOverHttpAsync()).Should().ContainSingle(n => n.Id == due.Id).Which.ShownInBell.Should().BeTrue();
     }
@@ -272,9 +273,9 @@ public class NotificationsIntegrationTests : ApiIntegrationTestBase
     }
 
     private Task<InAppNotificationDto> CreateMealMatchAsync(
-        Guid foodEntryId, Guid? carbIntakeId = null, decimal snapshotCarbs = 12) =>
+        Guid foodEntryId, Guid? carbIntakeId = null, decimal snapshotCarbs = 12, string? userId = null) =>
         WithServiceAsync(s => s.CreateNotificationAsync(
-            OwnerUserId,
+            userId ?? OwnerUserId,
             MealMatchType,
             "Suggested meal match",
             NotificationCategory.ActionRequired,
@@ -330,16 +331,48 @@ public class NotificationsIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
-    public async Task ExecuteAction_AcceptingAMealMatchWithoutTheTreatmentsWriteScope_FailsAndLeavesBoth()
+    public async Task AMemberWithoutTheTreatmentsWriteScope_IsNotServedAcceptAndIsRefusedIt()
+    {
+        HttpClient member;
+        Guid memberId;
+        await using (var conn = await OpenPostgresAsync())
+        {
+            (memberId, var token) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(
+                conn, Fixture.TenantId, "Meal member", [Scope.AlertsReadWrite, Scope.FoodReadWrite]);
+            member = AuthTestHelpers.CreateBearerClient(Fixture, token);
+        }
+
+        var carbIntakeId = await SeedCarbIntakeAsync();
+        var foodEntryId = await SeedFoodEntryAsync();
+        var created = await CreateMealMatchAsync(foodEntryId, carbIntakeId, userId: memberId.ToString());
+
+        var listed = await member.GetFromJsonAsync<List<InAppNotificationDto>>("/api/v4/notifications");
+        listed!.Single(n => n.Id == created.Id).Actions.Select(a => a.ActionId)
+            .Should().Equal(NotificationActionId.Dismiss.ToWireString());
+
+        var response = await member.PostAsync($"/api/v4/notifications/{created.Id}/actions/accept", null);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await StoredFoodEntryAsync(foodEntryId)).Should().Be((ConnectorFoodEntryStatus.Pending, (Guid?)null));
+        (await LinkedFoodRowsAsync(carbIntakeId)).Should().Be(0);
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.InAppNotifications.AsNoTracking().SingleAsync(n => n.Id == created.Id)).IsArchived.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(new[] { Scope.AlertsReadWrite, Scope.FoodReadWrite }, Scope.TreatmentsReadWrite)]
+    [InlineData(new string[0], Scope.AlertsReadWrite)]
+    public async Task ExecuteAction_AcceptingAMealMatchWithoutTheTreatmentsWriteScope_IsRefusedAndLeavesBoth(
+        string[] scopes, string refusedScope)
     {
         var carbIntakeId = await SeedCarbIntakeAsync();
         var foodEntryId = await SeedFoodEntryAsync();
         var created = await CreateMealMatchAsync(foodEntryId, carbIntakeId);
+        var caller = new AlertAcknowledgementAuthority(null, scopes.ToHashSet());
 
-        // The service scope has no request, so the handler reads no granted scope.
-        var result = await WithServiceAsync(s => s.ExecuteActionAsync(created.Id, "accept", OwnerUserId));
+        var result = await WithServiceAsync(s => s.ExecuteActionAsync(created.Id, "accept", OwnerUserId, caller));
 
-        result.Should().Be(NotificationActionResult.RefusedFor(Scope.TreatmentsReadWrite));
+        result.Should().Be(NotificationActionResult.RefusedFor(refusedScope));
         (await StoredFoodEntryAsync(foodEntryId)).Should().Be((ConnectorFoodEntryStatus.Pending, (Guid?)null));
         (await LinkedFoodRowsAsync(carbIntakeId)).Should().Be(0);
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
@@ -531,7 +564,8 @@ public class NotificationsIntegrationTests : ApiIntegrationTestBase
             OtherUserId, "someone else's", actions: [new NotificationActionDto { ActionId = "dismiss", Label = "Dismiss" }]);
 
         // Act
-        var executed = await WithServiceAsync(s => s.ExecuteActionAsync(others.Id, "dismiss", OwnerUserId));
+        var executed = await WithServiceAsync(s => s.ExecuteActionAsync(
+            others.Id, "dismiss", OwnerUserId, AlertAcknowledgementAuthority.System));
 
         // Assert
         executed.Handled.Should().BeFalse();

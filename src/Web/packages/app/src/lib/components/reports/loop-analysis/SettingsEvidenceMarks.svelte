@@ -30,13 +30,18 @@
   };
   const y = (value: number) => yScale(display(value));
   const LOW_BAR_OPACITY = 0.5;
-  const diamond = (x: number, cy: number, r = 5) => `M${x},${cy - r}L${x + r},${cy}L${x},${cy + r}L${x - r},${cy}Z`;
+  const diamond = (x: number, cy: number, r = 5) =>
+    `M${x},${cy - r}L${x + r},${cy}L${x},${cy + r}L${x - r},${cy}Z`;
 
   /** The profile's step line: a segment across each block, joined where adjacent blocks meet. */
   const steps = $derived.by(() => {
     const drawn = blocks
       .filter((b) => b.profile != null)
-      .map((b) => ({ x1: xScale(blockSpan(b).start), x2: xScale(blockSpan(b).end), y: y(b.profile!) }));
+      .map((b) => ({
+        x1: xScale(blockSpan(b).start),
+        x2: xScale(blockSpan(b).end),
+        y: y(b.profile!),
+      }));
     let path = "";
     drawn.forEach((s, i) => {
       const joined = i > 0 && Math.abs(drawn[i - 1].x2 - s.x1) < 0.5;
@@ -52,7 +57,13 @@
 </script>
 
 {#if steps}
-  <Path pathData={steps} fill="none" class="stroke-foreground/50" strokeWidth={2} data-testid="profile-step" />
+  <Path
+    pathData={steps}
+    fill="none"
+    class="stroke-foreground/50"
+    strokeWidth={2}
+    data-testid="profile-step"
+  />
 {/if}
 
 {#each blocks as block (`${block.startHour}`)}
@@ -87,7 +98,14 @@
   {#if compared?.observed != null}
     {@const x = centre(block) + offset}
     {#if compared.spread?.p25 != null && compared.spread?.p75 != null}
-      <Line x1={x} x2={x} y1={y(compared.spread.p25)} y2={y(compared.spread.p75)} stroke="var(--background)" strokeWidth={5} />
+      <Line
+        x1={x}
+        x2={x}
+        y1={y(compared.spread.p25)}
+        y2={y(compared.spread.p75)}
+        stroke="var(--background)"
+        strokeWidth={5}
+      />
       <Line
         x1={x}
         x2={x}

@@ -20,8 +20,10 @@
   }
   import { formatGlucoseValue, formatLocale } from "#lib/utils/formatting.js";
   import type { GlucoseUnits } from "#lib/utils/formatting.js";
-  import { formatCalendarDate, getCalendarDayNumber } from "#lib/components/calendar/calendar-date.js";
-
+  import {
+    formatCalendarDate,
+    getCalendarDayNumber,
+  } from "#lib/components/calendar/calendar-date.js";
 
   let {
     day,
@@ -52,11 +54,18 @@
     units: GlucoseUnits;
     unitLabel: string;
     handleDayClick: (day: PunchCardDay) => void;
-    getDefinition: (instance: TrackerInstanceDto, defs: TrackerDefinitionDto[]) => TrackerDefinitionDto | undefined;
+    getDefinition: (
+      instance: TrackerInstanceDto,
+      defs: TrackerDefinitionDto[]
+    ) => TrackerDefinitionDto | undefined;
     getTrackerLevel: (instance: TrackerInstanceDto) => string;
     getTrackerTone: (eventType: string, level: string) => string;
     formatTrackerStartTime: (startedAt: string | undefined) => string | null;
-    openCompletionDialog: (instance: TrackerInstanceDto, def: TrackerDefinitionDto | undefined, date: string) => void;
+    openCompletionDialog: (
+      instance: TrackerInstanceDto,
+      def: TrackerDefinitionDto | undefined,
+      date: string
+    ) => void;
   } = $props();
 
   // Helper for today check (can be simplified if passed as prop)
@@ -66,17 +75,14 @@
     return date === todayStr;
   }
 
-  function getCellClasses(
-    day: CalendarSlot
-  ): string {
-    const base = "flex min-w-0 items-center justify-center rounded-md @md:rounded-lg border min-h-20 relative";
+  function getCellClasses(day: CalendarSlot): string {
+    const base =
+      "flex min-w-0 items-center justify-center rounded-md @md:rounded-lg border min-h-20 relative";
     const isTodayCell = day && "date" in day && day.date !== undefined && isToday(day.date);
 
     return cn(
       base,
-      isTodayCell
-        ? "bg-primary/5 border-primary"
-        : "border-border/50 bg-background/50"
+      isTodayCell ? "bg-primary/5 border-primary" : "border-border/50 bg-background/50"
     );
   }
 
@@ -121,7 +127,13 @@
     `Not much data: the readings cover ${Math.floor(percent)}% of the day, so the figures for this day are less certain.`;
 
   const dateLabel = $derived(
-    stats ? formatCalendarDate(stats.date, formatLocale(), { weekday: "long", month: "short", day: "numeric" }) : ""
+    stats
+      ? formatCalendarDate(stats.date, formatLocale(), {
+          weekday: "long",
+          month: "short",
+          day: "numeric",
+        })
+      : ""
   );
 </script>
 
@@ -155,8 +167,7 @@
     >
       {#each dayTrackerEvents as event (`${event.instance.id}-${event.eventType}`)}
         {@const def = getDefinition(event.instance, definitions)}
-        {@const level =
-          event.eventType === "due" ? getTrackerLevel(event.instance) : "none"}
+        {@const level = event.eventType === "due" ? getTrackerLevel(event.instance) : "none"}
         {@const category = def?.category ?? TrackerCategory.Consumable}
         {@const startTime = formatTrackerStartTime(event.instance.startedAt)}
         {@const popoverId = `${event.instance.id}-${event.eventType}-${event.date}`}
@@ -238,10 +249,7 @@
           {:else}
             <div
               {...props}
-              class={cn(
-                "absolute inset-0",
-                stats.lowCoverage && "opacity-40 saturate-50"
-              )}
+              class={cn("absolute inset-0", stats.lowCoverage && "opacity-40 saturate-50")}
               data-low-coverage={stats.lowCoverage || undefined}
             >
               <DayGlucoseProfile
@@ -254,10 +262,7 @@
           {/if}
         {/snippet}
       </Tooltip.Trigger>
-      <Tooltip.Content
-        variant="popover"
-        side="top"
-      >
+      <Tooltip.Content variant="popover" side="top">
         <div class="space-y-1.5">
           <div class="font-medium text-sm">
             {dateLabel}
@@ -301,7 +306,8 @@
             <span class="font-medium">{stats.totalBasal.toFixed(1)}U</span>
             <span class="text-muted-foreground">Avg glucose:</span>
             <span class="font-medium">
-              {formatGlucoseValue(stats.averageGlucose, units)} {unitLabel}
+              {formatGlucoseValue(stats.averageGlucose, units)}
+              {unitLabel}
             </span>
           </div>
           <div class="text-xs text-muted-foreground italic pt-1">
@@ -313,11 +319,15 @@
   {:else if day && "empty" in day}
     {@render dayNumber(day.dayNumber, false)}
     {@render trackerIcons()}
-    <div class="size-4 @md:size-6 rounded-full border-2 border-dashed border-muted-foreground/20"></div>
+    <div
+      class="size-4 @md:size-6 rounded-full border-2 border-dashed border-muted-foreground/20"
+    ></div>
   {:else if stats}
     {@render dayNumber(getCalendarDayNumber(stats.date), false)}
     {@render trackerIcons()}
-    <div class="size-4 @md:size-6 rounded-full border-2 border-dashed border-muted-foreground/20"></div>
+    <div
+      class="size-4 @md:size-6 rounded-full border-2 border-dashed border-muted-foreground/20"
+    ></div>
   {:else}
     <!-- Empty cell (before/after month) -->
   {/if}

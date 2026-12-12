@@ -41,17 +41,11 @@
   // undated most-recent fetch). When it does, the chart renders directly and the
   // first-reading check never runs; only an instance with nothing on hand pays
   // for it.
-  const hasInitialGlucose = $derived(
-    (data.initialChartData?.glucoseData?.length ?? 0) > 0
-  );
-  const hasRecentHistory = $derived(
-    realtimeStore?.entries.length ? true : false
-  );
+  const hasInitialGlucose = $derived((data.initialChartData?.glucoseData?.length ?? 0) > 0);
+  const hasRecentHistory = $derived(realtimeStore?.entries.length ? true : false);
   const recentHistoryReady = $derived(realtimeStore?.currentReadingLoaded ?? true);
   const hasDataNow = $derived(
-    hasInitialGlucose ||
-      hasRecentHistory ||
-      (realtimeStore ? realtimeStore.currentBG > 0 : false)
+    hasInitialGlucose || hasRecentHistory || (realtimeStore ? realtimeStore.currentBG > 0 : false)
   );
 
   const widgets = $derived(featureSettings?.widgets);
@@ -67,9 +61,7 @@
 
   // Get focusHours setting for chart default time range
   const focusHours = $derived(
-    nightscoutLayout
-      ? glucoseChartLookback.current
-      : (featureSettings?.display?.focusHours ?? 12)
+    nightscoutLayout ? glucoseChartLookback.current : (featureSettings?.display?.focusHours ?? 12)
   );
 
   const showPredictions = $derived(showsPredictions(uiSettings));
@@ -88,22 +80,14 @@
     <HistoryLimitNotice />
 
     {#if nightscoutLayout}
-      <div
-        {@attach coachmark([
-          coachFor("quick-tour.current-bg"),
-          coachFor("share-tour.reading"),
-        ])}
-      >
+      <div {@attach coachmark([coachFor("quick-tour.current-bg"), coachFor("share-tour.reading")])}>
         <CurrentBGDisplay layout="nightscout" />
       </div>
     {:else}
       <div
         {@attach readingInWidget
           ? undefined
-          : coachmark([
-              coachFor("quick-tour.current-bg"),
-              coachFor("share-tour.reading"),
-            ])}
+          : coachmark([coachFor("quick-tour.current-bg"), coachFor("share-tour.reading")])}
       >
         <CurrentBGDisplay />
       </div>

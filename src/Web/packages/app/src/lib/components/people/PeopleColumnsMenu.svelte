@@ -39,14 +39,17 @@
   </DropdownMenu.Trigger>
   <DropdownMenu.Content align="end" class="w-72">
     <DropdownMenu.Group>
-      <DropdownMenu.GroupHeading>{lens === "review" ? "Review columns" : "Now columns"}</DropdownMenu.GroupHeading>
+      <DropdownMenu.GroupHeading
+        >{lens === "review" ? "Review columns" : "Now columns"}</DropdownMenu.GroupHeading
+      >
       {#each LENS_COLUMNS[lens] as column (column)}
         {@const shown = columns.includes(column)}
         <DropdownMenu.CheckboxItem
           checked={shown}
           disabled={shown && onlyOne}
           closeOnSelect={false}
-          onCheckedChange={(checked: boolean) => onChange(withColumn(lens, columns, column, checked))}
+          onCheckedChange={(checked: boolean) =>
+            onChange(withColumn(lens, columns, column, checked))}
         >
           {columnName(column, thresholds)}
         </DropdownMenu.CheckboxItem>

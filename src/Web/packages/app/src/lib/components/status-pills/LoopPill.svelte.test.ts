@@ -15,7 +15,6 @@ function loop(lastEnacted: Partial<LastEnacted>): LoopPillData {
     loopName: "AAPS",
     lastLoopTime: now,
     display: "",
-    label: "Loop",
     info: [],
     level: "none",
     lastEnacted: { time: now, type: "temp_basal", ...lastEnacted },
@@ -51,7 +50,12 @@ describe("LoopPill last enacted action", () => {
 
   it("gives the reason, IOB, COB and eventual glucose as items of their own", async () => {
     render(LoopPill, {
-      data: { ...loop({ type: "temp_basal", rate: 1, duration: 30, reason: "Low predicted" }), iob: 1.234, cob: 20.4, eventualBG: 108 },
+      data: {
+        ...loop({ type: "temp_basal", rate: 1, duration: 30, reason: "Low predicted" }),
+        iob: 1.234,
+        cob: 20.4,
+        eventualBG: 108,
+      },
     });
 
     await openPopover();

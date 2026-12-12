@@ -1,4 +1,4 @@
-import { NotificationUrgency } from "#lib/api/index.js";
+import { NotificationUrgency } from "@nocturne/api-client";
 
 const URGENCY_RANK: Record<NotificationUrgency, number> = {
   [NotificationUrgency.Info]: 0,
@@ -7,13 +7,8 @@ const URGENCY_RANK: Record<NotificationUrgency, number> = {
   [NotificationUrgency.Urgent]: 3,
 };
 
-/**
- * Orders notification urgencies: a higher rank is more urgent, and no urgency
- * is -1.
- */
-export function urgencyRank(
-  urgency: NotificationUrgency | null | undefined
-): number {
+/** Orders notification urgencies: a higher rank is more urgent, and no urgency is -1. */
+export function urgencyRank(urgency: NotificationUrgency | null | undefined): number {
   return urgency ? (URGENCY_RANK[urgency] ?? -1) : -1;
 }
 

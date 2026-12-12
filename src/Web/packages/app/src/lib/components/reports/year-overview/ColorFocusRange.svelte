@@ -72,7 +72,10 @@
 
   const sliderValues = $derived([...scale.window, ...scale.boundaries.map((b) => b.value)]);
   const percent = (value: number) =>
-    Math.max(0, Math.min(100, ((value - scale.axis[0]) / (scale.axis[1] - scale.axis[0] || 1)) * 100));
+    Math.max(
+      0,
+      Math.min(100, ((value - scale.axis[0]) / (scale.axis[1] - scale.axis[0] || 1)) * 100)
+    );
   const gradient = $derived(scaleGradient(scale));
   const dimLeft = $derived(scale.window[0] > scale.axis[0] ? percent(scale.window[0]) : 0);
   const dimRight = $derived(scale.window[1] < scale.axis[1] ? percent(scale.window[1]) : 100);
@@ -85,9 +88,9 @@
     if (step) {
       const first = Math.ceil(display(min) / step);
       const last = Math.floor(display(max) / step);
-      return Array.from({ length: last - first + 1 }, (_, i) => fromDisplay((first + i) * step)).filter(
-        (value) => value >= min && value <= max
-      );
+      return Array.from({ length: last - first + 1 }, (_, i) =>
+        fromDisplay((first + i) * step)
+      ).filter((value) => value >= min && value <= max);
     }
     const increment = Math.max(0.1, max / 10_000);
     const count = Math.min(10_000, Math.floor(max / increment));
@@ -186,7 +189,9 @@
       {@render leading?.()}
     </div>
 
-    <div class="col-start-2 row-start-1 flex items-center justify-end gap-1.5 @max-md:col-span-2 @max-md:col-start-1 @max-md:row-start-2 @max-md:justify-start @3xl:col-start-3">
+    <div
+      class="col-start-2 row-start-1 flex items-center justify-end gap-1.5 @max-md:col-span-2 @max-md:col-start-1 @max-md:row-start-2 @max-md:justify-start @3xl:col-start-3"
+    >
       <label for={id + "-dim"} class="whitespace-nowrap">Dim outside</label>
       <Input
         id={id + "-dim"}
@@ -201,13 +206,20 @@
         class="w-14 tabular-nums"
       />
       <span>%</span>
-      <Button variant="outline" size="xs" aria-label={`Reset ${metricLabel} color scale`} onclick={onReset}>
+      <Button
+        variant="outline"
+        size="xs"
+        aria-label={`Reset ${metricLabel} color scale`}
+        onclick={onReset}
+      >
         Reset
       </Button>
       {@render trailing?.()}
     </div>
 
-    <div class="col-span-2 row-start-2 min-w-0 @max-md:row-start-3 @3xl:col-span-1 @3xl:col-start-2 @3xl:row-start-1">
+    <div
+      class="col-span-2 row-start-2 min-w-0 @max-md:row-start-3 @3xl:col-span-1 @3xl:col-start-2 @3xl:row-start-1"
+    >
       <div class="relative h-8">
         <!-- Each value sits beside its handle, on the outside, and gives way rather than overlap the other. -->
         {#each [0, 1] as const as index (index)}
@@ -218,7 +230,8 @@
             max={Number.isFinite(limits[1]) ? display(limits[1]) : undefined}
             step={step ?? "any"}
             value={display(scale.window[index])}
-            oninput={(event: Event & { currentTarget: HTMLInputElement }) => typeWindow(index, event)}
+            oninput={(event: Event & { currentTarget: HTMLInputElement }) =>
+              typeWindow(index, event)}
             aria-label={`${metricLabel} focus ${index === 0 ? "minimum" : "maximum"}`}
             aria-invalid={invalid === "window"}
             size="xs"
@@ -335,7 +348,8 @@
             inputmode="decimal"
             step={step ?? "any"}
             value={display(boundary.value)}
-            oninput={(event: Event & { currentTarget: HTMLInputElement }) => typeBoundary(index, event)}
+            oninput={(event: Event & { currentTarget: HTMLInputElement }) =>
+              typeBoundary(index, event)}
             aria-label={`${metricLabel} color boundary ${index + 1}`}
             aria-invalid={invalid === "boundary"}
             size="xs"

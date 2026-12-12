@@ -600,7 +600,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         public List<T> Records { get; } = [];
 
         /// <summary>
-        ///     Each key of a record as the source served it, with the record's time. The first record
+        ///     Each key of a record as the source served it, under <see cref="LegacyIdCase.Stored"/> as the
+        ///     stored rows it is matched to hold it, with the record's time. The first record
         ///     served keeps its time, and insertion order is kept because the canary is the first key of
         ///     its kind. A publish rewrites a record's id to the one it is stored under, which the source
         ///     does not know, so a match against the source reads this and never <see cref="Records"/>.
@@ -618,7 +619,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                 foreach (var key in KeysOf?.Invoke(record) ?? [])
                 {
                     if (key is { Length: > 0 })
-                        Served.TryAdd(key, at);
+                        Served.TryAdd(LegacyIdCase.Stored(key)!, at);
                 }
             }
         }
@@ -1057,13 +1058,19 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     /// <summary>The documents found by <c>id</c>, else by <c>identifier</c>, as <see cref="TreatmentExistsUpstreamAsync"/> looks.</summary>
     private async Task<Treatment[]> FindTreatmentByClientKeysAsync(string id, DateTime at, CancellationToken cancellationToken)
     {
-        if (await LookUpTreatmentAsync(at, $"&find[id]={Uri.EscapeDataString(id)}", cancellationToken) is { Length: > 0 } byClientId)
+        if (await LookUpTreatmentAsync(at, FindAny("id", LegacyIdCase.UpstreamForms(id)), cancellationToken) is { Length: > 0 } byClientId)
             return byClientId;
 
-        string[] identifiers = [.. new[] { id, MongoObjectId.Coerce(id)! }.Distinct(StringComparer.Ordinal)];
+        string[] identifiers = [.. LegacyIdCase.UpstreamForms(id).Append(MongoObjectId.Coerce(id)!).Distinct(StringComparer.Ordinal)];
         return await LookUpTreatmentAsync(at, string.Concat(identifiers.Select((value, i) =>
             $"&find[identifier][$in][{i}]={Uri.EscapeDataString(value)}")), cancellationToken);
     }
+
+    /// <summary>A find by <paramref name="field"/> for any of <paramref name="values"/>, as an equality when there is one.</summary>
+    private static string FindAny(string field, IReadOnlyList<string> values) =>
+        values.Count == 1
+            ? $"&find[{field}]={Uri.EscapeDataString(values[0])}"
+            : string.Concat(values.Select((value, i) => $"&find[{field}][$in][{i}]={Uri.EscapeDataString(value)}"));
 
     private async Task<Treatment[]> LookUpTreatmentAsync(DateTime at, string find, CancellationToken cancellationToken)
     {

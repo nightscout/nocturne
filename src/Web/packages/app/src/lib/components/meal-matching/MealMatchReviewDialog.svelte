@@ -27,8 +27,8 @@
     match?: SuggestedMealMatch | null;
     onComplete?: () => void;
     /**
-     * Set when the host marks the matched meal itself; the dialog then leaves
-     * out its own "accepted" toast.
+     * Set when the host marks the matched meal itself; the dialog then leaves out its own
+     * "accepted" toast.
      */
     onAccepted?: (carbIntakeId: string) => void;
   }
@@ -50,9 +50,7 @@
 
   // Extract data from notification OR match
   const carbIntakeId = $derived(
-    match?.carbIntakeId ??
-      notification?.metadata?.["carbIntakeId"]?.toString() ??
-      ""
+    match?.carbIntakeId ?? notification?.metadata?.["carbIntakeId"]?.toString() ?? ""
   );
   const carbIntakeCarbs = $derived(
     match?.carbIntakeCarbs ?? (Number(notification?.metadata?.["carbIntakeCarbs"]) || 0)
@@ -70,13 +68,9 @@
   );
   const foodEntryId = $derived(match?.foodEntryId ?? notification?.sourceId ?? "");
 
-  const foodEntryQuery = $derived(
-    open && foodEntryId ? getFoodEntry(foodEntryId) : null,
-  );
+  const foodEntryQuery = $derived(open && foodEntryId ? getFoodEntry(foodEntryId) : null);
   retainQuery(() => foodEntryQuery);
-  const foodEntry = $derived<ConnectorFoodEntry | null>(
-    foodEntryQuery?.current ?? null,
-  );
+  const foodEntry = $derived<ConnectorFoodEntry | null>(foodEntryQuery?.current ?? null);
 
   // Get food name from match (immediately) or foodEntry (after load)
   const foodName = $derived(
@@ -120,7 +114,9 @@
 
   // Check which preset is selected (if any)
   const isBolusTime = $derived(selectedTime === bolusTimeInput);
-  const isLoggedTime = $derived(selectedTime === loggedTimeInput && loggedTimeInput !== bolusTimeInput);
+  const isLoggedTime = $derived(
+    selectedTime === loggedTimeInput && loggedTimeInput !== bolusTimeInput
+  );
 
   // Calculate offset minutes from selected date and time
   const timeOffsetMinutes = $derived.by(() => {
@@ -204,9 +200,7 @@
   <Dialog.Content class="max-w-md">
     <Dialog.Header>
       <Dialog.Title>Confirm "{foodName}"</Dialog.Title>
-      <Dialog.Description>
-        When did you eat this, and how much?
-      </Dialog.Description>
+      <Dialog.Description>When did you eat this, and how much?</Dialog.Description>
     </Dialog.Header>
 
     <div class="space-y-6">
@@ -283,18 +277,8 @@
       <div class="space-y-2">
         <Label for="eat-time">When did you eat?</Label>
         <div class="flex items-center gap-2">
-          <Input
-            id="eat-date"
-            type="date"
-            bind:value={selectedDate}
-            class="w-36"
-          />
-          <Input
-            id="eat-time"
-            type="time"
-            bind:value={selectedTime}
-            class="w-28"
-          />
+          <Input id="eat-date" type="date" bind:value={selectedDate} class="w-36" />
+          <Input id="eat-time" type="time" bind:value={selectedTime} class="w-28" />
           {#if timeOffsetMinutes !== 0}
             <span class="text-sm text-muted-foreground">
               ({timeOffsetMinutes > 0 ? "+" : ""}{timeOffsetMinutes} min)
@@ -337,9 +321,7 @@
         Dismiss
       </Button>
       <div class="flex-1"></div>
-      <Button type="button" variant="outline" onclick={resetAndClose}>
-        Cancel
-      </Button>
+      <Button type="button" variant="outline" onclick={resetAndClose}>Cancel</Button>
       <Button type="button" onclick={handleAccept} disabled={accept.busy || dismiss.busy}>
         {accept.busy ? "Saving..." : "Accept"}
       </Button>

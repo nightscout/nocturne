@@ -4,7 +4,8 @@ import type { Build, Target } from "../engine/dot-field.svelte.js";
 import { seeded } from "../engine/field.js";
 import { dotItems, level, paintOf } from "./formations.js";
 
-const isNumber = (v: number | null | undefined): v is number => typeof v === "number" && Number.isFinite(v);
+const isNumber = (v: number | null | undefined): v is number =>
+  typeof v === "number" && Number.isFinite(v);
 
 /* ------------------------------------------------------------------ */
 /*  The most typical day: the year by time of day, faint, with that one day drawn through it. */
@@ -106,7 +107,8 @@ export const busyNight =
 /* ------------------------------------------------------------------ */
 /*  The readings stacked into a tower, to scale against a landmark. Every dot is the same share. */
 
-export const towerTop = (metres: number, landmarkMetres: number) => Math.max(metres, landmarkMetres) * 1.15;
+export const towerTop = (metres: number, landmarkMetres: number) =>
+  Math.max(metres, landmarkMetres) * 1.15;
 export const tower =
   (metres: number, scaleTop: number, across = 20): Build =>
   ({ w, h, dots, range }) => {
@@ -128,7 +130,10 @@ export const tower =
 /*  The walk: one dot per day with a step count along the route, placed by distance walked so
  *  far, sized by that day's steps. */
 
-export const trailAt = (t: number) => ({ x: 0.06 + 0.88 * t, y: 0.88 - 0.76 * t + Math.sin(t * Math.PI * 2) * 0.1 });
+export const trailAt = (t: number) => ({
+  x: 0.06 + 0.88 * t,
+  y: 0.88 - 0.76 * t + Math.sin(t * Math.PI * 2) * 0.1,
+});
 export const walkTrail =
   (daily: readonly (number | null | undefined)[]): Build =>
   ({ w, h, dots }) => {

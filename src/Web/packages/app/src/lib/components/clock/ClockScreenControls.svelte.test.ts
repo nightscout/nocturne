@@ -5,7 +5,11 @@ import type { ScreenWakeLockStatus } from "#lib/utils/screen-wake-lock.svelte.js
 import type { ClockSoundStatus } from "./clock-alarm-sound.svelte.js";
 import ClockScreenControls from "./ClockScreenControls.svelte";
 
-function show(props: { wakeLock?: ScreenWakeLockStatus; sound?: ClockSoundStatus; showsAlerts?: boolean }) {
+function show(props: {
+  wakeLock?: ScreenWakeLockStatus;
+  sound?: ClockSoundStatus;
+  showsAlerts?: boolean;
+}) {
   const onSoundOn = vi.fn();
   const onSoundOff = vi.fn();
   render(ClockScreenControls, {
@@ -28,7 +32,9 @@ describe("ClockScreenControls: the screen's wake lock", () => {
   it("says plainly that a browser without a wake lock lets the screen sleep", async () => {
     show({ wakeLock: "unsupported" });
 
-    await expect.element(page.getByTestId("clock-wake-lock")).toHaveAttribute("data-state", "unsupported");
+    await expect
+      .element(page.getByTestId("clock-wake-lock"))
+      .toHaveAttribute("data-state", "unsupported");
     await expect.element(page.getByText(/This browser cannot keep the screen on\./)).toBeVisible();
   });
 
@@ -43,7 +49,9 @@ describe("ClockScreenControls: the screen's wake lock", () => {
   it("says the screen can sleep while it waits for the wake lock", async () => {
     show({ wakeLock: "waiting" });
 
-    await expect.element(page.getByTestId("clock-wake-lock")).toHaveAttribute("data-state", "waiting");
+    await expect
+      .element(page.getByTestId("clock-wake-lock"))
+      .toHaveAttribute("data-state", "waiting");
     await expect.element(page.getByText(/Screen can sleep\./)).toBeVisible();
   });
 });

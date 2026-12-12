@@ -56,20 +56,14 @@
       .filter((e) => Number.isFinite(e.tMs))
       .map((e) => ({
         ...e,
-        xPct: Math.max(
-          0,
-          Math.min(100, ((e.tMs - windowStartMs) / span) * 100),
-        ),
-      })),
+        xPct: Math.max(0, Math.min(100, ((e.tMs - windowStartMs) / span) * 100)),
+      }))
   );
 
   function handleStripPointerDown(e: PointerEvent & { currentTarget: SVGSVGElement }): void {
     const target = e.currentTarget;
     const rect = target.getBoundingClientRect();
-    const pct = Math.max(
-      0,
-      Math.min(100, ((e.clientX - rect.left) / rect.width) * 100),
-    );
+    const pct = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
     onSeek(pct);
   }
 
@@ -94,21 +88,11 @@
       <Play class="h-4 w-4" />
     {/if}
   </Button>
-  <Button
-    variant="outline"
-    size="icon-sm"
-    class="shrink-0"
-    onclick={onReset}
-    aria-label="Reset"
-  >
+  <Button variant="outline" size="icon-sm" class="shrink-0" onclick={onReset} aria-label="Reset">
     <RotateCcw class="h-4 w-4" />
   </Button>
 
-  <Select.Root
-    type="single"
-    value={String(speed)}
-    onValueChange={handleSpeedChange}
-  >
+  <Select.Root type="single" value={String(speed)} onValueChange={handleSpeedChange}>
     <Select.Trigger size="sm" class="w-20" aria-label="Playback speed">
       {speed}x
     </Select.Trigger>
@@ -130,13 +114,7 @@
     onpointerdown={handleStripPointerDown}
   >
     <!-- Max-seen progress fill (so the strip mirrors how far the run got). -->
-    <rect
-      x="0"
-      y="0"
-      width={maxPct}
-      height="32"
-      class="fill-muted/40"
-    />
+    <rect x="0" y="0" width={maxPct} height="32" class="fill-muted/40" />
     <!-- Playhead vertical line. -->
     <line
       x1={playPct}
@@ -151,7 +129,8 @@
       {@const dimmed = tick.xPct > playPct}
       {@const isResolved = tick.kind === AlertReplayEventKind.AutoResolved}
       {@const isSuppressed =
-        tick.kind === AlertReplayEventKind.SuppressedByDnd || tick.kind === AlertReplayEventKind.Superseded}
+        tick.kind === AlertReplayEventKind.SuppressedByDnd ||
+        tick.kind === AlertReplayEventKind.Superseded}
       {@const isHighlighted = highlightRuleId !== undefined && tick.ruleId === highlightRuleId}
       <line
         data-testid="event-tick"

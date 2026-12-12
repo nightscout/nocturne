@@ -8,16 +8,17 @@ import live from "./catalogue.fixture.json";
 /**
  * The catalogue a live API wrote for a member who may read every dataset, trimmed to what the
  * workspace reads: no marks, ops or descriptions, and parameter schemas only for the event and
- * comparison datasets. Refresh it from `/api/v4/reports/custom/catalogue` when the engine's datasets
- * change; `catalogue-fixture.test.ts` fails when the generated client gains a member it lacks.
+ * comparison datasets. Refresh it from `/api/v4/reports/custom/catalogue` when the engine's
+ * datasets change; `catalogue-fixture.test.ts` fails when the generated client gains a member it
+ * lacks.
  */
 // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- a JSON import types its enum strings as string
 export const liveCatalogue = live as unknown as CustomReportCatalogue;
 
 /**
  * Every member of the catalogue's DTOs, each marked whether the generated client declares it
- * required. Typed against the client, so a member the API adds fails the type check here until it is
- * listed, and the fixture test then asks for it in the fixture.
+ * required. Typed against the client, so a member the API adds fails the type check here until it
+ * is listed, and the fixture test then asks for it in the fixture.
  */
 export const CATALOGUE_MEMBERS = {
   maxPanels: true,

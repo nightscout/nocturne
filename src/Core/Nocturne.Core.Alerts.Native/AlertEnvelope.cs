@@ -1,3 +1,4 @@
+using System.Runtime.Serialization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Nocturne.Core.Models;
@@ -419,23 +420,23 @@ public sealed record RustUnknownFact(
 [JsonConverter(typeof(StrictStringEnumConverter<RustTransition>))]
 public enum RustTransition
 {
-    [JsonStringEnumMemberName("none")] None,
-    [JsonStringEnumMemberName("opened")] Opened,
-    [JsonStringEnumMemberName("continues")] Continues,
-    [JsonStringEnumMemberName("hysteresis_started")] HysteresisStarted,
-    [JsonStringEnumMemberName("hysteresis_resumed")] HysteresisResumed,
-    [JsonStringEnumMemberName("closed")] Closed,
+    [EnumMember(Value = "none"), JsonStringEnumMemberName("none")] None,
+    [EnumMember(Value = "opened"), JsonStringEnumMemberName("opened")] Opened,
+    [EnumMember(Value = "continues"), JsonStringEnumMemberName("continues")] Continues,
+    [EnumMember(Value = "hysteresis_started"), JsonStringEnumMemberName("hysteresis_started")] HysteresisStarted,
+    [EnumMember(Value = "hysteresis_resumed"), JsonStringEnumMemberName("hysteresis_resumed")] HysteresisResumed,
+    [EnumMember(Value = "closed"), JsonStringEnumMemberName("closed")] Closed,
 }
 
 /// <summary>Close reason wire values in <see cref="RustRuleResult.CloseReason"/>.</summary>
 [JsonConverter(typeof(StrictStringEnumConverter<RustCloseReason>))]
 public enum RustCloseReason
 {
-    [JsonStringEnumMemberName("hysteresis")] Hysteresis,
-    [JsonStringEnumMemberName("auto")] Auto,
-    [JsonStringEnumMemberName("manual")] Manual,
-    [JsonStringEnumMemberName("rule-disabled")] RuleDisabled,
-    [JsonStringEnumMemberName("hold-bound")] HoldBound,
+    [EnumMember(Value = "hysteresis"), JsonStringEnumMemberName("hysteresis")] Hysteresis,
+    [EnumMember(Value = "auto"), JsonStringEnumMemberName("auto")] Auto,
+    [EnumMember(Value = "manual"), JsonStringEnumMemberName("manual")] Manual,
+    [EnumMember(Value = "rule-disabled"), JsonStringEnumMemberName("rule-disabled")] RuleDisabled,
+    [EnumMember(Value = "hold-bound"), JsonStringEnumMemberName("hold-bound")] HoldBound,
 }
 
 /// <summary>
@@ -465,10 +466,10 @@ public sealed record RustTimerOp(
 public enum RustTimerOpKind
 {
     /// <summary>The path's run started at <see cref="RustTimerOp.At"/>.</summary>
-    [JsonStringEnumMemberName("set")] Set,
+    [EnumMember(Value = "set"), JsonStringEnumMemberName("set")] Set,
 
     /// <summary>The path has no run; its child was last found not true at <see cref="RustTimerOp.At"/>.</summary>
-    [JsonStringEnumMemberName("clear")] Clear,
+    [EnumMember(Value = "clear"), JsonStringEnumMemberName("clear")] Clear,
 }
 
 /// <summary>Request envelope for <c>nocturne_alerts_evaluate_node</c>.</summary>
@@ -683,13 +684,13 @@ public sealed record RustReplayEvent(
 [JsonConverter(typeof(StrictStringEnumConverter<RustReplayEventKind>))]
 public enum RustReplayEventKind
 {
-    [JsonStringEnumMemberName("fired")] Fired,
-    [JsonStringEnumMemberName("suppressed_by_dnd")] SuppressedByDnd,
-    [JsonStringEnumMemberName("superseded")] Superseded,
-    [JsonStringEnumMemberName("hysteresis_started")] HysteresisStarted,
-    [JsonStringEnumMemberName("hysteresis_resumed")] HysteresisResumed,
-    [JsonStringEnumMemberName("closed")] Closed,
-    [JsonStringEnumMemberName("auto_resolved")] AutoResolved,
+    [EnumMember(Value = "fired"), JsonStringEnumMemberName("fired")] Fired,
+    [EnumMember(Value = "suppressed_by_dnd"), JsonStringEnumMemberName("suppressed_by_dnd")] SuppressedByDnd,
+    [EnumMember(Value = "superseded"), JsonStringEnumMemberName("superseded")] Superseded,
+    [EnumMember(Value = "hysteresis_started"), JsonStringEnumMemberName("hysteresis_started")] HysteresisStarted,
+    [EnumMember(Value = "hysteresis_resumed"), JsonStringEnumMemberName("hysteresis_resumed")] HysteresisResumed,
+    [EnumMember(Value = "closed"), JsonStringEnumMemberName("closed")] Closed,
+    [EnumMember(Value = "auto_resolved"), JsonStringEnumMemberName("auto_resolved")] AutoResolved,
 }
 
 /// <summary>One rule's leaf log: per leaf, the first observation then every flip.</summary>

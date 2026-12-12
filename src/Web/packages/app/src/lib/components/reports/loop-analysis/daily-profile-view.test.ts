@@ -18,7 +18,10 @@ describe("coverage bitmaps", () => {
   it("lists the days analysed in a slot with the series that covered it", () => {
     const range: DailyProfileRange = {
       days: [
-        { date: "2026-10-01", coverage: { analysed: bitmapOf([5]), glucose: bitmapOf([5]), iobCob: bitmapOf([]) } },
+        {
+          date: "2026-10-01",
+          coverage: { analysed: bitmapOf([5]), glucose: bitmapOf([5]), iobCob: bitmapOf([]) },
+        },
         { date: "2026-10-02", coverage: { analysed: bitmapOf([6]), glucose: bitmapOf([5]) } },
       ],
     };
@@ -39,7 +42,16 @@ describe("coverage bitmaps", () => {
 });
 
 describe("aggregate runs", () => {
-  const agg = (sparse: boolean) => ({ p10: 0, p25: 0, p50: 0, p75: 0, p90: 0, mean: 0, n: 3, sparse });
+  const agg = (sparse: boolean) => ({
+    p10: 0,
+    p25: 0,
+    p50: 0,
+    p75: 0,
+    p90: 0,
+    mean: 0,
+    n: 3,
+    sparse,
+  });
   const slots: DailyProfileSlot[] = [
     { slot: 0, iob: agg(false) },
     { slot: 1, iob: agg(false) },

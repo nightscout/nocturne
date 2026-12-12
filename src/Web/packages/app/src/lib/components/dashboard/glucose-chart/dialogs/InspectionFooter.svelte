@@ -14,13 +14,8 @@
     onClose: () => void;
   }
 
-  let {
-    onNavigateGlucose,
-    onNavigateDelivery,
-    onNavigateTreatment,
-    onEditEntry,
-    onClose,
-  }: Props = $props();
+  let { onNavigateGlucose, onNavigateDelivery, onNavigateTreatment, onEditEntry, onClose }: Props =
+    $props();
 </script>
 
 <Dialog.Footer class="flex gap-2">
@@ -48,7 +43,5 @@
       Edit
     </Button>
   {/if}
-  <Button variant="secondary" size="sm" onclick={onClose}>
-    Close
-  </Button>
+  <Button variant="secondary" size="sm" onclick={onClose}>Close</Button>
 </Dialog.Footer>

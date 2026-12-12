@@ -4,19 +4,8 @@ import type { Food } from "#lib/api/index.js";
 export const FOOD_UNITS = ["g", "ml", "pcs", "oz", "serving"] as const;
 export type FoodUnit = (typeof FOOD_UNITS)[number];
 
-/** Glycemic index options */
-export const GI_OPTIONS = [
-  { value: 1, label: "Low" },
-  { value: 2, label: "Medium" },
-  { value: 3, label: "High" },
-] as const;
-
-export type GiValue = (typeof GI_OPTIONS)[number]["value"];
-
-/** Get GI label from numeric value */
-export function getGiLabel(value: number | undefined): string {
-  return GI_OPTIONS.find((opt) => opt.value === value)?.label ?? "Unknown";
-}
+/** Glycemic index: 1 low, 2 medium, 3 high. */
+export type GiValue = 1 | 2 | 3;
 
 /** Category name to its subcategory names, as the category combobox reads it. */
 export type FoodCategoryMap = Record<string, Record<string, boolean>>;
@@ -62,8 +51,8 @@ export const DEFAULT_GI: GiValue = 2;
 /**
  * Scale macronutrients based on portion ratio.
  *
- * If a food is defined with 4 servings but the user wants 1 serving,
- * all macros should be divided by 4.
+ * If a food is defined with 4 servings but the user wants 1 serving, all macros should be divided
+ * by 4.
  *
  * @param basePortion - The portion size defined in the food record
  * @param selectedPortion - The portion size the user wants
@@ -79,9 +68,7 @@ export function scaleMacro(
   return (macroValue / basePortion) * selectedPortion;
 }
 
-/**
- * Scale all macronutrients for a food based on portion ratio
- */
+/** Scale all macronutrients for a food based on portion ratio */
 export function scaleAllMacros(
   basePortion: number,
   selectedPortion: number,
@@ -95,9 +82,7 @@ export function scaleAllMacros(
   };
 }
 
-/**
- * Format a macro value for display (rounds to 1 decimal place)
- */
+/** Format a macro value for display (rounds to 1 decimal place) */
 export function formatMacro(value: number): string {
   return value.toFixed(1);
 }

@@ -1,8 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  NotificationUrgency,
-  type InAppNotificationDto,
-} from "#lib/api/index.js";
+import { NotificationUrgency, type InAppNotificationDto } from "#lib/api/index.js";
 
 vi.mock("$app/navigation", () => ({ goto: vi.fn() }));
 vi.mock("$app/paths", () => ({ resolve: vi.fn() }));
@@ -21,7 +18,13 @@ const note = (
   id: string,
   urgency: NotificationUrgency | undefined,
   createdAt: string
-): InAppNotificationDto => ({ id, urgency, createdAt });
+): InAppNotificationDto => ({
+  id,
+  urgency,
+  createdAt,
+  shownInBell: true,
+  raisedOnDevice: false,
+});
 
 const ids = (list: InAppNotificationDto[]) => list.map((n) => n.id);
 

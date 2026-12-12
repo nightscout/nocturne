@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Models.SetupHub;
@@ -50,10 +51,10 @@ public static class TherapyUnitPlausibility
     /// </summary>
     public static readonly IReadOnlyList<WrongUnitRule> Rules =
     [
-        new(TherapyGlucoseField.Sensitivity, "mg/dl", Below: 8, Above: null),
-        new(TherapyGlucoseField.Sensitivity, "mmol", Below: null, Above: 25),
-        new(TherapyGlucoseField.Target, "mg/dl", Below: 30, Above: null),
-        new(TherapyGlucoseField.Target, "mmol", Below: null, Above: 25),
+        new(TherapyGlucoseField.Sensitivity, GlucoseUnitDefaults.MgDl, Below: 8, Above: null),
+        new(TherapyGlucoseField.Sensitivity, GlucoseUnitDefaults.Mmol, Below: null, Above: 25),
+        new(TherapyGlucoseField.Target, GlucoseUnitDefaults.MgDl, Below: 30, Above: null),
+        new(TherapyGlucoseField.Target, GlucoseUnitDefaults.Mmol, Below: null, Above: 25),
     ];
 
     public static bool LooksLikeTheOtherUnit(TherapyGlucoseField field, string glucoseUnits, double value) =>

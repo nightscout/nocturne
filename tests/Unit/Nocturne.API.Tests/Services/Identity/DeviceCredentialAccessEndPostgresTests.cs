@@ -138,7 +138,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
         await using var db = Context(seeded.Tenant);
         return await db.OAuthGrants.AsNoTracking()
             .Where(g => g.LegacySecretHash == HashUtils.Sha1Hex(secret))
-            .OrderBy(g => g.Id)
+            .OrderBy(g => g.CreatedAt).ThenBy(g => g.Id)
             .Select(g => g.Id)
             .ToListAsync();
     }
@@ -585,7 +585,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
             .AddSingleton<IJwtService>(Jwt(clock))
             .AddSingleton(revocations.Object)
             .AddSingleton<IOAuthGrantService>(new OAuthGrantService(
-                seeded.Contexts, new OAuthGrantRepository(seeded.Contexts), Mock.Of<IOAuthClientService>(), Sessions(),
+                seeded.Contexts, new OAuthGrantRepository(seeded.Contexts), Mock.Of<IOAuthClientService>(),
                 Revocation(Sessions()), new GrantConsentService(NullLogger<GrantConsentService>.Instance), clock, NullLogger<OAuthGrantService>.Instance))
             .AddScoped<IJwtCredentialValidator, JwtCredentialValidator>()
             .AddSingleton<ILogger<JwtCredentialValidator>>(NullLogger<JwtCredentialValidator>.Instance)

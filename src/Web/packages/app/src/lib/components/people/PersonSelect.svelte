@@ -19,9 +19,7 @@
   const { person, class: className = "", children }: Props = $props();
 
   const selection = getPersonSelection();
-  const selected = $derived(
-    person.slug != null && selection.selectedSlug === person.slug
-  );
+  const selected = $derived(person.slug != null && selection.selectedSlug === person.slug);
 
   // A modified click or a middle click opens the same page in a new tab, which opens the person there.
   function onclick(event: MouseEvent) {
@@ -33,8 +31,9 @@
   }
 </script>
 
-<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the current page's URL with the person set, already resolved -->
-<a href={selection.hrefFor(person)}
+<!-- eslint-disable svelte/no-navigation-without-resolve -- the current page's URL with the person set, already resolved -->
+<a
+  href={selection.hrefFor(person)}
   aria-current={selected ? "true" : undefined}
   data-testid="person-row"
   data-person={person.slug}
@@ -43,3 +42,4 @@
 >
   {@render children()}
 </a>
+<!-- eslint-enable svelte/no-navigation-without-resolve -->

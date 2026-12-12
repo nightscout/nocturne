@@ -13,7 +13,9 @@ describe("CarbRatioFormatSelect", () => {
   it("shows the chosen format as 10 g per unit", async () => {
     render(CarbRatioFormatSelect);
 
-    await expect.element(page.getByLabelText("Insulin-to-carb ratio (ICR)")).toHaveTextContent("1:10.0");
+    await expect
+      .element(page.getByLabelText("Insulin-to-carb ratio (ICR)"))
+      .toHaveTextContent("1:10.0");
   });
 
   it("offers the same ratio in every format and stores the one picked", async () => {
@@ -25,6 +27,8 @@ describe("CarbRatioFormatSelect", () => {
     flushSync();
 
     expect(carbRatioFormat.current).toBe("U/10g");
-    await expect.element(page.getByLabelText("Insulin-to-carb ratio (ICR)")).toHaveTextContent("1.00 U/10 g");
+    await expect
+      .element(page.getByLabelText("Insulin-to-carb ratio (ICR)"))
+      .toHaveTextContent("1.00 U/10 g");
   });
 });

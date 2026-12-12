@@ -14,12 +14,20 @@
     ctx != null &&
       !ctx.disabled &&
       tour.every((name) => ctx.isSequenceForReader(name)) &&
-      tour.flatMap((name) => sequences[name]?.steps ?? []).some((key) => ctx.getMountedSteps(key).length > 0)
+      tour
+        .flatMap((name) => sequences[name]?.steps ?? [])
+        .some((key) => ctx.getMountedSteps(key).length > 0)
   );
 </script>
 
 {#if shown}
-  <Button variant="ghost" size="icon-sm" aria-label={label} title={label} onclick={() => ctx.replaySequence(...tour)}>
+  <Button
+    variant="ghost"
+    size="icon-sm"
+    aria-label={label}
+    title={label}
+    onclick={() => ctx.replaySequence(...tour)}
+  >
     <CircleQuestionMark class="size-4" />
   </Button>
 {/if}

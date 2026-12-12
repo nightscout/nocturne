@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("svelte/motion", async (importOriginal) => ({
   ...(await importOriginal<typeof import("svelte/motion")>()),
-  prefersReducedMotion: (await import("#lib/test-stubs/reduced-motion.svelte.js")).prefersReducedMotion,
+  prefersReducedMotion: (await import("#lib/test-stubs/reduced-motion.svelte.js"))
+    .prefersReducedMotion,
 }));
 vi.mock("water-ui", async (importOriginal) => ({
   ...(await importOriginal<typeof import("water-ui")>()),
@@ -28,7 +29,13 @@ beforeEach(() => {
   illustrations.current = "animated";
   fakePlayer.seeks = [];
   fakePlayer.plays = 0;
-  Object.assign(fakePlayer.state, { mode: "live", motion: "full", progress: 0, playing: false, finished: false });
+  Object.assign(fakePlayer.state, {
+    mode: "live",
+    motion: "full",
+    progress: 0,
+    playing: false,
+    finished: false,
+  });
 });
 
 describe("HubPainting", () => {

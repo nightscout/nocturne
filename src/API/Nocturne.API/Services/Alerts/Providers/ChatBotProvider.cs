@@ -73,6 +73,12 @@ internal sealed class ChatBotProvider(
         "The chat bot did not report back within 5 minutes; the alert may not have been posted.";
 
     /// <summary>
+    /// The most of a refusal's reason a delivery records. The route writes it, but the delivery row's
+    /// error column has no length, so the row never holds more than this of what the route sent.
+    /// </summary>
+    private const int RefusalReasonLimit = 200;
+
+    /// <summary>
     /// The set of <see cref="ChannelType"/> values that this provider can deliver to.
     /// </summary>
     public static readonly HashSet<ChannelType> SupportedChannelTypes =
@@ -137,7 +143,7 @@ internal sealed class ChatBotProvider(
 
             using var request = new HttpRequestMessage(HttpMethod.Post, dispatchUrl)
             {
-                Content = JsonContent.Create(new
+                Content = JsonContent.Create(new ChatAlertDispatch
                 {
                     DeliveryId = deliveryId,
                     ChannelType = channelType,
@@ -150,9 +156,13 @@ internal sealed class ChatBotProvider(
             request.Headers.Add(ServiceNames.Headers.InstanceKey, instanceKeyDigest);
             request.Headers.Add(ServiceNames.Headers.InstanceService, ServiceNames.NocturneApi);
 
-            var response = await client.SendAsync(request, ct);
+            using var response = await client.SendAsync(request, ct);
 
-            response.EnsureSuccessStatusCode();
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new HttpRequestException(
+                    await RefusalAsync(response, ct), inner: null, response.StatusCode);
+            }
 
             logger.LogDebug(
                 "Chat bot alert dispatched for delivery {DeliveryId} via {ChannelType}",
@@ -163,6 +173,35 @@ internal sealed class ChatBotProvider(
             throw new TimeoutException(
                 $"The chat bot did not answer within {AlertDeliveryClient.Timeout.TotalSeconds} seconds",
                 ex);
+        }
+    }
+
+    /// <summary>
+    /// The status, with the reason the route gave in its <c>{ "error": "..." }</c> body when it gave one.
+    /// </summary>
+    private static async Task<string> RefusalAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        var status = (int)response.StatusCode;
+        return ReasonIn(await response.Content.ReadAsStringAsync(ct)) is { } reason
+            ? $"{status}: {(reason.Length > RefusalReasonLimit ? reason[..RefusalReasonLimit] : reason)}"
+            : $"{status} ({response.ReasonPhrase})";
+    }
+
+    private static string? ReasonIn(string body)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            return document.RootElement is { ValueKind: JsonValueKind.Object } root
+                   && root.TryGetProperty("error", out var error)
+                   && error.ValueKind == JsonValueKind.String
+                   && error.GetString() is { Length: > 0 } reason
+                ? reason
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
         }
     }
 }

@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Services.Notifications;
+using Nocturne.API.Services.Platform.InstanceKey;
 using Nocturne.API.Services.Platform.Releases;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Models;
@@ -33,6 +34,25 @@ public class ReleaseNoticesIntegrationTests : ApiIntegrationTestBase
 
         await ledger.ReleaseAsync(ReleaseNoticeJob.AvailableKind, version, tenant, owner, CancellationToken.None);
         (await ledger.TryClaimAsync(ReleaseNoticeJob.AvailableKind, version, tenant, owner, CancellationToken.None)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task TheAppRoleReadsWhetherAnOwnerHasHadANoticeOfAKind()
+    {
+        var ledger = Fixture.Services.GetRequiredService<IOwnerNoticeLedger>();
+        var version = $"9.9.{Random.Shared.Next(1_000_000)}";
+        var tenant = Fixture.TenantId;
+        var owner = Guid.NewGuid();
+        string[] releaseKinds = [ReleaseNoticeJob.InstalledKind, ReleaseNoticeJob.AvailableKind];
+
+        (await ledger.HasAnyAsync(releaseKinds, tenant, owner, CancellationToken.None)).Should().BeFalse();
+
+        await ledger.TryClaimAsync(InstanceKeyChangeService.TenantKind, version, tenant, owner, CancellationToken.None);
+        (await ledger.HasAnyAsync(releaseKinds, tenant, owner, CancellationToken.None)).Should().BeFalse("another kind is not a release notice");
+
+        await ledger.TryClaimAsync(ReleaseNoticeJob.AvailableKind, version, tenant, owner, CancellationToken.None);
+        (await ledger.HasAnyAsync(releaseKinds, tenant, owner, CancellationToken.None)).Should().BeTrue();
+        (await ledger.HasAnyAsync(releaseKinds, Guid.NewGuid(), owner, CancellationToken.None)).Should().BeFalse("the record is per tenant");
     }
 
     [Fact]

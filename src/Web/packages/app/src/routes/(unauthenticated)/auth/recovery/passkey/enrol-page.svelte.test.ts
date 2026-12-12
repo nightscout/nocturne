@@ -15,6 +15,11 @@ const state = vi.hoisted(() => ({
   startRegistration: vi.fn(),
   startAuthentication: vi.fn(),
   goToReturnUrl: vi.fn(async (_url: string, _options?: unknown) => {}),
+  authenticatorEnhance: undefined as
+    | undefined
+    | ((args: {
+        submit: () => Promise<boolean> & { updates: () => Promise<boolean> };
+      }) => Promise<void>),
 }));
 
 vi.mock("$app/state", () => ({
@@ -60,7 +65,14 @@ vi.mock("#routes/(unauthenticated)/auth/auth.remote.js", async () => ({
     },
   }),
   setAuthCookies: vi.fn(async () => ({ success: true })),
-  signInWithAuthenticator: { pending: 0, enhance: () => ({}), fields: remoteFormFields() },
+  signInWithAuthenticator: {
+    pending: 0,
+    enhance: (callback: NonNullable<typeof state.authenticatorEnhance>) => {
+      state.authenticatorEnhance = callback;
+      return {};
+    },
+    fields: remoteFormFields(),
+  },
   signInWithRecoveryCode: { pending: 0, enhance: () => ({}), fields: remoteFormFields() },
 }));
 vi.mock("water-ui", async (importOriginal) => ({
@@ -98,9 +110,15 @@ describe("Recovery enrolment page", () => {
     render(EnrolPage);
 
     await expect
-      .element(page.getByText("It lets you add one way to sign in for alex and nothing else.", { exact: false }))
+      .element(
+        page.getByText("It lets you add one way to sign in for alex and nothing else.", {
+          exact: false,
+        })
+      )
       .toBeInTheDocument();
-    await expect.element(page.getByText("This screen works for ten minutes.", { exact: false })).toBeInTheDocument();
+    await expect
+      .element(page.getByText("This screen works for ten minutes.", { exact: false }))
+      .toBeInTheDocument();
   });
 
   it("reads correctly when the code named no username", async () => {
@@ -108,15 +126,21 @@ describe("Recovery enrolment page", () => {
     render(EnrolPage);
 
     await expect
-      .element(page.getByText("add one way to sign in for your account and nothing else", { exact: false }))
+      .element(
+        page.getByText("add one way to sign in for your account and nothing else", { exact: false })
+      )
       .toBeInTheDocument();
   });
 
   it("offers no provider choice when none is configured", async () => {
     render(EnrolPage);
 
-    await expect.element(page.getByRole("button", { name: "Create a passkey" })).toBeInTheDocument();
-    await expect.element(page.getByRole("button", { name: /Continue with/ })).not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Create a passkey" }))
+      .toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: /Continue with/ }))
+      .not.toBeInTheDocument();
   });
 
   it("posts the chosen provider with a return URL and navigates to the address it returns", async () => {
@@ -152,14 +176,16 @@ describe("Recovery enrolment page", () => {
 
     await vi.waitFor(() => expect(state.goToReturnUrl).toHaveBeenCalled());
     expect(state.loginComplete).toHaveBeenCalledWith(
-      expect.objectContaining({ challengeToken: "login-token" }),
+      expect.objectContaining({ challengeToken: "login-token" })
     );
     expect(state.goToReturnUrl.mock.calls[0][0]).toBe(`${SETTINGS}&credentialId=cred-1`);
     expect(state.goToReturnUrl.mock.calls[0][1]).toMatchObject({ replace: true });
   });
 
   it("still reaches the assertion when the name it was given is a display name no account answers to", async () => {
-    state.url = new URL("https://acme.nocturne.example/auth/recovery/passkey?username=Alex%20Display");
+    state.url = new URL(
+      "https://acme.nocturne.example/auth/recovery/passkey?username=Alex%20Display"
+    );
     state.loginOptions.mockRejectedValue(new Error("no account"));
     render(EnrolPage);
 
@@ -171,19 +197,25 @@ describe("Recovery enrolment page", () => {
   });
 
   it("falls back to a button that signs in on this screen, without calling recovery a failure", async () => {
-    state.startAuthentication.mockRejectedValueOnce(new DOMException("cancelled", "NotAllowedError"));
+    state.startAuthentication.mockRejectedValueOnce(
+      new DOMException("cancelled", "NotAllowedError")
+    );
     render(EnrolPage);
 
     await page.getByRole("button", { name: "Create a passkey" }).click();
 
     await expect
-      .element(page.getByText("Your passkey is ready. Sign in with it to finish.", { exact: false }))
+      .element(
+        page.getByText("Your passkey is ready. Sign in with it to finish.", { exact: false })
+      )
       .toBeInTheDocument();
-    await expect.element(page.getByText("could not register", { exact: false })).not.toBeInTheDocument();
+    await expect
+      .element(page.getByText("could not register", { exact: false }))
+      .not.toBeInTheDocument();
     expect(state.goToReturnUrl).not.toHaveBeenCalled();
     const secondary = page.getByRole("link", { name: "Sign in on the sign-in page" });
     expect(decodeURIComponent(secondary.element().getAttribute("href") ?? "")).toContain(
-      `returnUrl=${SETTINGS}&credentialId=cred-1`,
+      `returnUrl=${SETTINGS}&credentialId=cred-1`
     );
 
     await page.getByRole("button", { name: "Sign in with your passkey" }).click();
@@ -204,9 +236,15 @@ describe("Recovery enrolment page", () => {
 
     await expect.element(page.getByText("AAAAA-BBBBB")).toBeInTheDocument();
     await expect.element(page.getByText("CCCCC-DDDDD")).toBeInTheDocument();
-    expect(state.loginComplete).toHaveBeenCalledWith(expect.objectContaining({ showsRecoveryCodes: true }));
+    expect(state.loginComplete).toHaveBeenCalledWith(
+      expect.objectContaining({ showsRecoveryCodes: true })
+    );
     await expect
-      .element(page.getByText("You are signed in. Your account had no recovery codes, so we made them now."))
+      .element(
+        page.getByText(
+          "You are signed in. Your account had no recovery codes, so we made them now."
+        )
+      )
       .toBeVisible();
     await expect.element(page.getByText(/recovery code is now used up/)).not.toBeInTheDocument();
     const next = page.getByRole("button", { name: "Continue" });
@@ -230,11 +268,19 @@ describe("Recovery enrolment page", () => {
 
     await page.getByRole("button", { name: "Create a passkey" }).click();
 
-    const step = page.getByTestId("authenticator-step");
-    await expect.element(step).toBeInTheDocument();
-    const returnUrl = step.element().querySelector<HTMLInputElement>("input[type=hidden][name*=returnUrl]");
-    expect(returnUrl?.value).toBe(`${SETTINGS}&credentialId=cred-1`);
+    await expect.element(page.getByTestId("authenticator-step")).toBeInTheDocument();
     expect(state.goToReturnUrl).not.toHaveBeenCalled();
+
+    const accepted = Promise.resolve(true);
+    const updates = vi.fn(() => accepted);
+    await state.authenticatorEnhance!({
+      submit: () => Object.assign(accepted, { updates }),
+    });
+
+    expect(updates).toHaveBeenCalledExactlyOnceWith();
+    expect(state.goToReturnUrl).toHaveBeenCalledExactlyOnceWith(`${SETTINGS}&credentialId=cred-1`, {
+      refreshAll: true,
+    });
   });
 
   it("points to a new link, not the spent code, when the recovery session has ended", async () => {
@@ -248,7 +294,9 @@ describe("Recovery enrolment page", () => {
     await expect
       .element(page.getByRole("link", { name: "Request a new link" }))
       .toHaveAttribute("href", "/auth/recovery/email");
-    await expect.element(page.getByText("recovery code or link again", { exact: false })).not.toBeInTheDocument();
+    await expect
+      .element(page.getByText("recovery code or link again", { exact: false }))
+      .not.toBeInTheDocument();
   });
 
   it("points to an administrator when the session has ended and email recovery is not offered", async () => {
@@ -263,7 +311,9 @@ describe("Recovery enrolment page", () => {
   });
 
   it("keeps the choices usable when enrolment is refused", async () => {
-    state.registerComplete.mockImplementation(async () => error(400, "Passkey registration failed"));
+    state.registerComplete.mockImplementation(async () =>
+      error(400, "Passkey registration failed")
+    );
     render(EnrolPage);
 
     await page.getByRole("button", { name: "Create a passkey" }).click();

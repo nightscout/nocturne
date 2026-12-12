@@ -96,8 +96,6 @@ public class TargetGroupEndpointIntegrationTests(ApiIntegrationTestFixture fixtu
     }
 
     [Theory]
-    [InlineData("/api/v4/statistics/clinical-assessment", 2)]
-    [InlineData("/api/v4/statistics/clinical-assessment", 99)]
     [InlineData("/api/v4/statistics/extended-analytics", 1)]
     [InlineData("/api/v4/statistics/extended-analytics", 99)]
     public async Task A_population_that_is_not_defined_is_a_bad_request_in_a_body(string url, int population)
@@ -105,6 +103,15 @@ public class TargetGroupEndpointIntegrationTests(ApiIntegrationTestFixture fixtu
         var refused = await CreateAuthenticatedClient().PostAsJsonAsync(url, new { population });
 
         await ShouldBeRefusedByModelValidationAsync(refused);
+    }
+
+    [Fact]
+    public async Task A_population_in_the_clinical_assessment_body_is_ignored()
+    {
+        var response = await CreateAuthenticatedClient().PostAsJsonAsync(
+            "/api/v4/statistics/clinical-assessment", new { population = 99 });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
     }
 
     [Theory]

@@ -26,16 +26,14 @@ import {
 } from "@nocturne/charts";
 import { fresh } from "#lib/api/fresh-query.js";
 
-
 // ===== Options & Interfaces =====
 
 export interface ChartDataEngineOptions {
   /**
-   * Pass as a getter (`get dateRange() { … }`) wherever this can change while
-   * the engine lives: read into a plain object literal it is captured once, and
-   * the engine goes on fetching and drawing the window it was constructed with.
-   * A consumer that instead re-creates the engine per window — `{#key}` around
-   * an `{@const}` — may pass the value directly.
+   * Pass as a getter (`get dateRange() { … }`) wherever this can change while the engine lives:
+   * read into a plain object literal it is captured once, and the engine goes on fetching and
+   * drawing the window it was constructed with. A consumer that instead re-creates the engine per
+   * window — `{#key}` around an `{@const}` — may pass the value directly.
    */
   dateRange?: { from: Date | string; to: Date | string };
   focusHours?: number;
@@ -46,29 +44,27 @@ export interface ChartDataEngineOptions {
   externalPredictionData?: PredictionData | null;
   enablePredictions?: boolean;
   /**
-   * Whether the prediction service can forecast, as the server found when it rendered the page.
-   * The chart starts from it instead of "unknown", so its window does not widen for the forecast
-   * after the first draw; the client's own status check still runs and has the last word.
+   * Whether the prediction service can forecast, as the server found when it rendered the page. The
+   * chart starts from it instead of "unknown", so its window does not widen for the forecast after
+   * the first draw; the client's own status check still runs and has the last word.
    */
   initialPredictionsAvailable?: boolean | null;
   demoMode?: boolean;
   /**
-   * How wide a window the consumer draws, and so how far the realtime merge may
-   * reach. `"buffer"` is `fullDataRange` — `dateRange` when one was named, the
-   * 48-hour buffer otherwise — which is what `fullXDomain` spans and therefore
-   * what anything rendering the mini overview needs, however it was fed.
-   * `"display"` is the visible window alone, for a consumer that renders
-   * nothing wider: the sidebar sparkline, the clock faces.
+   * How wide a window the consumer draws, and so how far the realtime merge may reach. `"buffer"`
+   * is `fullDataRange` — `dateRange` when one was named, the 48-hour buffer otherwise — which is
+   * what `fullXDomain` spans and therefore what anything rendering the mini overview needs, however
+   * it was fed. `"display"` is the visible window alone, for a consumer that renders nothing wider:
+   * the sidebar sparkline, the clock faces.
    *
-   * Defaults to `"buffer"`: over-reaching costs points a chart declines to
-   * draw, where under-reaching silently drops points it is drawing.
+   * Defaults to `"buffer"`: over-reaching costs points a chart declines to draw, where
+   * under-reaching silently drops points it is drawing.
    */
   dataWindow?: "buffer" | "display";
   /**
-   * Where glucose comes from. `"chart-data"` fetches the chart-data window and
-   * merges the realtime store's readings into it. `"realtime"` never fetches: it
-   * draws the store's readings, with the thresholds the store holds, and still
-   * honours `initialChartData` if given.
+   * Where glucose comes from. `"chart-data"` fetches the chart-data window and merges the realtime
+   * store's readings into it. `"realtime"` never fetches: it draws the store's readings, with the
+   * thresholds the store holds, and still honours `initialChartData` if given.
    *
    * Defaults to `"chart-data"`.
    */
@@ -113,9 +109,7 @@ function shiftDate(date: Date, ms: number): Date {
 
 // ===== Factory =====
 
-export function createChartDataEngine(
-  options: ChartDataEngineOptions
-): ChartDataView {
+export function createChartDataEngine(options: ChartDataEngineOptions): ChartDataView {
   const realtimeStore = getRealtimeStore();
   const isBrowser = typeof window !== "undefined";
   const realtimeOnly = $derived(options.glucoseSource === "realtime");
@@ -127,9 +121,7 @@ export function createChartDataEngine(
   // per-element dependency, turning reaction-graph reconciliation O(N^2). The
   // realtime store uses `.raw` on its arrays for the same reason.
   // svelte-ignore state_referenced_locally
-  let serverChartData = $state.raw<TransformedChartData | null>(
-    options.initialChartData ?? null
-  );
+  let serverChartData = $state.raw<TransformedChartData | null>(options.initialChartData ?? null);
   // `.raw` for the same reason as serverChartData: prediction series are
   // reassigned wholesale, never deep-mutated.
   let predictionData = $state.raw<PredictionData | null>(null);
@@ -143,19 +135,14 @@ export function createChartDataEngine(
         : "unavailable"
   );
   const predictionServiceAvailable = $derived(predictionServiceStatus === "available");
-  let processedHistoricalPromise =
-    $state<Promise<TransformedChartData | null> | null>(null);
+  let processedHistoricalPromise = $state<Promise<TransformedChartData | null> | null>(null);
 
   // ---- Time ranges ----
   const nowMinute = $derived(Math.floor(realtimeStore.now / 60000) * 60000);
 
-  const lookbackHours = $derived(
-    options.focusHours ?? glucoseChartLookback.current
-  );
+  const lookbackHours = $derived(options.focusHours ?? glucoseChartLookback.current);
 
-  const hasExternalPredictions = $derived(
-    options.externalPredictionData !== undefined
-  );
+  const hasExternalPredictions = $derived(options.externalPredictionData !== undefined);
 
   const predictionAvailability = $derived<PredictionAvailability>(
     !(options.enablePredictions ?? true)
@@ -166,8 +153,7 @@ export function createChartDataEngine(
   );
 
   const effectiveShowPredictions = $derived(
-    (options.enablePredictions ?? true) &&
-      (predictionServiceAvailable || hasExternalPredictions)
+    (options.enablePredictions ?? true) && (predictionServiceAvailable || hasExternalPredictions)
   );
 
   const fullDataRange = $derived(
@@ -210,9 +196,7 @@ export function createChartDataEngine(
   // `dataWindow`. The realtime store holds the last day's readings, at most 1000, so merging
   // over `fullDataRange` for a consumer that draws only the visible window hands
   // its chart points it will never render.
-  const dataRange = $derived(
-    options.dataWindow === "display" ? displayDateRange : fullDataRange
-  );
+  const dataRange = $derived(options.dataWindow === "display" ? displayDateRange : fullDataRange);
 
   // ---- Stable fetch range ----
   // Fetch only the visible window when no dateRange is configured. The wider
@@ -249,9 +233,7 @@ export function createChartDataEngine(
     if (!isBrowser || hasExternalPredictions) return null;
     const enabled = predictionEnabled.current;
     const latestEntryMills =
-      serverChartData?.glucoseData?.[
-        serverChartData.glucoseData.length - 1
-      ]?.time?.getTime() ?? 0;
+      serverChartData?.glucoseData?.[serverChartData.glucoseData.length - 1]?.time?.getTime() ?? 0;
     // Fetched while the service status is still unknown rather than after it: the status read and
     // this one leave together, and an answer from an unavailable service is never drawn
     // (effectiveShowPredictions gates the track and its error).
@@ -429,11 +411,9 @@ export function createChartDataEngine(
     refreshSeq++;
     refreshedAt = Date.now();
     const current = untrack(() => serverChartData);
-    serverChartData = current ? replaceWindow(
-          current,
-          next,
-          options.initialWindowStart ?? recentWindow().startTime
-        ) : next;
+    serverChartData = current
+      ? replaceWindow(current, next, options.initialWindowStart ?? recentWindow().startTime)
+      : next;
   });
 
   $effect(() => {
@@ -454,7 +434,8 @@ export function createChartDataEngine(
     fallbackTimer = setTimeout(refreshRecent, RECENT_REFRESH_FALLBACK_MS);
     const onVisible = () => {
       if (document.visibilityState !== "visible") return;
-      if (skippedWhileHidden || Date.now() - refreshedAt >= RECENT_REFRESH_FALLBACK_MS) scheduleRefresh();
+      if (skippedWhileHidden || Date.now() - refreshedAt >= RECENT_REFRESH_FALLBACK_MS)
+        scheduleRefresh();
     };
     document.addEventListener("visibilitychange", onVisible);
 
@@ -518,51 +499,54 @@ export function createChartDataEngine(
     )
   );
 
-  return createChartDataView({
-    get serverChartData() {
-      return serverChartData;
+  return createChartDataView(
+    {
+      get serverChartData() {
+        return serverChartData;
+      },
+      get glucoseData() {
+        return glucoseData;
+      },
+      get thresholdsOverride() {
+        return realtimeThresholds;
+      },
+      get predictionData() {
+        return predictionData;
+      },
+      get predictionError() {
+        return predictionError;
+      },
+      get chartDataError() {
+        return chartDataError;
+      },
+      get predictionServiceAvailable() {
+        return predictionServiceAvailable;
+      },
+      get predictionAvailability() {
+        return predictionAvailability;
+      },
+      get effectiveShowPredictions() {
+        return effectiveShowPredictions;
+      },
+      get nowMinute() {
+        return nowMinute;
+      },
+      get lookbackHours() {
+        return lookbackHours;
+      },
+      get fullDataRange() {
+        return fullDataRange;
+      },
+      get displayDateRange() {
+        return displayDateRange;
+      },
+      get displayDateRangeWithPredictions() {
+        return displayDateRangeWithPredictions;
+      },
+      get fullXDomain() {
+        return fullXDomain;
+      },
     },
-    get glucoseData() {
-      return glucoseData;
-    },
-    get thresholdsOverride() {
-      return realtimeThresholds;
-    },
-    get predictionData() {
-      return predictionData;
-    },
-    get predictionError() {
-      return predictionError;
-    },
-    get chartDataError() {
-      return chartDataError;
-    },
-    get predictionServiceAvailable() {
-      return predictionServiceAvailable;
-    },
-    get predictionAvailability() {
-      return predictionAvailability;
-    },
-    get effectiveShowPredictions() {
-      return effectiveShowPredictions;
-    },
-    get nowMinute() {
-      return nowMinute;
-    },
-    get lookbackHours() {
-      return lookbackHours;
-    },
-    get fullDataRange() {
-      return fullDataRange;
-    },
-    get displayDateRange() {
-      return displayDateRange;
-    },
-    get displayDateRangeWithPredictions() {
-      return displayDateRangeWithPredictions;
-    },
-    get fullXDomain() {
-      return fullXDomain;
-    },
-  }, options.onDataReady);
+    options.onDataReady
+  );
 }

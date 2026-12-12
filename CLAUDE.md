@@ -40,10 +40,15 @@ cd crates && cargo build --release -p nocturne-alerts-ffi
 scripts/test-gate.sh dotnet tests/Unit/Nocturne.API.Tests "FullyQualifiedName~EntryServiceTests"
 scripts/test-gate.sh web-changed
 
+# Every guard (rules over the repository's files), before every push; the opt-in hook runs it
+scripts/test-gate.sh guards
+git config core.hooksPath .githooks    # once per clone: pre-push runs the guards (--no-verify skips)
+
 # End-to-end suite (CI only for agents): production images in docker compose, vitest API + Playwright web specs
 cd e2e && pnpm install && pnpm e2e     # build changed images, up, run all, down
 cd e2e && pnpm e2e:up                  # leave the stack up; prints URL, token, connection string
 cd e2e && pnpm e2e:upgrade             # latest release -> this checkout on one database
+cd e2e && pnpm e2e:overlap             # previous main build serving while this checkout migrates
 
 # Frontend type checking
 cd src/Web/packages/app && pnpm run check
@@ -207,6 +212,7 @@ person's sign-in.
 - **PostgreSQL** via Entity Framework Core: a squashed baseline plus every migration since the last release (see [Migration baseline](#migration-baseline))
 - Domain models → Database entities via mappers in `Infrastructure.Data/Mappers/`
 - EF migrations live in `Nocturne.Infrastructure.Data.Migrations`, which no project references at compile time; the API loads it at runtime from its output directory (so `dotnet watch` never loads the migration Designer files). `dotnet watch` does not see that directory, so after adding a migration restart the API: `aspire resource nocturne-api restart`
+- Database work before the API serves lives in `DatabaseStartup` (`Services/Database/`), as the steps of a `DatabaseSteps`. `ApplyAsync` is what brings the database up to a build: migrations, the reconcilers derived from code, the configuration check, and the data passes that rewrite rows into the format the build reads. The `migrate` verb runs it alone and exits 1 when any part did not finish. A start runs every part of it in both modes but the migrations, which `PostgreSql:StartupMigrations=Verify` only checks, and under Verify refuses to serve when a data pass did not finish. A database a newer build migrated (an applied migration newer than the build's newest) keeps that build's reconcilers and rows; an applied migration the build lacks that is older than its newest was removed from the code, and is only named in a warning. `StartAsync` adds what belongs to the process (interrupted jobs, under Apply only; OIDC sync). New work that changes the database for a build is a step of `ApplyAsync`; a part that can leave work undone reports it, since a log line saying "the next start" is true only if something runs it then
 - Tables use snake_case (`entries`, `treatments`)
 - UUID v7 for new records; `OriginalId` preserved for MongoDB migration compatibility
 - Row Level Security for multitenancy
@@ -251,6 +257,23 @@ dotnet run scripts/squash-migrations.cs -- verify   # dumps a fresh baseline dat
 Then delete the tests that seed before a squashed migration, and the guard
 allowlist entries that name one. A branch holding a migration dated before the
 baseline must regenerate it, or it sorts ahead of the baseline on a fresh database.
+
+### Overlap declarations
+
+Every new migration carries `[OverlapSafe]` or `[NotOverlapSafe("reason")]` (on the class
+`dotnet ef migrations add` generated): whether every older version this build upgrades from keeps
+working while it runs on the migrated schema. Operators who start a new version beside the old one
+read the pending migrations' declarations with `migration-plan` and stop the old version first when
+any is not safe. Additive changes are safe; a drop, a rename or a type change never is, even of
+something the previous version stopped using; a rewrite of existing rows or a changed policy on an
+existing table is not. A change to the passes or the reconcilers in `DatabaseStartup.ApplyAsync`
+ships with a migration declared like any other, which `DataPassPinTests` enforces; a new tenant
+table only adds its line to `SharePoliciesWhenAdded`. `MigrationOverlapDeclarationGuardTests` reads
+`Up` and the SQL constants it names, enforces the declaration, refuses `[OverlapSafe]` on a removal,
+a dropped unique key or a type change whatever the reason, and asks for a reason when a safe
+migration alters, constrains, writes, runs SQL it cannot read as additive or calls a helper (a
+non-unique `ConcurrentIndexBuilder.Build` is not one). The rule and what the guard cannot see are in
+`docs/postgres/overlap-safe-migrations.md`.
 
 ### Array filters under auto-prepare
 
@@ -566,6 +589,9 @@ Design notes:
 - **xUnit** + **FluentAssertions** + **Moq**
 - Tests mirror source structure: `tests/Unit/Nocturne.{Project}.Tests/`
 - `[Trait("Category", "Integration")]` for integration tests
+- `[Trait("Category", "Guard")]` beside `Unit` on every test that reads the repository (see
+  `GuardTraitTests`); `scripts/test-gate.sh guards` runs them all, and so does the opt-in pre-push
+  hook (`git config core.hooksPath .githooks`)
 - Integration tests use `WebApplicationFactory` (see `ApiFactory`) and `SharedPostgres`
   (`tests/Shared/.../SharedPostgres.cs`, migrated once, cloned per fixture): one Testcontainers
   Postgres per test process, or, with `NOCTURNE_TEST_PG` set, databases of the process's own on

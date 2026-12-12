@@ -56,7 +56,12 @@ describe("invite join page", () => {
   beforeEach(() => {
     page.url = new URL("https://example.org/join?token=abc");
     mocks.info = { grantsAccess: true, tenantName: "Sam's glucose", createdByName: "Rhys" };
-    for (const fn of [mocks.inviteOptions, mocks.inviteComplete, mocks.setAuthCookies, mocks.startRegistration]) {
+    for (const fn of [
+      mocks.inviteOptions,
+      mocks.inviteComplete,
+      mocks.setAuthCookies,
+      mocks.startRegistration,
+    ]) {
       fn.mockReset();
     }
     mocks.setAuthCookies.mockResolvedValue({ success: true });

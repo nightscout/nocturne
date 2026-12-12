@@ -54,6 +54,9 @@ public static class OperatorWebhook
     /// <summary>The named client the referral-link webhook is called with.</summary>
     public const string ReferralLinkClient = "referral-link-webhook";
 
+    /// <summary>The named client member email confirmations are posted with.</summary>
+    public const string EmailConfirmedClient = "email-confirmed-webhook";
+
     /// <summary>How long one call may take before it counts as <see cref="OperatorWebhookOutcome.TimedOut"/>.</summary>
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
 

@@ -101,25 +101,31 @@ public class GlookoSettingsProfileMapper
             }
 
         if (settings.BolusSettings != null)
+        {
+            var bolusProfiles = new Dictionary<string, ProfileData>();
+
             foreach (var bolus in ConnectorFaults.NonNullRecords(settings.BolusSettings, _logger, _connectorSource, "SSV2 bolus setting"))
             {
                 var name = ResolveName(bolus.ProfileName, bolus.ProfileId);
 
                 if (bolus.IsfSegments is { Length: > 0 })
-                    GetOrCreateProfileData(store, name, dia).Sens = bolus.IsfSegments
+                    GetOrCreateProfileData(bolusProfiles, name, dia).Sens = bolus.IsfSegments
                         .OrderBy(s => s.Start)
                         .Select(s => SecondsToTimeValue(s.Start, s.InsulinSensitivityFactor / GlucoseScale))
                         .ToList();
 
                 if (bolus.InsulinToCarbRatioSegments is { Length: > 0 })
-                    GetOrCreateProfileData(store, name, dia).CarbRatio = bolus.InsulinToCarbRatioSegments
+                    GetOrCreateProfileData(bolusProfiles, name, dia).CarbRatio = bolus.InsulinToCarbRatioSegments
                         .OrderBy(s => s.Start)
                         .Select(s => SecondsToTimeValue(s.Start, s.InsulinToCarbsRatio))
                         .ToList();
 
                 if (bolus.TargetBgSegments is { Length: > 0 })
-                    MapTargetBgSegments(GetOrCreateProfileData(store, name, dia), bolus.TargetBgSegments);
+                    MapTargetBgSegments(GetOrCreateProfileData(bolusProfiles, name, dia), bolus.TargetBgSegments);
             }
+
+            GlookoBolusProfiles.Apply(store, bolusProfiles, _logger, _connectorSource);
+        }
 
         if (store.Count == 0)
             return null;

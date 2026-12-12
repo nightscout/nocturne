@@ -1,7 +1,7 @@
 /**
- * The copy for each clinical insight key. It is a module of its own, apart from the insight
- * logic, because wuchale extracts every capitalised string in a function of a `.svelte.ts`
- * file: the key fragments that logic matches on must not become catalogue messages.
+ * The copy for each clinical insight key. It is a module of its own, apart from the insight logic,
+ * because wuchale extracts every capitalised string in a function of a `.svelte.ts` file: the key
+ * fragments that logic matches on must not become catalogue messages.
  */
 
 enum InsightKey {
@@ -25,10 +25,10 @@ enum InsightKey {
 export type InsightTemplate = { title: string; description: string };
 
 /**
- * Observations only: each states a figure against its consensus reference and leaves the
- * conclusion to the reader (PRODUCT.md, "Data, not advice"). Bands are named rather than given
- * as mg/dL thresholds so the copy holds in either unit. Built per call so wuchale reads them in
- * the current locale; the figures are template holes so each sentence is one catalogue message.
+ * Observations only: each states a figure against its consensus reference and leaves the conclusion
+ * to the reader (PRODUCT.md, "Data, not advice"). Bands are named rather than given as mg/dL
+ * thresholds so the copy holds in either unit. Built per call so wuchale reads them in the current
+ * locale; the figures are template holes so each sentence is one catalogue message.
  */
 export function insightMessage(
   key: string,

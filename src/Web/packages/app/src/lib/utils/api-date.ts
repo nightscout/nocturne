@@ -1,6 +1,6 @@
 /**
- * The ISO 8601 form the API's date-time fields and parameters take, or null when the
- * value names no valid instant (so a cleared input sends no bound rather than throwing).
+ * The ISO 8601 form the API's date-time fields and parameters take, or null when the value names no
+ * valid instant (so a cleared input sends no bound rather than throwing).
  */
 export function toIsoString(value: Date | string | null | undefined): string | null {
   if (value == null || value === "") return null;

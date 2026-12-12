@@ -17,6 +17,7 @@
         <!-- The demo service's hosted service drives DemoDataGenerator.IsRunning
              via its internal setter. -->
         <InternalsVisibleTo Include="Nocturne.Services.Demo"/>
+        <InternalsVisibleTo Include="Nocturne.Services.Demo.Tests"/>
     </ItemGroup>
     <ItemGroup>
         <AdditionalFiles Include="..\..\Infrastructure\Nocturne.Infrastructure.Cache\BannedSymbols.txt"/>

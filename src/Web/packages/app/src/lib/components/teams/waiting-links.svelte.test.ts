@@ -2,7 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { remoteCommand } from "#lib/test-stubs/remote-resource.js";
-import type { TeamAccessLinkSummary, TeamManagerInvite, TeamStaffInviteSummary } from "@nocturne/api-client";
+import type {
+  TeamAccessLinkSummary,
+  TeamManagerInvite,
+  TeamStaffInviteSummary,
+} from "@nocturne/api-client";
 
 const mocks = vi.hoisted(() => ({
   revokeManagerInvite: vi.fn(),
@@ -93,7 +97,9 @@ describe("WaitingLinks", () => {
 
     await revoke("For Kim").click();
 
-    await vi.waitFor(() => expect(mocks.revokeManagerInvite).toHaveBeenCalledWith({ teamId, inviteId: "m1" }));
+    await vi.waitFor(() =>
+      expect(mocks.revokeManagerInvite).toHaveBeenCalledWith({ teamId, inviteId: "m1" })
+    );
     expect(dialog().elements()).toHaveLength(0);
     await expect.element(page.getByRole("status")).toHaveTextContent("Link revoked.");
   });
@@ -108,7 +114,9 @@ describe("WaitingLinks", () => {
     expect(mocks.revokeStaffInvite).not.toHaveBeenCalled();
 
     await dialog().getByRole("button", { name: "Revoke link" }).click();
-    await vi.waitFor(() => expect(mocks.revokeStaffInvite).toHaveBeenCalledWith({ teamId, inviteId: "s1" }));
+    await vi.waitFor(() =>
+      expect(mocks.revokeStaffInvite).toHaveBeenCalledWith({ teamId, inviteId: "s1" })
+    );
   });
 
   it("asks before it revokes a link with no limit, and revokes nothing on cancel", async () => {
@@ -152,6 +160,8 @@ describe("WaitingLinks", () => {
 
     await revoke("For Kim").click();
 
-    await expect.element(page.getByRole("alert")).toHaveTextContent("Could not revoke the link. Try again.");
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent("Could not revoke the link. Try again.");
   });
 });

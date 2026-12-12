@@ -31,6 +31,7 @@ namespace Nocturne.API.Tests.Validators.V4;
 /// at most at its column.
 /// </remarks>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class ValidatorColumnCapTests
 {
     private static readonly IModel Model =
@@ -223,6 +224,7 @@ public class ValidatorColumnCapTests
         ["Food.CreatedAt"] = "read back from the food's own created timestamp and never stored from the body",
         ["BodyWeight.UpstreamIdentifier"] = "read from an upstream document and never mapped onto the body weight entity",
         ["CreateProfileActivationRequest.Notes"] = "kept in the activation's additional properties, which are jsonb",
+        ["UpsertProfileActivationRequest.Notes"] = "kept in the activation's additional properties, which are jsonb",
         ["UpsertActivityRequest.Description"] = "kept in the state span's metadata, which is jsonb",
         ["UpsertActivityRequest.Intensity"] = "kept in the state span's metadata, which is jsonb",
         ["UpsertActivityRequest.Notes"] = "kept in the state span's metadata, which is jsonb",
@@ -231,6 +233,9 @@ public class ValidatorColumnCapTests
         ["UpsertActivityRequest.Name"] = "kept in the state span's metadata, which is jsonb",
         ["Food.Foods"] = StoredWhole,
         ["PeopleViewRequest.Query"] = StoredWhole,
+        ["RemoteControlRegistration.OverridePresets"] = StoredWhole,
+        ["RemoteControlRegistration.ProfileEditLimits"] = StoredWhole,
+        ["RemoteControlRegistration.ScheduledSwitches"] = StoredWhole,
         ["CreateClockFaceRequest.Config"] = StoredWhole,
         ["UpdateClockFaceRequest.Config"] = StoredWhole,
         ["CreateNotificationRequest.Actions"] = StoredWhole,
@@ -239,7 +244,6 @@ public class ValidatorColumnCapTests
         ["CarbRatioSchedule.Entries"] = StoredWhole,
         ["SensitivitySchedule.Entries"] = StoredWhole,
         ["TargetRangeSchedule.Entries"] = StoredWhole,
-        ["MarkFailedRequest.Error"] = "stored as the delivery's last error, an unbounded text column",
         ["UpsertApsSnapshotRequest.SuggestedJson"] = StoredWhole,
         ["UpsertApsSnapshotRequest.EnactedJson"] = StoredWhole,
         ["UpsertApsSnapshotRequest.PredictedDefaultJson"] = StoredWhole,

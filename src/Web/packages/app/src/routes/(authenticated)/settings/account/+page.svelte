@@ -62,13 +62,14 @@
     withoutRecoveredMethod,
   } from "#lib/components/auth/recovered-method.js";
   import { page } from "$app/state";
+  import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
   import { invalidateAll, replaceState } from "$app/navigation";
   import { onMount } from "svelte";
 
   const { data }: { data: PageData } = $props();
 
   const user = $derived(data.user);
-  const handedOff = $derived(data.isHandedOffSession === true);
+  const handedOff = $derived(isHandedOffSession());
 
   // ============================================================================
   // Security State
@@ -78,7 +79,9 @@
   const recoveryQuery = getRecoveryStatus();
 
   let errorMessage = $state<string | null>(null);
-  let successMessage = $state<{ text: string; wash: boolean; icon?: IconArtworkSource } | null>(null);
+  let successMessage = $state<{ text: string; wash: boolean; icon?: IconArtworkSource } | null>(
+    null
+  );
 
   // Passkey add flow
   let isRegistering = $state(false);
@@ -87,7 +90,9 @@
   let newPasskeyLabel = $state("");
   // Attestation captured from the WebAuthn ceremony, held until the user names the
   // passkey so register/complete can persist the label alongside the credential.
-  let pendingPasskey = $state<{ attestationResponseJson: string; challengeToken: string } | null>(null);
+  let pendingPasskey = $state<{ attestationResponseJson: string; challengeToken: string } | null>(
+    null
+  );
 
   // Passkey remove flow
   let isRemoving = $state<string | null>(null);
@@ -106,7 +111,11 @@
 
   const totpQuery = totpListCredentials();
   let showTotpSetup = $state(false);
-  let totpSetupData = $state<{ provisioningUri?: string; base32Secret?: string; challengeToken?: string } | null>(null);
+  let totpSetupData = $state<{
+    provisioningUri?: string;
+    base32Secret?: string;
+    challengeToken?: string;
+  } | null>(null);
   let totpQrDataUrl = $state<string | null>(null);
   let totpVerifyCode = $state("");
   let totpLabel = $state("");
@@ -120,9 +129,7 @@
   const maxTotpCredentials = 10;
 
   const credentials = $derived(credentialsQuery.current?.credentials ?? []);
-  const primaryAuthFactorCount = $derived(
-    credentialsQuery.current?.primaryAuthFactorCount ?? 0
-  );
+  const primaryAuthFactorCount = $derived(credentialsQuery.current?.primaryAuthFactorCount ?? 0);
   const recoveryStatus = $derived(recoveryQuery.current);
   const remainingRecoveryCodes = $derived(recoveryStatus?.remainingCodes ?? 0);
   const isSecurityLoading = $derived(credentialsQuery.loading);
@@ -168,10 +175,9 @@
     try {
       // The account the passkey is added to comes from the session, not this call.
       const response = await registerOptions({ username: user.name });
-      const options =
-        parseCeremonyOptions<PublicKeyCredentialCreationOptionsJSON>(
-          response.options
-        );
+      const options = parseCeremonyOptions<PublicKeyCredentialCreationOptionsJSON>(
+        response.options
+      );
       const challengeToken = response.challengeToken ?? "";
 
       const attestation = await startRegistration({ optionsJSON: options });
@@ -195,8 +201,8 @@
 
   /**
    * Finish registration, persisting the entered label (or none, when skipped). The challenge is
-   * spent by the first attempt, so a failed attempt closes the dialog and a retry starts again
-   * from "Add passkey".
+   * spent by the first attempt, so a failed attempt closes the dialog and a retry starts again from
+   * "Add passkey".
    */
   async function completePasskeyRegistration() {
     if (!pendingPasskey || isSavingPasskey) return;
@@ -209,7 +215,11 @@
         challengeToken: pendingPasskey.challengeToken,
         label: newPasskeyLabel.trim() || undefined,
       }).updates(credentialsQuery);
-      successMessage = { text: "Passkey added successfully.", wash: true, icon: fingerprintArtwork };
+      successMessage = {
+        text: "Passkey added successfully.",
+        wash: true,
+        icon: fingerprintArtwork,
+      };
       clearMessages();
       void invalidateAll();
     } catch (err) {
@@ -274,10 +284,7 @@
       showNewCodesDialog = true;
       void invalidateAll();
     } catch (err) {
-      errorMessage = describeSubmitError(
-        err,
-        "Failed to regenerate recovery codes."
-      );
+      errorMessage = describeSubmitError(err, "Failed to regenerate recovery codes.");
     } finally {
       isRegenerating = false;
     }
@@ -392,9 +399,7 @@
       </div>
       <div>
         <h1 class="text-2xl font-bold tracking-tight">Account</h1>
-        <p class="text-muted-foreground">
-          Manage your account and security settings
-        </p>
+        <p class="text-muted-foreground">Manage your account and security settings</p>
       </div>
     </div>
 
@@ -409,9 +414,9 @@
           {#if passkeyMarked}
             <p class="font-medium">You are back in your account.</p>
             <p class="text-muted-foreground">
-              The passkey you just added is marked "Added just now". Remove any older sign-in
-              method you no longer have, such as the passkey on a lost phone. Nothing is removed
-              unless you remove it.
+              The passkey you just added is marked "Added just now". Remove any older sign-in method
+              you no longer have, such as the passkey on a lost phone. Nothing is removed unless you
+              remove it.
             </p>
           {:else}
             <p class="font-medium">Check your sign-in methods.</p>
@@ -446,7 +451,9 @@
     {/if}
 
     {#if successMessage}
-      <SuccessBanner wash={successMessage.wash} icon={successMessage.icon}>{successMessage.text}</SuccessBanner>
+      <SuccessBanner wash={successMessage.wash} icon={successMessage.icon}
+        >{successMessage.text}</SuccessBanner
+      >
     {/if}
 
     {#if isSecurityLoading}
@@ -457,7 +464,9 @@
       </Card.Root>
     {:else}
       {#if handedOff}
-        <SignInGate reason="Sign in again to add or remove sign-in methods, see trusted devices, or make new recovery codes." />
+        <SignInGate
+          reason="Sign in again to add or remove sign-in methods, see trusted devices, or make new recovery codes."
+        />
       {/if}
       <!-- Section 1: Registered Passkeys -->
       <SecurityCredentialCard
@@ -530,8 +539,8 @@
             Recovery codes
           </Card.Title>
           <Card.Description>
-            Recovery codes allow you to access your account if you lose all your
-            passkeys. Store them in a safe place.
+            Recovery codes allow you to access your account if you lose all your passkeys. Store
+            them in a safe place.
           </Card.Description>
         </Card.Header>
         <Card.Content class="space-y-4">
@@ -540,11 +549,10 @@
               <div class="space-y-1">
                 <p class="text-sm font-medium">
                   {#if remainingRecoveryCodes > 0}
-                    {remainingRecoveryCodes} of {recoveryStatus.totalCodes} recovery
-                    codes remaining
+                    {remainingRecoveryCodes} of {recoveryStatus.totalCodes} recovery codes remaining
                   {:else if recoveryStatus.codesReset}
-                    Your old recovery codes stopped working after a Nocturne
-                    update. Generate new codes to keep a backup way to sign in.
+                    Your old recovery codes stopped working after a Nocturne update. Generate new
+                    codes to keep a backup way to sign in.
                   {:else if recoveryStatus.hasCodes}
                     Every recovery code was used
                   {:else}
@@ -552,40 +560,30 @@
                   {/if}
                 </p>
                 {#if remainingRecoveryCodes > 0}
-                  <p class="text-xs text-muted-foreground">
-                    Each code can only be used once.
-                  </p>
+                  <p class="text-xs text-muted-foreground">Each code can only be used once.</p>
                 {/if}
               </div>
-              <Badge
-                variant={remainingRecoveryCodes > 2
-                  ? "secondary"
-                  : "destructive"}
-              >
-                {remainingRecoveryCodes > 0
-                  ? `${remainingRecoveryCodes} remaining`
-                  : "None"}
+              <Badge variant={remainingRecoveryCodes > 2 ? "secondary" : "destructive"}>
+                {remainingRecoveryCodes > 0 ? `${remainingRecoveryCodes} remaining` : "None"}
               </Badge>
             </div>
           {/if}
 
           {#if !handedOff}
-          <Separator />
+            <Separator />
 
-          <Button
-            variant="outline"
-            disabled={isRegenerating}
-            onclick={() => (showRegenerateDialog = true)}
-          >
-            {#if isRegenerating}
-              <Loader2 class="mr-1.5 h-4 w-4 animate-spin" />
-            {:else}
-              <RefreshCw class="mr-1.5 h-4 w-4" />
-            {/if}
-            {recoveryStatus?.hasCodes
-              ? "Regenerate recovery codes"
-              : "Generate recovery codes"}
-          </Button>
+            <Button
+              variant="outline"
+              disabled={isRegenerating}
+              onclick={() => (showRegenerateDialog = true)}
+            >
+              {#if isRegenerating}
+                <Loader2 class="mr-1.5 h-4 w-4 animate-spin" />
+              {:else}
+                <RefreshCw class="mr-1.5 h-4 w-4" />
+              {/if}
+              {recoveryStatus?.hasCodes ? "Regenerate recovery codes" : "Generate recovery codes"}
+            </Button>
           {/if}
         </Card.Content>
       </Card.Root>
@@ -604,23 +602,20 @@
           </Card.Title>
         </Card.Header>
         <Card.Content>
-          <div
-            class="flex items-start gap-3 rounded-md border border-border bg-muted/30 p-4"
-          >
+          <div class="flex items-start gap-3 rounded-md border border-border bg-muted/30 p-4">
             <Info class="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />
             <div class="space-y-2">
               <p class="text-sm text-muted-foreground">
-                If you lose all your passkeys and recovery codes, you can recover
-                your account by setting the
-                <code
-                  class="rounded bg-muted px-1.5 py-0.5 text-xs font-mono text-foreground"
-                >
+                If you lose all your passkeys and recovery codes, you can recover your account by
+                setting the
+                <code class="rounded bg-muted px-1.5 py-0.5 text-xs font-mono text-foreground">
                   NOCTURNE_RECOVERY_MODE
                 </code>
                 environment variable on your server.
               </p>
               <p class="text-sm text-muted-foreground">
-                This enables a temporary recovery flow. You can register a new passkey with it. It requires physical access to the server environment.
+                This enables a temporary recovery flow. You can register a new passkey with it. It
+                requires physical access to the server environment.
               </p>
             </div>
           </div>
@@ -645,11 +640,7 @@
           </Card.Description>
         </Card.Header>
         <Card.Content class="pb-8">
-          <Button
-            href="/auth/login"
-            size="lg"
-            class="w-full @sm:w-auto min-w-[200px]"
-          >
+          <Button href="/auth/login" size="lg" class="w-full @sm:w-auto min-w-[200px]">
             <User class="mr-2 h-5 w-5" />
             Sign in with Nocturne
           </Button>
@@ -665,8 +656,8 @@
     <Dialog.Header>
       <Dialog.Title>Name your passkey</Dialog.Title>
       <Dialog.Description>
-        Give this passkey a name to help you identify it later, for example "MacBook
-        Touch ID" or "YubiKey 5".
+        Give this passkey a name to help you identify it later, for example "MacBook Touch ID" or
+        "YubiKey 5".
       </Dialog.Description>
     </Dialog.Header>
     <div class="space-y-4 py-4">
@@ -681,9 +672,7 @@
       </div>
     </div>
     <Dialog.Footer>
-      <Button variant="outline" disabled={isSavingPasskey} onclick={skipPasskeyLabel}>
-        Skip
-      </Button>
+      <Button variant="outline" disabled={isSavingPasskey} onclick={skipPasskeyLabel}>Skip</Button>
       <Button disabled={isSavingPasskey} onclick={completePasskeyRegistration}>
         {#if isSavingPasskey}
           <Loader2 class="mr-1.5 h-4 w-4 animate-spin" />
@@ -700,18 +689,13 @@
     <Dialog.Header>
       <Dialog.Title>Remove passkey</Dialog.Title>
       <Dialog.Description>
-        Are you sure you want to remove "{removeTarget?.label ??
-          "Unnamed passkey"}"? You will no longer be able to sign in with this
-        passkey.
+        Are you sure you want to remove "{removeTarget?.label ?? "Unnamed passkey"}"? You will no
+        longer be able to sign in with this passkey.
       </Dialog.Description>
     </Dialog.Header>
     <Dialog.Footer>
-      <Button variant="outline" onclick={() => (showRemoveDialog = false)}>
-        Cancel
-      </Button>
-      <Button variant="destructive" onclick={handleRemovePasskey}>
-        Remove
-      </Button>
+      <Button variant="outline" onclick={() => (showRemoveDialog = false)}>Cancel</Button>
+      <Button variant="destructive" onclick={handleRemovePasskey}>Remove</Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>
@@ -722,20 +706,13 @@
     <Dialog.Header>
       <Dialog.Title>Regenerate recovery codes</Dialog.Title>
       <Dialog.Description>
-        This will invalidate all existing recovery codes and generate new ones.
-        Make sure to save the new codes in a safe place.
+        This will invalidate all existing recovery codes and generate new ones. Make sure to save
+        the new codes in a safe place.
       </Dialog.Description>
     </Dialog.Header>
     <Dialog.Footer>
-      <Button
-        variant="outline"
-        onclick={() => (showRegenerateDialog = false)}
-      >
-        Cancel
-      </Button>
-      <Button variant="destructive" onclick={handleRegenerateCodes}>
-        Regenerate
-      </Button>
+      <Button variant="outline" onclick={() => (showRegenerateDialog = false)}>Cancel</Button>
+      <Button variant="destructive" onclick={handleRegenerateCodes}>Regenerate</Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>
@@ -787,18 +764,14 @@
     <Dialog.Header>
       <Dialog.Title>Remove authenticator</Dialog.Title>
       <Dialog.Description>
-        Are you sure you want to remove "{totpRemoveTarget?.label ??
-          "Unnamed authenticator"}"? You will no longer be able to sign in with
-        this authenticator app. This also removes your trusted devices.
+        Are you sure you want to remove "{totpRemoveTarget?.label ?? "Unnamed authenticator"}"? You
+        will no longer be able to sign in with this authenticator app. This also removes your
+        trusted devices.
       </Dialog.Description>
     </Dialog.Header>
     <Dialog.Footer>
-      <Button variant="outline" onclick={() => (showTotpRemoveDialog = false)}>
-        Cancel
-      </Button>
-      <Button variant="destructive" onclick={handleRemoveTotp}>
-        Remove
-      </Button>
+      <Button variant="outline" onclick={() => (showTotpRemoveDialog = false)}>Cancel</Button>
+      <Button variant="destructive" onclick={handleRemoveTotp}>Remove</Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>

@@ -18,13 +18,18 @@
   <Card.Root size="flush">
     <div class="space-y-1 px-4 py-3 text-sm @md:px-6">
       <p>
-        <StaffNarrowing narrowing={team.ownStaff?.narrowing} roles={team.suggestableRoles ?? []} hasEnded={team.ownStaff?.hasEnded} />
+        <StaffNarrowing
+          narrowing={team.ownStaff?.narrowing}
+          roles={team.suggestableRoles ?? []}
+          hasEnded={team.ownStaff?.hasEnded}
+        />
       </p>
       <p class="text-muted-foreground">
         {#if ownEnd}
           Your access through this team ended on {formatMediumDate(accessEndDate(ownEnd))}.
         {:else}
-          You see the people whose site gave the team access and lets you in. You cannot manage the team.
+          You see the people whose site gave the team access and lets you in. You cannot manage the
+          team.
         {/if}
       </p>
       {#if blocked > 0}

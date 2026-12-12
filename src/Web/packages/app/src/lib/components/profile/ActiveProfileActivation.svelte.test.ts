@@ -24,6 +24,7 @@ vi.mock("#lib/api/generated/profileActivations.generated.remote.js", () => ({
 }));
 
 import ActiveProfileActivation from "./ActiveProfileActivation.svelte";
+import { words } from "#lib/test-utils/words.js";
 
 const recorded = {
   id: "11111111-1111-1111-1111-111111111111",
@@ -55,7 +56,12 @@ describe("ActiveProfileActivation", () => {
   });
 
   it("shows who recorded the switch in force and ends it", async () => {
-    status_current = { active: recorded, recorded, recordedSwitchesApply: true, recordedProfileChanged: false };
+    status_current = {
+      active: recorded,
+      recorded,
+      recordedSwitchesApply: true,
+      recordedProfileChanged: false,
+    };
     render(ActiveProfileActivation);
 
     await expect.element(page.getByText("Recorded by Rhys G")).toBeVisible();
@@ -68,20 +74,33 @@ describe("ActiveProfileActivation", () => {
   });
 
   it("says the recorded switch is not followed while an AID system reports", async () => {
-    status_current = { active: reported, reported, recorded, recordedSwitchesApply: false, recordedProfileChanged: false };
+    status_current = {
+      active: reported,
+      reported,
+      recorded,
+      recordedSwitchesApply: false,
+      recordedProfileChanged: false,
+    };
     render(ActiveProfileActivation);
 
     await expect.element(page.getByText("Uploaded by AAPS", { exact: false })).toBeVisible();
     await expect
-      .element(page.getByText(/Nocturne's calculations follow the profile\s+AAPS reports/))
+      .element(page.getByText(words("Nocturne's calculations follow the profile AAPS reports")))
       .toBeVisible();
   });
 
   it("offers to switch again when the profile has changed since", async () => {
-    status_current = { active: recorded, recorded, recordedSwitchesApply: true, recordedProfileChanged: true };
+    status_current = {
+      active: recorded,
+      recorded,
+      recordedSwitchesApply: true,
+      recordedProfileChanged: true,
+    };
     render(ActiveProfileActivation);
 
-    await expect.element(page.getByText(/Rhys has changed since this switch was recorded/)).toBeVisible();
+    await expect
+      .element(page.getByText(/Rhys has changed since this switch was recorded/))
+      .toBeVisible();
     await page.getByRole("button", { name: "Switch again" }).click();
     await expect.poll(() => renew_args).toEqual([recorded.id]);
   });
@@ -90,7 +109,9 @@ describe("ActiveProfileActivation", () => {
     status_current = { recordedSwitchesApply: true, recordedProfileChanged: false };
     render(ActiveProfileActivation);
 
-    await expect.element(page.getByText("No switch is active. The default profile applies.")).toBeVisible();
+    await expect
+      .element(page.getByText("No switch is active. The default profile applies."))
+      .toBeVisible();
     expect(page.getByRole("button", { name: "End switch" }).elements()).toHaveLength(0);
   });
 });

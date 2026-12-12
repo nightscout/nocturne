@@ -37,7 +37,10 @@
       {#each LEVELS as level (level)}
         <RadioGroup.Card value={level} data-testid="alert-severity-{level}">
           <span class="flex items-center gap-2 text-sm font-medium">
-            <span class="size-2 shrink-0 rounded-full {severityClass(level, 'dot')}" aria-hidden="true"></span>
+            <span
+              class="size-2 shrink-0 rounded-full {severityClass(level, 'dot')}"
+              aria-hidden="true"
+            ></span>
             {severityLabel(level)}
           </span>
           <span class="text-sm text-muted-foreground">{severityDescription(level)}</span>

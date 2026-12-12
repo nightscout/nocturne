@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentAssertions;
 using Moq;
 using Nocturne.API.Services.Profiles;
@@ -15,6 +16,7 @@ public class ProfileProjectionServiceTests
     private readonly Mock<ICarbRatioScheduleRepository> _carbRatioRepo = new();
     private readonly Mock<ISensitivityScheduleRepository> _sensitivityRepo = new();
     private readonly Mock<ITargetRangeScheduleRepository> _targetRangeRepo = new();
+    private readonly Mock<IRemoteControlRegistrationRepository> _registrations = new();
     private readonly List<BasalSchedule> _basals = [];
     private readonly List<CarbRatioSchedule> _carbRatios = [];
     private readonly List<SensitivitySchedule> _sensitivities = [];
@@ -35,7 +37,8 @@ public class ProfileProjectionServiceTests
             _basalRepo.Object,
             _carbRatioRepo.Object,
             _sensitivityRepo.Object,
-            _targetRangeRepo.Object);
+            _targetRangeRepo.Object,
+            _registrations.Object);
     }
 
     #region GetCurrentProfileAsync
@@ -712,6 +715,255 @@ public class ProfileProjectionServiceTests
         data.Sens.Single().Value.Should().Be(50.0);
         data.TargetLow.Single().Value.Should().Be(80);
         data.TargetHigh.Single().Value.Should().Be(120);
+    }
+
+    #endregion
+
+    #region Remote-control registration
+
+    private static readonly DateTime RowWritten = new(2025, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+
+    private static RemoteControlRegistration Registration(DateTime modifiedAt, string token = "fake-token-new") => new()
+    {
+        DataSource = "trio",
+        DeviceToken = token,
+        BundleIdentifier = "org.example.Trio",
+        IsAPNSProduction = true,
+        TeamId = "ABCDE12345",
+        RemoteCommands = ["bolus"],
+        ExtraFields = new() { ["watchDeviceToken"] = JsonSerializer.SerializeToElement("fake-watch-token") },
+        ModifiedAt = modifiedAt,
+    };
+
+    /// <summary>The registrations as <paramref name="newest"/> leaves them, last changed at <paramref name="changedAt"/> (its own write by default).</summary>
+    private void Registered(RemoteControlRegistration? newest, DateTime? changedAt = null)
+    {
+        _registrations.Setup(r => r.GetNewestAsync(It.IsAny<CancellationToken>())).ReturnsAsync(newest);
+        _registrations.Setup(r => r.GetLastChangedAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(changedAt ?? newest?.ModifiedAt);
+    }
+
+    /// <summary>
+    /// A row decomposed from a legacy upload whose fields were written at <paramref name="uploadedAt"/>
+    /// (<see cref="RowWritten"/> by default; none, as before the stamp, when <paramref name="stamped"/> is false).
+    /// </summary>
+    private static TherapySettings UploadedWithTheFields(Guid correlationId, DateTime? uploadedAt = null, bool stamped = true)
+    {
+        var settings = CreateTherapySettings(correlationId: correlationId, legacyId: "uploaded:Default");
+        settings.IsAPNSProduction = false;
+        settings.ModifiedAt = uploadedAt ?? RowWritten;
+        settings.AdditionalProperties = ProfileUploaderFields.Keep(null, new Profile
+        {
+            DeviceToken = "fake-token-old",
+            BundleIdentifier = "org.example.Trio",
+            ScheduledSwitches = JsonSerializer.SerializeToElement(new[] { new { id = "A1", profile = "Weekend", weekday = 7, time = 0 } }),
+            ExtensionData = new() { ["oldField"] = JsonSerializer.SerializeToElement(1) },
+        }, stamped ? uploadedAt ?? RowWritten : null);
+        return settings;
+    }
+
+    [Fact]
+    public async Task TheNewestDocument_WithoutTheFields_ServesTheRegistration_HoweverOldItIs()
+    {
+        var correlationId = Guid.NewGuid();
+        SetupGetLatest(CreateTherapySettings(correlationId: correlationId));
+        SetupCorrelationLookups(correlationId);
+        Registered(Registration(RowWritten.AddDays(-30)));
+
+        var profile = (await _sut.GetCurrentProfileAsync())!;
+
+        profile.DeviceToken.Should().Be("fake-token-new");
+        profile.IsAPNSProduction.Should().BeTrue();
+        profile.TeamId.Should().Be("ABCDE12345");
+        profile.RemoteCommands!.Value.GetRawText().Should().Be("""["bolus"]""");
+        profile.ExtensionData!.Keys.Should().Equal("watchDeviceToken");
+        profile.SrvModified.Should().Be(RowWritten.ToMills(), "the row is newer than the registration");
+        _therapyRepo.Verify(r => r.GetNewestDocumentIdAsync(It.IsAny<CancellationToken>()), Times.Never,
+            "the first document of a first page is the newest");
+    }
+
+    [Fact]
+    public async Task ARegistrationWrittenAfterTheUpload_ReplacesEveryFieldOfIt_AndStampsTheDocument()
+    {
+        var correlationId = Guid.NewGuid();
+        SetupGetLatest(UploadedWithTheFields(correlationId));
+        SetupCorrelationLookups(correlationId);
+        var written = RowWritten.AddMinutes(5);
+        Registered(Registration(written));
+
+        var profile = (await _sut.GetCurrentProfileAsync())!;
+
+        profile.DeviceToken.Should().Be("fake-token-new");
+        profile.IsAPNSProduction.Should().BeTrue();
+        profile.ScheduledSwitches.Should().BeNull("the registration has none, and the upload's are older");
+        profile.ExtensionData!.Keys.Should().Equal("watchDeviceToken");
+        profile.SrvModified.Should().Be(written.ToMills());
+    }
+
+    [Fact]
+    public async Task AnUploadWrittenAfterTheRegistration_IsServedAsUploaded()
+    {
+        var correlationId = Guid.NewGuid();
+        SetupGetLatest(UploadedWithTheFields(correlationId));
+        SetupCorrelationLookups(correlationId);
+        Registered(Registration(RowWritten.AddMinutes(-5)));
+
+        var profile = (await _sut.GetCurrentProfileAsync())!;
+
+        profile.DeviceToken.Should().Be("fake-token-old");
+        profile.IsAPNSProduction.Should().BeFalse();
+        profile.ScheduledSwitches.Should().NotBeNull();
+        profile.ExtensionData!.Keys.Should().Equal("oldField");
+        profile.SrvModified.Should().Be(RowWritten.ToMills());
+    }
+
+    [Fact]
+    public async Task OnlyTheNewestDocumentOfAPage_ServesTheRegistration()
+    {
+        var newer = CreateTherapySettings(legacyId: "newer:Default");
+        var older = CreateTherapySettings(legacyId: "older:Default");
+        _therapyRepo.Setup(r => r.GetDocumentsAsync(2, 0, true, default)).ReturnsAsync([[newer], [older]]);
+        Registered(Registration(RowWritten));
+
+        var profiles = (await _sut.GetProfilesAsync(count: 2)).ToList();
+
+        profiles.Select(p => p.DeviceToken).Should().Equal("fake-token-new", null);
+    }
+
+    [Fact]
+    public async Task APageThatSkipsTheNewestDocument_ServesNoRegistration()
+    {
+        var older = CreateTherapySettings(legacyId: "older:Default");
+        _therapyRepo.Setup(r => r.GetDocumentsAsync(1, 1, true, default)).ReturnsAsync([[older]]);
+        _therapyRepo.Setup(r => r.GetNewestDocumentIdAsync(default)).ReturnsAsync("newer");
+        Registered(Registration(RowWritten));
+
+        var profiles = (await _sut.GetProfilesAsync(count: 1, skip: 1)).ToList();
+
+        profiles.Single().DeviceToken.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("doc", "fake-token-new")]
+    [InlineData("another", null)]
+    public async Task ADocumentReadById_ServesTheRegistrationOnlyWhenItIsTheNewest(string newest, string? served)
+    {
+        var correlationId = Guid.NewGuid();
+        var settings = CreateTherapySettings(correlationId: correlationId, legacyId: "doc:Default");
+        _therapyRepo.Setup(r => r.GetByLegacyIdAsync("doc", default)).ReturnsAsync(settings);
+        SetupDocumentRows(settings);
+        SetupCorrelationLookups(correlationId);
+        _therapyRepo.Setup(r => r.GetNewestDocumentIdAsync(default)).ReturnsAsync(newest);
+        Registered(Registration(RowWritten));
+
+        var profile = await _sut.GetProfileByIdAsync("doc");
+
+        profile!.DeviceToken.Should().Be(served);
+    }
+
+    [Fact]
+    public async Task ARowEditedAfterTheRegistration_DoesNotBringBackTheOlderUploadsFields()
+    {
+        var correlationId = Guid.NewGuid();
+        var settings = UploadedWithTheFields(correlationId);
+        settings.ModifiedAt = RowWritten.AddHours(1); // a default switch or a V4 settings write, after the registration
+        SetupGetLatest(settings);
+        SetupCorrelationLookups(correlationId);
+        Registered(Registration(RowWritten.AddMinutes(5)));
+
+        var profile = (await _sut.GetCurrentProfileAsync())!;
+
+        profile.DeviceToken.Should().Be("fake-token-new", "the fields were uploaded before the registration, whenever the row last moved");
+    }
+
+    [Fact]
+    public async Task AnUploadStoredBeforeTheStamp_CountsAsOlderThanAnyRegistration()
+    {
+        var correlationId = Guid.NewGuid();
+        SetupGetLatest(UploadedWithTheFields(correlationId, stamped: false));
+        SetupCorrelationLookups(correlationId);
+        Registered(Registration(RowWritten.AddDays(-30)));
+
+        var profile = (await _sut.GetCurrentProfileAsync())!;
+
+        profile.DeviceToken.Should().Be("fake-token-new");
+    }
+
+    [Fact]
+    public async Task OnceEveryRegistrationIsDeleted_TheNewestDocumentIsStampedByTheDelete()
+    {
+        var correlationId = Guid.NewGuid();
+        SetupGetLatest(CreateTherapySettings(correlationId: correlationId));
+        SetupCorrelationLookups(correlationId);
+        var deletedAt = RowWritten.AddDays(1);
+        Registered(null, changedAt: deletedAt);
+
+        var profile = (await _sut.GetCurrentProfileAsync())!;
+
+        profile.DeviceToken.Should().BeNull();
+        profile.SrvModified.Should().Be(deletedAt.ToMills(), "a follower revalidating must not keep the deleted token");
+    }
+
+    [Fact]
+    public async Task ALoopDocumentWithATokenInItsLoopSettings_KeepsItsOwnApnsEnvironment()
+    {
+        var correlationId = Guid.NewGuid();
+        var settings = CreateTherapySettings(correlationId: correlationId);
+        settings.IsAPNSProduction = false;
+        settings.LoopSettings = new LoopProfileSettings { DeviceToken = "fake-loop-token", BundleIdentifier = "org.example.Loop" };
+        SetupGetLatest(settings);
+        SetupCorrelationLookups(correlationId);
+        Registered(Registration(RowWritten.AddMinutes(5)));
+
+        var profile = (await _sut.GetCurrentProfileAsync())!;
+
+        profile.IsAPNSProduction.Should().BeFalse("Loop's push sends to the loopSettings token, so the environment is that build's");
+        profile.LoopSettings!.DeviceToken.Should().Be("fake-loop-token");
+    }
+
+    [Fact]
+    public async Task ADocumentThatNeverCarriedTheFields_KeepsItsUploadersOwnExtras()
+    {
+        var correlationId = Guid.NewGuid();
+        var settings = CreateTherapySettings(correlationId: correlationId);
+        settings.AdditionalProperties = ProfileUploaderFields.Keep(null, new Profile
+        {
+            ExtensionData = new() { ["uploaderField"] = JsonSerializer.SerializeToElement("kept") },
+        });
+        SetupGetLatest(settings);
+        SetupCorrelationLookups(correlationId);
+        Registered(Registration(RowWritten));
+
+        var profile = (await _sut.GetCurrentProfileAsync())!;
+
+        profile.ExtensionData!.Keys.Should().BeEquivalentTo("uploaderField", "watchDeviceToken");
+    }
+
+    [Fact]
+    public async Task AStoredRead_ServesNoRegistration_AndReadsNone()
+    {
+        var settings = CreateTherapySettings(legacyId: "doc:Default");
+        _therapyRepo.Setup(r => r.GetByLegacyIdAsync("doc", default)).ReturnsAsync(settings);
+        SetupDocumentRows(settings);
+        Registered(Registration(RowWritten));
+
+        var profile = await _sut.GetStoredProfileByIdAsync("doc");
+
+        profile!.DeviceToken.Should().BeNull();
+        _registrations.Verify(r => r.GetNewestAsync(It.IsAny<CancellationToken>()), Times.Never);
+        _registrations.Verify(r => r.GetLastChangedAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task WithoutARegistration_TheDocumentsAreNotRanked()
+    {
+        var settings = CreateTherapySettings(legacyId: "doc:Default");
+        _therapyRepo.Setup(r => r.GetByLegacyIdAsync("doc", default)).ReturnsAsync(settings);
+        SetupDocumentRows(settings);
+
+        await _sut.GetProfileByIdAsync("doc");
+
+        _therapyRepo.Verify(r => r.GetNewestDocumentIdAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 
     #endregion

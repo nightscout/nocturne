@@ -630,6 +630,8 @@ public class StatusService : IStatusService
         // Each read opens its own context, so they run concurrently.
         var entriesTask = ReadableRecordsLastModifiedAsync("entries");
         var treatmentsTask = ReadableRecordsLastModifiedAsync("treatments");
+        // Moved by a remote-control registration's write or delete too, which the newest profile document serves;
+        // a client reading v3 refetches by search, as history does not carry it.
         var profileTask = ReadableRecordsLastModifiedAsync("profile");
         var deviceStatusTask = ReadableRecordsLastModifiedAsync("devicestatus");
 

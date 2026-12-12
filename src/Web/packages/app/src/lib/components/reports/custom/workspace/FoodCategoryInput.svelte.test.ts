@@ -25,7 +25,9 @@ describe("FoodCategoryInput", () => {
     render(FoodCategoryInput, { id: "category", value: undefined, onchange: () => {} });
 
     await expect
-      .element(page.getByText("Your access does not include food data, so no categories are offered."))
+      .element(
+        page.getByText("Your access does not include food data, so no categories are offered.")
+      )
       .toBeVisible();
   });
 
@@ -34,7 +36,9 @@ describe("FoodCategoryInput", () => {
     render(FoodCategoryInput, { id: "category", value: undefined, onchange: () => {} });
 
     await expect
-      .element(page.getByText("Nocturne could not load the food categories. You can type a category."))
+      .element(
+        page.getByText("Nocturne could not load the food categories. You can type a category.")
+      )
       .toBeVisible();
   });
 });

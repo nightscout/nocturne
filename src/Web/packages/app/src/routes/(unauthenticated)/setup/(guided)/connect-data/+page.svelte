@@ -1,6 +1,6 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
-  import { page } from "$app/state";
+  import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
   import { resolve } from "$app/paths";
   import {
     getUploaderApps,
@@ -19,7 +19,7 @@
   import UploaderSetupView from "#lib/components/connectors/UploaderSetupView.svelte";
   import { fresh } from "#lib/api/fresh-query.js";
 
-  const handedOff = $derived(page.data.isHandedOffSession === true);
+  const handedOff = $derived(isHandedOffSession());
 
   type ViewState = "selection" | "connector" | "uploader";
   let viewState = $state<ViewState>("selection");
@@ -59,7 +59,7 @@
   }
 
   // The item is done at the first reading, which the hub checks; a saved source is not yet one.
-  const backToHub = () => goto(resolve('setup'));
+  const backToHub = () => goto(resolve("setup"));
 </script>
 
 {#if viewState === "selection"}
@@ -89,17 +89,17 @@
       />
     {/snippet}
 
-    {@const uploaderApps = await uploaderAppsQuery ?? []}
-    {@const dataSources = await dataSourcesQuery ?? []}
+    {@const uploaderApps = (await uploaderAppsQuery) ?? []}
+    {@const dataSources = (await dataSourcesQuery) ?? []}
     {@const overview = await overviewQuery}
     {@const connectors = (overview?.availableConnectors ?? []).filter(
       (c) => c.id?.toLowerCase() !== "nightscout"
     )}
 
     <DataSourceSelectionView
-      connectors={connectors}
-      uploaderApps={uploaderApps}
-      dataSources={dataSources}
+      {connectors}
+      {uploaderApps}
+      {dataSources}
       isLoading={false}
       loadError={null}
       onSelectConnector={(id) => {
@@ -124,7 +124,7 @@
 {:else if viewState === "uploader"}
   <UploaderSetupView
     app={selectedApp}
-    setupResponse={setupResponse}
+    {setupResponse}
     onBack={backToSelection}
     onConnected={backToHub}
   />

@@ -153,7 +153,6 @@ public class ControllerAuthorizationCoverageTests
             ["OidcController.Link"] = NoScope.OwnCredentials,
             ["OidcController.GetLinkedIdentities"] = NoScope.OwnCredentials,
             ["OidcController.UnlinkIdentity"] = NoScope.OwnCredentials,
-            ["OidcController.Logout"] = NoScope.OwnCredentials,
             ["OidcController.GetUserInfo"] = NoScope.OwnCredentials,
             ["PasskeyController.ListCredentials"] = NoScope.OwnCredentials,
             ["PasskeyController.RemoveCredential"] = NoScope.OwnCredentials,

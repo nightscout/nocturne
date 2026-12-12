@@ -42,9 +42,9 @@
   import { page } from "$app/state";
 
   /**
-   * Where a spent recovery code lands. The account is named by the recovery session the
-   * verify step set, so the username here is only what the new credential is labelled
-   * with; naming someone else changes nothing about which account is enrolled.
+   * Where a spent recovery code lands. The account is named by the recovery session the verify step
+   * set, so the username here is only what the new credential is labelled with; naming someone else
+   * changes nothing about which account is enrolled.
    */
   const username = $derived(page.url.searchParams.get("username") ?? "");
 
@@ -67,16 +67,19 @@
   const destination = $derived(recoveredDestination(passkeyId));
   const loginUrl = $derived(signInAddress(destination));
 
-  /** A 401 here means this screen's ten minutes ran out or its one enrolment was spent, whatever the call was. */
+  /**
+   * A 401 here means this screen's ten minutes ran out or its one enrolment was spent, whatever the
+   * call was.
+   */
   function refusalMessage(err: unknown, fallback: string): string {
     sessionEnded = errorStatus(err) === 401;
     return sessionEnded ? "The recovery session has ended." : fallback;
   }
 
   /**
-   * Enrols a passkey against the recovery session. The WebAuthn ceremony runs in the browser,
-   * so this step needs JavaScript. The API issues no session for it, so a passkey that was
-   * enrolled goes on to sign in the ordinary way.
+   * Enrols a passkey against the recovery session. The WebAuthn ceremony runs in the browser, so
+   * this step needs JavaScript. The API issues no session for it, so a passkey that was enrolled
+   * goes on to sign in the ordinary way.
    */
   async function handleRegister() {
     if (isRegistering || isLinking) return;
@@ -86,10 +89,9 @@
 
     try {
       const response = await registerOptions({ username });
-      const options =
-        parseCeremonyOptions<PublicKeyCredentialCreationOptionsJSON>(
-          response.options
-        );
+      const options = parseCeremonyOptions<PublicKeyCredentialCreationOptionsJSON>(
+        response.options
+      );
 
       const attestation = await startRegistration({ optionsJSON: options });
 
@@ -140,7 +142,9 @@
     phase = "signing-in";
     let outcome: SignInOutcome | null;
     try {
-      outcome = await settleSignIn(await runPasskeyAssertion(newPasskeyOptions, completePasskeySignIn));
+      outcome = await settleSignIn(
+        await runPasskeyAssertion(newPasskeyOptions, completePasskeySignIn)
+      );
     } catch {
       // The passkey is already saved, so any failure here asks for the sign-in instead.
       outcome = null;
@@ -204,8 +208,7 @@
       <Card.Description>
         {#if phase === "choose"}
           Your recovery code was accepted. It lets you add one way to sign in for
-          {username || "your account"} and nothing else. This screen works for ten
-          minutes.
+          {username || "your account"} and nothing else. This screen works for ten minutes.
         {:else if phase === "sign-in-pending"}
           Your passkey is ready. Sign in with it to finish.
         {:else if phase === "second-factor"}
@@ -254,13 +257,9 @@
       {:else if phase === "recovery-codes"}
         <FirstRecoveryCodes codes={issuedRecoveryCodes} onContinue={goToSignedInDestination} />
       {:else}
-        <div
-          class="flex items-start gap-3 rounded-md border border-success/20 bg-success/5 p-3"
-        >
+        <div class="flex items-start gap-3 rounded-md border border-success/20 bg-success/5 p-3">
           <Check class="mt-0.5 h-4 w-4 shrink-0 text-success" />
-          <p class="text-sm text-success">
-            Passkey registered. Your recovery code is now used up.
-          </p>
+          <p class="text-sm text-success">Passkey registered. Your recovery code is now used up.</p>
         </div>
 
         {#if phase === "signing-in"}

@@ -8,9 +8,7 @@ describe("fieldMessages", () => {
   });
 
   it("wraps a single string", () => {
-    expect(fieldMessages("Username is required")).toEqual([
-      "Username is required",
-    ]);
+    expect(fieldMessages("Username is required")).toEqual(["Username is required"]);
   });
 
   it("ignores blank strings", () => {
@@ -34,14 +32,10 @@ describe("fieldMessages", () => {
     const issues: readonly { message: string; code: string }[] = [
       { message: "Name must be at least 2 characters", code: "too_small" },
     ];
-    expect(fieldMessages(issues)).toEqual([
-      "Name must be at least 2 characters",
-    ]);
+    expect(fieldMessages(issues)).toEqual(["Name must be at least 2 characters"]);
   });
 
   it("skips issues with no usable message", () => {
-    expect(fieldMessages([{ message: "" }, { message: "Kept" }])).toEqual([
-      "Kept",
-    ]);
+    expect(fieldMessages([{ message: "" }, { message: "Kept" }])).toEqual(["Kept"]);
   });
 });

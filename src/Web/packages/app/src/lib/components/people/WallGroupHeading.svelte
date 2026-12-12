@@ -6,7 +6,10 @@
   interface Props {
     heading: WallHeading;
     step: WallStep;
-    /** A heading repeated over a continued column; assistive technology skips it so the group is announced once. */
+    /**
+     * A heading repeated over a continued column; assistive technology skips it so the group is
+     * announced once.
+     */
     repeated: boolean;
   }
 

@@ -1,29 +1,23 @@
 import { json, type RequestEvent } from "@sveltejs/kit";
 import { INSTANCE_KEY } from "$app/env/private";
-import {
-  getApiBaseUrl,
-  createServerHttpClient,
-} from "#lib/server/api-client-factory.js";
+import { getApiBaseUrl, createServerHttpClient } from "#lib/server/api-client-factory.js";
 import { getEffectiveHost, getOriginalProto } from "#lib/server/request-host.js";
 import { AUTH_COOKIE_NAMES } from "#lib/config/auth-cookies.js";
 
 /**
- * Mints a short-lived ticket that authorizes a Socket.IO handshake to the
- * realtime bridge for the host this request arrived on.
+ * Mints a short-lived ticket that authorizes a Socket.IO handshake to the realtime bridge for the
+ * host this request arrived on.
  *
- * The browser's Socket.IO handshake reaches the bridge directly, outside this
- * BFF, so it can't refresh the 15-minute access token the way a proxied `/api`
- * call does. Instead, this endpoint (which IS inside the BFF) asks the API at
- * `admissionPath` what the connection may hear and, only on a 2xx, has `sign`
- * turn that answer into a ticket the bridge verifies locally, so the bridge
- * needs no per-connection API call. `sign` answers null for an admission it
- * cannot sign.
+ * The browser's Socket.IO handshake reaches the bridge directly, outside this BFF, so it can't
+ * refresh the 15-minute access token the way a proxied `/api` call does. Instead, this endpoint
+ * (which IS inside the BFF) asks the API at `admissionPath` what the connection may hear and, only
+ * on a 2xx, has `sign` turn that answer into a ticket the bridge verifies locally, so the bridge
+ * needs no per-connection API call. `sign` answers null for an admission it cannot sign.
  *
- * Always responds 200 with `{ token: string | null, retry?: boolean }`. A null
- * token means no ticket was minted; `retry: true` distinguishes a transient
- * failure (API unreachable / 5xx, or this instance misconfigured, so the client
- * should keep trying) from a definitive denial (`retry` absent: the user isn't
- * permitted realtime, so the client stays quietly disconnected rather than
+ * Always responds 200 with `{ token: string | null, retry?: boolean }`. A null token means no
+ * ticket was minted; `retry: true` distinguishes a transient failure (API unreachable / 5xx, or
+ * this instance misconfigured, so the client should keep trying) from a definitive denial (`retry`
+ * absent: the user isn't permitted realtime, so the client stays quietly disconnected rather than
  * surfacing a connection error).
  */
 export async function mintRealtimeTicket<TAdmission>(

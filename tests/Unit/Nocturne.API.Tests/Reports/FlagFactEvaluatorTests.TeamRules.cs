@@ -189,7 +189,7 @@ public partial class FlagFactEvaluatorTests
         {
             Rule = new TenantOverviewRuleReason(
                 Guid.NewGuid(), team is null ? FlagRuleSource.Yours : FlagRuleSource.Team, team, "glucose_statistics", field,
-                field, "%", "consensus", 10, comparison, value, days, null, null, null, null),
+                field, "%", FlagFactGlucose.None, "consensus", 10, comparison, value, days, null, null, null, null),
         };
 
     /// <summary>A team the viewer is staff of that follows <paramref name="people"/>.</summary>

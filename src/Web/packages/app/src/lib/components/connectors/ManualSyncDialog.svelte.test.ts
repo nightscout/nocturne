@@ -29,22 +29,16 @@ describe("ManualSyncDialog", () => {
       libre: { success: true },
     });
 
-    await expect
-      .element(page.getByRole("heading", { name: "Sync results" }))
-      .toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "Sync results" })).toBeVisible();
     await expect.element(page.getByText("Dexcom Share")).toBeVisible();
     await expect.element(page.getByText("libre", { exact: true })).toBeVisible();
-    await expect
-      .element(page.getByText("dexcom", { exact: true }))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByText("dexcom", { exact: true })).not.toBeInTheDocument();
   });
 
   it("titles a running sync as running", async () => {
     renderDialog(null, true);
 
-    await expect
-      .element(page.getByRole("heading", { name: "Syncing connectors" }))
-      .toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "Syncing connectors" })).toBeVisible();
   });
 
   it("shows each connector's server-measured duration", async () => {
@@ -87,9 +81,7 @@ describe("ManualSyncDialog", () => {
     });
 
     await expect
-      .element(
-        page.getByText("Failed to sync Notes: the source refused the request")
-      )
+      .element(page.getByText("Failed to sync Notes: the source refused the request"))
       .toBeVisible();
     await expect.element(page.getByText("300 items synced")).toBeVisible();
   });
@@ -137,9 +129,7 @@ describe("ManualSyncDialog", () => {
     renderDialog({ dexcom: { success: true } });
 
     await expect.element(page.getByText("Dexcom Share")).toBeVisible();
-    await expect
-      .element(page.getByText(/items? synced/))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByText(/items? synced/)).not.toBeInTheDocument();
   });
 
   // A re-sync of records the user deleted fetches them and writes none. Showing only the
@@ -153,9 +143,7 @@ describe("ManualSyncDialog", () => {
       },
     });
 
-    await expect
-      .element(page.getByText(/412 records were not added again/))
-      .toBeVisible();
+    await expect.element(page.getByText(/412 records were not added again/)).toBeVisible();
   });
 
   // A refused record was answered but not stored; without the count the sync reads as clean.
@@ -168,12 +156,8 @@ describe("ManualSyncDialog", () => {
       },
     });
 
-    await expect
-      .element(page.getByText(/2 records could not be stored/))
-      .toBeVisible();
-    await expect
-      .element(page.getByRole("link", { name: "Rejected uploads" }))
-      .toBeVisible();
+    await expect.element(page.getByText(/2 records could not be stored/)).toBeVisible();
+    await expect.element(page.getByRole("link", { name: "Rejected uploads" })).toBeVisible();
   });
 
   it("mentions no skipped records when nothing was skipped", async () => {
@@ -187,12 +171,8 @@ describe("ManualSyncDialog", () => {
     });
 
     await expect.element(page.getByText("288 items synced")).toBeVisible();
-    await expect
-      .element(page.getByText(/because you had deleted/))
-      .not.toBeInTheDocument();
-    await expect
-      .element(page.getByText(/could not be stored/))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByText(/because you had deleted/)).not.toBeInTheDocument();
+    await expect.element(page.getByText(/could not be stored/)).not.toBeInTheDocument();
   });
 
   it("says there is nothing to sync when no connectors ran", async () => {
@@ -244,9 +224,7 @@ describe("ManualSyncDialog progress", () => {
     await expect.element(page.getByText("Dexcom Share")).toBeVisible();
     await expect.element(page.getByText("Authenticating...")).toBeVisible();
     await expect.element(page.getByText("Libre")).not.toBeInTheDocument();
-    await expect
-      .element(page.getByText(/Fetching data/))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByText(/Fetching data/)).not.toBeInTheDocument();
   });
 
   it("shows one line per connector, each with its own phase", async () => {
@@ -255,9 +233,7 @@ describe("ManualSyncDialog progress", () => {
       libre: progress("libre", "Authenticating"),
     });
 
-    const lines = page
-      .getByRole("list", { name: "Sync progress" })
-      .getByRole("listitem");
+    const lines = page.getByRole("list", { name: "Sync progress" }).getByRole("listitem");
     await expect.element(lines.nth(0)).toHaveTextContent("Dexcom Share");
     await expect.element(lines.nth(0)).toHaveTextContent("Sync complete");
     await expect.element(lines.nth(1)).toHaveTextContent("Libre");
@@ -307,9 +283,7 @@ describe("ManualSyncDialog progress", () => {
       },
     });
 
-    const lines = page
-      .getByRole("list", { name: "Sync progress" })
-      .getByRole("listitem");
+    const lines = page.getByRole("list", { name: "Sync progress" }).getByRole("listitem");
     await expect.element(lines.nth(1)).toHaveTextContent("Waiting...");
     await expect.element(lines.nth(1)).not.toHaveTextContent("Sync complete");
   });
@@ -332,9 +306,7 @@ describe("ManualSyncDialog progress", () => {
     await rerender({ progressAtStart: { libre: first } });
 
     await expect.element(page.getByText("Waiting...")).toBeVisible();
-    await expect
-      .element(page.getByText("Sync complete"))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByText("Sync complete")).not.toBeInTheDocument();
 
     await rerender({
       syncProgressByConnector: { libre: progress("libre", "Authenticating") },
@@ -348,13 +320,9 @@ describe("ManualSyncDialog progress", () => {
       libre: progress("libre", "Authenticating"),
     });
 
-    const lines = page
-      .getByRole("list", { name: "Sync progress" })
-      .getByRole("listitem");
+    const lines = page.getByRole("list", { name: "Sync progress" }).getByRole("listitem");
     await expect.element(lines.nth(1)).toHaveTextContent("Authenticating...");
     expect(lines.nth(0).element().querySelector(".animate-spin")).toBeNull();
-    expect(
-      lines.nth(1).element().querySelector(".animate-spin")
-    ).not.toBeNull();
+    expect(lines.nth(1).element().querySelector(".animate-spin")).not.toBeNull();
   });
 });

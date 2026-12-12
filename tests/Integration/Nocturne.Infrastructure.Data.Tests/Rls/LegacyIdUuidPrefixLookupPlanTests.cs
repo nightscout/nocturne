@@ -85,7 +85,7 @@ public class LegacyIdUuidPrefixLookupPlanTests(RlsCompletenessFixture fx)
         var live = await SampleLegacyIdsAsync(tenant, table, legacyIdColumn, "IS NULL", LiveLookups);
         var deleted = await SampleLegacyIdsAsync(tenant, table, legacyIdColumn, "IS NOT NULL", DeletedLookups);
         var expected = live.Concat(deleted)
-            .Select(legacyId => new WireLegacyId(MongoObjectId.FromGuid(Guid.Parse(legacyId)), legacyId))
+            .Select(legacyId => new WireLegacyId(MongoObjectId.FromGuid(Guid.Parse(legacyId)), LegacyIdCase.Stored(legacyId)!))
             .ToList();
         IReadOnlyCollection<string> ids = [.. expected.Select(r => r.WireId), .. Enumerable.Range(1, 5).Select(i => $"aaaaaaaaaaaa4aaa8aaaaa{i:D2}")];
         ids.Should().HaveCount(LegacyWireIdLookups.IdsPerStatement, "one statement carries the whole lookup");
@@ -101,7 +101,7 @@ public class LegacyIdUuidPrefixLookupPlanTests(RlsCompletenessFixture fx)
         { TenantId = tenant };
 
         (await lookup(new TestNocturneDbContextFactory(ctx))(ids, CancellationToken.None)).Should().BeEquivalentTo(
-            expected, "a live row and a deleted row both resolve their uuid prefix, in either stored form");
+            expected, "a live row and a deleted row both resolve their uuid prefix, in either stored form, read in lower case");
 
         var plan = await QueryPlans.ExplainAsync(conn, capture.Command!);
         plan.Descendants("Node Type").Should().NotContain("Seq Scan", plan.ToString());

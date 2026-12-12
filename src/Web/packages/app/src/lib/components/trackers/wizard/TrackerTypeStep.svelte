@@ -24,7 +24,7 @@
       id: t.id,
       label: templateLabel(t.id),
       description: templateDescription(t.id),
-    })),
+    }))
   );
 </script>
 

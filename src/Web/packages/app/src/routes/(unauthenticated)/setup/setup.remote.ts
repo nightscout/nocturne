@@ -2,14 +2,20 @@ import { command, getRequestEvent } from "$app/server";
 import { z } from "zod";
 import { SETUP_TENANT_COOKIE } from "#lib/server/request-host.js";
 export { validateSlug as validateSetupSlug } from "#lib/api/generated/myTenants.generated.remote.js";
-export { createTenant as setupTenant, ownerOptions as setupOwnerOptions, ownerComplete as setupOwnerComplete, ownerOidc as setupOwnerOidc, validateUsername as validateSetupUsername } from "#lib/api/generated/setups.generated.remote.js";
+export {
+  createTenant as setupTenant,
+  ownerOptions as setupOwnerOptions,
+  ownerComplete as setupOwnerComplete,
+  ownerOidc as setupOwnerOidc,
+  validateUsername as validateSetupUsername,
+} from "#lib/api/generated/setups.generated.remote.js";
 
 const COOKIE_NAME = "nocturne-setup-complete";
 const COOKIE_MAX_AGE = 60 * 60 * 24 * 30; // 30 days
 
 /**
- * Store the newly-created tenant slug so subsequent API calls from the apex
- * domain include the correct subdomain in X-Forwarded-Host.
+ * Store the newly-created tenant slug so subsequent API calls from the apex domain include the
+ * correct subdomain in X-Forwarded-Host.
  */
 export const setSetupTenantSlug = command(z.string(), async (slug) => {
   const event = getRequestEvent();
@@ -26,10 +32,10 @@ export const setSetupTenantSlug = command(z.string(), async (slug) => {
 });
 
 /**
- * Mark onboarding as complete, bypassing the per-step checks.
- * Sets the nocturne-setup-complete cookie so the root layout stops redirecting.
- * `completed` says whether the server recorded it: the cookie lets this browser into the app
- * either way, but only a recorded completion turns /setup into the hub.
+ * Mark onboarding as complete, bypassing the per-step checks. Sets the nocturne-setup-complete
+ * cookie so the root layout stops redirecting. `completed` says whether the server recorded it: the
+ * cookie lets this browser into the app either way, but only a recorded completion turns /setup
+ * into the hub.
  */
 export const markSetupComplete = command(z.void(), async () => {
   const event = getRequestEvent();

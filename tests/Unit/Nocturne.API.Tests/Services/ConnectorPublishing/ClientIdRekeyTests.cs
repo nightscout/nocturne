@@ -30,6 +30,7 @@ public class ClientIdRekeyTests : IDisposable
 {
     private const string Source = "nightscout-connector";
     private const string TrioId = "B5E5A1C2-0000-4000-8000-000000000001";
+    private const string StoredTrioId = "b5e5a1c2-0000-4000-8000-000000000001";
     private const string ObjectIdA = "6ab400000000000000000001";
     private const string ObjectIdB = "6ab400000000000000000002";
     private const string ObjectIdC = "6ab400000000000000000003";
@@ -108,7 +109,7 @@ public class ClientIdRekeyTests : IDisposable
 
         _context.CarbIntakes.Should().BeEmpty();
         var tombstones = await _context.CarbIntakes.IgnoreQueryFilters().AsNoTracking().ToListAsync();
-        tombstones.Select(c => c.LegacyId).Should().BeEquivalentTo([TrioId, ObjectIdA, ObjectIdB, ObjectIdC]);
+        tombstones.Select(c => c.LegacyId).Should().BeEquivalentTo([StoredTrioId, ObjectIdA, ObjectIdB, ObjectIdC]);
     }
 
     [Fact]
@@ -128,7 +129,7 @@ public class ClientIdRekeyTests : IDisposable
 
         _context.CarbIntakes.Should().BeEmpty();
         var tombstones = await _context.CarbIntakes.IgnoreQueryFilters().AsNoTracking().ToListAsync();
-        tombstones.Select(c => c.LegacyId).Should().BeEquivalentTo([TrioId, ObjectIdA, ObjectIdB, ObjectIdC],
+        tombstones.Select(c => c.LegacyId).Should().BeEquivalentTo([StoredTrioId, ObjectIdA, ObjectIdB, ObjectIdC],
             "a copy already held is not copied again");
     }
 
@@ -155,7 +156,7 @@ public class ClientIdRekeyTests : IDisposable
 
         var spans = await _context.StateSpans.IgnoreQueryFilters().AsNoTracking().ToListAsync();
         spans.Should().OnlyContain(s => s.DeletedAt != null);
-        spans.Select(s => s.LegacyId).Should().BeEquivalentTo([TrioId, ObjectIdA, ObjectIdB, ObjectIdC]);
+        spans.Select(s => s.LegacyId).Should().BeEquivalentTo([StoredTrioId, ObjectIdA, ObjectIdB, ObjectIdC]);
     }
 
     [Fact]
@@ -167,7 +168,7 @@ public class ClientIdRekeyTests : IDisposable
 
         _context.CarbIntakes.Should().BeEmpty();
         var tombstones = await _context.CarbIntakes.IgnoreQueryFilters().AsNoTracking().ToListAsync();
-        tombstones.Select(c => c.LegacyId).Should().BeEquivalentTo([TrioId, ObjectIdA]);
+        tombstones.Select(c => c.LegacyId).Should().BeEquivalentTo([StoredTrioId, ObjectIdA]);
     }
 
     [Fact]
@@ -179,7 +180,7 @@ public class ClientIdRekeyTests : IDisposable
 
         var live = await _context.CarbIntakes.AsNoTracking().ToListAsync();
         live.Select(c => (c.LegacyId, c.DataSource)).Should().BeEquivalentTo(
-            [(TrioId, "other-uploader"), (ObjectIdA, Source)]);
+            [(StoredTrioId, "other-uploader"), (ObjectIdA, Source)]);
     }
 
     [Fact]
@@ -191,7 +192,7 @@ public class ClientIdRekeyTests : IDisposable
         await _publisher.PublishTreatmentsAsync([Equivalent(ObjectIdA, 10, MealAt)], Source, WriteOrigin.Live);
 
         var live = await _context.CarbIntakes.AsNoTracking().ToListAsync();
-        live.Select(c => c.LegacyId).Should().BeEquivalentTo([TrioId, ObjectIdA]);
+        live.Select(c => c.LegacyId).Should().BeEquivalentTo([StoredTrioId, ObjectIdA]);
     }
 
     private static Treatment Equivalent(string objectId, double carbs, DateTime at) => new()

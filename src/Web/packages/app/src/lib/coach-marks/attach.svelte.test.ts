@@ -3,8 +3,7 @@ import { whileShown } from "./attach";
 
 vi.mock("$app/state", () => ({ page: { data: {} } }));
 
-const frame = () =>
-  new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+const frame = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
 
 function target(display: string) {
   const element = document.createElement("div");
@@ -64,9 +63,7 @@ describe("whileShown", () => {
 
   it("holds the mark on the shown copy of a target rendered twice", async () => {
     const log: string[] = [];
-    const detachDesktop = whileShown(loggedMark(log, "desktop"))(
-      target("block")
-    );
+    const detachDesktop = whileShown(loggedMark(log, "desktop"))(target("block"));
     const detachMobile = whileShown(loggedMark(log, "mobile"))(target("none"));
     await frame();
 

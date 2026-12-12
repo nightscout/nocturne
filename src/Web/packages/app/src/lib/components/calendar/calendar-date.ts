@@ -1,8 +1,4 @@
-import {
-  CalendarDate,
-  getLocalTimeZone,
-  startOfWeek,
-} from "@internationalized/date";
+import { CalendarDate, getLocalTimeZone, startOfWeek } from "@internationalized/date";
 
 export function parseCalendarDate(date: string): Date {
   const [year, month, day] = date.split("-").map(Number);
@@ -36,9 +32,9 @@ function daysAfterAnchorSunday(offset: number): Date {
 }
 
 /**
- * The day a week starts on for a locale, as a JS day number (0 = Sunday).
- * Read from the same table the date pickers use, so the month grid and the
- * pickers can never disagree about where a week begins.
+ * The day a week starts on for a locale, as a JS day number (0 = Sunday). Read from the same table
+ * the date pickers use, so the month grid and the pickers can never disagree about where a week
+ * begins.
  */
 export function firstDayOfWeek(locale: string): number {
   return startOfWeek(A_SUNDAY, locale).toDate(getLocalTimeZone()).getDay();
@@ -52,8 +48,8 @@ export function weekdayIndex(date: Date, firstDay: number): number {
 /**
  * Weekday names for a locale, ordered from its first day of the week.
  *
- * `start` overrides the locale's first day. `maxLength` clips each name. Some locales have no genuinely abbreviated
- * weekday form — pt-PT's "short" names are the full words ("domingo") — which
+ * `start` overrides the locale's first day. `maxLength` clips each name. Some locales have no
+ * genuinely abbreviated weekday form — pt-PT's "short" names are the full words ("domingo") — which
  * would blow out a fixed seven-column header. Omit it where width is free.
  */
 export function weekdayLabels(
@@ -70,9 +66,9 @@ export function weekdayLabels(
 }
 
 /**
- * Name of the day `locale`'s weeks start on, spelled in `nameLocale`. The two differ
- * where a setting describes one region to a reader of another language — "Germany …
- * weeks start Monday" rather than "… Montag".
+ * Name of the day `locale`'s weeks start on, spelled in `nameLocale`. The two differ where a
+ * setting describes one region to a reader of another language — "Germany … weeks start Monday"
+ * rather than "… Montag".
  */
 export function weekStartName(locale: string, nameLocale: string): string {
   return new Intl.DateTimeFormat(nameLocale, { weekday: "long" }).format(
@@ -81,13 +77,9 @@ export function weekStartName(locale: string, nameLocale: string): string {
 }
 
 /**
- * How many blank cells precede the 1st of a month in a grid whose columns start
- * at the locale's first day of the week.
+ * How many blank cells precede the 1st of a month in a grid whose columns start at the locale's
+ * first day of the week.
  */
-export function leadingBlankDays(
-  year: number,
-  month: number,
-  locale: string
-): number {
+export function leadingBlankDays(year: number, month: number, locale: string): number {
   return weekdayIndex(new Date(year, month, 1), firstDayOfWeek(locale));
 }

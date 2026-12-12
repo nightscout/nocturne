@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -56,13 +57,10 @@ internal sealed class InAppProvider(
         _ => null,
     };
 
-    public const string AckActionId = "ack";
-    public const string DismissActionId = "dismiss";
-
     private static readonly List<NotificationActionDto> AlertActions = new()
     {
-        new NotificationActionDto { ActionId = AckActionId, Label = "Acknowledge" },
-        new NotificationActionDto { ActionId = DismissActionId, Label = "Dismiss" },
+        new NotificationActionDto { ActionId = NotificationActionId.Ack.ToWireString(), Label = NotificationLabel.Acknowledge.ToWireString() },
+        new NotificationActionDto { ActionId = NotificationActionId.Dismiss.ToWireString(), Label = NotificationLabel.Dismiss.ToWireString() },
     };
 
     /// <summary>
@@ -108,15 +106,17 @@ internal sealed class InAppProvider(
             : $"{payload.GlucoseValue:0} {arrow}";
     }
 
-    private static string? TrendArrow(decimal? trendRate) => trendRate switch
-    {
-        null => null,
-        >= 3m => "↑↑",
-        >= 1m => "↑",
-        >= 0.5m => "↗",
-        > -0.5m => "→",
-        > -1m => "↘",
-        > -3m => "↓",
-        _ => "↓↓",
-    };
+    private static string? TrendArrow(decimal? trendRate) => trendRate is { } rate
+        ? DirectionExtensions.FromRate(rate) switch
+        {
+            Direction.DoubleUp => "↑↑",
+            Direction.SingleUp => "↑",
+            Direction.FortyFiveUp => "↗",
+            Direction.Flat => "→",
+            Direction.FortyFiveDown => "↘",
+            Direction.SingleDown => "↓",
+            Direction.DoubleDown => "↓↓",
+            _ => throw new UnreachableException(),
+        }
+        : null;
 }

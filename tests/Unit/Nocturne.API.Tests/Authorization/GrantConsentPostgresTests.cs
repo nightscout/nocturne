@@ -360,13 +360,12 @@ public class GrantConsentPostgresTests(GrantConsentPostgresTests.Database databa
             editing,
             new OAuthGrantRepository(editing),
             Mock.Of<IOAuthClientService>(),
-            guestSessions,
             new GrantRevocationService(guestSessions, new MemoryCache(new MemoryCacheOptions())),
             new GrantConsentService(NullLogger<GrantConsentService>.Instance),
             TimeProvider.System,
             NullLogger<OAuthGrantService>.Instance);
 
-        var edited = await service.UpdateGrantAsync(grant, seeded.Subject, new GrantScopeBounds(new HashSet<string> { Scope.FullAccess }, new HashSet<string> { Scope.FullAccess }), scopes: ["glucose.read"]);
+        var edited = await service.UpdateOwnAppGrantAsync(grant, seeded.Subject, new HashSet<string> { Scope.FullAccess }, scopes: ["glucose.read"]);
 
         merged.Should().NotBeNull("the consent merged while the edit was paused before its save");
         merged!.Created.Should().BeFalse();

@@ -21,7 +21,9 @@ namespace Nocturne.API.Tests.Services.Treatments;
 
 public class TreatmentReadServiceTests
 {
-    private readonly Mock<IV4ToLegacyProjectionService> _projection = new();
+    private const string StoredLoopId = "69f15fd2-8075-4deb-aea3-4352f455840d";
+
+    private readonly Mock<IV4ToLegacyProjectionService> _projection = new Mock<IV4ToLegacyProjectionService>().AnswersNoDuplicateGroups();
     private readonly Mock<IPerTreatmentDecomposer> _decomposer = new Mock<IPerTreatmentDecomposer>().AnswersBatchPerTreatment();
     private readonly Mock<ITempBasalRepository> _tempBasalRepo = new();
     private readonly Mock<IBolusRepository> _bolusRepo = new();
@@ -973,13 +975,14 @@ public class TreatmentReadServiceTests
     [Fact]
     public async Task DeleteAsync_IdAnOlderCreateEchoed_DeletesTheRecordStoredUnderTheClientId()
     {
-        var syncIdentifier = Guid.NewGuid().ToString().ToUpperInvariant();
+        var storedId = Guid.NewGuid().ToString();
+        var syncIdentifier = storedId.ToUpperInvariant();
         var echoed = MongoObjectId.Coerce(syncIdentifier)!;
         _carbIntakeRepo
             .Setup(r => r.GetByLegacyIdUuidPrefixAsync(echoed, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CarbIntake { Id = Guid.CreateVersion7(), LegacyId = syncIdentifier });
         _decomposer
-            .Setup(p => p.DeleteByLegacyIdAsync(syncIdentifier, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Setup(p => p.DeleteByLegacyIdAsync(storedId, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(1);
 
         var result = await _service.DeleteAsync(echoed, findUpstreamCopies: false);
@@ -1125,11 +1128,12 @@ public class TreatmentReadServiceTests
     [Fact]
     public async Task UpdateAsync_ByAnEchoedId_ReadsTheResultBackByTheUpsertKey()
     {
-        var syncIdentifier = Guid.NewGuid().ToString().ToUpperInvariant();
+        var storedId = Guid.NewGuid().ToString();
+        var syncIdentifier = storedId.ToUpperInvariant();
         var echoed = MongoObjectId.Coerce(syncIdentifier)!;
         var carb = new CarbIntake { Id = Guid.CreateVersion7(), LegacyId = syncIdentifier };
         _carbIntakeRepo.Setup(r => r.GetByLegacyIdUuidPrefixAsync(echoed, It.IsAny<CancellationToken>())).ReturnsAsync(carb);
-        _carbIntakeRepo.Setup(r => r.GetByLegacyIdAsync(syncIdentifier, It.IsAny<CancellationToken>())).ReturnsAsync(carb);
+        _carbIntakeRepo.Setup(r => r.GetByLegacyIdAsync(storedId, It.IsAny<CancellationToken>())).ReturnsAsync(carb);
         ProjectAs(carb.Id);
         _decomposer
             .Setup(d => d.DecomposeAsync(It.IsAny<Treatment>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
@@ -1139,7 +1143,7 @@ public class TreatmentReadServiceTests
 
         updated!.Id.Should().Be(carb.Id.ToString());
         _decomposer.Verify(d => d.DecomposeAsync(
-            It.Is<Treatment>(t => t.Id == syncIdentifier && t.Carbs == 25),
+            It.Is<Treatment>(t => t.Id == storedId && t.Carbs == 25),
             It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
         _carbIntakeRepo.Verify(r => r.GetByLegacyIdUuidPrefixAsync(echoed, It.IsAny<CancellationToken>()), Times.Once);
         _carbIntakeRepo.Verify(r => r.GetByLegacyIdHashAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -1163,7 +1167,7 @@ public class TreatmentReadServiceTests
         else
         {
             var carb = new CarbIntake { Id = Guid.CreateVersion7(), LegacyId = id };
-            _carbIntakeRepo.Setup(r => r.GetByLegacyIdAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(carb);
+            _carbIntakeRepo.Setup(r => r.GetByLegacyIdAsync(StoredLoopId, It.IsAny<CancellationToken>())).ReturnsAsync(carb);
             ProjectAs(carb.Id);
         }
 
@@ -1181,7 +1185,7 @@ public class TreatmentReadServiceTests
     {
         const string id = "69F15FD2-8075-4DEB-AEA3-4352F455840D";
         var carb = new CarbIntake { Id = Guid.CreateVersion7(), LegacyId = id };
-        _carbIntakeRepo.Setup(r => r.GetByLegacyIdAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(carb);
+        _carbIntakeRepo.Setup(r => r.GetByLegacyIdAsync(StoredLoopId, It.IsAny<CancellationToken>())).ReturnsAsync(carb);
         ProjectAs(carb.Id);
         _decomposer
             .Setup(d => d.DecomposeAsync(It.IsAny<Treatment>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))

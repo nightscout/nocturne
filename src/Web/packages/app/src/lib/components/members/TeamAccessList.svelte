@@ -10,7 +10,10 @@
     canStop: boolean;
     /** The caller is an owner of this site, the only one who decides about a team and its staff. */
     canDecide: boolean;
-    /** The site's roles, each saying whether the caller may give it to a team; undefined until they load. */
+    /**
+     * The site's roles, each saying whether the caller may give it to a team; undefined until they
+     * load.
+     */
     roles: TenantRoleDto[] | undefined;
     /** The site's roles did not load. */
     rolesFailed: boolean;
@@ -72,10 +75,12 @@
       </h2>
       <p class="text-sm text-muted-foreground">
         {#if anyNarrows}
-          Staff are the people who work for a team. Approved staff can see this site through the team. When a team
-          limits its staff to their groups, only its staff in a group with this site can see it, as this site allows.
+          Staff are the people who work for a team. Approved staff can see this site through the
+          team. When a team limits its staff to their groups, only its staff in a group with this
+          site can see it, as this site allows.
         {:else}
-          Staff are the people who work for a team. Approved staff can see this site through the team.
+          Staff are the people who work for a team. Approved staff can see this site through the
+          team.
         {/if}
       </p>
     </div>

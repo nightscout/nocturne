@@ -76,10 +76,7 @@
       const missing = errorStatus(e) === 404;
       failure = {
         title: missing ? notFound.title : "Failed to delete data",
-        error: describeSubmitError(
-          e,
-          missing ? notFound.message : "Failed to delete data"
-        ),
+        error: describeSubmitError(e, missing ? notFound.message : "Failed to delete data"),
       };
     } finally {
       isDeleting = false;
@@ -132,8 +129,8 @@
               <span class="block text-sm font-medium text-foreground">Allow re-import</span>
               <span class="block text-sm text-muted-foreground">
                 {#if allowReimport}
-                  Nocturne imports the records that {name} sends again. This includes
-                  the records that you deleted before.
+                  Nocturne imports the records that {name} sends again. This includes the records that
+                  you deleted before.
                 {:else}
                   Nocturne does not import the deleted records again, even if {name}
                   sends them.

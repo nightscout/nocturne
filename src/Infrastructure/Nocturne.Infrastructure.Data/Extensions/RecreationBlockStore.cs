@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
@@ -48,12 +49,13 @@ public static class RecreationBlockStore
             return new HashSet<string>(StringComparer.Ordinal);
 
         var table = TableOf<TEntity>(db);
+        var asked = kind == RecreationBlockKind.LegacyId ? LegacyIdCase.LookupForms(wanted) : [.. wanted];
         var blocks = db.RecreationBlocks.AsNoTracking()
-            .Where(b => b.RecordTable == table && b.KeyKind == kind && wanted.Contains(b.Key));
+            .Where(b => b.RecordTable == table && b.KeyKind == kind && asked.Contains(b.Key));
         if (dataSource is not null)
             blocks = blocks.Where(b => b.DataSource == dataSource);
-        var held = await blocks.Select(b => b.Key).ToListAsync(ct);
-        return held.ToHashSet(StringComparer.Ordinal);
+        var held = (await blocks.Select(b => b.Key).ToListAsync(ct)).Select(LegacyIdCase.Stored).ToHashSet(StringComparer.Ordinal);
+        return wanted.Where(key => held.Contains(LegacyIdCase.Stored(key))).ToHashSet(StringComparer.Ordinal);
     }
 
     /// <summary>

@@ -34,7 +34,9 @@ describe("startBotStateUpkeep", () => {
 
     expect(purgeThreadHistory).toHaveBeenCalledExactlyOnceWith(URL);
     expect(sweepExpiredState).toHaveBeenCalledExactlyOnceWith(URL);
-    expect(purgeThreadHistory.mock.invocationCallOrder[0]).toBeLessThan(sweepExpiredState.mock.invocationCallOrder[0]);
+    expect(purgeThreadHistory.mock.invocationCallOrder[0]).toBeLessThan(
+      sweepExpiredState.mock.invocationCallOrder[0]
+    );
   });
 
   it("sweeps again on every interval", async () => {

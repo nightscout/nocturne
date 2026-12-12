@@ -48,7 +48,7 @@
   const staffCount = $derived((team.staff ?? []).filter((s) => !s.hasEnded).length);
   const peopleCount = $derived((team.sites ?? []).filter((s) => !s.hasEnded).length);
   const waitingCount = $derived(
-    (team.invites ?? []).length + (team.staffInvites ?? []).length + (team.accessLinks ?? []).length,
+    (team.invites ?? []).length + (team.staffInvites ?? []).length + (team.accessLinks ?? []).length
   );
 
   let draft = $state<string | null>(null);
@@ -69,7 +69,11 @@
       await renameTeam({ teamId, request: { name: trimmed } });
       draft = null;
     } catch (err) {
-      renameError = describeSubmitError(err, "Could not rename the team. Try again.", teamProblemMessages());
+      renameError = describeSubmitError(
+        err,
+        "Could not rename the team. Try again.",
+        teamProblemMessages()
+      );
     } finally {
       renaming = false;
     }
@@ -81,14 +85,14 @@
   let deleting = $state(false);
 
   const leaveBlocked = $derived(
-    isManager ? !!team.isLastManager : !callerId || access.persona !== null,
+    isManager ? !!team.isLastManager : !callerId || access.persona !== null
   );
   const leaveReason = $derived(
     isManager && team.isLastManager
       ? "A team must keep one manager. Invite another manager before you leave."
       : isStaff && access.persona !== null
         ? "You cannot leave a team in the demo."
-        : null,
+        : null
   );
 
   async function leave() {
@@ -101,7 +105,11 @@
       await goto(resolve("/(authenticated)/settings/teams"));
     } catch (err) {
       onLeaving(false);
-      actionError = describeSubmitError(err, "Could not leave the team. Try again.", teamProblemMessages());
+      actionError = describeSubmitError(
+        err,
+        "Could not leave the team. Try again.",
+        teamProblemMessages()
+      );
     }
   }
 
@@ -113,7 +121,11 @@
       onLeaving(true);
       await goto(resolve("/(authenticated)/settings/teams"));
     } catch (err) {
-      actionError = describeSubmitError(err, "Could not delete the team. Try again.", teamProblemMessages());
+      actionError = describeSubmitError(
+        err,
+        "Could not delete the team. Try again.",
+        teamProblemMessages()
+      );
     } finally {
       deleting = false;
     }
@@ -176,7 +188,12 @@
     <DropdownMenu.Root>
       <DropdownMenu.Trigger>
         {#snippet child({ props }: { props: Record<string, unknown> })}
-          <Button {...props} variant="ghost" size="icon-touch" aria-label="More actions for the team">
+          <Button
+            {...props}
+            variant="ghost"
+            size="icon-touch"
+            aria-label="More actions for the team"
+          >
             <Ellipsis aria-hidden="true" />
           </Button>
         {/snippet}
@@ -228,7 +245,8 @@
     {:else if ownEnd}
       Leave {team.name}? A manager of the team must invite you again.
     {:else}
-      Leave {team.name}? You stop seeing the sites that the team has access to and that let you in. A manager of the team must invite you again.
+      Leave {team.name}? You stop seeing the sites that the team has access to and that let you in.
+      A manager of the team must invite you again.
     {/if}
   {/snippet}
 </ConfirmDialog>

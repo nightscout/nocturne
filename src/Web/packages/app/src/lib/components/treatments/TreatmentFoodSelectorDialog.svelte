@@ -174,7 +174,6 @@
   let isLoading = $state(false);
   let isSubmitting = $state(false);
 
-
   // Derived: check if any field has been edited
   const hasEdits = $derived.by(() => {
     if (!originalFood) return false;
@@ -192,9 +191,7 @@
     );
   });
 
-
   const categories = $derived(foodCategoryMap(allFoods));
-
 
   $effect(() => {
     if (!open) {
@@ -209,29 +206,23 @@
     try {
       // Use Promise.allSettled to handle auth-required endpoints gracefully
       // favorites and recents require authentication, but allFoods doesn't
-      const [favoriteResult, recentResult, allResult] =
-        await Promise.allSettled([
-          getFavoriteFoods(),
-          getRecentFoods({ limit: 5 }),
-          getAllFoods(undefined),
-        ]);
+      const [favoriteResult, recentResult, allResult] = await Promise.allSettled([
+        getFavoriteFoods(),
+        getRecentFoods({ limit: 5 }),
+        getAllFoods(undefined),
+      ]);
 
       // Extract successful results, defaulting to empty arrays on failure
-      favorites =
-        favoriteResult.status === "fulfilled" ? favoriteResult.value : [];
+      favorites = favoriteResult.status === "fulfilled" ? favoriteResult.value : [];
       recents = recentResult.status === "fulfilled" ? recentResult.value : [];
       allFoods = allResult.status === "fulfilled" ? allResult.value : [];
 
       // Log any failures for debugging (but don't fail the whole operation)
       if (favoriteResult.status === "rejected") {
-        console.debug(
-          "Could not load favorites (user may not be authenticated)"
-        );
+        console.debug("Could not load favorites (user may not be authenticated)");
       }
       if (recentResult.status === "rejected") {
-        console.debug(
-          "Could not load recent foods (user may not be authenticated)"
-        );
+        console.debug("Could not load recent foods (user may not be authenticated)");
       }
       if (allResult.status === "rejected") {
         console.error("Failed to load food list:", allResult.reason);
@@ -310,7 +301,6 @@
     lastEditedField = "carbs";
   }
 
-
   function toggleFavorite(food: Food) {
     const foodId = food._id;
     if (!foodId) return;
@@ -320,9 +310,7 @@
         favorites = favorites.filter((fav) => fav._id !== foodId);
       } else {
         await addFavoriteFood(foodId);
-        favorites = [...favorites, food].sort((a, b) =>
-          (a.name ?? "").localeCompare(b.name ?? "")
-        );
+        favorites = [...favorites, food].sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
         recents = recents.filter((recent) => recent._id !== foodId);
       }
     });
@@ -379,9 +367,7 @@
   }
 
   // Derived: show form when food selected, creating new, or logging without saving
-  const showForm = $derived(
-    selectedFood !== null || isCreatingNew || isLoggingWithoutSaving
-  );
+  const showForm = $derived(selectedFood !== null || isCreatingNew || isLoggingWithoutSaving);
 
   // Derived: show simple carbs form for logging without saving
   const showSimpleCarbsForm = $derived(isLoggingWithoutSaving);
@@ -401,9 +387,7 @@
   <Dialog.Content class="max-w-4xl max-h-[90vh] overflow-y-auto">
     <Dialog.Header>
       <Dialog.Title>Add food</Dialog.Title>
-      <Dialog.Description>
-        Search for an existing food or create a new one.
-      </Dialog.Description>
+      <Dialog.Description>Search for an existing food or create a new one.</Dialog.Description>
     </Dialog.Header>
 
     <div class="space-y-4">
@@ -423,11 +407,8 @@
       <!-- Log without saving - just show a message, then share the "How much did you eat?" section below -->
       {#if showSimpleCarbsForm}
         <div class="border-t pt-4">
-          <div
-            class="rounded-lg border bg-muted/30 p-3 text-sm text-muted-foreground"
-          >
-            Log carbs without creating a food entry. The note will be saved with
-            this entry.
+          <div class="rounded-lg border bg-muted/30 p-3 text-sm text-muted-foreground">
+            Log carbs without creating a food entry. The note will be saved with this entry.
           </div>
         </div>
       {:else if showForm}
@@ -463,13 +444,7 @@
     </div>
 
     <Dialog.Footer class="gap-2 flex-wrap">
-      <Button
-        type="button"
-        variant="outline"
-        onclick={() => onOpenChange(false)}
-      >
-        Cancel
-      </Button>
+      <Button type="button" variant="outline" onclick={() => onOpenChange(false)}>Cancel</Button>
 
       {#if isLoggingWithoutSaving}
         <!-- Logging without saving food -->
@@ -486,7 +461,9 @@
           type="submit"
           form="food-form"
           disabled={!canSubmit || foodSave.busy}
-          onclick={() => { submitAction = "create"; }}
+          onclick={() => {
+            submitAction = "create";
+          }}
         >
           {#if foodSave.busy}
             <Loader2 class="mr-2 h-4 w-4 animate-spin" />
@@ -502,7 +479,9 @@
           form="food-form"
           variant="outline"
           disabled={!canSubmit || foodSave.busy}
-          onclick={() => { submitAction = "saveAsNew"; }}
+          onclick={() => {
+            submitAction = "saveAsNew";
+          }}
         >
           {#if foodSave.busy}
             <Loader2 class="mr-2 h-4 w-4 animate-spin" />
@@ -515,7 +494,9 @@
           type="submit"
           form="food-form"
           disabled={!canSubmit || foodSave.busy}
-          onclick={() => { submitAction = "update"; }}
+          onclick={() => {
+            submitAction = "update";
+          }}
         >
           {#if foodSave.busy}
             <Loader2 class="mr-2 h-4 w-4 animate-spin" />

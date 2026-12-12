@@ -20,10 +20,9 @@
   const pageSize = 25;
   let offset = $state(0);
 
-  const resource = contextResource(
-    () => getRejectedUploads({ limit: pageSize, offset }),
-    { errorTitle: "Error loading rejected uploads" }
-  );
+  const resource = contextResource(() => getRejectedUploads({ limit: pageSize, offset }), {
+    errorTitle: "Error loading rejected uploads",
+  });
 
   const rows = $derived<RejectedUpload[]>(resource.current?.data ?? []);
   const total = $derived(resource.current?.pagination?.total ?? 0);
@@ -93,7 +92,7 @@
 
 <div class="@container space-y-6">
   <a
-    href={resolve('reports/data-quality')}
+    href={resolve("reports/data-quality")}
     class="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
   >
     <ArrowLeft class="size-4" aria-hidden="true" />
@@ -108,10 +107,10 @@
       <div class="space-y-1">
         <h1 class="text-xl font-semibold">Rejected uploads</h1>
         <p class="text-sm text-muted-foreground">
-          Records an uploader sent that Nocturne answered but could not store, because a value
-          in them could not be stored as sent. Most uploaders treat them as saved, so they are
-          not in your data. Each is listed once, with how many times it was sent. Long text in
-          a record is shortened here.
+          Records an uploader sent that Nocturne answered but could not store, because a value in
+          them could not be stored as sent. Most uploaders treat them as saved, so they are not in
+          your data. Each is listed once, with how many times it was sent. Long text in a record is
+          shortened here.
         </p>
       </div>
     </div>
@@ -122,10 +121,7 @@
           Export this page
         </Button>
 
-        <Button
-          variant="outline"
-          onclick={() => showClearConfirm = true}
-        >
+        <Button variant="outline" onclick={() => (showClearConfirm = true)}>
           <Trash2 class="mr-2 size-4" aria-hidden="true" />
           Clear this page
         </Button>
@@ -174,7 +170,10 @@
                       Shortened from {formatNumber(row.payloadBytes ?? 0)} bytes.
                     </p>
                   {/if}
-                  <pre class="mt-2 max-w-md overflow-x-auto rounded bg-muted p-2 text-xs">{prettyPayload(row.payload)}</pre>
+                  <pre
+                    class="mt-2 max-w-md overflow-x-auto rounded bg-muted p-2 text-xs">{prettyPayload(
+                      row.payload
+                    )}</pre>
                 </details>
               </Table.Cell>
             </Table.Row>
@@ -187,7 +186,7 @@
             variant="outline"
             size="sm"
             disabled={!hasPrevious}
-            onclick={() => offset = Math.max(0, offset - pageSize)}
+            onclick={() => (offset = Math.max(0, offset - pageSize))}
           >
             <ChevronLeft class="mr-1 size-4" aria-hidden="true" />
             Newer
@@ -196,7 +195,7 @@
             variant="outline"
             size="sm"
             disabled={!hasNext}
-            onclick={() => offset += pageSize}
+            onclick={() => (offset += pageSize)}
           >
             Older
             <ChevronRight class="ml-1 size-4" aria-hidden="true" />
@@ -216,8 +215,8 @@
   onConfirm={handleClear}
 >
   {#snippet description()}
-    Remove the {formatNumber(rows.length)} rejected uploads on this page? Export them first to
-    keep a copy. They are not in your data and cannot be recovered once cleared. Uploads not on
-    this page are kept.
+    Remove the {formatNumber(rows.length)} rejected uploads on this page? Export them first to keep a
+    copy. They are not in your data and cannot be recovered once cleared. Uploads not on this page are
+    kept.
   {/snippet}
 </ConfirmDialog>

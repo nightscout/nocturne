@@ -1,10 +1,9 @@
 /**
  * Turns a failed passkey ceremony into something a person can act on.
  *
- * The browser's own messages leak through otherwise: a cancelled or timed-out
- * prompt surfaces the raw `NotAllowedError` text, and an empty options blob
- * surfaces "Unexpected end of JSON input". Callers pass the error here and log
- * the original to the console.
+ * The browser's own messages leak through otherwise: a cancelled or timed-out prompt surfaces the
+ * raw `NotAllowedError` text, and an empty options blob surfaces "Unexpected end of JSON input".
+ * Callers pass the error here and log the original to the console.
  */
 
 import { describeSubmitError } from "#lib/forms/submit-error.js";
@@ -53,18 +52,15 @@ export type PasskeyCeremony = "login" | "register";
 const CANCELLED: Record<PasskeyCeremony, string> = {
   login:
     "No passkey was used — try again, or sign in with a recovery code or your authenticator app.",
-  register:
-    "No passkey was created — try again when your device prompts you.",
+  register: "No passkey was created — try again when your device prompts you.",
 };
 
 const ALREADY_REGISTERED =
   "This device already has a passkey for that account. Try signing in with it instead.";
 
-const CANNOT_BE_USED =
-  "That passkey can't be used here. Try another sign-in method.";
+const CANNOT_BE_USED = "That passkey can't be used here. Try another sign-in method.";
 
-const CLOSED_EARLY =
-  "The passkey prompt closed before it finished. Please try again.";
+const CLOSED_EARLY = "The passkey prompt closed before it finished. Please try again.";
 
 const BLOCKED =
   "Your browser blocked the passkey prompt for this address. Check the address is correct and try again.";
@@ -72,8 +68,7 @@ const BLOCKED =
 const UNSUPPORTED =
   "This device can't be used to create a passkey. Use an authenticator app or a recovery code instead.";
 
-const OPTIONS_FAILED =
-  "We couldn't start the passkey step. Please try again in a moment.";
+const OPTIONS_FAILED = "We couldn't start the passkey step. Please try again in a moment.";
 
 /**
  * @param err The thrown value.

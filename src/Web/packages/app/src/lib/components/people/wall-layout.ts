@@ -5,9 +5,9 @@ export const WALL_BAND_MAX = 6;
 const BAND_HEIGHT_SHARE = 0.4;
 
 /**
- * One size of type for the wall, chosen by the width of the screen. The row height is kept next
- * to the classes that set it, so the number the capacity is measured with is the height the rows
- * have. Larger screens step up in type before they gain columns.
+ * One size of type for the wall, chosen by the width of the screen. The row height is kept next to
+ * the classes that set it, so the number the capacity is measured with is the height the rows have.
+ * Larger screens step up in type before they gain columns.
  */
 export interface WallStep {
   minWidth: number;
@@ -120,20 +120,20 @@ export interface WallSection<T, H> {
 }
 
 /**
- * One row of a column: a heading or a person. A heading is `repeated` when it stands at the top of a
- * column its people run on into, after the column that first named it.
+ * One row of a column: a heading or a person. A heading is `repeated` when it stands at the top of
+ * a column its people run on into, after the column that first named it.
  */
 export type WallSlot<T, H> =
   | { kind: "heading"; heading: H; repeated: boolean }
   | { kind: "person"; person: T };
 
 /**
- * The sections laid into columns of `rows` slots that fill top to bottom, then left to right. A heading
- * takes a slot, has at least one of its people under it in the same column, and is repeated at the top
- * of a column its people run on into. When they do not fill the screen they are spread over every
- * column, as short as the columns can be, so a name stays close to its reading. The people past the
- * last slot are left out. A column of one row has no room for a heading and a person, so with fewer
- * than two rows no heading is drawn.
+ * The sections laid into columns of `rows` slots that fill top to bottom, then left to right. A
+ * heading takes a slot, has at least one of its people under it in the same column, and is repeated
+ * at the top of a column its people run on into. When they do not fill the screen they are spread
+ * over every column, as short as the columns can be, so a name stays close to its reading. The
+ * people past the last slot are left out. A column of one row has no room for a heading and a
+ * person, so with fewer than two rows no heading is drawn.
  */
 export function intoColumns<T, H>(
   sections: WallSection<T, H>[],

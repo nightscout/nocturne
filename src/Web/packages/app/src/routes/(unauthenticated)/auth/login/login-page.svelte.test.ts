@@ -32,19 +32,28 @@ vi.mock("../auth.remote", () => ({
     remoteQuery(() =>
       state.isAuthenticated
         ? { isAuthenticated: true, unreadable: false, user: { subjectId: "s" } }
-        : { isAuthenticated: false, unreadable: state.unreadable, user: null },
+        : { isAuthenticated: false, unreadable: state.unreadable, user: null }
     ),
 }));
 vi.mock("#lib/api/generated/index.js", () => ({
   getAuthStatus: () =>
-    remoteQuery(() => ({ allowAccessRequests: true, emailRecoveryOffered: state.emailRecoveryOffered })),
+    remoteQuery(() => ({
+      allowAccessRequests: true,
+      emailRecoveryOffered: state.emailRecoveryOffered,
+    })),
 }));
 vi.mock("#lib/api/generated/passkeys.generated.remote.js", () => ({
   accessRequestOptions: vi.fn(),
   accessRequestComplete: vi.fn(),
 }));
-vi.mock("#lib/components/auth/LoginForm.svelte", () => import("#lib/test-stubs/Empty.test-stub.svelte"));
-vi.mock("#lib/components/auth/GuestCodeForm.svelte", () => import("#lib/test-stubs/Empty.test-stub.svelte"));
+vi.mock(
+  "#lib/components/auth/LoginForm.svelte",
+  () => import("#lib/test-stubs/Empty.test-stub.svelte")
+);
+vi.mock(
+  "#lib/components/auth/GuestCodeForm.svelte",
+  () => import("#lib/test-stubs/Empty.test-stub.svelte")
+);
 vi.mock("water-ui", async (importOriginal) => ({
   ...(await importOriginal<typeof import("water-ui")>()),
   Artwork: (await import("#lib/test-stubs/Empty.test-stub.svelte")).default,
@@ -61,7 +70,9 @@ function loginWith(returnUrl: string) {
 const DRAFT_KEY = "nocturne.member.custom-report-draft.dev.s.new";
 
 function refusedWith(reason: string, returnUrl = "/calendar") {
-  state.url = new URL(`http://sam.localhost/auth/login?${new URLSearchParams({ reason, returnUrl })}`);
+  state.url = new URL(
+    `http://sam.localhost/auth/login?${new URLSearchParams({ reason, returnUrl })}`
+  );
   return render(LoginPage, { data: {} } as never);
 }
 
@@ -82,15 +93,21 @@ describe("Login page", () => {
     const link = page.getByTestId("cant-sign-in-link");
     await expect.element(link).toHaveAttribute("href", "/auth/recovery/email");
     const terms = page.getByRole("link", { name: "terms of service" }).element();
-    expect(terms.compareDocumentPosition(link.element()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(terms.parentElement?.parentElement?.parentElement).toBe(link.element().parentElement?.parentElement?.parentElement);
+    expect(
+      terms.compareDocumentPosition(link.element()) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(terms.parentElement?.parentElement?.parentElement).toBe(
+      link.element().parentElement?.parentElement?.parentElement
+    );
     await expect.element(page.getByText("Having trouble signing in?")).not.toBeInTheDocument();
   });
 
   it("keeps the help footer exactly as it was when email recovery is not offered", async () => {
     loginWith("/calendar");
 
-    await expect.element(page.getByRole("link", { name: "Get help" })).toHaveAttribute("href", "/auth/help");
+    await expect
+      .element(page.getByRole("link", { name: "Get help" }))
+      .toHaveAttribute("href", "/auth/help");
     await expect.element(page.getByTestId("cant-sign-in-link")).not.toBeInTheDocument();
   });
 
@@ -137,7 +154,11 @@ describe("Login page", () => {
     refusedWith("not_a_member");
 
     const notice = page.getByTestId("sign-in-refused");
-    await expect.element(notice).toHaveTextContent("Nocturne has no account for that sign-in. To get an account, use an invite link.");
+    await expect
+      .element(notice)
+      .toHaveTextContent(
+        "Nocturne has no account for that sign-in. To get an account, use an invite link."
+      );
     await expect.element(notice).not.toHaveTextContent("You are not a member of this site.");
   });
 
@@ -145,7 +166,9 @@ describe("Login page", () => {
     refusedWith("not_a_member");
 
     const notice = page.getByTestId("sign-in-refused");
-    await expect.element(notice).toHaveTextContent("You are not a member of this site. Ask the site owner for access.");
+    await expect
+      .element(notice)
+      .toHaveTextContent("You are not a member of this site. Ask the site owner for access.");
     await expect.element(notice).not.toHaveTextContent("Nocturne has no account for that sign-in");
     await expect.element(page.getByTestId("request-membership-link")).toBeInTheDocument();
   });

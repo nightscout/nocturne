@@ -36,6 +36,10 @@ export function loopAnalysisPageIntros(): Record<LoopAnalysisPage, string> {
 }
 
 /** The resolved path of a Loop Analysis page, with the query string the report is shown with. */
-export function loopAnalysisPath(page: LoopAnalysisPage, search: ReadonlyURLSearchParams, hash = ""): string {
+export function loopAnalysisPath(
+  page: LoopAnalysisPage,
+  search: ReadonlyURLSearchParams,
+  hash = ""
+): string {
   return reportPagePath(`/reports/loop-analysis/${page}`, search, hash);
 }

@@ -10,14 +10,10 @@ const importer = join(app, "src", "hooks.server.ts");
 
 const SPECIFIERS = {
   "a relative path": "../../../locales/main.loader.server.svelte.js",
-  "the workspace package":
-    "@nocturne/translations/main.loader.server.svelte.js",
+  "the workspace package": "@nocturne/translations/main.loader.server.svelte.js",
 };
 
-/**
- * What Vite's resolver does for these two forms: both end at the file in the
- * shared directory.
- */
+/** What Vite's resolver does for these two forms: both end at the file in the shared directory. */
 const resolveLikeVite = async (source) => ({
   id: source.startsWith("@nocturne/translations/")
     ? join(shared, source.slice("@nocturne/translations/".length))
@@ -52,14 +48,11 @@ describe("privateDevCatalogue", () => {
     }
   );
 
-  it.each(Object.entries(SPECIFIERS))(
-    "leaves %s alone in a build",
-    async (_form, source) => {
-      const resolveId = pluginFor({ command: "build", isPreview: false });
+  it.each(Object.entries(SPECIFIERS))("leaves %s alone in a build", async (_form, source) => {
+    const resolveId = pluginFor({ command: "build", isPreview: false });
 
-      expect(await resolveId(source)).toBeNull();
-    }
-  );
+    expect(await resolveId(source)).toBeNull();
+  });
 
   it("leaves a preview alone", async () => {
     const resolveId = pluginFor({ command: "serve", isPreview: true });
@@ -70,9 +63,7 @@ describe("privateDevCatalogue", () => {
   it("leaves a file of the package under the shared directory alone", async () => {
     const resolveId = pluginFor({ command: "serve", isPreview: false });
 
-    expect(
-      await resolveId("@nocturne/translations/.wuchale/main.0.manifest.js")
-    ).toBeNull();
+    expect(await resolveId("@nocturne/translations/.wuchale/main.0.manifest.js")).toBeNull();
   });
 
   it("leaves an unrelated import alone", async () => {

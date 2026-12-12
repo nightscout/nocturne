@@ -11,7 +11,10 @@ import { wholePercent } from "#lib/components/people/review-format.js";
 import { plural } from "#lib/utils/plural.js";
 import { uncheckableLine } from "./goal-phrases.svelte.js";
 
-/** The heading of a preset set, by the set's stable id; a set this page does not know takes its source as heading. */
+/**
+ * The heading of a preset set, by the set's stable id; a set this page does not know takes its
+ * source as heading.
+ */
 export function presetSetHeading(set: Pick<GoalPresetSet, "id" | "source">): string {
   switch (set.id) {
     case "consensus-2019":
@@ -23,7 +26,10 @@ export function presetSetHeading(set: Pick<GoalPresetSet, "id" | "source">): str
   }
 }
 
-/** The source a preset names, by the set's stable id; the API's name for a set this page does not know. */
+/**
+ * The source a preset names, by the set's stable id; the API's name for a set this page does not
+ * know.
+ */
 export function presetSource(set: Pick<GoalPresetSet, "id" | "source">): string {
   switch (set.id) {
     case "consensus-2019":
@@ -51,16 +57,16 @@ export function inForceLine(isOwner: boolean): string {
     : "This measure has a goal in force. Propose the next step from that goal.";
 }
 
-/** What the preview states in place of the value now, or null when it has a value to show without a note. */
+/**
+ * What the preview states in place of the value now, or null when it has a value to show without a
+ * note.
+ */
 export function figureNote(figure: GoalFigure): string | null {
   const unchecked = uncheckableLine(figure);
   if (unchecked) return unchecked;
   switch (figure.data) {
     case GoalFigureData.NoData:
-      return plural(figure.days, [
-        "No data in the last # day.",
-        "No data in the last # days.",
-      ]);
+      return plural(figure.days, ["No data in the last # day.", "No data in the last # days."]);
     case GoalFigureData.TooLittleData:
       return figure.coverage == null
         ? plural(figure.days, [
@@ -73,7 +79,10 @@ export function figureNote(figure: GoalFigure): string | null {
   }
 }
 
-/** The sentences for the refusals the goals API codes, as a reader who sets (`isOwner`) or proposes reads them. */
+/**
+ * The sentences for the refusals the goals API codes, as a reader who sets (`isOwner`) or proposes
+ * reads them.
+ */
 export function goalRefusals(isOwner: boolean): ProblemCodeMessages {
   return {
     goal_active_for_fact: inForceLine(isOwner),
@@ -85,11 +94,16 @@ export function goalRefusals(isOwner: boolean): ProblemCodeMessages {
   };
 }
 
-/** The sentence for each reason the API gives that the reader cannot accept a goal. An owner can still decline it. */
+/**
+ * The sentence for each reason the API gives that the reader cannot accept a goal. An owner can
+ * still decline it.
+ */
 const CANNOT_ACCEPT: Record<GoalAcceptRefusal, string> = {
   [GoalAcceptRefusal.NotProposed]: "You cannot accept this goal. It is not a proposal.",
-  [GoalAcceptRefusal.PredecessorReplaced]: "You cannot accept this step. The goal that it follows is no longer in force.",
-  [GoalAcceptRefusal.FactHasActiveGoal]: "You cannot accept this proposal. This measure has a goal in force.",
+  [GoalAcceptRefusal.PredecessorReplaced]:
+    "You cannot accept this step. The goal that it follows is no longer in force.",
+  [GoalAcceptRefusal.FactHasActiveGoal]:
+    "You cannot accept this proposal. This measure has a goal in force.",
   [GoalAcceptRefusal.NotOwner]: "Only an owner of this site can accept a proposal.",
 };
 
@@ -99,8 +113,9 @@ export function cannotAcceptLine(reason: GoalAcceptRefusal | undefined): string 
 }
 
 /**
- * What the page tells a reader who can only propose, from the API's reason. Only an owner on a credential that cannot
- * act as one gets a sentence: any other reader who proposes has nothing to do about it.
+ * What the page tells a reader who can only propose, from the API's reason. Only an owner on a
+ * credential that cannot act as one gets a sentence: any other reader who proposes has nothing to
+ * do about it.
  */
 export function cannotSetLine(reason: GoalSetRefusal | undefined): string | null {
   return reason === GoalSetRefusal.OwnerNeedsOwnSession

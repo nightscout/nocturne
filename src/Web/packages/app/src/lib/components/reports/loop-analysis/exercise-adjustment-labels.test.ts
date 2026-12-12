@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { AdjustmentKind } from "#lib/api/index.js";
-import { adjustmentName, adjustmentUse, exerciseDefinition } from "./exercise-adjustment-labels.svelte";
+import {
+  adjustmentName,
+  adjustmentUse,
+  exerciseDefinition,
+} from "./exercise-adjustment-labels.svelte";
 
 describe("exerciseDefinition", () => {
   it("names the exercise records and the overrides named like exercise when the request applied no marks", () => {
@@ -26,7 +30,9 @@ describe("exerciseDefinition", () => {
 
 describe("adjustmentUse", () => {
   it("says how often and how long an adjustment ran", () => {
-    expect(adjustmentUse({ uses: 3, durationMs: 4.5 * 3_600_000 })).toBe("Used 3 times, 4h 30m in total");
+    expect(adjustmentUse({ uses: 3, durationMs: 4.5 * 3_600_000 })).toBe(
+      "Used 3 times, 4h 30m in total"
+    );
     expect(adjustmentUse({ uses: 1, durationMs: 45 * 60_000 })).toBe("Used 1 time, 45m in total");
   });
 
@@ -37,7 +43,11 @@ describe("adjustmentUse", () => {
 
 describe("adjustmentName", () => {
   it("uses the name, else the insulin percentage of an unnamed override", () => {
-    expect(adjustmentName({ identity: { kind: AdjustmentKind.TemporaryTarget, name: "Activity" } })).toBe("Activity");
-    expect(adjustmentName({ identity: { kind: AdjustmentKind.Override }, insulinPercent: 70 })).toBe("70% insulin");
+    expect(
+      adjustmentName({ identity: { kind: AdjustmentKind.TemporaryTarget, name: "Activity" } })
+    ).toBe("Activity");
+    expect(
+      adjustmentName({ identity: { kind: AdjustmentKind.Override }, insulinPercent: 70 })
+    ).toBe("70% insulin");
   });
 });

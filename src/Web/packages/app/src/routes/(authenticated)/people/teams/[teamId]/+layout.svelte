@@ -56,14 +56,14 @@
 
   /** The kind of link the tab in view adds to: access links on People, staff links elsewhere. */
   const tabKind = $derived<InviteKind>(
-    page.route.id === "/(authenticated)/people/teams/[teamId]/people" ? "access" : "staff",
+    page.route.id === "/(authenticated)/people/teams/[teamId]/people" ? "access" : "staff"
   );
 
   // The People pages are not served on a host with no tenant, so there the way back is the list of teams.
   const back = $derived(
     tenantless
       ? { href: resolve("/(authenticated)/settings/teams"), label: "Teams" }
-      : { href: resolve("/(authenticated)/people"), label: "People" },
+      : { href: resolve("/(authenticated)/people"), label: "People" }
   );
 </script>
 

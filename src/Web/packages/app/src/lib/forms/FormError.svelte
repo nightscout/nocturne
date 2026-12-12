@@ -7,9 +7,8 @@
     /** Message(s) to show. Nothing renders when empty. */
     issues?: FieldIssues;
     /**
-     * Move focus here as soon as a message appears. Use on submit failures so a
-     * screen reader announces the reason instead of leaving focus on the button
-     * that appeared to do nothing.
+     * Move focus here as soon as a message appears. Use on submit failures so a screen reader
+     * announces the reason instead of leaving focus on the button that appeared to do nothing.
      */
     focusOnShow?: boolean;
     class?: string;
@@ -17,12 +16,7 @@
     ref?: HTMLDivElement | null;
   }
 
-  let {
-    issues,
-    focusOnShow = false,
-    class: className,
-    ref = $bindable(null),
-  }: Props = $props();
+  let { issues, focusOnShow = false, class: className, ref = $bindable(null) }: Props = $props();
 
   const messages = $derived(fieldMessages(issues));
 

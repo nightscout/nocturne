@@ -1,7 +1,4 @@
-import {
-  RailItemId,
-  type DashboardRailPreference,
-} from "@nocturne/api-client";
+import { RailItemId, type DashboardRailPreference } from "@nocturne/api-client";
 import { isRecord } from "../../utils/type-guards";
 
 /** Every rail item, in the order the default rail shows them. */
@@ -19,8 +16,8 @@ export function knownRailItems(raw: unknown): RailItemId[] {
 }
 
 /**
- * A stored rail arrangement narrowed to what this build knows, or `undefined` when the value is
- * not one. Unknown ids drop out, so a list of nothing this build knows leaves the default.
+ * A stored rail arrangement narrowed to what this build knows, or `undefined` when the value is not
+ * one. Unknown ids drop out, so a list of nothing this build knows leaves the default.
  */
 export function parseRailPreference(raw: unknown): DashboardRailPreference | undefined {
   if (!isRecord(raw)) return undefined;
@@ -31,8 +28,8 @@ export function parseRailPreference(raw: unknown): DashboardRailPreference | und
 }
 
 /**
- * Every rail item in the user's order: the ones the preference orders first, then the rest in
- * their default order, so an item this build added still has a place.
+ * Every rail item in the user's order: the ones the preference orders first, then the rest in their
+ * default order, so an item this build added still has a place.
  */
 export function railOrder(preference: DashboardRailPreference | null | undefined): RailItemId[] {
   const ordered = knownRailItems(preference?.order);
@@ -56,27 +53,27 @@ export function effectiveRail(
   trackerPillsEnabled: boolean
 ): RailItemId[] {
   return railOrder(preference).filter(
-    (id) =>
-      !isRailItemHidden(preference, id) &&
-      (id !== RailItemId.Trackers || trackerPillsEnabled)
+    (id) => !isRailItemHidden(preference, id) && (id !== RailItemId.Trackers || trackerPillsEnabled)
   );
 }
 
-/** How many rail items a phone shows before the rest; for the default order, COB, basal, IOB and loop. */
+/**
+ * How many rail items a phone shows before the rest; for the default order, COB, basal, IOB and
+ * loop.
+ */
 export const MOBILE_LEAD_RAIL_ITEMS = 4;
 
 /**
  * A phone's rail: the first items in the user's order lead and the rest wait behind a disclosure.
- * Trackers lead wherever the user placed them while one of their pills warns, so a due change
- * is never behind it.
+ * Trackers lead wherever the user placed them while one of their pills warns, so a due change is
+ * never behind it.
  */
 export function splitMobileRail(
   items: readonly RailItemId[],
   trackersWarn: boolean
 ): { lead: RailItemId[]; rest: RailItemId[] } {
   const lead = items.filter(
-    (id, index) =>
-      index < MOBILE_LEAD_RAIL_ITEMS || (id === RailItemId.Trackers && trackersWarn)
+    (id, index) => index < MOBILE_LEAD_RAIL_ITEMS || (id === RailItemId.Trackers && trackersWarn)
   );
   return { lead, rest: items.filter((id) => !lead.includes(id)) };
 }

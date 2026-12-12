@@ -11,9 +11,9 @@
 // noise rather than a flood.
 
 /**
- * Compares the way SvelteKit does, on `URL.origin`, so a default port or a difference
- * in host case is not mistaken for a proxy that is dropping headers. Falls back to the
- * raw value for input that will not parse — both sides come off the wire.
+ * Compares the way SvelteKit does, on `URL.origin`, so a default port or a difference in host case
+ * is not mistaken for a proxy that is dropping headers. Falls back to the raw value for input that
+ * will not parse — both sides come off the wire.
  *
  * @param {string} value
  */
@@ -29,16 +29,15 @@ function normaliseOrigin(value) {
 const REPORT_LIMIT = 32;
 
 /**
- * How long a reported pairing stays remembered. The cap on its own is absorbing: a
- * scanner that elicits 403s from 32 origins of its choosing spends the whole budget
- * and the diagnostic never speaks again for the life of the process — including for
- * the operator's own pairing, which is the one message this exists to deliver.
- * Expiring the budget bounds the log to REPORT_LIMIT lines per window rather than
- * REPORT_LIMIT lines for all time.
+ * How long a reported pairing stays remembered. The cap on its own is absorbing: a scanner that
+ * elicits 403s from 32 origins of its choosing spends the whole budget and the diagnostic never
+ * speaks again for the life of the process — including for the operator's own pairing, which is the
+ * one message this exists to deliver. Expiring the budget bounds the log to REPORT_LIMIT lines per
+ * window rather than REPORT_LIMIT lines for all time.
  */
 const REPORT_WINDOW_MS = 10 * 60_000;
 
-/** @returns {{ reported: Set<string>, windowStart: number | null }} */
+/** @returns {{ reported: Set<string>; windowStart: number | null }} */
 export function createReportBudget() {
   return { reported: new Set(), windowStart: null };
 }
@@ -46,12 +45,16 @@ export function createReportBudget() {
 const defaultBudget = createReportBudget();
 
 /**
- * Attaches a one-shot 403 diagnostic to a request whose Origin disagrees with the
- * origin this server reconstructs from the forwarded headers.
+ * Attaches a one-shot 403 diagnostic to a request whose Origin disagrees with the origin this
+ * server reconstructs from the forwarded headers.
  *
- * @param {import('http').IncomingMessage} req
- * @param {import('http').ServerResponse} res
- * @param {{ budget?: ReturnType<typeof createReportBudget>, warn?: (message: string) => void, now?: () => number }} [deps]
+ * @param {import("http").IncomingMessage} req
+ * @param {import("http").ServerResponse} res
+ * @param {{
+ *   budget?: ReturnType<typeof createReportBudget>;
+ *   warn?: (message: string) => void;
+ *   now?: () => number;
+ * }} [deps]
  */
 export function warnOnOriginMismatch(req, res, deps = {}) {
   const budget = deps.budget ?? defaultBudget;
@@ -61,10 +64,10 @@ export function warnOnOriginMismatch(req, res, deps = {}) {
   const browserOrigin = req.headers.origin;
   if (!browserOrigin) return;
 
-  const computedOrigin = `${req.headers['x-forwarded-proto']}://${req.headers['x-forwarded-host']}`;
+  const computedOrigin = `${req.headers["x-forwarded-proto"]}://${req.headers["x-forwarded-host"]}`;
   if (normaliseOrigin(browserOrigin) === normaliseOrigin(computedOrigin)) return;
 
-  res.on('finish', () => {
+  res.on("finish", () => {
     if (res.statusCode !== 403) return;
 
     // The window is anchored on first use, not on the epoch: anchoring at 0 would

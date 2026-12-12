@@ -19,9 +19,7 @@ describe("leafFactBinding rate_of_change", () => {
     (units) => {
       glucoseUnits.current = units;
       const shown = leafFactBinding(rateLeaf(1.5))!.format(1.5);
-      expect(summarizeCondition(rateLeaf(1.5))).toBe(
-        `Glucose falling at least ${shown}`
-      );
+      expect(summarizeCondition(rateLeaf(1.5))).toBe(`Glucose falling at least ${shown}`);
     }
   );
 
@@ -42,8 +40,7 @@ describe("leafFactText reservoir", () => {
   const log = (bound: number | undefined) =>
     new FactSnapshotLog({
       reservoir: [{ atMs: 0, value: 18 }],
-      reservoir_is_upper_bound:
-        bound === undefined ? [] : [{ atMs: 0, value: bound }],
+      reservoir_is_upper_bound: bound === undefined ? [] : [{ atMs: 0, value: bound }],
     });
 
   it("shows an upper bound as at most the estimate", () => {

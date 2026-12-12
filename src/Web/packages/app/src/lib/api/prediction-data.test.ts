@@ -35,9 +35,7 @@ describe("toPredictionData", () => {
   });
 
   it("reads the glucose scalars the API withholds as unknown", () => {
-    const data = toPredictionData(
-      forecast({ currentBg: null, delta: null, eventualBg: null })
-    );
+    const data = toPredictionData(forecast({ currentBg: null, delta: null, eventualBg: null }));
 
     expect(data.currentBg).toBeNull();
     expect(data.delta).toBeNull();

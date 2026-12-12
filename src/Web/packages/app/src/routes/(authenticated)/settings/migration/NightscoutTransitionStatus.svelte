@@ -103,9 +103,7 @@
             {/if}
           </Badge>
         </div>
-        <CardDescription>
-          The number of records from Nightscout, by data type.
-        </CardDescription>
+        <CardDescription>The number of records from Nightscout, by data type.</CardDescription>
       </CardHeader>
       <CardContent class="space-y-4">
         {#if Object.keys(status.migration?.recordCounts ?? {}).length > 0}
@@ -118,11 +116,7 @@
             {/each}
           </dl>
         {:else}
-          <EmptyState
-            art={databaseArtwork}
-            size="compact"
-            title="No migration data yet"
-          />
+          <EmptyState art={databaseArtwork} size="compact" title="No migration data yet" />
         {/if}
 
         <Separator />
@@ -235,9 +229,7 @@
     <Card>
       <CardHeader>
         <CardTitle>Safe to disconnect</CardTitle>
-        <CardDescription>
-          Shows if you can safely stop using your Nightscout site.
-        </CardDescription>
+        <CardDescription>Shows if you can safely stop using your Nightscout site.</CardDescription>
       </CardHeader>
       <CardContent class="space-y-4">
         <div class="flex items-center gap-3">

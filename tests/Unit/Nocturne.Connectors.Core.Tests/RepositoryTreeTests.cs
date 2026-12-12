@@ -3,6 +3,7 @@ using Xunit;
 
 namespace Nocturne.Connectors.Core.Tests;
 
+[Trait("Category", "Guard")]
 public class RepositoryTreeTests
 {
     [Fact]

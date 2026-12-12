@@ -33,7 +33,17 @@
     codes?: ProblemCodeMessages;
   }
 
-  let { report, name: given = "", kind = "save", variant = "default", disabled = false, reason = null, showReason = true, onsave, codes }: Props = $props();
+  let {
+    report,
+    name: given = "",
+    kind = "save",
+    variant = "default",
+    disabled = false,
+    reason = null,
+    showReason = true,
+    onsave,
+    codes,
+  }: Props = $props();
 
   let open = $state(false);
   let typed = $state<string | null>(null);
@@ -54,7 +64,9 @@
   const blocked = $derived(
     report.saveReason ??
       reason ??
-      (stateTooLarge(report) ? "This report has too many blocks and groups to save. Remove a block first." : null)
+      (stateTooLarge(report)
+        ? "This report has too many blocks and groups to save. Remove a block first."
+        : null)
   );
 
   async function save(event: SubmitEvent) {
@@ -69,7 +81,9 @@
       confirmIdentity.askAfterRefusal(err);
       error = describeSubmitError(
         err,
-        kind === "copy" ? "Could not save the copy. Try again." : "Could not save the report. Try again.",
+        kind === "copy"
+          ? "Could not save the copy. Try again."
+          : "Could not save the report. Try again.",
         codes
       );
     } finally {
@@ -79,7 +93,9 @@
 </script>
 
 {#if blocked && showReason}
-  <span class="max-w-72 text-xs text-muted-foreground" id="{id}-blocked" data-testid="save-blocked">{blocked}</span>
+  <span class="max-w-72 text-xs text-muted-foreground" id="{id}-blocked" data-testid="save-blocked"
+    >{blocked}</span
+  >
 {/if}
 <Popover.Root bind:open>
   <Popover.Trigger disabled={disabled || blocked !== null}>

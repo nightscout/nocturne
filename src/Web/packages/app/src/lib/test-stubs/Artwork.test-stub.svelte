@@ -15,7 +15,10 @@
       fakePlayer.seeks.push(progress);
       fakePlayer.state.progress = progress;
     },
-    /** Presents a frame; one that shows the latest `seekTo` target is presented with `seeking` false. */
+    /**
+     * Presents a frame; one that shows the latest `seekTo` target is presented with `seeking`
+     * false.
+     */
     present(seeking = false) {
       fakePlayer.onprogress?.(fakePlayer.state.progress, seeking);
     },

@@ -7,7 +7,10 @@
   import { getById as getClockFaceById } from "#lib/api/generated/clockFaces.generated.remote.js";
   import { getClockFaceData } from "#lib/api/generated/clockFaceDatas.generated.remote.js";
   import ClockFaceRenderer from "#lib/components/clock/ClockFaceRenderer.svelte";
-  import { faceReadsData, setClockFaceDataSource } from "#lib/components/clock/clock-face-data.svelte.js";
+  import {
+    faceReadsData,
+    setClockFaceDataSource,
+  } from "#lib/components/clock/clock-face-data.svelte.js";
 
   interface Props {
     /** Absent on a face the list returned without one, which has nothing to fetch. */

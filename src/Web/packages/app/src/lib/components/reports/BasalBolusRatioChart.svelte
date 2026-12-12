@@ -40,9 +40,7 @@
         0,
         Math.max(
           0,
-          ...chartData.map(
-            (d) => (d.basal ?? 0) + (d.manualBolus ?? 0) + (d.automaticBolus ?? 0)
-          )
+          ...chartData.map((d) => (d.basal ?? 0) + (d.manualBolus ?? 0) + (d.automaticBolus ?? 0))
         ),
       ])
       .nice()
@@ -52,9 +50,7 @@
 
 <div class="w-full">
   {#if loading}
-    <div
-      class="flex h-[350px] w-full items-center justify-center text-muted-foreground"
-    >
+    <div class="flex h-[350px] w-full items-center justify-center text-muted-foreground">
       <div class="text-center">
         <div
           class="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-primary border-t-transparent"
@@ -175,15 +171,29 @@
     <ChartKey
       class="mt-2"
       items={[
-        { texture: "insulin-scheduled-basal", label: "Basal (U)", color: "var(--insulin-scheduled-basal)" },
+        {
+          texture: "insulin-scheduled-basal",
+          label: "Basal (U)",
+          color: "var(--insulin-scheduled-basal)",
+        },
         { texture: "insulin-bolus", label: "Manual bolus (U)", color: "var(--insulin-bolus)" },
-        { texture: "insulin-automatic-bolus", label: "Automatic bolus (U)", color: "var(--iob-temporary)" },
+        {
+          texture: "insulin-automatic-bolus",
+          label: "Automatic bolus (U)",
+          color: "var(--iob-temporary)",
+        },
         ...(hasCarbs
-          ? [{ texture: "carbs" as const, label: "Carbs (g)", color: "var(--carbs)", shape: "line" as const }]
+          ? [
+              {
+                texture: "carbs" as const,
+                label: "Carbs (g)",
+                color: "var(--carbs)",
+                shape: "line" as const,
+              },
+            ]
           : []),
       ]}
     />
-
   {:else}
     <div class="flex h-[350px] w-full items-center justify-center">
       <EmptyState

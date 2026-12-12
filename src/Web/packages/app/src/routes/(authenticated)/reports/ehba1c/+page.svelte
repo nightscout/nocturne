@@ -39,11 +39,7 @@
   import { setReportPrintMeta } from "#lib/components/reports/print/report-print.svelte.js";
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
-  import {
-    CHART_TEXTURES,
-    patternClass,
-    type TextureKey,
-  } from "@nocturne/charts/core";
+  import { CHART_TEXTURES, patternClass, type TextureKey } from "@nocturne/charts/core";
   import { fresh } from "#lib/api/fresh-query.js";
 
   type ChartPoint = {
@@ -56,11 +52,31 @@
   };
 
   // Display bounds come from the same backend conversion as the plotted values.
-  const A1C_ZONES: { key: string; label: string; swatch: string; texture: Extract<TextureKey, `ehba1c-zone-${string}`> }[] = [
-    { key: "healthy", label: "Non-diabetic range", swatch: "var(--gri-zone-a)", texture: "ehba1c-zone-healthy" },
-    { key: "target", label: "Type 1 diabetes target", swatch: "var(--gri-zone-b)", texture: "ehba1c-zone-target" },
+  const A1C_ZONES: {
+    key: string;
+    label: string;
+    swatch: string;
+    texture: Extract<TextureKey, `ehba1c-zone-${string}`>;
+  }[] = [
+    {
+      key: "healthy",
+      label: "Non-diabetic range",
+      swatch: "var(--gri-zone-a)",
+      texture: "ehba1c-zone-healthy",
+    },
+    {
+      key: "target",
+      label: "Type 1 diabetes target",
+      swatch: "var(--gri-zone-b)",
+      texture: "ehba1c-zone-target",
+    },
     { key: "high", label: "Elevated", swatch: "var(--gri-zone-d)", texture: "ehba1c-zone-high" },
-    { key: "veryHigh", label: "Very high", swatch: "var(--gri-zone-e)", texture: "ehba1c-zone-very-high" },
+    {
+      key: "veryHigh",
+      label: "Very high",
+      swatch: "var(--gri-zone-e)",
+      texture: "ehba1c-zone-very-high",
+    },
   ];
 
   let loading = $state(true);
@@ -145,18 +161,11 @@
           a1cDisplayValue(
             i === 0
               ? references?.minimum
-              : [references?.healthy, references?.target, references?.elevated][
-                  i - 1
-                ]
+              : [references?.healthy, references?.target, references?.elevated][i - 1]
           ) ?? 0,
         yMax:
           a1cDisplayValue(
-            [
-              references?.healthy,
-              references?.target,
-              references?.elevated,
-              references?.veryHigh,
-            ][i]
+            [references?.healthy, references?.target, references?.elevated, references?.veryHigh][i]
           ) ?? 0,
       };
     })
@@ -174,8 +183,7 @@
       chartData.length > 0
         ? Math.max(...chartData.map((p) => a1cDisplayValue(p.a1cDisplay) ?? 0))
         : (a1cDisplayValue(references?.target) ?? 0);
-    const padding =
-      a1cUnits.current === "percent" ? 0.5 : (references?.mmolMolPadding ?? 0);
+    const padding = a1cUnits.current === "percent" ? 0.5 : (references?.mmolMolPadding ?? 0);
     return [
       a1cDisplayValue(references?.minimum) ?? 0,
       Math.max(dataMax + padding, a1cDisplayValue(references?.target) ?? 0),
@@ -214,14 +222,12 @@
       labResults = results ?? [];
       const timelineReasons: (TimeZoneUnavailableReason | undefined)[] = [];
       const pointResults = await Promise.all(
-        (years?.length ? years : [new Date().getFullYear()]).map(
-          async (year) => {
-            const response = await fresh(getEHbA1cTimeline({ year }));
-            references = response.a1cReferences;
-            timelineReasons.push(response.timeZoneUnavailableReason);
-            return [year, response.points ?? []] as const;
-          }
-        )
+        (years?.length ? years : [new Date().getFullYear()]).map(async (year) => {
+          const response = await fresh(getEHbA1cTimeline({ year }));
+          references = response.a1cReferences;
+          timelineReasons.push(response.timeZoneUnavailableReason);
+          return [year, response.points ?? []] as const;
+        })
       );
       pointsByYear = new Map(pointResults);
       timeZoneReason = timeZoneUnavailableReason ?? timelineReasons.find((reason) => reason);
@@ -233,8 +239,10 @@
     }
   }
 
-  /** Lab draws are shown as standalone markers — never connected by a line and never fed back
-   * into the eHbA1c calculation, which only ever reads SensorGlucose/MeterGlucose. */
+  /**
+   * Lab draws are shown as standalone markers — never connected by a line and never fed back into
+   * the eHbA1c calculation, which only ever reads SensorGlucose/MeterGlucose.
+   */
   const labChartPoints = $derived(
     labResults.map((r) => ({
       id: r.id,
@@ -247,17 +255,16 @@
   );
 
   /**
-   * CSS pixels around a lab marker, across and up or down, within which the tooltip shows
-   * that lab draw. Kept tight so the days around a lab draw, and the date axis below it, stay
-   * readable.
+   * CSS pixels around a lab marker, across and up or down, within which the tooltip shows that lab
+   * draw. Kept tight so the days around a lab draw, and the date axis below it, stay readable.
    */
   const LAB_SNAP_PX = { fine: 12, coarse: 16 };
   const coarsePointer = new MediaQuery("pointer: coarse");
 
   /**
-   * A lab draw is one day wide on a year of daily estimates, so the tooltip snaps to the
-   * nearest lab marker when the pointer is within {@link LAB_SNAP_PX} of it, and shows lab
-   * results only then. `pointerX` and `pointerY` are in the plot coordinates of the scales.
+   * A lab draw is one day wide on a year of daily estimates, so the tooltip snaps to the nearest
+   * lab marker when the pointer is within {@link LAB_SNAP_PX} of it, and shows lab results only
+   * then. `pointerX` and `pointerY` are in the plot coordinates of the scales.
    */
   function snapToLab(
     hovered: Date,
@@ -292,16 +299,14 @@
       return null;
     }
     const nextIndex = chartData.findIndex((point) => point.date.getTime() >= timestamp);
-    if (nextIndex === 0)
-      return a1cDisplayValue(chartData[0].a1cDisplay) ?? null;
+    if (nextIndex === 0) return a1cDisplayValue(chartData[0].a1cDisplay) ?? null;
     if (nextIndex === -1)
-      return (
-        a1cDisplayValue(chartData[chartData.length - 1].a1cDisplay) ?? null
-      );
+      return a1cDisplayValue(chartData[chartData.length - 1].a1cDisplay) ?? null;
 
     const previous = chartData[nextIndex - 1];
     const next = chartData[nextIndex];
-    const progress = (timestamp - previous.date.getTime()) / (next.date.getTime() - previous.date.getTime());
+    const progress =
+      (timestamp - previous.date.getTime()) / (next.date.getTime() - previous.date.getTime());
     const previousValue = a1cDisplayValue(previous.a1cDisplay) ?? 0;
     const nextValue = a1cDisplayValue(next.a1cDisplay) ?? 0;
     return previousValue + (nextValue - previousValue) * progress;
@@ -380,18 +385,17 @@
           Estimated {a1cLabel()} ({a1cLabel(true)})
         </Card.Title>
         <Card.Description>
-          {a1cLabel(true)} estimates what a lab {a1cLabel()} test would read on a
-          given day. For each day, it takes the average glucose from every reading
-          in the trailing 90 days and weights each day's contribution by recency.
-          The most recent ~30 days count for roughly half the estimate. The weight tapers off exponentially for older days. This is similar to how glycated hemoglobin reflects glucose exposure over a red blood cell's ~90–120 day lifespan. That weighted
-          average glucose is then converted to NGSP percent with the ADAG formula:
+          {a1cLabel(true)} estimates what a lab {a1cLabel()} test would read on a given day. For each
+          day, it takes the average glucose from every reading in the trailing 90 days and weights each
+          day's contribution by recency. The most recent ~30 days count for roughly half the estimate.
+          The weight tapers off exponentially for older days. This is similar to how glycated hemoglobin
+          reflects glucose exposure over a red blood cell's ~90–120 day lifespan. That weighted average
+          glucose is then converted to NGSP percent with the ADAG formula:
           {a1cLabel(true)} (%) = (average glucose in mg/dL + 46.7) / 28.7.
         </Card.Description>
       </div>
       <p class="hidden shrink-0 text-sm text-muted-foreground print:block">
-        {a1cUnits.current === "percent"
-          ? "Shown in % (NGSP)"
-          : "Shown in mmol/mol (IFCC)"}
+        {a1cUnits.current === "percent" ? "Shown in % (NGSP)" : "Shown in mmol/mol (IFCC)"}
       </p>
     </Card.Header>
     <Card.Content>
@@ -430,14 +434,19 @@
               </span>
             </div>
             <div class="text-sm text-muted-foreground">
-              Weighted mean glucose: {bg(latest.weightedAverageGlucoseMgdl)} {bgLabel()}
+              Weighted mean glucose: {bg(latest.weightedAverageGlucoseMgdl)}
+              {bgLabel()}
             </div>
             <div class="text-sm text-muted-foreground">
-              Highest: <span class="font-medium text-foreground">{formatA1c(extremes.highest.a1cDisplay)}</span>
+              Highest: <span class="font-medium text-foreground"
+                >{formatA1c(extremes.highest.a1cDisplay)}</span
+              >
               ({formatLongDate(extremes.highest.date)})
             </div>
             <div class="text-sm text-muted-foreground">
-              Lowest: <span class="font-medium text-foreground">{formatA1c(extremes.lowest.a1cDisplay)}</span>
+              Lowest: <span class="font-medium text-foreground"
+                >{formatA1c(extremes.lowest.a1cDisplay)}</span
+              >
               ({formatLongDate(extremes.lowest.date)})
             </div>
           </div>
@@ -458,12 +467,26 @@
                 color: "var(--ehba1c-line)",
               },
             ]}
-            props={{ spline: { "stroke-width": 3, "stroke-linecap": "round", "data-testid": "ehba1c-line" } }}
-            points={{ data: labChartPoints, x: (d) => d.date, y: (d) => d.displayValue, children: labMarkers }}
+            props={{
+              spline: {
+                "stroke-width": 3,
+                "stroke-linecap": "round",
+                "data-testid": "ehba1c-line",
+              },
+            }}
+            points={{
+              data: labChartPoints,
+              x: (d) => d.date,
+              y: (d) => d.displayValue,
+              children: labMarkers,
+            }}
             {annotations}
           >
             {#snippet tooltip({ context })}
-              <Tooltip.Root {context} class="bg-popover text-popover-foreground rounded-md border p-3 shadow-lg">
+              <Tooltip.Root
+                {context}
+                class="bg-popover text-popover-foreground rounded-md border p-3 shadow-lg"
+              >
                 {#snippet children({ data })}
                   {@const snapped = snapToLab(
                     context.x(data),
@@ -474,7 +497,9 @@
                   )}
                   {@const hoveredDate = snapped.date}
                   {@const hoveredDateKey = dateKey(hoveredDate)}
-                  {@const eHbA1cPoint = chartData.find((point) => dateKey(point.date) === hoveredDateKey)}
+                  {@const eHbA1cPoint = chartData.find(
+                    (point) => dateKey(point.date) === hoveredDateKey
+                  )}
                   {@const labResultsForDate = snapped.labs}
                   <div class="mb-2 text-sm font-semibold">{formatLongDate(hoveredDate)}</div>
                   <div class="min-w-56 space-y-1.5 text-sm" data-testid="ehba1c-tooltip">
@@ -484,18 +509,26 @@
                           <span class="h-2 w-2 shrink-0 rounded-full bg-(--ehba1c-line)"></span>
                           <span>{a1cLabel(true)}</span>
                         </span>
-                        <span class="font-mono font-medium tabular-nums">{formatA1c(eHbA1cPoint.a1cDisplay)}</span>
+                        <span class="font-mono font-medium tabular-nums"
+                          >{formatA1c(eHbA1cPoint.a1cDisplay)}</span
+                        >
                       </div>
                     {/if}
                     {#each labResultsForDate as labResult (labResult.id)}
                       <div class="grid grid-cols-[1fr_auto] items-center gap-x-4">
                         <span class="flex min-w-0 items-center gap-2 text-muted-foreground">
-                          <span class="h-0 w-0 shrink-0 border-x-4 border-b-8 border-x-transparent border-b-foreground"></span>
+                          <span
+                            class="h-0 w-0 shrink-0 border-x-4 border-b-8 border-x-transparent border-b-foreground"
+                          ></span>
                           <span>Lab result</span>
                         </span>
-                        <span class="font-mono font-medium tabular-nums">{formatA1c(labResult.a1cDisplay)}</span>
+                        <span class="font-mono font-medium tabular-nums"
+                          >{formatA1c(labResult.a1cDisplay)}</span
+                        >
                         {#if labResult.note}
-                          <span class="col-span-2 truncate text-xs text-muted-foreground">{labResult.note}</span>
+                          <span class="col-span-2 truncate text-xs text-muted-foreground"
+                            >{labResult.note}</span
+                          >
                         {/if}
                       </div>
                     {/each}
@@ -517,7 +550,8 @@
           />
           {#if labChartPoints.length > 0}
             <div class="flex items-center gap-1.5">
-              <span class="inline-block h-0 w-0 border-x-4 border-b-7 border-x-transparent border-b-foreground"
+              <span
+                class="inline-block h-0 w-0 border-x-4 border-b-7 border-x-transparent border-b-foreground"
               ></span>
               <span>Lab result (not included in the calculation)</span>
             </div>
@@ -531,16 +565,14 @@
     <Card.Header>
       <Card.Title>Lab results</Card.Title>
       <p class="hidden text-sm text-muted-foreground print:block">
-        Lab {a1cLabel()} draws, shown as triangles on the chart above. They are not
-        included in the
+        Lab {a1cLabel()} draws, shown as triangles on the chart above. They are not included in the
         {a1cLabel(true)} calculation.
       </p>
       <Card.Description class="print:hidden">
-        Enter a lab {a1cLabel()} result here. It shows as a triangle marker on the chart
-        above, so you can see how closely the {a1cLabel(true)} estimate tracks an
-        actual lab draw. Lab results are not included in the {a1cLabel(true)} calculation
-        itself. The date below is the date the blood was drawn, not the date you enter
-        it here.
+        Enter a lab {a1cLabel()} result here. It shows as a triangle marker on the chart above, so you
+        can see how closely the {a1cLabel(true)} estimate tracks an actual lab draw. Lab results are not
+        included in the {a1cLabel(true)} calculation itself. The date below is the date the blood was
+        drawn, not the date you enter it here.
       </Card.Description>
     </Card.Header>
     <Card.Content class="space-y-4">
@@ -548,12 +580,14 @@
         <EmptyState art={labResultArtwork} size="compact" title="No lab results added yet" />
       {:else}
         <ul class="divide-border divide-y">
-          {#each [...labResults].sort((a, b) => (b.measuredAt ?? "").localeCompare(a.measuredAt ?? "")) as result (result.id)}
+          {#each [...labResults].sort( (a, b) => (b.measuredAt ?? "").localeCompare(a.measuredAt ?? "") ) as result (result.id)}
             <li class="flex items-center justify-between gap-3 py-2">
               <div>
                 <div class="text-sm font-medium">
                   {formatA1c(result.a1cDisplay)}
-                  {#if result.note}<span class="text-muted-foreground font-normal"> — {result.note}</span>{/if}
+                  {#if result.note}<span class="text-muted-foreground font-normal">
+                      — {result.note}</span
+                    >{/if}
                 </div>
                 <div class="text-xs text-muted-foreground">
                   {formatLongDate(labDay(result.measuredAt))}
@@ -579,20 +613,25 @@
           <Input id="lab-date" type="date" bind:value={newLabDate} />
         </div>
         <div class="space-y-1.5">
-          <Label for="lab-value">Result ({a1cUnits.current === "percent" ? "%" : "mmol/mol"})</Label>
+          <Label for="lab-value">Result ({a1cUnits.current === "percent" ? "%" : "mmol/mol"})</Label
+          >
           <Input
             id="lab-value"
             type="number"
             step={a1cUnits.current === "percent" ? "0.01" : "0.1"}
             bind:value={newLabValue}
-            placeholder={a1cUnits.current === "percent"
-              ? "e.g. 6.54"
-              : "e.g. 50.3"}
+            placeholder={a1cUnits.current === "percent" ? "e.g. 6.54" : "e.g. 50.3"}
           />
         </div>
         <div class="space-y-1.5">
           <Label for="lab-note">Note (optional)</Label>
-          <Input id="lab-note" type="text" maxlength={500} bind:value={newLabNote} placeholder="e.g. GP lab" />
+          <Input
+            id="lab-note"
+            type="text"
+            maxlength={500}
+            bind:value={newLabNote}
+            placeholder="e.g. GP lab"
+          />
         </div>
       </div>
 
@@ -616,7 +655,11 @@
   </Card.Root>
 </div>
 
-{#snippet labMarkers({ points }: { points: { x: number; y: number; data: (typeof labChartPoints)[number] }[] })}
+{#snippet labMarkers({
+  points,
+}: {
+  points: { x: number; y: number; data: (typeof labChartPoints)[number] }[];
+})}
   {#each points as point (point.data.id)}
     <!-- Native polygon: layerchart Polygon draws a path with no children, so the per-marker title tooltip has no home; one marker per lab result. -->
     <polygon
@@ -626,14 +669,21 @@
       stroke-width="1"
       pointer-events="none"
     >
-      <title>Lab result: {formatA1c(point.data.a1cDisplay)} ({formatLongDate(point.data.date)}){point.data.note ? ` — ${point.data.note}` : ""}</title>
+      <title
+        >Lab result: {formatA1c(point.data.a1cDisplay)} ({formatLongDate(point.data.date)}){point
+          .data.note
+          ? ` — ${point.data.note}`
+          : ""}</title
+      >
     </polygon>
   {/each}
 {/snippet}
 
 <ConfirmDialog
   open={pendingDeleteLabResult !== null}
-  onOpenChange={(o) => { if (!o) pendingDeleteLabResult = null; }}
+  onOpenChange={(o) => {
+    if (!o) pendingDeleteLabResult = null;
+  }}
   title="Delete this lab result?"
   confirmLabel="Delete"
   onConfirm={confirmDeleteLabResult}

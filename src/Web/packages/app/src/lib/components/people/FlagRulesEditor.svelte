@@ -10,11 +10,18 @@
     updateFlagRule,
     updateTeamFlagRule,
   } from "#lib/api/generated/flagRules.generated.remote.js";
-  import { NotificationUrgency, type FlagRuleRequest, type FlagRuleSummary } from "@nocturne/api-client";
+  import {
+    NotificationUrgency,
+    type FlagRuleRequest,
+    type FlagRuleSummary,
+  } from "@nocturne/api-client";
   import { Button } from "#lib/components/ui/button/index.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-  import { VALUE_TONE, alertLevel } from "#lib/components/status-pills/tracker-pill-style.svelte.js";
+  import {
+    VALUE_TONE,
+    alertLevel,
+  } from "#lib/components/status-pills/tracker-pill-style.svelte.js";
   import Info from "@lucide/svelte/icons/info";
   import OctagonAlert from "@lucide/svelte/icons/octagon-alert";
   import Pencil from "@lucide/svelte/icons/pencil";
@@ -23,11 +30,19 @@
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import FlagRuleForm from "./FlagRuleForm.svelte";
   import { draftOfRule, findFact, type FlagRuleOwner } from "./flag-rule-form.js";
-  import { cannotCheckSentence, ruleLevelLabel, ruleSentence } from "./flag-rule-text.svelte.js";
+  import {
+    cannotCheckSentence,
+    measureOf,
+    ruleLevelLabel,
+    ruleSentence,
+  } from "./flag-rule-text.svelte.js";
 
   interface Props {
     owner: FlagRuleOwner;
-    /** Whether the viewer may add, change and delete the rules. A viewer who may not sees the list alone. */
+    /**
+     * Whether the viewer may add, change and delete the rules. A viewer who may not sees the list
+     * alone.
+     */
     canEdit: boolean;
   }
 
@@ -42,8 +57,8 @@
   const presets = $derived(factsQuery.current?.presets ?? []);
   const atLimit = $derived(!!rulesQuery.current && rules.length >= limit);
   /**
-   * The count of people every rule cannot be checked for, when it is the same for each: it is then said once for the
-   * list. Null when it differs, so each rule says its own.
+   * The count of people every rule cannot be checked for, when it is the same for each: it is then
+   * said once for the list. Null when it differs, so each rule says its own.
    */
   const sharedCannotCheck = $derived.by(() => {
     const counts = new Set(rules.map((summary) => summary.cannotCheckCount));
@@ -75,7 +90,9 @@
   }
 
   async function add(request: FlagRuleRequest) {
-    const create = teamId ? () => createTeamFlagRule({ teamId, request }) : () => createFlagRule(request);
+    const create = teamId
+      ? () => createTeamFlagRule({ teamId, request })
+      : () => createFlagRule(request);
     if (await run("Could not add the rule. Try again.", create)) editing = null;
   }
 
@@ -87,7 +104,9 @@
   }
 
   async function remove(ruleId: string) {
-    const del = teamId ? () => deleteTeamFlagRule({ teamId, ruleId }) : () => deleteFlagRule(ruleId);
+    const del = teamId
+      ? () => deleteTeamFlagRule({ teamId, ruleId })
+      : () => deleteFlagRule(ruleId);
     await run("Could not delete the rule. Try again.", del);
   }
 
@@ -106,7 +125,7 @@
   function sentenceOf(summary: FlagRuleSummary): string {
     const rule = summary.rule;
     const fact = findFact(facts, rule.dataset, rule.field);
-    return ruleSentence(rule, fact?.field.label ?? rule.field ?? "", fact?.field.unit);
+    return ruleSentence(rule, fact?.field.label ?? rule.field ?? "", measureOf(fact));
   }
 </script>
 
@@ -167,9 +186,14 @@
             />
           {:else}
             <div class="flex items-start gap-3">
-              <LevelIcon class="mt-0.5 size-4 shrink-0 {VALUE_TONE[alertLevel(rule.level ?? null)]}" aria-hidden="true" />
+              <LevelIcon
+                class="mt-0.5 size-4 shrink-0 {VALUE_TONE[alertLevel(rule.level ?? null)]}"
+                aria-hidden="true"
+              />
               <div class="min-w-0 flex-1 space-y-0.5">
-                <p class="text-sm font-medium" data-testid="flag-rule-sentence">{sentenceOf(summary)}</p>
+                <p class="text-sm font-medium" data-testid="flag-rule-sentence">
+                  {sentenceOf(summary)}
+                </p>
                 <p class="text-xs text-muted-foreground" data-testid="flag-rule-meta">
                   <span class="font-medium text-foreground">{ruleLevelLabel(rule.level)}</span>
                   <span aria-hidden="true">·</span>

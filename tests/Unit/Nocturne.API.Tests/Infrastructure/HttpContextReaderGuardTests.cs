@@ -41,7 +41,6 @@ public class HttpContextReaderGuardTests
         "src/API/Nocturne.API/Reports/ReportCatalogue.cs: ReportCatalogue",
         "src/API/Nocturne.API/Reports/ReportRenderer.cs: ReportRenderer",
         "src/API/Nocturne.API/Services/NotificationActionHandlers/AlertActionHandler.cs: AlertActionHandler",
-        "src/API/Nocturne.API/Services/NotificationActionHandlers/MealMatchActionHandler.cs: MealMatchActionHandler",
         "src/API/Nocturne.API/Services/Platform/AlexaService.cs: AlexaService",
         "src/API/Nocturne.API/Services/Platform/StatusService.cs: StatusService",
         "src/API/Nocturne.API/Services/TranslationDraftService.cs: TranslationDraftService",
@@ -85,6 +84,7 @@ public class HttpContextReaderGuardTests
         .ToLookup(parts => parts[^2], parts => parts[^1]);
 
     [Fact]
+    [Trait("Category", "Guard")]
     public void OnlyThePinnedTypesTakeAnHttpContextAccessor()
     {
         Consumers.Except(AccessorConsumers).Should().BeEmpty(
@@ -93,12 +93,14 @@ public class HttpContextReaderGuardTests
     }
 
     [Fact]
+    [Trait("Category", "Guard")]
     public void EveryPinnedAccessorConsumerStillTakesOne()
     {
         AccessorConsumers.Except(Consumers).Should().BeEmpty("a stale entry would silently cover a future reader");
     }
 
     [Fact]
+    [Trait("Category", "Guard")]
     public void OnlyThePinnedMembersReadAConnectionsUpgradeRequest()
     {
         Readers.Except(ConnectionRequestReaders).Should().BeEmpty(
@@ -107,6 +109,7 @@ public class HttpContextReaderGuardTests
     }
 
     [Fact]
+    [Trait("Category", "Guard")]
     public void EveryPinnedReaderStillReadsOne()
     {
         ConnectionRequestReaders.Except(Readers).Should().BeEmpty("a stale entry would silently cover a future reader");
@@ -152,6 +155,7 @@ public class HttpContextReaderGuardTests
     }
 
     [Fact]
+    [Trait("Category", "Guard")]
     public void TheRevalidatorReadsNoUpgradeRequest()
     {
         var revalidator = RepoSources.Src.Single(s => s.Path == RevalidatorPath);

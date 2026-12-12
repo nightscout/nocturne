@@ -14,7 +14,8 @@
     onToggle: (provider: OidcProviderResponse) => void;
   }
 
-  let { providers, configManaged, loading, error, onAdd, onEdit, onDelete, onToggle }: Props = $props();
+  let { providers, configManaged, loading, error, onAdd, onEdit, onDelete, onToggle }: Props =
+    $props();
 </script>
 
 <Tabs.Root value="identity-providers">

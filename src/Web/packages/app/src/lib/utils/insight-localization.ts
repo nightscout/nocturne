@@ -1,6 +1,6 @@
 /**
- * Localization utility for clinical insights
- * Maps insight keys to localized messages and formats them with context data
+ * Localization utility for clinical insights Maps insight keys to localized messages and formats
+ * them with context data
  */
 
 import { insightMessage } from "./insight-messages.svelte.js";
@@ -19,9 +19,7 @@ export interface FormattedInsight {
   priority: number;
 }
 
-/**
- * Convert a backend LocalizedInsight to a formatted insight for display
- */
+/** Convert a backend LocalizedInsight to a formatted insight for display */
 export function formatInsight(
   insight: LocalizedInsight,
   type: "success" | "warning" | "info" | "action",
@@ -41,9 +39,7 @@ export function formatInsight(
   };
 }
 
-/**
- * Get styling color for insight type
- */
+/** Get styling color for insight type */
 export function getInsightColor(type: "success" | "warning" | "info" | "action"): string {
   switch (type) {
     case "success":
@@ -58,11 +54,9 @@ export function getInsightColor(type: "success" | "warning" | "info" | "action")
 }
 
 /**
- * Get insight type from context
- * Priority areas with warnings get "warning" type
- * Priority areas without warnings get "action" type
- * Strengths get "success" type
- * Actionable insights get "action" or "warning" depending on severity
+ * Get insight type from context Priority areas with warnings get "warning" type Priority areas
+ * without warnings get "action" type Strengths get "success" type Actionable insights get "action"
+ * or "warning" depending on severity
  */
 export function getInsightTypeFromKey(
   key: string,

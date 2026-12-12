@@ -7,7 +7,10 @@ import {
 import { formatClock, formatDayTime, formatList } from "#lib/utils/formatting.js";
 
 /** How an alarm's receipts and timeline name who did something, from the name the server gives. */
-export function actorName(kind: AlertActorKind | undefined, name: string | null | undefined): string {
+export function actorName(
+  kind: AlertActorKind | undefined,
+  name: string | null | undefined
+): string {
   switch (kind) {
     case AlertActorKind.PublicLink:
       return "Public link";
@@ -49,20 +52,22 @@ function localDay(moment: Moment): string | null {
 }
 
 /**
- * How an alarm's timeline writes a time: the time of day alone while the alarm stays in one day
- * and the time falls on it, else with the date too.
+ * How an alarm's timeline writes a time: the time of day alone while the alarm stays in one day and
+ * the time falls on it, else with the date too.
  */
 export function timelineTimeFormat(startedAt: Moment, endedAt: Moment): (moment: Moment) => string {
   const startDay = localDay(startedAt);
   const oneDay = startDay !== null && (endedAt == null || localDay(endedAt) === startDay);
   return (moment) =>
-    oneDay && localDay(moment) === startDay ? formatClock(moment) : formatDayTime(moment ?? undefined);
+    oneDay && localDay(moment) === startDay
+      ? formatClock(moment)
+      : formatDayTime(moment ?? undefined);
 }
 
 /** One entry of an alarm's timeline as a sentence: what was done, and who did it. */
 export function timelineEntryText(
   entry: AlertTimelineEntryResponse,
-  formatTime: (moment: Moment) => string = formatClock,
+  formatTime: (moment: Moment) => string = formatClock
 ): string {
   const actor = actorName(entry.actorKind, entry.actorName);
   const until = formatTime(entry.snoozedUntil);

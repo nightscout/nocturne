@@ -164,6 +164,7 @@ public class WidgetSummaryService : IWidgetSummaryService
             return;
         }
 
+        // Every member classifies against the tenant's rules, as the People page and the status settings do.
         try
         {
             var thresholds = _categoryReadContext.IsShare

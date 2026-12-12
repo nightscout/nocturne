@@ -40,9 +40,7 @@ export class YearLoader {
   }
 
   canLoad(year: number): boolean {
-    return (
-      !this.#disposed && !this.#pending.has(year) && !this.#completed.has(year)
-    );
+    return !this.#disposed && !this.#pending.has(year) && !this.#completed.has(year);
   }
 
   async retry(year: number): Promise<boolean> {

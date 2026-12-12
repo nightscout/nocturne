@@ -1,7 +1,4 @@
-import type {
-  TenantOverviewItem,
-  TenantOverviewThresholds,
-} from "@nocturne/api-client";
+import type { TenantOverviewItem, TenantOverviewThresholds } from "@nocturne/api-client";
 
 export interface RangeBounds {
   urgentLow: number;

@@ -7,7 +7,10 @@ import {
   type GoogleHealthStatus,
 } from "#lib/api/index.js";
 import { plural } from "#lib/utils/plural.js";
-import { isGoogleHealthErrorCode, type GoogleHealthErrorCode } from "#lib/connectors/google-health-error-codes.js";
+import {
+  isGoogleHealthErrorCode,
+  type GoogleHealthErrorCode,
+} from "#lib/connectors/google-health-error-codes.js";
 
 const errorMessages: Record<GoogleHealthErrorCode, string> = {
   configure_first: "Connect Google Health first.",
@@ -25,17 +28,14 @@ const errorMessages: Record<GoogleHealthErrorCode, string> = {
   preview_required: "Review and save the available data types before importing.",
   no_types_selected: "Select at least one data type before starting an import.",
   disconnect_first: "Disconnect Google Health first.",
-  account_mismatch:
-    "This is a different Google account. Purge the old import before switching.",
+  account_mismatch: "This is a different Google account. Purge the old import before switching.",
   expired_signin: "The sign-in attempt expired. Start again.",
-  offline_access_required:
-    "Google did not grant background access. Revoke access and reconnect.",
+  offline_access_required: "Google did not grant background access. Revoke access and reconnect.",
   partial_consent: "Not every requested permission was granted.",
   permission_denied: "Google denied access.",
   reconnect_required: "Google access expired or was revoked. Reconnect.",
   rate_limited: "Google's request limit was reached. Nocturne will retry later.",
-  google_unavailable:
-    "Google is temporarily unavailable. Existing data was preserved.",
+  google_unavailable: "Google is temporarily unavailable. Existing data was preserved.",
   already_running:
     "Another Google Health import is already running. The inventory will be available when it finishes. Refresh this page after that.",
   account_not_linked: "This Google account is not linked to Fitbit.",
@@ -43,8 +43,7 @@ const errorMessages: Record<GoogleHealthErrorCode, string> = {
   preview_access_denied: "This account cannot access this API version.",
   google_resource_not_found: "This data type is unavailable for this account.",
   data_access_denied: "Google does not permit this data type to be read.",
-  invalid_time_range:
-    "Google rejected this date range. Choose a later start date.",
+  invalid_time_range: "Google rejected this date range. Choose a later start date.",
   invalid_filter_operator: "Google rejected Nocturne's time filter.",
   invalid_google_filter: "Google rejected the filter for this data type.",
   invalid_google_data_type: "Google did not recognize this data type.",

@@ -19,7 +19,8 @@ public class DataExclusionServiceTests
             .ReturnsAsync((StateSpan span, CancellationToken _) => span);
         _spans.Setup(s => s.UpdateStateSpanAsync(It.IsAny<string>(), It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string _, StateSpan span, CancellationToken _) => span);
-        _spans.Setup(s => s.DeleteStateSpanAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _spans.Setup(s => s.DeleteStateSpanAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new StateSpan()]);
         _service = new DataExclusionService(_spans.Object);
     }
 
@@ -109,6 +110,15 @@ public class DataExclusionServiceTests
         (await _service.DeleteMarkAsync("other")).Should().BeFalse();
 
         _spans.Verify(s => s.DeleteStateSpanAsync("m", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_delete_that_removes_no_span_is_not_found()
+    {
+        Stored("m", nameof(DataExclusionState.UserMarked));
+        _spans.Setup(s => s.DeleteStateSpanAsync("m", It.IsAny<CancellationToken>())).ReturnsAsync([]);
+
+        (await _service.DeleteMarkAsync("m")).Should().BeFalse();
     }
 
     private void Stored(string id, string state) =>

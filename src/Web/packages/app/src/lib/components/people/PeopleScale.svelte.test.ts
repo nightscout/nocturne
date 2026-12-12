@@ -11,7 +11,10 @@ import { answerOf, crowd, crowdIndex, crowdReview, nextPoll } from "./people-cro
 import { handlers } from "./people-overview-mock.js";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
-/** Each answer by the sort and search it was read for, as the remote function keeps one read per argument. */
+/**
+ * Each answer by the sort and search it was read for, as the remote function keeps one read per
+ * argument.
+ */
 let overviews = $state.raw<Record<string, TenantOverviewResponse>>({});
 let reviews = $state.raw<Record<string, TenantReviewResponse>>({});
 
@@ -20,9 +23,7 @@ const poll = vi.hoisted(() => ({ tick: () => {} }));
 const requested = vi.hoisted(() => ({ overview: "", review: "" }));
 const nav = vi.hoisted(() => ({ address: new URL("http://localhost/") }));
 
-function sortKey(args: {
-  query?: { sort?: unknown; search?: string | null } | null;
-}) {
+function sortKey(args: { query?: { sort?: unknown; search?: string | null } | null }) {
   const sort = args.query?.sort ?? null;
   return JSON.stringify(args.query?.search ? [sort, args.query.search] : sort);
 }
@@ -47,7 +48,10 @@ vi.mock("#lib/hooks/now.svelte.js", () => ({
   },
 }));
 
-vi.mock("#lib/websocket/websocket-client.svelte.js", () => import("./people-socket-fixture.svelte.js"));
+vi.mock(
+  "#lib/websocket/websocket-client.svelte.js",
+  () => import("./people-socket-fixture.svelte.js")
+);
 
 vi.mock("#lib/api/generated/peopleViews.generated.remote.js", async () => {
   const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
@@ -92,7 +96,10 @@ interface Sample {
   scenario: string;
   longestFrameMs: number;
   longTaskTotalMs: number;
-  /** Rows its first frame mounted for a render or an answer that replaces the rows, cells for a lens switch. */
+  /**
+   * Rows its first frame mounted for a render or an answer that replaces the rows, cells for a lens
+   * switch.
+   */
   firstFrameMounted?: number;
 }
 
@@ -107,8 +114,8 @@ function rows() {
 }
 
 /**
- * The longest gap between animation frames, and the total of the long tasks, from `action` until `settled` holds
- * and three more frames have drawn.
+ * The longest gap between animation frames, and the total of the long tasks, from `action` until
+ * `settled` holds and three more frames have drawn.
  */
 async function measure(action: () => unknown, settled: () => boolean) {
   const longTasks: number[] = [];
@@ -142,7 +149,13 @@ async function measure(action: () => unknown, settled: () => boolean) {
   };
 }
 
-async function record(lens: string, rate: number, scenario: string, action: () => unknown, settled: () => boolean) {
+async function record(
+  lens: string,
+  rate: number,
+  scenario: string,
+  action: () => unknown,
+  settled: () => boolean
+) {
   const sample = { lens, rate, scenario, ...(await measure(action, settled)) };
   samples.push(sample);
   if (BUDGET && rate === 1) expect.soft(sample.longestFrameMs, scenario).toBeLessThan(FRAME_CAP_MS);
@@ -193,8 +206,9 @@ afterAll(async () => {
 
 /**
  * The rates the roster is measured at. The 4x run takes minutes, so it runs only when asked for:
- * `VITE_PEOPLE_SCALE_4X=1 pnpm exec vitest --config vitest.browser.config.ts --run src/lib/components/people/PeopleScale.svelte.test.ts`.
- * `VITE_PEOPLE_SCALE_BUDGET=1` makes a longest frame of {@link FRAME_CAP_MS} or more at 1x fail its scenario.
+ * `VITE_PEOPLE_SCALE_4X=1 pnpm exec vitest --config vitest.browser.config.ts --run
+ * src/lib/components/people/PeopleScale.svelte.test.ts`. `VITE_PEOPLE_SCALE_BUDGET=1` makes a
+ * longest frame of {@link FRAME_CAP_MS} or more at 1x fail its scenario.
  */
 const RATES = import.meta.env.VITE_PEOPLE_SCALE_4X === "1" ? [1, 4] : [1];
 const BUDGET = import.meta.env.VITE_PEOPLE_SCALE_BUDGET === "1";
@@ -207,9 +221,10 @@ function typeSearch(text: string) {
 }
 
 /**
- * How many rows, or the `count` of other things, are mounted in the first frame that shows `changed`. The check runs
- * first in each frame, so it sees what the answer's own render mounted, before any reveal step of that frame. Unlike
- * the frame times, this does not depend on how fast the machine is.
+ * How many rows, or the `count` of other things, are mounted in the first frame that shows
+ * `changed`. The check runs first in each frame, so it sees what the answer's own render mounted,
+ * before any reveal step of that frame. Unlike the frame times, this does not depend on how fast
+ * the machine is.
  */
 function mountedInFirstFrameWhere(changed: () => boolean, count = () => rows().length) {
   return new Promise<number>((resolve) => {
@@ -218,18 +233,35 @@ function mountedInFirstFrameWhere(changed: () => boolean, count = () => rows().l
   });
 }
 
-/** Fails when the first frame that showed the answer mounted more than a reveal step past the first rows. */
+/**
+ * Fails when the first frame that showed the answer mounted more than a reveal step past the first
+ * rows.
+ */
 async function expectMountedAStepAtATime(firstFrame: Promise<number>) {
   const mounted = await firstFrame;
   const sample = samples[samples.length - 1];
   sample.firstFrameMounted = mounted;
-  expect.soft(mounted, `${sample.scenario}: mounted in the first frame`).toBeLessThanOrEqual(FIRST_ROWS + ROWS_PER_STEP);
+  expect
+    .soft(mounted, `${sample.scenario}: mounted in the first frame`)
+    .toBeLessThanOrEqual(FIRST_ROWS + ROWS_PER_STEP);
 }
 
-const ALL_CHANGES: MutationObserverInit = { subtree: true, childList: true, attributes: true, characterData: true };
+const ALL_CHANGES: MutationObserverInit = {
+  subtree: true,
+  childList: true,
+  attributes: true,
+  characterData: true,
+};
 
-/** What a keyed move leaves alone: it is a remove and an insert of the same row, so `childList` stays out. */
-const CHANGES_IN_PLACE: MutationObserverInit = { subtree: true, characterData: true, attributes: true };
+/**
+ * What a keyed move leaves alone: it is a remove and an insert of the same row, so `childList`
+ * stays out.
+ */
+const CHANGES_IN_PLACE: MutationObserverInit = {
+  subtree: true,
+  characterData: true,
+  attributes: true,
+};
 
 /** Watches `people-rows` for the changes in `init`. */
 function watchRoster(init: MutationObserverInit) {
@@ -252,14 +284,18 @@ function watchRoster(init: MutationObserverInit) {
   return watcher;
 }
 
-/** Whether a value still pulses for its change: the pulse ends with its animation, with a change to the row of its own. */
+/**
+ * Whether a value still pulses for its change: the pulse ends with its animation, with a change to
+ * the row of its own.
+ */
 function aValuePulses() {
   return page.getByTestId("people-rows").element().querySelector(".pulse-once") !== null;
 }
 
 /**
- * Resolves when the roster has changed in none of three frames in a row and no value still pulses, so no reveal step
- * or pulse end is left to run ahead of the next first-frame check or inside the next watcher.
+ * Resolves when the roster has changed in none of three frames in a row and no value still pulses,
+ * so no reveal step or pulse end is left to run ahead of the next first-frame check or inside the
+ * next watcher.
  */
 async function rosterQuiet() {
   const watcher = watchRoster(ALL_CHANGES);
@@ -276,9 +312,9 @@ async function rosterQuiet() {
 }
 
 /**
- * Moves the pointer to the search box. The browser keeps the pointer where the last test to move it left it, and a
- * row that comes to rest under it opens its tooltip (ReviewBar, RowDisclosure), which changes that row with no
- * render by the sort or the poll.
+ * Moves the pointer to the search box. The browser keeps the pointer where the last test to move it
+ * left it, and a row that comes to rest under it opens its tooltip (ReviewBar, RowDisclosure),
+ * which changes that row with no render by the sort or the poll.
  */
 async function pointerOffTheRoster() {
   await userEvent.hover(page.getByTestId("people-search"));
@@ -302,7 +338,10 @@ function touchedRows(mutations: MutationRecord[]) {
   return touched;
 }
 
-/** A row's link carries the address, which holds the sort, so a sort moves the `href` of every row and nothing else. */
+/**
+ * A row's link carries the address, which holds the sort, so a sort moves the `href` of every row
+ * and nothing else.
+ */
 function withoutLinkMoves(mutations: MutationRecord[]) {
   return mutations.filter(
     (mutation) =>
@@ -317,183 +356,242 @@ function withoutLinkMoves(mutations: MutationRecord[]) {
 /** Whether every row's link carries the sort the address holds now. */
 function rowLinksCarryTheSort() {
   const sort = nav.address.searchParams.get("sort");
-  return sort !== null && [...rows()].every((row) => new URL(row.href, nav.address).searchParams.get("sort") === sort);
+  return (
+    sort !== null &&
+    [...rows()].every((row) => new URL(row.href, nav.address).searchParams.get("sort") === sort)
+  );
 }
 
-/** How many mounted rows are not elements of `before`: a sort moves the rows it has and mounts none again. */
+/**
+ * How many mounted rows are not elements of `before`: a sort moves the rows it has and mounts none
+ * again.
+ */
 function rowsMountedSince(before: Set<Element>) {
   return [...rows()].filter((row) => !before.has(row)).length;
 }
 
-const mountedWithTestId = (testId: string) => () => document.querySelectorAll(`[data-testid="${testId}"]`).length;
+const mountedWithTestId = (testId: string) => () =>
+  document.querySelectorAll(`[data-testid="${testId}"]`).length;
 const reviewGmis = mountedWithTestId("review-gmi");
 const reviewLoadings = mountedWithTestId("review-loading");
 const pumpCells = mountedWithTestId("pump-cell");
 
 describe.each(RATES)("a 300-person roster at %ix CPU", (rate) => {
-  it("renders, scrolls, takes a poll, sorts and switches lens in the Now lens", { timeout: 600_000 }, async () => {
-    const people = crowd(PEOPLE);
-    overviews = { [NO_SORT]: answerOf(people) };
-    await cdp().send("Emulation.setCPUThrottlingRate", { rate });
+  it(
+    "renders, scrolls, takes a poll, sorts and switches lens in the Now lens",
+    { timeout: 600_000 },
+    async () => {
+      const people = crowd(PEOPLE);
+      overviews = { [NO_SORT]: answerOf(people) };
+      await cdp().send("Emulation.setCPUThrottlingRate", { rate });
 
-    const firstRender = mountedInFirstFrameWhere(() => rows().length > 0);
-    await record("now", rate, "first render", () => render(PeoplePage), () => rows().length === PEOPLE);
-    await expectMountedAStepAtATime(firstRender);
-    await record("now", rate, "scroll", scrollThrough, () => true);
+      const firstRender = mountedInFirstFrameWhere(() => rows().length > 0);
+      await record(
+        "now",
+        rate,
+        "first render",
+        () => render(PeoplePage),
+        () => rows().length === PEOPLE
+      );
+      await expectMountedAStepAtATime(firstRender);
+      await record("now", rate, "scroll", scrollThrough, () => true);
 
-    const changed = people.filter((person) => !person.attention?.length).slice(0, 10);
-    const newlyFlagged = people.filter((person) => !person.attention?.length).at(-1)!;
-    const polled = nextPoll(people, changed.map((person) => person.slug!), newlyFlagged.slug!);
-    await record(
-      "now",
-      rate,
-      "live update",
-      () => {
-        overviews = { ...overviews, [NO_SORT]: answerOf(polled) };
-        poll.tick();
-      },
-      () => slugsShown().indexOf(newlyFlagged.slug) < PEOPLE / 3 + 1
-    );
-    await pointerOffTheRoster();
-    await rosterQuiet();
+      const changed = people.filter((person) => !person.attention?.length).slice(0, 10);
+      const newlyFlagged = people.filter((person) => !person.attention?.length).at(-1)!;
+      const polled = nextPoll(
+        people,
+        changed.map((person) => person.slug!),
+        newlyFlagged.slug!
+      );
+      await record(
+        "now",
+        rate,
+        "live update",
+        () => {
+          overviews = { ...overviews, [NO_SORT]: answerOf(polled) };
+          poll.tick();
+        },
+        () => slugsShown().indexOf(newlyFlagged.slug) < PEOPLE / 3 + 1
+      );
+      await pointerOffTheRoster();
+      await rosterQuiet();
 
-    const sorted = sortedBy(polled, (person) => person.latest?.mgdl ?? 0);
-    const rowsBeforeSort = new Set(rows());
-    const sortWatcher = watchRoster(CHANGES_IN_PLACE);
-    await record(
-      "now",
-      rate,
-      "sort",
-      async () => {
-        click(page.getByRole("button", { name: /^Glucose/ }).element());
-        await frame();
-        overviews = { ...overviews, [requested.overview]: answerOf(sorted) };
-      },
-      () => slugsShown()[0] === sorted[0].slug
-    );
-    expect.soft(rowsMountedSince(rowsBeforeSort), "rows mounted again by the sort").toBe(0);
-    await rosterQuiet();
-    expect.soft([...touchedRows(withoutLinkMoves(sortWatcher.stop()))], "rows the sort changed beyond their link").toEqual([]);
-    expect.soft(rowLinksCarryTheSort(), "every row's link carries the new sort").toBe(true);
+      const sorted = sortedBy(polled, (person) => person.latest?.mgdl ?? 0);
+      const rowsBeforeSort = new Set(rows());
+      const sortWatcher = watchRoster(CHANGES_IN_PLACE);
+      await record(
+        "now",
+        rate,
+        "sort",
+        async () => {
+          click(page.getByRole("button", { name: /^Glucose/ }).element());
+          await frame();
+          overviews = { ...overviews, [requested.overview]: answerOf(sorted) };
+        },
+        () => slugsShown()[0] === sorted[0].slug
+      );
+      expect.soft(rowsMountedSince(rowsBeforeSort), "rows mounted again by the sort").toBe(0);
+      await rosterQuiet();
+      expect
+        .soft(
+          [...touchedRows(withoutLinkMoves(sortWatcher.stop()))],
+          "rows the sort changed beyond their link"
+        )
+        .toEqual([]);
+      expect.soft(rowLinksCarryTheSort(), "every row's link carries the new sort").toBe(true);
 
-    reviews = {};
-    await rosterQuiet();
-    const reviewRowsMounted = mountedInFirstFrameWhere(() => reviewLoadings() > 0);
-    await record(
-      "now",
-      rate,
-      "lens switch",
-      async () => {
-        click(page.getByRole("radio", { name: "Review" }).element());
-        await frame();
-        reviews = { [requested.review]: crowdReview(sorted) };
-      },
-      () => reviewGmis() === PEOPLE
-    );
-    await expectMountedAStepAtATime(reviewRowsMounted);
-  });
+      reviews = {};
+      await rosterQuiet();
+      const reviewRowsMounted = mountedInFirstFrameWhere(() => reviewLoadings() > 0);
+      await record(
+        "now",
+        rate,
+        "lens switch",
+        async () => {
+          click(page.getByRole("radio", { name: "Review" }).element());
+          await frame();
+          reviews = { [requested.review]: crowdReview(sorted) };
+        },
+        () => reviewGmis() === PEOPLE
+      );
+      await expectMountedAStepAtATime(reviewRowsMounted);
+    }
+  );
 
-  it("renders, scrolls, takes a poll, sorts and switches lens in the Review lens", { timeout: 600_000 }, async () => {
-    const people = crowd(PEOPLE);
-    overviews = { [NO_SORT]: answerOf(people) };
-    reviews = { [NO_SORT]: crowdReview(people) };
-    pageState.url = new URL("http://localhost/?lens=review&days=14");
-    nav.address = new URL(pageState.url.href);
-    await cdp().send("Emulation.setCPUThrottlingRate", { rate });
+  it(
+    "renders, scrolls, takes a poll, sorts and switches lens in the Review lens",
+    { timeout: 600_000 },
+    async () => {
+      const people = crowd(PEOPLE);
+      overviews = { [NO_SORT]: answerOf(people) };
+      reviews = { [NO_SORT]: crowdReview(people) };
+      pageState.url = new URL("http://localhost/?lens=review&days=14");
+      nav.address = new URL(pageState.url.href);
+      await cdp().send("Emulation.setCPUThrottlingRate", { rate });
 
-    const firstRender = mountedInFirstFrameWhere(() => rows().length > 0);
-    await record("review", rate, "first render", () => render(PeoplePage), () => reviewGmis() === PEOPLE);
-    await expectMountedAStepAtATime(firstRender);
-    await record("review", rate, "scroll", scrollThrough, () => true);
+      const firstRender = mountedInFirstFrameWhere(() => rows().length > 0);
+      await record(
+        "review",
+        rate,
+        "first render",
+        () => render(PeoplePage),
+        () => reviewGmis() === PEOPLE
+      );
+      await expectMountedAStepAtATime(firstRender);
+      await record("review", rate, "scroll", scrollThrough, () => true);
 
-    const changed = people.filter((person) => !person.attention?.length).slice(0, 10);
-    const newlyFlagged = people.filter((person) => !person.attention?.length).at(-1)!;
-    const polled = nextPoll(people, changed.map((person) => person.slug!), newlyFlagged.slug!);
-    await record(
-      "review",
-      rate,
-      "live update",
-      () => {
-        overviews = { ...overviews, [NO_SORT]: answerOf(polled) };
-        poll.tick();
-      },
-      () => slugsShown().indexOf(newlyFlagged.slug) < PEOPLE / 3 + 1
-    );
-    await pointerOffTheRoster();
-    await rosterQuiet();
+      const changed = people.filter((person) => !person.attention?.length).slice(0, 10);
+      const newlyFlagged = people.filter((person) => !person.attention?.length).at(-1)!;
+      const polled = nextPoll(
+        people,
+        changed.map((person) => person.slug!),
+        newlyFlagged.slug!
+      );
+      await record(
+        "review",
+        rate,
+        "live update",
+        () => {
+          overviews = { ...overviews, [NO_SORT]: answerOf(polled) };
+          poll.tick();
+        },
+        () => slugsShown().indexOf(newlyFlagged.slug) < PEOPLE / 3 + 1
+      );
+      await pointerOffTheRoster();
+      await rosterQuiet();
 
-    const byGmi = sortedBy(polled, (person) => crowdIndex(person) % 50);
-    const rowsBeforeSort = new Set(rows());
-    const sortWatcher = watchRoster(CHANGES_IN_PLACE);
-    await record(
-      "review",
-      rate,
-      "sort",
-      async () => {
-        click(page.getByRole("button", { name: /^GMI/ }).element());
-        await frame();
-        overviews = { ...overviews, [requested.overview]: answerOf(polled) };
-        reviews = { ...reviews, [requested.review]: crowdReview(byGmi) };
-      },
-      () => slugsShown()[0] === byGmi[0].slug
-    );
-    expect.soft(rowsMountedSince(rowsBeforeSort), "rows mounted again by the sort").toBe(0);
-    await rosterQuiet();
-    expect.soft([...touchedRows(withoutLinkMoves(sortWatcher.stop()))], "rows the sort changed beyond their link").toEqual([]);
-    expect.soft(rowLinksCarryTheSort(), "every row's link carries the new sort").toBe(true);
+      const byGmi = sortedBy(polled, (person) => crowdIndex(person) % 50);
+      const rowsBeforeSort = new Set(rows());
+      const sortWatcher = watchRoster(CHANGES_IN_PLACE);
+      await record(
+        "review",
+        rate,
+        "sort",
+        async () => {
+          click(page.getByRole("button", { name: /^GMI/ }).element());
+          await frame();
+          overviews = { ...overviews, [requested.overview]: answerOf(polled) };
+          reviews = { ...reviews, [requested.review]: crowdReview(byGmi) };
+        },
+        () => slugsShown()[0] === byGmi[0].slug
+      );
+      expect.soft(rowsMountedSince(rowsBeforeSort), "rows mounted again by the sort").toBe(0);
+      await rosterQuiet();
+      expect
+        .soft(
+          [...touchedRows(withoutLinkMoves(sortWatcher.stop()))],
+          "rows the sort changed beyond their link"
+        )
+        .toEqual([]);
+      expect.soft(rowLinksCarryTheSort(), "every row's link carries the new sort").toBe(true);
 
-    const pumpCellsMounted = mountedInFirstFrameWhere(() => pumpCells() > 0, pumpCells);
-    await record(
-      "review",
-      rate,
-      "lens switch",
-      () => click(page.getByRole("radio", { name: "Now" }).element()),
-      () => pumpCells() === PEOPLE
-    );
-    await expectMountedAStepAtATime(pumpCellsMounted);
-  });
+      const pumpCellsMounted = mountedInFirstFrameWhere(() => pumpCells() > 0, pumpCells);
+      await record(
+        "review",
+        rate,
+        "lens switch",
+        () => click(page.getByRole("radio", { name: "Now" }).element()),
+        () => pumpCells() === PEOPLE
+      );
+      await expectMountedAStepAtATime(pumpCellsMounted);
+    }
+  );
 
-  it("mounts the people a cleared search brings back a step at a time", { timeout: 600_000 }, async () => {
-    const people = crowd(PEOPLE);
-    const found = people[PEOPLE - 1];
-    overviews = {
-      [NO_SORT]: answerOf(people),
-      [JSON.stringify([null, found.slug])]: answerOf([found]),
-    };
-    render(PeoplePage);
-    await expect.poll(() => rows().length, { timeout: 60_000 }).toBe(PEOPLE);
-    typeSearch(found.slug!);
-    await expect.poll(() => slugsShown(), { timeout: 30_000 }).toEqual([found.slug]);
-    await cdp().send("Emulation.setCPUThrottlingRate", { rate });
+  it(
+    "mounts the people a cleared search brings back a step at a time",
+    { timeout: 600_000 },
+    async () => {
+      const people = crowd(PEOPLE);
+      const found = people[PEOPLE - 1];
+      overviews = {
+        [NO_SORT]: answerOf(people),
+        [JSON.stringify([null, found.slug])]: answerOf([found]),
+      };
+      render(PeoplePage);
+      await expect.poll(() => rows().length, { timeout: 60_000 }).toBe(PEOPLE);
+      typeSearch(found.slug!);
+      await expect.poll(() => slugsShown(), { timeout: 30_000 }).toEqual([found.slug]);
+      await cdp().send("Emulation.setCPUThrottlingRate", { rate });
 
-    const firstFrame = mountedInFirstFrameWhere(() => rows().length !== 1);
-    await record("now", rate, "search cleared", () => typeSearch(""), () => rows().length === PEOPLE);
-    await expectMountedAStepAtATime(firstFrame);
-  });
+      const firstFrame = mountedInFirstFrameWhere(() => rows().length !== 1);
+      await record(
+        "now",
+        rate,
+        "search cleared",
+        () => typeSearch(""),
+        () => rows().length === PEOPLE
+      );
+      await expectMountedAStepAtATime(firstFrame);
+    }
+  );
 
-  it("mounts the people of a second search the same size as the first a step at a time", { timeout: 600_000 }, async () => {
-    const people = crowd(PEOPLE);
-    const before = people.slice(0, PEOPLE / 2);
-    const after = people.slice(PEOPLE / 2);
-    overviews = {
-      [NO_SORT]: answerOf(before),
-      [JSON.stringify([null, "other"])]: answerOf(after),
-    };
-    render(PeoplePage);
-    await expect.poll(() => rows().length, { timeout: 60_000 }).toBe(before.length);
-    await cdp().send("Emulation.setCPUThrottlingRate", { rate });
+  it(
+    "mounts the people of a second search the same size as the first a step at a time",
+    { timeout: 600_000 },
+    async () => {
+      const people = crowd(PEOPLE);
+      const before = people.slice(0, PEOPLE / 2);
+      const after = people.slice(PEOPLE / 2);
+      overviews = {
+        [NO_SORT]: answerOf(before),
+        [JSON.stringify([null, "other"])]: answerOf(after),
+      };
+      render(PeoplePage);
+      await expect.poll(() => rows().length, { timeout: 60_000 }).toBe(before.length);
+      await cdp().send("Emulation.setCPUThrottlingRate", { rate });
 
-    const afterSlugs = after.map((person) => person.slug);
-    const firstFrame = mountedInFirstFrameWhere(() => slugsShown()[0] !== before[0].slug);
-    await record(
-      "now",
-      rate,
-      "same-size swap",
-      () => typeSearch("other"),
-      () => slugsShown().join() === afterSlugs.join()
-    );
-    await expectMountedAStepAtATime(firstFrame);
-  });
+      const afterSlugs = after.map((person) => person.slug);
+      const firstFrame = mountedInFirstFrameWhere(() => slugsShown()[0] !== before[0].slug);
+      await record(
+        "now",
+        rate,
+        "same-size swap",
+        () => typeSearch("other"),
+        () => slugsShown().join() === afterSlugs.join()
+      );
+      await expectMountedAStepAtATime(firstFrame);
+    }
+  );
 });
 
 describe("a poll answer for a 300-person roster", () => {
@@ -512,7 +610,9 @@ describe("a poll answer for a 300-person roster", () => {
 
     overviews = { ...overviews, [NO_SORT]: answerOf(nextPoll(people, changed, flagged)) };
     poll.tick();
-    await expect.poll(() => slugsShown().indexOf(flagged), { timeout: 30_000 }).toBeLessThan(PEOPLE / 3 + 1);
+    await expect
+      .poll(() => slugsShown().indexOf(flagged), { timeout: 30_000 })
+      .toBeLessThan(PEOPLE / 3 + 1);
     await frame();
     await frame();
 

@@ -6,7 +6,10 @@ class FakeClipboardItem {
   constructor(readonly items: Record<string, Promise<Blob>>) {}
 }
 
-/** A clipboard whose `write` reads each deferred item, as the browser does, and fails as it does when one rejects. */
+/**
+ * A clipboard whose `write` reads each deferred item, as the browser does, and fails as it does
+ * when one rejects.
+ */
 function clipboard() {
   const written: string[] = [];
   return {

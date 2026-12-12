@@ -38,7 +38,10 @@
   <Card.Root class="w-full max-w-md">
     <Card.Header class="text-center">
       <div
-        class="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-full {status === 'confirmed' ? 'bg-success/10' : 'bg-warning/10'}"
+        class="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-full {status ===
+        'confirmed'
+          ? 'bg-success/10'
+          : 'bg-warning/10'}"
       >
         {#if status === "checking"}
           <Loader2 class="h-6 w-6 animate-spin text-muted-foreground" />
@@ -70,7 +73,11 @@
 
     {#if status !== "checking"}
       <Card.Content>
-        <Button class="w-full" size="lg" href={page.data.isAuthenticated ? resolve("/(authenticated)") : resolve("auth/login")}>
+        <Button
+          class="w-full"
+          size="lg"
+          href={page.data.isAuthenticated ? resolve("/(authenticated)") : resolve("auth/login")}
+        >
           {page.data.isAuthenticated ? "Open Nocturne" : "Sign in"}
         </Button>
       </Card.Content>

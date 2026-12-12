@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { unnamedLabel } from "./alert-labels.svelte";
   import type { AlertRuleResponse } from "@nocturne/api-client";
   import { Checkbox } from "#lib/components/ui/checkbox/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
@@ -31,7 +32,7 @@
     rules
       .filter((r) => r.id && supersedes.includes(r.id))
       .map((r) => ({
-        name: r.name ?? "(unnamed)",
+        name: r.name ?? unnamedLabel(),
         channels: [
           ...new Set(
             (r.channels ?? [])
@@ -39,11 +40,11 @@
               .map((c) => {
                 const meta = findChannelMeta(c.channelType);
                 return meta ? channelLabel(meta.type) : (c.channelType ?? "");
-              }),
+              })
           ),
         ],
       }))
-      .filter((r) => r.channels.length > 0),
+      .filter((r) => r.channels.length > 0)
   );
 
   function toggle(id: string, on: boolean): void {
@@ -68,10 +69,11 @@
             onCheckedChange={(c) => toggle(id, c === true)}
           />
           <div class="grid gap-0.5">
-            <Label for="supersedes-{id}" variant="option">{rule.name ?? "(unnamed)"}</Label>
+            <Label for="supersedes-{id}" variant="option">{rule.name ?? unnamedLabel()}</Label>
             {#if isBlocked}
               <p id="supersedes-{id}-blocked" class="text-xs text-muted-foreground">
-                This alert already replaces the alert you are editing, directly or through other alerts.
+                This alert already replaces the alert you are editing, directly or through other
+                alerts.
               </p>
             {/if}
           </div>
@@ -84,8 +86,8 @@
     <Alert.Root variant="warning" data-testid="alert-supersedes-channels">
       <TriangleAlert />
       <Alert.Description>
-        While this alert is active, {rule.name} sends nothing. This alert does not use some of its
-        channels: {rule.channels.join(", ")}.
+        While this alert is active, {rule.name} sends nothing. This alert does not use some of its channels:
+        {rule.channels.join(", ")}.
       </Alert.Description>
     </Alert.Root>
   {/each}

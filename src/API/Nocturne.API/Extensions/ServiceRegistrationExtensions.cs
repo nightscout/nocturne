@@ -86,6 +86,7 @@ using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Infrastructure.Outbound;
 using Nocturne.Infrastructure.Shared.Services;
@@ -710,7 +711,12 @@ public static class ServiceRegistrationExtensions
                         "JWT signing key could not be derived: instance key is not configured.");
             }
         });
-        services.Configure<OidcOptions>(configuration.GetSection(OidcOptions.SectionName));
+        services.AddOptions<OidcOptions>()
+            .Bind(configuration.GetSection(OidcOptions.SectionName))
+            .Validate(
+                options => options.Providers.Select(provider => OidcIssuer.Stored(provider.IssuerUrl)).Distinct().Count() == options.Providers.Count,
+                "Two or more Oidc:Providers entries have the same issuer. Issuers that are different only by a trailing slash or by spaces are the same issuer.")
+            .ValidateOnStart();
         services.Configure<PlatformOptions>(configuration.GetSection(PlatformOptions.SectionName));
         // Auth services
         services.AddScoped<IAuthAuditService, AuthAuditService>();
@@ -727,6 +733,8 @@ public static class ServiceRegistrationExtensions
         services.AddOperatorWebhookClient(OperatorWebhook.SlugValidationClient);
         services.AddOperatorWebhookClient(OperatorWebhook.UsernameValidationClient);
         services.AddOperatorWebhookClient(OperatorWebhook.ReferralLinkClient);
+        services.AddOperatorWebhookClient(OperatorWebhook.EmailConfirmedClient);
+        services.AddSingleton<IEmailConfirmedNotifier, OperatorWebhookEmailConfirmedNotifier>();
         services.AddScoped<IRefreshTokenService, RefreshTokenService>();
         services.AddScoped<CallerSessionLiveness>();
         services.AddSingleton<IRotationSuccessorCache, RotationSuccessorCache>();
@@ -735,6 +743,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ISessionService, SessionService>();
         services.AddScoped<SignInCompletion>();
         services.AddScoped<IRoleService, RoleService>();
+        services.AddSingleton<ConfiguredOidcProviderIds>();
         services.AddScoped<IOidcProviderService, OidcProviderService>();
         services.AddScoped<IOidcAuthService, OidcAuthService>();
         services.AddScoped<PlatformAdminBootstrapService>();
@@ -831,6 +840,9 @@ public static class ServiceRegistrationExtensions
             .Validate(
                 config => OperatorConfiguration.IsUnsetOrAbsoluteHttpUrl(config.ReferralLinkWebhookUrl),
                 "Operator:ReferralLinkWebhookUrl must be an absolute http or https URL")
+            .Validate(
+                config => OperatorConfiguration.IsUnsetOrAbsoluteHttpUrl(config.EmailConfirmedWebhookUrl),
+                "Operator:EmailConfirmedWebhookUrl must be an absolute http or https URL")
             .ValidateOnStart();
 
         services.AddScoped<ITenantAccessor, HttpContextTenantAccessor>();
@@ -981,6 +993,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IProfileActivationResolver, Services.ProfileActivations.ProfileActivationResolver>();
         services.AddScoped<Services.ProfileActivations.ProfileActivationWriter>();
         services.AddScoped<Services.ProfileActivations.NativeProfileSwitches>();
+        services.AddScoped<Services.ProfileActivations.UploadedProfileSwitches>();
         services.AddScoped<IActiveProfileResolver, ActiveProfileResolver>();
         services.AddScoped<ProfileVersionCache>();
         services.AddScoped<ProfileStoreTimelineSource>();
@@ -996,6 +1009,8 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ITherapyTimelineResolver, TherapyTimelineResolver>();
         services.AddScoped<Services.Glucose.IProfileSnapshotService, Services.Glucose.ProfileSnapshotService>();
         services.AddScoped<IProfileProjectionService, ProfileProjectionService>();
+        services.AddScoped<RemoteControlRegistrations>();
+        services.AddScoped<IRemoteControlRegistrationPurge>(sp => sp.GetRequiredService<RemoteControlRegistrations>());
         services.AddScoped<IDataEventSink<Profile>>(sp =>
         {
             var sinks = new List<IDataEventSink<Profile>>();
@@ -1161,6 +1176,7 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<RetireInvalidTreatmentsJob>();
         services.AddScheduledJob<RepairBatchCorrelationIdsJob>();
         services.AddScheduledJob<AapsIcfgInsulinRepairJob>();
+        services.AddScheduledJob<LegacyIdCaseBackfillJob>();
         services.AddScoped<IDeviceStatusDecomposer, DeviceStatusDecomposer>();
         services.AddScheduledJob<ApsSnapshotCurvesJob>();
         services.AddScheduledJob<TempBasalOriginCorroborationJob>();
@@ -1236,6 +1252,7 @@ public static class ServiceRegistrationExtensions
         // In-app notifications
         services.AddScoped<IInAppNotificationService, InAppNotificationService>();
         services.AddScoped<INotificationBell, NotificationBell>();
+        services.AddScoped<NotificationActionAccess>();
         services.AddScheduledJob<NotificationResolutionJob>();
         services.AddScheduledJob<NotificationCleanupJob>();
 
@@ -1381,6 +1398,7 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<DeduplicationReconciliationJob>();
         services.AddScheduledJob<DuplicateFlagAuditJob>();
         services.AddScheduledJob<DeduplicationRunJob>();
+        services.AddScheduledJob<RelayPrimaryRepickJob>();
         services.AddScheduledJob<GlucoseStreamRecomputeJob>();
 
         return services;
@@ -1437,10 +1455,8 @@ public static class ServiceRegistrationExtensions
         services.AddMetrics();
         services.AddSingleton<ConnectorSyncMetrics>();
         services.ConfigureOpenTelemetryMeterProvider(metrics => metrics.AddMeter(ConnectorSyncMetrics.MeterName));
-        // After AddConnectors: the installers register the token caches as IConnectorCacheInvalidator
-        // with TryAddSingleton, which a prior registration of the interface would silently suppress.
         services.AddSingleton<ConnectorPollerNudge>();
-        services.AddSingleton<IConnectorCacheInvalidator>(sp => sp.GetRequiredService<ConnectorPollerNudge>());
+        services.AddConnectorCacheInvalidator<ConnectorPollerNudge>();
 
         // Demo service health monitor
         services.AddHttpClient("DemoServiceHealth");

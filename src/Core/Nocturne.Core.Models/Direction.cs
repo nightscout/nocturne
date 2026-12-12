@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Nocturne.Core.Constants;
 
 namespace Nocturne.Core.Models;
 
@@ -157,6 +158,23 @@ public static class DirectionExtensions
 
         return index;
     }
+
+    /// <summary>
+    /// The arrow a CGM client draws for a rate of change in mg/dL per minute: double beyond
+    /// <see cref="GlucoseConstants.DoubleArrowMgdlPerMinute"/>, single beyond
+    /// <see cref="GlucoseConstants.SingleArrowMgdlPerMinute"/>, angled beyond
+    /// <see cref="GlucoseConstants.AngledArrowMgdlPerMinute"/>, flat within it, each edge strict and the same either way.
+    /// </summary>
+    public static Direction FromRate(decimal mgdlPerMinute) => mgdlPerMinute switch
+    {
+        > GlucoseConstants.DoubleArrowMgdlPerMinute => Direction.DoubleUp,
+        > GlucoseConstants.SingleArrowMgdlPerMinute => Direction.SingleUp,
+        > GlucoseConstants.AngledArrowMgdlPerMinute => Direction.FortyFiveUp,
+        >= -GlucoseConstants.AngledArrowMgdlPerMinute => Direction.Flat,
+        >= -GlucoseConstants.SingleArrowMgdlPerMinute => Direction.FortyFiveDown,
+        >= -GlucoseConstants.DoubleArrowMgdlPerMinute => Direction.SingleDown,
+        _ => Direction.DoubleDown,
+    };
 
     /// <summary>
     /// Converts a <see cref="Direction"/> enum value to the Nightscout/Dexcom trend number (0-9).

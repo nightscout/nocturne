@@ -10,10 +10,7 @@
   import { Item } from "#lib/components/ui/item/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Skeleton } from "#lib/components/ui/skeleton/index.js";
-  import {
-    WidgetPlacement,
-    type WidgetId,
-  } from "@nocturne/api-client";
+  import { WidgetPlacement, type WidgetId } from "@nocturne/api-client";
   import { getWidgetDefinitions } from "#lib/api/generated/metadatas.generated.remote.js";
   import {
     TOP_WIDGET_IDS,
@@ -44,18 +41,15 @@
   const loading = $derived(!definitions.current && !unnamed);
 
   /**
-   * The top widgets this build can render, named by the catalogue. Ids stand in
-   * for names when the catalogue cannot be fetched, so a selection can still be
-   * reordered and saved.
+   * The top widgets this build can render, named by the catalogue. Ids stand in for names when the
+   * catalogue cannot be fetched, so a selection can still be reordered and saved.
    */
   const offered: { id: TopWidgetId; name: string }[] = $derived(
     unnamed
       ? TOP_WIDGET_IDS.map((id) => ({ id, name: id }))
       : (definitions.current?.definitions ?? []).flatMap((d) => {
           const id = d.id ?? "";
-          return d.placement === WidgetPlacement.Top &&
-            d.renderable !== false &&
-            isTopWidgetId(id)
+          return d.placement === WidgetPlacement.Top && d.renderable !== false && isTopWidgetId(id)
             ? [{ id, name: d.name || id }]
             : [];
         })
@@ -63,9 +57,7 @@
   const widgetNames = $derived(new Map(offered.map((w) => [w.id, w.name])));
 
   const selectedWidgets = $derived(knownTopWidgets(value));
-  const availableWidgets = $derived(
-    offered.filter((w) => !selectedWidgets.includes(w.id))
-  );
+  const availableWidgets = $derived(offered.filter((w) => !selectedWidgets.includes(w.id)));
   const canAddMore = $derived(selectedWidgets.length < maxWidgets);
 
   const drag = new DragReorder<TopWidgetId>(
@@ -104,8 +96,8 @@
     {:else}
       {#if unnamed}
         <p class="text-sm text-muted-foreground">
-          Widget names could not be loaded, so widgets are listed by their
-          internal id. Choosing and reordering them still works.
+          Widget names could not be loaded, so widgets are listed by their internal id. Choosing and
+          reordering them still works.
         </p>
       {/if}
       <!-- Selected widgets (draggable) -->
@@ -116,9 +108,7 @@
             {@const Icon = WIDGET_ICONS[widgetId]}
             <div
               class="flex items-center gap-2 p-3 rounded-lg border bg-card transition-all
-              {drag.dragOverIndex === index
-                ? 'border-primary bg-accent'
-                : 'border-border'}
+              {drag.dragOverIndex === index ? 'border-primary bg-accent' : 'border-border'}
               {drag.draggedIndex === index ? 'opacity-50' : ''}"
               draggable="true"
               ondragstart={(e) => drag.start(e, index)}
@@ -138,20 +128,14 @@
                   {widgetNames.get(widgetId) ?? widgetId}
                 </div>
               </div>
-              <Button
-                variant="ghost-muted"
-                size="icon-sm"
-                onclick={() => removeWidget(index)}
-              >
+              <Button variant="ghost-muted" size="icon-sm" onclick={() => removeWidget(index)}>
                 <X class="h-4 w-4" />
               </Button>
             </div>
           {/each}
 
           {#if selectedWidgets.length === 0}
-            <div
-              class="text-center py-8 text-muted-foreground border border-dashed rounded-lg"
-            >
+            <div class="text-center py-8 text-muted-foreground border border-dashed rounded-lg">
               <p class="text-sm">No widgets selected</p>
               <p class="text-xs">Add widgets from the list below</p>
             </div>

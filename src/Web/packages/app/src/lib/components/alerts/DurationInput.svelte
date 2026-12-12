@@ -46,11 +46,13 @@
   let { minutes, onChange, label = "Duration" }: Props = $props();
 
   /**
-   * What the person typed and chose, and the stored minutes it was typed against. It is
-   * shown while the stored value is still that one, so typing "24" hours does not turn into
-   * "1" day under the cursor; a value set from elsewhere replaces it.
+   * What the person typed and chose, and the stored minutes it was typed against. It is shown while
+   * the stored value is still that one, so typing "24" hours does not turn into "1" day under the
+   * cursor; a value set from elsewhere replaces it.
    */
-  let draft = $state<{ amount: string; unit: DurationUnit; basis: number | undefined } | null>(null);
+  let draft = $state<{ amount: string; unit: DurationUnit; basis: number | undefined } | null>(
+    null
+  );
 
   const shown = $derived.by(() => {
     if (draft && draft.basis === minutes) return draft;
@@ -88,7 +90,8 @@
   size="sm"
   class="w-20 text-right tabular-nums"
   value={shown.amount}
-  oninput={(e: Event & { currentTarget: HTMLInputElement }) => enter(e.currentTarget.value, shown.unit)}
+  oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
+    enter(e.currentTarget.value, shown.unit)}
 />
 <Select.Root
   type="single"

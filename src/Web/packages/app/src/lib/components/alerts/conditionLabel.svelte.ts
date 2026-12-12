@@ -1,9 +1,7 @@
 import { AlertConditionType } from "@nocturne/api-client";
 import { factLabel } from "./factText.svelte";
 
-export function conditionLabel(
-  conditionType: AlertConditionType | undefined
-): string {
+export function conditionLabel(conditionType: AlertConditionType | undefined): string {
   switch (conditionType) {
     case undefined:
       return "Alert";

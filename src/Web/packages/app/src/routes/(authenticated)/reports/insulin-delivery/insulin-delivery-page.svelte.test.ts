@@ -65,16 +65,11 @@ describe("insulin delivery report", () => {
   it.each([
     [14, "14 days", "Over 14 days"],
     [1, "1 day", "Over 1 day"],
-  ])(
-    "writes a period of %i as %s and the bolus count as %s",
-    async (dayCount, period, over) => {
-      hoisted.dayCount = dayCount;
-      render(InsulinDeliveryPage);
+  ])("writes a period of %i as %s and the bolus count as %s", async (dayCount, period, over) => {
+    hoisted.dayCount = dayCount;
+    render(InsulinDeliveryPage);
 
-      await expect
-        .element(page.getByText(period, { exact: true }).first())
-        .toBeVisible();
-      await expect.element(page.getByText(over, { exact: true })).toBeVisible();
-    }
-  );
+    await expect.element(page.getByText(period, { exact: true }).first()).toBeVisible();
+    await expect.element(page.getByText(over, { exact: true })).toBeVisible();
+  });
 });

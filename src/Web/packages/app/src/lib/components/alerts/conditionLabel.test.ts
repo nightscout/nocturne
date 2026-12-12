@@ -19,9 +19,7 @@ describe("conditionLabel", () => {
 
   it("uses the picker label for every leaf kind", () => {
     for (const fact of LEAF_FACTS) {
-      expect(conditionLabel(toAlertConditionType(fact.kind)), fact.kind).toBe(
-        factLabel(fact.kind)
-      );
+      expect(conditionLabel(toAlertConditionType(fact.kind)), fact.kind).toBe(factLabel(fact.kind));
     }
   });
 

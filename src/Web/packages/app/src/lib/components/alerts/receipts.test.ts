@@ -6,14 +6,32 @@ import {
   type AlertTimelineEntryResponse,
 } from "@nocturne/api-client";
 import { formatClock, formatDayTime } from "#lib/utils/formatting.js";
-import { actorName, receiptActor, seenBy, timelineEntryText, timelineTimeFormat } from "./receipts.svelte";
+import {
+  actorName,
+  receiptActor,
+  seenBy,
+  timelineEntryText,
+  timelineTimeFormat,
+} from "./receipts.svelte";
 
 const seenAt = new Date().toISOString();
 
 const publicLink: AlertReceiptResponse = { actorKind: AlertActorKind.PublicLink, seenAt };
-const guest: AlertReceiptResponse = { actorKind: AlertActorKind.Guest, actorLabel: "Grandma", seenAt };
-const clock: AlertReceiptResponse = { actorKind: AlertActorKind.Clock, actorLabel: "Kitchen", seenAt };
-const member: AlertReceiptResponse = { actorKind: AlertActorKind.Member, actorLabel: "Alex", seenAt };
+const guest: AlertReceiptResponse = {
+  actorKind: AlertActorKind.Guest,
+  actorLabel: "Grandma",
+  seenAt,
+};
+const clock: AlertReceiptResponse = {
+  actorKind: AlertActorKind.Clock,
+  actorLabel: "Kitchen",
+  seenAt,
+};
+const member: AlertReceiptResponse = {
+  actorKind: AlertActorKind.Member,
+  actorLabel: "Alex",
+  seenAt,
+};
 
 describe("receipts", () => {
   it("names each kind of viewer, with a fallback for one with no label", () => {
@@ -34,7 +52,9 @@ describe("receipts", () => {
   it("lists the viewers in one sentence with the language's own list words", () => {
     expect(seenBy([publicLink])).toBe("Seen by Public link");
     expect(seenBy([publicLink, guest])).toBe("Seen by Public link and Grandma (guest link)");
-    expect(seenBy([publicLink, guest, clock])).toBe("Seen by Public link, Grandma (guest link), and Kitchen (clock)");
+    expect(seenBy([publicLink, guest, clock])).toBe(
+      "Seen by Public link, Grandma (guest link), and Kitchen (clock)"
+    );
   });
 });
 
@@ -42,7 +62,9 @@ describe("actorName", () => {
   it("names the kinds of actor that only the timeline holds", () => {
     expect(actorName(AlertActorKind.App, "xDrip+")).toBe("xDrip+ (app)");
     expect(actorName(AlertActorKind.App, null)).toBe("An app");
-    expect(actorName(AlertActorKind.Credential, "instance-key:ab12")).toBe("instance-key:ab12 (access key)");
+    expect(actorName(AlertActorKind.Credential, "instance-key:ab12")).toBe(
+      "instance-key:ab12 (access key)"
+    );
     expect(actorName(AlertActorKind.Credential, undefined)).toBe("An access key");
     expect(actorName(AlertActorKind.NightscoutClient, null)).toBe("A Nightscout client");
     expect(actorName(AlertActorKind.System, null)).toBe("Nocturne");
@@ -60,19 +82,45 @@ describe("timelineEntryText", () => {
   });
 
   it("says what was done to the alarm and who did it", () => {
-    expect(timelineEntryText(entry({ kind: AlertTimelineEntryKind.Snoozed, snoozedUntil: until })))
-      .toBe(`Snoozed by Alex until ${formatClock(until)}`);
-    expect(timelineEntryText(entry({
-      kind: AlertTimelineEntryKind.SnoozeExtended, actorKind: AlertActorKind.System, actorName: undefined, snoozedUntil: until,
-    }))).toBe(`Snooze extended by Nocturne until ${formatClock(until)}`);
-    expect(timelineEntryText(entry({ kind: AlertTimelineEntryKind.SnoozeEnded, actorKind: AlertActorKind.System })))
-      .toBe("The snooze ended. The alert was still active.");
-    expect(timelineEntryText(entry({ kind: AlertTimelineEntryKind.Acknowledged, actorKind: AlertActorKind.Guest, actorName: "Grandma" })))
-      .toBe("Acknowledged by Grandma (guest link)");
-    expect(timelineEntryText(entry({ kind: AlertTimelineEntryKind.Muted })))
-      .toBe("Muted by Alex, for that person only");
-    expect(timelineEntryText(entry({ kind: AlertTimelineEntryKind.Seen, actorKind: AlertActorKind.Clock, actorName: "Kitchen" })))
-      .toBe("Seen by Kitchen (clock)");
+    expect(
+      timelineEntryText(entry({ kind: AlertTimelineEntryKind.Snoozed, snoozedUntil: until }))
+    ).toBe(`Snoozed by Alex until ${formatClock(until)}`);
+    expect(
+      timelineEntryText(
+        entry({
+          kind: AlertTimelineEntryKind.SnoozeExtended,
+          actorKind: AlertActorKind.System,
+          actorName: undefined,
+          snoozedUntil: until,
+        })
+      )
+    ).toBe(`Snooze extended by Nocturne until ${formatClock(until)}`);
+    expect(
+      timelineEntryText(
+        entry({ kind: AlertTimelineEntryKind.SnoozeEnded, actorKind: AlertActorKind.System })
+      )
+    ).toBe("The snooze ended. The alert was still active.");
+    expect(
+      timelineEntryText(
+        entry({
+          kind: AlertTimelineEntryKind.Acknowledged,
+          actorKind: AlertActorKind.Guest,
+          actorName: "Grandma",
+        })
+      )
+    ).toBe("Acknowledged by Grandma (guest link)");
+    expect(timelineEntryText(entry({ kind: AlertTimelineEntryKind.Muted }))).toBe(
+      "Muted by Alex, for that person only"
+    );
+    expect(
+      timelineEntryText(
+        entry({
+          kind: AlertTimelineEntryKind.Seen,
+          actorKind: AlertActorKind.Clock,
+          actorName: "Kitchen",
+        })
+      )
+    ).toBe("Seen by Kitchen (clock)");
   });
 });
 
@@ -108,6 +156,8 @@ describe("timelineTimeFormat", () => {
       snoozedUntil: local(30, 0),
     };
 
-    expect(timelineEntryText(entry, format)).toBe(`Snoozed by Alex until ${formatDayTime(local(30, 0))}`);
+    expect(timelineEntryText(entry, format)).toBe(
+      `Snoozed by Alex until ${formatDayTime(local(30, 0))}`
+    );
   });
 });

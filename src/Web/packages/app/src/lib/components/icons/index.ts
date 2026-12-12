@@ -1,13 +1,13 @@
 /**
  * Semantic icon components for diabetes-related events and states
  *
- * Device event and therapy icons use AAPS (AndroidAPS) SVG paths.
- * Chart marker icons (BolusIcon, CarbsIcon) use the shared triangle geometry
- * in @nocturne/charts, so they match what the chart draws.
+ * Device event and therapy icons use AAPS (AndroidAPS) SVG paths. Chart marker icons (BolusIcon,
+ * CarbsIcon) use the shared triangle geometry in @nocturne/charts, so they match what the chart
+ * draws.
  *
- * NOTE: For SVG chart contexts (inside <svg>), use the raw SVG paths defined
- * in GlucoseChartCard.svelte since Lucide components render their own <svg>.
- * These components are for regular HTML contexts (modals, lists, tooltips).
+ * NOTE: For SVG chart contexts (inside <svg>), use the raw SVG paths defined in
+ * GlucoseChartCard.svelte since Lucide components render their own <svg>. These components are for
+ * regular HTML contexts (modals, lists, tooltips).
  */
 
 export type { IconProps } from "@nocturne/charts/icons";

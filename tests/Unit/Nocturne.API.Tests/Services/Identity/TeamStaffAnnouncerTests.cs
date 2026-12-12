@@ -274,7 +274,7 @@ public class TeamStaffAnnouncerTests
             Title = title,
             Category = NotificationCategory.Informational,
             Urgency = NotificationUrgency.Info,
-        }).Should().BeFalse("a label key reads as nothing on a device, which has no translations");
+        }, typeMirrored: true).Should().BeFalse("a label key reads as nothing on a device, which has no translations");
         DeviceNotificationMirror.IsLabelKey(title).Should().BeTrue();
         new NotificationTemplateRegistry().AddBuiltInTemplates().GetTemplate(type)!.Category.Should().Be(NotificationCategory.Informational);
     }

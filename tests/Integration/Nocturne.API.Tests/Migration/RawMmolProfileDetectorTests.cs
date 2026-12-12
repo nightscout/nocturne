@@ -8,6 +8,7 @@ using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Interceptors;
@@ -349,7 +350,9 @@ public class RawMmolProfileDetectorTests : IClassFixture<RawMmolProfileStoresFix
             Mock.Of<ILoopClosedLoopStamper>(),
             Mock.Of<IProfileProjectionService>(),
             audit,
-            NullLogger<ProfileDecomposer>.Instance);
+            NullLogger<ProfileDecomposer>.Instance,
+            Mock.Of<IRemoteControlRegistrationRepository>(),
+            TimeProvider.System);
     }
 
     private static Profile MgdlProfile(string id, string name, double isf) => new()

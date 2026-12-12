@@ -1,8 +1,8 @@
 <script lang="ts">
   /**
-   * The whole range at a glance: one block per profile version, a mark at each
-   * change, and the glucose trace. The window drawn on it is the stretch the
-   * stage shows; a press or drag on the track moves it.
+   * The whole range at a glance: one block per profile version, a mark at each change, and the
+   * glucose trace. The window drawn on it is the stretch the stage shows; a press or drag on the
+   * track moves it.
    */
   import { Chart, Svg, Area, Spline } from "layerchart";
   import { scaleLinear } from "d3-scale";
@@ -37,7 +37,13 @@
     onSelectChange,
   }: Props = $props();
 
-  const TONES = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)"];
+  const TONES = [
+    "var(--chart-1)",
+    "var(--chart-2)",
+    "var(--chart-3)",
+    "var(--chart-4)",
+    "var(--chart-5)",
+  ];
 
   /** One tone per profile name, so a profile that comes back reads as the same one. */
   const toneOf = $derived.by(() => {
@@ -46,7 +52,12 @@
   });
 
   const trace = $derived(
-    (glucose ?? []).map((p) => ({ t: p.mills ?? 0, v: p.average ?? 0, low: p.min ?? 0, high: p.max ?? 0 }))
+    (glucose ?? []).map((p) => ({
+      t: p.mills ?? 0,
+      v: p.average ?? 0,
+      low: p.min ?? 0,
+      high: p.max ?? 0,
+    }))
   );
 
   let track = $state<HTMLDivElement | null>(null);
@@ -80,7 +91,10 @@
 
   const ticks = $derived.by(() => {
     const count = 6;
-    return Array.from({ length: count + 1 }, (_, i) => range[0] + ((range[1] - range[0]) * i) / count);
+    return Array.from(
+      { length: count + 1 },
+      (_, i) => range[0] + ((range[1] - range[0]) * i) / count
+    );
   });
 </script>
 
@@ -96,7 +110,9 @@
         <Button
           variant="ghost"
           size="icon-2xs"
-          aria-label="{isSwitch(change) ? 'Profile switch' : 'Profile edit'}, {formatDateTimeCompact(new Date(change.mills ?? 0))}"
+          aria-label="{isSwitch(change)
+            ? 'Profile switch'
+            : 'Profile edit'}, {formatDateTimeCompact(new Date(change.mills ?? 0))}"
           aria-pressed={selected}
           onclick={() => onSelectChange?.(change.mills ?? 0)}
         >
@@ -114,7 +130,9 @@
 
   <div
     bind:this={track}
-    class="relative touch-none select-none {stageWindow ? 'cursor-grab active:cursor-grabbing' : ''}"
+    class="relative touch-none select-none {stageWindow
+      ? 'cursor-grab active:cursor-grabbing'
+      : ''}"
     role="presentation"
     onpointerdown={onPointerDown}
     onpointermove={onPointerMove}
@@ -130,7 +148,9 @@
           style:--tone={toneOf(version.profileName)}
           style:--block-left="{left * 100}%"
           style:--block-width="{(right - left) * 100}%"
-          title="{versionLabel(version)}, {formatDateTimeCompact(new Date(version.startMills ?? 0))} – {formatDateTimeCompact(new Date(version.endMills ?? 0))}"
+          title="{versionLabel(version)}, {formatDateTimeCompact(
+            new Date(version.startMills ?? 0)
+          )} – {formatDateTimeCompact(new Date(version.endMills ?? 0))}"
         >
           {versionLabel(version)}
         </div>
@@ -180,7 +200,9 @@
   <div class="relative h-4 text-2xs text-muted-foreground tabular-nums" aria-hidden="true">
     {#each ticks as tick, i (tick)}
       <span
-        class="absolute left-(--tick-left) whitespace-nowrap {i % 2 === 1 ? 'max-sm:hidden' : ''} {i === 0 ? '' : i === ticks.length - 1 ? '-translate-x-full' : '-translate-x-1/2'}"
+        class="absolute left-(--tick-left) whitespace-nowrap {i % 2 === 1
+          ? 'max-sm:hidden'
+          : ''} {i === 0 ? '' : i === ticks.length - 1 ? '-translate-x-full' : '-translate-x-1/2'}"
         style:--tick-left="{(i / (ticks.length - 1)) * 100}%"
       >
         {formatShortDate(new Date(tick))}

@@ -391,6 +391,8 @@ internal class TreatmentService : ITreatmentService
         if (split.Count == 0)
             return [.. meals.SelectMany(halves => halves)];
 
+        await _decomposer.SettleSplitCarbsIdsAsync([.. meals.Where(halves => halves.Count == 2).Select(halves => halves[1])], ct);
+
         var deleted = await _decomposer.GetDeletedByUserAsync(split, ct);
         return [.. meals.SelectMany(halves =>
             halves.Count == 2 && deleted.Contains(halves[0].Id!) ? halves.Take(1) : halves)];

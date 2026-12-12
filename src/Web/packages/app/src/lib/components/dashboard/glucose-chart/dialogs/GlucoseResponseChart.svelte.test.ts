@@ -11,8 +11,9 @@ const reading = (minutes: number, startsRun = false) => ({
 });
 
 const moveCommands = (container: HTMLElement) =>
-  Array.from(container.querySelectorAll("path.stroke-glucose-in-range"))
-    .map((path) => (path.getAttribute("d")?.match(/M/g) ?? []).length);
+  Array.from(container.querySelectorAll("path.stroke-glucose-in-range")).map(
+    (path) => (path.getAttribute("d")?.match(/M/g) ?? []).length
+  );
 
 const draw = (glucoseData: ReturnType<typeof reading>[]) =>
   render(GlucoseResponseChart, {

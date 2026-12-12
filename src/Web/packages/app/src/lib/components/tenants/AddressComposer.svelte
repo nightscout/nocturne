@@ -47,7 +47,11 @@
     <span class="text-muted-foreground">.{baseDomain}</span>
   </label>
 
-  <p id={statusId} class="flex min-h-5 items-center justify-center gap-1.5 text-sm" aria-live="polite">
+  <p
+    id={statusId}
+    class="flex min-h-5 items-center justify-center gap-1.5 text-sm"
+    aria-live="polite"
+  >
     {#if availability.state === "checking"}
       <Loader2 class="h-3.5 w-3.5 animate-spin text-muted-foreground" />
       <span class="text-muted-foreground">Checking the address...</span>
@@ -58,12 +62,14 @@
       <CircleX class="h-3.5 w-3.5 text-destructive" />
       <span class="text-destructive">{availability.message}</span>
     {:else}
-      <span class="text-muted-foreground">Use 3 to 63 lowercase letters, numbers, and hyphens.</span>
+      <span class="text-muted-foreground">Use 3 to 63 lowercase letters, numbers, and hyphens.</span
+      >
     {/if}
   </p>
 
   <p class="text-center text-sm text-muted-foreground">
-    Not <span class="font-mono text-xs">{baseDomain}</span>. That is the address of the server, and many sites share it.
+    Not <span class="font-mono text-xs">{baseDomain}</span>. That is the address of the server, and
+    many sites share it.
   </p>
 </div>
 

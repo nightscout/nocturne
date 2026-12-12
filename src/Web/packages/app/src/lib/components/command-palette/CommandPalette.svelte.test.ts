@@ -40,8 +40,7 @@ import { pinnedItemIds, recentItemIds } from "./command-palette-store.svelte";
 const item = (name: string) => page.getByRole("option", { name, exact: true });
 
 // A report option's name carries its description after the title.
-const report = (title: string) =>
-  page.getByRole("option", { name: new RegExp(`^${title}`) });
+const report = (title: string) => page.getByRole("option", { name: new RegExp(`^${title}`) });
 
 describe("CommandPalette", () => {
   beforeEach(() => {
@@ -98,16 +97,10 @@ describe("CommandPalette", () => {
 
     // The palette selects its first item a tick after mounting; unmounting before then
     // leaves bits-ui reading a detached ref.
-    await expect
-      .element(page.getByRole("option").first())
-      .toHaveAttribute("aria-selected", "true");
+    await expect.element(page.getByRole("option").first()).toHaveAttribute("aria-selected", "true");
 
-    expect(
-      page.getByRole("option").getByRole("button").elements()
-    ).toHaveLength(0);
-    expect(page.getByRole("link").getByRole("button").elements()).toHaveLength(
-      0
-    );
+    expect(page.getByRole("option").getByRole("button").elements()).toHaveLength(0);
+    expect(page.getByRole("link").getByRole("button").elements()).toHaveLength(0);
   });
 
   it("pins an item without following its link", async () => {
@@ -115,8 +108,7 @@ describe("CommandPalette", () => {
     let clickedInsideLink = false;
     const recordClick = (event: MouseEvent) => {
       const target = event.target;
-      if (target instanceof Element && target.closest("a"))
-        clickedInsideLink = true;
+      if (target instanceof Element && target.closest("a")) clickedInsideLink = true;
       event.preventDefault();
     };
     window.addEventListener("click", recordClick, true);
@@ -256,9 +248,7 @@ describe("CommandPalette", () => {
     const option = () => page.getByRole("option", { name: /^IOB/ });
     await expect.element(option()).toHaveTextContent(/^IOB: 1\.2 U/);
     await expect.element(option()).toHaveAttribute("data-value", "IOB: 1.2 U");
-    await expect
-      .element(page.getByRole("button", { name: "Pin IOB: 1.2 U" }))
-      .toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Pin IOB: 1.2 U" })).toBeInTheDocument();
 
     await page.getByPlaceholder("Search commands...").fill("1.2");
 
@@ -272,9 +262,7 @@ describe("CommandPalette", () => {
     await expect
       .element(page.getByRole("option", { name: /^IOB(?!:)/ }))
       .toHaveAttribute("data-value", "IOB");
-    await expect
-      .element(page.getByRole("button", { name: "Pin IOB" }))
-      .toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Pin IOB" })).toBeInTheDocument();
   });
 
   it("keeps the keyboard highlight where it is when a stat's value changes", async () => {
@@ -333,9 +321,7 @@ describe("CommandPalette", () => {
     await expect.element(iob).not.toBeInTheDocument();
     await new Promise((settle) => setTimeout(settle, 150));
     await expect.element(page.getByRole("option", { name: /^COB/ })).toBeVisible();
-    await expect
-      .element(page.getByRole("option", { selected: true }))
-      .toBeInTheDocument();
+    await expect.element(page.getByRole("option", { selected: true })).toBeInTheDocument();
   });
 
   it("keeps the highlight on a quick setting after Enter, so Enter cycles it again", async () => {
@@ -377,8 +363,6 @@ describe("CommandPalette", () => {
 
     await page.getByPlaceholder("Search commands...").fill("dark");
 
-    await expect
-      .element(page.getByRole("option", { selected: true }))
-      .toBeInTheDocument();
+    await expect.element(page.getByRole("option", { selected: true })).toBeInTheDocument();
   });
 });

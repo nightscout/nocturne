@@ -25,6 +25,7 @@ public class WidgetCatalogTests
     [InlineData(WidgetId.DailySummary, "Daily Summary", null, WidgetPlacement.Top, true)]
     [InlineData(WidgetId.Clock, "Clock", null, WidgetPlacement.Top, true)]
     [InlineData(WidgetId.Tdd, "Total Daily Dose", null, WidgetPlacement.Top, true)]
+    [InlineData(WidgetId.Goals, "Goals", null, WidgetPlacement.Top, true)]
     [InlineData(WidgetId.GlucoseChart, "Glucose Chart", true, WidgetPlacement.Main, true)]
     [InlineData(WidgetId.Statistics, "Statistics", false, WidgetPlacement.Main, false)]
     [InlineData(WidgetId.Predictions, "Predictions", true, WidgetPlacement.Main, true)]

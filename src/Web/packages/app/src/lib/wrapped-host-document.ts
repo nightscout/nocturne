@@ -13,5 +13,7 @@ export const WRAPPED_HOST_ATTRIBUTE = "data-wrapped-host";
  * it. False outside a browser.
  */
 export function isWrappedHostDocument(): boolean {
-  return typeof document !== "undefined" && document.documentElement.hasAttribute(WRAPPED_HOST_ATTRIBUTE);
+  return (
+    typeof document !== "undefined" && document.documentElement.hasAttribute(WRAPPED_HOST_ATTRIBUTE)
+  );
 }

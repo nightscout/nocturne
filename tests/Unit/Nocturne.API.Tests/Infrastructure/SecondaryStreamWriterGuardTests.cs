@@ -17,6 +17,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// the column and leave the values to the recompute job.
 /// </remarks>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public partial class SecondaryStreamWriterGuardTests
 {
     private static readonly string[] Writers =

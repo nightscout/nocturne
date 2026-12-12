@@ -3,7 +3,9 @@ import { NotificationUrgency, TenantOverviewAttentionKind } from "@nocturne/api-
 import { makePerson } from "./people-fixtures.js";
 import { splitFlagged } from "./person.js";
 
-const attention = [{ kind: TenantOverviewAttentionKind.GlucoseOutOfRange, level: NotificationUrgency.Urgent }];
+const attention = [
+  { kind: TenantOverviewAttentionKind.GlucoseOutOfRange, level: NotificationUrgency.Urgent },
+];
 
 describe("splitFlagged", () => {
   it("separates the people with a reason from the rest, each in the order given", () => {

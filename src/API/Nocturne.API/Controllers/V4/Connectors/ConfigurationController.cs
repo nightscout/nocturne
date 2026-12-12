@@ -94,7 +94,7 @@ public class ConfigurationController : ControllerBase
             return Problem(detail: $"No configuration found for connector '{connectorName}'", statusCode: StatusCodes.Status404NotFound, title: "Not Found");
         }
 
-        var lockedKeys = IsGuarded() ? _guard.GetGuardedKeys(connectorName, stored) : [];
+        var lockedKeys = LockedKeys(connectorName, stored);
         config = await WithoutUnusableKeysAsync(connectorName, config, ct);
         config.Configuration = (await AddressesAsync(connectorName, ct)).Shown(config.Configuration);
         config.LockedKeys = lockedKeys;
@@ -107,6 +107,9 @@ public class ConfigurationController : ControllerBase
     /// </summary>
     private bool IsGuarded() =>
         RequireInteractiveSessionAttribute.Refuses(HttpContext) || !HttpContext.HasScope(Scope.TenantSettings);
+
+    private IReadOnlyList<string> LockedKeys(string connectorName, StoredConnectorConfiguration stored) =>
+        IsGuarded() ? _guard.GetGuardedKeys(connectorName, stored) : [];
 
     /// <summary>
     /// Drops the stored keys the connector's configuration type does not bind, and the bound keys
@@ -302,10 +305,10 @@ public class ConfigurationController : ControllerBase
                 StatusCodes.Status403Forbidden);
         }
 
-        ConnectorConfigurationResponse result;
+        StoredConnectorConfiguration saved;
         try
         {
-            result = await _configService.SaveConfigurationAsync(connectorName, configuration, modifiedBy, carried, ct);
+            saved = await _configService.SaveConfigurationAsync(connectorName, configuration, modifiedBy, carried, ct);
         }
         catch (SecretEncryptionNotConfiguredException ex)
         {
@@ -317,7 +320,10 @@ public class ConfigurationController : ControllerBase
                 "Bad Request");
         }
 
+        var lockedKeys = LockedKeys(connectorName, saved);
+        var result = saved.Response;
         result.Configuration = addresses.Shown(result.Configuration);
+        result.LockedKeys = lockedKeys;
         return Ok(result);
     }
 

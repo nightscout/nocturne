@@ -63,11 +63,11 @@
 
   interface Props {
     /**
-     * A catalogue artwork id, or a Lucide icon source from `#lib/watercolour-icons.js`.
-     * Without a GPU a catalogue artwork plays its baked reveal (its final frame under
-     * reduced motion); an icon source draws its baked final, else the plain Lucide icon.
-     * With illustrations off or the browser saving data, either shows the Lucide glyph it
-     * stands for (see `EmptyStatePlainIcon`), and art with none shows nothing.
+     * A catalogue artwork id, or a Lucide icon source from `#lib/watercolour-icons.js`. Without a
+     * GPU a catalogue artwork plays its baked reveal (its final frame under reduced motion); an
+     * icon source draws its baked final, else the plain Lucide icon. With illustrations off or the
+     * browser saving data, either shows the Lucide glyph it stands for (see `EmptyStatePlainIcon`),
+     * and art with none shows nothing.
      */
     art: ArtworkId | IconArtworkSource;
     /** Defaults to the palette the artwork is baked in, so the fallback matches the live paint. */
@@ -83,9 +83,9 @@
     footnote?: Snippet;
     size?: EmptyStateSize;
     /**
-     * `plain` sits inside the caller's own card or panel; `card` is a standalone card;
-     * `dashed` is a standalone dashed card, the design system's mark for content yet to be
-     * added; `outline` is that dashed mark inside a card that is already there.
+     * `plain` sits inside the caller's own card or panel; `card` is a standalone card; `dashed` is
+     * a standalone dashed card, the design system's mark for content yet to be added; `outline` is
+     * that dashed mark inside a card that is already there.
      */
     variant?: "plain" | "card" | "dashed" | "outline";
     class?: string;
@@ -156,7 +156,11 @@
 {/snippet}
 
 {#if inCard}
-  <Card.Root variant={variant === "dashed" ? "dashed" : "default"} class={className} data-testid={testId}>
+  <Card.Root
+    variant={variant === "dashed" ? "dashed" : "default"}
+    class={className}
+    data-testid={testId}
+  >
     {@render content()}
   </Card.Root>
 {:else}

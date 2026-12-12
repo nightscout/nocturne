@@ -1,10 +1,15 @@
 /**
- * A comparison's figures in the viewer's own terms, where the report view's numbers and units would not be: a carb
- * ratio in the format the viewer chose, and minutes as a duration. Every other figure keeps the view's words.
+ * A comparison's figures in the viewer's own terms, where the report view's numbers and units would
+ * not be: a carb ratio in the format the viewer chose, and minutes as a duration. Every other
+ * figure keeps the view's words.
  */
 import type { ComparisonFigureText } from "@nocturne/charts/core";
 import type { CarbRatioFormat } from "#lib/stores/appearance-store.svelte.js";
-import { formatInsulinToCarbRatio, unitsPerTenGrams, writesUnitsPerTenGrams } from "#lib/utils/formatting.js";
+import {
+  formatInsulinToCarbRatio,
+  unitsPerTenGrams,
+  writesUnitsPerTenGrams,
+} from "#lib/utils/formatting.js";
 import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
 
 /** The comparison figure the API writes as grams per unit. */
@@ -29,7 +34,9 @@ export function comparisonFigureText(format: CarbRatioFormat): ComparisonFigureT
     return {
       a: a === null ? undefined : formatInsulinToCarbRatio(a, format),
       b: b === null ? undefined : formatInsulinToCarbRatio(b, format),
-      delta: perTen ? signed(unitsPerTenGrams(b) - unitsPerTenGrams(a), (n) => `${n.toFixed(2)} U/10 g`) : undefined,
+      delta: perTen
+        ? signed(unitsPerTenGrams(b) - unitsPerTenGrams(a), (n) => `${n.toFixed(2)} U/10 g`)
+        : undefined,
     };
   };
 }

@@ -1,9 +1,9 @@
 import type { ReadonlyURL } from "$app/state";
 
 /**
- * `path` with `name=value` in its query, in place of any value it already carried. The path text
- * is kept verbatim: parsing and re-serialising it would collapse dot segments, turning `/.//host`
- * into the protocol-relative `//host`.
+ * `path` with `name=value` in its query, in place of any value it already carried. The path text is
+ * kept verbatim: parsing and re-serialising it would collapse dot segments, turning `/.//host` into
+ * the protocol-relative `//host`.
  */
 export function withQueryParam(path: string, name: string, value: string): string {
   const hashAt = path.indexOf("#");
@@ -11,12 +11,13 @@ export function withQueryParam(path: string, name: string, value: string): strin
   const hash = hashAt < 0 ? "" : path.slice(hashAt);
   const queryAt = head.indexOf("?");
   const pathname = queryAt < 0 ? head : head.slice(0, queryAt);
-  const kept = queryAt < 0
-    ? []
-    : head
-        .slice(queryAt + 1)
-        .split("&")
-        .filter((pair) => pair !== "" && new URLSearchParams(pair).keys().next().value !== name);
+  const kept =
+    queryAt < 0
+      ? []
+      : head
+          .slice(queryAt + 1)
+          .split("&")
+          .filter((pair) => pair !== "" && new URLSearchParams(pair).keys().next().value !== name);
   const pair = `${encodeURIComponent(name)}=${encodeURIComponent(value)}`;
   return `${pathname}?${[...kept, pair].join("&")}${hash}`;
 }

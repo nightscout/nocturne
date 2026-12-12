@@ -66,4 +66,6 @@ export const DOCS_HERO: Record<string, DocsHero> = {
   sdks: { artwork: 'magnifying-glass', palette: 'water' },
   'windows-widget': { artwork: 'phone', palette: 'slate' },
   'windows-widget-privacy': { artwork: 'shield', palette: 'water' },
+  'browser-extension': { artwork: 'alarm-bell', palette: 'dusk' },
+  'browser-extension-privacy': { artwork: 'shield', palette: 'water' },
 };

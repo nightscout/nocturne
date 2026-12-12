@@ -6,10 +6,7 @@
   import Download from "@lucide/svelte/icons/download";
   import CheckCircle from "@lucide/svelte/icons/circle-check-big";
   import AlertCircle from "@lucide/svelte/icons/circle-alert";
-  import {
-    EmptyState,
-    SkippedRecordsNote,
-  } from "#lib/components/shared/index.js";
+  import { EmptyState, SkippedRecordsNote } from "#lib/components/shared/index.js";
   import { SyncPhase, type SyncResult } from "@nocturne/api-client";
   import type { SyncProgressEvent } from "#lib/websocket/types.js";
   import { formatSyncMessage } from "#lib/utils/sync-messages.svelte.js";
@@ -20,17 +17,13 @@
     open: boolean;
     isManualSyncing: boolean;
     manualSyncResults: Record<string, SyncResult> | null;
-    /**
-     * The connectors the person started: one for a single sync, each enabled
-     * one for sync all.
-     */
+    /** The connectors the person started: one for a single sync, each enabled one for sync all. */
     connectorIds: string[];
     /** Live progress by connector id. Only the ids in `connectorIds` are shown. */
     syncProgressByConnector: Record<string, SyncProgressEvent>;
     /**
-     * The progress map as it was when the run started. A new object marks a new
-     * run; an event still the same object as its entry here is from an earlier
-     * run and is not shown.
+     * The progress map as it was when the run started. A new object marks a new run; an event still
+     * the same object as its entry here is from an earlier run and is not shown.
      */
     progressAtStart?: Record<string, SyncProgressEvent>;
     /** Connector names by id, for the results. An id with no name shows as the id. */
@@ -54,9 +47,7 @@
     const atStart = progressAtStart;
     const events = connectorIds.flatMap((id) => {
       const event = syncProgressByConnector[id];
-      return event?.messageType && event !== atStart[id]
-        ? [[id, event] as const]
-        : [];
+      return event?.messageType && event !== atStart[id] ? [[id, event] as const] : [];
     });
     untrack(() => {
       const base = currentRun === atStart ? latestByConnector : {};
@@ -69,7 +60,7 @@
   const connectorResults = $derived(Object.entries(manualSyncResults ?? {}));
   const totalConnectors = $derived(connectorResults.length);
   const successfulConnectors = $derived(
-    connectorResults.filter(([, result]) => result.success).length,
+    connectorResults.filter(([, result]) => result.success).length
   );
   const failedConnectors = $derived(totalConnectors - successfulConnectors);
 
@@ -109,9 +100,7 @@
           Sync results
         {/if}
       </Dialog.Title>
-      <Dialog.Description>
-        Progress and results of the connectors you started
-      </Dialog.Description>
+      <Dialog.Description>Progress and results of the connectors you started</Dialog.Description>
     </Dialog.Header>
 
     <div class="space-y-4 py-4">
@@ -224,9 +213,7 @@
     </div>
 
     <Dialog.Footer>
-      <Button variant="outline" onclick={() => (open = false)}>
-        Close
-      </Button>
+      <Button variant="outline" onclick={() => (open = false)}>Close</Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>

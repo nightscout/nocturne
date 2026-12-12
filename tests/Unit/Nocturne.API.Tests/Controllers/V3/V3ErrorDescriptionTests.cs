@@ -129,6 +129,7 @@ public class V3ErrorDescriptionTests
     }
 
     [Fact]
+    [Trait("Category", "Guard")]
     public void NoV3ErrorAnswersAnExceptionMessageAsItsDescription()
     {
         ExceptionMessageDescriptions(RepoSources.Under("src/API/Nocturne.API/Controllers/V3")).Should().BeEmpty(

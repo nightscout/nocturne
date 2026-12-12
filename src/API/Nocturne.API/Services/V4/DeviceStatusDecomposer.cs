@@ -421,7 +421,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
                 StartAt(span, next.Timestamp, StoredKey(next));
                 await _stateSpanService.UpdateStateSpanAsync(span.Id!, span, ct);
             }
-            else if (await _stateSpanService.DeleteStateSpanAsync(span.Id!, ct))
+            else if ((await _stateSpanService.DeleteStateSpanAsync(span.Id!, ct)).Count > 0)
             {
                 deleted++;
             }

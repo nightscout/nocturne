@@ -367,6 +367,16 @@ public class AlarmProfileSelectionTests
         Resolve(config, quietHours: true).PlaySound.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void ResolveServesTheUrgencyDefaultForABlankSoundId(string? soundId)
+    {
+        Resolve(WithUrgentProfile(p => p.Audio.SoundId = soundId)).SoundId
+            .Should().Be(AlarmDefaultSounds.For(AlarmUrgency.Urgent));
+    }
+
     [Fact]
     public void ResolvePlaysSoundForAStoredProfileWithoutAudioSettings()
     {
@@ -468,6 +478,193 @@ public class AlarmProfileSelectionTests
         config.VibrationEnabled = false;
 
         Resolve(config, quietHours: true).Vibrate.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ResolveServesTheCustomPatternOverTheNamedOne()
+    {
+        var alarm = Resolve(WithUrgentProfile(p =>
+        {
+            p.Vibration.Pattern = "long";
+            p.Vibration.CustomPattern = [50, 25, 0, 75];
+        }));
+
+        alarm.VibrationPattern.Should().Equal(50, 25, 0, 75);
+    }
+
+    [Theory]
+    [InlineData("short", new[] { 200, 100, 200 })]
+    [InlineData("long", new[] { 600, 200, 600 })]
+    [InlineData("sos", new[] { 100, 100, 100, 100, 100, 300, 300, 100, 300, 100, 300, 300, 100, 100, 100, 100, 100 })]
+    [InlineData("continuous", new[] { 1000 })]
+    public void ResolveServesTheNamedPattern(string name, int[] pattern)
+    {
+        Resolve(WithUrgentProfile(p => p.Vibration.Pattern = name)).VibrationPattern.Should().Equal(pattern);
+    }
+
+    [Fact]
+    public void EveryPatternButSoundVibratesAPatternOfItsOwn()
+    {
+        var soundPattern = Resolve(WithUrgentProfile(p => p.Audio.SoundId = "chime")).VibrationPattern;
+
+        foreach (var pattern in Enum.GetValues<AlarmVibrationPattern>().Where(p => p != AlarmVibrationPattern.Sound))
+        {
+            var name = EnumWireNames<AlarmVibrationPattern>.Of(pattern);
+            Resolve(WithUrgentProfile(p =>
+            {
+                p.Audio.SoundId = "chime";
+                p.Vibration.Pattern = name;
+            })).VibrationPattern.Should().NotEqual(soundPattern, "{0} must have an entry in the pattern table", name);
+        }
+    }
+
+    [Fact]
+    public void SoundNamesTheSoundMemberOnTheWire()
+    {
+        AlarmVibrationPatterns.Sound.Should().Be("sound");
+    }
+
+    [Theory]
+    [InlineData("alarm-urgent", new[] { 200, 100, 200, 100, 400, 200, 200, 100, 200, 100, 400 })]
+    [InlineData("alarm-high", new[] { 300, 150, 300, 150, 300 })]
+    [InlineData("alarm-low", new[] { 400, 200, 400, 200, 600 })]
+    [InlineData("alarm-default", new[] { 200, 100, 200, 100, 200 })]
+    [InlineData("alert", new[] { 150, 75, 150, 75, 150 })]
+    [InlineData("chime", new[] { 100, 50, 100 })]
+    [InlineData("bell", new[] { 500, 200, 500 })]
+    [InlineData("siren", new[] { 100, 50, 100, 50, 100, 50, 100, 50, 100 })]
+    [InlineData("beep", new[] { 200 })]
+    [InlineData("soft", new[] { 100, 100, 150 })]
+    [InlineData("custom-3f2a", new[] { 200, 100, 200 })]
+    public void ResolveServesThePatternOfTheSoundForSound(string soundId, int[] pattern)
+    {
+        var alarm = Resolve(WithUrgentProfile(p =>
+        {
+            p.Audio.SoundId = soundId;
+            p.Vibration.Pattern = AlarmVibrationPatterns.Sound;
+        }));
+
+        alarm.VibrationPattern.Should().Equal(pattern);
+    }
+
+    [Theory]
+    [InlineData(AlarmUrgency.Urgent, "alarm-urgent", new[] { 200, 100, 200, 100, 400, 200, 200, 100, 200, 100, 400 })]
+    [InlineData(AlarmUrgency.Warning, "alarm-default", new[] { 200, 100, 200, 100, 200 })]
+    public void AProfileWithNoSoundPlaysAndVibratesTheDefaultSoundOfTheUrgency(AlarmUrgency urgency, string sound, int[] pattern)
+    {
+        foreach (var audio in new AlarmAudioSettings?[] { null, new AlarmAudioSettings { SoundId = null! }, new AlarmAudioSettings { SoundId = "" } })
+        {
+            var profile = Profile("mine", urgency == AlarmUrgency.Urgent ? AlarmTriggerType.UrgentLow : AlarmTriggerType.Low);
+            profile.Audio = audio!;
+            var alarm = AlarmProfileSelection.Resolve(
+                new UserAlarmConfiguration { Profiles = [profile] }, urgency, UtcAt(12), null, false);
+
+            alarm.SoundId.Should().Be(sound);
+            alarm.VibrationPattern.Should().Equal(pattern);
+        }
+    }
+
+    [Fact]
+    public void ANamedSoundIsServedAsItIs()
+    {
+        Resolve(WithUrgentProfile(p => p.Audio.SoundId = "chime")).SoundId.Should().Be("chime");
+    }
+
+    [Fact]
+    public void ACustomPatternStillBeatsTheDefaultSoundOfTheUrgency()
+    {
+        var alarm = Resolve(WithUrgentProfile(p =>
+        {
+            p.Audio.SoundId = null!;
+            p.Vibration.CustomPattern = [50, 25, 75];
+        }));
+
+        alarm.VibrationPattern.Should().Equal(50, 25, 75);
+    }
+
+    [Fact]
+    public void ANamedPatternStillBeatsTheDefaultSoundOfTheUrgency()
+    {
+        var alarm = Resolve(WithUrgentProfile(p =>
+        {
+            p.Audio.SoundId = null!;
+            p.Vibration.Pattern = "long";
+        }));
+
+        alarm.VibrationPattern.Should().Equal(600, 200, 600);
+    }
+
+    [Fact]
+    public void EveryUrgencyDefaultSoundHasAVibrationPatternOfItsOwn()
+    {
+        foreach (var urgency in Enum.GetValues<AlarmUrgency>())
+        {
+            AlarmVibrationPatterns
+                .For(new AlarmProfileConfiguration(), AlarmDefaultSounds.For(urgency))
+                .Should().NotEqual(AlarmVibrationPatterns.For(new AlarmProfileConfiguration(), "custom-3f2a"), "{0}", urgency);
+        }
+    }
+
+    [Fact]
+    public void ANewProfileVibratesThePatternOfItsSound()
+    {
+        new AlarmVibrationSettings().Pattern.Should().Be(AlarmVibrationPatterns.Sound);
+        Resolve(WithUrgentProfile(p => p.Audio.SoundId = "chime")).VibrationPattern.Should().Equal(100, 50, 100);
+    }
+
+    [Theory]
+    [InlineData(new int[0])]
+    [InlineData(new[] { 0, 0 })]
+    [InlineData(new[] { 200, -100, 200 })]
+    public void ResolveTreatsACustomPatternThatCannotVibrateAsUnset(int[] custom)
+    {
+        var alarm = Resolve(WithUrgentProfile(p =>
+        {
+            p.Vibration.Pattern = "long";
+            p.Vibration.CustomPattern = [.. custom];
+        }));
+
+        alarm.VibrationPattern.Should().Equal(600, 200, 600);
+    }
+
+    [Fact]
+    public void ResolveServesThePatternOfTheSoundForANameItDoesNotKnow()
+    {
+        var alarm = Resolve(WithUrgentProfile(p =>
+        {
+            p.Audio.SoundId = "bell";
+            p.Vibration.Pattern = "pulse";
+        }));
+
+        alarm.VibrationPattern.Should().Equal(500, 200, 500);
+    }
+
+    [Fact]
+    public void ResolveServesThePatternOfTheSoundForAProfileWithoutVibrationOrAudioSettings()
+    {
+        Resolve(WithUrgentProfile(p =>
+        {
+            p.Vibration = null!;
+            p.Audio.SoundId = "alarm-default";
+        })).VibrationPattern.Should().Equal(200, 100, 200, 100, 200);
+        Resolve(WithUrgentProfile(p =>
+        {
+            p.Vibration = null!;
+            p.Audio = null!;
+        })).VibrationPattern.Should().Equal(200, 100, 200, 100, 400, 200, 200, 100, 200, 100, 400);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void ResolveServesTheUrgencyDefaultPatternForAProfileWithNoSoundId(string? soundId)
+    {
+        Resolve(WithUrgentProfile(p =>
+        {
+            p.Audio.SoundId = soundId;
+            p.Vibration.Pattern = AlarmVibrationPatterns.Sound;
+        })).VibrationPattern.Should().Equal(200, 100, 200, 100, 400, 200, 200, 100, 200, 100, 400);
     }
 
     [Fact]

@@ -27,6 +27,7 @@
     setShareLinkScopes,
   } from "#lib/api/generated/shareLinks.generated.remote.js";
   import { categoriesIn } from "./data-categories";
+  import { dataCategoryDescription, dataCategoryName } from "./data-category-labels.svelte";
   import { accessEndDate } from "./access-end";
   import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
@@ -40,14 +41,14 @@
   }: {
     onEnabled?: () => void;
     /**
-     * The session started from a sign-in link. Making, showing or changing the link is the
-     * person's own sign-in's to do, so those controls give way to it; turning access off stays.
+     * The session started from a sign-in link. Making, showing or changing the link is the person's
+     * own sign-in's to do, so those controls give way to it; turning access off stays.
      */
     signInRequired?: boolean;
   } = $props();
 
   const canManageSharing = $derived(
-    satisfiesScope(page.data.effectivePermissions ?? [], "sharing.manage"),
+    satisfiesScope(page.data.effectivePermissions ?? [], "sharing.manage")
   );
 
   const shareQuery = $derived(canManageSharing ? getShareLink() : null);
@@ -85,7 +86,7 @@
   const callerAccessEndsAt = $derived(share?.callerAccessEndsAt);
   const locked = $derived(!!callerAccessEndsAt);
   const lockedDate = $derived(
-    callerAccessEndsAt ? formatMediumDate(accessEndDate(callerAccessEndsAt)) : "",
+    callerAccessEndsAt ? formatMediumDate(accessEndDate(callerAccessEndsAt)) : ""
   );
   const lockedId = "public-access-locked";
   const lockedDescribedBy = $derived(locked ? lockedId : undefined);
@@ -98,10 +99,10 @@
   const shareable = $derived(categoriesIn(share?.shareableScopes));
 
   const sharedLabels = $derived(
-    shareable.filter((c) => scopes.includes(c.scope)).map((c) => c.name.toLowerCase()),
+    shareable.filter((c) => scopes.includes(c.scope)).map((c) => dataCategoryName(c))
   );
   const hiddenLabels = $derived(
-    shareable.filter((c) => !scopes.includes(c.scope)).map((c) => c.name.toLowerCase()),
+    shareable.filter((c) => !scopes.includes(c.scope)).map((c) => dataCategoryName(c))
   );
   // @wc-include
   const windowPhrase = $derived(fullHistory ? "your entire history" : "the last 24 hours");
@@ -124,9 +125,7 @@
       confirmIdentity.askAfterRefusal(err);
       errorMessage = describeSubmitError(
         err,
-        on
-          ? "Could not create the link. Try again."
-          : "Could not disable public access. Try again."
+        on ? "Could not create the link. Try again." : "Could not disable public access. Try again."
       );
     } finally {
       busy = false;
@@ -248,19 +247,19 @@
       <div class="min-w-0 flex-1">
         <h2 class="text-lg font-semibold">Public access</h2>
         <p class="mt-0.5 max-w-prose text-sm text-muted-foreground">
-          Anyone with your link can view selected data without signing in. They
-          need no account and no invite. Choose carefully what they can see.
+          Anyone with your link can view selected data without signing in. They need no account and
+          no invite. Choose carefully what they can see.
         </p>
       </div>
       {#if !signInRequired || enabled}
-      <Switch
-        data-testid="public-access-toggle"
-        checked={enabled}
-        disabled={busy || locked || !share}
-        onCheckedChange={(v: boolean) => setEnabled(v)}
-        aria-label="Public access"
-        aria-describedby={lockedDescribedBy}
-      />
+        <Switch
+          data-testid="public-access-toggle"
+          checked={enabled}
+          disabled={busy || locked || !share}
+          onCheckedChange={(v: boolean) => setEnabled(v)}
+          aria-label="Public access"
+          aria-describedby={lockedDescribedBy}
+        />
       {/if}
     </div>
 
@@ -278,7 +277,9 @@
 
     {#if signInRequired}
       <div class="border-t border-border px-5 py-5 @md:px-6">
-        <SignInGate reason="Sign in again to make a public link, show it, or change what it shares." />
+        <SignInGate
+          reason="Sign in again to make a public link, show it, or change what it shares."
+        />
       </div>
     {:else if !share}
       {#if loadFailed}
@@ -331,12 +332,7 @@
                     <Eye class="h-4 w-4" />
                   {/if}
                 </Button>
-                <Button
-                  variant="outline"
-                  class="shrink-0"
-                  disabled={revealing}
-                  onclick={copyLink}
-                >
+                <Button variant="outline" class="shrink-0" disabled={revealing} onclick={copyLink}>
                   {#if copy.isCopied()}
                     <Check class="mr-1.5 h-4 w-4 text-success" />
                   {:else}
@@ -379,16 +375,18 @@
             </div>
           {:else if recoverable}
             <p class="text-xs text-muted-foreground">
-              Anyone you send this link to can open the read-only view without
-              signing in. It stays hidden here until you show or copy it. Last
-              viewed {formatDate(share?.lastAccessedAt)}.
+              Anyone you send this link to can open the read-only view without signing in. It stays
+              hidden here until you show or copy it. Last viewed {formatDate(
+                share?.lastAccessedAt
+              )}.
             </p>
           {:else}
             <p class="text-xs text-muted-foreground">
-              Anyone who already has your link can still open the read-only view
-              without signing in. Nocturne can no longer show you what the link is.
-              To get a link you can send, regenerate it. This stops the current link
-              from working. Last viewed {formatDate(share?.lastAccessedAt)}.
+              Anyone who already has your link can still open the read-only view without signing in.
+              Nocturne can no longer show you what the link is. To get a link you can send,
+              regenerate it. This stops the current link from working. Last viewed {formatDate(
+                share?.lastAccessedAt
+              )}.
             </p>
           {/if}
         </div>
@@ -422,14 +420,16 @@
                   <ScopeIcon class="h-4 w-4" />
                 </div>
                 <div class="min-w-0 flex-1">
-                  <div class="text-sm font-medium">{cat.name}</div>
-                  <div class="truncate text-xs text-muted-foreground">{cat.description}</div>
+                  <div class="text-sm font-medium">{dataCategoryName(cat)}</div>
+                  <div class="truncate text-xs text-muted-foreground">
+                    {dataCategoryDescription(cat)}
+                  </div>
                 </div>
                 <Switch
                   checked={on}
                   disabled={locked}
                   onCheckedChange={() => toggleScope(cat.scope)}
-                  aria-label={cat.name}
+                  aria-label={dataCategoryName(cat)}
                   aria-describedby={lockedDescribedBy}
                 />
               </label>
@@ -472,16 +472,14 @@
           <p class="text-sm leading-relaxed">
             {#if scopes.length === 0}
               <strong class="font-semibold">Your link is live, but nothing is shared yet.</strong>
-              <span class="text-muted-foreground">
-                Enable a category above to start sharing.
-              </span>
+              <span class="text-muted-foreground"> Enable a category above to start sharing. </span>
             {:else}
               <strong class="font-semibold">Anyone with the link can see</strong>
-              your {formatList(sharedLabels)} from
-              <strong class="font-semibold">{windowPhrase}</strong>.
+              data from
+              <strong class="font-semibold">{windowPhrase}</strong>: {formatList(sharedLabels)}.
               {#if hiddenLabels.length > 0}
                 <span class="text-muted-foreground">
-                  They cannot see {formatList(hiddenLabels)}.
+                  They cannot see: {formatList(hiddenLabels)}.
                 </span>
               {/if}
             {/if}
@@ -497,8 +495,8 @@
         </div>
         <p class="text-sm text-muted-foreground">
           <strong class="font-medium text-foreground">Public access is off.</strong>
-          Only signed-in members and people with a guest link from you can see
-          your data. Turn it on to share a read-only public link.
+          Only signed-in members and people with a guest link from you can see your data. Turn it on to
+          share a read-only public link.
         </p>
       </div>
     {/if}

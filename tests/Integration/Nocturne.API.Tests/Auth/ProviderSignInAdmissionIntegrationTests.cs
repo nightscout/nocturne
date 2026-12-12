@@ -88,6 +88,29 @@ public class ProviderSignInAdmissionIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
+    public async Task Concurrent_first_sign_ins_of_one_identity_all_succeed_as_one_subject_with_one_link()
+    {
+        const int callbacks = 8;
+        var token = await SeedInviteAsync();
+        using var start = new ManualResetEventSlim(false);
+        var tasks = Enumerable.Range(0, callbacks).Select(_ => Task.Run(async () =>
+        {
+            start.Wait();
+            return await SignInAsync("racer", Fixture.TenantId, returnUrl: $"/join?token={token}");
+        })).ToList();
+        start.Set();
+
+        var results = await Task.WhenAll(tasks);
+
+        results.Should().OnlyContain(r => r.Success, "every admitted callback signs in");
+        var ids = results.Select(r => r.SubjectId!.Value).ToList();
+        ids.Distinct().Should().HaveCount(1);
+        (await IdentityLinkCountAsync("racer")).Should().Be(1);
+        (await SubjectsNamedAsync("racer")).Should().Be(1);
+        (await LinkedSubjectAsync("racer")).Should().Be(ids[0]);
+    }
+
+    [Fact]
     public async Task A_sign_in_refused_for_lack_of_membership_leaves_an_existing_subject_as_it_was()
     {
         var existing = await CreateFromProviderAsync("known", name: "Known Name");

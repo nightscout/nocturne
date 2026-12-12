@@ -1,9 +1,5 @@
 import { describe, it, expect } from "vitest";
-import {
-  CeremonyOptionsError,
-  describePasskeyError,
-  parseCeremonyOptions,
-} from "./passkey-errors";
+import { CeremonyOptionsError, describePasskeyError, parseCeremonyOptions } from "./passkey-errors";
 
 describe("parseCeremonyOptions", () => {
   it("parses a JSON options blob", () => {
@@ -22,9 +18,7 @@ describe("parseCeremonyOptions", () => {
   });
 
   it("rejects an unparseable blob", () => {
-    expect(() => parseCeremonyOptions("{not json")).toThrow(
-      CeremonyOptionsError
-    );
+    expect(() => parseCeremonyOptions("{not json")).toThrow(CeremonyOptionsError);
   });
 
   it("rejects a non-object blob", () => {
@@ -54,9 +48,9 @@ describe("describePasskeyError", () => {
   });
 
   it("tells a returning user their device already has a passkey", () => {
-    expect(
-      describePasskeyError(domError("InvalidStateError"), "register")
-    ).toContain("already has a passkey");
+    expect(describePasskeyError(domError("InvalidStateError"), "register")).toContain(
+      "already has a passkey"
+    );
   });
 
   it("does not claim a passkey exists when signing in fails that way", () => {
@@ -78,9 +72,9 @@ describe("describePasskeyError", () => {
   });
 
   it("handles a device that can't make a passkey", () => {
-    expect(
-      describePasskeyError(domError("NotSupportedError"), "register")
-    ).toContain("can't be used to create a passkey");
+    expect(describePasskeyError(domError("NotSupportedError"), "register")).toContain(
+      "can't be used to create a passkey"
+    );
   });
 
   it("explains a missing options blob without JSON jargon", () => {
@@ -103,23 +97,18 @@ describe("describePasskeyError", () => {
 
   it("hides a 5xx detail behind the fallback", () => {
     expect(
-      describePasskeyError(
-        { status: 500, body: { message: "NullReferenceException" } },
-        "login"
-      )
+      describePasskeyError({ status: 500, body: { message: "NullReferenceException" } }, "login")
     ).toBe("We couldn't complete that step. Please try again.");
   });
 
   it("uses the caller's fallback for anything unrecognised", () => {
-    expect(
-      describePasskeyError(new Error("fetch failed"), "login", "Custom text.")
-    ).toBe("Custom text.");
+    expect(describePasskeyError(new Error("fetch failed"), "login", "Custom text.")).toBe(
+      "Custom text."
+    );
   });
 
   it("tolerates non-error throws", () => {
     expect(describePasskeyError(null, "login")).toContain("couldn't complete");
-    expect(describePasskeyError("boom", "register")).toContain(
-      "couldn't complete"
-    );
+    expect(describePasskeyError("boom", "register")).toContain("couldn't complete");
   });
 });

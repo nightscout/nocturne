@@ -37,15 +37,11 @@
   const EVERY_DAY = "every";
 
   const byWeekday = $derived(ws.lens === "typical_day");
-  const mode = $derived(
-    ws.dayFilter ? HAPPENED : byWeekday ? WEEKDAY : EVERY_DAY
-  );
+  const mode = $derived(ws.dayFilter ? HAPPENED : byWeekday ? WEEKDAY : EVERY_DAY);
 
   const preset = $derived(
     PRESET_IDS.find(
-      (id) =>
-        JSON.stringify(ws.vocab.dayGroupPreset(id)) ===
-        JSON.stringify(ws.dayGroups)
+      (id) => JSON.stringify(ws.vocab.dayGroupPreset(id)) === JSON.stringify(ws.dayGroups)
     ) ?? ""
   );
 
@@ -75,13 +71,14 @@
     ws.setDayGroups(ws.dayGroups.map((g, i) => (i === index ? days : g)));
   }
 
-  /** How many days group `g` of what happened kept, from the run's counts, and why the rest are in neither group. */
+  /**
+   * How many days group `g` of what happened kept, from the run's counts, and why the rest are in
+   * neither group.
+   */
   function countSentences(g: number): string[] {
     const days = findLayer(report, ws.dayGroupLayersOf(g)[0])?.days;
     if (!days) return [];
-    const parts = [
-      `${days.kept} of ${plural(days.total, ["# day", "# days"])}.`,
-    ];
+    const parts = [`${days.kept} of ${plural(days.total, ["# day", "# days"])}.`];
     if (days.partial > 0)
       parts.push(
         plural(days.partial, [
@@ -100,16 +97,11 @@
   }
 
   const modeReason = $derived(
-    kinds.every((k) => k.reason !== null) ? kinds[0]?.reason ?? null : null
+    kinds.every((k) => k.reason !== null) ? (kinds[0]?.reason ?? null) : null
   );
 </script>
 
-<section
-  aria-labelledby="days-heading"
-  class="space-y-2"
-  id="compare-strip"
-  tabindex="-1"
->
+<section aria-labelledby="days-heading" class="space-y-2" id="compare-strip" tabindex="-1">
   <div class="flex flex-wrap items-center gap-2">
     <h3 id="days-heading" class="text-sm font-medium">Days</h3>
     <span class="text-xs text-muted-foreground" id="days-by">Group days by</span>
@@ -124,14 +116,9 @@
       {#if byWeekday}
         <ToggleGroup.Item value={WEEKDAY}>Weekday</ToggleGroup.Item>
       {:else}
-        <ToggleGroup.Item value={EVERY_DAY}>
-          Every day alike
-        </ToggleGroup.Item>
+        <ToggleGroup.Item value={EVERY_DAY}>Every day alike</ToggleGroup.Item>
       {/if}
-      <ToggleGroup.Item
-        value={HAPPENED}
-        disabled={modeReason !== null}
-      >
+      <ToggleGroup.Item value={HAPPENED} disabled={modeReason !== null}>
         What happened
       </ToggleGroup.Item>
     </ToggleGroup.Root>
@@ -165,7 +152,9 @@
           <li class="flex flex-wrap items-center gap-3 py-2" data-testid="day-group-row">
             <span class="flex w-8 shrink-0 items-center gap-1.5 text-sm font-medium">
               <Swatch swatch={dayGroupSwatch(report, ws.dayGroupLayersOf(g)[0])} />
-              <span aria-hidden="true">{GROUP_LETTERS[g]}</span><span class="sr-only">Group {GROUP_LETTERS[g]}</span>
+              <span aria-hidden="true">{GROUP_LETTERS[g]}</span><span class="sr-only"
+                >Group {GROUP_LETTERS[g]}</span
+              >
             </span>
             <Popover.Root>
               <Popover.Trigger>
@@ -174,7 +163,10 @@
                     {...props}
                     variant="outline"
                     size="xs"
-                    aria-label="Weekdays of group {GROUP_LETTERS[g]}: {weekdaysText(days, ws.vocab.weekdays)}"
+                    aria-label="Weekdays of group {GROUP_LETTERS[g]}: {weekdaysText(
+                      days,
+                      ws.vocab.weekdays
+                    )}"
                   >
                     {weekdaysText(days, ws.vocab.weekdays, "heading")}
                   </Button>
@@ -226,7 +218,10 @@
     </ToggleGroup.Root>
     {#each kinds.filter((k, i) => k.reason && kinds.findIndex((x) => x.reason === k.reason) === i) as k (k.id)}
       <p class="text-xs text-muted-foreground">
-        {formatList(kinds.filter((x) => x.reason === k.reason).map((x) => x.label), "unit")}: {k.reason}
+        {formatList(
+          kinds.filter((x) => x.reason === k.reason).map((x) => x.label),
+          "unit"
+        )}: {k.reason}
       </p>
     {/each}
     {#if filter.kind === "carbs"}
@@ -237,8 +232,7 @@
         unit="g"
         lowest={0}
         highest={2000}
-        onchange={(b) =>
-          ws.setDayFilter({ kind: "carbs", minCarbs: b.min, maxCarbs: b.max })}
+        onchange={(b) => ws.setDayFilter({ kind: "carbs", minCarbs: b.min, maxCarbs: b.max })}
       />
     {/if}
     <ul class="divide-y divide-border border-y border-border">
@@ -247,11 +241,16 @@
         <li class="flex flex-wrap items-center gap-3 py-2" data-testid="day-group-row">
           <span class="flex w-8 shrink-0 items-center gap-1.5 text-sm font-medium">
             <Swatch swatch={dayGroupSwatch(report, ws.dayGroupLayersOf(g)[0])} />
-            <span aria-hidden="true">{GROUP_LETTERS[g]}</span><span class="sr-only">Group {GROUP_LETTERS[g]}</span>
+            <span aria-hidden="true">{GROUP_LETTERS[g]}</span><span class="sr-only"
+              >Group {GROUP_LETTERS[g]}</span
+            >
           </span>
           <span class="text-sm">{label}</span>
           {#if sentences.length > 0}
-            <span class="ml-auto flex flex-col items-end text-xs text-muted-foreground" data-testid="day-count">
+            <span
+              class="ml-auto flex flex-col items-end text-xs text-muted-foreground"
+              data-testid="day-count"
+            >
               {#each sentences as sentence, i (i)}
                 <span>{sentence}</span>
               {/each}

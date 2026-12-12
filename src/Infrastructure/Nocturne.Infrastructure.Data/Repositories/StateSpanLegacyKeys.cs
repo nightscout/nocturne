@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories.V4;
@@ -29,7 +30,7 @@ public sealed class StateSpanLegacyKeys(INocturneDbContextFactory contexts, IRea
             return RecreationBlocks<string>.None.Held;
 
         await using var db = await contexts.CreateAsync(ct);
-        var ids = legacyIds.Distinct(StringComparer.Ordinal).ToList();
+        var ids = LegacyIdCase.LookupForms(legacyIds);
         var held = await db.WriteWithHistoryClampLiftedAsync(
             token => Rows(db)
                 .Where(s => s.LegacyId != null && ids.Contains(s.LegacyId))
@@ -49,7 +50,7 @@ public sealed class StateSpanLegacyKeys(INocturneDbContextFactory contexts, IRea
             return [];
 
         await using var db = await contexts.CreateAsync(ct);
-        var ids = legacyIds.Distinct(StringComparer.Ordinal).ToList();
+        var ids = LegacyIdCase.LookupForms(legacyIds);
         var rows = await Rows(db)
             .Where(s => s.LegacyId != null && ids.Contains(s.LegacyId))
             .WhereBlocksSpanRecreation()
@@ -77,7 +78,7 @@ public sealed class StateSpanLegacyKeys(INocturneDbContextFactory contexts, IRea
             .Where(s => s.StartTimestamp >= from && s.StartTimestamp <= to && s.LegacyId != null)
             .Select(s => s.LegacyId!)
             .Distinct();
-        return await LegacyWireIdLookups.ResolveWindowLegacyIdsAsync(windowLegacyIds, ids, LegacyWireIdLookups.HashedWireId, ct);
+        return await LegacyWireIdLookups.ResolveWindowLegacyIdsAsync(windowLegacyIds, ids, LegacyWireIdLookups.HashedWireIds, ct);
     }
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.ResolveKeyedOwnIdsAsync" />

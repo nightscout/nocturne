@@ -35,7 +35,12 @@
     const x1 = xScale(bar.end) - gap / 2;
     const top = yScale(Math.max(0, bar.value));
     const bottom = yScale(Math.min(0, bar.value));
-    return { x: x0, width: Math.max(1, x1 - x0), y: top, height: Math.max(bar.value === 0 ? 0 : 1, bottom - top) };
+    return {
+      x: x0,
+      width: Math.max(1, x1 - x0),
+      y: top,
+      height: Math.max(bar.value === 0 ? 0 : 1, bottom - top),
+    };
   }
 </script>
 

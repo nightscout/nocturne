@@ -15,7 +15,12 @@
 </script>
 
 {#if teams.length === 1}
-  <Button variant="ghost-muted" size="sm" href={resolve("/(authenticated)/people/teams/[teamId]", { teamId: teams[0].id ?? "" })} data-testid="people-teams">
+  <Button
+    variant="ghost-muted"
+    size="sm"
+    href={resolve("/(authenticated)/people/teams/[teamId]", { teamId: teams[0].id ?? "" })}
+    data-testid="people-teams"
+  >
     <UsersRound aria-hidden="true" />
     {teams[0].name}
   </Button>
@@ -32,7 +37,10 @@
     </DropdownMenu.Trigger>
     <DropdownMenu.Content align="end" class="w-56">
       {#each teams as team (team.id)}
-        <DropdownMenu.Item onSelect={() => goto(resolve("/(authenticated)/people/teams/[teamId]", { teamId: team.id ?? "" }))}>
+        <DropdownMenu.Item
+          onSelect={() =>
+            goto(resolve("/(authenticated)/people/teams/[teamId]", { teamId: team.id ?? "" }))}
+        >
           <span class="truncate">{team.name}</span>
         </DropdownMenu.Item>
       {/each}

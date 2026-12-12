@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isGlucoseUnits, type GlucoseUnits } from "@nocturne/ui/glucose";
 import type { ReportResult } from "./types.js";
 
 /**
@@ -7,7 +8,7 @@ import type { ReportResult } from "./types.js";
  */
 const reportResultSchema = z.object({
   spec: z.object({ version: z.number(), title: z.string().nullish() }),
-  units: z.enum(["mg/dl", "mmol"]),
+  units: z.custom<GlucoseUnits>(isGlucoseUnits),
   summary: z.string(),
   warnings: z.array(z.string()).default([]),
   panels: z.array(

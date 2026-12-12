@@ -41,7 +41,8 @@ public class SubjectEntity : IEntityTimestamped
 
     /// <summary>
     /// When <see cref="Email"/> was confirmed as an address its owner controls; null while it is
-    /// unconfirmed. Written only by <see cref="SetEmail"/> and <see cref="ConfirmEmail"/>.
+    /// unconfirmed. Written only with the address, by <see cref="SetEmail"/>, <see cref="ConfirmEmail"/>
+    /// and <see cref="Nocturne.Infrastructure.Data.Repositories.SubjectRepository.SetConfirmedEmailAsync"/>.
     /// </summary>
     [Column("email_confirmed_at")]
     public DateTime? EmailConfirmedAt { get; private set; }
@@ -49,9 +50,11 @@ public class SubjectEntity : IEntityTimestamped
     /// <summary>
     /// Stores <paramref name="email"/> as the address. A different address, or none, clears
     /// <see cref="EmailConfirmedAt"/>: the confirmation was for the old address and says nothing
-    /// about the new one. The same address (<see cref="EmailAddresses.AreSame"/>) keeps it. Every write of the address
-    /// goes through here. Returns whether the address changed, in which case the caller's save
-    /// must write both columns as a pair. A remote account (<see cref="Kind"/>) stores none: an
+    /// about the new one. The same address (<see cref="EmailAddresses.AreSame"/>) keeps it. Every
+    /// tracked write of the address goes through here; the one untracked write,
+    /// <see cref="Nocturne.Infrastructure.Data.Repositories.SubjectRepository.SetConfirmedEmailAsync"/>, writes the pair itself.
+    /// Returns whether the address changed, in which case the caller's save must write both columns
+    /// as a pair. A remote account (<see cref="Kind"/>) stores none: an
     /// address confirmed here is a way to be sent a recovery link.
     /// </summary>
     public bool SetEmail(string? email)

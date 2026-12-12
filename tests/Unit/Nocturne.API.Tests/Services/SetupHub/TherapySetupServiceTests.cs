@@ -86,7 +86,9 @@ public class TherapySetupServiceTests : IDisposable
         Moq.Mock.Of<ILoopClosedLoopStamper>(),
         Moq.Mock.Of<IProfileProjectionService>(),
         _audit,
-        NullLogger<ProfileDecomposer>.Instance);
+        NullLogger<ProfileDecomposer>.Instance,
+        Moq.Mock.Of<IRemoteControlRegistrationRepository>(),
+        TimeProvider.System);
 
     private static readonly DateTime ProfileMadeAt = new(2026, 3, 1, 8, 0, 0, DateTimeKind.Utc);
 

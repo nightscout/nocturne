@@ -17,7 +17,10 @@ vi.mock("#lib/api/reports.remote.js", () => ({
 
 vi.mock("#lib/api/report-template-run.remote.js", () => ({
   getTemplateRun: (input: { periods: { a: Window; b: Window } }) => {
-    requested.push({ from: input.periods.a.from, to: input.periods.a.to }, { from: input.periods.b.from, to: input.periods.b.to });
+    requested.push(
+      { from: input.periods.a.from, to: input.periods.a.to },
+      { from: input.periods.b.from, to: input.periods.b.to }
+    );
     return remoteQuery(() => ({ spec: { version: 1 }, errors: [], result: null }));
   },
 }));
@@ -33,7 +36,8 @@ function windows(): Window[] {
 describe("comparison preset windows", () => {
   beforeEach(() => {
     requested.length = 0;
-    for (const key of ["preset", "aFrom", "aTo", "aLabel", "bFrom", "bTo", "bLabel"]) urlParams[key] = null;
+    for (const key of ["preset", "aFrom", "aTo", "aLabel", "bFrom", "bTo", "bLabel"])
+      urlParams[key] = null;
   });
 
   it("run to the patient's today, not the browser's", async () => {

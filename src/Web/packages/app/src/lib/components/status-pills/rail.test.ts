@@ -38,19 +38,34 @@ describe("effectiveRail", () => {
 
   it("puts the ordered items first and the rest after in default order", () => {
     expect(railOrder({ order: [Reservoir, Iob] })).toEqual([
-      Reservoir, Iob, Cob, Basal, Loop, LinkBattery, Trackers,
+      Reservoir,
+      Iob,
+      Cob,
+      Basal,
+      Loop,
+      LinkBattery,
+      Trackers,
     ]);
   });
 
   it("leaves out hidden items", () => {
     expect(effectiveRail({ order: [Loop], hidden: [Cob, Trackers] }, true)).toEqual([
-      Loop, Basal, Iob, Reservoir, LinkBattery,
+      Loop,
+      Basal,
+      Iob,
+      Reservoir,
+      LinkBattery,
     ]);
   });
 
   it("leaves out trackers while the tenant switch is off, whatever the user chose", () => {
     expect(effectiveRail({ order: [Trackers, Cob] }, false)).toEqual([
-      Cob, Basal, Iob, Loop, Reservoir, LinkBattery,
+      Cob,
+      Basal,
+      Iob,
+      Loop,
+      Reservoir,
+      LinkBattery,
     ]);
   });
 });

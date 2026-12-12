@@ -20,6 +20,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// literal holds an unbalanced parenthesis.
 /// </remarks>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class V4ErrorBodyGuardTests
 {
     private const string Folder = "src/API/Nocturne.API/Controllers/V4";

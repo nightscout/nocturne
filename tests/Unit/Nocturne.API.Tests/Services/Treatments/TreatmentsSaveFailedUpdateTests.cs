@@ -27,9 +27,10 @@ namespace Nocturne.API.Tests.Services.Treatments;
 [Trait("Category", "Unit")]
 public class TreatmentsSaveFailedUpdateTests
 {
-    private const string StoredId = "69F15FD2-8075-4DEB-AEA3-4352F455840D";
+    private const string SentId = "69F15FD2-8075-4DEB-AEA3-4352F455840D";
+    private const string StoredId = "69f15fd2-8075-4deb-aea3-4352f455840d";
 
-    private readonly Mock<IV4ToLegacyProjectionService> _projection = new();
+    private readonly Mock<IV4ToLegacyProjectionService> _projection = new Mock<IV4ToLegacyProjectionService>().AnswersNoDuplicateGroups();
     private readonly Mock<IPerTreatmentDecomposer> _decomposer = new Mock<IPerTreatmentDecomposer>().AnswersBatchPerTreatment();
     private readonly Mock<IBolusRepository> _bolusRepo = new Mock<IBolusRepository>().HasNoTombstones<IBolusRepository, Bolus>();
     private readonly Mock<ICarbIntakeRepository> _carbIntakeRepo =
@@ -109,7 +110,7 @@ public class TreatmentsSaveFailedUpdateTests
         FailFirstDecomposition();
 
         await FluentActions.Awaiting(() =>
-                _controller.UpdateTreatment(StoredId, new Treatment { EventType = "Carb Correction", Carbs = 25 }))
+                _controller.UpdateTreatment(SentId, new Treatment { EventType = "Carb Correction", Carbs = 25 }))
             .Should().ThrowAsync<Exception>();
         VerifyDecomposedOnce();
     }
@@ -121,7 +122,7 @@ public class TreatmentsSaveFailedUpdateTests
         FailFirstDecomposition();
 
         await FluentActions.Awaiting(() =>
-                _controller.UpdateTreatment(StoredId, new Treatment { EventType = "Temporary Override", Duration = 30 }))
+                _controller.UpdateTreatment(SentId, new Treatment { EventType = "Temporary Override", Duration = 30 }))
             .Should().ThrowAsync<Exception>();
         VerifyDecomposedOnce();
     }
@@ -225,7 +226,7 @@ public class TreatmentsSaveFailedUpdateTests
 
     private static JsonElement Body() => JsonSerializer.SerializeToElement(new
     {
-        _id = StoredId,
+        _id = SentId,
         eventType = "Carb Correction",
         carbs = 25,
         created_at = "2026-09-30T01:45:00.000Z",

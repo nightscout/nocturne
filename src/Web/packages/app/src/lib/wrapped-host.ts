@@ -19,7 +19,12 @@ export const WRAPPED_LINK_ROUTE = "/wrapped-link";
 /** The route group of every route the wrapped host serves, as SvelteKit names it in a route id. */
 export const WRAPPED_PUBLIC_ROUTE_GROUP = "/(wrapped-public)/";
 
-export { WRAPPED_IMAGES, isWrappedImageFile, isWrappedToken, type WrappedImageFile } from "../params/index.js";
+export {
+  WRAPPED_IMAGES,
+  isWrappedImageFile,
+  isWrappedToken,
+  type WrappedImageFile,
+} from "../params/index.js";
 
 const hostname = (host: string) => host.split(":")[0]!.toLowerCase();
 
@@ -27,14 +32,20 @@ const hostname = (host: string) => host.split(":")[0]!.toLowerCase();
  * True when the host is exactly `wrapped.{baseDomain}`, ports ignored. Compared whole rather than
  * by a leading label, because a self-hosted base domain may itself start with `wrapped.`.
  */
-export function isWrappedHost(host: string | null | undefined, baseDomain: string | null | undefined): boolean {
+export function isWrappedHost(
+  host: string | null | undefined,
+  baseDomain: string | null | undefined
+): boolean {
   if (!host || !baseDomain) return false;
   const base = hostname(baseDomain);
   return base !== "" && hostname(host) === `${WRAPPED_HOST_LABEL}.${base}`;
 }
 
 /** A host whose pages are credential-free for everyone: a share link or a public year in review. */
-export function isAnonymousHost(host: string | null | undefined, baseDomain: string | null | undefined): boolean {
+export function isAnonymousHost(
+  host: string | null | undefined,
+  baseDomain: string | null | undefined
+): boolean {
   return isShareHost(host) || isWrappedHost(host, baseDomain);
 }
 

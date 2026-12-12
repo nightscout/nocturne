@@ -1,9 +1,8 @@
 /**
  * Validation messages accepted by {@link FormField} and {@link FormError}.
  *
- * Covers every shape the app already produces: SvelteKit's
- * `form.fields.x.issues()`, {@link FormGuard.issuesFor}'s Zod issues, a plain
- * string, or a list of strings.
+ * Covers every shape the app already produces: SvelteKit's `form.fields.x.issues()`,
+ * {@link FormGuard.issuesFor}'s Zod issues, a plain string, or a list of strings.
  */
 export type FieldIssues =
   | readonly { message: string }[]

@@ -55,14 +55,9 @@ describe("Google Health diagnostics", () => {
     { status: 502, body: { message: "private provider body" } },
     { status: 400, body: { message: "toString" } },
     { status: Infinity, body: { message: "__proto__" } },
-  ])(
-    "never reveals unknown exceptions, provider data or inherited properties",
-    (error) => {
-      const message = describeGoogleHealthError(error, "readings", known);
-      expect(message).toContain("Technical code: readings/");
-      expect(message).not.toMatch(
-        /private|access_token|client_secret|toString|__proto__|Infinity/
-      );
-    }
-  );
+  ])("never reveals unknown exceptions, provider data or inherited properties", (error) => {
+    const message = describeGoogleHealthError(error, "readings", known);
+    expect(message).toContain("Technical code: readings/");
+    expect(message).not.toMatch(/private|access_token|client_secret|toString|__proto__|Infinity/);
+  });
 });

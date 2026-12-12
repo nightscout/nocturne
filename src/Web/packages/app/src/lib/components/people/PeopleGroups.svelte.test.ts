@@ -69,7 +69,10 @@ vi.mock("#lib/utils/refresh-on-return.svelte.js", () => ({
   },
 }));
 
-vi.mock("#lib/websocket/websocket-client.svelte.js", () => import("./people-socket-fixture.svelte.js"));
+vi.mock(
+  "#lib/websocket/websocket-client.svelte.js",
+  () => import("./people-socket-fixture.svelte.js")
+);
 
 vi.mock(
   "#lib/api/generated/myTenants.generated.remote.js",
@@ -124,10 +127,30 @@ function flagged(slug: string): TenantOverviewItem {
   });
 }
 
-const birch: StaffGroup = { id: "0193b6a0-0000-7000-8000-000000000001", name: "Birch cabin", teamName: "Camp Wren", sharesName: false };
-const oak: StaffGroup = { id: "0193b6a0-0000-7000-8000-000000000002", name: "Oak cabin", teamName: "Camp Wren", sharesName: false };
-const pine: StaffGroup = { id: "0193b6a0-0000-7000-8000-000000000003", name: "Pine cabin", teamName: "Camp Wren", sharesName: false };
-const spruce: StaffGroup = { id: "0193b6a0-0000-7000-8000-000000000004", name: "Spruce cabin", teamName: "Camp Wren", sharesName: false };
+const birch: StaffGroup = {
+  id: "0193b6a0-0000-7000-8000-000000000001",
+  name: "Birch cabin",
+  teamName: "Camp Wren",
+  sharesName: false,
+};
+const oak: StaffGroup = {
+  id: "0193b6a0-0000-7000-8000-000000000002",
+  name: "Oak cabin",
+  teamName: "Camp Wren",
+  sharesName: false,
+};
+const pine: StaffGroup = {
+  id: "0193b6a0-0000-7000-8000-000000000003",
+  name: "Pine cabin",
+  teamName: "Camp Wren",
+  sharesName: false,
+};
+const spruce: StaffGroup = {
+  id: "0193b6a0-0000-7000-8000-000000000004",
+  name: "Spruce cabin",
+  teamName: "Camp Wren",
+  sharesName: false,
+};
 
 function notFound() {
   try {
@@ -170,10 +193,22 @@ beforeEach(async () => {
   state.reviews = {};
   state.reads = {
     [EVERYONE]: {
-      tenants: [flagged("amy"), makePerson({ slug: "bo" }), makePerson({ slug: "cy" }), makePerson({ slug: "di" }), makePerson({ slug: "ed" })],
+      tenants: [
+        flagged("amy"),
+        makePerson({ slug: "bo" }),
+        makePerson({ slug: "cy" }),
+        makePerson({ slug: "di" }),
+        makePerson({ slug: "ed" }),
+      ],
     },
     [birch.id!]: {
-      tenants: [flagged("amy"), makePerson({ slug: "cy" }), makePerson({ slug: "di" }), makePerson({ slug: "ed" }), makePerson({ slug: "fay" })],
+      tenants: [
+        flagged("amy"),
+        makePerson({ slug: "cy" }),
+        makePerson({ slug: "di" }),
+        makePerson({ slug: "ed" }),
+        makePerson({ slug: "fay" }),
+      ],
       hiddenCount: 0,
     },
     [oak.id!]: { tenants: [makePerson({ slug: "bo" })], hiddenCount: 0 },
@@ -206,11 +241,12 @@ describe("PeoplePage group tabs", () => {
     openAt("");
 
     await expect.element(page.getByRole("tablist", { name: "Lists of people" })).toBeVisible();
-    expect(page.getByRole("tab").elements().map((t) => t.textContent?.trim())).toEqual([
-      "Everyone",
-      "Birch cabin",
-      "Oak cabin",
-    ]);
+    expect(
+      page
+        .getByRole("tab")
+        .elements()
+        .map((t) => t.textContent?.trim())
+    ).toEqual(["Everyone", "Birch cabin", "Oak cabin"]);
     await expect.element(tab("Everyone")).toHaveAttribute("aria-selected", "true");
     expect(calls.overview).toContainEqual({ rules: OverviewRuleSet.All });
   });
@@ -237,7 +273,10 @@ describe("PeoplePage group tabs", () => {
     await tab("Birch cabin").click();
 
     await expect.element(page.getByText("Fay")).toBeVisible();
-    expect(calls.overview).toContainEqual({ group: "0193b6a0-0000-7000-8000-000000000001", rules: OverviewRuleSet.All });
+    expect(calls.overview).toContainEqual({
+      group: "0193b6a0-0000-7000-8000-000000000001",
+      rules: OverviewRuleSet.All,
+    });
     await expect.element(tab("Birch cabin")).toHaveAttribute("aria-selected", "true");
     expect(names()).toEqual(["Amy", "Cy", "Di", "Ed", "Fay"]);
     expect(page.getByRole("heading", { name: /Flagged/ }).elements()).toHaveLength(0);
@@ -249,7 +288,11 @@ describe("PeoplePage group tabs", () => {
     openAt("?group=0193b6a0-0000-7000-8000-000000000002&lens=review&days=30");
 
     await expect.element(page.getByText("Bo")).toBeVisible();
-    expect(calls.review).toContainEqual({ group: "0193b6a0-0000-7000-8000-000000000002", rules: OverviewRuleSet.All, days: 30 });
+    expect(calls.review).toContainEqual({
+      group: "0193b6a0-0000-7000-8000-000000000002",
+      rules: OverviewRuleSet.All,
+      days: 30,
+    });
   });
 
   it("states how many people of the group the viewer cannot see, for one and for many", async () => {
@@ -292,7 +335,9 @@ describe("PeoplePage group tabs", () => {
   });
 
   it("reads each person's goals only while the Review lens shows the Goals column", async () => {
-    openAt("?group=0193b6a0-0000-7000-8000-000000000002&lens=review&days=30&cols=time-in-ranges.goals");
+    openAt(
+      "?group=0193b6a0-0000-7000-8000-000000000002&lens=review&days=30&cols=time-in-ranges.goals"
+    );
 
     await expect.element(tab("Oak cabin")).toHaveAttribute("aria-selected", "true");
     expect(calls.overview).toContainEqual({
@@ -306,8 +351,14 @@ describe("PeoplePage group tabs", () => {
     openAt("?group=0193b6a0-0000-7000-8000-000000000002&lens=review&days=30&person=bo");
 
     await expect.element(tab("Oak cabin")).toHaveAttribute("aria-selected", "true");
-    expect(calls.overview).toContainEqual({ group: "0193b6a0-0000-7000-8000-000000000002", rules: OverviewRuleSet.All });
-    expect((calls.overview as object[]).filter((call) => "goals" in call), "the Review lens's own columns have no goals").toHaveLength(0);
+    expect(calls.overview).toContainEqual({
+      group: "0193b6a0-0000-7000-8000-000000000002",
+      rules: OverviewRuleSet.All,
+    });
+    expect(
+      (calls.overview as object[]).filter((call) => "goals" in call),
+      "the Review lens's own columns have no goals"
+    ).toHaveLength(0);
 
     await tab("Everyone").click();
     await expect.element(tab("Everyone")).toHaveAttribute("aria-selected", "true");

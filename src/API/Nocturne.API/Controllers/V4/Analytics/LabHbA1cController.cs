@@ -7,6 +7,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.JsonConverters;
 
 namespace Nocturne.API.Controllers.V4.Analytics;
@@ -59,13 +60,14 @@ public class LabHbA1cController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
-        if (request.Unit is not ("percent" or "mmol/mol"))
-            return this.BadRequestProblem("Unit must be percent or mmol/mol");
+        var unit = EnumWireNames<A1cUnitsPreference>.Parse(request.Unit);
+        if (unit is null)
+            return this.BadRequestProblem($"Unit must be {string.Join(" or ", EnumWireNames.Names(typeof(A1cUnitsPreference)))}");
         if (request.Value.HasValue == request.ValuePercent.HasValue)
             return this.BadRequestProblem("Provide either Value or ValuePercent");
-        if (request.ValuePercent.HasValue && request.Unit != "percent")
+        if (request.ValuePercent.HasValue && unit != A1cUnitsPreference.Percent)
             return this.BadRequestProblem("ValuePercent must use percent units");
-        var valuePercent = request.ValuePercent ?? (request.Unit == "mmol/mol"
+        var valuePercent = request.ValuePercent ?? (unit == A1cUnitsPreference.MmolPerMol
             ? A1cDisplayValue.ToPercent(request.Value!.Value)
             : request.Value!.Value);
         if (!double.IsFinite(valuePercent) || valuePercent is < 3.0 or > 20.0)

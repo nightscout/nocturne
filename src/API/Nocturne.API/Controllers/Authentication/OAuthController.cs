@@ -490,12 +490,9 @@ public class OAuthController : ControllerBase
         // Create device code pair
         var result = await _deviceCodeService.CreateDeviceCodeAsync(client_id, normalizedScopes);
 
-        // Build verification URI - points to frontend device approval page
-        // The frontend runs on a different port, so we use the Origin header if available
-        // or fall back to the current request with the frontend path
-        var baseUrl = Request.Headers.Origin.FirstOrDefault()
-            ?? $"{Request.PublicScheme()}://{Request.Host}";
-        var verificationUri = $"{baseUrl}/oauth/device";
+        // The approval page is on this site, whoever asked: a cross-origin caller's Origin (another
+        // site, or chrome-extension://) names a place that has no approval page.
+        var verificationUri = $"{Request.PublicScheme()}://{Request.Host}/oauth/device";
         var verificationUriComplete = $"{verificationUri}?user_code={Uri.EscapeDataString(result.UserCode)}";
 
         _logger.LogInformation(
@@ -794,10 +791,8 @@ public class OAuthController : ControllerBase
         return $"/oauth/consent?{qs}";
     }
 
-    /// <summary>
-    /// List all active grants for the authenticated user.
-    /// </summary>
-    /// <returns>An <see cref="OAuthGrantListResponse"/> containing all non-revoked grants across authorization-code and device-code flows.</returns>
+    /// <inheritdoc cref="IOAuthGrantService.GetOwnAppGrantsAsync"/>
+    /// <returns>An <see cref="OAuthGrantListResponse"/> of the caller's live App grants.</returns>
     [HttpGet("grants")]
     [RequireInteractiveSession]
     [ProducesResponseType(typeof(OAuthGrantListResponse), StatusCodes.Status200OK)]
@@ -808,17 +803,15 @@ public class OAuthController : ControllerBase
             return subjectError;
         }
 
-        var grants = await _grantService.GetGrantsForSubjectAsync(subjectId);
+        var grants = await _grantService.GetOwnAppGrantsAsync(subjectId);
         var dtos = grants.Select(MapToDto).ToList();
 
         return Ok(new OAuthGrantListResponse { Grants = dtos });
     }
 
-    /// <summary>
-    /// Revoke (delete) a specific grant owned by the authenticated user.
-    /// </summary>
+    /// <inheritdoc cref="IOAuthGrantService.RevokeOwnAppGrantAsync"/>
     /// <param name="grantId">The ID of the grant to revoke.</param>
-    /// <returns><c>204 No Content</c> on success, or <c>404 Not Found</c> if the grant does not exist or belongs to another user.</returns>
+    /// <returns><c>204 No Content</c> on success, or <c>404 Not Found</c> for any grant the rule does not let the caller revoke.</returns>
     [HttpDelete("grants/{grantId}")]
     [RequireInteractiveSession]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -830,7 +823,7 @@ public class OAuthController : ControllerBase
             return subjectError;
         }
 
-        if (await _grantService.GetGrantForSubjectAsync(grantId, subjectId) is null)
+        if (await _grantService.RevokeOwnAppGrantAsync(grantId, subjectId) is null)
         {
             return NotFound(new OAuthError
             {
@@ -839,20 +832,13 @@ public class OAuthController : ControllerBase
             });
         }
 
-        await _grantService.RevokeGrantAsync(grantId);
         return NoContent();
     }
 
-    /// <summary>
-    /// Update a grant's label and/or scopes.
-    /// </summary>
+    /// <inheritdoc cref="IOAuthGrantService.UpdateOwnAppGrantAsync"/>
     /// <param name="grantId">The ID of the grant to update.</param>
     /// <param name="request">Partial update request containing the new label and/or scopes.</param>
-    /// <returns>The updated <see cref="OAuthGrantDto"/>, or <c>404</c> / <c>400</c> if the grant is not found or the scopes are invalid.</returns>
-    /// <remarks>
-    /// New scopes are bounded by <see cref="HttpContextExtensions.GrantScopeBounds"/>; 409
-    /// <c>caller_access_from_team</c> on a guest link when the caller may give nothing.
-    /// </remarks>
+    /// <returns>The updated <see cref="OAuthGrantDto"/>, or <c>404</c> for any grant the rule does not let the caller edit, or <c>400</c> if the scopes are invalid.</returns>
     [HttpPatch("grants/{grantId}")]
     [RequireInteractiveSession]
     [Consumes("application/json")]
@@ -876,10 +862,10 @@ public class OAuthController : ControllerBase
 
         try
         {
-            var updated = await _grantService.UpdateGrantAsync(
+            var updated = await _grantService.UpdateOwnAppGrantAsync(
                 grantId,
                 subjectId,
-                HttpContext.GrantScopeBounds(),
+                HttpContext.GetGrantedScopes(),
                 request.Label,
                 request.Scopes
             );
@@ -897,17 +883,11 @@ public class OAuthController : ControllerBase
         }
         catch (ArgumentException ex)
         {
-            // Scope.ValidateGrantScopes rejects a scope outside the vocabulary, and a scope
-            // wider than the grant type may hold — a guest link is capped at read.
             return BadRequest(new OAuthError
             {
                 Error = "invalid_scope",
                 ErrorDescription = ex.Message,
             });
-        }
-        catch (GrantCeilingViolationException ex) when (ex.Violation.Code == CallerAccessFromTeam.Code)
-        {
-            return this.CallerAccessFromTeamProblem();
         }
         catch (GrantCeilingViolationException ex)
         {

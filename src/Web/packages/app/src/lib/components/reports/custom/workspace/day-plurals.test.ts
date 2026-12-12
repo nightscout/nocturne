@@ -24,11 +24,8 @@ describe("a day count in a report phrase", () => {
     [72, "the last 3 days", "over the last 3 days"],
     [1, "the last 1 hour", "over the last 1 hour"],
     [5, "the last 5 hours", "over the last 5 hours"],
-  ])(
-    "writes a %i hour range outside the presets with its count",
-    (hours, last, over) => {
-      expect(lastRangeText(hours, [])).toBe(last);
-      expect(rangeText(hours, [])).toBe(over);
-    }
-  );
+  ])("writes a %i hour range outside the presets with its count", (hours, last, over) => {
+    expect(lastRangeText(hours, [])).toBe(last);
+    expect(rangeText(hours, [])).toBe(over);
+  });
 });

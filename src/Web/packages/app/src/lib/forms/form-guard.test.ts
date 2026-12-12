@@ -16,9 +16,9 @@ const schema = z.object({
 });
 
 /**
- * Stands in for SvelteKit's `RemoteForm`. `submit()` resolves true on success
- * and false when the server returned validation issues, and rejects when the
- * handler threw — the three outcomes the real client runtime produces.
+ * Stands in for SvelteKit's `RemoteForm`. `submit()` resolves true on success and false when the
+ * server returned validation issues, and rejects when the handler threw — the three outcomes the
+ * real client runtime produces.
  */
 interface MockForm extends GuardedForm {
   pending: number;
@@ -28,9 +28,7 @@ interface MockForm extends GuardedForm {
   _submitSpy: Mock<() => Promise<boolean>>;
 }
 
-function createMockForm(
-  submitOutcome: () => Promise<boolean> = async () => true
-): MockForm {
+function createMockForm(submitOutcome: () => Promise<boolean> = async () => true): MockForm {
   let enhanceCallback: Parameters<GuardedForm["enhance"]>[0] | undefined;
   const submitSpy = vi.fn(submitOutcome);
   return {

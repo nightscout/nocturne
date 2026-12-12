@@ -30,7 +30,10 @@
   let status = $state<"loading" | "loaded" | "error">("loading");
   // A wash behind a loaded photo would be simulated for nothing.
   const showWash = $derived(!src || status === "error");
-  const avatarWash = stillArtwork(() => import("#lib/watercolour/avatar-wash.js"), () => showWash);
+  const avatarWash = stillArtwork(
+    () => import("#lib/watercolour/avatar-wash.js"),
+    () => showWash
+  );
 </script>
 
 <Avatar.Root {size} onLoadingStatusChange={(next) => (status = next)}>

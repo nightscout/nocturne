@@ -18,7 +18,10 @@
     label: string;
     events: EventResponseEvent[];
     cohorts: EventCohortDefinition[];
-    /** Move focus to the list as each slot is picked: on a keyboard pick, not a click, which would scroll. */
+    /**
+     * Move focus to the list as each slot is picked: on a keyboard pick, not a click, which would
+     * scroll.
+     */
     focusOnPick?: boolean;
     onclose: () => void;
   }
@@ -28,8 +31,8 @@
   const behind = $derived(eventsAtSlot(events, slot));
   const groups = $derived(
     cohorts.map((cohort, index) => ({
-    cohort,
-    index,
+      cohort,
+      index,
       events: behind.filter((e) => e.cohorts?.includes(cohort.cohort ?? 0)),
     }))
   );
@@ -53,18 +56,27 @@
 </script>
 
 <!-- The events behind one picked slot, read from each event's coverage bitmap, each linking to Day in Review. -->
-<svelte:window onkeydown={onkeydown}></svelte:window>
+<svelte:window {onkeydown} />
 
-<section bind:this={section} class="space-y-3 rounded-lg border bg-card p-4" aria-labelledby="slot-events-heading">
+<section
+  bind:this={section}
+  class="space-y-3 rounded-lg border bg-card p-4"
+  aria-labelledby="slot-events-heading"
+>
   <div class="flex items-start justify-between gap-2">
     <div>
-      <h3 id="slot-events-heading" bind:this={heading} tabindex="-1" class="font-medium outline-none">
+      <h3
+        id="slot-events-heading"
+        bind:this={heading}
+        tabindex="-1"
+        class="font-medium outline-none"
+      >
         Events with a glucose reading in {label}
       </h3>
       <p class="text-sm text-muted-foreground">
-        These are the events with a glucose reading in this period, on all charts. An insulin or carbs
-        figure in this period can use slightly more or fewer events. Open an event to see it in Day in
-        Review. Press Escape to go back to the chart.
+        These are the events with a glucose reading in this period, on all charts. An insulin or
+        carbs figure in this period can use slightly more or fewer events. Open an event to see it
+        in Day in Review. Press Escape to go back to the chart.
       </p>
     </div>
     <Button variant="ghost" size="icon-sm" onclick={onclose} aria-label="Close the event list">

@@ -5,17 +5,17 @@
   import { GlucoseTrack } from "@nocturne/charts";
   import { partialView, setGlucoseChartContext } from "@nocturne/charts";
   import { computeTrackLayout } from "@nocturne/charts/core";
-  import type { GlucosePoint } from "@nocturne/charts";
+  import type { AreaMode, GlucosePoint, LineColorMode } from "@nocturne/charts";
 
   interface Props {
     glucoseData?: GlucosePoint[];
     invalidGlucoseData?: GlucosePoint[];
     showAxis?: boolean;
     showPoints?: boolean;
-    areaMode?: "off" | "full" | "baseline" | "deviation";
-    lineColorMode?: "single" | "threshold" | "continuous";
+    areaMode?: AreaMode;
+    lineColorMode?: LineColorMode;
     lineColor?: string;
-    pointColorMode?: "single" | "threshold" | "continuous";
+    pointColorMode?: LineColorMode;
     pointColor?: string;
     areaOpacity?: number;
     width?: number;
@@ -87,7 +87,7 @@
       { basal: false, iob: false, cob: false },
       { pumpMode: false, override: false, profile: false, activity: false },
       0
-    ),
+    )
   );
 
   const ctx = appChartContext({
@@ -106,7 +106,12 @@
   ]);
 </script>
 
-<div class="h-(--harness-h) w-(--harness-w)" style:--harness-w="{width}px" style:--harness-h="{height}px" data-testid="harness-root">
+<div
+  class="h-(--harness-h) w-(--harness-w)"
+  style:--harness-w="{width}px"
+  style:--harness-h="{height}px"
+  data-testid="harness-root"
+>
   <Chart
     data={glucoseData}
     x={(d) => d.time}

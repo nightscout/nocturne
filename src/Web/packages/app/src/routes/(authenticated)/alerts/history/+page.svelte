@@ -6,12 +6,7 @@
   import type { HistoryExcursionResponse } from "@nocturne/api-client";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
-  import {
-    Card,
-    CardContent,
-    CardHeader,
-    CardTitle,
-  } from "#lib/components/ui/card/index.js";
+  import { Card, CardContent, CardHeader, CardTitle } from "#lib/components/ui/card/index.js";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import HistoryIcon from "@lucide/svelte/icons/history";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
@@ -34,7 +29,7 @@
       type="button"
       variant="ghost"
       size="icon"
-      onclick={() => goto(resolve('alerts'))}
+      onclick={() => goto(resolve("alerts"))}
       aria-label="Back to alerts"
     >
       <ArrowLeft class="h-4 w-4" />
@@ -43,7 +38,9 @@
       <h1 class="text-2xl font-bold tracking-tight flex items-center gap-2">
         <HistoryIcon class="h-5 w-5" /> Alert history
       </h1>
-      <p class="text-sm text-muted-foreground">Every real fire from this tenant. Test fires are not shown.</p>
+      <p class="text-sm text-muted-foreground">
+        Every real fire from this tenant. Test fires are not shown.
+      </p>
     </div>
   </div>
 
@@ -62,7 +59,9 @@
     {/snippet}
 
     {#snippet failed(error)}
-      <div class="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
+      <div
+        class="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive"
+      >
         {remoteErrorMessage(error, "Failed to load history")}
       </div>
     {/snippet}
@@ -74,7 +73,9 @@
         <CardTitle class="text-base">
           Recent fires
           {#if history?.totalCount}
-            <span class="text-sm font-normal text-muted-foreground">({history.totalCount} total)</span>
+            <span class="text-sm font-normal text-muted-foreground"
+              >({history.totalCount} total)</span
+            >
           {/if}
         </CardTitle>
       </CardHeader>
@@ -95,18 +96,20 @@
                 variant="outline"
                 size="sm"
                 disabled={page <= 1}
-                onclick={() => page = page - 1}
-              >Previous</Button>
+                onclick={() => (page = page - 1)}>Previous</Button
+              >
 
-              <span class="text-xs text-muted-foreground tabular-nums">Page {page} of {history.totalPages}</span>
+              <span class="text-xs text-muted-foreground tabular-nums"
+                >Page {page} of {history.totalPages}</span
+              >
 
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 disabled={page >= (history.totalPages ?? 1)}
-                onclick={() => page = page + 1}
-              >Next</Button>
+                onclick={() => (page = page + 1)}>Next</Button
+              >
             </div>
           {/if}
         {/if}
@@ -122,9 +125,7 @@
   <div class="flex items-center gap-3 rounded-md border bg-background px-3 py-2">
     <div class="min-w-0 flex-1">
       <div class="flex items-center gap-2">
-        <span
-          class="h-2 w-2 shrink-0 rounded-full {severity(h.severity, 'dot')}"
-          aria-hidden="true"
+        <span class="h-2 w-2 shrink-0 rounded-full {severity(h.severity, 'dot')}" aria-hidden="true"
         ></span>
         <span class="text-sm font-semibold truncate">{h.ruleName ?? "Alert"}</span>
         <!-- Named as well as coloured, so history reads the same to a screen
@@ -137,9 +138,19 @@
         {/if}
       </div>
       <div class="text-xs text-muted-foreground">
-        {formatDateTimeCompact(h.startedAt) || "—"}{#if h.endedAt} → {formatDateTimeCompact(h.endedAt) || "—"}{/if} · {formatElapsedDuration(h.startedAt, h.endedAt, "—")}
+        {formatDateTimeCompact(h.startedAt) || "—"}{#if h.endedAt}
+          → {formatDateTimeCompact(h.endedAt) || "—"}{/if} · {formatElapsedDuration(
+          h.startedAt,
+          h.endedAt,
+          "—"
+        )}
       </div>
-      <AlertTimeline timeline={h.timeline} startedAt={h.startedAt} endedAt={h.endedAt} class="mt-1" />
+      <AlertTimeline
+        timeline={h.timeline}
+        startedAt={h.startedAt}
+        endedAt={h.endedAt}
+        class="mt-1"
+      />
     </div>
   </div>
 {/snippet}

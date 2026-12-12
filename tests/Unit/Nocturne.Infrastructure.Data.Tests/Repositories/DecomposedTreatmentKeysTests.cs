@@ -291,6 +291,51 @@ public class DecomposedTreatmentKeysTests : IDisposable
             .Should().BeNull("an exercise span an activity wrote is the activity's to fingerprint");
     }
 
+    private const string Uuid = "0b8e9f7a-1c2d-4e3f-8a9b-0c1d2e3f4a5b";
+    private const string OtherUuid = "1c9f0a8b-2d3e-4f5a-9b0c-1d2e3f4a5b6c";
+
+    private async Task StoreUpperAsync(Guid tenant, params ITenantScoped[] rows)
+    {
+        await StoreAsync(tenant, rows);
+        await using var db = _db.CreateContext(tenant);
+        foreach (var table in new[] { typeof(BolusEntity), typeof(NoteEntity), typeof(StateSpanEntity) })
+        {
+            var entity = db.Model.FindEntityType(table)!;
+            var column = entity.FindProperty("LegacyId")!.GetColumnName();
+            await db.Database.ExecuteSqlRawAsync(
+                $"UPDATE {entity.GetTableName()} SET {column} = upper({column}) WHERE {column} = {{0}}", Uuid);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ARowStoredUnderTheUpperCaseOfAUuidIsRekeyedAndStampedByEitherCase(bool sentUpper)
+    {
+        await StoreUpperAsync(_tenant, Bolus(Uuid, Connector), Note(Uuid, Connector), Override(Uuid, Connector),
+            Bolus(OtherUuid, Connector));
+        var sent = sentUpper ? Uuid.ToUpperInvariant() : Uuid;
+        var keys = Keys(_tenant);
+
+        (await keys.GetFingerprintsFromSourceAsync(Connector, [sent])).Values.Single()
+            .Should().HaveCount(3, "the bolus, the note and the span all hold the id");
+        await keys.StampUnfingerprintedAsync(Connector, new Dictionary<string, string> { [sent] = "fp" });
+
+        await using (var db = _db.CreateContext(_tenant))
+        {
+            (await db.Boluses.Select(b => new { b.LegacyId, b.UpstreamFingerprint }).ToListAsync())
+                .Should().BeEquivalentTo([new { LegacyId = (string?)Uuid, UpstreamFingerprint = (string?)"fp" },
+                    new { LegacyId = (string?)OtherUuid, UpstreamFingerprint = (string?)null }]);
+            (await db.Notes.Select(n => n.UpstreamFingerprint).SingleAsync()).Should().Be("fp");
+            (await db.StateSpans.Select(s => s.UpstreamFingerprint).SingleAsync()).Should().Be("fp");
+        }
+
+        var rekey = await Keys(_tenant).RekeyClientIdsAsync(Connector, [new ClientIdEquivalent(sent, "server", Stamp.ToMills())]);
+
+        rekey.Should().Be(new ClientIdRekey(3, Written: true));
+        (await BolusesAsync(_tenant)).Select(b => b.LegacyId).Should().BeEquivalentTo(["server", OtherUuid]);
+    }
+
     private static StateSpanEntity Exercise(string legacyId, string? fingerprint) => new()
     {
         Id = Guid.CreateVersion7(),

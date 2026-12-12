@@ -39,9 +39,8 @@
   );
 
   /**
-   * A day picked to mark that the report does not list, because nothing on it
-   * is flagged or it is outside the range. It is shown among the report's days,
-   * in date order.
+   * A day picked to mark that the report does not list, because nothing on it is flagged or it is
+   * outside the range. It is shown among the report's days, in date order.
    */
   let pickedDate = $state<string | null>(null);
   const reportDays = $derived(resource.current?.days ?? []);
@@ -51,8 +50,7 @@
       : null
   );
   const days = $derived(
-    pickedQuery?.current &&
-      !reportDays.some((d) => d.date === pickedQuery.current?.date)
+    pickedQuery?.current && !reportDays.some((d) => d.date === pickedQuery.current?.date)
       ? [...reportDays, pickedQuery.current].sort((a, b) =>
           (b.date ?? "").localeCompare(a.date ?? "")
         )
@@ -93,22 +91,23 @@
   <div class="@container space-y-6">
     <div class="space-y-3">
       <a
-        href={resolve('reports/data-quality')}
+        href={resolve("reports/data-quality")}
         class="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground print:hidden"
       >
         <ArrowLeft class="h-4 w-4" />
         Data quality
       </a>
       <div class="flex items-center gap-3">
-        <div class="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 print:hidden">
+        <div
+          class="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 print:hidden"
+        >
           <TriangleAlert class="h-5 w-5 text-primary" />
         </div>
         <p class="text-muted-foreground">
-          Readings that the sensor marked as not reliable. Nocturne keeps these
-          readings. It does not use them for time in range, averages, GMI, or
-          alerts. This page also shows the periods that a person marked as not
-          accurate. Statistics do not use the readings in a marked period, but
-          alerts still use them.
+          Readings that the sensor marked as not reliable. Nocturne keeps these readings. It does
+          not use them for time in range, averages, GMI, or alerts. This page also shows the periods
+          that a person marked as not accurate. Statistics do not use the readings in a marked
+          period, but alerts still use them.
         </p>
       </div>
     </div>
@@ -143,9 +142,7 @@
     />
 
     {#if canMark}
-      <div
-        class="flex flex-wrap items-end gap-x-6 gap-y-2 rounded-lg border p-4 print:hidden"
-      >
+      <div class="flex flex-wrap items-end gap-x-6 gap-y-2 rounded-lg border p-4 print:hidden">
         <div class="space-y-1.5">
           <Label for="mark-day">Day to mark</Label>
           <Input
@@ -158,9 +155,9 @@
           />
         </div>
         <p class="max-w-prose text-sm text-muted-foreground">
-          If the sensor readings were not accurate in a period, mark the period.
-          Statistics then do not use its readings. Select a day that is not in
-          the list, or use Mark a period on a day below.
+          If the sensor readings were not accurate in a period, mark the period. Statistics then do
+          not use its readings. Select a day that is not in the list, or use Mark a period on a day
+          below.
         </p>
       </div>
     {/if}
@@ -180,7 +177,8 @@
           {day}
           expanded={allCharts || day.date === expandedKey}
           onExpand={() => (selectedKey = day.date ?? null)}
-          onChartReady={(ready) => (ready ? chartsReady.add(day.date ?? "") : chartsReady.delete(day.date ?? ""))}
+          onChartReady={(ready) =>
+            ready ? chartsReady.add(day.date ?? "") : chartsReady.delete(day.date ?? "")}
           {readingsIncluded}
           {canMark}
           onMarksChanged={() => resource.refresh()}
@@ -188,7 +186,9 @@
       {/each}
     {/if}
 
-    <div class="flex items-start gap-2 rounded-lg border bg-muted/30 p-4 text-sm text-muted-foreground">
+    <div
+      class="flex items-start gap-2 rounded-lg border bg-muted/30 p-4 text-sm text-muted-foreground"
+    >
       <Info class="mt-0.5 h-4 w-4 shrink-0" />
       <p>
         The uploader sends the state of the sensor with each reading. Only some uploaders can send

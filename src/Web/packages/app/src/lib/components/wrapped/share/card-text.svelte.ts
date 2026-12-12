@@ -11,7 +11,12 @@ import {
 import { plural } from "#lib/utils/plural.js";
 import { formatList } from "#lib/utils/formatting.js";
 import { crewCount, headlines } from "../slides/headlines.svelte.js";
-import { archetypeLine, archetypeName, deviceKindLabel, growthFigureName } from "../slides/names.svelte.js";
+import {
+  archetypeLine,
+  archetypeName,
+  deviceKindLabel,
+  growthFigureName,
+} from "../slides/names.svelte.js";
 import {
   clockText,
   compactText,
@@ -60,7 +65,12 @@ export interface CardSummary {
   facts: CardFact[];
 }
 
-const text = (lead: string, marks: string[] = [], figures: CardFigure[] = [], figureFirst = false): CardText => ({
+const text = (
+  lead: string,
+  marks: string[] = [],
+  figures: CardFigure[] = [],
+  figureFirst = false
+): CardText => ({
   lead,
   marks,
   figures,
@@ -88,7 +98,9 @@ function marked(lead: string, figures: CardFigure[] = []): CardText {
 
 /** A lead that opens with its figure, as the slide sets it: the value above, the rest under it. */
 function opensWith(value: string, sentence: string): CardText {
-  return sentence.startsWith(value) ? text(sentence.slice(value.length).trim(), [], [{ value }], true) : text(sentence, [value]);
+  return sentence.startsWith(value)
+    ? text(sentence.slice(value.length).trim(), [], [{ value }], true)
+    : text(sentence, [value]);
 }
 
 /**
@@ -133,7 +145,11 @@ export function cardText(slide: WrappedSlide, story: WrappedStory): CardText | n
       const dosesLabel = `${doses} insulin doses you gave`;
       // @wc-include
       const mealsLabel = `${meals} meals you counted`;
-      return text("You made a lot of choices this year.", [], [opening(doses, dosesLabel), opening(meals, mealsLabel)]);
+      return text(
+        "You made a lot of choices this year.",
+        [],
+        [opening(doses, dosesLabel), opening(meals, mealsLabel)]
+      );
     }
     case WrappedSlideKind.Loop: {
       if (!slide.loop) return null;
@@ -150,7 +166,10 @@ export function cardText(slide: WrappedSlide, story: WrappedStory): CardText | n
       const nightLabel = `${night} of the insulin at night came from your loop`;
       // @wc-include
       const dayLabel = `${day} of the insulin in the day came from you`;
-      return marked("You and your loop *shared the work*.", [opening(night, nightLabel), opening(day, dayLabel)]);
+      return marked("You and your loop *shared the work*.", [
+        opening(night, nightLabel),
+        opening(day, dayLabel),
+      ]);
     }
 
     case WrappedSlideKind.BestDay: {
@@ -258,7 +277,9 @@ export function cardText(slide: WrappedSlide, story: WrappedStory): CardText | n
       // @wc-include
       const times = `${count} times`;
       if (isMgdl(view.unit)) return text(`Your glucose read the same both ways ${times}.`, [times]);
-      const values = formatList((slide.repeatedDigits.values ?? []).map((v) => shownText(v, view.unit)));
+      const values = formatList(
+        (slide.repeatedDigits.values ?? []).map((v) => shownText(v, view.unit))
+      );
       // @wc-include
       const lead = `${values} ${unit} came up ${times}.`;
       return text(lead, [values]);
@@ -295,7 +316,10 @@ export function cardText(slide: WrappedSlide, story: WrappedStory): CardText | n
       if (!slide.milestone) return null;
       const at = parseLocalDateTime(slide.milestone.at);
       const time = clockText(minuteOfDay(at), view.hour12);
-      return text(`Reading number ${numberText(slide.milestone.nth ?? 0)} came at ${time} on ${weekdayDateText(at)}.`, [time]);
+      return text(
+        `Reading number ${numberText(slide.milestone.nth ?? 0)} came at ${time} on ${weekdayDateText(at)}.`,
+        [time]
+      );
     }
     case WrappedSlideKind.FlattestHour: {
       if (!slide.flattestHour) return null;
@@ -395,7 +419,11 @@ export function cardText(slide: WrappedSlide, story: WrappedStory): CardText | n
       const minutes = numberText(slide.comingBack.medianMinutes ?? 0);
       // @wc-include
       const label = `${minutes} minutes, typically, from the start of a low to its end`;
-      return text(`Lows happen. You came back from ${lows} of them.`, [lows], [opening(minutes, label)]);
+      return text(
+        `Lows happen. You came back from ${lows} of them.`,
+        [lows],
+        [opening(minutes, label)]
+      );
     }
 
     case WrappedSlideKind.Crew: {
@@ -412,7 +440,7 @@ export function cardText(slide: WrappedSlide, story: WrappedStory): CardText | n
       return text(
         `Your setup, ${view.year}`,
         [],
-        headliner?.name ? [{ value: headliner.name, label: deviceKindLabel(headliner.kind) }] : [],
+        headliner?.name ? [{ value: headliner.name, label: deviceKindLabel(headliner.kind) }] : []
       );
     }
 
@@ -422,8 +450,8 @@ export function cardText(slide: WrappedSlide, story: WrappedStory): CardText | n
 }
 
 /**
- * The coda's card: the archetype, the reading count and the story's headline facts. The year's
- * time in range stays off it: no headline is about it.
+ * The coda's card: the archetype, the reading count and the story's headline facts. The year's time
+ * in range stays off it: no headline is about it.
  */
 export function summaryText(coda: WrappedCodaPayload, story: WrappedStory): CardSummary {
   return {

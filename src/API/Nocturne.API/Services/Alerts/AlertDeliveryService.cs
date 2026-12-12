@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
@@ -189,7 +190,7 @@ internal sealed class AlertDeliveryService(
             var anchor = NoChannelAnchor(
                 tenantId, alertInstanceId, payloadJson, timeProvider.GetUtcNow().UtcDateTime, isTest: false);
             if (configured > 0)
-                anchor.LastError = payload.Kind switch
+                anchor.LastError = ColumnText.Fit(payload.Kind switch
                 {
                     _ when !notice =>
                         $"No channel of the rule starts at level {level} or below, and no channel above it sends",
@@ -201,7 +202,7 @@ internal sealed class AlertDeliveryService(
                     AlertPayloadKind.NoLevelZeroChannel =>
                         "No channel of the rule carries a notice that no level 0 channel sends",
                     _ => "No channel of the rule carries a notice that it cannot be evaluated",
-                };
+                }, ColumnLengths.AlertDelivery.LastError);
             db.AlertDeliveries.Add(anchor);
             await db.SaveChangesAsync(ct);
             return;
@@ -509,7 +510,7 @@ internal sealed class AlertDeliveryService(
 
         delivery.Status = "failed";
         delivery.RetryCount++;
-        delivery.LastError = error;
+        delivery.LastError = ColumnText.Fit(error, ColumnLengths.AlertDelivery.LastError);
         await db.SaveChangesAsync(ct);
     }
 
@@ -521,7 +522,7 @@ internal sealed class AlertDeliveryService(
 
         delivery.Status = "failed";
         delivery.RetryCount++;
-        delivery.LastError = error;
+        delivery.LastError = ColumnText.Fit(error, ColumnLengths.AlertDelivery.LastError);
         delivery.PlatformMessageId = platformMessageId;
         await db.SaveChangesAsync(ct);
     }

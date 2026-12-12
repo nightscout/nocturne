@@ -100,6 +100,7 @@ public class AlertDeliveryEntity : ITenantScoped
     /// Last error message encountered during delivery
     /// </summary>
     [Column("last_error")]
+    [MaxLength(ColumnLengths.AlertDelivery.LastError)]
     public string? LastError { get; set; }
 
     /// <summary>

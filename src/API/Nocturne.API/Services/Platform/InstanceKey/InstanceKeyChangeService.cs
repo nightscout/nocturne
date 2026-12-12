@@ -40,12 +40,6 @@ public class InstanceKeyChangeService(
 
     public const string PlatformKind = "instance_key_platform";
 
-    public const string OpenConnectorsActionId = "open_connectors";
-
-    public const string OpenAlertsActionId = "open_alerts";
-
-    public const string OpenPlatformSettingsActionId = "open_platform_settings";
-
     internal static readonly TimeSpan RescanInterval = TimeSpan.FromMinutes(5);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -141,9 +135,9 @@ public class InstanceKeyChangeService(
 
         var actions = new List<NotificationActionDto>();
         if (found.Connectors.Count > 0)
-            actions.Add(Action(OpenConnectorsActionId, NotificationLabel.OpenConnectors));
+            actions.Add(Action(NotificationActionId.OpenConnectors, NotificationLabel.OpenConnectors));
         if (found.AlertChannels.Count > 0)
-            actions.Add(Action(OpenAlertsActionId, NotificationLabel.OpenAlerts));
+            actions.Add(Action(NotificationActionId.OpenAlerts, NotificationLabel.OpenAlerts));
 
         var metadata = new Dictionary<string, object>
         {
@@ -260,9 +254,9 @@ public class InstanceKeyChangeService(
         return admins;
     }
 
-    private static NotificationActionDto Action(string actionId, NotificationLabel label) => new()
+    private static NotificationActionDto Action(NotificationActionId actionId, NotificationLabel label) => new()
     {
-        ActionId = actionId,
+        ActionId = actionId.ToWireString(),
         Label = label.ToWireString(),
         Icon = "key-round",
         Variant = "default",

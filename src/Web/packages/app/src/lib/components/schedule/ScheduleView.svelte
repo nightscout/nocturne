@@ -62,9 +62,7 @@
   }: Props = $props();
 
   /** Whether this is a range schedule (has low/high) vs single-value */
-  let isRange = $derived(
-    range ?? entries.some((e) => e.low !== undefined || e.high !== undefined)
-  );
+  let isRange = $derived(range ?? entries.some((e) => e.low !== undefined || e.high !== undefined));
 
   /** Whether editing is enabled */
   let editable = $derived(!!onchange);
@@ -92,9 +90,7 @@
     const dst = normalizeUnit(glucoseUnits.current);
 
     if (src === dst) {
-      return dst === "mmol"
-        ? Math.round(value * 10) / 10
-        : Math.round(value);
+      return dst === "mmol" ? Math.round(value * 10) / 10 : Math.round(value);
     }
 
     if (src === "mgdl" && dst === "mmol") {
@@ -261,11 +257,23 @@
               {#if isRange}
                 <!-- Wraps to one field per line on a narrow screen, each keeping its unit. -->
                 <div class="flex flex-wrap justify-end gap-2">
-                  {@render numberField(entry.low, `Low from ${entry.time}`, (v) => updateEntryLow(i, v), "Low")}
-                  {@render numberField(entry.high, `High from ${entry.time}`, (v) => updateEntryHigh(i, v), "High")}
+                  {@render numberField(
+                    entry.low,
+                    `Low from ${entry.time}`,
+                    (v) => updateEntryLow(i, v),
+                    "Low"
+                  )}
+                  {@render numberField(
+                    entry.high,
+                    `High from ${entry.time}`,
+                    (v) => updateEntryHigh(i, v),
+                    "High"
+                  )}
                 </div>
               {:else}
-                {@render numberField(entry.value, `${title} from ${entry.time}`, (v) => updateEntryValue(i, v))}
+                {@render numberField(entry.value, `${title} from ${entry.time}`, (v) =>
+                  updateEntryValue(i, v)
+                )}
               {/if}
             </Table.Cell>
             <Table.Cell>
@@ -297,7 +305,9 @@
         <div class="flex items-center gap-3">
           {#if icon}
             {@const Icon = icon}
-            <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10">
+            <div
+              class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10"
+            >
               <Icon class="h-5 w-5 {iconClass}" />
             </div>
           {/if}

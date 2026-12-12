@@ -1,13 +1,12 @@
 <script lang="ts">
-  import { page } from "$app/state";
   import { resolve } from "$app/paths";
-  import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { cn } from "#lib/utils/index.js";
   import { relativeAge } from "#lib/utils/formatting.js";
   import {
     InAppNotificationType,
     type InAppNotificationDto,
+    NotificationActionId,
     NotificationUrgency,
   } from "@nocturne/api-client";
   import { resolveNotificationIcon } from "#lib/utils/notification-icons.js";
@@ -23,13 +22,6 @@
   }
 
   let { notification, onAction }: Props = $props();
-
-  // An alert's ack action mutes it for this member only unless they hold
-  // alerts.readwrite, so it is labelled for what the server will do.
-  const mutesOnly = $derived(
-    notification.type === InAppNotificationType.AlertFiring &&
-      !satisfiesScope(page.data.effectivePermissions ?? [], "alerts.readwrite")
-  );
 
   // Get color classes based on urgency
   function getUrgencyClasses(urgency: NotificationUrgency | undefined): string {
@@ -67,7 +59,9 @@
   const Icon = $derived(resolveNotificationIcon(notification.icon, notification.category));
   const urgencyClasses = $derived(getUrgencyClasses(notification.urgency));
   const isRead = $derived(notification.readAt != null);
-  const channelNotice = $derived(notification.type === InAppNotificationType.AlertChannelNotSending);
+  const channelNotice = $derived(
+    notification.type === InAppNotificationType.AlertChannelNotSending
+  );
   const noticeRuleId = $derived(notification.metadata?.["alertRuleId"]?.toString());
   const subtitle = $derived(
     (channelNotice ? channelNoticeSubtitle(notification.metadata) : null) ??
@@ -84,7 +78,8 @@
   // A notice from outside Nocturne: its title and body are the sender's own plain text, shown
   // as written, under the sender's name.
   const external = $derived(
-    notification.type === InAppNotificationType.ExternalOperator || notification.type === InAppNotificationType.ExternalApp
+    notification.type === InAppNotificationType.ExternalOperator ||
+      notification.type === InAppNotificationType.ExternalApp
   );
   const senderName = $derived(notification.metadata?.["senderName"]?.toString());
   const linkUrl = $derived.by(() => {
@@ -94,19 +89,11 @@
   const linkLabel = $derived(notification.metadata?.["linkLabel"]?.toString());
 </script>
 
-<div
-  class={cn(
-    "flex items-start gap-3 border-b p-3",
-    urgencyClasses,
-    isRead && "opacity-60"
-  )}
->
+<div class={cn("flex items-start gap-3 border-b p-3", urgencyClasses, isRead && "opacity-60")}>
   <div class="shrink-0 mt-0.5 relative">
     <Icon class="h-4 w-4" />
     {#if !isRead}
-      <span
-        class="absolute -left-1.5 top-0.5 h-2 w-2 rounded-full bg-primary"
-        aria-label="Unread"
+      <span class="absolute -left-1.5 top-0.5 h-2 w-2 rounded-full bg-primary" aria-label="Unread"
       ></span>
     {/if}
   </div>
@@ -183,7 +170,7 @@
         size="sm"
         class="mt-2"
         href={resolve(`settings/members?team=${staffTeamId}`)}
-        onclick={() => onAction?.("open_team")}
+        onclick={() => onAction?.(NotificationActionId.OpenTeam)}
       >
         Open the team
       </Button>
@@ -194,7 +181,7 @@
         size="sm"
         class="mt-2"
         href={resolve(`alerts/${noticeRuleId}`)}
-        onclick={() => onAction?.("open_rule")}
+        onclick={() => onAction?.(NotificationActionId.OpenRule)}
       >
         Edit this alert
       </Button>
@@ -208,12 +195,16 @@
             href={linkUrl}
             target="_blank"
             rel="noopener noreferrer"
-            onclick={() => onAction?.("navigate")}
+            onclick={() => onAction?.(NotificationActionId.Navigate)}
           >
             {linkLabel}
           </Button>
         {/if}
-        <Button variant="outline" size="sm" onclick={() => onAction?.("dismiss")}>
+        <Button
+          variant="outline"
+          size="sm"
+          onclick={() => onAction?.(NotificationActionId.Dismiss)}
+        >
           Dismiss
         </Button>
       </div>
@@ -225,11 +216,7 @@
             size="sm"
             onclick={() => onAction?.(action.actionId!)}
           >
-            {#if mutesOnly && action.actionId === "ack"}
-              Mute for me
-            {:else}
-              {resolveNotificationLabel(action.label)}
-            {/if}
+            {resolveNotificationLabel(action.label)}
           </Button>
         {/each}
       </div>

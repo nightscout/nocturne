@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { GlucoseTileVariant } from "@nocturne/ui/glucose";
   import { unwashed, washSeeds, type PriorFill } from "./glucose-tile-wash-state.svelte";
-  import { washInterior } from '#lib/watercolour-wash.js';
+  import { washInterior } from "#lib/watercolour-wash.js";
   import { Artwork } from "water-ui";
   import { artworkMotionReduced } from "#lib/stores/illustrations.svelte.js";
   import GlucoseTileBloom from "./GlucoseTileBloom.svelte";
@@ -99,7 +99,9 @@
   // tiles carry light digits in most themes, so their wash only darkens, faintly, and never lifts
   // the fill toward the digits.
   const washBlend = $derived(
-    variant === "very-low" || variant === "very-high" ? "mix-blend-multiply opacity-60" : "mix-blend-soft-light"
+    variant === "very-low" || variant === "very-high"
+      ? "mix-blend-multiply opacity-60"
+      : "mix-blend-soft-light"
   );
 </script>
 
@@ -119,7 +121,13 @@
           ontransitioncancel={markFaded}
           use:fadedOnUnmount
         >
-          <GlucoseTileBloom seed={reading.seed} {delta} token="--glucose-{variant}" onstatechange={onBloomState} onprogress={onBloomProgress} />
+          <GlucoseTileBloom
+            seed={reading.seed}
+            {delta}
+            token="--glucose-{variant}"
+            onstatechange={onBloomState}
+            onprogress={onBloomProgress}
+          />
         </span>
       {:else}
         <span

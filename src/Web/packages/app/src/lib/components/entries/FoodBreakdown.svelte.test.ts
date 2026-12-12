@@ -21,34 +21,24 @@ function rejection(status: number, message: string) {
 describe("FoodBreakdown", () => {
   it("shows the server's reason when the breakdown cannot load", async () => {
     breakdownImpl = () =>
-      rejection(
-        500,
-        "The food database is being rebuilt. Try again in a minute."
-      );
+      rejection(500, "The food database is being rebuilt. Try again in a minute.");
 
     render(FoodBreakdown, {
       props: { carbIntakeId: "carb-1", totalCarbs: 40 },
     });
 
     await expect
-      .element(
-        page.getByText(
-          "The food database is being rebuilt. Try again in a minute."
-        )
-      )
+      .element(page.getByText("The food database is being rebuilt. Try again in a minute."))
       .toBeVisible();
   });
 
   it("keeps its own sentence when the client wrote the reason", async () => {
-    breakdownImpl = () =>
-      rejection(500, "An unexpected server error occurred.");
+    breakdownImpl = () => rejection(500, "An unexpected server error occurred.");
 
     render(FoodBreakdown, {
       props: { carbIntakeId: "carb-1", totalCarbs: 40 },
     });
 
-    await expect
-      .element(page.getByText("Could not load food breakdown."))
-      .toBeVisible();
+    await expect.element(page.getByText("Could not load food breakdown.")).toBeVisible();
   });
 });

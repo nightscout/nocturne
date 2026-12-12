@@ -128,9 +128,7 @@
     {@const hasUnattributed = (breakdown.unspecifiedCarbs ?? 0) > 0}
     <div class="space-y-3">
       {#if totalCarbs > 0}
-        <div
-          class="flex items-center justify-between rounded-md bg-muted/50 px-3 py-2"
-        >
+        <div class="flex items-center justify-between rounded-md bg-muted/50 px-3 py-2">
           <span class="text-sm font-medium">Total carbs</span>
           <span class="text-lg font-bold tabular-nums">{totalCarbs}g</span>
         </div>
@@ -168,18 +166,10 @@
                 <div class="font-medium">
                   {entry.foodName ?? "Other"}
                 </div>
-                <FoodEntryDetails
-                  food={entry}
-                  class="text-xs text-muted-foreground"
-                />
+                <FoodEntryDetails food={entry} class="text-xs text-muted-foreground" />
               </div>
               <div class="flex items-center gap-1">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  onclick={() => openEdit(entry)}
-                >
+                <Button type="button" variant="ghost" size="icon" onclick={() => openEdit(entry)}>
                   <Pencil class="h-4 w-4" />
                 </Button>
                 <Button

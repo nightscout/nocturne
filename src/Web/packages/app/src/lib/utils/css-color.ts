@@ -1,6 +1,6 @@
 /**
- * The `#rrggbb` that `color` draws as inside `host`, over the page background, for a native
- * color input. Resolves theme variables and `color-mix()`, which the input cannot read.
+ * The `#rrggbb` that `color` draws as inside `host`, over the page background, for a native color
+ * input. Resolves theme variables and `color-mix()`, which the input cannot read.
  */
 export function cssColorToHex(color: string, host: Element): string {
   const probe = document.createElement("span");

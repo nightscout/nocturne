@@ -11,12 +11,10 @@ describe("whenIdle", () => {
     function stubIdleCallback() {
       const idle = new Map<number, IdleRequestCallback>();
       let next = 0;
-      const request = vi.fn(
-        (callback: IdleRequestCallback, _options?: IdleRequestOptions) => {
-          idle.set(++next, callback);
-          return next;
-        },
-      );
+      const request = vi.fn((callback: IdleRequestCallback, _options?: IdleRequestOptions) => {
+        idle.set(++next, callback);
+        return next;
+      });
       vi.stubGlobal("requestIdleCallback", request);
       vi.stubGlobal("cancelIdleCallback", (handle: number) => idle.delete(handle));
       const runIdle = () => {

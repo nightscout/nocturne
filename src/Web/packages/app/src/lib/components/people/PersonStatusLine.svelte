@@ -1,10 +1,6 @@
 <script lang="ts">
   import type { TenantOverviewItem } from "@nocturne/api-client";
-  import {
-    formatInsulinDisplay,
-    relativeAge,
-    toDate,
-  } from "#lib/utils/formatting.js";
+  import { formatInsulinDisplay, relativeAge, toDate } from "#lib/utils/formatting.js";
   import { readingIsNotCurrent } from "./person.js";
 
   interface Props {

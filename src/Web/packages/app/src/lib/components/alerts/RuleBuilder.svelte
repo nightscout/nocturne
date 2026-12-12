@@ -17,12 +17,16 @@
   }
 
   interface Props {
-    /** Composite-rooted condition tree. The root MUST be a composite — call
-     *  `ensureCompositeRoot` from types.ts before mounting if unsure. */
+    /**
+     * Composite-rooted condition tree. The root MUST be a composite — call `ensureCompositeRoot`
+     * from types.ts before mounting if unsure.
+     */
     node: ConditionNode;
     availableRules?: AvailableRule[];
-    /** When true, suppress the lead-in (used by recursive nested groups so
-     *  only the outermost shows it). */
+    /**
+     * When true, suppress the lead-in (used by recursive nested groups so only the outermost shows
+     * it).
+     */
     nested?: boolean;
     purpose?: RulePurpose;
   }
@@ -73,21 +77,14 @@
           Notify when
         {/if}
       </span>
-      <OperatorToggle
-        value={node.composite.operator}
-        onChange={setOperator}
-      />
+      <OperatorToggle value={node.composite.operator} onChange={setOperator} />
       <span>these are true:</span>
     </div>
   {:else if nested && node.composite}
     <div class="flex items-center gap-2 text-xs text-muted-foreground">
       <Brackets class="h-3.5 w-3.5" />
       <span>Group: match</span>
-      <OperatorToggle
-        value={node.composite.operator}
-        size="compact"
-        onChange={setOperator}
-      />
+      <OperatorToggle value={node.composite.operator} size="compact" onChange={setOperator} />
     </div>
   {/if}
 

@@ -5,7 +5,12 @@
   import { IobCobTrack } from "@nocturne/charts";
   import { partialView, setGlucoseChartContext } from "@nocturne/charts";
   import { computeNightscoutTrackLayout, computeTrackLayout } from "@nocturne/charts/core";
-  import type { BolusMarkerData, CarbMarkerData, GlucosePoint, SeriesPoint } from "@nocturne/charts";
+  import type {
+    BolusMarkerData,
+    CarbMarkerData,
+    GlucosePoint,
+    SeriesPoint,
+  } from "@nocturne/charts";
 
   interface Props {
     carbMarkers?: CarbMarkerData[];

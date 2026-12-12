@@ -21,7 +21,16 @@ const R = SettingsEvidenceConfidenceReason;
 const U = SettingsEvidenceUnavailableReason;
 
 function spread(centre: number, half: number, n: number): LoopAnalysisAggregate {
-  return { p10: centre - 2 * half, p25: centre - half, p50: centre, p75: centre + half, p90: centre + 2 * half, mean: centre, n, sparse: n < 5 };
+  return {
+    p10: centre - 2 * half,
+    p25: centre - half,
+    p50: centre,
+    p75: centre + half,
+    p90: centre + 2 * half,
+    mean: centre,
+    n,
+    sparse: n < 5,
+  };
 }
 
 const NAMED: [SettingsEvidenceBlock, number, number][] = [
@@ -49,7 +58,10 @@ function basal(startHour: number, shift = 0): BasalEvidenceBlock {
           observed: 1.05 + shift,
           spread: spread(1.05 + shift, 0.1, 14),
           confidence: startHour === 4 ? C.Low : C.Moderate,
-          confidenceReasons: startHour === 4 ? [R.FastingUnverifiable, R.MoreInsulinOnBorrowedInput] : [R.FastingUnverifiable],
+          confidenceReasons:
+            startHour === 4
+              ? [R.FastingUnverifiable, R.MoreInsulinOnBorrowedInput]
+              : [R.FastingUnverifiable],
           towardsMoreInsulin: true,
           meanNetLoopCorrection: 0.25,
           consistency: 0.93,
@@ -77,14 +89,30 @@ function basal(startHour: number, shift = 0): BasalEvidenceBlock {
 function isf(block: SettingsEvidenceBlock, start: number, end: number): IsfEvidenceBlock {
   if (block !== SettingsEvidenceBlock.Midday)
     return {
-      block, startHour: start, endHour: end, profile: 50, n: 0,
+      block,
+      startHour: start,
+      endHour: end,
+      profile: 50,
+      n: 0,
       unavailableReason: block === SettingsEvidenceBlock.Evening ? U.TooFew : U.NoCandidates,
-      rejections: [{ rule: SettingsEvidenceRule.NotIsolated, count: block === SettingsEvidenceBlock.Evening ? 6 : 0 }],
+      rejections: [
+        {
+          rule: SettingsEvidenceRule.NotIsolated,
+          count: block === SettingsEvidenceBlock.Evening ? 6 : 0,
+        },
+      ],
       episodes: [],
     };
   return {
-    block, startHour: start, endHour: end, profile: 50, n: 8,
-    observed: 41, spread: spread(41, 4, 8), confidence: C.Moderate, confidenceReasons: [R.FewEpisodes],
+    block,
+    startHour: start,
+    endHour: end,
+    profile: 50,
+    n: 8,
+    observed: 41,
+    spread: spread(41, 4, 8),
+    confidence: C.Moderate,
+    confidenceReasons: [R.FewEpisodes],
     towardsMoreInsulin: true,
     rejections: [
       { rule: SettingsEvidenceRule.CarbsNear, count: 12 },
@@ -92,37 +120,85 @@ function isf(block: SettingsEvidenceBlock, start: number, end: number): IsfEvide
     ],
     episodes: [
       {
-        at: "2026-06-12T04:00:00Z", end: "2026-06-12T08:00:00Z", date: "2026-06-12", time: "14:00", value: 40, profile: 50,
-        units: 2, drop: 80, startGlucose: 200, endGlucose: 120, netInsulin: 1.8, iobAtStart: 0.4, iobAtEnd: 0.2,
-        residualIob: 0.1, basalExcess: 0.05, insulinActed: 2,
+        at: "2026-06-12T04:00:00Z",
+        end: "2026-06-12T08:00:00Z",
+        date: "2026-06-12",
+        time: "14:00",
+        value: 40,
+        profile: 50,
+        units: 2,
+        drop: 80,
+        startGlucose: 200,
+        endGlucose: 120,
+        netInsulin: 1.8,
+        iobAtStart: 0.4,
+        iobAtEnd: 0.2,
+        residualIob: 0.1,
+        basalExcess: 0.05,
+        insulinActed: 2,
       },
     ],
   };
 }
 
-function carbRatio(block: SettingsEvidenceBlock, start: number, end: number, meals: boolean): CarbRatioEvidenceBlock {
+function carbRatio(
+  block: SettingsEvidenceBlock,
+  start: number,
+  end: number,
+  meals: boolean
+): CarbRatioEvidenceBlock {
   if (!meals || block !== SettingsEvidenceBlock.Morning)
     return {
-      block, startHour: start, endHour: end, profile: 10, n: 0,
-      unavailableReason: U.NoAnnouncedMeals, rejections: [{ rule: SettingsEvidenceRule.NotIsolated, count: 0 }], episodes: [],
+      block,
+      startHour: start,
+      endHour: end,
+      profile: 10,
+      n: 0,
+      unavailableReason: U.NoAnnouncedMeals,
+      rejections: [{ rule: SettingsEvidenceRule.NotIsolated, count: 0 }],
+      episodes: [],
     };
   return {
-    block, startHour: start, endHour: end, profile: 10, n: 15,
-    observed: 12.5, spread: spread(12.5, 1.5, 15), confidence: C.High, confidenceReasons: [],
+    block,
+    startHour: start,
+    endHour: end,
+    profile: 10,
+    n: 15,
+    observed: 12.5,
+    spread: spread(12.5, 1.5, 15),
+    confidence: C.High,
+    confidenceReasons: [],
     towardsMoreInsulin: false,
     towardsLessInsulin: true,
     rejections: [{ rule: SettingsEvidenceRule.NotIsolated, count: 4 }],
     episodes: [
       {
-        at: "2026-06-11T22:00:00Z", end: "2026-06-12T02:00:00Z", date: "2026-06-12", time: "08:00", value: 12, profile: 10,
-        grams: 40, startGlucose: 110, endGlucose: 115, netInsulin: 3.2, iobAtStart: 0.1, iobAtEnd: 0, residualIob: 0,
-        basalExcess: 0, insulinActed: 3.3, insulinNeeded: 3.4, isf: 50, isfDependent: true,
+        at: "2026-06-11T22:00:00Z",
+        end: "2026-06-12T02:00:00Z",
+        date: "2026-06-12",
+        time: "08:00",
+        value: 12,
+        profile: 10,
+        grams: 40,
+        startGlucose: 110,
+        endGlucose: 115,
+        netInsulin: 3.2,
+        iobAtStart: 0.1,
+        iobAtEnd: 0,
+        residualIob: 0,
+        basalExcess: 0,
+        insulinActed: 3.3,
+        insulinNeeded: 3.4,
+        isf: 50,
+        isfDependent: true,
       },
     ],
   };
 }
 
-export function settingsEvidenceRange(options: { meals?: boolean; shift?: number } = {}): SettingsEvidenceRange {
+export function settingsEvidenceRange(
+  options: { meals?: boolean; shift?: number } = {}
+): SettingsEvidenceRange {
   const meals = options.meals ?? true;
   return {
     from: "2026-06-09T14:00:00Z",
@@ -133,7 +209,9 @@ export function settingsEvidenceRange(options: { meals?: boolean; shift?: number
   };
 }
 
-export function settingsEvidenceResponse(overrides: Partial<SettingsEvidenceReport> = {}): SettingsEvidenceReport {
+export function settingsEvidenceResponse(
+  overrides: Partial<SettingsEvidenceReport> = {}
+): SettingsEvidenceReport {
   return {
     historyClamped: false,
     historyWindowHours: 24,

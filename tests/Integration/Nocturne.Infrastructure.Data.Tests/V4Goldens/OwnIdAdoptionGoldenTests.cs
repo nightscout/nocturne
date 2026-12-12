@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Infrastructure.Data.Tests.V4Goldens;
@@ -174,7 +175,7 @@ public class OwnIdAdoptionGoldenTests(V4GoldenFixture fx)
     /// Write-back sends a uuid-shaped legacy id upstream as its 24-hex prefix, dashed or not and in
     /// either case. The pull-back resolves that prefix to the legacy id, live or deleted, through the
     /// legacy-id index ranges, and the legacy-id upsert then updates the record, or is withheld by
-    /// the user's deletion.
+    /// the user's deletion. The legacy id resolves in the case it is stored in, lower case.
     /// </summary>
     [Theory]
     [InlineData("0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f")]
@@ -192,7 +193,7 @@ public class OwnIdAdoptionGoldenTests(V4GoldenFixture fx)
         var resolved = (await repo.ResolveUuidLegacyIdsAsync([prefix, "0198c2a41f3b7c2d9e55ffff", "dexcom_x"], CancellationToken.None)).ToList();
         var written = await repo.BulkUpsertAsync([Echo(resolved.Single().LegacyId)], WriteOrigin.Live, CancellationToken.None);
 
-        resolved.Should().Equal(new WireLegacyId(prefix, legacyId));
+        resolved.Should().Equal(new WireLegacyId(prefix, LegacyIdCase.Stored(legacyId)!));
         written.Updated.Should().ContainSingle().Which.Id.Should().Be(stored.Id);
     }
 

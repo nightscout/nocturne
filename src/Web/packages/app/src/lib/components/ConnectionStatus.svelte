@@ -5,10 +5,7 @@
   import { relativeAge, time } from "#lib/utils/formatting.js";
 
   interface Props {
-    /**
-     * Adds the reconnect count, the error heading "Connection error:" and the
-     * error time
-     */
+    /** Adds the reconnect count, the error heading "Connection error:" and the error time */
     detailed?: boolean;
   }
 
@@ -72,13 +69,7 @@
   </div>
 
   {#if connection === "unavailable"}
-    <Button
-      variant="outline"
-      size="xs"
-      onclick={() => realtimeStore.reconnect()}
-    >
-      Retry
-    </Button>
+    <Button variant="outline" size="xs" onclick={() => realtimeStore.reconnect()}>Retry</Button>
   {/if}
 </div>
 

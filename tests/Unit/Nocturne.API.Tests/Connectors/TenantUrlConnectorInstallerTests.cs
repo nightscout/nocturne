@@ -56,7 +56,6 @@ public class TenantUrlConnectorInstallerTests
             (typeof(IConnectorConfigurationLoader<>).MakeGenericType(config), ServiceLifetime.Scoped,
                 typeof(ConnectorConfigurationLoader<>).MakeGenericType(config)),
             (typeof(IConnectorTokenCache), ServiceLifetime.Singleton, typeof(ConnectorTokenCache)),
-            (typeof(IConnectorCacheInvalidator), ServiceLifetime.Singleton, null),
             (typeof(IConnectorSyncExecutor), ServiceLifetime.Scoped,
                 typeof(ConnectorSyncExecutor<,>).MakeGenericType(service, config)),
             (service, ServiceLifetime.Transient, null),
@@ -79,6 +78,35 @@ public class TenantUrlConnectorInstallerTests
                 .Should().Be(implementation,
                     "{0}'s {1} is served by that type", connectorName, serviceType.Name);
         }
+
+        // A save runs every invalidator registered, and a connector may add its own cache's, so the
+        // shared set pins only its own entry, and that no cache is added twice.
+        var invalidators = services.Where(d => d.ServiceType == typeof(IConnectorCacheInvalidator)).ToList();
+        invalidators.Should().ContainSingle(d => ImplementationOf(d) == typeof(IConnectorTokenCache),
+            "{0} adds the shared token cache to the invalidators a save runs", connectorName);
+        invalidators.Should().OnlyContain(d => d.Lifetime == ServiceLifetime.Singleton);
+        invalidators.Select(ImplementationOf).Should().OnlyHaveUniqueItems(
+            "{0} adds each cache to the invalidators once", connectorName);
+    }
+
+    /// <summary>
+    /// An invalidator registered before a connector installs, as another connector's or the API's own
+    /// can be, must not keep the token cache from the invalidators a save runs: a session cached under
+    /// the old credential would then outlive the save.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(TenantUrlConnectors))]
+    public void AnInvalidatorRegisteredFirst_LeavesTheTokenCacheAmongThoseASaveRuns(string connectorName)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IConnectorCacheInvalidator>(new NoInvalidation());
+        InstallerNamed(connectorName).Install(services, Configuration(connectorName, enabled: true));
+
+        using var provider = services.BuildServiceProvider();
+
+        provider.GetServices<IConnectorCacheInvalidator>()
+            .Should().Contain(provider.GetRequiredService<IConnectorTokenCache>());
     }
 
     /// <summary>
@@ -166,6 +194,19 @@ public class TenantUrlConnectorInstallerTests
         return provider.GetRequiredService<IHttpClientFactory>()
             .CreateClient(service.Name)
             .BaseAddress;
+    }
+
+    /// <summary>The type a descriptor serves, including what a factory registration returns.</summary>
+    private static Type? ImplementationOf(ServiceDescriptor descriptor) =>
+        descriptor.ImplementationType
+        ?? descriptor.ImplementationInstance?.GetType()
+        ?? descriptor.ImplementationFactory?.GetType().GenericTypeArguments[^1];
+
+    private sealed class NoInvalidation : IConnectorCacheInvalidator
+    {
+        public void Invalidate(string connectorName, Guid tenantId)
+        {
+        }
     }
 
     private static IConfiguration Configuration(string connectorName, bool enabled, string? url = null)

@@ -1,8 +1,8 @@
 /**
- * What this build can render. Names, descriptions and placement come from the
- * backend widget catalogue; the picker offers that catalogue's top widgets
- * narrowed to the ids in top-widget-ids.ts, which this map must cover exactly:
- * an id without a loader, or a loader without an id, fails to compile.
+ * What this build can render. Names, descriptions and placement come from the backend widget
+ * catalogue; the picker offers that catalogue's top widgets narrowed to the ids in
+ * top-widget-ids.ts, which this map must cover exactly: an id without a loader, or a loader without
+ * an id, fails to compile.
  */
 
 import { WidgetId } from "@nocturne/api-client";
@@ -24,20 +24,20 @@ type WidgetLoader = () => Promise<{ default: Component }>;
 const TOP_WIDGET_LOADERS: Record<TopWidgetId, WidgetLoader> = {
   [WidgetId.BgDelta]: () => import("./widgets/CurrentGlucoseWidget.svelte"),
   [WidgetId.LastUpdated]: () => import("./widgets/LastUpdatedWidget.svelte"),
-  [WidgetId.ConnectionStatus]: () =>
-    import("./widgets/ConnectionStatusWidget.svelte"),
+  [WidgetId.ConnectionStatus]: () => import("./widgets/ConnectionStatusWidget.svelte"),
   [WidgetId.Meals]: () => import("./widgets/MealsWidget.svelte"),
   [WidgetId.Trackers]: () => import("./widgets/TrackersWidget.svelte"),
   [WidgetId.TirChart]: () => import("./widgets/TirChartWidget.svelte"),
   [WidgetId.DailySummary]: () => import("./widgets/DailySummaryWidget.svelte"),
   [WidgetId.Clock]: () => import("./widgets/ClockWidget.svelte"),
   [WidgetId.Tdd]: () => import("./widgets/TddWidget.svelte"),
+  [WidgetId.Goals]: () => import("./widgets/GoalsWidget.svelte"),
 };
 
 /**
- * What WidgetPlaceholder draws while a widget's component loads: the shape the
- * widget itself renders first (before its own data arrives), so the cell keeps
- * its height when the component replaces the placeholder.
+ * What WidgetPlaceholder draws while a widget's component loads: the shape the widget itself
+ * renders first (before its own data arrives), so the cell keeps its height when the component
+ * replaces the placeholder.
  */
 export type TopWidgetPlaceholder =
   | "current-glucose"
@@ -59,6 +59,7 @@ const TOP_WIDGET_PLACEHOLDERS: Record<TopWidgetId, TopWidgetPlaceholder> = {
   [WidgetId.DailySummary]: "summary",
   [WidgetId.Clock]: "clock",
   [WidgetId.Tdd]: "tdd",
+  [WidgetId.Goals]: "stat",
 };
 
 export function topWidgetPlaceholder(id: TopWidgetId): TopWidgetPlaceholder {

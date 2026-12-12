@@ -3,7 +3,9 @@ import { page } from "vitest/browser";
 import { describe, expect, it, vi } from "vitest";
 
 const { getChartData } = vi.hoisted(() => ({
-  getChartData: vi.fn((_window: { startTime: number; endTime: number }) => Promise.resolve(transformed())),
+  getChartData: vi.fn((_window: { startTime: number; endTime: number }) =>
+    Promise.resolve(transformed())
+  ),
 }));
 
 vi.mock("#lib/api/chart-data.remote.js", () => ({ getChartData }));
@@ -34,7 +36,9 @@ describe("ReportGlucoseChart", () => {
 
     render(Harness, { props: { from, to, insulin: true } });
 
-    await vi.waitFor(() => expect(getChartData.mock.calls.at(-1)?.[0].startTime).toBe(from.getTime()));
+    await vi.waitFor(() =>
+      expect(getChartData.mock.calls.at(-1)?.[0].startTime).toBe(from.getTime())
+    );
     await expect.element(page.getByTestId("under")).toBeInTheDocument();
     await expect.element(page.getByTestId("over")).toBeInTheDocument();
     await expect.element(page.getByText("Basal", { exact: true })).toBeInTheDocument();

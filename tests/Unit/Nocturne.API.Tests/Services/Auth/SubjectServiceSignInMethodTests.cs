@@ -32,7 +32,7 @@ public class SubjectServiceSignInMethodTests : IDisposable
             Mock.Of<IAuthAuditService>(),
             _recoveryCodes.Object,
             NullLogger<SubjectService>.Instance,
-            TimeProvider.System
+            TimeProvider.System, Mock.Of<IEmailConfirmedNotifier>()
         );
     }
 

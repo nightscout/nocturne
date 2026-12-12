@@ -4,10 +4,13 @@ import { remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.j
 import { createSlugAvailability } from "./slug-availability.svelte.js";
 
 async function settle(check: () => unknown) {
-  await vi.waitFor(() => {
-    flushSync();
-    expect(check()).not.toEqual({ state: "checking" });
-  }, { timeout: 3000 });
+  await vi.waitFor(
+    () => {
+      flushSync();
+      expect(check()).not.toEqual({ state: "checking" });
+    },
+    { timeout: 3000 }
+  );
 }
 
 function track(initial: string, check: (slug: string) => ReturnType<typeof remoteQuery>) {
@@ -56,7 +59,9 @@ describe("createSlugAvailability", () => {
   });
 
   it("reports the API's reason for a refused address", async () => {
-    const slug = track("", () => remoteQuery(() => ({ isValid: false, message: "This name is already taken" })));
+    const slug = track("", () =>
+      remoteQuery(() => ({ isValid: false, message: "This name is already taken" }))
+    );
 
     slug.type("dev");
     await settle(() => slug.current);
@@ -71,7 +76,10 @@ describe("createSlugAvailability", () => {
     slug.type("sam");
     await settle(() => slug.current);
 
-    expect(slug.current).toEqual({ state: "refused", message: "Could not check the address. Try again." });
+    expect(slug.current).toEqual({
+      state: "refused",
+      message: "Could not check the address. Try again.",
+    });
     slug.cleanup();
   });
 });

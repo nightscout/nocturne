@@ -7,10 +7,8 @@ vi.mock("mode-watcher", () => ({
   userPrefersMode: { current: "system" },
 }));
 
-const { applyPreferences } =
-  await import("#lib/stores/appearance-store.svelte.js");
-const { glucoseFigure, glucoseSpan, percentFigure } =
-  await import("./day-figures");
+const { applyPreferences } = await import("#lib/stores/appearance-store.svelte.js");
+const { glucoseFigure, glucoseSpan, percentFigure } = await import("./day-figures");
 
 const day = {
   count: 288,
@@ -30,9 +28,7 @@ const noReadings = {
 };
 
 describe("day in review figures", () => {
-  beforeEach(() =>
-    applyPreferences({ glucoseUnits: "mg/dl", regionFormat: "" })
-  );
+  beforeEach(() => applyPreferences({ glucoseUnits: "mg/dl", regionFormat: "" }));
 
   it("writes the day's figures in the viewer's unit", () => {
     expect(glucoseFigure(day, "mean")).toBe("126 mg/dL");
@@ -57,9 +53,7 @@ describe("day in review figures", () => {
   });
 
   it("keeps a real zero when the day has readings", () => {
-    expect(
-      glucoseFigure({ ...day, standardDeviation: 0 }, "standardDeviation")
-    ).toBe("0 mg/dL");
+    expect(glucoseFigure({ ...day, standardDeviation: 0 }, "standardDeviation")).toBe("0 mg/dL");
   });
 
   it("writes a missing percent as a bare dash", () => {

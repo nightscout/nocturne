@@ -18,10 +18,18 @@
   {#if stored}
     <Artwork artwork="confirmation-mark" motion="auto" autoplay="once" class="size-16 shrink-0" />
   {:else}
-    <Artwork icon={databaseArtwork} motion="auto" autoplay="once" class="size-16 shrink-0" onready={awaitFinish} />
+    <Artwork
+      icon={databaseArtwork}
+      motion="auto"
+      autoplay="once"
+      class="size-16 shrink-0"
+      onready={awaitFinish}
+    />
   {/if}
   <div>
     <p class="font-medium">Migration complete</p>
-    <p class="text-sm text-muted-foreground">Your data is now in Nocturne. The History tab lists what came across.</p>
+    <p class="text-sm text-muted-foreground">
+      Your data is now in Nocturne. The History tab lists what came across.
+    </p>
   </div>
 </div>

@@ -73,8 +73,7 @@
 
   const description = $derived.by(() => {
     const inspectable = inspectOptions.length > 0 || bgCheck != null;
-    if (inspectable && entries.length > 0)
-      return "Select data to inspect or an entry to edit.";
+    if (inspectable && entries.length > 0) return "Select data to inspect or an entry to edit.";
     if (inspectable) return "Select data to inspect.";
     if (entries.length > 0) return "Select an entry to edit.";
     return "No data to inspect or entries to edit at this time.";
@@ -104,10 +103,7 @@
     {#if onclick}
       <Item variant="row" {onclick}>
         {@render content()}
-        <ChevronRight
-          class="size-4 shrink-0 text-muted-foreground"
-          aria-hidden="true"
-        />
+        <ChevronRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       </Item>
     {:else}
       <div class="flex items-center gap-3 px-4 py-3">
@@ -136,7 +132,7 @@
               "text-muted-foreground",
               option.label,
               option.preview,
-              () => onInspect(option.type),
+              () => onInspect(option.type)
             )}
           {/each}
           {#if bgCheck}
@@ -168,7 +164,7 @@
               [entryCategoryName(entry.kind), entry.data.mills ? time(entry.data.mills) : ""]
                 .filter(Boolean)
                 .join(" · "),
-              () => onEdit(entry),
+              () => onEdit(entry)
             )}
           {/each}
         </ul>

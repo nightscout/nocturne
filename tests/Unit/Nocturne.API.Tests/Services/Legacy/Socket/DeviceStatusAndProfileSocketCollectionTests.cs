@@ -104,7 +104,7 @@ public class DeviceStatusAndProfileSocketCollectionTests
         var profiles = new Mock<IProfileProjectionService>();
         var writes = new Mock<IProfileWriteService>();
         Profile? saved = null;
-        profiles.Setup(p => p.GetProfileByIdAsync(StoredId, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+        profiles.Setup(p => p.GetStoredProfileByIdAsync(StoredId, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
         writes
             .Setup(w => w.UpdateProfileAsync(StoredId, It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
             .Callback((string _, Profile record, CancellationToken _) => saved = record)
@@ -114,6 +114,27 @@ public class DeviceStatusAndProfileSocketCollectionTests
             .ChangeAsync(StoredId, new JsonObject(), ["store"], CancellationToken.None);
 
         saved!.Store.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_profile_update_merges_into_the_document_as_stored_not_the_registration_a_read_serves_on_it()
+    {
+        var profiles = new Mock<IProfileProjectionService>();
+        var writes = new Mock<IProfileWriteService>();
+        Profile? saved = null;
+        profiles.Setup(p => p.GetProfileByIdAsync(StoredId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Profile { Id = StoredId, DeviceToken = "fake-token", Store = new() { ["Default"] = new ProfileData() } });
+        profiles.Setup(p => p.GetStoredProfileByIdAsync(StoredId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Profile { Id = StoredId, Store = new() { ["Default"] = new ProfileData() } });
+        writes
+            .Setup(w => w.UpdateProfileAsync(StoredId, It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
+            .Callback((string _, Profile record, CancellationToken _) => saved = record)
+            .ReturnsAsync((string _, Profile record, CancellationToken _) => record);
+
+        await new ProfileSocketCollection(profiles.Object, writes.Object)
+            .ChangeAsync(StoredId, new JsonObject { ["units"] = "mmol" }, [], CancellationToken.None);
+
+        saved!.DeviceToken.Should().BeNull("a token copied into the rows would outlive the registration's delete");
     }
 
     [Fact]
@@ -203,7 +224,7 @@ public class DeviceStatusAndProfileSocketCollectionTests
     {
         var projection = new Mock<IProfileProjectionService>();
         projection
-            .Setup(p => p.GetProfilesAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Setup(p => p.GetStoredProfilesAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(stored);
         var writes = new Mock<IProfileWriteService>();
         writes

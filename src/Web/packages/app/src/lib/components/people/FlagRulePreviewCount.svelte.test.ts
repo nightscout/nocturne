@@ -2,7 +2,11 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { flushSync } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FlagRuleComparison, NotificationUrgency, type FlagRuleRequest } from "@nocturne/api-client";
+import {
+  FlagRuleComparison,
+  NotificationUrgency,
+  type FlagRuleRequest,
+} from "@nocturne/api-client";
 import { RULES_PENDING_REREAD_MS } from "./rules-pending.js";
 
 const state = vi.hoisted(() => ({
@@ -70,11 +74,15 @@ describe("FlagRulePreviewCount", () => {
     render(FlagRulePreviewCount, { props: { request, teamId: null } });
     await settle();
 
-    await expect.element(page.getByTestId("flag-rule-preview-count")).toHaveTextContent("You follow no people.");
+    await expect
+      .element(page.getByTestId("flag-rule-preview-count"))
+      .toHaveTextContent("You follow no people.");
   });
 
   it("says a team follows no people the viewer can see", async () => {
-    render(FlagRulePreviewCount, { props: { request, teamId: "0193b6a0-0000-7000-8000-0000000000b1" } });
+    render(FlagRulePreviewCount, {
+      props: { request, teamId: "0193b6a0-0000-7000-8000-0000000000b1" },
+    });
     await settle();
 
     await expect
@@ -97,9 +105,15 @@ describe("FlagRulePreviewCount", () => {
     render(FlagRulePreviewCount, { props: { request, teamId: null } });
     await settle();
 
-    await expect.element(page.getByTestId("flag-rule-preview-count")).toHaveTextContent("This rule flags 1 of 2 people.");
-    await expect.element(page.getByTestId("flag-rule-preview")).toHaveTextContent("The data of 3 more people is loading.");
-    expect(page.getByTestId("flag-rule-preview-count").element().textContent).not.toContain("loading");
+    await expect
+      .element(page.getByTestId("flag-rule-preview-count"))
+      .toHaveTextContent("This rule flags 1 of 2 people.");
+    await expect
+      .element(page.getByTestId("flag-rule-preview"))
+      .toHaveTextContent("The data of 3 more people is loading.");
+    expect(page.getByTestId("flag-rule-preview-count").element().textContent).not.toContain(
+      "loading"
+    );
   });
 
   it("counts again while some data is loading, at most six times, then says the count is not complete", async () => {

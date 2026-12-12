@@ -4,6 +4,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Reports;
+using Nocturne.API.Reports.Datasets;
+using Nocturne.API.Tests.Reports;
+using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Alerts;
@@ -160,6 +163,57 @@ public class TenantOverviewPersonTests
 
         person!.Person.Therapy.Should().Be(new TenantOverviewTherapy(0, false, 0, false));
         harness.Rules.Judged.Should().ContainSingle().Which.OnBoard.Should().Be(new OnBoardFigures(null, null));
+    }
+
+    [Fact]
+    public async Task The_rules_are_judged_on_the_rate_the_current_status_report_gives_even_when_the_reading_before_is_a_hidden_copy()
+    {
+        var subjectId = Guid.NewGuid();
+        var options = NewOptions();
+        var tenantId = SeedMembership(options, subjectId, "family", Reader);
+        var harness = new Harness(options);
+        var latest = new SensorGlucose { Id = Guid.CreateVersion7(), Mgdl = 215, Timestamp = Now.AddMinutes(-1) };
+        var hiddenCopy = new SensorGlucose { Id = Guid.CreateVersion7(), Mgdl = 200, Timestamp = Now.AddMinutes(-6) };
+        harness.Data[tenantId] = new TenantData { Latest = latest, Recent = [latest], Predecessor = hiddenCopy };
+
+        await harness.Service.GetPersonAsync(
+            subjectId, tenantId, FullTokenScopes, AuthType.SessionCookie, OverviewRuleSet.All);
+        var report = await CurrentStatusGlucoseRateTests.RunAsync(latest, hiddenCopy);
+
+        harness.Rules.RateJudged[tenantId].Should().Be(3m, "15 mg/dL in five minutes");
+        report.Rows.Single()[CurrentStatusDataset.GlucoseRate].Should().Be((double?)harness.Rules.RateJudged[tenantId]);
+    }
+
+    [Fact]
+    public async Task A_latest_reading_older_than_the_trend_gap_makes_no_predecessor_read_and_is_judged_with_no_rate()
+    {
+        var subjectId = Guid.NewGuid();
+        var options = NewOptions();
+        var tenantId = SeedMembership(options, subjectId, "family", Reader);
+        var harness = new Harness(options);
+        var latest = new SensorGlucose { Id = Guid.CreateVersion7(), Mgdl = 215, Timestamp = Now - ReadingTrend.MaxGap - TimeSpan.FromSeconds(1) };
+        var before = new SensorGlucose { Id = Guid.CreateVersion7(), Mgdl = 200, Timestamp = latest.Timestamp.AddMinutes(-5) };
+        harness.Data[tenantId] = new TenantData { Latest = latest, Recent = [latest], Predecessor = before };
+
+        await harness.Service.GetPersonAsync(
+            subjectId, tenantId, FullTokenScopes, AuthType.SessionCookie, OverviewRuleSet.All);
+
+        harness.PredecessorReads.Should().Be(0);
+        harness.Rules.RateJudged[tenantId].Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_person_with_no_reading_is_judged_with_no_rate()
+    {
+        var subjectId = Guid.NewGuid();
+        var options = NewOptions();
+        var tenantId = SeedMembership(options, subjectId, "family", Reader);
+        var harness = new Harness(options);
+
+        await harness.Service.GetPersonAsync(
+            subjectId, tenantId, FullTokenScopes, AuthType.SessionCookie, OverviewRuleSet.All);
+
+        harness.Rules.RateJudged[tenantId].Should().BeNull();
     }
 
     [Fact]
@@ -457,6 +511,7 @@ public class TenantOverviewPersonTests
     {
         public SensorGlucose? Latest { get; init; }
         public IReadOnlyList<SensorGlucose>? Recent { get; init; }
+        public SensorGlucose? Predecessor { get; init; }
         public IReadOnlyList<SensorGlucose>? Window { get; init; }
         public IReadOnlyList<Bolus>? Boluses { get; init; }
         public IReadOnlyList<CarbIntake>? Intakes { get; init; }
@@ -508,6 +563,8 @@ public class TenantOverviewPersonTests
         private int _onBoardReads;
 
         public int OnBoardReads => _onBoardReads;
+        public int PredecessorReads => _predecessorReads;
+        private int _predecessorReads;
         public ScriptedRules Rules { get; } = new();
         public TenantOverviewService Service { get; }
 
@@ -539,6 +596,12 @@ public class TenantOverviewPersonTests
                     .Returns(() => Task.FromResult(Of().Latest));
                 canonical.Setup(s => s.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                     .Returns(() => Task.FromResult(Of().Recent ?? []));
+                canonical.Setup(s => s.GetStreamPredecessorAsync(It.IsAny<SensorGlucose>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                    .Returns(() =>
+                    {
+                        Interlocked.Increment(ref _predecessorReads);
+                        return Task.FromResult(Of().Predecessor);
+                    });
                 canonical.Setup(s => s.GetWindowAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                     .Returns((DateTime since, DateTime to, CancellationToken _) =>
                     {

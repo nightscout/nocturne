@@ -23,9 +23,7 @@ vi.mock("#lib/hooks/date-params.svelte.js", () => ({
 }));
 
 vi.mock("#lib/components/dashboard/glucose-chart/index.js", async () => ({
-  GlucoseChartCard: (
-    await import("#lib/test-stubs/GlucoseChartCard.test-stub.svelte")
-  ).default,
+  GlucoseChartCard: (await import("#lib/test-stubs/GlucoseChartCard.test-stub.svelte")).default,
 }));
 
 import ReadingsPage from "./+page.svelte";

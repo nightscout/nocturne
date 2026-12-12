@@ -4,7 +4,12 @@ import { describe, expect, it, vi } from "vitest";
 import DraftConflict from "./DraftConflict.svelte";
 import type { ReportSummary } from "./report-summary.js";
 
-const mine: ReportSummary = { name: "Your new report", title: "My mornings", blocks: ["Breakfast"], state: "a" };
+const mine: ReportSummary = {
+  name: "Your new report",
+  title: "My mornings",
+  blocks: ["Breakfast"],
+  state: "a",
+};
 const theirs: ReportSummary = {
   name: "Ambulatory glucose profile",
   title: "Ambulatory glucose profile",
@@ -15,7 +20,9 @@ const theirs: ReportSummary = {
 function conflict() {
   const onkeep = vi.fn();
   const ondiscard = vi.fn();
-  render(DraftConflict, { props: { kind: "open", mine, theirs, changedAt: null, onkeep, ondiscard } });
+  render(DraftConflict, {
+    props: { kind: "open", mine, theirs, changedAt: null, onkeep, ondiscard },
+  });
   return { onkeep, ondiscard };
 }
 
@@ -24,13 +31,23 @@ describe("a report page opening a report over an unsaved new report", () => {
     conflict();
 
     await expect
-      .element(page.getByText('You have unsaved changes to a new report. Opening "Ambulatory glucose profile" replaces them.'))
+      .element(
+        page.getByText(
+          'You have unsaved changes to a new report. Opening "Ambulatory glucose profile" replaces them.'
+        )
+      )
       .toBeInTheDocument();
     await expect
       .element(page.getByTestId("conflict-differences"))
-      .toHaveTextContent(/Only "Ambulatory glucose profile" has these blocks: Key figures.+Glucose pattern over the day\./);
-    await expect.element(page.getByTestId("conflict-differences")).toHaveTextContent("Only your changes have these blocks: Breakfast.");
-    await expect.element(page.getByTestId("conflict-differences")).not.toHaveTextContent("saved name");
+      .toHaveTextContent(
+        /Only "Ambulatory glucose profile" has these blocks: Key figures.+Glucose pattern over the day\./
+      );
+    await expect
+      .element(page.getByTestId("conflict-differences"))
+      .toHaveTextContent("Only your changes have these blocks: Breakfast.");
+    await expect
+      .element(page.getByTestId("conflict-differences"))
+      .not.toHaveTextContent("saved name");
   });
 
   it("keeps the member's changes, or discards them for the report the page opens", async () => {

@@ -29,10 +29,7 @@ export function targetGroupShortLabel(group: DiabetesPopulation): string {
   }
 }
 
-/**
- * What the consensus sets for a target group, from the targets the API gives
- * for it.
- */
+/** What the consensus sets for a target group, from the targets the API gives for it. */
 export function targetGroupDescription(targets: ClinicalTargets): string {
   const range =
     targets.targetLow != null && targets.targetHigh != null

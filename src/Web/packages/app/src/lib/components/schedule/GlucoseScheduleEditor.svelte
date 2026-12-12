@@ -55,7 +55,8 @@
   const fineSteps = $derived(raw || displayUnits === "mmol");
 
   const toDisplay = (value: number) => (raw ? value : convertToDisplayUnits(value, displayUnits));
-  const fromDisplay = (value: number) => (raw ? value : convertFromDisplayUnits(value, displayUnits));
+  const fromDisplay = (value: number) =>
+    raw ? value : convertFromDisplayUnits(value, displayUnits);
 
   function initialDraft(): GlucoseEntry[] {
     if (entries.length === 0) return [{ time: "00:00" }];

@@ -39,7 +39,8 @@
     reach?: Snippet;
   }
 
-  let { teamId, teamName, staff, groups, roles, narrowsToGroups, onInvite, reach }: Props = $props();
+  let { teamId, teamName, staff, groups, roles, narrowsToGroups, onInvite, reach }: Props =
+    $props();
 
   /** From this many staff the list offers a search. */
   const SEARCH_FROM = 11;
@@ -51,15 +52,19 @@
   const shown = $derived(
     query.trim() === ""
       ? staff
-      : staff.filter((m) => (m.displayName ?? "").toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())),
+      : staff.filter((m) =>
+          (m.displayName ?? "").toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
+        )
   );
   const groupsOf = $derived(
     new Map(
       staff.map((m) => [
         m.subjectId ?? "",
-        groups.filter((g) => (g.staff ?? []).some((s) => s.subjectId === m.subjectId)).map((g) => g.name ?? ""),
-      ]),
-    ),
+        groups
+          .filter((g) => (g.staff ?? []).some((s) => s.subjectId === m.subjectId))
+          .map((g) => g.name ?? ""),
+      ])
+    )
   );
 
   let editingId = $state<string | null>(null);
@@ -71,7 +76,9 @@
   let editError = $state<string | null>(null);
 
   const keepsStoredEnd = $derived(!!storedEnd && endDay === accessEndDay(storedEnd));
-  const endIsOffered = $derived(keepsStoredEnd || isAccessEndChoiceValid(endDay, { now: now.current }));
+  const endIsOffered = $derived(
+    keepsStoredEnd || isAccessEndChoiceValid(endDay, { now: now.current })
+  );
 
   function startEdit(member: TeamStaffMember) {
     editingId = member.subjectId ?? null;
@@ -110,7 +117,11 @@
       });
       saved = true;
     } catch (err) {
-      editError = describeSubmitError(err, "Could not save the change. Try again.", teamProblemMessages());
+      editError = describeSubmitError(
+        err,
+        "Could not save the change. Try again.",
+        teamProblemMessages()
+      );
     } finally {
       saving = false;
     }
@@ -127,7 +138,11 @@
       await removeStaff({ teamId, subjectId });
       if (editingId === subjectId) editingId = null;
     } catch (err) {
-      removeError = describeSubmitError(err, "Could not remove the staff member. Try again.", teamProblemMessages());
+      removeError = describeSubmitError(
+        err,
+        "Could not remove the staff member. Try again.",
+        teamProblemMessages()
+      );
     } finally {
       removingId = null;
     }
@@ -144,7 +159,12 @@
         <InputGroup.Addon>
           <Search aria-hidden="true" />
         </InputGroup.Addon>
-        <InputGroup.Input type="search" bind:value={query} placeholder="Search staff" aria-label="Search staff" />
+        <InputGroup.Input
+          type="search"
+          bind:value={query}
+          placeholder="Search staff"
+          aria-label="Search staff"
+        />
       </InputGroup.Root>
     {/if}
   </div>
@@ -192,14 +212,20 @@
                     {#if narrowsToGroups && member.inNoGroup}
                       In no group. Sees no one through the team.
                     {:else if narrowsToGroups && approved > 0}
-                      {plural(approved, ["Sees # person through the team.", "Sees # people through the team."])}
+                      {plural(approved, [
+                        "Sees # person through the team.",
+                        "Sees # people through the team.",
+                      ])}
                     {:else if narrowsToGroups}
                       Sees no one through the team.
                     {:else if approved > 0}
                       {plural(approved, ["Approved at # site.", "Approved at # sites."])}
                     {/if}
                     {#if pending > 0}
-                      {plural(pending, ["Waits for approval at # site.", "Waits for approval at # sites."])}
+                      {plural(pending, [
+                        "Waits for approval at # site.",
+                        "Waits for approval at # sites.",
+                      ])}
                     {/if}
                     {#if blocked > 0}
                       {plural(blocked, ["Stopped by # site.", "Stopped by # sites."])}
@@ -210,7 +236,10 @@
                   </p>
                 {/if}
                 {#if memberGroups.length > 0}
-                  <ul class="flex flex-wrap gap-1 pt-1" aria-label={`Groups of ${member.displayName}`}>
+                  <ul
+                    class="flex flex-wrap gap-1 pt-1"
+                    aria-label={`Groups of ${member.displayName}`}
+                  >
                     {#each memberGroups as name (name)}
                       <li><Badge variant="secondary" size="sm">{name}</Badge></li>
                     {/each}
@@ -250,7 +279,8 @@
                     </Button>
                   {/snippet}
                   {#snippet description()}
-                    Remove {member.displayName} from {teamName}? They lose what the team gives them at every site.
+                    Remove {member.displayName} from {teamName}? They lose what the team gives them
+                    at every site.
                   {/snippet}
                 </ConfirmDialog>
               </div>
@@ -276,7 +306,8 @@
                   disabled={saving}
                 />
                 <p class="text-sm text-muted-foreground">
-                  If a site approves the team's staff itself, it must approve them again when the change gives them more.
+                  If a site approves the team's staff itself, it must approve them again when the
+                  change gives them more.
                 </p>
                 {#if editError}
                   <p class="text-sm text-destructive" role="alert">{editError}</p>
@@ -288,7 +319,13 @@
                     {/if}
                     Save
                   </Button>
-                  <Button type="button" variant="ghost" size="sm" disabled={saving} onclick={closeEdit}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={saving}
+                    onclick={closeEdit}
+                  >
                     Cancel
                   </Button>
                 </div>

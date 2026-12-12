@@ -499,9 +499,9 @@ public class StatisticsController : ControllerBase
     }
 
     /// <summary>
-    /// Assess glucose data against clinical targets for a specific population
+    /// Assess glucose data against the clinical targets of the person's target group
     /// </summary>
-    /// <param name="request">Request containing analytics and population type</param>
+    /// <param name="request">Request containing the analytics to assess</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Clinical target assessment with actionable insights</returns>
     [HttpPost("clinical-assessment")]
@@ -514,7 +514,7 @@ public class StatisticsController : ControllerBase
     {
         var result = _statisticsService.AssessAgainstTargets(
             request.Analytics,
-            request.Population ?? await _patientRecords.GetTargetPopulationAsync(cancellationToken)
+            await _patientRecords.GetTargetPopulationAsync(cancellationToken)
         );
         return Ok(result);
     }
@@ -1213,12 +1213,6 @@ public class ClinicalAssessmentRequest
     /// Glucose analytics to assess
     /// </summary>
     public GlucoseAnalytics Analytics { get; set; } = new();
-
-    /// <summary>
-    /// Diabetes population type for clinical target assessment; the person's target group when null
-    /// </summary>
-    [EnumDataType(typeof(DiabetesPopulation))]
-    public DiabetesPopulation? Population { get; set; }
 }
 
 /// <summary>

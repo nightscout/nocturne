@@ -28,7 +28,9 @@ export interface DeferredWatercolour {
  *
  * Call during component initialisation.
  */
-export function deferredWatercolour({ needsEngine = true }: { needsEngine?: boolean } = {}): DeferredWatercolour {
+export function deferredWatercolour({
+  needsEngine = true,
+}: { needsEngine?: boolean } = {}): DeferredWatercolour {
   let passed = $state(needsEngine && browser && performance.now() >= WATERCOLOUR_DEFER_MS);
 
   $effect(() => {
@@ -38,7 +40,7 @@ export function deferredWatercolour({ needsEngine = true }: { needsEngine?: bool
       () => {
         cancelIdle = whenIdle(() => (passed = true), { timeout: WARM_IDLE_TIMEOUT_MS });
       },
-      needsEngine ? Math.max(0, WATERCOLOUR_DEFER_MS - performance.now()) : 0,
+      needsEngine ? Math.max(0, WATERCOLOUR_DEFER_MS - performance.now()) : 0
     );
     return () => {
       clearTimeout(timer);
@@ -56,7 +58,7 @@ export function deferredWatercolour({ needsEngine = true }: { needsEngine?: bool
 function lazyArtwork<C extends AnyComponent>(
   loader: () => Promise<{ default: C }>,
   wanted: () => boolean,
-  needsEngine: boolean,
+  needsEngine: boolean
 ): { readonly component: C | null } {
   const lazy = lazyComponent(loader);
   const deferral = deferredWatercolour({ needsEngine });
@@ -71,29 +73,28 @@ function lazyArtwork<C extends AnyComponent>(
 }
 
 /**
- * A decorative watercolour component with no still to draw while the engine is cold, imported
- * once {@link deferredWatercolour} comes due and `wanted` holds, so it neither loads nor boots the
- * engine inside the first-interaction window. Render it with
- * `{#if x.component}<x.component … />{/if}`.
+ * A decorative watercolour component with no still to draw while the engine is cold, imported once
+ * {@link deferredWatercolour} comes due and `wanted` holds, so it neither loads nor boots the engine
+ * inside the first-interaction window. Render it with `{#if x.component}<x.component … />{/if}`.
  *
  * Call during component initialisation.
  */
 export function deferredArtwork<C extends AnyComponent>(
   loader: () => Promise<{ default: C }>,
-  wanted: () => boolean = () => true,
+  wanted: () => boolean = () => true
 ): { readonly component: C | null } {
   return lazyArtwork(loader, wanted, true);
 }
 
 /**
- * A decorative watercolour component that draws its baked still while the engine is cold,
- * imported at the next idle period once `wanted` holds; see {@link deferredWatercolour}.
+ * A decorative watercolour component that draws its baked still while the engine is cold, imported
+ * at the next idle period once `wanted` holds; see {@link deferredWatercolour}.
  *
  * Call during component initialisation.
  */
 export function stillArtwork<C extends AnyComponent>(
   loader: () => Promise<{ default: C }>,
-  wanted: () => boolean = () => true,
+  wanted: () => boolean = () => true
 ): { readonly component: C | null } {
   return lazyArtwork(loader, wanted, false);
 }

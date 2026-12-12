@@ -9,12 +9,12 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 public static class ChatLinks
 {
     /// <summary>
-    /// Every active entry linking a chat account to <paramref name="tenantId"/>, on a context of any
+    /// Every entry linking a chat account to <paramref name="tenantId"/>, on a context of any
     /// tenant, whether or not its subject is active. For what only lists or names a link; a read that
     /// delivers or routes through it uses <see cref="ReachableOfTenant"/>.
     /// </summary>
     public static IQueryable<ChatIdentityDirectoryEntry> OfTenant(NocturneDbContext db, Guid tenantId) =>
-        db.ChatIdentityDirectory.Where(d => d.TenantId == tenantId && d.IsActive);
+        db.ChatIdentityDirectory.Where(d => d.TenantId == tenantId);
 
     /// <summary>
     /// The entries of <see cref="OfTenant"/> whose subject is active (<see cref="ChatLinkSubjectFilter"/>),
@@ -25,7 +25,7 @@ public static class ChatLinks
 
     /// <summary>
     /// The entries linking <paramref name="subjectId"/>'s chat accounts to <paramref name="tenantId"/>,
-    /// active or not, since a removal takes them all away.
+    /// whether or not the subject is active, since a removal takes them all away.
     /// </summary>
     public static IQueryable<ChatIdentityDirectoryEntry> OfMemberInTenant(
         NocturneDbContext db, Guid tenantId, Guid subjectId) =>

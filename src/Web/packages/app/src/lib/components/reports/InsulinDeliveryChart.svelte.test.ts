@@ -82,7 +82,9 @@ describe("InsulinDeliveryChart summary", () => {
 
     const summary = page.getByTestId("chart-summary");
     await expect.element(summary).toHaveClass("sr-only");
-    await expect.element(summary).toHaveTextContent(/each hour of the day.*Scheduled basal.*Manual bolus/);
+    await expect
+      .element(summary)
+      .toHaveTextContent(/each hour of the day.*Scheduled basal.*Manual bolus/);
   });
 
   it("describes the basal-only variant as basal", async () => {

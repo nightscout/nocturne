@@ -140,6 +140,7 @@ public class ReportWorkspaceTests
     }
 
     [Fact]
+    [Trait("Category", "Guard")]
     public void The_web_apps_catalogue_fixture_holds_every_source_the_workspace_offers_with_its_fields()
     {
         var fixture = JsonNode.Parse(File.ReadAllText(Path.Combine(
@@ -311,7 +312,7 @@ public class ReportWorkspaceTests
         var contexts = new Moq.Mock<Nocturne.Infrastructure.Data.Services.INocturneDbContextFactory>(Moq.MockBehavior.Strict);
         var availability = new ReportSignalAvailability(ReportSpecValidatorTests.Registry, contexts.Object,
             ReportSignalAvailabilityPostgresTests.Repositories(contexts.Object), TimeProvider.System,
-            ReportSignalAvailabilityPostgresTests.Clock(TimeZoneInfo.Utc));
+            ReportSignalAvailabilityPostgresTests.Clock(TimeZoneInfo.Utc), Moq.Mock.Of<Nocturne.Core.Contracts.Analytics.IDataOverviewService>());
 
         var result = await availability.ForRangeAsync(100_000, new HashSet<string>(), historyClamped: false, CancellationToken.None);
 

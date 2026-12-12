@@ -9,6 +9,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// <see cref="ConnectorServicesPersistenceGuardTests"/>.
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class ConnectorProjectReferenceGuardTests
 {
     private const string Folder = "src/Connectors";

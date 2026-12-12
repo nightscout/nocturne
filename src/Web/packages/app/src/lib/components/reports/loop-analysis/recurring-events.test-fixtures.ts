@@ -22,8 +22,19 @@ function hours(...at: number[]): number[] {
   return counts;
 }
 
-function event(kind: RecurringEventKind, overrides: Partial<RecurringEventResult> = {}): RecurringEventResult {
-  return { kind, mealsPartlyLogged: false, count: 0, perWeek: 0, byHour: hours(), occurrences: [], ...overrides };
+function event(
+  kind: RecurringEventKind,
+  overrides: Partial<RecurringEventResult> = {}
+): RecurringEventResult {
+  return {
+    kind,
+    mealsPartlyLogged: false,
+    count: 0,
+    perWeek: 0,
+    byHour: hours(),
+    occurrences: [],
+    ...overrides,
+  };
 }
 
 /** A week with lows after a dose and long highs found, one rule not checked and the rest not found. */
@@ -47,9 +58,33 @@ export function recurringEventsRange(): RecurringEventsRange {
           ],
         },
         occurrences: [
-          { at: "2026-06-15T12:00:00Z", date: "2026-06-15", time: "22:00", nadir: 62, minutes: 25, cause: LowAfterDoseCause.CorrectionBolus, hoursAfterDose: 2.5 },
-          { at: "2026-06-13T05:00:00Z", date: "2026-06-13", time: "15:00", nadir: 58, minutes: 40, cause: LowAfterDoseCause.MealBolus, hoursAfterDose: 3 },
-          { at: "2026-06-11T04:00:00Z", date: "2026-06-11", time: "14:00", nadir: 65, minutes: 20, cause: LowAfterDoseCause.CorrectionBolus, hoursAfterDose: 1.75 },
+          {
+            at: "2026-06-15T12:00:00Z",
+            date: "2026-06-15",
+            time: "22:00",
+            nadir: 62,
+            minutes: 25,
+            cause: LowAfterDoseCause.CorrectionBolus,
+            hoursAfterDose: 2.5,
+          },
+          {
+            at: "2026-06-13T05:00:00Z",
+            date: "2026-06-13",
+            time: "15:00",
+            nadir: 58,
+            minutes: 40,
+            cause: LowAfterDoseCause.MealBolus,
+            hoursAfterDose: 3,
+          },
+          {
+            at: "2026-06-11T04:00:00Z",
+            date: "2026-06-11",
+            time: "14:00",
+            nadir: 65,
+            minutes: 20,
+            cause: LowAfterDoseCause.CorrectionBolus,
+            hoursAfterDose: 1.75,
+          },
         ],
       }),
       event(RecurringEventKind.LongHigh, {
@@ -65,8 +100,23 @@ export function recurringEventsRange(): RecurringEventsRange {
           ],
         },
         occurrences: [
-          { at: "2026-06-14T09:00:00Z", date: "2026-06-14", time: "19:00", mean: 232, peak: 260, minutes: 210 },
-          { at: "2026-06-12T00:00:00Z", date: "2026-06-12", time: "10:00", mean: 214, peak: 241, minutes: 190, siteDay: 3 },
+          {
+            at: "2026-06-14T09:00:00Z",
+            date: "2026-06-14",
+            time: "19:00",
+            mean: 232,
+            peak: 260,
+            minutes: 210,
+          },
+          {
+            at: "2026-06-12T00:00:00Z",
+            date: "2026-06-12",
+            time: "10:00",
+            mean: 214,
+            peak: 241,
+            minutes: 190,
+            siteDay: 3,
+          },
         ],
       }),
       event(RecurringEventKind.OvernightLow),
@@ -74,12 +124,16 @@ export function recurringEventsRange(): RecurringEventsRange {
       event(RecurringEventKind.RiseAfterMeal, { mealsPartlyLogged: true }),
       event(RecurringEventKind.LateRiseAfterMeal, { mealsPartlyLogged: true }),
       event(RecurringEventKind.RiseWithoutCarbs),
-      event(RecurringEventKind.DropDuringExercise, { notCheckedReason: RecurringEventNotCheckedReason.NoGlucose }),
+      event(RecurringEventKind.DropDuringExercise, {
+        notCheckedReason: RecurringEventNotCheckedReason.NoGlucose,
+      }),
     ],
   };
 }
 
-export function recurringEventsResponse(overrides: Partial<RecurringEventsReport> = {}): RecurringEventsReport {
+export function recurringEventsResponse(
+  overrides: Partial<RecurringEventsReport> = {}
+): RecurringEventsReport {
   return {
     historyClamped: false,
     historyWindowHours: 24,

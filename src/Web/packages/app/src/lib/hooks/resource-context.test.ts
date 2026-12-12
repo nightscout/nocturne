@@ -33,7 +33,14 @@ describe("ResourceContext", () => {
     const ctx = new ResourceContext();
     const failing = Symbol();
     const succeeding = Symbol();
-    ctx.register(failing, registration({ error: "actogram failed", errorTitle: "Error Loading Sleep Report", hasData: false }));
+    ctx.register(
+      failing,
+      registration({
+        error: "actogram failed",
+        errorTitle: "Error Loading Sleep Report",
+        hasData: false,
+      })
+    );
     ctx.register(succeeding, registration());
     expect(ctx.error).toBe("actogram failed");
     expect(ctx.errorTitle).toBe("Error Loading Sleep Report");

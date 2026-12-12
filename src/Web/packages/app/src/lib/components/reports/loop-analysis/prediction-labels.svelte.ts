@@ -49,7 +49,10 @@ export function contextLabel(context: PredictionContext | undefined): string {
 }
 
 /** @param lookbackMs How far before a prediction its context looks, as the response serves it. */
-export function contextCaption(context: PredictionContext | undefined, lookbackMs: number | undefined): string {
+export function contextCaption(
+  context: PredictionContext | undefined,
+  lookbackMs: number | undefined
+): string {
   switch (context) {
     case PredictionContext.Adjusted:
       return "An override, temporary target or exercise was active";

@@ -8,29 +8,18 @@
   interface Props {
     /** The persona the visitor is signed in as. */
     persona: DemoPersona;
-    /**
-     * When the demo's data next resets, which is the countdown of the personal
-     * persona.
-     */
+    /** When the demo's data next resets, which is the countdown of the personal persona. */
     nextResetAt: string | null;
     /**
-     * When the clinic persona's views and rules next reset, which is the
-     * countdown of the clinic persona.
+     * When the clinic persona's views and rules next reset, which is the countdown of the clinic
+     * persona.
      */
     nextVisitorResetAt: string | null;
-    /**
-     * Whether this site can sign the visitor in as the other persona: only the
-     * demo host can.
-     */
+    /** Whether this site can sign the visitor in as the other persona: only the demo host can. */
     canSwitch?: boolean;
   }
 
-  const {
-    persona,
-    nextResetAt,
-    nextVisitorResetAt,
-    canSwitch = true,
-  }: Props = $props();
+  const { persona, nextResetAt, nextVisitorResetAt, canSwitch = true }: Props = $props();
 
   const SESSION_ENDPOINT = "/api/v4/demo/session";
 
@@ -58,9 +47,7 @@
   <div class="flex items-center gap-2">
     <FlaskConical class="h-4 w-4 shrink-0" />
     <span data-testid="demo-banner-persona">
-      {clinic
-        ? "Demo, Demotown Diabetes Clinic, synthetic data"
-        : "Demo, synthetic data"}
+      {clinic ? "Demo, Demotown Diabetes Clinic, synthetic data" : "Demo, synthetic data"}
     </span>
   </div>
   <div class="flex shrink-0 items-center gap-3">

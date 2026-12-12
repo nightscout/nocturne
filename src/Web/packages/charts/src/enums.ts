@@ -142,6 +142,39 @@ export const PumpModeState = {
 } as const;
 export type PumpModeState = (typeof PumpModeState)[keyof typeof PumpModeState];
 
+/** How a chart draws predictions: a cone over every curve, every curve as a line, or one curve. */
+export const PredictionDisplayMode = {
+	Cone: 'cone',
+	Lines: 'lines',
+	Main: 'main',
+	Iob: 'iob',
+	Zt: 'zt',
+	Uam: 'uam',
+	Cob: 'cob',
+} as const;
+export type PredictionDisplayMode = (typeof PredictionDisplayMode)[keyof typeof PredictionDisplayMode];
+
+/**
+ * How a chart colours its glucose line or points. `single` is a fixed colour the caller gives;
+ * `threshold` is the discrete range palette; `continuous` blends between anchors: the oklch
+ * spectrum in `colors.ts` for the theme palette, the range palette's colours for the distinct one.
+ */
+export const LineColorMode = {
+	Continuous: 'continuous',
+	Threshold: 'threshold',
+	Single: 'single',
+} as const;
+export type LineColorMode = (typeof LineColorMode)[keyof typeof LineColorMode];
+
+/** How a chart fills the area under its glucose line. */
+export const AreaMode = {
+	Off: 'off',
+	Full: 'full',
+	Baseline: 'baseline',
+	Deviation: 'deviation',
+} as const;
+export type AreaMode = (typeof AreaMode)[keyof typeof AreaMode];
+
 /** The API's `ChartColor` values: each names the CSS custom property `themes/nocturne.css` or the host defines. */
 export const CHART_COLORS = [
 	'glucose-very-low',

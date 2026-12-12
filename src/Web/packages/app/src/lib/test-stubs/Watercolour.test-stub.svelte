@@ -28,12 +28,24 @@
     live: () => [...live],
   };
 
-  function start(painting: Omit<FakePainting, "paint">, onstatechange?: PlayerStateCallback, onProgress?: PlayerProgressCallback) {
+  function start(
+    painting: Omit<FakePainting, "paint">,
+    onstatechange?: PlayerStateCallback,
+    onProgress?: PlayerProgressCallback
+  ) {
     const playing: FakePainting = {
       ...painting,
       paint(progress, finished = false) {
         onProgress?.(progress, false);
-        const state: PlayerState = { mode: "live", motion: "full", playing: !finished, finished, seeking: false, progress, easedProgress: progress };
+        const state: PlayerState = {
+          mode: "live",
+          motion: "full",
+          playing: !finished,
+          finished,
+          seeking: false,
+          progress,
+          easedProgress: progress,
+        };
         onstatechange?.(state);
       },
     };
@@ -47,14 +59,19 @@
     start(
       { scene: options.scene?.({} as WasmModule, 300, 100, 1), blendTicks: options.blendTicks },
       options.onStateChange,
-      options.onProgress,
+      options.onProgress
     );
 
-  export const bloomScene = (_module: unknown, _width: number, _height: number, options: unknown) => options;
+  export const bloomScene = (_module: unknown, _width: number, _height: number, options: unknown) =>
+    options;
 </script>
 
 <script lang="ts">
-  let { artwork, seed, onstatechange }: { artwork?: string; seed?: number; onstatechange?: PlayerStateCallback } = $props();
+  let {
+    artwork,
+    seed,
+    onstatechange,
+  }: { artwork?: string; seed?: number; onstatechange?: PlayerStateCallback } = $props();
 
   $effect(() => start({ artwork }, onstatechange));
 </script>

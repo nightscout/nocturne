@@ -17,8 +17,14 @@ export const RANGE_SORTS: PeopleSort[] = [
   { column: PeopleSortColumn.TimeAbove, direction: DESCENDING },
 ];
 
-/** A sort column's name. A glucose band is named by its edge where `thresholds`, the review's own, give it. */
-export function sortColumnName(column: PeopleSortColumn, thresholds?: TenantReviewThresholds): string {
+/**
+ * A sort column's name. A glucose band is named by its edge where `thresholds`, the review's own,
+ * give it.
+ */
+export function sortColumnName(
+  column: PeopleSortColumn,
+  thresholds?: TenantReviewThresholds
+): string {
   switch (column) {
     case PeopleSortColumn.Name:
       return "Name";
@@ -68,7 +74,10 @@ export function sortLabel(sort: PeopleSort, thresholds?: TenantReviewThresholds)
   return sort.direction === ASCENDING ? `${name}, lowest first` : `${name}, highest first`;
 }
 
-/** A sort as a select names it. No sort is the API's own order, which puts flagged people first where `flaggedFirst`. */
+/**
+ * A sort as a select names it. No sort is the API's own order, which puts flagged people first
+ * where `flaggedFirst`.
+ */
 export function sortChoiceLabel(
   choice: PeopleSort | null,
   flaggedFirst: boolean,

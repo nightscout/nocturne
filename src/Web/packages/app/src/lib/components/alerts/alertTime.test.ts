@@ -9,10 +9,7 @@ describe("alertTime", () => {
       expect(formatRange(undefined, undefined)).toBe("");
     });
     it("contains an em-dash separator when both sides valid", () => {
-      const s = formatRange(
-        new Date("2025-03-05T14:32:00Z"),
-        new Date("2025-03-05T15:00:00Z")
-      );
+      const s = formatRange(new Date("2025-03-05T14:32:00Z"), new Date("2025-03-05T15:00:00Z"));
       expect(s).toContain(" — ");
     });
   });

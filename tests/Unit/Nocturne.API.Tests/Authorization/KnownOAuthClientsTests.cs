@@ -18,6 +18,8 @@ public class KnownOAuthClientsTests
     [InlineData("com.nocturne.tray", "Nocturne Tray")]
     [InlineData("dev.nocturne.prelude", "Prelude")]
     [InlineData("dev.nocturne.pebble", "Nocturne for Pebble")]
+    [InlineData("com.nocturne.extension.chrome", "Nocturne for Chrome")]
+    [InlineData("com.nocturne.extension.firefox", "Nocturne for Firefox")]
     public void MatchBySoftwareId_ReturnsEntry_ForKnownSoftwareId(string softwareId, string expectedDisplayName)
     {
         var entry = KnownOAuthClients.MatchBySoftwareId(softwareId);

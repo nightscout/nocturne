@@ -15,14 +15,12 @@ function ringOf(container: Element) {
 
 function changesTheSize(animation: Animation) {
   const effect = animation.effect;
-  if (!(effect instanceof KeyframeEffect))
-    throw new Error("not a keyframe animation");
+  if (!(effect instanceof KeyframeEffect)) throw new Error("not a keyframe animation");
   return effect
     .getKeyframes()
     .some((frame) =>
       (["r", "transform", "scale"] as const).some(
-        (property) =>
-          frame[property] !== undefined && frame[property] !== "none"
+        (property) => frame[property] !== undefined && frame[property] !== "none"
       )
     );
 }

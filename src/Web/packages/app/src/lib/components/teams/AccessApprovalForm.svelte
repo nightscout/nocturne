@@ -40,7 +40,7 @@
       ? undefined
       : noDayOffered
         ? "No end date is left that this link and your own access allow."
-        : `The access must end on ${formatMediumDate(startOfDay(latestAccessEndDay(site.latestEnd) ?? ""))} or before. The link or your own access sets this limit.`,
+        : `The access must end on ${formatMediumDate(startOfDay(latestAccessEndDay(site.latestEnd) ?? ""))} or before. The link or your own access sets this limit.`
   );
   const canApprove = $derived(roleIds.length > 0 && endIsOffered);
 
@@ -95,6 +95,8 @@
       narrows={false}
     />
 
-    <Button type="submit" size="lg" class="w-full" disabled={!canApprove}>Give the team access</Button>
+    <Button type="submit" size="lg" class="w-full" disabled={!canApprove}
+      >Give the team access</Button
+    >
   {/if}
 </form>

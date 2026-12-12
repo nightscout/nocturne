@@ -85,16 +85,21 @@ describe("steps report", () => {
     [TimeZoneUnavailableReason.NotConfigured, /do not have a time zone/],
     [TimeZoneUnavailableReason.Unrecognised, /does not recognize the time zone/],
     [TimeZoneUnavailableReason.LookupFailed, /did not load/],
-  ])("keeps the bars and row totals and says the days are UTC days for %s", async (reason, sentence) => {
-    respond(reason);
-    render(StepsPage);
+  ])(
+    "keeps the bars and row totals and says the days are UTC days for %s",
+    async (reason, sentence) => {
+      respond(reason);
+      render(StepsPage);
 
-    await expect.element(page.getByText(sentence)).toBeVisible();
-    await expect.element(page.getByText(/The rows and their step totals use\s+UTC days/)).toBeVisible();
-    await expect.element(page.getByTestId("step-reading").first()).toBeInTheDocument();
-    await expect.element(page.getByText("Total steps", { exact: true })).toBeVisible();
-    await expect.element(page.getByTestId("day-total")).toHaveTextContent(/4,321\s*steps/);
-  });
+      await expect.element(page.getByText(sentence)).toBeVisible();
+      await expect
+        .element(page.getByText(/The rows and their step totals use\s+UTC days/))
+        .toBeVisible();
+      await expect.element(page.getByTestId("step-reading").first()).toBeInTheDocument();
+      await expect.element(page.getByText("Total steps", { exact: true })).toBeVisible();
+      await expect.element(page.getByTestId("day-total")).toHaveTextContent(/4,321\s*steps/);
+    }
+  );
 
   describe("bar scale", () => {
     const days = servedDays("2025-01-10", 2, CHATHAM_MINUTES);
@@ -114,7 +119,9 @@ describe("steps report", () => {
       render(StepsPage);
 
       await expect.element(page.getByTestId("day-total").first()).toBeInTheDocument();
-      const tallestInRange = rowOf(first.date).querySelector("[data-steps='2000'][data-extended='false']")!;
+      const tallestInRange = rowOf(first.date).querySelector(
+        "[data-steps='2000'][data-extended='false']"
+      )!;
       expect(Number(tallestInRange.getAttribute("y"))).toBe(0);
     });
   });

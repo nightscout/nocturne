@@ -27,8 +27,20 @@ public interface IProfileDecomposer
     /// <see cref="DecompositionResult.CorrelationId"/> is the id minted for the first profile that has
     /// a store entry.
     /// </returns>
+    /// <remarks>
+    /// The remote-control fields are stamped as <paramref name="origin"/> implies: an import
+    /// (<see cref="WriteOrigin.Backfill"/>) not at all, any other write when it is received
+    /// (<see cref="Profiles.RemoteControlStamp"/>).
+    /// </remarks>
     Task<InvalidatingDecomposition<Profile>> DecomposeBatchAsync(
         IReadOnlyList<Profile> profiles, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>
+    /// <see cref="DecomposeBatchAsync(IReadOnlyList{Profile}, WriteOrigin, CancellationToken)"/>, stamping the
+    /// documents' remote-control fields as <paramref name="stamp"/> says.
+    /// </summary>
+    Task<InvalidatingDecomposition<Profile>> DecomposeBatchAsync(
+        IReadOnlyList<Profile> profiles, WriteOrigin origin, Profiles.RemoteControlStamp stamp, CancellationToken ct = default);
 
     /// <summary>
     /// Deletes all V4 records that were decomposed from a legacy Profile with the given ID.
@@ -48,6 +60,15 @@ public interface IProfileDecomposer
     /// because a user deleted that identity.
     /// </returns>
     Task<bool> ReplaceDocumentAsync(Profile profile, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>
+    /// <see cref="DecomposeBatchAsync(IReadOnlyList{Profile}, WriteOrigin, Profiles.RemoteControlStamp, CancellationToken)"/>
+    /// under the rule <see cref="ReplaceDocumentAsync"/> applies to each document: the stored stores a
+    /// document no longer carries are deleted, and a store whose rows did not change is not rewritten.
+    /// A document that carries no store, or one of whose stores was refused, deletes nothing.
+    /// </summary>
+    Task<InvalidatingDecomposition<Profile>> ReplaceBatchAsync(
+        IReadOnlyList<Profile> profiles, WriteOrigin origin, Profiles.RemoteControlStamp stamp, CancellationToken ct = default);
 
     /// <summary>
     /// Deletes the profile document that answers to <paramref name="documentId"/>, as

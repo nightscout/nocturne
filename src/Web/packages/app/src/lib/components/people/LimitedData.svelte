@@ -3,7 +3,10 @@
   import CircleDashed from "@lucide/svelte/icons/circle-dashed";
 
   interface Props {
-    /** Hides the words visually where they do not fit: the icon stays, a screen reader still reads them, and a tooltip shows them. */
+    /**
+     * Hides the words visually where they do not fit: the icon stays, a screen reader still reads
+     * them, and a tooltip shows them.
+     */
     iconOnly?: boolean;
   }
 

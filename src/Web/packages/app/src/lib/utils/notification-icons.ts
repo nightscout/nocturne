@@ -71,7 +71,7 @@ const CATEGORY_DEFAULTS: Record<string, Component> = {
 
 export function resolveNotificationIcon(
   iconName: string | undefined,
-  category: NotificationCategory | undefined,
+  category: NotificationCategory | undefined
 ): Component {
   if (iconName && ICON_MAP[iconName]) {
     return ICON_MAP[iconName];

@@ -1,6 +1,10 @@
 <!-- Each figure's spread across each cohort's events, cohorts side by side, the comparison beside each. -->
 <script lang="ts">
-  import { EventResponseKind, type EventCohortDefinition, type EventCohortResult } from "#lib/api/index.js";
+  import {
+    EventResponseKind,
+    type EventCohortDefinition,
+    type EventCohortResult,
+  } from "#lib/api/index.js";
   import { plural } from "#lib/utils/plural.js";
   import { bg, bgLabel } from "#lib/utils/formatting.js";
   import CohortDot from "./CohortDot.svelte";
@@ -28,14 +32,23 @@
   const falls = $derived(primary.some((r) => r.response === EventResponseKind.Fall));
   const missingGramsPerUnit = $derived(
     primary.filter(
-      (r) => (r.gramsPerUnitNotIsolated ?? 0) + (r.gramsPerUnitNoNetInsulin ?? 0) + (r.gramsPerUnitUncovered ?? 0) > 0
+      (r) =>
+        (r.gramsPerUnitNotIsolated ?? 0) +
+          (r.gramsPerUnitNoNetInsulin ?? 0) +
+          (r.gramsPerUnitUncovered ?? 0) >
+        0
     )
   );
 </script>
 
-<div class="overflow-x-auto rounded-lg border bg-card" data-testid="loop-analysis-event-metrics-table">
+<div
+  class="overflow-x-auto rounded-lg border bg-card"
+  data-testid="loop-analysis-event-metrics-table"
+>
   <table class="w-full text-sm tabular-nums">
-    <caption class="sr-only">Each figure's median and middle half across each cohort's events</caption>
+    <caption class="sr-only"
+      >Each figure's median and middle half across each cohort's events</caption
+    >
     <thead>
       <tr class="border-b text-xs text-muted-foreground">
         <th scope="col" class="px-3 py-2 text-left font-medium">Observed</th>
@@ -55,7 +68,9 @@
     <tbody>
       {#each rows as metric (metric.key)}
         <tr class="border-b last:border-0">
-          <th scope="row" class="px-3 py-2 text-left font-normal text-muted-foreground">{metric.label}</th>
+          <th scope="row" class="px-3 py-2 text-left font-normal text-muted-foreground"
+            >{metric.label}</th
+          >
           {#each cohorts as cohort (cohort.cohort)}
             {@const value = result(primary, cohort.cohort)?.metrics?.[metric.key]}
             {@const compared = result(comparison, cohort.cohort)?.metrics?.[metric.key]}
@@ -64,7 +79,8 @@
               {#if value}
                 <span class="font-medium">{formatMetric(metric.kind, value.p50)}</span>
                 <span class="block text-xs text-muted-foreground">
-                  {formatMetric(metric.kind, value.p25)} to {formatMetric(metric.kind, value.p75)}, n {value.n}
+                  {formatMetric(metric.kind, value.p25)} to {formatMetric(metric.kind, value.p75)},
+                  n {value.n}
                 </span>
               {:else}
                 –
@@ -72,9 +88,13 @@
               {#if metric.key === "minutesBackToStart"}
                 <span class="block text-xs text-muted-foreground">
                   {#if backToStartMgdl == null}
-                    {value?.n ?? 0} of {plural(events, ["# event", "# events"])} returned to the start glucose
+                    {value?.n ?? 0} of {plural(events, ["# event", "# events"])} returned to the start
+                    glucose
                   {:else}
-                    {value?.n ?? 0} of {plural(events, ["# event", "# events"])} returned to within {bg(backToStartMgdl)} {bgLabel()} of the start glucose
+                    {value?.n ?? 0} of {plural(events, ["# event", "# events"])} returned to within {bg(
+                      backToStartMgdl
+                    )}
+                    {bgLabel()} of the start glucose
                   {/if}
                 </span>
               {/if}
@@ -89,16 +109,24 @@
       {/each}
       {#if falls}
         <tr class="border-b last:border-0">
-          <th scope="row" class="px-3 py-2 text-left font-normal text-muted-foreground">Went below range</th>
+          <th scope="row" class="px-3 py-2 text-left font-normal text-muted-foreground"
+            >Went below range</th
+          >
           {#each cohorts as cohort (cohort.cohort)}
             {@const r = result(primary, cohort.cohort)}
             {@const compared = result(comparison, cohort.cohort)}
             <td class="px-3 py-2 text-right">
               {#if r?.response === EventResponseKind.Fall}
-                <span class="font-medium">{r.wentBelowRange ?? 0} of {plural(r.wentBelowRangeObserved ?? 0, ["# event", "# events"])}</span>
+                <span class="font-medium"
+                  >{r.wentBelowRange ?? 0} of {plural(r.wentBelowRangeObserved ?? 0, [
+                    "# event",
+                    "# events",
+                  ])}</span
+                >
                 {#if compared}
                   <span class="block text-xs text-muted-foreground">
-                    Compared {compared.wentBelowRange ?? 0} of {compared.wentBelowRangeObserved ?? 0}
+                    Compared {compared.wentBelowRange ?? 0} of {compared.wentBelowRangeObserved ??
+                      0}
                   </span>
                 {/if}
               {:else}
@@ -113,23 +141,27 @@
 </div>
 <div class="space-y-1 px-1 text-xs text-muted-foreground">
   <p>
-    The figures are medians, with the middle half of events below each median. Faded figures have too
-    few events to show a pattern. These figures are observations of what occurred, not settings to
-    change.
+    The figures are medians, with the middle half of events below each median. Faded figures have
+    too few events to show a pattern. These figures are observations of what occurred, not settings
+    to change.
   </p>
   {#if falls}
     <p>
-      The drop is the start glucose minus the glucose at the end of the window. Drop per unit shows only
-      for some events. The event must have no other meal, correction or rise in its window. It must
-      also have enough insulin above schedule, and no glucose below range.
+      The drop is the start glucose minus the glucose at the end of the window. Drop per unit shows
+      only for some events. The event must have no other meal, correction or rise in its window. It
+      must also have enough insulin above schedule, and no glucose below range.
     </p>
   {/if}
   {#each missingGramsPerUnit as r (r.cohort)}
     {@const cohort = cohorts.find((c) => c.cohort === r.cohort)}
     <p>
       {cohort ? cohortLabel(cohort) : ""}: grams per unit comes only from a meal with no other meal,
-      correction or rise in its window. The pump records must also show all the insulin in that window.
-      {plural(r.gramsPerUnitNotIsolated ?? 0, ["# meal had another event in its window", "# meals had another event in their window"])},
+      correction or rise in its window. The pump records must also show all the insulin in that
+      window.
+      {plural(r.gramsPerUnitNotIsolated ?? 0, [
+        "# meal had another event in its window",
+        "# meals had another event in their window",
+      ])},
       {plural(r.gramsPerUnitUncovered ?? 0, [
         "# had too little of its basal recorded",
         "# had too little of their basal recorded",

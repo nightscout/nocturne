@@ -1,8 +1,5 @@
 <script lang="ts">
-  import {
-    TenantPersonEntryKind,
-    type TenantPersonEntry,
-  } from "@nocturne/api-client";
+  import { TenantPersonEntryKind, type TenantPersonEntry } from "@nocturne/api-client";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Collapsible from "#lib/components/ui/collapsible/index.js";
@@ -26,8 +23,7 @@
   const known = $derived(
     (entries ?? []).filter(
       (entry) =>
-        entry.kind === TenantPersonEntryKind.Bolus ||
-        entry.kind === TenantPersonEntryKind.Carbs
+        entry.kind === TenantPersonEntryKind.Bolus || entry.kind === TenantPersonEntryKind.Carbs
     )
   );
 </script>
@@ -40,9 +36,7 @@
   </p>
 {:else if known.length === 0}
   <h3 class="text-sm font-semibold">Recent entries</h3>
-  <p class="text-sm text-muted-foreground">
-    No boluses or carbs in the last 24 hours.
-  </p>
+  <p class="text-sm text-muted-foreground">No boluses or carbs in the last 24 hours.</p>
 {:else}
   <Collapsible.Root>
     <h3 class="text-sm font-semibold">
@@ -55,14 +49,17 @@
             class="group w-full justify-start"
             data-testid="person-entries-trigger"
           >
-        <ChevronRight
-          class="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-90"
-          aria-hidden="true"
-        />
-        Recent entries
-        <span class="font-normal text-muted-foreground tabular-nums" data-testid="person-entries-count">
-          {known.length}
-        </span>
+            <ChevronRight
+              class="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-90"
+              aria-hidden="true"
+            />
+            Recent entries
+            <span
+              class="font-normal text-muted-foreground tabular-nums"
+              data-testid="person-entries-count"
+            >
+              {known.length}
+            </span>
           </Button>
         {/snippet}
       </Collapsible.Trigger>

@@ -36,10 +36,7 @@ describe("daySummary", () => {
 
   it("names a person's marks apart from the sensor's episodes", () => {
     const summary = daySummary({
-      episodes: [
-        readings(8),
-        { kind: ErroneousEpisodeKind.Marked, id: "mark-1" },
-      ],
+      episodes: [readings(8), { kind: ErroneousEpisodeKind.Marked, id: "mark-1" }],
       isolatedReadingMills: [],
       invalidReadings: 8,
     });

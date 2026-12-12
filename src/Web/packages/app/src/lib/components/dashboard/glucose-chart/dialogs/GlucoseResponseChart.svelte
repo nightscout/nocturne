@@ -1,13 +1,5 @@
 <script lang="ts">
-  import {
-    Chart,
-    Svg,
-    Spline,
-    Rule,
-    Circle,
-    Axis,
-    ChartClipPath,
-  } from "layerchart";
+  import { Chart, Svg, Spline, Rule, Circle, Axis, ChartClipPath } from "layerchart";
   import { scaleTime, scaleLinear } from "d3-scale";
   import { curveMonotoneX } from "d3";
   import type { PredictionData } from "#lib/api/predictions.remote.js";
@@ -106,25 +98,13 @@
     {#snippet children({ context })}
       <Svg>
         <!-- High threshold line -->
-        <Rule
-          y={highThreshold}
-          class="stroke-glucose-high/40"
-          dashArray="4,4"
-        />
+        <Rule y={highThreshold} class="stroke-glucose-high/40" dashArray="4,4" />
 
         <!-- Low threshold line -->
-        <Rule
-          y={lowThreshold}
-          class="stroke-glucose-very-low/40"
-          dashArray="4,4"
-        />
+        <Rule y={lowThreshold} class="stroke-glucose-very-low/40" dashArray="4,4" />
 
         <!-- Center time vertical rule -->
-        <Rule
-          x={centerTime}
-          class="stroke-muted-foreground/60"
-          dashArray="6,3"
-        />
+        <Rule x={centerTime} class="stroke-muted-foreground/60" dashArray="6,3" />
 
         <!-- Center time label -->
         {#if label}
@@ -213,10 +193,7 @@
         <Axis
           placement="bottom"
           ticks={4}
-          format={(v) =>
-            v instanceof Date
-              ? time(v)
-              : String(v)}
+          format={(v) => (v instanceof Date ? time(v) : String(v))}
           tickLabelProps={{ class: "text-2xs fill-muted-foreground" }}
         />
       </Svg>

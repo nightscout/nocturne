@@ -34,7 +34,10 @@
   import { findChannelMeta } from "#lib/components/alerts/channelMeta.js";
   import { channelLabel as channelKindLabel } from "#lib/components/alerts/channelText.svelte.js";
   import { toChannelDef, toChannelRequest, type ChannelDef } from "#lib/components/alerts/types.js";
-  import { getNotificationPermission, requestNotificationPermission } from "#lib/audio/alarm-sounds.js";
+  import {
+    getNotificationPermission,
+    requestNotificationPermission,
+  } from "#lib/audio/alarm-sounds.js";
   import { listenForAlertNotifications } from "#lib/stores/alert-notifications.svelte.js";
   import { getUnitLabel } from "#lib/utils/formatting.js";
   import type { PatientVoice } from "#lib/onboarding/patient-voice.svelte.js";
@@ -62,10 +65,16 @@
 
   const caregiver = $derived(status.routing === AlertRouting.ToYouAsCaregiver);
   const unitLabel = $derived(getUnitLabel(status.glucoseUnits === "mmol" ? "mmol" : "mg/dl"));
-  const urgentLowOff = $derived(rules.find((r) => r.kind === StarterAlertKind.UrgentLow)?.isEnabled === false);
+  const urgentLowOff = $derived(
+    rules.find((r) => r.kind === StarterAlertKind.UrgentLow)?.isEnabled === false
+  );
   const anyOn = $derived(rules.some((r) => r.isEnabled));
-  const needsClosedChannel = $derived(status.needsDeliveryWhileClosed && !status.deliversWhileClosed);
-  const needsAcknowledgement = $derived(!status.deliversWhileClosed && !status.needsDeliveryWhileClosed);
+  const needsClosedChannel = $derived(
+    status.needsDeliveryWhileClosed && !status.deliversWhileClosed
+  );
+  const needsAcknowledgement = $derived(
+    !status.deliversWhileClosed && !status.needsDeliveryWhileClosed
+  );
 
   function copyRules(from: AlertSetupStatus) {
     return (from.rules ?? []).map((r) => ({
@@ -115,7 +124,11 @@
 
   async function save() {
     status = await saveAlertSetup({
-      rules: rules.map((r) => ({ kind: r.kind, isEnabled: r.isEnabled, threshold: r.threshold ?? undefined })),
+      rules: rules.map((r) => ({
+        kind: r.kind,
+        isEnabled: r.isEnabled,
+        threshold: r.threshold ?? undefined,
+      })),
       channels: elsewhere ? channels.map(toChannelRequest) : undefined,
     });
     rules = copyRules(status);
@@ -125,7 +138,8 @@
 
   const sendTest = () =>
     run(async () => {
-      if (!elsewhere && permission === "default") permission = await requestNotificationPermission();
+      if (!elsewhere && permission === "default")
+        permission = await requestNotificationPermission();
       await save();
       test = await sendSetupTestAlert();
       answer = "asking";
@@ -166,7 +180,9 @@
 {#if status.routing === AlertRouting.LeftForRecipient}
   <Alert.Root data-testid="alerts-left-for-recipient">
     <Info />
-    <Alert.Description>The person you hand this over to will choose where alerts go</Alert.Description>
+    <Alert.Description
+      >The person you hand this over to will choose where alerts go</Alert.Description
+    >
   </Alert.Root>
 {:else}
   <div class="flex flex-col gap-8">
@@ -188,13 +204,15 @@
       <h2 class="text-base font-medium">When to alert</h2>
       <p class="text-sm text-muted-foreground" data-testid="alerts-starting-points">
         {#if status.thresholdsFrom === AlertThresholdSource.Nightscout && voice.kind === "named"}
-          These are the thresholds from {voice.name}'s Nightscout site. Check that they are still right.
+          These are the thresholds from {voice.name}'s Nightscout site. Check that they are still
+          right.
         {:else if status.thresholdsFrom === AlertThresholdSource.Nightscout && caregiver}
           These are the thresholds from the Nightscout site. Check that they are still right.
         {:else if status.thresholdsFrom === AlertThresholdSource.Nightscout}
           These are the thresholds from your Nightscout site. Check that they are still right.
         {:else if voice.kind === "named"}
-          These are common starting points. Set them to what you and {voice.name}'s care team agreed.
+          These are common starting points. Set them to what you and {voice.name}'s care team
+          agreed.
         {:else if caregiver}
           These are common starting points. Set them to what you and the care team agreed.
         {:else}
@@ -204,11 +222,21 @@
       <ul class="flex flex-col divide-y rounded-lg border">
         {#each rules as rule (rule.kind)}
           {@const dir = direction(rule.kind)}
-          <li class="flex flex-wrap items-center gap-3 px-4 py-3" data-testid="starter-rule-{rule.kind}">
-            <Switch id="rule-{rule.kind}" bind:checked={rule.isEnabled} aria-label={label(rule.kind)} />
+          <li
+            class="flex flex-wrap items-center gap-3 px-4 py-3"
+            data-testid="starter-rule-{rule.kind}"
+          >
+            <Switch
+              id="rule-{rule.kind}"
+              bind:checked={rule.isEnabled}
+              aria-label={label(rule.kind)}
+            />
             <Label for="rule-{rule.kind}" class="min-w-32 flex-1">{label(rule.kind)}</Label>
             {#if dir && rule.setInRuleEditor}
-              <span class="text-sm text-muted-foreground" data-testid="starter-rule-{rule.kind}-from-editor">
+              <span
+                class="text-sm text-muted-foreground"
+                data-testid="starter-rule-{rule.kind}-from-editor"
+              >
                 Set in the rule editor
               </span>
             {:else if dir}
@@ -241,13 +269,18 @@
       <h2 class="text-base font-medium">Where alerts go</h2>
       {#if caregiver}
         <p class="text-sm text-muted-foreground" data-testid="alerts-caregiver-channel">
-          Alerts need to reach you while Nocturne is closed, so send them to an app such as Telegram,
-          WhatsApp or email.
+          Alerts need to reach you while Nocturne is closed, so send them to an app such as
+          Telegram, WhatsApp or email.
         </p>
       {/if}
       {#if elsewhere}
         <ChannelsSection bind:channels kinds={status.channelTypesOffered ?? []} />
-        <Button variant="link-underlined" size="inline" class="self-start" onclick={() => (elsewhere = false)}>
+        <Button
+          variant="link-underlined"
+          size="inline"
+          class="self-start"
+          onclick={() => (elsewhere = false)}
+        >
           Send to this device instead
         </Button>
       {:else}
@@ -266,7 +299,12 @@
             is closed, send alerts somewhere else.
           </Alert.Description>
         </Alert.Root>
-        <Button variant="link-underlined" size="inline" class="self-start" onclick={() => (elsewhere = true)}>
+        <Button
+          variant="link-underlined"
+          size="inline"
+          class="self-start"
+          onclick={() => (elsewhere = true)}
+        >
           Send somewhere else
         </Button>
       {/if}
@@ -282,7 +320,8 @@
         <p class="text-base font-medium">Did it arrive?</p>
         {#if needsClosedChannel}
           <p class="text-sm text-muted-foreground" data-testid="alerts-needs-closed-channel">
-            To finish, send alerts somewhere that works while Nocturne is closed, then send another test.
+            To finish, send alerts somewhere that works while Nocturne is closed, then send another
+            test.
           </p>
         {:else if needsAcknowledgement}
           <div class="flex items-start gap-2">
@@ -302,7 +341,10 @@
           <Button variant="outline" disabled={busy} onclick={() => (answer = "no")}>No</Button>
         </div>
       {:else if answer === "no" && test}
-        <div class="flex flex-col gap-3 rounded-lg border px-4 py-3" data-testid="alerts-troubleshooting">
+        <div
+          class="flex flex-col gap-3 rounded-lg border px-4 py-3"
+          data-testid="alerts-troubleshooting"
+        >
           <p class="text-sm font-medium">Things to check</p>
           <ul class="flex list-disc flex-col gap-2 pl-5 text-sm text-muted-foreground">
             {#if !elsewhere}
@@ -310,9 +352,11 @@
                 {#if permission === "granted"}
                   Notifications are allowed in this browser.
                 {:else if permission === "denied"}
-                  Notifications are blocked for this site. Allow them in your browser's site settings.
+                  Notifications are blocked for this site. Allow them in your browser's site
+                  settings.
                 {:else if permission === "unsupported"}
-                  This browser cannot show notifications. Try another browser, or send alerts somewhere else.
+                  This browser cannot show notifications. Try another browser, or send alerts
+                  somewhere else.
                 {:else}
                   Notifications are not allowed in this browser yet.
                   <Button variant="link" size="inline" onclick={allowNotifications}>
@@ -372,16 +416,23 @@
             {/each}
           </ul>
           <p class="text-sm text-muted-foreground" data-testid="alerts-member-limit">
-            They will see your urgent low alerts, including your glucose value, in Nocturne on their own
-            account. Like this device, those only show while they have Nocturne open. Ask them to set
-            up their own way to be alerted, such as Telegram or WhatsApp, in
-            <a class="text-primary underline underline-offset-4" href={resolve("/(authenticated)/alerts")}>Alerts</a>.
+            They will see your urgent low alerts, including your glucose value, in Nocturne on their
+            own account. Like this device, those only show while they have Nocturne open. Ask them
+            to set up their own way to be alerted, such as Telegram or WhatsApp, in
+            <a
+              class="text-primary underline underline-offset-4"
+              href={resolve("/(authenticated)/alerts")}>Alerts</a
+            >.
           </p>
         {:else}
           <p class="text-sm text-muted-foreground">
             Invite them from Sharing. Once they join, they appear here to add.
           </p>
-          <Button variant="outline" class="self-start" href={resolve("/(unauthenticated)/setup/(guided)/[item]", { item: "sharing" })}>
+          <Button
+            variant="outline"
+            class="self-start"
+            href={resolve("/(unauthenticated)/setup/(guided)/[item]", { item: "sharing" })}
+          >
             Go to Sharing
             <ArrowRight class="h-4 w-4" />
           </Button>
@@ -390,10 +441,16 @@
     {/if}
 
     <div class="flex flex-wrap gap-x-6 gap-y-2 text-sm">
-      <a class="text-primary underline underline-offset-4" href={resolve("/(authenticated)/alerts/dnd")}>
+      <a
+        class="text-primary underline underline-offset-4"
+        href={resolve("/(authenticated)/alerts/dnd")}
+      >
         Set quiet hours
       </a>
-      <a class="text-primary underline underline-offset-4" href={resolve("/(authenticated)/alerts")}>
+      <a
+        class="text-primary underline underline-offset-4"
+        href={resolve("/(authenticated)/alerts")}
+      >
         Open the full rule builder
       </a>
     </div>

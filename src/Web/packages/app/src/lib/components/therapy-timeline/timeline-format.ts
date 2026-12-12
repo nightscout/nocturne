@@ -1,11 +1,5 @@
 import { ProfileAttribute, type ProfileChange, type ProfileVersion } from "#lib/api/index.js";
-import {
-  bg,
-  bgEdges,
-  bgLabel,
-  formatInsulinToCarbRatio,
-  time,
-} from "#lib/utils/formatting.js";
+import { bg, bgEdges, bgLabel, formatInsulinToCarbRatio, time } from "#lib/utils/formatting.js";
 
 export const DAY_MS = 86_400_000;
 
@@ -60,9 +54,7 @@ export function attributeValue(
     case ProfileAttribute.CarbRatio:
       return formatInsulinToCarbRatio(value);
     case ProfileAttribute.TargetRange:
-      return high != null && high !== value
-        ? bgEdges(value, high)
-        : String(bg(value));
+      return high != null && high !== value ? bgEdges(value, high) : String(bg(value));
     default:
       return String(value);
   }

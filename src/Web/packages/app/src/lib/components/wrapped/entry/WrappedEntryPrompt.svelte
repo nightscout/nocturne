@@ -28,7 +28,7 @@
   const marksKnown = $derived(marksQuery.current !== undefined || marksQuery.error !== undefined);
   const dismissed = $derived(
     dismissedHere === markKey ||
-      !!marksQuery.current?.some((mark) => mark.markKey === markKey && mark.status === "dismissed"),
+      !!marksQuery.current?.some((mark) => mark.markKey === markKey && mark.status === "dismissed")
   );
   const shown = $derived(marksKnown && !dismissed);
 
@@ -49,12 +49,28 @@
 </script>
 
 {#if shown}
-  <section class="flex items-center gap-3 rounded-lg border bg-card p-3 @md:p-4" data-testid="wrapped-entry">
-    <a href={resolve("/(authenticated)/wrapped")} class="group flex min-w-0 flex-1 items-center gap-4">
-      <span class="relative h-16 w-9 shrink-0 overflow-hidden rounded-md bg-(image:--sky)" style:--sky={sky} aria-hidden="true">
+  <section
+    class="flex items-center gap-3 rounded-lg border bg-card p-3 @md:p-4"
+    data-testid="wrapped-entry"
+  >
+    <a
+      href={resolve("/(authenticated)/wrapped")}
+      class="group flex min-w-0 flex-1 items-center gap-4"
+    >
+      <span
+        class="relative h-16 w-9 shrink-0 overflow-hidden rounded-md bg-(image:--sky)"
+        style:--sky={sky}
+        aria-hidden="true"
+      >
         <svg viewBox="0 0 36 64" class="absolute inset-0 size-full">
           {#each stars as star, i (i)}
-            <circle cx={star.u * 36} cy={star.v * 64} r={star.r * 0.8} class="fill-white" opacity={star.a} />
+            <circle
+              cx={star.u * 36}
+              cy={star.v * 64}
+              r={star.r * 0.8}
+              class="fill-white"
+              opacity={star.a}
+            />
           {/each}
         </svg>
       </span>

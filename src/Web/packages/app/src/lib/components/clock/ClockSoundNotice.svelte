@@ -36,9 +36,11 @@
 
   const lost = $derived(showsAlerts && (sound === "interrupted" || sound === "restore"));
   const sleeps = $derived(
-    showsAlerts
-      && sound === "on"
-      && (wakeLock === "refused" || wakeLock === "unsupported" || (wakeLock === "waiting" && waitedLong))
+    showsAlerts &&
+      sound === "on" &&
+      (wakeLock === "refused" ||
+        wakeLock === "unsupported" ||
+        (wakeLock === "waiting" && waitedLong))
   );
 </script>
 

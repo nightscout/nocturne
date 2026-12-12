@@ -2,7 +2,12 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
-let current: { available: boolean; email?: string | null; confirmed?: boolean };
+let current: {
+  available: boolean;
+  email?: string | null;
+  confirmed?: boolean;
+  accountPortalUrl?: string | null;
+};
 const setRecoveryEmail = vi.fn();
 const deleteRecoveryEmail = vi.fn();
 const send = vi.fn();
@@ -20,7 +25,9 @@ import RecoveryEmailSection from "./RecoveryEmailSection.svelte";
 
 describe("RecoveryEmailSection", () => {
   beforeEach(() => {
-    setRecoveryEmail.mockReset().mockResolvedValue({ email: "a@example.test", confirmed: false, sent: true });
+    setRecoveryEmail
+      .mockReset()
+      .mockResolvedValue({ email: "a@example.test", confirmed: false, sent: true });
     deleteRecoveryEmail.mockReset().mockResolvedValue({ success: true });
     send.mockReset().mockResolvedValue({ success: true });
   });
@@ -28,7 +35,9 @@ describe("RecoveryEmailSection", () => {
   it("is hidden where the site cannot send the confirming email", async () => {
     current = { available: true, email: null };
     const shown = render(RecoveryEmailSection);
-    await expect.element(page.getByText("Use an address that only you can read.", { exact: false })).toBeVisible();
+    await expect
+      .element(page.getByText("Use an address that only you can read.", { exact: false }))
+      .toBeVisible();
     shown.unmount();
 
     current = { available: false };
@@ -70,6 +79,55 @@ describe("RecoveryEmailSection", () => {
     expect(page.getByRole("button", { name: "Resend" }).elements()).toHaveLength(0);
   });
 
+  it("tells an owner the address is also the subscription's and links to it", async () => {
+    current = {
+      available: true,
+      email: "a@example.test",
+      confirmed: true,
+      accountPortalUrl: "https://example.test/account",
+    };
+    render(RecoveryEmailSection);
+
+    await expect
+      .element(page.getByText(/use each address that you confirm here for your\s+subscription/))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("link", { name: "Manage your subscription" }))
+      .toHaveAttribute("href", "https://example.test/account");
+  });
+
+  it("says nothing about a subscription while there is no address or the form is open", async () => {
+    current = {
+      available: true,
+      email: null,
+      confirmed: false,
+      accountPortalUrl: "https://example.test/account",
+    };
+    const empty = render(RecoveryEmailSection);
+    await expect.element(page.getByLabelText("Recovery email")).toBeVisible();
+    expect(page.getByText(/subscription/).elements()).toHaveLength(0);
+    empty.unmount();
+
+    current = {
+      available: true,
+      email: "a@example.test",
+      confirmed: true,
+      accountPortalUrl: "https://example.test/account",
+    };
+    render(RecoveryEmailSection);
+    await page.getByRole("button", { name: "Change" }).click();
+    await expect.element(page.getByLabelText("Recovery email")).toBeVisible();
+    expect(page.getByText(/subscription/).elements()).toHaveLength(0);
+  });
+
+  it("says nothing about a subscription when there is no account page for this caller", async () => {
+    current = { available: true, email: "a@example.test", confirmed: true, accountPortalUrl: null };
+    render(RecoveryEmailSection);
+
+    await expect.element(page.getByText("a@example.test")).toBeVisible();
+    expect(page.getByText(/subscription/).elements()).toHaveLength(0);
+  });
+
   it("removes the address", async () => {
     current = { available: true, email: "a@example.test", confirmed: true };
     render(RecoveryEmailSection);
@@ -105,16 +163,24 @@ describe("RecoveryEmailSection", () => {
 
   it("says the address was saved and offers a later resend when the link was throttled", async () => {
     current = { available: true, email: null, confirmed: false };
-    setRecoveryEmail.mockRejectedValue({ status: 429, body: { message: "x", code: "email_link_throttled" } });
+    setRecoveryEmail.mockRejectedValue({
+      status: 429,
+      body: { message: "x", code: "email_link_throttled" },
+    });
     await saveAddress();
 
-    await expect.element(page.getByText(/We saved your address. We sent a link a short time ago/)).toBeVisible();
+    await expect
+      .element(page.getByText(/We saved your address. We sent a link a short time ago/))
+      .toBeVisible();
     expect(page.getByText("We sent a link to your address.").elements()).toHaveLength(0);
   });
 
   it("says the address was saved but no link went out when delivery failed", async () => {
     current = { available: true, email: null, confirmed: false };
-    setRecoveryEmail.mockRejectedValue({ status: 502, body: { message: "x", code: "email_delivery_failed" } });
+    setRecoveryEmail.mockRejectedValue({
+      status: 502,
+      body: { message: "x", code: "email_delivery_failed" },
+    });
     await saveAddress();
 
     await expect.element(page.getByText(/we could not send the link/)).toBeVisible();
@@ -130,6 +196,11 @@ describe("RecoveryEmailSection", () => {
     await page.getByRole("button", { name: "Save and send confirmation" }).click();
 
     await expect.element(page.getByRole("button", { name: "Change" })).toBeVisible();
-    expect(page.getByText(/link/).elements().filter((e) => e.closest("[role=status]"))).toHaveLength(0);
+    expect(
+      page
+        .getByText(/link/)
+        .elements()
+        .filter((e) => e.closest("[role=status]"))
+    ).toHaveLength(0);
   });
 });

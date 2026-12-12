@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Identity;
 
 namespace Nocturne.API.Reports;
 
@@ -65,6 +66,9 @@ internal sealed record FlagFactCondition
 
     /// <summary>The fact, its unit resolved to mg/dL.</summary>
     public required ReportField Field { get; init; }
+
+    /// <summary>What the fact measures in glucose; its value is in mg/dL, or mg/dL per minute for a rate.</summary>
+    public required FlagFactGlucose Glucose { get; init; }
 
     public required int? Days { get; init; }
 
@@ -138,6 +142,7 @@ internal sealed record FlagFactCondition
             return (null, errors);
         }
 
+        var glucose = field.Glucose;
         field = field.ResolveUnit(useMmol: false);
         if (field.FlagFact!.Kind == ReportFlagFactKind.Period && condition.Days is null)
             Error("days", $"{field.Label} is a figure over a period. Send the last N days, 1 to {FlagFacts.MaxDays}.");
@@ -155,6 +160,7 @@ internal sealed record FlagFactCondition
             Dataset = dataset,
             Parameters = read.Dataset,
             Field = field,
+            Glucose = glucose,
             Days = condition.Days,
             Comparison = condition.Comparison,
             Value = condition.Value,

@@ -6,6 +6,7 @@ using Xunit;
 
 namespace Nocturne.Core.Models.Tests.Alerts;
 
+[Trait("Category", "Guard")]
 public class AlertRuleGlucoseFreshnessTests
 {
     private static readonly string GlucoseSource =

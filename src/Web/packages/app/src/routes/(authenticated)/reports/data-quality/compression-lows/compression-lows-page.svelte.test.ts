@@ -127,7 +127,9 @@ describe("compression-lows page", () => {
     await deleteButton().click();
 
     await vi.waitFor(() => expect(toastError).toHaveBeenCalled());
-    await expect.element(page.getByText("No compression lows detected yet")).not.toBeInTheDocument();
+    await expect
+      .element(page.getByText("No compression lows detected yet"))
+      .not.toBeInTheDocument();
     await expect.element(detailLoaded()).toBeVisible();
   });
 
@@ -170,7 +172,9 @@ describe("compression-lows page", () => {
     render(CompressionLowsPage, {});
 
     await expect
-      .element(page.getByRole("button", { name: /Pending review/ }).getByText("High", { exact: true }))
+      .element(
+        page.getByRole("button", { name: /Pending review/ }).getByText("High", { exact: true })
+      )
       .toBeVisible();
   });
 });

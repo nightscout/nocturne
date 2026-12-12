@@ -1,6 +1,6 @@
 /**
- * Maps data source identifiers to human-readable display names.
- * Source identifiers come from DataSources constants on the backend.
+ * Maps data source identifiers to human-readable display names. Source identifiers come from
+ * DataSources constants on the backend.
  */
 
 const DATA_SOURCE_DISPLAY_NAMES: Record<string, string> = {
@@ -50,12 +50,10 @@ const DATA_SOURCE_DISPLAY_NAMES: Record<string, string> = {
 };
 
 /**
- * Get a human-readable display name for a data source identifier.
- * Returns null if the source is null/undefined.
+ * Get a human-readable display name for a data source identifier. Returns null if the source is
+ * null/undefined.
  */
-export function getDataSourceDisplayName(
-  source: string | null | undefined
-): string | null {
+export function getDataSourceDisplayName(source: string | null | undefined): string | null {
   if (!source) return null;
 
   const lower = source.toLowerCase();
@@ -64,7 +62,5 @@ export function getDataSourceDisplayName(
   }
 
   // Fallback: title-case the raw string, replacing hyphens with spaces
-  return source
-    .replace(/-/g, " ")
-    .replace(/\b\w/g, (c) => c.toUpperCase());
+  return source.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }

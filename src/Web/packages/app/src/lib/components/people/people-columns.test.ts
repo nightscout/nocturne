@@ -51,10 +51,9 @@ describe("the columns of each lens", () => {
     for (const lens of ["now", "review"] as const) {
       expect(columnsIn(lens, DEFAULT_COLUMNS[lens])).toEqual(DEFAULT_COLUMNS[lens]);
     }
-    expect(columnsIn("now", [PeopleColumn.Cob, PeopleColumn.Gmi, PeopleColumn.Glucose, PeopleColumn.Cob])).toEqual([
-      PeopleColumn.Glucose,
-      PeopleColumn.Cob,
-    ]);
+    expect(
+      columnsIn("now", [PeopleColumn.Cob, PeopleColumn.Gmi, PeopleColumn.Glucose, PeopleColumn.Cob])
+    ).toEqual([PeopleColumn.Glucose, PeopleColumn.Cob]);
   });
 
   it("switches one column on or off and leaves the others", () => {
@@ -100,7 +99,9 @@ describe("the columns a tab shows", () => {
     expect(PLAIN.columns).toEqual(DEFAULT_COLUMNS.now);
     expect(shownOfView(savedView({ columns: chosen })).columns).toEqual(chosen);
     expect(shownOfView(savedView()).columns).toEqual(DEFAULT_COLUMNS.now);
-    expect(shownOfView(savedView({ columns: [PeopleColumn.Gmi] })).columns).toEqual(DEFAULT_COLUMNS.now);
+    expect(shownOfView(savedView({ columns: [PeopleColumn.Gmi] })).columns).toEqual(
+      DEFAULT_COLUMNS.now
+    );
   });
 
   it("holds a change of columns in the address and reads the same columns back", () => {
@@ -108,7 +109,10 @@ describe("the columns a tab shows", () => {
     const unsaved = unsavedOf(PLAIN, shown);
     expect(unsaved).toEqual({ columns: chosen });
 
-    const url = pageUrl({ href: "http://localhost/people" }, { tab: EVERYONE, unsaved, person: null });
+    const url = pageUrl(
+      { href: "http://localhost/people" },
+      { tab: EVERYONE, unsaved, person: null }
+    );
     expect(url.search).toBe("?cols=glucose.iob");
     expect(shownOf(PLAIN, readUnsaved(url.searchParams))).toEqual(shown);
   });
@@ -116,7 +120,9 @@ describe("the columns a tab shows", () => {
   it("holds nothing in the address for the columns the tab has already", () => {
     const own = shownOfView(savedView({ columns: chosen }));
     expect(unsavedOf(own, withColumns(own, chosen))).toEqual({});
-    expect(unsavedOf(own, withColumns(own, [...DEFAULT_COLUMNS.now]))).toEqual({ columns: DEFAULT_COLUMNS.now });
+    expect(unsavedOf(own, withColumns(own, [...DEFAULT_COLUMNS.now]))).toEqual({
+      columns: DEFAULT_COLUMNS.now,
+    });
     expect(writeUnsaved(new URL("http://localhost/people"), {}).search).toBe("");
   });
 
@@ -124,7 +130,9 @@ describe("the columns a tab shows", () => {
     expect(withColumns(PLAIN, [])).toBe(PLAIN);
     expect(withColumns(PLAIN, [PeopleColumn.Gmi])).toBe(PLAIN);
     expect(readUnsaved(new URLSearchParams("cols=bogus"))).toEqual({});
-    expect(shownOf(PLAIN, readUnsaved(new URLSearchParams("cols=gmi.cv"))).columns).toEqual(DEFAULT_COLUMNS.now);
+    expect(shownOf(PLAIN, readUnsaved(new URLSearchParams("cols=gmi.cv"))).columns).toEqual(
+      DEFAULT_COLUMNS.now
+    );
   });
 
   it("shows the other lens with its own columns, and a view's lens with the view's again", () => {
@@ -157,7 +165,10 @@ describe("the columns a tab shows", () => {
   });
 
   it("reads the address's columns for the lens shown only", () => {
-    const shown = shownOf(PLAIN, readUnsaved(new URLSearchParams("lens=review&days=30&cols=gri.wear.glucose")));
+    const shown = shownOf(
+      PLAIN,
+      readUnsaved(new URLSearchParams("lens=review&days=30&cols=gri.wear.glucose"))
+    );
     expect(shown.columns).toEqual([PeopleColumn.Gri, PeopleColumn.Wear]);
   });
 });
@@ -165,7 +176,10 @@ describe("the columns a tab shows", () => {
 describe("the columns a view keeps", () => {
   it("are sent only when they are not the lens's own", () => {
     expect(viewRequest("Plain", PLAIN)).not.toHaveProperty("columns");
-    const request = viewRequest("On board", withColumns(PLAIN, [PeopleColumn.Iob, PeopleColumn.Glucose]));
+    const request = viewRequest(
+      "On board",
+      withColumns(PLAIN, [PeopleColumn.Iob, PeopleColumn.Glucose])
+    );
     expect(request.columns).toEqual([PeopleColumn.Glucose, PeopleColumn.Iob]);
     expect(PeopleViewRequestSchema.safeParse(request).success).toBe(true);
   });

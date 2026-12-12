@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.js";
+  import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.svelte.js";
   import type { MissingTherapySetting } from "@nocturne/charts/core";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
@@ -78,7 +78,7 @@
 
   const aps = useApsPrediction(
     () => open,
-    () => timestamp,
+    () => timestamp
   );
 
   // Determine range status (at-threshold is "In range", matching getGlucoseColor)
@@ -90,14 +90,16 @@
 
   // eslint-disable-next-line shadcn/require-static-classes -- the only badge tinted by glucose range; a Badge variant per range would serve this one call site.
   const rangeBadgeClass = $derived.by(() => {
-    if (glucoseValue > highThreshold) return "bg-glucose-high/20 text-glucose-high border-glucose-high/30";
-    if (glucoseValue < lowThreshold) return "bg-glucose-very-low/20 text-glucose-very-low border-glucose-very-low/30";
+    if (glucoseValue > highThreshold)
+      return "bg-glucose-high/20 text-glucose-high border-glucose-high/30";
+    if (glucoseValue < lowThreshold)
+      return "bg-glucose-very-low/20 text-glucose-very-low border-glucose-very-low/30";
     return "bg-glucose-in-range/20 text-glucose-in-range border-glucose-in-range/30";
   });
 
   // Delta from previous reading
   const delta = $derived(
-    previousGlucoseValue != null && !invalid ? glucoseValue - previousGlucoseValue : null,
+    previousGlucoseValue != null && !invalid ? glucoseValue - previousGlucoseValue : null
   );
 
   // Format basal rate with origin context
@@ -116,11 +118,16 @@
     <Dialog.Header>
       <Dialog.Title class="flex items-center gap-3">
         {#if invalid}
-          <span class="text-3xl font-bold text-muted-foreground">{bg(glucoseValue, glucoseUnits)}</span>
+          <span class="text-3xl font-bold text-muted-foreground"
+            >{bg(glucoseValue, glucoseUnits)}</span
+          >
           <span class="text-sm text-muted-foreground">{bgLabel(glucoseUnits)}</span>
           <Badge variant="outline">Sensor error</Badge>
         {:else}
-          <span class="text-3xl font-bold text-(--glucose-color)" style:--glucose-color={glucoseColor}>
+          <span
+            class="text-3xl font-bold text-(--glucose-color)"
+            style:--glucose-color={glucoseColor}
+          >
             {bg(glucoseValue, glucoseUnits)}
           </span>
           <span class="text-sm text-muted-foreground">{bgLabel(glucoseUnits)}</span>
@@ -146,7 +153,8 @@
     <div class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm py-3">
       {#if delta != null}
         <span class="text-muted-foreground">Delta</span>
-        <span class="font-medium">{bgDelta(delta, true, glucoseUnits)} {bgLabel(glucoseUnits)}</span>
+        <span class="font-medium">{bgDelta(delta, true, glucoseUnits)} {bgLabel(glucoseUnits)}</span
+        >
       {/if}
 
       {#if iob != null}

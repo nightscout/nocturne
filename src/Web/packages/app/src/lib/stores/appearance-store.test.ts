@@ -232,8 +232,9 @@ describe("readCookieFrom", () => {
   });
 
   it("takes the newer of two same-name cookies, not the first", () => {
-    expect(readCookieFrom("nocturne-prefs=stale; nocturne-prefs=fresh", "nocturne-prefs"))
-      .toBe("fresh");
+    expect(readCookieFrom("nocturne-prefs=stale; nocturne-prefs=fresh", "nocturne-prefs")).toBe(
+      "fresh"
+    );
   });
 
   it("does not match a cookie whose name merely starts the same", () => {

@@ -23,8 +23,12 @@ function stubDom(props: Record<string, string>, context = true) {
     },
     getImageData: () => ({ data: [...PARSED[fill]!, 255] }),
   };
-  vi.stubGlobal("document", { createElement: () => ({ getContext: () => (context ? probe : null) }) });
-  vi.stubGlobal("getComputedStyle", () => ({ getPropertyValue: (name: string) => props[name] ?? "" }));
+  vi.stubGlobal("document", {
+    createElement: () => ({ getContext: () => (context ? probe : null) }),
+  });
+  vi.stubGlobal("getComputedStyle", () => ({
+    getPropertyValue: (name: string) => props[name] ?? "",
+  }));
 }
 
 const host = {} as Element;
@@ -35,7 +39,11 @@ afterEach(() => {
 
 describe("readPaints", () => {
   it("reads each paint's token from the host, in any colour syntax", () => {
-    stubDom({ "--glucose-in-range": " #ff0000 ", "--glucose-low": "rgb(0 128 0)", "--chapter-accent": "oklch(0.7 0.1 250)" });
+    stubDom({
+      "--glucose-in-range": " #ff0000 ",
+      "--glucose-low": "rgb(0 128 0)",
+      "--chapter-accent": "oklch(0.7 0.1 250)",
+    });
     const paints = readPaints(host);
 
     expect(paints.range).toEqual([255, 0, 0]);

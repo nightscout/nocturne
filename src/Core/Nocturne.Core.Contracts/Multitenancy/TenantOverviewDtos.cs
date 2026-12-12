@@ -197,6 +197,7 @@ public record TenantOverviewAttention(
 /// <param name="Team">For a <see cref="FlagRuleSource.Team"/> rule, the team that holds it.</param>
 /// <param name="Label">The fact's label, as the flag facts list gives it.</param>
 /// <param name="Unit">The unit of <paramref name="Value"/> and <paramref name="RuleValue"/>: mg/dL for glucose.</param>
+/// <param name="Glucose">What the figure measures in glucose, so a reader sees it in their own unit.</param>
 /// <param name="Range">For a glucose time figure, the target range it is measured against: consensus or own.</param>
 /// <param name="Value">The person's figure.</param>
 /// <param name="Days">The last N days a period fact covers; null for a fact as it is now.</param>
@@ -218,6 +219,7 @@ public record TenantOverviewRuleReason(
     string Field,
     string Label,
     string? Unit,
+    FlagFactGlucose Glucose,
     string? Range,
     double Value,
     FlagRuleComparison Comparison,

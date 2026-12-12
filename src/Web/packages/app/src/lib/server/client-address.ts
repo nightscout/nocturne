@@ -25,9 +25,9 @@ export interface ClientAddressSource {
  * of the connection this container accepted.
  *
  * The last entry is the one the nearest hop wrote, and the edge is configured to write exactly one,
- * so on every shipped topology this is the same value the first entry would give, minus the part
- * a caller can choose. Reading the first entry would let anyone name themselves any address and
- * have it signed below, which is the one thing the signature is supposed to prevent.
+ * so on every shipped topology this is the same value the first entry would give, minus the part a
+ * caller can choose. Reading the first entry would let anyone name themselves any address and have
+ * it signed below, which is the one thing the signature is supposed to prevent.
  */
 export function getClientAddress(event: ClientAddressSource): string | null {
   const forwarded = event.request.headers.get("x-forwarded-for");
@@ -46,12 +46,10 @@ export function getClientAddress(event: ClientAddressSource): string | null {
 /**
  * Headers naming the end user of an onward API call, signed with the instance key.
  *
- * Empty when there is no address or no instance key to sign with. The API then uses the
- * connection it sees, which is this container (see `ClientAddressResolver`).
+ * Empty when there is no address or no instance key to sign with. The API then uses the connection
+ * it sees, which is this container (see `ClientAddressResolver`).
  */
-export function clientAddressHeaders(
-  event: ClientAddressSource,
-): Record<string, string> {
+export function clientAddressHeaders(event: ClientAddressSource): Record<string, string> {
   const instanceKey = INSTANCE_KEY;
   const clientAddress = getClientAddress(event);
   if (!instanceKey || !clientAddress) return {};

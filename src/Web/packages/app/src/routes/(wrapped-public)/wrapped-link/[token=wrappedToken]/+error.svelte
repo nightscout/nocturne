@@ -10,6 +10,9 @@
 </svelte:head>
 
 <DeadEndCard icon={Link2Off} title="This link is not working">
-  <p>Possible causes: the person who shared the link deleted it, or the link is past its end date. The service can also be temporarily unavailable.</p>
+  <p>
+    Possible causes: the person who shared the link deleted it, or the link is past its end date.
+    The service can also be temporarily unavailable.
+  </p>
   <p>Ask the person who shared it for a new link.</p>
 </DeadEndCard>

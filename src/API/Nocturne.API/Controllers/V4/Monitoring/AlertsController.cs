@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -9,6 +10,7 @@ using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Services.Alerts;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Alerts;
@@ -111,6 +113,10 @@ public class AlertsController : ControllerBase
                 .ToHashSetAsync(ct)
             : new HashSet<Guid>();
 
+        var caller = HttpContext.GetAlertAcknowledgementAuthority();
+        var acknowledgesForEveryone = excursions.Count > 0
+            && await _acknowledgementService.AcknowledgesForEveryoneAsync(_tenantAccessor.TenantId, caller, ct);
+
         var ruleIds = excursions.Select(e => e.AlertRuleId).ToList();
         var holds = await db.AlertTrackerState
             .AsNoTracking()
@@ -134,6 +140,7 @@ public class AlertsController : ControllerBase
             AcknowledgedAt = e.AcknowledgedAt,
             AcknowledgedBy = namesAcknowledger ? e.AcknowledgedBy : null,
             MutedByCaller = mutedByCaller.Contains(e.Id),
+            AcknowledgesForEveryone = acknowledgesForEveryone,
             Receipts = AlertReceiptResponse.From(receipts[e.Id]),
             HysteresisStartedAt = e.HysteresisStartedAt,
             SnoozedUntil = e.Instances
@@ -538,6 +545,13 @@ public class ActiveExcursionResponse
     /// </summary>
     public bool MutedByCaller { get; set; }
 
+    /// <summary>
+    /// Whether the caller's acknowledgement acknowledges it for everyone rather than muting it for the
+    /// caller (<see cref="IAlertAcknowledgementService.AcknowledgesForEveryoneAsync"/>). False for a share
+    /// or guest link, which has no subject to mute for and cannot acknowledge.
+    /// </summary>
+    public bool AcknowledgesForEveryone { get; set; }
+
     public DateTime? HysteresisStartedAt { get; set; }
 
     /// <summary>
@@ -709,6 +723,7 @@ public class MarkDeliveredRequest
 
 public class MarkFailedRequest
 {
+    [MaxLength(ColumnLengths.AlertDelivery.LastError)]
     public string Error { get; set; } = string.Empty;
 
     /// <summary>

@@ -6,11 +6,11 @@ import { playableLink } from "#lib/components/wrapped/public/public-link.js";
 import type { PageServerLoad } from "./$types";
 
 /**
- * The published snapshot, with the absolute addresses its link preview names. A load rather than
- * a query in the page, so the page's caching headers can be set and an unknown link answers 404.
- * The origin comes from BASE_DOMAIN and BASE_SCHEME, not the forwarded host and scheme, so a crafted
- * header cannot point a cached preview at another site. An unknown, expired or deleted token, and a snapshot this player
- * cannot read, all show the same page.
+ * The published snapshot, with the absolute addresses its link preview names. A load rather than a
+ * query in the page, so the page's caching headers can be set and an unknown link answers 404. The
+ * origin comes from BASE_DOMAIN and BASE_SCHEME, not the forwarded host and scheme, so a crafted
+ * header cannot point a cached preview at another site. An unknown, expired or deleted token, and a
+ * snapshot this player cannot read, all show the same page.
  */
 export const load: PageServerLoad = async ({ params, setHeaders }) => {
   const playable = playableLink(await getPublicLink(params.token));

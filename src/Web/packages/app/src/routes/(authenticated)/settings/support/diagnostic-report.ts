@@ -1,9 +1,9 @@
 /**
  * Builds the diagnostic payload the support page copies or downloads.
  *
- * Every field a toggle claims to control must be omitted when that toggle is
- * off — the payload is shared with support, so the privacy control has to be
- * real. Nothing here reads glucose data, credentials, or account identifiers.
+ * Every field a toggle claims to control must be omitted when that toggle is off — the payload is
+ * shared with support, so the privacy control has to be real. Nothing here reads glucose data,
+ * credentials, or account identifiers.
  */
 
 export interface DiagnosticDevice {

@@ -58,7 +58,9 @@ describe("createPointInspection glucose preview", () => {
     glucoseUnits.current = "mg/dl";
     const inspection = inspect_at_120(() => "mmol");
 
-    const glucose_option = untrack(() => inspection.pickerOptions).find((o) => o.type === "glucose");
+    const glucose_option = untrack(() => inspection.pickerOptions).find(
+      (o) => o.type === "glucose"
+    );
     expect(glucose_option?.preview).toBe("6.7 mmol/L");
   });
 
@@ -66,11 +68,15 @@ describe("createPointInspection glucose preview", () => {
     glucoseUnits.current = "mmol";
     const inspection = inspect_at_120();
 
-    const glucose_option = untrack(() => inspection.pickerOptions).find((o) => o.type === "glucose");
+    const glucose_option = untrack(() => inspection.pickerOptions).find(
+      (o) => o.type === "glucose"
+    );
     expect(glucose_option?.preview).toBe("6.7 mmol/L");
 
     glucoseUnits.current = "mg/dl";
-    const mgdl_option = untrack(() => inspect_at_120().pickerOptions).find((o) => o.type === "glucose");
+    const mgdl_option = untrack(() => inspect_at_120().pickerOptions).find(
+      (o) => o.type === "glucose"
+    );
     expect(mgdl_option?.preview).toBe("120 mg/dL");
   });
 });
@@ -82,7 +88,10 @@ describe("createPointInspection invalid reading", () => {
     cleanups.push(
       $effect.root(() => {
         inspection = createPointInspection(
-          { ...no_context_finders, findPreviousGlucose: () => ({ time: new Date(), sgv: 118, color: "" }) },
+          {
+            ...no_context_finders,
+            findPreviousGlucose: () => ({ time: new Date(), sgv: 118, color: "" }),
+          },
           () => [],
           series_data,
           undefined,
@@ -93,7 +102,9 @@ describe("createPointInspection invalid reading", () => {
 
     inspection.inspect(new Date("2026-01-01T12:00:00Z"), { sgv: 40, color: "red", invalid: true });
 
-    const glucose_option = untrack(() => inspection.pickerOptions).find((o) => o.type === "glucose");
+    const glucose_option = untrack(() => inspection.pickerOptions).find(
+      (o) => o.type === "glucose"
+    );
     expect(glucose_option?.preview).toBe("Sensor error, 40 mg/dL");
     expect(untrack(() => inspection.context)?.previousGlucoseValue).toBeUndefined();
   });
@@ -104,7 +115,13 @@ describe("createPointInspection dialog choice", () => {
     let inspection!: PointInspection;
     cleanups.push(
       $effect.root(() => {
-        inspection = createPointInspection(no_context_finders, () => [], series_data, undefined, alwaysPick);
+        inspection = createPointInspection(
+          no_context_finders,
+          () => [],
+          series_data,
+          undefined,
+          alwaysPick
+        );
       })
     );
     inspection.inspect(new Date("2026-01-01T12:00:00Z"), { sgv: 120, color: "green" });
@@ -134,12 +151,7 @@ describe("createPointInspection nearby BG check", () => {
     };
     cleanups.push(
       $effect.root(() => {
-        inspection = createPointInspection(
-          finders,
-          () => [],
-          series_data,
-          units
-        );
+        inspection = createPointInspection(finders, () => [], series_data, units);
       })
     );
     inspection.inspect(new Date("2026-01-01T12:00:00Z"), {
@@ -213,9 +225,7 @@ describe("createPointInspection IOB reason", () => {
   });
 
   it("gives no reason for an unknown IOB the server gave none for", () => {
-    expect(
-      untrack(() => inspect_iob(null, false).context?.noInsulinActionTime)
-    ).toBe(false);
+    expect(untrack(() => inspect_iob(null, false).context?.noInsulinActionTime)).toBe(false);
   });
 
   it("gives no reason beside an IOB that is known, even when another point's is not", () => {
@@ -257,26 +267,18 @@ describe("createPointInspection COB reason", () => {
   }
 
   it("says why an unknown COB is unknown, when the server does", () => {
-    const context = untrack(
-      () => inspect_cob(null, [MissingTherapySetting.CarbRatio]).context
-    );
+    const context = untrack(() => inspect_cob(null, [MissingTherapySetting.CarbRatio]).context);
 
     expect(context?.cob).toBeUndefined();
-    expect(context?.cobMissingSettings).toEqual([
-      MissingTherapySetting.CarbRatio,
-    ]);
+    expect(context?.cobMissingSettings).toEqual([MissingTherapySetting.CarbRatio]);
   });
 
   it("gives no reason for an unknown COB the server gave none for", () => {
-    expect(
-      untrack(() => inspect_cob(null, []).context?.cobMissingSettings)
-    ).toEqual([]);
+    expect(untrack(() => inspect_cob(null, []).context?.cobMissingSettings)).toEqual([]);
   });
 
   it("gives no reason beside a COB that is known, even when another point's is not", () => {
-    const context = untrack(
-      () => inspect_cob(12, [MissingTherapySetting.CarbRatio]).context
-    );
+    const context = untrack(() => inspect_cob(12, [MissingTherapySetting.CarbRatio]).context);
 
     expect(context?.cob).toBe(12);
     expect(context?.cobMissingSettings).toBeUndefined();

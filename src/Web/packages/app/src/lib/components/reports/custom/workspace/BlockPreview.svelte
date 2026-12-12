@@ -25,11 +25,23 @@
     facts?: boolean;
     /** The workspace's words for a panel's heading, in place of the engine's title. */
     heading?: Snippet<[ReportPanel]>;
-    /** Say, once each preview settles, that the block updated: only for the open block, and not a chart, whose view says it with its caption. */
+    /**
+     * Say, once each preview settles, that the block updated: only for the open block, and not a
+     * chart, whose view says it with its caption.
+     */
     announce?: boolean;
   }
 
-  let { spec, runner, kind, incomplete = null, legend = true, facts = true, heading, announce = false }: Props = $props();
+  let {
+    spec,
+    runner,
+    kind,
+    incomplete = null,
+    legend = true,
+    facts = true,
+    heading,
+    announce = false,
+  }: Props = $props();
 
   const UPDATED: Record<BlockKind, string> = {
     chart: "Chart updated.",
@@ -58,7 +70,10 @@
   const stale = $derived(
     runner.running || (runner.failure === null && runner.ran !== null && runner.ran !== current)
   );
-  /** The run came back but drew nothing: its spec was refused, or every panel failed or was not read. */
+  /**
+   * The run came back but drew nothing: its spec was refused, or every panel failed or was not
+   * read.
+   */
   const notShown = $derived.by(() => {
     const run = runner.run;
     if (!run) return false;
@@ -66,10 +81,17 @@
     const panels = readReport(run.result)?.panels ?? [];
     return panels.length === 0 || panels.every((p) => p.status !== "ok");
   });
-  /** The result on screen is a refusal of settings since changed: it is hidden until the change is checked. */
+  /**
+   * The result on screen is a refusal of settings since changed: it is hidden until the change is
+   * checked.
+   */
   const staleRefusal = $derived(stale && (runner.run?.errors ?? []).length > 0);
   const settled = $derived(
-    runner.ran === null || runner.running ? "" : runner.failure !== null || notShown ? NOT_SHOWN[kind] : UPDATED[kind]
+    runner.ran === null || runner.running
+      ? ""
+      : runner.failure !== null || notShown
+        ? NOT_SHOWN[kind]
+        : UPDATED[kind]
   );
 </script>
 
@@ -82,8 +104,7 @@
 {:else}
   {#if runner.failure}
     <p class="mb-2 text-sm text-destructive" role="alert">
-      The preview could not be made. Nocturne will try again when you make a
-      change.
+      The preview could not be made. Nocturne will try again when you make a change.
     </p>
   {/if}
   {#if staleRefusal}
@@ -111,11 +132,7 @@
       {/if}
     </div>
   {:else if !runner.failure}
-    <div
-      class="space-y-3"
-      aria-busy="true"
-      data-testid="block-loading"
-    >
+    <div class="space-y-3" aria-busy="true" data-testid="block-loading">
       <Skeleton class="h-4 w-1/3" />
       <Skeleton class={kind === "chart" ? "h-80 w-full" : "h-32 w-full"} />
     </div>

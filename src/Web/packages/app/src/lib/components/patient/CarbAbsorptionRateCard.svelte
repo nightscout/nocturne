@@ -18,9 +18,7 @@
   let saving = $state(false);
   let error = $state<string | undefined>(undefined);
 
-  const value = $derived(
-    typed === undefined ? (stored.current?.gramsPerHour ?? null) : typed
-  );
+  const value = $derived(typed === undefined ? (stored.current?.gramsPerHour ?? null) : typed);
 
   async function save() {
     saving = true;
@@ -29,10 +27,7 @@
       await setCarbAbsorptionRate({ gramsPerHour: value });
       typed = undefined;
     } catch (err) {
-      error = describeSubmitError(
-        err,
-        "We could not save the carbs absorbed per hour."
-      );
+      error = describeSubmitError(err, "We could not save the carbs absorbed per hour.");
     } finally {
       saving = false;
     }

@@ -21,9 +21,7 @@ async function drawnPaths(peak: number) {
   });
   const trace = page.getByTestId("person-trace");
   await expect.element(trace).toBeVisible();
-  await expect
-    .poll(() => container.querySelectorAll("path").length)
-    .toBeGreaterThan(2);
+  await expect.poll(() => container.querySelectorAll("path").length).toBeGreaterThan(2);
   const top = trace.element().getBoundingClientRect().top;
   return [...container.querySelectorAll("path")]
     .filter((path) => path.getBoundingClientRect().height > 0)

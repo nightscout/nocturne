@@ -4,7 +4,10 @@ import { describe, expect, it, vi } from "vitest";
 import { resetWatercolour } from "#lib/test-stubs/watercolour-deferral.svelte.js";
 import UserAvatar, { initialsOf } from "./UserAvatar.svelte";
 
-vi.mock("#lib/watercolour-deferral.svelte.js", () => import("#lib/test-stubs/watercolour-deferral.svelte.js"));
+vi.mock(
+  "#lib/watercolour-deferral.svelte.js",
+  () => import("#lib/test-stubs/watercolour-deferral.svelte.js")
+);
 
 describe("initialsOf", () => {
   it("takes the first letter of the first two words", () => {
@@ -27,14 +30,18 @@ describe("UserAvatar", () => {
     const { container } = render(UserAvatar, { props: { name: "Sam Lee" } });
 
     await expect.element(page.getByText("SL")).toBeVisible();
-    await vi.waitFor(() => expect(container.querySelector("[data-slot='avatar-fallback'] canvas")).not.toBeNull());
+    await vi.waitFor(() =>
+      expect(container.querySelector("[data-slot='avatar-fallback'] canvas")).not.toBeNull()
+    );
   });
 
   it("draws the initials over a wash when there is no picture", async () => {
     const { container } = render(UserAvatar, { props: { name: "Sam Lee" } });
 
     await expect.element(page.getByText("SL")).toBeVisible();
-    await vi.waitFor(() => expect(container.querySelector("[data-slot='avatar-fallback'] canvas")).not.toBeNull());
+    await vi.waitFor(() =>
+      expect(container.querySelector("[data-slot='avatar-fallback'] canvas")).not.toBeNull()
+    );
   });
   it("paints no wash behind a picture that loaded", async () => {
     const pixel =
@@ -46,9 +53,13 @@ describe("UserAvatar", () => {
   });
 
   it("falls back to the wash when the picture fails to load", async () => {
-    const { container } = render(UserAvatar, { props: { name: "Sam Lee", src: "data:image/png;base64,AAAA" } });
+    const { container } = render(UserAvatar, {
+      props: { name: "Sam Lee", src: "data:image/png;base64,AAAA" },
+    });
 
     await expect.element(page.getByText("SL")).toBeVisible();
-    await vi.waitFor(() => expect(container.querySelector("[data-slot='avatar-fallback'] canvas")).not.toBeNull());
+    await vi.waitFor(() =>
+      expect(container.querySelector("[data-slot='avatar-fallback'] canvas")).not.toBeNull()
+    );
   });
 });

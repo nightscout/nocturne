@@ -25,9 +25,10 @@ public interface ISubjectService
     /// <param name="oidcSubjectId">OIDC subject identifier (sub claim)</param>
     /// <param name="issuer">OIDC issuer URL</param>
     /// <param name="email">
-    /// Email from OIDC claims. Always recorded on the identity link; it becomes the subject's email
-    /// only when <paramref name="emailVerified"/> is true, because the subject's email is matched
-    /// on elsewhere and a provider can assert any address it has not verified.
+    /// Email from OIDC claims. Always recorded on the identity link; it becomes the email of an
+    /// account this creates, confirmed, only when <paramref name="emailVerified"/> is true, because
+    /// the subject's email is matched on elsewhere and a provider can assert any address it has not
+    /// verified. An existing account's address is left to <see cref="AdoptSignInEmailAsync"/>.
     /// </param>
     /// <param name="emailVerified">Whether the provider asserted <paramref name="email"/> as verified.</param>
     /// <param name="name">Name from OIDC claims</param>
@@ -95,10 +96,32 @@ public interface ISubjectService
         Guid subjectId, string oidcSubjectId, string issuer, string? email, bool emailVerified);
 
     /// <summary>
+    /// For a provider sign-in that has completed: confirms the address the provider asserted as
+    /// verified, by <see cref="ISubjectRepository.SetConfirmedEmailAsync"/> with
+    /// <see cref="EmailReplacement.Empty"/>. It fills an account that holds no address and confirms
+    /// the same address, and never replaces a different one, confirmed or not: a provider's primary
+    /// address can be one the member does not read, and replacing an unconfirmed address would void
+    /// the confirmation link sent to it. An unverified assertion changes nothing.
+    /// </summary>
+    /// <remarks>
+    /// A confirmed address receives recovery links, so only a sign-in that completed may set one; one
+    /// held at the second factor or refused must not. A sign-in that needs a second factor therefore
+    /// leaves the address as it was.
+    /// </remarks>
+    Task AdoptSignInEmailAsync(Guid subjectId, string? email, bool emailVerified);
+
+    /// <summary>
     /// Confirms the subject's address when <paramref name="email"/> is the one it holds, by the rule of
-    /// <see cref="ISubjectRepository.ConfirmEmailAsync"/>.
+    /// <see cref="ISubjectRepository.ConfirmEmailAsync"/>, for an operator that has its own proof.
     /// </summary>
     Task<EmailConfirmation> ConfirmEmailAsync(Guid subjectId, string email);
+
+    /// <summary>
+    /// Stores <paramref name="email"/> as the subject's address, confirmed, for an operator that
+    /// proved the person controls it, by <see cref="ISubjectRepository.SetConfirmedEmailAsync"/> with
+    /// <see cref="EmailReplacement.Any"/>.
+    /// </summary>
+    Task<EmailConfirmation> SetEmailForOperatorAsync(Guid subjectId, string email);
 
     /// <summary>
     /// Atomically remove an OIDC identity from a subject, enforcing the primary-factor rule

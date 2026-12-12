@@ -1,5 +1,6 @@
 using FluentValidation.TestHelper;
 using Nocturne.API.Controllers.V4.Identity;
+using Nocturne.API.Reports.Datasets;
 using Nocturne.API.Services.Demo;
 using Nocturne.API.Validators.V4;
 using Nocturne.Core.Contracts.Identity;
@@ -40,15 +41,15 @@ public class DemoClinicSeedsTests
     }
 
     [Fact]
-    public void The_team_rules_are_the_consensus_targets_over_two_weeks_and_none_gives_a_hazard()
+    public void The_team_rules_are_the_consensus_targets_over_two_weeks_and_the_rising_rate_and_none_gives_a_hazard()
     {
-        DemoClinicSeeds.TeamRules.Select(r => (r.Field, r.Days, r.Comparison, r.Value, r.Level)).Should().Equal(
-            ("timeVeryLow", 14, FlagRuleComparison.Above, 1.0, NotificationUrgency.Warn),
-            ("timeBelow", 14, FlagRuleComparison.Above, 4.0, NotificationUrgency.Warn),
-            ("timeInRangePercent", 14, FlagRuleComparison.Below, 50.0, NotificationUrgency.Warn),
-            ("timeVeryHigh", 14, FlagRuleComparison.Above, 10.0, NotificationUrgency.Info),
-            ("sensorWornPercent", 14, FlagRuleComparison.Below, 70.0, NotificationUrgency.Info));
-        DemoClinicSeeds.TeamRules.Should().OnlyContain(r => r.Dataset == "glucose_statistics");
+        DemoClinicSeeds.TeamRules.Select(r => (r.Dataset, r.Field, r.Days, r.Comparison, r.Value, r.Level)).Should().Equal(
+            ("glucose_statistics", "timeVeryLow", (int?)14, FlagRuleComparison.Above, 1.0, NotificationUrgency.Warn),
+            ("glucose_statistics", "timeBelow", (int?)14, FlagRuleComparison.Above, 4.0, NotificationUrgency.Warn),
+            ("glucose_statistics", "timeInRangePercent", (int?)14, FlagRuleComparison.Below, 50.0, NotificationUrgency.Warn),
+            ("glucose_statistics", "timeVeryHigh", (int?)14, FlagRuleComparison.Above, 10.0, NotificationUrgency.Info),
+            ("glucose_statistics", "sensorWornPercent", (int?)14, FlagRuleComparison.Below, 70.0, NotificationUrgency.Info),
+            (CurrentStatusParameters.Name, CurrentStatusDataset.GlucoseRate, (int?)null, FlagRuleComparison.Above, 3.0, NotificationUrgency.Warn));
     }
 
     [Fact]

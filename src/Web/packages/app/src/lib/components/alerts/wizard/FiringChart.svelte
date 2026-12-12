@@ -1,11 +1,14 @@
 <script lang="ts">
-  import {
-    AlertReplayEventKind,
-    type AlertRuleSeverity,
-  } from "@nocturne/api-client";
+  import { AlertReplayEventKind, type AlertRuleSeverity } from "@nocturne/api-client";
   import { createChartDataEngine } from "#lib/components/dashboard/glucose-chart/engine/chart-data-engine.svelte.js";
   import GlucoseChartShell from "#lib/components/dashboard/glucose-chart/GlucoseChartShell.svelte";
-  import { GlucoseTrack, BasalTrack, IobCobTrack, ThresholdRules, ChartTooltip } from "@nocturne/charts";
+  import {
+    GlucoseTrack,
+    BasalTrack,
+    IobCobTrack,
+    ThresholdRules,
+    ChartTooltip,
+  } from "@nocturne/charts";
   import { Skeleton } from "#lib/components/ui/skeleton/index.js";
   import ReplayOverlay from "../ReplayOverlay.svelte";
   import { legendForRules } from "../replaySeries";

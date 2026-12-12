@@ -159,7 +159,7 @@ public class DeduplicatedTableListTests : IDisposable
         await using (var transaction = await context.Database.BeginTransactionAsync())
         {
             (await DuplicateGroupPrimaries.RepointAwayFromAsync(context, recordType, [deleted], touchAt, default))
-                .Should().Equal(live);
+                .Promoted.Should().Equal(live);
             await transaction.CommitAsync();
         }
 

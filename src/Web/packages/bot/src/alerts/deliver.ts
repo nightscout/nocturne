@@ -1,9 +1,9 @@
 import type { Chat } from "chat";
-import type { BotApiClient, AlertDispatchEvent } from "../types.js";
+import type { BotApiClient, ChatAlertDispatch } from "../types.js";
 import { AlertCard } from "../cards/alert.js";
 import { withAlertAccent } from "../lib/severity.js";
 import { createLogger } from "../lib/logger.js";
-import { errorMessage } from "../lib/error-message.js";
+import { errorMessage, fitFailureError } from "../lib/error-message.js";
 import {
   WINDOW_CLOSED_REASON,
   WhatsAppWindow,
@@ -44,7 +44,7 @@ export class AlertDeliveryHandler {
     return this.bot.thread(await adapter.openDM(destination));
   }
 
-  async deliver(event: AlertDispatchEvent): Promise<void> {
+  async deliver(event: ChatAlertDispatch): Promise<void> {
     const { deliveryId, channelType, destination, payload } = event;
     const window = channelType === "whatsapp_dm" ? new WhatsAppWindow(this.bot.getState()) : null;
     let threadId: string | undefined;
@@ -141,7 +141,7 @@ export class AlertDeliveryHandler {
    * caller's error handling cannot send it again or fail a delivery that went out.
    */
   private async sendTemplateOrFail(
-    event: AlertDispatchEvent,
+    event: ChatAlertDispatch,
     window: WhatsAppWindow,
     threadId: string,
     failedCardId?: string,
@@ -192,7 +192,7 @@ export class AlertDeliveryHandler {
 
   private async fail(deliveryId: string, error: string, platformMessageId?: string): Promise<void> {
     await this.api.alerts
-      .markFailed(deliveryId, { error, platformMessageId })
+      .markFailed(deliveryId, { error: fitFailureError(error), platformMessageId })
       .catch((e: unknown) => logger.error("Failed to report delivery failure:", e));
   }
 }

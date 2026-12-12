@@ -1,6 +1,6 @@
 /**
- * The most one frame moves a slide's clock, in seconds. Browsers run no frames in a hidden tab,
- * so the first frame back would otherwise carry the whole time away and end the slide.
+ * The most one frame moves a slide's clock, in seconds. Browsers run no frames in a hidden tab, so
+ * the first frame back would otherwise carry the whole time away and end the slide.
  */
 export const MAX_FRAME_SECONDS = 0.1;
 

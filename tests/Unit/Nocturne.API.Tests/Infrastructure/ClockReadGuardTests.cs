@@ -14,6 +14,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// in <see cref="Folders"/>.
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class ClockReadGuardTests
 {
     private static readonly string[] Folders =

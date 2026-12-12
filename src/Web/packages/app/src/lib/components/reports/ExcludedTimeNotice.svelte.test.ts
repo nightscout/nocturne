@@ -32,9 +32,7 @@ describe("ExcludedTimeNotice", () => {
     render(ExcludedTimeNotice, { from, to });
 
     await expect
-      .element(
-        page.getByText("Statistics do not use 2h 30m of this report period")
-      )
+      .element(page.getByText("Statistics do not use 2h 30m of this report period"))
       .toBeVisible();
     await expect
       .element(
@@ -43,9 +41,7 @@ describe("ExcludedTimeNotice", () => {
         )
       )
       .toBeVisible();
-    expect(served.asked).toEqual([
-      { startDate: from.toISOString(), endDate: to.toISOString() },
-    ]);
+    expect(served.asked).toEqual([{ startDate: from.toISOString(), endDate: to.toISOString() }]);
   });
 
   it("words excluded time under a minute as less than a minute, not none", async () => {
@@ -53,9 +49,7 @@ describe("ExcludedTimeNotice", () => {
     render(ExcludedTimeNotice, { from, to });
 
     await expect
-      .element(
-        page.getByText("Statistics do not use < 1m of this report period")
-      )
+      .element(page.getByText("Statistics do not use < 1m of this report period"))
       .toBeVisible();
   });
 

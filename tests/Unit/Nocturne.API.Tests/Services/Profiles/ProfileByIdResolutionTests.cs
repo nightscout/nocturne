@@ -36,7 +36,8 @@ public class ProfileByIdResolutionTests
             Mock.Of<IBasalScheduleRepository>(),
             Mock.Of<ICarbRatioScheduleRepository>(),
             Mock.Of<ISensitivityScheduleRepository>(),
-            Mock.Of<ITargetRangeScheduleRepository>());
+            Mock.Of<ITargetRangeScheduleRepository>(),
+            Mock.Of<IRemoteControlRegistrationRepository>());
     }
 
     private static TherapySettings Row(string? legacyId) => new()

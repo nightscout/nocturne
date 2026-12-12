@@ -6,6 +6,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// insert by arrays. A new member of any of them is added here deliberately or not at all.
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class ArrayInsertAllowlistTests
 {
     private static readonly AllowlistFence Opens = new(

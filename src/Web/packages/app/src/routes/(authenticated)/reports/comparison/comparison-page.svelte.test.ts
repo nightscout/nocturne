@@ -4,7 +4,11 @@ import { page } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import type { CustomReportRunResponse } from "@nocturne/api-client";
-import { applyPreferences, carbRatioFormat, glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
+import {
+  applyPreferences,
+  carbRatioFormat,
+  glucoseUnits,
+} from "#lib/stores/appearance-store.svelte.js";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { getTemplateRun } from "#lib/api/report-template-run.remote.js";
 
@@ -25,9 +29,21 @@ const urlParams = vi.hoisted(() => ({
 }));
 vi.mock("runed/kit", () => ({ useSearchParams: () => urlParams }));
 
+import ReportMenuHarness from "#lib/components/reports/ReportMenuHarness.test.svelte";
 import ComparisonReport from "./ComparisonReport.svelte";
 
-type Row = { metric: string; group: string; label: string; a: number | null; b: number | null; delta: number | null; unit: string; direction?: string; changePercent?: number | null; color?: string };
+type Row = {
+  metric: string;
+  group: string;
+  label: string;
+  a: number | null;
+  b: number | null;
+  delta: number | null;
+  unit: string;
+  direction?: string;
+  changePercent?: number | null;
+  color?: string;
+};
 
 const USER = { subjectId: "0193b6a0-0000-7000-8000-0000000000c1", name: "Reader" };
 const READER = ["glucose.read", "reports.read"];
@@ -54,7 +70,13 @@ function run(): CustomReportRunResponse {
           kind: "comparison",
           status: "ok",
           window: { from: 0, to: 1 },
-          fields: [field("metric", "Figure key"), field("label", "Figure"), field("a", "Before"), field("b", "After"), field("delta", "Change")],
+          fields: [
+            field("metric", "Figure key"),
+            field("label", "Figure"),
+            field("a", "Before"),
+            field("b", "After"),
+            field("delta", "Change"),
+          ],
           rows,
           summary: "",
         },
@@ -66,18 +88,65 @@ function run(): CustomReportRunResponse {
 async function cells(label: string) {
   const locator = page.getByText(label, { exact: true });
   await expect.element(locator).toBeVisible();
-  return Array.from(locator.element().parentElement!.children).map((cell) => cell.textContent?.trim());
+  return Array.from(locator.element().parentElement!.children).map((cell) =>
+    cell.textContent?.trim()
+  );
 }
 
 beforeEach(() => {
   asked = [];
   timeZoneUnavailableReason = undefined;
   rows = [
-    { metric: "inRange", group: "Time in each range", label: "In range", a: 60, b: 65.5, delta: 5.5, unit: "%", direction: "up" },
-    { metric: "lowMinutesPerDay", group: "Overview", label: "Time low per day", a: 0, b: 90, delta: 90, unit: "min", direction: "up" },
-    { metric: "highMinutesPerDay", group: "Overview", label: "Time high per day", a: 60, b: 60, delta: 0, unit: "min", direction: "neither" },
-    { metric: "sd", group: "Variability and risk", label: "Standard deviation", a: 40, b: 38, delta: -2, unit: "mg/dL", direction: "down" },
-    { metric: "icr", group: "Insulin and carbs", label: "Carb ratio", a: 7.04, b: 8, delta: 0.96, unit: "g/U", direction: "up" },
+    {
+      metric: "inRange",
+      group: "Time in each range",
+      label: "In range",
+      a: 60,
+      b: 65.5,
+      delta: 5.5,
+      unit: "%",
+      direction: "up",
+    },
+    {
+      metric: "lowMinutesPerDay",
+      group: "Overview",
+      label: "Time low per day",
+      a: 0,
+      b: 90,
+      delta: 90,
+      unit: "min",
+      direction: "up",
+    },
+    {
+      metric: "highMinutesPerDay",
+      group: "Overview",
+      label: "Time high per day",
+      a: 60,
+      b: 60,
+      delta: 0,
+      unit: "min",
+      direction: "neither",
+    },
+    {
+      metric: "sd",
+      group: "Variability and risk",
+      label: "Standard deviation",
+      a: 40,
+      b: 38,
+      delta: -2,
+      unit: "mg/dL",
+      direction: "down",
+    },
+    {
+      metric: "icr",
+      group: "Insulin and carbs",
+      label: "Carb ratio",
+      a: 7.04,
+      b: 8,
+      delta: 0.96,
+      unit: "g/U",
+      direction: "up",
+    },
   ];
   pageState.data = { user: USER, effectivePermissions: READER };
   applyPreferences({ glucoseUnits: "mg/dl" });
@@ -101,7 +170,10 @@ describe("the comparison page", () => {
     expect(asked.at(-1)).toEqual({
       template: "comparison",
       units: "mmol",
-      periods: { a: { label: "Before", from: "2026-09-01", to: "2026-09-14" }, b: { label: "After", from: "2026-09-15", to: "2026-09-28" } },
+      periods: {
+        a: { label: "Before", from: "2026-09-01", to: "2026-09-14" },
+        b: { label: "After", from: "2026-09-15", to: "2026-09-28" },
+      },
     });
   });
 
@@ -132,38 +204,55 @@ describe("the comparison page", () => {
 
   it("groups the figures under the report's headings", async () => {
     render(ComparisonReport, { today: "2026-09-28" });
-    for (const heading of ["Time in each range", "Overview", "Variability and risk", "Insulin and carbs"])
+    for (const heading of [
+      "Time in each range",
+      "Overview",
+      "Variability and risk",
+      "Insulin and carbs",
+    ])
       await expect.element(page.getByRole("heading", { name: heading })).toBeVisible();
   });
 
   it("names ADRR in the time zone note when the run has no time zone", async () => {
     timeZoneUnavailableReason = "NotConfigured";
     render(ComparisonReport, { today: "2026-09-28" });
-    await expect.element(page.getByText(/average daily risk range \(ADRR\) is not shown/)).toBeVisible();
+    await expect
+      .element(page.getByText(/average daily risk range \(ADRR\) is not shown/))
+      .toBeVisible();
     await expect.element(page.getByText(/do not have a time zone/)).toBeVisible();
   });
 
   it("shows no time zone note when the run has one", async () => {
     render(ComparisonReport, { today: "2026-09-28" });
     await cells("In range");
-    await expect.element(page.getByText(/average daily risk range \(ADRR\) is not shown/)).not.toBeInTheDocument();
+    await expect
+      .element(page.getByText(/average daily risk range \(ADRR\) is not shown/))
+      .not.toBeInTheDocument();
   });
 
-  it("opens the same periods and names in the builder", async () => {
-    render(ComparisonReport, { today: "2026-09-28" });
-    await expect.element(page.getByRole("link", { name: "Open as custom report" })).toHaveAttribute(
-      "href",
-      "/reports/custom/new?template=comparison&aFrom=2026-09-01&aTo=2026-09-14&aLabel=Before&bFrom=2026-09-15&bTo=2026-09-28&bLabel=After"
-    );
+  it("opens the same periods and names in the builder, from the header's menu", async () => {
+    render(ReportMenuHarness, { report: ComparisonReport, reportProps: { today: "2026-09-28" } });
+    await page.getByRole("button", { name: "Report actions" }).click();
+    await expect
+      .element(page.getByRole("menuitem", { name: "Open as custom report" }))
+      .toHaveAttribute(
+        "href",
+        "/reports/custom/new?template=comparison&aFrom=2026-09-01&aTo=2026-09-14&aLabel=Before&bFrom=2026-09-15&bTo=2026-09-28&bLabel=After"
+      );
   });
 
   it.each([
-    { reader: "without reports.read", data: { user: USER, effectivePermissions: ["glucose.read"] } },
+    {
+      reader: "without reports.read",
+      data: { user: USER, effectivePermissions: ["glucose.read"] },
+    },
     { reader: "on a share or guest link", data: { user: null, effectivePermissions: READER } },
   ])("offers no builder to a reader $reader", async ({ data }) => {
     pageState.data = data;
-    render(ComparisonReport, { today: "2026-09-28" });
+    render(ReportMenuHarness, { report: ComparisonReport, reportProps: { today: "2026-09-28" } });
     await cells("In range");
-    expect(page.getByRole("link", { name: "Open as custom report" }).query()).toBeNull();
+    await page.getByRole("button", { name: "Report actions" }).click();
+    await expect.element(page.getByRole("menuitem", { name: "Print" })).toBeVisible();
+    expect(page.getByRole("menuitem", { name: "Open as custom report" }).query()).toBeNull();
   });
 });

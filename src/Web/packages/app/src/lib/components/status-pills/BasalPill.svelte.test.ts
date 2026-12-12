@@ -13,7 +13,6 @@ const pump: BasalPillData = {
   isTempBasal: false,
   isComboActive: false,
   display: "0.850U/h",
-  label: "BASAL",
   info: [],
   level: "none",
 };
@@ -25,7 +24,6 @@ const injection = (estimatedRate?: number, insulinName?: string): BasalPillData 
   isComboActive: false,
   injection: { units: 18, mills: doseAt, insulinName, estimatedRate },
   display: "18 U",
-  label: "BASAL",
   info: [],
   level: "none",
 });
@@ -35,7 +33,10 @@ describe("BasalPill on injections", () => {
 
   it("shows the last dose and how long ago it was given", async () => {
     render(BasalPill, {
-      data: { ...injection(0.75, "Tresiba"), injection: { units: 18, mills: Date.now() - 9 * 3_600_000 } },
+      data: {
+        ...injection(0.75, "Tresiba"),
+        injection: { units: 18, mills: Date.now() - 9 * 3_600_000 },
+      },
     });
 
     await expect.element(page.getByText("18 U · 9h ago")).toBeVisible();

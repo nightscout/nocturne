@@ -1,6 +1,6 @@
 /**
- * Presentation helpers for the sensor data-quality report. Copy is factual and non-judgemental:
- * it describes what was detected and why, never whether that is good or bad.
+ * Presentation helpers for the sensor data-quality report. Copy is factual and non-judgemental: it
+ * describes what was detected and why, never whether that is good or bad.
  */
 import { ClusterConfidence, type GlucoseCluster } from "#lib/api/index.js";
 import { bg, bgLabel, formatList } from "#lib/utils/formatting.js";
@@ -18,8 +18,8 @@ export function confidenceLabel(c: ClusterConfidence | undefined): string {
 }
 
 /**
- * A confidence level's key, which names both its chart texture and its badge
- * variant, so a chart band and its chip always match.
+ * A confidence level's key, which names both its chart texture and its badge variant, so a chart
+ * band and its chip always match.
  */
 export function confidenceKey(
   c: ClusterConfidence | undefined

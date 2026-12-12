@@ -1,7 +1,8 @@
 <script lang="ts">
   import { Area, Circle, Spline, getChartContext } from "layerchart";
   import { curveMonotoneX } from "d3";
-  import type { PredictionData, PredictionDisplayMode } from "../predictions.js";
+  import type { PredictionData } from "../predictions.js";
+  import { PredictionDisplayMode } from "../enums.js";
   import type { ChartLabels } from "../labels.js";
 
   interface Props {
@@ -211,7 +212,7 @@
   {/snippet}
 
   {#if showPredictions && predictionEnabled && predictionData}
-    {#if predictionDisplayMode === "cone" && predictionConeData.length > 0}
+    {#if predictionDisplayMode === PredictionDisplayMode.Cone && predictionConeData.length > 0}
       <Area
         data={predictionConeData}
         x={(d) => d.time}
@@ -230,7 +231,7 @@
         class="stroke-pred-main stroke-1 fill-none"
         stroke-dasharray="4,2"
       />
-    {:else if predictionDisplayMode === "lines"}
+    {:else if predictionDisplayMode === PredictionDisplayMode.Lines}
       {#if predictionCurveData.length > 0}
         {@render mark(predictionCurveData, "main", "strong")}
       {/if}
@@ -246,15 +247,15 @@
       {#if cobPredictionData.length > 0}
         {@render mark(cobPredictionData, "cob", "faint")}
       {/if}
-    {:else if predictionDisplayMode === "main" && predictionCurveData.length > 0}
+    {:else if predictionDisplayMode === PredictionDisplayMode.Main && predictionCurveData.length > 0}
       {@render mark(predictionCurveData, "main", "strong")}
-    {:else if predictionDisplayMode === "iob" && iobPredictionData.length > 0}
+    {:else if predictionDisplayMode === PredictionDisplayMode.Iob && iobPredictionData.length > 0}
       {@render mark(iobPredictionData, "iob", "strong")}
-    {:else if predictionDisplayMode === "zt" && zeroTempPredictionData.length > 0}
+    {:else if predictionDisplayMode === PredictionDisplayMode.Zt && zeroTempPredictionData.length > 0}
       {@render mark(zeroTempPredictionData, "zt", "strong")}
-    {:else if predictionDisplayMode === "uam" && uamPredictionData.length > 0}
+    {:else if predictionDisplayMode === PredictionDisplayMode.Uam && uamPredictionData.length > 0}
       {@render mark(uamPredictionData, "uam", "strong")}
-    {:else if predictionDisplayMode === "cob" && cobPredictionData.length > 0}
+    {:else if predictionDisplayMode === PredictionDisplayMode.Cob && cobPredictionData.length > 0}
       {@render mark(cobPredictionData, "cob", "strong")}
     {/if}
   {/if}

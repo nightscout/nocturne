@@ -27,9 +27,7 @@
   const trackerData = $derived.by(() => {
     return realtimeStore.trackerInstances
       .map((instance) => {
-        const def = realtimeStore.trackerDefinitions.find(
-          (d) => d.id === instance.definitionId
-        );
+        const def = realtimeStore.trackerDefinitions.find((d) => d.id === instance.definitionId);
         if (!def) return null;
 
         // Check dashboard visibility
@@ -37,8 +35,7 @@
 
         // Compute age dynamically
         const age = instance.startedAt
-          ? (realtimeStore.now - new Date(instance.startedAt).getTime()) /
-            (1000 * 60 * 60)
+          ? (realtimeStore.now - new Date(instance.startedAt).getTime()) / (1000 * 60 * 60)
           : (instance.ageHours ?? 0);
 
         const urgency = reachedUrgency(instance, realtimeStore.now) ?? NotificationUrgency.Info;
@@ -48,8 +45,7 @@
           definition: def,
           ageHours: age,
           urgency,
-          displayAge:
-            age < 24 ? `${Math.floor(age)}h` : `${Math.floor(age / 24)}d`,
+          displayAge: age < 24 ? `${Math.floor(age)}h` : `${Math.floor(age / 24)}d`,
         };
       })
       .filter(Boolean)

@@ -203,7 +203,7 @@ public class OwnIdAdoptionTests : IDisposable
         _calls.Should().NotContain(c => c.Contains("adopt") || c.Contains("resolve"));
     }
 
-    private const string UuidShapedLegacyId = "0198C2A4-1F3B-7C2D-9E55-6A1B2C3D4E5F";
+    private const string UuidShapedLegacyId = "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f";
 
     [Fact]
     public async Task EntryBatch_UpsertsAPrefixUnderTheUuidLegacyIdItStandsFor()

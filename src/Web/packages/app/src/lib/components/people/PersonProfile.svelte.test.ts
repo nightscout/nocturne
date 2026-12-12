@@ -42,7 +42,11 @@ const amy = makePerson({ slug: "amy" });
 const bob = makePerson({ slug: "bob" });
 
 function reviewOf(statistics: Parameters<typeof makeStatistics>[0] = {}) {
-  return makeReview([makeReviewEntry(amy, { statistics: makeStatistics({ hourlyProfile: makeVariedProfile(), ...statistics }) })]);
+  return makeReview([
+    makeReviewEntry(amy, {
+      statistics: makeStatistics({ hourlyProfile: makeVariedProfile(), ...statistics }),
+    }),
+  ]);
 }
 
 function ready(response: TenantReviewResponse, days: 14 | 30 | 90): ReviewState {
@@ -69,7 +73,9 @@ describe("the panel's glucose by hour in the Now lens", () => {
     await expect.element(section().getByTestId("profile-chart")).toBeVisible();
     expect(reads.asked).toEqual([{ tenantId: amy.tenantId, days: 14 }]);
     await expect.element(section().getByRole("heading", { name: "Glucose by hour" })).toBeVisible();
-    await expect.element(section().getByTestId("person-profile-period")).toHaveTextContent("Last 14 days · mg/dL");
+    await expect
+      .element(section().getByTestId("person-profile-period"))
+      .toHaveTextContent("Last 14 days · mg/dL");
     expect(section().getByTestId("review-limited").elements()).toHaveLength(0);
     await page.screenshot({ path: "test-results/agp-panel-section-light.png" });
   });
@@ -85,7 +91,9 @@ describe("the panel's glucose by hour in the Now lens", () => {
     own.error = new Error("failed");
     render(PersonProfile, { person: amy });
 
-    await expect.element(section().getByTestId("person-profile-failed")).toHaveTextContent("The statistics did not load.");
+    await expect
+      .element(section().getByTestId("person-profile-failed"))
+      .toHaveTextContent("The statistics did not load.");
     await section().getByRole("button", { name: "Try again" }).click();
     expect(reads.refreshed).toBe(1);
   });
@@ -94,7 +102,9 @@ describe("the panel's glucose by hour in the Now lens", () => {
     own.data = reviewOf();
     render(PersonProfile, { person: bob });
 
-    await expect.element(section().getByTestId("review-notice")).toHaveTextContent("The statistics did not load.");
+    await expect
+      .element(section().getByTestId("review-notice"))
+      .toHaveTextContent("The statistics did not load.");
     expect(section().getByTestId("profile-chart").elements()).toHaveLength(0);
   });
 
@@ -103,31 +113,44 @@ describe("the panel's glucose by hour in the Now lens", () => {
     render(PersonProfile, { person: amy });
 
     await expect.element(section().getByTestId("review-limited")).toHaveTextContent("Limited data");
-    expect(section().getByTestId("profile-chart").element().hasAttribute("data-limited")).toBe(true);
+    expect(section().getByTestId("profile-chart").element().hasAttribute("data-limited")).toBe(
+      true
+    );
   });
 
   it("says there are not enough readings when no hour has a figure", async () => {
     const none = Array.from({ length: 24 }, () => undefined);
-    own.data = reviewOf({ hourlyProfile: { p5: none, p25: none, p50: none, p75: none, p95: none } });
+    own.data = reviewOf({
+      hourlyProfile: { p5: none, p25: none, p50: none, p75: none, p95: none },
+    });
     render(PersonProfile, { person: amy });
 
-    await expect.element(section().getByTestId("person-profile-none")).toHaveTextContent("Not enough readings in this period.");
+    await expect
+      .element(section().getByTestId("person-profile-none"))
+      .toHaveTextContent("Not enough readings in this period.");
   });
 
   it("says there are no readings when the period has no figure at all", async () => {
     own.data = makeReview([makeReviewEntry(amy, { statistics: {} })]);
     render(PersonProfile, { person: amy });
 
-    await expect.element(section().getByTestId("review-notice")).toHaveTextContent("No readings in this period.");
+    await expect
+      .element(section().getByTestId("review-notice"))
+      .toHaveTextContent("No readings in this period.");
   });
 
   it("says why when the caller is limited to 24 hours", async () => {
     own.data = makeReview([
-      makeReviewEntry(amy, { statistics: undefined, unavailable: TenantReviewUnavailable.HistoryLimited }),
+      makeReviewEntry(amy, {
+        statistics: undefined,
+        unavailable: TenantReviewUnavailable.HistoryLimited,
+      }),
     ]);
     render(PersonProfile, { person: amy });
 
-    await expect.element(section().getByTestId("review-notice")).toHaveTextContent("24 hours only.");
+    await expect
+      .element(section().getByTestId("review-notice"))
+      .toHaveTextContent("24 hours only.");
   });
 });
 
@@ -136,7 +159,9 @@ describe("the panel's glucose by hour in the Review lens", () => {
     render(PersonProfile, { person: amy, review: ready(reviewOf(), 30), days: 30 });
 
     await expect.element(section().getByTestId("profile-chart")).toBeVisible();
-    await expect.element(section().getByTestId("person-profile-period")).toHaveTextContent("Last 30 days");
+    await expect
+      .element(section().getByTestId("person-profile-period"))
+      .toHaveTextContent("Last 30 days");
     expect(reads.asked).toHaveLength(0);
   });
 
@@ -144,7 +169,9 @@ describe("the panel's glucose by hour in the Review lens", () => {
     render(PersonProfile, { person: amy, review: { status: "loading" }, days: 90 });
 
     await expect.element(section().getByTestId("review-loading")).toBeInTheDocument();
-    await expect.element(section().getByTestId("person-profile-period")).toHaveTextContent("Last 90 days");
+    await expect
+      .element(section().getByTestId("person-profile-period"))
+      .toHaveTextContent("Last 90 days");
   });
 
   it("says the statistics did not load when the review failed, with no button of its own", async () => {

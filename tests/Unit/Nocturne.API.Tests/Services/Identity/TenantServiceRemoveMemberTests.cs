@@ -288,7 +288,6 @@ public sealed class TenantServiceRemoveMemberTests : IDisposable
         NocturneUserId = subjectId,
         Label = label,
         DisplayName = label,
-        IsActive = true,
     };
 
     public void Dispose() => _db.Dispose();

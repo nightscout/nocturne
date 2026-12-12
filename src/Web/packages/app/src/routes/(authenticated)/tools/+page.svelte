@@ -1,11 +1,6 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
-  import {
-    Card,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-  } from "#lib/components/ui/card/index.js";
+  import { Card, CardDescription, CardHeader, CardTitle } from "#lib/components/ui/card/index.js";
   import Luggage from "@lucide/svelte/icons/luggage";
 </script>
 
@@ -16,7 +11,7 @@
   </div>
 
   <div class="grid gap-4 @xl:grid-cols-2">
-    <a href={resolve('tools/packing')} class="block">
+    <a href={resolve("tools/packing")} class="block">
       <Card interactive class="h-full cursor-pointer">
         <CardHeader>
           <div class="flex items-center gap-3">
@@ -25,9 +20,7 @@
             </div>
             <div>
               <CardTitle class="text-base">Packing calculator</CardTitle>
-              <CardDescription size="sm">
-                Calculate supplies needed for a trip
-              </CardDescription>
+              <CardDescription size="sm">Calculate supplies needed for a trip</CardDescription>
             </div>
           </div>
         </CardHeader>

@@ -35,10 +35,7 @@
 
   interface Props {
     open: boolean;
-    /**
-     * Whether the host resolves no tenant (the apex, or a reserved dashboard
-     * slug).
-     */
+    /** Whether the host resolves no tenant (the apex, or a reserved dashboard slug). */
     tenantless?: boolean;
   }
 
@@ -57,8 +54,7 @@
     const keptItem = visibleItems.find((item) => item.id === restoreHighlightTo);
     const kept =
       keptItem &&
-      (!searchValue ||
-        computeCommandScore(keptItem.label, searchValue, keptItem.keywords) > 0)
+      (!searchValue || computeCommandScore(keptItem.label, searchValue, keptItem.keywords) > 0)
         ? keptItem.label
         : undefined;
     if (!kept) restoreHighlightTo = null;
@@ -81,8 +77,7 @@
       paletteStatValues(realtimeStore)
     ).filter(
       (item) =>
-        (!item.scope ||
-          satisfiesScope(page.data.effectivePermissions ?? [], item.scope)) &&
+        (!item.scope || satisfiesScope(page.data.effectivePermissions ?? [], item.scope)) &&
         (!item.platformAdmin || page.data.isPlatformAdmin) &&
         !(item.needsTeamReads && !demoSubjectAccess(page.data).canReadTeams)
     )
@@ -106,10 +101,7 @@
   // Filter out pinned and recent items from main groups when they're shown separately
   const mainGroupItems = $derived.by(() => {
     if (!showPinnedRecent) return visibleItems;
-    const excludeIds = new Set([
-      ...pinnedItemIds.current,
-      ...recentItemIds.current,
-    ]);
+    const excludeIds = new Set([...pinnedItemIds.current, ...recentItemIds.current]);
     return visibleItems.filter((item) => !excludeIds.has(item.id));
   });
 
@@ -165,15 +157,15 @@
       }
       case "action-add-treatment":
         open = false;
-        goto(resolve('reports/treatments'));
+        goto(resolve("reports/treatments"));
         break;
       case "action-add-food":
         open = false;
-        goto(resolve('food'));
+        goto(resolve("food"));
         break;
       case "action-manual-sync":
         open = false;
-        goto(resolve('settings/connectors'));
+        goto(resolve("settings/connectors"));
         break;
     }
   }
@@ -241,11 +233,7 @@
       aria-label={pinned ? `Unpin ${item.label}` : `Pin ${item.label}`}
       onclick={() => togglePin(item.id)}
     >
-      <Star
-        class="size-3.5 {pinned
-          ? 'fill-current text-favorite'
-          : 'text-muted-foreground'}"
-      />
+      <Star class="size-3.5 {pinned ? 'fill-current text-favorite' : 'text-muted-foreground'}" />
     </Button>
   </div>
 {/snippet}

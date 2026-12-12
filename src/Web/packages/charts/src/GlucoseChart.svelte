@@ -8,6 +8,7 @@
   import { createStaticChartView } from "./view/chart-data-view.svelte.js";
   import type { TransformedChartData } from "./transform.js";
   import type { PredictionData } from "./predictions.js";
+  import { LineColorMode } from "./enums.js";
   import StaticGlucoseChart from "./static/StaticGlucoseChart.svelte";
   import type { StaticRender } from "./theme/static-theme.js";
 
@@ -57,7 +58,7 @@
     glucoseUnits={rest.glucoseUnits}
     labels={rest.labels}
     format={rest.format}
-    lineColorMode={rest.appearance?.lineColorMode ?? "continuous"}
+    lineColorMode={rest.appearance?.lineColorMode ?? LineColorMode.Continuous}
   />
 {:else}
   <GlucoseChartView {view} bind:plotWidth bind:plotHeight {...rest} />

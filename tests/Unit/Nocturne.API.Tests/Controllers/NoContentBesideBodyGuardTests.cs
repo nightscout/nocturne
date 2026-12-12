@@ -11,6 +11,7 @@ namespace Nocturne.API.Tests.Controllers;
 /// alone, as on a delete, stays allowed. A 200 or 201 declared without a type takes the action's
 /// return type, as ASP.NET's API explorer does.
 /// </summary>
+[Trait("Category", "Guard")]
 public class NoContentBesideBodyGuardTests
 {
     private static readonly int[] BodyStatuses = [StatusCodes.Status200OK, StatusCodes.Status201Created];

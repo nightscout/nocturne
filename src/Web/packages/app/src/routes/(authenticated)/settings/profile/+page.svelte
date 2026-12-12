@@ -34,7 +34,6 @@
   import { relativeAge } from "#lib/utils/formatting.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import ProfileSchedules from "#lib/components/schedule/ProfileSchedules.svelte";
-  import TargetGroupCard from "#lib/components/patient/TargetGroupCard.svelte";
   import { hoursText } from "#lib/utils/count-phrases.svelte.js";
   import ProfileSwitchDialog from "#lib/components/profile/ProfileSwitchDialog.svelte";
   import ActiveProfileActivation from "#lib/components/profile/ActiveProfileActivation.svelte";
@@ -67,8 +66,8 @@
       confirmingDelete = false;
       // The deleted name is still in the query string, which would render as a
       // profile whose settings have vanished.
-      await goto(resolve('settings/profile'), { replace: true, reset: false });
-    } catch(err) {
+      await goto(resolve("settings/profile"), { replace: true, reset: false });
+    } catch (err) {
       deleteError = describeSubmitError(err, "We could not delete this profile.");
     } finally {
       deleting = false;
@@ -76,13 +75,10 @@
   }
 
   /**
-   * Why this profile cannot be deleted, or null when it can. Mirrors the guard the
-   * API enforces, so the control can say what is wrong instead of failing on submit.
+   * Why this profile cannot be deleted, or null when it can. Mirrors the guard the API enforces, so
+   * the control can say what is wrong instead of failing on submit.
    */
-  function deleteBlockedReason(
-    profileNames: string[],
-    isDefault: boolean
-  ): string | null {
+  function deleteBlockedReason(profileNames: string[], isDefault: boolean): string | null {
     if (profileNames.length <= 1)
       return "This is your only profile. Deleting it would leave your therapy settings with nothing to fall back on.";
     if (isDefault)
@@ -111,9 +107,7 @@
 
   // Extract unique profile names from therapy settings (the canonical source)
   function getProfileNames(data: Summary): string[] {
-    return distinct(
-      (data?.therapySettings ?? []).map((ts) => String(ts.profileName ?? "Default"))
-    );
+    return distinct((data?.therapySettings ?? []).map((ts) => String(ts.profileName ?? "Default")));
   }
 
   // Determine the default (active) profile name
@@ -143,15 +137,12 @@
   // Newest record wins: manual edits create new timestamped records (history-preserving),
   // and reports/alerts also evaluate against the most recent schedule.
   function getTargetRangeForProfile(data: Summary, profileName: string) {
-    const matches = (data?.targetRangeSchedules ?? []).filter(
-      (t) => t.profileName === profileName
-    );
+    const matches = (data?.targetRangeSchedules ?? []).filter((t) => t.profileName === profileName);
     if (matches.length === 0) return null;
     return matches.reduce((newest, t) =>
       new Date(t.timestamp ?? 0) > new Date(newest.timestamp ?? 0) ? t : newest
     );
   }
-
 </script>
 
 {#snippet carbsHr(value: number | null | undefined)}
@@ -170,10 +161,7 @@
 
 <svelte:head>
   <title>Profile - Nocturne</title>
-  <meta
-    name="description"
-    content="Manage your diabetes therapy profile settings"
-  />
+  <meta name="description" content="Manage your diabetes therapy profile settings" />
 </svelte:head>
 
 {#if loadError}
@@ -185,9 +173,7 @@
           <p class="text-sm text-muted-foreground">
             {remoteErrorMessage(loadError, "An error occurred")}
           </p>
-          <Button variant="outline" onclick={() => window.location.reload()}>
-            Try again
-          </Button>
+          <Button variant="outline" onclick={() => window.location.reload()}>Try again</Button>
         </div>
       </CardContent>
     </Card>
@@ -204,23 +190,25 @@
   {@const selectedProfileName = urlProfileName ?? defaultProfileName ?? profileNames[0] ?? null}
   {@const therapy = selectedProfileName ? getTherapyForProfile(data, selectedProfileName) : null}
   {@const basal = selectedProfileName ? getBasalForProfile(data, selectedProfileName) : null}
-  {@const carbRatio = selectedProfileName ? getCarbRatioForProfile(data, selectedProfileName) : null}
-  {@const sensitivity = selectedProfileName ? getSensitivityForProfile(data, selectedProfileName) : null}
-  {@const targetRange = selectedProfileName ? getTargetRangeForProfile(data, selectedProfileName) : null}
+  {@const carbRatio = selectedProfileName
+    ? getCarbRatioForProfile(data, selectedProfileName)
+    : null}
+  {@const sensitivity = selectedProfileName
+    ? getSensitivityForProfile(data, selectedProfileName)
+    : null}
+  {@const targetRange = selectedProfileName
+    ? getTargetRangeForProfile(data, selectedProfileName)
+    : null}
   <div class="@container container mx-auto max-w-4xl p-3 @md:p-6 space-y-6">
     <!-- Header -->
     <div class="flex flex-wrap items-start justify-between gap-2">
       <div class="flex items-center gap-3">
-        <div
-          class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-primary/10"
-        >
+        <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-primary/10">
           <User class="h-6 w-6 text-primary" />
         </div>
         <div>
           <h1 class="text-2xl font-bold tracking-tight">Profile</h1>
-          <p class="text-muted-foreground">
-            Your therapy settings and insulin parameters
-          </p>
+          <p class="text-muted-foreground">Your therapy settings and insulin parameters</p>
         </div>
       </div>
       <Badge variant="secondary">
@@ -257,9 +245,7 @@
               <User class="h-5 w-5" />
               Profiles
             </CardTitle>
-            <CardDescription>
-              Select a profile to view its settings.
-            </CardDescription>
+            <CardDescription>Select a profile to view its settings.</CardDescription>
           </CardHeader>
           <CardContent>
             <div class="grid gap-2 @xl:grid-cols-2 @4xl:grid-cols-3">
@@ -273,9 +259,7 @@
                   data-sveltekit-reset="false"
                   data-sveltekit-replacestate
                   class="flex items-center gap-3 p-3 rounded-lg border text-left transition-colors
-                       {isSelected
-                    ? 'border-primary bg-primary/5'
-                    : 'hover:bg-accent/50'}"
+                       {isSelected ? 'border-primary bg-primary/5' : 'hover:bg-accent/50'}"
                 >
                   <div
                     class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg
@@ -283,15 +267,11 @@
                   >
                     {#if isExternal}
                       <Lock
-                        class="h-5 w-5 {isSelected
-                          ? 'text-primary'
-                          : 'text-muted-foreground'}"
+                        class="h-5 w-5 {isSelected ? 'text-primary' : 'text-muted-foreground'}"
                       />
                     {:else}
                       <User
-                        class="h-5 w-5 {isSelected
-                          ? 'text-primary'
-                          : 'text-muted-foreground'}"
+                        class="h-5 w-5 {isSelected ? 'text-primary' : 'text-muted-foreground'}"
                       />
                     {/if}
                   </div>
@@ -301,14 +281,15 @@
                         {profileName}
                       </span>
                       {#if isDefault}
-                        <Badge variant="success">
-                          Default
-                        </Badge>
+                        <Badge variant="success">Default</Badge>
                       {:else}
                         <Button
                           variant="subtle"
                           size="inline-xs"
-                          onclick={(e: MouseEvent) => { e.preventDefault(); handleMakeDefault(profileName); }}
+                          onclick={(e: MouseEvent) => {
+                            e.preventDefault();
+                            handleMakeDefault(profileName);
+                          }}
                           disabled={defaultingProfile !== null}
                         >
                           {defaultingProfile === profileName ? "Saving..." : "Make default"}
@@ -317,7 +298,10 @@
                       <Button
                         variant="subtle"
                         size="inline-xs"
-                        onclick={(e: MouseEvent) => { e.preventDefault(); openSwitch(profileName); }}
+                        onclick={(e: MouseEvent) => {
+                          e.preventDefault();
+                          openSwitch(profileName);
+                        }}
                       >
                         Switch…
                       </Button>
@@ -355,7 +339,8 @@
             <Lock class="h-4 w-4" />
             <Alert.Title>Managed by {therapy.enteredBy ?? "an external source"}</Alert.Title>
             <Alert.Description>
-              This profile is read-only because it is synced from an external device or service. Changes to therapy settings must be made on the source device.
+              This profile is read-only because it is synced from an external device or service.
+              Changes to therapy settings must be made on the source device.
             </Alert.Description>
           </Alert.Root>
         {/if}
@@ -368,9 +353,7 @@
                 <CardTitle class="flex flex-wrap items-center gap-2">
                   {selectedProfileName}
                   {#if therapy.isDefault}
-                    <Badge variant="success">
-                      Default
-                    </Badge>
+                    <Badge variant="success">Default</Badge>
                   {/if}
                   {#if therapy.isExternallyManaged}
                     <Badge variant="outline">
@@ -396,8 +379,8 @@
                   <Button
                     variant="outline"
                     size="sm"
-                    onclick={() => openSwitch(selectedProfileName)}
-                  >Switch…</Button>
+                    onclick={() => openSwitch(selectedProfileName)}>Switch…</Button
+                  >
 
                   <Button
                     variant="ghost-destructive"
@@ -450,21 +433,16 @@
 
         <ProfileSchedules
           profileName={selectedProfileName}
-          basal={basal}
-          carbRatio={carbRatio}
-          sensitivity={sensitivity}
-          targetRange={targetRange}
-          readOnly={!!therapy.isExternallyManaged}
-        />
-
-        <TargetGroupCard
-          profileName={selectedProfileName}
+          {basal}
+          {carbRatio}
+          {sensitivity}
+          {targetRange}
           readOnly={!!therapy.isExternallyManaged}
         />
 
         <ConfirmDialog
           open={confirmingDelete}
-          onOpenChange={(open) => confirmingDelete = open}
+          onOpenChange={(open) => (confirmingDelete = open)}
           title="Delete the profile “{selectedProfileName}”?"
           confirmLabel="Delete profile"
           destructive
@@ -472,9 +450,9 @@
           onConfirm={() => handleDelete(selectedProfileName)}
         >
           {#snippet description()}
-            This removes its basal rates, carb ratios, insulin sensitivity and target
-            ranges, along with their history. Your other profiles are untouched, and
-            nothing about your glucose readings or treatments changes.
+            This removes its basal rates, carb ratios, insulin sensitivity and target ranges, along
+            with their history. Your other profiles are untouched, and nothing about your glucose
+            readings or treatments changes.
           {/snippet}
 
           {#if therapy.isExternallyManaged}
@@ -486,13 +464,13 @@
               <Alert.Description>
                 <div class="space-y-2">
                   <p>
-                    This profile is synced from {relayedBy ?? "an external source"}. Deleting
-                    it here does not stop it being sent, so it can reappear the next time that
-                    source syncs.
+                    This profile is synced from {relayedBy ?? "an external source"}. Deleting it
+                    here does not stop it being sent, so it can reappear the next time that source
+                    syncs.
                   </p>
                   <p>
-                    To keep it from coming back, turn off profile syncing for that source, or
-                    remove the profile where it lives.
+                    To keep it from coming back, turn off profile syncing for that source, or remove
+                    the profile where it lives.
                   </p>
                   <Button variant="outline" size="sm" href="/settings/connectors">
                     <Settings class="h-4 w-4 mr-2" />
@@ -511,9 +489,7 @@
         <!-- Additional Therapy Metadata -->
         <Card variant="muted">
           <CardHeader class="pb-3">
-            <CardTitle class="text-sm font-medium">
-              Profile settings
-            </CardTitle>
+            <CardTitle class="text-sm font-medium">Profile settings</CardTitle>
           </CardHeader>
           <CardContent>
             <div class="grid grid-cols-2 @xl:grid-cols-4 gap-4 text-sm">

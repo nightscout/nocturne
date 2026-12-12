@@ -67,11 +67,7 @@
   }
 </script>
 
-<ConfirmDialog
-  bind:open
-  onOpenChange={handleOpenChange}
-  descriptionClass="sr-only"
->
+<ConfirmDialog bind:open onOpenChange={handleOpenChange} descriptionClass="sr-only">
   {#snippet title()}
     <span class="flex items-center gap-2 text-destructive">
       <AlertTriangle class="h-5 w-5" />
@@ -82,12 +78,8 @@
   {#snippet description()}{warning}{/snippet}
 
   <div class="space-y-4">
-    <div
-      class="rounded-lg border border-destructive/30 bg-destructive/10 p-4"
-    >
-      <p class="text-sm font-semibold text-destructive">
-        THIS ACTION CANNOT BE UNDONE
-      </p>
+    <div class="rounded-lg border border-destructive/30 bg-destructive/10 p-4">
+      <p class="text-sm font-semibold text-destructive">THIS ACTION CANNOT BE UNDONE</p>
       <p class="text-sm text-destructive mt-2">
         {warning}
       </p>

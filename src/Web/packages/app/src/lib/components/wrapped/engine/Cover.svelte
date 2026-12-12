@@ -18,13 +18,18 @@
 
   let { year, chapters, slides, slide }: Props = $props();
 
-  const rows = $derived(chapters.map((id) => ({ id, clock: CHAPTERS[id].clock, title: chapterTitle(id, slides) })));
+  const rows = $derived(
+    chapters.map((id) => ({ id, clock: CHAPTERS[id].clock, title: chapterTitle(id, slides) }))
+  );
 </script>
 
 <div class="cover">
   <h1>
     <span class="your wrapped-rise">Your</span>
-    <span class="year" use:plot={{ slide, build: digits(String(year), { weight: 700, c: "accent" }) }}>
+    <span
+      class="year"
+      use:plot={{ slide, build: digits(String(year), { weight: 700, c: "accent" }) }}
+    >
       <span class="sr-only">{year}</span>
     </span>
   </h1>

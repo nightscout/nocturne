@@ -73,21 +73,6 @@ public enum InAppNotificationType
     [EnumMember(Value = "external.app"), JsonStringEnumMemberName("external.app")]
     ExternalApp,
 
-    [EnumMember(Value = "tracker.unconfigured"), JsonStringEnumMemberName("tracker.unconfigured")]
-    TrackerUnconfigured,
-
-    [EnumMember(Value = "tracker.alert"), JsonStringEnumMemberName("tracker.alert")]
-    TrackerAlert,
-
-    [EnumMember(Value = "system.statistics_summary"), JsonStringEnumMemberName("system.statistics_summary")]
-    SystemStatisticsSummary,
-
-    [EnumMember(Value = "system.help_response"), JsonStringEnumMemberName("system.help_response")]
-    SystemHelpResponse,
-
-    [EnumMember(Value = "glucose.predicted_low"), JsonStringEnumMemberName("glucose.predicted_low")]
-    GlucosePredictedLow,
-
     /// <summary>Tells a member who can decide it that a request was filed. The title names the requester and the subtitle is the requester's message.</summary>
     [EnumMember(Value = "membership.requested"), JsonStringEnumMemberName("membership.requested")]
     MembershipRequested,

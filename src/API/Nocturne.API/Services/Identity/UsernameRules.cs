@@ -2,13 +2,15 @@ using System.Text.RegularExpressions;
 
 namespace Nocturne.API.Services.Identity;
 
-/// <summary>The format and reserved names a new owner's username must respect.</summary>
+/// <summary>The format and reserved names a username chosen at enrolment, by a new owner or an invitee, must respect.</summary>
 public static partial class UsernameRules
 {
     public const string FormatMessage =
         "Username must be 3-32 characters: letters, numbers, dots, underscores, and hyphens";
 
     public const string ReservedMessage = "This username is reserved";
+
+    public const string TakenMessage = "This username is already taken";
 
     private static readonly HashSet<string> Reserved = ["admin", "system"];
 

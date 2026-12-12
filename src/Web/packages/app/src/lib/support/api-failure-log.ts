@@ -13,8 +13,8 @@ export interface ApiFailure {
 }
 
 /**
- * Most recent failures kept. A support report wants the run-up to the problem,
- * not a session's history, and the whole buffer is pasted into an issue body.
+ * Most recent failures kept. A support report wants the run-up to the problem, not a session's
+ * history, and the whole buffer is pasted into an issue body.
  */
 const CAPACITY = 20;
 
@@ -22,37 +22,32 @@ const CAPACITY = 20;
 const MAX_MESSAGE_LENGTH = 300;
 
 /**
- * Window within which an identical failure is treated as the same one. A rejected
- * query is described again on every re-render of the surface showing it, so without
- * this the buffer fills with one repeated line.
+ * Window within which an identical failure is treated as the same one. A rejected query is
+ * described again on every re-render of the surface showing it, so without this the buffer fills
+ * with one repeated line.
  */
 const DEDUPE_WINDOW_MS = 2000;
 
 /**
- * Deliberately a plain array rather than `$state`: nothing renders from it, and a
- * reactive buffer written to during render — which is when a rejected query is
- * described — would invalidate whatever read it.
+ * Deliberately a plain array rather than `$state`: nothing renders from it, and a reactive buffer
+ * written to during render — which is when a rejected query is described — would invalidate
+ * whatever read it.
  */
 let failures: ApiFailure[] = [];
 
 /**
  * Records a rejected API call for the support form.
  *
- * No-op on the server. The buffer is module state, so on the server it would be
- * shared across every request the process handles and would leak one tenant's
- * failures into another tenant's support report.
+ * No-op on the server. The buffer is module state, so on the server it would be shared across every
+ * request the process handles and would leak one tenant's failures into another tenant's support
+ * report.
  */
-export function recordApiFailure(
-  status: number | undefined,
-  message: string
-): void {
+export function recordApiFailure(status: number | undefined, message: string): void {
   if (!browser) return;
 
   const route = window.location.pathname;
   const trimmed =
-    message.length > MAX_MESSAGE_LENGTH
-      ? `${message.slice(0, MAX_MESSAGE_LENGTH)}…`
-      : message;
+    message.length > MAX_MESSAGE_LENGTH ? `${message.slice(0, MAX_MESSAGE_LENGTH)}…` : message;
   const now = Date.now();
 
   const previous = failures[failures.length - 1];

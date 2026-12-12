@@ -27,7 +27,12 @@ const critical = {
 
 const readWith = (requestPath: string, analyses: unknown[] = []): Read => ({
   analyses,
-  metrics: { totalRequests: 0, compatibilityScore: 0, criticalDifferences: 0, averageNocturneResponseTime: 0 },
+  metrics: {
+    totalRequests: 0,
+    compatibilityScore: 0,
+    criticalDifferences: 0,
+    averageNocturneResponseTime: 0,
+  },
   config: { nightscoutUrl: "" },
   filters: { requestPath, requestMethod: "", overallMatch: "" },
 });

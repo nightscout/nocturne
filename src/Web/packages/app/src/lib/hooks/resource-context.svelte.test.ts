@@ -5,14 +5,13 @@ import Harness from "./ContextResourceHarness.test.svelte";
 import type { ReportsParamsReturn } from "./date-params.svelte";
 
 /**
- * A resource asked for with `dateParams` must stay live. Building the returned object
- * with `{ ...base, get date() }` instead reads every getter on `base` once and copies
- * the results as plain values, so the caller keeps whatever `current`/`loading` held
- * during component init — undefined and true. The layout's ResourceGuard reads the
- * query through its own closure and so still showed content, which is why the seven
- * reports that asked for `date` (overview, AGP, executive summary, treatments, insulin
- * delivery, site change impact, IDP) rendered their empty state forever while the
- * network showed the data arriving.
+ * A resource asked for with `dateParams` must stay live. Building the returned object with `{
+ * ...base, get date() }` instead reads every getter on `base` once and copies the results as plain
+ * values, so the caller keeps whatever `current`/`loading` held during component init — undefined
+ * and true. The layout's ResourceGuard reads the query through its own closure and so still showed
+ * content, which is why the seven reports that asked for `date` (overview, AGP, executive summary,
+ * treatments, insulin delivery, site change impact, IDP) rendered their empty state forever while
+ * the network showed the data arriving.
  */
 describe("contextResource with dateParams", () => {
   function setup() {

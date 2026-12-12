@@ -22,7 +22,10 @@ export function changeLabel(change: Change, periodDays: number): string {
   }
 }
 
-/** Every band of a stacked time in ranges bar, for a screen reader, so no range is read by colour alone. */
+/**
+ * Every band of a stacked time in ranges bar, for a screen reader, so no range is read by colour
+ * alone.
+ */
 export function rangesLabel(percentages: TimeInRangePercentages, reliable: boolean): string {
   const bands =
     `Very low ${wholePercent(percentages.veryLow ?? 0)}, low ${wholePercent(percentages.low ?? 0)}, ` +
@@ -34,10 +37,11 @@ export function rangesLabel(percentages: TimeInRangePercentages, reliable: boole
 export type RangeBandKey = "veryHigh" | "high" | "target" | "tightTarget" | "low" | "veryLow";
 
 /**
- * Every band of a time in ranges bar, highest first, each with its edges in the viewer's unit and its figure to one
- * place, as the columns state it: `High, above 180 to 250: 24.0%`. Only the edges the review gives are printed, with
- * words for the side an edge is outside of; a band whose edge the review does not give is named without a range. The
- * tight range is the part of in range the bar draws inset, and the review gives no edges for it.
+ * Every band of a time in ranges bar, highest first, each with its edges in the viewer's unit and
+ * its figure to one place, as the columns state it: `High, above 180 to 250: 24.0%`. Only the edges
+ * the review gives are printed, with words for the side an edge is outside of; a band whose edge
+ * the review does not give is named without a range. The tight range is the part of in range the
+ * bar draws inset, and the review gives no edges for it.
  */
 export function rangeBandLines(
   percentages: TimeInRangePercentages,
@@ -87,8 +91,15 @@ export function rangeBandLines(
   ];
 }
 
-/** The glucose by hour of a review, for a screen reader: the hours its median dips lowest and its 95th percentile peaks. */
-export function profileLabel(lowestMedianHour: number | null | undefined, highestHour: number | null | undefined, limited: boolean): string {
+/**
+ * The glucose by hour of a review, for a screen reader: the hours its median dips lowest and its
+ * 95th percentile peaks.
+ */
+export function profileLabel(
+  lowestMedianHour: number | null | undefined,
+  highestHour: number | null | undefined,
+  limited: boolean
+): string {
   const parts = ["Glucose by hour"];
   if (lowestMedianHour != null) parts.push(`Lowest median at ${hourOfDay(lowestMedianHour)}`);
   if (highestHour != null) parts.push(`Highest 95th percentile at ${hourOfDay(highestHour)}`);
@@ -96,12 +107,18 @@ export function profileLabel(lowestMedianHour: number | null | undefined, highes
   return `${parts.join(". ")}.`;
 }
 
-/** A glucose threshold as a column names it, in the viewer's unit: "Below 70" or "Below 3.9"; lower case inside a line. */
+/**
+ * A glucose threshold as a column names it, in the viewer's unit: "Below 70" or "Below 3.9"; lower
+ * case inside a line.
+ */
 export function belowLabel(mgdl: number, inline = false): string {
   return inline ? `below ${bgText(mgdl)}` : `Below ${bgText(mgdl)}`;
 }
 
-/** A glucose threshold as a column names it, in the viewer's unit: "Above 180" or "Above 10.0"; lower case inside a line. */
+/**
+ * A glucose threshold as a column names it, in the viewer's unit: "Above 180" or "Above 10.0";
+ * lower case inside a line.
+ */
 export function aboveLabel(mgdl: number, inline = false): string {
   return inline ? `above ${bgText(mgdl)}` : `Above ${bgText(mgdl)}`;
 }

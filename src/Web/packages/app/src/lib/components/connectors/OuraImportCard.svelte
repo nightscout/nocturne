@@ -1,14 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import {
-    getOuraImport,
-    importOuraExport,
-  } from "#lib/api/generated/ouras.generated.remote.js";
-  import {
-    OuraImportPhase,
-    OuraImportState,
-    type OuraImportStatus,
-  } from "@nocturne/api-client";
+  import { getOuraImport, importOuraExport } from "#lib/api/generated/ouras.generated.remote.js";
+  import { OuraImportPhase, OuraImportState, type OuraImportStatus } from "@nocturne/api-client";
   import { getAllConnectorStatus } from "#lib/api/generated/configurations.generated.remote.js";
   import { getConnectorDataSummary } from "#lib/api/generated/services.generated.remote.js";
   import { fresh } from "#lib/api/fresh-query.js";
@@ -28,11 +21,7 @@
   import CheckCircle from "@lucide/svelte/icons/circle-check-big";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import Upload from "@lucide/svelte/icons/upload";
-  import {
-    describeSubmitError,
-    errorMessage,
-    errorStatus,
-  } from "#lib/forms/submit-error.js";
+  import { describeSubmitError, errorMessage, errorStatus } from "#lib/forms/submit-error.js";
   import { isRecord } from "#lib/utils/type-guards.js";
 
   // @wc-ignore
@@ -40,7 +29,10 @@
   const MAX_SIZE_MB = 40;
   const POLL_INTERVAL_MS = 2000;
 
-  /** The id the connector page loads its data summary and status under, which an ended import refreshes. */
+  /**
+   * The id the connector page loads its data summary and status under, which an ended import
+   * refreshes.
+   */
   let { connectorId }: { connectorId: string } = $props();
 
   let formElement: HTMLFormElement | undefined;
@@ -56,7 +48,10 @@
   const isRunning = $derived(job?.state === OuraImportState.Running);
   const isBusy = $derived(isUploading || isRunning);
 
-  /** The codes are `OuraExportException`'s and the API's; the server sends the code and the sentence lives here. */
+  /**
+   * The codes are `OuraExportException`'s and the API's; the server sends the code and the sentence
+   * lives here.
+   */
   function describeCode(code: string | undefined): string | null {
     switch (code) {
       case "not_a_zip":
@@ -121,9 +116,10 @@
     <CardTitle>Import an Oura data export</CardTitle>
     <CardDescription>
       Request your data export at
-      <a class="underline" href={EXPORT_URL} target="_blank" rel="noreferrer">membership.ouraring.com/data-export</a>.
-      When the export is ready, download the ZIP file and select it here. To add newer
-      data, import a new export.
+      <a class="underline" href={EXPORT_URL} target="_blank" rel="noreferrer"
+        >membership.ouraring.com/data-export</a
+      >. When the export is ready, download the ZIP file and select it here. To add newer data,
+      import a new export.
     </CardDescription>
   </CardHeader>
   <CardContent class="space-y-4">
@@ -205,7 +201,8 @@
         <AlertTriangle class="h-4 w-4" />
         <Alert.Title>The import stopped before it was complete</Alert.Title>
         <Alert.Description>
-          Nocturne kept the records that it imported. To import the remaining records, import the same export again.
+          Nocturne kept the records that it imported. To import the remaining records, import the
+          same export again.
         </Alert.Description>
       </Alert.Root>
     {:else if job?.state === OuraImportState.Running}
@@ -248,7 +245,8 @@
         <AlertTriangle class="h-4 w-4" />
         <Alert.Title>The import did not complete</Alert.Title>
         <Alert.Description>
-          {describeCode(job.errorCode) ?? "Nocturne did not import records from this export. Try again."}
+          {describeCode(job.errorCode) ??
+            "Nocturne did not import records from this export. Try again."}
         </Alert.Description>
       </Alert.Root>
     {/if}

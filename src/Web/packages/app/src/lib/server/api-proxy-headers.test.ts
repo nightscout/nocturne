@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { AUTH_COOKIE_NAMES } from "#lib/config/auth-cookies.js";
 import { buildProxyHeaders, buildProxyResponseHeaders } from "./api-proxy-headers";
-import {
-  CLIENT_IP_HEADER,
-  CLIENT_IP_SIGNATURE_HEADER,
-} from "./client-address";
+import { CLIENT_IP_HEADER, CLIENT_IP_SIGNATURE_HEADER } from "./client-address";
 
 const JAR: Record<string, string> = {
   [AUTH_COOKIE_NAMES.accessToken]: "access-value",
@@ -157,7 +154,14 @@ describe("buildProxyHeaders", () => {
   });
 });
 
-const HOP_BY_HOP = ["Connection", "Keep-Alive", "Proxy-Connection", "TE", "Transfer-Encoding", "Upgrade"];
+const HOP_BY_HOP = [
+  "Connection",
+  "Keep-Alive",
+  "Proxy-Connection",
+  "TE",
+  "Transfer-Encoding",
+  "Upgrade",
+];
 
 describe("hop-by-hop headers", () => {
   it.each(HOP_BY_HOP)("drops %s from the request", (name) => {

@@ -66,6 +66,7 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
             new HttpClient(upstream, disposeHandler: false),
             loader.Object,
             new NightscoutCircuitBreaker(),
+            Mock.Of<ITenantAccessor>(),
             scope.ServiceProvider.GetRequiredService<IWriteBackSentRecords>(),
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
 

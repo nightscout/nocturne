@@ -11,11 +11,7 @@
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import { EmptyState } from "#lib/components/shared/index.js";
   import { formatMediumDate } from "#lib/utils/formatting.js";
-  import {
-    list,
-    revoke,
-    revokeAll,
-  } from "#lib/api/generated/trustedDevices.generated.remote.js";
+  import { list, revoke, revokeAll } from "#lib/api/generated/trustedDevices.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
 
@@ -42,10 +38,7 @@
       successMessage = "Device removed.";
     } catch (err) {
       confirmIdentity.askAfterRefusal(err);
-      errorMessage = describeSubmitError(
-        err,
-        "Could not remove the device. Try again."
-      );
+      errorMessage = describeSubmitError(err, "Could not remove the device. Try again.");
     } finally {
       isRemoving = null;
       clearMessages();
@@ -60,10 +53,7 @@
       successMessage = "All trusted devices removed.";
     } catch (err) {
       confirmIdentity.askAfterRefusal(err);
-      errorMessage = describeSubmitError(
-        err,
-        "Could not remove the trusted devices. Try again."
-      );
+      errorMessage = describeSubmitError(err, "Could not remove the trusted devices. Try again.");
     } finally {
       isRemovingAll = false;
       clearMessages();
@@ -103,8 +93,8 @@
           </Button>
         {/snippet}
         {#snippet description()}
-          The next sign-in on each device will need an authenticator code.
-          The devices stay signed in.
+          The next sign-in on each device will need an authenticator code. The devices stay signed
+          in.
         {/snippet}
       </ConfirmDialog>
     {/if}
@@ -147,15 +137,11 @@
                     {device.deviceDescription ?? "Unknown device"}
                   </span>
                   {#if device.isCurrent}
-                    <Badge variant="secondary" class="shrink-0">
-                      This device
-                    </Badge>
+                    <Badge variant="secondary" class="shrink-0">This device</Badge>
                   {/if}
                 </Card.Title>
                 <Card.Description>
-                  <span
-                    class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground"
-                  >
+                  <span class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
                     {#if device.createdAt}
                       <span>Trusted {formatMediumDate(device.createdAt)}</span>
                     {/if}

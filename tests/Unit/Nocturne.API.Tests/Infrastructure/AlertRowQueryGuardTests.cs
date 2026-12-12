@@ -26,6 +26,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// a source of records, not the table).
 /// </remarks>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class AlertRowQueryGuardTests
 {
     private static readonly HashSet<string> Tables = ["AlertExcursions", "AlertInstances"];

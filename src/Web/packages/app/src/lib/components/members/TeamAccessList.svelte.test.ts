@@ -45,7 +45,10 @@ function props(teams: TenantTeamAccess[], linkedTeamId: string | null) {
 
 describe("TeamAccessList link from a notice", () => {
   it("does not move the focus again when the list is read again for the same team", async () => {
-    const screen = render(TeamAccessList, props([team(clinicId, "Clinic"), team(nightsId, "Nights")], nightsId));
+    const screen = render(
+      TeamAccessList,
+      props([team(clinicId, "Clinic"), team(nightsId, "Nights")], nightsId)
+    );
     await expect.element(page.getByRole("group", { name: "Nights" })).toHaveFocus();
     const elsewhere = page.getByRole("button", { name: "Stop the access of Clinic" });
     (elsewhere.element() as HTMLElement).focus();
@@ -60,7 +63,10 @@ describe("TeamAccessList link from a notice", () => {
   });
 
   it("focuses the team of a new link after the first", async () => {
-    const screen = render(TeamAccessList, props([team(clinicId, "Clinic"), team(nightsId, "Nights")], nightsId));
+    const screen = render(
+      TeamAccessList,
+      props([team(clinicId, "Clinic"), team(nightsId, "Nights")], nightsId)
+    );
     await expect.element(page.getByRole("group", { name: "Nights" })).toHaveFocus();
 
     await screen.rerender(props([team(clinicId, "Clinic"), team(nightsId, "Nights")], clinicId));
@@ -70,18 +76,32 @@ describe("TeamAccessList link from a notice", () => {
 });
 
 describe("TeamAccessList introduction", () => {
-  const groups = "When a team limits its staff to their groups, only its staff in a group with this site can see it, as this site allows.";
+  const groups =
+    "When a team limits its staff to their groups, only its staff in a group with this site can see it, as this site allows.";
 
   it("says only staff in a group can see the site when a team limits its staff to their groups", async () => {
-    render(TeamAccessList, props([team(clinicId, "Clinic"), { ...team(nightsId, "Nights"), staffReach: "their_groups" }], null));
+    render(
+      TeamAccessList,
+      props(
+        [team(clinicId, "Clinic"), { ...team(nightsId, "Nights"), staffReach: "their_groups" }],
+        null
+      )
+    );
 
     await expect.element(page.getByText(groups, { exact: false })).toBeVisible();
   });
 
   it("says nothing of groups when every team lets its staff see every person", async () => {
-    render(TeamAccessList, props([{ ...team(clinicId, "Clinic"), staffReach: "every_person" }], null));
+    render(
+      TeamAccessList,
+      props([{ ...team(clinicId, "Clinic"), staffReach: "every_person" }], null)
+    );
 
-    await expect.element(page.getByText("Approved staff can see this site through the team.", { exact: false })).toBeVisible();
+    await expect
+      .element(
+        page.getByText("Approved staff can see this site through the team.", { exact: false })
+      )
+      .toBeVisible();
     expect(page.getByText(groups, { exact: false }).elements()).toHaveLength(0);
   });
 });

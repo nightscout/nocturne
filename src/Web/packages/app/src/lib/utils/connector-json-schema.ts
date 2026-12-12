@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { notConfigurableDescription } from "./connector-schema-copy.svelte.js";
 import { isRecord } from "./type-guards";
 
 /** Malformed optional keywords are dropped rather than failing the whole schema. */
@@ -24,6 +25,8 @@ const JsonSchemaPropertySchema = z.looseObject({
   "x-hidden": optional(z.boolean()),
   /** Whether this property holds a secret (x-secret extension) */
   "x-secret": optional(z.boolean()),
+  /** The secret this property does nothing without (x-needsSecret extension) */
+  "x-needsSecret": optional(z.string()),
   /** Whether this property holds a free-text address (x-address extension) */
   "x-address": optional(z.boolean()),
 });
@@ -44,26 +47,21 @@ const JsonSchemaSchema = z.looseObject({
 export type JsonSchema = z.infer<typeof JsonSchemaSchema>;
 
 /**
- * The API returns `JsonDocument` for schemas. NSwag sometimes represents this as
- * `{ rootElement: ... }`, and sometimes the object is returned directly.
+ * The API returns `JsonDocument` for schemas. NSwag sometimes represents this as `{ rootElement:
+ * ... }`, and sometimes the object is returned directly.
  *
- * This helper normalizes the response into a JSON schema object, and provides a
- * minimal "not configurable" schema when the payload is empty.
+ * This helper normalizes the response into a JSON schema object, and provides a minimal "not
+ * configurable" schema when the payload is empty.
  */
-export function normalizeConnectorJsonSchema(
-  result: unknown,
-  connectorName: string,
-): JsonSchema {
-  const candidate =
-    isRecord(result) && result.rootElement != null ? result.rootElement : result;
+export function normalizeConnectorJsonSchema(result: unknown, connectorName: string): JsonSchema {
+  const candidate = isRecord(result) && result.rootElement != null ? result.rootElement : result;
   const parsed = JsonSchemaSchema.safeParse(candidate);
 
   if (!parsed.success || Object.keys(parsed.data.properties).length === 0) {
     return {
       type: "object",
       title: connectorName,
-      description:
-        "This connector does not support runtime configuration. Configure via environment variables.",
+      description: notConfigurableDescription(),
       properties: {},
       required: [],
       categories: {},

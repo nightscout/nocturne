@@ -2,11 +2,14 @@ using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Options;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Configuration;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Auth;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 using OpenApi.Remote.Attributes;
 
@@ -33,7 +36,9 @@ public class RecoveryEmailController(
     ISubjectRepository subjects,
     ISubjectService subjectService,
     AccountLinkService links,
-    IAccountLinkRoute linkRoute) : ControllerBase
+    IAccountLinkRoute linkRoute,
+    ITenantService tenants,
+    IOptions<OperatorConfiguration> operatorOptions) : ControllerBase
 {
     /// <summary>
     /// The caller's own recovery email, whether it is confirmed, and whether this site can send the email that confirms one. Only the person's own sign-in reads it, not an app or grant acting for them.
@@ -56,6 +61,7 @@ public class RecoveryEmailController(
             Available = true,
             Email = subject.Email,
             Confirmed = subject.EmailConfirmedAt is not null,
+            AccountPortalUrl = await AccountPortalForOwnerAsync(subjectId, ct),
         });
     }
 
@@ -141,6 +147,22 @@ public class RecoveryEmailController(
         return await subjectService.UpdateSubjectAsync(subject) is not null;
     }
 
+    /// <summary>
+    /// The operator's account page, for an owner of this site while the operator is told of the
+    /// owner's confirmed address (<see cref="OperatorConfiguration.EmailConfirmedWebhookUrl"/>): the
+    /// person who pays for a hosted site is one of its owners.
+    /// </summary>
+    private async Task<string?> AccountPortalForOwnerAsync(Guid subjectId, CancellationToken ct)
+    {
+        var operatorConfig = operatorOptions.Value;
+        if (operatorConfig.Support.AccountPortal?.Url is not { Length: > 0 } url
+            || string.IsNullOrWhiteSpace(operatorConfig.EmailConfirmedWebhookUrl)
+            || HttpContext.GetTenantContext() is not { } tenant)
+            return null;
+
+        return await tenants.IsOwnerAsync(tenant.TenantId, subjectId, ct) ? url : null;
+    }
+
     private ObjectResult Unavailable() => this.ProblemWithCode(
         AccountLinkProblemCodes.Unavailable, "This instance cannot send email.", StatusCodes.Status404NotFound);
 }
@@ -159,6 +181,13 @@ public class RecoveryEmailResponse
 
     /// <summary>Whether the link sent to the address was followed.</summary>
     public bool Confirmed { get; set; }
+
+    /// <summary>
+    /// The hosting operator's account page, when the caller owns this site, the operator has one
+    /// (<c>Operator:Support:AccountPortal</c>), and the operator is told when the caller confirms an
+    /// address (<c>Operator:EmailConfirmedWebhookUrl</c>), so the card says so and links there.
+    /// </summary>
+    public string? AccountPortalUrl { get; set; }
 }
 
 /// <summary>What setting the caller's recovery email did.</summary>

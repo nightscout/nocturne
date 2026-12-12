@@ -10,9 +10,8 @@ export type GoogleHealthOperation =
   | "purge";
 
 /**
- * A scheduled connector run can already own the tenant-wide sync slot when a
- * user presses Sync now. That is a normal coordination result, not a failed
- * Google request.
+ * A scheduled connector run can already own the tenant-wide sync slot when a user presses Sync now.
+ * That is a normal coordination result, not a failed Google request.
  */
 export function isGoogleHealthAlreadyRunningError(error: unknown): boolean {
   return errorMessage(error) === "already_running";
@@ -39,9 +38,9 @@ function explain(http: number | undefined): string {
 }
 
 /**
- * One translated sentence for a failed request, followed by the technical code
- * support matches it on. Only recognised codes and fixed text leave here: an
- * unrecognised server message may carry provider data.
+ * One translated sentence for a failed request, followed by the technical code support matches it
+ * on. Only recognised codes and fixed text leave here: an unrecognised server message may carry
+ * provider data.
  */
 export function describeGoogleHealthError(
   error: unknown,

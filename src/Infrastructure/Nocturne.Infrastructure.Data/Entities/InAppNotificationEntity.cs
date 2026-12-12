@@ -33,7 +33,7 @@ public class InAppNotificationEntity : ITenantScoped
     public string UserId { get; set; } = string.Empty;
 
     /// <summary>
-    /// Open-ended notification type string (e.g., "tracker.alert", "glucose.predicted_low")
+    /// Open-ended notification type string (e.g., "alert.firing", "meal_matching.suggested_match")
     /// </summary>
     [Required]
     [Column("type")]

@@ -110,7 +110,9 @@
     return id.slice(0, 8) + "\u2026";
   }
 
-  function getActionBadgeVariant(action: string | undefined): "default" | "secondary" | "destructive" {
+  function getActionBadgeVariant(
+    action: string | undefined
+  ): "default" | "secondary" | "destructive" {
     switch (action?.toLowerCase()) {
       case "delete":
       case "bulk_delete":
@@ -188,8 +190,7 @@
     {
       id: "time",
       accessorFn: (row) => row.createdAt,
-      header: ({ column }) =>
-        renderSnippet(sortableHeaderSnippet, { column, label: "Time" }),
+      header: ({ column }) => renderSnippet(sortableHeaderSnippet, { column, label: "Time" }),
       cell: ({ row }) => formatCompactDate(row.original.createdAt),
       sortingFn: (rowA, rowB) => {
         const a = rowA.original.createdAt ? new Date(rowA.original.createdAt).getTime() : 0;
@@ -200,8 +201,7 @@
     {
       id: "changedBy",
       accessorFn: (row) => row.actorName ?? row.actorSubjectId ?? "system",
-      header: ({ column }) =>
-        renderSnippet(sortableHeaderSnippet, { column, label: "Changed by" }),
+      header: ({ column }) => renderSnippet(sortableHeaderSnippet, { column, label: "Changed by" }),
       cell: ({ row }) => {
         const r = row.original;
         return r.actorName ?? truncateId(r.actorSubjectId ?? "system");
@@ -218,8 +218,7 @@
           toggleActionFilter,
           clearActionFilter,
         }),
-      cell: ({ row }) =>
-        renderSnippet(actionBadgeSnippet, { action: row.original.action }),
+      cell: ({ row }) => renderSnippet(actionBadgeSnippet, { action: row.original.action }),
       filterFn: (row, _id, filterValue: string[]) => {
         if (!filterValue.length) return true;
         return filterValue.includes(row.original.action ?? "");
@@ -247,8 +246,7 @@
       id: "entityId",
       accessorFn: (row) => row.entityId,
       header: "Entity ID",
-      cell: ({ row }) =>
-        renderSnippet(entityIdSnippet, { entityId: row.original.entityId }),
+      cell: ({ row }) => renderSnippet(entityIdSnippet, { entityId: row.original.entityId }),
       enableSorting: false,
     },
     // Endpoint column
@@ -256,8 +254,7 @@
       id: "endpoint",
       accessorFn: (row) => row.endpoint,
       header: "Endpoint",
-      cell: ({ row }) =>
-        renderSnippet(mutedTextSnippet, { text: row.original.endpoint }),
+      cell: ({ row }) => renderSnippet(mutedTextSnippet, { text: row.original.endpoint }),
       enableSorting: false,
     },
     // IP Address column
@@ -265,8 +262,7 @@
       id: "ipAddress",
       accessorFn: (row) => row.ipAddress,
       header: "IP address",
-      cell: ({ row }) =>
-        renderSnippet(mutedTextSnippet, { text: row.original.ipAddress }),
+      cell: ({ row }) => renderSnippet(mutedTextSnippet, { text: row.original.ipAddress }),
       enableSorting: false,
     },
   ];
@@ -286,20 +282,16 @@
       sorting = typeof updater === "function" ? updater(sorting) : updater;
     },
     onColumnFiltersChange: (updater) => {
-      columnFilters =
-        typeof updater === "function" ? updater(columnFilters) : updater;
+      columnFilters = typeof updater === "function" ? updater(columnFilters) : updater;
     },
     onColumnVisibilityChange: (updater) => {
-      columnVisibility =
-        typeof updater === "function" ? updater(columnVisibility) : updater;
+      columnVisibility = typeof updater === "function" ? updater(columnVisibility) : updater;
     },
     onPaginationChange: (updater) => {
-      pagination =
-        typeof updater === "function" ? updater(pagination) : updater;
+      pagination = typeof updater === "function" ? updater(pagination) : updater;
     },
     onGlobalFilterChange: (updater) => {
-      globalFilter =
-        typeof updater === "function" ? updater(globalFilter) : updater;
+      globalFilter = typeof updater === "function" ? updater(globalFilter) : updater;
     },
     globalFilterFn: (row, _columnId, filterValue) => {
       const search = filterValue.toLowerCase();
@@ -354,9 +346,7 @@
   function applyActionFilter() {
     const column = table.getColumn("action");
     if (column) {
-      column.setFilterValue(
-        selectedActions.length > 0 ? selectedActions : undefined
-      );
+      column.setFilterValue(selectedActions.length > 0 ? selectedActions : undefined);
     }
   }
 
@@ -377,9 +367,7 @@
   function applyEntityTypeFilter() {
     const column = table.getColumn("entityType");
     if (column) {
-      column.setFilterValue(
-        selectedEntityTypes.length > 0 ? selectedEntityTypes : undefined
-      );
+      column.setFilterValue(selectedEntityTypes.length > 0 ? selectedEntityTypes : undefined);
     }
   }
 
@@ -397,12 +385,7 @@
   column: Column<MutationAuditDto, unknown>;
   label: string;
 })}
-  <Button
-    variant="ghost"
-    size="sm"
-    class="-ml-3"
-    onclick={() => column.toggleSorting()}
-  >
+  <Button variant="ghost" size="sm" class="-ml-3" onclick={() => column.toggleSorting()}>
     {label}
     {#if column.getIsSorted() === "asc"}
       <ArrowUp class="ml-2 h-4 w-4" />
@@ -420,7 +403,12 @@
   </Badge>
 {/snippet}
 
-{#snippet actionFilterHeaderSnippet({ actionFilterOptions, selectedActions, toggleActionFilter, clearActionFilter }: ActionFilterHeaderProps)}
+{#snippet actionFilterHeaderSnippet({
+  actionFilterOptions,
+  selectedActions,
+  toggleActionFilter,
+  clearActionFilter,
+}: ActionFilterHeaderProps)}
   <ColumnFilterPopover
     label="Action"
     options={actionFilterOptions}
@@ -430,7 +418,12 @@
   />
 {/snippet}
 
-{#snippet entityTypeFilterHeaderSnippet({ uniqueEntityTypes, selectedEntityTypes, toggleEntityTypeFilter, clearEntityTypeFilter }: EntityTypeFilterHeaderProps)}
+{#snippet entityTypeFilterHeaderSnippet({
+  uniqueEntityTypes,
+  selectedEntityTypes,
+  toggleEntityTypeFilter,
+  clearEntityTypeFilter,
+}: EntityTypeFilterHeaderProps)}
   <ColumnFilterPopover
     label="Entity type"
     options={uniqueEntityTypes.map((type: string) => ({
@@ -460,12 +453,7 @@
 <!-- Table UI -->
 <div class="space-y-4">
   <!-- Toolbar -->
-  <DataTableToolbar
-    bind:globalFilter
-    {table}
-    selectedCount={0}
-    onClearSelection={() => {}}
-  />
+  <DataTableToolbar bind:globalFilter {table} selectedCount={0} onClearSelection={() => {}} />
 
   <!-- Table -->
   <div class="rounded-md border">
@@ -476,9 +464,7 @@
             {#each headerGroup.headers as header (header.id)}
               <Table.Head
                 class="whitespace-nowrap w-(--col-w)"
-                style={header.getSize()
-                  ? `--col-w: ${header.getSize()}px`
-                  : undefined}
+                style={header.getSize() ? `--col-w: ${header.getSize()}px` : undefined}
               >
                 {#if !header.isPlaceholder}
                   <FlexRender
@@ -497,16 +483,17 @@
             class="cursor-pointer"
             onclick={(e: MouseEvent) => {
               const target = e.target;
-              if (target instanceof Element && target.closest('button, input[type="checkbox"], [role="checkbox"]')) return;
+              if (
+                target instanceof Element &&
+                target.closest('button, input[type="checkbox"], [role="checkbox"]')
+              )
+                return;
               toggleExpanded(row.original.id);
             }}
           >
             {#each row.getVisibleCells() as cell (cell.id)}
               <Table.Cell class="py-2">
-                <FlexRender
-                  content={cell.column.columnDef.cell}
-                  context={cell.getContext()}
-                />
+                <FlexRender content={cell.column.columnDef.cell} context={cell.getContext()} />
               </Table.Cell>
             {/each}
             <Table.Cell class="w-8 py-2">
@@ -545,7 +532,9 @@
                     {#if summary}
                       <div>
                         <span class="font-medium text-muted-foreground">
-                          {row.original.action?.toLowerCase() === "bulk_delete" ? "Records deleted:" : "Records released for re-import:"}
+                          {row.original.action?.toLowerCase() === "bulk_delete"
+                            ? "Records deleted:"
+                            : "Records released for re-import:"}
                         </span>
                         <span class="ml-2">{summary.count}</span>
                       </div>
@@ -561,7 +550,9 @@
                         <span class="font-medium text-muted-foreground">Changes:</span>
                         <div class="mt-2 space-y-1.5">
                           {#each diffs as diff (diff.field)}
-                            <div class="flex items-baseline gap-2 rounded bg-background px-3 py-1.5 font-mono text-xs">
+                            <div
+                              class="flex items-baseline gap-2 rounded bg-background px-3 py-1.5 font-mono text-xs"
+                            >
                               <span class="font-medium text-foreground">{diff.field}</span>
                               {#if diff.oldValue}
                                 <span class="text-destructive line-through">{diff.oldValue}</span>
@@ -575,7 +566,9 @@
                     {:else}
                       <div>
                         <span class="font-medium text-muted-foreground">Changes (raw):</span>
-                        <pre class="mt-1 whitespace-pre-wrap rounded bg-background p-2 font-mono text-xs">{row.original.changes}</pre>
+                        <pre
+                          class="mt-1 whitespace-pre-wrap rounded bg-background p-2 font-mono text-xs">{row
+                            .original.changes}</pre>
                       </div>
                     {/if}
                   {/if}
@@ -588,11 +581,7 @@
           {/if}
         {:else}
           <Table.Row>
-            <Table.Cell
-              variant="muted"
-              colspan={columns.length + 1}
-              class="h-24 text-center"
-            >
+            <Table.Cell variant="muted" colspan={columns.length + 1} class="h-24 text-center">
               No audit records found.
             </Table.Cell>
           </Table.Row>

@@ -11,10 +11,13 @@ const isGroup = (name: string) => /^\(.+\)$/.test(name);
 function topLevelSegments(dir = ROUTES): string[] {
   return readdirSync(dir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
-    .flatMap((entry) => (isGroup(entry.name) ? topLevelSegments(join(dir, entry.name)) : [entry.name]));
+    .flatMap((entry) =>
+      isGroup(entry.name) ? topLevelSegments(join(dir, entry.name)) : [entry.name]
+    );
 }
 
-const rerouted = (pathname: string) => reroute({ url: new URL(`https://nocturne.test${pathname}`), fetch });
+const rerouted = (pathname: string) =>
+  reroute({ url: new URL(`https://nocturne.test${pathname}`), fetch });
 
 /**
  * `reroute` maps a path to the public route by its shape on every host, since it cannot rely on

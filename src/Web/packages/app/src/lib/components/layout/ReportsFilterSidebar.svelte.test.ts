@@ -9,13 +9,18 @@ vi.mock("#lib/api/generated/metadatas.generated.remote.js", () => ({
 import Harness from "./ReportsFilterSidebar.test-harness.svelte";
 
 /**
- * Resolves when the sheet has slid in. A click checks its target on pointerdown only, so a button that moves before
- * mouseup takes no click.
+ * Resolves when the sheet has slid in. A click checks its target on pointerdown only, so a button
+ * that moves before mouseup takes no click.
  */
 async function sheetOpened() {
   const sheet = page.getByRole("dialog");
   await expect.element(sheet).toBeVisible();
-  await Promise.all(sheet.element().getAnimations().map((animation) => animation.finished));
+  await Promise.all(
+    sheet
+      .element()
+      .getAnimations()
+      .map((animation) => animation.finished)
+  );
 }
 
 describe("ReportsFilterSidebar", () => {
@@ -25,13 +30,11 @@ describe("ReportsFilterSidebar", () => {
     const preset = page.getByRole("button", { name: "14 Days" });
     await expect.element(preset.first()).toBeVisible();
     expect(preset.first().element().className).toContain("bg-primary");
-    expect(
-      page.getByRole("button", { name: "7 Days" }).first().element().className
-    ).not.toContain("bg-primary");
+    expect(page.getByRole("button", { name: "7 Days" }).first().element().className).not.toContain(
+      "bg-primary"
+    );
 
-    await expect
-      .element(page.getByText("Select dates"))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByText("Select dates")).not.toBeInTheDocument();
   });
 
   it("seeds an explicit custom range and selects no preset", async () => {
@@ -41,13 +44,9 @@ describe("ReportsFilterSidebar", () => {
 
     const fourteenDays = page.getByRole("button", { name: "14 Days" });
     await expect.element(fourteenDays.first()).toBeVisible();
-    expect(fourteenDays.first().element().className).not.toContain(
-      "bg-primary"
-    );
+    expect(fourteenDays.first().element().className).not.toContain("bg-primary");
 
-    await expect
-      .element(page.getByText("Select dates"))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByText("Select dates")).not.toBeInTheDocument();
   });
 
   it("shows a report's filters below the range, starting them on open and writing them on Apply", async () => {
@@ -77,9 +76,7 @@ describe("ReportsFilterSidebar", () => {
     });
 
     await expect.element(page.getByRole("alert")).toBeVisible();
-    await expect
-      .element(page.getByRole("button", { name: "Apply filters" }))
-      .toBeDisabled();
+    await expect.element(page.getByRole("button", { name: "Apply filters" })).toBeDisabled();
   });
 
   it("applies a custom range of exactly the API limit", async () => {
@@ -87,9 +84,7 @@ describe("ReportsFilterSidebar", () => {
       props: { customFrom: "2025-01-01", customTo: "2026-01-01" },
     });
 
-    await expect
-      .element(page.getByRole("button", { name: "Apply filters" }))
-      .toBeEnabled();
+    await expect.element(page.getByRole("button", { name: "Apply filters" })).toBeEnabled();
     await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
   });
 });

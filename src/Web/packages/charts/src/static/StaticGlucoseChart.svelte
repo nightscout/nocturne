@@ -14,7 +14,8 @@
   import { gradientStroke, paint, staticText, type StaticRender } from "../theme/static-theme.js";
   import type { ChartDataView, GlucosePoint } from "../view/chart-data-view.svelte.js";
   import { paddedAxisMax } from "../view/track-layout.js";
-  import { lineStopsFor, type LineColorMode } from "../view/glucose-gradient-stops.js";
+  import { lineStopsFor } from "../view/glucose-gradient-stops.js";
+  import { LineColorMode } from "../enums.js";
   import StaticFrame, { staticPadding, type StaticKeyItem } from "../report/static/StaticFrame.svelte";
   import { glucoseLinePath, markerPath } from "../report/static/static-marks.js";
   import { loneRunPoints } from "../view/glucose-runs.js";
@@ -43,7 +44,7 @@
 
   const key = $derived.by((): StaticKeyItem[] => {
     const items: StaticKeyItem[] = [
-      { label: labels.glucose, color: lineColorMode === "single" ? paint(theme, "var(--glucose-in-range)") : null, shape: "line" },
+      { label: labels.glucose, color: lineColorMode === LineColorMode.Single ? paint(theme, "var(--glucose-in-range)") : null, shape: "line" },
     ];
     if (hasBasal) items.push({ label: labels.basal, color: paint(theme, basal[0].fillColor) });
     if (view.bolusMarkers.length > 0) items.push({ label: labels.bolus, color: paint(theme, "var(--insulin-bolus)") });
@@ -62,8 +63,8 @@
   );
 
   function pointFill(sgv: number): string {
-    if (lineColorMode === "single") return paint(theme, "var(--glucose-in-range)");
-    return paint(theme, lineColorMode === "continuous" ? getGlucoseColorContinuous(sgv) : getGlucoseColor(sgv, thresholds));
+    if (lineColorMode === LineColorMode.Single) return paint(theme, "var(--glucose-in-range)");
+    return paint(theme, lineColorMode === LineColorMode.Continuous ? getGlucoseColorContinuous(sgv) : getGlucoseColor(sgv, thresholds));
   }
 
   function lineStroke(yScale: (mgdl: number) => number, height: number): string {

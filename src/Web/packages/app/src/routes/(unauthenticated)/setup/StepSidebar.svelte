@@ -40,20 +40,17 @@
 
   <p class="hidden @4xl/wizard:block text-sm leading-relaxed text-muted-foreground">
     {#if path === "fresh"}
-      A few short steps. Skip anything you are not ready for. You can change
-      every choice in Settings afterwards.
+      A few short steps. Skip anything you are not ready for. You can change every choice in
+      Settings afterwards.
     {:else if voice.kind === "self"}
-      We will connect to your Nightscout site and copy your history across. Your
-      Nightscout site is not changed, and your uploaders keep sending to it
-      until you choose to move them.
+      We will connect to your Nightscout site and copy your history across. Your Nightscout site is
+      not changed, and your uploaders keep sending to it until you choose to move them.
     {:else if voice.kind === "named"}
-      We will connect to the Nightscout site and copy {voice.name}'s history
-      across. The site is not changed, and its uploaders keep sending to it until
-      you choose to move them.
+      We will connect to the Nightscout site and copy {voice.name}'s history across. The site is not
+      changed, and its uploaders keep sending to it until you choose to move them.
     {:else}
-      We will connect to the Nightscout site and copy its history across. The
-      site is not changed, and its uploaders keep sending to it until you choose
-      to move them.
+      We will connect to the Nightscout site and copy its history across. The site is not changed,
+      and its uploaders keep sending to it until you choose to move them.
     {/if}
   </p>
 

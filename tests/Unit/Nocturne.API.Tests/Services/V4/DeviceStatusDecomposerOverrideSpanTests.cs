@@ -698,6 +698,17 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
     }
 
     [Fact]
+    public async Task DeleteStoredAsync_CountsTheSpanItDeletesAndNothingForOneItKeeps()
+    {
+        await DecomposeEachAsync([Snapshot(0, "Exercise"), Snapshot(1, null)]);
+
+        var keepsSpan = await _decomposer.DeleteStoredAsync("ds-1", WriteOrigin.Live);
+        var deletesSpan = await _decomposer.DeleteStoredAsync("ds-0", WriteOrigin.Live);
+
+        deletesSpan.Should().Be(keepsSpan + 1, "the span the delete took is one more record it deleted");
+    }
+
+    [Fact]
     public async Task DecomposeAsync_KeepsTheOverrideObjectLoopSent()
     {
         var inactive = Snapshot(0, null);

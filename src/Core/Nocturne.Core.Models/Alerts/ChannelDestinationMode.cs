@@ -20,7 +20,7 @@ public enum ChannelDestinationMode
     UserSupplied,
 
     /// <summary>
-    /// Filled in on save from the caller's active link in the chat identity directory for the
+    /// Filled in on save from the caller's link in the chat identity directory for the
     /// channel's platform. Delivered only while it is the linked account, in the rule's tenant, of
     /// a member whose membership is live.
     /// </summary>

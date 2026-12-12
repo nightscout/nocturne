@@ -22,7 +22,9 @@
     class="mt-0.5"
   />
   <div class="flex-1">
-    <label for={id} class="cursor-pointer text-sm font-medium select-none">Only the last 24 hours</label>
+    <label for={id} class="cursor-pointer text-sm font-medium select-none"
+      >Only the last 24 hours</label
+    >
     <p id={`${id}-help`} class="text-xs text-muted-foreground">{help}</p>
   </div>
 </div>

@@ -35,6 +35,7 @@ import UploaderSetupView from "./UploaderSetupView.svelte";
 import { createQueryResource } from "#lib/test-stubs/remote-resource.js";
 import { reactiveFields } from "#lib/test-stubs/reactive-fields.svelte.js";
 import { changeTabVisibility, setTabHidden } from "#lib/test-stubs/tab-visibility.js";
+import { words } from "#lib/test-utils/words.js";
 
 const live = reactiveFields({ sources: [] as unknown[] });
 
@@ -81,7 +82,7 @@ describe("UploaderSetupView", () => {
       await expect.element(page.getByText("Scan to connect")).toBeVisible();
       await expect.element(page.getByText("Enter authorization code")).toBeVisible();
       await expect
-        .element(page.getByText(/xDrip\+ will show an 8-character code/))
+        .element(page.getByText(words("xDrip+ will show an 8-character code")))
         .toBeVisible();
     });
 
@@ -95,7 +96,7 @@ describe("UploaderSetupView", () => {
       await expect.element(page.getByText("Device authorized successfully.")).toBeVisible();
       await expect.element(page.getByText("You can return to your device.")).toBeVisible();
       await expect.element(page.getByText("Enter authorization code")).not.toBeInTheDocument();
-      await expect.element(page.getByText(/12 entries in the last 24 hours/)).toBeVisible();
+      await expect.element(page.getByText(words("12 entries in the last 24 hours"))).toBeVisible();
       await page.getByRole("button", { name: "Continue to dashboard" }).click();
       expect(onConnected).toHaveBeenCalledTimes(1);
       expect(mocks.deviceApprove).toHaveBeenCalledWith({
@@ -121,7 +122,7 @@ describe("UploaderSetupView", () => {
       await expect.element(page.getByText("https://demo.example")).toBeVisible();
       await expect.element(page.getByText("Generating API key...")).toBeVisible();
       expect(mocks.createGrant).toHaveBeenCalledWith(
-        expect.objectContaining({ label: "AAPS", scopes: ["health.readwrite"] }),
+        expect.objectContaining({ label: "AAPS", scopes: ["health.readwrite"] })
       );
     });
 

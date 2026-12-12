@@ -93,7 +93,11 @@ describe("Recovery mode page", () => {
     await page.getByRole("button", { name: "Continue" }).click();
 
     await expect
-      .element(page.getByText("That recovery code or link has expired or was already used.", { exact: false }))
+      .element(
+        page.getByText("That recovery code or link has expired or was already used.", {
+          exact: false,
+        })
+      )
       .toBeInTheDocument();
     expect(navigation.goto).not.toHaveBeenCalled();
   });
@@ -121,7 +125,9 @@ describe("Recovery mode page", () => {
     await expect
       .element(page.getByTestId("recovery-code-next-step"))
       .toHaveTextContent("Ask an administrator for a new code.");
-    await expect.element(page.getByRole("link", { name: "Request a new link" })).not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("link", { name: "Request a new link" }))
+      .not.toBeInTheDocument();
   });
 
   it("reports a throttled attempt as throttled", async () => {

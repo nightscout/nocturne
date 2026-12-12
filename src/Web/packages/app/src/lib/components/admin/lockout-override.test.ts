@@ -41,7 +41,9 @@ describe("withLockoutOverride", () => {
     const run = vi.fn(async () => error(500, "boom"));
     const confirmOverride = vi.fn(() => true);
 
-    await expect(withLockoutOverride("Google", run, confirmOverride)).rejects.toMatchObject({ status: 500 });
+    await expect(withLockoutOverride("Google", run, confirmOverride)).rejects.toMatchObject({
+      status: 500,
+    });
 
     expect(confirmOverride).not.toHaveBeenCalled();
   });

@@ -6,10 +6,7 @@ export {
   type AvailabilityQuery,
 } from "./availability.svelte";
 export { useSubmission, type Submission } from "./submission.svelte";
-export {
-  useToastSubmission,
-  type ToastSubmission,
-} from "./toast-submission.svelte";
+export { useToastSubmission, type ToastSubmission } from "./toast-submission.svelte";
 export { toastSaved } from "./toast-saved";
 export { fieldMessages, type FieldIssues } from "./field-messages";
 export {

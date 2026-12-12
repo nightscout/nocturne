@@ -12,8 +12,7 @@
     const [head, mins, secs] = (remaining ?? "").split(":");
     if (secs === undefined) return null;
     const [hours, days = "0"] = head.split(".").reverse();
-    const total =
-      Number(days) * 1440 + Number(hours) * 60 + Number(mins) + parseFloat(secs) / 60;
+    const total = Number(days) * 1440 + Number(hours) * 60 + Number(mins) + parseFloat(secs) / 60;
     return Number.isFinite(total) ? total : null;
   });
 </script>

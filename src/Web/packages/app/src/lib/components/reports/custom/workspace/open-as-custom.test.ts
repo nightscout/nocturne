@@ -3,7 +3,12 @@ import { openAsCustomQuery, openRequest, specOver, withoutRequest } from "./open
 
 const agp = {
   name: "Ambulatory glucose profile",
-  spec: { version: 1, title: "Ambulatory glucose profile, last 14 days", range: { hours: 336 }, panels: [{ id: "figures" }] },
+  spec: {
+    version: 1,
+    title: "Ambulatory glucose profile, last 14 days",
+    range: { hours: 336 },
+    panels: [{ id: "figures" }],
+  },
 };
 
 describe("opening a report page as a custom report", () => {
@@ -23,8 +28,16 @@ describe("opening a report page as a custom report", () => {
       to: "2026-11-14",
       periods: null,
     });
-    expect(openRequest(new URLSearchParams("template=agp&days=30"))).toEqual({ template: "agp", days: 30, from: null, to: null, periods: null });
-    expect(openRequest(new URLSearchParams("template=agp&days=-3&from=2026-11-14&to=2026-11-01"))).toEqual({
+    expect(openRequest(new URLSearchParams("template=agp&days=30"))).toEqual({
+      template: "agp",
+      days: 30,
+      from: null,
+      to: null,
+      periods: null,
+    });
+    expect(
+      openRequest(new URLSearchParams("template=agp&days=-3&from=2026-11-14&to=2026-11-01"))
+    ).toEqual({
       template: "agp",
       days: null,
       from: null,
@@ -35,7 +48,9 @@ describe("opening a report page as a custom report", () => {
   });
 
   it("carries the page's days to the report, under the report's own name", () => {
-    expect(specOver(agp, { template: "agp", days: 30, from: null, to: null, periods: null })).toEqual({
+    expect(
+      specOver(agp, { template: "agp", days: 30, from: null, to: null, periods: null })
+    ).toEqual({
       ...agp.spec,
       title: "Ambulatory glucose profile",
       range: { hours: 720 },
@@ -43,7 +58,13 @@ describe("opening a report page as a custom report", () => {
   });
 
   it("carries the page's dates as the local days they name, the last one counted", () => {
-    const spec = specOver(agp, { template: "agp", days: null, from: "2026-11-01", to: "2026-11-14", periods: null }) as {
+    const spec = specOver(agp, {
+      template: "agp",
+      days: null,
+      from: "2026-11-01",
+      to: "2026-11-14",
+      periods: null,
+    }) as {
       range: { from: string; to: string };
     };
 
@@ -54,26 +75,40 @@ describe("opening a report page as a custom report", () => {
   });
 
   it("keeps the report as it is made when the page gives no range", () => {
-    expect(specOver(agp, { template: "agp", days: null, from: null, to: null, periods: null })).toEqual(agp.spec);
+    expect(
+      specOver(agp, { template: "agp", days: null, from: null, to: null, periods: null })
+    ).toEqual(agp.spec);
   });
 
   it("names a comparison's periods and their names, or its preset, and reads them back", () => {
-    const periods = { a: { from: "2026-10-01", to: "2026-10-14", label: " Before " }, b: { from: "2026-10-15", to: "2026-10-28", label: "" } };
+    const periods = {
+      a: { from: "2026-10-01", to: "2026-10-14", label: " Before " },
+      b: { from: "2026-10-15", to: "2026-10-28", label: "" },
+    };
     const query = openAsCustomQuery("comparison", {}, periods);
 
-    expect(query).toBe("?template=comparison&aFrom=2026-10-01&aTo=2026-10-14&aLabel=Before&bFrom=2026-10-15&bTo=2026-10-28");
+    expect(query).toBe(
+      "?template=comparison&aFrom=2026-10-01&aTo=2026-10-14&aLabel=Before&bFrom=2026-10-15&bTo=2026-10-28"
+    );
     expect(openRequest(new URLSearchParams(query))?.periods).toEqual({
       a: { from: "2026-10-01", to: "2026-10-14", label: "Before" },
       b: { from: "2026-10-15", to: "2026-10-28" },
     });
-    expect(openAsCustomQuery("comparison", {}, { preset: "last7-prior7" })).toBe("?template=comparison&preset=last7-prior7");
-    expect(openRequest(new URLSearchParams("template=comparison&preset=last7-prior7"))?.periods).toEqual({ preset: "last7-prior7" });
+    expect(openAsCustomQuery("comparison", {}, { preset: "last7-prior7" })).toBe(
+      "?template=comparison&preset=last7-prior7"
+    );
+    expect(
+      openRequest(new URLSearchParams("template=comparison&preset=last7-prior7"))?.periods
+    ).toEqual({ preset: "last7-prior7" });
   });
 
   it("falls back to the preset when a period cannot be read, and to the report's own periods without one", () => {
-    const read = (query: string) => openRequest(new URLSearchParams(`template=comparison&${query}`))?.periods;
+    const read = (query: string) =>
+      openRequest(new URLSearchParams(`template=comparison&${query}`))?.periods;
 
-    expect(read("preset=last30-prior30&aFrom=2026-10-14&aTo=2026-10-01&bFrom=2026-10-15&bTo=2026-10-28")).toEqual({ preset: "last30-prior30" });
+    expect(
+      read("preset=last30-prior30&aFrom=2026-10-14&aTo=2026-10-01&bFrom=2026-10-15&bTo=2026-10-28")
+    ).toEqual({ preset: "last30-prior30" });
     expect(read("aFrom=2026-10-01&aTo=2026-10-14")).toBeNull();
     expect(read("preset=custom")).toBeNull();
   });
@@ -85,34 +120,60 @@ describe("opening a report page as a custom report", () => {
         version: 1,
         title: "Last 14 days against the 14 before",
         panels: [
-          { id: "comparison", kind: "comparison", dataset: { name: "period_comparison", preset: "last14-prior14" } },
+          {
+            id: "comparison",
+            kind: "comparison",
+            dataset: { name: "period_comparison", preset: "last14-prior14" },
+          },
           { id: "other", dataset: { name: "glucose_statistics" } },
         ],
       },
     };
-    const periods = { a: { from: "2026-10-01", to: "2026-10-14" }, b: { from: "2026-10-15", to: "2026-10-28", label: "After" } };
+    const periods = {
+      a: { from: "2026-10-01", to: "2026-10-14" },
+      b: { from: "2026-10-15", to: "2026-10-28", label: "After" },
+    };
 
-    expect(specOver(comparison, { template: "comparison", days: null, from: null, to: null, periods })).toEqual({
+    expect(
+      specOver(comparison, { template: "comparison", days: null, from: null, to: null, periods })
+    ).toEqual({
       version: 1,
       title: "Period comparison",
       panels: [
-        { id: "comparison", kind: "comparison", dataset: { name: "period_comparison", ...periods } },
+        {
+          id: "comparison",
+          kind: "comparison",
+          dataset: { name: "period_comparison", ...periods },
+        },
         { id: "other", dataset: { name: "glucose_statistics" } },
       ],
     });
-    expect(comparison.spec.panels[0].dataset).toEqual({ name: "period_comparison", preset: "last14-prior14" });
+    expect(comparison.spec.panels[0].dataset).toEqual({
+      name: "period_comparison",
+      preset: "last14-prior14",
+    });
   });
 
   it("leaves a comparison's parameters off the page once the hand-off is read", () => {
     expect(
-      withoutRequest({ pathname: "/reports/custom/new", search: "?template=comparison&preset=x&aFrom=1&aTo=2&aLabel=A&bFrom=3&bTo=4&bLabel=B&tab=x", hash: "" })
+      withoutRequest({
+        pathname: "/reports/custom/new",
+        search: "?template=comparison&preset=x&aFrom=1&aTo=2&aLabel=A&bFrom=3&bTo=4&bLabel=B&tab=x",
+        hash: "",
+      })
     ).toBe("/reports/custom/new?tab=x");
   });
 
   it("leaves the page's other parameters once the hand-off is read", () => {
-    expect(withoutRequest({ pathname: "/reports/custom/new", search: "?template=agp&days=30&tab=x", hash: "" })).toBe(
-      "/reports/custom/new?tab=x"
-    );
-    expect(withoutRequest({ pathname: "/reports/custom/new", search: "?template=agp", hash: "" })).toBe("/reports/custom/new");
+    expect(
+      withoutRequest({
+        pathname: "/reports/custom/new",
+        search: "?template=agp&days=30&tab=x",
+        hash: "",
+      })
+    ).toBe("/reports/custom/new?tab=x");
+    expect(
+      withoutRequest({ pathname: "/reports/custom/new", search: "?template=agp", hash: "" })
+    ).toBe("/reports/custom/new");
   });
 });

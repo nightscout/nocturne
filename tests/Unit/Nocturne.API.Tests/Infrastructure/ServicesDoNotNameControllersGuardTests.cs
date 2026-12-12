@@ -6,6 +6,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// <c>Models</c>. A doc comment may still point a reader at the controller that calls a service.
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class ServicesDoNotNameControllersGuardTests
 {
     private const string Folder = "src/API/Nocturne.API/Services";

@@ -4,7 +4,11 @@
   the colour is never the only sign.
 -->
 <script lang="ts">
-  import { NotificationUrgency, type TenantOverviewItem, type V4TrackerStatus } from "@nocturne/api-client";
+  import {
+    NotificationUrgency,
+    type TenantOverviewItem,
+    type V4TrackerStatus,
+  } from "@nocturne/api-client";
   import {
     VALUE_TONE,
     alertLevel,
@@ -28,7 +32,9 @@
   }
 
   function levelOf(tracker: V4TrackerStatus) {
-    return alertLevel(tracker.urgency && tracker.urgency !== NotificationUrgency.Info ? tracker.urgency : null);
+    return alertLevel(
+      tracker.urgency && tracker.urgency !== NotificationUrgency.Info ? tracker.urgency : null
+    );
   }
 </script>
 
@@ -46,7 +52,10 @@
     {#each trackers as tracker (tracker.id)}
       {@const level = levelOf(tracker)}
       {@const prefix = alertLevelPrefix(level)}
-      <li class="max-w-full truncate {VALUE_TONE[level] || 'text-muted-foreground'}" data-testid="tracker">
+      <li
+        class="max-w-full truncate {VALUE_TONE[level] || 'text-muted-foreground'}"
+        data-testid="tracker"
+      >
         {#if prefix}<span class="sr-only">{prefix}</span>{/if}
         {tracker.name}
         {when(tracker)}

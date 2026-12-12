@@ -5,9 +5,7 @@ import { createRequire } from "node:module";
 
 const HEAP_MB = 8192;
 
-const bin = createRequire(import.meta.url).resolve(
-  "svelte-check/bin/svelte-check"
-);
+const bin = createRequire(import.meta.url).resolve("svelte-check/bin/svelte-check");
 
 const { error, signal, status } = spawnSync(
   process.execPath,

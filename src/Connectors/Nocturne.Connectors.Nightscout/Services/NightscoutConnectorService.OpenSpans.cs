@@ -154,10 +154,10 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     ///     <c>identifier</c> write-back gave it (<see cref="TreatmentExistsUpstreamAsync"/>).
     /// </summary>
     private static bool Names(Treatment treatment, string legacyId) =>
-        treatment.Id == legacyId
-        || TreatmentClientId.Of(treatment) == legacyId
+        LegacyIdCase.NamesUpstream(treatment.Id, legacyId)
+        || LegacyIdCase.NamesUpstream(TreatmentClientId.Of(treatment), legacyId)
         || (treatment.UpstreamIdentifier is { Length: > 0 } identifier
-            && (identifier == legacyId || identifier == MongoObjectId.Coerce(legacyId)));
+            && (LegacyIdCase.NamesUpstream(identifier, legacyId) || identifier == MongoObjectId.Coerce(legacyId)));
 
     /// <summary>
     ///     The documents behind <paramref name="open"/> that a find by <c>_id</c> returns: first all in
@@ -171,7 +171,8 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     {
         const string operation = "FetchOpenSpans";
         var url = $"/api/v1/treatments.json?count={Math.Max(_currentConfig.MaxCount, open.Count)}"
-                  + string.Concat(open.Select((span, i) => $"&find[_id][$in][{i}]={Uri.EscapeDataString(span.LegacyId)}"));
+                  + string.Concat(open.SelectMany(span => LegacyIdCase.UpstreamForms(span.LegacyId))
+                      .Select((form, i) => $"&find[_id][$in][{i}]={Uri.EscapeDataString(form)}"));
         var found = (await FetchDataAsync<Treatment[]>(url, operation, cancellationToken) ?? throw FetchFailed(operation)).ToList();
 
         foreach (var span in open.Where(span => IsObjectId(span.LegacyId) && !found.Any(t => Names(t, span.LegacyId))))

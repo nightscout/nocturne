@@ -1,6 +1,11 @@
 <!-- The rhythm of the year: the golden hour, the best weekday, the typical day and the archetype. -->
 <script lang="ts">
-  import { WrappedArchetype, WrappedSlideKind, type WrappedSlide, type WrappedStory } from "@nocturne/api-client";
+  import {
+    WrappedArchetype,
+    WrappedSlideKind,
+    type WrappedSlide,
+    type WrappedStory,
+  } from "@nocturne/api-client";
   import { plot, type Build } from "../engine/dot-field.svelte.js";
   import type { SlideEntry } from "../engine/story.js";
   import {
@@ -17,7 +22,14 @@
   import { TYPICAL, typicalDay } from "../formations/more-formations.js";
   import SlideBody from "./SlideBody.svelte";
   import { archetypeLine, archetypeName, traitText } from "./names.svelte.js";
-  import { hourText, numberText, parseIsoDate, storyView, weekdayDateText, weekdayText } from "./story-format.js";
+  import {
+    hourText,
+    numberText,
+    parseIsoDate,
+    storyView,
+    weekdayDateText,
+    weekdayText,
+  } from "./story-format.js";
 
   interface Props {
     entry: SlideEntry<WrappedSlide>;
@@ -31,7 +43,8 @@
 
   /** The golden hour as an arc on the rim of the 24-hour clock, in the 0..100 box. */
   function arc(hour: number) {
-    const p = (a: number) => `${(50 + Math.cos(a) * 52).toFixed(2)} ${(50 + Math.sin(a) * 52).toFixed(2)}`;
+    const p = (a: number) =>
+      `${(50 + Math.cos(a) * 52).toFixed(2)} ${(50 + Math.sin(a) * 52).toFixed(2)}`;
     const a0 = (hour / 24) * Math.PI * 2 - Math.PI / 2;
     const a1 = ((hour + 1) / 24) * Math.PI * 2 - Math.PI / 2;
     return `M${p(a0)} A52 52 0 0 1 ${p(a1)}`;
@@ -44,28 +57,47 @@
   }
 
   /** The archetype's chart: every reading, the part that earned the name picked out. */
-  function archetypeChart(id: WrappedArchetype | undefined): { build: Build; shade?: Shade; byDate: boolean } {
+  function archetypeChart(id: WrappedArchetype | undefined): {
+    build: Build;
+    shade?: Shade;
+    byDate: boolean;
+  } {
     switch (id) {
       case WrappedArchetype.NightOwl:
         return {
           build: dayScatter((_, minute) => minute < 360),
           // @wc-include
-          shade: { from: 0, to: 0.25, label: `${hourText(0, view.hour12)} to ${hourText(6, view.hour12)}` },
+          shade: {
+            from: 0,
+            to: 0.25,
+            label: `${hourText(0, view.hour12)} to ${hourText(6, view.hour12)}`,
+          },
           byDate: false,
         };
       case WrappedArchetype.EarlyBird:
         return {
           build: dayScatter((_, minute) => minute >= 360 && minute < 600),
           // @wc-include
-          shade: { from: 0.25, to: 600 / 1440, label: `${hourText(6, view.hour12)} to ${hourText(10, view.hour12)}` },
+          shade: {
+            from: 0.25,
+            to: 600 / 1440,
+            label: `${hourText(6, view.hour12)} to ${hourText(10, view.hour12)}`,
+          },
           byDate: false,
         };
       case WrappedArchetype.WeekendRider:
-        return { build: dayScatter((day) => weekdayOfIso(view.days[day]?.date) >= 5), byDate: false };
+        return {
+          build: dayScatter((day) => weekdayOfIso(view.days[day]?.date) >= 5),
+          byDate: false,
+        };
       case WrappedArchetype.Climber: {
         const total = Math.max(1, view.days.length);
         const from = Math.max(0, total - 90);
-        return { build: yearScatter(from), shade: { from: from / total, to: 1, label: "Your last 90 days" }, byDate: true };
+        return {
+          build: yearScatter(from),
+          shade: { from: from / total, to: 1, label: "Your last 90 days" },
+          byDate: true,
+        };
       }
       default:
         return { build: dayScatter(() => false), byDate: false };
@@ -76,7 +108,10 @@
 {#if slide.kind === WrappedSlideKind.GoldenHour && slide.goldenHour}
   {@const hour = slide.goldenHour.hour ?? 0}
   <SlideBody>
-    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">Your golden hour is <em>{hourText(hour, view.hour12)} to {hourText(hour + 1, view.hour12)}</em>.</p>
+    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
+      Your golden hour is <em>{hourText(hour, view.hour12)} to {hourText(hour + 1, view.hour12)}</em
+      >.
+    </p>
     <div class="plot clock" use:plot={{ slide: entry, build: dayClock(hour) }}>
       <svg viewBox="0 0 100 100" aria-hidden="true" class="wrapped-rise" style:--d="1500ms">
         <path d={arc(hour)} class="golden" />
@@ -84,28 +119,58 @@
         <circle cx="50" cy="50" r={ringRadius(view.range.high, 50)} class="band-ring" />
         {#each [0, 6, 12, 18] as h (h)}
           {@const a = (h / 24) * Math.PI * 2 - Math.PI / 2}
-          <text x={50 + Math.cos(a) * 55} y={50 + Math.sin(a) * 55 + 1.2} text-anchor="middle" class="tick">{hourText(h, view.hour12)}</text>
+          <text
+            x={50 + Math.cos(a) * 55}
+            y={50 + Math.sin(a) * 55 + 1.2}
+            text-anchor="middle"
+            class="tick">{hourText(h, view.hour12)}</text
+          >
         {/each}
       </svg>
     </div>
-    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">
-      A sample of readings from across your year, by time of day. In this hour you were in range {numberText(slide.goldenHour.tirPercent ?? 0)}%
-      of the time, more than in any other waking hour.
+    <p
+      data-card-note
+      class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
+      style:--d="1800ms"
+    >
+      A sample of readings from across your year, by time of day. In this hour you were in range {numberText(
+        slide.goldenHour.tirPercent ?? 0
+      )}% of the time, more than in any other waking hour.
     </p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.Weekday && slide.weekday}
   {@const weekday = slide.weekday.weekday ?? 1}
   <SlideBody>
-    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise"><em>{weekdayText(weekday)}</em> is your day.</p>
+    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
+      <em>{weekdayText(weekday)}</em> is your day.
+    </p>
     <div class="plot swarm" use:plot={{ slide: entry, build: weekdaySwarm(view.days, weekday) }}>
       {#each [50, 75, 100] as p (p)}
-        <div data-card-labels class="grid text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise top-(--top)" style:--d="1500ms" style:--top="{(1 - level(p, SWARM.lo, SWARM.hi)) * 100}%"><span>{p}%</span></div>
+        <div
+          data-card-labels
+          class="grid text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise top-(--top)"
+          style:--d="1500ms"
+          style:--top="{(1 - level(p, SWARM.lo, SWARM.hi)) * 100}%"
+        >
+          <span>{p}%</span>
+        </div>
       {/each}
-      <div data-card-labels class="letters text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
-        {#each [1, 2, 3, 4, 5, 6, 7] as d (d)}<span class:best={d === weekday} data-card-labels={d === weekday ? "accent" : undefined}>{weekdayText(d, "short")}</span>{/each}
+      <div
+        data-card-labels
+        class="letters text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise"
+        style:--d="1500ms"
+      >
+        {#each [1, 2, 3, 4, 5, 6, 7] as d (d)}<span
+            class:best={d === weekday}
+            data-card-labels={d === weekday ? "accent" : undefined}>{weekdayText(d, "short")}</span
+          >{/each}
       </div>
     </div>
-    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">
+    <p
+      data-card-note
+      class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
+      style:--d="1800ms"
+    >
       Each dot is one day, placed by its time in range. On this day of the week you were in range
       {numberText(slide.weekday.tirPercent ?? 0)}% of the time, more than on any other.
     </p>
@@ -113,7 +178,9 @@
 {:else if slide.kind === WrappedSlideKind.TypicalDay && slide.typicalDay}
   {@const typical = slide.typicalDay}
   <SlideBody>
-    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">Your most typical day was <em>{weekdayDateText(parseIsoDate(typical.date))}</em>.</p>
+    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
+      Your most typical day was <em>{weekdayDateText(parseIsoDate(typical.date))}</em>.
+    </p>
     <div class="plot typical" use:plot={{ slide: entry, build: typicalDay(typical.trace ?? []) }}>
       <div
         class="band wrapped-rise top-(--top) bottom-(--bottom)"
@@ -121,13 +188,21 @@
         style:--top="{(1 - level(view.range.high, TYPICAL.lo, TYPICAL.hi)) * 100}%"
         style:--bottom="{level(view.range.low, TYPICAL.lo, TYPICAL.hi) * 100}%"
       ></div>
-      <div data-card-labels class="hours text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
+      <div
+        data-card-labels
+        class="hours text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise"
+        style:--d="1500ms"
+      >
         {#each [0, 6, 12, 18, 24] as hour (hour)}<span>{hourText(hour, view.hour12)}</span>{/each}
       </div>
     </div>
-    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">
-      The faint dots are a sample of readings from across your year, by time of day. The bright line is that one day. If your year were
-      one day, it would look like this.
+    <p
+      data-card-note
+      class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
+      style:--d="1800ms"
+    >
+      The faint dots are a sample of readings from across your year, by time of day. The bright line
+      is that one day. If your year were one day, it would look like this.
     </p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.Archetype && slide.archetype && archetypeName(slide.archetype.archetype)}
@@ -136,7 +211,12 @@
   <SlideBody class="pt-8.5">
     <p class="you wrapped-rise">You are</p>
     <h2 class="name wrapped-rise" style:--d="250ms">{archetypeName(archetype.archetype)}</h2>
-    <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="500ms">{archetypeLine(archetype.archetype)}</p>
+    <p
+      class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
+      style:--d="500ms"
+    >
+      {archetypeLine(archetype.archetype)}
+    </p>
     <div class="plot scatter" use:plot={{ slide: entry, build: chart.build }}>
       {#if chart.shade}
         <div
@@ -145,7 +225,9 @@
           style:--left="{chart.shade.from * 100}%"
           style:--width="{(chart.shade.to - chart.shade.from) * 100}%"
         >
-          <span data-card-labels class="text-wrapped-caption font-medium text-(--story-ink)/64">{chart.shade.label}</span>
+          <span data-card-labels class="text-wrapped-caption font-medium text-(--story-ink)/64"
+            >{chart.shade.label}</span
+          >
         </div>
       {/if}
       <div
@@ -155,7 +237,11 @@
         style:--bottom="{level(view.range.low, DAY_SCATTER.lo, DAY_SCATTER.hi) * 100}%"
       ></div>
       {#if !chart.byDate}
-        <div data-card-labels class="hours text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
+        <div
+          data-card-labels
+          class="hours text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise"
+          style:--d="1500ms"
+        >
           {#each [0, 6, 12, 18, 24] as hour (hour)}<span>{hourText(hour, view.hour12)}</span>{/each}
         </div>
       {/if}

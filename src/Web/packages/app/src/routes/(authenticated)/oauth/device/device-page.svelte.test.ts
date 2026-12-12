@@ -7,7 +7,12 @@ const { approveDevice } = vi.hoisted(() => ({ approveDevice: vi.fn() }));
 
 vi.mock("../oauth.remote", async () => {
   const { remoteForm, remoteFormFields } = await import("#lib/test-stubs/remote-resource.js");
-  const form = (result: unknown) => ({ result, pending: 0, enhance: () => ({}), fields: remoteFormFields() });
+  const form = (result: unknown) => ({
+    result,
+    pending: 0,
+    enhance: () => ({}),
+    fields: remoteFormFields(),
+  });
   return {
     lookupDeviceForm: form({
       deviceInfo: {
@@ -40,7 +45,9 @@ describe("device approval", () => {
       .element(browserPage.getByText("A device wants to access your Nocturne data."))
       .toBeVisible();
     expect(browserPage.getByText("Trio", { exact: true }).elements()).toHaveLength(1);
-    expect(notice.element().contains(browserPage.getByText("Trio", { exact: true }).element())).toBe(true);
+    expect(
+      notice.element().contains(browserPage.getByText("Trio", { exact: true }).element())
+    ).toBe(true);
   });
 
   it("discloses the deletion the API reports for read-write scopes", async () => {
@@ -48,9 +55,7 @@ describe("device approval", () => {
 
     await expect
       .element(
-        browserPage.getByText(
-          "This app can change and delete the data in the categories above."
-        )
+        browserPage.getByText("This app can change and delete the data in the categories above.")
       )
       .toBeVisible();
     await expect

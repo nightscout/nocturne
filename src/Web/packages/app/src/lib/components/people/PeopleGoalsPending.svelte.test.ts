@@ -18,12 +18,8 @@ const reads = $state<{
   reviews: Record<string, TenantReviewResponse | undefined>;
 }>({ overviews: {}, reviews: {} });
 
-/**
- * What a read of the overview answers, by whether it asks for goals and the
- * search it holds.
- */
-const overviewAt = (goals: boolean, search = "") =>
-  `${goals ? "goals" : "plain"}:${search}`;
+/** What a read of the overview answers, by whether it asks for goals and the search it holds. */
+const overviewAt = (goals: boolean, search = "") => `${goals ? "goals" : "plain"}:${search}`;
 
 const nav = vi.hoisted(() => ({
   afterNavigate: () => {},
@@ -56,11 +52,8 @@ vi.mock(
 
 handlers.person = pendingQuery;
 handlers.overview = (args) =>
-  remoteQuery(
-    () => reads.overviews[overviewAt(!!args.goals, args.query?.search ?? "")]
-  );
-handlers.review = (args) =>
-  remoteQuery(() => reads.reviews[args.query?.search ?? ""]);
+  remoteQuery(() => reads.overviews[overviewAt(!!args.goals, args.query?.search ?? "")]);
+handlers.review = (args) => remoteQuery(() => reads.reviews[args.query?.search ?? ""]);
 
 import PeoplePage from "./PeoplePage.svelte";
 
@@ -90,9 +83,7 @@ async function openReviewThenShowGoals() {
   await expect.element(page.getByTestId("review-row").first()).toBeVisible();
   expect(goalCells().elements()).toHaveLength(0);
 
-  pageState.url = new URL(
-    "http://localhost/?lens=review&cols=time-in-ranges.goals"
-  );
+  pageState.url = new URL("http://localhost/?lens=review&cols=time-in-ranges.goals");
   nav.afterNavigate();
 }
 
@@ -110,9 +101,7 @@ describe("the Goals column of the Review lens", () => {
   it("loads each person's goals until the read that asks for them answers, then counts them", async () => {
     await openReviewThenShowGoals();
 
-    await expect
-      .element(goalCells().first())
-      .toHaveAttribute("data-kind", "loading");
+    await expect.element(goalCells().first()).toHaveAttribute("data-kind", "loading");
     expect(
       goalCells()
         .elements()
@@ -121,9 +110,7 @@ describe("the Goals column of the Review lens", () => {
 
     reads.overviews[overviewAt(true)] = { tenants: crowd(judged) };
 
-    await expect
-      .element(goalCells().first())
-      .toHaveAttribute("data-kind", "counted");
+    await expect.element(goalCells().first()).toHaveAttribute("data-kind", "counted");
     expect(
       goalCells()
         .elements()
@@ -134,18 +121,12 @@ describe("the Goals column of the Review lens", () => {
   it("keeps the counts on screen while a changed search is read again", async () => {
     await openReviewThenShowGoals();
     reads.overviews[overviewAt(true)] = { tenants: crowd(judged) };
-    await expect
-      .element(goalCells().first())
-      .toHaveAttribute("data-kind", "counted");
+    await expect.element(goalCells().first()).toHaveAttribute("data-kind", "counted");
 
-    pageState.url = new URL(
-      "http://localhost/?lens=review&cols=time-in-ranges.goals&q=am"
-    );
+    pageState.url = new URL("http://localhost/?lens=review&cols=time-in-ranges.goals&q=am");
     nav.afterNavigate();
 
-    await expect
-      .element(page.getByTestId("people-list"))
-      .toHaveAttribute("aria-busy", "true");
+    await expect.element(page.getByTestId("people-list")).toHaveAttribute("aria-busy", "true");
     expect(
       goalCells()
         .elements()
@@ -166,12 +147,8 @@ describe("the Goals column of the Review lens", () => {
     pageState.url = new URL(`${sorted}&q=am&cols=time-in-ranges.goals`);
     nav.afterNavigate();
 
-    await expect
-      .element(page.getByTestId("people-list"))
-      .toHaveAttribute("aria-busy", "true");
-    await expect
-      .element(goalCells().first())
-      .toHaveAttribute("data-kind", "loading");
+    await expect.element(page.getByTestId("people-list")).toHaveAttribute("aria-busy", "true");
+    await expect.element(goalCells().first()).toHaveAttribute("data-kind", "loading");
     expect(
       goalCells()
         .elements()
@@ -180,22 +157,16 @@ describe("the Goals column of the Review lens", () => {
 
     reads.reviews["am"] = reviewOf(crowd());
 
-    await expect
-      .element(goalCells().first())
-      .toHaveAttribute("data-kind", "counted");
+    await expect.element(goalCells().first()).toHaveAttribute("data-kind", "counted");
   });
 
   it("states no goals for a reader the API gives none, once the read has answered", async () => {
     await openReviewThenShowGoals();
-    await expect
-      .element(goalCells().first())
-      .toHaveAttribute("data-kind", "loading");
+    await expect.element(goalCells().first()).toHaveAttribute("data-kind", "loading");
 
     reads.overviews[overviewAt(true)] = { tenants: crowd() };
 
-    await expect
-      .element(goalCells().first())
-      .toHaveAttribute("data-kind", "absent");
+    await expect.element(goalCells().first()).toHaveAttribute("data-kind", "absent");
     expect(
       goalCells()
         .elements()

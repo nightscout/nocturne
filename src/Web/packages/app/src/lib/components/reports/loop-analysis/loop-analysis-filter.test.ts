@@ -45,7 +45,11 @@ describe("loop analysis filter URL", () => {
   });
 
   it("round-trips the previous-period comparison without custom dates", () => {
-    const filter = { ...bare(), compare: LoopAnalysisComparison.Previous, compareFrom: "2026-01-01" };
+    const filter = {
+      ...bare(),
+      compare: LoopAnalysisComparison.Previous,
+      compareFrom: "2026-01-01",
+    };
     const search = writeLoopAnalysisFilter(filter, new URLSearchParams());
     expect(search.get("compare")).toBe("previous");
     expect(search.has("compareFrom")).toBe(false);
@@ -65,7 +69,9 @@ describe("loop analysis filter URL", () => {
 
   it("drops malformed values rather than passing them to the API", () => {
     const filter = readLoopAnalysisFilter(
-      new URLSearchParams("compare=sideways&compareFrom=yesterday&weekdays=1,9,x,1&excludeIllness=maybe")
+      new URLSearchParams(
+        "compare=sideways&compareFrom=yesterday&weekdays=1,9,x,1&excludeIllness=maybe"
+      )
     );
     expect(filter.compare).toBe(LoopAnalysisComparison.None);
     expect(filter.compareFrom).toBeNull();
@@ -121,8 +127,14 @@ describe("daily profile query", () => {
 
 describe("withoutUnavailable", () => {
   it("drops the filters the caller cannot use and keeps the rest", () => {
-    const filter = { ...bare(), profileName: "Default", masks: { excludeOpenLoop: true, excludeIllness: false } };
-    expect(withoutUnavailable(filter, ["profileName", "excludeOpenLoop", "excludeOverrides"])).toEqual({
+    const filter = {
+      ...bare(),
+      profileName: "Default",
+      masks: { excludeOpenLoop: true, excludeIllness: false },
+    };
+    expect(
+      withoutUnavailable(filter, ["profileName", "excludeOpenLoop", "excludeOverrides"])
+    ).toEqual({
       ...filter,
       profileName: null,
       masks: { excludeIllness: false },
@@ -130,6 +142,8 @@ describe("withoutUnavailable", () => {
   });
 
   it("leaves a filter that sets none of them alone", () => {
-    expect(withoutUnavailable({ ...bare(), masks: { excludeIllness: true } }, ["excludeOpenLoop"])).toBeNull();
+    expect(
+      withoutUnavailable({ ...bare(), masks: { excludeIllness: true } }, ["excludeOpenLoop"])
+    ).toBeNull();
   });
 });

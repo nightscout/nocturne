@@ -33,7 +33,15 @@ const idsFor = (category: string, search: string) =>
 
 describe("isEntryCategoryFilter", () => {
   it("accepts 'all' and every category id", () => {
-    for (const value of ["all", "bolus", "carbs", "bgCheck", "note", "deviceEvent", "basalInjection"]) {
+    for (const value of [
+      "all",
+      "bolus",
+      "carbs",
+      "bgCheck",
+      "note",
+      "deviceEvent",
+      "basalInjection",
+    ]) {
       expect(isEntryCategoryFilter(value)).toBe(true);
     }
   });

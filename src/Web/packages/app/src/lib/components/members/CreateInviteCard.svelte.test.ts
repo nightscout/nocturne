@@ -101,7 +101,9 @@ describe("CreateInviteCard access end", () => {
     await create();
 
     await expect.poll(() => vi.mocked(createInvite).mock.calls.length).toBe(1);
-    expect(vi.mocked(createInvite).mock.calls[0][0].accessEndsAt).toBe(accessEndInstant("2099-07-14"));
+    expect(vi.mocked(createInvite).mock.calls[0][0].accessEndsAt).toBe(
+      accessEndInstant("2099-07-14")
+    );
   });
 
   it("sends no end when the field is empty", async () => {
@@ -117,7 +119,9 @@ describe("CreateInviteCard access end", () => {
   it("offers today as the earliest day", async () => {
     render(CreateInviteCard, { roles: allRoles, onCancel: () => {} });
 
-    await expect.element(page.getByLabelText(accessEndLabel)).toHaveAttribute("min", dayFromToday(0));
+    await expect
+      .element(page.getByLabelText(accessEndLabel))
+      .toHaveAttribute("min", dayFromToday(0));
   });
 
   const ceilingLine = (last: string) =>
@@ -136,7 +140,9 @@ describe("CreateInviteCard access end", () => {
     await expect.element(field).toHaveValue("");
     await expect.element(page.getByText(ceilingLine(last))).toBeVisible();
     await expect.element(field).toHaveAttribute("aria-describedby", "invite-access-end-help");
-    await expect.element(page.getByText(ceilingLine(last))).toHaveAttribute("id", "invite-access-end-help");
+    await expect
+      .element(page.getByText(ceilingLine(last)))
+      .toHaveAttribute("id", "invite-access-end-help");
   });
 
   it("sends no end for an empty field under a ceiling, which gives the inviter's own end", async () => {
@@ -191,14 +197,18 @@ describe("CreateInviteCard access end", () => {
 
     it("disables the field, states the end as the day it falls in, and still creates", async () => {
       const ceiling = new Date(2099, 0, 10, 18, 0).toISOString();
-      render(CreateInviteCard, { roles: allRoles, callerAccessEndsAt: ceiling, onCancel: () => {} });
+      render(CreateInviteCard, {
+        roles: allRoles,
+        callerAccessEndsAt: ceiling,
+        onCancel: () => {},
+      });
 
       await expect.element(page.getByLabelText(accessEndLabel)).toBeDisabled();
       await expect
         .element(
           page.getByText(
-            `Your own access ends on ${formatMediumDate(new Date(2099, 0, 10))}. The access you give ends then, or on an earlier day that you choose.`,
-          ),
+            `Your own access ends on ${formatMediumDate(new Date(2099, 0, 10))}. The access you give ends then, or on an earlier day that you choose.`
+          )
         )
         .toBeVisible();
       await create();

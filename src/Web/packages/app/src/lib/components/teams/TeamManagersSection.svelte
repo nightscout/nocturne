@@ -33,7 +33,11 @@
     try {
       await removeManager({ teamId, subjectId });
     } catch (err) {
-      error = describeSubmitError(err, "Could not remove the manager. Try again.", teamProblemMessages());
+      error = describeSubmitError(
+        err,
+        "Could not remove the manager. Try again.",
+        teamProblemMessages()
+      );
     } finally {
       removingId = null;
     }
@@ -45,7 +49,8 @@
 <section class="space-y-3" aria-labelledby={headingId}>
   <h2 id={headingId} tabindex="-1" class="text-lg font-semibold outline-none">Managers</h2>
   <p class="text-sm text-muted-foreground">
-    A manager runs the team: invites managers and staff, changes groups and can delete the team. A manager sees no one's data.
+    A manager runs the team: invites managers and staff, changes groups and can delete the team. A
+    manager sees no one's data.
   </p>
   {#if error}
     <p class="text-sm text-destructive" role="alert">{error}</p>
@@ -84,7 +89,8 @@
                   </Button>
                 {/snippet}
                 {#snippet description()}
-                  Remove {manager.displayName} as a manager of {teamName}? They lose access to the team. The links that they made stop working.
+                  Remove {manager.displayName} as a manager of {teamName}? They lose access to the
+                  team. The links that they made stop working.
                 {/snippet}
               </ConfirmDialog>
             {/if}

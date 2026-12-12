@@ -5,7 +5,10 @@
   /** One bloom per reading: `seed`, `delta` and `token` are read once, when the canvas mounts. */
   interface Props {
     seed: number;
-    /** mg/dL since the previous reading; the splotches' line is steepest at ±15, and level when it is unknown. */
+    /**
+     * mg/dL since the previous reading; the splotches' line is steepest at ±15, and level when it
+     * is unknown.
+     */
     delta: number | null;
     /** CSS custom property holding the range's colour, e.g. `--glucose-high`. */
     token: string;
@@ -36,7 +39,12 @@
     }));
     return mountPlayer(container, el, {
       scene: (module, width, height, dpr) => bloomScene(module, width, height, { ...reading, dpr }),
-      fit: "fill", mode: "live", durationMs: 5200, tail: 0.5, releaseAfterFinish: true, blendTicks: true,
+      fit: "fill",
+      mode: "live",
+      durationMs: 5200,
+      tail: 0.5,
+      releaseAfterFinish: true,
+      blendTicks: true,
       onProgress: (progress) => untrack(() => onprogress(progress)),
       onStateChange: (state) => untrack(() => onstatechange(state)),
     });

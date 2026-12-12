@@ -6,9 +6,8 @@
 
   interface Props {
     /**
-     * Drives the dialog when there is no `trigger` — either bound, or passed
-     * one-way alongside `onOpenChange` when the truth lives in another value
-     * (`open={pendingDelete !== null}`).
+     * Drives the dialog when there is no `trigger` — either bound, or passed one-way alongside
+     * `onOpenChange` when the truth lives in another value (`open={pendingDelete !== null}`).
      */
     open?: boolean;
     onOpenChange?: (open: boolean) => void;

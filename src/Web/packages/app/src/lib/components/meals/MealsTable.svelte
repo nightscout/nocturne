@@ -15,7 +15,7 @@
   import MealSuggestionRow from "./MealSuggestionRow.svelte";
   import CarbBreakdownBar from "#lib/components/treatments/CarbBreakdownBar.svelte";
   import FoodEntryDetails from "#lib/components/treatments/FoodEntryDetails.svelte";
-  import { getMealNameForTime } from "#lib/constants/meal-times.js";
+  import { getMealNameForTime } from "#lib/constants/meal-time-labels.svelte.js";
   import { formatList, time } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
   import { PaintedMoment } from "#lib/forms/index.js";
@@ -99,9 +99,7 @@
       </div>
     {:else if filteredAndSortedMealsCount === 0}
       <div class="p-6 text-center text-sm text-muted-foreground">
-        {mealsCount === 0
-          ? "No meals found in this range."
-          : "No meals match the current filters."}
+        {mealsCount === 0 ? "No meals found in this range." : "No meals match the current filters."}
       </div>
     {:else}
       <Table.Root>
@@ -151,14 +149,8 @@
         <Table.Body>
           {#each mealsByDay as day (day.date)}
             {@const isDateCollapsed = collapsedDates.has(day.date)}
-            {@const dayTotalCarbs = day.meals.reduce(
-              (sum, m) => sum + (m.totalCarbs ?? 0),
-              0
-            )}
-            {@const dayTotalInsulin = day.meals.reduce(
-              (sum, m) => sum + (m.totalInsulin ?? 0),
-              0
-            )}
+            {@const dayTotalCarbs = day.meals.reduce((sum, m) => sum + (m.totalCarbs ?? 0), 0)}
+            {@const dayTotalInsulin = day.meals.reduce((sum, m) => sum + (m.totalInsulin ?? 0), 0)}
             <!-- Day separator row -->
             <Table.Row
               variant="group"
@@ -201,12 +193,11 @@
 
             {#if !isDateCollapsed}
               {#each day.meals as meal, mealIndex (`${day.date}-${mealIndex}-${meal.carbIntakes?.[0]?.id}`)}
-                {@const isExpanded = expandedRows.has(
-                  meal.carbIntakes?.[0]?.id ?? ""
-                )}
+                {@const isExpanded = expandedRows.has(meal.carbIntakes?.[0]?.id ?? "")}
                 {@const hasFoods = (meal.foods?.length ?? 0) > 0}
                 {@const totalCarbs = meal.totalCarbs ?? 0}
-                {@const mealSuggestions = suggestionsByCarbIntake.get(meal.carbIntakes?.[0]?.id ?? "") ?? []}
+                {@const mealSuggestions =
+                  suggestionsByCarbIntake.get(meal.carbIntakes?.[0]?.id ?? "") ?? []}
 
                 <!-- Main meal row -->
                 <Table.Row
@@ -240,7 +231,10 @@
                   <Table.Cell class="py-3">
                     <div class="flex items-center gap-2">
                       <PaintedMoment
-                        count={matched.carbIntakeId && matched.carbIntakeId === meal.carbIntakes?.[0]?.id ? matched.count : 0}
+                        count={matched.carbIntakeId &&
+                        matched.carbIntakeId === meal.carbIntakes?.[0]?.id
+                          ? matched.count
+                          : 0}
                         artwork="linked-rings"
                         holdMs={2500}
                         artClass="-m-1 size-6"
@@ -253,9 +247,7 @@
                       <div>
                         <div class="font-medium">{getMealLabel(meal)}</div>
                         {#if hasFoods}
-                          <div
-                            class="text-xs text-muted-foreground line-clamp-1"
-                          >
+                          <div class="text-xs text-muted-foreground line-clamp-1">
                             {getFoodsSummary(meal.foods)}
                           </div>
                         {/if}
@@ -296,14 +288,11 @@
                     </button>
                   </Table.Cell>
                   <Table.Cell class="py-3">
-                    <Badge
-                      variant={meal.isAttributed ? "secondary" : "outline"}
-                    >
+                    <Badge variant={meal.isAttributed ? "secondary" : "outline"}>
                       {meal.isAttributed ? "Attributed" : "Unattributed"}
                     </Badge>
                   </Table.Cell>
-                  <Table.Cell class="py-3">
-                  </Table.Cell>
+                  <Table.Cell class="py-3"></Table.Cell>
                 </Table.Row>
 
                 <!-- Suggested matches row (only for unattributed meals with suggestions) -->
@@ -335,11 +324,11 @@
                           <div class="text-sm font-medium">
                             Foods ({meal.foods?.length})
                           </div>
-                          <div
-                            class="grid gap-2 @xl:grid-cols-2 @4xl:grid-cols-3"
-                          >
+                          <div class="grid gap-2 @xl:grid-cols-2 @4xl:grid-cols-3">
                             {#each meal.foods ?? [] as food (food.id)}
-                              <div class="rounded-lg border bg-card p-3 text-sm transition-colors group relative hover:bg-accent/50">
+                              <div
+                                class="rounded-lg border bg-card p-3 text-sm transition-colors group relative hover:bg-accent/50"
+                              >
                                 <!-- eslint-disable-next-line no-restricted-syntax -- table row region -->
                                 <button
                                   type="button"
@@ -349,10 +338,7 @@
                                   <div class="font-medium pr-6">
                                     {food.foodName ?? food.note ?? "Other"}
                                   </div>
-                                  <FoodEntryDetails
-                                    {food}
-                                    class="text-muted-foreground"
-                                  />
+                                  <FoodEntryDetails {food} class="text-muted-foreground" />
                                 </button>
                                 <Button
                                   variant="ghost-destructive"
@@ -373,9 +359,7 @@
                         </div>
 
                         <!-- Quick stats -->
-                        <div
-                          class="flex flex-wrap gap-4 text-sm text-muted-foreground"
-                        >
+                        <div class="flex flex-wrap gap-4 text-sm text-muted-foreground">
                           <span>
                             Attributed: {meal.attributedCarbs ?? 0}g
                           </span>

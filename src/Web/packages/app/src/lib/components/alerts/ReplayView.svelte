@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { unnamedLabel } from "./alert-labels.svelte";
   import { onDestroy, untrack } from "svelte";
   import { expoOut } from "svelte/easing";
   import { prefersReducedMotion } from "svelte/motion";
@@ -18,7 +19,13 @@
   import { time } from "#lib/utils/formatting.js";
   import type { ChartDataView } from "@nocturne/charts";
   import GlucoseChartShell from "#lib/components/dashboard/glucose-chart/GlucoseChartShell.svelte";
-  import { GlucoseTrack, BasalTrack, IobCobTrack, ThresholdRules, ChartTooltip } from "@nocturne/charts";
+  import {
+    GlucoseTrack,
+    BasalTrack,
+    IobCobTrack,
+    ThresholdRules,
+    ChartTooltip,
+  } from "@nocturne/charts";
   import { severityVar } from "./severity";
   import { severityLabel } from "./severityLabel.svelte";
   import ReplayOverlay from "./ReplayOverlay.svelte";
@@ -74,9 +81,19 @@
       return r.id && parsed ? [{ id: r.id, tree: ensureCompositeRoot(parsed) }] : [];
     })
   );
-  const treeByRule = $derived(indexBy(parsedTrees, (t) => t.id, (t) => t.tree));
+  const treeByRule = $derived(
+    indexBy(
+      parsedTrees,
+      (t) => t.id,
+      (t) => t.tree
+    )
+  );
   const leafIdsByRule = $derived(
-    indexBy(parsedTrees, (t) => t.id, (t) => assignLeafIds(t.tree))
+    indexBy(
+      parsedTrees,
+      (t) => t.id,
+      (t) => assignLeafIds(t.tree)
+    )
   );
   const leafLog = $derived(new LeafTransitionLog(result.leafTransitionsByRule ?? {}));
   const factLog = $derived(new FactSnapshotLog(result.factTimelines ?? {}));
@@ -89,9 +106,7 @@
     if (!result.windowStart || !result.windowEnd) return undefined;
     return [new Date(result.windowStart), new Date(result.windowEnd)];
   });
-  const windowKey = $derived(
-    xDomain ? `${xDomain[0].getTime()}-${xDomain[1].getTime()}` : ""
-  );
+  const windowKey = $derived(xDomain ? `${xDomain[0].getTime()}-${xDomain[1].getTime()}` : "");
 
   type Marker = { ev: AlertReplayEvent; tMs: number };
 
@@ -251,7 +266,7 @@
   {#each nearby as m, i (`${m.ev.ruleId ?? "x"}:${m.tMs}:${m.ev.kind ?? ""}:${i}`)}
     <Tooltip.Item
       label={kindLabel(m.ev)}
-      value={m.ev.ruleName ?? "(unnamed rule)"}
+      value={m.ev.ruleName ?? unnamedLabel()}
       color={severityVar(m.ev.severity)}
       class="font-medium"
     />
@@ -271,12 +286,7 @@
             range: { from: xDomain[0], to: xDomain[1] },
             onDataReady: () => (readyWindow = key),
           })}
-          <GlucoseChartShell
-            {engine}
-            {legend}
-            heightClass="h-[280px]"
-            {onSelectionChange}
-          >
+          <GlucoseChartShell {engine} {legend} heightClass="h-[280px]" {onSelectionChange}>
             {#snippet tracks()}
               <BasalTrack />
               <ThresholdRules />
@@ -333,7 +343,8 @@
             {@const dimmed = currentTimeMs != null && m.tMs > currentTimeMs}
             {@const isResolved = m.ev.kind === AlertReplayEventKind.AutoResolved}
             {@const isSuppressed =
-              m.ev.kind === AlertReplayEventKind.SuppressedByDnd || m.ev.kind === AlertReplayEventKind.Superseded}
+              m.ev.kind === AlertReplayEventKind.SuppressedByDnd ||
+              m.ev.kind === AlertReplayEventKind.Superseded}
             {@const isEditing = !!editingRuleId && m.ev.ruleId === editingRuleId}
             <div
               class="flex items-center gap-3 px-3 py-2 text-sm transition-opacity duration-150 {isEditing
@@ -366,7 +377,7 @@
                 {kindLabel(m.ev)}
               </Badge>
               <span class="flex-1 min-w-0 truncate">
-                {m.ev.ruleName ?? "(unnamed rule)"}
+                {m.ev.ruleName ?? unnamedLabel()}
               </span>
               {#if isEditing}
                 <Badge>This alert</Badge>

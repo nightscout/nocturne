@@ -8,11 +8,7 @@ describe("SkippedRecordsNote", () => {
     render(SkippedRecordsNote, { deleted: 1, unsupported: 1, refused: 1 });
 
     await expect
-      .element(
-        page.getByText(
-          "1 record was not added again because you had deleted it."
-        )
-      )
+      .element(page.getByText("1 record was not added again because you had deleted it."))
       .toBeVisible();
     await expect
       .element(
@@ -22,9 +18,7 @@ describe("SkippedRecordsNote", () => {
       )
       .toBeVisible();
     await expect
-      .element(
-        page.getByText("1 record could not be stored.", { exact: false })
-      )
+      .element(page.getByText("1 record could not be stored.", { exact: false }))
       .toBeVisible();
   });
 
@@ -32,11 +26,7 @@ describe("SkippedRecordsNote", () => {
     render(SkippedRecordsNote, { deleted: 2, unsupported: 3, refused: 12 });
 
     await expect
-      .element(
-        page.getByText(
-          "2 records were not added again because you had deleted them."
-        )
-      )
+      .element(page.getByText("2 records were not added again because you had deleted them."))
       .toBeVisible();
     await expect
       .element(
@@ -46,9 +36,7 @@ describe("SkippedRecordsNote", () => {
       )
       .toBeVisible();
     await expect
-      .element(
-        page.getByText("12 records could not be stored.", { exact: false })
-      )
+      .element(page.getByText("12 records could not be stored.", { exact: false }))
       .toBeVisible();
   });
 });

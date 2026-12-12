@@ -27,7 +27,12 @@ describe("GlucoseRangeCalendarPicker", () => {
   });
 
   it("disables the days that would stretch a range past the cap", async () => {
-    render(GlucoseRangeCalendarPicker, { startDate: "2000-01-10", endDate: "2000-01-11", maxDate: "2000-01-31", maxDays: 3 });
+    render(GlucoseRangeCalendarPicker, {
+      startDate: "2000-01-10",
+      endDate: "2000-01-11",
+      maxDate: "2000-01-31",
+      maxDays: 3,
+    });
 
     await page.getByRole("button", { name: /January 10, 2000/ }).click();
 
@@ -37,7 +42,11 @@ describe("GlucoseRangeCalendarPicker", () => {
   });
 
   it("allows any range when there is no cap", async () => {
-    render(GlucoseRangeCalendarPicker, { startDate: "2000-01-10", endDate: "2000-01-11", maxDate: "2000-01-31" });
+    render(GlucoseRangeCalendarPicker, {
+      startDate: "2000-01-10",
+      endDate: "2000-01-11",
+      maxDate: "2000-01-31",
+    });
 
     await page.getByRole("button", { name: /January 10, 2000/ }).click();
 

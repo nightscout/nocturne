@@ -4,6 +4,7 @@ using Nocturne.Tests.Shared.Infrastructure;
 namespace Nocturne.API.Tests.Infrastructure;
 
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class TrackerRestoreGuardTests
 {
     private const string Mapper = "src/Infrastructure/Nocturne.Infrastructure.Data/Mappers/TrackerMapper.cs";

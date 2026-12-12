@@ -12,7 +12,7 @@ public class ActiveActivationTests
     private readonly Mock<IProfileActivationResolver> _resolver = new();
 
     private ProfileActivationsController Controller() =>
-        new(Mock.Of<IProfileActivationRepository>(), _resolver.Object, null!);
+        new(Mock.Of<IProfileActivationRepository>(), _resolver.Object, null!, null!);
 
     [Fact]
     public async Task AnswersOkWithANullActivationWhenTheStoresDefaultApplies()

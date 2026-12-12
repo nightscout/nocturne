@@ -292,7 +292,10 @@ export function routeName(id: WrappedRoute | undefined): RouteName {
 }
 
 /** The figure a growth slide names, with its thresholds in the story's unit. */
-export function growthFigureName(id: WrappedGrowthFigure | undefined, unit: WrappedUnit | undefined): string {
+export function growthFigureName(
+  id: WrappedGrowthFigure | undefined,
+  unit: WrappedUnit | undefined
+): string {
   const label = unitLabel(unit);
   switch (id) {
     case WrappedGrowthFigure.TimeInRange:

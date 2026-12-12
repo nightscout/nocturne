@@ -42,7 +42,12 @@ describe("site details page", () => {
     page.data.refusedAsDemoSubject = undefined;
     mocks.getTenantSettings.mockImplementation(() => remoteQuery(() => settings));
     mocks.getSubdomain.mockImplementation(() =>
-      remoteQuery(() => ({ slug: "sam", address: "https://sam.example.org", baseDomain: "example.org", canChange: false })),
+      remoteQuery(() => ({
+        slug: "sam",
+        address: "https://sam.example.org",
+        baseDomain: "example.org",
+        canChange: false,
+      }))
     );
     mocks.setDisplayName.mockResolvedValue({ ...settings, displayName: "Sam's site" });
   });
@@ -97,18 +102,14 @@ describe("site details page", () => {
     await browserPage.getByLabelText("Site name").fill("Other");
     await browserPage.getByRole("button", { name: "Save" }).click();
 
-    await expect
-      .element(browserPage.getByRole("alert"))
-      .toHaveTextContent("The name is too long.");
+    await expect.element(browserPage.getByRole("alert")).toHaveTextContent("The name is too long.");
   });
 
   it("tells a member without tenant.settings that they cannot see the details", async () => {
     page.data.effectivePermissions = ["glucose.read"];
     render(SitePage);
 
-    await expect
-      .element(browserPage.getByText("You cannot see the site details"))
-      .toBeVisible();
+    await expect.element(browserPage.getByText("You cannot see the site details")).toBeVisible();
     expect(mocks.getTenantSettings).not.toHaveBeenCalled();
   });
 });

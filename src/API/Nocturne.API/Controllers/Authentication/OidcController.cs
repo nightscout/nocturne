@@ -683,9 +683,17 @@ public class OidcController : ControllerBase
     /// Ends the session through <see cref="IOidcAuthService.LogoutAsync"/>.
     /// When <paramref name="providerId"/> is supplied and the provider supports RP-initiated logout,
     /// the response includes a <c>ProviderLogoutUrl</c> for the frontend to redirect to.
+    /// <para>
+    /// Anonymous: it ends only the session the presented credentials belong to, so it needs no
+    /// permission, and a member who holds no global role is signed out on a host that resolves no
+    /// tenant too. The credentials still authenticate the request first. When only the refresh
+    /// cookie is presented, authentication rotates it before this runs; the session it rotated
+    /// within is the one ended, and the deletes here replace the rotated cookies in the response.
+    /// </para>
     /// </remarks>
     /// <response code="200">Logout successful.</response>
     [HttpPost("logout")]
+    [AllowAnonymous]
     [RemoteCommand]
     [ProducesResponseType(typeof(LogoutResponse), StatusCodes.Status200OK)]
     public async Task<ActionResult<LogoutResponse>> Logout([FromQuery] Guid? providerId = null)

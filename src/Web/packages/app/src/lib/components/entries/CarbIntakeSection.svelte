@@ -35,22 +35,15 @@
 
   let showAddFood = $state(false);
 
-  const pendingTotalCarbs = $derived(
-    pendingFoods.reduce((sum, f) => sum + f.displayCarbs, 0),
-  );
+  const pendingTotalCarbs = $derived(pendingFoods.reduce((sum, f) => sum + f.displayCarbs, 0));
 
-  const unspecifiedCarbs = $derived(
-    Math.max(0, (carbIntake.carbs ?? 0) - pendingTotalCarbs),
-  );
+  const unspecifiedCarbs = $derived(Math.max(0, (carbIntake.carbs ?? 0) - pendingTotalCarbs));
 
   function handleAddPendingFood(request: CarbIntakeFoodRequest, displayName?: string) {
     const name = displayName ?? request.note ?? "Food";
     const carbs = request.carbs ?? 0;
 
-    pendingFoods = [
-      ...pendingFoods,
-      { request, displayName: name, displayCarbs: carbs },
-    ];
+    pendingFoods = [...pendingFoods, { request, displayName: name, displayCarbs: carbs }];
     showAddFood = false;
   }
 
@@ -91,9 +84,7 @@
     <div class="rounded-lg border p-4 space-y-3">
       <div class="space-y-1">
         <div class="text-sm font-semibold">Foods</div>
-        <div class="text-xs text-muted-foreground">
-          Link foods to this carb intake.
-        </div>
+        <div class="text-xs text-muted-foreground">Link foods to this carb intake.</div>
       </div>
 
       {#if pendingFoods.length === 0}

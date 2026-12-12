@@ -4,10 +4,10 @@ import { liveCatalogue } from "./catalogue.fixtures.js";
 import { vocabularyOf } from "./workspace.svelte.js";
 
 /**
- * wuchale extracts a capitalised string literal in a `.svelte` or `.svelte.ts`
- * file as a message and swaps it for a catalogue lookup, so in another locale
- * an anchor or a weekday written there reaches the spec translated. The API's
- * identifiers come from the catalogue and stay in plain modules, which wuchale does not read.
+ * wuchale extracts a capitalised string literal in a `.svelte` or `.svelte.ts` file as a message
+ * and swaps it for a catalogue lookup, so in another locale an anchor or a weekday written there
+ * reaches the spec translated. The API's identifiers come from the catalogue and stay in plain
+ * modules, which wuchale does not read.
  */
 describe("identifiers the API reads", () => {
   const dir = new URL(".", import.meta.url);
@@ -19,9 +19,7 @@ describe("identifiers the API reads", () => {
 
   it.each(files)("are not written as literals in %s", (file) => {
     const source = readFileSync(new URL(file, dir), "utf8");
-    const found = identifiers.filter((id) =>
-      new RegExp(`["'\`]${id}["'\`]`).test(source)
-    );
+    const found = identifiers.filter((id) => new RegExp(`["'\`]${id}["'\`]`).test(source));
     expect(found).toEqual([]);
   });
 });

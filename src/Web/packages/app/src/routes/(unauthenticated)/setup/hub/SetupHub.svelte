@@ -134,7 +134,8 @@
         <div class="relative flex flex-col gap-2 px-6 pb-6">
           <h1 class="font-brand font-hairline text-3xl leading-tight @xl:text-4xl">
             {#if recipientToAnswer}
-              {handover?.helperName} set up <em class="not-italic font-light text-primary">Nocturne</em> for you.
+              {handover?.helperName} set up
+              <em class="not-italic font-light text-primary">Nocturne</em> for you.
             {:else if voice.kind === "self"}
               Make Nocturne <em class="not-italic font-light text-primary">yours</em>.
             {:else if voice.kind === "named"}
@@ -150,8 +151,8 @@
           {/if}
           {#if hub}
             <p class="text-sm text-muted-foreground" data-testid="hub-progress">
-              {hub.resolvedCount} of {hub.totalCount} set up. Each of these is optional: do what
-              helps, and mark the rest "not for me".
+              {hub.resolvedCount} of {hub.totalCount} set up. Each of these is optional: do what helps,
+              and mark the rest "not for me".
             </p>
           {:else}
             <Skeleton class="h-4 w-64 max-w-full" />

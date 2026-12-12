@@ -1,7 +1,8 @@
 /**
- * Finding signals by what the viewer types: every word typed must be in the signal's name or in its other words
- * (description, section, group, unit, abbreviations). Names that start with the text come first, then names that
- * hold it, then the rest, each in catalogue order. Case and accents are ignored.
+ * Finding signals by what the viewer types: every word typed must be in the signal's name or in its
+ * other words (description, section, group, unit, abbreviations). Names that start with the text
+ * come first, then names that hold it, then the rest, each in catalogue order. Case and accents are
+ * ignored.
  */
 import type { SignalId } from "./catalogue-vocabulary.js";
 
@@ -16,7 +17,11 @@ function fold(text: string): string {
 }
 
 /** The signals that match `query`, best first; every signal, in order, for an empty query. */
-export function searchSignals(query: string, ids: readonly SignalId[], wordsOf: (id: SignalId) => SignalWords): SignalId[] {
+export function searchSignals(
+  query: string,
+  ids: readonly SignalId[],
+  wordsOf: (id: SignalId) => SignalWords
+): SignalId[] {
   const text = fold(query).replace(/\s+/g, " ");
   if (!text) return [...ids];
   const terms = text.split(" ");

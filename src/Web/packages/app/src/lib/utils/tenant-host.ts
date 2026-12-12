@@ -1,26 +1,24 @@
 /**
- * Tenant addressing: which tenants a signed-in visitor can go to, and the URLs that take them there.
+ * Tenant addressing: which tenants a signed-in visitor can go to, and the URLs that take them
+ * there.
  *
- * Tenants are addressed as subdomains of a shared base domain
- * (`{slug}.{base-domain}`). The base domain itself comes from the server
- * (BASE_DOMAIN, via the root layout) and already carries any non-default port,
- * so it must never be re-derived or re-decorated on the client.
+ * Tenants are addressed as subdomains of a shared base domain (`{slug}.{base-domain}`). The base
+ * domain itself comes from the server (BASE_DOMAIN, via the root layout) and already carries any
+ * non-default port, so it must never be re-derived or re-decorated on the client.
  */
 import type { TenantDto } from "@nocturne/api-client";
 
 export function tenantUrl(
   slug: string,
   baseDomain: string,
-  protocol: string = typeof window !== "undefined"
-    ? window.location.protocol
-    : "https:"
+  protocol: string = typeof window !== "undefined" ? window.location.protocol : "https:"
 ): string {
   return `${protocol}//${slug}.${baseDomain}/`;
 }
 
 /**
- * Sends the browser to `slug`'s app, or to `path` in it. Each tenant is its own origin, so this is a document
- * navigation rather than a client-side one.
+ * Sends the browser to `slug`'s app, or to `path` in it. Each tenant is its own origin, so this is
+ * a document navigation rather than a client-side one.
  */
 export function goToTenant(slug: string, baseDomain: string, path: string = ""): void {
   window.location.href = `${tenantUrl(slug, baseDomain)}${path}`;
@@ -31,8 +29,8 @@ export function goToTenant(slug: string, baseDomain: string, path: string = ""):
  * browser would reject or discard it: a single-label host, an IP literal, or a `*.localhost` name
  * (Chromium does not reliably scope cookies across those).
  *
- * Mirrors the API's `SessionCookieExtensions.ResolveCookieDomain`. The two must agree, or a
- * browser holds its preferences at one scope and its session at another.
+ * Mirrors the API's `SessionCookieExtensions.ResolveCookieDomain`. The two must agree, or a browser
+ * holds its preferences at one scope and its session at another.
  */
 export function resolveCookieDomain(baseDomain: string | null | undefined): string | null {
   // A value carrying a port is discarded wholesale.
@@ -55,9 +53,9 @@ export type TenantListEntry = Pick<TenantDto, "id" | "slug" | "displayName">;
  * Where a tenantless host should send a signed-in visitor.
  *
  * A caregiver with access to exactly one tenant has nothing to choose between, so the dashboard
- * would be a single tile in front of the app they actually want: send them straight to it.
- * Returns null — meaning "render the dashboard" — for zero or several tenants, or when no base
- * domain is configured and so no tenant URL can be built.
+ * would be a single tile in front of the app they actually want: send them straight to it. Returns
+ * null — meaning "render the dashboard" — for zero or several tenants, or when no base domain is
+ * configured and so no tenant URL can be built.
  *
  * It also returns null when the sole tenant's own slug is a reserved dashboard slug. Its host is
  * then the dashboard host, so redirecting there would land back on this same load and redirect
@@ -72,9 +70,7 @@ export function resolveSingleTenantLanding(
 ): string | null {
   if (!baseDomain) return null;
 
-  const slugs = (tenants ?? [])
-    .map((t) => t.slug)
-    .filter((s): s is string => !!s);
+  const slugs = (tenants ?? []).map((t) => t.slug).filter((s): s is string => !!s);
   if (slugs.length !== 1) return null;
 
   const slug = slugs[0]!;

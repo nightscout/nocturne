@@ -28,6 +28,21 @@ public interface IProfileProjectionService
     Task<Profile?> GetProfileByIdAsync(string id, CancellationToken ct = default);
 
     /// <summary>
+    /// <see cref="GetProfileByIdAsync"/> for each of <paramref name="ids"/>, keyed by the id asked for; an id
+    /// nothing stored answers to is left out. The documents are assembled together, and the newest document is
+    /// ranked once for the batch, so a batch costs no more queries than one document.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, Profile>> GetProfilesByIdAsync(
+        IReadOnlyCollection<string> ids, CancellationToken ct = default);
+
+    /// <summary>
+    /// <see cref="GetProfileByIdAsync"/> as the document's rows store it, without the remote-control registration
+    /// a read serves on the newest document: for a path that writes back what it read, which would otherwise
+    /// copy the registration into the rows, where its delete does not reach.
+    /// </summary>
+    Task<Profile?> GetStoredProfileByIdAsync(string id, CancellationToken ct = default);
+
+    /// <summary>
     /// The deleted therapy settings rows of the profile document <paramref name="id"/> names: its own
     /// rows, or a row's own key.
     /// </summary>
@@ -50,6 +65,13 @@ public interface IProfileProjectionService
     /// <param name="skip">Number of documents to skip.</param>
     /// <param name="descending">Whether the newest document comes first.</param>
     Task<IEnumerable<Profile>> GetProfilesAsync(int count = 10, int skip = 0, bool descending = true, CancellationToken ct = default);
+
+    /// <summary>
+    /// <see cref="GetProfilesAsync"/> as the documents' rows store them, without the remote-control registration
+    /// (<see cref="GetStoredProfileByIdAsync"/>).
+    /// </summary>
+    Task<IEnumerable<Profile>> GetStoredProfilesAsync(
+        int count = 10, int skip = 0, bool descending = true, CancellationToken ct = default);
 
     /// <summary>
     /// Profiles whose <c>srvModified</c> — the newest write stamp among the therapy settings and the

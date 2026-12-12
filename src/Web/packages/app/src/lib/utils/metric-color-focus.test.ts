@@ -68,8 +68,18 @@ describe("resolveColorBoundaries", () => {
     [[{ value: 40, position: 0.5 }]],
     [[{ value: 100, position: 0 }]],
     [[{ value: 100, position: 1 }]],
-    [[{ value: 100, position: 0.5 }, { value: 90, position: 0.6 }]],
-    [[{ value: 100, position: 0.5 }, { value: 110, position: 0.4 }]],
+    [
+      [
+        { value: 100, position: 0.5 },
+        { value: 90, position: 0.6 },
+      ],
+    ],
+    [
+      [
+        { value: 100, position: 0.5 },
+        { value: 110, position: 0.4 },
+      ],
+    ],
     [[{ value: "100", position: 0.5 }]],
     [[null]],
   ])("rejects %j", (candidate) => expect(resolveColorBoundaries(candidate, [40, 350])).toBeNull());
@@ -109,9 +119,9 @@ describe("ramp positions", () => {
 describe("rampColor", () => {
   it("draws the unwarped glucose ramp exactly as the heatmap fill", () => {
     for (const mgdl of [40, 54, 63, 120, 180, 300, 350]) {
-      expect(rampColor(GLUCOSE_RAMP, rampPosition(mgdl, [GLUCOSE_COLOR_MIN, GLUCOSE_COLOR_MAX]))).toBe(
-        getGlucoseHeatmapFill(mgdl)
-      );
+      expect(
+        rampColor(GLUCOSE_RAMP, rampPosition(mgdl, [GLUCOSE_COLOR_MIN, GLUCOSE_COLOR_MAX]))
+      ).toBe(getGlucoseHeatmapFill(mgdl));
     }
   });
 
@@ -129,7 +139,9 @@ describe("scaleFill", () => {
   it("dims values outside the window but not past an end that reaches the axis", () => {
     const scale = glucoseScale({ window: [70, GLUCOSE_COLOR_MAX] });
     expect(scaleFill(120, scale)).toBe(getGlucoseHeatmapFill(120));
-    expect(scaleFill(60, scale)).toBe(`color-mix(in srgb, ${getGlucoseHeatmapFill(60)} 10%, transparent)`);
+    expect(scaleFill(60, scale)).toBe(
+      `color-mix(in srgb, ${getGlucoseHeatmapFill(60)} 10%, transparent)`
+    );
     expect(scaleFill(400, scale)).toBe(getGlucoseHeatmapFill(400));
   });
 
@@ -183,13 +195,15 @@ describe("insertSliderSteps", () => {
 
 describe("chosen colors", () => {
   it("accepts a hex color on a boundary and refuses any other", () => {
-    expect(resolveColorBoundaries([{ value: 100, position: 0.5, color: "#ff0000" }], [40, 350])).toEqual([
-      { value: 100, position: 0.5, color: "#ff0000" },
-    ]);
-    expect(resolveColorBoundaries([{ value: 100, position: 0.5, color: null }], [40, 350])).toEqual([
-      { value: 100, position: 0.5 },
-    ]);
-    expect(resolveColorBoundaries([{ value: 100, position: 0.5, color: "red" }], [40, 350])).toBeNull();
+    expect(
+      resolveColorBoundaries([{ value: 100, position: 0.5, color: "#ff0000" }], [40, 350])
+    ).toEqual([{ value: 100, position: 0.5, color: "#ff0000" }]);
+    expect(resolveColorBoundaries([{ value: 100, position: 0.5, color: null }], [40, 350])).toEqual(
+      [{ value: 100, position: 0.5 }]
+    );
+    expect(
+      resolveColorBoundaries([{ value: 100, position: 0.5, color: "red" }], [40, 350])
+    ).toBeNull();
   });
 
   it("paints the ends and each colored boundary the domain reaches", () => {
@@ -210,7 +224,9 @@ describe("chosen colors", () => {
   });
 
   it("leaves the theme ramp untouched without chosen colors", () => {
-    expect(paintRamp(GLUCOSE_RAMP, {}, [{ value: 100, position: 0.3 }], [40, 350])).toBe(GLUCOSE_RAMP);
+    expect(paintRamp(GLUCOSE_RAMP, {}, [{ value: 100, position: 0.3 }], [40, 350])).toBe(
+      GLUCOSE_RAMP
+    );
   });
 
   it("mirrors a dose scale when its end colors are swapped", () => {

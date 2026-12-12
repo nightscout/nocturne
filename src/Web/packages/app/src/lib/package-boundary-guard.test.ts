@@ -6,19 +6,16 @@ import { sourceFiles } from "./test-utils/source-files";
 import { TREE_SCAN_TIMEOUT_MS } from "./test-utils/tree-scan";
 
 /**
- * StrykerJS copies only this package into its sandbox, so a file that reaches
- * above it by a relative path is missing there and the dry run fails. Files
- * outside the package come in through a workspace package the app depends on,
- * which `node_modules` links inside the package.
+ * StrykerJS copies only this package into its sandbox, so a file that reaches above it by a
+ * relative path is missing there and the dry run fails. Files outside the package come in through a
+ * workspace package the app depends on, which `node_modules` links inside the package.
  *
- * It reads the specifier of an import, an export from, a dynamic import, a
- * `vi.mock` and a `new URL(..., import.meta.url)`, and resolves it against the
- * file's directory without following links. A path built from a variable is
- * judged by the literal text before its first `${`.
+ * It reads the specifier of an import, an export from, a dynamic import, a `vi.mock` and a `new
+ * URL(..., import.meta.url)`, and resolves it against the file's directory without following links.
+ * A path built from a variable is judged by the literal text before its first `${`.
  *
- * It does not read `import.meta.glob("../..")`, a root-absolute specifier
- * (`"/x"`) or a path joined by concatenation, so a path built those ways is not
- * checked.
+ * It does not read `import.meta.glob("../..")`, a root-absolute specifier (`"/x"`) or a path joined
+ * by concatenation, so a path built those ways is not checked.
  */
 const APP_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -32,10 +29,7 @@ const ALLOWED = new Map([
 const SPECIFIER = String.raw`(\.{1,2}(?:/[^"'\`\s]*)?)`;
 const QUOTE = String.raw`["'\`]`;
 const REFERENCES = [
-  new RegExp(
-    String.raw`\b(?:import|export)\b[^;"'\`]*?\bfrom\s*${QUOTE}${SPECIFIER}`,
-    "g"
-  ),
+  new RegExp(String.raw`\b(?:import|export)\b[^;"'\`]*?\bfrom\s*${QUOTE}${SPECIFIER}`, "g"),
   new RegExp(String.raw`\bimport\s*${QUOTE}${SPECIFIER}`, "g"),
   new RegExp(
     String.raw`\b(?:import|vi\.(?:mock|doMock|importActual|importMock))\s*\(\s*${QUOTE}${SPECIFIER}`,
@@ -49,10 +43,7 @@ interface Escape {
   specifier: string;
 }
 
-/**
- * The references in `text`, a file at `file`, that resolve to a path outside
- * `root`.
- */
+/** The references in `text`, a file at `file`, that resolve to a path outside `root`. */
 function escapesOf(file: string, text: string, root: string): Escape[] {
   const found = new Map<number, Escape>();
   for (const pattern of REFERENCES) {
@@ -110,32 +101,22 @@ ${form(specifier)}
   it("judges a path built from a variable by the text before it", () => {
     const text = "new URL(`" + up(4) + "${name}`, import.meta.url);";
 
-    expect(escapesOf(file, text, root)).toEqual([
-      { line: 1, specifier: up(4) },
-    ]);
+    expect(escapesOf(file, text, root)).toEqual([{ line: 1, specifier: up(4) }]);
   });
 
   it.each(forms)("leaves %s that stays inside the package", (_name, form) => {
     expect(escapesOf(file, form(up(3, "static/a.js")), root)).toEqual([]);
     expect(escapesOf(file, form("./sibling"), root)).toEqual([]);
-    expect(
-      escapesOf(file, form(up(3, "node_modules/@nocturne/ui/src/a.css")), root)
-    ).toEqual([]);
+    expect(escapesOf(file, form(up(3, "node_modules/@nocturne/ui/src/a.css")), root)).toEqual([]);
   });
 
   it("leaves a package specifier alone", () => {
-    expect(
-      escapesOf(file, `import z from "@nocturne/translations/data.js";`, root)
-    ).toEqual([]);
+    expect(escapesOf(file, `import z from "@nocturne/translations/data.js";`, root)).toEqual([]);
   });
 
   it("judges where a path ends, not how many levels it climbs", () => {
-    expect(escapesOf(file, `import x from "${up(4, "app/x")}";`, root)).toEqual(
-      []
-    );
-    expect(
-      escapesOf(file, `import x from "${up(4, "apple/x")}";`, root)
-    ).toHaveLength(1);
+    expect(escapesOf(file, `import x from "${up(4, "app/x")}";`, root)).toEqual([]);
+    expect(escapesOf(file, `import x from "${up(4, "apple/x")}";`, root)).toHaveLength(1);
   });
 
   it("walks every kind of source file of the app", () => {
@@ -173,9 +154,7 @@ ${form(specifier)}
     () => {
       const climbing = escapesByFile();
 
-      expect([...ALLOWED.keys()].filter((file) => !climbing.has(file))).toEqual(
-        []
-      );
+      expect([...ALLOWED.keys()].filter((file) => !climbing.has(file))).toEqual([]);
     },
     TREE_SCAN_TIMEOUT_MS
   );

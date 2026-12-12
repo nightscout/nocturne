@@ -6,25 +6,26 @@
   import { FormError } from "#lib/forms/index.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { bgRange } from "#lib/utils/formatting.js";
-  import {
-    targetGroupDescription,
-    targetGroupLabel,
-  } from "#lib/utils/target-group-text.svelte.js";
+  import { targetGroupDescription, targetGroupLabel } from "#lib/utils/target-group-text.svelte.js";
   import type { DiabetesPopulation } from "@nocturne/api-client";
   import {
     getTargetGroup,
     setTargetGroup,
   } from "#lib/api/generated/patientRecords.generated.remote.js";
-  import { createTargetRangeSchedule } from "#lib/api/generated/profiles.generated.remote.js";
+  import {
+    createTargetRangeSchedule,
+    getProfileSummary,
+  } from "#lib/api/generated/profiles.generated.remote.js";
 
-  interface Props {
-    /** The profile the page edits, whose target range the offer writes. */
-    profileName: string;
-    /** Disables writing the target range (externally-managed profiles). */
-    readOnly?: boolean;
-  }
-
-  let { profileName, readOnly = false }: Props = $props();
+  /** The default profile, whose target range the offer writes. */
+  const profiles = getProfileSummary(undefined);
+  const defaultProfile = $derived.by(() => {
+    const settings = profiles.current?.therapySettings ?? [];
+    return settings.find((ts) => ts.isDefault) ?? settings[0];
+  });
+  const profileName = $derived(defaultProfile?.profileName ?? undefined);
+  /** Another app manages the profile, so its target range does not change here. */
+  const readOnly = $derived(defaultProfile?.isExternallyManaged === true);
 
   const setting = getTargetGroup();
   const group = $derived(setting.current?.group ?? setting.current?.default);
@@ -32,21 +33,14 @@
 
   let saving = $state(false);
   let error = $state<string | undefined>(undefined);
-  /**
-   * The group picked here, whose consensus range the card offers until the
-   * person takes it.
-   */
+  /** The group picked here, whose consensus range the card offers until the person takes it. */
   let picked = $state<DiabetesPopulation | undefined>(undefined);
   const offered = $derived(
-    picked === undefined
-      ? undefined
-      : choices.find((choice) => choice.group === picked)?.targets
+    picked === undefined ? undefined : choices.find((choice) => choice.group === picked)?.targets
   );
 
   async function choose(value: string) {
-    const chosen = choices.find(
-      (choice) => String(choice.group) === value
-    )?.group;
+    const chosen = choices.find((choice) => String(choice.group) === value)?.group;
     if (chosen === undefined || chosen === group) return;
     saving = true;
     error = undefined;
@@ -63,7 +57,7 @@
   async function useConsensusRange() {
     const low = offered?.targetLow;
     const high = offered?.targetHigh;
-    if (low == null || high == null) return;
+    if (low == null || high == null || profileName === undefined) return;
     saving = true;
     error = undefined;
     try {
@@ -89,10 +83,9 @@
       <Card.Title>Target group</Card.Title>
     </div>
     <Card.Description>
-      The target group sets the consensus targets for the People review, its
-      flags, the report figures and the statistics. The AGP report keeps the
-      standard ranges. Your own target range changes only if you use the
-      consensus range.
+      The target group sets the consensus targets for the People review, its flags, the report
+      figures and the statistics. The AGP report keeps the standard ranges. Your own target range
+      changes only if you use the consensus range.
     </Card.Description>
   </Card.Header>
   <Card.Content class="space-y-4">
@@ -105,10 +98,7 @@
     >
       {#each choices as choice (choice.group)}
         {#if choice.group !== undefined}
-          <RadioGroup.Card
-            value={String(choice.group)}
-            data-testid="target-group-{choice.group}"
-          >
+          <RadioGroup.Card value={String(choice.group)} data-testid="target-group-{choice.group}">
             <span class="text-sm font-medium">
               {targetGroupLabel(choice.group)}
             </span>
@@ -123,28 +113,30 @@
     </RadioGroup.Root>
 
     {#if offered?.targetLow != null && offered?.targetHigh != null}
-      <div
-        class="flex flex-wrap items-center gap-3"
-        data-testid="target-group-suggestion"
-      >
+      <div class="flex flex-wrap items-center gap-3" data-testid="target-group-suggestion">
         <p class="text-sm">
-          The consensus range for this group is {bgRange(
-            offered.targetLow,
-            offered.targetHigh
-          )}.
+          The consensus range for this group is {bgRange(offered.targetLow, offered.targetHigh)}.
         </p>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={saving || readOnly}
-          onclick={useConsensusRange}
-        >
-          Use the consensus range
-        </Button>
-        {#if readOnly}
-          <p class="text-xs text-muted-foreground">
-            Another app manages this profile, so its target range cannot change
-            here.
+        {#if profileName !== undefined}
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={saving || readOnly}
+            onclick={useConsensusRange}
+          >
+            Use the consensus range
+          </Button>
+          <p class="basis-full text-xs text-muted-foreground">
+            {#if readOnly}
+              Another app manages your default profile, “{profileName}”, so its target range cannot
+              change here.
+            {:else}
+              This range becomes the target range of your default profile, “{profileName}”.
+            {/if}
+          </p>
+        {:else if profiles.current}
+          <p class="basis-full text-xs text-muted-foreground">
+            You have no profile, so there is no target range to change.
           </p>
         {/if}
       </div>

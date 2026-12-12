@@ -5,10 +5,7 @@
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
   import { EmptyState } from "#lib/components/shared/index.js";
   import { bg, bgValue, bgLabel, bgRange } from "#lib/utils/formatting.js";
-  import type {
-    SiteChangeImpactAnalysis,
-    SiteChangeImpactDataPoint,
-  } from "#lib/api/index.js";
+  import type { SiteChangeImpactAnalysis, SiteChangeImpactDataPoint } from "#lib/api/index.js";
 
   type CheckedImpactFields = Required<
     Pick<
@@ -47,7 +44,9 @@
 
   // About one label per 64px of plot, so labels keep a gap without occlusion thinning them unevenly.
   let chartWidth = $state(0);
-  const maxXTicks = $derived(chartWidth > 0 ? Math.min(13, Math.max(3, Math.floor(chartWidth / 64))) : 13);
+  const maxXTicks = $derived(
+    chartWidth > 0 ? Math.min(13, Math.max(3, Math.floor(chartWidth / 64))) : 13
+  );
   const TICK_STEPS_HOURS = [1, 2, 3, 4, 6, 12];
 
   // Hour ticks anchored on the change itself, thinned so labels never touch. Ordered by distance
@@ -70,55 +69,54 @@
   const chartData = $derived.by((): SiteChangeImpactDataPointValid[] => {
     if (!analysis?.dataPoints) return [];
 
-    return analysis.dataPoints
-      .filter(
-        (
-          d: SiteChangeImpactDataPoint
-        ): d is SiteChangeImpactDataPoint & CheckedImpactFields =>
-          d.minutesFromChange !== undefined &&
-          d.medianGlucose !== undefined &&
-          d.percentile10 !== undefined &&
-          d.percentile25 !== undefined &&
-          d.percentile75 !== undefined &&
-          d.percentile90 !== undefined
-      )
-      // Convert glucose fields to the user's display units; minutes/count are unitless.
-      .map((d: SiteChangeImpactDataPoint) => ({
-        minutesFromChange: d.minutesFromChange!,
-        averageGlucose: bgValue(d.averageGlucose ?? d.medianGlucose!),
-        medianGlucose: bgValue(d.medianGlucose!),
-        stdDev: bgValue(d.stdDev ?? 0),
-        count: d.count ?? 0,
-        percentile10: bgValue(d.percentile10!),
-        percentile25: bgValue(d.percentile25!),
-        percentile75: bgValue(d.percentile75!),
-        percentile90: bgValue(d.percentile90!),
-      }));
+    return (
+      analysis.dataPoints
+        .filter(
+          (d: SiteChangeImpactDataPoint): d is SiteChangeImpactDataPoint & CheckedImpactFields =>
+            d.minutesFromChange !== undefined &&
+            d.medianGlucose !== undefined &&
+            d.percentile10 !== undefined &&
+            d.percentile25 !== undefined &&
+            d.percentile75 !== undefined &&
+            d.percentile90 !== undefined
+        )
+        // Convert glucose fields to the user's display units; minutes/count are unitless.
+        .map((d: SiteChangeImpactDataPoint) => ({
+          minutesFromChange: d.minutesFromChange!,
+          averageGlucose: bgValue(d.averageGlucose ?? d.medianGlucose!),
+          medianGlucose: bgValue(d.medianGlucose!),
+          stdDev: bgValue(d.stdDev ?? 0),
+          count: d.count ?? 0,
+          percentile10: bgValue(d.percentile10!),
+          percentile25: bgValue(d.percentile25!),
+          percentile75: bgValue(d.percentile75!),
+          percentile90: bgValue(d.percentile90!),
+        }))
+    );
   });
 
   // chartData is already in display units; keep the domain/margins in the same units.
   const yDomain = $derived.by(() => {
     if (chartData.length === 0) return [bgValue(40), bgValue(300)];
-    const allValues = chartData.flatMap((d) => [
-      d.percentile10,
-      d.percentile90,
-    ]);
+    const allValues = chartData.flatMap((d) => [d.percentile10, d.percentile90]);
     const min = Math.min(...allValues);
     const max = Math.max(...allValues);
-    return [
-      Math.max(bgValue(40), min - bgValue(20)),
-      Math.min(bgValue(400), max + bgValue(20)),
-    ];
+    return [Math.max(bgValue(40), min - bgValue(20)), Math.min(bgValue(400), max + bgValue(20))];
   });
 
   const xDomain = $derived.by(() => {
-    if (!analysis?.hoursBeforeChange || !analysis?.hoursAfterChange)
-      return [-720, 1440];
+    if (!analysis?.hoursBeforeChange || !analysis?.hoursAfterChange) return [-720, 1440];
     return [-analysis.hoursBeforeChange * 60, analysis.hoursAfterChange * 60];
   });
 
-  const outer = { color: "var(--percentile-outer)", props: { class: patternClass("percentile-outer") } };
-  const inner = { color: "var(--percentile-inner)", props: { class: patternClass("percentile-inner") } };
+  const outer = {
+    color: "var(--percentile-outer)",
+    props: { class: patternClass("percentile-outer") },
+  };
+  const inner = {
+    color: "var(--percentile-inner)",
+    props: { class: patternClass("percentile-inner") },
+  };
 </script>
 
 <div class="@container w-full">
@@ -203,7 +201,11 @@
         {#snippet aboveMarks()}
           {#if targetRange}
             <Rule y={bgValue(targetRange.low)} class="stroke-success/50 stroke-1" dashArray="4 4" />
-            <Rule y={bgValue(targetRange.high)} class="stroke-warning/50 stroke-1" dashArray="4 4" />
+            <Rule
+              y={bgValue(targetRange.high)}
+              class="stroke-warning/50 stroke-1"
+              dashArray="4 4"
+            />
           {/if}
           <!-- Vertical line at site change point -->
           <Rule x={0} class="stroke-primary stroke-2" />
@@ -218,13 +220,21 @@
         { texture: "percentile-inner", label: "25th–75th percentile" },
         { texture: "percentile-median", label: "Median glucose", shape: "line" },
         ...(targetRange
-          ? [{ texture: "target-range-limit" as const, label: `Consensus target range (${bgRange(targetRange.low, targetRange.high)})`, shape: "line" as const }]
+          ? [
+              {
+                texture: "target-range-limit" as const,
+                label: `Consensus target range (${bgRange(targetRange.low, targetRange.high)})`,
+                shape: "line" as const,
+              },
+            ]
           : []),
       ]}
     />
 
     {#if analysis.summary}
-      <dl class="mt-6 grid grid-cols-2 gap-4 border-t border-border pt-4 @lg:grid-cols-4 print:grid-cols-4">
+      <dl
+        class="mt-6 grid grid-cols-2 gap-4 border-t border-border pt-4 @lg:grid-cols-4 print:grid-cols-4"
+      >
         <div>
           <dt class="text-sm text-muted-foreground">Avg before</dt>
           <dd class="m-0 text-lg font-semibold tabular-nums">
@@ -246,13 +256,17 @@
         <div>
           <dt class="text-sm text-muted-foreground">TIR before</dt>
           <dd class="m-0 text-lg font-semibold tabular-nums">
-            {analysis.summary.timeInRangeBeforeChange?.toFixed(0)}<span class="text-xs font-normal text-muted-foreground">%</span>
+            {analysis.summary.timeInRangeBeforeChange?.toFixed(0)}<span
+              class="text-xs font-normal text-muted-foreground">%</span
+            >
           </dd>
         </div>
         <div>
           <dt class="text-sm text-muted-foreground">TIR after</dt>
           <dd class="m-0 text-lg font-semibold tabular-nums">
-            {analysis.summary.timeInRangeAfterChange?.toFixed(0)}<span class="text-xs font-normal text-muted-foreground">%</span>
+            {analysis.summary.timeInRangeAfterChange?.toFixed(0)}<span
+              class="text-xs font-normal text-muted-foreground">%</span
+            >
           </dd>
         </div>
       </dl>
@@ -262,11 +276,10 @@
       <EmptyState art="report-pages" size="compact" title="Insufficient data">
         <p>
           {#if (analysis.siteChangeCount ?? 0) < 2}
-            At least 2 site changes are required for meaningful analysis.
-            Currently found: {analysis.siteChangeCount ?? 0} site change(s).
+            At least 2 site changes are required for meaningful analysis. Currently found: {analysis.siteChangeCount ??
+              0} site change(s).
           {:else}
-            Not enough glucose readings around your site changes to generate a
-            reliable analysis.
+            Not enough glucose readings around your site changes to generate a reliable analysis.
           {/if}
         </p>
       </EmptyState>

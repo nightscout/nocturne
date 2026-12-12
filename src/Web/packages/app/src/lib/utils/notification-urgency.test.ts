@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { NotificationUrgency } from "#lib/api/index.js";
-import {
-  URGENCIES_BY_RANK,
-  compareUrgency,
-  urgencyRank,
-} from "./notification-urgency.js";
+import { URGENCIES_BY_RANK, compareUrgency, urgencyRank } from "./notification-urgency.js";
 
 describe("notification urgency order", () => {
   it("runs from Info through Warn and Hazard to Urgent", () => {
@@ -40,16 +36,12 @@ describe("notification urgency order", () => {
   });
 
   it("ranks no urgency below Info", () => {
-    expect(urgencyRank(undefined)).toBeLessThan(
-      urgencyRank(NotificationUrgency.Info)
-    );
+    expect(urgencyRank(undefined)).toBeLessThan(urgencyRank(NotificationUrgency.Info));
     expect(urgencyRank(null)).toBe(urgencyRank(undefined));
     expect(compareUrgency(undefined, NotificationUrgency.Info)).toBeLessThan(0);
   });
 
   it("compares equal levels as 0", () => {
-    expect(
-      compareUrgency(NotificationUrgency.Warn, NotificationUrgency.Warn)
-    ).toBe(0);
+    expect(compareUrgency(NotificationUrgency.Warn, NotificationUrgency.Warn)).toBe(0);
   });
 });

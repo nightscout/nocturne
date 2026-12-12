@@ -25,6 +25,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// names a member, not an overload, so a new overload of a listed member shares its entry.
 /// </remarks>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class SignInCompletionAllowlistTests
 {
     private const string Api = "src/API/Nocturne.API/";

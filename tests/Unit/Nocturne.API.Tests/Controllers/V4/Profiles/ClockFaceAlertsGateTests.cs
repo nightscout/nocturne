@@ -8,6 +8,7 @@ using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Profiles;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Alerts;
+using Nocturne.API.Services.Glucose;
 using Nocturne.API.Tests.Services.Alerts;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Alerts;
@@ -113,6 +114,39 @@ public class ClockFaceAlertsGateTests
 
         kept.Result.Should().BeOfType<OkObjectResult>();
         widened.Result.Should().BeOfType<ScopeForbiddenResult>()
+            .Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+    }
+
+    public static TheoryData<string, ClockSettings> AlertSettingsTurnedOff => new()
+    {
+        { "all of them", new ClockSettings() },
+        { "showing alerts, with what acts on them", new ClockSettings { ShowAlerts = false } },
+        { "marking seen", new ClockSettings { ShowAlerts = true, AllowAcknowledge = true, AllowSnooze = true } },
+        { "acknowledging", new ClockSettings { ShowAlerts = true, AllowMarkSeen = true, AllowSnooze = true } },
+        { "snoozing", new ClockSettings { ShowAlerts = true, AllowMarkSeen = true, AllowAcknowledge = true } },
+    };
+
+    [Theory]
+    [MemberData(nameof(AlertSettingsTurnedOff))]
+    public async Task Update_LetsAMemberWhoCannotReadAlertsTurnOneOff_ButNotBackOn(string turnedOff, ClockSettings off)
+    {
+        var id = Guid.NewGuid();
+        var allOn = new ClockSettings { ShowAlerts = true, AllowMarkSeen = true, AllowAcknowledge = true, AllowSnooze = true };
+        _faces.Setup(f => f.GetByIdAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ClockFace { Id = id, UserId = _owner.ToString(), Config = new ClockFaceConfig { Settings = allOn } });
+        _faces.Setup(f => f.UpdateAsync(id, It.IsAny<string>(), It.IsAny<UpdateClockFaceRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ClockFace { Id = id });
+
+        var result = await Faces(Scope.GlucoseRead).Update(id, new UpdateClockFaceRequest { Config = new ClockFaceConfig { Settings = off } });
+
+        result.Result.Should().BeOfType<OkObjectResult>(turnedOff);
+
+        _faces.Setup(f => f.GetByIdAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ClockFace { Id = id, UserId = _owner.ToString(), Config = new ClockFaceConfig { Settings = off } });
+
+        var backOn = await Faces(Scope.GlucoseRead).Update(id, new UpdateClockFaceRequest { Config = new ClockFaceConfig { Settings = allOn } });
+
+        backOn.Result.Should().BeOfType<ScopeForbiddenResult>(turnedOff)
             .Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
     }
 
@@ -279,7 +313,9 @@ public class ClockFaceAlertsGateTests
         httpContext.SetGrantedScopes(new HashSet<string>(scopes));
         return new ClockFacesController(
             _faces.Object, Mock.Of<ISensorGlucoseRepository>(), Mock.Of<ITenantMemberService>(),
-            SettableTenantAccessor.Resolved(_tenant), Mock.Of<ILogger<ClockFacesController>>())
+            SettableTenantAccessor.Resolved(_tenant), Mock.Of<IGlucoseStatusClassifier>(),
+            Mock.Of<IAlertRepository>(), Mock.Of<ICategoryReadContext>(), TimeProvider.System,
+            Mock.Of<ILogger<ClockFacesController>>())
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
             ProblemDetailsFactory = new EchoingProblemDetailsFactory(),

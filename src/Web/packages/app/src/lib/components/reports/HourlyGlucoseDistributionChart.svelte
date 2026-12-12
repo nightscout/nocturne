@@ -61,9 +61,7 @@
 
   // Derived chart data
   const chartData = $derived(
-    averagedStats && averagedStats.length > 0
-      ? transformToChartData(averagedStats)
-      : []
+    averagedStats && averagedStats.length > 0 ? transformToChartData(averagedStats) : []
   );
   const hasData = $derived(chartData?.some((d) => d.count > 0));
 </script>

@@ -247,4 +247,71 @@ public class AlertAcknowledgeEndpointTests
             s => s.AcknowledgeAllAsync(_tenantId, "user:bob", It.IsAny<CancellationToken>()),
             Times.Once);
     }
+
+    // ---- GetActiveAlerts ----
+
+    private async Task SeedActiveAlertAsync()
+    {
+        await using var db = new NocturneDbContext(_options) { TenantId = _tenantId };
+        var rule = new AlertRuleEntity { Id = Guid.NewGuid(), TenantId = _tenantId, Name = "Low" };
+        db.AlertRules.Add(rule);
+        db.AlertExcursions.Add(new AlertExcursionEntity
+        {
+            Id = Guid.NewGuid(),
+            TenantId = _tenantId,
+            AlertRuleId = rule.Id,
+            StartedAt = DateTime.UtcNow.AddMinutes(-5),
+        });
+        await db.SaveChangesAsync();
+    }
+
+    private static List<ActiveExcursionResponse> Active(ActionResult<List<ActiveExcursionResponse>> result) =>
+        (List<ActiveExcursionResponse>)result.Result.Should().BeOfType<OkObjectResult>().Subject.Value!;
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GetActiveAlerts_ServesWhetherTheCallersOwnAcknowledgementReachesEveryone(bool forEveryone)
+    {
+        await SeedActiveAlertAsync();
+        _acknowledgementServiceMock
+            .Setup(s => s.AcknowledgesForEveryoneAsync(
+                _tenantId,
+                It.Is<AlertAcknowledgementAuthority>(a =>
+                    a.SubjectId == _subjectId && a.GrantedScopes.SetEquals(new[] { Scope.DeviceNotify })),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(forEveryone);
+
+        var result = await CreateController().GetActiveAlerts(CancellationToken.None);
+
+        Active(result).Should().ContainSingle().Which.AcknowledgesForEveryone.Should().Be(forEveryone);
+    }
+
+    [Fact]
+    public async Task GetActiveAlerts_LeavesWhoTheAcknowledgementReachesToTheServiceForACallerWithNoSubject()
+    {
+        await SeedActiveAlertAsync();
+        _acknowledgementServiceMock
+            .Setup(s => s.AcknowledgesForEveryoneAsync(
+                _tenantId, It.Is<AlertAcknowledgementAuthority>(a => a.SubjectId == null), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        var controller = CreateController();
+        controller.HttpContext.SetAuthContext(new AuthContext { IsAuthenticated = true });
+
+        var result = await controller.GetActiveAlerts(CancellationToken.None);
+
+        Active(result).Should().ContainSingle().Which.AcknowledgesForEveryone.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task GetActiveAlerts_WithNothingActive_DoesNotAskWhoTheAcknowledgementReaches()
+    {
+        var result = await CreateController().GetActiveAlerts(CancellationToken.None);
+
+        Active(result).Should().BeEmpty();
+        _acknowledgementServiceMock.Verify(
+            s => s.AcknowledgesForEveryoneAsync(
+                It.IsAny<Guid>(), It.IsAny<AlertAcknowledgementAuthority>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
 }

@@ -20,7 +20,14 @@ afterEach(() => {
   document.documentElement.style.removeProperty(TOKEN);
 });
 
-function bloom(props: Partial<{ seed: number; delta: number; onprogress: (progress: number) => void; onstatechange: (state: PlayerState) => void }> = {}) {
+function bloom(
+  props: Partial<{
+    seed: number;
+    delta: number;
+    onprogress: (progress: number) => void;
+    onstatechange: (state: PlayerState) => void;
+  }> = {}
+) {
   return render(GlucoseTileBloom, {
     seed: 7,
     delta: 15,
@@ -71,7 +78,9 @@ describe("GlucoseTileBloom", () => {
     engine.live()[0]!.paint(0.7);
 
     expect(onprogress).toHaveBeenCalledWith(0.7);
-    expect(onstatechange).toHaveBeenCalledWith(expect.objectContaining({ progress: 0.7, finished: false }));
+    expect(onstatechange).toHaveBeenCalledWith(
+      expect.objectContaining({ progress: 0.7, finished: false })
+    );
   });
 
   it("releases its painting when it unmounts", async () => {

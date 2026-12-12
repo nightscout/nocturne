@@ -1,6 +1,7 @@
 <script lang="ts">
   import * as alarmState from "#lib/stores/alarm-state.svelte.js";
   import AlarmActiveView from "./AlarmActiveView.svelte";
+  import AlarmBanner from "./AlarmBanner.svelte";
   import EmergencyOverlay from "./EmergencyOverlay.svelte";
 
   const activeAlarm = $derived(alarmState.getActiveAlarm());
@@ -23,5 +24,7 @@
     onSnooze={alarmState.snooze}
     onDismiss={alarmState.dismiss}
     onEmergencyClick={alarmState.showEmergencyContacts}
-  />
+  >
+    <AlarmBanner />
+  </AlarmActiveView>
 {/if}

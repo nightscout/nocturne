@@ -36,7 +36,12 @@ const ownerMember: TenantMemberDto = {
   name: "Alex",
   roles: [
     { roleId: ownerRoleId, name: "Owner", slug: "owner", permissions: ["*"] },
-    { roleId: caretakerRoleId, name: "Caretaker", slug: "caretaker", permissions: ["glucose.read"] },
+    {
+      roleId: caretakerRoleId,
+      name: "Caretaker",
+      slug: "caretaker",
+      permissions: ["glucose.read"],
+    },
   ],
   directPermissions: [],
 };
@@ -91,7 +96,7 @@ describe("MemberCard", () => {
     expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({
         access: { roleIds: [ownerRoleId], permissions: [] },
-      }),
+      })
     );
   });
 });
@@ -115,7 +120,10 @@ describe("MemberCard history link", () => {
     await expect.element(page.getByText("View history")).toBeVisible();
     await expect
       .element(page.getByRole("link", { name: "View history for Alex" }))
-      .toHaveAttribute("href", expect.stringContaining(`/settings/members/history?member=${ownerMember.subjectId}`));
+      .toHaveAttribute(
+        "href",
+        expect.stringContaining(`/settings/members/history?member=${ownerMember.subjectId}`)
+      );
   });
 
   it("offers no link when it is not offered", async () => {
@@ -154,7 +162,11 @@ describe("MemberCard recovery email badge", () => {
     ["is not reported on", {}, true],
     ["lacks one but the viewer cannot manage members", { hasConfirmedRecoveryEmail: false }, false],
   ])("shows no badge when the member %s", async (_, extra, canSee) => {
-    render(MemberCard, { ...props, member: { ...ownerMember, ...extra }, canSeeRecoveryEmail: canSee });
+    render(MemberCard, {
+      ...props,
+      member: { ...ownerMember, ...extra },
+      canSeeRecoveryEmail: canSee,
+    });
 
     await expect.element(page.getByText("Alex")).toBeVisible();
     expect(page.getByText("No recovery email").elements()).toHaveLength(0);
@@ -166,11 +178,18 @@ describe("MemberCard access end", () => {
     id: "66666666-6666-6666-6666-666666666666",
     subjectId: "77777777-7777-7777-7777-777777777777",
     name: "Sam",
-    roles: [{ roleId: caretakerRoleId, name: "Caretaker", slug: "caretaker", permissions: ["glucose.read"] }],
+    roles: [
+      {
+        roleId: caretakerRoleId,
+        name: "Caretaker",
+        slug: "caretaker",
+        permissions: ["glucose.read"],
+      },
+    ],
     directPermissions: [],
   };
   const grantableOwnerRoles = administratorRoles.map((r) =>
-    r.id === ownerRoleId ? { ...r, canGrant: true } : r,
+    r.id === ownerRoleId ? { ...r, canGrant: true } : r
   );
   const accessEndLabel = "Access ends (optional)";
 
@@ -208,7 +227,7 @@ describe("MemberCard access end", () => {
     const day = dayFromToday(10);
     render(
       MemberCard,
-      propsFor({ ...caretakerMember, accessEndsAt: accessEndInstant(day), hasEnded: false }),
+      propsFor({ ...caretakerMember, accessEndsAt: accessEndInstant(day), hasEnded: false })
     );
 
     await expect.element(page.getByText(`Until ${shortEnd(day)}`)).toBeVisible();
@@ -220,7 +239,7 @@ describe("MemberCard access end", () => {
     const day = dayFromToday(-3);
     render(
       MemberCard,
-      propsFor({ ...caretakerMember, accessEndsAt: accessEndInstant(day), hasEnded: true }),
+      propsFor({ ...caretakerMember, accessEndsAt: accessEndInstant(day), hasEnded: true })
     );
 
     await expect.element(page.getByText(`Ended ${shortEnd(day)}`)).toBeVisible();
@@ -232,13 +251,16 @@ describe("MemberCard access end", () => {
 
   it("saves the instant the picked day ends", async () => {
     const onSave = vi.fn();
-    await edit({ ...caretakerMember, accessEndsAt: accessEndInstant(dayFromToday(10)) }, { onSave });
+    await edit(
+      { ...caretakerMember, accessEndsAt: accessEndInstant(dayFromToday(10)) },
+      { onSave }
+    );
 
     await page.getByLabelText(accessEndLabel).fill("2099-07-14");
     await page.getByRole("button", { name: "Save changes" }).click();
 
     expect(onSave).toHaveBeenCalledWith(
-      expect.objectContaining({ accessEndsAt: accessEndInstant("2099-07-14") }),
+      expect.objectContaining({ accessEndsAt: accessEndInstant("2099-07-14") })
     );
   });
 
@@ -251,7 +273,7 @@ describe("MemberCard access end", () => {
     await page.getByRole("button", { name: "Save changes" }).click();
 
     expect(onSave).toHaveBeenCalledWith(
-      expect.objectContaining({ accessEndsAt: accessEndInstant("2099-07-14") }),
+      expect.objectContaining({ accessEndsAt: accessEndInstant("2099-07-14") })
     );
   });
 
@@ -264,7 +286,10 @@ describe("MemberCard access end", () => {
 
   it("saves null when the end date is removed", async () => {
     const onSave = vi.fn();
-    await edit({ ...caretakerMember, accessEndsAt: accessEndInstant(dayFromToday(10)) }, { onSave });
+    await edit(
+      { ...caretakerMember, accessEndsAt: accessEndInstant(dayFromToday(10)) },
+      { onSave }
+    );
 
     await page.getByRole("button", { name: "Remove the end date" }).click();
     await page.getByRole("button", { name: "Save changes" }).click();
@@ -274,7 +299,10 @@ describe("MemberCard access end", () => {
 
   it("sends no end when the end did not change", async () => {
     const onSave = vi.fn();
-    await edit({ ...caretakerMember, accessEndsAt: accessEndInstant(dayFromToday(10)) }, { onSave });
+    await edit(
+      { ...caretakerMember, accessEndsAt: accessEndInstant(dayFromToday(10)) },
+      { onSave }
+    );
 
     await page.getByRole("checkbox", { name: "Only last 24 hours" }).click();
     await page.getByRole("button", { name: "Save changes" }).click();
@@ -293,15 +321,15 @@ describe("MemberCard access end", () => {
     const last = dayFromToday(30);
     await edit(
       { ...caretakerMember, accessEndsAt: accessEndInstant(dayFromToday(10)) },
-      { callerAccessEndsAt: accessEndInstant(last) },
+      { callerAccessEndsAt: accessEndInstant(last) }
     );
 
     await expect.element(page.getByLabelText("Access ends")).toHaveAttribute("max", last);
     await expect
       .element(
         page.getByText(
-          `You cannot remove the end date. Your own access ends on ${formatMediumDate(accessEndDate(accessEndInstant(last)))}.`,
-        ),
+          `You cannot remove the end date. Your own access ends on ${formatMediumDate(accessEndDate(accessEndInstant(last)))}.`
+        )
       )
       .toBeVisible();
     expect(page.getByRole("button", { name: "Remove the end date" }).elements()).toHaveLength(0);
@@ -311,7 +339,7 @@ describe("MemberCard access end", () => {
     const onSave = vi.fn();
     await edit(
       { ...caretakerMember, accessEndsAt: accessEndInstant(dayFromToday(10)) },
-      { callerAccessEndsAt: accessEndInstant(dayFromToday(30)), onSave },
+      { callerAccessEndsAt: accessEndInstant(dayFromToday(30)), onSave }
     );
 
     const field = page.getByLabelText("Access ends");
@@ -320,7 +348,9 @@ describe("MemberCard access end", () => {
     await expect.element(field).toHaveValue("");
     await expect.element(page.getByRole("button", { name: "Save changes" })).toBeDisabled();
     expect(onSave).not.toHaveBeenCalled();
-    await expect.element(field).toHaveAttribute("aria-describedby", expect.stringMatching(/-help$/));
+    await expect
+      .element(field)
+      .toHaveAttribute("aria-describedby", expect.stringMatching(/-help$/));
   });
 
   it("never overwrites a day typed under a ceiling", async () => {
@@ -332,7 +362,9 @@ describe("MemberCard access end", () => {
     await field.fill("");
 
     await expect.element(field).toHaveValue("");
-    await expect.element(page.getByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Save changes" }))
+      .not.toBeInTheDocument();
   });
 
   it("says a member with no end cannot be given a later one than the editor's", async () => {
@@ -342,8 +374,8 @@ describe("MemberCard access end", () => {
     await expect
       .element(
         page.getByText(
-          `Your own access ends on ${formatMediumDate(accessEndDate(accessEndInstant(last)))}. You cannot give access that lasts longer.`,
-        ),
+          `Your own access ends on ${formatMediumDate(accessEndDate(accessEndInstant(last)))}. You cannot give access that lasts longer.`
+        )
       )
       .toBeVisible();
   });
@@ -376,7 +408,7 @@ describe("MemberCard access end", () => {
   it("does not offer the owner role to a member who has an end date, until the date is removed", async () => {
     await edit(
       { ...caretakerMember, accessEndsAt: accessEndInstant(dayFromToday(10)) },
-      { roles: grantableOwnerRoles },
+      { roles: grantableOwnerRoles }
     );
 
     await expect.element(page.getByRole("checkbox", { name: "Owner" })).toBeDisabled();
@@ -394,7 +426,7 @@ describe("MemberCard access end", () => {
 
     await expect.element(page.getByRole("checkbox", { name: "Owner" })).toBeEnabled();
     expect(
-      page.getByText("Clear the access end date before you make this member an owner.").elements(),
+      page.getByText("Clear the access end date before you make this member an owner.").elements()
     ).toHaveLength(0);
   });
 
@@ -465,8 +497,18 @@ describe("MemberCard access end", () => {
 
 describe("MemberCard reasons", () => {
   const viewerRoleId = "88888888-8888-8888-8888-888888888888";
-  const viewer = { roleId: viewerRoleId, name: "Viewer", slug: "viewer", permissions: ["glucose.read"] };
-  const caretaker = { roleId: caretakerRoleId, name: "Caretaker", slug: "caretaker", permissions: ["glucose.read"] };
+  const viewer = {
+    roleId: viewerRoleId,
+    name: "Viewer",
+    slug: "viewer",
+    permissions: ["glucose.read"],
+  };
+  const caretaker = {
+    roleId: caretakerRoleId,
+    name: "Caretaker",
+    slug: "caretaker",
+    permissions: ["glucose.read"],
+  };
   const rolesWithViewer: TenantRoleDto[] = [
     ...administratorRoles,
     role(viewerRoleId, "Viewer", ["glucose.read"], true),
@@ -479,7 +521,13 @@ describe("MemberCard reasons", () => {
     limitTo24Hours: true,
     hasEnded: false,
   };
-  const directReason = { kind: MemberReasonKind.Direct, roles: [viewer], directPermissions: [], limitTo24Hours: false, hasEnded: false };
+  const directReason = {
+    kind: MemberReasonKind.Direct,
+    roles: [viewer],
+    directPermissions: [],
+    limitTo24Hours: false,
+    hasEnded: false,
+  };
   const base: TenantMemberDto = {
     id: "66666666-6666-6666-6666-666666666666",
     subjectId: "77777777-7777-7777-7777-777777777777",
@@ -487,15 +535,23 @@ describe("MemberCard reasons", () => {
     roles: [viewer, caretaker],
     directPermissions: [],
   };
-  const teamOnly: TenantMemberDto = { ...base, roles: [caretaker], limitTo24Hours: true, hasDirect: false, reasons: [teamReason] };
+  const teamOnly: TenantMemberDto = {
+    ...base,
+    roles: [caretaker],
+    limitTo24Hours: true,
+    hasDirect: false,
+    reasons: [teamReason],
+  };
   const mixed: TenantMemberDto = {
     ...base,
     hasDirect: true,
     reasons: [directReason, teamReason],
     directLiftsTeamLimit: true,
   };
-  const fromTeam = "This member has access only through a team. To change it, stop the team's access to this site.";
-  const lifted = "This member's direct access has no 24-hour limit, so the 24-hour limit of the team does not apply.";
+  const fromTeam =
+    "This member has access only through a team. To change it, stop the team's access to this site.";
+  const lifted =
+    "This member's direct access has no 24-hour limit, so the 24-hour limit of the team does not apply.";
 
   function propsFor(member: TenantMemberDto, extra: Record<string, unknown> = {}) {
     return {
@@ -513,9 +569,16 @@ describe("MemberCard reasons", () => {
   }
 
   it("shows no reason lines for a member who holds only direct access", async () => {
-    render(MemberCard, propsFor({
-      ...base, roles: [viewer], hasDirect: true, reasons: [directReason], directLiftsTeamLimit: false,
-    }));
+    render(
+      MemberCard,
+      propsFor({
+        ...base,
+        roles: [viewer],
+        hasDirect: true,
+        reasons: [directReason],
+        directLiftsTeamLimit: false,
+      })
+    );
 
     await expect.element(page.getByRole("button", { name: "Edit" })).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Remove member" })).toBeVisible();
@@ -533,7 +596,9 @@ describe("MemberCard reasons", () => {
     await expect.element(reasons).toHaveTextContent("Last 24 hours only");
     expect(reasons.getByText("Direct access").elements()).toHaveLength(0);
     await expect.element(page.getByText(fromTeam)).toBeVisible();
-    await expect.element(page.getByRole("group", { name: "Sam" })).toHaveAccessibleDescription(fromTeam);
+    await expect
+      .element(page.getByRole("group", { name: "Sam" }))
+      .toHaveAccessibleDescription(fromTeam);
     expect(page.getByRole("button", { name: "Edit" }).elements()).toHaveLength(0);
     expect(page.getByRole("button", { name: "Remove member" }).elements()).toHaveLength(0);
   });
@@ -541,7 +606,8 @@ describe("MemberCard reasons", () => {
   it("is described by both sentences when the member outlasts the viewer and has access only through a team", async () => {
     render(MemberCard, propsFor({ ...teamOnly, outlastsCaller: true }));
 
-    await expect.element(page.getByRole("group", { name: "Sam" }))
+    await expect
+      .element(page.getByRole("group", { name: "Sam" }))
       .toHaveAccessibleDescription(`This member's access lasts longer than yours. ${fromTeam}`);
   });
 
@@ -577,24 +643,32 @@ describe("MemberCard reasons", () => {
 
     await expect.element(page.getByRole("checkbox", { name: "Viewer" })).toBeChecked();
     await expect.element(page.getByRole("checkbox", { name: "Caretaker" })).not.toBeChecked();
-    await expect.element(page.getByRole("checkbox", { name: "Only last 24 hours" })).not.toBeChecked();
+    await expect
+      .element(page.getByRole("checkbox", { name: "Only last 24 hours" }))
+      .not.toBeChecked();
 
     await page.getByRole("checkbox", { name: "Caretaker" }).click();
     await page.getByRole("button", { name: "Save changes" }).click();
 
-    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
-      access: { roleIds: [viewerRoleId, caretakerRoleId], permissions: [] },
-    }));
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        access: { roleIds: [viewerRoleId, caretakerRoleId], permissions: [] },
+      })
+    );
   });
 
   it("shows the end of a reason that has one", async () => {
     const day = today(getLocalTimeZone()).add({ days: 10 }).toString();
-    render(MemberCard, propsFor({
-      ...mixed,
-      reasons: [directReason, { ...teamReason, accessEndsAt: accessEndInstant(day) }],
-    }));
+    render(
+      MemberCard,
+      propsFor({
+        ...mixed,
+        reasons: [directReason, { ...teamReason, accessEndsAt: accessEndInstant(day) }],
+      })
+    );
 
-    await expect.element(page.getByRole("list", { name: "Reasons for access" }).getByRole("listitem").nth(1))
+    await expect
+      .element(page.getByRole("list", { name: "Reasons for access" }).getByRole("listitem").nth(1))
       .toHaveTextContent(`Until ${formatShortDate(accessEndDate(accessEndInstant(day)), true)}`);
   });
 });

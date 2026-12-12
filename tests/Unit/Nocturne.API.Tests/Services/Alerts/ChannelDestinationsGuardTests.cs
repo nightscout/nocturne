@@ -11,6 +11,7 @@ namespace Nocturne.API.Tests.Services.Alerts;
 /// channel a user can configure, save, and never hear from.
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class ChannelDestinationsGuardTests
 {
     /// <summary>

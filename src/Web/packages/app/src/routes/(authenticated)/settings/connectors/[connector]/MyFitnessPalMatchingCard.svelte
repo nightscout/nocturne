@@ -26,10 +26,7 @@
   const READ_FALLBACK = "We could not read the match settings. Try again.";
   const SAVE_FALLBACK = "We could not save the match settings. Try again.";
 
-  type Field =
-    | "matchTimeWindowMinutes"
-    | "matchCarbTolerancePercent"
-    | "matchCarbToleranceGrams";
+  type Field = "matchTimeWindowMinutes" | "matchCarbTolerancePercent" | "matchCarbToleranceGrams";
 
   const bounds = (field: Field) => {
     const rule = MyFitnessPalMatchingSettingsSchema.shape[field].unwrap();
@@ -41,34 +38,26 @@
 
   const query = getMyFitnessPalSettings();
   const settings = $derived(query.current);
-  const readError = $derived(
-    query.error ? remoteErrorMessage(query.error, READ_FALLBACK) : null
-  );
+  const readError = $derived(query.error ? remoteErrorMessage(query.error, READ_FALLBACK) : null);
 
   let editedEnabled = $state<boolean | undefined>(undefined);
   let edited = $state<Partial<Record<Field, number>>>({});
   let isSaving = $state(false);
   let saveError = $state<string | null>(null);
 
-  const enabled = $derived(
-    editedEnabled ?? settings?.enableMatchNotifications ?? false
-  );
+  const enabled = $derived(editedEnabled ?? settings?.enableMatchNotifications ?? false);
   const value = (field: Field) => edited[field] ?? settings?.[field];
   const isValid = (field: Field) =>
-    MyFitnessPalMatchingSettingsSchema.shape[field].safeParse(value(field))
-      .success && value(field) !== undefined;
+    MyFitnessPalMatchingSettingsSchema.shape[field].safeParse(value(field)).success &&
+    value(field) !== undefined;
 
   const fieldsValid = $derived(
     isValid("matchTimeWindowMinutes") &&
       isValid("matchCarbTolerancePercent") &&
       isValid("matchCarbToleranceGrams")
   );
-  const dirty = $derived(
-    editedEnabled !== undefined || Object.keys(edited).length > 0
-  );
-  const canSave = $derived(
-    settings !== undefined && dirty && fieldsValid && !isSaving
-  );
+  const dirty = $derived(editedEnabled !== undefined || Object.keys(edited).length > 0);
+  const canSave = $derived(settings !== undefined && dirty && fieldsValid && !isSaving);
 
   function read(field: Field, text: string) {
     edited[field] = text.trim() === "" ? Number.NaN : Number(text);
@@ -129,27 +118,19 @@
       Meal matching
     </CardTitle>
     <CardDescription>
-      Choose when a MyFitnessPal meal matches a treatment, and if Nocturne tells
-      you.
+      Choose when a MyFitnessPal meal matches a treatment, and if Nocturne tells you.
     </CardDescription>
   </CardHeader>
   <CardContent class="space-y-4">
     {#if readError}
-      <Alert.Root
-        variant="destructive"
-        data-testid="myfitnesspal-matching-read-error"
-      >
+      <Alert.Root variant="destructive" data-testid="myfitnesspal-matching-read-error">
         <AlertTriangle class="h-4 w-4" />
         <Alert.Description>{readError}</Alert.Description>
       </Alert.Root>
-      <Button variant="outline" onclick={() => query.refresh()}>
-        Try again
-      </Button>
+      <Button variant="outline" onclick={() => query.refresh()}>Try again</Button>
     {:else if settings}
       <div class="flex items-center justify-between gap-4">
-        <Label for="myfitnesspal-match-notifications">
-          Tell me about a possible match
-        </Label>
+        <Label for="myfitnesspal-match-notifications">Tell me about a possible match</Label>
         <Switch
           id="myfitnesspal-match-notifications"
           checked={enabled}
@@ -178,20 +159,13 @@
       )}
 
       {#if saveError}
-        <Alert.Root
-          variant="destructive"
-          data-testid="myfitnesspal-matching-save-error"
-        >
+        <Alert.Root variant="destructive" data-testid="myfitnesspal-matching-save-error">
           <AlertTriangle class="h-4 w-4" />
           <Alert.Description>{saveError}</Alert.Description>
         </Alert.Root>
       {/if}
 
-      <Button
-        onclick={save}
-        disabled={!canSave}
-        data-testid="myfitnesspal-matching-save"
-      >
+      <Button onclick={save} disabled={!canSave} data-testid="myfitnesspal-matching-save">
         {#if isSaving}
           <Loader2 class="mr-2 h-4 w-4 animate-spin" />
         {/if}

@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -36,8 +37,16 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
     protected override TherapySettings ToDomain(TherapySettingsEntity entity) => TherapySettingsMapper.ToDomainModel(entity);
 
     /// <inheritdoc />
-    protected override void ApplyUpdate(TherapySettingsEntity target, TherapySettings source) =>
+    /// <remarks>
+    /// Remote-control fields sent again as stored keep the time they were first written
+    /// (<see cref="ProfileUploaderFields.KeepWrittenAtOfUnchanged"/>), so the resend leaves the row unchanged.
+    /// </remarks>
+    protected override void ApplyUpdate(TherapySettingsEntity target, TherapySettings source)
+    {
+        ProfileUploaderFields.KeepWrittenAtOfUnchanged(
+            source.AdditionalProperties, V4RecordHeaderMapper.ReadAdditionalProperties(target.AdditionalPropertiesJson));
         TherapySettingsMapper.UpdateEntity(target, source);
+    }
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<TherapySettings>> GetDefaultsAsync(CancellationToken ct = default)
@@ -79,6 +88,13 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         return await RankedDocumentIds(ctx).ToListAsync(ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<string?> GetNewestDocumentIdAsync(CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await RankedDocumentIds(ctx).FirstOrDefaultAsync(ct);
     }
 
     /// <inheritdoc />
@@ -158,13 +174,14 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
     )
     {
         var prefix = documentId + ":";
+        var forms = Core.Models.LegacyIdCase.LookupForms(documentId);
         Guid? rowId = Guid.TryParse(documentId, out var parsed) ? parsed : null;
 
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var entities = await ctx
             .TherapySettings.AsNoTracking()
             .Where(e => e.LegacyId != null
-                ? e.LegacyId.StartsWith(prefix) || e.LegacyId == documentId
+                ? e.LegacyId.StartsWith(prefix) || forms.Contains(e.LegacyId)
                 : e.Id == rowId)
             .ToListAsync(ct);
         return entities.Select(TherapySettingsMapper.ToDomainModel).ToList();
@@ -198,6 +215,7 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
         string id, CancellationToken ct)
     {
         var prefix = id + ":";
+        var forms = Core.Models.LegacyIdCase.LookupForms(id);
         Guid? rowId = Guid.TryParse(id, out var parsed) ? parsed : null;
 
         await using var ctx = await ContextFactory.CreateAsync(ct);
@@ -205,7 +223,7 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
         var rows = await ctx.TherapySettings.IncludingDeleted().AsNoTracking()
             .Where(e => e.DeletedAt != null)
             .Where(e => e.LegacyId != null
-                ? e.LegacyId.StartsWith(prefix) || e.LegacyId == id
+                ? e.LegacyId.StartsWith(prefix) || forms.Contains(e.LegacyId)
                 : e.Id == rowId)
             .Select(e => new Core.Models.StoredTombstone(
                 table, e.Id, e.CorrelationId, EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty)))

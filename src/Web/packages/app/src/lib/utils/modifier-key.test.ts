@@ -14,7 +14,9 @@ describe("isMacPlatform", () => {
   });
 
   it("prefers userAgentData over the legacy platform", () => {
-    expect(isMacPlatform({ platform: "MacIntel", userAgentData: { platform: "Windows" } })).toBe(false);
+    expect(isMacPlatform({ platform: "MacIntel", userAgentData: { platform: "Windows" } })).toBe(
+      false
+    );
   });
 
   it("is false when no platform is reported", () => {

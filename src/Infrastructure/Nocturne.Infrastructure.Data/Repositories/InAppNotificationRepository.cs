@@ -229,13 +229,15 @@ public class InAppNotificationRepository : IInAppNotificationRepository
     /// <inheritdoc />
     public virtual async Task<IReadOnlyList<InAppNotification>> MarkAllAsReadAsync(
         string userId,
+        IReadOnlyCollection<string> excludedTypes,
         CancellationToken cancellationToken = default
     )
     {
+        var excluded = excludedTypes.ToArray();
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var unread = await db
             .InAppNotifications
-            .Where(n => n.UserId == userId && !n.IsArchived && n.ReadAt == null)
+            .Where(n => n.UserId == userId && !n.IsArchived && n.ReadAt == null && !excluded.Contains(n.Type))
             .ToListAsync(cancellationToken);
 
         if (unread.Count == 0)

@@ -1,7 +1,10 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
-  import { confirmAboutSetupItem, getSetupHub } from "#lib/api/generated/setupHubs.generated.remote.js";
+  import {
+    confirmAboutSetupItem,
+    getSetupHub,
+  } from "#lib/api/generated/setupHubs.generated.remote.js";
   import { getPatientRelationship } from "#lib/api/generated/tenantSettings.generated.remote.js";
   import { PatientClinicalForm, type ClinicalState } from "#lib/components/patient/index.js";
   import { FormActions } from "#lib/forms/index.js";
@@ -16,12 +19,15 @@
   async function saved() {
     await confirmAboutSetupItem();
     await getSetupHub().refresh();
-    await goto(resolve('setup'));
+    await goto(resolve("setup"));
   }
 </script>
 
 <div class="flex flex-col gap-6">
-  <div class="flex flex-col gap-2 text-sm leading-relaxed text-muted-foreground" data-testid="about-intro">
+  <div
+    class="flex flex-col gap-2 text-sm leading-relaxed text-muted-foreground"
+    data-testid="about-intro"
+  >
     {#if voice.kind === "self"}
       <p>
         Printed reports show your name and date of birth from here, and sleep reports use your age
@@ -36,17 +42,14 @@
       <p>The name and timezone you gave earlier are already filled in.</p>
     {:else}
       <p>
-        Printed reports show the name and date of birth from here, and sleep reports use age and
-        sex to show what is typical. Everything here is optional.
+        Printed reports show the name and date of birth from here, and sleep reports use age and sex
+        to show what is typical. Everything here is optional.
       </p>
       <p>The timezone you chose earlier is already filled in.</p>
     {/if}
   </div>
 
-  <PatientClinicalForm
-    onstate={(state) => clinical = state}
-    onsaved={saved}
-  />
+  <PatientClinicalForm onstate={(state) => (clinical = state)} onsaved={saved} />
 
   <FormActions
     formId="clinical-form"

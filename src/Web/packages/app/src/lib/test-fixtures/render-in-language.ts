@@ -6,9 +6,17 @@ import RequestLanguage from "./RequestLanguage.svelte";
 
 type View<P extends object> = { component: Component<P>; viewProps: P } | { read: () => string };
 
-/** The text of a view rendered on the server in `language`, with the catalogue and the list words of that language. */
-export async function renderInLanguage<P extends object>(language: SupportedLocale, view: View<P>): Promise<string> {
-  const { body } = await runWithLocale(language, async () => render(RequestLanguage<P>, { props: { language, ...view } }));
+/**
+ * The text of a view rendered on the server in `language`, with the catalogue and the list words of
+ * that language.
+ */
+export async function renderInLanguage<P extends object>(
+  language: SupportedLocale,
+  view: View<P>
+): Promise<string> {
+  const { body } = await runWithLocale(language, async () =>
+    render(RequestLanguage<P>, { props: { language, ...view } })
+  );
   return visibleText(body);
 }
 

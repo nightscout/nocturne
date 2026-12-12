@@ -25,7 +25,13 @@
   import { advance, frameSeconds } from "./frame-clock.js";
   import { slideSection } from "./slide-sections.js";
   import { KEY_BACK, KEY_CLOSE, KEY_NEXT, KEY_PAUSE } from "./keys.js";
-  import { progressGroups, storyEntries, type SlideEntry, type StoryEntry, type StorySlide } from "./story.js";
+  import {
+    progressGroups,
+    storyEntries,
+    type SlideEntry,
+    type StoryEntry,
+    type StorySlide,
+  } from "./story.js";
 
   interface Props {
     /** The composed story from the API, in order, without chapter cards. */
@@ -94,7 +100,7 @@
   let close: HTMLElement | null = $state(null);
 
   const announcement = $derived(
-    entry ? `Slide ${current + 1} of ${entries.length}: ${label(entry)}` : "",
+    entry ? `Slide ${current + 1} of ${entries.length}: ${label(entry)}` : ""
   );
 
   /** Set when focus was in the slide that is leaving, so the next slide takes it. */
@@ -141,14 +147,16 @@
     root?.focus({ preventScroll: true });
   });
 
-  const INTERACTIVE = "a, button, input, select, textarea, label, summary, [contenteditable], [data-story-controls]";
+  const INTERACTIVE =
+    "a, button, input, select, textarea, label, summary, [contenteditable], [data-story-controls]";
 
   let downAt = 0;
   let tracking = false;
   let holdTimer: ReturnType<typeof setTimeout> | undefined;
 
   function pointerDown(event: PointerEvent) {
-    tracking = event.button === 0 && !(event.target instanceof Element && event.target.closest(INTERACTIVE));
+    tracking =
+      event.button === 0 && !(event.target instanceof Element && event.target.closest(INTERACTIVE));
     if (!tracking) return;
     downAt = performance.now();
     holdTimer = setTimeout(() => (held = true), HOLD_MS);
@@ -196,9 +204,21 @@
 <svelte:window onkeydown={keyDown} />
 <svelte:document onvisibilitychange={() => (hidden = document.hidden)} />
 
-<div class="wrapped-story dark" data-sky={look.sky.light >= 0.25 ? "dawn" : "night"} style:--chapter-accent={look.accent}>
+<div
+  class="wrapped-story dark"
+  data-sky={look.sky.light >= 0.25 ? "dawn" : "night"}
+  style:--chapter-accent={look.accent}
+>
   <Sky chapter={entry?.chapter ?? "Cover"} ahead={palettes} />
-  <DotField slide={entry} {dots} {days} {rangeLowMgdl} {rangeHighMgdl} light={look.sky.light} {registry} />
+  <DotField
+    slide={entry}
+    {dots}
+    {days}
+    {rangeLowMgdl}
+    {rangeHighMgdl}
+    light={look.sky.light}
+    {registry}
+  />
 
   <main class="frame" bind:this={root} tabindex="-1" aria-label={heading}>
     <header class="chrome">
@@ -228,11 +248,25 @@
           >
             <ChevronRight size={20} aria-hidden="true" />
           </Button>
-          <Button variant="overlay" size="icon-touch" onclick={() => (paused = !paused)} aria-label={paused ? "Play" : "Pause"}>
-            {#if paused}<Play size={18} aria-hidden="true" />{:else}<Pause size={18} aria-hidden="true" />{/if}
+          <Button
+            variant="overlay"
+            size="icon-touch"
+            onclick={() => (paused = !paused)}
+            aria-label={paused ? "Play" : "Pause"}
+          >
+            {#if paused}<Play size={18} aria-hidden="true" />{:else}<Pause
+                size={18}
+                aria-hidden="true"
+              />{/if}
           </Button>
           {#if closeHref}
-            <Button variant="overlay" size="icon-touch" href={closeHref} bind:ref={close} aria-label="Close">
+            <Button
+              variant="overlay"
+              size="icon-touch"
+              href={closeHref}
+              bind:ref={close}
+              aria-label="Close"
+            >
               <X size={20} aria-hidden="true" />
             </Button>
           {/if}
@@ -266,7 +300,11 @@
             out:fade={{ duration: prefersReducedMotion.current ? 0 : 280 }}
           >
             {#if entry.type === "card"}
-              <ChapterCard chapter={entry.chapter} title={chapterTitle(entry.chapter, slides)} slide={entry} />
+              <ChapterCard
+                chapter={entry.chapter}
+                title={chapterTitle(entry.chapter, slides)}
+                slide={entry}
+              />
             {:else}
               {@render slide(entry)}
             {/if}

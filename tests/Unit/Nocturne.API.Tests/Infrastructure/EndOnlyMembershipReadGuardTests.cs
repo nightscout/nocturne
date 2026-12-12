@@ -12,6 +12,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// outside <c>MembershipLiveness</c> is listed with why it may.
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class EndOnlyMembershipReadGuardTests
 {
     private const string Repositories = "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories";

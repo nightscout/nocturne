@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { render } from "svelte/server";
-import { WrappedChapter, WrappedLinkKind, WrappedSlideKind, WrappedUnit } from "@nocturne/api-client";
+import {
+  WrappedChapter,
+  WrappedLinkKind,
+  WrappedSlideKind,
+  WrappedUnit,
+} from "@nocturne/api-client";
 
 vi.mock("water-ui", () => ({ mountPlayer: () => () => {}, AvatarWash: () => {} }));
 
@@ -31,10 +36,15 @@ describe("the public link page's link preview", () => {
       kind: WrappedLinkKind.Story,
       year: 2026,
       referralLink: null,
-      story: { year: 2026, slides: [{ kind: WrappedSlideKind.Cover, chapter: WrappedChapter.Cover, seconds: 5 }] },
+      story: {
+        year: 2026,
+        slides: [{ kind: WrappedSlideKind.Cover, chapter: WrappedChapter.Cover, seconds: 5 }],
+      },
     });
 
-    expect(meta(html, "property", "og:image")).toBe(`https://wrapped.nocturne.run/${TOKEN}/preview.png`);
+    expect(meta(html, "property", "og:image")).toBe(
+      `https://wrapped.nocturne.run/${TOKEN}/preview.png`
+    );
     expect(meta(html, "property", "og:image:width")).toBe("1200");
     expect(meta(html, "property", "og:image:height")).toBe("630");
     expect(meta(html, "name", "twitter:card")).toBe("summary_large_image");

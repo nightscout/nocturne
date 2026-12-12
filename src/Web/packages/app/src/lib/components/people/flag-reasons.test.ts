@@ -11,7 +11,13 @@ import { flagFacts, flagReasons, isMarkedLevel, isStrongLevel } from "./flag-rea
 
 const ward = { id: "0193b6a0-0000-7000-8000-0000000000b1", name: "Ward 4" };
 const staleRule = ruleAttention(
-  makeRuleReason({ dataset: "current_status", field: "hoursSinceReading", unit: "h", value: 5, days: undefined })
+  makeRuleReason({
+    dataset: "current_status",
+    field: "hoursSinceReading",
+    unit: "h",
+    value: 5,
+    days: undefined,
+  })
 );
 const noReading: TenantOverviewAttention = {
   kind: TenantOverviewAttentionKind.NoRecentReading,
@@ -22,9 +28,14 @@ const noReading: TenantOverviewAttention = {
 describe("flag reasons", () => {
   it("keeps only the rule reasons, with their levels", () => {
     const below = ruleAttention(makeRuleReason(), NotificationUrgency.Info);
-    const alert: TenantOverviewAttention = { kind: TenantOverviewAttentionKind.ActiveAlert, level: NotificationUrgency.Urgent };
+    const alert: TenantOverviewAttention = {
+      kind: TenantOverviewAttentionKind.ActiveAlert,
+      level: NotificationUrgency.Urgent,
+    };
 
-    expect(flagReasons([alert, below])).toEqual([{ rule: below.rule, level: NotificationUrgency.Info }]);
+    expect(flagReasons([alert, below])).toEqual([
+      { rule: below.rule, level: NotificationUrgency.Info },
+    ]);
   });
 
   it("drops a rule on the hours since the last reading when the fixed no-data reason states it", () => {
@@ -37,16 +48,24 @@ describe("flag reasons", () => {
 
   it("reads no reasons as none", () => {
     expect(flagReasons(undefined)).toEqual([]);
-    expect(flagReasons([{ kind: TenantOverviewAttentionKind.FlagRule, level: NotificationUrgency.Warn }])).toEqual([]);
+    expect(
+      flagReasons([{ kind: TenantOverviewAttentionKind.FlagRule, level: NotificationUrgency.Warn }])
+    ).toEqual([]);
   });
 });
 
 describe("flag facts", () => {
   it("states the same rule held by two teams once, with the higher level, as a team's", () => {
     const facts = flagFacts([
-      { rule: makeRuleReason({ source: FlagRuleSource.Team, team: ward }), level: NotificationUrgency.Info },
       {
-        rule: makeRuleReason({ source: FlagRuleSource.Team, team: { id: "0193b6a0-0000-7000-8000-0000000000b2", name: "Clinic" } }),
+        rule: makeRuleReason({ source: FlagRuleSource.Team, team: ward }),
+        level: NotificationUrgency.Info,
+      },
+      {
+        rule: makeRuleReason({
+          source: FlagRuleSource.Team,
+          team: { id: "0193b6a0-0000-7000-8000-0000000000b2", name: "Clinic" },
+        }),
         level: NotificationUrgency.Warn,
       },
     ]);
@@ -57,7 +76,10 @@ describe("flag facts", () => {
 
   it("keeps a personal rule apart from a team's rule of another value on the same fact, with its mark", () => {
     const facts = flagFacts([
-      { rule: makeRuleReason({ ruleValue: 5, source: FlagRuleSource.Team, team: ward }), level: NotificationUrgency.Warn },
+      {
+        rule: makeRuleReason({ ruleValue: 5, source: FlagRuleSource.Team, team: ward }),
+        level: NotificationUrgency.Warn,
+      },
       { rule: makeRuleReason({ ruleValue: 4 }), level: NotificationUrgency.Warn },
     ]);
 
@@ -67,14 +89,19 @@ describe("flag facts", () => {
   it("keeps rules of the other comparison apart", () => {
     const facts = flagFacts([
       { rule: makeRuleReason(), level: NotificationUrgency.Warn },
-      { rule: makeRuleReason({ comparison: FlagRuleComparison.Below }), level: NotificationUrgency.Warn },
+      {
+        rule: makeRuleReason({ comparison: FlagRuleComparison.Below }),
+        level: NotificationUrgency.Warn,
+      },
     ]);
 
     expect(facts).toHaveLength(2);
   });
 
   it("marks a fact only the viewer's own rules met as theirs", () => {
-    expect(flagFacts([{ rule: makeRuleReason(), level: NotificationUrgency.Warn }])[0].yours).toBe(true);
+    expect(flagFacts([{ rule: makeRuleReason(), level: NotificationUrgency.Warn }])[0].yours).toBe(
+      true
+    );
   });
 
   it("keeps one fact over two periods, and a live fact, apart", () => {

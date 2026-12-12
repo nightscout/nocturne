@@ -34,6 +34,8 @@ internal sealed class AlertActionHandler(
 {
     public string NotificationType => InAppNotificationType.AlertFiring.ToWireString();
 
+    public string? RequiredScope(string actionId) => null;
+
     public async Task<NotificationActionResult> HandleAsync(
         Guid notificationId,
         string actionId,
@@ -50,9 +52,9 @@ internal sealed class AlertActionHandler(
             return NotificationActionResult.NotHandled;
         }
 
-        switch (actionId.ToLowerInvariant())
+        switch (actionId.ParseNotificationActionId())
         {
-            case InAppProvider.AckActionId:
+            case NotificationActionId.Ack:
                 if (!tenantAccessor.IsResolved || httpContextAccessor.HttpContext is not { } httpContext)
                 {
                     logger.LogWarning(
@@ -71,7 +73,7 @@ internal sealed class AlertActionHandler(
 
                 return NotificationActionResult.Completed;
 
-            case InAppProvider.DismissActionId:
+            case NotificationActionId.Dismiss:
                 return NotificationActionResult.Dismissed;
 
             default:

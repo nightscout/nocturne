@@ -38,9 +38,7 @@
 
   <!-- Show remaining carbs context -->
   {#if totalCarbs > 0}
-    <div
-      class="flex items-center justify-between rounded-md bg-muted/50 px-3 py-2 text-sm"
-    >
+    <div class="flex items-center justify-between rounded-md bg-muted/50 px-3 py-2 text-sm">
       <span>Remaining to attribute</span>
       <span class="font-semibold tabular-nums">
         {unspecifiedCarbs}g
@@ -78,24 +76,13 @@
     </div>
     <div class="space-y-2">
       <Label for="offset">Time offset (min)</Label>
-      <Input
-        id="offset"
-        type="number"
-        step="1"
-        bind:value={timeOffsetMinutes}
-      />
+      <Input id="offset" type="number" step="1" bind:value={timeOffsetMinutes} />
     </div>
   </div>
 
   <!-- Scale to fit button - show for food selection (needs foodCarbs) or log without saving -->
   {#if unspecifiedCarbs > 0 && ((foodCarbs ?? 0) > 0 || !showPortions)}
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      class="w-full"
-      onclick={onScaleToFit}
-    >
+    <Button type="button" variant="outline" size="sm" class="w-full" onclick={onScaleToFit}>
       <Scale class="mr-2 h-4 w-4" />
       Scale to fill remaining {unspecifiedCarbs}g
     </Button>

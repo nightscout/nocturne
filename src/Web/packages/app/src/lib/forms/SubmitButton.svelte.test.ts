@@ -6,9 +6,8 @@ import SubmitButton from "./SubmitButton.svelte";
 
 vi.mock("svelte/motion", async (importOriginal) => ({
   ...(await importOriginal<typeof import("svelte/motion")>()),
-  prefersReducedMotion: (
-    await import("#lib/test-stubs/reduced-motion.svelte.js")
-  ).prefersReducedMotion,
+  prefersReducedMotion: (await import("#lib/test-stubs/reduced-motion.svelte.js"))
+    .prefersReducedMotion,
 }));
 
 const children = createRawSnippet(() => ({

@@ -1,7 +1,7 @@
 <script module lang="ts">
   /**
-   * `initializeCalls` is counted by the test's spy on the realtime store; `seenAtInit` is what
-   * it was when this child, standing in for the page, initialised.
+   * `initializeCalls` is counted by the test's spy on the realtime store; `seenAtInit` is what it
+   * was when this child, standing in for the page, initialised.
    */
   export const probe = { initializeCalls: 0, seenAtInit: -1 };
 </script>

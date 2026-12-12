@@ -10,10 +10,8 @@ const applyTenantPresentation = vi.fn();
 const presentOwnerPreferences = vi.fn();
 
 vi.mock("#lib/stores/appearance-store.svelte.js", () => ({
-  registerPreferenceCookieDomain: (...args: unknown[]) =>
-    registerPreferenceCookieDomain(...args),
-  registerPreferencesWriteThrough: (...args: unknown[]) =>
-    registerPreferencesWriteThrough(...args),
+  registerPreferenceCookieDomain: (...args: unknown[]) => registerPreferenceCookieDomain(...args),
+  registerPreferencesWriteThrough: (...args: unknown[]) => registerPreferencesWriteThrough(...args),
   reconcilePreferences: (...args: unknown[]) => reconcilePreferences(...args),
   showTenantDefaultUnits: (...args: unknown[]) => showTenantDefaultUnits(...args),
   applyTenantPresentation: (...args: unknown[]) => applyTenantPresentation(...args),
@@ -23,7 +21,15 @@ vi.mock("#lib/stores/appearance-store.svelte.js", () => ({
   setLanguage: vi.fn(),
 }));
 
-vi.mock("#lib/api/user-preferences.remote.js", () => ({ updateDisplayPreferences: vi.fn() }));
+const updateDisplayPreferences = vi.fn();
+const getChartOptions = vi.fn();
+
+vi.mock("#lib/api/user-preferences.remote.js", () => ({
+  updateDisplayPreferences: (...args: unknown[]) => updateDisplayPreferences(...args),
+}));
+vi.mock("#lib/api/generated/metadatas.generated.remote.js", () => ({
+  getChartOptions: () => getChartOptions(),
+}));
 
 // The real loaders read catalogs that only a wuchale build compiles.
 vi.mock("wuchale/load-utils", () => ({ loadLocale: vi.fn() }));
@@ -53,6 +59,8 @@ describe("root layout universal load", () => {
     showTenantDefaultUnits.mockClear();
     applyTenantPresentation.mockClear();
     presentOwnerPreferences.mockClear();
+    updateDisplayPreferences.mockClear();
+    getChartOptions.mockReset();
   });
 
   it("draws a share viewer with the link owner's preferences, not reconciling them as the viewer's", async () => {
@@ -77,6 +85,20 @@ describe("root layout universal load", () => {
 
     expect(registerPreferenceCookieDomain).not.toHaveBeenCalled();
     expect(registerPreferencesWriteThrough).not.toHaveBeenCalledWith(expect.any(Function));
+  });
+
+  it("saves a signed-in member's preferences without a prediction horizon the API does not offer", async () => {
+    getChartOptions.mockResolvedValue({ predictionMinutes: [15, 30, 60] });
+    await runLoad({ isShareHost: false, hasAccount: true, baseDomain: "nocturne.run" });
+    const write = registerPreferencesWriteThrough.mock.calls.at(-1)?.[0];
+
+    await write({ glucoseUnits: "mmol", prediction: { enabled: true, minutes: 45 } });
+    await write({ glucoseUnits: "mmol", prediction: { enabled: true, minutes: 60 } });
+
+    expect(updateDisplayPreferences.mock.calls).toEqual([
+      [{ glucoseUnits: "mmol", prediction: { enabled: true, minutes: undefined } }],
+      [{ glucoseUnits: "mmol", prediction: { enabled: true, minutes: 60 } }],
+    ]);
   });
 
   it("keeps both registered for a signed-in member", async () => {
@@ -113,19 +135,22 @@ describe("root layout universal load", () => {
   it.each([
     ["a guest", { isAuthenticated: true, hasAccount: false }],
     ["an anonymous visitor", { isAuthenticated: false, hasAccount: false }],
-  ])("withdraws the write-through and never reconciles for %s, but still sets the cookie domain", async (_, viewer) => {
-    await runLoad({
-      isShareHost: false,
-      baseDomain: "nocturne.run",
-      serverPreferences: null,
-      ...viewer,
-    });
+  ])(
+    "withdraws the write-through and never reconciles for %s, but still sets the cookie domain",
+    async (_, viewer) => {
+      await runLoad({
+        isShareHost: false,
+        baseDomain: "nocturne.run",
+        serverPreferences: null,
+        ...viewer,
+      });
 
-    expect(registerPreferenceCookieDomain).toHaveBeenCalledWith("nocturne.run");
-    expect(registerPreferencesWriteThrough).toHaveBeenCalledTimes(1);
-    expect(registerPreferencesWriteThrough).toHaveBeenCalledWith(null);
-    expect(reconcilePreferences).not.toHaveBeenCalled();
-  });
+      expect(registerPreferenceCookieDomain).toHaveBeenCalledWith("nocturne.run");
+      expect(registerPreferencesWriteThrough).toHaveBeenCalledTimes(1);
+      expect(registerPreferencesWriteThrough).toHaveBeenCalledWith(null);
+      expect(reconcilePreferences).not.toHaveBeenCalled();
+    }
+  );
 
   it("leaves nothing registered when a member's layout reloads as a guest", async () => {
     const base = { isShareHost: false, baseDomain: "nocturne.run", serverPreferences: null };

@@ -1,22 +1,13 @@
 {
   "$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/main/schema.json",
-  "ignoreDependencies": [
-    "@wuchale/svelte",
-    "vite-plugin-lingo",
-    "wuchale"
-  ],
-  "ignorePatterns": [
-    "src/lib/components/ui/**"
-  ],
-  "dynamicallyLoaded": [
-    "src/instrumentation.server.ts",
-    "wuchale.config.js"
-  ],
+  "ignoreDependencies": ["@wuchale/svelte", "vite-plugin-lingo", "wuchale"],
+  "ignorePatterns": ["src/lib/components/ui/**"],
+  "dynamicallyLoaded": ["src/instrumentation.server.ts", "wuchale.config.js"],
   "rules": {
     "unused-dependencies": "warn"
   },
   "regression": {
-    "baseline":     {
+    "baseline": {
       "totalIssues": 776,
       "unusedFiles": 540,
       "unusedExports": 27,

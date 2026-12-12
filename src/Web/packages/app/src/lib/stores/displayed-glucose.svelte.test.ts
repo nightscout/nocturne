@@ -8,9 +8,7 @@ import {
 } from "./current-glucose-status.svelte";
 
 const holder = vi.hoisted(() => ({
-  state: undefined as
-    | { current?: { current?: { mills: number; status?: unknown } } }
-    | undefined,
+  state: undefined as { current?: { current?: { mills: number; status?: unknown } } } | undefined,
   refresh: vi.fn(() => Promise.resolve()),
 }));
 

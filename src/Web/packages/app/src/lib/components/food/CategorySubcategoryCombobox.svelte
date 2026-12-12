@@ -179,10 +179,7 @@
 
           <!-- Clear selection option -->
           <Command.Group>
-            <Command.Item
-              value=""
-              onSelect={() => selectCategorySubcategory("")}
-            >
+            <Command.Item value="" onSelect={() => selectCategorySubcategory("")}>
               <Check
                 class={cn(
                   "mr-2 size-4",
@@ -198,15 +195,11 @@
                 .toLowerCase()
                 .includes(searchValue.toLowerCase())) as cat (cat)}
             <Command.Group>
-              <Command.Item
-                value={cat}
-                onSelect={() => selectCategorySubcategory(cat)}
-              >
+              <Command.Item value={cat} onSelect={() => selectCategorySubcategory(cat)}>
                 <Check
                   class={cn(
                     "mr-2 size-4",
-                    (category !== cat || subcategory !== "") &&
-                      "text-transparent"
+                    (category !== cat || subcategory !== "") && "text-transparent"
                   )}
                 />
                 <strong>{cat}</strong>
@@ -218,15 +211,13 @@
                       .includes(searchValue.toLowerCase())) as sub (sub)}
                   <Command.Item
                     value={`${cat} > ${sub}`}
-                    onSelect={() =>
-                      selectCategorySubcategory(`${cat} > ${sub}`)}
+                    onSelect={() => selectCategorySubcategory(`${cat} > ${sub}`)}
                     inset
                   >
                     <Check
                       class={cn(
                         "mr-2 size-4",
-                        (category !== cat || subcategory !== sub) &&
-                          "text-transparent"
+                        (category !== cat || subcategory !== sub) && "text-transparent"
                       )}
                     />
                     {sub}
@@ -307,10 +298,7 @@
           <Command.Separator />
           <Command.Group>
             {#each allCategories as cat (cat)}
-              <Command.Item
-                value={cat}
-                onSelect={() => handleCategorySelectionForSubcategory(cat)}
-              >
+              <Command.Item value={cat} onSelect={() => handleCategorySelectionForSubcategory(cat)}>
                 <Check class={cn("mr-2 size-4", "text-transparent")} />
                 Add to {cat}
               </Command.Item>

@@ -27,10 +27,6 @@
   {#if component === "card"}
     <GlucoseChartCard {dateRange} showPredictions={false} />
   {:else}
-    <GlucoseChart
-      {dateRange}
-      enablePredictions={false}
-      enableInspection={false}
-    />
+    <GlucoseChart {dateRange} enablePredictions={false} enableInspection={false} />
   {/if}
 </div>

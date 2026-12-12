@@ -2,15 +2,9 @@ import { PersistedState } from "runed";
 
 const MAX_RECENTS = 5;
 
-export const pinnedItemIds = new PersistedState<string[]>(
-  "nocturne-command-palette-pins",
-  []
-);
+export const pinnedItemIds = new PersistedState<string[]>("nocturne-command-palette-pins", []);
 
-export const recentItemIds = new PersistedState<string[]>(
-  "nocturne-command-palette-recents",
-  []
-);
+export const recentItemIds = new PersistedState<string[]>("nocturne-command-palette-recents", []);
 
 export function togglePin(itemId: string): void {
   const current = pinnedItemIds.current;

@@ -42,7 +42,9 @@
 {#if run}
   {@render children(run)}
 {:else if failure}
-  <p class="rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm" role="alert">{failure}</p>
+  <p class="rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm" role="alert">
+    {failure}
+  </p>
 {:else}
   <p class="flex items-center gap-2 text-sm text-muted-foreground" role="status">
     <LoaderCircle class="size-4 animate-spin" aria-hidden="true" />

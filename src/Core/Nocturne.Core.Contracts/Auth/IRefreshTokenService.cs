@@ -30,6 +30,14 @@ public interface IRefreshTokenService
     Task<RefreshTokenSession?> ValidateRefreshTokenAsync(string refreshToken);
 
     /// <summary>
+    /// The token's subject and session when it is live, by the rule of
+    /// <see cref="ValidateRefreshTokenAsync"/>, for a caller that only looks a token up on someone
+    /// else's behalf: a revoked or replaced token is an ordinary answer for it, not a presentation, so
+    /// it is not logged as an attempted use. Nothing about the token changes.
+    /// </summary>
+    Task<RefreshTokenSession?> FindLiveSessionAsync(string refreshToken);
+
+    /// <summary>
     /// Rotate a refresh token - invalidate old one and create new one
     /// Used for refresh token rotation security pattern
     /// </summary>

@@ -1,11 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import type {
-    UploaderApp,
-    UploaderSetupResponse,
-    DataSourceInfo,
-  } from "@nocturne/api-client";
-  import { getUploaderName, getUploaderDescription } from "#lib/utils/uploader-labels.js";
+  import type { UploaderApp, UploaderSetupResponse, DataSourceInfo } from "@nocturne/api-client";
+  import { getUploaderName, getUploaderDescription } from "#lib/utils/uploader-labels.svelte.js";
   import { getActiveDataSources } from "#lib/api/generated/services.generated.remote.js";
   import { create as createGrant } from "#lib/api/generated/directGrants.generated.remote.js";
   import * as Card from "#lib/components/ui/card/index.js";
@@ -33,13 +29,7 @@
     onConnected: () => void;
   }
 
-  const {
-    app = null,
-    setupResponse = null,
-    onBack,
-    onConnected,
-  }: Props = $props();
-
+  const { app = null, setupResponse = null, onBack, onConnected }: Props = $props();
 
   let qrCodeDataUrl = $state<string | null>(null);
   let deviceApproved = $state(false);
@@ -92,16 +82,12 @@
 
   function isDetected(appId: string | undefined): boolean {
     if (!appId) return false;
-    return dataSources.some(
-      (ds) => ds.sourceType?.toLowerCase() === appId.toLowerCase(),
-    );
+    return dataSources.some((ds) => ds.sourceType?.toLowerCase() === appId.toLowerCase());
   }
 
   function getDataSource(appId: string | undefined): DataSourceInfo | undefined {
     if (!appId) return undefined;
-    return dataSources.find(
-      (ds) => ds.sourceType?.toLowerCase() === appId.toLowerCase(),
-    );
+    return dataSources.find((ds) => ds.sourceType?.toLowerCase() === appId.toLowerCase());
   }
 
   async function refreshDataSources() {
@@ -112,9 +98,7 @@
     }
   }
 
-  const waitingForData = $derived(
-    (apiToken !== null || deviceApproved) && !isDetected(app?.id)
-  );
+  const waitingForData = $derived((apiToken !== null || deviceApproved) && !isDetected(app?.id));
 
   refreshOnVisible(
     () => void refreshDataSources(),
@@ -135,19 +119,14 @@
 </script>
 
 <div class="space-y-4">
-  <Button
-    variant="ghost"
-    size="sm"
-    class="-ml-2"
-    onclick={onBack}
-  >
+  <Button variant="ghost" size="sm" class="-ml-2" onclick={onBack}>
     <ChevronLeft class="h-4 w-4" />
     Back to data sources
   </Button>
 
   {#if setupResponse}
     <div>
-      <h2 class="text-lg font-semibold">{app ? getUploaderName(app) : ''}</h2>
+      <h2 class="text-lg font-semibold">{app ? getUploaderName(app) : ""}</h2>
       {#if app && getUploaderDescription(app)}
         <p class="text-sm text-muted-foreground">
           {getUploaderDescription(app)}
@@ -161,13 +140,18 @@
           <Card.Header class="text-center pb-3">
             <Card.Title class="text-sm">Scan to connect</Card.Title>
             <Card.Description>
-              Scan this QR code with your phone's camera to open {app ? getUploaderName(app) : ''} and start the connection.
+              Scan this QR code with your phone's camera to open {app ? getUploaderName(app) : ""} and
+              start the connection.
             </Card.Description>
           </Card.Header>
           <Card.Content class="flex flex-col items-center gap-4">
             {#if qrCodeDataUrl}
               <div class="rounded-lg border bg-white p-2">
-                <img src={qrCodeDataUrl} alt="QR code to connect {app ? getUploaderName(app) : ''}" class="h-48 w-48" />
+                <img
+                  src={qrCodeDataUrl}
+                  alt="QR code to connect {app ? getUploaderName(app) : ''}"
+                  class="h-48 w-48"
+                />
               </div>
             {:else}
               <div class="flex h-48 w-48 items-center justify-center rounded-lg border bg-muted">
@@ -183,7 +167,8 @@
           <Card.Header class="pb-3">
             <Card.Title class="text-sm">Enter authorization code</Card.Title>
             <Card.Description>
-              After scanning, {app ? getUploaderName(app) : ''} will show an 8-character code. Enter it here to approve the connection.
+              After scanning, {app ? getUploaderName(app) : ""} will show an 8-character code. Enter it
+              here to approve the connection.
             </Card.Description>
           </Card.Header>
         {/if}
@@ -206,7 +191,8 @@
               <div>
                 <p class="font-medium text-success">Receiving data</p>
                 <p class="text-sm text-muted-foreground">
-                  {app ? getUploaderName(app) : ''} is sending data. {ds.entriesLast24h ?? 0} entries in the last 24 hours.
+                  {app ? getUploaderName(app) : ""} is sending data. {ds.entriesLast24h ?? 0} entries
+                  in the last 24 hours.
                 </p>
               </div>
             </Card.Content>
@@ -222,21 +208,21 @@
               <div>
                 <p class="font-medium">Waiting for data</p>
                 <p class="text-sm text-muted-foreground">
-                  It can take a few minutes for the first glucose reading to arrive. This page will update automatically.
+                  It can take a few minutes for the first glucose reading to arrive. This page will
+                  update automatically.
                 </p>
               </div>
             </Card.Content>
           </Card.Root>
         {/if}
       {/if}
-
     {:else}
       <!-- ── Manual setup (API key + Base URL) ── -->
       <Card.Root>
         <Card.Header class="pb-3">
           <Card.Title class="text-sm">Connection details</Card.Title>
           <Card.Description>
-            Enter these values in {app ? getUploaderName(app) : 'your app'}'s Nightscout settings.
+            Enter these values in {app ? getUploaderName(app) : "your app"}'s Nightscout settings.
           </Card.Description>
         </Card.Header>
         <Card.Content class="space-y-4">
@@ -245,14 +231,14 @@
             <p class="text-xs font-medium text-muted-foreground">Nocturne URL</p>
             <div class="flex gap-2">
               <code class="flex-1 rounded-md bg-muted px-3 py-2 text-sm font-mono break-all">
-                {setupResponse.baseUrl ?? ''}
+                {setupResponse.baseUrl ?? ""}
               </code>
               <Button
                 variant="outline"
                 size="icon"
-                onclick={() => setupResponse?.baseUrl && copy.copy(setupResponse.baseUrl, 'url')}
+                onclick={() => setupResponse?.baseUrl && copy.copy(setupResponse.baseUrl, "url")}
               >
-                {#if copy.isCopied('url')}
+                {#if copy.isCopied("url")}
                   <Check class="h-4 w-4 text-success" />
                 {:else}
                   <Copy class="h-4 w-4" />
@@ -265,7 +251,9 @@
           <div class="space-y-1.5">
             <p class="text-xs font-medium text-muted-foreground">API key</p>
             {#if apiTokenLoading}
-              <div class="flex items-center gap-2 rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground">
+              <div
+                class="flex items-center gap-2 rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground"
+              >
                 <Loader2 class="h-4 w-4 animate-spin" />
                 Generating API key...
               </div>
@@ -277,20 +265,20 @@
                 <Button
                   variant="outline"
                   size="icon"
-                  onclick={() => apiToken && copy.copy(apiToken, 'token')}
+                  onclick={() => apiToken && copy.copy(apiToken, "token")}
                 >
-                  {#if copy.isCopied('token')}
+                  {#if copy.isCopied("token")}
                     <Check class="h-4 w-4 text-success" />
                   {:else}
                     <Copy class="h-4 w-4" />
                   {/if}
                 </Button>
               </div>
-              <p class="text-xs text-muted-foreground">
-                Copy this now. It cannot be shown again.
-              </p>
+              <p class="text-xs text-muted-foreground">Copy this now. It cannot be shown again.</p>
             {:else if apiTokenError}
-              <div class="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/5 p-3">
+              <div
+                class="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/5 p-3"
+              >
                 <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
                 <p class="text-sm text-destructive">{apiTokenError}</p>
               </div>
@@ -309,7 +297,8 @@
             <div>
               <p class="font-medium text-success">Receiving data</p>
               <p class="text-sm text-muted-foreground">
-                {app ? getUploaderName(app) : ''} is sending data. {ds.entriesLast24h ?? 0} entries in the last 24 hours.
+                {app ? getUploaderName(app) : ""} is sending data. {ds.entriesLast24h ?? 0} entries in
+                the last 24 hours.
               </p>
             </div>
           </Card.Content>
@@ -325,7 +314,8 @@
             <div>
               <p class="font-medium">Waiting for data</p>
               <p class="text-sm text-muted-foreground">
-                Configure {app ? getUploaderName(app) : 'your app'} with the details above, then this page will update when data arrives.
+                Configure {app ? getUploaderName(app) : "your app"} with the details above, then this
+                page will update when data arrives.
               </p>
             </div>
           </Card.Content>
@@ -339,7 +329,7 @@
         <div>
           <p class="font-medium">Failed to load setup instructions</p>
           <p class="text-sm text-muted-foreground">
-            Could not load setup details for {app ? getUploaderName(app) : ''}. Try again.
+            Could not load setup details for {app ? getUploaderName(app) : ""}. Try again.
           </p>
         </div>
       </Card.Content>

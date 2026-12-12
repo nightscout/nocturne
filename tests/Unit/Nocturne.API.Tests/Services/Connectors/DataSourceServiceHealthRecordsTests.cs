@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Demo;
+using Nocturne.API.Services.Profiles;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Glooko.Configurations;
@@ -63,6 +64,7 @@ public class DataSourceServiceHealthRecordsTests : IDisposable
         Mock.Of<ISensorGlucoseRepository>(),
         Mock.Of<IMeterGlucoseRepository>(),
         Mock.Of<ICalibrationRepository>(),
+        Mock.Of<IRemoteControlRegistrationPurge>(),
         Mock.Of<IAuditContext>(),
         Mock.Of<IConnectorConfigurationService>(),
         Nocturne.API.Tests.Infrastructure.ProfileActivationTestDeps.Writer(context),

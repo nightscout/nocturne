@@ -4,12 +4,7 @@
   import type { EntryRecord } from "#lib/constants/entry-categories.js";
   import { entryCategoryName } from "#lib/constants/entry-category-labels.svelte.js";
   import { ENTRY_CATEGORIES } from "#lib/constants/entry-categories.js";
-  import {
-    Card,
-    CardContent,
-    CardHeader,
-    CardTitle,
-  } from "#lib/components/ui/card/index.js";
+  import { Card, CardContent, CardHeader, CardTitle } from "#lib/components/ui/card/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { EmptyState } from "#lib/components/shared/index.js";
   import { time } from "#lib/utils/formatting.js";
@@ -32,14 +27,12 @@
 
   const realtimeStore = getRealtimeStore();
 
-  const displayEntries = $derived(
-    (entries ?? realtimeStore.recentEntries).slice(0, maxEntries),
-  );
+  const displayEntries = $derived((entries ?? realtimeStore.recentEntries).slice(0, maxEntries));
 
   let selectedEntry = $state<EntryRecord | null>(null);
   let correlatedRecords = $state<EntryRecord[]>([]);
   const entryEditDialog = lazyComponent(
-    () => import("#lib/components/entries/EntryEditDialog.svelte"),
+    () => import("#lib/components/entries/EntryEditDialog.svelte")
   );
 
   function handleEntryClick(entry: EntryRecord) {
@@ -53,9 +46,7 @@
   <svelte:boundary>
     {#snippet pending()}
       <div class="flex items-center justify-center h-full">
-        <div
-          class="animate-spin rounded-full h-8 w-8 border-b-2 border-foreground"
-        ></div>
+        <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-foreground"></div>
       </div>
     {/snippet}
     {#snippet failed(_error)}
@@ -71,38 +62,38 @@
           {#each displayEntries as entry, i (entry.data.id ?? `${entry.data.mills}-${i}`)}
             {@const category = ENTRY_CATEGORIES[entry.kind]}
             <li>
-            <div
-              class="-mx-2 flex cursor-pointer items-center justify-between rounded-md px-2 py-2.5 transition-colors hover:bg-accent/50"
-              onclick={() => handleEntryClick(entry)}
-              role="button"
-              tabindex="0"
-              onkeydown={(e) => {
-                if (e.key === Key.Enter || e.key === Key.Space) {
-                  e.preventDefault();
-                  handleEntryClick(entry);
-                }
-              }}
-            >
-              <div class="flex items-center gap-2 @md:gap-3">
-                <Badge variant={category.badge}>
-                  {entryCategoryName(entry.kind)}
-                </Badge>
-                <div>
-                  <div class="font-medium">
-                    {entryLabel(entry)}
-                    {#if entryDetails(entry)}
-                      <span class="text-muted-foreground"> - {entryDetails(entry)}</span>
-                    {/if}
-                  </div>
-                  <div class="text-sm text-muted-foreground">
-                    {time(entry.data.mills!)}
+              <div
+                class="-mx-2 flex cursor-pointer items-center justify-between rounded-md px-2 py-2.5 transition-colors hover:bg-accent/50"
+                onclick={() => handleEntryClick(entry)}
+                role="button"
+                tabindex="0"
+                onkeydown={(e) => {
+                  if (e.key === Key.Enter || e.key === Key.Space) {
+                    e.preventDefault();
+                    handleEntryClick(entry);
+                  }
+                }}
+              >
+                <div class="flex items-center gap-2 @md:gap-3">
+                  <Badge variant={category.badge}>
+                    {entryCategoryName(entry.kind)}
+                  </Badge>
+                  <div>
+                    <div class="font-medium">
+                      {entryLabel(entry)}
+                      {#if entryDetails(entry)}
+                        <span class="text-muted-foreground"> - {entryDetails(entry)}</span>
+                      {/if}
+                    </div>
+                    <div class="text-sm text-muted-foreground">
+                      {time(entry.data.mills!)}
+                    </div>
                   </div>
                 </div>
+                <div class="text-sm text-muted-foreground">
+                  {entry.data.dataSource || ""}
+                </div>
               </div>
-              <div class="text-sm text-muted-foreground">
-                {entry.data.dataSource || ""}
-              </div>
-            </div>
             </li>
           {/each}
         </ul>

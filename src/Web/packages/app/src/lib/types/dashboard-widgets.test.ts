@@ -10,10 +10,7 @@ describe("isMainSectionEnabled", () => {
 
   it("hides a section a stored row disables", () => {
     expect(
-      isMainSectionEnabled(
-        [{ id: WidgetId.Statistics, enabled: false }],
-        WidgetId.Statistics
-      )
+      isMainSectionEnabled([{ id: WidgetId.Statistics, enabled: false }], WidgetId.Statistics)
     ).toBe(false);
   });
 });

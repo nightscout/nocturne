@@ -89,9 +89,7 @@ export function channelDestinationLabel(kind: ChannelKind): string | undefined {
   }
 }
 
-export function channelDestinationHelper(
-  kind: ChannelKind
-): string | undefined {
+export function channelDestinationHelper(kind: ChannelKind): string | undefined {
   switch (kind) {
     case ChannelType.DiscordDm:
       return "Sent to the Discord account you linked.";
@@ -120,9 +118,7 @@ export function channelDestinationHelper(
 }
 
 /** Shown when the destination does not match the kind's `destinationPattern`. */
-export function channelDestinationPatternMessage(
-  kind: ChannelKind
-): string | undefined {
+export function channelDestinationPatternMessage(kind: ChannelKind): string | undefined {
   switch (kind) {
     case ChannelType.DiscordChannel:
       return "A channel ID is 17-20 digits.";
@@ -148,8 +144,8 @@ export function channelDestinationPatternMessage(
 
 /**
  * Validation message for the destination of a channel that requires one, or null when it is
- * acceptable. The API runs the same checks and is authoritative; this only shortens the
- * feedback loop.
+ * acceptable. The API runs the same checks and is authoritative; this only shortens the feedback
+ * loop.
  */
 export function destinationError(
   meta: ChannelMetaEntry | undefined,

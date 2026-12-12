@@ -1,20 +1,37 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, it, expect, beforeEach, vi } from "vitest";
-import { page as pageState } from "$app/state";
+import { describe, it, expect, vi } from "vitest";
 import type { ClockPartAccessDto, ClockSettings } from "@nocturne/api-client";
 import DisplaySettings from "./DisplaySettings.svelte";
 
 const settings: ClockSettings = { showAlerts: true, glucoseUnits: "mg/dl", timeFormat: "12" };
 
-function parts(missing?: string): ClockPartAccessDto[] {
+/**
+ * What the API says the caller may turn on: `read` for showing and marking seen, `write` for
+ * acting.
+ */
+function parts(write?: string, read?: string): ClockPartAccessDto[] {
   return [
-    { type: "settings", feature: "allowAcknowledge", missingScope: missing },
-    { type: "settings", feature: "allowSnooze", missingScope: missing },
+    { type: "settings", feature: "showAlerts", missingScope: read },
+    { type: "settings", feature: "allowMarkSeen", missingScope: read },
+    { type: "settings", feature: "allowAcknowledge", missingScope: write },
+    { type: "settings", feature: "allowSnooze", missingScope: write },
   ];
 }
 
-function show(props: { settings?: ClockSettings; parts?: ClockPartAccessDto[] }) {
+const cannotReadAlerts = () => parts("alerts.readwrite", "alerts.read");
+const alertSettings = [
+  "Show firing alerts",
+  "Let viewers mark alerts as seen",
+  "Let viewers acknowledge alerts",
+  "Let viewers snooze alerts",
+];
+
+function show(props: {
+  settings?: ClockSettings;
+  parts?: ClockPartAccessDto[];
+  savedSettings?: ClockSettings;
+}) {
   const onSettingsChange = vi.fn();
   render(DisplaySettings, {
     settings: props.settings ?? settings,
@@ -24,20 +41,21 @@ function show(props: { settings?: ClockSettings; parts?: ClockPartAccessDto[] })
     onSettingsChange,
     onReset: () => {},
     parts: props.parts,
+    savedSettings: props.savedSettings,
   });
   return onSettingsChange;
 }
 
 describe("DisplaySettings: acknowledge and snooze from the clock", () => {
-  beforeEach(() => {
-    pageState.data = { effectivePermissions: ["alerts.read"] };
-  });
-
   it("disables both and says why when the owner may not give alerts.readwrite", async () => {
     show({ parts: parts("alerts.readwrite") });
 
-    await expect.element(page.getByRole("checkbox", { name: "Let viewers acknowledge alerts" })).toBeDisabled();
-    await expect.element(page.getByRole("checkbox", { name: "Let viewers snooze alerts" })).toBeDisabled();
+    await expect
+      .element(page.getByRole("checkbox", { name: "Let viewers acknowledge alerts" }))
+      .toBeDisabled();
+    await expect
+      .element(page.getByRole("checkbox", { name: "Let viewers snooze alerts" }))
+      .toBeDisabled();
     await expect.element(page.getByTestId("clock-allowAcknowledge-missing")).toBeVisible();
     await expect.element(page.getByTestId("clock-allowSnooze-missing")).toBeVisible();
   });
@@ -45,8 +63,12 @@ describe("DisplaySettings: acknowledge and snooze from the clock", () => {
   it("disables both until the API says what the owner may give", async () => {
     show({ parts: undefined });
 
-    await expect.element(page.getByRole("checkbox", { name: "Let viewers acknowledge alerts" })).toBeDisabled();
-    await expect.element(page.getByRole("checkbox", { name: "Let viewers snooze alerts" })).toBeDisabled();
+    await expect
+      .element(page.getByRole("checkbox", { name: "Let viewers acknowledge alerts" }))
+      .toBeDisabled();
+    await expect
+      .element(page.getByRole("checkbox", { name: "Let viewers snooze alerts" }))
+      .toBeDisabled();
   });
 
   it("lets an owner who may give alerts.readwrite turn each on", async () => {
@@ -62,7 +84,11 @@ describe("DisplaySettings: acknowledge and snooze from the clock", () => {
     show({ parts: parts() });
 
     await expect
-      .element(page.getByText("Nocturne can make the snooze longer while glucose goes back to range.", { exact: false }))
+      .element(
+        page.getByText("Nocturne can make the snooze longer while glucose goes back to range.", {
+          exact: false,
+        })
+      )
       .toBeVisible();
   });
 
@@ -82,7 +108,9 @@ describe("DisplaySettings: acknowledge and snooze from the clock", () => {
     await expect.element(acknowledge).toBeEnabled();
     await acknowledge.click();
 
-    expect(onSettingsChange).toHaveBeenCalledWith(expect.objectContaining({ allowAcknowledge: false }));
+    expect(onSettingsChange).toHaveBeenCalledWith(
+      expect.objectContaining({ allowAcknowledge: false })
+    );
   });
 
   it("turns both off with the alerts they act on", async () => {
@@ -99,11 +127,101 @@ describe("DisplaySettings: acknowledge and snooze from the clock", () => {
   });
 });
 
-describe("DisplaySettings: the limits of a clock beside each alert setting", () => {
-  beforeEach(() => {
-    pageState.data = { effectivePermissions: ["alerts.read"] };
+describe("DisplaySettings: a member who may not give alerts.read", () => {
+  it("shows every alert setting, turned off and disabled, with the reason", async () => {
+    show({
+      settings: { ...settings, showAlerts: false },
+      parts: cannotReadAlerts(),
+    });
+
+    for (const name of alertSettings) {
+      await expect.element(page.getByRole("checkbox", { name })).toBeDisabled();
+    }
+    await expect
+      .element(page.getByTestId("clock-showAlerts-missing"))
+      .toHaveTextContent(/You need the ".+" permission\./);
+    await expect.element(page.getByTestId("clock-allowMarkSeen-missing")).toBeVisible();
+    expect(page.getByTestId("clock-showAlerts-not-offered").elements()).toHaveLength(0);
   });
 
+  it("says alerts left on are not offered now, and lets the member turn them off", async () => {
+    const onSettingsChange = show({
+      settings: {
+        ...settings,
+        showAlerts: true,
+        allowMarkSeen: true,
+        allowSnooze: true,
+      },
+      parts: cannotReadAlerts(),
+    });
+
+    await expect
+      .element(page.getByTestId("clock-showAlerts-not-offered"))
+      .toHaveTextContent("The clock does not offer this now.");
+    await expect.element(page.getByTestId("clock-allowMarkSeen-not-offered")).toBeVisible();
+    await expect
+      .element(page.getByRole("checkbox", { name: "Let viewers acknowledge alerts" }))
+      .toBeDisabled();
+
+    const markSeen = page.getByRole("checkbox", {
+      name: "Let viewers mark alerts as seen",
+    });
+    await expect.element(markSeen).toBeEnabled();
+    await markSeen.click();
+    expect(onSettingsChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ allowMarkSeen: false, showAlerts: true })
+    );
+
+    const showAlerts = page.getByRole("checkbox", {
+      name: "Show firing alerts",
+    });
+    await expect.element(showAlerts).toBeEnabled();
+    await showAlerts.click();
+    expect(onSettingsChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        showAlerts: false,
+        allowMarkSeen: false,
+        allowAcknowledge: false,
+        allowSnooze: false,
+      })
+    );
+  });
+
+  it("lets the member turn back on a setting the saved face has on, before saving", async () => {
+    const saved = { ...settings, showAlerts: true, allowMarkSeen: true };
+    const onSettingsChange = show({
+      settings: { ...saved, allowMarkSeen: false },
+      savedSettings: saved,
+      parts: cannotReadAlerts(),
+    });
+
+    const markSeen = page.getByRole("checkbox", {
+      name: "Let viewers mark alerts as seen",
+    });
+    await expect.element(markSeen).toBeEnabled();
+    await markSeen.click();
+    expect(onSettingsChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ allowMarkSeen: true })
+    );
+    await expect
+      .element(page.getByRole("checkbox", { name: "Let viewers snooze alerts" }))
+      .toBeDisabled();
+  });
+
+  it("lets a member who may give alerts.read turn alerts on", async () => {
+    const onSettingsChange = show({
+      settings: { ...settings, showAlerts: false },
+      parts: parts(),
+    });
+
+    await page.getByRole("checkbox", { name: "Show firing alerts" }).click();
+
+    expect(onSettingsChange).toHaveBeenCalledWith(expect.objectContaining({ showAlerts: true }));
+    expect(page.getByTestId("clock-showAlerts-missing").elements()).toHaveLength(0);
+  });
+});
+
+describe("DisplaySettings: the limits of a clock beside each alert setting", () => {
   it("says a clock that only shows alerts cannot stop one, and needs a press for sound", async () => {
     show({ parts: parts() });
 
@@ -133,10 +251,6 @@ describe("DisplaySettings: the limits of a clock beside each alert setting", () 
 });
 
 describe("DisplaySettings: the snooze a press makes", () => {
-  beforeEach(() => {
-    pageState.data = { effectivePermissions: ["alerts.read"] };
-  });
-
   it("names the snooze length the API reports", async () => {
     show({
       parts: [
@@ -145,14 +259,14 @@ describe("DisplaySettings: the snooze a press makes", () => {
       ],
     });
 
-    await expect
-      .element(page.getByText(/snooze an alert for 12 minutes\./))
-      .toBeVisible();
+    await expect.element(page.getByText(/snooze an alert for 12 minutes\./)).toBeVisible();
   });
 
   it("names no length until the API answers", async () => {
     show({ parts: undefined });
 
-    await expect.element(page.getByText(/hold a button to snooze an alert\. This stops/)).toBeVisible();
+    await expect
+      .element(page.getByText(/hold a button to snooze an alert\. This stops/))
+      .toBeVisible();
   });
 });

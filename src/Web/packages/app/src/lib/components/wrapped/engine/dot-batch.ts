@@ -16,7 +16,10 @@ export function settleAt(flights: readonly Flight[], motion: Motion): number {
 
 export const rgbText = (c: Rgb) => `rgb(${c[0] | 0} ${c[1] | 0} ${c[2] | 0})`;
 
-/** Steps a flying dot's colour takes from its old colour to its new one; nearby mixes share one fill. */
+/**
+ * Steps a flying dot's colour takes from its old colour to its new one; nearby mixes share one
+ * fill.
+ */
 export const COLOUR_STEPS = 16;
 
 /** The colours a formation's dots are drawn in, made once per formation. */
@@ -81,9 +84,13 @@ export class DotBatches {
     group.push(x, y, r);
   }
 
-  /** Each non-empty group, in colour then alpha order: its colour, its alpha and its dots as flat x, y, r triples. */
+  /**
+   * Each non-empty group, in colour then alpha order: its colour, its alpha and its dots as flat x,
+   * y, r triples.
+   */
   forEach(draw: (colour: number, alpha: number, xyr: readonly number[]) => void) {
     this.#used.sort((a, b) => a - b);
-    for (const g of this.#used) draw(Math.floor(g / ALPHA_STEPS), ((g % ALPHA_STEPS) + 1) / ALPHA_STEPS, this.#groups[g]!);
+    for (const g of this.#used)
+      draw(Math.floor(g / ALPHA_STEPS), ((g % ALPHA_STEPS) + 1) / ALPHA_STEPS, this.#groups[g]!);
   }
 }

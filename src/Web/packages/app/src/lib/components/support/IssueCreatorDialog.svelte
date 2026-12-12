@@ -23,7 +23,10 @@
   import { readApiFailures, type ApiFailure } from "#lib/support/api-failure-log.js";
   import { buildDiagnosticInfo } from "#lib/support/diagnostic-info.js";
   import { page } from "$app/state";
-  import type { CreateIssueResponse, SupportDiagnosticsResponse as SupportDiagnostics } from "@nocturne/api-client";
+  import type {
+    CreateIssueResponse,
+    SupportDiagnosticsResponse as SupportDiagnostics,
+  } from "@nocturne/api-client";
   import { createCopyFeedback } from "#lib/hooks/copy-feedback.svelte.js";
   import { fresh } from "#lib/api/fresh-query.js";
   import { plural } from "#lib/utils/plural.js";
@@ -36,31 +39,29 @@
 
   let { open = $bindable(false), template = "bug", useOperatorSupport = false }: Props = $props();
 
-  const templateConfigs: Record<
-    string,
-    { label: string; icon: typeof Bug; description: string }
-  > = {
-    bug: {
-      label: "Bug report",
-      icon: Bug,
-      description: "Report something that is not working correctly",
-    },
-    feature: {
-      label: "Feature request",
-      icon: Lightbulb,
-      description: "Suggest a new feature or improvement",
-    },
-    "data-issue": {
-      label: "Data issue",
-      icon: Database,
-      description: "Report a problem with CGM data or readings",
-    },
-    account: {
-      label: "Account / billing",
-      icon: CreditCard,
-      description: "Get help with your account or billing",
-    },
-  };
+  const templateConfigs: Record<string, { label: string; icon: typeof Bug; description: string }> =
+    {
+      bug: {
+        label: "Bug report",
+        icon: Bug,
+        description: "Report something that is not working correctly",
+      },
+      feature: {
+        label: "Feature request",
+        icon: Lightbulb,
+        description: "Suggest a new feature or improvement",
+      },
+      "data-issue": {
+        label: "Data issue",
+        icon: Database,
+        description: "Report a problem with CGM data or readings",
+      },
+      account: {
+        label: "Account / billing",
+        icon: CreditCard,
+        description: "Get help with your account or billing",
+      },
+    };
 
   // Form fields
   let title = $state("");
@@ -98,14 +99,10 @@
   const diagnosticInfo = $derived(
     buildDiagnosticInfo(
       {
-        userAgent:
-          typeof navigator !== "undefined" ? navigator.userAgent : "unknown",
+        userAgent: typeof navigator !== "undefined" ? navigator.userAgent : "unknown",
         screenSize:
-          typeof window !== "undefined"
-            ? `${window.innerWidth}x${window.innerHeight}`
-            : "unknown",
-        route:
-          typeof window !== "undefined" ? window.location.pathname : "unknown",
+          typeof window !== "undefined" ? `${window.innerWidth}x${window.innerHeight}` : "unknown",
+        route: typeof window !== "undefined" ? window.location.pathname : "unknown",
         locale: typeof navigator !== "undefined" ? navigator.language : "unknown",
         tenantSlug: page.data.tenantSlug ?? "unknown",
         cgmSource,
@@ -122,9 +119,7 @@
   );
 
   const isValid = $derived(
-    title.trim().length > 0 &&
-      title.length <= 256 &&
-      description.trim().length > 0,
+    title.trim().length > 0 && title.length <= 256 && description.trim().length > 0
   );
 
   // The file input is the single source the browser submits; keep it in sync
@@ -322,20 +317,19 @@
 
   async function openFallback() {
     try {
-      const fallback = await fresh(getFallbackUrl({
-        template,
-        title,
-        body: generateBodyMarkdown(),
-      }));
+      const fallback = await fresh(
+        getFallbackUrl({
+          template,
+          title,
+          body: generateBodyMarkdown(),
+        })
+      );
       if (fallback?.url) {
         window.open(fallback.url, "_blank");
       }
     } catch {
       // Last resort: open generic issue page
-      window.open(
-        "https://github.com/nightscout/nocturne/issues/new",
-        "_blank",
-      );
+      window.open("https://github.com/nightscout/nocturne/issues/new", "_blank");
     }
   }
 </script>
@@ -392,9 +386,8 @@
         <AlertTriangle class="h-12 w-12 text-warning" />
         <h3 class="text-lg font-semibold">Could not create issue</h3>
         <p class="text-sm text-muted-foreground text-center">
-          A pre-filled GitHub issue form is open in a new tab as a fallback.
-          You can paste your screenshots there manually. Your entries stay here
-          if you want to try again.
+          A pre-filled GitHub issue form is open in a new tab as a fallback. You can paste your
+          screenshots there manually. Your entries stay here if you want to try again.
         </p>
         <div class="flex items-center gap-2">
           <Button
@@ -554,9 +547,7 @@
                 onclick={() => fileInput?.click()}
               >
                 <Upload class="h-8 w-8 mx-auto mb-2 text-muted-foreground" />
-                <p class="text-sm text-muted-foreground">
-                  Drop images here or select to browse
-                </p>
+                <p class="text-sm text-muted-foreground">Drop images here or select to browse</p>
                 <p class="text-xs text-muted-foreground mt-1">
                   PNG, JPEG, WebP, GIF - max 10 MB each
                 </p>
@@ -593,20 +584,19 @@
             <div class="space-y-3">
               <Label>Diagnostic info (included automatically)</Label>
               <p class="text-xs text-muted-foreground">
-                Browser, screen size, route, and locale are always included. Toggle
-                additional info below:
+                Browser, screen size, route, and locale are always included. Toggle additional info
+                below:
               </p>
               <p class="text-xs text-muted-foreground">
-                Your report is filed as a public issue on GitHub. Anything you enable here is published with it, and anyone can read it. Check the preview before you send.
+                Your report is filed as a public issue on GitHub. Anything you enable here is
+                published with it, and anyone can read it. Check the preview before you send.
               </p>
 
               <div class="space-y-3">
                 <div class="flex items-center justify-between">
                   <div class="space-y-0.5">
                     <Label>Tenant slug</Label>
-                    <p class="text-xs text-muted-foreground">
-                      Your instance identifier
-                    </p>
+                    <p class="text-xs text-muted-foreground">Your instance identifier</p>
                   </div>
                   <Switch bind:checked={includeTenantSlug} />
                 </div>
@@ -614,9 +604,7 @@
                 <div class="flex items-center justify-between">
                   <div class="space-y-0.5">
                     <Label>CGM source</Label>
-                    <p class="text-xs text-muted-foreground">
-                      Your connector type
-                    </p>
+                    <p class="text-xs text-muted-foreground">Your connector type</p>
                   </div>
                   <Switch bind:checked={includeCgmSource} />
                 </div>
@@ -655,7 +643,9 @@
             <Button type="button" variant="outline" onclick={handleClose}>Cancel</Button>
             <Button
               type="button"
-              onclick={() => { formState = "preview"; }}
+              onclick={() => {
+                formState = "preview";
+              }}
               disabled={!isValid}
             >
               <Eye class="h-4 w-4 mr-2" />
@@ -664,7 +654,9 @@
           </Dialog.Footer>
         {:else if formState === "preview" || formState === "submitting"}
           <!-- Named fields the form submits; mirrors the state edited in the idle step -->
-          <input {...submitIssue.fields.channel.as("hidden", useOperatorSupport ? "operator" : "github")} />
+          <input
+            {...submitIssue.fields.channel.as("hidden", useOperatorSupport ? "operator" : "github")}
+          />
           <input {...submitIssue.fields.template.as("hidden", template)} />
           <input {...submitIssue.fields.title.as("hidden", title)} />
           <input {...submitIssue.fields.description.as("hidden", description)} />
@@ -688,7 +680,9 @@
             <Separator />
 
             <div class="space-y-1">
-              <p class="text-xs font-medium text-muted-foreground uppercase tracking-wide">Description</p>
+              <p class="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                Description
+              </p>
               <p class="text-sm whitespace-pre-wrap">{description}</p>
             </div>
 
@@ -696,7 +690,9 @@
               {#if stepsToReproduce.trim()}
                 <Separator />
                 <div class="space-y-1">
-                  <p class="text-xs font-medium text-muted-foreground uppercase tracking-wide">Steps to reproduce</p>
+                  <p class="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                    Steps to reproduce
+                  </p>
                   <p class="text-sm whitespace-pre-wrap">{stepsToReproduce}</p>
                 </div>
               {/if}
@@ -706,13 +702,17 @@
                 <div class="grid gap-4 @md:grid-cols-2">
                   {#if expectedBehavior.trim()}
                     <div class="space-y-1">
-                      <p class="text-xs font-medium text-muted-foreground uppercase tracking-wide">Expected behavior</p>
+                      <p class="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                        Expected behavior
+                      </p>
                       <p class="text-sm whitespace-pre-wrap">{expectedBehavior}</p>
                     </div>
                   {/if}
                   {#if actualBehavior.trim()}
                     <div class="space-y-1">
-                      <p class="text-xs font-medium text-muted-foreground uppercase tracking-wide">Actual behavior</p>
+                      <p class="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                        Actual behavior
+                      </p>
                       <p class="text-sm whitespace-pre-wrap">{actualBehavior}</p>
                     </div>
                   {/if}
@@ -725,13 +725,17 @@
               <div class="grid gap-4 @md:grid-cols-2">
                 {#if cgmSource.trim()}
                   <div class="space-y-1">
-                    <p class="text-xs font-medium text-muted-foreground uppercase tracking-wide">CGM source</p>
+                    <p class="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                      CGM source
+                    </p>
                     <p class="text-sm">{cgmSource}</p>
                   </div>
                 {/if}
                 {#if timeRange.trim()}
                   <div class="space-y-1">
-                    <p class="text-xs font-medium text-muted-foreground uppercase tracking-wide">Time range</p>
+                    <p class="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                      Time range
+                    </p>
                     <p class="text-sm">{timeRange}</p>
                   </div>
                 {/if}
@@ -741,7 +745,9 @@
             {#if imagePreviews.length > 0}
               <Separator />
               <div class="space-y-1">
-                <p class="text-xs font-medium text-muted-foreground uppercase tracking-wide">Screenshots ({images.length})</p>
+                <p class="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                  Screenshots ({images.length})
+                </p>
                 <div class="flex gap-2 flex-wrap">
                   {#each imagePreviews as preview, i (preview)}
                     <img
@@ -757,10 +763,13 @@
             <Separator />
 
             <details class="group">
-              <summary class="text-xs font-medium text-muted-foreground uppercase tracking-wide cursor-pointer select-none hover:text-foreground transition-colors">
+              <summary
+                class="text-xs font-medium text-muted-foreground uppercase tracking-wide cursor-pointer select-none hover:text-foreground transition-colors"
+              >
                 Diagnostic info
               </summary>
-              <pre class="mt-2 text-xs bg-muted rounded-md p-3 overflow-x-auto">{diagnosticInfo}</pre>
+              <pre
+                class="mt-2 text-xs bg-muted rounded-md p-3 overflow-x-auto">{diagnosticInfo}</pre>
             </details>
           </div>
 
@@ -769,7 +778,9 @@
               type="button"
               variant="outline"
               disabled={formState === "submitting"}
-              onclick={() => { formState = "idle"; }}
+              onclick={() => {
+                formState = "idle";
+              }}
             >
               <ArrowLeft class="h-4 w-4 mr-2" />
               Back
@@ -784,10 +795,7 @@
                 Copy
               {/if}
             </Button>
-            <Button
-              type="submit"
-              disabled={formState === "submitting"}
-            >
+            <Button type="submit" disabled={formState === "submitting"}>
               {#if formState === "submitting"}
                 <Loader2 class="h-4 w-4 mr-2 animate-spin" />
                 Creating issue...

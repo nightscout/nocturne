@@ -238,7 +238,6 @@ public class ChatIdentityDirectoryServiceTests : IDisposable
             Label = label,
             DisplayName = label,
             IsDefault = isDefault,
-            IsActive = true,
             CreatedAt = DateTime.UtcNow,
         });
         db.SaveChanges();

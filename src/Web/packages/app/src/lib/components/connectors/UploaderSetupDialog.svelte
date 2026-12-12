@@ -20,10 +20,7 @@
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import { createCopyFeedback } from "#lib/hooks/copy-feedback.svelte.js";
-  import {
-    getUploaderName,
-    getUploaderDescription,
-  } from "#lib/utils/uploader-labels.js";
+  import { getUploaderName, getUploaderDescription } from "#lib/utils/uploader-labels.svelte.js";
 
   let {
     open = $bindable(false),
@@ -38,7 +35,7 @@
   const hasOAuthFlow = $derived(
     selectedUploader?.id === "xdrip" ||
       selectedUploader?.id === "prelude" ||
-      selectedUploader?.id === "rockit",
+      selectedUploader?.id === "rockit"
   );
 
   let apiToken = $state<string | null>(null);
@@ -69,7 +66,7 @@
       confirmIdentity.askAfterRefusal(err);
       apiTokenError = describeSubmitError(
         err,
-        "Could not create the API token. Create one from Add a connection in the Connections card.",
+        "Could not create the API token. Create one from Add a connection in the Connections card."
       );
     } finally {
       apiTokenLoading = false;
@@ -122,8 +119,9 @@
         {:else if selectedUploader?.id === "rockit"}
           <div class="border-b pb-4 mb-4">
             <p class="text-sm text-muted-foreground">
-              In Rockit, open Uploads, select Add an upload, then select Nocturne. Enter the Nocturne URL
-              below in Your Nocturne's address. Rockit opens your browser. Sign in there and allow Rockit.
+              In Rockit, open Uploads, select Add an upload, then select Nocturne. Enter the
+              Nocturne URL below in Your Nocturne's address. Rockit opens your browser. Sign in
+              there and allow Rockit.
             </p>
           </div>
         {/if}
@@ -135,9 +133,7 @@
           <div class="space-y-2">
             <span class="text-sm text-muted-foreground">Nocturne URL</span>
             <div class="flex gap-2">
-              <code
-                class="flex-1 px-3 py-2 rounded-md bg-muted text-sm font-mono break-all"
-              >
+              <code class="flex-1 px-3 py-2 rounded-md bg-muted text-sm font-mono break-all">
                 {typeof window !== "undefined" ? window.location.origin : ""}
               </code>
               <Button
@@ -145,8 +141,7 @@
                 size="icon"
                 aria-label="Copy Nocturne URL"
                 onclick={() =>
-                  typeof window !== "undefined" &&
-                  copy.copy(window.location.origin, "dialogUrl")}
+                  typeof window !== "undefined" && copy.copy(window.location.origin, "dialogUrl")}
               >
                 {#if copy.isCopied("dialogUrl")}
                   <Check class="h-4 w-4 text-success" />
@@ -162,9 +157,7 @@
               <span class="text-sm text-muted-foreground">API token</span>
               {#if apiToken}
                 <div class="flex gap-2">
-                  <code
-                    class="flex-1 px-3 py-2 rounded-md bg-muted text-sm font-mono break-all"
-                  >
+                  <code class="flex-1 px-3 py-2 rounded-md bg-muted text-sm font-mono break-all">
                     {apiToken}
                   </code>
                   <Button
@@ -199,7 +192,8 @@
                     Create API token
                   </Button>
                   <p class="text-xs text-muted-foreground mt-1.5">
-                    Creates an API token for {getUploaderName(selectedUploader)} with read and write access to health data.
+                    Creates an API token for {getUploaderName(selectedUploader)} with read and write access
+                    to health data.
                   </p>
                 </div>
                 {#if apiTokenError}
@@ -216,22 +210,22 @@
             {/if}
           {/if}
 
-        <Separator />
+          <Separator />
 
-        {#if selectedUploader.url}
-          <div class="pt-4">
-            <Button
-              variant="outline"
-              class="w-full"
-              href={selectedUploader.url}
-              target="_blank"
-              rel="noopener"
-            >
-              <ExternalLink class="h-4 w-4" />
-              Visit {getUploaderName(selectedUploader)} website
-            </Button>
-          </div>
-        {/if}
+          {#if selectedUploader.url}
+            <div class="pt-4">
+              <Button
+                variant="outline"
+                class="w-full"
+                href={selectedUploader.url}
+                target="_blank"
+                rel="noopener"
+              >
+                <ExternalLink class="h-4 w-4" />
+                Visit {getUploaderName(selectedUploader)} website
+              </Button>
+            </div>
+          {/if}
         </div>
       </div>
     {/if}

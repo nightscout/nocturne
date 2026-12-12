@@ -28,8 +28,7 @@
   <div>
     <Label>Replaced with this part</Label>
     <p class="text-xs text-muted-foreground">
-      Select what is new each time this tracker restarts. For a pod, select
-      all three.
+      Select what is new each time this tracker restarts. For a pod, select all three.
     </p>
   </div>
   <div class="grid grid-cols-2 gap-2">

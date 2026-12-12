@@ -12,17 +12,11 @@ vi.mock("$app/server", () => ({
 
 const { activateGuestCode } = await import("./guest.remote");
 
-type Handler = (
-  data: { code: string; returnUrl?: string },
-  issue: unknown
-) => Promise<never>;
+type Handler = (data: { code: string; returnUrl?: string }, issue: unknown) => Promise<never>;
 
 async function redirectFor(returnUrl: string | undefined): Promise<string> {
   try {
-    await (activateGuestCode as unknown as Handler)(
-      { code: "ABC-DEFG", returnUrl },
-      {}
-    );
+    await (activateGuestCode as unknown as Handler)({ code: "ABC-DEFG", returnUrl }, {});
   } catch (thrown) {
     if (isRedirect(thrown)) return thrown.location;
     throw thrown;
@@ -32,9 +26,7 @@ async function redirectFor(returnUrl: string | undefined): Promise<string> {
 
 describe("activateGuestCode", () => {
   it("lands on the return path with the welcome marker", async () => {
-    expect(await redirectFor("/reports?range=7d#tir")).toBe(
-      "/reports?range=7d&welcome=1#tir"
-    );
+    expect(await redirectFor("/reports?range=7d#tir")).toBe("/reports?range=7d&welcome=1#tir");
   });
 
   it("lands on the dashboard with the marker when no return path is given", async () => {

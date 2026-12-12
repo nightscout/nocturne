@@ -9,6 +9,7 @@ using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Infrastructure.Data.Repositories;
 using Xunit;
@@ -25,8 +26,9 @@ public sealed class TenantServiceProvisionOwnerTests : IDisposable
 
     public void Dispose() => _db.Dispose();
 
-    private TenantService Provisioner() => new(
-        _db.ContextFactory.AsNocturneFactory(),
+    /// <param name="units">The factory the provision commits through, the database's own by default.</param>
+    private TenantService Provisioner(INocturneDbContextFactory? units = null) => new(
+        units ?? _db.ContextFactory.AsNocturneFactory(),
         new TenantRepository(_db.ContextFactory.AsNocturneFactory()),
         new TenantMembershipRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off),
         new SubjectRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off),
@@ -80,6 +82,23 @@ public sealed class TenantServiceProvisionOwnerTests : IDisposable
             .Should().BeFalse("the new owner's passkey belongs to the new owner");
         (await db.TenantMembers.AnyAsync(m => m.SubjectId == existing))
             .Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_provision_whose_commit_landed_but_reported_failure_answers_with_the_tenant_it_made()
+    {
+        var fault = new FirstTransactionFault(TransactionFault.AfterCommit);
+        var owner = Guid.CreateVersion7();
+
+        var result = await Provisioner(
+                TestDbContextFactory.ForOptions(TransactionFaultOptions.RetryingSqlite(_db.Connection, fault)))
+            .ProvisionWithOwnerAsync(
+                "alpha", "Alpha", "alpha-owner", "owner@example.com", Passkey(owner), oidcIdentity: null);
+
+        fault.Fired.Should().BeTrue();
+        result.SubjectId.Should().Be(owner);
+        await using var db = _db.CreateContext();
+        (await db.Tenants.SingleAsync(t => t.Slug == "alpha")).Id.Should().Be(result.TenantId);
     }
 
     [Fact]

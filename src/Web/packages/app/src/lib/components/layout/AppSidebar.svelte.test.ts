@@ -28,8 +28,7 @@ vi.mock("#lib/api/generated/wrappeds.generated.remote.js", async () => {
 // Switching tenant is a document navigation, which would take the test runner with it.
 const visited: { urls: string[] } = vi.hoisted(() => ({ urls: [] }));
 vi.mock("#lib/utils/tenant-host.js", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("#lib/utils/tenant-host.js")>();
+  const actual = await importOriginal<typeof import("#lib/utils/tenant-host.js")>();
   return {
     ...actual,
     goToTenant: (slug: string, baseDomain: string) => {
@@ -121,12 +120,8 @@ describe("AppSidebar", () => {
 
     await group("Bravo (bravo)").click();
 
-    await expect
-      .element(option("Bravo (bravo)"))
-      .toHaveAttribute("aria-selected", "true");
-    await expect
-      .element(option("Alpha (alpha)"))
-      .not.toHaveAttribute("aria-selected");
+    await expect.element(option("Bravo (bravo)")).toHaveAttribute("aria-selected", "true");
+    await expect.element(option("Alpha (alpha)")).not.toHaveAttribute("aria-selected");
   });
 
   it("lists every tenant the moment the switcher opens", async () => {
@@ -192,7 +187,8 @@ describe("AppSidebar", () => {
     await expect.element(entry).toHaveAttribute("href", "/wrapped");
     await expect.element(entry.getByText("New", { exact: true })).toBeVisible();
     const items = [...document.querySelectorAll("[data-sidebar=menu-item]")];
-    const at = (name: string) => items.findIndex((item) => item.contains(page.getByRole("link", { name }).element()));
+    const at = (name: string) =>
+      items.findIndex((item) => item.contains(page.getByRole("link", { name }).element()));
     expect(at("Wrapped New")).toBe(at("Goals") - 1);
   });
 
@@ -218,9 +214,7 @@ describe("AppSidebar", () => {
 
     await group("Alerts").click();
 
-    await expect
-      .element(page.getByRole("switch", { name: "Toggle Do not disturb" }))
-      .toBeVisible();
+    await expect.element(page.getByRole("switch", { name: "Toggle Do not disturb" })).toBeVisible();
     await vi.waitFor(() => expect(getDnd).toHaveBeenCalledOnce());
 
     await group("Alerts").click();
@@ -232,7 +226,12 @@ describe("AppSidebar", () => {
   it("never offers the switcher to a guest or a signed-out viewer", async () => {
     pageState.data = { effectivePermissions: ["*"] };
 
-    render(Harness, { user: MEMBER, isGuestSession: true, baseDomain: "example.com", tenantTargets: TENANTS });
+    render(Harness, {
+      user: MEMBER,
+      isGuestSession: true,
+      baseDomain: "example.com",
+      tenantTargets: TENANTS,
+    });
     render(Harness, { baseDomain: "example.com" });
 
     await expect.element(link("Dashboard").first()).toBeVisible();
@@ -245,9 +244,7 @@ describe("AppSidebar", () => {
 
     render(Harness, { user: MEMBER });
 
-    await expect
-      .element(page.getByRole("switch", { name: "Toggle Do not disturb" }))
-      .toBeVisible();
+    await expect.element(page.getByRole("switch", { name: "Toggle Do not disturb" })).toBeVisible();
     await vi.waitFor(() => expect(getDnd).toHaveBeenCalledOnce());
   });
 
@@ -255,9 +252,7 @@ describe("AppSidebar", () => {
     pageState.data = { effectivePermissions: ["*"] };
     let resolveRead: (settings: unknown) => void = () => {};
     getDnd.mockImplementation(() =>
-      createQueryResource(
-        () => new Promise((resolve) => (resolveRead = resolve)),
-      ),
+      createQueryResource(() => new Promise((resolve) => (resolveRead = resolve)))
     );
 
     render(Harness, { user: MEMBER });
@@ -278,8 +273,8 @@ describe("AppSidebar", () => {
 
     await vi.waitFor(() =>
       expect(updateDnd).toHaveBeenCalledWith(
-        expect.objectContaining({ dndManualActive: true, dndScheduleEnabled: true }),
-      ),
+        expect.objectContaining({ dndManualActive: true, dndScheduleEnabled: true })
+      )
     );
   });
 
@@ -289,8 +284,8 @@ describe("AppSidebar", () => {
       const { container } = render(Harness, {});
 
       await vi.waitFor(() => {
-        const stopColors = [...container.querySelectorAll("linearGradient stop")].map(
-          (stop) => stop.getAttribute("stop-color")
+        const stopColors = [...container.querySelectorAll("linearGradient stop")].map((stop) =>
+          stop.getAttribute("stop-color")
         );
         expect(stopColors).toContain("var(--glucose-in-range)");
       });
@@ -313,7 +308,11 @@ describe("AppSidebar", () => {
     }
 
     it("marks a schedule that is in effect", async () => {
-      await renderWith({ dndManualActive: false, dndScheduleEnabled: true, dndScheduleActiveNow: true });
+      await renderWith({
+        dndManualActive: false,
+        dndScheduleEnabled: true,
+        dndScheduleActiveNow: true,
+      });
 
       await expect
         .element(dndLink())
@@ -322,7 +321,11 @@ describe("AppSidebar", () => {
     });
 
     it("says only that a schedule is configured while it is not in effect", async () => {
-      await renderWith({ dndManualActive: false, dndScheduleEnabled: true, dndScheduleActiveNow: false });
+      await renderWith({
+        dndManualActive: false,
+        dndScheduleEnabled: true,
+        dndScheduleActiveNow: false,
+      });
 
       await expect
         .element(dndLink())
@@ -331,7 +334,11 @@ describe("AppSidebar", () => {
     });
 
     it("shows nothing when there is neither a schedule nor a mute", async () => {
-      await renderWith({ dndManualActive: false, dndScheduleEnabled: false, dndScheduleActiveNow: false });
+      await renderWith({
+        dndManualActive: false,
+        dndScheduleEnabled: false,
+        dndScheduleActiveNow: false,
+      });
 
       await expect
         .element(page.getByRole("switch", { name: "Toggle Do not disturb" }))
@@ -341,13 +348,21 @@ describe("AppSidebar", () => {
     });
 
     it("reads the settings again when the tab becomes visible", async () => {
-      await renderWith({ dndManualActive: false, dndScheduleEnabled: true, dndScheduleActiveNow: false });
+      await renderWith({
+        dndManualActive: false,
+        dndScheduleEnabled: true,
+        dndScheduleActiveNow: false,
+      });
       await expect
         .element(dndLink())
         .toHaveAttribute("title", "Scheduled Do not disturb window configured");
 
       getDnd.mockImplementation(() =>
-        remoteQuery(() => ({ dndManualActive: false, dndScheduleEnabled: true, dndScheduleActiveNow: true })),
+        remoteQuery(() => ({
+          dndManualActive: false,
+          dndScheduleEnabled: true,
+          dndScheduleActiveNow: true,
+        }))
       );
       document.dispatchEvent(new Event("visibilitychange"));
 

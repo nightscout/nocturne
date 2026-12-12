@@ -4,7 +4,8 @@
  * `MEMBER_STORAGE_PREFIX` and names the tenant and the member, so it is cleared by prefix with no
  * knowledge of what it holds. It is removed when the member's session ends, and only on an answer
  * that it did end: a sign-out that went through (`SIGNED_OUT_COOKIE`), a session the server says is
- * gone, or the sign-in page once it knows nobody is signed in. An error on the way never clears it.
+ * gone, or the sign-in page once it knows nobody is signed in. An error on the way never clears
+ * it.
  */
 import { browser } from "$app/env";
 
@@ -45,7 +46,10 @@ export function memberKey(owner: MemberOwner, name: string): string | null {
 }
 
 /** Removes every member key whose name starts with `name` (all of them when absent). */
-export function clearMemberKeys(name = "", drop: (raw: string | null) => boolean = () => true): void {
+export function clearMemberKeys(
+  name = "",
+  drop: (raw: string | null) => boolean = () => true
+): void {
   const prefix = `${MEMBER_STORAGE_PREFIX}${name}`;
   try {
     const keys: string[] = [];
@@ -67,7 +71,9 @@ export function clearMemberStorage(): void {
 /** Clears member storage when the sign-out endpoint marked this browser as signed out. */
 export function clearIfSignedOut(): void {
   if (!browser) return;
-  const marked = document.cookie.split(";").some((c) => c.trim().startsWith(`${SIGNED_OUT_COOKIE}=`));
+  const marked = document.cookie
+    .split(";")
+    .some((c) => c.trim().startsWith(`${SIGNED_OUT_COOKIE}=`));
   if (!marked) return;
   clearMemberStorage();
   document.cookie = `${SIGNED_OUT_COOKIE}=; path=/; max-age=0; samesite=lax`;

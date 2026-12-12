@@ -75,7 +75,9 @@ describe("the flag rules page", () => {
     const teams = page.getByTestId("flag-rules-team");
     await expect.element(teams.first()).toHaveTextContent("Ward 4");
     await expect.element(teams.first().getByRole("button", { name: "Add a rule" })).toBeEnabled();
-    await expect.element(teams.nth(1)).toHaveTextContent("Only a manager of the team can change them.");
+    await expect
+      .element(teams.nth(1))
+      .toHaveTextContent("Only a manager of the team can change them.");
     expect(teams.nth(1).getByRole("button", { name: "Add a rule" }).elements()).toHaveLength(0);
   });
 
@@ -88,7 +90,9 @@ describe("the flag rules page", () => {
     };
     render(RulesPage);
 
-    await expect.element(page.getByTestId("flag-rules-demo")).toHaveTextContent("You cannot change flag rules in the demo.");
+    await expect
+      .element(page.getByTestId("flag-rules-demo"))
+      .toHaveTextContent("You cannot change flag rules in the demo.");
     await expect.element(page.getByTestId("flag-rules-team")).toHaveTextContent("Demo clinic");
     expect(page.getByRole("button", { name: "Add a rule" }).elements()).toHaveLength(0);
   });

@@ -1,9 +1,6 @@
 <script lang="ts" module>
   import { NightscoutEventType } from "#lib/constants/nightscout-event-types.js";
-  import type {
-    EntryRecord,
-    EntryCategoryId,
-  } from "#lib/constants/entry-categories.js";
+  import type { EntryRecord, EntryCategoryId } from "#lib/constants/entry-categories.js";
   import { entryCategoryName } from "#lib/constants/entry-category-labels.svelte.js";
   import { getEntryStyle } from "#lib/constants/entry-categories.js";
   import type {
@@ -109,14 +106,9 @@
   );
 
   // Format functions
-  function formatNumber(
-    value: number | undefined | null,
-    unit?: string
-  ): string {
+  function formatNumber(value: number | undefined | null, unit?: string): string {
     if (value === undefined || value === null) return "\u2014";
-    const formatted = Number.isInteger(value)
-      ? value.toString()
-      : value.toFixed(1);
+    const formatted = Number.isInteger(value) ? value.toString() : value.toFixed(1);
     return unit ? `${formatted}${unit}` : formatted;
   }
 
@@ -207,17 +199,21 @@
     {
       id: "time",
       accessorFn: (row) => row.data.mills,
-      header: ({ column }) =>
-        renderSnippet(sortableHeaderSnippet, { column, label: "Time" }),
+      header: ({ column }) => renderSnippet(sortableHeaderSnippet, { column, label: "Time" }),
       cell: ({ row }) => formatMills(row.original.data.mills),
-      sortingFn: (rowA, rowB) =>
-        (rowA.original.data.mills ?? 0) - (rowB.original.data.mills ?? 0),
+      sortingFn: (rowA, rowB) => (rowA.original.data.mills ?? 0) - (rowB.original.data.mills ?? 0),
     },
     // Type column
     {
       id: "type",
       accessorFn: (row) => row.kind,
-      header: () => renderSnippet(typeFilterHeaderSnippet, { typeFilterOptions, selectedTypes, toggleTypeFilter, clearTypeFilter }),
+      header: () =>
+        renderSnippet(typeFilterHeaderSnippet, {
+          typeFilterOptions,
+          selectedTypes,
+          toggleTypeFilter,
+          clearTypeFilter,
+        }),
       cell: ({ row }) => {
         const label = categoryLabels[row.original.kind];
         const styles = getEntryStyle(row.original.kind);
@@ -288,7 +284,13 @@
     {
       id: "source",
       accessorFn: (row) => row.data.dataSource || row.data.app,
-      header: () => renderSnippet(sourceFilterHeaderSnippet, { uniqueSources, selectedSources, toggleSourceFilter, clearSourceFilter }),
+      header: () =>
+        renderSnippet(sourceFilterHeaderSnippet, {
+          uniqueSources,
+          selectedSources,
+          toggleSourceFilter,
+          clearSourceFilter,
+        }),
       cell: ({ row }) => {
         const source = row.original.data.dataSource || row.original.data.app;
         if (!source) return "\u2014";
@@ -304,8 +306,7 @@
     {
       id: "actions",
       header: "",
-      cell: ({ row }) =>
-        renderSnippet(actionsSnippet, { entry: row.original }),
+      cell: ({ row }) => renderSnippet(actionsSnippet, { entry: row.original }),
       enableSorting: false,
       enableHiding: false,
       size: 50,
@@ -327,24 +328,19 @@
       sorting = typeof updater === "function" ? updater(sorting) : updater;
     },
     onColumnFiltersChange: (updater) => {
-      columnFilters =
-        typeof updater === "function" ? updater(columnFilters) : updater;
+      columnFilters = typeof updater === "function" ? updater(columnFilters) : updater;
     },
     onColumnVisibilityChange: (updater) => {
-      columnVisibility =
-        typeof updater === "function" ? updater(columnVisibility) : updater;
+      columnVisibility = typeof updater === "function" ? updater(columnVisibility) : updater;
     },
     onRowSelectionChange: (updater) => {
-      rowSelection =
-        typeof updater === "function" ? updater(rowSelection) : updater;
+      rowSelection = typeof updater === "function" ? updater(rowSelection) : updater;
     },
     onPaginationChange: (updater) => {
-      pagination =
-        typeof updater === "function" ? updater(pagination) : updater;
+      pagination = typeof updater === "function" ? updater(pagination) : updater;
     },
     onGlobalFilterChange: (updater) => {
-      globalFilter =
-        typeof updater === "function" ? updater(globalFilter) : updater;
+      globalFilter = typeof updater === "function" ? updater(globalFilter) : updater;
     },
     globalFilterFn: (row, _columnId, filterValue) => {
       const search = filterValue.toLowerCase();
@@ -440,9 +436,7 @@
   function applyTypeFilter() {
     const column = table.getColumn("type");
     if (column) {
-      column.setFilterValue(
-        selectedTypes.length > 0 ? selectedTypes : undefined
-      );
+      column.setFilterValue(selectedTypes.length > 0 ? selectedTypes : undefined);
     }
   }
 
@@ -463,16 +457,16 @@
   function applySourceFilter() {
     const column = table.getColumn("source");
     if (column) {
-      column.setFilterValue(
-        selectedSources.length > 0 ? selectedSources : undefined
-      );
+      column.setFilterValue(selectedSources.length > 0 ? selectedSources : undefined);
     }
   }
 
   const printFilters = $derived([
     ...(globalFilter.trim() ? [`Filtered by search "${globalFilter.trim()}".`] : []),
     ...(selectedTypes.length > 0
-      ? [`Filtered by type: ${formatList(selectedTypes.map((t) => (typeFilterOptions.find((o) => o.value === t)?.label ?? t)))}.`]
+      ? [
+          `Filtered by type: ${formatList(selectedTypes.map((t) => typeFilterOptions.find((o) => o.value === t)?.label ?? t))}.`,
+        ]
       : []),
     ...(selectedSources.length > 0 ? [`Filtered by source: ${formatList(selectedSources)}.`] : []),
   ]);
@@ -547,7 +541,12 @@
   <span class="hidden print:inline">{label}</span>
 {/snippet}
 
-{#snippet typeFilterHeaderSnippet({ typeFilterOptions, selectedTypes, toggleTypeFilter, clearTypeFilter }: TypeFilterHeaderProps)}
+{#snippet typeFilterHeaderSnippet({
+  typeFilterOptions,
+  selectedTypes,
+  toggleTypeFilter,
+  clearTypeFilter,
+}: TypeFilterHeaderProps)}
   <ColumnFilterPopover
     label="Type"
     options={typeFilterOptions}
@@ -557,7 +556,12 @@
   />
 {/snippet}
 
-{#snippet sourceFilterHeaderSnippet({ uniqueSources, selectedSources, toggleSourceFilter, clearSourceFilter }: SourceFilterHeaderProps)}
+{#snippet sourceFilterHeaderSnippet({
+  uniqueSources,
+  selectedSources,
+  toggleSourceFilter,
+  clearSourceFilter,
+}: SourceFilterHeaderProps)}
   <ColumnFilterPopover
     label="Source"
     options={uniqueSources.map((source: string) => ({
@@ -618,9 +622,7 @@
                   "whitespace-nowrap w-(--col-w)",
                   CONTROL_COLUMNS.has(header.column.id) && "print:hidden"
                 )}
-                style={header.getSize()
-                  ? `--col-w: ${header.getSize()}px`
-                  : undefined}
+                style={header.getSize() ? `--col-w: ${header.getSize()}px` : undefined}
               >
                 {#if !header.isPlaceholder}
                   <FlexRender
@@ -641,31 +643,23 @@
             class={onRowClick ? "cursor-pointer" : ""}
             onclick={(e: MouseEvent) => {
               const target = e.target;
-              if (target instanceof Element && target.closest('button, input[type="checkbox"], [role="checkbox"]')) return;
+              if (
+                target instanceof Element &&
+                target.closest('button, input[type="checkbox"], [role="checkbox"]')
+              )
+                return;
               onRowClick?.(row.original);
             }}
           >
             {#each row.getVisibleCells() as cell (cell.id)}
-              <Table.Cell
-                class={cn(
-                  "py-2",
-                  CONTROL_COLUMNS.has(cell.column.id) && "print:hidden"
-                )}
-              >
-                <FlexRender
-                  content={cell.column.columnDef.cell}
-                  context={cell.getContext()}
-                />
+              <Table.Cell class={cn("py-2", CONTROL_COLUMNS.has(cell.column.id) && "print:hidden")}>
+                <FlexRender content={cell.column.columnDef.cell} context={cell.getContext()} />
               </Table.Cell>
             {/each}
           </Table.Row>
         {:else}
           <Table.Row>
-            <Table.Cell
-              variant="muted"
-              colspan={columns.length}
-              class="h-24 text-center"
-            >
+            <Table.Cell variant="muted" colspan={columns.length} class="h-24 text-center">
               No records found.
             </Table.Cell>
           </Table.Row>

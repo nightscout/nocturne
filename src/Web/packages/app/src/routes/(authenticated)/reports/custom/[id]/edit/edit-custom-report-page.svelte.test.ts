@@ -18,7 +18,11 @@ const calls = vi.hoisted(() => ({
   creates: [] as unknown[],
   gotos: [] as string[],
   /** The leave guards the page registered, newest last. */
-  guards: [] as ((navigation: { type: string; to: { url: URL } | null; cancel: () => void }) => void)[],
+  guards: [] as ((navigation: {
+    type: string;
+    to: { url: URL } | null;
+    cancel: () => void;
+  }) => void)[],
 }));
 /** How the validator answers: as the engine does, or by failing to answer, as a network error does. */
 let validatorDown = false;
@@ -26,9 +30,16 @@ let validatorDown = false;
 let savedElsewhere: CustomReport | null = null;
 let saved: CustomReport;
 
-type Saved = { request: { name: string; spec: { builder?: { kind: string }; title?: string; panels: Record<string, unknown>[] } } };
+type Saved = {
+  request: {
+    name: string;
+    spec: { builder?: { kind: string }; title?: string; panels: Record<string, unknown>[] };
+  };
+};
 
-vi.mock("#lib/api/report-image.remote.js", () => ({ drawReportPanelImage: () => Promise.resolve("") }));
+vi.mock("#lib/api/report-image.remote.js", () => ({
+  drawReportPanelImage: () => Promise.resolve(""),
+}));
 
 vi.mock("#lib/api/generated/customReports.generated.remote.js", () => ({
   getCustomReport: () => remoteQuery(() => saved),
@@ -52,7 +63,10 @@ vi.mock("#lib/api/generated/customReports.generated.remote.js", () => ({
       savedElsewhere = null;
     }
     if (expected !== undefined && expected !== saved.updatedAt)
-      return Promise.reject({ status: 409, body: { message: "The report was changed.", code: "custom_report_changed" } });
+      return Promise.reject({
+        status: 409,
+        body: { message: "The report was changed.", code: "custom_report_changed" },
+      });
     return saved;
   }),
   createCustomReport: remoteCommand((arg) => {
@@ -74,10 +88,21 @@ import EditCustomReportPage from "./+page.svelte";
 /** The page data of a signed-in member of a tenant, whose drafts this browser keeps. */
 const MEMBER = { tenantSlug: "dev", user: { subjectId: "subject-1" } };
 
-/** A saved report as the API returns one the workspace made: the spec it stored, and the state with it. */
-function madeInWorkspace(change: (spec: Record<string, unknown>) => Record<string, unknown> = (spec) => spec): CustomReport {
+/**
+ * A saved report as the API returns one the workspace made: the spec it stored, and the state with
+ * it.
+ */
+function madeInWorkspace(
+  change: (spec: Record<string, unknown>) => Record<string, unknown> = (spec) => spec
+): CustomReport {
   const report = new Report(liveCatalogue, starter("dawn-rise")!, minuteLabel);
-  return { id: "r1", name: "Dawn", spec: withBuilder(change(report.spec()), report.toState()), errors: [], canEdit: true };
+  return {
+    id: "r1",
+    name: "Dawn",
+    spec: withBuilder(change(report.spec()), report.toState()),
+    errors: [],
+    canEdit: true,
+  };
 }
 
 async function saveAs(name: string) {
@@ -103,7 +128,13 @@ beforeEach(async () => {
 
 describe("editing a report saved without the workspace's state", () => {
   beforeEach(() => {
-    saved = { id: "r1", name: "Fortnight", spec: statisticsTemplate.spec, errors: [], canEdit: true };
+    saved = {
+      id: "r1",
+      name: "Fortnight",
+      spec: statisticsTemplate.spec,
+      errors: [],
+      canEdit: true,
+    };
   });
 
   it("opens it in the workspace, a panel of figures as a block of figures", async () => {
@@ -126,7 +157,15 @@ describe("editing a report saved without the workspace's state", () => {
     expect(request.name).toBe("Three weeks of figures");
     expect(request.spec).toMatchObject({
       title: "Three weeks",
-      panels: [{ id: "p1", kind: "stat_tiles", dataset: { name: "glucose_statistics" }, bindings: { columns: ["timeInRangePercent", "mean", "tdd"] }, range: { hours: 336 } }],
+      panels: [
+        {
+          id: "p1",
+          kind: "stat_tiles",
+          dataset: { name: "glucose_statistics" },
+          bindings: { columns: ["timeInRangePercent", "mean", "tdd"] },
+          range: { hours: 336 },
+        },
+      ],
     });
     expect(request.spec.builder?.kind).toBe(BUILDER_KIND);
     await vi.waitFor(() => expect(calls.gotos).toEqual(["/reports/custom/r1"]));
@@ -143,7 +182,10 @@ describe("editing a report saved without the workspace's state", () => {
     const iob = page.getByTestId("given-advanced").getByRole("listitem").nth(1);
     await iob.getByRole("checkbox", { name: "Own scale" }).click();
     await iob.getByLabelText("Name in the legend").fill("Insulin on board");
-    await iob.getByLabelText("Name in the legend").element().dispatchEvent(new Event("change", { bubbles: true }));
+    await iob
+      .getByLabelText("Name in the legend")
+      .element()
+      .dispatchEvent(new Event("change", { bubbles: true }));
     await expect.element(rail.getByText("Insulin on board", { exact: true })).toBeVisible();
     await saveAs("Glucose");
 
@@ -152,7 +194,14 @@ describe("editing a report saved without the workspace's state", () => {
     expect(panel).toMatchObject({
       id: "glucose",
       tracks: [
-        { id: "glucose", height: 2, layers: [{ id: "glucose", dataset: { name: "glucose_series" }, mark: "line" }, { id: "iob", title: "Insulin on board" }] },
+        {
+          id: "glucose",
+          height: 2,
+          layers: [
+            { id: "glucose", dataset: { name: "glucose_series" }, mark: "line" },
+            { id: "iob", title: "Insulin on board" },
+          ],
+        },
       ],
     });
   });
@@ -169,10 +218,14 @@ describe("editing a report saved without the workspace's state", () => {
     // Time in range is a figure per day, not a value along time, so the timeline's catalogue does not offer it.
     await dialog.getByTestId("catalogue-search").fill("Time in range");
     await expect.element(dialog.getByTestId("signal-catalogue")).toBeVisible();
-    expect(dialog.getByRole("button", { name: "Time in range", exact: true }).elements()).toHaveLength(0);
+    expect(
+      dialog.getByRole("button", { name: "Time in range", exact: true }).elements()
+    ).toHaveLength(0);
     await userEvent.keyboard("{Escape}");
 
-    await expect.element(page.getByTestId("signal-rail").getByText("COB", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByTestId("signal-rail").getByText("COB", { exact: true }))
+      .toBeVisible();
   });
 
   it("keeps a member limited to the last 24 hours from changing or copying it", async () => {
@@ -189,7 +242,9 @@ describe("editing a report saved without the workspace's state", () => {
     pageState.data = { ...MEMBER, isHandedOffSession: true };
     render(EditCustomReportPage, {});
 
-    await expect.element(page.getByText("Sign in again to change or copy this report.")).toBeVisible();
+    await expect
+      .element(page.getByText("Sign in again to change or copy this report."))
+      .toBeVisible();
     await expect.element(page.getByTestId("report-workspace")).toBeVisible();
     expect(page.getByTestId("save-trigger").elements()).toHaveLength(0);
     expect(page.getByTestId("save-copy-trigger").elements()).toHaveLength(0);
@@ -215,7 +270,6 @@ describe("editing a report saved without the workspace's state", () => {
 });
 
 describe("editing a report made in the workspace", () => {
-
   it("reopens it from its state, and saves a change with the state", async () => {
     saved = madeInWorkspace();
     render(EditCustomReportPage, {});
@@ -223,7 +277,10 @@ describe("editing a report made in the workspace", () => {
     await expect.element(page.getByTestId("report-workspace")).toBeVisible();
     await expect.element(page.getByTestId("chart-caption")).toHaveTextContent("over a typical day");
 
-    await page.getByTestId("signal-rail").getByRole("button", { name: "Remove Target range" }).click();
+    await page
+      .getByTestId("signal-rail")
+      .getByRole("button", { name: "Remove Target range" })
+      .click();
     await page.getByTestId("save-trigger").click();
     await expect.element(page.getByLabelText("Name", { exact: true })).toHaveValue("Dawn");
     await page.getByRole("button", { name: "Save the report" }).click();
@@ -274,7 +331,10 @@ describe("editing a report made in the workspace", () => {
     await page.getByRole("button", { name: "Save the copy" }).click();
 
     await vi.waitFor(() => expect(calls.creates).toHaveLength(1));
-    expect(calls.creates[0]).toMatchObject({ name: "My dawn", spec: { builder: { kind: BUILDER_KIND } } });
+    expect(calls.creates[0]).toMatchObject({
+      name: "My dawn",
+      spec: { builder: { kind: BUILDER_KIND } },
+    });
     await vi.waitFor(() => expect(calls.gotos).toEqual(["/reports/custom/copy-id"]));
   });
 
@@ -283,7 +343,9 @@ describe("editing a report made in the workspace", () => {
     validatorDown = true;
     render(EditCustomReportPage, {});
 
-    await expect.element(page.getByTestId("opening-failed")).toHaveTextContent("Could not check how this report opens");
+    await expect
+      .element(page.getByTestId("opening-failed"))
+      .toHaveTextContent("Could not check how this report opens");
     expect(page.getByTestId("report-workspace").elements()).toHaveLength(0);
 
     validatorDown = false;
@@ -298,13 +360,21 @@ describe("editing a report made in the workspace", () => {
 
     await expect.element(page.getByTestId("report-workspace")).toBeVisible();
     expect(calls.validations).toHaveLength(1);
-    expect((calls.validations[0] as { spec: Record<string, unknown> }).spec).not.toHaveProperty("builder");
+    expect((calls.validations[0] as { spec: Record<string, unknown> }).spec).not.toHaveProperty(
+      "builder"
+    );
   });
 });
 
 describe("the unsaved changes to a saved report", () => {
   beforeEach(() => {
-    saved = { id: "r1", name: "Fortnight", spec: statisticsTemplate.spec, errors: [], canEdit: true };
+    saved = {
+      id: "r1",
+      name: "Fortnight",
+      spec: statisticsTemplate.spec,
+      errors: [],
+      canEdit: true,
+    };
   });
 
   it("opens with the changes this browser kept, and puts the saved report back on Discard", async () => {
@@ -327,7 +397,10 @@ describe("the unsaved changes to a saved report", () => {
     expect(localStorage.length).toBe(0);
   });
 
-  /** Asks the page's newest leave guard about closing the tab (no dialog), and says whether it held the page. */
+  /**
+   * Asks the page's newest leave guard about closing the tab (no dialog), and says whether it held
+   * the page.
+   */
   function guardHolds(): boolean {
     let held = false;
     calls.guards.at(-1)?.({ type: "leave", to: null, cancel: () => (held = true) });
@@ -342,11 +415,18 @@ describe("the unsaved changes to a saved report", () => {
     await vi.waitFor(() => expect(localStorage.length).toBe(1));
 
     // Another member saves the report: its version on the server moves on.
-    saved = { ...madeInWorkspace((spec) => ({ ...spec, title: "Their title" })), updatedAt: "2026-11-16T02:00:00Z" };
+    saved = {
+      ...madeInWorkspace((spec) => ({ ...spec, title: "Their title" })),
+      updatedAt: "2026-11-16T02:00:00Z",
+    };
     document.body.innerHTML = "";
     render(EditCustomReportPage, {});
-    await expect.element(page.getByTestId("draft-conflict")).toHaveTextContent("changed somewhere else");
-    await expect.element(page.getByTestId("conflict-differences")).toHaveTextContent('The saved title is "Their title". Your title is "My unsaved title".');
+    await expect
+      .element(page.getByTestId("draft-conflict"))
+      .toHaveTextContent("changed somewhere else");
+    await expect
+      .element(page.getByTestId("conflict-differences"))
+      .toHaveTextContent('The saved title is "Their title". Your title is "My unsaved title".');
     expect(page.getByTestId("report-workspace").elements()).toHaveLength(0);
     expect(page.getByText("Restored your unsaved changes.").elements()).toHaveLength(0);
 
@@ -362,7 +442,10 @@ describe("the unsaved changes to a saved report", () => {
     await page.getByLabelText("Report title").fill("My unsaved title");
     await vi.waitFor(() => expect(localStorage.length).toBe(1));
 
-    saved = { ...madeInWorkspace((spec) => ({ ...spec, title: "Their title" })), updatedAt: "2026-11-16T02:00:00Z" };
+    saved = {
+      ...madeInWorkspace((spec) => ({ ...spec, title: "Their title" })),
+      updatedAt: "2026-11-16T02:00:00Z",
+    };
     document.body.innerHTML = "";
     render(EditCustomReportPage, {});
     await page.getByRole("button", { name: "Discard my changes" }).click();
@@ -413,7 +496,11 @@ describe("the unsaved changes to a saved report", () => {
 
   /** Asks the page's newest leave guard about a link in the app, which opens the leave dialog. */
   function leaveByLink() {
-    calls.guards.at(-1)?.({ type: "link", to: { url: new URL("http://localhost/reports") }, cancel: () => {} });
+    calls.guards.at(-1)?.({
+      type: "link",
+      to: { url: new URL("http://localhost/reports") },
+      cancel: () => {},
+    });
   }
 
   for (const [who, data] of [
@@ -431,7 +518,9 @@ describe("the unsaved changes to a saved report", () => {
       expect(localStorage.length).toBe(0);
       expect(guardHolds()).toBe(true);
       leaveByLink();
-      await expect.element(page.getByRole("alertdialog")).toHaveTextContent("only for a signed-in member");
+      await expect
+        .element(page.getByRole("alertdialog"))
+        .toHaveTextContent("only for a signed-in member");
     });
   }
 });
@@ -439,7 +528,11 @@ describe("the unsaved changes to a saved report", () => {
 describe("a save refused because the report changed somewhere else", () => {
   beforeEach(() => {
     saved = { ...madeInWorkspace(), updatedAt: "2026-11-16T01:00:00Z" };
-    savedElsewhere = { ...madeInWorkspace((spec) => ({ ...spec, title: "Their title" })), name: "Their name", updatedAt: "2026-11-16T02:00:00Z" };
+    savedElsewhere = {
+      ...madeInWorkspace((spec) => ({ ...spec, title: "Their title" })),
+      name: "Their name",
+      updatedAt: "2026-11-16T02:00:00Z",
+    };
   });
 
   it("sends the version it opened, keeps the member's work on screen, and says what differs", async () => {
@@ -449,12 +542,18 @@ describe("a save refused because the report changed somewhere else", () => {
     await saveAs("Dawn");
 
     await vi.waitFor(() => expect(calls.updates).toHaveLength(1));
-    expect((calls.updates[0] as { request: { expectedUpdatedAt?: string } }).request.expectedUpdatedAt).toBe("2026-11-16T01:00:00Z");
+    expect(
+      (calls.updates[0] as { request: { expectedUpdatedAt?: string } }).request.expectedUpdatedAt
+    ).toBe("2026-11-16T01:00:00Z");
     const conflict = page.getByTestId("draft-conflict");
     await expect.element(conflict).toHaveTextContent("did not save your changes");
     const differences = page.getByTestId("conflict-differences");
-    await expect.element(differences).toHaveTextContent('The saved title is "Their title". Your title is "My title".');
-    await expect.element(differences).toHaveTextContent('The saved name is "Their name". Your name is "Dawn".');
+    await expect
+      .element(differences)
+      .toHaveTextContent('The saved title is "Their title". Your title is "My title".');
+    await expect
+      .element(differences)
+      .toHaveTextContent('The saved name is "Their name". Your name is "Dawn".');
     await expect.element(page.getByLabelText("Report title")).toHaveValue("My title");
     expect(localStorage.length).toBe(1);
     expect(calls.gotos).toEqual([]);
@@ -475,7 +574,9 @@ describe("a save refused because the report changed somewhere else", () => {
     await dialog.getByRole("button", { name: "Replace", exact: true }).click();
 
     await vi.waitFor(() => expect(calls.updates).toHaveLength(2));
-    const { request } = calls.updates[1] as { request: { expectedUpdatedAt?: string; spec: { title?: string } } };
+    const { request } = calls.updates[1] as {
+      request: { expectedUpdatedAt?: string; spec: { title?: string } };
+    };
     expect(request.expectedUpdatedAt).toBeUndefined();
     expect(request.spec.title).toBe("My title");
     await vi.waitFor(() => expect(calls.gotos).toEqual(["/reports/custom/r1"]));

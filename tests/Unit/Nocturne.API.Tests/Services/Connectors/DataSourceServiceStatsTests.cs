@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Demo;
+using Nocturne.API.Services.Profiles;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -68,6 +69,7 @@ public class DataSourceServiceStatsTests : IDisposable
         _sensorGlucose.Object,
         _meterGlucose.Object,
         _calibrations.Object,
+        Mock.Of<IRemoteControlRegistrationPurge>(),
         Mock.Of<IAuditContext>(),
         _connectorConfig.Object,
         Nocturne.API.Tests.Infrastructure.ProfileActivationTestDeps.Writer(context),

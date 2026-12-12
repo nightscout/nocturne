@@ -31,7 +31,11 @@ describe("RecoveryEmailPrompt", () => {
 
     await expect.element(page.getByText("Confirm your recovery email")).toBeVisible();
     await expect
-      .element(page.getByText("Your recovery email is not confirmed. Open recovery email settings to send a new link."))
+      .element(
+        page.getByText(
+          "Your recovery email is not confirmed. Open recovery email settings to send a new link."
+        )
+      )
       .toBeVisible();
     expect(page.getByText(/We sent a link/).elements()).toHaveLength(0);
   });

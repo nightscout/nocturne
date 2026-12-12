@@ -149,7 +149,7 @@ public sealed class ExternalNotificationServiceTests : IDisposable
         var created = _stored.Values.Single();
         created.Urgency.Should().Be(NotificationUrgency.Info);
         created.Category.Should().Be(NotificationCategory.Informational);
-        DeviceNotificationMirror.Qualifies(created).Should().BeFalse("it stays in the tray, with no banner and no push");
+        DeviceNotificationMirror.Qualifies(created, typeMirrored: true).Should().BeFalse("it stays in the tray, with no banner and no push");
         created.Type.Should().Be(InAppNotificationType.ExternalOperator.ToWireString());
         created.Source.Should().Be(ExternalNotificationSender.OperatorId);
         created.Actions.Select(a => a.ActionId).Should().Equal("navigate", "dismiss");

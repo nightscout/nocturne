@@ -8,12 +8,9 @@ vi.mock("#lib/api/reports.remote.js", () => ({
   getHourlyDeliveryReport: () => remoteQuery(() => ({})),
 }));
 
-vi.mock(
-  "#lib/components/reports/BasalRatePercentileChart.svelte",
-  async () => ({
-    default: (await import("#lib/test-stubs/Empty.test-stub.svelte")).default,
-  })
-);
+vi.mock("#lib/components/reports/BasalRatePercentileChart.svelte", async () => ({
+  default: (await import("#lib/test-stubs/Empty.test-stub.svelte")).default,
+}));
 vi.mock("#lib/components/reports/InsulinDeliveryChart.svelte", async () => ({
   default: (await import("#lib/test-stubs/Empty.test-stub.svelte")).default,
 }));

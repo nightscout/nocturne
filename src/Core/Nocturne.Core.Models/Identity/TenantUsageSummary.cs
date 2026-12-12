@@ -67,7 +67,7 @@ public sealed record TenantUsage
     /// <summary>One entry per kind of paired client app, with the latest date any of them was seen.</summary>
     public required IReadOnlyList<ClientDeviceUsage> ClientDevices { get; init; }
 
-    /// <summary>Whether a chat account (Discord, Telegram, and so on) has an active link to the tenant.</summary>
+    /// <summary>Whether a chat account (Discord, Telegram, and so on) has a link to the tenant.</summary>
     public required bool ChatIdentityLinked { get; init; }
 
     public required int OauthClientCount { get; init; }

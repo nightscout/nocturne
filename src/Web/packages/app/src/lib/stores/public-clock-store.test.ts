@@ -14,9 +14,8 @@ vi.mock("#lib/api/browser-clients.js", () => ({
 
 const { ClockFaceAlertsClient, ClockFacesClient } = await import("@nocturne/api-client");
 const { PublicClockStore } = await import("./public-clock-store.svelte");
-const { FACE_NOT_FOUND_CODE, MISSING_AFTER_MS, MISSING_POLL_INTERVAL_MS, isFaceNotFound } = await import(
-  "./clock-face-not-found.js"
-);
+const { FACE_NOT_FOUND_CODE, MISSING_AFTER_MS, MISSING_POLL_INTERVAL_MS, isFaceNotFound } =
+  await import("./clock-face-not-found.js");
 
 const MILLS = Date.UTC(2026, 11, 31, 14, 5);
 
@@ -58,6 +57,18 @@ describe("PublicClockStore", () => {
     expect(store.currentBG).toBeNull();
     expect(store.lastUpdated).toBeNull();
     expect(store.bgDelta).toBeNull();
+  });
+
+  it("takes the range from the newest reading the server classified", async () => {
+    const store = await storeOf([
+      { mgdl: 200, mills: MILLS, status: "High" },
+      { mgdl: 120, mills: MILLS - 5 * 60_000 },
+    ]);
+    expect(store.status).toBe("High");
+  });
+
+  it("has no range before any reading arrives", async () => {
+    expect((await storeOf([])).status).toBeUndefined();
   });
 
   it("claims no change from a lone reading", async () => {
@@ -161,7 +172,10 @@ describe("PublicClockStore", () => {
       .mockResolvedValueOnce({ iob: 2.3, trackers: [] })
       .mockRejectedValue(new Error("offline"));
     getClockFaceChart
-      .mockResolvedValueOnce({ chart: { glucoseData: [{ time: MILLS, sgv: 120 }] }, predictions: null })
+      .mockResolvedValueOnce({
+        chart: { glucoseData: [{ time: MILLS, sgv: 120 }] },
+        predictions: null,
+      })
       .mockRejectedValue(new Error("offline"));
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.useFakeTimers();
@@ -419,9 +433,9 @@ describe("isFaceNotFound", () => {
   });
 
   it("reads the code a remote query carries in its HttpError", () => {
-    expect(isFaceNotFound({ status: 404, body: { message: "Not found", code: FACE_NOT_FOUND_CODE } })).toBe(
-      true
-    );
+    expect(
+      isFaceNotFound({ status: 404, body: { message: "Not found", code: FACE_NOT_FOUND_CODE } })
+    ).toBe(true);
   });
 
   it("reads the code from a body the client left as text", () => {
@@ -435,7 +449,14 @@ describe("isFaceNotFound", () => {
   it("does not read a 404 with no body, a 404 page or another status as the face gone", async () => {
     expect(isFaceNotFound(await thrown(new Response("", { status: 404 })))).toBe(false);
     expect(
-      isFaceNotFound(await thrown(new Response("<html>404</html>", { status: 404, headers: { "content-type": "text/html" } })))
+      isFaceNotFound(
+        await thrown(
+          new Response("<html>404</html>", {
+            status: 404,
+            headers: { "content-type": "text/html" },
+          })
+        )
+      )
     ).toBe(false);
     expect(isFaceNotFound(await thrown(new Response("", { status: 502 })))).toBe(false);
     expect(isFaceNotFound({ status: 409, body: { code: FACE_NOT_FOUND_CODE } })).toBe(false);

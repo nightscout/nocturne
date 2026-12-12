@@ -178,7 +178,7 @@ public sealed class RejectedUploadRecorder(
                 source: NotificationSource,
                 subtitle: NotificationLabel.RejectedUploadsSubtitle.ToWireString(),
                 sourceId: NotificationSource,
-                actions: [new NotificationActionDto { ActionId = "review", Label = NotificationLabel.Review.ToWireString(), Icon = "eye", Variant = "default" }],
+                actions: [new NotificationActionDto { ActionId = NotificationActionId.Review.ToWireString(), Label = NotificationLabel.Review.ToWireString(), Icon = "eye", Variant = "default" }],
                 cancellationToken: CancellationToken.None);
         }
         catch (Exception ex) when (StoreFailure.Is(ex)) { LogUnnotified(ex); }

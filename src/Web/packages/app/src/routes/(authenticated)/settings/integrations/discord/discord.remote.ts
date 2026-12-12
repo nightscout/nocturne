@@ -1,12 +1,10 @@
 /**
  * Remote functions for the Discord integration settings page.
  *
- * Only contains server-side logic that needs process.env or crypto.
- * For CRUD operations on chat identity links, use
- * #lib/api/generated/chatIdentities.generated.remote.ts.
+ * Only contains server-side logic that needs process.env or crypto. For CRUD operations on chat
+ * identity links, use #lib/api/generated/chatIdentities.generated.remote.ts.
  */
 import { getRequestEvent, query, command } from "$app/server";
-import { error } from "@sveltejs/kit";
 import {
   DISCORD_LINK_COOKIE,
   DISCORD_LINK_LIFETIME_MS,
@@ -16,9 +14,8 @@ import { getDiscordOAuthConfig } from "#lib/server/bot/platform-credentials.js";
 import { extractTenantSlug, getOriginalHost } from "#lib/server/request-host.js";
 
 /**
- * Get Discord integration configuration. Credentials resolve from the
- * admin-UI platform settings first, then the environment (see
- * getDiscordOAuthConfig).
+ * Get Discord integration configuration. Credentials resolve from the admin-UI platform settings
+ * first, then the environment (see getDiscordOAuthConfig).
  */
 export const getDiscordConfig = query(async () => {
   const { request, fetch } = getRequestEvent();
@@ -38,7 +35,7 @@ export const getDiscordConfig = query(async () => {
 export const initiateDiscordLink = command(async () => {
   const { url, fetch, locals, cookies } = getRequestEvent();
   const subjectId = locals.isAuthenticated ? locals.user?.subjectId : undefined;
-  if (!subjectId) throw error(401, "Unauthorized");
+  if (!subjectId) return locals.answerUnauthorizedCommand();
 
   const { applicationId: clientId } = await getDiscordOAuthConfig(fetch);
   const baseDomain = process.env.BASE_DOMAIN;

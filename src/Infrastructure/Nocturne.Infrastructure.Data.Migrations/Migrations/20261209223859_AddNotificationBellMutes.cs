@@ -5,6 +5,7 @@
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     /// <inheritdoc />
+    [OverlapSafe]
     public partial class AddNotificationBellMutes : Migration
     {
         /// <inheritdoc />

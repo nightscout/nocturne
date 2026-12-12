@@ -22,8 +22,8 @@ const summary = $state({
 const roots: Array<() => void> = [];
 
 /**
- * Each call re-runs the effect even for an equal `mills`, so a repeat reaches
- * the already-described check instead of being absorbed by `$state` equality.
+ * Each call re-runs the effect even for an equal `mills`, so a repeat reaches the already-described
+ * check instead of being absorbed by `$state` equality.
  */
 function startWithReading(initial: number | undefined, enabled = true) {
   let reading = $state({ mills: initial });

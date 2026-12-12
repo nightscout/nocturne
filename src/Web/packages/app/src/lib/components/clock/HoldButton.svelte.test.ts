@@ -10,9 +10,7 @@ function press(button: Element, type: "pointerdown" | "pointerup" | "pointerleav
 }
 
 function key(button: Element, type: "keydown" | "keyup") {
-  button.dispatchEvent(
-    new KeyboardEvent(type, { bubbles: true, cancelable: true, key: "Enter" })
-  );
+  button.dispatchEvent(new KeyboardEvent(type, { bubbles: true, cancelable: true, key: "Enter" }));
 }
 
 function touch(button: Element, type: "pointerdown" | "pointermove", at: { x: number; y: number }) {
@@ -53,9 +51,7 @@ describe("HoldButton", () => {
         holdMs: HOLD_MS,
         onHeld,
       });
-      const button = page
-        .getByRole("button", { name: "Hold to acknowledge" })
-        .element();
+      const button = page.getByRole("button", { name: "Hold to acknowledge" }).element();
       return { onHeld, button };
     }
 

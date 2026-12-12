@@ -4,12 +4,7 @@
   import Check from "@lucide/svelte/icons/check";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
-  import {
-    describeSubmitError,
-    FormError,
-    FormField,
-    useAvailability,
-  } from "#lib/forms/index.js";
+  import { describeSubmitError, FormError, FormField, useAvailability } from "#lib/forms/index.js";
   import { setupTenant, validateSetupSlug, setSetupTenantSlug } from "../setup.remote";
 
   let {
@@ -28,13 +23,12 @@
   const availability = useAvailability(
     () => normalizedSlug,
     (value) => validateSetupSlug({ slug: value }),
-    { label: "Slug" },
+    { label: "Slug" }
   );
 
   /**
-   * Creates the instance. The wizard advances through client state, so this
-   * step needs JavaScript; the form is here for Enter-to-submit and the
-   * browser's own required-field checks.
+   * Creates the instance. The wizard advances through client state, so this step needs JavaScript;
+   * the form is here for Enter-to-submit and the browser's own required-field checks.
    */
   async function handleSubmit(event: SubmitEvent) {
     event.preventDefault();
@@ -53,7 +47,7 @@
       console.error("Creating the instance failed:", err);
       submitError = describeSubmitError(
         err,
-        "We could not create your instance. Try again in a moment.",
+        "We could not create your instance. Try again in a moment."
       );
     } finally {
       submitting = false;
@@ -74,8 +68,8 @@
       Name your <em class="not-italic font-light text-primary">instance</em>.
     </h1>
     <p class="max-w-140 text-base leading-relaxed text-muted-foreground">
-      Choose a slug and display name for your Nocturne instance. The slug is a
-      short, URL-friendly identifier that cannot be changed later.
+      Choose a slug and display name for your Nocturne instance. The slug is a short, URL-friendly
+      identifier that cannot be changed later.
     </p>
   </div>
 

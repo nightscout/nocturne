@@ -1,7 +1,6 @@
 const isOne = (node) => node.type === "Literal" && node.value === 1;
 const isText = (node) =>
-  node.type === "TemplateLiteral" ||
-  (node.type === "Literal" && typeof node.value === "string");
+  node.type === "TemplateLiteral" || (node.type === "Literal" && typeof node.value === "string");
 
 const comparesWithOne = (test) =>
   test.type === "BinaryExpression" &&
@@ -13,9 +12,7 @@ const comparesWithOne = (test) =>
   );
 
 const startsWithOneWord = (children = []) => {
-  const first = children.find(
-    (child) => child.type !== "SvelteText" || child.value.trim() !== ""
-  );
+  const first = children.find((child) => child.type !== "SvelteText" || child.value.trim() !== "");
   if (first?.type === "SvelteElement") return startsWithOneWord(first.children);
   return first?.type === "SvelteText" && /^\s*1\s/.test(first.value);
 };
@@ -44,27 +41,18 @@ export const countPlural = {
         },
         SvelteIfBlock(node) {
           if (!comparesWithOne(node.expression)) return;
-          if (
-            startsWithOneWord(node.children) ||
-            startsWithOneWord(node.else?.children)
-          )
+          if (startsWithOneWord(node.children) || startsWithOneWord(node.else?.children))
             context.report({ node, messageId: "block" });
         },
         CallExpression(node) {
-          if (
-            node.callee.type !== "Identifier" ||
-            node.callee.name !== "plural"
-          )
-            return;
+          if (node.callee.type !== "Identifier" || node.callee.name !== "plural") return;
           const forms = node.arguments[1];
           if (
             forms &&
             !(
               forms.type === "ArrayExpression" &&
               forms.elements.every(
-                (element) =>
-                  element?.type === "Literal" &&
-                  typeof element.value === "string"
+                (element) => element?.type === "Literal" && typeof element.value === "string"
               )
             )
           )

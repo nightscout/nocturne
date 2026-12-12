@@ -459,6 +459,8 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         "carb_ratio_schedules",
         "sensitivity_schedules",
         "target_range_schedules",
+        "remote_control_registrations",
+        "remote_control_changes",
         "aps_snapshots",
         "pump_snapshots",
         "uploader_snapshots",

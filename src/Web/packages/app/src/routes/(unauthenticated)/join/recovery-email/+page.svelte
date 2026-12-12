@@ -43,12 +43,15 @@
 <div class="flex flex-1 items-center justify-center p-4">
   <Card.Root class="w-full max-w-md">
     <Card.Header class="space-y-1 text-center">
-      <div class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-primary/10">
+      <div
+        class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-primary/10"
+      >
         <Mail class="h-6 w-6 text-primary" />
       </div>
       <Card.Title class="text-2xl font-bold">Add a recovery email</Card.Title>
       <Card.Description>
-        If you lose this device, we send a link to your recovery email so you can get back in. You can skip this and add it later in account settings.
+        If you lose this device, we send a link to your recovery email so you can get back in. You
+        can skip this and add it later in account settings.
       </Card.Description>
     </Card.Header>
     <Card.Content>
@@ -58,11 +61,7 @@
           <Button class="w-full" onclick={leave}>Continue</Button>
         </div>
       {:else}
-        <RecoveryEmailForm
-          submitLabel="Save and send confirmation"
-          onSaved={saved}
-          onSkip={skip}
-        />
+        <RecoveryEmailForm submitLabel="Save and send confirmation" onSaved={saved} onSkip={skip} />
       {/if}
     </Card.Content>
   </Card.Root>

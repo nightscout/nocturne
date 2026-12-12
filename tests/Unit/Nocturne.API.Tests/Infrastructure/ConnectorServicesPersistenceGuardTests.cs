@@ -7,6 +7,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// <see cref="HostPersistenceGuardTests"/>, which guards by concept, cannot express.
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class ConnectorServicesPersistenceGuardTests
 {
     private static readonly string[] Folders =

@@ -18,10 +18,7 @@ export interface ApsPrediction {
  * overwrite the newer one. A tenant with no APS integration has no snapshots, so a failure leaves
  * both values null instead of surfacing an error.
  */
-export function useApsPrediction(
-  open: () => boolean,
-  timestamp: () => Date,
-): ApsPrediction {
+export function useApsPrediction(open: () => boolean, timestamp: () => Date): ApsPrediction {
   let snapshot = $state<ApsSnapshot | null>(null);
   let predictionData = $state<PredictionData | null>(null);
 

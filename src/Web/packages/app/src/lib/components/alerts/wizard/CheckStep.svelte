@@ -95,7 +95,9 @@
 
   <section class="space-y-3" aria-labelledby="alert-test-heading" data-testid="alert-test">
     <div class="space-y-1.5">
-      <h3 id="alert-test-heading" class="text-base font-semibold leading-none">Does it reach you?</h3>
+      <h3 id="alert-test-heading" class="text-base font-semibold leading-none">
+        Does it reach you?
+      </h3>
       <p class="text-sm text-muted-foreground">
         Send a test alert to the places you chose. It is marked as a test.
       </p>

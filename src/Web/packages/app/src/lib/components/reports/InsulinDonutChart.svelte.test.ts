@@ -165,7 +165,9 @@ describe("InsulinDonutChart", () => {
     expect(slices(container)).toHaveLength(1);
     const automatic = container.querySelectorAll("path:not([role='button'])");
     expect(automatic.length).toBeGreaterThan(0);
-    automatic.forEach((arc) => (arc as SVGElement).dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    automatic.forEach((arc) =>
+      (arc as SVGElement).dispatchEvent(new MouseEvent("click", { bubbles: true }))
+    );
 
     await expect.element(page.getByText("Bolus:")).toBeVisible();
     await expect.element(page.getByText("Automatic bolus 3.0U")).toBeVisible();

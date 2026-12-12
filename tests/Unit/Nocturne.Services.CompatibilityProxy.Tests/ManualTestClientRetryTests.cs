@@ -48,4 +48,20 @@ public class ManualTestClientRetryTests
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
         Assert.Equal(1, handler.Requests);
     }
+
+    [Theory]
+    [InlineData(CompatibilityProxyServiceExtensions.ManualTestHttpClientName)]
+    [InlineData(CompatibilityProxyServiceExtensions.ManualTestNocturneHttpClientName)]
+    public void A_manual_test_client_times_out_at_thirty_seconds_and_names_the_proxy(string name)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddCompatibilityProxyServices(new ConfigurationBuilder().Build());
+        using var provider = services.BuildServiceProvider();
+
+        using var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient(name);
+
+        Assert.Equal(TimeSpan.FromSeconds(30), client.Timeout);
+        Assert.Equal("Nocturne-CompatibilityProxy/1.0", client.DefaultRequestHeaders.UserAgent.ToString());
+    }
 }

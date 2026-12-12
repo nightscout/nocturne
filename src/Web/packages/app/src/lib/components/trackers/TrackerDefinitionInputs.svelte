@@ -65,12 +65,17 @@
   <input {...fields.endEventTypes[i].as("hidden", eventType)} />
 {/each}
 <input
-  {...fields.triggerNotesContains.as("hidden", followsEvents(draft) ? draft.triggerNotesContains : "")}
+  {...fields.triggerNotesContains.as(
+    "hidden",
+    followsEvents(draft) ? draft.triggerNotesContains : ""
+  )}
 />
 {#each postedThresholds(draft) as threshold, i (i)}
   <input {...fields.notificationThresholds[i].urgency.as("hidden", threshold.urgency)} />
   <input {...fields.notificationThresholds[i].hours.as("hidden", threshold.hours)} />
-  <input {...fields.notificationThresholds[i].description.as("hidden", threshold.description ?? "")} />
+  <input
+    {...fields.notificationThresholds[i].description.as("hidden", threshold.description ?? "")}
+  />
   <input {...fields.notificationThresholds[i].displayOrder.as("hidden", threshold.displayOrder)} />
 {/each}
 {#if draft.isFavorite}

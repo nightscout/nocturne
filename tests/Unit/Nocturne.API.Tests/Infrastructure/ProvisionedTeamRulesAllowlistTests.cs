@@ -14,6 +14,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// every mention of its name or its constant in code, so nothing but the one writer sets it.
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class ProvisionedTeamRulesAllowlistTests
 {
     private const string Method = nameof(FlagRuleRepository.LockProvisionedRulesAsync);

@@ -53,7 +53,7 @@ public sealed class ChatIdentityDirectoryService(
     private const int MaxCreateAttempts = 5;
 
     /// <summary>
-    /// Returns the active directory entries for a platform user whose subject is active and still
+    /// Returns the directory entries for a platform user whose subject is active and still
     /// holds a membership of the entry's tenant that has not ended, ordered by creation date.
     /// </summary>
     /// <remarks>
@@ -67,7 +67,7 @@ public sealed class ChatIdentityDirectoryService(
         List<ChatIdentityDirectoryEntry> links;
         await using (var db = await contextFactory.CreatePlatformAsync(ct))
         {
-            links = await ActiveLinksOf(db, platform, platformUserId)
+            links = await LinksOf(db, platform, platformUserId)
                 .WithActiveSubject(db)
                 .AsNoTracking()
                 .OrderBy(d => d.CreatedAt)
@@ -85,12 +85,12 @@ public sealed class ChatIdentityDirectoryService(
         return live;
     }
 
-    /// <summary>Every active entry of a platform user, whether or not its membership has ended.</summary>
-    private static IQueryable<ChatIdentityDirectoryEntry> ActiveLinksOf(NocturneDbContext db, string platform, string platformUserId) =>
-        db.ChatIdentityDirectory.Where(d => d.Platform == platform && d.PlatformUserId == platformUserId && d.IsActive);
+    /// <summary>Every entry of a platform user, whether or not its membership has ended.</summary>
+    private static IQueryable<ChatIdentityDirectoryEntry> LinksOf(NocturneDbContext db, string platform, string platformUserId) =>
+        db.ChatIdentityDirectory.Where(d => d.Platform == platform && d.PlatformUserId == platformUserId);
 
     /// <summary>
-    /// Returns the active entry a bare bot invocation resolves to for a platform user, or
+    /// Returns the entry a bare bot invocation resolves to for a platform user, or
     /// <c>null</c> when that platform user has no default. The entry may belong to any tenant.
     /// </summary>
     public async Task<ChatIdentityDirectoryEntry?> GetDefaultAsync(
@@ -99,7 +99,7 @@ public sealed class ChatIdentityDirectoryService(
             .FirstOrDefault(d => d.IsDefault);
 
     /// <summary>
-    /// Returns every active directory entry for a tenant, whatever its subject's state, for a list that
+    /// Returns every directory entry for a tenant, whatever its subject's state, for a list that
     /// shows what holds each chat account (<see cref="ChatLinks.OfTenant"/>).
     /// </summary>
     public async Task<IReadOnlyList<ChatIdentityDirectoryEntry>> GetByTenantAsync(
@@ -136,8 +136,7 @@ public sealed class ChatIdentityDirectoryService(
     /// <summary>
     /// Creates a directory link between a chat platform user and a tenant, auto-suffixing the label
     /// if it collides. Returns the existing entry when one already links this platform user to this
-    /// tenant for <paramref name="nocturneUserId"/> — the pre-check ignores <c>IsActive</c> to match
-    /// the unique index, which does too.
+    /// tenant for <paramref name="nocturneUserId"/>.
     /// </summary>
     /// <exception cref="ChatAccountLinkedToAnotherMemberException">
     /// The tenant's one link for this platform user belongs to another subject.
@@ -178,7 +177,6 @@ public sealed class ChatIdentityDirectoryService(
                 Label = resolvedLabel,
                 DisplayName = suggestedDisplayName,
                 IsDefault = isFirst,
-                IsActive = true,
                 CreatedAt = time.GetUtcNow().UtcDateTime,
             };
 
@@ -310,7 +308,7 @@ public sealed class ChatIdentityDirectoryService(
             return deleted;
         }
 
-        var survivors = await ActiveLinksOf(db, target.Platform, target.PlatformUserId).AsNoTracking().ToListAsync(ct);
+        var survivors = await LinksOf(db, target.Platform, target.PlatformUserId).AsNoTracking().ToListAsync(ct);
         if (survivors is [{ IsDefault: false } survivor])
         {
             await SetDefaultAsync(survivor.Id, ChatLinkScope.Unscoped, ct);

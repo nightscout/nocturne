@@ -43,6 +43,7 @@ const infoNotice: InAppNotificationDto = {
   title: "Release notes ready",
   createdAt: now,
   shownInBell: true,
+  raisedOnDevice: false,
   actions: [{ actionId: "dismiss", label: "Dismiss" }],
 };
 const urgentNotice: InAppNotificationDto = {
@@ -52,6 +53,7 @@ const urgentNotice: InAppNotificationDto = {
   title: "Pump battery low",
   createdAt: now,
   shownInBell: true,
+  raisedOnDevice: false,
 };
 
 function show(setup: (store: RealtimeStore) => void) {
@@ -90,9 +92,7 @@ describe("notifications page", () => {
     });
 
     await expect.element(page.getByText("Release notes ready")).toBeVisible();
-    expect(
-      page.getByText("No active notifications or tracker alerts").elements()
-    ).toHaveLength(0);
+    expect(page.getByText("No active notifications or tracker alerts").elements()).toHaveLength(0);
   });
 
   it("runs a notification's action as the bell does", async () => {
@@ -118,6 +118,7 @@ describe("notifications page", () => {
           title: "Meal match found",
           createdAt: now,
           shownInBell: true,
+          raisedOnDevice: false,
           sourceId: "food-1",
           metadata: { carbIntakeId: "carb-1", foodEntryCarbs: 40 },
           actions: [{ actionId: "review", label: "Review" }],

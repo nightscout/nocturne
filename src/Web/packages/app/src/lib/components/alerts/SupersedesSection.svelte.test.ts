@@ -28,7 +28,9 @@ describe("SupersedesSection", () => {
   it("warns when a replaced alert uses a channel this alert does not", async () => {
     render(SupersedesSection, { supersedes: ["low"], rules: [low, high], channels: [inApp] });
 
-    await expect.element(page.getByTestId("alert-supersedes-channels")).toHaveTextContent("Telegram DM");
+    await expect
+      .element(page.getByTestId("alert-supersedes-channels"))
+      .toHaveTextContent("Telegram DM");
   });
 
   it("gives no warning when this alert uses every channel of the alerts it replaces", async () => {
@@ -43,12 +45,19 @@ describe("SupersedesSection", () => {
   });
 
   it("disables an alert this alert cannot replace and says why", async () => {
-    render(SupersedesSection, { supersedes: [], rules: [low, high], channels: [inApp], blocked: ["high"] });
+    render(SupersedesSection, {
+      supersedes: [],
+      rules: [low, high],
+      channels: [inApp],
+      blocked: ["high"],
+    });
 
     await expect.element(page.getByRole("checkbox", { name: "High" })).toBeDisabled();
-    await expect.element(page.getByRole("checkbox", { name: "High" })).toHaveAccessibleDescription(
-      "This alert already replaces the alert you are editing, directly or through other alerts.",
-    );
+    await expect
+      .element(page.getByRole("checkbox", { name: "High" }))
+      .toHaveAccessibleDescription(
+        "This alert already replaces the alert you are editing, directly or through other alerts."
+      );
     await expect.element(page.getByRole("checkbox", { name: "Low" })).toBeEnabled();
   });
 

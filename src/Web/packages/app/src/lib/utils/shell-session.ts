@@ -27,8 +27,8 @@ export function shellSessionChanged(probe: ShellSession, data: ShellSessionData)
 }
 
 /**
- * Reads the session and calls `onChanged` only when it no longer matches `current()`. A probe
- * that fails (offline, 5xx) is dropped: the next trigger asks again, and nothing else reacts.
+ * Reads the session and calls `onChanged` only when it no longer matches `current()`. A probe that
+ * fails (offline, 5xx) is dropped: the next trigger asks again, and nothing else reacts.
  * Overlapping calls share the one probe in flight.
  */
 export function createShellRevalidator(

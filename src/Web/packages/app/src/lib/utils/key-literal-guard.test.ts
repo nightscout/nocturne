@@ -16,8 +16,8 @@ import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
  * keyboard event under any name is seen and a StorageEvent key compared with a storage key is not.
  * It checks `.svelte` and `.svelte.{js,ts}` files, the ones wuchale extracts from.
  *
- * It does not see a key copied into another name first (`const k = e.key`), an array or set held
- * in a variable, or a key map with quoted key-name properties (`{ "Enter": go }[e.key]`), which
+ * It does not see a key copied into another name first (`const k = e.key`), an array or set held in
+ * a variable, or a key map with quoted key-name properties (`{ "Enter": go }[e.key]`), which
  * wuchale also extracts. Compare `e.key` with `Key` directly.
  */
 const PACKAGES = fileURLToPath(new URL("../../../..", import.meta.url));
@@ -32,11 +32,16 @@ const COMPARES = [
   new RegExp(String.raw`${KEY_REF}\s*[!=]==?\s*${KEY_LITERAL}`, "g"),
   new RegExp(String.raw`${KEY_LITERAL}\s*[!=]==?\s*[\w.]*${KEY_REF}`, "g"),
   new RegExp(String.raw`\bcase\s+${KEY_LITERAL}\s*:`, "g"),
-  new RegExp(String.raw`\[[^\]]*${KEY_LITERAL}[^\]]*\]\s*\.includes\(\s*[\w.]*${KEY_REF}\s*\)`, "g"),
+  new RegExp(
+    String.raw`\[[^\]]*${KEY_LITERAL}[^\]]*\]\s*\.includes\(\s*[\w.]*${KEY_REF}\s*\)`,
+    "g"
+  ),
 ];
 
 function offences(source: string): string[] {
-  return COMPARES.flatMap((pattern) => [...source.matchAll(pattern)].map((match) => match[0].replace(/\s+/g, " ")));
+  return COMPARES.flatMap((pattern) =>
+    [...source.matchAll(pattern)].map((match) => match[0].replace(/\s+/g, " "))
+  );
 }
 
 describe("key names in wuchale-extracted files", () => {

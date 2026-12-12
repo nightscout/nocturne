@@ -39,8 +39,8 @@ export type ScreenWakeLockStatus = "unsupported" | "waiting" | "held" | "refused
 
 /**
  * Keeps the screen on while the page is open. The browser lets go of a wake lock each time the page
- * is hidden, so it is asked for again each time the page is shown, and at once when the browser lets
- * go of it while the page is still shown (a battery saver that turns on).
+ * is hidden, so it is asked for again each time the page is shown, and at once when the browser
+ * lets go of it while the page is still shown (a battery saver that turns on).
  */
 export class ScreenWakeLock {
   status = $state<ScreenWakeLockStatus>("waiting");

@@ -807,6 +807,25 @@ public class NocturneRemoteConnectorServiceCrawlTests
     }
 
     [Fact]
+    public async Task SyncDataAsync_PublishesEachRemoteProfileWhole_WithEveryStoreItHolds()
+    {
+        var handler = new RemoteFakeHandler()
+            .Serve(NocturneRemoteConstants.ProfileRecords, RemoteFakeHandler.Json("""
+                {"data":[{"_id":"remote-doc","defaultProfile":"Weekday","startDate":"2026-01-01T00:00:00.000Z",
+                  "mills":1767225600000,"store":{"Weekday":{"dia":4},"Weekend":{"dia":5},"Sick":{"dia":6}}}],
+                 "pagination":{"limit":100,"offset":0,"total":1}}
+                """));
+        var fixture = new ServiceFixture(handler);
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Profiles] }, fixture.Config, CancellationToken.None);
+
+        var profile = fixture.PublishedProfiles.Should().ContainSingle().Subject;
+        profile.Id.Should().Be("remote-doc");
+        profile.Store.Keys.Should().BeEquivalentTo("Weekday", "Weekend", "Sick");
+    }
+
+    [Fact]
     public async Task SyncDataAsync_FromARemoteWithoutProfileActivations_ReplaysOnlyItsSpans()
     {
         var handler = new RemoteFakeHandler()
@@ -1943,6 +1962,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
         internal List<TempBasal> PublishedTempBasals { get; } = [];
         internal List<BasalInjection> PublishedBasalInjections { get; } = [];
         internal List<ProfileActivation> PublishedActivations { get; } = [];
+        internal List<Profile> PublishedProfiles { get; } = [];
         internal List<DeviceStatus> PublishedStatuses { get; } = [];
         internal List<Activity> PublishedActivities { get; } = [];
         internal List<int> PublishedActivityBatchSizes { get; } = [];
@@ -2038,6 +2058,13 @@ public class NocturneRemoteConnectorServiceCrawlTests
                 .Setup(p => p.PublishStateSpansAsync(
                     It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<string>(),
                     It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            metadata
+                .Setup(p => p.PublishProfilesAsync(
+                    It.IsAny<IEnumerable<Profile>>(), It.IsAny<string>(),
+                    It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+                .Callback<IEnumerable<Profile>, string, WriteOrigin, CancellationToken>(
+                    (batch, _, _, _) => PublishedProfiles.AddRange(batch))
                 .ReturnsAsync(true);
             metadata
                 .Setup(p => p.PublishProfileActivationsAsync(

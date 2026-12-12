@@ -28,7 +28,8 @@ namespace Nocturne.API.Controllers.Authentication;
 public class EmailConfirmationController(
     ISubjectRepository subjects,
     INocturneDbContextFactory contexts,
-    ILoginCodeService loginCodes) : ControllerBase
+    ILoginCodeService loginCodes,
+    IEmailConfirmedNotifier emailConfirmed) : ControllerBase
 {
     /// <summary>
     /// Sends a link that confirms the signed-in account's current email address. 404 when this instance has no way to send email, 409 when the account has no address or it is already confirmed, 429 when a link was sent too recently.
@@ -104,8 +105,13 @@ public class EmailConfirmationController(
                 withSpend: async (code, token) =>
                 {
                     if (await subjects.ConfirmEmailAsync(code.SubjectId, code.Email!, DateTime.UtcNow, token)
-                        is not EmailConfirmation.Confirmed)
+                        is not EmailConfirmation.Confirmed confirmed)
                         throw new AddressLeftException();
+                    // The confirmation has committed through its own context, whatever becomes of the
+                    // claim, so it is told now. A retried spend finds it already confirmed and tells
+                    // nothing again.
+                    if (confirmed.JustNow)
+                        _ = emailConfirmed.NotifyAsync(code.SubjectId);
                 },
                 HttpContext.GetClientAddress(),
                 Request.Headers.UserAgent.ToString(),

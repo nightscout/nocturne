@@ -24,7 +24,9 @@ describe("finalizing a Discord link", () => {
   beforeEach(() => {
     page.data.isAuthenticated = true;
     page.data.isHandedOffSession = false;
-    page.url = new URL("http://localhost/auth/bot/discord/finalize?claim=signed-claim") as typeof page.url;
+    page.url = new URL(
+      "http://localhost/auth/bot/discord/finalize?claim=signed-claim"
+    ) as typeof page.url;
     confirm_discord_link.mockReset();
   });
 
@@ -46,7 +48,9 @@ describe("finalizing a Discord link", () => {
     page.data.isHandedOffSession = true;
     render(FinalizePage);
 
-    await expect.element(browser_page.getByText("Sign in again to link your Discord account.")).toBeVisible();
+    await expect
+      .element(browser_page.getByText("Sign in again to link your Discord account."))
+      .toBeVisible();
     expect(browser_page.getByRole("button", { name: "Link account" }).elements()).toHaveLength(0);
     expect(confirm_discord_link).not.toHaveBeenCalled();
   });

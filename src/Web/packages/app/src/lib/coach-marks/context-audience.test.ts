@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CoachMarkContext, selectActiveMark } from "@nocturne/coach";
-import type { CoachMarkAdapter, MarkRegistration, MarkState, SequenceConfig } from "@nocturne/coach";
+import type {
+  CoachMarkAdapter,
+  MarkRegistration,
+  MarkState,
+  SequenceConfig,
+} from "@nocturne/coach";
 import { ONBOARDING_CORE_GATE, coachAudience, sequences, type CoachAudience } from "./sequences";
 import { coachLabels } from "./copy.svelte";
 
@@ -10,7 +15,11 @@ function registration(key: string): MarkRegistration {
   return { key, step: 0, title: key, description: key, priority: 0, element: {} as HTMLElement };
 }
 
-async function started(config: SequenceConfig, audience: string | undefined, states: MarkState[] = []) {
+async function started(
+  config: SequenceConfig,
+  audience: string | undefined,
+  states: MarkState[] = []
+) {
   const adapter: CoachMarkAdapter = { fetchAll: async () => states, update: vi.fn(async () => {}) };
   const context = new CoachMarkContext(
     adapter,
@@ -19,7 +28,7 @@ async function started(config: SequenceConfig, audience: string | undefined, sta
     SETTLE,
     2000,
     () => ({ [ONBOARDING_CORE_GATE]: true }),
-    () => audience,
+    () => audience
   );
   await context.initialize();
   return { context, adapter };
@@ -134,7 +143,11 @@ describe("a sequence written for one reader", () => {
 describe("the reader of the app shell", () => {
   it.each<[string, Parameters<typeof coachAudience>[0], CoachAudience]>([
     ["a signed-in account", { user: { subjectId: "s" }, isGuestSession: false }, "member"],
-    ["a guest link session, which carries a user", { user: { subjectId: "guest" }, isGuestSession: true }, "guest"],
+    [
+      "a guest link session, which carries a user",
+      { user: { subjectId: "guest" }, isGuestSession: true },
+      "guest",
+    ],
     ["a public share, which has no user", { user: null, isGuestSession: false }, "share"],
   ])("is %s", (_, viewer, audience) => {
     expect(coachAudience(viewer)).toBe(audience);
@@ -175,12 +188,15 @@ describe("the app's tours", () => {
     expect(shown.filter((key) => /^(guest|share)-tour\./.test(key))).toEqual([]);
   });
 
-  it.each<CoachAudience>(["guest", "share"])("refuse a %s reader a member's tour named in the address", async (audience) => {
-    const { context } = await started(sequences, audience);
-    for (const key of everyStep) context.register(registration(key));
+  it.each<CoachAudience>(["guest", "share"])(
+    "refuse a %s reader a member's tour named in the address",
+    async (audience) => {
+      const { context } = await started(sequences, audience);
+      for (const key of everyStep) context.register(registration(key));
 
-    context.startSequence("quick-tour");
+      context.startSequence("quick-tour");
 
-    expect(context.activeKey).toBeNull();
-  });
+      expect(context.activeKey).toBeNull();
+    }
+  );
 });

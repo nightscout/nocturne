@@ -18,6 +18,7 @@ namespace Nocturne.Connectors.Core.Tests.Services;
 /// (<c>ex is OperationCanceledException &amp;&amp; cleanup.IsCancellationRequested</c>) is a different rule
 /// and is not flagged.
 /// </remarks>
+[Trait("Category", "Guard")]
 public partial class ConnectorCatchFilterRuleTests
 {
     [GeneratedRegex(

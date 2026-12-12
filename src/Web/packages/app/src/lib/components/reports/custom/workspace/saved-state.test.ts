@@ -28,34 +28,48 @@ function everyBlock(): Report {
   expect(report.add("table")).toBeNull();
   expect(report.add("comparison")).toBeNull();
   const [chart, figures, table, comparison] = report.blocks;
-  if (chart.kind !== "chart" || figures.kind !== "figures" || table.kind !== "table" || comparison.kind !== "comparison")
+  if (
+    chart.kind !== "chart" ||
+    figures.kind !== "figures" ||
+    table.kind !== "table" ||
+    comparison.kind !== "comparison"
+  )
     throw new Error("unexpected blocks");
   chart.ws.updateMoment(0, { foods: [{ id: "f1", name: "Penne" }] });
   report.setBlockRange(figures, 168);
   report.setSource(table, "event_response");
   table.events.addMoment();
-  report.setComparisonPeriods(comparison, { from: "2026-09-01", to: "2026-09-14" }, { from: "2026-10-01", to: "2026-10-14" });
+  report.setComparisonPeriods(
+    comparison,
+    { from: "2026-09-01", to: "2026-09-14" },
+    { from: "2026-10-01", to: "2026-10-14" }
+  );
   return report;
 }
 
 describe("the workspace's saved state", () => {
-  it.each(STARTERS.map((s) => [s.id]))("reopens the starter %s as the same report and the same spec", (id) => {
-    const report = new Report(liveCatalogue, starter(id)!);
-    const state = travelled(report);
+  it.each(STARTERS.map((s) => [s.id]))(
+    "reopens the starter %s as the same report and the same spec",
+    (id) => {
+      const report = new Report(liveCatalogue, starter(id)!);
+      const state = travelled(report);
 
-    const reopened = Report.fromState(liveCatalogue, BUILDER_VERSION, state);
+      const reopened = Report.fromState(liveCatalogue, BUILDER_VERSION, state);
 
-    expect(reopened).not.toBeNull();
-    expect(reopened!.spec()).toEqual(report.spec());
-    expect(travelled(reopened!)).toEqual(state);
-  });
+      expect(reopened).not.toBeNull();
+      expect(reopened!.spec()).toEqual(report.spec());
+      expect(travelled(reopened!)).toEqual(state);
+    }
+  );
 
   it("reopens a report of every kind of block, with their keys, ranges, sources and periods", () => {
     const report = everyBlock();
     const reopened = Report.fromState(liveCatalogue, BUILDER_VERSION, travelled(report))!;
 
     expect(reopened.spec()).toEqual(report.spec());
-    expect(reopened.blocks.map((b) => [b.kind, b.key])).toEqual(report.blocks.map((b) => [b.kind, b.key]));
+    expect(reopened.blocks.map((b) => [b.kind, b.key])).toEqual(
+      report.blocks.map((b) => [b.kind, b.key])
+    );
     expect(reopened.open).toBe(report.blocks[0].key);
   });
 
@@ -92,8 +106,16 @@ describe("the workspace's saved state", () => {
     // The first shape kept a chart's state under `ws` and had no keys.
     const older = { ...state, blocks: [{ kind: "chart", ws: chart.chart }] };
     const extra = { ...state, open: 3 };
-    const unknownSignal = { ...state, blocks: [{ ...chart, chart: { ...chart.chart, placed: [{ id: "ketones", marks: {}, relate: {} }] } }] };
-    const unknownAnchor = { ...state, blocks: [{ ...chart, chart: { ...chart.chart, moments: [{ key: 1, what: "Breakfast" }] } }] };
+    const unknownSignal = {
+      ...state,
+      blocks: [
+        { ...chart, chart: { ...chart.chart, placed: [{ id: "ketones", marks: {}, relate: {} }] } },
+      ],
+    };
+    const unknownAnchor = {
+      ...state,
+      blocks: [{ ...chart, chart: { ...chart.chart, moments: [{ key: 1, what: "Breakfast" }] } }],
+    };
 
     for (const bad of [older, extra, unknownSignal, unknownAnchor, null, "state", []])
       expect(parseSavedReport(BUILDER_VERSION, bad, vocabularyOf(liveCatalogue))).toBeNull();
@@ -103,16 +125,32 @@ describe("the workspace's saved state", () => {
     const state = travelled(new Report(liveCatalogue, starter("last-24-hours")!)) as SavedReport;
     const [chart] = state.blocks;
     if (chart.kind !== "chart") throw new Error("unexpected block");
-    const withChart = (patch: Record<string, unknown>) => ({ ...state, blocks: [{ ...chart, chart: { ...chart.chart, ...patch } }] });
+    const withChart = (patch: Record<string, unknown>) => ({
+      ...state,
+      blocks: [{ ...chart, chart: { ...chart.chart, ...patch } }],
+    });
     const hidden = {
       "a block key twice": { ...state, blocks: [chart, chart] },
-      "a lane naming a signal not placed": withChart({ lanes: [...chart.chart.lanes, { id: "lane-x", family: "Body", own: false, signals: ["heartRate"] }] }),
-      "a signal placed twice": withChart({ placed: [...chart.chart.placed, chart.chart.placed[0]] }),
+      "a lane naming a signal not placed": withChart({
+        lanes: [
+          ...chart.chart.lanes,
+          { id: "lane-x", family: "Body", own: false, signals: ["heartRate"] },
+        ],
+      }),
+      "a signal placed twice": withChart({
+        placed: [...chart.chart.placed, chart.chart.placed[0]],
+      }),
       "a group key twice": withChart({ moments: [chart.chart.moments[0], chart.chart.moments[0]] }),
       "a profile name over 100 characters": withChart({ profileName: "p".repeat(101) }),
     };
-    for (const [what, bad] of Object.entries(hidden)) expect(parseSavedReport(BUILDER_VERSION, bad, vocabularyOf(liveCatalogue)), what).toBeNull();
-    expect(Report.fromState(liveCatalogue, BUILDER_VERSION, { ...state, title: "t".repeat(liveCatalogue.maxTitleLength + 1) })).toBeNull();
+    for (const [what, bad] of Object.entries(hidden))
+      expect(parseSavedReport(BUILDER_VERSION, bad, vocabularyOf(liveCatalogue)), what).toBeNull();
+    expect(
+      Report.fromState(liveCatalogue, BUILDER_VERSION, {
+        ...state,
+        title: "t".repeat(liveCatalogue.maxTitleLength + 1),
+      })
+    ).toBeNull();
   });
 });
 
@@ -121,14 +159,22 @@ describe("the builder member of a spec", () => {
     const report = new Report(liveCatalogue, starter("dawn-rise")!);
     const spec = withBuilder(report.spec(), report.toState());
 
-    expect(builderOf(spec)).toEqual({ kind: BUILDER_KIND, version: BUILDER_VERSION, state: report.toState() });
+    expect(builderOf(spec)).toEqual({
+      kind: BUILDER_KIND,
+      version: BUILDER_VERSION,
+      state: report.toState(),
+    });
     expect(withoutBuilder(spec)).toEqual(report.spec());
     expect(builderOf(report.spec())).toBeNull();
-    expect(builderOf({ ...report.spec(), builder: { kind: "form", version: 1, state: {} } })).toBeNull();
+    expect(
+      builderOf({ ...report.spec(), builder: { kind: "form", version: 1, state: {} } })
+    ).toBeNull();
   });
 
   it("compares specs whatever the order of their keys", () => {
-    expect(sameJson({ a: 1, b: [{ c: null, d: "x" }] }, { b: [{ d: "x", c: null }], a: 1 })).toBe(true);
+    expect(sameJson({ a: 1, b: [{ c: null, d: "x" }] }, { b: [{ d: "x", c: null }], a: 1 })).toBe(
+      true
+    );
     expect(sameJson({ a: 1 }, { a: 1, b: null })).toBe(false);
     expect(sameJson([1, 2], [2, 1])).toBe(false);
   });
@@ -137,10 +183,16 @@ describe("the builder member of a spec", () => {
 describe("opening a saved report", () => {
   /** The engine's normal form of a spec: here every panel gains a key it fills in. */
   const normalise = (spec: Record<string, unknown>) =>
-    Promise.resolve({ ...spec, panels: (spec.panels as Record<string, unknown>[]).map((p) => ({ ...p, filled: null })) });
+    Promise.resolve({
+      ...spec,
+      panels: (spec.panels as Record<string, unknown>[]).map((p) => ({ ...p, filled: null })),
+    });
 
   async function savedSpec(report: Report) {
-    return { ...(await normalise(report.spec())), builder: { kind: BUILDER_KIND, version: BUILDER_VERSION, state: travelled(report) } };
+    return {
+      ...(await normalise(report.spec())),
+      builder: { kind: BUILDER_KIND, version: BUILDER_VERSION, state: travelled(report) },
+    };
   }
 
   it("opens from its state when the state still makes the spec saved", async () => {
@@ -164,7 +216,9 @@ describe("opening a saved report", () => {
   it("does not answer when the check could not be made", async () => {
     const saved = await savedSpec(new Report(liveCatalogue, starter("meals-start-high")!));
 
-    await expect(openSaved(liveCatalogue, saved, () => Promise.reject(new Error("offline")))).rejects.toThrow("offline");
+    await expect(
+      openSaved(liveCatalogue, saved, () => Promise.reject(new Error("offline")))
+    ).rejects.toThrow("offline");
   });
 
   it("opens from the spec with no state, a state of another version, or a spec that does not validate", async () => {
@@ -172,7 +226,10 @@ describe("opening a saved report", () => {
     const saved = await savedSpec(report);
     const check = vi.fn(normalise);
 
-    for (const spec of [withoutBuilder(saved), { ...saved, builder: { ...saved.builder, version: 99 } }]) {
+    for (const spec of [
+      withoutBuilder(saved),
+      { ...saved, builder: { ...saved.builder, version: 99 } },
+    ]) {
       const opened = await openSaved(liveCatalogue, spec, check);
       expect(opened?.blocks.every((b) => b.kind === "given")).toBe(true);
       expect(sameSpec(opened?.spec(), spec)).toBe(true);
@@ -197,7 +254,11 @@ describe("saving with the workspace's state", () => {
     report.title = "x".repeat(200);
     const [chart] = report.blocks;
     if (chart.kind !== "chart") throw new Error("unexpected block");
-    chart.ws.state.moments = Array.from({ length: 400 }, (_, key) => ({ key, what: chart.ws.moments[0].what, foodCategory: "y".repeat(80) }));
+    chart.ws.state.moments = Array.from({ length: 400 }, (_, key) => ({
+      key,
+      what: chart.ws.moments[0].what,
+      foodCategory: "y".repeat(80),
+    }));
 
     expect(stateTooLarge(report)).toBe(true);
   });

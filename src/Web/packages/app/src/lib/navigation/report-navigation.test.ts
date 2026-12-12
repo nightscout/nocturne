@@ -15,12 +15,7 @@ import {
 
 /** Seed-role grants, as `MemberScopeMiddleware` resolves them. */
 const OWNER = ["*"];
-const VIEWER = [
-  "glucose.read",
-  "reports.read",
-  "device.notify",
-  "device.actuate",
-];
+const VIEWER = ["glucose.read", "reports.read", "device.notify", "device.actuate"];
 /** A share link on its default categories. */
 const GLUCOSE_ONLY_SHARE = ["glucose.read"];
 
@@ -59,9 +54,7 @@ describe("reportCategories", () => {
 
 describe("visibleReportCategories", () => {
   it("offers every report to a full-scope member", () => {
-    expect(hrefs({ grantedScopes: OWNER, anonymous: false })).toEqual(
-      everyHref
-    );
+    expect(hrefs({ grantedScopes: OWNER, anonymous: false })).toEqual(everyHref);
   });
 
   it("drops the reports a Viewer cannot load", () => {
@@ -95,12 +88,8 @@ describe("visibleReportCategories", () => {
   it("still withholds member-only reports from a share holding their scopes", () => {
     const shareScopes = ["glucose.read", "treatments.read", "reports.read"];
 
-    expect(hrefs({ grantedScopes: shareScopes, anonymous: false })).toContain(
-      "/reports/idp"
-    );
-    expect(
-      hrefs({ grantedScopes: shareScopes, anonymous: true })
-    ).not.toContain("/reports/idp");
+    expect(hrefs({ grantedScopes: shareScopes, anonymous: false })).toContain("/reports/idp");
+    expect(hrefs({ grantedScopes: shareScopes, anonymous: true })).not.toContain("/reports/idp");
   });
 
   it("counts a readwrite grant as its read counterpart", () => {
@@ -113,9 +102,7 @@ describe("visibleReportCategories", () => {
   });
 
   it("offers nothing when the viewer's scopes are unknown", () => {
-    expect(
-      visibleReportCategories({ grantedScopes: [], anonymous: true })
-    ).toEqual([]);
+    expect(visibleReportCategories({ grantedScopes: [], anonymous: true })).toEqual([]);
   });
 
   it("drops a category whose every report is filtered out", () => {
@@ -157,25 +144,36 @@ describe("a report made of several pages", () => {
   it("is one sidebar entry at the report's address", () => {
     const items = getSidebarReportItems({ grantedScopes: OWNER, anonymous: false });
     const entries = items.filter((i) => i.href.startsWith("/reports/loop-analysis"));
-    expect(entries).toEqual([expect.objectContaining({ title: "Loop analysis", href: "/reports/loop-analysis" })]);
+    expect(entries).toEqual([
+      expect.objectContaining({ title: "Loop analysis", href: "/reports/loop-analysis" }),
+    ]);
   });
 
   it("names each page with the report", () => {
     const category = loop();
-    expect(category.reports.map((r) => reportTitle(category, r))).toContain("Loop analysis: Daily profile");
+    expect(category.reports.map((r) => reportTitle(category, r))).toContain(
+      "Loop analysis: Daily profile"
+    );
   });
 
   it("is found by searching for the report", () => {
-    expect(loop().reports.find((r) => r.href.endsWith("/daily-profile"))?.keywords).toContain("loop analysis");
+    expect(loop().reports.find((r) => r.href.endsWith("/daily-profile"))?.keywords).toContain(
+      "loop analysis"
+    );
   });
 });
 
 describe("report search keywords", () => {
   const find = (translated: Parameters<typeof reportKeywords>[1], word: string) =>
-    Object.keys(reportKeywordWords()).filter((key) => reportKeywords(key as ReportKeywordKey, translated).includes(word));
+    Object.keys(reportKeywordWords()).filter((key) =>
+      reportKeywords(key as ReportKeywordKey, translated).includes(word)
+    );
 
   it("finds a report by a translated word and still by the English one", () => {
-    const translated = { executiveSummary: ["Uebersicht", "Kurzbericht"], basalAnalysis: ["Basalrate"] };
+    const translated = {
+      executiveSummary: ["Uebersicht", "Kurzbericht"],
+      basalAnalysis: ["Basalrate"],
+    };
     expect(find(translated, "Uebersicht")).toEqual(["executiveSummary"]);
     expect(find(translated, "Basalrate")).toEqual(["basalAnalysis"]);
     expect(find(translated, "overview")).toEqual(["executiveSummary"]);
@@ -183,12 +181,21 @@ describe("report search keywords", () => {
   });
 
   it("hands a report's translated and English words to search", () => {
-    const german = { executiveSummary: ["Uebersicht", "Kurzbericht"], basalAnalysis: ["Basalrate"] };
+    const german = {
+      executiveSummary: ["Uebersicht", "Kurzbericht"],
+      basalAnalysis: ["Basalrate"],
+    };
     const keywordsOf = (href: string) =>
-      reportCategories(german).flatMap((c) => c.reports).find((r) => r.href === href)?.keywords;
+      reportCategories(german)
+        .flatMap((c) => c.reports)
+        .find((r) => r.href === href)?.keywords;
 
-    expect(keywordsOf("/reports/executive-summary")).toEqual(expect.arrayContaining(["Uebersicht", "Kurzbericht", "overview"]));
-    expect(keywordsOf("/reports/basal-analysis")).toEqual(expect.arrayContaining(["Basalrate", "background insulin"]));
+    expect(keywordsOf("/reports/executive-summary")).toEqual(
+      expect.arrayContaining(["Uebersicht", "Kurzbericht", "overview"])
+    );
+    expect(keywordsOf("/reports/basal-analysis")).toEqual(
+      expect.arrayContaining(["Basalrate", "background insulin"])
+    );
     expect(keywordsOf("/reports/basal-analysis")).not.toContain("Uebersicht");
   });
 
@@ -199,12 +206,16 @@ describe("report search keywords", () => {
 
   it("keeps an English word for every translated one", () => {
     for (const [key, words] of Object.entries(reportKeywordWords())) {
-      expect(reportKeywords(key as ReportKeywordKey, {})).toEqual(expect.arrayContaining(words.map((word) => word.toLowerCase())));
+      expect(reportKeywords(key as ReportKeywordKey, {})).toEqual(
+        expect.arrayContaining(words.map((word) => word.toLowerCase()))
+      );
     }
   });
 
   it("lists a word once when the translation repeats the English", () => {
-    expect(reportKeywords("glucoseDistribution", { glucoseDistribution: ["spread", "Verteilung"] })).toEqual(["spread", "Verteilung"]);
+    expect(
+      reportKeywords("glucoseDistribution", { glucoseDistribution: ["spread", "Verteilung"] })
+    ).toEqual(["spread", "Verteilung"]);
   });
 
   it("gives every available report its keywords once", () => {
@@ -218,11 +229,18 @@ describe("report search keywords", () => {
 
 describe("withEnglishWords", () => {
   it("puts the locale's words first, then the English ones", () => {
-    expect(withEnglishWords(["Uebersicht"], ["overview", "summary"])).toEqual(["Uebersicht", "overview", "summary"]);
+    expect(withEnglishWords(["Uebersicht"], ["overview", "summary"])).toEqual([
+      "Uebersicht",
+      "overview",
+      "summary",
+    ]);
   });
 
   it("lists a word once when both lists hold it", () => {
-    expect(withEnglishWords(["spread", "Verteilung"], ["spread"])).toEqual(["spread", "Verteilung"]);
+    expect(withEnglishWords(["spread", "Verteilung"], ["spread"])).toEqual([
+      "spread",
+      "Verteilung",
+    ]);
   });
 
   it("falls back to the English words when there is no translation", () => {

@@ -19,6 +19,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// A source scan: the offence is the text of a catch filter, which reflection cannot see.
 /// </remarks>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public partial class CallerCancellationFilterRuleTests
 {
     private const string ConnectorsTree = "src/Connectors/";

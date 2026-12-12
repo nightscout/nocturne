@@ -1,8 +1,8 @@
 import type { OidcProviderInfo } from "@nocturne/api-client";
 
 /**
- * A provider's button colours for `<Button variant="brand">`, or undefined when the API
- * could not pick a legible foreground for its configured colour.
+ * A provider's button colours for `<Button variant="brand">`, or undefined when the API could not
+ * pick a legible foreground for its configured colour.
  */
 export function brandColors(
   provider: Pick<OidcProviderInfo, "buttonColor" | "buttonForegroundColor">

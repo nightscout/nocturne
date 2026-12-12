@@ -4,10 +4,7 @@ import type { BotApiClient } from "@nocturne/bot";
 export const STOPPED_BEFORE_CONFIRMED =
   "The web app stopped before the chat platform confirmed the message.";
 
-/**
- * How long recording the deliveries still in flight may take, so a slow API
- * cannot hold the exit.
- */
+/** How long recording the deliveries still in flight may take, so a slow API cannot hold the exit. */
 const RECORD_BOUND_MS = 2_000;
 
 interface InFlight {
@@ -19,9 +16,8 @@ interface InFlight {
 const inFlight = new Set<InFlight>();
 
 /**
- * Registers a delivery until `work` ends, however it ends. `work` must not
- * reject, so a caller may leave the returned promise running after it has
- * answered the API.
+ * Registers a delivery until `work` ends, however it ends. `work` must not reject, so a caller may
+ * leave the returned promise running after it has answered the API.
  */
 export function trackDelivery(
   deliveryId: string,
@@ -46,16 +42,13 @@ function after(ms: number): { elapsed: Promise<void>; cancel: () => void } {
 }
 
 /**
- * Waits up to `waitMs` for every delivery in flight to settle, then records
- * each one still in flight as failed. A delivery whose send completes after
- * that reports itself delivered, which the API accepts over this failure.
+ * Waits up to `waitMs` for every delivery in flight to settle, then records each one still in
+ * flight as failed. A delivery whose send completes after that reports itself delivered, which the
+ * API accepts over this failure.
  */
 export async function drainDeliveries(waitMs: number): Promise<void> {
   const wait = after(waitMs);
-  await Promise.race([
-    Promise.all([...inFlight].map((d) => d.settled)),
-    wait.elapsed,
-  ]);
+  await Promise.race([Promise.all([...inFlight].map((d) => d.settled)), wait.elapsed]);
   wait.cancel();
 
   const record = after(RECORD_BOUND_MS);

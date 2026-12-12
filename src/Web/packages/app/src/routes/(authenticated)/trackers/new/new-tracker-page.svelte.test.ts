@@ -54,7 +54,10 @@ const TEMPLATES: TrackerTemplateDto[] = [
       notificationThresholds: [{ urgency: NotificationUrgency.Info, hours: -24, displayOrder: 0 }],
     },
   },
-  { id: "custom", definition: { name: "", category: TrackerCategory.Custom, mode: TrackerMode.Duration } },
+  {
+    id: "custom",
+    definition: { name: "", category: TrackerCategory.Custom, mode: TrackerMode.Duration },
+  },
   { id: "a_type_this_build_has_no_copy_for", definition: { name: "Later" } },
 ];
 
@@ -145,7 +148,7 @@ describe("new tracker wizard", () => {
       ],
     });
     await vi.waitFor(() =>
-      expect(goto).toHaveBeenLastCalledWith("/trackers", { state: { startTrackerId: "new-id" } }),
+      expect(goto).toHaveBeenLastCalledWith("/trackers", { state: { startTrackerId: "new-id" } })
     );
   });
 
@@ -213,7 +216,9 @@ describe("new tracker wizard", () => {
       .element(page.getByText("Change the time of the reminder that is marked."))
       .toBeVisible();
     await expect
-      .element(page.getByText("Set how long the tracker lasts before you use a time before its end."))
+      .element(
+        page.getByText("Set how long the tracker lasts before you use a time before its end.")
+      )
       .toBeVisible();
   });
 

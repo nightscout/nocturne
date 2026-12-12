@@ -31,6 +31,3 @@ export interface PredictionData {
   intervalMinutes: number;
   curves: PredictionCurves;
 }
-
-/** How forecasts draw: a cone over every curve, every curve as a line, or one curve. */
-export type PredictionDisplayMode = "cone" | "lines" | "main" | "iob" | "zt" | "uam" | "cob";

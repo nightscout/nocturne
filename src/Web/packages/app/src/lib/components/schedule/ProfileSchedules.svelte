@@ -21,8 +21,14 @@
     readOnly?: boolean;
   }
 
-  let { profileName, basal, carbRatio, sensitivity, targetRange, readOnly = false }: Props =
-    $props();
+  let {
+    profileName,
+    basal,
+    carbRatio,
+    sensitivity,
+    targetRange,
+    readOnly = false,
+  }: Props = $props();
 </script>
 
 <div class="grid gap-4 @3xl:grid-cols-2">

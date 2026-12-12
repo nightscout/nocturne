@@ -18,12 +18,7 @@
   import DateSpanField from "./DateSpanField.svelte";
   import EventGroups from "./EventGroups.svelte";
   import RangeChoices from "./RangeChoices.svelte";
-  import type {
-    ComparisonBlock,
-    FiguresBlock,
-    Report,
-    TableBlock,
-  } from "./report.svelte.js";
+  import type { ComparisonBlock, FiguresBlock, Report, TableBlock } from "./report.svelte.js";
 
   interface Props {
     report: Report;
@@ -40,7 +35,10 @@
   };
 </script>
 
-<div class="grid gap-x-6 gap-y-5 @4xl:grid-cols-[minmax(0,1fr)_20rem]" data-testid="block-editor-{block.kind}">
+<div
+  class="grid gap-x-6 gap-y-5 @4xl:grid-cols-[minmax(0,1fr)_20rem]"
+  data-testid="block-editor-{block.kind}"
+>
   <div class="min-w-0">
     <BlockPreview
       spec={report.previewSpec(block)}
@@ -51,173 +49,154 @@
     />
   </div>
   <aside class="min-w-0 space-y-5">
-  <div class="space-y-3">
-    <Input
-      variant="title"
-      aria-label="Title"
-      placeholder={PLACEHOLDERS[block.kind]}
-      maxlength={report.catalogue.maxTitleLength}
-      bind:value={
-        () => report.blockTitle(block),
-        (v: string) => report.setBlockTitle(block, v)
-      }
-    />
-    {#if block.kind !== "comparison"}
-      <RangeChoices
-        id="block-range-{block.key}"
-        label="Range of this block"
-        options={report.blockRanges(block)}
-        value={report.blockRangeId(block)}
-        onchange={(id) => {
-          const option = report.blockRanges(block).find((o) => o.id === id);
-          if (option) report.setBlockRange(block, option.hours);
-        }}
+    <div class="space-y-3">
+      <Input
+        variant="title"
+        aria-label="Title"
+        placeholder={PLACEHOLDERS[block.kind]}
+        maxlength={report.catalogue.maxTitleLength}
+        bind:value={() => report.blockTitle(block), (v: string) => report.setBlockTitle(block, v)}
       />
-    {/if}
-  </div>
+      {#if block.kind !== "comparison"}
+        <RangeChoices
+          id="block-range-{block.key}"
+          label="Range of this block"
+          options={report.blockRanges(block)}
+          value={report.blockRangeId(block)}
+          onchange={(id) => {
+            const option = report.blockRanges(block).find((o) => o.id === id);
+            if (option) report.setBlockRange(block, option.hours);
+          }}
+        />
+      {/if}
+    </div>
 
-  {#if block.kind === "figures"}
-    {@const sources = report.figureSources.map((s) => ({
-      ...s,
-      reason:
-        s.dataset === block.source ? null : report.sourceReason(block, s.dataset),
-    }))}
-    <div class="space-y-1.5">
-      <p class="text-xs text-muted-foreground" id="figures-source-{block.key}">
-        Figures from
-      </p>
-      <ToggleGroup.Root
-        type="single"
-        variant="choice"
-        size="sm"
-        spacing={1}
-        class="flex-wrap"
-        aria-labelledby="figures-source-{block.key}"
-        bind:value={
-          () => block.source,
-          (v: string) => v && report.setSource(block, v)
-        }
-      >
-        {#each sources as s (s.dataset)}
-          <ToggleGroup.Item
-            value={s.dataset}
-            disabled={s.reason !== null}
-          >
-            {sourceLabel(s.dataset)}
-          </ToggleGroup.Item>
-        {/each}
-      </ToggleGroup.Root>
-      {#each sources.filter((s) => s.reason) as s (s.dataset)}
-        <p class="text-xs text-muted-foreground">{sourceLabel(s.dataset)}: {s.reason}</p>
-      {/each}
-    </div>
-    <ColumnPicker {report} target={block} heading="Figures to show" more="More figures" />
-  {:else if block.kind === "table"}
-    {@const sources = report.tableSources.map((s) => ({
-      ...s,
-      reason:
-        s.dataset === block.source ? null : report.sourceReason(block, s.dataset),
-    }))}
-    <div class="space-y-1.5">
-      <Label for="table-source-{block.key}">One row for</Label>
-      <Select.Root
-        type="single"
-        bind:value={
-          () => block.source,
-          (v: string) => v && report.setSource(block, v)
-        }
-      >
-        <Select.Trigger id="table-source-{block.key}" size="sm" class="w-full">
-          {report.sourceLabel(block)}
-        </Select.Trigger>
-        <Select.Content>
+    {#if block.kind === "figures"}
+      {@const sources = report.figureSources.map((s) => ({
+        ...s,
+        reason: s.dataset === block.source ? null : report.sourceReason(block, s.dataset),
+      }))}
+      <div class="space-y-1.5">
+        <p class="text-xs text-muted-foreground" id="figures-source-{block.key}">Figures from</p>
+        <ToggleGroup.Root
+          type="single"
+          variant="choice"
+          size="sm"
+          spacing={1}
+          class="flex-wrap"
+          aria-labelledby="figures-source-{block.key}"
+          bind:value={() => block.source, (v: string) => v && report.setSource(block, v)}
+        >
           {#each sources as s (s.dataset)}
-            <Select.Item
-              value={s.dataset}
-              label={sourceLabel(s.dataset)}
-              disabled={s.reason !== null}
-            >
+            <ToggleGroup.Item value={s.dataset} disabled={s.reason !== null}>
               {sourceLabel(s.dataset)}
-            </Select.Item>
+            </ToggleGroup.Item>
           {/each}
-        </Select.Content>
-      </Select.Root>
-    </div>
-    {#if block.source === report.vocab.eventDataset}
-      <EventGroups ws={block.events} report={null} />
-    {/if}
-    <Collapsible.Root>
-      <Collapsible.Trigger>
-        {#snippet child({ props }: { props: Record<string, unknown> })}
-          <Button {...props} variant="subtle" size="xs" class="group">
-            <ChevronRight
-              class="transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none"
-              aria-hidden="true"
-            />
-            Columns ({block.columns.length} of {report.columns(block).length})
-          </Button>
-        {/snippet}
-      </Collapsible.Trigger>
-      <Collapsible.Content class="pt-2">
-        <ColumnPicker {report} target={block} heading="Columns to show" more="More columns" />
-      </Collapsible.Content>
-    </Collapsible.Root>
-  {:else}
-    <div class="space-y-1.5">
-      <p class="text-xs text-muted-foreground" id="comparison-preset-{block.key}">
-        Compare
-      </p>
-      <ToggleGroup.Root
-        type="single"
-        variant="choice"
-        size="sm"
-        spacing={1}
-        class="flex-wrap"
-        aria-labelledby="comparison-preset-{block.key}"
-        bind:value={
-          () => block.preset ?? "",
-          (v: string) => v && report.setComparisonPreset(block, v)
-        }
-      >
-        {#each report.comparisonPresets as p (p.value)}
-          <ToggleGroup.Item value={p.value}>
-            {p.label}
-          </ToggleGroup.Item>
+        </ToggleGroup.Root>
+        {#each sources.filter((s) => s.reason) as s (s.dataset)}
+          <p class="text-xs text-muted-foreground">{sourceLabel(s.dataset)}: {s.reason}</p>
         {/each}
-      </ToggleGroup.Root>
-    </div>
-    <Collapsible.Root open={block.preset === null}>
-      <Collapsible.Trigger>
-        {#snippet child({ props }: { props: Record<string, unknown> })}
-          <Button {...props} variant="subtle" size="xs" class="group">
-            <ChevronRight
-              class="transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none"
-              aria-hidden="true"
+      </div>
+      <ColumnPicker {report} target={block} heading="Figures to show" more="More figures" />
+    {:else if block.kind === "table"}
+      {@const sources = report.tableSources.map((s) => ({
+        ...s,
+        reason: s.dataset === block.source ? null : report.sourceReason(block, s.dataset),
+      }))}
+      <div class="space-y-1.5">
+        <Label for="table-source-{block.key}">One row for</Label>
+        <Select.Root
+          type="single"
+          bind:value={() => block.source, (v: string) => v && report.setSource(block, v)}
+        >
+          <Select.Trigger id="table-source-{block.key}" size="sm" class="w-full">
+            {report.sourceLabel(block)}
+          </Select.Trigger>
+          <Select.Content>
+            {#each sources as s (s.dataset)}
+              <Select.Item
+                value={s.dataset}
+                label={sourceLabel(s.dataset)}
+                disabled={s.reason !== null}
+              >
+                {sourceLabel(s.dataset)}
+              </Select.Item>
+            {/each}
+          </Select.Content>
+        </Select.Root>
+      </div>
+      {#if block.source === report.vocab.eventDataset}
+        <EventGroups ws={block.events} report={null} />
+      {/if}
+      <Collapsible.Root>
+        <Collapsible.Trigger>
+          {#snippet child({ props }: { props: Record<string, unknown> })}
+            <Button {...props} variant="subtle" size="xs" class="group">
+              <ChevronRight
+                class="transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none"
+                aria-hidden="true"
+              />
+              Columns ({block.columns.length} of {report.columns(block).length})
+            </Button>
+          {/snippet}
+        </Collapsible.Trigger>
+        <Collapsible.Content class="pt-2">
+          <ColumnPicker {report} target={block} heading="Columns to show" more="More columns" />
+        </Collapsible.Content>
+      </Collapsible.Root>
+    {:else}
+      <div class="space-y-1.5">
+        <p class="text-xs text-muted-foreground" id="comparison-preset-{block.key}">Compare</p>
+        <ToggleGroup.Root
+          type="single"
+          variant="choice"
+          size="sm"
+          spacing={1}
+          class="flex-wrap"
+          aria-labelledby="comparison-preset-{block.key}"
+          bind:value={
+            () => block.preset ?? "", (v: string) => v && report.setComparisonPreset(block, v)
+          }
+        >
+          {#each report.comparisonPresets as p (p.value)}
+            <ToggleGroup.Item value={p.value}>
+              {p.label}
+            </ToggleGroup.Item>
+          {/each}
+        </ToggleGroup.Root>
+      </div>
+      <Collapsible.Root open={block.preset === null}>
+        <Collapsible.Trigger>
+          {#snippet child({ props }: { props: Record<string, unknown> })}
+            <Button {...props} variant="subtle" size="xs" class="group">
+              <ChevronRight
+                class="transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none"
+                aria-hidden="true"
+              />
+              More
+            </Button>
+          {/snippet}
+        </Collapsible.Trigger>
+        <Collapsible.Content class="space-y-2 pt-2">
+          <p class="text-xs text-muted-foreground">Two periods of your own</p>
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs text-muted-foreground">Period A</span>
+            <DateSpanField
+              value={block.a}
+              label="Period A"
+              placeholder="Pick period A"
+              onchange={(span) => report.setComparisonPeriods(block, span, block.b)}
             />
-            More
-          </Button>
-        {/snippet}
-      </Collapsible.Trigger>
-      <Collapsible.Content class="space-y-2 pt-2">
-        <p class="text-xs text-muted-foreground">Two periods of your own</p>
-        <div class="flex flex-wrap items-center gap-2">
-          <span class="text-xs text-muted-foreground">Period A</span>
-          <DateSpanField
-            value={block.a}
-            label="Period A"
-            placeholder="Pick period A"
-            onchange={(span) => report.setComparisonPeriods(block, span, block.b)}
-          />
-          <span class="text-xs text-muted-foreground">Period B</span>
-          <DateSpanField
-            value={block.b}
-            label="Period B"
-            placeholder="Pick period B"
-            onchange={(span) => report.setComparisonPeriods(block, block.a, span)}
-          />
-        </div>
-      </Collapsible.Content>
-    </Collapsible.Root>
-  {/if}
+            <span class="text-xs text-muted-foreground">Period B</span>
+            <DateSpanField
+              value={block.b}
+              label="Period B"
+              placeholder="Pick period B"
+              onchange={(span) => report.setComparisonPeriods(block, block.a, span)}
+            />
+          </div>
+        </Collapsible.Content>
+      </Collapsible.Root>
+    {/if}
   </aside>
 </div>

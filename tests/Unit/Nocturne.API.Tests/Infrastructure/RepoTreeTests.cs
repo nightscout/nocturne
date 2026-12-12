@@ -3,6 +3,7 @@ using Nocturne.Tests.Shared.Infrastructure;
 namespace Nocturne.API.Tests.Infrastructure;
 
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public sealed class RepoTreeTests : IDisposable
 {
     private readonly string _root = Directory.CreateTempSubdirectory("repo-tree").FullName;

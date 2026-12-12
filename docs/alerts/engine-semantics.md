@@ -896,7 +896,7 @@ in §3 plus:
   (a duplicate timestamp included) or over **15 minutes** apart gives null; exactly 30
   seconds and exactly 15 minutes derive. A reading without a glucose value derives nothing.
   Replay derives by the same rule from the readings it loads.
-- `TrendBucket` is the bucket of `TrendRate` (`>= 3` rising_fast, `>= 1` rising, `>= -1`
+- `TrendBucket` is the bucket of `TrendRate` (`> 3` rising_fast, `> 1` rising, `>= -1`
   flat, `>= -3` falling, else falling_fast, mg/dL/min). With `TrendRate` null it is the
   bucket of the reading's stored arrow (`DoubleUp` rising_fast, `SingleUp`/`FortyFiveUp`
   rising, `Flat` flat, `FortyFiveDown`/`SingleDown` falling, `DoubleDown` falling_fast;

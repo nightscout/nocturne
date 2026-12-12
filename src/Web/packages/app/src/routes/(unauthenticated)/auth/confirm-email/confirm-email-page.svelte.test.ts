@@ -50,14 +50,18 @@ describe("Confirm email page", () => {
     expect(state.redeem).toHaveBeenCalledWith({ code: "link-code" });
     expect(navigation.replaceState).toHaveBeenCalled();
     expect(navigation.replaceState.mock.calls[0][0]).not.toContain("link-code");
-    await expect.element(page.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/auth/login");
+    await expect
+      .element(page.getByRole("link", { name: "Sign in" }))
+      .toHaveAttribute("href", "/auth/login");
   });
 
   it("leads a signed-in visitor to the app", async () => {
     state.isAuthenticated = true;
     render(ConfirmEmailPage);
 
-    await expect.element(page.getByRole("link", { name: "Open Nocturne" })).toHaveAttribute("href", "/");
+    await expect
+      .element(page.getByRole("link", { name: "Open Nocturne" }))
+      .toHaveAttribute("href", "/");
   });
 
   it("says only that the link expired or was used when it is refused", async () => {

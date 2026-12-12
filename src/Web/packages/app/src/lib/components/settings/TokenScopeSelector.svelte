@@ -8,10 +8,7 @@
     type Scope,
     type ScopeCategory,
   } from "#lib/constants/scope-labels.svelte.js";
-  import {
-    levelsOf,
-    type AccessLevel,
-  } from "#lib/components/rbac/permission-categories.svelte.js";
+  import { levelsOf, type AccessLevel } from "#lib/components/rbac/permission-categories.svelte.js";
   import { coversOf, rowState } from "./token-scope-rows.js";
 
   interface PermissionCategory {
@@ -33,10 +30,7 @@
 
   const uid = $props.id();
 
-  function row(
-    cat: ScopeCategory,
-    extra: Partial<PermissionCategory> = {}
-  ): PermissionCategory {
+  function row(cat: ScopeCategory, extra: Partial<PermissionCategory> = {}): PermissionCategory {
     return {
       name: cat.label,
       description: cat.description,
@@ -52,9 +46,7 @@
     const categories = scopeCategories();
     const rowsFor = (scopes: Scope[]) =>
       scopes.flatMap((scope) =>
-        categories
-          .filter((cat) => scopesOf(cat).includes(scope))
-          .map((cat) => row(cat))
+        categories.filter((cat) => scopesOf(cat).includes(scope)).map((cat) => row(cat))
       );
     const health = categories.filter((cat) => cat.read === "health.read");
     const healthCovers = new Set(
@@ -68,8 +60,7 @@
           ...categories
             .filter(
               (cat) =>
-                !health.includes(cat) &&
-                scopesOf(cat).some((scope) => healthCovers.has(scope))
+                !health.includes(cat) && scopesOf(cat).some((scope) => healthCovers.has(scope))
             )
             .map((cat) => row(cat, { isSubItem: true })),
         ],
@@ -99,16 +90,12 @@
   );
 
   function rowName(scope: string): string | undefined {
-    return scopeCategories().find((cat) =>
-      scopesOf(cat).some((s) => s === scope)
-    )?.label;
+    return scopeCategories().find((cat) => scopesOf(cat).some((s) => s === scope))?.label;
   }
 
   /** Set a new level: remove all category atoms then add the new level's atoms. */
   function setLevel(cat: PermissionCategory, newLevel: string) {
-    const remove = new Set(
-      distinct(cat.levels.flatMap((level) => level.atoms))
-    );
+    const remove = new Set(distinct(cat.levels.flatMap((level) => level.atoms)));
     const level = cat.levels.find((l) => l.value === newLevel);
     const add = level?.atoms ?? [];
     selected = [...selected.filter((s) => !remove.has(s)), ...add];
@@ -117,13 +104,9 @@
 
 {#snippet scopeRow(cat: PermissionCategory, id: string)}
   {@const state = rowState(cat.levels, selected, options)}
-  {@const parent = state.coveredBy
-    .map(rowName)
-    .find((name) => name !== undefined)}
+  {@const parent = state.coveredBy.map(rowName).find((name) => name !== undefined)}
   <div
-    class="flex items-center justify-between gap-4 py-1.5 {cat.isSubItem
-      ? 'pl-3'
-      : ''}"
+    class="flex items-center justify-between gap-4 py-1.5 {cat.isSubItem ? 'pl-3' : ''}"
     class:opacity-60={state.locked}
   >
     <div class="min-w-0 flex-1">
@@ -136,9 +119,7 @@
         {/if}
       </div>
       {#if state.refused}
-        <p {id} class="text-xs text-muted-foreground leading-tight">
-          You do not have this access.
-        </p>
+        <p {id} class="text-xs text-muted-foreground leading-tight">You do not have this access.</p>
       {:else if cat.description && !state.locked}
         <p class="text-xs text-muted-foreground leading-tight">
           {cat.description}
@@ -171,9 +152,7 @@
             <span class="flex flex-col">
               <span>{choice.level.label}</span>
               {#if choice.block === "ceiling"}
-                <span class="text-xs text-muted-foreground">
-                  You do not have this access.
-                </span>
+                <span class="text-xs text-muted-foreground"> You do not have this access. </span>
               {/if}
             </span>
           </Select.Item>

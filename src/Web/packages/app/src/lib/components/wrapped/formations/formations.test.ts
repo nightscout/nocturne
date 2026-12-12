@@ -22,7 +22,14 @@ import {
   weekdaySwarm,
   yearRing,
 } from "./formations.js";
-import { busyNight, hourColumns, tower, typicalDay, walkTrail, zoneYear } from "./more-formations.js";
+import {
+  busyNight,
+  hourColumns,
+  tower,
+  typicalDay,
+  walkTrail,
+  zoneYear,
+} from "./more-formations.js";
 import {
   CARBS,
   VESSELS,
@@ -86,7 +93,6 @@ function expectInside(targets: (Target | null)[], w = 300, h = 200) {
     expect(t.y).toBeLessThanOrEqual(h);
   }
 }
-
 
 describe("paintOf", () => {
   it("bands a reading against the person's range", () => {
@@ -238,9 +244,11 @@ describe("more formations", () => {
   it("puts each day's readings in the zone of that day", () => {
     const dots = makeDots(10);
     const trips = [{ zone: "Asia/Tokyo", fromDay: 2, toDay: 3 }];
-    const targets = zoneYear(["Australia/Perth", "Asia/Tokyo", "Australia/Sydney"], "Australia/Sydney", trips)(
-      ctx(dots, 10),
-    );
+    const targets = zoneYear(
+      ["Australia/Perth", "Asia/Tokyo", "Australia/Sydney"],
+      "Australia/Sydney",
+      trips
+    )(ctx(dots, 10));
     expect(placed(targets)).toHaveLength(dots.length);
     expect(placed(targets).filter((t) => t.r > 1.5)).toHaveLength(8);
   });
@@ -254,7 +262,7 @@ describe("odd formations", () => {
         { day: 1, minute: 750, value: 12.3 },
         { day: 2, minute: 300, value: 5 },
       ],
-      (v) => v * MGDL_PER_MMOL,
+      (v) => v * MGDL_PER_MMOL
     )(ctx(dots));
     expect(lit(mmol)).toHaveLength(2);
     const mgdl = clockMatches([{ day: 1, minute: 83, value: 123 }], (v) => v)(ctx(dots));
@@ -365,7 +373,11 @@ describe("charts drawn per day", () => {
   });
 
   it("keeps every matched noon and midnight when there are more days than dots", () => {
-    const pairs = Array.from({ length: 300 }, (_, day) => ({ day, midnightMgdl: 100, noonMgdl: 120 }));
+    const pairs = Array.from({ length: 300 }, (_, day) => ({
+      day,
+      midnightMgdl: 100,
+      noonMgdl: 120,
+    }));
     const targets = noonMidnight(pairs, [250, 299])(ctx(makeDots(25)));
     expect(placed(targets)).toHaveLength(100);
     expect(lit(targets)).toHaveLength(2);
@@ -388,8 +400,8 @@ describe("waffles", () => {
           { n: 1100, c: "insulin" },
           { n: 0, c: "carbs" },
         ],
-        16,
-      )(ctx(dots)),
+        16
+      )(ctx(dots))
     );
     expectInside(waffles([{ n: 1300, c: "basal" }], 30)(ctx(dots)));
   });
@@ -435,8 +447,10 @@ describe("the vessel", () => {
     expect(Math.abs(quarter.length - full.length / 4)).toBeLessThanOrEqual(18);
     expect(new Set([...quarter, ...full].map((t) => t.r)).size).toBe(1);
     expectInside(full);
-    const pitch = (Math.max(...full.map((t) => t.y)) - Math.min(...full.map((t) => t.y))) / (rows - 1);
-    const quarterRows = (Math.max(...quarter.map((t) => t.y)) - Math.min(...quarter.map((t) => t.y))) / pitch + 1;
+    const pitch =
+      (Math.max(...full.map((t) => t.y)) - Math.min(...full.map((t) => t.y))) / (rows - 1);
+    const quarterRows =
+      (Math.max(...quarter.map((t) => t.y)) - Math.min(...quarter.map((t) => t.y))) / pitch + 1;
     expect(Math.abs(quarterRows - rows / 4)).toBeLessThanOrEqual(1);
   });
 
@@ -476,15 +490,29 @@ describe("the count histogram", () => {
   });
 
   it("lights only the column of the value it names", () => {
-    const targets = countHistogram(MMOL, yearCounts(), (v) => v * MGDL_PER_MMOL, [6.1])(ctx(makeDots(100)));
+    const targets = countHistogram(
+      MMOL,
+      yearCounts(),
+      (v) => v * MGDL_PER_MMOL,
+      [6.1]
+    )(ctx(makeDots(100)));
     const columns = new Set(lit(targets).map((t) => columnOfX(t.x)));
     expect([...columns]).toEqual([22]);
   });
 
   it("draws each column as tall as its count", () => {
-    const targets = countHistogram(MMOL, yearCounts(), (v) => v * MGDL_PER_MMOL)(ctx(makeDots(366)));
+    const targets = countHistogram(
+      MMOL,
+      yearCounts(),
+      (v) => v * MGDL_PER_MMOL
+    )(ctx(makeDots(366)));
     const heightOf = (column: number) =>
-      200 - Math.min(...placed(targets).filter((t) => columnOfX(t.x) === column).map((t) => t.y));
+      200 -
+      Math.min(
+        ...placed(targets)
+          .filter((t) => columnOfX(t.x) === column)
+          .map((t) => t.y)
+      );
     const tallest = heightOf(61);
     expect(tallest).toBeGreaterThan(190);
     expect(heightOf(0) / tallest).toBeCloseTo(50 / 111, 1);
@@ -495,13 +523,23 @@ describe("the count histogram", () => {
     counts[110 - 40] = 5;
     counts[150 - 40] = 3;
     const year = { histogramFrom: 40, histogramStep: 1, counts };
-    const targets = countHistogram({ lo: 70, hi: 180, steps: 1 }, year, (v) => v, [110])(ctx(makeDots(10)));
+    const targets = countHistogram(
+      { lo: 70, hi: 180, steps: 1 },
+      year,
+      (v) => v,
+      [110]
+    )(ctx(makeDots(10)));
     expect(placed(targets)).toHaveLength(8);
     expect(lit(targets)).toHaveLength(5);
   });
 
   it("takes its scale from the counts the API sent, a column per value while they fit", () => {
-    expect(countScale({ histogramFrom: 3.9, histogramStep: 0.1, counts: new Array<number>(30).fill(0) }, 10)).toEqual({
+    expect(
+      countScale(
+        { histogramFrom: 3.9, histogramStep: 0.1, counts: new Array<number>(30).fill(0) },
+        10
+      )
+    ).toEqual({
       lo: 3.9,
       hi: 6.8,
       steps: 10,
@@ -509,17 +547,29 @@ describe("the count histogram", () => {
   });
 
   it("puts several values in a column when the counts hold more than fit, on round values", () => {
-    expect(countScale({ histogramFrom: 2.2, histogramStep: 0.1, counts: new Array<number>(145).fill(0) }, 10)).toEqual({
+    expect(
+      countScale(
+        { histogramFrom: 2.2, histogramStep: 0.1, counts: new Array<number>(145).fill(0) },
+        10
+      )
+    ).toEqual({
       lo: 2,
       hi: 16.9,
       steps: 10,
       fold: 5,
     });
-    const mgdl = countScale({ histogramFrom: 40, histogramStep: 1, counts: new Array<number>(261).fill(0) }, 1);
-    expect(mgdl).toEqual({ lo: 40, hi: 309, steps: 1, fold: 10 });
-    expect(columnCounts(mgdl, { histogramFrom: 40, histogramStep: 1, counts: new Array<number>(261).fill(1) })).toHaveLength(
-      27,
+    const mgdl = countScale(
+      { histogramFrom: 40, histogramStep: 1, counts: new Array<number>(261).fill(0) },
+      1
     );
+    expect(mgdl).toEqual({ lo: 40, hi: 309, steps: 1, fold: 10 });
+    expect(
+      columnCounts(mgdl, {
+        histogramFrom: 40,
+        histogramStep: 1,
+        counts: new Array<number>(261).fill(1),
+      })
+    ).toHaveLength(27);
   });
 
   it("puts the favourite in the middle of its column", () => {
@@ -588,7 +638,12 @@ describe("the count histogram", () => {
     const year = { histogramFrom: 3, histogramStep: 0.1, counts };
     const scale = countScale(year, 10, 11.4);
     expect(scale).toEqual({ lo: 2.7, hi: 12.6, steps: 10, fold: 5 });
-    const targets = countHistogram(scale, year, (v) => v * MGDL_PER_MMOL, [11.4])(ctx(makeDots(100)));
+    const targets = countHistogram(
+      scale,
+      year,
+      (v) => v * MGDL_PER_MMOL,
+      [11.4]
+    )(ctx(makeDots(100)));
     expect(lit(targets).length).toBeGreaterThan(0);
     for (const t of lit(targets)) expect(t.x).toBeCloseTo(fineX(scale, 11.4) * 300);
   });

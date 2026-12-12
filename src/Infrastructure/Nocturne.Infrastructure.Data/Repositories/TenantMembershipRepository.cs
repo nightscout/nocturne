@@ -342,6 +342,20 @@ public class TenantMembershipRepository : ITenantMembershipRepository
     }
 
     /// <inheritdoc/>
+    public virtual async Task<bool> MemberHoldsUsernameAsync(
+        Guid tenantId, string username, CancellationToken ct, Guid? exceptSubjectId = null)
+    {
+        await using var lease = await OpenForTenantAsync(tenantId, ct);
+        var db = lease.Context;
+        return await db.TenantMembers.AsNoTracking()
+            .Where(m => m.TenantId == tenantId && m.SubjectId != exceptSubjectId)
+            .AnyAsync(
+                m => m.Username == username
+                    || db.Subjects.Any(s => s.Id == m.SubjectId && s.Username == username),
+                ct);
+    }
+
+    /// <inheritdoc/>
     public virtual async Task<TenantMemberRecord?> FindPublicMemberAsync(Guid tenantId, CancellationToken ct)
     {
         await using var lease = await OpenForTenantAsync(tenantId, ct);
@@ -634,14 +648,18 @@ public class TenantMembershipRepository : ITenantMembershipRepository
     /// stamps it updated at <paramref name="now"/> when the date moved. Refused with
     /// <see cref="OwnerGuardedChange.OwnerAccessEnds"/> when it would give an owner an end date, and with
     /// <see cref="OwnerGuardedChange.FromTeam"/> when it holds no direct reason. The caller saves, caps
-    /// what the member made and syncs the member's team reasons in the unit's commit.
+    /// what the member made at <see cref="AccessEndChange.AccessEndLoweredTo"/> and syncs the member's team
+    /// reasons in the unit's commit.
     /// </summary>
     /// <remarks>Holds the locks <see cref="UnderOwnersLockAsync"/> takes, so it and a role change cannot race.</remarks>
     /// <exception cref="InvalidOperationException">The repository is not over a unit.</exception>
-    public Task<OwnerGuardedChange> SetAccessEndUnlessOwnerAsync(
-        Guid tenantId, Guid memberId, DateTime? accessEndsAt, DateTime now, CancellationToken ct) =>
-        UnderOwnersLockAsync(tenantId, async (db, token) =>
+    public async Task<AccessEndChange> SetAccessEndUnlessOwnerAsync(
+        Guid tenantId, Guid memberId, DateTime? accessEndsAt, DateTime now, CancellationToken ct)
+    {
+        DateTime? loweredTo = null;
+        var outcome = await UnderOwnersLockAsync(tenantId, async (db, token) =>
         {
+            loweredTo = null;
             var member = await db.TenantMembers.FirstOrDefaultAsync(m => m.TenantId == tenantId && m.Id == memberId, token);
             if (member is null)
                 return OwnerGuardedChange.NotFound;
@@ -654,12 +672,14 @@ public class TenantMembershipRepository : ITenantMembershipRepository
             MemberAccessAudit.StageAccessEnd(db, tenantId, member.SubjectId, direct.AccessEndsAt, accessEndsAt);
             if (direct.AccessEndsAt != accessEndsAt)
             {
-                await MembershipReasons.SetAccessEndAsync(db, member, accessEndsAt, now, token);
+                loweredTo = await MembershipReasons.SetAccessEndAsync(db, member, accessEndsAt, now, token);
                 member.SysUpdatedAt = now;
             }
 
             return OwnerGuardedChange.Changed;
         }, ct);
+        return new AccessEndChange(outcome, loweredTo);
+    }
 
     /// <inheritdoc/>
     public virtual async Task<bool> SetUsernameAsync(Guid tenantId, Guid memberId, string? username, CancellationToken ct)

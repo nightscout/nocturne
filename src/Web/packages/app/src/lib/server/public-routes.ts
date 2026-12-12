@@ -1,8 +1,6 @@
 import { SHARE_UNAVAILABLE_PATH } from "#lib/share-host.js";
 
-/**
- * Route classification shared by the request hooks.
- */
+/** Route classification shared by the request hooks. */
 
 /** Static asset paths that bypass all middleware. */
 export const STATIC_ASSET_PREFIXES = ["/_app", "/assets", "/favicon.ico"] as const;
@@ -35,8 +33,8 @@ export interface StatusProbeFailure {
  * belongs to a different domain, and /setup offers a first-run wizard on an instance a share link
  * only resolves on once it is past setup. The three statuses it claims mean an unresolvable token
  * (404), an inactive tenant (403) and an API that is itself unready (503) — the page it lands on
- * names none of them, only that the link is not working, because from here they are indistinguishable
- * to the visitor and only one of them is even permanent.
+ * names none of them, only that the link is not working, because from here they are
+ * indistinguishable to the visitor and only one of them is even permanent.
  */
 export function statusProbeRedirect({
   isShareHost,

@@ -12,6 +12,7 @@ using Nocturne.API.Services.Realtime;
 using Nocturne.Tests.Shared.Logging;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.ClientDevices;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -548,7 +549,7 @@ public class SignalRBroadcastServiceTests
     public async Task BroadcastNotificationCreatedAsync_RelayCopyNamesTheRecipient()
     {
         var subject = Guid.NewGuid();
-        var notification = new InAppNotificationDto();
+        var notification = new InAppNotificationDto { Id = Guid.NewGuid() };
 
         await _service.BroadcastNotificationCreatedAsync(
             subject.ToString().ToUpperInvariant(),
@@ -566,7 +567,7 @@ public class SignalRBroadcastServiceTests
         _mockDataGroupProxy.Verify(
             x => x.SendCoreAsync(
                 "notificationCreated",
-                It.Is<object[]>(args => args.Length == 1 && args[0] == notification),
+                It.Is<object[]>(args => args.Length == 1 && SameNotification(args[0], notification)),
                 default
             ),
             Times.Once
@@ -576,7 +577,7 @@ public class SignalRBroadcastServiceTests
                 "notificationCreated",
                 It.Is<object[]>(args =>
                     args.Length == 2
-                    && args[0] == notification
+                    && SameNotification(args[0], notification)
                     && (string)args[1]! == subject.ToString("D")),
                 default
             ),
@@ -646,7 +647,7 @@ public class SignalRBroadcastServiceTests
     public async Task BroadcastNotificationUpdatedAsync_RelayCopyNamesTheRecipient()
     {
         var subject = Guid.NewGuid();
-        var notification = new InAppNotificationDto();
+        var notification = new InAppNotificationDto { Id = Guid.NewGuid() };
 
         await _service.BroadcastNotificationUpdatedAsync(subject.ToString(), notification);
 
@@ -659,13 +660,52 @@ public class SignalRBroadcastServiceTests
                 "notificationUpdated",
                 It.Is<object[]>(args =>
                     args.Length == 2
-                    && args[0] == notification
+                    && SameNotification(args[0], notification)
                     && (string)args[1]! == subject.ToString("D")),
                 default
             ),
             Times.Once
         );
     }
+
+    [Fact]
+    public async Task EveryNotificationPushCarriesNoActionsAndLeavesTheCallersCopy()
+    {
+        var subject = Guid.NewGuid().ToString();
+        InAppNotificationDto WithActions() => new()
+        {
+            Id = Guid.NewGuid(),
+            Actions = [new NotificationActionDto { ActionId = "ack", Label = "Acknowledge" }],
+        };
+        var created = WithActions();
+        var updated = WithActions();
+        var archived = WithActions();
+        var mirrored = WithActions();
+
+        await _service.BroadcastNotificationCreatedAsync(subject, created);
+        await _service.BroadcastNotificationUpdatedAsync(subject, updated);
+        await _service.BroadcastNotificationArchivedAsync(subject, archived, NotificationArchiveReason.Dismissed);
+        await _service.BroadcastDeviceNotificationAsync(new DeviceNotificationMirror { UserId = subject, Notification = mirrored });
+
+        var options = new JsonHubProtocolOptions().PayloadSerializerOptions;
+        var wires = _mockDataGroupProxy.Invocations
+            .Where(i => i.Method.Name == "SendCoreAsync")
+            .Select(i => JsonSerializer.SerializeToElement(((object[])i.Arguments[1])[0], options))
+            .ToList();
+        var pushes = wires
+            .Select(wire => wire.TryGetProperty("notification", out var inner) ? inner : wire)
+            .ToList();
+        pushes.Should().HaveCount(8);
+        pushes.Should().OnlyContain(wire => wire.GetProperty("actions").GetArrayLength() == 0);
+        pushes.Select(wire => wire.GetProperty("id").GetGuid()).Distinct().Should()
+            .BeEquivalentTo([created.Id, updated.Id, archived.Id, mirrored.Id]);
+        wires.Where(wire => wire.TryGetProperty("userId", out _)).Should().HaveCount(2)
+            .And.OnlyContain(wire => wire.GetProperty("userId").GetString() == subject);
+        new[] { created, updated, archived, mirrored }.Should().OnlyContain(n => n.Actions.Count == 1);
+    }
+
+    private static bool SameNotification(object? sent, InAppNotificationDto notification) =>
+        sent is InAppNotificationDto dto && dto.Id == notification.Id;
 
     private static readonly string TenantPrefix = SettableTenantAccessor.DefaultTenantId.ToString();
 

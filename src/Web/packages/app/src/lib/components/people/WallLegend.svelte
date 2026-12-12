@@ -19,27 +19,37 @@
     <li class="flex items-center gap-1.5">
       <span class="{swatch} bg-glucose-very-low" aria-hidden="true"></span>
       <span class="font-medium">Very low</span>
-      {#if bounds}<span class="text-muted-foreground tabular-nums">Below {bg(bounds.urgentLow)}</span>{/if}
+      {#if bounds}<span class="text-muted-foreground tabular-nums"
+          >Below {bg(bounds.urgentLow)}</span
+        >{/if}
     </li>
     <li class="flex items-center gap-1.5">
       <span class="{swatch} bg-glucose-low" aria-hidden="true"></span>
       <span class="font-medium">Low</span>
-      {#if bounds}<span class="text-muted-foreground tabular-nums">{bg(bounds.urgentLow)} to {bg(bounds.low)}</span>{/if}
+      {#if bounds}<span class="text-muted-foreground tabular-nums"
+          >{bg(bounds.urgentLow)} to {bg(bounds.low)}</span
+        >{/if}
     </li>
     <li class="flex items-center gap-1.5">
       <span class="{swatch} bg-glucose-in-range" aria-hidden="true"></span>
       <span class="font-medium">In range</span>
-      {#if bounds}<span class="text-muted-foreground tabular-nums">{bg(bounds.low)} to {bg(bounds.high)}</span>{/if}
+      {#if bounds}<span class="text-muted-foreground tabular-nums"
+          >{bg(bounds.low)} to {bg(bounds.high)}</span
+        >{/if}
     </li>
     <li class="flex items-center gap-1.5">
       <span class="{swatch} bg-glucose-high" aria-hidden="true"></span>
       <span class="font-medium">High</span>
-      {#if bounds}<span class="text-muted-foreground tabular-nums">{bg(bounds.high)} to {bg(bounds.urgentHigh)}</span>{/if}
+      {#if bounds}<span class="text-muted-foreground tabular-nums"
+          >{bg(bounds.high)} to {bg(bounds.urgentHigh)}</span
+        >{/if}
     </li>
     <li class="flex items-center gap-1.5">
       <span class="{swatch} bg-glucose-very-high" aria-hidden="true"></span>
       <span class="font-medium">Very high</span>
-      {#if bounds}<span class="text-muted-foreground tabular-nums">Above {bg(bounds.urgentHigh)}</span>{/if}
+      {#if bounds}<span class="text-muted-foreground tabular-nums"
+          >Above {bg(bounds.urgentHigh)}</span
+        >{/if}
     </li>
   </ul>
   {#if !bounds}

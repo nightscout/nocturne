@@ -96,6 +96,86 @@ public class SubjectEmailConfirmationPostgresTests
         row.EmailConfirmedAt.Should().BeNull();
     }
 
+    [Fact]
+    public async Task A_fill_compares_a_missing_address_as_missing_and_writes_it()
+    {
+        await using var provider = TestContexts.BuildProvider(_fx.AppConnectionString);
+        var id = await SeedAsync(provider, email: null);
+        await using var db = await ContextAsync(provider);
+
+        (await new SubjectRepository(DbUnitOfWork.Own(db), AccountLinkRoutes.Off).SetConfirmedEmailAsync(
+                id, "a@example.test", First, EmailReplacement.Empty, CancellationToken.None))
+            .Should().Be(new EmailConfirmation.Confirmed(First, JustNow: true));
+
+        var row = await ReadAsync(provider, id);
+        row.Email.Should().Be("a@example.test");
+        row.EmailConfirmedAt.Should().Be(First);
+    }
+
+    [Fact]
+    public async Task A_replacement_matches_the_stored_confirmation_time_exactly()
+    {
+        await using var provider = TestContexts.BuildProvider(_fx.AppConnectionString);
+        var id = await SeedAsync(provider, "a@example.test");
+        await using (var confirming = await ContextAsync(provider))
+            await new SubjectRepository(DbUnitOfWork.Own(confirming), AccountLinkRoutes.Off)
+                .ConfirmEmailAsync(id, "a@example.test", First.AddTicks(1234567), CancellationToken.None);
+        await using var db = await ContextAsync(provider);
+
+        (await new SubjectRepository(DbUnitOfWork.Own(db), AccountLinkRoutes.Off).SetConfirmedEmailAsync(
+                id, "b@example.test", First.AddDays(1), EmailReplacement.Any, CancellationToken.None))
+            .Should().Be(new EmailConfirmation.Confirmed(First.AddDays(1), JustNow: true, ReplacedConfirmed: true));
+
+        var row = await ReadAsync(provider, id);
+        row.Email.Should().Be("b@example.test");
+        row.EmailConfirmedAt.Should().Be(First.AddDays(1));
+    }
+
+    [Fact]
+    public async Task An_address_confirmed_between_the_read_and_the_write_is_not_replaced_by_a_fill()
+    {
+        await using var provider = TestContexts.BuildProvider(_fx.AppConnectionString);
+        var id = await SeedAsync(provider, email: null);
+        var hook = new BeforeStatement(BeforeStatement.UpdateOf("subjects"), 1, async () =>
+        {
+            await using var other = await ContextAsync(provider);
+            await other.Subjects.Where(s => s.Id == id).ExecuteUpdateAsync(s => s
+                .SetProperty(x => x.Email, "chosen@example.test")
+                .SetProperty(x => x.EmailConfirmedAt, (DateTime?)First));
+        });
+        await using var db = TestContexts.Context(_fx.AppConnectionString, Guid.NewGuid(), [hook]);
+
+        (await new SubjectRepository(DbUnitOfWork.Own(db), AccountLinkRoutes.Off).SetConfirmedEmailAsync(
+                id, "provider@example.test", First.AddDays(1), EmailReplacement.Empty, CancellationToken.None))
+            .Should().BeOfType<EmailConfirmation.AddressMismatch>();
+
+        hook.Fired.Should().Be(1);
+        var row = await ReadAsync(provider, id);
+        row.Email.Should().Be("chosen@example.test");
+        row.EmailConfirmedAt.Should().Be(First);
+    }
+
+    [Fact]
+    public async Task An_address_that_changes_under_every_attempt_is_contended()
+    {
+        await using var provider = TestContexts.BuildProvider(_fx.AppConnectionString);
+        var id = await SeedAsync(provider, "a@example.test");
+        var changes = 0;
+        var hook = new BeforeStatement(BeforeStatement.UpdateOf("subjects"), 3, async () =>
+        {
+            var email = $"x{++changes}@example.test";
+            await using var other = await ContextAsync(provider);
+            await other.Subjects.Where(s => s.Id == id).ExecuteUpdateAsync(s => s.SetProperty(x => x.Email, email));
+        });
+        await using var db = TestContexts.Context(_fx.AppConnectionString, Guid.NewGuid(), [hook]);
+
+        (await new SubjectRepository(DbUnitOfWork.Own(db), AccountLinkRoutes.Off).SetConfirmedEmailAsync(
+                id, "new@example.test", First, EmailReplacement.Any, CancellationToken.None))
+            .Should().BeOfType<EmailConfirmation.Contended>();
+
+        (await ReadAsync(provider, id)).Email.Should().Be("x2@example.test");
+    }
+
     private static async Task<NocturneDbContext> ContextAsync(ServiceProvider provider)
     {
         var context = await provider.GetRequiredService<IDbContextFactory<NocturneDbContext>>().CreateDbContextAsync();
@@ -103,7 +183,7 @@ public class SubjectEmailConfirmationPostgresTests
         return context;
     }
 
-    private static async Task<Guid> SeedAsync(ServiceProvider provider, string email)
+    private static async Task<Guid> SeedAsync(ServiceProvider provider, string? email)
     {
         await using var db = await ContextAsync(provider);
         var subject = new SubjectEntity { Id = Guid.CreateVersion7(), Name = "Person" };

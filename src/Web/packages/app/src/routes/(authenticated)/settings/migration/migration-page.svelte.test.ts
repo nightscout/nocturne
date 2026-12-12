@@ -15,7 +15,9 @@ const remote = vi.hoisted(() => ({
   historyGate: undefined as Promise<void> | undefined,
   status: {} as Record<string, unknown>,
   startResult: undefined as { id: string } | undefined,
-  enhanceCallback: undefined as undefined | ((args: { submit: () => Promise<void> }) => Promise<void>),
+  enhanceCallback: undefined as
+    | undefined
+    | ((args: { submit: () => Promise<void> }) => Promise<void>),
   onCancel: undefined as undefined | (() => void),
   pending: { hasPendingConfig: false } as Record<string, unknown>,
 }));
@@ -24,7 +26,12 @@ const remote = vi.hoisted(() => ({
 // has to be built inside it; only the lazy `history` read may reach out.
 vi.mock("#lib/api/generated/migrations.generated.remote.js", async () => {
   const { remoteFormFields } = await import("#lib/test-stubs/remote-resource.js");
-  const inertForm = { enhance: () => ({}), pending: 0, result: undefined, fields: remoteFormFields() };
+  const inertForm = {
+    enhance: () => ({}),
+    pending: 0,
+    result: undefined,
+    fields: remoteFormFields(),
+  };
 
   return {
     getPendingConfig: () => createQueryResource(() => Promise.resolve(remote.pending)),
@@ -32,7 +39,9 @@ vi.mock("#lib/api/generated/migrations.generated.remote.js", async () => {
     getHistory: () =>
       createQueryResource(() => {
         remote.historyCalls += 1;
-        return remote.historyGate ? remote.historyGate.then(() => history) : Promise.resolve(history);
+        return remote.historyGate
+          ? remote.historyGate.then(() => history)
+          : Promise.resolve(history);
       }),
     getStatus: () =>
       createQueryResource(() => {
@@ -120,7 +129,8 @@ describe("settings/migration history", () => {
   it("shows a summary naming a failed collection in the error colour", async () => {
     history = [
       entry({
-        errorMessage: "1 of 2 collections imported, 1 failed. treatments: Nightscout answered with a server error (500). It may be down or restarting; try again shortly.",
+        errorMessage:
+          "1 of 2 collections imported, 1 failed. treatments: Nightscout answered with a server error (500). It may be down or restarting; try again shortly.",
         hasFailures: true,
       }),
     ];
@@ -174,7 +184,7 @@ describe("settings/migration completion moment", () => {
 
       await expect.element(page.getByRole("tabpanel")).toBeVisible();
       await expect.element(moment()).not.toBeInTheDocument();
-    },
+    }
   );
 
   it("stays quiet for a run that had already completed before the page opened", async () => {
@@ -202,7 +212,12 @@ describe("settings/migration running job", () => {
       phase: MigrationPhase.Importing,
       currentCollection: "entries",
       collectionProgress: {
-        entries: { collectionName: "entries", totalDocuments: 1000, documentsMigrated: 424, progressPercentage: 42.4 },
+        entries: {
+          collectionName: "entries",
+          totalDocuments: 1000,
+          documentsMigrated: 424,
+          progressPercentage: 42.4,
+        },
       },
     };
     remote.startResult = undefined;
@@ -245,7 +260,9 @@ describe("settings/migration running job", () => {
 
     await expect.element(page.getByText("Last migration")).toBeVisible();
     await expect.element(page.getByText("Canceled")).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Cancel migration" })).not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Cancel migration" }))
+      .not.toBeInTheDocument();
     await expect.element(page.getByText("Active", { exact: true })).not.toBeInTheDocument();
   });
 
@@ -262,14 +279,20 @@ describe("settings/migration running job", () => {
       hasFailures: true,
       errorMessage: "1 of 2 collections imported, 1 failed.",
       collectionProgress: {
-        treatments: { collectionName: "treatments", isComplete: true, failureReason: "Could not reach your Nightscout server." },
+        treatments: {
+          collectionName: "treatments",
+          isComplete: true,
+          failureReason: "Could not reach your Nightscout server.",
+        },
       },
     };
 
     render(MigrationPage, {});
     await page.getByRole("tab", { name: /Progress/ }).click();
 
-    await expect.element(page.getByText("1 of 2 collections imported, 1 failed.")).toHaveClass("text-destructive");
+    await expect
+      .element(page.getByText("1 of 2 collections imported, 1 failed."))
+      .toHaveClass("text-destructive");
     await expect.element(page.getByText("Could not reach your Nightscout server.")).toBeVisible();
   });
 
@@ -295,7 +318,11 @@ describe("settings/migration running job", () => {
     await expect.element(page.getByRole("tab", { name: /History/ })).toBeVisible();
 
     await remote.enhanceCallback!({
-      submit: () => Promise.reject({ status: 400, body: { message: "The Nightscout address is not reachable" } }),
+      submit: () =>
+        Promise.reject({
+          status: 400,
+          body: { message: "The Nightscout address is not reachable" },
+        }),
     });
 
     await expect.element(page.getByText("The Nightscout address is not reachable")).toBeVisible();
@@ -359,12 +386,19 @@ describe("settings/migration running job", () => {
 
 describe("settings/migration source the server gives", () => {
   const sentUrls = () =>
-    Array.from(document.querySelectorAll<HTMLInputElement>('input[name="nightscoutUrl"]'), (input) => input.value);
+    Array.from(
+      document.querySelectorAll<HTMLInputElement>('input[name="nightscoutUrl"]'),
+      (input) => input.value
+    );
 
   beforeEach(() => {
     history = [];
     polled = null;
-    remote.pending = { hasPendingConfig: true, mode: MigrationMode.Api, nightscoutUrl: "mine.example/…" };
+    remote.pending = {
+      hasPendingConfig: true,
+      mode: MigrationMode.Api,
+      nightscoutUrl: "mine.example/…",
+    };
   });
 
   afterEach(() => {
@@ -374,7 +408,9 @@ describe("settings/migration source the server gives", () => {
   it("shows the server's address as its host and sends no URL, so the API reads its own", async () => {
     render(MigrationPage, {});
 
-    await expect.element(page.getByTestId("configured-nightscout-url")).toHaveTextContent("mine.example/…");
+    await expect
+      .element(page.getByTestId("configured-nightscout-url"))
+      .toHaveTextContent("mine.example/…");
     await expect.element(page.getByRole("button", { name: "Change address" })).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Test connection" })).toBeEnabled();
     expect(page.getByRole("textbox", { name: "Nightscout URL" }).elements()).toHaveLength(0);
@@ -400,7 +436,9 @@ describe("settings/migration source the server gives", () => {
     await page.getByRole("textbox", { name: "Nightscout URL" }).fill("https://other.example/ns");
     await page.getByRole("button", { name: "Keep current address" }).click();
 
-    await expect.element(page.getByTestId("configured-nightscout-url")).toHaveTextContent("mine.example/…");
+    await expect
+      .element(page.getByTestId("configured-nightscout-url"))
+      .toHaveTextContent("mine.example/…");
     expect(sentUrls()).toEqual([]);
   });
 });

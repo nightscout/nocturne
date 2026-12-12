@@ -8,6 +8,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// subscribers, so no repository can call one past the stage order.
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class RecordChangeSeamGuardTests
 {
     private const string Publisher = "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/RecordChangePublisher.cs";

@@ -13,7 +13,7 @@
   import { describeSubmitError } from "#lib/forms/submit-error.js";
 
   const canManageSettings = $derived(
-    satisfiesScope(page.data.effectivePermissions ?? [], "tenant.settings"),
+    satisfiesScope(page.data.effectivePermissions ?? [], "tenant.settings")
   );
 
   const settingsQuery = $derived(canManageSettings ? getTenantSettings() : null);
@@ -24,9 +24,7 @@
   let busy = $state(false);
   let errorMessage = $state<string | null>(null);
 
-  const enabled = $derived(
-    pending ?? settingsQuery?.current?.allowPublicDocs ?? false,
-  );
+  const enabled = $derived(pending ?? settingsQuery?.current?.allowPublicDocs ?? false);
 
   async function setEnabled(on: boolean) {
     busy = true;
@@ -61,10 +59,9 @@
       <div class="min-w-0 flex-1">
         <h2 class="text-lg font-semibold">API reference</h2>
         <p class="mt-0.5 max-w-prose text-sm text-muted-foreground">
-          Publishes the interactive API reference and its OpenAPI specification
-          on this address, for anyone who visits. No sign-in is required. Turn it
-          on if you are building against the API. Otherwise, leave it off. Your
-          data stays behind the same sign-in either way.
+          Publishes the interactive API reference and its OpenAPI specification on this address, for
+          anyone who visits. No sign-in is required. Turn it on if you are building against the API.
+          Otherwise, leave it off. Your data stays behind the same sign-in either way.
         </p>
       </div>
       <Switch
@@ -76,9 +73,7 @@
     </div>
 
     {#if errorMessage}
-      <div
-        class="mx-5 mb-5 rounded-md border border-destructive/20 bg-destructive/5 p-3 @md:mx-6"
-      >
+      <div class="mx-5 mb-5 rounded-md border border-destructive/20 bg-destructive/5 p-3 @md:mx-6">
         <p class="text-sm text-destructive">{errorMessage}</p>
       </div>
     {:else if enabled}

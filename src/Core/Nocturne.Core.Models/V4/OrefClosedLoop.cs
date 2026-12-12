@@ -12,13 +12,16 @@ namespace Nocturne.Core.Models.V4;
 /// a mode that is not listed is unknown, never closed. Taken from the <c>strings.xml</c> of AAPS's
 /// <c>core/ui</c> and <c>core/interfaces</c> modules at commit 9c8787bc00cd6c82cdd8bce87135f9073fd05c6f.
 /// Low glucose suspend is closed, as AAPS's own <c>RM.Mode.isClosedLoopOrLgs</c> counts it: the loop runs and
-/// doses within a lower limit. Super bolus pauses the loop, so it is not.
+/// doses within a lower limit. Super bolus pauses the loop, so it is not. Trio's <c>lowGlucoseSuspend</c> is
+/// closed for the same reason: the loop may lower or stop basal as its forecast calls for. Its
+/// <c>basalTesting</c> only suspends for a low, so it is open.
 /// </remarks>
 public static class OrefClosedLoop
 {
     public static IReadOnlyDictionary<string, bool> TrioDosingModes { get; } = new Dictionary<string, bool>(StringComparer.Ordinal)
     {
         ["closed"] = true,
+        ["lowGlucoseSuspend"] = true,
         ["open"] = false,
         ["basalTesting"] = false,
     };

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { enumValue } from "#lib/components/ui/enum-value.js";
   import { BolusType, InsulinRole, type PatientInsulin } from "#lib/api/index.js";
   import * as Select from "#lib/components/ui/select/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
@@ -62,13 +63,7 @@
       <Syringe class="h-3.5 w-3.5 text-entry-bolus" />
       Insulin (U)
     </Label>
-    <Input
-      id="insulin"
-      type="number"
-      step="0.05"
-      min="0"
-      bind:value={form.insulin}
-    />
+    <Input id="insulin" type="number" step="0.05" min="0" bind:value={form.insulin} />
   </div>
   <div class="space-y-2">
     <Label>Bolus type</Label>
@@ -76,7 +71,7 @@
       type="single"
       value={form.bolusType ?? ""}
       onValueChange={(v) => {
-        form.bolusType = Object.values(BolusType).find((t) => t === v);
+        form.bolusType = enumValue(BolusType, v);
       }}
     >
       <Select.Trigger>
@@ -154,7 +149,9 @@
           <div>
             <div>{insulin.name}</div>
             <div class="text-xs text-muted-foreground">
-              {(insulin.insulinCategory ? insulinCategoryLabels[insulin.insulinCategory] : undefined) ?? insulin.insulinCategory}
+              {(insulin.insulinCategory
+                ? insulinCategoryLabels[insulin.insulinCategory]
+                : undefined) ?? insulin.insulinCategory}
             </div>
           </div>
         </Select.Item>
@@ -172,21 +169,10 @@
 <div class="flex gap-6">
   <div class="flex items-center gap-2">
     <Checkbox id="automatic" bind:checked={form.automatic} />
-    <Label for="automatic" variant="option" class="cursor-pointer">
-      Automatic
-    </Label>
+    <Label for="automatic" variant="option" class="cursor-pointer">Automatic</Label>
   </div>
   <div class="flex items-center gap-2">
-    <Checkbox
-      id="isBasalInsulin"
-      bind:checked={form.isBasalInsulin}
-    />
-    <Label
-      for="isBasalInsulin"
-      variant="option"
-      class="cursor-pointer"
-    >
-      Basal insulin
-    </Label>
+    <Checkbox id="isBasalInsulin" bind:checked={form.isBasalInsulin} />
+    <Label for="isBasalInsulin" variant="option" class="cursor-pointer">Basal insulin</Label>
   </div>
 </div>

@@ -2,11 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import type { MealEvent, SuggestedMealMatch } from "#lib/api/index.js";
-import {
-  remoteCommand,
-  remoteQuery,
-  updatedBy,
-} from "#lib/test-stubs/remote-resource.js";
+import { remoteCommand, remoteQuery, updatedBy } from "#lib/test-stubs/remote-resource.js";
 
 const fixture = (): MealEvent[] => [
   {
@@ -93,10 +89,7 @@ vi.mock("svelte-sonner", async (original) => ({
 vi.mock("@nocturne/coach", () => ({ coachmark: () => () => {} }));
 
 import { getMeals } from "#lib/api/generated/nutritions.generated.remote.js";
-import {
-  getSuggestions,
-  acceptMatch,
-} from "#lib/api/generated/mealMatchings.generated.remote.js";
+import { getSuggestions, acceptMatch } from "#lib/api/generated/mealMatchings.generated.remote.js";
 import MealsPage from "./+page.svelte";
 
 beforeEach(() => {
@@ -117,9 +110,7 @@ describe("meals page", () => {
 
     await accept();
 
-    await vi.waitFor(() =>
-      expect(updatedBy(acceptMatch)).toEqual([[getSuggestions, getMeals]])
-    );
+    await vi.waitFor(() => expect(updatedBy(acceptMatch)).toEqual([[getSuggestions, getMeals]]));
   });
 
   it("takes a dismissed suggestion off the page before the server answers", async () => {
@@ -157,9 +148,7 @@ describe("meals page", () => {
     await vi.waitFor(() =>
       expect(page.getByRole("button", { name: "Delete bolus" }).query()).toBeNull()
     );
-    await expect
-      .element(page.getByText("No insulin records for this meal"))
-      .toBeVisible();
+    await expect.element(page.getByText("No insulin records for this meal")).toBeVisible();
   });
 });
 

@@ -18,20 +18,23 @@ describe("a segmented toggle group", () => {
   it.each([
     ["light", "text-foreground"],
     ["dark", "text-muted-foreground"],
-  ])("sets the unselected option in a colour that reads on the track, and marks the selected one, in %s", async (scheme, expected) => {
-    document.documentElement.classList.toggle("dark", scheme === "dark");
-    try {
-      render(SegmentedHarness);
-      const unselected = page.getByRole("radio", { name: "Review" });
-      await expect.element(unselected).toHaveAttribute("aria-checked", "false");
+  ])(
+    "sets the unselected option in a colour that reads on the track, and marks the selected one, in %s",
+    async (scheme, expected) => {
+      document.documentElement.classList.toggle("dark", scheme === "dark");
+      try {
+        render(SegmentedHarness);
+        const unselected = page.getByRole("radio", { name: "Review" });
+        await expect.element(unselected).toHaveAttribute("aria-checked", "false");
 
-      expect(getComputedStyle(unselected.element()).color).toBe(colorOf(expected));
-      const selected = getComputedStyle(page.getByRole("radio", { name: "Now" }).element());
-      expect(Number(selected.fontWeight)).toBeGreaterThanOrEqual(600);
-      expect(Number(getComputedStyle(unselected.element()).fontWeight)).toBeLessThan(600);
-      expect(selected.boxShadow).toContain(colorOf("text-muted-foreground"));
-    } finally {
-      document.documentElement.classList.remove("dark");
+        expect(getComputedStyle(unselected.element()).color).toBe(colorOf(expected));
+        const selected = getComputedStyle(page.getByRole("radio", { name: "Now" }).element());
+        expect(Number(selected.fontWeight)).toBeGreaterThanOrEqual(600);
+        expect(Number(getComputedStyle(unselected.element()).fontWeight)).toBeLessThan(600);
+        expect(selected.boxShadow).toContain(colorOf("text-muted-foreground"));
+      } finally {
+        document.documentElement.classList.remove("dark");
+      }
     }
-  });
+  );
 });

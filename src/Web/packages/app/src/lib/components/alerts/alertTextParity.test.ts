@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { AlertLimitFact, AlertRuleSeverity, ForecastCurve, NotificationLabel } from "@nocturne/api-client";
+import {
+  AlertLimitFact,
+  AlertRuleSeverity,
+  ForecastCurve,
+  NotificationLabel,
+} from "@nocturne/api-client";
 import {
   CARD_TEXT,
   CURVE_NAMES,
@@ -36,7 +41,9 @@ describe("the app's and the bot's alert text", () => {
   it("names the same held reasons", () => {
     expect(sorted(Object.keys(REASONS))).toEqual(sorted(KNOWN_REASONS));
     for (const reason of KNOWN_REASONS) {
-      expect(REASONS[reason], reason).toBe(ALLOWED_DIFFERENCES.reasonFirstLetter(heldReason(reason)));
+      expect(REASONS[reason], reason).toBe(
+        ALLOWED_DIFFERENCES.reasonFirstLetter(heldReason(reason))
+      );
     }
   });
 
@@ -45,7 +52,9 @@ describe("the app's and the bot's alert text", () => {
     expect(sorted(Object.keys(SEVERITY_TITLES))).toEqual(sorted(severities));
     for (const severity of severities) {
       const label = severityLabel(severity);
-      const expected = ALLOWED_DIFFERENCES.shoutedSeverities.has(severity) ? label.toUpperCase() : label;
+      const expected = ALLOWED_DIFFERENCES.shoutedSeverities.has(severity)
+        ? label.toUpperCase()
+        : label;
       expect(SEVERITY_TITLES[severity], severity).toBe(expected);
     }
   });
@@ -67,17 +76,23 @@ describe("the app's and the bot's alert text", () => {
   });
 
   it("gives the same text for each notice about a rule", () => {
-    expect(CARD_TEXT.unevaluable).toBe(resolveNotificationLabel(NotificationLabel.AlertUnevaluableSubtitle));
-    expect(CARD_TEXT.partlyUnevaluable).toBe(resolveNotificationLabel(NotificationLabel.AlertPartlyUnevaluableSubtitle));
-    expect(CARD_TEXT.repeatUnevaluable).toBe(resolveNotificationLabel(NotificationLabel.AlertRepeatUnevaluableSubtitle));
+    expect(CARD_TEXT.unevaluable).toBe(
+      resolveNotificationLabel(NotificationLabel.AlertUnevaluableSubtitle)
+    );
+    expect(CARD_TEXT.partlyUnevaluable).toBe(
+      resolveNotificationLabel(NotificationLabel.AlertPartlyUnevaluableSubtitle)
+    );
+    expect(CARD_TEXT.repeatUnevaluable).toBe(
+      resolveNotificationLabel(NotificationLabel.AlertRepeatUnevaluableSubtitle)
+    );
     expect(CARD_TEXT.noLevelZeroChannel).toBe(
-      resolveNotificationLabel(
-        NotificationLabel.AlertNoLevelZeroChannelSubtitle
-      )
+      resolveNotificationLabel(NotificationLabel.AlertNoLevelZeroChannelSubtitle)
     );
     expect(CARD_TEXT.held + ALLOWED_DIFFERENCES.heldSubtitleSuffix).toBe(
-      resolveNotificationLabel(NotificationLabel.AlertHeldSubtitle),
+      resolveNotificationLabel(NotificationLabel.AlertHeldSubtitle)
     );
-    expect(CARD_TEXT.heldClosed).toBe(resolveNotificationLabel(NotificationLabel.AlertHeldClosedSubtitle));
+    expect(CARD_TEXT.heldClosed).toBe(
+      resolveNotificationLabel(NotificationLabel.AlertHeldClosedSubtitle)
+    );
   });
 });

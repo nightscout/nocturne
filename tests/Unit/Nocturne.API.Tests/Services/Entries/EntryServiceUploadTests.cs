@@ -123,8 +123,8 @@ public class EntryServiceUploadTests
     [Fact]
     public async Task ResendOfAReadingStoredUnderAUuidLegacyId_IsWrittenUnderThatId()
     {
-        var legacyId = Guid.NewGuid().ToString().ToUpperInvariant();
-        var stored = new Entry { Id = legacyId, Sgv = 164, Mgdl = 164, Mills = 1000, Device = "Trio", Type = "sgv" };
+        var legacyId = Guid.NewGuid().ToString();
+        var stored = new Entry { Id = legacyId.ToUpperInvariant(), Sgv = 164, Mgdl = 164, Mills = 1000, Device = "Trio", Type = "sgv" };
         StubStoredAt((1000L, stored));
 
         var upload = await _sut.UpsertUploadAsync(

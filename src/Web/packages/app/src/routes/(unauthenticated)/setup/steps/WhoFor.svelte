@@ -15,12 +15,7 @@
     error?: string;
   }
 
-  let {
-    relationship = $bindable(),
-    patientName = $bindable(),
-    offered,
-    error,
-  }: Props = $props();
+  let { relationship = $bindable(), patientName = $bindable(), offered, error }: Props = $props();
 
   const ALL_OPTIONS = [
     {
@@ -61,13 +56,14 @@
       Who is Nocturne <em class="not-italic font-light text-primary">for</em>?
     </h1>
     <p class="max-w-140 text-base leading-relaxed text-muted-foreground">
-      We will use your answer to word the rest of setup, so it talks about the
-      right person.
+      We will use your answer to word the rest of setup, so it talks about the right person.
     </p>
   </div>
 
   <RadioGroup.Root
-    class="w-full max-w-200 grid-cols-1 gap-5 {OPTIONS.length === 2 ? '@xl:grid-cols-2' : '@xl:grid-cols-3'}"
+    class="w-full max-w-200 grid-cols-1 gap-5 {OPTIONS.length === 2
+      ? '@xl:grid-cols-2'
+      : '@xl:grid-cols-3'}"
     aria-labelledby="who-for-heading"
     value={relationship}
     onValueChange={(value) => {

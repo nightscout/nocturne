@@ -22,4 +22,11 @@
   );
 </script>
 
-<Artwork {artwork} {icon} palette={resolvedPalette} motion="auto" autoplay="once" class={className} />
+<Artwork
+  {artwork}
+  {icon}
+  palette={resolvedPalette}
+  motion="auto"
+  autoplay="once"
+  class={className}
+/>

@@ -24,6 +24,7 @@ namespace Nocturne.Connectors.Core.Tests.Services;
 /// listed with its reason, and it cannot tell that a body records the refusal on every path, only that
 /// it names a recorder.
 /// </remarks>
+[Trait("Category", "Guard")]
 public partial class FinalRefusalCatchRuleTests
 {
     private sealed record Allowed(string File, int Count, string Reason);

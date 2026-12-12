@@ -18,9 +18,15 @@ export const SPARSE_BAND_FILL = 0.08;
 export const hourOfSlot = (slot: number) => Math.floor(slot / SLOTS_PER_HOUR);
 
 /** The slot span an hour covers on the shared time-of-day axis. */
-export const hourSpan = (hour: number) => ({ start: hour * SLOTS_PER_HOUR, end: (hour + 1) * SLOTS_PER_HOUR });
+export const hourSpan = (hour: number) => ({
+  start: hour * SLOTS_PER_HOUR,
+  end: (hour + 1) * SLOTS_PER_HOUR,
+});
 
-export function shareHour(share: LoopHealthShare | null | undefined, hour: number): LoopHealthShareHour | undefined {
+export function shareHour(
+  share: LoopHealthShare | null | undefined,
+  hour: number
+): LoopHealthShareHour | undefined {
   return share?.hours?.find((h) => h.hour === hour);
 }
 
@@ -51,7 +57,11 @@ export function longestFirst(gaps: LoopHealthGaps | null | undefined): LoopHealt
 
 /** The gaps that began in a local hour of the day. */
 export function beganIn(gaps: LoopHealthGap[], hour: number | null): LoopHealthGap[] {
-  return hour == null ? gaps : gaps.filter((g) => g.startMinuteOfDay != null && Math.floor(g.startMinuteOfDay / 60) === hour);
+  return hour == null
+    ? gaps
+    : gaps.filter(
+        (g) => g.startMinuteOfDay != null && Math.floor(g.startMinuteOfDay / 60) === hour
+      );
 }
 
 /** The Day in Review search for the local day and time a gap began at. */

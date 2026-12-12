@@ -1,7 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, expect, it } from "vitest";
-import { resolveChartThresholds } from "@nocturne/charts/core";
 import type { ClockGlucoseSource } from "#lib/stores/realtime-store.svelte.js";
 import Harness from "./ClockScreenHarness.test.svelte";
 
@@ -11,7 +10,6 @@ const staleReading: ClockGlucoseSource = {
   direction: "Flat",
   lastUpdated: Date.now() - 40 * 60_000,
   demoMode: false,
-  thresholds: resolveChartThresholds(),
 };
 
 /** Relative luminance of a computed colour, 0 for black to 1 for white, read off a canvas. */

@@ -8,7 +8,7 @@
 // instruments. Without this the OTLP SDK never starts and the web emits no telemetry.
 import { setServerClose } from "./build/server/instrumentation.server.js";
 
-import { warnOnOriginMismatch } from './server-origin-warning.js';
+import { warnOnOriginMismatch } from "./server-origin-warning.js";
 
 // Hardcoded WebSocket bridge tuning. These were previously env vars but are
 // internal implementation details, not per-deployment knobs. Keep in sync
@@ -20,19 +20,20 @@ const WEBSOCKET_PING_TIMEOUT_MS = 60_000;
 const WEBSOCKET_PING_INTERVAL_MS = 20_000;
 
 const PORT = process.env.PORT || 5173;
-const API_URL = process.env.NOCTURNE_API_URL || process.env.PUBLIC_API_URL || 'http://localhost:1612';
-const BASE_DOMAIN = process.env.BASE_DOMAIN || '';
+const API_URL =
+  process.env.NOCTURNE_API_URL || process.env.PUBLIC_API_URL || "http://localhost:1612";
+const BASE_DOMAIN = process.env.BASE_DOMAIN || "";
 const SIGNALR_HUB_URL = `${API_URL}/hubs/data`;
 const SIGNALR_ALARM_HUB_URL = `${API_URL}/hubs/alarms`;
 const SIGNALR_CONFIG_HUB_URL = `${API_URL}/hubs/config`;
-const INSTANCE_KEY = process.env.INSTANCE_KEY || '';
+const INSTANCE_KEY = process.env.INSTANCE_KEY || "";
 
 async function start() {
   // Imported dynamically (after the instrumentation import above) so the OTel
   // import hook can patch these modules and their dependencies as they load.
-  const { createServer } = await import('http');
-  const { handler } = await import('./build/handler.js');
-  const { setupBridge } = await import('@nocturne/bridge');
+  const { createServer } = await import("http");
+  const { handler } = await import("./build/handler.js");
+  const { setupBridge } = await import("@nocturne/bridge");
 
   // Create HTTP server.
   //
@@ -47,8 +48,8 @@ async function start() {
   // still yields the origin the browser sees; requests that arrive with the
   // headers already set (Caddy, byo proxies) are untouched.
   const server = createServer((req, res) => {
-    req.headers['x-forwarded-proto'] ??= req.socket.encrypted ? 'https' : 'http';
-    req.headers['x-forwarded-host'] ??= req.headers.host;
+    req.headers["x-forwarded-proto"] ??= req.socket.encrypted ? "https" : "http";
+    req.headers["x-forwarded-host"] ??= req.headers.host;
     warnOnOriginMismatch(req, res);
     return handler(req, res);
   });
@@ -76,8 +77,8 @@ async function start() {
       },
       socketio: {
         cors: {
-          origin: '*',
-          methods: ['GET', 'POST'],
+          origin: "*",
+          methods: ["GET", "POST"],
           credentials: true,
         },
         pingTimeout: WEBSOCKET_PING_TIMEOUT_MS,
@@ -87,12 +88,12 @@ async function start() {
       baseDomain: BASE_DOMAIN || undefined,
     });
 
-    console.log('✓ WebSocket bridge initialized successfully');
+    console.log("✓ WebSocket bridge initialized successfully");
     console.log(`  SignalR Hub: ${SIGNALR_HUB_URL}`);
     console.log(`  SignalR connected: ${bridge.isConnected()}`);
   } catch (error) {
-    console.error('✗ Failed to initialize WebSocket bridge:', error);
-    console.error('  The app will continue to work, but real-time updates will be unavailable.');
+    console.error("✗ Failed to initialize WebSocket bridge:", error);
+    console.error("  The app will continue to work, but real-time updates will be unavailable.");
   }
 
   // Start server

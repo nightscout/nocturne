@@ -45,9 +45,7 @@ describe("ChartEntryActions", () => {
 
     await editTreatment("b1");
 
-    await expect
-      .element(page.getByTestId("point-bg-check"))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByTestId("point-bg-check")).not.toBeInTheDocument();
     await expect.element(page.getByRole("dialog")).toBeVisible();
   });
 });

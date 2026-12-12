@@ -14,6 +14,7 @@ namespace Nocturne.API.Tests.Validators.V4;
 /// refused the same way by every validator, whichever record it belongs to.
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class RecordHeaderRulesTests
 {
     private static readonly Type[] ValidatorTypes = typeof(CreateBolusRequestValidator).Assembly.GetTypes()

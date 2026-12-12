@@ -89,7 +89,9 @@ describe("the inline food editor", () => {
     expect(mocks.updateFood).toHaveBeenCalledTimes(1);
 
     finish({ ...mocks.foods[0] });
-    await expect.element(page.getByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Save changes" }))
+      .not.toBeInTheDocument();
     expect(mocks.updateFood).toHaveBeenCalledTimes(1);
   });
 
@@ -120,13 +122,19 @@ describe("the inline food editor", () => {
     expect(mocks.deleteFood).toHaveBeenCalledTimes(1);
 
     finish();
-    await expect.element(page.getByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Save changes" }))
+      .not.toBeInTheDocument();
     expect(mocks.deleteFood).toHaveBeenCalledTimes(1);
   });
 });
 
 describe("the favourite star", () => {
-  const star = () => page.getByTestId("food-row").first().getByRole("button", { name: /to favorites$|from favorites$/ });
+  const star = () =>
+    page
+      .getByTestId("food-row")
+      .first()
+      .getByRole("button", { name: /to favorites$|from favorites$/ });
 
   beforeEach(() => {
     mocks.addFavorite.mockReset();

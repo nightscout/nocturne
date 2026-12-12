@@ -131,6 +131,13 @@ public static class AuthAuditEventType
     public const string EmailConfirmedByOperator = "email_confirmed_by_operator";
 
     /// <summary>
+    /// Event type when an operator sets a member's email address, confirmed, through the
+    /// platform-admin API, and it changed the account. The details say whether it replaced a
+    /// confirmed address (<c>replacedConfirmed</c>) and carry no address.
+    /// </summary>
+    public const string EmailSetByOperator = "email_set_by_operator";
+
+    /// <summary>
     /// Event type when a subject is deleted.
     /// </summary>
     public const string SubjectDeleted = "subject_deleted";

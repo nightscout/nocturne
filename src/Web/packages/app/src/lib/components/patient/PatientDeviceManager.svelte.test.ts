@@ -55,7 +55,12 @@ describe("PatientDeviceManager", () => {
 
   it("lists discovered sources with reading count and last-seen", async () => {
     discoveredCurrent = [
-      { dataSource: "dexcom-connector", device: "G7-ABC", readingCount: 42, lastSeen: new Date().toISOString() },
+      {
+        dataSource: "dexcom-connector",
+        device: "G7-ABC",
+        readingCount: 42,
+        lastSeen: new Date().toISOString(),
+      },
     ];
     render(PatientDeviceManager, { variant: "dialog" });
 
@@ -68,7 +73,10 @@ describe("PatientDeviceManager", () => {
   it("links a CGM to the sensor change detection setting and no other device", async () => {
     devicesCurrent = [
       makeDevice("11111111-1111-1111-1111-111111111111", { deviceCategory: "CGM" }),
-      makeDevice("22222222-2222-2222-2222-222222222222", { deviceCategory: "InsulinPump", model: "Omnipod" }),
+      makeDevice("22222222-2222-2222-2222-222222222222", {
+        deviceCategory: "InsulinPump",
+        model: "Omnipod",
+      }),
     ];
     render(PatientDeviceManager, { variant: "dialog" });
 
@@ -96,9 +104,21 @@ describe("PatientDeviceManager", () => {
 
   it("fills the whole device from a catalog name picked in the combobox", async () => {
     catalogCurrent = [
-      { id: "omnipod-dash", name: "Omnipod DASH", manufacturer: "Insulet", category: "InsulinPump", pump: { isPatch: true, components: [] } },
+      {
+        id: "omnipod-dash",
+        name: "Omnipod DASH",
+        manufacturer: "Insulet",
+        category: "InsulinPump",
+        pump: { isPatch: true, components: [] },
+      },
       { id: "custom-pump", name: "Custom Pump", manufacturer: "Custom", category: "InsulinPump" },
-      { id: "dexcom-g7", name: "Dexcom G7", manufacturer: "Dexcom", category: "CGM", cgm: { hasSeparateTransmitter: false } },
+      {
+        id: "dexcom-g7",
+        name: "Dexcom G7",
+        manufacturer: "Dexcom",
+        category: "CGM",
+        cgm: { hasSeparateTransmitter: false },
+      },
     ];
     render(PatientDeviceManager, { variant: "dialog" });
 
@@ -106,10 +126,14 @@ describe("PatientDeviceManager", () => {
     await page.getByRole("combobox", { name: "Device" }).click();
     await page.getByPlaceholder("Search or type a device name...").fill("g7");
 
-    await expect.element(page.getByRole("option", { name: /Omnipod DASH/ })).not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("option", { name: /Omnipod DASH/ }))
+      .not.toBeInTheDocument();
     await page.getByRole("option", { name: /Dexcom G7/ }).click();
 
-    await expect.element(page.getByText("Also adds a sensor tracker for this model.")).toBeVisible();
+    await expect
+      .element(page.getByText("Also adds a sensor tracker for this model."))
+      .toBeVisible();
     await expect.element(page.getByLabelText("Manufacturer")).toHaveValue("Dexcom");
     const form = new FormData(document.querySelector("form")!);
     expect(form.get("catalogId")).toBe("dexcom-g7");
@@ -171,7 +195,13 @@ describe("PatientDeviceManager", () => {
 
     it("enables add once category, manufacturer and model are set", async () => {
       catalogCurrent = [
-        { id: "dexcom-g7", name: "Dexcom G7", manufacturer: "Dexcom", category: "CGM", cgm: { hasSeparateTransmitter: false } },
+        {
+          id: "dexcom-g7",
+          name: "Dexcom G7",
+          manufacturer: "Dexcom",
+          category: "CGM",
+          cgm: { hasSeparateTransmitter: false },
+        },
       ];
       render(PatientDeviceManager, { variant: "inline" });
 
@@ -184,9 +214,18 @@ describe("PatientDeviceManager", () => {
     });
 
     it("shows why the server refused the device, and keeps the form", async () => {
-      createDevice.mockRejectedValueOnce({ status: 400, body: { message: "That device already exists" } });
+      createDevice.mockRejectedValueOnce({
+        status: 400,
+        body: { message: "That device already exists" },
+      });
       catalogCurrent = [
-        { id: "dexcom-g7", name: "Dexcom G7", manufacturer: "Dexcom", category: "CGM", cgm: { hasSeparateTransmitter: false } },
+        {
+          id: "dexcom-g7",
+          name: "Dexcom G7",
+          manufacturer: "Dexcom",
+          category: "CGM",
+          cgm: { hasSeparateTransmitter: false },
+        },
       ];
       render(PatientDeviceManager, { variant: "inline" });
 

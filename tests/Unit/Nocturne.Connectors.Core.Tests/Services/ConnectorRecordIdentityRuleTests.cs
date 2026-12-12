@@ -16,6 +16,7 @@ namespace Nocturne.Connectors.Core.Tests.Services;
 /// assembled by concatenation (<c>"glooko" + "_"</c>), a key that carries no prefix at all, or a
 /// suffix appended to a key already built.
 /// </remarks>
+[Trait("Category", "Guard")]
 public partial class ConnectorRecordIdentityRuleTests
 {
     /// <summary>

@@ -68,7 +68,9 @@ public class StateSpan
     /// Original ID from source system for deduplication
     /// </summary>
     [JsonPropertyName("originalId")]
-    public string? OriginalId { get; set; }
+    public string? OriginalId { get => _originalId; set => _originalId = LegacyIdCase.Stored(value); }
+
+    private string? _originalId;
 
     [JsonPropertyName("createdAt")]
     public DateTime? CreatedAt { get; set; }

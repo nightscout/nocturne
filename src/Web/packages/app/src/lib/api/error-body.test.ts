@@ -3,8 +3,8 @@ import { parseCode, parseErrorBody } from "./error-body";
 
 /**
  * An `ApiException` as NSwag throws it for a status the operation declares no
- * `ProducesResponseType` for: its own boilerplate on `message`, the server's
- * actual body left as raw text on `response`.
+ * `ProducesResponseType` for: its own boilerplate on `message`, the server's actual body left as
+ * raw text on `response`.
  */
 function apiException(response: string, status = 403) {
   return {
@@ -38,16 +38,13 @@ describe("parseErrorBody", () => {
       apiException(
         JSON.stringify({
           error: "invalid_grant",
-          error_description:
-            "Device code is invalid, expired, or already processed.",
+          error_description: "Device code is invalid, expired, or already processed.",
         }),
         400
       )
     );
 
-    expect(body?.detail).toBe(
-      "Device code is invalid, expired, or already processed."
-    );
+    expect(body?.detail).toBe("Device code is invalid, expired, or already processed.");
   });
 
   it("prefers an RFC 7807 detail to an error_description beside it", () => {
@@ -65,49 +62,35 @@ describe("parseErrorBody", () => {
 
   it("recovers the validation map of an undeclared 400", () => {
     const body = parseErrorBody(
-      apiException(
-        JSON.stringify({ errors: { Label: ["The Label field is required."] } }),
-        400
-      )
+      apiException(JSON.stringify({ errors: { Label: ["The Label field is required."] } }), 400)
     );
 
     expect(body?.errors).toEqual({ Label: ["The Label field is required."] });
   });
 
   it("recovers the structured issues beside the validation map", () => {
-    const issues = [
-      { scope: "condition", path: "root", reason: "list_empty", field: null },
-    ];
-    const body = parseErrorBody(
-      apiException(JSON.stringify({ detail: "Rejected.", issues }), 400)
-    );
+    const issues = [{ scope: "condition", path: "root", reason: "list_empty", field: null }];
+    const body = parseErrorBody(apiException(JSON.stringify({ detail: "Rejected.", issues }), 400));
 
     expect(body?.issues).toEqual(issues);
   });
 
   it("drops an issues entry that is not a validation issue", () => {
     const body = parseErrorBody(
-      apiException(
-        JSON.stringify({ issues: [{ reason: "list_empty" }, "boom"] }),
-        400
-      )
+      apiException(JSON.stringify({ issues: [{ reason: "list_empty" }, "boom"] }), 400)
     );
 
     expect(body?.issues).toBeUndefined();
   });
 
   it("drops issues the far end sent as the wrong type", () => {
-    const body = parseErrorBody(
-      apiException(JSON.stringify({ issues: "list_empty" }), 400)
-    );
+    const body = parseErrorBody(apiException(JSON.stringify({ issues: "list_empty" }), 400));
 
     expect(body?.issues).toBeUndefined();
   });
 
   it("answers undefined for a body that is not JSON", () => {
-    expect(
-      parseErrorBody(apiException("<html>502 Bad Gateway</html>"))
-    ).toBeUndefined();
+    expect(parseErrorBody(apiException("<html>502 Bad Gateway</html>"))).toBeUndefined();
   });
 
   it("answers undefined for an empty body", () => {
@@ -136,9 +119,7 @@ describe("parseErrorBody", () => {
   it("answers undefined for a thrown value carrying no response at all", () => {
     // A status the operation declares is thrown as the parsed body itself, which
     // has nothing left to recover.
-    expect(
-      parseErrorBody({ status: 409, detail: "Already redeemed." })
-    ).toBeUndefined();
+    expect(parseErrorBody({ status: 409, detail: "Already redeemed." })).toBeUndefined();
     expect(parseErrorBody(new Error("network down"))).toBeUndefined();
     expect(parseErrorBody(undefined)).toBeUndefined();
     expect(parseErrorBody(null)).toBeUndefined();
@@ -151,15 +132,26 @@ describe("parseCode", () => {
     expect(parseCode("http_429")).toBe("http_429");
   });
 
-  it.each(["", "Role_Name", "role-name", "role name", "role_name" + String.fromCharCode(10), 3, null, undefined, {}])(
-    "drops %j",
-    (value) => {
-      expect(parseCode(value)).toBeUndefined();
-    }
-  );
+  it.each([
+    "",
+    "Role_Name",
+    "role-name",
+    "role name",
+    "role_name" + String.fromCharCode(10),
+    3,
+    null,
+    undefined,
+    {},
+  ])("drops %j", (value) => {
+    expect(parseCode(value)).toBeUndefined();
+  });
 
   it("reads the code off an unparsed body and drops a malformed one", () => {
-    expect(parseErrorBody(apiException(JSON.stringify({ code: "not_linked" }), 404))?.code).toBe("not_linked");
-    expect(parseErrorBody(apiException(JSON.stringify({ code: "Not Linked" }), 404))?.code).toBeUndefined();
+    expect(parseErrorBody(apiException(JSON.stringify({ code: "not_linked" }), 404))?.code).toBe(
+      "not_linked"
+    );
+    expect(
+      parseErrorBody(apiException(JSON.stringify({ code: "Not Linked" }), 404))?.code
+    ).toBeUndefined();
   });
 });

@@ -1,10 +1,10 @@
 /**
- * Remote functions for actogram report data. Thin wrappers around the generated
- * `getActogram` remote that add frontend-only glucose color resolution; a
- * refusal passes through with the status and reason the generated remote gave it.
+ * Remote functions for actogram report data. Thin wrappers around the generated `getActogram`
+ * remote that add frontend-only glucose color resolution; a refusal passes through with the status
+ * and reason the generated remote gave it.
  *
- * `getActogramRange` reads the picked days in the patient's zone, as every other report
- * reads them. `getActogramData` reads the instants it is given.
+ * `getActogramRange` reads the picked days in the patient's zone, as every other report reads them.
+ * `getActogramData` reads the instants it is given.
  */
 import { query } from "$app/server";
 import { parseDate } from "@internationalized/date";
@@ -91,7 +91,10 @@ export const getActogramRange = query(DateRangeSchema, async (input) => {
   const rangeStart = Date.parse(startDate);
   const rangeEnd = Date.parse(endDate);
 
-  const { start: windowStart } = getLocalDayBoundariesUtc(shiftDay(days[0], -ACTOGRAM_PADDING_DAYS), timeZone);
+  const { start: windowStart } = getLocalDayBoundariesUtc(
+    shiftDay(days[0], -ACTOGRAM_PADDING_DAYS),
+    timeZone
+  );
   const { end: windowEnd } = getLocalDayBoundariesUtc(
     shiftDay(days[days.length - 1], ACTOGRAM_PADDING_DAYS),
     timeZone

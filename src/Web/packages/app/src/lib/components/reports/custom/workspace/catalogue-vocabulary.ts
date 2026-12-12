@@ -1,8 +1,9 @@
 /**
- * The workspace's vocabulary as the API's report catalogue states it (`catalogue.workspace`): lenses,
- * signals and how each lens draws them, kinds of event and day, presets, the views of the events and
- * the sources of blocks. All by id; the words for them are the web's (`vocabulary-words.svelte.ts`).
- * A plain module, so no id here is translated on its way to a spec.
+ * The workspace's vocabulary as the API's report catalogue states it (`catalogue.workspace`):
+ * lenses, signals and how each lens draws them, kinds of event and day, presets, the views of the
+ * events and the sources of blocks. All by id; the words for them are the web's
+ * (`vocabulary-words.svelte.ts`). A plain module, so no id here is translated on its way to a
+ * spec.
  */
 import type {
   CustomReportCatalogue,
@@ -133,7 +134,10 @@ export class Vocabulary {
     return this.ws.anchors.find((a) => a.id === id);
   }
 
-  /** Whether the loop's extra insulin can corroborate events of the kind, so `requireCorroboration` applies. */
+  /**
+   * Whether the loop's extra insulin can corroborate events of the kind, so `requireCorroboration`
+   * applies.
+   */
   corroborates(id: AnchorId): boolean {
     return this.anchor(id)?.corroboration ?? false;
   }
@@ -190,12 +194,18 @@ export class Vocabulary {
     return this.ws.againstGridMinutes;
   }
 
-  /** Whether a timeline of `rangeHours` is drawn on its grid even with nothing smoothed: longer than the API draws raw. */
+  /**
+   * Whether a timeline of `rangeHours` is drawn on its grid even with nothing smoothed: longer than
+   * the API draws raw.
+   */
   timelineGridded(rangeHours: number): boolean {
     return rangeHours > this.ws.timelineRawHours;
   }
 
-  /** The grid a smoothed or long timeline of `rangeHours` is drawn on: the finest that keeps the axis within its slots. */
+  /**
+   * The grid a smoothed or long timeline of `rangeHours` is drawn on: the finest that keeps the
+   * axis within its slots.
+   */
   timelineGrid(rangeHours: number): number {
     const least = Math.ceil((rangeHours * 60) / this.ws.maxTimeSlots);
     const grids = this.ws.timelineGrids;
@@ -210,7 +220,10 @@ export class Vocabulary {
     return this.ws.events.shows.find((s) => s.id === show)?.dataset ?? "";
   }
 
-  /** The dataset of the curve over time around events: the one whose schema holds the groups and windows. */
+  /**
+   * The dataset of the curve over time around events: the one whose schema holds the groups and
+   * windows.
+   */
   get eventDataset(): string {
     return this.showDataset(CURVE);
   }
@@ -245,23 +258,37 @@ export class Vocabulary {
   }
 
   #eventProperty(...path: string[]): unknown {
-    const params: unknown = this.catalogue.datasets.find((d) => d.name === this.eventDataset)?.parameters;
+    const params: unknown = this.catalogue.datasets.find(
+      (d) => d.name === this.eventDataset
+    )?.parameters;
     return schemaAt(params, "properties", ...path);
   }
 
   /** The weekdays, in order: the event dataset's `dayOfWeek` enum. */
   get weekdays(): Weekday[] {
-    return strings(this.#eventProperty("cohorts", "items", "properties", "dayOfWeek", "items", "enum"));
+    return strings(
+      this.#eventProperty("cohorts", "items", "properties", "dayOfWeek", "items", "enum")
+    );
   }
 
   /** The windows before and after an event the engine takes, and its defaults. */
-  get windows(): { before: number[]; after: number[]; defaultBefore: number; defaultAfter: number } {
+  get windows(): {
+    before: number[];
+    after: number[];
+    defaultBefore: number;
+    defaultAfter: number;
+  } {
     const before = numbers(this.#eventProperty("minutesBefore", "enum"));
     const after = numbers(this.#eventProperty("minutesAfter", "enum"));
     const def = (name: string, choices: number[]) => {
       const given = this.#eventProperty(name, "default");
       return typeof given === "number" ? given : (choices[0] ?? 0);
     };
-    return { before, after, defaultBefore: def("minutesBefore", before), defaultAfter: def("minutesAfter", after) };
+    return {
+      before,
+      after,
+      defaultBefore: def("minutesBefore", before),
+      defaultAfter: def("minutesAfter", after),
+    };
   }
 }

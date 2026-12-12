@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     /// <inheritdoc />
+    [OverlapSafe]
     public partial class AddUISettingsSensorDetectionStepPending : Migration
     {
         /// <inheritdoc />

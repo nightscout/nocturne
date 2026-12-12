@@ -9,7 +9,15 @@ const reading = (minutes: number, startsRun = false) => ({
   color: "",
   startsRun,
 });
-const thresholds = { low: 70, high: 180, veryLow: 54, veryHigh: 250, glucoseYMax: 300, targetLow: null, targetHigh: null };
+const thresholds = {
+  low: 70,
+  high: 180,
+  veryLow: 54,
+  veryHigh: 250,
+  glucoseYMax: 300,
+  targetLow: null,
+  targetHigh: null,
+};
 
 const moveCommands = (container: HTMLElement) =>
   Array.from(container.querySelectorAll("path"))

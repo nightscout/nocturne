@@ -8,8 +8,8 @@ import type { RequestHandler } from "./$types";
 const PASSED_HEADERS = ["content-type", "etag", "cache-control", "x-robots-tag", "last-modified"];
 
 /**
- * A link's image, streamed from the API with its caching headers. It sends the API no cookie and
- * no credential, only the wrapped host and the client's signed address for the rate limit.
+ * A link's image, streamed from the API with its caching headers. It sends the API no cookie and no
+ * credential, only the wrapped host and the client's signed address for the rate limit.
  */
 export const GET: RequestHandler = async (event) => {
   const { token, image } = event.params;
@@ -25,12 +25,18 @@ export const GET: RequestHandler = async (event) => {
   const ifNoneMatch = event.request.headers.get("if-none-match");
   if (ifNoneMatch) headers.set("If-None-Match", ifNoneMatch);
 
-  const url = new URL(`${WRAPPED_PUBLIC_API_PREFIX}${token}/images/${WRAPPED_IMAGES[image]}`, apiBaseUrl);
+  const url = new URL(
+    `${WRAPPED_PUBLIC_API_PREFIX}${token}/images/${WRAPPED_IMAGES[image]}`,
+    apiBaseUrl
+  );
   let upstream: Response;
   try {
     upstream = await fetch(url, { headers, redirect: "manual", signal: event.request.signal });
   } catch (cause) {
-    if (cause instanceof TypeError || (cause instanceof DOMException && cause.name === "AbortError")) {
+    if (
+      cause instanceof TypeError ||
+      (cause instanceof DOMException && cause.name === "AbortError")
+    ) {
       return new Response(null, { status: 502 });
     }
     throw cause;
@@ -45,5 +51,8 @@ export const GET: RequestHandler = async (event) => {
     const value = upstream.headers.get(name);
     if (value) out.set(name, value);
   }
-  return new Response(upstream.status === 304 ? null : upstream.body, { status: upstream.status, headers: out });
+  return new Response(upstream.status === 304 ? null : upstream.body, {
+    status: upstream.status,
+    headers: out,
+  });
 };

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { enumValue } from "#lib/components/ui/enum-value.js";
   import { GlucoseType, GlucoseUnit } from "#lib/api/index.js";
   import * as Select from "#lib/components/ui/select/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
@@ -23,13 +24,7 @@
     <Droplet class="h-3.5 w-3.5 text-entry-bg-check" />
     Glucose
   </Label>
-  <Input
-    id="glucose"
-    type="number"
-    step="1"
-    min="0"
-    bind:value={form.glucose}
-  />
+  <Input id="glucose" type="number" step="1" min="0" bind:value={form.glucose} />
 </div>
 
 <div class="grid grid-cols-2 gap-4">
@@ -39,7 +34,7 @@
       type="single"
       value={form.glucoseType ?? ""}
       onValueChange={(v) => {
-        form.glucoseType = Object.values(GlucoseType).find((t) => t === v);
+        form.glucoseType = enumValue(GlucoseType, v);
       }}
     >
       <Select.Trigger>
@@ -58,7 +53,7 @@
       type="single"
       value={form.units ?? ""}
       onValueChange={(v) => {
-        form.units = Object.values(GlucoseUnit).find((u) => u === v);
+        form.units = enumValue(GlucoseUnit, v);
       }}
     >
       <Select.Trigger>

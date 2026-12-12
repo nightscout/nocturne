@@ -196,6 +196,49 @@ public partial class SessionLivenessCredentialIntegrationTests : ApiIntegrationT
             .Should().Be(HttpStatusCode.OK, "a session neither credential names is not signed out");
     }
 
+    // An operator ends a member's session at the apex from its own server, with the browser's
+    // cookies. A site owner holds no global role, and an apex that serves more than one site
+    // resolves no tenant, so it grants no member permissions; with only the refresh cookie the
+    // session is rotated before sign-out runs, and the rotated token must not outlive the response.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_member_with_no_global_role_signs_out_at_the_apex_with_only_session_cookies(bool withAccessCookie)
+    {
+        await using var conn = await OpenPostgresAsync();
+        var tenantId = await AuthTestHelpers.GetTenantIdAsync(conn);
+        var (subjectId, _) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(
+            conn, tenantId, withAccessCookie ? "Apex Pair Member" : "Apex Refresh Member");
+        await conn.ExecuteAsync("DELETE FROM subject_roles WHERE subject_id = @id;", ("id", subjectId));
+        await AuthTestHelpers.SeedTenantAsync(Fixture, $"second-{Guid.NewGuid():N}"[..20], "Second Site");
+        using var scope = Fixture.Services.CreateScope();
+        var signedOut = await scope.ServiceProvider.GetRequiredService<ISessionService>()
+            .IssueSessionAsync(subjectId, new SessionContext(DeviceDescription: "integration-test"));
+        var other = await AuthTestHelpers.IssueSessionTokenAsync(Fixture, subjectId);
+
+        using var apex = Fixture.CreateApexClient();
+        apex.DefaultRequestHeaders.Add("Cookie", withAccessCookie
+            ? $"{AccessCookie}={signedOut.AccessToken}; {RefreshCookie}={signedOut.RefreshToken}"
+            : $"{RefreshCookie}={signedOut.RefreshToken}");
+        var logout = await apex.PostAsync("/api/auth/oidc/logout", null);
+
+        logout.StatusCode.Should().Be(HttpStatusCode.OK, await logout.Content.ReadAsStringAsync());
+        (await IsLiveAsync(subjectId, SessionIdOf(signedOut.AccessToken))).Should().BeFalse();
+        (await IsLiveAsync(subjectId, SessionIdOf(other))).Should().BeTrue();
+        var lastWrites = logout.Headers.GetValues("Set-Cookie")
+            .Select(header => header.Split(';').Select(part => part.Trim()).ToList())
+            .GroupBy(parts => (
+                Name: parts[0].Split('=')[0],
+                Domain: parts.FirstOrDefault(p => p.StartsWith("domain=", StringComparison.OrdinalIgnoreCase))))
+            .ToDictionary(group => group.Key, group => group.Last());
+        lastWrites.Keys.Select(key => key.Name).Should().Contain([AccessCookie, RefreshCookie]);
+        lastWrites.Where(write => write.Key.Name is AccessCookie or RefreshCookie)
+            .Should().OnlyContain(
+                write => write.Value[0].EndsWith('=')
+                    && write.Value.Any(p => p.StartsWith("expires=Thu, 01 Jan 1970", StringComparison.OrdinalIgnoreCase)),
+                "the browser keeps the last write of each cookie, so every session cookie must end deleted");
+    }
+
     [Fact]
     public async Task Signing_out_with_no_refresh_token_ends_the_session_the_caller_is_signed_in_with_and_no_other()
     {

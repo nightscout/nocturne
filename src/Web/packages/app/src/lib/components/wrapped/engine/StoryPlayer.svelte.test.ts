@@ -36,7 +36,12 @@ const story: TestSlide[] = [
 ];
 
 function player(
-  props: Partial<{ slides: TestSlide[]; paused: boolean; index: number; slide: typeof slide_snippet }> = {},
+  props: Partial<{
+    slides: TestSlide[];
+    paused: boolean;
+    index: number;
+    slide: typeof slide_snippet;
+  }> = {}
 ) {
   return render(StoryPlayer, {
     slides: story,
@@ -71,7 +76,11 @@ describe("StoryPlayer", () => {
     await expect.element(page.getByRole("region", { name: "Your setup" })).toBeInTheDocument();
     shown.unmount();
 
-    player({ slides: [alone[0]!, { kind: "crew", chapter: "Crew", seconds: 10 }, alone[1]!], index: 1, paused: true });
+    player({
+      slides: [alone[0]!, { kind: "crew", chapter: "Crew", seconds: 10 }, alone[1]!],
+      index: 1,
+      paused: true,
+    });
     await expect.element(page.getByRole("heading", { name: "Your crew" })).toBeVisible();
   });
 
@@ -176,7 +185,9 @@ describe("StoryPlayer", () => {
 
   it("does not skip the slide when frames stop while the tab is hidden", async () => {
     const frames: FrameRequestCallback[] = [];
-    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => frames.push(callback));
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) =>
+      frames.push(callback)
+    );
     vi.stubGlobal("cancelAnimationFrame", () => {});
     const frame = (now: number) => frames.splice(0).forEach((callback) => callback(now));
     try {

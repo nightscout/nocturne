@@ -23,9 +23,7 @@
   const chartData = $derived.by(() => {
     if (entries.length === 0) return [];
 
-    const sorted = [...entries].sort(
-      (a, b) => getTimeAsSeconds(a) - getTimeAsSeconds(b),
-    );
+    const sorted = [...entries].sort((a, b) => getTimeAsSeconds(a) - getTimeAsSeconds(b));
 
     return sorted.map((entry) => ({
       hour: getTimeAsSeconds(entry) / 3600,

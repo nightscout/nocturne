@@ -57,7 +57,8 @@ export function eventName(kind: RecurringEventKind | undefined): string {
   }
 }
 
-const minutesText = (ms: number | undefined) => plural(Math.round((ms ?? 0) / MINUTE_MS), ["# minute", "# minutes"]);
+const minutesText = (ms: number | undefined) =>
+  plural(Math.round((ms ?? 0) / MINUTE_MS), ["# minute", "# minutes"]);
 const hoursText = (ms: number | undefined) => plural((ms ?? 0) / HOUR_MS, ["# hour", "# hours"]);
 const clock = (hour: number | undefined) => hourLabel(atMinute((hour ?? 0) * 60));
 const glucose = (mgdl: number | undefined) => `${bg(mgdl ?? 0)} ${bgLabel()}`;
@@ -79,8 +80,10 @@ export function howFound(
     case RecurringEventKind.EarlyMorningRise:
       return `For each night, the report finds the largest increase from ${clock(r?.earlyRiseFromHour)} to ${clock(r?.earlyRiseToHour)}. It counts the increase when it is more than ${bgDelta(r?.earlyRiseMgdl ?? 0, false)} ${bgLabel()}. From ${clock(r?.earlyRiseCutoffFromHour)}, the time stops at the first carbs or the first manual bolus. It also stops at the first rise with no carbs logged that increases ${bgDelta(r?.earlyRiseFastMgdl ?? 0, false)} ${bgLabel()} or more in ${minutesText(r?.earlyRiseFastWithinMs)}. A slower rise does not stop the time. A night with a low after midnight is not counted. An increase that starts below ${low} is not counted. The report does not check a night with less than ${hoursText(r?.earlyRiseMinimumWindowMs)} of time. It also does not check a night with less than ${Math.round((r?.earlyRiseMinimumReadingShare ?? 0) * 100)}% of its CGM readings.`;
     case RecurringEventKind.LongHigh:
-      return `A high is glucose above ${high} for ${episode} or more. The report counts a high of more than ${hoursText(r?.longHighMs)}. There must be no carbs and no rise with no carbs logged from ${hoursText(r?.longHighCarbFreeBeforeMs)} before it to its end.`
-        + ((options.siteDays ?? true) ? ` ${siteDayRule(r)}` : "");
+      return (
+        `A high is glucose above ${high} for ${episode} or more. The report counts a high of more than ${hoursText(r?.longHighMs)}. There must be no carbs and no rise with no carbs logged from ${hoursText(r?.longHighCarbFreeBeforeMs)} before it to its end.` +
+        ((options.siteDays ?? true) ? ` ${siteDayRule(r)}` : "")
+      );
     case RecurringEventKind.RiseAfterMeal:
       return `A meal is ${r?.mealMinimumGrams ?? 0} g of carbs or more. Carb entries in the ${minutesText(r?.mealMergeMs)} after the first entry are part of the same meal. The report counts a meal when glucose increases more than ${bgDelta(r?.mealRiseMgdl ?? 0, false)} ${bgLabel()} in the ${hoursText(r?.mealRiseWindowMs)} after it. Glucose must also go above ${high}.`;
     case RecurringEventKind.LateRiseAfterMeal:
@@ -114,7 +117,9 @@ export function notCheckedText(reason: RecurringEventNotCheckedReason | undefine
 }
 
 /** The exercise sessions a fast decrease was not checked in, when there are some; null otherwise. */
-export function exerciseSessionsText(event: RecurringEventResult | null | undefined): string | null {
+export function exerciseSessionsText(
+  event: RecurringEventResult | null | undefined
+): string | null {
   const notChecked = event?.exerciseSessionsNotChecked ?? 0;
   if (notChecked === 0) return null;
   const sessions = notChecked + (event?.exerciseSessionsChecked ?? 0);
@@ -144,7 +149,10 @@ const TIME_OF_DAY: Record<RecurringEventTimeOfDay, [number, number]> = {
   [RecurringEventTimeOfDay.Evening]: [18, 24],
 };
 
-const MEAL_SLOT: Record<Exclude<RecurringEventMealSlot, RecurringEventMealSlot.Other>, [number, number]> = {
+const MEAL_SLOT: Record<
+  Exclude<RecurringEventMealSlot, RecurringEventMealSlot.Other>,
+  [number, number]
+> = {
   [RecurringEventMealSlot.Breakfast]: [4, 10],
   [RecurringEventMealSlot.Lunch]: [10, 15],
   [RecurringEventMealSlot.Dinner]: [17, 22],
@@ -158,7 +166,12 @@ function timeOfDayText(slot: RecurringEventTimeOfDay | undefined): string {
 function mealSlotText(slot: RecurringEventMealSlot | undefined): string {
   if (slot == null || slot === RecurringEventMealSlot.Other) return "outside meal times";
   const [from, to] = MEAL_SLOT[slot];
-  const name = slot === RecurringEventMealSlot.Breakfast ? "breakfast" : slot === RecurringEventMealSlot.Lunch ? "lunch" : "dinner";
+  const name =
+    slot === RecurringEventMealSlot.Breakfast
+      ? "breakfast"
+      : slot === RecurringEventMealSlot.Lunch
+        ? "lunch"
+        : "dinner";
   return `at ${name} time, from ${clock(from)} to ${clock(to)}`;
 }
 
@@ -179,14 +192,18 @@ export function breakdownLines(
     case RecurringEventBreakdownKind.Cause:
       return buckets.map((b) => `${part(b)} came after ${causeLabel(b.cause)}.`);
     case RecurringEventBreakdownKind.TwoHourWindow:
-      return buckets.map((b) => `${part(b)} started from ${clock(b.startHour)} to ${clock((b.startHour ?? 0) + 2)}.`);
+      return buckets.map(
+        (b) => `${part(b)} started from ${clock(b.startHour)} to ${clock((b.startHour ?? 0) + 2)}.`
+      );
     case RecurringEventBreakdownKind.MedianStart:
       return buckets.flatMap((b) => [
         `The median start time is ${time(atMinute(b.minuteOfDay ?? 0))}.`,
         `It occurred on ${b.count ?? 0} of ${plural(of, ["# night checked.", "# nights checked."])}`,
       ]);
     case RecurringEventBreakdownKind.SiteDay:
-      return buckets.map((b) => `${part(b)} occurred on day ${b.siteDay ?? 0} of an infusion site.`);
+      return buckets.map(
+        (b) => `${part(b)} occurred on day ${b.siteDay ?? 0} of an infusion site.`
+      );
     case RecurringEventBreakdownKind.TimeOfDay:
       return buckets.map((b) => `${part(b)} occurred ${timeOfDayText(b.timeOfDay)}.`);
     case RecurringEventBreakdownKind.MealSlot:
@@ -215,18 +232,24 @@ export function occurrenceFigures(o: RecurringEventOccurrence): string[] {
   if (o.grams != null) figures.push(`${o.grams} g carbs`);
   if (o.fatGrams != null) figures.push(`${o.fatGrams} g fat`);
   if (o.proteinGrams != null) figures.push(`${o.proteinGrams} g protein`);
-  if (o.startGlucose != null && o.peak != null) figures.push(`${bg(o.startGlucose)} to ${bg(o.peak)} ${units}`);
+  if (o.startGlucose != null && o.peak != null)
+    figures.push(`${bg(o.startGlucose)} to ${bg(o.peak)} ${units}`);
   else if (o.startGlucose != null) figures.push(`Start ${bg(o.startGlucose)} ${units}`);
   else if (o.peak != null) figures.push(`Peak ${bg(o.peak)} ${units}`);
   if (o.rise != null) figures.push(`Increase ${bgDelta(o.rise, false)} ${units}`);
   if (o.drop != null) figures.push(`Decrease ${bgDelta(o.drop, false)} ${units}`);
   if (o.nadir != null) figures.push(`Lowest ${bg(o.nadir)} ${units}`);
   if (o.mean != null) figures.push(`Mean ${bg(o.mean)} ${units}`);
-  if (o.hoursAfterMeal != null) figures.push(`Peak ${twoPlaces(o.hoursAfterMeal)} h after the meal`);
+  if (o.hoursAfterMeal != null)
+    figures.push(`Peak ${twoPlaces(o.hoursAfterMeal)} h after the meal`);
   if (o.minutes != null) figures.push(plural(Math.round(o.minutes), ["# minute", "# minutes"]));
   if (o.siteDay != null) figures.push(`Site day ${o.siteDay}`);
-  if (o.manualBolusUnits != null) figures.push(`Manual bolus ${twoPlaces(o.manualBolusUnits)} U, ${bolusTiming(o.manualBolusMinutesFromRise ?? 0)}`);
-  if (o.automaticBolusUnits != null) figures.push(`Automatic boluses ${twoPlaces(o.automaticBolusUnits)} U`);
+  if (o.manualBolusUnits != null)
+    figures.push(
+      `Manual bolus ${twoPlaces(o.manualBolusUnits)} U, ${bolusTiming(o.manualBolusMinutesFromRise ?? 0)}`
+    );
+  if (o.automaticBolusUnits != null)
+    figures.push(`Automatic boluses ${twoPlaces(o.automaticBolusUnits)} U`);
   if (o.iob != null) figures.push(`IOB ${twoPlaces(o.iob)} U`);
   return figures;
 }
@@ -245,11 +268,19 @@ export function mealAnnouncementText(profile: MealAnnouncementProfile | undefine
   }
 }
 
-/** When a rise's manual bolus was given, from the minutes between the start of the rise and the bolus. */
+/**
+ * When a rise's manual bolus was given, from the minutes between the start of the rise and the
+ * bolus.
+ */
 export function bolusTiming(minutesFromRise: number): string {
   const minutes = Math.round(minutesFromRise);
-  if (minutes < 0) return plural(-minutes, ["# minute before the rise started", "# minutes before the rise started"]);
-  if (minutes > 0) return plural(minutes, ["# minute after the rise started", "# minutes after the rise started"]);
+  if (minutes < 0)
+    return plural(-minutes, [
+      "# minute before the rise started",
+      "# minutes before the rise started",
+    ]);
+  if (minutes > 0)
+    return plural(minutes, ["# minute after the rise started", "# minutes after the rise started"]);
   return "when the rise started";
 }
 
@@ -262,7 +293,10 @@ export function countText(count: number): string {
   return plural(count, ["# event", "# events"]);
 }
 
-/** The compared range's result for the same rule, in one line; null when the compared range has none. */
+/**
+ * The compared range's result for the same rule, in one line; null when the compared range has
+ * none.
+ */
 export function comparedText(other: RecurringEventResult | null): string {
   if (other == null) return "Compared range: no result.";
   if (other.notCheckedReason != null) return "Compared range: not checked.";
@@ -279,7 +313,10 @@ export function hourBars(event: RecurringEventResult | null | undefined): HourBa
   return (event?.byHour ?? []).map((value, hour) => ({ hour, value, sparse: false }));
 }
 
-/** The top of a count axis: the largest hourly count, and at least 2, so every tick is a whole number. */
+/**
+ * The top of a count axis: the largest hourly count, and at least 2, so every tick is a whole
+ * number.
+ */
 export function countAxisEnd(events: (RecurringEventResult | null | undefined)[]): number {
   return Math.max(2, ...events.flatMap((e) => e?.byHour ?? []));
 }

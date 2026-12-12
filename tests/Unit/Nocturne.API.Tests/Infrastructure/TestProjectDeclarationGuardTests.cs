@@ -9,6 +9,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// on a solution of prebuilt test assemblies, skips a project that does not state it.
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class TestProjectDeclarationGuardTests
 {
     private const string TestSdk = "Microsoft.NET.Test.Sdk";

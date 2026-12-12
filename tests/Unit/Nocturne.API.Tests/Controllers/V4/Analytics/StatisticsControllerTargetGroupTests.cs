@@ -146,4 +146,37 @@ public partial class StatisticsControllerTests
         metrics.Thresholds!.TargetTop.Should().Be(140);
         metrics.Percentages.Target.Should().BeApproximately(50, 0.5);
     }
+
+    [Theory]
+    [InlineData(DiabetesPopulation.PregnancyType1)]
+    [InlineData(DiabetesPopulation.Elderly)]
+    public async Task ClinicalAssessment_JudgesByThePersonsTargetGroup(DiabetesPopulation group)
+    {
+        _patientRecordsMock.Setup(r => r.GetTargetPopulationAsync(It.IsAny<CancellationToken>())).ReturnsAsync(group);
+        _statsServiceMock
+            .Setup(s => s.AssessAgainstTargets(It.IsAny<GlucoseAnalytics>(), It.IsAny<DiabetesPopulation>()))
+            .Returns(new ClinicalTargetAssessment());
+
+        await CreateController().AssessAgainstTargets(new ClinicalAssessmentRequest());
+
+        _statsServiceMock.Verify(s => s.AssessAgainstTargets(It.IsAny<GlucoseAnalytics>(), group), Times.Once);
+    }
+
+    [Fact]
+    public async Task ClinicalAssessment_IgnoresAPopulationInTheBody()
+    {
+        var request = Deserialise<ClinicalAssessmentRequest>("{\"population\":\"Elderly\"}");
+        _patientRecordsMock.Setup(r => r.GetTargetPopulationAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(DiabetesPopulation.PregnancyType1);
+        _statsServiceMock
+            .Setup(s => s.AssessAgainstTargets(It.IsAny<GlucoseAnalytics>(), It.IsAny<DiabetesPopulation>()))
+            .Returns(new ClinicalTargetAssessment());
+
+        await CreateController().AssessAgainstTargets(request);
+
+        _statsServiceMock.Verify(
+            s => s.AssessAgainstTargets(It.IsAny<GlucoseAnalytics>(), DiabetesPopulation.PregnancyType1), Times.Once);
+        _statsServiceMock.Verify(
+            s => s.AssessAgainstTargets(It.IsAny<GlucoseAnalytics>(), DiabetesPopulation.Elderly), Times.Never);
+    }
 }

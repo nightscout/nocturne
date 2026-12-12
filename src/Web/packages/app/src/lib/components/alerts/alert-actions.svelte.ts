@@ -14,18 +14,15 @@ import { markSeenOnThisDevice, seenHere } from "./seen-here.svelte";
 export const SNOOZE_MINUTES = [5, 15, 30, 60] as const;
 
 /**
- * What the caller may do to an active alert, and the commands that do it, for the banner and
- * the critical takeover. Call during component initialisation: it reads the page's permissions
- * and subscribes to the shared active-alerts query.
+ * What the caller may do to an active alert, and the commands that do it, for the banner and the
+ * critical takeover. Call during component initialisation: it reads the page's permissions and
+ * subscribes to the shared active-alerts query.
  */
 export function createAlertActions() {
   const activeAlerts = getActiveAlerts();
   let busyId = $state<string | null>(null);
 
   const permissions = $derived(page.data.effectivePermissions ?? []);
-  // Without alerts.readwrite the server mutes the alert for this member only, so the button
-  // has to say that rather than promise to stop it for everyone.
-  const acknowledgesForEveryone = $derived(satisfiesScope(permissions, "alerts.readwrite"));
   const canSnooze = $derived(satisfiesScope(permissions, "alerts.acknowledge"));
   // A share or guest link cannot acknowledge, mute or snooze; it records that it saw the
   // alarm, which takes it off this device and changes nothing elsewhere.
@@ -47,9 +44,6 @@ export function createAlertActions() {
     },
     get busyId() {
       return busyId;
-    },
-    get acknowledgesForEveryone() {
-      return acknowledgesForEveryone;
     },
     get canSnooze() {
       return canSnooze;
@@ -77,7 +71,7 @@ export function createAlertActions() {
             (current ?? []).map((a) =>
               a.id !== id
                 ? a
-                : acknowledgesForEveryone
+                : a.acknowledgesForEveryone
                   ? { ...a, acknowledgedAt: isoNow() }
                   : { ...a, mutedByCaller: true }
             )

@@ -4,7 +4,9 @@ import { load } from "./+page.server";
 
 type LoadEvent = Parameters<typeof load>[0];
 
-async function outcome(getAuthStatus: () => Promise<{ emailRecoveryOffered?: boolean } | undefined>) {
+async function outcome(
+  getAuthStatus: () => Promise<{ emailRecoveryOffered?: boolean } | undefined>
+) {
   const event = { locals: { apiClient: { passkey: { getAuthStatus } } } } as unknown as LoadEvent;
   try {
     await load(event);
@@ -28,7 +30,7 @@ describe("recovery by email page load", () => {
     expect(
       await outcome(async () => {
         throw new Error("unreachable");
-      }),
+      })
     ).toBe("/auth/help");
   });
 });

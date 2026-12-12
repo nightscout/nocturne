@@ -1,4 +1,4 @@
-import { GoalComparison, GoalState, type GoalView } from "@nocturne/api-client";
+import { FlagFactGlucose, GoalComparison, GoalState, type GoalView } from "@nocturne/api-client";
 
 /** An active goal of at least 60% time in range over 14 days, which the reader can check. */
 export function makeGoal(overrides: Partial<GoalView> = {}): GoalView {
@@ -10,6 +10,7 @@ export function makeGoal(overrides: Partial<GoalView> = {}): GoalView {
     comparison: GoalComparison.AtLeast,
     value: 60,
     unit: "%",
+    glucose: FlagFactGlucose.None,
     state: GoalState.Active,
     createdAt: "2026-11-01T00:00:00Z",
     record: [],

@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { SIGNED_OUT_COOKIE, clearIfSignedOut, clearMemberStorage, memberKey, memberOwner } from "./member-storage.js";
+import {
+  SIGNED_OUT_COOKIE,
+  clearIfSignedOut,
+  clearMemberStorage,
+  memberKey,
+  memberOwner,
+} from "./member-storage.js";
 
 afterEach(() => {
   localStorage.clear();

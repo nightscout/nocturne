@@ -46,7 +46,7 @@ export function applySecurityHeaders(
     isWrappedHost = false,
     pathname,
     frameAncestors = [],
-  }: { isShareHost: boolean; isWrappedHost?: boolean; pathname: string; frameAncestors?: string[] },
+  }: { isShareHost: boolean; isWrappedHost?: boolean; pathname: string; frameAncestors?: string[] }
 ): void {
   headers.set("X-Content-Type-Options", "nosniff");
 

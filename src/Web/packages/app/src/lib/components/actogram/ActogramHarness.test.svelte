@@ -41,14 +41,7 @@
       {#each ctx.data as { point, hoursFromStart }, index (index)}
         {@const x = ctx.xScale(new Date(ctx.day.startMills + hoursFromStart * MS_PER_HOUR))}
         {#if metric === "steps"}
-          <rect
-            data-testid="step-reading"
-            {x}
-            y={32}
-            width={3}
-            height={32}
-            fill="var(--primary)"
-          />
+          <rect data-testid="step-reading" {x} y={32} width={3} height={32} fill="var(--primary)" />
         {:else}
           <circle
             data-testid="heart-rate-reading"

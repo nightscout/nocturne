@@ -1,7 +1,7 @@
 /**
  * Stand-in for a generated remote `query()` export, for component tests. Every call shares one
- * result, as a real query memoized on its payload does, so a component that reads the query in
- * one place and refreshes it in another sees the one value.
+ * result, as a real query memoized on its payload does, so a component that reads the query in one
+ * place and refreshes it in another sees the one value.
  */
 
 export interface FakeQuery<T> extends PromiseLike<T> {
@@ -48,8 +48,8 @@ class FakeQueryState<T> {
 }
 
 /**
- * Builds a fake `query()` export over `load`. Every call shares one underlying
- * result, as a real query memoized on its payload does.
+ * Builds a fake `query()` export over `load`. Every call shares one underlying result, as a real
+ * query memoized on its payload does.
  */
 export function fakeRemoteQuery<T>(load: () => Promise<T>): () => FakeQuery<T> {
   const state = new FakeQueryState(load);

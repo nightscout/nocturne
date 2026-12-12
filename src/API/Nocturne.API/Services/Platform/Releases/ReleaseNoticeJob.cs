@@ -19,7 +19,10 @@ namespace Nocturne.API.Services.Platform.Releases;
 /// <remarks>
 /// Each notice is claimed per owner in <see cref="IOwnerNoticeLedger"/> before it is sent, and the
 /// claim is released when the send fails, so every owner gets it once. Each check offers the current
-/// notices to every active tenant, so a tenant created later gets them on its first check.
+/// notices to every active tenant, so a tenant created later gets them on its first check. An owner with
+/// no release notice recorded has run no earlier release here (a new tenant, or an owner who joined on
+/// this release), so the installed notice is recorded for them without being sent: telling them the site
+/// is now on a version it was always on would read as an upgrade they never had.
 /// A newer notice archives the owner's older ones as <see cref="NotificationArchiveReason.Superseded"/>.
 /// It is one platform job that fans out over the tenants itself because the release status it offers
 /// them is one HTTP call shared by all of them.
@@ -40,11 +43,11 @@ public class ReleaseNoticeJob(
 
     public const string Source = "release-check";
 
-    public const string ReleaseNotesActionId = "release_notes";
-
     public const string AvailableKind = "available";
 
     public const string InstalledKind = "installed";
+
+    private static readonly string[] ReleaseKinds = [InstalledKind, AvailableKind];
 
     public string Name => JobName;
 
@@ -103,9 +106,13 @@ public class ReleaseNoticeJob(
             if (!Guid.TryParse(owner, out var subjectId))
                 continue;
 
+            var arrivedOnThisRelease = !await ledger.HasAnyAsync(ReleaseKinds, tenant.Id, subjectId, cancellationToken);
+
             foreach (var (kind, type, version) in notices)
             {
                 if (!await ledger.TryClaimAsync(kind, version, tenant.Id, subjectId, cancellationToken))
+                    continue;
+                if (kind == InstalledKind && arrivedOnThisRelease)
                     continue;
 
                 try

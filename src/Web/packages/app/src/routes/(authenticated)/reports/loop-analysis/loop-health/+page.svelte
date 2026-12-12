@@ -6,7 +6,9 @@
   import LoopHealthBody from "#lib/components/reports/loop-analysis/LoopHealthBody.svelte";
 
   const analysis = getLoopAnalysis();
-  const resource = contextResource(() => getLoopHealth(analysis.query), { errorTitle: "Cannot load the loop health" });
+  const resource = contextResource(() => getLoopHealth(analysis.query), {
+    errorTitle: "Cannot load the loop health",
+  });
 </script>
 
 {#if resource.current}

@@ -1,9 +1,6 @@
 <script lang="ts">
   import { page } from "$app/state";
-  import {
-    AlwaysInBellReason,
-    type InAppNotificationType,
-  } from "@nocturne/api-client";
+  import { AlwaysInBellReason, type InAppNotificationType } from "@nocturne/api-client";
   import {
     getBellSettings,
     setBellSetting,
@@ -22,10 +19,7 @@
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import { toast } from "svelte-sonner";
-  import {
-    categoryHeadings,
-    notificationTypeCopy,
-  } from "./notification-types.svelte.js";
+  import { categoryHeadings, notificationTypeCopy } from "./notification-types.svelte.js";
 
   const realtimeStore = tryGetRealtimeStore();
   const settingsQuery = getBellSettings();
@@ -54,17 +48,13 @@
     try {
       await setBellSetting({ type, shownInBell }).updates(
         settingsQuery.withOverride((current) =>
-          (current ?? []).map((s) =>
-            s.type === type ? { ...s, shownInBell } : s
-          )
+          (current ?? []).map((s) => (s.type === type ? { ...s, shownInBell } : s))
         )
       );
       realtimeStore?.setShownInBell(type, shownInBell);
     } catch (err) {
       if (confirmIdentity.askAfterRefusal(err)) return;
-      toast.error(
-        describeSubmitError(err, "Could not save the setting. Try again.")
-      );
+      toast.error(describeSubmitError(err, "Could not save the setting. Try again."));
     }
   }
 </script>
@@ -75,28 +65,22 @@
 
 <div class="@container container mx-auto max-w-4xl space-y-6 p-3 @md:p-6">
   <div class="flex items-center gap-3">
-    <div
-      class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-primary/10"
-    >
+    <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-primary/10">
       <Bell class="h-6 w-6 text-primary" aria-hidden="true" />
     </div>
     <div>
       <h1 class="text-2xl font-bold tracking-tight">Notifications</h1>
       <p class="text-muted-foreground">
-        Select the notifications that show in your bell on this site. The
-        notifications page shows all of them.
+        Select the notifications that show in your bell on this site. The notifications page shows
+        all of them.
       </p>
     </div>
   </div>
 
   {#if isDemo}
-    <p class="text-sm text-muted-foreground">
-      You cannot change these settings in the demo.
-    </p>
+    <p class="text-sm text-muted-foreground">You cannot change these settings in the demo.</p>
   {:else if handedOff}
-    <SignInGate
-      reason="Sign in again to change which notifications show in your bell."
-    />
+    <SignInGate reason="Sign in again to change which notifications show in your bell." />
   {/if}
 
   {#if settingsQuery.error}
@@ -104,24 +88,15 @@
       <AlertTriangle class="h-4 w-4" />
       <Alert.Title>Could not load your notification settings</Alert.Title>
       <Alert.Description>
-        {remoteErrorMessage(
-          settingsQuery.error,
-          "Reload the page to try again."
-        )}
+        {remoteErrorMessage(settingsQuery.error, "Reload the page to try again.")}
       </Alert.Description>
     </Alert.Root>
   {:else if !settings}
     <SettingsPageSkeleton cardCount={3} />
   {:else}
     {#each groups as group (group.category)}
-      <section
-        class="space-y-2"
-        aria-labelledby="notification-group-{group.category}"
-      >
-        <h2
-          id="notification-group-{group.category}"
-          class="text-lg font-semibold"
-        >
+      <section class="space-y-2" aria-labelledby="notification-group-{group.category}">
+        <h2 id="notification-group-{group.category}" class="text-lg font-semibold">
           {group.heading}
         </h2>
         <Card.Root size="flush">
@@ -160,16 +135,13 @@
                   </div>
                 {:else}
                   <div class="flex shrink-0 items-center gap-2">
-                    <Label for="bell-{setting.type}" size="sm">
-                      Show in the bell
-                    </Label>
+                    <Label for="bell-{setting.type}" size="sm">Show in the bell</Label>
                     <Switch
                       id="bell-{setting.type}"
                       checked={setting.shownInBell}
                       disabled={!canChange}
                       aria-describedby="bell-name-{setting.type}"
-                      onCheckedChange={(checked: boolean) =>
-                        save(setting.type, checked)}
+                      onCheckedChange={(checked: boolean) => save(setting.type, checked)}
                     />
                   </div>
                 {/if}

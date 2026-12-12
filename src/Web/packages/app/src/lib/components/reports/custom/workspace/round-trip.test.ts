@@ -3,15 +3,21 @@ import { liveCatalogue } from "./catalogue.fixtures.js";
 import { allLayers, asObject, axisOf, setLayerMark, tracksOf } from "./given.svelte.js";
 import { Report } from "./report.svelte.js";
 import { specToSave } from "./saved-report.js";
-import { BUILDER_VERSION, builderOf, parseSavedReport, withoutBuilder, withoutNulls } from "./saved-state.js";
+import {
+  BUILDER_VERSION,
+  builderOf,
+  parseSavedReport,
+  withoutBuilder,
+  withoutNulls,
+} from "./saved-state.js";
 import specs from "./specs.fixture.json";
 import { vocabularyOf } from "./workspace.svelte.js";
 
 /**
- * Every ready-made report and every report saved on a dev instance before the workspace was the only
- * builder, as the API returns them (normalised). Each opens in the workspace and saves the same spec.
- * What the workspace produces is compared here without the engine's normalisation, which only the API
- * has; round-trip.live.test.ts sends it through that normalisation on a running API.
+ * Every ready-made report and every report saved on a dev instance before the workspace was the
+ * only builder, as the API returns them (normalised). Each opens in the workspace and saves the
+ * same spec. What the workspace produces is compared here without the engine's normalisation, which
+ * only the API has; round-trip.live.test.ts sends it through that normalisation on a running API.
  */
 const SPECS: [string, Record<string, unknown>][] = Object.entries(specs);
 
@@ -32,7 +38,9 @@ describe("a spec opened in the workspace", () => {
     const saved: unknown = JSON.parse(JSON.stringify(specToSave(report)));
     const member = builderOf(saved);
     expect(member?.version).toBe(BUILDER_VERSION);
-    expect(parseSavedReport(member?.version, member?.state, vocabularyOf(liveCatalogue))).not.toBeNull();
+    expect(
+      parseSavedReport(member?.version, member?.state, vocabularyOf(liveCatalogue))
+    ).not.toBeNull();
     const reopened = Report.fromState(liveCatalogue, member?.version, member?.state);
     expect(engineView(reopened?.spec())).toEqual(engineView(spec));
   });
@@ -40,7 +48,9 @@ describe("a spec opened in the workspace", () => {
   it.each(SPECS)("%s keeps every panel, track, layer, binding and calculated series", (_, spec) => {
     const out = asObject(engineView(Report.fromSpec(liveCatalogue, spec)!.spec())) ?? {};
     const panels = (Array.isArray(out.panels) ? out.panels : []).map((p) => asObject(p) ?? {});
-    const given = (Array.isArray(spec.panels) ? spec.panels : []).map((p) => asObject(withoutNulls(p)) ?? {});
+    const given = (Array.isArray(spec.panels) ? spec.panels : []).map(
+      (p) => asObject(withoutNulls(p)) ?? {}
+    );
     expect(panels.map((p) => [p.id, p.kind])).toEqual(given.map((p) => [p.id, p.kind]));
     panels.forEach((panel, i) => {
       expect(tracksOf(panel).map((t) => t.id)).toEqual(tracksOf(given[i]).map((t) => t.id));
@@ -51,7 +61,12 @@ describe("a spec opened in the workspace", () => {
   });
 
   it("opens a panel of figures, a table or a comparison a block makes exactly as that block", () => {
-    const kinds = SPECS.map(([name, spec]) => [name, Report.fromSpec(liveCatalogue, spec)!.blocks.map((b) => b.kind).join(" ")]);
+    const kinds = SPECS.map(([name, spec]) => [
+      name,
+      Report.fromSpec(liveCatalogue, spec)!
+        .blocks.map((b) => b.kind)
+        .join(" "),
+    ]);
     expect(Object.fromEntries(kinds)).toMatchObject({
       "template agp": "figures given given",
       "saved AGP, 90 days": "figures given given",
@@ -61,13 +76,18 @@ describe("a spec opened in the workspace", () => {
 
   it("holds a panel whose stored form a block does not write as given", () => {
     // The stored comparison carries the range and columns the engine wrote, which a comparison block leaves to it.
-    expect(Report.fromSpec(liveCatalogue, specs["template comparison"])!.blocks.map((b) => b.kind)).toEqual(["given"]);
+    expect(
+      Report.fromSpec(liveCatalogue, specs["template comparison"])!.blocks.map((b) => b.kind)
+    ).toEqual(["given"]);
   });
 
   it("holds every panel as given when asked to", () => {
     for (const [name, spec] of SPECS) {
       const report = Report.fromSpec(liveCatalogue, spec, undefined, undefined, false)!;
-      expect(report.blocks.every((b) => b.kind === "given"), name).toBe(true);
+      expect(
+        report.blocks.every((b) => b.kind === "given"),
+        name
+      ).toBe(true);
       expect(engineView(report.spec()), name).toEqual(engineView(spec));
     }
   });
@@ -99,14 +119,44 @@ describe("a chart held as given", () => {
   it("changes how one signal is drawn and nothing else", () => {
     // The fixture leaves out each dataset's marks; these are the live catalogue's for glucose readings.
     const slots = (y: string) => [
-      { key: "x", label: "", input: "field", fields: ["time"], counts: [], required: true, choices: [] },
-      { key: "y", label: "", input: "fields", fields: ["glucose", "iob", "cob"], counts: [], required: true, choices: [] },
-      { key: y, label: "", input: "field", fields: ["glucose"], counts: [], required: false, choices: [] },
+      {
+        key: "x",
+        label: "",
+        input: "field",
+        fields: ["time"],
+        counts: [],
+        required: true,
+        choices: [],
+      },
+      {
+        key: "y",
+        label: "",
+        input: "fields",
+        fields: ["glucose", "iob", "cob"],
+        counts: [],
+        required: true,
+        choices: [],
+      },
+      {
+        key: y,
+        label: "",
+        input: "field",
+        fields: ["glucose"],
+        counts: [],
+        required: false,
+        choices: [],
+      },
     ];
-    const marks = ["line", "area", "points"].map((name) => ({ name, defaultBindings: { x: "time", y: ["glucose"] }, bindings: slots("fit") }));
+    const marks = ["line", "area", "points"].map((name) => ({
+      name,
+      defaultBindings: { x: "time", y: ["glucose"] },
+      bindings: slots("fit"),
+    }));
     const catalogue = {
       ...liveCatalogue,
-      datasets: liveCatalogue.datasets.map((d) => (d.name === "glucose_series" ? { ...d, marks } : d)),
+      datasets: liveCatalogue.datasets.map((d) =>
+        d.name === "glucose_series" ? { ...d, marks } : d
+      ),
     };
     const report = Report.fromSpec(catalogue, glucose)!;
     const block = report.blocks[0];
@@ -114,7 +164,9 @@ describe("a chart held as given", () => {
     const iob = report.givenLayers(block).find((l) => l.id === "iob")!;
     expect(iob.marks).toContain("area");
     expect(report.setGivenMark(block, iob, "area")).toBeNull();
-    const before = allLayers(asObject(withoutNulls(glucose.panels[0])) ?? {}).find((l) => l.id === "iob");
+    const before = allLayers(asObject(withoutNulls(glucose.panels[0])) ?? {}).find(
+      (l) => l.id === "iob"
+    );
     const after = report.givenLayers(block).find((l) => l.id === "iob")!;
     expect(after.mark).toBe("area");
     const layer = allLayers(block.panel).find((l) => l.id === "iob");
@@ -154,14 +206,24 @@ describe("a chart held as given", () => {
 
   it("asks for the second signal of a difference", () => {
     const { report, block } = open();
-    expect(report.calculatedReason(block, "difference", { dataset: { name: "glucose_series" }, field: "iob" }, null, null)).toMatch(/second signal/);
+    expect(
+      report.calculatedReason(
+        block,
+        "difference",
+        { dataset: { name: "glucose_series" }, field: "iob" },
+        null,
+        null
+      )
+    ).toMatch(/second signal/);
   });
 
   it("keeps at least one signal", () => {
     const report = Report.fromSpec(liveCatalogue, specs["template insulin-glucose"])!;
     const block = report.blocks[0];
     if (block.kind !== "given") throw new Error("A scatter opens as a given chart.");
-    expect(report.removeGivenLayer(block, report.givenLayers(block)[0])).toMatch(/at least one signal/);
+    expect(report.removeGivenLayer(block, report.givenLayers(block)[0])).toMatch(
+      /at least one signal/
+    );
   });
 
   it("saves a renamed signal under its new name, reopened", () => {
@@ -184,17 +246,39 @@ describe("a layer's axis in the builder", () => {
 
 describe("a goals layer of one fact drawn as another mark", () => {
   const fact = { dataset: "glucose_statistics", field: "cv" };
-  const slot = (key: string, fields: string[]) => ({ key, label: "", input: "fields", fields, counts: [], required: true, choices: [] });
+  const slot = (key: string, fields: string[]) => ({
+    key,
+    label: "",
+    input: "fields",
+    fields,
+    counts: [],
+    required: true,
+    choices: [],
+  });
   const goals = {
     ...liveCatalogue.datasets[0],
     name: "goals",
     marks: [
-      { name: "steps", defaultBindings: { start: "start", end: "end", y: ["timeInRangePercent"] }, bindings: [slot("y", ["timeInRangePercent", "cv"])] },
-      { name: "points", defaultBindings: { x: "due", y: ["timeInRangePercent"] }, bindings: [slot("y", ["timeInRangePercent", "cv"])] },
+      {
+        name: "steps",
+        defaultBindings: { start: "start", end: "end", y: ["timeInRangePercent"] },
+        bindings: [slot("y", ["timeInRangePercent", "cv"])],
+      },
+      {
+        name: "points",
+        defaultBindings: { x: "due", y: ["timeInRangePercent"] },
+        bindings: [slot("y", ["timeInRangePercent", "cv"])],
+      },
     ],
   };
-  const catalogue = { ...liveCatalogue, datasets: [...liveCatalogue.datasets, goals] } as typeof liveCatalogue;
-  const panel = (bindings: unknown) => ({ kind: "chart", tracks: [{ layers: [{ dataset: { name: "goals", fact }, mark: "steps", bindings }] }] });
+  const catalogue = {
+    ...liveCatalogue,
+    datasets: [...liveCatalogue.datasets, goals],
+  } as typeof liveCatalogue;
+  const panel = (bindings: unknown) => ({
+    kind: "chart",
+    tracks: [{ layers: [{ dataset: { name: "goals", fact }, mark: "steps", bindings }] }],
+  });
 
   it("keeps no bindings, so the API draws the fact the layer reads", () => {
     const layer = allLayers(setLayerMark(catalogue, panel(null), 0, 0, "points"))[0];

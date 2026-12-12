@@ -37,7 +37,7 @@ public class SubjectServiceFactorRemovalPostgresTests(SubjectServiceFactorRemova
     }
 
     private static SubjectService CreateService(NocturneDbContext db) =>
-        new(new SubjectRepository(db.AsFactory(), AccountLinkRoutes.Off), Mock.Of<IAuthAuditService>(), Mock.Of<IRecoveryCodeService>(), NullLogger<SubjectService>.Instance, TimeProvider.System);
+        new(new SubjectRepository(db.AsFactory(), AccountLinkRoutes.Off), Mock.Of<IAuthAuditService>(), Mock.Of<IRecoveryCodeService>(), NullLogger<SubjectService>.Instance, TimeProvider.System, Mock.Of<IEmailConfirmedNotifier>());
 
     private async Task<Guid> SeedSubjectAsync()
     {

@@ -10,6 +10,7 @@ using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -64,6 +65,7 @@ public class NightscoutWriteBackSinkTests
             httpClient,
             loader ?? CreateLoader(_config).Object,
             Breaker,
+            Mock.Of<ITenantAccessor>(),
             NullLogger<NightscoutEntryWriteBackSink>.Instance);
     }
 
@@ -294,12 +296,10 @@ public class NightscoutWriteBackSinkTests
 
     /// <summary>
     /// Pins current behaviour: a 4xx counts toward the breaker exactly like a 5xx.
-    /// A permanently misconfigured api-secret (401) or an endpoint the legacy instance
-    /// does not implement (404) therefore trips the shared breaker and suspends
-    /// write-back for every collection, not just the failing one.
+    /// An endpoint the legacy instance does not implement (404) therefore trips the shared breaker
+    /// and suspends write-back for every collection, not just the failing one.
     /// </summary>
     [Theory]
-    [InlineData(HttpStatusCode.Unauthorized)]
     [InlineData(HttpStatusCode.BadRequest)]
     [InlineData(HttpStatusCode.NotFound)]
     public async Task OnCreatedAsync_ClientErrorsAlsoTripTheBreaker(HttpStatusCode status)
@@ -591,16 +591,16 @@ public class NightscoutWriteBackSinkTests
     /// Nightscout 15.0.7 and later upsert an entry by sysTime and type with <c>$set</c>, so any
     /// <c>_id</c> other than the stored reading's is an immutable-field error that aborts the batch.
     /// An entry whose id is not an ObjectId, the id Nightscout keeps, therefore goes out with no
-    /// <c>_id</c>; every entry carries its own key verbatim as <c>identifier</c>, for the pull-back
-    /// to find the record by.
+    /// <c>_id</c>; every entry carries its own key as it is stored as <c>identifier</c>, a uuid in lower
+    /// case, for the pull-back to find the record by.
     /// </summary>
     [Theory]
-    [InlineData("dexcom_7f3c2a91", false)]
-    [InlineData("5f1a2b3c4d5e6f7a8b9c0d1e", true)]
-    [InlineData("5F1A2B3C4D5E6F7A8B9C0D1E", false)]
-    [InlineData("0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f", false)]
-    [InlineData("0198C2A4-1F3B-7C2D-9E55-6A1B2C3D4E5F", false)]
-    public async Task EntryWriteBack_SendsAnIdOnlyForAnObjectIdAndTheRecordsOwnKeyAsItsIdentifier(string id, bool sendsId)
+    [InlineData("dexcom_7f3c2a91", false, "dexcom_7f3c2a91")]
+    [InlineData("5f1a2b3c4d5e6f7a8b9c0d1e", true, "5f1a2b3c4d5e6f7a8b9c0d1e")]
+    [InlineData("5F1A2B3C4D5E6F7A8B9C0D1E", false, "5F1A2B3C4D5E6F7A8B9C0D1E")]
+    [InlineData("0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f", false, "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f")]
+    [InlineData("0198C2A4-1F3B-7C2D-9E55-6A1B2C3D4E5F", false, "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f")]
+    public async Task EntryWriteBack_SendsAnIdOnlyForAnObjectIdAndTheRecordsOwnKeyAsItsIdentifier(string id, bool sendsId, string identifier)
     {
         var handler = new RecordingHttpMessageHandler();
         var sut = CreateSink(handler);
@@ -609,7 +609,7 @@ public class NightscoutWriteBackSinkTests
         await sut.OnCreatedAsync(new[] { entry });
         await sut.OnUpdatedAsync(entry);
 
-        var expected = new Dictionary<string, string?> { ["identifier"] = id };
+        var expected = new Dictionary<string, string?> { ["identifier"] = identifier };
         if (sendsId)
             expected["_id"] = id;
         var posted = JsonSerializer.Deserialize<JsonElement>(handler.Bodies[0])[0];
@@ -629,6 +629,7 @@ public class NightscoutWriteBackSinkTests
             new HttpClient(handler),
             CreateLoader(_config).Object,
             Breaker,
+            Mock.Of<ITenantAccessor>(),
             NullLogger<NightscoutDeviceStatusWriteBackSink>.Instance);
 
         await sut.OnCreatedAsync(new[] { new DeviceStatus { Id = id, Device = "loop" } });
@@ -645,6 +646,7 @@ public class NightscoutWriteBackSinkTests
         new HttpClient(handler),
         CreateLoader(_config).Object,
         Breaker,
+        Mock.Of<ITenantAccessor>(),
         Mock.Of<IWriteBackSentRecords>(),
         NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
 
@@ -787,6 +789,26 @@ public class NightscoutWriteBackSinkTests
     }
 
     /// <summary>
+    /// A uuid legacy id is stored in lower case, while up to 15.0.6 the original keeps the case its uploader
+    /// sent as its string <c>_id</c>. The find asks for each case, and the edit is posted under the <c>_id</c>
+    /// the original holds.
+    /// </summary>
+    [Fact]
+    public async Task TreatmentEdit_OfAnOriginalHeldUnderItsUuidInUpperCase_IsPostedUnderTheIdItHolds()
+    {
+        const string legacyId = "a3c1f2e4-5b6d-4e7f-8a9b-0c1d2e3f4a5b";
+        var held = legacyId.ToUpperInvariant();
+        var handler = Upstream("[]", byStringId: $$"""[{"_id":"{{held}}"}]""");
+
+        await TreatmentSink(handler).OnUpdatedAsync(Edit(legacyId));
+
+        handler.Methods.Should().Equal(HttpMethod.Get, HttpMethod.Get, HttpMethod.Get, HttpMethod.Post);
+        handler.Uris[2].PathAndQuery.Should().Be(
+            $"/api/v1/treatments.json?find[_id][$in][0]={legacyId}&find[_id][$in][1]={held}&count=1");
+        IdKeys(Sent(handler)).Should().BeEquivalentTo(new Dictionary<string, string?> { ["_id"] = held, ["identifier"] = held });
+    }
+
+    /// <summary>
     /// Up to v0.2.3 an edit went upstream under the record's full uuid, as both keys, whatever its
     /// legacy id; 15.0.7 and later kept that uuid as the identifier of a copy under an ObjectId of
     /// its own. The edit is PUT onto that copy.
@@ -924,7 +946,6 @@ public class NightscoutWriteBackSinkTests
     /// </summary>
     [Theory]
     [InlineData(0, HttpStatusCode.InternalServerError, "", false)]
-    [InlineData(0, HttpStatusCode.Unauthorized, "", false)]
     [InlineData(0, HttpStatusCode.OK, "not json", false)]
     [InlineData(0, HttpStatusCode.OK, """{"status":200}""", false)]
     [InlineData(0, HttpStatusCode.OK, """[{"identifier":"x"}]""", false)]
@@ -952,6 +973,20 @@ public class NightscoutWriteBackSinkTests
 
         handler.Methods.Should().HaveCount(failingRead + 1).And.OnlyContain(m => m == HttpMethod.Get);
         Breaker.IsOpen.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task TreatmentEdit_WhenTheLookupIsRefusedWith401_SendsNothingAndPausesWriteBack()
+    {
+        var handler = new RecordingHttpMessageHandler(HttpStatusCode.Unauthorized);
+        var sut = TreatmentSink(handler);
+
+        await sut.OnUpdatedAsync(Edit("syn-3a7c0e9f1b2d4c6e"));
+        await sut.OnUpdatedAsync(Edit("syn-3a7c0e9f1b2d4c6e"));
+
+        handler.Methods.Should().ContainSingle().Which.Should().Be(HttpMethod.Get);
+        Breaker.IsOpen.Should().BeFalse();
+        Breaker.IsPaused(Guid.Empty, NightscoutCircuitBreaker.Fingerprint(_config.ApiSecret)).Should().BeTrue();
     }
 
     [Fact]
@@ -991,6 +1026,7 @@ public class NightscoutWriteBackSinkTests
             new HttpClient(handler),
             CreateLoader(_config).Object,
             Breaker,
+            Mock.Of<ITenantAccessor>(),
             NullLogger<NightscoutDeviceStatusWriteBackSink>.Instance);
 
         await sut.OnCreatedAsync(new[]
@@ -1025,7 +1061,7 @@ public class NightscoutWriteBackSinkTests
                         ? new HttpResponseMessage(HttpStatusCode.InternalServerError)
                         : null,
         };
-        var sut = new AfterWrittenRecordingSink(new HttpClient(handler), CreateLoader(_config).Object, Breaker);
+        var sut = new AfterWrittenRecordingSink(new HttpClient(handler), CreateLoader(_config).Object, Breaker, Mock.Of<ITenantAccessor>());
 
         await sut.OnCreatedAsync(new[]
         {
@@ -1040,9 +1076,10 @@ public class NightscoutWriteBackSinkTests
     private sealed class AfterWrittenRecordingSink(
         HttpClient httpClient,
         IConnectorConfigurationLoader<NightscoutConnectorConfiguration> configLoader,
-        NightscoutCircuitBreaker circuitBreaker)
+        NightscoutCircuitBreaker circuitBreaker,
+        Nocturne.Core.Contracts.Multitenancy.ITenantAccessor tenant)
         : NightscoutDeviceStatusWriteBackSink(
-            httpClient, configLoader, circuitBreaker, NullLogger<NightscoutDeviceStatusWriteBackSink>.Instance)
+            httpClient, configLoader, circuitBreaker, tenant, NullLogger<NightscoutDeviceStatusWriteBackSink>.Instance)
     {
         public List<DeviceStatus> Written { get; } = [];
 
@@ -1064,6 +1101,7 @@ public class NightscoutWriteBackSinkTests
             new HttpClient(handler),
             CreateLoader(_config).Object,
             Breaker,
+            Mock.Of<ITenantAccessor>(),
             NullLogger<NightscoutDeviceStatusWriteBackSink>.Instance);
 
         await sut.OnCreatedAsync(new[] { new DeviceStatus { Id = "a", Device = "loop" }, new DeviceStatus { Id = "b", Device = "loop" } });

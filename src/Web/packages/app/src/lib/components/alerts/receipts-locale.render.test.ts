@@ -24,14 +24,19 @@ beforeAll(async () => {
 
 afterAll(() => restore());
 
-const sentence = (language: "en" | "de") => renderInLanguage(language, { read: () => seenBy(receipts) ?? "" });
+const sentence = (language: "en" | "de") =>
+  renderInLanguage(language, { read: () => seenBy(receipts) ?? "" });
 
 describe("who has seen an alarm, under the production translation transform", () => {
   it("is one translated message, and each kind of viewer is another", async () => {
-    expect(await sentence("de")).toBe("Gesehen von Oeffentlicher Link, Grandma (Gastlink) und Kitchen (Uhr)");
+    expect(await sentence("de")).toBe(
+      "Gesehen von Oeffentlicher Link, Grandma (Gastlink) und Kitchen (Uhr)"
+    );
   });
 
   it("keeps the English words and the English list in English", async () => {
-    expect(await sentence("en")).toBe("Seen by Public link, Grandma (guest link), and Kitchen (clock)");
+    expect(await sentence("en")).toBe(
+      "Seen by Public link, Grandma (guest link), and Kitchen (clock)"
+    );
   });
 });

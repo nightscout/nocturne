@@ -143,7 +143,7 @@ export function planFlight(
   viewport: { w: number; h: number },
   order: number | undefined,
   sky: boolean,
-  motion: Motion,
+  motion: Motion
 ): Flight {
   const bend = Math.min(1, Math.hypot(to.x - from.x, to.y - from.y) / 300);
   return {
@@ -157,7 +157,10 @@ export function planFlight(
 }
 
 /** The registration that draws a slide: the newest one made for it, as a slide re-renders. */
-export function latestFor<R extends { slide: object }>(regs: readonly R[], slide: object): R | undefined {
+export function latestFor<R extends { slide: object }>(
+  regs: readonly R[],
+  slide: object
+): R | undefined {
   for (let i = regs.length - 1; i >= 0; i--) {
     if (regs[i]!.slide === slide) return regs[i];
   }

@@ -2,15 +2,9 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import type { BodyWeight } from "#lib/api/index.js";
-import {
-  remoteCommand,
-  remoteQuery,
-  updatedBy,
-} from "#lib/test-stubs/remote-resource.js";
+import { remoteCommand, remoteQuery, updatedBy } from "#lib/test-stubs/remote-resource.js";
 
-const entries: BodyWeight[] = [
-  { _id: "bw-1", weightKg: 72.5, mills: 1_700_000_000_000 },
-];
+const entries: BodyWeight[] = [{ _id: "bw-1", weightKg: 72.5, mills: 1_700_000_000_000 }];
 
 const server = vi.hoisted(() => ({
   deleteAnswer: (): Promise<unknown> => Promise.resolve(),
@@ -38,9 +32,7 @@ describe("weight settings page", () => {
     await page.getByRole("spinbutton").fill("80");
     await page.getByRole("button", { name: "Add entry" }).click();
 
-    await vi.waitFor(() =>
-      expect(updatedBy(bw.create)).toEqual([[bw.getBodyWeights]])
-    );
+    await vi.waitFor(() => expect(updatedBy(bw.create)).toEqual([[bw.getBodyWeights]]));
   });
 
   it("takes a deleted entry off the list before the server answers", async () => {

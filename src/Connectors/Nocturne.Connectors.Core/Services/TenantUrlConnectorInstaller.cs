@@ -41,7 +41,7 @@ public abstract class TenantUrlConnectorInstaller<TConfig, TService>(
             new ConnectorServerResolver<TConfig>(null, null, null));
         services.AddScoped<IConnectorConfigurationLoader<TConfig>, ConnectorConfigurationLoader<TConfig>>();
         services.TryAddSingleton<IConnectorTokenCache, ConnectorTokenCache>();
-        services.TryAddSingleton<IConnectorCacheInvalidator>(sp => sp.GetRequiredService<IConnectorTokenCache>());
+        services.AddConnectorCacheInvalidator<IConnectorTokenCache>();
 
         ConfigureClient(services.AddHttpClient<TService>(), config);
 

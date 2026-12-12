@@ -24,15 +24,17 @@ vi.mock("#lib/components/reports/TIRStackedChart.svelte", async () => ({
   default: (await import("#lib/components/reports/LineChartStub.test.svelte")).default,
 }));
 vi.mock("#lib/components/ambulatory-glucose-profile/index.js", async () => ({
-  AmbulatoryGlucoseProfile: (await import("#lib/components/reports/LineChartStub.test.svelte")).default,
+  AmbulatoryGlucoseProfile: (await import("#lib/components/reports/LineChartStub.test.svelte"))
+    .default,
 }));
 vi.mock("#lib/components/reports/HourlyBolusChart.svelte", async () => ({
   default: (await import("#lib/components/reports/LineChartStub.test.svelte")).default,
 }));
 
 import IdpPage from "./+page.svelte";
+import { words } from "#lib/test-utils/words.js";
 
-const NOTE = /place each reading at the local time its device reported/;
+const NOTE = words("place each reading at the local time its device reported");
 const BOLUS_HOURS = "This chart cannot show boluses by hour of day.";
 
 function respond(timeZoneUnavailableReason?: TimeZoneUnavailableReason) {
@@ -41,7 +43,12 @@ function respond(timeZoneUnavailableReason?: TimeZoneUnavailableReason) {
     hourlyBolusCounts: [],
     hourlyTimeZoneUnavailableReason: timeZoneUnavailableReason,
     activeSchedules: [],
-    analysis: { reliability: { meetsReliabilityCriteria: false, daysOfData: 3, recommendedMinimumDays: 14 }, basicStats: {}, glycemicVariability: {}, timeInRange: { percentages: {} } },
+    analysis: {
+      reliability: { meetsReliabilityCriteria: false, daysOfData: 3, recommendedMinimumDays: 14 },
+      basicStats: {},
+      glycemicVariability: {},
+      timeInRange: { percentages: {} },
+    },
     averagedStats: [],
     timeZoneUnavailableReason,
     dateRange: { from: "2026-03-01", to: "2026-03-14", lastUpdated: "2026-03-14T00:00:00Z" },
@@ -54,16 +61,19 @@ describe("insulin dosing profile report", () => {
   });
 
   it.each([
-    [TimeZoneUnavailableReason.NotConfigured, /do not have a time zone/],
-    [TimeZoneUnavailableReason.Unrecognised, /does not recognize the time zone/],
-    [TimeZoneUnavailableReason.LookupFailed, /did not load/],
-  ])("says why range figures are limited when range analytics carries %s", async (reason, sentence) => {
-    respond(reason);
-    render(IdpPage);
+    [TimeZoneUnavailableReason.NotConfigured, words("do not have a time zone")],
+    [TimeZoneUnavailableReason.Unrecognised, words("does not recognize the time zone")],
+    [TimeZoneUnavailableReason.LookupFailed, words("did not load")],
+  ])(
+    "says why range figures are limited when range analytics carries %s",
+    async (reason, sentence) => {
+      respond(reason);
+      render(IdpPage);
 
-    await expect.element(page.getByText(NOTE)).toBeVisible();
-    await expect.element(page.getByText(sentence)).toBeVisible();
-  });
+      await expect.element(page.getByText(NOTE)).toBeVisible();
+      await expect.element(page.getByText(sentence)).toBeVisible();
+    }
+  );
 
   it("shows no time zone note when range analytics carries no reason", async () => {
     respond();
@@ -85,7 +95,9 @@ describe("insulin dosing profile report", () => {
     respond(TimeZoneUnavailableReason.NotConfigured);
     render(IdpPage);
 
-    await expect.element(page.getByText(/Days\s+of\s+data\s+are\s+counted\s+on\s+UTC\s+days\./)).toBeVisible();
+    await expect
+      .element(page.getByText(/Days\s+of\s+data\s+are\s+counted\s+on\s+UTC\s+days\./))
+      .toBeVisible();
     await expect.element(page.getByText(/Based on 3 days of data/)).toBeVisible();
     expect(page.getByText(/do not have a time zone/).elements()).toHaveLength(1);
   });

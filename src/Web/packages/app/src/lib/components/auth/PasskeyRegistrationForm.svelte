@@ -11,23 +11,17 @@
     isRegistering?: boolean;
   }
 
-  let {
-    onRegister,
-    disabled = false,
-    isRegistering = false,
-  }: Props = $props();
+  let { onRegister, disabled = false, isRegistering = false }: Props = $props();
 
   let displayName = $state("");
   let username = $state("");
 
-  const canRegister = $derived(
-    displayName.trim().length > 0 && username.trim().length > 0,
-  );
+  const canRegister = $derived(displayName.trim().length > 0 && username.trim().length > 0);
 
   /**
-   * A real submit, so Enter works from either field and the browser's own
-   * required-field checks run first. Creating the passkey is a WebAuthn
-   * ceremony, which needs JavaScript — there is no no-JS path for this step.
+   * A real submit, so Enter works from either field and the browser's own required-field checks run
+   * first. Creating the passkey is a WebAuthn ceremony, which needs JavaScript — there is no no-JS
+   * path for this step.
    */
   async function handleSubmit(event: SubmitEvent) {
     event.preventDefault();

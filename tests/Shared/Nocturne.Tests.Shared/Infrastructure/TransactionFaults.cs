@@ -65,12 +65,14 @@ public static class TransactionFaultOptions
 {
     /// <summary>
     /// SQLite options on <paramref name="connection"/> whose execution strategy retries
-    /// <paramref name="fault"/>, fired once across every context built from them.
+    /// <paramref name="fault"/>, fired once across every context built from them, with
+    /// <paramref name="others"/> after it.
     /// </summary>
-    public static DbContextOptions<NocturneDbContext> RetryingSqlite(DbConnection connection, FirstTransactionFault fault) =>
+    public static DbContextOptions<NocturneDbContext> RetryingSqlite(
+        DbConnection connection, FirstTransactionFault fault, params IInterceptor[] others) =>
         new DbContextOptionsBuilder<NocturneDbContext>()
             .UseSqlite(connection, o => o.ExecutionStrategy(d => new RetryOnTransientFault(d)))
             .ConfigureWarnings(w => w.Ignore(RelationalEventId.PendingModelChangesWarning))
-            .AddInterceptors(fault)
+            .AddInterceptors([fault, .. others])
             .Options;
 }

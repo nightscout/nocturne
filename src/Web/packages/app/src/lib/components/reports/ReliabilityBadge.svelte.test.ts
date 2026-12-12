@@ -38,17 +38,25 @@ describe("ReliabilityBadge", () => {
     });
 
     await expect.element(page.getByText(/Based on 3 days of data/)).toBeVisible();
-    await expect.element(page.getByText("Days of data are counted on UTC days.")).not.toBeInTheDocument();
+    await expect
+      .element(page.getByText("Days of data are counted on UTC days."))
+      .not.toBeInTheDocument();
     await expect.element(page.getByText(/do not have a time zone/)).not.toBeInTheDocument();
 
     await page.getByText("Counted on UTC days").hover();
 
-    await expect.element(page.getByText(/profile settings do not have a time zone/).first()).toBeVisible();
-    await expect.element(page.getByText(/can set a time zone in the profile settings/).first()).toBeVisible();
+    await expect
+      .element(page.getByText(/profile settings do not have a time zone/).first())
+      .toBeVisible();
+    await expect
+      .element(page.getByText(/can set a time zone in the profile settings/).first())
+      .toBeVisible();
   });
 
   it("compact mode says nothing about time zones when a zone applied", async () => {
-    render(WithTooltipProvider, { props: { component: ReliabilityBadge, componentProps: { reliability, compact: true } } });
+    render(WithTooltipProvider, {
+      props: { component: ReliabilityBadge, componentProps: { reliability, compact: true } },
+    });
 
     await expect.element(page.getByText(/Based on 3 days of data/)).toBeVisible();
     await expect.element(page.getByText(/UTC days/)).not.toBeInTheDocument();

@@ -4,10 +4,7 @@
   what the layout prints.
 -->
 <script module lang="ts">
-  import type {
-    ReportPrintContext,
-    ReportPrintMeta,
-  } from "./print/report-print.svelte.js";
+  import type { ReportPrintContext, ReportPrintMeta } from "./print/report-print.svelte.js";
 
   export const printContexts: ReportPrintContext[] = [];
 </script>

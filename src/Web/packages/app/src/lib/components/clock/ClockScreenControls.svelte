@@ -26,12 +26,20 @@
 
 <div class="flex flex-wrap items-center justify-end gap-2 text-white">
   {#if wakeLock === "held"}
-    <span class="inline-flex items-center gap-1.5 text-sm text-white/80" data-testid="clock-wake-lock" data-state={wakeLock}>
+    <span
+      class="inline-flex items-center gap-1.5 text-sm text-white/80"
+      data-testid="clock-wake-lock"
+      data-state={wakeLock}
+    >
       <Sun class="size-4" aria-hidden="true" />
       Screen stays on
     </span>
   {:else}
-    <span class="inline-flex max-w-xs items-start gap-1.5 text-sm text-white/80" data-testid="clock-wake-lock" data-state={wakeLock}>
+    <span
+      class="inline-flex max-w-xs items-start gap-1.5 text-sm text-white/80"
+      data-testid="clock-wake-lock"
+      data-state={wakeLock}
+    >
       <MoonStar class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
       <span>
         Screen can sleep.

@@ -1,6 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { WrappedLinkKind, WrappedSlideKind, WrappedUnit, type WrappedPublicLink, type WrappedSlide } from "@nocturne/api-client";
-import { CALL_TO_ACTION_KIND, isCallToAction, playableLink, publicSlides, storyOfCard } from "./public-link";
+import {
+  WrappedLinkKind,
+  WrappedSlideKind,
+  WrappedUnit,
+  type WrappedPublicLink,
+  type WrappedSlide,
+} from "@nocturne/api-client";
+import {
+  CALL_TO_ACTION_KIND,
+  isCallToAction,
+  playableLink,
+  publicSlides,
+  storyOfCard,
+} from "./public-link";
 
 const slides = [
   { kind: WrappedSlideKind.Cover, chapter: "Cover", seconds: 6 },
@@ -18,12 +30,24 @@ const cardLink: WrappedPublicLink = {
   kind: WrappedLinkKind.Card,
   formatVersion: 1,
   year: 2026,
-  card: { year: 2026, unit: WrappedUnit.Mmol, hour12: false, rangeLowMgdl: 70, rangeHighMgdl: 180, dayCount: 365, slide: slides[0] },
+  card: {
+    year: 2026,
+    unit: WrappedUnit.Mmol,
+    hour12: false,
+    rangeLowMgdl: 70,
+    rangeHighMgdl: 180,
+    dayCount: 365,
+    slide: slides[0],
+  },
 };
 
 describe("playableLink", () => {
   it("takes a story or a card of a version it knows", () => {
-    expect(playableLink(storyLink)).toMatchObject({ kind: WrappedLinkKind.Story, year: 2026, referralLink: null });
+    expect(playableLink(storyLink)).toMatchObject({
+      kind: WrappedLinkKind.Story,
+      year: 2026,
+      referralLink: null,
+    });
     expect(playableLink(cardLink)).toMatchObject({ kind: WrappedLinkKind.Card, year: 2026 });
   });
 
@@ -42,9 +66,9 @@ describe("playableLink", () => {
   });
 
   it("keeps the referral link, and reads an empty one as none", () => {
-    expect(playableLink({ ...storyLink, referralLink: "https://nocturne.run/r/k3x9" })?.referralLink).toBe(
-      "https://nocturne.run/r/k3x9",
-    );
+    expect(
+      playableLink({ ...storyLink, referralLink: "https://nocturne.run/r/k3x9" })?.referralLink
+    ).toBe("https://nocturne.run/r/k3x9");
     expect(playableLink({ ...storyLink, referralLink: "" })?.referralLink).toBeNull();
   });
 
@@ -68,7 +92,12 @@ describe("playableLink", () => {
       kind: WrappedSlideKind.Crew,
       chapter: "Crew",
       seconds: 8,
-      crew: { total: 2, people: [{ name: "Alex" }, { name: "Sam" }, { name: "Jo" }], alerts: 12, hero: { name: "Alex", times: 9, medianSeconds: 40 } },
+      crew: {
+        total: 2,
+        people: [{ name: "Alex" }, { name: "Sam" }, { name: "Jo" }],
+        alerts: 12,
+        hero: { name: "Alex", times: 9, medianSeconds: 40 },
+      },
     } as unknown as WrappedSlide;
 
     const story = playableLink({ ...storyLink, story: { year: 2026, slides: [crew] } });
@@ -92,7 +121,11 @@ describe("publicSlides", () => {
     expect(withCta).toHaveLength(3);
     const last = withCta[2]!;
     expect(isCallToAction(last)).toBe(true);
-    expect(last).toMatchObject({ kind: CALL_TO_ACTION_KIND, chapter: "Coda", href: "https://nocturne.run/r/k3x9" });
+    expect(last).toMatchObject({
+      kind: CALL_TO_ACTION_KIND,
+      chapter: "Coda",
+      href: "https://nocturne.run/r/k3x9",
+    });
     expect(last.seconds).toBe(Number.POSITIVE_INFINITY);
   });
 });

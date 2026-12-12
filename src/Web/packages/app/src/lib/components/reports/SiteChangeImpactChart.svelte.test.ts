@@ -34,6 +34,8 @@ describe("SiteChangeImpactChart summary", () => {
   it("describes the chart for a screen reader", async () => {
     render(Harness, { props: { analysis: analysis(12, 24), width: 480 } });
 
-    await expect.element(page.getByTestId("chart-summary")).toHaveTextContent(/glucose around a site change/);
+    await expect
+      .element(page.getByTestId("chart-summary"))
+      .toHaveTextContent(/glucose around a site change/);
   });
 });

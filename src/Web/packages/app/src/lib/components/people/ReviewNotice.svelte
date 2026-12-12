@@ -15,12 +15,9 @@
 
   const failed = $derived(
     cell.kind === "missing" ||
-      (cell.kind === "unavailable" &&
-        cell.reason === TenantReviewUnavailable.Failed)
+      (cell.kind === "unavailable" && cell.reason === TenantReviewUnavailable.Failed)
   );
-  const lockedBy = $derived(
-    cell.kind === "unavailable" && !failed ? cell.reason : null
-  );
+  const lockedBy = $derived(cell.kind === "unavailable" && !failed ? cell.reason : null);
 </script>
 
 {#if cell.kind === "loading"}

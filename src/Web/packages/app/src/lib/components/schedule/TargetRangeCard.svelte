@@ -98,8 +98,6 @@
     </CardContent>
   </Card>
   {#snippet setTargetRangeAction()}
-    <Button variant="outline" size="sm" onclick={() => (editing = true)}>
-      Set target range
-    </Button>
+    <Button variant="outline" size="sm" onclick={() => (editing = true)}>Set target range</Button>
   {/snippet}
 {/if}

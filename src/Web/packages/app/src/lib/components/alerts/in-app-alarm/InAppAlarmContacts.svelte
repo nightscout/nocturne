@@ -56,9 +56,7 @@
     const next =
       id === null
         ? [...contacts, { ...entered, enabled: true }]
-        : contacts.map((contact) =>
-            contact.id === id ? { ...contact, ...entered } : contact
-          );
+        : contacts.map((contact) => (contact.id === id ? { ...contact, ...entered } : contact));
     if (await onChange(next)) editing = null;
   }
 </script>
@@ -67,8 +65,8 @@
   <CardHeader>
     <CardTitle>Emergency contacts</CardTitle>
     <CardDescription>
-      The people the Emergency contacts button lists. A profile shows them only
-      when its Show emergency contacts switch is on.
+      The people the Emergency contacts button lists. A profile shows them only when its Show
+      emergency contacts switch is on.
     </CardDescription>
   </CardHeader>
   <CardContent class="space-y-4">
@@ -86,11 +84,7 @@
             checked={contact.enabled ?? true}
             disabled={!canWrite || saving || !!editing}
             onCheckedChange={(on: boolean) =>
-              onChange(
-                contacts.map((c, i) =>
-                  i === index ? { ...c, enabled: on } : c
-                )
-              )}
+              onChange(contacts.map((c, i) => (i === index ? { ...c, enabled: on } : c)))}
           />
           {#if canWrite}
             {#if contact.id}
@@ -119,9 +113,7 @@
         </div>
       </div>
     {:else}
-      <p class="text-sm text-muted-foreground">
-        There are no emergency contacts.
-      </p>
+      <p class="text-sm text-muted-foreground">There are no emergency contacts.</p>
     {/each}
 
     {#if editing}
@@ -134,11 +126,7 @@
       >
         <div class="space-y-1">
           <Label for="contact-name">Name</Label>
-          <Input
-            id="contact-name"
-            bind:value={name}
-            aria-invalid={nameMissing}
-          />
+          <Input id="contact-name" bind:value={name} aria-invalid={nameMissing} />
           {#if nameMissing}
             <p class="text-xs text-destructive">Enter a name.</p>
           {/if}
@@ -153,12 +141,7 @@
         </div>
         <div class="flex gap-2">
           <Button type="submit" disabled={saving}>Save contact</Button>
-          <Button
-            type="button"
-            variant="ghost"
-            disabled={saving}
-            onclick={() => (editing = null)}
-          >
+          <Button type="button" variant="ghost" disabled={saving} onclick={() => (editing = null)}>
             Cancel
           </Button>
         </div>

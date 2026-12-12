@@ -8,7 +8,9 @@ describe("Reveal", () => {
   beforeEach(() => {
     frames = [];
     now = 0;
-    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => frames.push(callback));
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) =>
+      frames.push(callback)
+    );
     vi.stubGlobal("cancelAnimationFrame", () => {});
     vi.spyOn(performance, "now").mockImplementation(() => now);
   });

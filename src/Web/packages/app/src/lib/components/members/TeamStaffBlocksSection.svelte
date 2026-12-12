@@ -32,7 +32,7 @@
         err,
         "Could not let this person back in. Try again.",
         { forbiddenReason: true, serverError: false },
-        teamStaffBlockProblemMessages(),
+        teamStaffBlockProblemMessages()
       );
     } finally {
       busy = null;
@@ -53,22 +53,31 @@
       </h2>
       <p class="text-sm text-muted-foreground">
         {#if canDecide}
-          These people cannot see this site through any team. Access they have through you directly does not change.
+          These people cannot see this site through any team. Access they have through you directly
+          does not change.
         {:else}
-          These people cannot see this site through any team. Access they have directly on this site does not change.
+          These people cannot see this site through any team. Access they have directly on this site
+          does not change.
         {/if}
       </p>
     </div>
     <Card.Root>
       <Card.Content class="pt-6">
-        <ul class="divide-y" aria-label={canDecide ? "People you stopped" : "People this site stopped"}>
+        <ul
+          class="divide-y"
+          aria-label={canDecide ? "People you stopped" : "People this site stopped"}
+        >
           {#each blocks as block (block.subjectId)}
             {@const name = block.displayName ?? "Unknown"}
-            <li class="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 @md:flex-row @md:items-center @md:justify-between">
+            <li
+              class="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 @md:flex-row @md:items-center @md:justify-between"
+            >
               <div class="min-w-0 space-y-1">
                 <p class="truncate text-sm font-medium">{name}</p>
                 <p class="text-xs text-muted-foreground">
-                  Stopped by {block.blockedByName ?? "a deleted member"} · {formatMediumDateTime(block.blockedAt)}
+                  Stopped by {block.blockedByName ?? "a deleted member"} · {formatMediumDateTime(
+                    block.blockedAt
+                  )}
                 </p>
               </div>
               {#if canDecide}

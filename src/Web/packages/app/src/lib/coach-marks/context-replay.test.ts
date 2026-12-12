@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CoachMarkContext } from "@nocturne/coach";
 import { coachLabels } from "./copy.svelte";
-import type { CoachMarkAdapter, MarkRegistration, MarkState, SequenceConfig } from "@nocturne/coach";
+import type {
+  CoachMarkAdapter,
+  MarkRegistration,
+  MarkState,
+  SequenceConfig,
+} from "@nocturne/coach";
 
 const SETTLE = 10;
 
@@ -80,8 +85,11 @@ describe("replaying a sequence", () => {
   });
 
   it("shows several sequences one after the other", async () => {
-    const context = await started([...SEQUENCES.intro.steps, ...SEQUENCES.tour.steps].map(finished));
-    for (const key of [...SEQUENCES.tour.steps, ...SEQUENCES.intro.steps]) context.register(registration(key));
+    const context = await started(
+      [...SEQUENCES.intro.steps, ...SEQUENCES.tour.steps].map(finished)
+    );
+    for (const key of [...SEQUENCES.tour.steps, ...SEQUENCES.intro.steps])
+      context.register(registration(key));
 
     context.replaySequence("intro", "tour");
 
@@ -90,7 +98,8 @@ describe("replaying a sequence", () => {
 
   it("dismisses the unfinished steps of every replayed sequence on a dismiss", async () => {
     const context = await started(SEQUENCES.intro.steps.map(finished));
-    for (const key of [...SEQUENCES.intro.steps, ...SEQUENCES.tour.steps]) context.register(registration(key));
+    for (const key of [...SEQUENCES.intro.steps, ...SEQUENCES.tour.steps])
+      context.register(registration(key));
 
     context.replaySequence("intro", "tour");
     context.dismiss("intro.one");

@@ -31,9 +31,7 @@ describe("traceThresholds", () => {
 
   it("takes the cut-points from the overview", () => {
     expect(
-      traceThresholds({ urgentLow: 54, low: 70, high: 180, urgentHigh: 250 }, [
-        reading(100),
-      ])
+      traceThresholds({ urgentLow: 54, low: 70, high: 180, urgentHigh: 250 }, [reading(100)])
     ).toMatchObject({ veryLow: 54, low: 70, high: 180, veryHigh: 250 });
   });
 });

@@ -6,7 +6,10 @@
   interface Props {
     narrowing: TeamStaffNarrowing | undefined;
     roles: TeamSuggestableRole[];
-    /** Whether the end has passed, as the API says; absent where the API does not say, as for an invite. */
+    /**
+     * Whether the end has passed, as the API says; absent where the API does not say, as for an
+     * invite.
+     */
     hasEnded?: boolean;
   }
 

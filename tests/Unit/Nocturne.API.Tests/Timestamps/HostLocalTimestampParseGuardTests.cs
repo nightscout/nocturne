@@ -22,6 +22,7 @@ namespace Nocturne.API.Tests.Timestamps;
 /// can catch a new call site there.
 /// </remarks>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class HostLocalTimestampParseGuardTests
 {
     private static readonly string[] ScannedTrees = ["src/API", "src/Core", "src/Connectors"];

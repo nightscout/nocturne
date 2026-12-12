@@ -15,11 +15,15 @@ vi.mock("svelte-sonner", () => ({
 vi.mock("#lib/api/generated/bolus.generated.remote.js", async () => {
   const { form } = await import("#lib/api/remote-server.js");
   const { formCoerce } = await import("#lib/api/generated/form-utils.generated.js");
-  const { CreateBolusRequestSchema, UpdateBolusRequestSchema } = await import("@nocturne/api-client/schemas");
+  const { CreateBolusRequestSchema, UpdateBolusRequestSchema } =
+    await import("@nocturne/api-client/schemas");
   const { z } = await import("zod");
   return {
     create: form(formCoerce(CreateBolusRequestSchema), createBolus),
-    update: form(formCoerce(z.object({ id: z.string(), request: UpdateBolusRequestSchema })), updateBolus),
+    update: form(
+      formCoerce(z.object({ id: z.string(), request: UpdateBolusRequestSchema })),
+      updateBolus
+    ),
     remove: removeBolus,
   };
 });
@@ -30,7 +34,12 @@ vi.mock("#lib/api/generated/patientRecords.generated.remote.js", () => ({
 import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
 import Wrapper from "./meal-bolus-dialog-test-wrapper.svelte";
 
-function mount(meal: { correlationId?: string; boluses?: ({ id: string; mills: number; insulin: number } & Record<string, unknown>)[] } = { correlationId: "0192f0e4-0000-7000-8000-000000000001" }) {
+function mount(
+  meal: {
+    correlationId?: string;
+    boluses?: ({ id: string; mills: number; insulin: number } & Record<string, unknown>)[];
+  } = { correlationId: "0192f0e4-0000-7000-8000-000000000001" }
+) {
   let store!: RealtimeStore;
   const onSave = vi.fn();
   render(Wrapper, {
@@ -126,7 +135,11 @@ describe("MealBolusDialog", () => {
 
     await vi.waitFor(() => expect(createBolus).toHaveBeenCalledOnce());
     const body = createBolus.mock.calls[0][0];
-    expect(body).toMatchObject({ insulin: expect.any(Number), kind: "Manual", correlationId: "0192f0e4-0000-7000-8000-000000000001" });
+    expect(body).toMatchObject({
+      insulin: expect.any(Number),
+      kind: "Manual",
+      correlationId: "0192f0e4-0000-7000-8000-000000000001",
+    });
     expect(body).not.toHaveProperty("mills");
   });
 
@@ -162,7 +175,13 @@ describe("MealBolusDialog", () => {
 
     await vi.waitFor(() => expect(updateBolus).toHaveBeenCalledOnce());
     expect(updateBolus.mock.calls[0][0]).toMatchObject({
-      request: { programmed: 4.5, delivered: 4, duration: 30, insulinType: "Fiasp", patientInsulinId },
+      request: {
+        programmed: 4.5,
+        delivered: 4,
+        duration: 30,
+        insulinType: "Fiasp",
+        patientInsulinId,
+      },
     });
   });
 
@@ -170,7 +189,9 @@ describe("MealBolusDialog", () => {
     mount({ boluses: [] });
 
     await expect.element(page.getByText("No insulin records for this meal")).toBeVisible();
-    await expect.element(page.getByText("You cannot add insulin here.", { exact: false })).toBeVisible();
+    await expect
+      .element(page.getByText("You cannot add insulin here.", { exact: false }))
+      .toBeVisible();
     await expect.element(page.getByRole("button", { name: "Add bolus" })).not.toBeInTheDocument();
   });
 });

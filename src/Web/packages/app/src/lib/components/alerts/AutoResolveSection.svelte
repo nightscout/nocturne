@@ -4,11 +4,7 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import Wand2 from "@lucide/svelte/icons/wand-sparkles";
   import RuleBuilder from "./RuleBuilder.svelte";
-  import {
-    defaultPayload,
-    ensureCompositeRoot,
-    type ConditionNode,
-  } from "./types";
+  import { defaultPayload, ensureCompositeRoot, type ConditionNode } from "./types";
   import { toast } from "svelte-sonner";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { oppositeCondition } from "./oppositeCondition.js";
@@ -21,8 +17,8 @@
   interface Props {
     enabled: boolean;
     /**
-     * The auto-resolve tree. The inline rule builder edits at the group level,
-     * so this is always a composite when present.
+     * The auto-resolve tree. The inline rule builder edits at the group level, so this is always a
+     * composite when present.
      */
     condition: ConditionNode | null;
     /** The firing tree, used by Suggest to derive a starting inverse. */

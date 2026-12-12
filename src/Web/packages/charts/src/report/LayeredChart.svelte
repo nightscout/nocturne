@@ -14,7 +14,7 @@
   import { scaleLinear, scaleTime } from "d3-scale";
   import type { ChartFormat } from "../format.js";
   import type { ChartLabels } from "../labels.js";
-  import type { LineColorMode } from "../view/glucose-gradient-stops.js";
+  import { LineColorMode } from "../enums.js";
   import { inkPattern, inkPatternId, textureBackground, type InkPattern } from "../print/patterns.js";
   import CategoryBars from "./CategoryBars.svelte";
   import LayeredPlot from "./layered/LayeredPlot.svelte";
@@ -52,7 +52,7 @@
     panel: ReportPanel;
     format: ChartFormat;
     /** The report's glucose colouring, from the API. */
-    lineColorMode?: Exclude<LineColorMode, "single">;
+    lineColorMode?: Exclude<LineColorMode, typeof LineColorMode.Single>;
     /** The chart's words, which treatment markers write their amounts with; no markers are drawn without them. */
     labels?: ChartLabels;
     /** The plot's height, in pixels, for one track of normal height; a chart of more tracks is taller. */
@@ -81,7 +81,7 @@
   let {
     panel: given,
     format,
-    lineColorMode = "continuous",
+    lineColorMode = LineColorMode.Continuous,
     labels,
     trackHeight = 240,
     legend: showLegend = true,

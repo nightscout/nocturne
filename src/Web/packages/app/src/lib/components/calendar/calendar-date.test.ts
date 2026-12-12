@@ -30,9 +30,7 @@ describe("calendar date helpers", () => {
   });
 
   it("formats the weekday from the local calendar date", () => {
-    expect(formatCalendarDate("2026-06-14", "en-US", { weekday: "long" })).toBe(
-      "Sunday"
-    );
+    expect(formatCalendarDate("2026-06-14", "en-US", { weekday: "long" })).toBe("Sunday");
   });
 
   it.each(["Pacific/Pago_Pago", "Pacific/Kiritimati"])(
@@ -74,15 +72,9 @@ describe("calendar date helpers", () => {
     process.env.TZ = zone;
     const medium = { year: "numeric", month: "short", day: "numeric" } as const;
     try {
-      expect(formatCalendarDate("2027-03-01", "en-US", medium)).toBe(
-        "Mar 1, 2027"
-      );
-      expect(formatCalendarDate("2027-01-01", "en-US", medium)).toBe(
-        "Jan 1, 2027"
-      );
-      expect(formatCalendarDate("2026-12-31", "en-US", medium)).toBe(
-        "Dec 31, 2026"
-      );
+      expect(formatCalendarDate("2027-03-01", "en-US", medium)).toBe("Mar 1, 2027");
+      expect(formatCalendarDate("2027-01-01", "en-US", medium)).toBe("Jan 1, 2027");
+      expect(formatCalendarDate("2026-12-31", "en-US", medium)).toBe("Dec 31, 2026");
     } finally {
       process.env.TZ = "America/New_York";
     }

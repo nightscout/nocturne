@@ -1,10 +1,7 @@
 <script lang="ts">
   import Check from "@lucide/svelte/icons/check";
   import ShieldAlert from "@lucide/svelte/icons/shield-alert";
-  import {
-    getOAuthScopeDescription,
-    isSensitiveDeviceScope,
-  } from "#lib/constants/oauth-scopes.js";
+  import { getOAuthScopeDescription, isSensitiveDeviceScope } from "#lib/constants/oauth-scopes.js";
 
   let { scopes }: { scopes: string[] } = $props();
 </script>

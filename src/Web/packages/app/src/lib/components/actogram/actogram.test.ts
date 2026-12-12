@@ -18,9 +18,7 @@ describe("sliceIntoRows", () => {
   const days = servedDays("2026-04-20", 3);
 
   it("assigns a point to the correct row primary window", () => {
-    const data: ActogramPoint[] = [
-      { mills: new Date("2026-04-21T10:00:00Z").getTime() },
-    ];
+    const data: ActogramPoint[] = [{ mills: new Date("2026-04-21T10:00:00Z").getTime() }];
     const rows = sliceIntoRows(data, days);
     const apr21Row = rows.find((r) => r.day === days[1]);
     expect(apr21Row?.data).toHaveLength(1);
@@ -28,9 +26,7 @@ describe("sliceIntoRows", () => {
   });
 
   it("assigns a point to the previous row extended window", () => {
-    const data: ActogramPoint[] = [
-      { mills: new Date("2026-04-21T10:00:00Z").getTime() },
-    ];
+    const data: ActogramPoint[] = [{ mills: new Date("2026-04-21T10:00:00Z").getTime() }];
     const rows = sliceIntoRows(data, days);
     const apr20Row = rows.find((r) => r.day === days[0]);
     expect(apr20Row?.data).toHaveLength(1);
@@ -51,14 +47,10 @@ describe("sliceIntoRows", () => {
   });
 
   it("point at midnight belongs to primary window of that day", () => {
-    const data: ActogramPoint[] = [
-      { mills: new Date("2026-04-21T00:00:00Z").getTime() },
-    ];
+    const data: ActogramPoint[] = [{ mills: new Date("2026-04-21T00:00:00Z").getTime() }];
     const rows = sliceIntoRows(data, days);
     const apr21Row = rows.find((r) => r.day === days[1]);
-    expect(
-      apr21Row?.data.some((d) => d.hoursFromStart === 0 && !d.isExtended)
-    ).toBe(true);
+    expect(apr21Row?.data.some((d) => d.hoursFromStart === 0 && !d.isExtended)).toBe(true);
   });
 });
 
@@ -69,11 +61,7 @@ describe("sliceIntoRows on served days", () => {
     const days = servedDays("2026-01-10", 2, chatham);
     const lastOfTenth = days[0].endMills - 1;
     const rows = sliceIntoRows(
-      [
-        { mills: days[0].startMills },
-        { mills: lastOfTenth },
-        { mills: days[0].endMills },
-      ],
+      [{ mills: days[0].startMills }, { mills: lastOfTenth }, { mills: days[0].endMills }],
       days
     );
 
@@ -85,10 +73,7 @@ describe("sliceIntoRows on served days", () => {
   it("lays a 23 hour day out as 23 primary hours", () => {
     const short = servedDay("2023-03-12", 0, 23);
     const rows = sliceIntoRows(
-      [
-        { mills: short.startMills + 22.5 * MS_PER_HOUR },
-        { mills: short.endMills },
-      ],
+      [{ mills: short.startMills + 22.5 * MS_PER_HOUR }, { mills: short.endMills }],
       [short]
     );
 
@@ -99,10 +84,7 @@ describe("sliceIntoRows on served days", () => {
   it("lays a 25 hour day out as 25 primary hours", () => {
     const long = servedDay("2023-11-05", 0, 25);
     const rows = sliceIntoRows(
-      [
-        { mills: long.startMills + 24.5 * MS_PER_HOUR },
-        { mills: long.endMills },
-      ],
+      [{ mills: long.startMills + 24.5 * MS_PER_HOUR }, { mills: long.endMills }],
       [long]
     );
 
@@ -151,9 +133,7 @@ describe("resolveTargetRange", () => {
   };
 
   it("prefers the personal target when the profile supplies one", () => {
-    expect(
-      resolveTargetRange({ ...clinical, targetLow: 95, targetHigh: 115 })
-    ).toEqual({
+    expect(resolveTargetRange({ ...clinical, targetLow: 95, targetHigh: 115 })).toEqual({
       low: 95,
       high: 115,
     });
@@ -269,9 +249,7 @@ describe("hasShiftedHourMarks", () => {
   ])(
     "is $shifted for a $hours hour day before a $nextHours hour day",
     ({ hours, nextHours, shifted }) => {
-      expect(
-        hasShiftedHourMarks(servedDay("2026-03-08", 0, hours, nextHours))
-      ).toBe(shifted);
+      expect(hasShiftedHourMarks(servedDay("2026-03-08", 0, hours, nextHours))).toBe(shifted);
     }
   );
 });

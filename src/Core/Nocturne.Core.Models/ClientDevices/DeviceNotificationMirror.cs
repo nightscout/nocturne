@@ -1,9 +1,9 @@
 namespace Nocturne.Core.Models.ClientDevices;
 
 /// <summary>
-/// A non-alert in-app notification mirrored to a subject's registered devices. Alerts reach devices
-/// via <c>device_action</c> channels (rich, capability-driven), never this path — so <c>alert.firing</c>
-/// is excluded here. This carries the ambient stream (meal-match, membership, review nudges, …).
+/// An in-app notification mirrored to a subject's registered devices, for a type whose template is
+/// <see cref="NotificationTemplate.MirroredToDevices"/>. This carries the ambient stream (meal-match,
+/// membership, review nudges, ...).
 /// </summary>
 /// <remarks>
 /// Broadcast tenant-wide (like the in-app notification stream already is); the owning
@@ -18,14 +18,14 @@ public class DeviceNotificationMirror
     public InAppNotificationDto Notification { get; set; } = new();
 
     /// <summary>
-    /// Whether an in-app notification should mirror to devices: never an alert (those go via
-    /// device_action), never one whose title or subtitle is a label key (see <see cref="IsLabelKey"/>),
+    /// Whether an in-app notification should mirror to devices: never one whose type is not mirrored
+    /// (<paramref name="typeMirrored"/>, see <see cref="NotificationTemplate.MirroredToDevices"/>), never one whose title or subtitle is a label key (see <see cref="IsLabelKey"/>),
     /// and only when it's worth interrupting: urgency <see cref="NotificationUrgency.Warn"/>+
     /// or an <see cref="NotificationCategory.Alert"/>/<see cref="NotificationCategory.ActionRequired"/> category.
     /// Bare informational notifications are not mirrored.
     /// </summary>
-    public static bool Qualifies(InAppNotificationDto notification)
-        => notification.Type != InAppNotificationType.AlertFiring.ToWireString()
+    public static bool Qualifies(InAppNotificationDto notification, bool typeMirrored)
+        => typeMirrored
            && !IsLabelKey(notification.Title)
            && !IsLabelKey(notification.Subtitle)
            && (notification.Urgency >= NotificationUrgency.Warn

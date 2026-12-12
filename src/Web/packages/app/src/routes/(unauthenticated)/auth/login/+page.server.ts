@@ -37,12 +37,10 @@ export const load: PageServerLoad = async ({ url, locals, cookies, parent }) => 
 };
 
 /**
- * Picks the auto-login endpoint for this request, or null when the login page
- * should render the normal passkey UI.
+ * Picks the auto-login endpoint for this request, or null when the login page should render the
+ * normal passkey UI.
  */
-async function resolveAutoLoginEndpoint(
-  locals: App.Locals,
-): Promise<string | null> {
+async function resolveAutoLoginEndpoint(locals: App.Locals): Promise<string | null> {
   // Neither dev auto-login nor the share host depends on the tenant's status.
   const withoutStatus = autoLoginEndpoint(undefined, locals.isShareHost);
   if (withoutStatus || locals.isShareHost) return withoutStatus;
@@ -58,14 +56,11 @@ async function resolveAutoLoginEndpoint(
 }
 
 /**
- * Whether the tenant has an unredeemed guest code, in which case the page opens
- * on code entry so a guest can be sent to the bare site rather than /guest.
- * The share host has no sessions and a tenantless host has no codes.
+ * Whether the tenant has an unredeemed guest code, in which case the page opens on code entry so a
+ * guest can be sent to the bare site rather than /guest. The share host has no sessions and a
+ * tenantless host has no codes.
  */
-async function hasPendingGuestCode(
-  locals: App.Locals,
-  tenantless: boolean,
-): Promise<boolean> {
+async function hasPendingGuestCode(locals: App.Locals, tenantless: boolean): Promise<boolean> {
   if (tenantless || locals.isShareHost) return false;
 
   try {

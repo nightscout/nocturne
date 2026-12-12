@@ -1,7 +1,15 @@
-import { PeopleColumn, PeopleSortColumn, PeopleSortDirection, type PeopleSort } from "@nocturne/api-client";
+import {
+  PeopleColumn,
+  PeopleSortColumn,
+  PeopleSortDirection,
+  type PeopleSort,
+} from "@nocturne/api-client";
 import type { Lens } from "./review-lens.js";
 
-/** Every column of each lens, in the order the table shows them. `PeopleColumns` in the API holds the same sets. */
+/**
+ * Every column of each lens, in the order the table shows them. `PeopleColumns` in the API holds
+ * the same sets.
+ */
 export const LENS_COLUMNS: Record<Lens, readonly PeopleColumn[]> = {
   now: [
     PeopleColumn.Glucose,
@@ -29,8 +37,8 @@ export const LENS_COLUMNS: Record<Lens, readonly PeopleColumn[]> = {
 };
 
 /**
- * The columns a lens shows when the viewer chose none. The Now lens has no reading age: the glucose column states the
- * age of a reading that is not current.
+ * The columns a lens shows when the viewer chose none. The Now lens has no reading age: the glucose
+ * column states the age of a reading that is not current.
  */
 export const DEFAULT_COLUMNS: Record<Lens, readonly PeopleColumn[]> = {
   now: [
@@ -59,8 +67,15 @@ export function columnsIn(lens: Lens, columns: readonly PeopleColumn[]): PeopleC
 }
 
 /** `columns` with `column` shown or not, in the table's order. */
-export function withColumn(lens: Lens, columns: readonly PeopleColumn[], column: PeopleColumn, shown: boolean): PeopleColumn[] {
-  return LENS_COLUMNS[lens].flatMap((each) => ((each === column ? shown : columns.includes(each)) ? [each] : []));
+export function withColumn(
+  lens: Lens,
+  columns: readonly PeopleColumn[],
+  column: PeopleColumn,
+  shown: boolean
+): PeopleColumn[] {
+  return LENS_COLUMNS[lens].flatMap((each) =>
+    (each === column ? shown : columns.includes(each)) ? [each] : []
+  );
 }
 
 export function isDefaultColumns(lens: Lens, columns: readonly PeopleColumn[]): boolean {
@@ -70,7 +85,10 @@ export function isDefaultColumns(lens: Lens, columns: readonly PeopleColumn[]): 
 const SEPARATOR = ".";
 
 function kebab(value: string): string {
-  return value.replace(/[A-Z]/g, (letter, at: number) => (at > 0 ? "-" : "") + letter.toLowerCase());
+  return value.replace(
+    /[A-Z]/g,
+    (letter, at: number) => (at > 0 ? "-" : "") + letter.toLowerCase()
+  );
 }
 
 /** The columns as an address names them. */
@@ -81,11 +99,16 @@ export function encodeColumns(columns: readonly PeopleColumn[]): string {
 /** The columns an address names, of either lens, without any word it cannot read. */
 export function decodeColumns(text: string): PeopleColumn[] {
   const words = text.split(SEPARATOR);
-  return Object.values(PeopleColumn).flatMap((column) => (words.includes(kebab(column)) ? [column] : []));
+  return Object.values(PeopleColumn).flatMap((column) =>
+    words.includes(kebab(column)) ? [column] : []
+  );
 }
 
 /** Shown only where the table is at its widest: the columns that draw a chart. */
-const WIDE_ONLY: ReadonlySet<PeopleColumn> = new Set([PeopleColumn.RecentGlucose, PeopleColumn.HourlyProfile]);
+const WIDE_ONLY: ReadonlySet<PeopleColumn> = new Set([
+  PeopleColumn.RecentGlucose,
+  PeopleColumn.HourlyProfile,
+]);
 
 export function isWideOnly(column: PeopleColumn): boolean {
   return WIDE_ONLY.has(column);
@@ -114,7 +137,10 @@ const WIDTHS: Record<PeopleColumn, readonly [number, number]> = {
   [PeopleColumn.Wear]: [3.5, 3.5],
 };
 
-/** The person column's narrowest width, the gap between columns and a row's side padding (ROW_GRID), in rem. */
+/**
+ * The person column's narrowest width, the gap between columns and a row's side padding (ROW_GRID),
+ * in rem.
+ */
 const PERSON_MIN = 8;
 const GAP = 0.75;
 const PADDING = 1.5;
@@ -126,7 +152,10 @@ export interface RowGrid {
   minWidth: string;
 }
 
-/** The grid of the rows that show `columns`; the widest layout where `wide`, else without the wide-only columns. */
+/**
+ * The grid of the rows that show `columns`; the widest layout where `wide`, else without the
+ * wide-only columns.
+ */
 export function rowGrid(columns: readonly PeopleColumn[], wide: boolean): RowGrid {
   const shown = columns.filter((column) => wide || !isWideOnly(column));
   const tracks = shown.map((column) => {
@@ -153,7 +182,11 @@ export interface ColumnSort {
   owns: readonly PeopleSortColumn[];
 }
 
-function sortOf(column: PeopleSortColumn, first = ASCENDING, owns: readonly PeopleSortColumn[] = [column]): ColumnSort {
+function sortOf(
+  column: PeopleSortColumn,
+  first = ASCENDING,
+  owns: readonly PeopleSortColumn[] = [column]
+): ColumnSort {
   return { column, first, owns };
 }
 
@@ -181,10 +214,14 @@ const COLUMN_SORTS: Partial<Record<PeopleColumn, ColumnSort>> = {
 };
 
 /**
- * The sort of `column`'s heading among the columns `shown`. The Time in ranges heading takes the Glycemia Risk Index
- * and owns time in range, with each band of its bar that no column shown has a heading for.
+ * The sort of `column`'s heading among the columns `shown`. The Time in ranges heading takes the
+ * Glycemia Risk Index and owns time in range, with each band of its bar that no column shown has a
+ * heading for.
  */
-export function columnSort(column: PeopleColumn, shown: readonly PeopleColumn[]): ColumnSort | undefined {
+export function columnSort(
+  column: PeopleColumn,
+  shown: readonly PeopleColumn[]
+): ColumnSort | undefined {
   if (column !== PeopleColumn.TimeInRanges) return COLUMN_SORTS[column];
   return sortOf(PeopleSortColumn.Gri, DESCENDING, [
     PeopleSortColumn.TimeInRange,
@@ -194,7 +231,10 @@ export function columnSort(column: PeopleColumn, shown: readonly PeopleColumn[])
   ]);
 }
 
-/** Every sort the headings of `columns` own, each in both directions, the first press first, in the table's order. */
+/**
+ * Every sort the headings of `columns` own, each in both directions, the first press first, in the
+ * table's order.
+ */
 export function headingSorts(columns: readonly PeopleColumn[]): PeopleSort[] {
   const headings = [NAME_SORT, ...columns.flatMap((column) => columnSort(column, columns) ?? [])];
   return headings.flatMap(({ first, owns }) =>
@@ -206,8 +246,8 @@ export function headingSorts(columns: readonly PeopleColumn[]): PeopleSort[] {
 }
 
 /**
- * What a sort select offers for `columns`: no sort, then `sort` if the headings
- * do not reach it, then the heading sorts.
+ * What a sort select offers for `columns`: no sort, then `sort` if the headings do not reach it,
+ * then the heading sorts.
  */
 export function sortChoices(
   columns: readonly PeopleColumn[],

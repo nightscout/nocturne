@@ -20,7 +20,7 @@
 {#snippet picker(
   id: string,
   value: string | undefined,
-  onSelect: (type: string | undefined) => void,
+  onSelect: (type: string | undefined) => void
 )}
   <Select.Root
     type="single"
@@ -42,13 +42,17 @@
 <div class="space-y-3">
   <Label>Event integration (Nightscout)</Label>
   <p class="text-xs text-muted-foreground -mt-1">
-    Optionally create treatment events when this tracker starts or completes.
-    This maintains compatibility with existing CAGE/SAGE pills.
+    Optionally create treatment events when this tracker starts or completes. This maintains
+    compatibility with existing CAGE/SAGE pills.
   </p>
 
   <div class="space-y-2">
     <Label for="startEventType" size="sm">Create event on start</Label>
-    {@render picker("startEventType", draft.startEventType, (type) => (draft.startEventType = type))}
+    {@render picker(
+      "startEventType",
+      draft.startEventType,
+      (type) => (draft.startEventType = type)
+    )}
   </div>
 
   <div class="space-y-2">
@@ -56,7 +60,7 @@
     {@render picker(
       "completionEventType",
       draft.completionEventType,
-      (type) => (draft.completionEventType = type),
+      (type) => (draft.completionEventType = type)
     )}
   </div>
 </div>

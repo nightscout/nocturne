@@ -30,7 +30,7 @@
   // nor allowed through DND, for every member. The server gates it on
   // alerts.readwrite.
   const canSetDnd = $derived(
-    satisfiesScope(page.data.effectivePermissions ?? [], "alerts.readwrite"),
+    satisfiesScope(page.data.effectivePermissions ?? [], "alerts.readwrite")
   );
 
   let settings = $state<TenantAlertSettingsResponse | null>(null);
@@ -45,7 +45,7 @@
       ? undefined
       : isDndScheduleActiveNow(settings)
         ? "Scheduled Do not disturb window is on now"
-        : "Scheduled Do not disturb window configured",
+        : "Scheduled Do not disturb window configured"
   );
 
   const href = "alerts/dnd";
@@ -130,9 +130,7 @@
     />
   </div>
   {#if failed}
-    <p
-      class="px-2 pb-1 text-xs text-destructive group-data-[collapsible=icon]:hidden"
-    >
+    <p class="px-2 pb-1 text-xs text-destructive group-data-[collapsible=icon]:hidden">
       Could not change Do not disturb. Try again.
     </p>
   {/if}

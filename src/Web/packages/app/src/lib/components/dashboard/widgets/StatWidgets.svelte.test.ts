@@ -37,12 +37,20 @@ const stats = {
     entryCount: 288,
     analytics: {
       basicStats: { count: 288, mean: 144, min: 60, max: 260 },
-      glycemicVariability: { coefficientOfVariation: 40, coefficientOfVariationStatus: GlycemicVariabilityStatus.Moderate },
+      glycemicVariability: {
+        coefficientOfVariation: 40,
+        coefficientOfVariationStatus: GlycemicVariabilityStatus.Moderate,
+      },
       timeInRange: {
         percentages: { veryLow: 1, low: 3, target: 70, high: 20, veryHigh: 6 },
       },
     },
-    insulinDelivery: { manualBolusPerDay: 18, automaticBolusPerDay: 0, totalBasalPerDay: 22, tdd: 40 },
+    insulinDelivery: {
+      manualBolusPerDay: 18,
+      automaticBolusPerDay: 0,
+      totalBasalPerDay: 22,
+      tdd: 40,
+    },
     treatmentSummary: { dailyCarbs: 120 },
   },
   last90Days: {
@@ -53,7 +61,12 @@ const stats = {
         percentages: { veryLow: 1, low: 2, target: 68, high: 22, veryHigh: 7 },
       },
     },
-    insulinDelivery: { manualBolusPerDay: 16, automaticBolusPerDay: 0, totalBasalPerDay: 24, tdd: 40 },
+    insulinDelivery: {
+      manualBolusPerDay: 16,
+      automaticBolusPerDay: 0,
+      totalBasalPerDay: 24,
+      tdd: 40,
+    },
     treatmentSummary: { dailyCarbs: 111 },
   },
 };
@@ -67,7 +80,10 @@ const withoutZone = {
   lastDay: {
     ...stats.lastDay,
     reliability: unreliable,
-    analytics: { ...stats.lastDay.analytics, timeZoneUnavailableReason: TimeZoneUnavailableReason.NotConfigured },
+    analytics: {
+      ...stats.lastDay.analytics,
+      timeZoneUnavailableReason: TimeZoneUnavailableReason.NotConfigured,
+    },
   },
   last90Days: { ...stats.last90Days, reliability: unreliable },
 };
@@ -88,7 +104,9 @@ describe("stat widgets", () => {
         [375, false],
       ] as const) {
         await page.viewport(width, 900);
-        const { container, unmount } = render(WidgetContainerHarness, { props: { component: Widget, wide } });
+        const { container, unmount } = render(WidgetContainerHarness, {
+          props: { component: Widget, wide },
+        });
         const skeletonHeight = cellHeight(container);
 
         statistics.resolve(data);
@@ -119,9 +137,12 @@ describe("stat widgets", () => {
       const tallest = Math.max(...heights);
       if (wide) expect(tallest).toBeLessThanOrEqual(24);
       else expect(tallest).toBeGreaterThan(100);
-      expect(page.getByText("1% Very low").elements().some((el) => el.checkVisibility())).toBe(
-        !wide
-      );
+      expect(
+        page
+          .getByText("1% Very low")
+          .elements()
+          .some((el) => el.checkVisibility())
+      ).toBe(!wide);
       unmount();
     }
   });
@@ -131,7 +152,12 @@ describe("stat widgets", () => {
     const { unmount } = render(TddWidget);
     statistics.resolve(stats);
     await expect.element(page.getByText("Basal", { exact: true })).toBeVisible();
-    expect(page.getByText("Auto", { exact: true }).elements().filter((el) => el.checkVisibility({ visibilityProperty: true }))).toHaveLength(0);
+    expect(
+      page
+        .getByText("Auto", { exact: true })
+        .elements()
+        .filter((el) => el.checkVisibility({ visibilityProperty: true }))
+    ).toHaveLength(0);
     unmount();
 
     render(TddWidget);
@@ -142,19 +168,26 @@ describe("stat widgets", () => {
   it.each([
     ["Time in range", TirChartWidget],
     ["Total daily dose", TddWidget],
-  ])("%s says days are UTC days only for the period whose data has no time zone", async (_name, Widget) => {
-    await page.viewport(1440, 900);
-    render(WithTooltipProvider, { props: { component: Widget } });
-    statistics.resolve(withoutZone);
+  ])(
+    "%s says days are UTC days only for the period whose data has no time zone",
+    async (_name, Widget) => {
+      await page.viewport(1440, 900);
+      render(WithTooltipProvider, { props: { component: Widget } });
+      statistics.resolve(withoutZone);
 
-    await expect.element(page.getByRole("button", { name: "Counted on UTC days" })).toBeVisible();
-    await expect.element(page.getByText("Days of data are counted on UTC days.")).not.toBeInTheDocument();
+      await expect.element(page.getByRole("button", { name: "Counted on UTC days" })).toBeVisible();
+      await expect
+        .element(page.getByText("Days of data are counted on UTC days."))
+        .not.toBeInTheDocument();
 
-    await page.getByRole("button", { name: "Last 24h" }).click();
+      await page.getByRole("button", { name: "Last 24h" }).click();
 
-    await expect.element(page.getByText("90-Day Avg", { exact: true })).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Counted on UTC days" })).not.toBeInTheDocument();
-  });
+      await expect.element(page.getByText("90-Day Avg", { exact: true })).toBeVisible();
+      await expect
+        .element(page.getByRole("button", { name: "Counted on UTC days" }))
+        .not.toBeInTheDocument();
+    }
+  );
 
   it("Total Daily Dose labels its 24-hour view Last 24h", async () => {
     await page.viewport(1440, 900);
@@ -237,7 +270,10 @@ describe("stat widgets", () => {
         ...stats.lastDay,
         analytics: {
           ...stats.lastDay.analytics,
-          glycemicVariability: { coefficientOfVariation: 10, coefficientOfVariationStatus: GlycemicVariabilityStatus.Variable },
+          glycemicVariability: {
+            coefficientOfVariation: 10,
+            coefficientOfVariationStatus: GlycemicVariabilityStatus.Variable,
+          },
         },
       },
     });

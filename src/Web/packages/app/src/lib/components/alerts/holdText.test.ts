@@ -21,7 +21,7 @@ describe("holdText", () => {
           { fact: "aps_determination", reason: "stale" },
           { fact: "predictions", reason: "absent" },
         ],
-      }),
+      })
     ).toEqual(["Loop result: too old", "Glucose forecast: missing"]);
   });
 
@@ -38,7 +38,7 @@ describe("holdText", () => {
           { fact: "glucose_series", reason: "absent" },
           { fact: "glucose_series", reason: "inexact" },
         ],
-      }),
+      })
     ).toEqual(["Recent glucose readings: missing", "Recent glucose readings: not exact"]);
   });
 

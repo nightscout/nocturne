@@ -2,11 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { page as pageState } from "$app/state";
-import {
-  RawMmolReason,
-  RawMmolScheduleKind,
-  type RawMmolSchedule,
-} from "@nocturne/api-client";
+import { RawMmolReason, RawMmolScheduleKind, type RawMmolSchedule } from "@nocturne/api-client";
 
 let schedules: RawMmolSchedule[] = [];
 const dismissed: string[] = [];
@@ -43,8 +39,7 @@ const isf: RawMmolSchedule = {
   entries: [{ time: "00:00", value: 3.5 }],
 };
 
-const dismissButton = () =>
-  page.getByRole("button", { name: "These values are already mg/dL" });
+const dismissButton = () => page.getByRole("button", { name: "These values are already mg/dL" });
 
 describe("RawMmolSchedulesAlert", () => {
   beforeEach(() => {
@@ -60,9 +55,7 @@ describe("RawMmolSchedulesAlert", () => {
     await expect.element(page.getByText("00:00 5-5.5")).toBeVisible();
     await expect.element(page.getByText("Weekend")).toBeVisible();
     await expect.element(page.getByText("00:00 3.5")).toBeVisible();
-    await expect
-      .element(page.getByRole("button", { name: "Edit values" }).nth(1))
-      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Edit values" }).nth(1)).toBeVisible();
   });
 
   it("offers the mg/dL dismiss only on the ISF item", async () => {

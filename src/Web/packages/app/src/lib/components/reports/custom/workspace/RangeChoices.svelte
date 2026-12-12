@@ -48,10 +48,7 @@
     bind:value={() => value, (next: string) => next && onchange(next)}
   >
     {#each options as option (option.id)}
-      <ToggleGroup.Item
-        value={option.id}
-        disabled={option.reason !== null && option.id !== value}
-      >
+      <ToggleGroup.Item value={option.id} disabled={option.reason !== null && option.id !== value}>
         {option.label}
       </ToggleGroup.Item>
     {/each}

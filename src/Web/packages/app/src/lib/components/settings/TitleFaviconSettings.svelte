@@ -13,41 +13,24 @@
   import Globe from "@lucide/svelte/icons/globe";
   import Bell from "@lucide/svelte/icons/bell";
   import { browser } from "$app/env";
-  import type { TitleFaviconSettings } from "#lib/stores/serverSettings.js";
-  import { getDefaultSettings } from "#lib/components/settings/constants.js";
-
-  // Local storage key
-  const STORAGE_KEY = "nocturne-title-favicon-settings";
-
-  // Get default settings
-  const defaults = getDefaultSettings().titleFavicon;
-
-  // Load settings from localStorage
-  function loadSettings(): TitleFaviconSettings {
-    if (!browser) return defaults;
-    try {
-      const stored = localStorage.getItem(STORAGE_KEY);
-      if (stored) {
-        return { ...defaults, ...JSON.parse(stored) };
-      }
-    } catch (e) {
-      console.error("Failed to load title/favicon settings:", e);
-    }
-    return defaults;
-  }
+  import {
+    TITLE_FAVICON_STORAGE_KEY,
+    loadTitleFaviconSettings,
+    type TitleFaviconSettings,
+  } from "#lib/components/settings/title-favicon-settings.js";
 
   // Save settings to localStorage
   function saveSettings(settings: TitleFaviconSettings) {
     if (!browser) return;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+      localStorage.setItem(TITLE_FAVICON_STORAGE_KEY, JSON.stringify(settings));
     } catch (e) {
       console.error("Failed to save title/favicon settings:", e);
     }
   }
 
   // Reactive settings state
-  let settings = $state<TitleFaviconSettings>(loadSettings());
+  let settings = $state<TitleFaviconSettings>(loadTitleFaviconSettings());
 
   // Save whenever settings change
   $effect(() => {
@@ -61,18 +44,14 @@
       <Globe class="h-5 w-5" />
       Browser tab settings
     </CardTitle>
-    <CardDescription>
-      Customize how glucose data appears in the browser tab
-    </CardDescription>
+    <CardDescription>Customize how glucose data appears in the browser tab</CardDescription>
   </CardHeader>
   <CardContent class="space-y-6 @container">
     <!-- Master Enable -->
     <div class="flex items-center justify-between">
       <div class="space-y-0.5">
         <Label>Enable dynamic title & favicon</Label>
-        <p class="text-sm text-muted-foreground">
-          Show glucose values in browser tab
-        </p>
+        <p class="text-sm text-muted-foreground">Show glucose values in browser tab</p>
       </div>
       <Switch
         checked={settings.enabled}
@@ -131,9 +110,7 @@
               settings.customPrefix = e.currentTarget.value;
             }}
           />
-          <p class="text-xs text-muted-foreground">
-            Optional text before the glucose value
-          </p>
+          <p class="text-xs text-muted-foreground">Optional text before the glucose value</p>
         </div>
       </div>
 
@@ -146,9 +123,7 @@
         <div class="flex items-center justify-between">
           <div class="space-y-0.5">
             <Label>Dynamic favicon</Label>
-            <p class="text-sm text-muted-foreground">
-              Show a custom favicon with glucose info
-            </p>
+            <p class="text-sm text-muted-foreground">Show a custom favicon with glucose info</p>
           </div>
           <Switch
             checked={settings.faviconEnabled}

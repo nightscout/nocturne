@@ -89,6 +89,7 @@ public sealed class ReleaseNoticeJobTests : IDisposable
         _releases.Setup(r => r.GetLatestAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Release("0.2.8"));
         _releases.Setup(r => r.GetByVersionAsync(It.IsAny<ReleaseVersion>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Release("0.2.7"));
+        await RanAnEarlierReleaseAsync();
         var service = CreateService("0.2.7");
         var owners = await OwnersAsync();
 
@@ -114,6 +115,7 @@ public sealed class ReleaseNoticeJobTests : IDisposable
     public async Task ARunChecksAndComesDueAgainAfterTheCheckInterval()
     {
         _releases.Setup(r => r.GetLatestAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Release("0.2.8"));
+        await RanAnEarlierReleaseAsync();
         var job = CreateService("0.2.8", checkOptions: new ReleaseCheckOptions { CheckInterval = TimeSpan.FromHours(3) });
 
         var outcome = await job.RunAsync(JobRuns.Platform(_provider, _clock.GetUtcNow()), CancellationToken.None);
@@ -150,6 +152,7 @@ public sealed class ReleaseNoticeJobTests : IDisposable
         var owner = OwnersOf(SecondTenant)[0];
         var olderAvailable = Active(owner, InAppNotificationType.SystemUpdateAvailable.ToWireString(), "0.2.8");
         var olderInstalled = Active(owner, InAppNotificationType.SystemReleaseInstalled.ToWireString());
+        await RanAnEarlierReleaseAsync();
 
         await CreateService("0.2.8").CheckAsync(CancellationToken.None);
 
@@ -187,6 +190,7 @@ public sealed class ReleaseNoticeJobTests : IDisposable
         _releases.Setup(r => r.GetLatestAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Release("0.2.8"));
         var failing = OwnersOf(SecondTenant)[1];
         _failingOwners.Add(failing);
+        await RanAnEarlierReleaseAsync();
         var service = CreateService("0.2.8");
 
         await service.CheckAsync(CancellationToken.None);
@@ -202,18 +206,45 @@ public sealed class ReleaseNoticeJobTests : IDisposable
     }
 
     [Fact]
-    public async Task ATenantCreatedLaterGetsTheCurrentNotices()
+    public async Task ATenantCreatedLaterHearsOfTheNextReleaseButNotOfTheOneItStartedOn()
     {
-        _releases.Setup(r => r.GetLatestAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Release("0.2.8"));
-        var service = CreateService("0.2.8");
-        await service.CheckAsync(CancellationToken.None);
+        _releases.Setup(r => r.GetLatestAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Release("0.2.9"));
+        _releases.Setup(r => r.GetByVersionAsync(It.IsAny<ReleaseVersion>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ReleaseVersion version, CancellationToken _) => Release(version.ToString()));
+        await RanAnEarlierReleaseAsync();
+        await CreateService("0.2.8").CheckAsync(CancellationToken.None);
         _sent.Clear();
 
         var later = Guid.NewGuid();
         _database.SeedTenant(later, "later");
         await CreateService("0.2.8").CheckAsync(CancellationToken.None);
 
-        _sent.Select(s => s.UserId).Should().BeEquivalentTo(OwnersOf(later));
+        _sent.Should().OnlyContain(s => s.Type == InAppNotificationType.SystemUpdateAvailable.ToWireString() && s.Version == "0.2.9")
+            .And.Subject.Select(s => s.UserId).Should().BeEquivalentTo(OwnersOf(later));
+
+        _sent.Clear();
+        await CreateService("0.2.9").CheckAsync(CancellationToken.None);
+
+        _sent.Where(s => s.Type == InAppNotificationType.SystemReleaseInstalled.ToWireString())
+            .Select(s => s.UserId).Should().BeEquivalentTo(await OwnersAsync(), "every owner ran 0.2.8 before 0.2.9");
+    }
+
+    [Fact]
+    public async Task AnOwnerNewOnThisReleaseIsNeverToldItWasInstalled()
+    {
+        _releases.Setup(r => r.GetLatestAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Release("0.2.8"));
+        var service = CreateService("0.2.8");
+
+        await service.CheckAsync(CancellationToken.None);
+        await service.CheckAsync(CancellationToken.None);
+
+        _sent.Should().BeEmpty("no owner has run an earlier release here");
+        foreach (var tenant in await TenantsAsync())
+        foreach (var subject in OwnersOf(tenant))
+        {
+            (await Ledger().TryClaimAsync(ReleaseNoticeJob.InstalledKind, "0.2.8", tenant, Guid.Parse(subject), CancellationToken.None))
+                .Should().BeFalse("the installed notice is recorded as handled");
+        }
     }
 
     [Theory]
@@ -232,6 +263,17 @@ public sealed class ReleaseNoticeJobTests : IDisposable
         if (!_owners.TryGetValue(tenantId, out var owners))
             _owners[tenantId] = owners = [Guid.NewGuid().ToString(), Guid.NewGuid().ToString()];
         return owners;
+    }
+
+    /// <summary>Records an older release's notice for every owner, as an instance that has run one has.</summary>
+    private async Task RanAnEarlierReleaseAsync()
+    {
+        foreach (var tenant in await TenantsAsync())
+        foreach (var subject in OwnersOf(tenant))
+        {
+            await Ledger().TryClaimAsync(
+                ReleaseNoticeJob.InstalledKind, "0.2.5", tenant, Guid.Parse(subject), CancellationToken.None);
+        }
     }
 
     private async Task<IEnumerable<Guid>> TenantsAsync() =>

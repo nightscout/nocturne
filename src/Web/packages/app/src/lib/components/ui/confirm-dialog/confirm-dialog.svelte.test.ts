@@ -41,9 +41,7 @@ describe("ConfirmDialog", () => {
   it("blocks the confirm button while the action is in flight", async () => {
     render(ConfirmDialog, { ...base, busy: true });
 
-    await expect
-      .element(page.getByRole("button", { name: "Delete" }))
-      .toBeDisabled();
+    await expect.element(page.getByRole("button", { name: "Delete" })).toBeDisabled();
   });
 
   it("still cancels while the action is in flight", async () => {
@@ -61,10 +59,7 @@ describe("ConfirmDialog", () => {
   it("dresses a destructive confirm in the destructive button variant", async () => {
     render(ConfirmDialog, { ...base, destructive: true });
 
-    const classes = page
-      .getByRole("button", { name: "Delete" })
-      .element()
-      .className.split(/\s+/);
+    const classes = page.getByRole("button", { name: "Delete" }).element().className.split(/\s+/);
 
     // Every class of the variant survives the merge, so nothing layered on at the
     // call site overrides its colours.
@@ -76,8 +71,7 @@ describe("ConfirmDialog", () => {
   it("leaves a non-destructive confirm on the default variant", async () => {
     render(ConfirmDialog, base);
 
-    const classes = page.getByRole("button", { name: "Delete" }).element()
-      .className;
+    const classes = page.getByRole("button", { name: "Delete" }).element().className;
 
     expect(classes).toContain("bg-primary");
     expect(classes).toContain("text-primary-foreground");

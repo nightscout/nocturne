@@ -12,6 +12,7 @@
     import KeyRound from "@lucide/svelte/icons/key-round";
     import Activity from "@lucide/svelte/icons/activity";
     import LayoutGrid from "@lucide/svelte/icons/layout-grid";
+    import Puzzle from "@lucide/svelte/icons/puzzle";
     import Package from "@lucide/svelte/icons/package";
     import Utensils from "@lucide/svelte/icons/utensils";
     import ChartLine from "@lucide/svelte/icons/chart-line";
@@ -37,6 +38,7 @@
         configuration: Settings,
         observability: Activity,
         "windows-widget": LayoutGrid,
+        "browser-extension": Puzzle,
         "connecting-apps": KeyRound,
         sdks: Package,
         "api-reference": Code2,

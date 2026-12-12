@@ -4,9 +4,9 @@ import type { WebSocketConfig } from "./types";
 type Handler = (...args: unknown[]) => void;
 
 /**
- * Stand-in for the Socket.IO socket, driven by the test. `connect` is fired by
- * hand so a handshake can be replayed with and without a ticket — the bridge
- * admits both, which is exactly what the client has to tell apart.
+ * Stand-in for the Socket.IO socket, driven by the test. `connect` is fired by hand so a handshake
+ * can be replayed with and without a ticket — the bridge admits both, which is exactly what the
+ * client has to tell apart.
  */
 class FakeSocket {
   handlers = new Map<string, Handler>();
@@ -45,22 +45,28 @@ class FakeSocket {
     this.fireConnect();
   }
 
-  /** Resolve `auth` for one attempt without delivering the server's acceptance.
-   *  Socket.IO calls `auth` on every engine reopen without waiting for the
-   *  previous call to settle, so attempts have to be drivable separately. */
+  /**
+   * Resolve `auth` for one attempt without delivering the server's acceptance. Socket.IO calls
+   * `auth` on every engine reopen without waiting for the previous call to settle, so attempts have
+   * to be drivable separately.
+   */
   sendHandshake(): Promise<void> {
     return new Promise<void>((resolve) => this.options.auth(() => resolve()));
   }
 
-  /** The server accepting the handshake, which arrives a round trip after the
-   *  CONNECT packet was sent. */
+  /**
+   * The server accepting the handshake, which arrives a round trip after the CONNECT packet was
+   * sent.
+   */
   fireConnect(): void {
     this.connected = true;
     this.handlers.get("connect")?.();
   }
 
-  /** The bridge rejecting the handshake outright, as it does for an invalid
-   *  ticket or an unresolvable tenant. */
+  /**
+   * The bridge rejecting the handshake outright, as it does for an invalid ticket or an
+   * unresolvable tenant.
+   */
   async rejectHandshake(message: string): Promise<void> {
     await new Promise<void>((resolve) => this.options.auth(() => resolve()));
     this.handlers.get("connect_error")?.(new Error(message));
@@ -71,10 +77,7 @@ let lastSocket: FakeSocket | null = null;
 let lastUrl: string | null = null;
 
 vi.mock("socket.io-client", () => ({
-  io: (
-    url: string,
-    options: { auth: (cb: (data: unknown) => void) => void }
-  ) => {
+  io: (url: string, options: { auth: (cb: (data: unknown) => void) => void }) => {
     lastUrl = url;
     lastSocket = new FakeSocket(options);
     return lastSocket;
@@ -108,8 +111,10 @@ function stubTicketEndpoint(body: unknown, ok = true) {
   );
 }
 
-/** Stub the ticket endpoint so each successive call gets the next body, the last
- *  one repeating. A pending promise stands in for a fetch still in flight. */
+/**
+ * Stub the ticket endpoint so each successive call gets the next body, the last one repeating. A
+ * pending promise stands in for a fetch still in flight.
+ */
 function stubTicketSequence(bodies: PromiseLike<unknown>[]) {
   let call = 0;
   vi.stubGlobal(
@@ -311,9 +316,19 @@ describe("WebSocketClient handshake ticket handling", () => {
 
 describe("WebSocketClient fresh ticket requests", () => {
   it.each([
-    ["a fresh ticket", { token: "a-fresh-ticket" }, true, { token: "a-fresh-ticket", denied: false }],
+    [
+      "a fresh ticket",
+      { token: "a-fresh-ticket" },
+      true,
+      { token: "a-fresh-ticket", denied: false },
+    ],
     ["a denial once realtime is denied", { token: null }, true, { token: null, denied: true }],
-    ["no ticket and no denial when the endpoint flags a retry", { token: null, retry: true }, true, { token: null, denied: false }],
+    [
+      "no ticket and no denial when the endpoint flags a retry",
+      { token: null, retry: true },
+      true,
+      { token: null, denied: false },
+    ],
     ["no ticket and no denial when the endpoint fails", {}, false, { token: null, denied: false }],
   ])("answers the bridge's request with %s", async (_case, body, ok, answered) => {
     stubTicketEndpoint({ token: "a-verifiable-ticket" });
@@ -400,7 +415,10 @@ describe("WebSocketClient.ensureConnected", () => {
 
     // Hold the manual attempt's ticket fetch open, so only a leftover retry
     // timer could start another connect.
-    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise(() => {}))
+    );
     client.ensureConnected();
     await vi.advanceTimersByTimeAsync(config.maxReconnectDelay * 2);
 
@@ -419,7 +437,11 @@ describe("WebSocketClient.prefetchTicket", () => {
     const fetchTicket = vi.fn(async () => {
       call++;
       const token = failing.includes(call) ? null : `ticket-${call}`;
-      return { ok: true, status: 200, json: async () => ({ token, retry: token == null || undefined }) };
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ token, retry: token == null || undefined }),
+      };
     });
     vi.stubGlobal("fetch", fetchTicket);
     return fetchTicket;
@@ -619,7 +641,12 @@ describe("WebSocketClient notification archives", () => {
     await lastSocket!.handshake();
     const handler = vi.fn();
     client.on("notificationArchived", handler);
-    const notification = { id: "n1", title: "Urgent low", shownInBell: true };
+    const notification = {
+      id: "n1",
+      title: "Urgent low",
+      shownInBell: true,
+      raisedOnDevice: false,
+    };
 
     lastSocket!.handlers.get("notificationArchived")?.({
       notification,
@@ -704,7 +731,9 @@ describe("WebSocketClient on another bridge namespace", () => {
     await client.connectIfAdmitted();
     await lastSocket!.handshake();
 
-    lastSocket!.handlers.get("overviewUpdate")?.({ tenantId: "0198a3c4-7e21-7b10-9d2f-5c6e7f809a1b" });
+    lastSocket!.handlers.get("overviewUpdate")?.({
+      tenantId: "0198a3c4-7e21-7b10-9d2f-5c6e7f809a1b",
+    });
 
     expect(handler).toHaveBeenCalledOnce();
   });

@@ -32,7 +32,8 @@ export function paintOf(mgdl: number, range: GlucoseRange): Paint {
 /** A value to a fraction of a chart's height, bottom = 0. */
 export const level = (v: number, lo: number, hi: number) => clamp01((v - lo) / (hi - lo));
 
-const isNumber = (v: number | null | undefined): v is number => typeof v === "number" && Number.isFinite(v);
+const isNumber = (v: number | null | undefined): v is number =>
+  typeof v === "number" && Number.isFinite(v);
 
 /** The 0-based weekday of an ISO date, Monday = 0. */
 export function weekdayOfIso(iso: string | undefined): number {
@@ -48,24 +49,27 @@ export function monthDayOfIso(iso: string | undefined): { month: number; date: n
 }
 
 /** Days in a calendar year. */
-export const daysInYear = (year: number) => (new Date(Date.UTC(year, 1, 29)).getUTCMonth() === 1 ? 366 : 365);
+export const daysInYear = (year: number) =>
+  new Date(Date.UTC(year, 1, 29)).getUTCMonth() === 1 ? 366 : 365;
 
 /** The 0-based day of the year each month starts on. */
 export const monthStarts = (year: number) =>
-  Array.from({ length: 12 }, (_, m) => Math.round((Date.UTC(year, m, 1) - Date.UTC(year, 0, 1)) / 86_400_000));
+  Array.from({ length: 12 }, (_, m) =>
+    Math.round((Date.UTC(year, m, 1) - Date.UTC(year, 0, 1)) / 86_400_000)
+  );
 
 /**
  * Which item each dot draws, for a chart with one dot per item (a day, a pair, a date). The dots
- * never come from an item's index, since the field holds four dots per day with data and the
- * window can hold many more days. `keep` names the items the chart draws; `first` names those it
- * must not lose. When the kept items outnumber the dots, the rest are thinned evenly across the
- * window. Items come back in their own order.
+ * never come from an item's index, since the field holds four dots per day with data and the window
+ * can hold many more days. `keep` names the items the chart draws; `first` names those it must not
+ * lose. When the kept items outnumber the dots, the rest are thinned evenly across the window.
+ * Items come back in their own order.
  */
 export function dotItems(
   length: number,
   dotCount: number,
   keep: (i: number) => boolean = () => true,
-  first: (i: number) => boolean = () => false,
+  first: (i: number) => boolean = () => false
 ): (number | undefined)[] {
   const must: number[] = [];
   const rest: number[] = [];
@@ -81,7 +85,8 @@ export function dotItems(
 }
 
 /** A day the API has glucose for. */
-export const hasData = (day: WrappedDay | undefined) => !!day && (!!day.full || isNumber(day.tirPercent));
+export const hasData = (day: WrappedDay | undefined) =>
+  !!day && (!!day.full || isNumber(day.tirPercent));
 
 /** The smallest round number of things per dot that fits `total` things into `capacity` dots. */
 export function perDot(total: number, capacity: number): number {
@@ -103,8 +108,8 @@ export const ringRadius = (mgdl: number, R: number) =>
 
 /**
  * `yearDays` is the length of the whole year, so a year to date leaves its last weeks empty. With
- * `fit`, the ring runs from the first dot to the last instead, with a day's gap where they meet:
- * a ring with no calendar ticks, which a month of data would otherwise leave as one short arc.
+ * `fit`, the ring runs from the first dot to the last instead, with a day's gap where they meet: a
+ * ring with no calendar ticks, which a month of data would otherwise leave as one short arc.
  */
 export const yearRing =
   (yearDays: number, size = 1.5, fit = false): Build =>
@@ -169,8 +174,8 @@ export const sensors =
 export const WAFFLE_ROWS = 22;
 
 /**
- * Things per dot for a waffle: a round number that keeps the tallest column within
- * `WAFFLE_ROWS` and every column within the field's dots.
+ * Things per dot for a waffle: a round number that keeps the tallest column within `WAFFLE_ROWS`
+ * and every column within the field's dots.
  */
 export function wafflePer(totals: readonly number[], across: number, dotCount: number): number {
   const tallest = Math.max(0, ...totals);
@@ -178,7 +183,10 @@ export function wafflePer(totals: readonly number[], across: number, dotCount: n
   return Math.max(perDot(tallest, across * WAFFLE_ROWS), perDot(all, dotCount));
 }
 
-/** Columns of `n` dots, `across` wide, filled from the bottom. A tall column shrinks every dot to fit the box. */
+/**
+ * Columns of `n` dots, `across` wide, filled from the bottom. A tall column shrinks every dot to
+ * fit the box.
+ */
 export const waffles =
   (columns: { n: number; c: Paint; a?: number }[], across = 12): Build =>
   ({ w, h, dots }) => {
@@ -192,7 +200,14 @@ export const waffles =
       for (let k = 0; k < col.n && i < dots.length; k++, i++) {
         const x = ci * (colW + gap) + (colW - across * s) / 2 + (k % across) * s + s / 2;
         const y = h - Math.floor(k / across) * s - s / 2;
-        out[i] = { x, y, r: s * 0.36, c: col.c, a: col.a ?? 1, o: ci * 0.3 + (k / Math.max(1, col.n)) * 0.7 };
+        out[i] = {
+          x,
+          y,
+          r: s * 0.36,
+          c: col.c,
+          a: col.a ?? 1,
+          o: ci * 0.3 + (k / Math.max(1, col.n)) * 0.7,
+        };
       }
     });
     return out;
@@ -213,7 +228,12 @@ export function traceStride(length: number, dots: number): number {
 }
 
 export const trace =
-  (values: readonly (number | null | undefined)[], lo: number, hi: number, opts: TraceOptions = {}): Build =>
+  (
+    values: readonly (number | null | undefined)[],
+    lo: number,
+    hi: number,
+    opts: TraceOptions = {}
+  ): Build =>
   ({ w, h, dots, range }) => {
     const stride = traceStride(values.length, dots.length);
     const last = Math.max(1, values.length - 1);
@@ -248,7 +268,12 @@ export const calendar =
   (days: readonly WrappedDay[]): Build =>
   ({ w, h, dots }) => {
     const { lead, cell, left, top } = calendarGrid(days, w, h);
-    const items = dotItems(days.length, dots.length, (i) => hasData(days[i]), (i) => !!days[i]!.full);
+    const items = dotItems(
+      days.length,
+      dots.length,
+      (i) => hasData(days[i]),
+      (i) => !!days[i]!.full
+    );
     return dots.map((_, k) => {
       const i = items[k];
       if (i === undefined) return null;
@@ -268,7 +293,12 @@ export const calendar =
 
 export const SWARM = { lo: 20, hi: 100 };
 export const swarm =
-  (days: readonly WrappedDay[], groups: number, groupOf: (day: WrappedDay) => number, best: number): Build =>
+  (
+    days: readonly WrappedDay[],
+    groups: number,
+    groupOf: (day: WrappedDay) => number,
+    best: number
+  ): Build =>
   ({ w, h, dots }) => {
     const random = seeded(groups * 31);
     const colW = w / groups;
@@ -276,7 +306,7 @@ export const swarm =
       days.length,
       dots.length,
       (i) => isNumber(days[i]!.tirPercent),
-      (i) => groupOf(days[i]!) === best,
+      (i) => groupOf(days[i]!) === best
     );
     return dots.map((_, k) => {
       const i = items[k];
@@ -405,7 +435,8 @@ export const bolusTiming =
   ({ w, h, dots }) => {
     const bins = Math.round(BOLUS.max / BOLUS.bin);
     const colW = w / bins;
-    const binOf = (m: number) => Math.max(0, Math.min(bins - 1, bins - 1 - Math.floor(Math.max(0, m) / BOLUS.bin)));
+    const binOf = (m: number) =>
+      Math.max(0, Math.min(bins - 1, bins - 1 - Math.floor(Math.max(0, m) / BOLUS.bin)));
     const placed = leads.slice(0, dots.length).map(binOf);
     const counts = new Array<number>(bins).fill(0);
     for (const b of placed) counts[b]!++;
@@ -430,7 +461,10 @@ export const bolusTiming =
 /* ------------------------------------------------------------------ */
 /*  Two curves: the three hours after a meal, with a walk and without. The scale fits the curves. */
 
-export function walkScale(...curves: readonly (readonly (number | null | undefined)[])[]): { lo: number; hi: number } {
+export function walkScale(...curves: readonly (readonly (number | null | undefined)[])[]): {
+  lo: number;
+  hi: number;
+} {
   const values = curves.flat().filter(isNumber);
   if (values.length === 0) return { lo: 72, hi: 216 };
   const step = 18;
@@ -441,11 +475,15 @@ export function walkScale(...curves: readonly (readonly (number | null | undefin
 }
 
 export const walkCurves =
-  (withWalk: readonly (number | null | undefined)[], without: readonly (number | null | undefined)[]): Build =>
+  (
+    withWalk: readonly (number | null | undefined)[],
+    without: readonly (number | null | undefined)[]
+  ): Build =>
   ({ w, h, dots }) => {
     const { lo, hi } = walkScale(withWalk, without);
     const n = 64;
-    const at = (curve: readonly (number | null | undefined)[], t: number) => curve[Math.round(t * (curve.length - 1))];
+    const at = (curve: readonly (number | null | undefined)[], t: number) =>
+      curve[Math.round(t * (curve.length - 1))];
     return dots.map((_, i) => {
       if (i >= n * 2) return null;
       const walked = i < n;

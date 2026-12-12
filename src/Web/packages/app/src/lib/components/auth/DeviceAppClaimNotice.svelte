@@ -11,8 +11,8 @@
 >
   <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-warning" />
   <p class="text-sm text-warning">
-    This request says it is from <span class="font-semibold">{claimedName}</span>,
-    but a device sign-in cannot prove which app started it. Only approve if you
-    started this sign-in yourself on a device you trust.
+    This request says it is from <span class="font-semibold">{claimedName}</span>, but a device
+    sign-in cannot prove which app started it. Only approve if you started this sign-in yourself on
+    a device you trust.
   </p>
 </div>

@@ -53,7 +53,11 @@
       const team = await createTeam({ name: trimmed });
       await goto(resolve("/(authenticated)/people/teams/[teamId]", { teamId: team.id ?? "" }));
     } catch (err) {
-      createError = describeSubmitError(err, "Could not create the team. Try again.", teamProblemMessages());
+      createError = describeSubmitError(
+        err,
+        "Could not create the team. Try again.",
+        teamProblemMessages()
+      );
     } finally {
       creating = false;
     }
@@ -122,12 +126,19 @@
               {/if}
               Create team
             </Button>
-            <Button type="button" variant="ghost" disabled={creating} onclick={() => (creatingOpen = false)}>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={creating}
+              onclick={() => (creatingOpen = false)}
+            >
               Cancel
             </Button>
           </div>
         </div>
-        <p class="text-sm text-muted-foreground">You are the first manager of a team that you create.</p>
+        <p class="text-sm text-muted-foreground">
+          You are the first manager of a team that you create.
+        </p>
         {#if createError}
           <p class="text-sm text-destructive" role="alert">{createError}</p>
         {/if}

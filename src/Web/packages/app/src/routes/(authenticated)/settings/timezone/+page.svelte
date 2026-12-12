@@ -78,7 +78,8 @@
     recorrectMessage = null;
     try {
       const result = await tz.recorrect({});
-      recorrectMessage = result.message ?? (result.success ? "Re-import started." : "Re-import failed.");
+      recorrectMessage =
+        result.message ?? (result.success ? "Re-import started." : "Re-import failed.");
     } catch (e) {
       recorrectMessage = describeSubmitError(e, "Re-import failed.");
     } finally {
@@ -91,9 +92,9 @@
   <div class="space-y-1">
     <h1 class="text-xl font-semibold">Timezone history</h1>
     <p class="text-muted-foreground text-sm">
-      Some sources (like Glooko) record times in local clock time. Tell Nocturne where you were over time
-      so those readings land at the right moment. Add an entry when you move or travel. Nocturne handles
-      daylight saving automatically.
+      Some sources (like Glooko) record times in local clock time. Tell Nocturne where you were over
+      time so those readings land at the right moment. Add an entry when you move or travel.
+      Nocturne handles daylight saving automatically.
     </p>
   </div>
 
@@ -171,8 +172,8 @@
     </Card.Header>
     <Card.Content class="space-y-3">
       <p class="text-muted-foreground text-sm">
-        Changing your timezone history only affects new data automatically. Re-import recent Glooko data to
-        correct readings that were already saved.
+        Changing your timezone history only affects new data automatically. Re-import recent Glooko
+        data to correct readings that were already saved.
       </p>
       {#if recorrectMessage}
         <p class="text-sm">{recorrectMessage}</p>
@@ -191,7 +192,9 @@
 
 <ConfirmDialog
   open={pendingDelete !== null}
-  onOpenChange={(o) => { if (!o) pendingDelete = null; }}
+  onOpenChange={(o) => {
+    if (!o) pendingDelete = null;
+  }}
   title="Delete this entry?"
   confirmLabel="Delete"
   onConfirm={confirmDelete}

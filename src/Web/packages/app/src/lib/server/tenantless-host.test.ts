@@ -134,8 +134,7 @@ describe("classifyRequestHost", () => {
     delete process.env.DASHBOARD_SLUGS;
   });
 
-  const request = (host: string) =>
-    new Request("http://internal/", { headers: { host } });
+  const request = (host: string) => new Request("http://internal/", { headers: { host } });
 
   it("names the tenant the request's own host serves", () => {
     expect(classifyRequestHost(request(`acme.${BASE}`))).toEqual({

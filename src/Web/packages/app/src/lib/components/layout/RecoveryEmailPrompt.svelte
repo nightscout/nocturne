@@ -42,7 +42,8 @@
         {:else}
           <p class="font-medium">Add a recovery email</p>
           <p>
-            If you lose your sign-in, we send a link to your recovery email so you can get back in. Add an address that only you can read.
+            If you lose your sign-in, we send a link to your recovery email so you can get back in.
+            Add an address that only you can read.
           </p>
         {/if}
       </div>

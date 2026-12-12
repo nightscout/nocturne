@@ -81,6 +81,25 @@ count, because a clock shows the data to each person who has its link.
 A clock shows a piece only while you, its owner, have that access. If your access
 is removed, the piece goes empty on every screen that shows the clock.
 
+## The range of the reading
+
+Next to the latest reading, a clock shows its range as a word, for example **Low**,
+**In range** or **High**. A screen reader speaks the reading with its range. A piece
+with the color **Dynamic (by glucose)** and the **BG-colored background** use the
+color of the same range. Nocturne decides the range. The screen does not.
+
+Nocturne uses the thresholds of the site's alert rules only for a clock that shows
+alerts or trackers. You must also have access to alerts, given to you directly on
+this site. All other clocks use the standard ranges. Then the range on a clock can
+be different from the range in the alerts.
+
+A clock that uses the alert thresholds lets anyone with its link see approximately
+where those thresholds are. For example, they can see when the word changes from
+**In range** to **High**.
+
+These ranges are for display only. They are not medical advice. Ask your care team
+which ranges are right for you.
+
 ## Alarms on a clock
 
 In the clock's display settings, **Show firing alerts** puts a band across the
@@ -96,6 +115,11 @@ also on their phones. Snooze stops it for 15 minutes for each press. Nocturne ca
 longer while glucose goes back to range. A clock
 cannot snooze an urgent alarm. With both off, the clock shows alarms and cannot
 stop them.
+
+To enable an alert setting, you must have access to alerts. Acknowledge and snooze
+also need access to change alerts. If you do not have the access, the display
+settings show the alert settings, but you cannot enable them. If a setting is
+already enabled, you can disable it.
 
 ### Sound on this screen
 

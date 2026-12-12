@@ -78,7 +78,7 @@
   const chosenRole = $derived(roles.find((r) => r.slug === roleSlug));
   const endIsOffered = $derived(isAccessEndChoiceValid(endDay, { now: now.current }));
   const canMake = $derived(
-    !making && (chosen === "manager" || endIsOffered) && (chosen !== "access" || !!chosenRole),
+    !making && (chosen === "manager" || endIsOffered) && (chosen !== "access" || !!chosenRole)
   );
 
   const kinds = [
@@ -179,7 +179,11 @@
       await tick();
       copyArea?.querySelector<HTMLElement>("button")?.focus();
     } catch (err) {
-      makeError = describeSubmitError(err, "Could not make the link. Try again.", teamProblemMessages());
+      makeError = describeSubmitError(
+        err,
+        "Could not make the link. Try again.",
+        teamProblemMessages()
+      );
     } finally {
       making = false;
     }
@@ -187,7 +191,10 @@
 </script>
 
 <Dialog.Root bind:open={() => open, (next) => (next ? (open = true) : requestClose())}>
-  <Dialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg" data-testid="invite-dialog">
+  <Dialog.Content
+    class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg"
+    data-testid="invite-dialog"
+  >
     {#if step === "kind"}
       <Dialog.Header>
         <Dialog.Title>Invite</Dialog.Title>
@@ -298,7 +305,10 @@
                   {#snippet child({ props }: { props: Record<string, unknown> })}
                     <Button {...props} variant="subtle" size="inline-xs" class="group">
                       What the team can see and change with this role
-                      <ChevronDown aria-hidden="true" class="transition-transform group-data-[state=open]:rotate-180" />
+                      <ChevronDown
+                        aria-hidden="true"
+                        class="transition-transform group-data-[state=open]:rotate-180"
+                      />
                     </Button>
                   {/snippet}
                 </Collapsible.Trigger>
@@ -365,15 +375,29 @@
         </Dialog.Description>
       </Dialog.Header>
       <div class="flex items-center gap-2" bind:this={copyArea}>
-        <CopyButton text={createdUrl ?? ""} label="Copy the link" oncopied={() => (copied = true)} />
-        <Input readonly value={createdUrl ?? ""} class="font-mono" size="sm" aria-label="The link" />
+        <CopyButton
+          text={createdUrl ?? ""}
+          label="Copy the link"
+          oncopied={() => (copied = true)}
+        />
+        <Input
+          readonly
+          value={createdUrl ?? ""}
+          class="font-mono"
+          size="sm"
+          aria-label="The link"
+        />
       </div>
       {#if confirmingDiscard}
         <div class="space-y-3" role="alert">
-          <p class="text-sm">You did not copy the link. If you close this window, you cannot see the link again.</p>
+          <p class="text-sm">
+            You did not copy the link. If you close this window, you cannot see the link again.
+          </p>
           <div class="flex flex-wrap justify-end gap-2">
             <Button variant="ghost" onclick={() => (confirmingDiscard = false)}>Go back</Button>
-            <Button variant="outline-destructive" onclick={() => (open = false)}>Close without the link</Button>
+            <Button variant="outline-destructive" onclick={() => (open = false)}
+              >Close without the link</Button
+            >
           </div>
         </div>
       {:else}

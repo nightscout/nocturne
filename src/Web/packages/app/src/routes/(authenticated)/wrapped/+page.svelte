@@ -15,7 +15,12 @@
   import { announcementKey } from "#lib/components/wrapped/entry/announcement.js";
   import { chapterTitle } from "#lib/components/wrapped/engine/chapter-titles.svelte.js";
   import type { FieldDot } from "#lib/components/wrapped/engine/dot-field.svelte.js";
-  import { storyChapters, storyEntries, type SlideEntry, type StoryEntry } from "#lib/components/wrapped/engine/story.js";
+  import {
+    storyChapters,
+    storyEntries,
+    type SlideEntry,
+    type StoryEntry,
+  } from "#lib/components/wrapped/engine/story.js";
   import ShareDialog from "#lib/components/wrapped/share/ShareDialog.svelte";
   import Slide from "#lib/components/wrapped/slides/Slide.svelte";
   import WrappedNotice from "#lib/components/wrapped/slides/WrappedNotice.svelte";
@@ -30,11 +35,12 @@
     void Promise.resolve(availability).then(
       (status) => {
         if (!status.available || !status.year) return;
-        updateStatus({ key: announcementKey(status.year), request: { status: "completed" } }).catch((err: unknown) =>
-          console.error("Failed to keep the year in review announcement as seen:", err),
+        updateStatus({ key: announcementKey(status.year), request: { status: "completed" } }).catch(
+          (err: unknown) =>
+            console.error("Failed to keep the year in review announcement as seen:", err)
         );
       },
-      () => undefined,
+      () => undefined
     );
   });
 
@@ -58,7 +64,10 @@
   async function retry(reset: () => void) {
     await availability.refresh().catch(() => undefined);
     const year = availability.current?.year;
-    if (year) await getStory({ year }).refresh().catch(() => undefined);
+    if (year)
+      await getStory({ year })
+        .refresh()
+        .catch(() => undefined);
     reset();
   }
 
@@ -68,7 +77,11 @@
   }
 
   function dotsOf(story: WrappedStory): FieldDot[] {
-    return (story.dots ?? []).map((d) => ({ day: d.day ?? 0, minute: d.minute ?? 0, mgdl: d.mgdl ?? 0 }));
+    return (story.dots ?? []).map((d) => ({
+      day: d.day ?? 0,
+      minute: d.minute ?? 0,
+      mgdl: d.mgdl ?? 0,
+    }));
   }
 
   function windowDates(status: WrappedAvailability) {
@@ -94,12 +107,17 @@
       {#if status.year}
         <p>A year in review needs at least seven days of glucose readings from {status.year}.</p>
       {:else}
-        <p>A year in review needs at least seven days of glucose readings from the year it covers.</p>
+        <p>
+          A year in review needs at least seven days of glucose readings from the year it covers.
+        </p>
       {/if}
     </WrappedNotice>
   {:else if reason === WrappedUnavailableReason.HistoryLimited}
     <WrappedNotice title="Your access shows only the last 24 hours">
-      <p>A year in review needs the full year of data. To see it, ask the account owner for full history.</p>
+      <p>
+        A year in review needs the full year of data. To see it, ask the account owner for full
+        history.
+      </p>
     </WrappedNotice>
   {:else if reason === WrappedUnavailableReason.PublicShare}
     <WrappedNotice title="Not available on a shared link">
@@ -107,11 +125,17 @@
     </WrappedNotice>
   {:else if reason === WrappedUnavailableReason.NoGlucoseAccess}
     <WrappedNotice title="You cannot see glucose data">
-      <p>A year in review is made from glucose readings. To see it, ask the account owner for access to glucose data.</p>
+      <p>
+        A year in review is made from glucose readings. To see it, ask the account owner for access
+        to glucose data.
+      </p>
     </WrappedNotice>
   {:else if reason === WrappedUnavailableReason.NoTimeZone}
     <WrappedNotice title="No time zone is set">
-      <p>A year in review needs a time zone to find the start and end of each day. Set a time zone in the settings.</p>
+      <p>
+        A year in review needs a time zone to find the start and end of each day. Set a time zone in
+        the settings.
+      </p>
     </WrappedNotice>
   {:else}
     <WrappedNotice title="Your year in review is not available">

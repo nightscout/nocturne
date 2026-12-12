@@ -82,7 +82,11 @@
     view={isometric({
       rotate: tilted ? -22 : 0,
       tilt: tilted ? 58 : 0,
-      motion: { type: "tween", duration: prefersReducedMotion.current ? 0 : 1600, easing: cubicInOut },
+      motion: {
+        type: "tween",
+        duration: prefersReducedMotion.current ? 0 : 1600,
+        easing: cubicInOut,
+      },
     })}
   >
     <Layer type="canvas">

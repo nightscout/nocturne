@@ -453,7 +453,7 @@ public class StateSpansController : ControllerBase
             return this.ForbiddenForScope(missingScope);
 
         var deleted = await _stateSpanService.DeleteStateSpanAsync(id, cancellationToken);
-        if (!deleted)
+        if (deleted.Count == 0)
             return NotFound();
         await _broadcast.StateSpanDeletedAsync(existing);
         return NoContent();

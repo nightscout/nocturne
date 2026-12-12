@@ -8,6 +8,7 @@ public class OrefClosedLoopTests
 {
     [Theory]
     [InlineData("closed", true)]
+    [InlineData("lowGlucoseSuspend", true)]
     [InlineData("open", false)]
     [InlineData("basalTesting", false)]
     [InlineData("Closed", null)]

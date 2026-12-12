@@ -16,12 +16,10 @@ function reviewMessage(reason: string): string {
 }
 
 /**
- * What to tell the person about a rule an update changed or turned off (the
- * rule's `reviewReason`), or `null` when none did.
+ * What to tell the person about a rule an update changed or turned off (the rule's `reviewReason`),
+ * or `null` when none did.
  */
-export function reviewReasonMessage(
-  reason: string | null | undefined
-): string | null {
+export function reviewReasonMessage(reason: string | null | undefined): string | null {
   if (!reason) return null;
   return reviewMessage(reason);
 }

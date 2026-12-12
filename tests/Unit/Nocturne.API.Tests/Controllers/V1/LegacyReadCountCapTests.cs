@@ -356,7 +356,9 @@ public class LegacyReadCountCapTests
         var controller = new ProfileController(
             projection.Object,
             Mock.Of<IProfileWriteService>(),
-            Mock.Of<ILogger<ProfileController>>()
+            Mock.Of<ILogger<ProfileController>>(),
+            Mock.Of<ICollectionLastModifiedReader>(),
+            TimeProvider.System
         )
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },

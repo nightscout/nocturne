@@ -24,9 +24,9 @@ export interface DiagnosticToggles {
 /**
  * Builds the diagnostic block attached to a support issue.
  *
- * A section appears only when it was both asked for and actually collected. The two are
- * separate on purpose: the toggles used to emit the literal string `"included"` whatever
- * happened, so a reporter could opt in to sharing diagnostics and send nothing.
+ * A section appears only when it was both asked for and actually collected. The two are separate on
+ * purpose: the toggles used to emit the literal string `"included"` whatever happened, so a
+ * reporter could opt in to sharing diagnostics and send nothing.
  */
 export function buildDiagnosticInfo(
   sources: DiagnosticSources,

@@ -141,27 +141,35 @@ internal sealed class RequestPathRedactingScopeProvider(IRequestPathRedactor red
     public void ForEachScope<TState>(Action<object?, TState> callback, TState state) =>
         _inner.ForEachScope(callback, state);
 
-    public IDisposable Push(object? state) =>
-        _inner.Push(
-            state is IReadOnlyList<KeyValuePair<string, object?>> values
-            && RequestPathRedactingLogProcessor.TryRedact(redactor, values, out var redacted)
-                ? new RedactedScope(redacted)
-                : state
-        );
-
-    private sealed class RedactedScope(List<KeyValuePair<string, object?>> values)
-        : IReadOnlyList<KeyValuePair<string, object?>>
+    public IDisposable Push(object? state)
     {
-        public KeyValuePair<string, object?> this[int index] => values[index];
+        if (RequestPathRedactingLogProcessor.AsAttributes(state) is { } values
+            && RequestPathRedactingLogProcessor.TryRedact(redactor, values, out var redacted))
+        {
+            var text = RequestPathRedactingLogProcessor.RedactMessage(state?.ToString() ?? "", values, redacted);
+            return _inner.Push(new RedactedValues(redacted, text));
+        }
 
-        public int Count => values.Count;
-
-        public IEnumerator<KeyValuePair<string, object?>> GetEnumerator() => values.GetEnumerator();
-
-        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
-
-        public override string ToString() => string.Join(" ", values.Select(v => $"{v.Key}:{v.Value}"));
+        return _inner.Push(state);
     }
+}
+
+/// <summary>
+/// A copy of a scope's or record's values with their credential paths redacted. Its text is
+/// <paramref name="text"/> when the record's formatted message is known, else the values joined.
+/// </summary>
+internal sealed class RedactedValues(List<KeyValuePair<string, object?>> values, string? text = null)
+    : IReadOnlyList<KeyValuePair<string, object?>>
+{
+    public KeyValuePair<string, object?> this[int index] => values[index];
+
+    public int Count => values.Count;
+
+    public IEnumerator<KeyValuePair<string, object?>> GetEnumerator() => values.GetEnumerator();
+
+    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+
+    public override string ToString() => text ?? string.Join(" ", values.Select(v => $"{v.Key}:{v.Value}"));
 }
 
 /// <summary>
@@ -172,28 +180,52 @@ internal sealed class RequestPathRedactingLogProcessor(IRequestPathRedactor? red
 {
     public override void OnEnd(LogRecord data)
     {
-        if (redactor is null || data.Attributes is not { } attributes || !TryRedact(redactor, attributes, out var redacted))
+        if (redactor is null
+            || data.Attributes is not { } attributes
+            || !TryRedact(redactor, attributes, out var redacted))
         {
             return;
         }
 
         if (data.FormattedMessage is { } message)
         {
-            for (var i = 0; i < attributes.Count; i++)
-            {
-                if (!ReferenceEquals(attributes[i].Value, redacted[i].Value)
-                    && RequestPathRedactionExtensions.RedactableText(attributes[i].Value) is { } raw
-                    && redacted[i].Value is string replacement)
-                {
-                    message = message.Replace(raw, replacement, StringComparison.Ordinal);
-                }
-            }
-
-            data.FormattedMessage = message;
+            data.FormattedMessage = RedactMessage(message, attributes, redacted);
         }
 
         data.Attributes = redacted;
     }
+
+    /// <summary>
+    /// The second half of the one rule for a log record, after <see cref="TryRedact"/> redacted its
+    /// attributes: replaces in the formatted message every raw value that redaction replaced.
+    /// </summary>
+    internal static string RedactMessage(
+        string message,
+        IReadOnlyList<KeyValuePair<string, object?>> attributes,
+        List<KeyValuePair<string, object?>> redactedAttributes
+    )
+    {
+        for (var i = 0; i < attributes.Count; i++)
+        {
+            if (!ReferenceEquals(attributes[i].Value, redactedAttributes[i].Value)
+                && RequestPathRedactionExtensions.RedactableText(attributes[i].Value) is { } raw
+                && redactedAttributes[i].Value is string replacement)
+            {
+                message = message.Replace(raw, replacement, StringComparison.Ordinal);
+            }
+        }
+
+        return message;
+    }
+
+    /// <summary>The key-value pairs of a scope or record state, else null.</summary>
+    internal static IReadOnlyList<KeyValuePair<string, object?>>? AsAttributes(object? state) =>
+        state switch
+        {
+            IReadOnlyList<KeyValuePair<string, object?>> list => list,
+            IEnumerable<KeyValuePair<string, object?>> values => [.. values],
+            _ => null,
+        };
 
     internal static bool TryRedact(
         IRequestPathRedactor redactor,
@@ -213,5 +245,68 @@ internal sealed class RequestPathRedactingLogProcessor(IRequestPathRedactor? red
         }
 
         return redacted is not null;
+    }
+}
+
+/// <summary>
+/// Redacts each record a wrapped provider writes by the rule of <see cref="RequestPathRedactingLogProcessor"/>,
+/// so the console output of any formatter carries no credential path.
+/// </summary>
+[ProviderAlias("Console")]
+internal sealed class RequestPathRedactingLoggerProvider(ILoggerProvider inner, IRequestPathRedactor? redactor)
+    : ILoggerProvider, ISupportExternalScope
+{
+    public ILogger CreateLogger(string categoryName) =>
+        redactor is null ? inner.CreateLogger(categoryName) : new RedactingLogger(inner.CreateLogger(categoryName), redactor);
+
+    public void SetScopeProvider(IExternalScopeProvider scopeProvider) =>
+        (inner as ISupportExternalScope)?.SetScopeProvider(scopeProvider);
+
+    // The container owns the inner provider and disposes it.
+    public void Dispose()
+    {
+    }
+
+    private sealed class RedactingLogger(ILogger inner, IRequestPathRedactor redactor) : ILogger
+    {
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => inner.BeginScope(state);
+
+        public bool IsEnabled(LogLevel logLevel) => inner.IsEnabled(logLevel);
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter
+        )
+        {
+            if (!inner.IsEnabled(logLevel))
+            {
+                return;
+            }
+
+            var attributes = RequestPathRedactingLogProcessor.AsAttributes(state);
+            if (attributes is not null
+                && RequestPathRedactingLogProcessor.TryRedact(redactor, attributes, out var redacted))
+            {
+                var message = RequestPathRedactingLogProcessor.RedactMessage(
+                    formatter(state, exception),
+                    attributes,
+                    redacted
+                );
+                inner.Log<IReadOnlyList<KeyValuePair<string, object?>>>(
+                    logLevel,
+                    eventId,
+                    new RedactedValues(redacted, message),
+                    exception,
+                    (_, _) => message
+                );
+                return;
+            }
+
+            inner.Log(logLevel, eventId, state, exception, formatter);
+        }
     }
 }

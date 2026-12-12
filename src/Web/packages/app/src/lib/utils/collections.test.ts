@@ -7,7 +7,12 @@ describe("collections", () => {
   });
 
   it("uniqueBy keeps the first item per key and drops keyless items", () => {
-    const items = [{ id: "1", n: 1 }, { id: undefined, n: 2 }, { id: "1", n: 3 }, { id: "2", n: 4 }];
+    const items = [
+      { id: "1", n: 1 },
+      { id: undefined, n: 2 },
+      { id: "1", n: 3 },
+      { id: "2", n: 4 },
+    ];
     expect(uniqueBy(items, (i) => i.id).map((i) => i.n)).toEqual([1, 4]);
   });
 
@@ -20,7 +25,15 @@ describe("collections", () => {
   });
 
   it("indexBy maps each key to the last item's value", () => {
-    const index = indexBy([{ k: "x", v: 1 }, { k: null, v: 2 }, { k: "x", v: 3 }], (i) => i.k, (i) => i.v);
+    const index = indexBy(
+      [
+        { k: "x", v: 1 },
+        { k: null, v: 2 },
+        { k: "x", v: 3 },
+      ],
+      (i) => i.k,
+      (i) => i.v
+    );
     expect([...index]).toEqual([["x", 3]]);
   });
 

@@ -38,9 +38,7 @@
     onConfigure?: () => void;
   } = $props();
 
-  function getCategoryVariant(
-    category: string
-  ): "default" | "secondary" | "outline" {
+  function getCategoryVariant(category: string): "default" | "secondary" | "outline" {
     switch (category.toLowerCase()) {
       case "cgm":
         return "default";

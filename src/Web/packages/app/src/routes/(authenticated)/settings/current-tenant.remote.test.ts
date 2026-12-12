@@ -1,10 +1,16 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { signInLocals } from "#lib/test-utils/sign-in-locals.js";
 
 const getMyTenants = vi.fn();
+let isAuthenticated: boolean;
 
 vi.mock("$app/server", () => ({
   getRequestEvent: () => ({
-    locals: { isAuthenticated: true, apiClient: { myTenants: { getMyTenants } } },
+    locals: {
+      ...signInLocals(false, "/settings/data-quality"),
+      isAuthenticated,
+      apiClient: { myTenants: { getMyTenants } },
+    },
     url: new URL("https://nocturne.run/settings"),
     request: new Request("https://nocturne.run/settings"),
   }),
@@ -13,7 +19,17 @@ vi.mock("$app/server", () => ({
 
 const { getCurrentTenantId } = await import("./current-tenant.remote");
 
+const SIGN_IN = {
+  status: 302,
+  location: "/auth/login?returnUrl=%2Fsettings%2Fdata-quality",
+};
+
 describe("getCurrentTenantId", () => {
+  beforeEach(() => {
+    isAuthenticated = true;
+    getMyTenants.mockReset();
+  });
+
   it("asks only for the reachable tenants", async () => {
     getMyTenants.mockResolvedValue([{ id: "tenant-1", slug: "sleepy" }]);
 
@@ -21,5 +37,29 @@ describe("getCurrentTenantId", () => {
 
     expect(getMyTenants).toHaveBeenCalledWith(true);
     expect(id).toBe("tenant-1");
+  });
+
+  it("sends a signed-out caller to sign in, returning to the page, without asking the API", async () => {
+    isAuthenticated = false;
+
+    await expect(getCurrentTenantId()).rejects.toMatchObject(SIGN_IN);
+    expect(getMyTenants).not.toHaveBeenCalled();
+  });
+
+  it("sends a session the API refuses to sign in, returning to the page", async () => {
+    getMyTenants.mockRejectedValue({ status: 401 });
+
+    await expect(getCurrentTenantId()).rejects.toMatchObject(SIGN_IN);
+  });
+
+  it("reports a failure that is not a refusal as a failure, not a sign-in", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    getMyTenants.mockRejectedValue({ status: 500 });
+
+    const rejection = await getCurrentTenantId().catch((thrown: unknown) => thrown);
+
+    expect(rejection).toMatchObject({ status: 500 });
+    expect(rejection).not.toHaveProperty("location");
+    logged.mockRestore();
   });
 });

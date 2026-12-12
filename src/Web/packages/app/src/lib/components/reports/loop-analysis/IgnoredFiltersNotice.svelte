@@ -13,13 +13,21 @@
 
   let { ignored }: { ignored: string[] | undefined } = $props();
 
-  const RANGE_PARAMETERS = new Set(["startDate", "endDate", "compare", "compareStartDate", "compareEndDate"]);
+  const RANGE_PARAMETERS = new Set([
+    "startDate",
+    "endDate",
+    "compare",
+    "compareStartDate",
+    "compareEndDate",
+  ]);
   const OUT_OF_LIMITS = /^(minutesBefore|minutesAfter|(min|max)Grams\d)$/;
   const FOOD = /^food(Ids|Category)\d$/;
   const filters = $derived((ignored ?? []).filter((name) => !RANGE_PARAMETERS.has(name)));
   const outOfLimits = $derived(filters.filter((name) => OUT_OF_LIMITS.test(name)));
   const food = $derived(filters.filter((name) => FOOD.test(name)));
-  const noAccess = $derived(filters.filter((name) => !OUT_OF_LIMITS.test(name) && !FOOD.test(name)));
+  const noAccess = $derived(
+    filters.filter((name) => !OUT_OF_LIMITS.test(name) && !FOOD.test(name))
+  );
 </script>
 
 {#if filters.length > 0}

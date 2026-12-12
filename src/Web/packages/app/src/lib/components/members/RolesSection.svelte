@@ -62,7 +62,7 @@
     editName !== originalEditName ||
       editDescription !== originalEditDescription ||
       JSON.stringify([...editPermissions].sort()) !==
-        JSON.stringify([...originalEditPermissions].sort()),
+        JSON.stringify([...originalEditPermissions].sort())
   );
 
   // Delete dialog state
@@ -103,8 +103,13 @@
     originalEditName = editName;
     originalEditDescription = editDescription;
     originalEditPermissions = [...editPermissions];
-    isEditReadonly = role.isSystem === true || role.outlastsCaller === true || role.inviteOutlastsCaller === true;
-    editReadonlyReason = role.outlastsCaller ? "member" : role.inviteOutlastsCaller ? "invite" : "system";
+    isEditReadonly =
+      role.isSystem === true || role.outlastsCaller === true || role.inviteOutlastsCaller === true;
+    editReadonlyReason = role.outlastsCaller
+      ? "member"
+      : role.inviteOutlastsCaller
+        ? "invite"
+        : "system";
     editOnlyOwnersMayWiden = role.onlyOwnersMayWiden === true;
     editRefusedAtoms = role.teamRefusedPermissions ?? [];
     editCoveredAtoms = role.coveredPermissions;
@@ -126,7 +131,8 @@
     role_name_reserved: "This name is reserved. Use a different name.",
     role_held_by_team:
       "A team has this role, so it can hold only permissions for data and you cannot delete it.",
-    role_held_by_team_owner_only: "A team has this role, so only an owner can add permissions to it.",
+    role_held_by_team_owner_only:
+      "A team has this role, so only an owner can add permissions to it.",
   };
 
   async function handleCreate() {
@@ -210,9 +216,13 @@
         class="flex items-center gap-3 rounded-xl border border-border bg-background p-3.5"
         role="group"
         aria-label={role.name ?? "Unnamed"}
-        aria-describedby={role.outlastsCaller || role.inviteOutlastsCaller ? outlastsReasonId : undefined}
+        aria-describedby={role.outlastsCaller || role.inviteOutlastsCaller
+          ? outlastsReasonId
+          : undefined}
       >
-        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+        <div
+          class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"
+        >
           {#if role.slug === "denied"}
             <Ban class="h-4 w-4" />
           {:else}
@@ -234,10 +244,7 @@
               <Badge variant="outline" class="font-mono">{role.slug}</Badge>
             {/if}
             <Badge variant="secondary">
-              {plural(role.permissions?.length ?? 0, [
-                "# permission",
-                "# permissions",
-              ])}
+              {plural(role.permissions?.length ?? 0, ["# permission", "# permissions"])}
             </Badge>
             <Badge variant="secondary">
               <Users class="mr-1 h-3 w-3" />
@@ -302,13 +309,16 @@
 </div>
 
 <!-- Create Role Dialog -->
-<Dialog.Root bind:open={isCreateOpen} onOpenChange={(open) => { if (!open) resetCreateForm(); }}>
+<Dialog.Root
+  bind:open={isCreateOpen}
+  onOpenChange={(open) => {
+    if (!open) resetCreateForm();
+  }}
+>
   <Dialog.Content class="max-w-lg max-h-[85vh] overflow-y-auto">
     <Dialog.Header>
       <Dialog.Title>Create role</Dialog.Title>
-      <Dialog.Description>
-        Define a new role with a name and set of permissions.
-      </Dialog.Description>
+      <Dialog.Description>Define a new role with a name and set of permissions.</Dialog.Description>
     </Dialog.Header>
     <div class="space-y-4 py-4">
       <div class="space-y-2">
@@ -317,7 +327,11 @@
       </div>
       <div class="space-y-2">
         <Label for="create-description">Description (optional)</Label>
-        <Input id="create-description" bind:value={createDescription} placeholder="Brief description of this role" />
+        <Input
+          id="create-description"
+          bind:value={createDescription}
+          placeholder="Brief description of this role"
+        />
       </div>
       <div class="space-y-2">
         <Label>Permissions</Label>
@@ -350,7 +364,8 @@
       <Dialog.Title>{isEditReadonly ? "View role" : "Edit role"}</Dialog.Title>
       <Dialog.Description>
         {#if !isEditReadonly && editOnlyOwnersMayWiden}
-          A team has this role. You can remove permissions from it, and only an owner can add permissions.
+          A team has this role. You can remove permissions from it, and only an owner can add
+          permissions.
         {:else if !isEditReadonly && editHeldByTeam}
           A team has this role, so it can hold only permissions for data.
         {:else if !isEditReadonly}

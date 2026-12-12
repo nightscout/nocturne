@@ -30,7 +30,15 @@
     add: (ids: string[]) => Promise<unknown>;
   }
 
-  let { open = $bindable(false), title, candidates, searchLabel, submitLabel, failure, add }: Props = $props();
+  let {
+    open = $bindable(false),
+    title,
+    candidates,
+    searchLabel,
+    submitLabel,
+    failure,
+    add,
+  }: Props = $props();
 
   const uid = $props.id();
 
@@ -42,7 +50,9 @@
   const shown = $derived(
     query.trim() === ""
       ? candidates
-      : candidates.filter((c) => c.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())),
+      : candidates.filter((c) =>
+          c.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
+        )
   );
 
   let wasOpen = false;
@@ -91,7 +101,12 @@
           <InputGroup.Addon>
             <Search aria-hidden="true" />
           </InputGroup.Addon>
-          <InputGroup.Input type="search" bind:value={query} aria-label={searchLabel} placeholder={searchLabel} />
+          <InputGroup.Input
+            type="search"
+            bind:value={query}
+            aria-label={searchLabel}
+            placeholder={searchLabel}
+          />
         </InputGroup.Root>
       {/if}
       <fieldset class="min-h-0 flex-1 overflow-y-auto border-y" disabled={running}>
@@ -107,7 +122,10 @@
                   checked={chosen.includes(candidate.id)}
                   onCheckedChange={(on: boolean) => toggle(candidate.id, on === true)}
                 />
-                <label for={`${uid}-${candidate.id}`} class="flex-1 cursor-pointer text-sm select-none max-sm:py-2">
+                <label
+                  for={`${uid}-${candidate.id}`}
+                  class="flex-1 cursor-pointer text-sm select-none max-sm:py-2"
+                >
                   {candidate.name}
                 </label>
               </li>
@@ -117,15 +135,21 @@
       </fieldset>
       {#if chosen.length > MAX_CHOSEN}
         <p class="text-sm text-muted-foreground" role="status">
-          You can add no more than {MAX_CHOSEN} at a time. Clear {chosen.length - MAX_CHOSEN} of your choices.
+          You can add no more than {MAX_CHOSEN} at a time. Clear {chosen.length - MAX_CHOSEN} of your
+          choices.
         </p>
       {/if}
       {#if error}
         <p class="text-sm text-destructive" role="alert">{error}</p>
       {/if}
       <Dialog.Footer>
-        <Button type="button" variant="ghost" disabled={running} onclick={() => (open = false)}>Cancel</Button>
-        <Button type="submit" disabled={running || chosen.length === 0 || chosen.length > MAX_CHOSEN}>
+        <Button type="button" variant="ghost" disabled={running} onclick={() => (open = false)}
+          >Cancel</Button
+        >
+        <Button
+          type="submit"
+          disabled={running || chosen.length === 0 || chosen.length > MAX_CHOSEN}
+        >
           {#if running}
             <Loader2 class="animate-spin" aria-hidden="true" />
           {/if}

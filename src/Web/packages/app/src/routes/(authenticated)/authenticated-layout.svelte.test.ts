@@ -52,6 +52,7 @@ import { SHELL_DATA_KEY, SHELL_REVALIDATE_INTERVAL_MS } from "#lib/constants/she
 import { createQueryResource } from "#lib/test-stubs/remote-resource.js";
 import { changeTabVisibility, setTabHidden } from "#lib/test-stubs/tab-visibility.js";
 import { IDLE_TIMEOUT_MS } from "#lib/utils/when-idle.js";
+import { authInterceptorState } from "#lib/api/auth-interceptor.js";
 
 const BASE = new Date("2026-09-21T12:00:00Z").getTime();
 
@@ -156,6 +157,33 @@ describe("authenticated layout", () => {
   });
 
   it.each([
+    {
+      who: "a signed-out viewer",
+      overrides: { isAuthenticated: false, user: null },
+      guest: false,
+    },
+    {
+      who: "a guest",
+      overrides: {
+        isGuestSession: true,
+        guestExpiresAt: new Date(BASE + 2 * 60 * 1000).toISOString(),
+      },
+      guest: true,
+    },
+  ])(
+    "exempts $who from the sign-in redirect only when it is a guest",
+    async ({ overrides, guest }) => {
+      authInterceptorState.setGuestSession(!guest);
+
+      render(AuthenticatedLayoutHarness, {
+        props: { data: layoutData(overrides) },
+      });
+
+      await expect.poll(() => authInterceptorState.isGuestSession).toBe(guest);
+    }
+  );
+
+  it.each([
     { name: "a top-level page", section: undefined },
     { name: "a settings page", section: SettingsLayout },
     { name: "a tools page", section: ToolsLayout },
@@ -164,15 +192,12 @@ describe("authenticated layout", () => {
       props: { data: layoutData(), section },
     });
 
-    await expect
-      .element(page.getByRole("main").getByText("page content"))
-      .toBeVisible();
+    await expect.element(page.getByRole("main").getByText("page content")).toBeVisible();
     expect(page.getByRole("main").elements()).toHaveLength(1);
   });
 
   describe("banner strip", () => {
-    const stripOf = () =>
-      document.querySelector<HTMLElement>("[data-slot=banner]")!.parentElement!;
+    const stripOf = () => document.querySelector<HTMLElement>("[data-slot=banner]")!.parentElement!;
     const barTop = () => page.getByTestId("sticky-bar").element().getBoundingClientRect().top;
 
     async function renderWithBackupPrompt() {
@@ -281,7 +306,9 @@ describe("authenticated layout", () => {
 
   it("loads the join welcome only for an arrival carrying its marker", async () => {
     appState.page.url = new URL("http://localhost/") as typeof appState.page.url;
-    const { unmount } = render(AuthenticatedLayoutHarness, { props: { data: layoutData({ tenantless: false }) } });
+    const { unmount } = render(AuthenticatedLayoutHarness, {
+      props: { data: layoutData({ tenantless: false }) },
+    });
     await expect.element(page.getByText("page content")).toBeVisible();
     expect(page.getByTestId("join-welcome").elements()).toHaveLength(0);
     unmount();
@@ -320,7 +347,9 @@ describe("authenticated layout", () => {
     const warm = () => vi.mocked(EngineHost.prototype.warm);
 
     beforeEach(() => {
-      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+      vi.useFakeTimers({
+        toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],
+      });
       // Idle callbacks run as microtasks, so the test pins the layout's own deferral and reads no real clock.
       const cancelledIdle = new Set<number>();
       let idleHandles = 0;
@@ -388,7 +417,10 @@ describe("authenticated layout", () => {
     const shellInvalidations = () =>
       navigation.invalidate.mock.calls.filter(([key]) => key === SHELL_DATA_KEY).length;
 
-    async function mountWith(data: Partial<LayoutData> = {}, section?: ComponentProps<typeof AuthenticatedLayoutHarness>["section"]) {
+    async function mountWith(
+      data: Partial<LayoutData> = {},
+      section?: ComponentProps<typeof AuthenticatedLayoutHarness>["section"]
+    ) {
       shell.probe.mockResolvedValue(sameSession);
       render(AuthenticatedLayoutHarness, { props: { data: layoutData(data), section } });
       await expect.element(page.getByText("page content")).toBeVisible();
@@ -415,7 +447,11 @@ describe("authenticated layout", () => {
       { name: "the session is gone", probe: { subjectId: null } },
       { name: "the grants changed", probe: { scopes: ["glucose.read"] } },
       { name: "the history clamp changed", probe: { limitTo24Hours: true } },
-      { name: "the share link was revoked", probe: { shareLinkLive: false }, data: { isShareHost: true } },
+      {
+        name: "the share link was revoked",
+        probe: { shareLinkLive: false },
+        data: { isShareHost: true },
+      },
     ])("invalidates the shell key once when $name", async ({ probe, data }) => {
       await mountWith(data);
       shell.probe.mockResolvedValue({ ...sameSession, ...probe });
@@ -508,9 +544,7 @@ describe("authenticated layout", () => {
   });
 
   it("reloads the auth store's session when a revalidation finds a different user", async () => {
-    const loadSession = vi
-      .spyOn(AuthStore.prototype, "loadSession")
-      .mockResolvedValue();
+    const loadSession = vi.spyOn(AuthStore.prototype, "loadSession").mockResolvedValue();
     const screen = render(AuthenticatedLayoutHarness, {
       props: { data: layoutData() },
     });
@@ -535,23 +569,23 @@ describe("authenticated layout", () => {
 
   it("tears realtime down when glucose read is withdrawn and restarts it when restored", async () => {
     const initialize = vi.spyOn(RealtimeStore.prototype, "initialize").mockResolvedValue();
-    const destroy = vi.spyOn(RealtimeStore.prototype, "destroy").mockImplementation(() => {});
+    const stop = vi.spyOn(RealtimeStore.prototype, "stop").mockImplementation(() => {});
     const screen = render(AuthenticatedLayoutHarness, {
       props: { data: layoutData({ tenantless: false, canViewRealtimeData: true }) },
     });
     await expect.element(page.getByText("page content")).toBeVisible();
     expect(initialize).toHaveBeenCalled();
-    expect(destroy).not.toHaveBeenCalled();
+    expect(stop).not.toHaveBeenCalled();
 
     await screen.rerender({ data: layoutData({ tenantless: false, canViewRealtimeData: false }) });
 
-    await vi.waitFor(() => expect(destroy).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
 
     initialize.mockClear();
     await screen.rerender({ data: layoutData({ tenantless: false, canViewRealtimeData: true }) });
     await vi.waitFor(() => expect(initialize).toHaveBeenCalledTimes(1));
 
     await screen.rerender({ data: layoutData({ tenantless: false, canViewRealtimeData: false }) });
-    await vi.waitFor(() => expect(destroy).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(2));
   });
 });

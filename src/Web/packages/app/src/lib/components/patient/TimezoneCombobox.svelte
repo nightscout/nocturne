@@ -84,17 +84,8 @@
         <Command.Empty>No timezone found.</Command.Empty>
         <Command.Group>
           {#each filteredTimezones as tz (tz)}
-            <Command.Item
-              value={tz}
-              onSelect={() => selectTimezone(tz)}
-              class="cursor-pointer"
-            >
-              <Check
-                class={cn(
-                  "mr-2 h-4 w-4",
-                  value === tz ? "opacity-100" : "opacity-0"
-                )}
-              />
+            <Command.Item value={tz} onSelect={() => selectTimezone(tz)} class="cursor-pointer">
+              <Check class={cn("mr-2 h-4 w-4", value === tz ? "opacity-100" : "opacity-0")} />
               {tz}
             </Command.Item>
           {/each}

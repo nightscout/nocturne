@@ -1,5 +1,5 @@
 import type { HeldFact } from "@nocturne/api-client";
-import type { AlertDispatchEvent, AlertPayload, MetPoint } from "../types.js";
+import type { ChatAlertDispatch, AlertPayload, MetPoint } from "../types.js";
 
 const field = (source: object, name: string): unknown => (name in source ? Reflect.get(source, name) : undefined);
 
@@ -60,7 +60,7 @@ export function parseAlertPayload(raw: unknown): AlertPayload | undefined {
 }
 
 /** Undefined when the body is not a dispatch the cards can render. */
-export function parseAlertDispatchEvent(body: unknown): AlertDispatchEvent | undefined {
+export function parseChatAlertDispatch(body: unknown): ChatAlertDispatch | undefined {
   if (typeof body !== "object" || body === null) return undefined;
   const deliveryId = field(body, "deliveryId");
   const channelType = field(body, "channelType");

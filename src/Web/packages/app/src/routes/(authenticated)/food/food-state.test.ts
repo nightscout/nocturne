@@ -60,7 +60,7 @@ describe("FoodState.addFood", () => {
 });
 
 describe("FoodState.toggleFavorite", () => {
-  const query = <T,>(value: T) => Object.assign(Promise.resolve(value), { refresh: async () => {} });
+  const query = <T>(value: T) => Object.assign(Promise.resolve(value), { refresh: async () => {} });
 
   beforeEach(() => {
     addFavorite.mockReset();

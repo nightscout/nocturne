@@ -35,14 +35,13 @@
       <div class="space-y-0.5">
         <p class="font-medium">Add a backup way to sign in</p>
         <p>
-          There is one way into this account. Add a second passkey, link a sign-in method, or save recovery codes. Recovery codes are one-time codes you can type in if you lose your device.
+          There is one way into this account. Add a second passkey, link a sign-in method, or save
+          recovery codes. Recovery codes are one-time codes you can type in if you lose your device.
         </p>
       </div>
     </div>
     <div class="ml-6 flex shrink-0 items-center gap-1 @xl:ml-0">
-      <Button size="sm" variant="outline" href="/settings/account">
-        Account settings
-      </Button>
+      <Button size="sm" variant="outline" href="/settings/account">Account settings</Button>
       <Button size="sm" variant="ghost" aria-label="Dismiss" onclick={dismiss}>
         <X class="h-3 w-3" />
       </Button>
