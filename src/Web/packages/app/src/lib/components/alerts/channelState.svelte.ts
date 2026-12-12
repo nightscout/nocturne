@@ -2,7 +2,8 @@ import { AlertChannelState, ChannelType } from "@nocturne/api-client";
 import type { AlertChannelNotSent, CreateAlertRuleChannelRequest } from "@nocturne/api-client";
 import { formatMediumDate } from "#lib/utils/formatting.js";
 import { plural } from "#lib/utils/plural.js";
-import { isStringEnumMember, type ChannelState } from "./types";
+import { isStringEnumMember } from "#lib/utils/type-guards.js";
+import type { ChannelState } from "./types";
 import { channelLabel } from "./channelText.svelte";
 import type { ChannelKind } from "./channelMeta";
 

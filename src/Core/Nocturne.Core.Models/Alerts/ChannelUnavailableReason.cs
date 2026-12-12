@@ -14,12 +14,12 @@ public enum ChannelUnavailableReason
     /// <summary>
     /// The adapter for this channel has not been configured (e.g., missing bot token or webhook URL).
     /// </summary>
-    [EnumMember(Value = "adapter_not_configured")]
+    [EnumMember(Value = "adapter_not_configured"), JsonStringEnumMemberName("adapter_not_configured")]
     AdapterNotConfigured,
 
     /// <summary>
     /// The adapter's last heartbeat is stale, indicating the service may be down or unresponsive.
     /// </summary>
-    [EnumMember(Value = "heartbeat_stale")]
+    [EnumMember(Value = "heartbeat_stale"), JsonStringEnumMemberName("heartbeat_stale")]
     HeartbeatStale,
 }

@@ -1,3 +1,4 @@
+using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
 
 namespace Nocturne.Core.Models.Alerts;
@@ -9,14 +10,14 @@ namespace Nocturne.Core.Models.Alerts;
 [JsonConverter(typeof(JsonStringEnumConverter<SensorState>))]
 public enum SensorState
 {
-    [JsonStringEnumMemberName("warming_up")] WarmingUp,
-    [JsonStringEnumMemberName("ok")] Ok,
-    [JsonStringEnumMemberName("calibration_needed")] CalibrationNeeded,
-    [JsonStringEnumMemberName("error")] Error,
-    [JsonStringEnumMemberName("expired")] Expired,
+    [EnumMember(Value = "warming_up"), JsonStringEnumMemberName("warming_up")] WarmingUp,
+    [EnumMember(Value = "ok"), JsonStringEnumMemberName("ok")] Ok,
+    [EnumMember(Value = "calibration_needed"), JsonStringEnumMemberName("calibration_needed")] CalibrationNeeded,
+    [EnumMember(Value = "error"), JsonStringEnumMemberName("error")] Error,
+    [EnumMember(Value = "expired"), JsonStringEnumMemberName("expired")] Expired,
 
     /// <summary>The newest reading arrived with no glucose value. The host sets it, not a source.</summary>
-    [JsonStringEnumMemberName("no_value")] NoValue,
+    [EnumMember(Value = "no_value"), JsonStringEnumMemberName("no_value")] NoValue,
 }
 
 /// <param name="State">The state the source reported.</param>

@@ -1,3 +1,4 @@
+using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Connectors;
@@ -9,13 +10,13 @@ namespace Nocturne.Core.Models.Services;
 public enum ConnectionKind
 {
     /// <summary>An app the member authorized, under one or more grants.</summary>
-    [JsonStringEnumMemberName("app")] App,
+    [EnumMember(Value = "app"), JsonStringEnumMemberName("app")] App,
 
     /// <summary>An API token.</summary>
-    [JsonStringEnumMemberName("token")] Token,
+    [EnumMember(Value = "token"), JsonStringEnumMemberName("token")] Token,
 
     /// <summary>A server connector that pulls from another service.</summary>
-    [JsonStringEnumMemberName("connector")] Connector,
+    [EnumMember(Value = "connector"), JsonStringEnumMemberName("connector")] Connector,
 }
 
 /// <summary>Which way a connection's records travel.</summary>
@@ -23,46 +24,46 @@ public enum ConnectionKind
 public enum ConnectionDirection
 {
     /// <summary>The connection wrote records inside the window.</summary>
-    [JsonStringEnumMemberName("sends")] Sends,
+    [EnumMember(Value = "sends"), JsonStringEnumMemberName("sends")] Sends,
 
     /// <summary>Nocturne pulls the records from the service.</summary>
-    [JsonStringEnumMemberName("fetches")] Fetches,
+    [EnumMember(Value = "fetches"), JsonStringEnumMemberName("fetches")] Fetches,
 
     /// <summary>The records came from a file the member imported.</summary>
-    [JsonStringEnumMemberName("imports")] Imports,
+    [EnumMember(Value = "imports"), JsonStringEnumMemberName("imports")] Imports,
 
     /// <summary>A credential that wrote no record inside the window.</summary>
-    [JsonStringEnumMemberName("noRecords")] NoRecords,
+    [EnumMember(Value = "noRecords"), JsonStringEnumMemberName("noRecords")] NoRecords,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<ConnectionStatus>))]
 public enum ConnectionStatus
 {
-    [JsonStringEnumMemberName("active")] Active,
+    [EnumMember(Value = "active"), JsonStringEnumMemberName("active")] Active,
 
     /// <summary>Nothing recent, and nothing wrong.</summary>
-    [JsonStringEnumMemberName("quiet")] Quiet,
+    [EnumMember(Value = "quiet"), JsonStringEnumMemberName("quiet")] Quiet,
 
     /// <summary>
     /// A connection that sent glucose or device status inside the window and has sent no record
     /// recently: a source of continuous data that went silent. For a connector, a CGM whose syncs
     /// succeed but have stored no reading for too long (the connector state <c>Stalled</c>).
     /// </summary>
-    [JsonStringEnumMemberName("stopped")] Stopped,
+    [EnumMember(Value = "stopped"), JsonStringEnumMemberName("stopped")] Stopped,
 
     /// <summary>A credential that has not been used yet.</summary>
-    [JsonStringEnumMemberName("waiting")] Waiting,
+    [EnumMember(Value = "waiting"), JsonStringEnumMemberName("waiting")] Waiting,
 
-    [JsonStringEnumMemberName("error")] Error,
+    [EnumMember(Value = "error"), JsonStringEnumMemberName("error")] Error,
 
     /// <summary>A connector with no sync, whose records were imported from a file.</summary>
-    [JsonStringEnumMemberName("imported")] Imported,
+    [EnumMember(Value = "imported"), JsonStringEnumMemberName("imported")] Imported,
 
     /// <summary>A connector that is configured and turned off.</summary>
-    [JsonStringEnumMemberName("disabled")] Disabled,
+    [EnumMember(Value = "disabled"), JsonStringEnumMemberName("disabled")] Disabled,
 
     /// <summary>Every credential of the connection is revoked; only its records remain.</summary>
-    [JsonStringEnumMemberName("revoked")] Revoked,
+    [EnumMember(Value = "revoked"), JsonStringEnumMemberName("revoked")] Revoked,
 }
 
 /// <summary>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { enumValue } from "#lib/components/ui/enum-value.js";
   import { untrack } from "svelte";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -138,9 +139,7 @@
                 type="single"
                 value={rule.processing}
                 onValueChange={(value) => {
-                  localRules[index].processing = Object.values(GlucoseProcessing).find(
-                    (p) => p === value
-                  );
+                  localRules[index].processing = enumValue(GlucoseProcessing, value);
                 }}
               >
                 <SelectTrigger>

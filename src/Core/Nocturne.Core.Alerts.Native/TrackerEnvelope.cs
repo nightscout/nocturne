@@ -1,3 +1,4 @@
+using System.Runtime.Serialization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -167,19 +168,19 @@ public sealed record RustTrendReading(DateTime At, decimal? Mgdl);
 [JsonConverter(typeof(StrictStringEnumConverter<RustLifecycleActionType>))]
 public enum RustLifecycleActionType
 {
-    [JsonStringEnumMemberName("acknowledge")] Acknowledge,
-    [JsonStringEnumMemberName("snooze")] Snooze,
-    [JsonStringEnumMemberName("snooze_lapsed")] SnoozeLapsed,
-    [JsonStringEnumMemberName("supersession")] Supersession,
-    [JsonStringEnumMemberName("repeat")] Repeat,
+    [EnumMember(Value = "acknowledge"), JsonStringEnumMemberName("acknowledge")] Acknowledge,
+    [EnumMember(Value = "snooze"), JsonStringEnumMemberName("snooze")] Snooze,
+    [EnumMember(Value = "snooze_lapsed"), JsonStringEnumMemberName("snooze_lapsed")] SnoozeLapsed,
+    [EnumMember(Value = "supersession"), JsonStringEnumMemberName("supersession")] Supersession,
+    [EnumMember(Value = "repeat"), JsonStringEnumMemberName("repeat")] Repeat,
 }
 
 [JsonConverter(typeof(StrictStringEnumConverter<RustSnoozeConditionsResult>))]
 public enum RustSnoozeConditionsResult
 {
-    [JsonStringEnumMemberName("met")] Met,
-    [JsonStringEnumMemberName("not_met")] NotMet,
-    [JsonStringEnumMemberName("unknown")] Unknown,
+    [EnumMember(Value = "met"), JsonStringEnumMemberName("met")] Met,
+    [EnumMember(Value = "not_met"), JsonStringEnumMemberName("not_met")] NotMet,
+    [EnumMember(Value = "unknown"), JsonStringEnumMemberName("unknown")] Unknown,
 }
 
 /// <summary>
@@ -254,23 +255,23 @@ public sealed record RustLifecycleTransition
 [JsonConverter(typeof(StrictStringEnumConverter<RustLifecycleOutcome>))]
 public enum RustLifecycleOutcome
 {
-    [JsonStringEnumMemberName("none")] None,
-    [JsonStringEnumMemberName("acknowledged")] Acknowledged,
-    [JsonStringEnumMemberName("snoozed")] Snoozed,
-    [JsonStringEnumMemberName("snooze_extended")] SnoozeExtended,
-    [JsonStringEnumMemberName("snooze_ended")] SnoozeEnded,
-    [JsonStringEnumMemberName("renotify")] Renotify,
-    [JsonStringEnumMemberName("silenced")] Silenced,
-    [JsonStringEnumMemberName("silence_ended")] SilenceEnded,
-    [JsonStringEnumMemberName("conditions_needed")] ConditionsNeeded,
-    [JsonStringEnumMemberName("refused")] Refused,
+    [EnumMember(Value = "none"), JsonStringEnumMemberName("none")] None,
+    [EnumMember(Value = "acknowledged"), JsonStringEnumMemberName("acknowledged")] Acknowledged,
+    [EnumMember(Value = "snoozed"), JsonStringEnumMemberName("snoozed")] Snoozed,
+    [EnumMember(Value = "snooze_extended"), JsonStringEnumMemberName("snooze_extended")] SnoozeExtended,
+    [EnumMember(Value = "snooze_ended"), JsonStringEnumMemberName("snooze_ended")] SnoozeEnded,
+    [EnumMember(Value = "renotify"), JsonStringEnumMemberName("renotify")] Renotify,
+    [EnumMember(Value = "silenced"), JsonStringEnumMemberName("silenced")] Silenced,
+    [EnumMember(Value = "silence_ended"), JsonStringEnumMemberName("silence_ended")] SilenceEnded,
+    [EnumMember(Value = "conditions_needed"), JsonStringEnumMemberName("conditions_needed")] ConditionsNeeded,
+    [EnumMember(Value = "refused"), JsonStringEnumMemberName("refused")] Refused,
 }
 
 [JsonConverter(typeof(StrictStringEnumConverter<RustLifecycleRefusal>))]
 public enum RustLifecycleRefusal
 {
-    [JsonStringEnumMemberName("no_open_excursion")] NoOpenExcursion,
-    [JsonStringEnumMemberName("snooze_limit")] SnoozeLimit,
+    [EnumMember(Value = "no_open_excursion"), JsonStringEnumMemberName("no_open_excursion")] NoOpenExcursion,
+    [EnumMember(Value = "snooze_limit"), JsonStringEnumMemberName("snooze_limit")] SnoozeLimit,
 }
 
 /// <summary>Request envelope for <c>nocturne_alerts_snooze_policy</c>.</summary>
@@ -324,11 +325,11 @@ public sealed record RustSnoozePolicy
 public enum RustSnoozeConditions
 {
     /// <summary>Absent, null or an empty list: the trend gate decides an extension.</summary>
-    [JsonStringEnumMemberName("none")] None,
+    [EnumMember(Value = "none"), JsonStringEnumMemberName("none")] None,
 
     /// <summary>A list with at least one condition, which the host evaluates when the engine asks.</summary>
-    [JsonStringEnumMemberName("configured")] Configured,
+    [EnumMember(Value = "configured"), JsonStringEnumMemberName("configured")] Configured,
 
     /// <summary>Neither a list nor null: a lapse ends the snooze.</summary>
-    [JsonStringEnumMemberName("unreadable")] Unreadable,
+    [EnumMember(Value = "unreadable"), JsonStringEnumMemberName("unreadable")] Unreadable,
 }

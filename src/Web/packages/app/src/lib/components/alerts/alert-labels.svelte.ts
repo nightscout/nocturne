@@ -19,6 +19,10 @@ function unknownValue(value: never): string {
 }
 
 /** Built per call so wuchale reads them in the current locale. */
+export function unnamedLabel(): string {
+  return "(unnamed)";
+}
+
 export function glucoseBucketLabel(bucket: GlucoseBucket): string {
   switch (bucket) {
     case GlucoseBucket.VeryLow:

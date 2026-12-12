@@ -18,6 +18,14 @@ export function isOneOf<T extends string | number>(
   return values.some((candidate) => candidate === value);
 }
 
+/** Membership of a generated string enum, as a guard. */
+export function isStringEnumMember<E extends Record<string, string>>(
+  enumObject: E,
+  value: unknown
+): value is E[keyof E] {
+  return isOneOf(Object.values(enumObject), value);
+}
+
 /** The value when it is one of the list, else the fallback: a stored string read as a known option. */
 export function oneOfOr<T extends string | number>(
   values: readonly T[],

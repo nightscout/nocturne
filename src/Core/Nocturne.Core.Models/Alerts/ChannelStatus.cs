@@ -14,18 +14,18 @@ public enum ChannelStatus
     /// <summary>
     /// The channel is fully operational and can deliver notifications.
     /// </summary>
-    [EnumMember(Value = "available")]
+    [EnumMember(Value = "available"), JsonStringEnumMemberName("available")]
     Available,
 
     /// <summary>
     /// The channel is partially operational; delivery may be delayed or unreliable.
     /// </summary>
-    [EnumMember(Value = "degraded")]
+    [EnumMember(Value = "degraded"), JsonStringEnumMemberName("degraded")]
     Degraded,
 
     /// <summary>
     /// The channel cannot deliver notifications. See <see cref="ChannelUnavailableReason"/> for details.
     /// </summary>
-    [EnumMember(Value = "unavailable")]
+    [EnumMember(Value = "unavailable"), JsonStringEnumMemberName("unavailable")]
     Unavailable,
 }

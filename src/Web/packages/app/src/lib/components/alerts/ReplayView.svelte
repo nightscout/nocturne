@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { unnamedLabel } from "./alert-labels.svelte";
   import { onDestroy, untrack } from "svelte";
   import { expoOut } from "svelte/easing";
   import { prefersReducedMotion } from "svelte/motion";
@@ -265,7 +266,7 @@
   {#each nearby as m, i (`${m.ev.ruleId ?? "x"}:${m.tMs}:${m.ev.kind ?? ""}:${i}`)}
     <Tooltip.Item
       label={kindLabel(m.ev)}
-      value={m.ev.ruleName ?? "(unnamed rule)"}
+      value={m.ev.ruleName ?? unnamedLabel()}
       color={severityVar(m.ev.severity)}
       class="font-medium"
     />
@@ -376,7 +377,7 @@
                 {kindLabel(m.ev)}
               </Badge>
               <span class="flex-1 min-w-0 truncate">
-                {m.ev.ruleName ?? "(unnamed rule)"}
+                {m.ev.ruleName ?? unnamedLabel()}
               </span>
               {#if isEditing}
                 <Badge>This alert</Badge>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { enumValue } from "#lib/components/ui/enum-value.js";
   import { GlucoseType, GlucoseUnit } from "#lib/api/index.js";
   import * as Select from "#lib/components/ui/select/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
@@ -33,7 +34,7 @@
       type="single"
       value={form.glucoseType ?? ""}
       onValueChange={(v) => {
-        form.glucoseType = Object.values(GlucoseType).find((t) => t === v);
+        form.glucoseType = enumValue(GlucoseType, v);
       }}
     >
       <Select.Trigger>
@@ -52,7 +53,7 @@
       type="single"
       value={form.units ?? ""}
       onValueChange={(v) => {
-        form.units = Object.values(GlucoseUnit).find((u) => u === v);
+        form.units = enumValue(GlucoseUnit, v);
       }}
     >
       <Select.Trigger>
