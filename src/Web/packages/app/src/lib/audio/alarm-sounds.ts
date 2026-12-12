@@ -152,9 +152,11 @@ const ALARM_DEFINITIONS: Record<BuiltInSoundId, AlarmDefinition> = {
 
 /**
  * What a playback vibrates when no answer from the server gave it a pattern: an alarm whose profile
- * read failed, the critical alert takeover and a preview.
+ * read failed, the critical alert takeover and a preview. It mirrors
+ * `AlarmVibrationPatterns.Default` on the server, which `AlarmVibrationDefaultMirrorTests` holds it
+ * to.
  */
-const UNSERVED_VIBRATION_PATTERN = [200, 100, 200];
+const SERVER_DEFAULT_VIBRATION_PATTERN = [200, 100, 200];
 
 /** The built-in sound an alarm plays when it names no sound, or one that cannot be found. */
 const DEFAULT_SOUND_BY_URGENCY: Readonly<Record<AlarmUrgency, BuiltInSoundId>> = {
@@ -802,7 +804,7 @@ function beginPlayback(
   if (options.vibrate !== false) {
     startVibration(
       playback,
-      options.vibrationPattern ?? UNSERVED_VIBRATION_PATTERN,
+      options.vibrationPattern ?? SERVER_DEFAULT_VIBRATION_PATTERN,
       repeatVibration
     );
   }
@@ -824,7 +826,7 @@ function endSound(playback: number): void {
 export function vibrateAlarm(
   options: Pick<AlarmSoundOptions, "urgency" | "vibrationPattern">
 ): AlarmPlayback | null {
-  const pattern = options.vibrationPattern ?? UNSERVED_VIBRATION_PATTERN;
+  const pattern = options.vibrationPattern ?? SERVER_DEFAULT_VIBRATION_PATTERN;
   if (!vibrates(pattern)) return null;
   const repeat = repeatsVibration(options.urgency);
   return startPlayback(options.urgency, async (playback) => {
