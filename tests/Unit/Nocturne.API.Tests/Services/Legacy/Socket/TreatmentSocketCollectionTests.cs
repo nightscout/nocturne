@@ -222,6 +222,31 @@ public class TreatmentSocketCollectionTests
     }
 
     [Fact]
+    public async Task A_resent_fractional_duration_matches_the_stored_one_that_serves_it_exactly()
+    {
+        var stored = Stored("s", T0 - 1000, "Temporary Target");
+        stored.Duration = 4.962561716636022;
+        stored.DurationIsUploaded = true;
+        _window = [stored];
+
+        await Add($$"""{"created_at":"{{At}}","eventType":"Temporary Target","duration":4.962561716636022}""");
+
+        _created.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_resent_duration_that_differs_only_by_its_fraction_is_not_similar()
+    {
+        var stored = Stored("s", T0 - 1000, "Temporary Target");
+        stored.Duration = 5;
+        _window = [stored];
+
+        await Add($$"""{"created_at":"{{At}}","eventType":"Temporary Target","duration":4.962561716636022}""");
+
+        _created.Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task A_treatment_whose_amount_differs_is_not_similar()
     {
         _window = [Stored("s", T0 - 1000, "Meal Bolus", carbs: 20)];

@@ -265,7 +265,12 @@ public class Treatment : ProcessableDocumentBase
             // Nightscout returns 0 for duration when not set
             return 0;
         }
-        set => _duration = value;
+        set
+        {
+            if (value != _duration)
+                DisownDuration();
+            _duration = value;
+        }
     }
 
     /// <summary>True when a caller set <see cref="Duration"/> rather than it deriving from insulin and rate.</summary>
@@ -276,7 +281,8 @@ public class Treatment : ProcessableDocumentBase
     /// True when <see cref="Duration"/> was read back as the stored uploaded value, which is then served exactly as
     /// Nightscout serves it, fraction included, whoever reads it. Any other duration is computed here
     /// and serves whole: AAPS parses <c>duration</c> as a Long and throws on a fraction, so Nocturne
-    /// adds none of its own.
+    /// adds none of its own. Code that sets <see cref="Duration"/> to another value clears it
+    /// (<see cref="DisownDuration"/>).
     /// </summary>
     [JsonIgnore]
     public bool DurationIsUploaded { get; set; }
@@ -304,8 +310,18 @@ public class Treatment : ProcessableDocumentBase
         {
             Duration = value;
             DurationIsSent = value is not null;
-            DurationIsUploaded &= value is not null;
         }
+    }
+
+    /// <summary>
+    /// Takes <see cref="Duration"/> as one no uploader sent, so it is stored and served as Nocturne's own:
+    /// a value code computed, or a connector's copy of another server's record, which is not the
+    /// uploader's write.
+    /// </summary>
+    public void DisownDuration()
+    {
+        DurationIsSent = false;
+        DurationIsUploaded = false;
     }
 
     /// <summary>
