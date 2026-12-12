@@ -8,6 +8,7 @@ using Nocturne.API.Reports.Goals;
 using Nocturne.API.Services.Caching;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Reports;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Goals;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -78,6 +79,7 @@ public class GoalsController(
     IGoalCatalogue catalogue,
     IGoalJudge judge,
     ITenantMembershipRepository members,
+    IPatientRecordRepository patientRecords,
     ITenantAccessor tenant,
     TimeProvider time) : ControllerBase
 {
@@ -114,8 +116,9 @@ public class GoalsController(
     }
 
     /// <summary>
-    /// The consensus preset sets, each naming its source, and every period fact a goal may name, each field permitted or
-    /// not by the caller's scopes, with the scopes it needs and its goal in force. Reads the goals, and no figure.
+    /// The consensus preset sets, each naming its source, those for the person's target group apart from the rest, and
+    /// every period fact a goal may name, each field permitted or not by the caller's scopes, with the scopes it needs,
+    /// its goal in force and its place. Reads the goals and the target group, and no figure.
     /// </summary>
     [HttpGet("facts")]
     [RequireScope(Scope.ReportsRead)]
@@ -124,8 +127,10 @@ public class GoalsController(
     public async Task<ActionResult<GoalFactsResponse>> GetGoalFacts(CancellationToken ct)
     {
         var all = await goals.GetAllAsync(ct);
+        var (presets, otherGroups) = GoalPresetSet.ForGroup(catalogue.Presets, await patientRecords.GetChosenTargetGroupAsync(ct));
         return Ok(new GoalFactsResponse(
-            catalogue.Presets,
+            presets,
+            otherGroups,
             [.. catalogue.FactsFor(HttpContext.GetGrantedScopes()).Select(fact => GoalFact.Of(fact, all))],
             HttpContext.IsCallerHistoryClamped()));
     }
