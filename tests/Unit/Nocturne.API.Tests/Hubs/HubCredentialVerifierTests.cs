@@ -516,15 +516,11 @@ public class HubCredentialVerifierTests
         (await Verifier().ProveAsync(credential, TenantContext)).Should().BeNull();
     }
 
-    private OverviewGrant Overview(params Guid[] tenants) =>
-        new(_subject, AuthType.OAuthAccessToken, new HashSet<string> { Scope.GlucoseRead }, tenants);
+    private OverviewGrant Overview(params Guid[] tenants) => new(_subject, AuthType.LegacyJwt, tenants);
 
-    private void Reaches(params Guid[] tenants) => Reaches(AuthType.OAuthAccessToken, tenants);
-
-    private void Reaches(AuthType authType, params Guid[] tenants) =>
+    private void Reaches(params Guid[] tenants) =>
         _overview
-            .Setup(o => o.GetGlucoseReadTenantsAsync(
-                _subject, It.IsAny<IReadOnlySet<string>>(), authType, It.IsAny<CancellationToken>()))
+            .Setup(o => o.GetGlucoseReadTenantsAsync(_subject, It.IsAny<CancellationToken>()))
             .ReturnsAsync(tenants
                 .Select(id => new GlucoseReadTenant(
                     new TenantRecord(Id: id, Slug: "default", DisplayName: "Default", IsActive: true, IsDemo: false, AllowAccessRequests: true, AllowPublicDocs: false,
@@ -559,7 +555,7 @@ public class HubCredentialVerifierTests
     public async Task Signing_out_one_session_ends_only_that_sessions_overview_connection()
     {
         await SeedAsync(sessions: ["laptop", "phone"]);
-        Reaches(AuthType.SessionCookie, Tenant);
+        Reaches(Tenant);
         var laptop = Overview(Tenant) with { AuthType = AuthType.SessionCookie, SessionId = "laptop" };
         var phone = laptop with { SessionId = "phone" };
 

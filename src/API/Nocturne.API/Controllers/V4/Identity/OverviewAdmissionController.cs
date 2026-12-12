@@ -45,8 +45,7 @@ public class OverviewAdmissionController : ControllerBase
             return StatusCode(StatusCodes.Status403Forbidden);
         }
 
-        var tenants = await _overviewService.GetGlucoseReadTenantsAsync(
-            subjectId, HttpContext.GetGrantedScopes(), caller.AuthType, ct);
+        var tenants = await _overviewService.GetGlucoseReadTenantsAsync(subjectId, ct);
         return Ok(new OverviewAdmission(subjectId, [.. tenants.Select(t => t.Tenant.Id)]));
     }
 }

@@ -74,7 +74,7 @@ public partial class TenantOverviewServiceTests
 
         var response = await NewService(options, fakes: QuietFakes(alice, bob), flagRules: rules, goalsOf: stores.Of)
             .GetOverviewAsync(
-                subjectId, FullTokenScopes, AuthType.SessionCookie, OverviewRuleSet.Fixed, PeopleQuery.Empty, goals: true);
+                subjectId, OverviewRuleSet.Fixed, PeopleQuery.Empty, goals: true);
 
         rules.GoalsBegunFor.Should().Equal(true);
         rules.GoalsJudged[alice].Should().BeSameAs(stores.Goals[alice], "each person is judged on the goals of their own site");
@@ -113,7 +113,7 @@ public partial class TenantOverviewServiceTests
         for (var poll = 0; poll < polls; poll++)
         {
             await service.GetOverviewAsync(
-                subjectId, FullTokenScopes, AuthType.SessionCookie, OverviewRuleSet.Fixed, PeopleQuery.Empty, goals: true);
+                subjectId, OverviewRuleSet.Fixed, PeopleQuery.Empty, goals: true);
         }
 
         stores.Read.Should().HaveCount(people, "the goals are kept between polls");
@@ -135,7 +135,7 @@ public partial class TenantOverviewServiceTests
         var services = new ServiceCollection();
         var service = NewService(options, fakes: QuietFakes(person), flagRules: rules, goalsOf: stores.Of, registered: services);
         Task ReadAsync() => service.GetOverviewAsync(
-            subjectId, FullTokenScopes, AuthType.SessionCookie, OverviewRuleSet.Fixed, PeopleQuery.Empty, goals: true);
+            subjectId, OverviewRuleSet.Fixed, PeopleQuery.Empty, goals: true);
         await ReadAsync();
         await ReadAsync();
         var kept = stores.Read.Count;
@@ -166,9 +166,9 @@ public partial class TenantOverviewServiceTests
         var rules = new ScriptedRules { Goals = { [person] = Stated() } };
 
         var fixedOnly = await NewService(options, fakes: QuietFakes(person), flagRules: rules, goalsOf: stores.Of)
-            .GetOverviewAsync(subjectId, FullTokenScopes, AuthType.SessionCookie, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+            .GetOverviewAsync(subjectId, OverviewRuleSet.Fixed, PeopleQuery.Empty);
         var ruled = await NewService(options, fakes: QuietFakes(person), flagRules: rules, goalsOf: stores.Of)
-            .GetOverviewAsync(subjectId, FullTokenScopes, AuthType.SessionCookie, OverviewRuleSet.All, PeopleQuery.Empty);
+            .GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty);
 
         rules.GoalsBegunFor.Should().Equal(false);
         stores.Read.Should().BeEmpty();
@@ -187,7 +187,7 @@ public partial class TenantOverviewServiceTests
 
         var response = await NewService(options, fakes: QuietFakes(glucoseOnly), flagRules: rules, goalsOf: stores.Of)
             .GetOverviewAsync(
-                subjectId, FullTokenScopes, AuthType.SessionCookie, OverviewRuleSet.Fixed, PeopleQuery.Empty, goals: true);
+                subjectId, OverviewRuleSet.Fixed, PeopleQuery.Empty, goals: true);
 
         stores.Read.Should().BeEmpty();
         rules.GoalsJudged[glucoseOnly].Should().BeNull();
@@ -205,7 +205,7 @@ public partial class TenantOverviewServiceTests
 
         var response = await NewService(options, fakes: QuietFakes(limited), flagRules: rules, goalsOf: stores.Of)
             .GetOverviewAsync(
-                subjectId, FullTokenScopes, AuthType.SessionCookie, OverviewRuleSet.Fixed, PeopleQuery.Empty, goals: true);
+                subjectId, OverviewRuleSet.Fixed, PeopleQuery.Empty, goals: true);
 
         rules.Judged.Single().Person.MembershipLimitTo24Hours.Should().BeTrue();
         rules.GoalsJudged[limited].Should().BeSameAs(stores.Goals[limited]);
@@ -224,7 +224,7 @@ public partial class TenantOverviewServiceTests
 
         var response = await NewService(options, failingTenantId: broken, flagRules: new ScriptedRules(), goalsOf: stores.Of)
             .GetOverviewAsync(
-                subjectId, FullTokenScopes, AuthType.SessionCookie, OverviewRuleSet.Fixed, PeopleQuery.Empty, goals: goals);
+                subjectId, OverviewRuleSet.Fixed, PeopleQuery.Empty, goals: goals);
 
         var stated = response.Tenants.Single().Goals;
         if (goals)
