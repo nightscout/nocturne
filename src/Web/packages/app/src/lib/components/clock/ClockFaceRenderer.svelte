@@ -342,18 +342,6 @@
       >
         {value}
       </span>
-      {#if element.type === "sg" && readingText.rangeLabel}
-        <span
-          data-testid="clock-range-label"
-          class="font-semibold leading-none"
-          style="font-size: {elementSize(element) * scale * 0.3}px; color: {getElementColor(
-            element,
-            faceStatus
-          )};"
-        >
-          {readingText.rangeLabel}
-        </span>
-      {/if}
     {/if}
   {/if}
 {/snippet}
