@@ -160,7 +160,7 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
 
             // A read answered says nothing of whether writes land, so only a write resets the breaker.
             if (method != HttpMethod.Get)
-                _circuitBreaker.RecordSuccess();
+                _circuitBreaker.RecordSuccess(_tenant.TenantId, NightscoutBreakerTraffic.WriteBack);
             return body;
         }
         catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized && !ConnectorFaults.IsFinalRefusal(ex))
@@ -204,7 +204,7 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
     /// <summary>Counts a failed exchange with the upstream against the circuit breaker, and logs it.</summary>
     protected void RecordFailure(Exception? ex, HttpMethod method)
     {
-        _circuitBreaker.RecordFailure();
+        _circuitBreaker.RecordFailure(_tenant.TenantId, NightscoutBreakerTraffic.WriteBack);
         _logger.LogWarning(ex, "Nightscout write-back failed for {Method} {Endpoint}", method, Endpoint);
     }
 
@@ -233,7 +233,7 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
             return null;
         }
 
-        if (_circuitBreaker.IsOpen)
+        if (_circuitBreaker.IsOpen(_tenant.TenantId, NightscoutBreakerTraffic.WriteBack))
         {
             _logger.LogDebug(
                 "Nightscout write-back circuit breaker is open, skipping {Endpoint}",
@@ -280,7 +280,7 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
 
         if (batch.Count == 1)
         {
-            _circuitBreaker.RecordSuccess();
+            _circuitBreaker.RecordSuccess(_tenant.TenantId, NightscoutBreakerTraffic.WriteBack);
             return batch;
         }
 
@@ -385,7 +385,7 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
                 return new SendOutcome(await response.Content.ReadAsStringAsync(ct));
 
             ResumeIfSecretChanged(config);
-            _circuitBreaker.RecordSuccess();
+            _circuitBreaker.RecordSuccess(_tenant.TenantId, NightscoutBreakerTraffic.WriteBack);
             return new SendOutcome(null);
         }
         catch (Exception ex) when (IsFailedSend(ex, ct))
