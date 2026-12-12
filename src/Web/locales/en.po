@@ -3334,6 +3334,7 @@ msgstr "Alerts"
 #: src/lib/components/layout/BackupSignInPrompt.svelte
 #: src/lib/components/layout/NotificationItem.svelte
 #: src/lib/components/layout/RecoveryEmailPrompt.svelte
+#: src/lib/components/layout/SidebarNotifications.svelte
 #: src/lib/components/meal-matching/MealMatchReviewDialog.svelte
 #: src/lib/components/meals/MealSuggestionRow.svelte
 #: src/lib/components/members/JoinWelcome.svelte
@@ -7105,6 +7106,7 @@ msgstr "No notification thresholds configured"
 msgid "Add thresholds to get notified as the tracker ages"
 msgstr "Add thresholds to get notified as the tracker ages"
 
+#: ../portal/src/lib/components/docs/KnownClientScopeTable.svelte
 #: src/lib/components/people/FlagRuleForm.svelte
 #: src/lib/components/trackers/TrackerThresholdRow.svelte
 msgid "Level"
@@ -7765,6 +7767,7 @@ msgstr "No clock faces yet"
 msgid "Updated {0}"
 msgstr "Updated {0}"
 
+#: src/lib/components/layout/SidebarNotifications.svelte
 #: src/lib/components/wrapped/entry/WrappedAnnouncement.svelte
 #: src/routes/(authenticated)/clock/+page.svelte
 msgid "Open"
@@ -37510,6 +37513,7 @@ msgid "Uploader battery"
 msgstr "Uploader battery"
 
 #: src/lib/components/dashboard/widgets/CurrentGlucoseWidget.svelte
+#: src/lib/components/wrapped/entry/FirstRunTakeoverHarness.test.svelte
 msgid "Current glucose"
 msgstr "Current glucose"
 
@@ -43119,6 +43123,7 @@ msgstr "Nocturne removed \"{0}\"."
 
 #: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/reports/custom/workspace/ReportWorkspace.svelte
+#: src/lib/components/wrapped/entry/FirstRunTakeoverHarness.test.svelte
 msgid "Chart"
 msgstr "Chart"
 
@@ -55595,7 +55600,9 @@ msgid "Your {0} in review is ready"
 msgstr "Your {0} in review is ready"
 
 #. 0: wrapped.year
+#. 0: wrapped.year
 #. 0: year
+#: src/lib/components/wrapped/entry/WrappedAnnouncement.svelte
 #: src/lib/components/wrapped/entry/WrappedAnnouncement.svelte
 #: src/lib/components/wrapped/entry/WrappedEntryPrompt.svelte
 msgid "See what went well in {0}."
@@ -58168,6 +58175,8 @@ msgstr "Wrapped"
 msgid "New"
 msgstr "New"
 
+#: src/lib/components/layout/SidebarNotificationsHarness.test.svelte
+#: src/lib/components/wrapped/entry/WrappedAnnouncement.svelte
 #: src/lib/components/wrapped/entry/WrappedAnnouncement.svelte
 msgid "Your year in review is ready"
 msgstr "Your year in review is ready"
@@ -61388,3 +61397,65 @@ msgstr "Glucose tabs / juice"
 #: src/lib/components/tools/packing/packing-labels.svelte.ts
 msgid "Ketone strips"
 msgstr "Ketone strips"
+
+#: src/lib/forms/submit-messages.svelte.ts
+msgid "This guest link has expired. Ask the person who shared it for a new link."
+msgstr "This guest link has expired. Ask the person who shared it for a new link."
+
+#: src/lib/components/connectors/ConnectionDetailDialog.svelte
+msgid "Sign in again to change this access."
+msgstr "Sign in again to change this access."
+
+#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
+msgid "Write-back is paused"
+msgstr "Write-back is paused"
+
+#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
+msgid "The source refused a write because no API secret is set."
+msgstr "The source refused a write because no API secret is set."
+
+#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
+msgid "The source refused the API secret."
+msgstr "The source refused the API secret."
+
+#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
+msgid "Reading from the source still works."
+msgstr "Reading from the source still works."
+
+#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
+msgid "<0/> <1/> Nocturne does not send the records it saves while write-back is paused. Save the connector settings with the correct API secret to start write-back again."
+msgstr "<0/> <1/> Nocturne does not send the records it saves while write-back is paused. Save the connector settings with the correct API secret to start write-back again."
+
+#: src/lib/components/layout/SidebarNotifications.svelte
+msgid "To see"
+msgstr "To see"
+
+#: src/lib/components/layout/SidebarNotificationsHarness.test.svelte
+msgid "See what went well in 2026."
+msgstr "See what went well in 2026."
+
+#. 0: getPropertyMeta( propSchema["x-needsSecret"] ?? "" ).label
+#: src/lib/components/settings/ConnectorConfigForm.svelte
+msgid "Write-back needs an API secret. Enter one in the {0} field."
+msgstr "Write-back needs an API secret. Enter one in the {0} field."
+
+#: ../portal/src/lib/components/docs/KnownClientScopeTable.svelte
+msgid "Permission"
+msgstr "Permission"
+
+#. 0: table.name
+#: ../portal/src/lib/components/docs/KnownClientScopeTable.svelte
+msgid "What {0} does with it"
+msgstr "What {0} does with it"
+
+#: src/lib/components/wrapped/entry/FirstRunTakeoverHarness.test.svelte
+msgid "Widgets"
+msgstr "Widgets"
+
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+msgid "Estimated HbA1c (eHbA1c)"
+msgstr "Estimated HbA1c (eHbA1c)"
+
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+msgid "The estimated HbA1c of each day, from the glucose of the 90 days before it."
+msgstr "The estimated HbA1c of each day, from the glucose of the 90 days before it."
