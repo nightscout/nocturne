@@ -1,0 +1,44 @@
+import { render } from "vitest-browser-svelte";
+import { page } from "vitest/browser";
+import { describe, expect, it } from "vitest";
+import KeyRound from "@lucide/svelte/icons/key-round";
+import SecurityCredentialCard from "./SecurityCredentialCard.svelte";
+
+const props = {
+  title: "Authenticator apps",
+  description: "Use an app.",
+  icon: KeyRound,
+  addLabel: "Add",
+  isAdding: false,
+  isRemoving: false,
+  canRemove: true,
+  onAdd: () => {},
+  onRemove: () => {},
+};
+
+describe("SecurityCredentialCard", () => {
+  it("keeps the title as written and does not repeat it in the empty state", async () => {
+    render(SecurityCredentialCard, { ...props, credentials: [] });
+
+    await expect.element(page.getByText("Authenticator apps")).toBeVisible();
+    await expect
+      .element(page.getByText("None registered. Add one to have more ways to sign in."))
+      .toBeVisible();
+  });
+
+  it("names a credential that has no label without the title", async () => {
+    render(SecurityCredentialCard, { ...props, credentials: [{ id: "a" }] });
+
+    await expect.element(page.getByText("Unnamed credential")).toBeVisible();
+  });
+
+  it("states the maximum once it is reached", async () => {
+    render(SecurityCredentialCard, {
+      ...props,
+      credentials: [{ id: "a", label: "One" }],
+      maxCredentials: 1,
+    });
+
+    await expect.element(page.getByText("The maximum is 1. You cannot add more.")).toBeVisible();
+  });
+});

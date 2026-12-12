@@ -102,18 +102,16 @@
     };
   }
 
+  function actogramLaneLabel(lane: SleepLane): string {
+    return lane === "unspecified" ? "Asleep (unstaged)" : sleepLaneLabel(lane);
+  }
+
   const actogramLegend = $derived.by(() => {
     const lanes = new Set(sleepPoints.map((p) => laneForStage(String(p.state ?? ""))));
-    const legend: { lane: SleepLane; label: string }[] = [
-      { lane: "deep", label: sleepLaneLabel("deep") },
-      { lane: "rem", label: sleepLaneLabel("rem") },
-      { lane: "light", label: sleepLaneLabel("light") },
-      { lane: "awake", label: sleepLaneLabel("awake") },
-      { lane: "unspecified", label: "Asleep (unstaged)" },
-    ];
-    return legend
-      .filter((s) => lanes.has(s.lane))
-      .map((s) => ({ texture: laneTexture(s.lane), label: s.label }));
+    const legendLanes: SleepLane[] = ["deep", "rem", "light", "awake", "unspecified"];
+    return legendLanes
+      .filter((lane) => lanes.has(lane))
+      .map((lane) => ({ texture: laneTexture(lane), label: actogramLaneLabel(lane) }));
   });
 
   // BG data as GlucosePoints
@@ -347,9 +345,9 @@
         >
           {#snippet tooltipValue({ point })}
             {@const span = sleepSpanOf(point)}
-            <div class="size-2 rounded-full bg-lane" data-lane={span.state.toLowerCase()}></div>
+            <div class="size-2 rounded-full bg-lane" data-lane={laneForStage(span.state)}></div>
             <span class="text-muted-foreground">Sleep</span>
-            <span class="ml-auto font-medium capitalize">{span.state.toLowerCase()}</span>
+            <span class="ml-auto font-medium">{actogramLaneLabel(laneForStage(span.state))}</span>
           {/snippet}
           {#snippet rowLabel({ day })}
             {#if sleepNights.some((night) => night.displayDate === day.date)}
@@ -379,7 +377,7 @@
                 y={4}
                 width={rectWidth}
                 height={ctx.height - 8}
-                data-lane={span.state.toLowerCase()}
+                data-lane={laneForStage(span.state)}
                 class={[
                   "fill-lane",
                   patternClass(laneTexture(laneForStage(span.state))),

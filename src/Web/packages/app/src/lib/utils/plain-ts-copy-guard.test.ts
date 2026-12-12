@@ -38,7 +38,7 @@ const ALLOWED: Record<string, [reason: string, hits: number]> = {
   "lib/api/pills-processor.ts": [LABEL_MODULES, 1],
   "lib/api/predictions-messages.ts": [LABEL_MODULES, 1],
   "lib/api/ui-settings-messages.ts": [LABEL_MODULES, 1],
-  "lib/audio/alarm-sounds.ts": [NOT_SHOWN, 1],
+  "lib/audio/alarm-sounds.ts": [NOT_SHOWN, 2],
   "lib/components/account/totp-errors.ts": [LABEL_MODULES, 8],
   "lib/components/admin/lockout-override.ts": [LABEL_MODULES, 1],
   "lib/components/auth/labels.ts": [LABEL_MODULES, 3],

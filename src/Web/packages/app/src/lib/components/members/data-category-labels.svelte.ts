@@ -1,19 +1,5 @@
+import { readScopeName } from "#lib/constants/scope-labels.svelte.js";
 import type { DataCategory, DataCategoryScope } from "./data-categories";
-
-function categoryNames(): Record<DataCategoryScope, string> {
-  return {
-    "glucose.read": "Blood glucose",
-    "treatments.read": "Treatments",
-    "devices.read": "Device status",
-    "therapy.read": "Therapy settings",
-    "alerts.read": "Alerts",
-    "heartrate.read": "Heart rate",
-    "stepcount.read": "Step count",
-    "sleep.read": "Sleep",
-    "food.read": "Food & meals",
-    "reports.read": "Reports",
-  };
-}
 
 function categoryDescriptions(): Record<DataCategoryScope, string> {
   return {
@@ -31,7 +17,7 @@ function categoryDescriptions(): Record<DataCategoryScope, string> {
 }
 
 export function dataCategoryName(category: DataCategory): string {
-  return categoryNames()[category.scope];
+  return readScopeName(category.scope);
 }
 
 export function dataCategoryDescription(category: DataCategory): string {

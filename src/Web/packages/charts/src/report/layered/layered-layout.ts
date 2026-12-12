@@ -901,11 +901,20 @@ export interface TipEntry {
 /** A value's words: with its unit, or the bare number for a range's ends. */
 export type TipValue = (value: ReportRow[string], field: ReportField, unit: boolean) => string;
 
+/** Two edges' names as one span's, the words they start with said once: "Glucose P25" and "Glucose P75" are "Glucose P25–P75". */
+export function spanLabel(low: string, high: string): string {
+  const lows = low.split(" ");
+  const highs = high.split(" ");
+  let shared = 0;
+  while (shared < lows.length - 1 && shared < highs.length - 1 && lows[shared] === highs[shared]) shared++;
+  return `${low}–${highs.slice(shared).join(" ")}`;
+}
+
 /**
  * What the tooltip lists for a layer at its `rows` under the pointer. A band of one set with two edges is one entry: the
  * layer's name, its middle line's value and its shaded span's ends, since its edges are parts of one band; one with
- * four edges (a percentile profile) is its name and middle value, then each edge's value from the top down; a band of
- * edges only is its name and its outer ends.
+ * four edges (a percentile profile) is its middle line's name and value, then its inner span and its outer span, each
+ * as one entry of its two ends, named as the legend names them; a band of edges only is its name and its outer ends.
  * Spans name their state; every other mark lists each drawn field. The rows' sentences sit under the
  * layer's last entry, so each says which layer it is about.
  */
@@ -925,15 +934,27 @@ export function tipEntries(layer: ReportLayer, rows: readonly ReportRow[], text:
   const edges = layer.bindings.edges ?? [];
   const middle = boundFields(layer, layer.bindings.y)[0];
   if (layer.mark === "band" && !severalSeries && middle && edges.length === 4) {
-    const bounds = boundFields(layer, [...edges].reverse());
+    const [outerLow, innerLow, innerHigh, outerHigh] = boundFields(layer, edges);
+    const spans = [
+      [innerLow, innerHigh],
+      [outerLow, outerHigh],
+    ].filter((pair): pair is [ReportField, ReportField] => !!pair[0] && !!pair[1]);
+    const medianLabel = layer.group ? `${middle.label} · ${layer.group}` : middle.label;
     return withNotes(
       rows
         .filter((row) => row[middle.name] !== null && row[middle.name] !== undefined)
         .flatMap((row, i) => [
-          { key: `${layer.id}-${i}`, label: title, value: text(row[middle.name], middle, true), range: null, color: fieldColor(layer, middle), notes: [] },
-          ...bounds
-            .filter((edge) => row[edge.name] != null)
-            .map((edge) => ({ key: `${layer.id}-${i}-${edge.name}`, label: edge.label, value: text(row[edge.name], edge, true), range: null, color: null, notes: [] })),
+          { key: `${layer.id}-${i}`, label: medianLabel, value: text(row[middle.name], middle, true), range: null, color: fieldColor(layer, middle), notes: [] },
+          ...spans
+            .filter(([low, high]) => row[low.name] != null && row[high.name] != null)
+            .map(([low, high]) => ({
+              key: `${layer.id}-${i}-${low.name}`,
+              label: spanLabel(low.label, high.label),
+              value: `${text(row[low.name], low, false)}–${text(row[high.name], high, true)}`,
+              range: null,
+              color: null,
+              notes: [],
+            })),
         ]),
     );
   }

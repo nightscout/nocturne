@@ -12,6 +12,8 @@
     type CustomAlarmSound,
     type CustomSoundRejection,
   } from "#lib/audio/alarm-sounds.js";
+  import type { AlarmProfileConfiguration } from "#lib/api/index.js";
+  import { deleteUsedSoundWarning } from "#lib/audio/alarm-sound-labels.svelte.js";
   import { formatFileSize } from "#lib/utils/formatting.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
@@ -34,6 +36,15 @@
   import FileAudio from "@lucide/svelte/icons/file-headphone";
   import AlertCircle from "@lucide/svelte/icons/circle-alert";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
+
+  interface Props {
+    /** The alarm profiles, so deleting a sound that one uses can warn first. */
+    profiles?: AlarmProfileConfiguration[];
+    /** Called after a sound is added or deleted. */
+    onChange?: () => void;
+  }
+
+  let { profiles = [], onChange }: Props = $props();
 
   let customSounds = $state<CustomAlarmSound[]>([]);
   let isLoading = $state(true);
@@ -100,6 +111,7 @@
     try {
       const sound = await uploadCustomSound(selectedFile, customName || undefined);
       customSounds = [...customSounds, sound];
+      onChange?.();
 
       selectedFile = null;
       customName = "";
@@ -116,7 +128,15 @@
   }
 
   async function handleDelete(sound: CustomAlarmSound) {
-    if (!confirm(`Delete "${sound.name}"? This cannot be undone.`)) {
+    const users = profiles.filter((profile) => profile.audio?.soundId === sound.id);
+    const warning =
+      users.length > 0
+        ? deleteUsedSoundWarning(
+            sound.name,
+            users.map((profile) => profile.name ?? "(unnamed)")
+          )
+        : `Delete "${sound.name}"? This cannot be undone.`;
+    if (!confirm(warning)) {
       return;
     }
 
@@ -124,6 +144,7 @@
     try {
       await deleteCustomSound(sound.id);
       customSounds = customSounds.filter((s) => s.id !== sound.id);
+      onChange?.();
     } catch {
       error = "Nocturne could not delete the sound. Try again.";
     }
