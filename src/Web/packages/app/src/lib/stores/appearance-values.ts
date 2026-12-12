@@ -8,11 +8,3 @@ export type ColorTheme = `${ColorThemePreference}`;
 
 /** Glucose range palette: the theme's own range colours, or distinct colours for every band */
 export type GlucoseRangePalette = `${GlucoseRangePalettePreference}`;
-
-export function isColorTheme(value: unknown): value is ColorTheme {
-  return Object.values(ColorThemePreference).some((theme) => theme === value);
-}
-
-export function isGlucoseRangePalette(value: unknown): value is GlucoseRangePalette {
-  return Object.values(GlucoseRangePalettePreference).some((palette) => palette === value);
-}

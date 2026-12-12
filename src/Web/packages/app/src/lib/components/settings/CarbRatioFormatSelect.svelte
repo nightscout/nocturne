@@ -11,7 +11,7 @@
     SelectTrigger,
   } from "#lib/components/ui/select/index.js";
   import { CarbRatioFormatPreference } from "#lib/api/index.js";
-  import { isStringEnumMember } from "#lib/components/alerts/types.js";
+  import { isStringEnumMember } from "#lib/utils/type-guards.js";
   import { carbRatioFormat } from "#lib/stores/appearance-store.svelte.js";
   import { formatInsulinToCarbRatio } from "#lib/utils/formatting.js";
 </script>

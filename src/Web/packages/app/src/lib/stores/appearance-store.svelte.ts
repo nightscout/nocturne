@@ -20,6 +20,7 @@
  * travels in the request context's own slot rather than as a field of the preferences blob.
  */
 
+import { enumValue } from "#lib/components/ui/enum-value.js";
 import { browser } from "$app/env";
 import { getContext, setContext } from "svelte";
 import { PersistedState } from "runed";
@@ -53,7 +54,7 @@ import { DEFAULT_TOP_WIDGETS } from "../components/dashboard/top-widget-ids";
 import { parseRailPreference } from "../components/status-pills/rail";
 import { weekStartName } from "../components/calendar/calendar-date";
 import { resolveCookieDomain } from "../utils/tenant-host";
-import { isRecord } from "../utils/type-guards";
+import { isOneOf, isRecord } from "../utils/type-guards";
 import { isWrappedHostDocument } from "../wrapped-host-document";
 import { type ColorTheme, type GlucoseRangePalette } from "./appearance-values";
 
@@ -240,15 +241,11 @@ const numberPref: PrefParser<number> = (raw) =>
 const stringPref: PrefParser<string> = (raw) => (typeof raw === "string" ? raw : undefined);
 
 function oneOfPref<T extends string>(values: readonly T[]): PrefParser<T> {
-  return (raw) => values.find((value) => value === raw);
+  return (raw) => (isOneOf(values, raw) ? raw : undefined);
 }
 
-const WIDGET_IDS: readonly WidgetId[] = Object.values(WidgetId);
-
 const widgetListPref: PrefParser<WidgetId[]> = (raw) =>
-  Array.isArray(raw)
-    ? raw.flatMap((id) => WIDGET_IDS.find((known) => known === id) ?? [])
-    : undefined;
+  Array.isArray(raw) ? raw.flatMap((id) => enumValue(WidgetId, id) ?? []) : undefined;
 
 function parseJson(json: string): unknown {
   try {
