@@ -1869,6 +1869,7 @@ msgstr "Avg TDD"
 
 #: src/lib/components/calendar/DayGlucoseProfile.svelte
 #: src/lib/components/command-palette/CommandPaletteVitals.svelte
+#: src/lib/components/goals/goal-phrases.svelte.ts
 #: src/lib/components/people/attention-phrases.svelte.ts
 #: src/lib/components/reports/RetrospectiveStats.svelte
 #: src/lib/components/reports/RetrospectiveStats.svelte
@@ -6827,6 +6828,7 @@ msgstr "Loop"
 msgid "Not set"
 msgstr "Not set"
 
+#: src/lib/components/goals/goal-phrases.svelte.ts
 #: src/lib/components/status-pills/TrackerPill.svelte
 #: src/lib/components/trackers/ActiveTrackersTab.svelte
 msgid "Overdue"
@@ -8058,6 +8060,7 @@ msgstr "Sort: Recently added"
 
 #. 0: idx + 1; 1: REPORTS.length
 #. 0: current; 1: total
+#. 0: formatNumber(index + 1); 1: formatNumber(goals.length)
 #. 0: formatNumber(count.met); 1: formatNumber(count.judged)
 #. 0: r.wentBelowRange ?? 0; 1: plural(r.wentBelowRangeObserved ?? 0, [ "# event", "# events", ])
 #. 0: b.count ?? 0; 1: of
@@ -8067,6 +8070,7 @@ msgstr "Sort: Recently added"
 #. 0: filteredRows.length; 1: allRows.length
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
 #: src/lib/coach-marks/copy.svelte.ts
+#: src/lib/components/dashboard/widgets/GoalsWidget.svelte
 #: src/lib/components/people/GoalsCount.svelte
 #: src/lib/components/reports/loop-analysis/EventMetricsTable.svelte
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
@@ -22639,6 +22643,7 @@ msgstr "· {0} pending"
 msgid "<0/> Lower in {0}"
 msgstr "<0/> Lower in {0}"
 
+#: src/lib/components/goals/goal-phrases.svelte.ts
 #: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 msgid "No change"
 msgstr "No change"
@@ -23490,6 +23495,7 @@ msgstr "Middle half ({0})"
 msgid "Days"
 msgstr "Days"
 
+#: src/lib/components/goals/goal-phrases.svelte.ts
 #: src/routes/(authenticated)/reports/hourly-stats/+page.svelte
 msgid "Too little data"
 msgstr "Too little data"
@@ -26431,8 +26437,6 @@ msgstr "Time not used: {0}."
 
 #: src/lib/components/goals/GoalEditorForm.svelte
 #: src/lib/components/goals/GoalEditorForm.svelte
-#: src/lib/components/goals/GoalEditorForm.svelte
-#: src/lib/components/goals/GoalsPage.svelte
 #: src/lib/components/goals/goal-editor-phrases.svelte.ts
 #: src/lib/components/goals/goal-phrases.svelte.ts
 #: src/lib/components/goals/goal-phrases.svelte.ts
@@ -53950,6 +53954,7 @@ msgstr "Propose goals. Only an owner can set, accept, decline or retire a goal"
 msgid "Propose goals"
 msgstr "Propose goals"
 
+#: src/lib/components/goals/goal-phrases.svelte.ts
 #: src/lib/components/reports/goal-note.svelte.ts
 msgid "last # day"
 msgid_plural "last # days"
@@ -53976,6 +53981,8 @@ msgstr "Goal: at most {0}, {1}. This report shows {2}."
 msgid "Goal: at least {0}, {1}. This report shows {2}."
 msgstr "Goal: at least {0}, {1}. This report shows {2}."
 
+#: src/lib/components/dashboard/widgets/GoalsWidget.svelte
+#: src/lib/components/dashboard/widgets/GoalsWidget.svelte
 #: src/lib/components/goals/GoalStrip.svelte
 #: src/lib/components/goals/GoalsPage.svelte
 #: src/lib/components/people/PeopleRoster.svelte
@@ -54020,13 +54027,11 @@ msgstr "Could not get the goals. Try again."
 #~ msgid "{0}, last {1} days, each week"
 #~ msgstr "{0}, last {1} days, each week"
 
-#: src/lib/components/goals/GoalsPage.svelte
-msgid "The filled mark shows the date a step was reached."
-msgstr "The filled mark shows the date a step was reached."
+#~ msgid "The filled mark shows the date a step was reached."
+#~ msgstr "The filled mark shows the date a step was reached."
 
-#: src/lib/components/goals/GoalsPage.svelte
-msgid "The line is the measured value. The dashed steps are the goal at each date. <0/>"
-msgstr "The line is the measured value. The dashed steps are the goal at each date. <0/>"
+#~ msgid "The line is the measured value. The dashed steps are the goal at each date. <0/>"
+#~ msgstr "The line is the measured value. The dashed steps are the goal at each date. <0/>"
 
 #: src/lib/components/goals/GoalsPage.svelte
 msgid "No goals in force"
@@ -54201,9 +54206,11 @@ msgid "{0}. Goal: {1}."
 msgstr "{0}. Goal: {1}."
 
 #: src/lib/components/goals/goal-phrases.svelte.ts
+#: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "Met"
 msgstr "Met"
 
+#: src/lib/components/goals/goal-phrases.svelte.ts
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "Not met"
 msgstr "Not met"
@@ -54280,6 +54287,7 @@ msgstr "Set the next step"
 msgid "Propose the next step"
 msgstr "Propose the next step"
 
+#: src/lib/components/dashboard/widgets/GoalsWidget.svelte
 #: src/lib/components/goals/GoalEditor.svelte
 msgid "Add a goal"
 msgstr "Add a goal"
@@ -54298,9 +54306,8 @@ msgstr "Set goal"
 msgid "Propose goal"
 msgstr "Propose goal"
 
-#: src/lib/components/goals/GoalEditor.svelte
-msgid "A goal compares one measure with a value, over a number of days."
-msgstr "A goal compares one measure with a value, over a number of days."
+#~ msgid "A goal compares one measure with a value, over a number of days."
+#~ msgstr "A goal compares one measure with a value, over a number of days."
 
 #: src/lib/components/goals/GoalEditorForm.svelte
 msgid "Could not save the goal. Try again."
@@ -54310,14 +54317,14 @@ msgstr "Could not save the goal. Try again."
 msgid "Could not get the measures. Try again."
 msgstr "Could not get the measures. Try again."
 
-#: src/lib/components/goals/GoalEditorForm.svelte
+#: src/lib/components/goals/GoalMeasurePicker.svelte
 msgid "Your access includes only the last 24 hours. This page cannot show the value now for a goal."
 msgstr "Your access includes only the last 24 hours. This page cannot show the value now for a goal."
 
 #~ msgid "{0}, last {1} days"
 #~ msgstr "{0}, last {1} days"
 
-#: src/lib/components/goals/GoalEditorForm.svelte
+#: src/lib/components/goals/GoalMeasurePicker.svelte
 msgid "All measures"
 msgstr "All measures"
 
@@ -54397,6 +54404,7 @@ msgstr "Retire this goal?"
 msgid "{0}: {1}. The goal moves to Past goals. Its record stays."
 msgstr "{0}: {1}. The goal moves to Past goals. Its record stays."
 
+#: src/lib/components/goals/GoalMeasurePicker.svelte
 #: src/lib/components/goals/goal-editor-phrases.svelte.ts
 msgid "Consensus goals"
 msgstr "Consensus goals"
@@ -54518,6 +54526,7 @@ msgstr "{0}s"
 msgid "About {0} remaining"
 msgstr "About {0} remaining"
 
+#: src/lib/components/dashboard/widgets/GoalsWidget.svelte
 #: src/lib/components/people/GoalsCount.svelte
 msgid "Loading goals"
 msgstr "Loading goals"
@@ -54575,17 +54584,13 @@ msgstr "Each goal uses its own number of days, not the period of this list."
 msgid "You cannot remove the last platform admin. Make another person a platform admin first."
 msgstr "You cannot remove the last platform admin. Make another person a platform admin first."
 
-#. 0: presetRule(preset, listed.fact); 1: plural(preset.days, ["# day", "# days"])
 #. 0: figure ? measureName(figure) \\: draft.measure.label; 1: plural(draft.days, [ "# day", "# days", ])
-#: src/lib/components/goals/GoalEditorForm.svelte
 #: src/lib/components/goals/GoalEditorForm.svelte
 msgid "{0}, last {1}"
 msgstr "{0}, last {1}"
 
-#. 0: selectedGoal.label; 1: plural(selectedGoal.days, ["# day", "# days"])
-#: src/lib/components/goals/GoalsPage.svelte
-msgid "{0}, last {1}, each week"
-msgstr "{0}, last {1}, each week"
+#~ msgid "{0}, last {1}, each week"
+#~ msgstr "{0}, last {1}, each week"
 
 #: src/lib/components/goals/goal-editor-phrases.svelte.ts
 #: src/lib/components/goals/goal-phrases.svelte.ts
@@ -61538,3 +61543,122 @@ msgstr "Report actions"
 #: src/lib/components/reports/ReportActionsMenu.svelte
 msgid "<0/> Filters"
 msgstr "<0/> Filters"
+
+#: src/lib/components/goals/GoalEditor.svelte
+msgid "Set the value and the number of days of the next step."
+msgstr "Set the value and the number of days of the next step."
+
+#: src/lib/components/goals/GoalEditor.svelte
+msgid "Find a measure, then set its value and the number of days."
+msgstr "Find a measure, then set its value and the number of days."
+
+#: src/lib/components/goals/GoalMeasurePicker.svelte
+msgid "In force"
+msgstr "In force"
+
+#: src/lib/components/goals/GoalMeasurePicker.svelte
+msgid "Name, unit or kind of data"
+msgstr "Name, unit or kind of data"
+
+#: src/lib/components/goals/GoalMeasurePicker.svelte
+msgid "Find a measure"
+msgstr "Find a measure"
+
+#: src/lib/components/goals/GoalMeasurePicker.svelte
+msgid "# result."
+msgid_plural "# results."
+msgstr[0] "# result."
+msgstr[1] "# results."
+
+#: src/lib/components/goals/GoalMeasurePicker.svelte
+msgid "No measure has that name. Try a different word."
+msgstr "No measure has that name. Try a different word."
+
+#: src/lib/components/goals/GoalMeasurePicker.svelte
+msgid "Measures"
+msgstr "Measures"
+
+#: src/lib/components/goals/GoalMeasurePicker.svelte
+msgid "Consensus goals for other target groups"
+msgstr "Consensus goals for other target groups"
+
+#: src/lib/components/goals/GoalsPage.svelte
+msgid "Key"
+msgstr "Key"
+
+#: src/lib/components/goals/GoalsPage.svelte
+msgid "<0/> Step reached"
+msgstr "<0/> Step reached"
+
+#: src/lib/components/goals/GoalsPage.svelte
+msgid "<0/> Measured"
+msgstr "<0/> Measured"
+
+#: src/lib/components/goals/GoalsPage.svelte
+msgid "<0/> Goal"
+msgstr "<0/> Goal"
+
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "Last 24 hours, each week"
+msgstr "Last 24 hours, each week"
+
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "Last # day, each week"
+msgid_plural "Last # days, each week"
+msgstr[0] "Last # day, each week"
+msgstr[1] "Last # days, each week"
+
+#. 0: terms; 1: dueDate(goal.dueOn)
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "{0}, by {1}"
+msgstr "{0}, by {1}"
+
+#. 0: written(progress.coverage, placesOf(progress.coverage))
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "Too little data, {0}% covered"
+msgstr "Too little data, {0}% covered"
+
+#. 0: size
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "Not met, {0} below"
+msgstr "Not met, {0} below"
+
+#. 0: size
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "Not met, {0} above"
+msgstr "Not met, {0} above"
+
+#. 0: size
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "Up {0}"
+msgstr "Up {0}"
+
+#. 0: size
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "Down {0}"
+msgstr "Down {0}"
+
+#: src/lib/components/dashboard/widgets/GoalsWidget.svelte
+msgid "Previous goal"
+msgstr "Previous goal"
+
+#: src/lib/components/dashboard/widgets/GoalsWidget.svelte
+msgid "Next goal"
+msgstr "Next goal"
+
+#: src/lib/components/dashboard/widgets/GoalsWidget.svelte
+msgid "Goals are not available on this page."
+msgstr "Goals are not available on this page."
+
+#: src/lib/components/dashboard/widgets/GoalsWidget.svelte
+msgid "Could not get the goals."
+msgstr "Could not get the goals."
+
+#: src/lib/components/dashboard/widgets/GoalsWidget.svelte
+msgid "No goals in force."
+msgstr "No goals in force."
+
+#. 0: formatNumber(at + 1); 1: measureName(goal)
+#: src/lib/components/dashboard/widgets/GoalsWidget.svelte
+msgid "Show goal {0}: {1}"
+msgstr "Show goal {0}: {1}"
