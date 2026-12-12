@@ -170,11 +170,11 @@ public class CompatibilityManualTestTests
     {
         var logger = new ListLogger<CompatibilityController>();
 
-        var response = await Controller(logger).TestApiComparison(new ManualTestRequest
+        var response = await Test(logger, new ManualTestRequest
         {
             NightscoutUrl = $"http://{Unanswered}",
             QueryPath = queryPath,
-        }, CredentialRouteRedactor.Create());
+        }, nocturne: new RecordingHandler { Unreachable = true });
 
         response.Result.Should().BeOfType<OkObjectResult>()
             .Which.Value.Should().BeOfType<ManualTestResult>()
