@@ -764,6 +764,7 @@ internal sealed class SampleDataSeeder
                 EndedAt = episode.EndUtc,
                 AcknowledgedAt = acknowledgedAt,
                 AcknowledgedBy = acknowledged ? "demo" : null,
+                SilencedAt = episode.SilencedAtClose,
             };
             excursion.Instances.Add(new AlertInstanceEntity
             {
@@ -1312,7 +1313,12 @@ internal sealed class SampleDataSeeder
 
         var userId = owner.ToString();
         var seeded = new List<InAppNotification>();
-        foreach (var episode in episodes.OrderByDescending(e => e.StartUtc).Take(MaxAlarmNotifications))
+        var notified = episodes
+            .Select(e => (Episode: e, At: e.NotifiedAtUtc))
+            .Where(e => e.At.HasValue)
+            .OrderByDescending(e => e.At)
+            .Take(MaxAlarmNotifications);
+        foreach (var (episode, notifiedAt) in notified)
         {
             var rng = DayScenarios.RngFor(episode.StartUtc.Date, $"ack:{episode.Kind}");
             var acknowledged = rng.NextDouble() < 0.7;
@@ -1328,8 +1334,8 @@ internal sealed class SampleDataSeeder
                 Source = SeededNotificationSource,
                 Title = StarterAlertRules.Of(episode.Kind).Name,
                 Subtitle = $"Resolved after {(episode.EndUtc - episode.StartUtc).TotalMinutes:0} minutes",
-                CreatedAt = episode.StartUtc,
-                ReadAt = acknowledged ? episode.StartUtc.AddMinutes(rng.Next(2, 12)) : null,
+                CreatedAt = notifiedAt!.Value,
+                ReadAt = acknowledged ? notifiedAt.Value.AddMinutes(rng.Next(2, 12)) : null,
             });
         }
 
