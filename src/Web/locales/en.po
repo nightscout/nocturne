@@ -50392,6 +50392,34 @@ msgstr "Meta charges for each template message. If you do not set a template, th
 msgid "Alerts outside the 24-hour window"
 msgstr "Alerts outside the 24-hour window"
 
+#: src/lib/components/reports/year-overview/ColorFocusRange.svelte
+msgid "Add a color boundary here"
+msgstr "Add a color boundary here"
+
+#. 0: metricLabel
+#. 0: metricLabel
+#: src/lib/components/reports/year-overview/ColorFocusRange.svelte
+#: src/lib/components/reports/year-overview/ColorFocusRange.svelte
+msgid "{0} low color position"
+msgstr "{0} low color position"
+
+#. 0: metricLabel
+#. 0: metricLabel
+#: src/lib/components/reports/year-overview/ColorFocusRange.svelte
+#: src/lib/components/reports/year-overview/ColorFocusRange.svelte
+msgid "{0} high color position"
+msgstr "{0} high color position"
+
+#. 0: metricLabel
+#: src/lib/components/reports/year-overview/ColorFocusRange.svelte
+msgid "{0} focus window"
+msgstr "{0} focus window"
+
+#. 0: Number.isFinite(limits[1]) ? `, between ${formatted(limits[0])} and ${formatted(limits[1])} ${unitLabel}` \\: `, at or above ${formatted(limits[0])} ${unitLabel}`
+#: src/lib/components/reports/year-overview/ColorFocusRange.svelte
+msgid "Enter a color range with its low end below its high end{0}."
+msgstr "Enter a color range with its low end below its high end{0}."
+
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Show you notices in your notifications. If you are an owner or an administrator, also show them to the owners or to all members"
 msgstr "Show you notices in your notifications. If you are an owner or an administrator, also show them to the owners or to all members"
