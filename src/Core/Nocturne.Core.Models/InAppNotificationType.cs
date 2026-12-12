@@ -52,6 +52,9 @@ public enum InAppNotificationType
     [EnumMember(Value = "system.instance_key_changed_platform"), JsonStringEnumMemberName("system.instance_key_changed_platform")]
     SystemInstanceKeyChangedPlatform,
 
+    [EnumMember(Value = "system.key_ring_unencrypted"), JsonStringEnumMemberName("system.key_ring_unencrypted")]
+    SystemKeyRingUnencrypted,
+
     [EnumMember(Value = "data.rejected_uploads"), JsonStringEnumMemberName("data.rejected_uploads")]
     DataRejectedUploads,
 

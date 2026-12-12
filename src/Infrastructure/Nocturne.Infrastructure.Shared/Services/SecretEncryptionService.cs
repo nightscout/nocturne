@@ -1,7 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Text;
-using Microsoft.AspNetCore.Cryptography.KeyDerivation;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Constants;
@@ -18,11 +17,7 @@ namespace Nocturne.Infrastructure.Shared.Services;
 /// </summary>
 public class SecretEncryptionService : ISecretEncryptionService
 {
-    private const int NonceSize = 12; // AES-GCM standard nonce size
-    private const int TagSize = 16; // AES-GCM standard tag size
-    private const int KeySize = 32; // 256 bits for AES-256
     private const int SaltSize = 16; // 128-bit installation salt
-    private const int Iterations = 100_000;
     private const string SaltConfigKey = "Nocturne:EncryptionSalt";
     private static readonly byte[] SaltDerivationKey = Encoding.UTF8.GetBytes(
         "nocturne-encryption-salt-derivation"
@@ -54,13 +49,7 @@ public class SecretEncryptionService : ISecretEncryptionService
 
         var salt = GetSalt(configuration, instanceKey);
 
-        _encryptionKey = KeyDerivation.Pbkdf2(
-            password: instanceKey,
-            salt: salt,
-            prf: KeyDerivationPrf.HMACSHA256,
-            iterationCount: Iterations,
-            numBytesRequested: KeySize
-        );
+        _encryptionKey = AesGcmSecretBox.DeriveKey(instanceKey, salt);
 
         _logger.LogDebug("Secret encryption service initialized");
     }
@@ -119,23 +108,8 @@ public class SecretEncryptionService : ISecretEncryptionService
             return string.Empty;
         }
 
-        var plaintextBytes = Encoding.UTF8.GetBytes(plaintext);
-        var nonce = new byte[NonceSize];
-        RandomNumberGenerator.Fill(nonce);
-
-        var ciphertext = new byte[plaintextBytes.Length];
-        var tag = new byte[TagSize];
-
-        using var aes = new AesGcm(_encryptionKey!, TagSize);
-        aes.Encrypt(nonce, plaintextBytes, ciphertext, tag);
-
-        // Combine: nonce || ciphertext || tag
-        var result = new byte[NonceSize + ciphertext.Length + TagSize];
-        Buffer.BlockCopy(nonce, 0, result, 0, NonceSize);
-        Buffer.BlockCopy(ciphertext, 0, result, NonceSize, ciphertext.Length);
-        Buffer.BlockCopy(tag, 0, result, NonceSize + ciphertext.Length, TagSize);
-
-        return Convert.ToBase64String(result);
+        return Convert.ToBase64String(
+            AesGcmSecretBox.Seal(_encryptionKey!, Encoding.UTF8.GetBytes(plaintext)));
     }
 
     /// <inheritdoc />
@@ -151,28 +125,8 @@ public class SecretEncryptionService : ISecretEncryptionService
             return string.Empty;
         }
 
-        var combined = Convert.FromBase64String(ciphertext);
-
-        if (combined.Length < NonceSize + TagSize)
-        {
-            throw new ArgumentException("Invalid ciphertext format");
-        }
-
-        var nonce = new byte[NonceSize];
-        var ciphertextLength = combined.Length - NonceSize - TagSize;
-        var encryptedData = new byte[ciphertextLength];
-        var tag = new byte[TagSize];
-
-        Buffer.BlockCopy(combined, 0, nonce, 0, NonceSize);
-        Buffer.BlockCopy(combined, NonceSize, encryptedData, 0, ciphertextLength);
-        Buffer.BlockCopy(combined, NonceSize + ciphertextLength, tag, 0, TagSize);
-
-        var plaintext = new byte[ciphertextLength];
-
-        using var aes = new AesGcm(_encryptionKey!, TagSize);
-        aes.Decrypt(nonce, encryptedData, tag, plaintext);
-
-        return Encoding.UTF8.GetString(plaintext);
+        return Encoding.UTF8.GetString(
+            AesGcmSecretBox.Open(_encryptionKey!, Convert.FromBase64String(ciphertext)));
     }
 
     /// <inheritdoc />

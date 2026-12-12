@@ -31,6 +31,7 @@ public class NotificationBellTests
         [InAppNotificationType.SystemReleaseInstalled] = (null, false, true),
         [InAppNotificationType.SystemInstanceKeyChanged] = (null, false, true),
         [InAppNotificationType.SystemInstanceKeyChangedPlatform] = (null, false, true),
+        [InAppNotificationType.SystemKeyRingUnencrypted] = (null, false, true),
         [InAppNotificationType.DataRejectedUploads] = (null, false, true),
         [InAppNotificationType.ProfileRawMmolValues] = (null, false, true),
         [InAppNotificationType.MealMatchingSuggestedMatch] = (null, false, true),

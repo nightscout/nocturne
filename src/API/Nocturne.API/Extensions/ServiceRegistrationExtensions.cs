@@ -516,6 +516,7 @@ public static class ServiceRegistrationExtensions
         services.AddSingleton<IContentContributionService, GitHubContentService>();
 
         services.AddSingleton<IOwnerNoticeLedger, OwnerNoticeLedger>();
+        services.AddSingleton<OwnerNotices>();
 
         // Notices from the operator and connected apps for members' notification trays
         services.AddSingleton<IExternalNotificationLedger, ExternalNotificationLedger>();
@@ -533,6 +534,7 @@ public static class ServiceRegistrationExtensions
         services.AddSingleton<InstanceKeyCheck>();
         services.AddTransient<UndecryptableSecretScanner>();
         services.AddHostedService<InstanceKeyChangeService>();
+        services.AddScheduledJob<KeyRingNoticeJob>();
 
         services.AddScoped<ITranslationDraftService, TranslationDraftService>();
 

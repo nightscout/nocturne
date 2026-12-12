@@ -54,6 +54,14 @@ public class SecretEncryptionServiceTests
     }
 
     [Fact]
+    public void ASecretStoredByAnEarlierReleaseStillDecrypts()
+    {
+        Service("test-instance-key")
+            .Decrypt("7/KmYz/X8v9/ngvva3QsXaj88ejfZaXic9YI4OzCT9bGb7ODOyS0QxIWE7xGzBo9NcIElBMAVDPssw+ADQ==")
+            .Should().Be("a secret stored before the change");
+    }
+
+    [Fact]
     public void TryDecrypt_GivesThePlaintextOfCiphertextFromTheSameKeyOnly()
     {
         var service = Service("test-instance-key");

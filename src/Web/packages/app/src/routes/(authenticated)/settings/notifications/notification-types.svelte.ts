@@ -85,6 +85,11 @@ export function notificationTypeCopy(): Record<InAppNotificationType, Notificati
       name: "Platform credentials to enter again",
       description: "Nocturne cannot read some saved credentials of this server.",
     },
+    [InAppNotificationType.SystemKeyRingUnencrypted]: {
+      name: "Server keys not encrypted",
+      description:
+        "The keys that protect secrets on this server are not encrypted in the database.",
+    },
     [InAppNotificationType.DataRejectedUploads]: {
       name: "Uploads not stored",
       description: "An uploader sent a record that Nocturne could not store.",

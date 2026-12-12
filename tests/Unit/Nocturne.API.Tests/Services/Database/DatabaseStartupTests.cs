@@ -42,6 +42,11 @@ public class DatabaseStartupTests
                 Calls.Add("mark-interrupted");
                 return Task.CompletedTask;
             },
+            ProtectKeyRing: _ =>
+            {
+                Calls.Add("key-ring");
+                return Task.CompletedTask;
+            },
             ValidateConfiguration: _ =>
             {
                 Calls.Add("validate");
@@ -69,7 +74,7 @@ public class DatabaseStartupTests
 
         await StartAsync(recorder, StartupMigrations.Apply);
 
-        recorder.Calls.Should().Equal("migrate", "reconcile", "mark-interrupted", "validate", "oidc", "passes");
+        recorder.Calls.Should().Equal("migrate", "reconcile", "mark-interrupted", "key-ring", "validate", "oidc", "passes");
     }
 
     [Fact]
@@ -89,7 +94,7 @@ public class DatabaseStartupTests
 
         await StartAsync(recorder, StartupMigrations.Verify);
 
-        recorder.Calls.Should().Equal("verify", "reconcile", "validate", "oidc", "passes");
+        recorder.Calls.Should().Equal("verify", "reconcile", "key-ring", "validate", "oidc", "passes");
     }
 
     [Fact]
@@ -149,7 +154,7 @@ public class DatabaseStartupTests
         recorder.Calls.Should().StartWith(first)
             .And.NotContain("reconcile")
             .And.NotContain("passes")
-            .And.Contain("validate");
+            .And.ContainInConsecutiveOrder("key-ring", "validate");
     }
 
     [Fact]
@@ -159,7 +164,7 @@ public class DatabaseStartupTests
 
         var unfinished = await DatabaseStartup.ApplyAsync(recorder.Steps, NullLogger.Instance, CancellationToken.None);
 
-        recorder.Calls.Should().Equal("migrate-step", "reconcile", "validate", "passes");
+        recorder.Calls.Should().Equal("migrate-step", "reconcile", "key-ring", "validate", "passes");
         unfinished.Should().BeEmpty();
     }
 

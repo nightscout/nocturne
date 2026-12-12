@@ -13,6 +13,7 @@ const CHOICES_KEY = "nocturne-docs:install-choices:";
 // @wc-ignore
 const SECRETS: Record<string, number> = {
     INSTANCE_KEY: 32,
+    DATA_PROTECTION_KEY: 32,
     POSTGRES_PASSWORD: 24,
     POSTGRES_MIGRATOR_PASSWORD: 24,
     POSTGRES_APP_PASSWORD: 24,

@@ -5,6 +5,7 @@ using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Notifications;
 using Nocturne.API.Services.Notifications.External;
+using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Platform.InstanceKey;
 using Nocturne.API.Services.Platform.Releases;
 using Nocturne.API.Services.Timezones;
@@ -185,6 +186,16 @@ public static class BuiltInNotificationTemplates
                     Variant = "default"
                 }
             ]
+        });
+
+        registry.Register(new NotificationTemplate
+        {
+            Type = InAppNotificationType.SystemKeyRingUnencrypted.ToWireString(),
+            Category = NotificationCategory.ActionRequired,
+            NamesSubject = false,
+            DefaultUrgency = NotificationUrgency.Warn,
+            Icon = "key-round",
+            Source = KeyRingNoticeJob.Source
         });
 
         registry.Register(new NotificationTemplate

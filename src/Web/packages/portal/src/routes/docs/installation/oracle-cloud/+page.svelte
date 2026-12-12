@@ -304,6 +304,30 @@
             Nothing backs up your data automatically. In the Oracle console, under Block Storage, you can take a backup of the server's boot volume at any time. The free tier includes five volume backups. Take them by hand and delete old ones. Do not attach a scheduled policy, because it would keep more than five and be charged.
         </li>
         <li>
+            The script writes <code class="text-xs bg-muted/50 px-1.5 py-0.5 rounded">DATA_PROTECTION_KEY</code>
+            to <code class="text-xs bg-muted/50 px-1.5 py-0.5 rounded">/opt/nocturne/.env</code>.
+            Nocturne uses it to encrypt the keys that protect authenticator app secrets, sign-in
+            provider (OIDC) client secrets and the server signing key. Keep a copy of that file in
+            a different location from your database backups. If you lose the value, Nocturne does
+            not start until you set the original value again. As a last resort only, you can delete
+            the encrypted keys. That loses every authenticator app setup, the stored client secrets
+            of sign-in providers, the identity of this server to other servers, and guest-link
+            sessions. Sign-in through a provider with a stored client secret fails until the
+            secret is entered again. The steps are in
+            <a href="{resolve('/docs/installation/docker-compose')}#lose-data-protection-key" class="text-primary hover:underline">"If you lose DATA_PROTECTION_KEY"</a>
+            in the Docker Compose guide. Run them on the server in
+            <code class="text-xs bg-muted/50 px-1.5 py-0.5 rounded">/opt/nocturne</code>, and put
+            <code class="text-xs bg-muted/50 px-1.5 py-0.5 rounded">sudo</code> in front of each
+            <code class="text-xs bg-muted/50 px-1.5 py-0.5 rounded">docker</code> command. A boot volume backup holds the
+            database and the file together, so keep each boot volume backup as safe as the server.
+        </li>
+        <li>
+            If you installed before <code class="text-xs bg-muted/50 px-1.5 py-0.5 rounded">DATA_PROTECTION_KEY</code>
+            was added, run <code class="text-xs bg-muted/50 px-1.5 py-0.5 rounded">sudo /usr/local/sbin/nocturne-up</code>
+            on the server one time. It adds the key, and Nocturne then encrypts the stored keys.
+            Data that these keys protect stays readable.
+        </li>
+        <li>
             To remove everything, terminate the instance in the Oracle console, then delete the
             reserved public IP and the <strong>nocturne</strong> virtual cloud network.
         </li>

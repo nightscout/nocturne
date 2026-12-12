@@ -13,6 +13,7 @@
     import KeyFields from "#lib/components/docs/install/KeyFields.svelte";
     import CopyKeysFile from "#lib/components/docs/install/CopyKeysFile.svelte";
     import { createInstallGuide } from "#lib/components/docs/install/guide.svelte.js";
+    import { RESET_KEY_RING_SQL } from "#lib/components/docs/install/key-ring-reset.js";
     import { DOCS_HERO } from "#lib/data/docs-artwork.js";
     import envExample from "#lib/release/portainer/default.env.example?raw";
     import stackFile from "#lib/release/portainer/docker-compose.yaml?raw";
@@ -48,11 +49,15 @@
     const TEMPLATE_FIELDS = [
         { label: "Base domain", name: "BASE_DOMAIN" },
         { label: "Instance key", name: "INSTANCE_KEY" },
+        { label: "Data protection key", name: "DATA_PROTECTION_KEY" },
         { label: "PostgreSQL bootstrap password", name: "POSTGRES_PASSWORD" },
         { label: "Migrator role password", name: "POSTGRES_MIGRATOR_PASSWORD" },
         { label: "App role password", name: "POSTGRES_APP_PASSWORD" },
         { label: "Web role password", name: "POSTGRES_WEB_PASSWORD" },
     ];
+
+    // @wc-ignore
+    const resetKeyRingSql = `psql -U nocturne -d nocturne -c '${RESET_KEY_RING_SQL}'`;
 
     // @wc-ignore
     const POSTGRES_IMAGE = "postgres:17.6";
@@ -215,6 +220,94 @@
             <li>Check <strong class="text-foreground">Re-pull image and redeploy</strong></li>
             <li>Select <strong class="text-foreground">Update</strong></li>
         </ol>
+    </details>
+    <details class="mb-3">
+        <summary class={SUMMARY}>Add DATA_PROTECTION_KEY to an existing installation</summary>
+        <p class="text-muted-foreground mt-2 mb-4">
+            Nocturne encrypts the keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and its
+            server signing key with <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">DATA_PROTECTION_KEY</code>.
+            If your stack does not have this variable, these keys are not encrypted in the database.
+            Nocturne then writes a warning to the log, and each platform administrator gets a notification.
+        </p>
+        <ol class="list-decimal list-inside space-y-2 text-muted-foreground mb-4">
+            <li>
+                Copy the <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">DATA_PROTECTION_KEY</code>
+                value from the file in Step 1. Do not change the other variables of your stack.
+            </li>
+            <li>
+                In your <strong class="text-foreground">nocturne</strong> stack, add the variable
+                <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">DATA_PROTECTION_KEY</code> with that value.
+            </li>
+            <li>
+                If you used the stack editor, paste the <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">docker-compose.yaml</code>
+                of this release into the editor.
+            </li>
+            <li>Update the stack.</li>
+        </ol>
+        <p class="text-muted-foreground mb-4">
+            When Nocturne starts, it encrypts the stored keys. Data that these keys protect stays
+            readable. Keep a copy of the value in a different location from your database backups.
+            If you lose it, see "If you lose DATA_PROTECTION_KEY".
+        </p>
+    </details>
+    <details class="mb-3">
+        <summary class={SUMMARY}>If you lose DATA_PROTECTION_KEY</summary>
+        <p class="text-muted-foreground mt-2 mb-4">
+            Nocturne does not start until you set the original value of
+            <code class={CODE}>DATA_PROTECTION_KEY</code> again. You cannot recover it from the
+            database. If you cannot find the original value, you can delete the encrypted keys as a
+            last resort:
+        </p>
+        <ol class="list-decimal list-inside space-y-2 text-muted-foreground mb-4">
+            <li>
+                In Portainer, open <strong class="text-foreground">Containers</strong>. Stop the
+                container of the <code class={CODE}>nocturne-api</code> service. Do not stop the
+                stack: the next step needs the PostgreSQL container.
+            </li>
+            <li>
+                Open the console of the container of the
+                <code class={CODE}>nocturne-postgres-server</code> service, and run this command.
+                It deletes the encrypted keys and the data that only they can read.
+                <code class={CODE}>psql</code> needs a password: type the value of
+                <code class={CODE}>POSTGRES_PASSWORD</code> from the variables of your stack. If you
+                changed <code class={CODE}>POSTGRES_USERNAME</code>, use that name in place of
+                <code class={CODE}>nocturne</code> after <code class={CODE}>-U</code>.
+                <CodeBlock code={resetKeyRingSql} class="mt-2" />
+            </li>
+            <li>
+                In your <strong class="text-foreground">nocturne</strong> stack, put a new value in
+                <code class={CODE}>DATA_PROTECTION_KEY</code>. Use a value from
+                <code class={CODE}>openssl rand -hex 32</code>. Then update the stack. This starts
+                the API again.
+            </li>
+        </ol>
+        <p class="text-muted-foreground mb-2">
+            Nocturne makes new keys and encrypts them with the new value. This loses:
+        </p>
+        <ul class="list-disc list-inside space-y-2 text-muted-foreground mb-4">
+            <li>
+                Authenticator app setups. Each person who used an authenticator app signs in
+                without a code until they set it up again. Trusted devices are removed.
+            </li>
+            <li>
+                The client secrets of sign-in providers (OIDC) that Nocturne stores. The providers
+                stay on, but sign-in through such a provider fails until its client secret is
+                entered again. A platform administrator who can still sign in, for example with a
+                passkey, enters each secret again. In Nocturne, go to Settings, Administration,
+                Identity providers, and edit each provider. If no platform administrator can sign
+                in, use the instance key. The steps are in "Sign in again after a key reset" in the
+                <a href="{resolve('/scalar')}#nocturne/tag/guide-operator-usage" class="text-primary hover:underline">operator guide</a>.
+                Providers that you set in the configuration are not changed.
+            </li>
+            <li>
+                The identity of this server to other servers that link to it. Nocturne makes a new
+                identity, and each of those servers must approve it again.
+            </li>
+            <li>Guest-link sessions. Each guest needs a new guest link.</li>
+        </ul>
+        <p class="text-muted-foreground mb-4">
+            Your glucose data, treatments and settings stay in the database.
+        </p>
     </details>
     <details class="mb-3">
         <summary class={SUMMARY}>Restarts and logs</summary>

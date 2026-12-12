@@ -26,5 +26,6 @@
     <ItemGroup>
         <ProjectReference Include="..\..\Core\Nocturne.Core.Models\Nocturne.Core.Models.csproj" />
         <ProjectReference Include="..\..\Core\Nocturne.Core.Contracts\Nocturne.Core.Contracts.csproj" />
+        <ProjectReference Include="..\Nocturne.Infrastructure.Shared\Nocturne.Infrastructure.Shared.csproj" />
     </ItemGroup>
 </Project>

@@ -4,6 +4,7 @@ using Nocturne.API.Services.Identity;
 using Nocturne.Infrastructure.Data.Configuration;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Interceptors;
+using Nocturne.Infrastructure.Data.Security;
 
 namespace Nocturne.API.Services.Database;
 
@@ -44,6 +45,7 @@ internal static class DatabaseStartup
     {
         await steps.Migrate(true, ct);
         var unfinished = new List<string>(await steps.Reconcile(ct));
+        await steps.ProtectKeyRing(ct);
         await steps.ValidateConfiguration(ct);
         unfinished.AddRange(await steps.RunDataPasses(ct));
         return unfinished;
@@ -83,6 +85,7 @@ internal static class DatabaseStartup
             await steps.MarkInterruptedJobs(ct);
         }
 
+        await steps.ProtectKeyRing(ct);
         await steps.ValidateConfiguration(ct);
         await steps.SyncConfigProviders(ct);
 
@@ -159,6 +162,7 @@ internal static class DatabaseStartup
             // the detached tasks died with it. Mark them Interrupted so polls report the truth.
             MarkInterruptedJobs: ct => DatabaseInitializationExtensions.MarkInterruptedJobsAsync(
                 migrator, BackgroundJobLiveStates.ByTable, logger, ct),
+            ProtectKeyRing: ct => KeyRingProtection.RunAsync(services, ct),
             // RLS, ownership, default privileges, and the context pool's isolation under the app role.
             ValidateConfiguration: ct => services.ValidateDatabaseConfigurationAsync(ct),
             // Config-managed OIDC providers, which foreign keys reference.
@@ -191,11 +195,16 @@ internal static class DatabaseStartup
 /// which refuses a database a newer build migrated and waits for each lock a bounded time. Returns the
 /// applied migrations newer than this build.</param>
 /// <param name="Verify">Refuses a pending migration. Returns the applied migrations newer than this build.</param>
+/// <param name="ProtectKeyRing">Brings the stored Data Protection key ring under its secret
+/// (<see cref="KeyRingProtection"/>). It runs after the migrations, which create its table, and before
+/// anything protects or unprotects a payload: given a key it cannot decrypt, Data Protection makes a new
+/// key and carries on, which leaves every stored payload unreadable while the server looks healthy.</param>
 internal sealed record DatabaseSteps(
     Func<bool, CancellationToken, Task<IReadOnlyList<string>>> Migrate,
     Func<CancellationToken, Task<IReadOnlyList<string>>> Verify,
     Func<CancellationToken, Task<IReadOnlyList<string>>> Reconcile,
     Func<CancellationToken, Task> MarkInterruptedJobs,
+    Func<CancellationToken, Task> ProtectKeyRing,
     Func<CancellationToken, Task> ValidateConfiguration,
     Func<CancellationToken, Task> SyncConfigProviders,
     Func<CancellationToken, Task<IReadOnlyList<string>>> RunDataPasses);

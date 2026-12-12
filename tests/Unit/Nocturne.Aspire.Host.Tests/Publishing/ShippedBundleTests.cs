@@ -40,6 +40,15 @@ public class ShippedBundleTests
 
     [Theory]
     [MemberData(nameof(Bundles))]
+    public void TheApiTakesTheDataProtectionKeyFromTheEnvFile(string bundle)
+    {
+        var environment = (YamlMappingNode)ShippedService(bundle, "nocturne-api")["environment"];
+
+        Text(environment[ServiceNames.ConfigKeys.DataProtectionKey]).Should().Be("${DATA_PROTECTION_KEY}");
+    }
+
+    [Theory]
+    [MemberData(nameof(Bundles))]
     public void TheApiContainerOutwaitsTheHostShutdownTimeout(string bundle)
     {
         var grace = Text(ShippedService(bundle, "nocturne-api")["stop_grace_period"]);

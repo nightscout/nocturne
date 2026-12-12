@@ -14,6 +14,7 @@
     import Domain from "#lib/components/docs/install/Domain.svelte";
     import CopyKeysFile from "#lib/components/docs/install/CopyKeysFile.svelte";
     import { createInstallGuide } from "#lib/components/docs/install/guide.svelte.js";
+    import { RESET_KEY_RING_SQL } from "#lib/components/docs/install/key-ring-reset.js";
     import Callout from "@nocturne/cms/components/Callout.svelte";
     import envExample from "#lib/release/docker-compose/default.env.example?raw";
     import dockerCompose from "#lib/release/docker-compose/docker-compose.yaml?raw";
@@ -124,6 +125,16 @@
     );
     // @wc-ignore
     const resetCommand = $derived(`${compose} down -v`);
+
+    // @wc-ignore
+    const resetKeyRingCommand = $derived(
+        [
+            `${compose} stop nocturne-api`,
+            `${compose} exec nocturne-postgres-server psql -U nocturne -d nocturne \\`,
+            `  -c '${RESET_KEY_RING_SQL}'`,
+            `${compose} up -d`,
+        ].join("\n"),
+    );
 
     // @wc-ignore
     const allowLocalLogin = $derived(
@@ -380,6 +391,19 @@
             If you installed before this setting was added, download the new bundle first.
         </p>
         <p class="text-muted-foreground mb-4">
+            If your <code class={CODE}>.env</code> file does not have
+            <code class={CODE}>DATA_PROTECTION_KEY</code>, Nocturne does not encrypt some keys in
+            the database. These keys protect authenticator app secrets, sign-in provider (OIDC) client
+            secrets and the server signing key. Nocturne then
+            writes a warning to the log, and each platform administrator gets a notification. To
+            encrypt them, download the new bundle. Then add
+            <code class={CODE}>DATA_PROTECTION_KEY</code> to <code class={CODE}>.env</code>. Use a
+            value from <code class={CODE}>openssl rand -hex 32</code>. Then run
+            <code class={CODE}>{compose} up -d</code>. When Nocturne starts, it encrypts the stored
+            keys. Data that these keys protect stays readable. Keep a copy of the value in a
+            different location from your database backups.
+        </p>
+        <p class="text-muted-foreground mb-4">
             Watchtower updates images, not the compose file. If you installed before the
             restart policy and log rotation below were added, download the new bundle and
             run <code class={CODE}>{compose} up -d</code>
@@ -422,8 +446,10 @@
     <details class="mb-3">
         <summary class={SUMMARY}>If you lose the .env file</summary>
         <p class="text-muted-foreground mt-2 mb-4">
-            Keep a copy of <code class={CODE}>.env</code> with your database backups. A database backup does not
-            contain these values.
+            Keep a copy of <code class={CODE}>.env</code> in a different location from your database
+            backups. A database backup does not contain these values. A person who has the two
+            together can read authenticator app secrets, sign-in provider (OIDC) client secrets and
+            the server signing key.
         </p>
         <p class="text-muted-foreground mb-2">
             <code class={CODE}>INSTANCE_KEY</code>: you cannot recover it. With a new key:
@@ -434,7 +460,9 @@
             <li>Existing share links still work, but Nocturne cannot show them again. To see a link, make a new one.</li>
         </ul>
         <p class="text-muted-foreground mb-4">
-            Your glucose data, treatments and settings stay in the database.
+            <code class={CODE}>DATA_PROTECTION_KEY</code>: you cannot recover it. Nocturne does not
+            start until you set the original value again. If you cannot find it, do the database
+            password steps below first. Then do the steps in "If you lose DATA_PROTECTION_KEY".
         </p>
         <p class="text-muted-foreground mb-4">
             The database passwords: you can set new ones. Put new values in
@@ -456,6 +484,62 @@
                 <CodeBlock code={removeLocalLogin} class="mt-2" />
             </li>
         </ol>
+    </details>
+    <details class="mb-3">
+        <summary class={SUMMARY}>If you lose DATA_PROTECTION_KEY</summary>
+        <p id="lose-data-protection-key" class="text-muted-foreground mt-2 mb-4">
+            Nocturne does not start until you set the original value of
+            <code class={CODE}>DATA_PROTECTION_KEY</code> again. You cannot recover it from the
+            database.
+        </p>
+        <p class="text-muted-foreground mb-4">
+            If you cannot find the original value, you can delete the encrypted keys as a last
+            resort. Do these steps in the directory with the Compose files and
+            <code class={CODE}>.env</code>.
+        </p>
+        <ol class="list-decimal list-inside space-y-3 text-muted-foreground mb-4">
+            <li>
+                Put a new value in <code class={CODE}>DATA_PROTECTION_KEY</code> in
+                <code class={CODE}>.env</code>. Use a value from
+                <code class={CODE}>openssl rand -hex 32</code>.
+            </li>
+            <li>
+                Stop the API, delete the encrypted keys and the data that only they can read, and
+                start Nocturne again. <code class={CODE}>psql</code> needs a password: type
+                the value of <code class={CODE}>POSTGRES_PASSWORD</code> from
+                <code class={CODE}>.env</code>. If you changed
+                <code class={CODE}>POSTGRES_USERNAME</code>, use that name in place of
+                <code class={CODE}>nocturne</code> after <code class={CODE}>-U</code>.
+                <CodeBlock code={resetKeyRingCommand} class="mt-2" />
+            </li>
+        </ol>
+        <p class="text-muted-foreground mb-2">
+            Nocturne makes new keys and encrypts them with the new value. This loses:
+        </p>
+        <ul class="list-disc list-inside space-y-2 text-muted-foreground mb-4">
+            <li>
+                Authenticator app setups. Each person who used an authenticator app signs in
+                without a code until they set it up again. Trusted devices are removed.
+            </li>
+            <li>
+                The client secrets of sign-in providers (OIDC) that Nocturne stores. The providers
+                stay on, but sign-in through such a provider fails until its client secret is
+                entered again. A platform administrator who can still sign in, for example with a
+                passkey, enters each secret again. In Nocturne, go to Settings, Administration,
+                Identity providers, and edit each provider. If no platform administrator can sign
+                in, use the instance key. The steps are in "Sign in again after a key reset" in the
+                <a href="{resolve('/scalar')}#nocturne/tag/guide-operator-usage" class="text-primary hover:underline">operator guide</a>.
+                Providers that you set in the configuration are not changed.
+            </li>
+            <li>
+                The identity of this server to other servers that link to it. Nocturne makes a new
+                identity, and each of those servers must approve it again.
+            </li>
+            <li>Guest-link sessions. Each guest needs a new guest link.</li>
+        </ul>
+        <p class="text-muted-foreground mb-4">
+            Your glucose data, treatments and settings stay in the database.
+        </p>
     </details>
     <details class="mb-3">
         <summary class={SUMMARY}>Move Nocturne to another server</summary>
@@ -541,9 +625,9 @@
                 <ul class="list-disc list-inside space-y-1 mt-2">
                     <li><code class={CODE}>{ARCHIVE_FILE}</code></li>
                     <li>
-                        <code class={CODE}>.env</code>. It holds <code class={CODE}>INSTANCE_KEY</code>
-                        and the database passwords. The database does not hold them. For what you lose
-                        without it, see "If you lose the .env file" above.
+                        <code class={CODE}>.env</code>. It holds <code class={CODE}>INSTANCE_KEY</code>,
+                        <code class={CODE}>DATA_PROTECTION_KEY</code> and the database passwords. The database does not hold them. For what you lose
+                        without it, see "If you lose the .env file" and "If you lose DATA_PROTECTION_KEY" above.
                     </li>
                     <li>
                         Any override files that you made, such as
