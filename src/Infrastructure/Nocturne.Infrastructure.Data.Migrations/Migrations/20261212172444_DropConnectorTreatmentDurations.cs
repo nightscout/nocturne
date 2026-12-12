@@ -20,7 +20,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// does not match, so running it again changes nothing.
     /// </para>
     /// </remarks>
-    [NotOverlapSafe("Rewrites existing rows: drops the uploaded duration kept on the Nightscout connector's rows of temp_basals, state_spans and profile_activations. An older version keeps serving, but a connector row it polls again may take the key back, and serve the uploaded fraction, until that version stops.")]
+    [NotOverlapSafe("Rewrites existing rows: drops the uploaded duration kept on the Nightscout connector's rows of temp_basals, state_spans and profile_activations. An older version still serving keeps the key on the connector rows it writes meanwhile, which this migration does not revisit, and they serve the uploaded fraction.")]
     public partial class DropConnectorTreatmentDurations : Migration
     {
         internal const int PageSize = 20_000;
