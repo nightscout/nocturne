@@ -175,6 +175,50 @@ public class PredictionServiceTests
     }
 
     [Fact]
+    public async Task MissingSetting_IsTheInsulinActionTime_FirstAndWithNoReadingRead()
+    {
+        var service = Build(
+            "test", new OrefModels.GlucoseStatus { Glucose = 150 }, therapySettings: new Mock<ITherapySettingsResolver>().Object,
+            sensitivity: Mock.Of<ISensitivityResolver>());
+
+        (await service.MissingSettingAsync()).Should().Be(MissingTherapySetting.InsulinActionTime);
+        _entries.Verify(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task MissingSetting_IsNone_WhenTheForecastIsRefusedForTooFewReadings()
+    {
+        SeedCurrentEntry();
+        _entries
+            .Setup(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { new Entry { Sgv = 150, Mgdl = 150, Mills = 1_000_000 } });
+        var service = Build(orefVersion: "test", status: null, therapySettings: SettingsWithDia().Object);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.GetPredictionsAsync());
+        (await service.MissingSettingAsync()).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task MissingSetting_IsTheSensitivity_WhenOnlyThatIsNotSet()
+    {
+        var service = Build(
+            "test", new OrefModels.GlucoseStatus { Glucose = 150 }, therapySettings: SettingsWithDia().Object,
+            sensitivity: Mock.Of<ISensitivityResolver>());
+
+        (await service.MissingSettingAsync()).Should().Be(MissingTherapySetting.Sensitivity);
+    }
+
+    [Fact]
+    public async Task MissingSetting_IsNone_WhenBothAreSet_WithNoCarbRatio()
+    {
+        var service = Build(
+            "test", new OrefModels.GlucoseStatus { Glucose = 150 }, therapySettings: SettingsWithDia().Object,
+            carbRatio: Mock.Of<ICarbRatioResolver>());
+
+        (await service.MissingSettingAsync()).Should().BeNull();
+    }
+
+    [Fact]
     public async Task TheSensitivitySetAtTheAnchor_ReachesOref()
     {
         SeedReading();

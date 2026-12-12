@@ -8,6 +8,8 @@ export type MissingTherapySettingValue = `${MissingTherapySetting}`;
 export interface MissingTherapySettingCopy {
   /** What is missing, for a label or a one-line value. */
   label: string;
+  /** What is missing, as it reads inside a sentence: "Forecast off: {phrase} set". */
+  phrase: string;
   /** What to set and where. */
   help: string;
   /** The page where it is set. */
@@ -23,36 +25,42 @@ export function missingTherapySettingCopy(
     case "insulin_action_time":
       return {
         label: "No insulin action time",
+        phrase: "no insulin action time",
         help: "Set a rapid-acting insulin and its action time in Devices.",
         href: resolve("/(unauthenticated)/setup/(guided)/devices"),
       };
     case "carb_ratio":
       return {
         label: "No carb ratio",
+        phrase: "no carb ratio",
         help: "Set a carb ratio in the therapy profile.",
         href: profile,
       };
     case "absorption_rate":
       return {
         label: "No carbs absorbed per hour",
+        phrase: "no carbs absorbed per hour",
         help: "Set the carbs absorbed per hour in the patient record.",
         href: `${resolve("/(authenticated)/settings/patient")}#carb-absorption-rate`,
       };
     case "sensitivity":
       return {
         label: "No insulin sensitivity",
+        phrase: "no insulin sensitivity",
         help: "Set the insulin sensitivity in the therapy profile.",
         href: profile,
       };
     case "basal_schedule":
       return {
         label: "No basal rates",
+        phrase: "no basal rates",
         help: "Set the basal rates in the therapy profile.",
         href: profile,
       };
     case "targets":
       return {
         label: "No target range",
+        phrase: "no target range",
         help: "Set the target range in the therapy profile.",
         href: profile,
       };

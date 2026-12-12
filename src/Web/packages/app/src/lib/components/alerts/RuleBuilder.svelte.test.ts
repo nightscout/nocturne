@@ -1,8 +1,19 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import RuleBuilder from "./RuleBuilder.svelte";
-import { defaultPayload, ensureCompositeRoot, type RulePurpose } from "./types";
+import { defaultPayload, ensureCompositeRoot, type ConditionNode, type RulePurpose } from "./types";
+import { addLeaf } from "./ruleTree";
+
+const forecast = vi.hoisted(() => ({ missingSetting: null as string | null }));
+
+vi.mock("#lib/api/predictions.remote.js", () => ({
+  getPredictionStatus: () => ({
+    get current() {
+      return { available: true, source: "OrefWasm", missingSetting: forecast.missingSetting };
+    },
+  }),
+}));
 
 function renderLow(purpose: RulePurpose) {
   const node = $state(ensureCompositeRoot(defaultPayload("threshold")));
@@ -71,5 +82,48 @@ describe("RuleBuilder clear margin", () => {
     await expect
       .element(page.getByRole("menuitem", { name: "Add a clear margin" }))
       .not.toBeInTheDocument();
+  });
+});
+
+describe("RuleBuilder with the forecast off", () => {
+  afterEach(() => {
+    forecast.missingSetting = null;
+  });
+
+  function renderWith(kinds: ("predicted" | "trend")[]): void {
+    const node: ConditionNode = $state(ensureCompositeRoot(defaultPayload("threshold")));
+    for (const kind of kinds) addLeaf(node, kind);
+    render(RuleBuilder, { props: { node, purpose: "notify" } });
+  }
+
+  it("warns over a rule that uses the forecast, naming the missing setting and where to set it", async () => {
+    forecast.missingSetting = "sensitivity";
+    renderWith(["predicted"]);
+
+    const warning = page.getByTestId("rule-forecast-off");
+    await expect.element(warning).toHaveTextContent("This rule uses the glucose forecast.");
+    await expect
+      .element(warning.getByTestId("forecast-off"))
+      .toHaveTextContent("Forecast off: no insulin sensitivity set.");
+    await expect
+      .element(
+        warning.getByRole("link", { name: "Set the insulin sensitivity in the therapy profile." })
+      )
+      .toHaveAttribute("href", expect.stringMatching(/\/settings\/profile$/));
+  });
+
+  it("does not warn over a rule with no forecast condition", async () => {
+    forecast.missingSetting = "sensitivity";
+    renderWith(["trend"]);
+
+    await expect.element(page.getByText("Notify when")).toBeVisible();
+    expect(page.getByTestId("rule-forecast-off").elements()).toHaveLength(0);
+  });
+
+  it("does not warn while the forecast runs", async () => {
+    renderWith(["predicted"]);
+
+    await expect.element(page.getByText("Notify when")).toBeVisible();
+    expect(page.getByTestId("rule-forecast-off").elements()).toHaveLength(0);
   });
 });

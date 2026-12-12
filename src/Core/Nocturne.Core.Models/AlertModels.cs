@@ -1034,6 +1034,13 @@ public record AlertPayload
     public IReadOnlyList<Alerts.HeldFact>? HeldFacts { get; init; }
 
     /// <summary>
+    /// On a <see cref="Alerts.AlertPayloadKind.ForecastOff"/> notice, the setting whose absence turns
+    /// the forecast off; absent on every other kind.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public MissingTherapySetting? MissingSetting { get; init; }
+
+    /// <summary>
     /// On an excursion its evaluation opened, what each true <c>predicted</c>,
     /// <c>eventual_glucose</c> and <c>carbs_required</c> condition of the rule met its comparison
     /// with: the forecast curve and point, or the loop's value. Absent when there is none, and on a

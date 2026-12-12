@@ -1,3 +1,5 @@
+using Nocturne.Core.Models;
+
 namespace Nocturne.API.Services.Glucose;
 
 /// <summary>
@@ -26,4 +28,11 @@ public interface IPredictionService
         string? profileId = null,
         DateTimeOffset? asOf = null,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The therapy setting whose absence refuses every forecast now, with no forecast run; null when
+    /// none is missing or the source never refuses for a setting. A forecast can still fail for
+    /// another reason, such as too few readings.
+    /// </summary>
+    Task<MissingTherapySetting?> MissingSettingAsync(CancellationToken cancellationToken = default);
 }

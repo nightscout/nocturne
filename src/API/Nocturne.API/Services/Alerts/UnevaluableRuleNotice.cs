@@ -2,11 +2,13 @@ using System.Security.Cryptography;
 using System.Text;
 using Nocturne.API.Services.Alerts.Conditions;
 using Nocturne.API.Services.Alerts.Engines;
+using Nocturne.API.Services.Glucose;
 using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Services;
 using NoticeRule = Nocturne.API.Services.Alerts.RuleNoticeDispatch.NoticeRule;
 
@@ -42,6 +44,16 @@ namespace Nocturne.API.Services.Alerts;
 /// on the same row, at info and never through Do Not Disturb as a partly notice is: the rule still
 /// fires. A channel can stop after the save that checked the rule has one at level 0, and this is
 /// how its owner learns it.
+/// </para>
+/// <para>
+/// A rule that reads the glucose forecast while a therapy setting the forecast needs is not set
+/// (<see cref="IPredictionService.MissingSettingAsync"/>) is sent <see cref="AlertPayloadKind.ForecastOff"/>,
+/// naming the setting, on its own row per rule and setting (<see cref="UnevaluableRuleNotice.ForecastOffVersion"/>), and the
+/// notice is taken back once the setting is set or the rule no longer reads the forecast. A rule whose
+/// body is only forecast conditions cannot fire, so it is sent as <see cref="AlertPayloadKind.Unevaluable"/>
+/// is; one that reads the forecast in only some of its conditions still fires on the others, so it is
+/// sent as a partly notice is (<see cref="UnevaluableRuleNotice.PartlyNoticeRule"/>). Too few readings, or any refusal that is
+/// not a setting, sends nothing.
 /// </para>
 /// <para>
 /// Only <see cref="AlertSweepJob"/> sends, as the system, so that no upload waits on a webhook
@@ -104,7 +116,8 @@ internal sealed class UnevaluableRuleNotice(
     ConditionVersionLog conditionLog,
     IAlertRuleConditionValidator conditionValidator,
     TimeProvider timeProvider,
-    ILogger<UnevaluableRuleNotice> logger)
+    ILogger<UnevaluableRuleNotice> logger,
+    IPredictionService? predictions = null)
     : IUnevaluableRuleNotice
 {
     /// <summary>
@@ -114,6 +127,15 @@ internal sealed class UnevaluableRuleNotice(
     /// <see cref="VersionOf(AlertRuleSnapshot)"/>, <see cref="PartsVersionOf"/> or <c>held:</c> version.
     /// </summary>
     internal const string NoLevelZeroChannelVersion = "level0:";
+
+    private const string ForecastOffPrefix = "forecast:";
+
+    /// <summary>
+    /// The version a <see cref="AlertPayloadKind.ForecastOff"/> notice is sent for: the setting the
+    /// forecast lacks. So setting it resolves the notice, and a different missing setting sends a new one.
+    /// </summary>
+    internal static string ForecastOffVersion(MissingTherapySetting missing) =>
+        ForecastOffPrefix + EnumWireNames<MissingTherapySetting>.Of(missing);
 
     /// <summary>The version of a rule's condition a notice is sent for.</summary>
     internal static string VersionOf(AlertRuleSnapshot rule) =>
@@ -238,7 +260,8 @@ internal sealed class UnevaluableRuleNotice(
 
         var all = await repository.GetStandingUnevaluableNoticesAsync(null, ct);
         var levelZero = all.Where(n => n.ConditionVersion == NoLevelZeroChannelVersion).ToList();
-        var standing = all.Except(levelZero).ToList();
+        var forecastOff = all.Where(n => n.ConditionVersion.StartsWith(ForecastOffPrefix, StringComparison.Ordinal)).ToList();
+        var standing = all.Except(levelZero).Except(forecastOff).ToList();
         var enabledIds = enabled.Rules.Select(r => r.Id).Concat(enabled.Unreadable.Select(r => r.Id)).ToHashSet();
 
         foreach (var rule in enabled.Rules)
@@ -273,6 +296,8 @@ internal sealed class UnevaluableRuleNotice(
 
         if (channels is not null)
             await CheckLevelZeroAsync(enabled.Rules, levelZero, channels, tenantId, ct);
+
+        await CheckForecastAsync(enabled.Rules, forecastOff, tenantId, ct);
 
         var unreadableIds = enabled.Unreadable.Select(r => r.Id).ToHashSet();
         foreach (var unread in levelZero.Where(n => unreadableIds.Contains(n.AlertRuleId)))
@@ -310,6 +335,91 @@ internal sealed class UnevaluableRuleNotice(
     }
 
     /// <summary>
+    /// Sends <see cref="AlertPayloadKind.ForecastOff"/> for each rule in <paramref name="rules"/> that
+    /// reads the forecast while a setting it needs is not set, and resolves the
+    /// <paramref name="standing"/> notice of each that no longer does. When the settings cannot be read,
+    /// or a rule's trees cannot, its notices are left as they are until the next run.
+    /// </summary>
+    private async Task CheckForecastAsync(
+        IReadOnlyList<AlertRuleSnapshot> rules,
+        IReadOnlyList<StandingUnevaluableNotice> standing,
+        Guid tenantId,
+        CancellationToken ct)
+    {
+        var uses = rules.Select(rule => (Rule: rule, Use: ForecastUseOf(rule, tenantId))).ToList();
+        MissingTherapySetting? missing = null;
+        if (predictions is not null && uses.Any(u => u.Use is ForecastUse.Partly or ForecastUse.Whole))
+        {
+            try
+            {
+                missing = await predictions.MissingSettingAsync(ct);
+            }
+            catch (Exception ex) when (StoreFailure.Is(ex))
+            {
+                logger.LogError(ex,
+                    "Reading the settings the forecast needs for tenant {TenantId} failed; its forecast notices are checked again next run",
+                    tenantId);
+                return;
+            }
+        }
+
+        foreach (var (rule, use) in uses)
+        {
+            if (use is null)
+                continue;
+            var version = use is ForecastUse.None || missing is not { } setting ? null : ForecastOffVersion(setting);
+            await SendOnceAsync(
+                use is ForecastUse.Whole ? NoticeRule.Of(rule) : PartlyNoticeRule(rule),
+                version,
+                AlertPayloadKind.ForecastOff,
+                at => repository.RecordUnevaluableNoticeAsync(rule, version!, at, ct),
+                standing, tenantId, ct, missing);
+        }
+    }
+
+    /// <summary>How much of a rule reads the forecast.</summary>
+    private enum ForecastUse
+    {
+        /// <summary>No condition of the rule reads it.</summary>
+        None,
+
+        /// <summary>Some do: its body has other conditions, or only its auto-resolve or snooze conditions read it.</summary>
+        Partly,
+
+        /// <summary>Every condition of its body does, so it cannot fire without a forecast.</summary>
+        Whole,
+    }
+
+    /// <summary>
+    /// How much of <paramref name="rule"/>'s body, auto-resolve tree and smart-snooze conditions read the
+    /// forecast (<c>predicted</c>); null when the engine cannot read them.
+    /// </summary>
+    private ForecastUse? ForecastUseOf(AlertRuleSnapshot rule, Guid tenantId)
+    {
+        try
+        {
+            var body = RuleTrees.Leaves(rule, includeAutoResolve: false);
+            if (body.Count > 0 && body.All(ReadsForecast))
+                return ForecastUse.Whole;
+            var snooze = SmartSnoozeConditions.StoredConditions(rule.ClientConfiguration) is { } conditions
+                         && conditions.GetArrayLength() > 0
+                ? RuleTrees.Leaves(AlertConditionType.Composite, SmartSnoozeConditions.AndBody(conditions))
+                : [];
+            return RuleTrees.Leaves(rule, includeAutoResolve: true).Concat(snooze).Any(ReadsForecast)
+                ? ForecastUse.Partly
+                : ForecastUse.None;
+        }
+        catch (RustAlertEngineException ex)
+        {
+            logger.LogError(ex, "Reading the conditions of alert rule {AlertRuleId} for tenant {TenantId} failed",
+                rule.Id, tenantId);
+            return null;
+        }
+
+        static bool ReadsForecast(ConditionLeaf leaf) => leaf.Kind == AlertConditionType.Predicted;
+    }
+
+    /// <summary>
     /// The version of the rule's standing parts notice when it still holds
     /// (<see cref="PartsVersionCovers"/>), else the rule's current <see cref="PartsVersionOf"/>.
     /// </summary>
@@ -333,7 +443,8 @@ internal sealed class UnevaluableRuleNotice(
         Func<DateTime, Task<NoticeRecorded?>> record,
         IReadOnlyList<StandingUnevaluableNotice> standing,
         Guid tenantId,
-        CancellationToken ct)
+        CancellationToken ct,
+        MissingTherapySetting? missingSetting = null)
     {
         foreach (var stale in standing.Where(n => n.AlertRuleId == rule.Id && n.ConditionVersion != version))
             await TryResolveAsync(stale, ExcursionCloseReason.Manual, ct);
@@ -344,7 +455,7 @@ internal sealed class UnevaluableRuleNotice(
 
         try
         {
-            await NotifyAsync(rule, kind, record, tenantId, ct);
+            await NotifyAsync(rule, kind, record, tenantId, missingSetting, ct);
         }
         catch (Exception ex) when (ProviderFailure.Is(ex))
         {
@@ -416,6 +527,7 @@ internal sealed class UnevaluableRuleNotice(
         AlertPayloadKind kind,
         Func<DateTime, Task<NoticeRecorded?>> record,
         Guid tenantId,
+        MissingTherapySetting? missingSetting,
         CancellationToken ct)
     {
         var now = timeProvider.GetUtcNow().UtcDateTime;
@@ -427,7 +539,7 @@ internal sealed class UnevaluableRuleNotice(
             notice,
             (tenant, activeExcursionCount) => AlertPayloads.Unevaluable(
                 rule.Name, rule.ConditionType, rule.Severity, tenantId, notice.ExcursionId, notice.InstanceId,
-                tenant, activeExcursionCount, now, kind),
+                tenant, activeExcursionCount, now, kind, missingSetting),
             tenantId, repository, ruleRepository, deliveryService, contextEnricher, resolutionHandler, logger, ct);
 
         logger.LogInformation(
@@ -441,6 +553,7 @@ internal sealed class UnevaluableRuleNotice(
         AlertPayloadKind.PartlyUnevaluable => "the auto-resolve or smart-snooze conditions cannot be evaluated until it is edited",
         AlertPayloadKind.RepeatUnevaluable => "the repeat settings cannot be evaluated until it is edited",
         AlertPayloadKind.NoLevelZeroChannel => "no level 0 channel sends",
+        AlertPayloadKind.ForecastOff => "it reads the forecast and a setting the forecast needs is not set",
         _ => "the condition cannot be evaluated until it is edited",
     };
 

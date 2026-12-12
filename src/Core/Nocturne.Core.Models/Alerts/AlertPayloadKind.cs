@@ -59,6 +59,15 @@ public enum AlertPayloadKind
     /// </summary>
     [EnumMember(Value = "no_level_zero_channel"), JsonStringEnumMemberName("no_level_zero_channel")]
     NoLevelZeroChannel,
+
+    /// <summary>
+    /// The rule reads the glucose forecast, and there is no forecast because a therapy setting is
+    /// not set (<see cref="AlertPayload.MissingSetting"/>), so its forecast conditions cannot be
+    /// decided until it is set. Sent once per rule and setting, and taken back once the setting is
+    /// set or the rule no longer reads the forecast.
+    /// </summary>
+    [EnumMember(Value = "forecast_off"), JsonStringEnumMemberName("forecast_off")]
+    ForecastOff,
 }
 
 /// <summary>Which payload kinds are notices rather than excursions.</summary>

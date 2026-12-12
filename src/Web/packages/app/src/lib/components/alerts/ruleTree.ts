@@ -106,3 +106,15 @@ export function eyebrow(index: number, op: "and" | "or"): string {
   if (index === 0) return "IF";
   return op === "and" ? "AND" : "OR";
 }
+
+/** Whether a leaf of `kind` is anywhere in the tree, inside groups, NOT and sustained alike. */
+export function hasLeafOfKind(node: ConditionNode, kind: LeafKind): boolean {
+  if (node.type === "composite") {
+    return (node.composite?.conditions ?? []).some((child) => hasLeafOfKind(child, kind));
+  }
+  if (node.type === "not") return node.not ? hasLeafOfKind(node.not.child, kind) : false;
+  if (node.type === "sustained") {
+    return node.sustained ? hasLeafOfKind(node.sustained.child, kind) : false;
+  }
+  return node.type === kind;
+}

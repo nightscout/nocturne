@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { AlertLimitFact, ForecastCurve } from "@nocturne/api-client";
 import { seedCatalogue } from "#lib/test-stubs/catalogue-seed.js";
 import { renderInLanguage } from "#lib/test-fixtures/render-in-language.js";
@@ -6,6 +6,10 @@ import { limitFactWords } from "./alert-labels.svelte.js";
 import { heldReason } from "./holdText.svelte.js";
 import OperatorToggle from "./OperatorToggle.svelte";
 import RuleBuilderLeafEditor from "./RuleBuilderLeafEditor.svelte";
+
+vi.mock("#lib/api/predictions.remote.js", () => ({
+  getPredictionStatus: () => ({ current: undefined }),
+}));
 
 let restore: () => void;
 

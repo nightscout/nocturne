@@ -32,6 +32,7 @@
     windowExtremeLabel,
   } from "./alert-labels.svelte";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
+  import ForecastOffWarning from "./ForecastOffWarning.svelte";
   import { untrack } from "svelte";
   import DurationInput from "./DurationInput.svelte";
   import { getDefinitions } from "#lib/api/generated/trackers.generated.remote.js";
@@ -485,6 +486,7 @@
       </span>
     {/if}
     {@render targetNote(predicted)}
+    <ForecastOffWarning inline />
   {:else if node.type === "eventual_glucose" && node.eventual_glucose}
     {@const eventual = node.eventual_glucose}
     <Select.Root

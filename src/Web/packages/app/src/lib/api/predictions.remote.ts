@@ -35,7 +35,7 @@ export const getPredictions = query(getPredictionsSchema, async (props) => {
   }
 });
 
-/** Get the status of the prediction service */
+/** Get the status of the prediction service, and the setting whose absence turns the forecast off */
 export const getPredictionStatus = query(z.object({}), async () => {
   const { locals } = getRequestEvent();
   const { apiClient } = locals;
@@ -45,12 +45,14 @@ export const getPredictionStatus = query(z.object({}), async () => {
     return {
       available: response.available ?? false,
       source: response.source ?? null,
+      missingSetting: response.missingSetting ?? null,
     };
   } catch (err) {
     console.error("Error checking prediction status:", err);
     return {
       available: false,
       source: null,
+      missingSetting: null,
     };
   }
 });

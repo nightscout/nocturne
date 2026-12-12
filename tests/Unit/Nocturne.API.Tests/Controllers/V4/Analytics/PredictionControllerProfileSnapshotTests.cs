@@ -66,6 +66,56 @@ public class PredictionControllerProfileSnapshotTests
         var problem = response.Result.ShouldBeProblem(StatusCodes.Status404NotFound, code: code);
         problem.Title.Should().Be("Not Found");
         problem.Detail.Should().Contain(named);
+        problem.Extensions["missingSetting"].Should().Be(EnumWireNames<MissingTherapySetting>.Of(missing));
+    }
+
+    [Fact]
+    public async Task TheStatus_NamesTheSettingWhoseAbsenceTurnsTheForecastOff()
+    {
+        var predictions = new Mock<IPredictionService>();
+        predictions.Setup(p => p.MissingSettingAsync(It.IsAny<CancellationToken>())).ReturnsAsync(MissingTherapySetting.Sensitivity);
+
+        var response = await Controller(predictions.Object).GetStatus();
+
+        var status = response.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<PredictionStatusResponse>().Subject;
+        status.Available.Should().BeTrue();
+        status.MissingSetting.Should().Be(MissingTherapySetting.Sensitivity);
+    }
+
+    [Fact]
+    public async Task TheStatus_NamesNoSetting_WhenNoneIsMissing()
+    {
+        var predictions = new Mock<IPredictionService>();
+        predictions.Setup(p => p.MissingSettingAsync(It.IsAny<CancellationToken>())).ReturnsAsync((MissingTherapySetting?)null);
+
+        var response = await Controller(predictions.Object).GetStatus();
+
+        response.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<PredictionStatusResponse>()
+            .Which.MissingSetting.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task TheStatus_NamesNoSetting_WhenPredictionIsNotSetUp()
+    {
+        var response = await Controller().GetStatus();
+
+        var status = response.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<PredictionStatusResponse>().Subject;
+        status.Available.Should().BeFalse();
+        status.MissingSetting.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task TheStatus_NamesNoSetting_WhenTheSettingsCannotBeRead()
+    {
+        var predictions = new Mock<IPredictionService>();
+        predictions.Setup(p => p.MissingSettingAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new Npgsql.NpgsqlException("connection refused"));
+
+        var response = await Controller(predictions.Object).GetStatus();
+
+        var status = response.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<PredictionStatusResponse>().Subject;
+        status.Available.Should().BeTrue();
+        status.MissingSetting.Should().BeNull();
     }
 
     [Fact]

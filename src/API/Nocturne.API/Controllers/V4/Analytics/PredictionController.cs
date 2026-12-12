@@ -7,6 +7,7 @@ using Nocturne.API.Extensions;
 using Nocturne.API.Services.Glucose;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Controllers.V4.Analytics;
 
@@ -85,8 +86,10 @@ public class PredictionController : ControllerBase
         catch (NoForecastException ex)
         {
             _logger.LogWarning(ex, "No forecast: {Missing} is not set", ex.Missing);
-            return this.ProblemWithCode(
+            var problem = this.ProblemWithCode(
                 NoSettingCode(ex.Missing), NoSettingDetail(ex.Missing), StatusCodes.Status404NotFound, "Not Found");
+            ((ProblemDetails)problem.Value!).Extensions[MissingSettingExtension] = EnumWireNames<MissingTherapySetting>.Of(ex.Missing);
+            return problem;
         }
         catch (InvalidOperationException ex)
         {
@@ -105,13 +108,29 @@ public class PredictionController : ControllerBase
     [RemoteQuery]
     [RequireScope(Scope.GlucoseRead, Scope.TreatmentsRead)]
     [ProducesResponseType(typeof(PredictionStatusResponse), 200)]
-    public ActionResult<PredictionStatusResponse> GetStatus()
+    public async Task<ActionResult<PredictionStatusResponse>> GetStatus(CancellationToken cancellationToken = default)
     {
+        var available = _predictionService != null && _source != PredictionSource.None;
         return Ok(new PredictionStatusResponse
         {
-            Available = _predictionService != null && _source != PredictionSource.None,
+            Available = available,
             Source = _source.ToString(),
+            MissingSetting = available ? await MissingSettingAsync(cancellationToken) : null,
         });
+    }
+
+    /// <summary>The setting whose absence turns the forecast off now; null too when it could not be read.</summary>
+    private async Task<MissingTherapySetting?> MissingSettingAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _predictionService!.MissingSettingAsync(cancellationToken);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            _logger.LogWarning(ex, "Reading the settings the forecast needs failed");
+            return null;
+        }
     }
 
     /// <summary>
@@ -152,6 +171,12 @@ public class PredictionController : ControllerBase
             : Ok(built.Snapshot);
     }
 
+    /// <summary>
+    /// The <see cref="ProblemDetails.Extensions"/> key of a refused forecast's missing setting, by its
+    /// <see cref="MissingTherapySetting"/> wire name, so a client names it without a code per setting.
+    /// </summary>
+    internal const string MissingSettingExtension = "missingSetting";
+
     /// <summary>The problem code for a forecast or snapshot refused because <paramref name="missing"/> is not set.</summary>
     private static string NoSettingCode(MissingTherapySetting missing) => missing switch
     {
@@ -180,4 +205,10 @@ public class PredictionStatusResponse
 
     /// <summary>Configured prediction source (None, DeviceStatus, OrefWasm)</summary>
     public string Source { get; set; } = "None";
+
+    /// <summary>
+    /// The therapy setting whose absence turns the forecast off now, while the service is available;
+    /// null when none is missing, or it could not be read.
+    /// </summary>
+    public MissingTherapySetting? MissingSetting { get; set; }
 }

@@ -9,6 +9,7 @@ import {
   rowLeafKind,
   rowLeafNode,
   eyebrow,
+  hasLeafOfKind,
 } from "./ruleTree";
 import { defaultPayload, ensureCompositeRoot, type ConditionNode } from "./types";
 
@@ -147,5 +148,25 @@ describe("eyebrow", () => {
   it("reflects the operator for subsequent rows", () => {
     expect(eyebrow(1, "and")).toBe("AND");
     expect(eyebrow(2, "or")).toBe("OR");
+  });
+});
+
+describe("hasLeafOfKind", () => {
+  it("finds a leaf inside a nested group under NOT and sustained", () => {
+    const root = newRoot();
+    addGroup(root, "or");
+    const group = root.composite!.conditions.at(-1)!;
+    addLeaf(group, "predicted");
+    wrapChild(group, group.composite!.conditions.length - 1, "not");
+    wrapChild(group, group.composite!.conditions.length - 1, "sustained");
+
+    expect(hasLeafOfKind(root, "predicted")).toBe(true);
+  });
+
+  it("finds none when no leaf is of that kind", () => {
+    const root = newRoot();
+    addLeaf(root, "trend");
+
+    expect(hasLeafOfKind(root, "predicted")).toBe(false);
   });
 });
