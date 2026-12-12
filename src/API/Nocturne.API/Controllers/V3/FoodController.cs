@@ -431,6 +431,7 @@ public class FoodController : BaseV3Controller<Food>
     /// <param name="foodData">Updated food data as JSON</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns><c>{"status": 200, "lastModified": ...}</c> on success</returns>
+    /// <response code="400">The body is invalid, or changes a field the client may not modify, such as <c>isValid</c>.</response>
     [HttpPut("{id}")]
     [Authorize]
     [RequireScope(Scope.FoodReadWrite)]
@@ -481,8 +482,13 @@ public class FoodController : BaseV3Controller<Food>
             );
         }
 
-        if (food.IsValid == false)
-            return IsValidImmutable();
+        var stored = await _foods.GetFoodByIdAsync(id, cancellationToken);
+        if (stored is null && food.IsValid == false)
+            return ImmutableFieldRefusal("isValid");
+
+        if (stored is not null
+            && UnwrittenUpdateAnswer(V3Collection.Food, foodData, ToV3Document(stored, stored.Id), id, replace: true) is { } changed)
+            return changed;
 
         if (ProcessFoodForCreation(food) is { } refused)
         {

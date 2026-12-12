@@ -213,7 +213,7 @@ public class SettingsController : BaseV3Controller<Settings>
         {
             if (settings.IsValid == false)
             {
-                return IsValidImmutable();
+                return ImmutableFieldRefusal("isValid");
             }
 
             if (ProcessSettingsForCreation(settings) is { } refused)
@@ -245,6 +245,7 @@ public class SettingsController : BaseV3Controller<Settings>
     /// <param name="settingsData">The whole document</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>201 with the identifier on insert, 200 on replace, 410 when the document is deleted</returns>
+    /// <response code="400">The body is invalid, or changes a field the client may not modify, such as <c>date</c> or <c>isValid</c>.</response>
     [HttpPut("{id}")]
     [Authorize]
     [RequireScope(Scope.TherapyReadWrite)]
@@ -294,9 +295,16 @@ public class SettingsController : BaseV3Controller<Settings>
             );
         }
 
-        if (settings.IsValid == false)
+        var stored = await _settings.GetSettingsByIdAsync(id, cancellationToken);
+        if (stored is null && settings.IsValid == false)
         {
-            return IsValidImmutable();
+            return ImmutableFieldRefusal("isValid");
+        }
+
+        if (stored is not null
+            && UnwrittenUpdateAnswer(V3Collection.Settings, settingsData, ToServedDocument(stored), id, replace: true) is { } refused)
+        {
+            return refused;
         }
 
         settings.SrvModified = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -321,7 +329,7 @@ public class SettingsController : BaseV3Controller<Settings>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns><c>{"status": 200}</c> on success</returns>
     /// <response code="200">The document was patched.</response>
-    /// <response code="400">The body is empty, or sets <c>isValid: false</c>.</response>
+    /// <response code="400">The body is empty, or changes a field the client may not modify, such as <c>date</c> or <c>isValid</c>.</response>
     /// <response code="404">No document was stored under the identifier.</response>
     /// <response code="410">The document is deleted.</response>
     [HttpPatch("{id}")]
@@ -350,15 +358,15 @@ public class SettingsController : BaseV3Controller<Settings>
             );
         }
 
-        if (PatchSetsInvalid(patchData))
-        {
-            return IsValidImmutable();
-        }
-
         var settings = await _settings.GetSettingsByIdAsync(id, cancellationToken);
         if (settings == null)
         {
             return await SettingsMissingAsync(id, cancellationToken);
+        }
+
+        if (UnwrittenUpdateAnswer(V3Collection.Settings, patchData, ToServedDocument(settings), id, replace: false) is { } refused)
+        {
+            return refused;
         }
 
         JsonMergePatch.ApplyClientPatch(settings, WithoutServerFields(patchData));

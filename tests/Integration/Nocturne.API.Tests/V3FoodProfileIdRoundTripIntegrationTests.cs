@@ -216,7 +216,11 @@ public class V3FoodProfileIdRoundTripIntegrationTests : ApiIntegrationTestBase
         read.StatusCode.Should().Be(HttpStatusCode.OK);
         (await ResultAsync(read)).GetProperty("identifier").GetString().Should().Be(identifier);
 
-        var put = await client.PutAsJsonAsync($"/api/v3/profile/{id}", ProfileDocument(StoreName, 6));
+        var replacement = JsonSerializer.SerializeToNode(ProfileDocument(StoreName, 6))!.AsObject();
+        replacement.Remove("date");
+        if (listed.TryGetProperty("date", out var date))
+            replacement["date"] = date.GetInt64();
+        var put = await client.PutAsJsonAsync($"/api/v3/profile/{id}", replacement);
         await AssertReplacedAsync(put);
         var replaced = (await ListAsync(client, "profile")).Should().ContainSingle().Subject;
         replaced.GetProperty("identifier").GetString().Should().Be(identifier);
