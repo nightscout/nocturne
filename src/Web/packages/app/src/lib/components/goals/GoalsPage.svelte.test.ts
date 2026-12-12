@@ -303,9 +303,7 @@ describe("the Goals page", () => {
     pageState.url = new URL("http://localhost/goals?goal=ffffffff-ffff-4fff-8fff-ffffffffffff");
     render(GoalsPage);
 
-    await expect
-      .element(cell(/Time in consensus range/))
-      .toHaveAttribute("aria-selected", "true");
+    await expect.element(cell(/Time in consensus range/)).toHaveAttribute("aria-selected", "true");
   });
 
   it("asks for the trajectory from the start of the goal's first step", async () => {

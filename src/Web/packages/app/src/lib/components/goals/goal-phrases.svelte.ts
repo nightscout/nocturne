@@ -222,7 +222,10 @@ export function goalWindow(days: number): string {
   return days === 1 ? "last 24 hours" : plural(days, ["last # day", "last # days"]);
 }
 
-/** The heading of a goal's chart: "Last 14 days, each week", and "Last 24 hours, each week" for one day. */
+/**
+ * The heading of a goal's chart: "Last 14 days, each week", and "Last 24 hours, each week" for one
+ * day.
+ */
 export function trajectoryWindow(days: number): string {
   // eslint-disable-next-line count/no-count-guard -- one day is worded "last 24 hours", not counted
   return days === 1
@@ -273,8 +276,8 @@ function changeShort(goal: GoalView): string | null {
 }
 
 /**
- * A goal's status on one line, for a summary: why there is no progress, or whether it is met and how
- * it moved. "Overdue" leads for a goal the API says is past its due date.
+ * A goal's status on one line, for a summary: why there is no progress, or whether it is met and
+ * how it moved. "Overdue" leads for a goal the API says is past its due date.
  */
 export function statusLine(goal: GoalView): string {
   const unchecked = uncheckableLine(goal);

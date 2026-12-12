@@ -67,11 +67,7 @@
   const first = $derived(presetChoices(catalogue.presets, catalogue.facts));
   const others = $derived(presetChoices(catalogue.otherGroupPresets, catalogue.facts));
   const sections = $derived(
-    measureSections(
-      catalogue.facts,
-      Object.keys(sectionLabels()),
-      Object.keys(signalGroupLabels())
-    )
+    measureSections(catalogue.facts, Object.keys(sectionLabels()), Object.keys(signalGroupLabels()))
   );
 
   function unitOf(fact: CustomReportFlagFact): string {
@@ -117,7 +113,10 @@
     return `${rule}, ${goalWindow(preset.days)}`;
   }
 
-  /** Enter takes the first measure or preset found that the reader can use; the arrow moves into the list. */
+  /**
+   * Enter takes the first measure or preset found that the reader can use; the arrow moves into the
+   * list.
+   */
   function onkeydown(event: KeyboardEvent) {
     if (event.key === Key.ArrowDown) {
       event.preventDefault();
@@ -192,12 +191,7 @@
   </ul>
 {/snippet}
 
-{#snippet closedSection(
-  heading: string,
-  count: number,
-  name: string,
-  body: Snippet
-)}
+{#snippet closedSection(heading: string, count: number, name: string, body: Snippet)}
   <div class="border-t border-border pt-2">
     <Collapsible.Root>
       <Collapsible.Trigger>
@@ -246,9 +240,7 @@
     />
   </InputGroup.Root>
   <p id="goal-measures-found" class="sr-only" aria-live="polite">
-    {searching
-      ? plural(foundPresets.length + foundFacts.length, ["# result.", "# results."])
-      : ""}
+    {searching ? plural(foundPresets.length + foundFacts.length, ["# result.", "# results."]) : ""}
   </p>
 
   <div class="space-y-4" bind:this={list}>

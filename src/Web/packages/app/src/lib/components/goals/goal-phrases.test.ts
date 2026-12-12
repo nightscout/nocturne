@@ -689,7 +689,13 @@ describe("a goal in a few words", () => {
 
   it("states where the goal stands and its change, apart by a dot", () => {
     expect(statusLine(makeGoal())).toBe("Not met, 6 points below · Up 4 points");
-    const met = makeProgress({ outcome: GoalOutcome.Met, met: true, value: 64, distance: 4, change: -2 });
+    const met = makeProgress({
+      outcome: GoalOutcome.Met,
+      met: true,
+      value: 64,
+      distance: 4,
+      change: -2,
+    });
     expect(statusLine(makeGoal({ progress: met }))).toBe("Met · Down 2 points");
     expect(statusLine(makeGoal({ progress: makeProgress({ change: 0 }) }))).toBe(
       "Not met, 6 points below · No change"
@@ -706,14 +712,22 @@ describe("a goal in a few words", () => {
     expect(
       statusLine(
         makeGoal({
-          progress: makeProgress({ outcome: GoalOutcome.TooLittleData, coverage: 41, change: undefined }),
+          progress: makeProgress({
+            outcome: GoalOutcome.TooLittleData,
+            coverage: 41,
+            change: undefined,
+          }),
         })
       )
     ).toBe("Too little data, 41% covered");
     expect(
       statusLine(
         makeGoal({
-          progress: makeProgress({ outcome: GoalOutcome.NoData, value: undefined, change: undefined }),
+          progress: makeProgress({
+            outcome: GoalOutcome.NoData,
+            value: undefined,
+            change: undefined,
+          }),
         })
       )
     ).toBe("No data");

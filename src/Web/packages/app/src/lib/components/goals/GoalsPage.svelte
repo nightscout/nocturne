@@ -74,7 +74,10 @@
     )
   );
 
-  /** The selected goal, by id: the address names it, so a goal opened from elsewhere is the one shown. */
+  /**
+   * The selected goal, by id: the address names it, so a goal opened from elsewhere is the one
+   * shown.
+   */
   let picked = $derived(page.url.searchParams.get(GOAL_PARAM) ?? "");
   let pastOpen = $state(false);
 
@@ -201,12 +204,7 @@
 
     {#if selectedGoal}
       <!-- Manual: the arrow keys move between the cells, and Enter or Space selects one. Each selection runs a report. -->
-      <Tabs.Root
-        value={selectedGoal.id}
-        onValueChange={pick}
-        activationMode="manual"
-        class="gap-6"
-      >
+      <Tabs.Root value={selectedGoal.id} onValueChange={pick} activationMode="manual" class="gap-6">
         <GoalStrip goals={inForce} />
 
         <Tabs.Content
@@ -239,13 +237,16 @@
                           Measured
                         </li>
                         <li class="flex items-center gap-1.5">
-                          <span class="w-4 border-t-2 border-dashed border-foreground" aria-hidden="true"
+                          <span
+                            class="w-4 border-t-2 border-dashed border-foreground"
+                            aria-hidden="true"
                           ></span>
                           Goal
                         </li>
                         {#if stepReached}
                           <li class="flex items-center gap-1.5">
-                            <span class="size-2 rounded-full bg-foreground" aria-hidden="true"></span>
+                            <span class="size-2 rounded-full bg-foreground" aria-hidden="true"
+                            ></span>
                             Step reached
                           </li>
                         {/if}

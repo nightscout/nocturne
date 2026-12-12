@@ -34,7 +34,12 @@
   let shownId = $state<string | null>(null);
   /** The direction of the last move, for the slide's entrance: 1 forward, -1 back. */
   let direction = $state(1);
-  const index = $derived(Math.max(0, goals.findIndex((goal) => goal.id === shownId)));
+  const index = $derived(
+    Math.max(
+      0,
+      goals.findIndex((goal) => goal.id === shownId)
+    )
+  );
   const shown = $derived(goals[index]);
   const entrance = $derived({
     x: prefersReducedMotion.current ? 0 : direction * 12,

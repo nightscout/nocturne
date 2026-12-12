@@ -2,12 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
-import {
-  ChartColor,
-  GoalComparison,
-  GoalState,
-  type GoalsResponse,
-} from "@nocturne/api-client";
+import { ChartColor, GoalComparison, GoalState, type GoalsResponse } from "@nocturne/api-client";
 import { makeGoal, makeGoals, makeProgress } from "#lib/components/goals/goal-fixtures.js";
 
 const goals = $state<{ data: GoalsResponse | undefined; error: unknown }>({
@@ -115,7 +110,9 @@ describe("the Goals widget", () => {
 
   it("moves with the arrow keys", async () => {
     render(GoalsWidget);
-    await page.getByRole("button", { name: "Show goal 1: Time in consensus range, 70–180 mg/dL" }).click();
+    await page
+      .getByRole("button", { name: "Show goal 1: Time in consensus range, 70–180 mg/dL" })
+      .click();
     await userEvent.keyboard("{ArrowRight}");
     await expect.element(position()).toHaveTextContent("2 of 3");
     await userEvent.keyboard("{ArrowLeft}{ArrowLeft}");
@@ -145,10 +142,9 @@ describe("the Goals widget", () => {
     render(GoalsWidget);
     const empty = page.getByTestId("goals-widget-empty");
     await expect.element(empty).toHaveTextContent("No goals in force.");
-    await expect.element(empty.getByRole("link", { name: "Add a goal" })).toHaveAttribute(
-      "href",
-      "/goals"
-    );
+    await expect
+      .element(empty.getByRole("link", { name: "Add a goal" }))
+      .toHaveAttribute("href", "/goals");
   });
 
   it("does not read goals for a reader without reports.read, or with no account", async () => {

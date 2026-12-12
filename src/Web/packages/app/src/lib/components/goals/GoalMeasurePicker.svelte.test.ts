@@ -65,7 +65,9 @@ describe("the goal editor's measure picker", () => {
     const presets = page.getByTestId("goal-preset");
     expect(presets.elements()).toHaveLength(2);
     await expect.element(presets.first()).toHaveTextContent("At most 4%, last 14 days");
-    await expect.element(page.getByTestId("goal-fact")).toHaveTextContent("Glucose · Time in ranges");
+    await expect
+      .element(page.getByTestId("goal-fact"))
+      .toHaveTextContent("Glucose · Time in ranges");
   });
 
   it("finds a measure by its section, group or unit", async () => {

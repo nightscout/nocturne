@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { GoalFact } from "@nocturne/api-client";
 import { makeFacts } from "./goal-fixtures.js";
-import { factKey, findMeasures, findPresets, measureSections, presetChoices } from "./goal-measures.js";
+import {
+  factKey,
+  findMeasures,
+  findPresets,
+  measureSections,
+  presetChoices,
+} from "./goal-measures.js";
 
 const placed = (facts: GoalFact[], section: string, group: string, name: string): GoalFact => {
   const listed = facts.find(({ fact }) => fact.field.name === name)!;

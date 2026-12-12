@@ -4,10 +4,7 @@
 -->
 <script lang="ts">
   import Lock from "@lucide/svelte/icons/lock";
-  import {
-    TenantOverviewGoalsState,
-    type TenantOverviewGoals,
-  } from "@nocturne/api-client";
+  import { TenantOverviewGoalsState, type TenantOverviewGoals } from "@nocturne/api-client";
   import GoalSummary from "#lib/components/goals/GoalSummary.svelte";
   import { siteGoalHref } from "#lib/components/goals/goal-link.js";
   import { uncheckableLine } from "#lib/components/goals/goal-phrases.svelte.js";

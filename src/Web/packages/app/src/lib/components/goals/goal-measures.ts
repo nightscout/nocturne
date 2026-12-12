@@ -33,9 +33,9 @@ function rank(order: readonly string[], id: string): number {
 }
 
 /**
- * The facts by section and group, as the API places them. Sections and groups follow
- * `sectionOrder` and `groupOrder`, the order the report builder lists them in; one that neither
- * names comes after, and the facts keep the API's order inside a group.
+ * The facts by section and group, as the API places them. Sections and groups follow `sectionOrder`
+ * and `groupOrder`, the order the report builder lists them in; one that neither names comes after,
+ * and the facts keep the API's order inside a group.
  */
 export function measureSections(
   facts: readonly GoalFact[],
