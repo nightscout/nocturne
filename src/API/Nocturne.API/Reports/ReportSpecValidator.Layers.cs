@@ -970,12 +970,15 @@ internal sealed partial class ReportSpecValidator
         }
 
         var ySlot = SlotOf("y");
-        IReadOnlyList<string>? fallbackY = defaults?.Y
+        var edges = mark == ReportMark.Band ? List("edges", defaults?.Edges) : null;
+        // The default middle line belongs with the default edges: a band of other edges, such as a target range, draws a
+        // middle line only when it names one, or it would draw the dataset's middle a second time.
+        var defaultY = edges is not null && defaults?.Edges is { } defaultEdges && !edges.SequenceEqual(defaultEdges) ? null : defaults?.Y;
+        IReadOnlyList<string>? fallbackY = defaultY
             ?? (mark == ReportMark.Markers ? [.. fields.Where(f => f.Marker is not null).Select(f => f.Name)]
                 : mark == ReportMark.Band ? null
                 : First(ySlot) is { } firstNumber ? [firstNumber.Name] : null);
         var y = List("y", fallbackY) ?? [];
-        var edges = mark == ReportMark.Band ? List("edges", defaults?.Edges) : null;
         var series = slots.Any(s => s.Key == "series") ? Text("series", defaults?.Series) : null;
         // The default line belongs with the default points on the default axis: a layer that draws other points, or lays
         // them along another axis, draws a line only when it names one.

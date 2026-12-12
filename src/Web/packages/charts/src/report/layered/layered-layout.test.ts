@@ -27,6 +27,7 @@ import {
   slots,
   spanRects,
   stepMarks,
+  spanLabel,
   tipEntries,
   toDomain,
   trackBands,
@@ -506,7 +507,7 @@ describe("the tooltip's entries", () => {
     ]);
   });
 
-  it("lists a four-edge band's middle under its name, then each edge from the top down", () => {
+  it("lists a four-edge band's middle under the middle's name, then its inner and outer spans as one entry each", () => {
     const edge = (name: string, label: string) => ({ name, label, kind: "number" as const, unit: "mg/dL" });
     const profile = layer({
       id: "profile",
@@ -520,13 +521,32 @@ describe("the tooltip's entries", () => {
     const entries = tipEntries(profile, [{ time: 0, p10: 80, p25: 100, p50: 130, p75: 170, p90: 220, sentence: "At 00:00." }], text);
 
     expect(entries.map((e) => [e.label, e.value, e.range])).toEqual([
-      ["Glucose by hour", "130 mg/dL", null],
-      ["Glucose P90", "220 mg/dL", null],
-      ["Glucose P75", "170 mg/dL", null],
-      ["Glucose P25", "100 mg/dL", null],
-      ["Glucose P10", "80 mg/dL", null],
+      ["Glucose median", "130 mg/dL", null],
+      ["Glucose P25–P75", "100–170 mg/dL", null],
+      ["Glucose P10–P90", "80–220 mg/dL", null],
     ]);
     expect(entries.at(-1)?.notes).toEqual(["At 00:00."]);
+  });
+
+  it("leaves out a four-edge band's span where one of its ends is missing", () => {
+    const edge = (name: string, label: string) => ({ name, label, kind: "number" as const, unit: "mg/dL" });
+    const profile = layer({
+      id: "profile",
+      title: "Glucose by hour",
+      mark: "band",
+      bindings: { x: "time", y: ["p50"], edges: ["p10", "p25", "p75", "p90"] },
+      fields: [time, edge("p50", "Glucose median"), edge("p10", "Glucose P10"), edge("p25", "Glucose P25"), edge("p75", "Glucose P75"), edge("p90", "Glucose P90")],
+    });
+
+    const entries = tipEntries(profile, [{ time: 0, p10: null, p25: 100, p50: 130, p75: 170, p90: 220 }], text);
+
+    expect(entries.map((e) => e.label)).toEqual(["Glucose median", "Glucose P25–P75"]);
+  });
+
+  it("names a span by its low edge and the words of its high edge that differ", () => {
+    expect(spanLabel("Glucose P25", "Glucose P75")).toBe("Glucose P25–P75");
+    expect(spanLabel("Low", "High")).toBe("Low–High");
+    expect(spanLabel("Same", "Same")).toBe("Same–Same");
   });
 
   it("gives a band of edges only one entry: its name and its two values, not each edge's field name", () => {

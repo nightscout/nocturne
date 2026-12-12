@@ -165,6 +165,29 @@ public class ReportSpecValidatorTests
     }
 
     [Fact]
+    public void A_band_takes_the_datasets_middle_line_only_with_the_datasets_edges()
+    {
+        const string ByHour = """{ "name": "glucose_distribution_by_hour" }""";
+        ReportLayerBindings BindingsOf(string? bindings) =>
+            Validate(Layers(Layer(ByHour, "band", bindings))).Spec!.Panels[0].Tracks![0].Layers[0].Bindings!;
+
+        BindingsOf(null).Y.Should().Equal("glucoseP50");
+        BindingsOf("""{ "edges": ["glucoseP10", "glucoseP25", "glucoseP75", "glucoseP90"] }""").Y.Should().Equal("glucoseP50");
+        BindingsOf("""{ "edges": ["targetLow", "targetHigh"] }""").Y.Should().BeNullOrEmpty(
+            "a target range drawn over the profile would otherwise draw the median a second time");
+        BindingsOf("""{ "y": ["glucoseP50"], "edges": ["glucoseP25", "glucoseP75"] }""").Y.Should().Equal("glucoseP50");
+    }
+
+    [Fact]
+    public void A_band_of_its_own_edges_keeps_no_middle_line_when_its_normalised_spec_is_validated_again()
+    {
+        var once = Validate(Layers(Layer("""{ "name": "glucose_distribution_by_hour" }""", "band", """{ "edges": ["targetLow", "targetHigh"] }""")));
+        var again = Validator.Validate(JsonSerializer.SerializeToElement(once.Spec, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+
+        again.Spec!.Panels[0].Tracks![0].Layers[0].Bindings!.Y.Should().BeNullOrEmpty();
+    }
+
+    [Fact]
     public void Missing_version()
     {
         var error = SingleError($$"""{ "panels": [ {{Table}} ] }""");
