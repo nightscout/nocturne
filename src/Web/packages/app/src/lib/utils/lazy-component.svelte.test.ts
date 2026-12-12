@@ -1,13 +1,13 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushSync } from "svelte";
-import { lazyComponent } from "./lazy-component.svelte";
+import { lazyComponent, type LazyComponentOptions } from "./lazy-component.svelte";
 
 const Stub = (() => {}) as never;
 
-function setup(loader: () => Promise<{ default: never }>) {
+function setup(loader: () => Promise<{ default: never }>, options?: LazyComponentOptions) {
   let lazy!: ReturnType<typeof lazyComponent<never>>;
   const cleanup = $effect.root(() => {
-    lazy = lazyComponent(loader);
+    lazy = lazyComponent(loader, options);
   });
   flushSync();
   return {
@@ -64,25 +64,182 @@ describe("lazyComponent", () => {
     cleanup();
   });
 
-  it("closes on a rejected import, so the owner's next open retries it", async () => {
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  describe("after a rejected import", () => {
     const failure = new Error("chunk failed");
-    const loader = vi
-      .fn<() => Promise<{ default: never }>>()
-      .mockRejectedValueOnce(failure)
-      .mockResolvedValue({ default: Stub });
-    const { lazy, cleanup, setOpen } = setup(loader);
-    setOpen(true);
-    await vi.waitFor(() => expect(error).toHaveBeenCalledWith(expect.any(String), failure));
-    flushSync();
-    expect(lazy.open).toBe(false);
-    expect(lazy.component).toBeNull();
-    setOpen(true);
-    await vi.waitFor(() => expect(lazy.component).toBe(Stub));
-    expect(lazy.open).toBe(true);
-    expect(loader).toHaveBeenCalledTimes(2);
-    error.mockRestore();
-    cleanup();
+    let error: ReturnType<typeof vi.spyOn>;
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      error = vi.spyOn(console, "error").mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      error.mockRestore();
+      vi.useRealTimers();
+    });
+
+    async function advance(ms: number) {
+      await vi.advanceTimersByTimeAsync(ms);
+      flushSync();
+    }
+
+    it("retries after 1 s, 2 s and 4 s while still open, then loads once one succeeds", async () => {
+      const loader = vi
+        .fn<() => Promise<{ default: never }>>()
+        .mockRejectedValueOnce(failure)
+        .mockRejectedValueOnce(failure)
+        .mockRejectedValueOnce(failure)
+        .mockResolvedValue({ default: Stub });
+      const { lazy, cleanup, setOpen } = setup(loader);
+      setOpen(true);
+      await advance(0);
+      expect(loader).toHaveBeenCalledTimes(1);
+      await advance(999);
+      expect(loader).toHaveBeenCalledTimes(1);
+      await advance(1);
+      expect(loader).toHaveBeenCalledTimes(2);
+      await advance(1999);
+      expect(loader).toHaveBeenCalledTimes(2);
+      await advance(1);
+      expect(loader).toHaveBeenCalledTimes(3);
+      await advance(3999);
+      expect(loader).toHaveBeenCalledTimes(3);
+      await advance(1);
+      expect(loader).toHaveBeenCalledTimes(4);
+      expect(lazy.component).toBe(Stub);
+      expect(lazy.open).toBe(true);
+      await advance(60_000);
+      expect(loader).toHaveBeenCalledTimes(4);
+      cleanup();
+    });
+
+    it("drops open to false after the last retry fails, and a later open starts a fresh round", async () => {
+      const loader = vi.fn<() => Promise<{ default: never }>>().mockRejectedValue(failure);
+      const { lazy, cleanup, setOpen } = setup(loader);
+      setOpen(true);
+      await advance(1000 + 2000 + 4000 - 1);
+      expect(loader).toHaveBeenCalledTimes(3);
+      expect(lazy.open).toBe(true);
+      await advance(1);
+      expect(loader).toHaveBeenCalledTimes(4);
+      expect(lazy.open).toBe(false);
+      expect(lazy.component).toBeNull();
+      expect(error).toHaveBeenCalledTimes(4);
+      await advance(60_000);
+      expect(loader).toHaveBeenCalledTimes(4);
+
+      loader.mockResolvedValue({ default: Stub });
+      setOpen(true);
+      await advance(0);
+      expect(loader).toHaveBeenCalledTimes(5);
+      expect(lazy.component).toBe(Stub);
+      cleanup();
+    });
+
+    it("tells its owner once, after open has dropped, when the last retry fails", async () => {
+      const loader = vi.fn<() => Promise<{ default: never }>>().mockRejectedValue(failure);
+      let openWhenTold: boolean | undefined;
+      const onGiveUp = vi.fn(() => (openWhenTold = lazy.open));
+      const { lazy, cleanup, setOpen } = setup(loader, { onGiveUp });
+      setOpen(true);
+      await advance(1000 + 2000 + 4000 - 1);
+      expect(onGiveUp).not.toHaveBeenCalled();
+      await advance(1);
+      expect(onGiveUp).toHaveBeenCalledOnce();
+      expect(openWhenTold).toBe(false);
+      await advance(60_000);
+      expect(onGiveUp).toHaveBeenCalledOnce();
+      cleanup();
+    });
+
+    it("does not tell its owner of a failure that is retried or abandoned", async () => {
+      const loader = vi
+        .fn<() => Promise<{ default: never }>>()
+        .mockRejectedValueOnce(failure)
+        .mockResolvedValue({ default: Stub });
+      const onGiveUp = vi.fn();
+      const { cleanup, setOpen } = setup(loader, { onGiveUp });
+      setOpen(true);
+      await advance(1000);
+      setOpen(false);
+      await advance(60_000);
+      expect(onGiveUp).not.toHaveBeenCalled();
+      cleanup();
+    });
+
+    it("cancels the pending retry when closed, and starts the delays again on reopening", async () => {
+      const loader = vi
+        .fn<() => Promise<{ default: never }>>()
+        .mockRejectedValueOnce(failure)
+        .mockRejectedValueOnce(failure)
+        .mockResolvedValue({ default: Stub });
+      const { lazy, cleanup, setOpen } = setup(loader);
+      setOpen(true);
+      await advance(0);
+      setOpen(false);
+      await advance(60_000);
+      expect(loader).toHaveBeenCalledTimes(1);
+      expect(lazy.component).toBeNull();
+
+      setOpen(true);
+      await advance(0);
+      expect(loader).toHaveBeenCalledTimes(2);
+      await advance(999);
+      expect(loader).toHaveBeenCalledTimes(2);
+      await advance(1);
+      expect(loader).toHaveBeenCalledTimes(3);
+      expect(lazy.component).toBe(Stub);
+      cleanup();
+    });
+
+    it("starts a fresh round when closed and reopened before the next flush", async () => {
+      const loader = vi
+        .fn<() => Promise<{ default: never }>>()
+        .mockRejectedValueOnce(failure)
+        .mockRejectedValueOnce(failure)
+        .mockResolvedValue({ default: Stub });
+      const { lazy, cleanup } = setup(loader);
+      lazy.open = true;
+      flushSync();
+      await advance(500);
+      expect(loader).toHaveBeenCalledTimes(1);
+
+      lazy.open = false;
+      lazy.open = true;
+      flushSync();
+      await advance(0);
+      expect(loader).toHaveBeenCalledTimes(2);
+      await advance(999);
+      expect(loader).toHaveBeenCalledTimes(2);
+      await advance(1);
+      expect(loader).toHaveBeenCalledTimes(3);
+      expect(lazy.component).toBe(Stub);
+      cleanup();
+    });
+
+    it("does not retry an import that fails after the owner closed it", async () => {
+      let reject!: (e: unknown) => void;
+      const loader = vi.fn(() => new Promise<{ default: never }>((_, r) => (reject = r)));
+      const { cleanup, setOpen } = setup(loader);
+      setOpen(true);
+      setOpen(false);
+      reject(failure);
+      await advance(60_000);
+      expect(loader).toHaveBeenCalledTimes(1);
+      cleanup();
+    });
+
+    it("cancels the pending retry when the owner is destroyed", async () => {
+      const loader = vi.fn<() => Promise<{ default: never }>>().mockRejectedValue(failure);
+      const { cleanup, setOpen } = setup(loader);
+      setOpen(true);
+      await advance(0);
+      expect(vi.getTimerCount()).toBe(1);
+      cleanup();
+      expect(vi.getTimerCount()).toBe(0);
+      await advance(60_000);
+      expect(loader).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("neither stores nor logs an import that settles after the owner is destroyed", async () => {

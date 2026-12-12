@@ -7,7 +7,9 @@ using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Helpers;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Queries;
@@ -32,6 +34,8 @@ public class ProfileController : ControllerBase
     private readonly IProfileProjectionService _projectionService;
     private readonly IProfileWriteService _writeService;
     private readonly ILogger<ProfileController> _logger;
+    private readonly ICollectionLastModifiedReader _collections;
+    private readonly TimeProvider _time;
 
     /// <summary>
     /// Initializes a new instance of <see cref="ProfileController"/>.
@@ -39,15 +43,72 @@ public class ProfileController : ControllerBase
     /// <param name="projectionService">Service for reading legacy profile projections from V4 data.</param>
     /// <param name="writeService">Service for profile write operations.</param>
     /// <param name="logger">Logger instance.</param>
+    /// <param name="collections">When the profile collection last changed, for <c>Last-Modified</c>.</param>
+    /// <param name="time">The clock that tells whether the second of the last change is over.</param>
     public ProfileController(
         IProfileProjectionService projectionService,
         IProfileWriteService writeService,
-        ILogger<ProfileController> logger
+        ILogger<ProfileController> logger,
+        ICollectionLastModifiedReader collections,
+        TimeProvider time
     )
     {
         _projectionService = projectionService;
         _writeService = writeService;
         _logger = logger;
+        _collections = collections;
+        _time = time;
+    }
+
+    /// <summary>
+    /// When what <paramref name="newest"/> serves last changed: its own time, the newest write to any table a profile
+    /// is read from, deleted rows included, and the remote-control registrations' last change
+    /// (<see cref="ICollectionLastModifiedReader"/>), the stamp v3 search and <c>/api/v3/lastModified</c> read. The
+    /// document's served stamp alone can go down (deleting the newest version of a store it joins leaves the older
+    /// one's), which would answer a conditional GET with 304 over a changed document.
+    /// </summary>
+    private async Task<DateTimeOffset> ServedLastModifiedAsync(Profile newest, CancellationToken ct)
+    {
+        var served = Math.Max(newest.Mills, newest.SrvModified ?? 0);
+        if (await _collections.LastModifiedAsync(ApplicationConstants.ApiRoutes.Native.Profile, ct) is { } written)
+            served = Math.Max(served, new DateTimeOffset(DateTime.SpecifyKind(written, DateTimeKind.Utc)).ToUnixTimeMilliseconds());
+        return DateTimeOffset.FromUnixTimeMilliseconds(served);
+    }
+
+    /// <summary>
+    /// Sends <paramref name="lastModified"/> as <c>Last-Modified</c>, to the whole second, and tells whether the
+    /// request's <c>If-Modified-Since</c> names that second or a later one, so the client holds what would be served.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Both headers name whole seconds, so the stamp is compared truncated to its second: compared to the millisecond,
+    /// a <c>Last-Modified</c> echoed back is earlier than the change it names, and no read would ever be answered 304.
+    /// </para>
+    /// <para>
+    /// A second that is not over can still take a write after this read, and the truncated stamp would not tell that
+    /// write from the ones this read serves: a poller echoing a <c>Last-Modified</c> sent in that second would be
+    /// answered 304 over the write, and keep the older document (a replaced token) until something else changed. So
+    /// while the second of the last change runs, no <c>Last-Modified</c> is sent and no 304 answered: the poller reads
+    /// the whole document once more, and gets a <c>Last-Modified</c> that no later write can share on its next read.
+    /// A client that sends its own fetch time instead of the header it was sent can still miss a write later in the
+    /// second it fetched in, as with any stamp kept to the second.
+    /// </para>
+    /// </remarks>
+    private bool IsNotModified(DateTimeOffset lastModified)
+    {
+        var second = lastModified.ToUnixTimeSeconds();
+        if (second >= _time.GetUtcNow().ToUnixTimeSeconds())
+            return false;
+
+        var sent = DateTimeOffset.FromUnixTimeSeconds(second);
+        Response.Headers.LastModified = sent.ToString("R", CultureInfo.InvariantCulture);
+        return Request.Headers.IfModifiedSince.Count > 0
+            && DateTimeOffset.TryParse(
+                Request.Headers.IfModifiedSince.ToString(),
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.None,
+                out var ifModifiedSince)
+            && sent <= ifModifiedSince;
     }
 
     /// <summary>
@@ -87,34 +148,17 @@ public class ProfileController : ControllerBase
             DateTimeOffset lastModified;
             if (profilesArray.Length > 0)
             {
-                // Set Last-Modified header based on most recent profile
-                lastModified = DateTimeOffset.FromUnixTimeMilliseconds(profilesArray[0].Mills);
+                lastModified = await ServedLastModifiedAsync(profilesArray[0], cancellationToken);
             }
             else
             {
-                lastModified = DateTimeOffset.UtcNow.AddDays(-1); // Default fallback
+                lastModified = _time.GetUtcNow().AddDays(-1); // Default fallback
             }
 
-            Response.Headers.LastModified = lastModified.ToString("R", CultureInfo.InvariantCulture);
-
-            // Check If-Modified-Since header for conditional requests
-            if (Request.Headers.IfModifiedSince.Count > 0)
+            if (IsNotModified(lastModified))
             {
-                if (
-                    DateTimeOffset.TryParse(
-                        Request.Headers.IfModifiedSince.ToString(),
-                        CultureInfo.InvariantCulture,
-                        DateTimeStyles.None,
-                        out var ifModifiedSince
-                    )
-                )
-                {
-                    if (lastModified <= ifModifiedSince)
-                    {
-                        _logger.LogDebug("Returning 304 Not Modified for profiles request");
-                        return StatusCode(304, Array.Empty<Profile>());
-                    }
-                }
+                _logger.LogDebug("Returning 304 Not Modified for profiles request");
+                return StatusCode(304, Array.Empty<Profile>());
             }
 
             _logger.LogDebug("Returning {Count} profiles", profilesArray.Length);
@@ -361,28 +405,10 @@ public class ProfileController : ControllerBase
             return Content("null", "application/json");
         }
 
-        // Set Last-Modified header for caching
-        var lastModified = DateTimeOffset.FromUnixTimeMilliseconds(profile.Mills);
-        Response.Headers.LastModified = lastModified.ToString("R", CultureInfo.InvariantCulture);
-
-        // Check If-Modified-Since header for conditional requests
-        if (Request.Headers.IfModifiedSince.Count > 0)
+        if (IsNotModified(await ServedLastModifiedAsync(profile, cancellationToken)))
         {
-            if (
-                DateTimeOffset.TryParse(
-                    Request.Headers.IfModifiedSince.ToString(),
-                    CultureInfo.InvariantCulture,
-                    DateTimeStyles.None,
-                    out var ifModifiedSince
-                )
-            )
-            {
-                if (lastModified <= ifModifiedSince)
-                {
-                    _logger.LogDebug("Returning 304 Not Modified for current profile request");
-                    return StatusCode(304, Array.Empty<Profile>());
-                }
-            }
+            _logger.LogDebug("Returning 304 Not Modified for current profile request");
+            return StatusCode(304, Array.Empty<Profile>());
         }
 
         _logger.LogDebug("Returning current profile with ID: {ProfileId}", profile.Id);
@@ -433,31 +459,10 @@ public class ProfileController : ControllerBase
                 return Ok(Array.Empty<Profile>());
             }
 
-            // Set Last-Modified header for caching
-            var lastModified = DateTimeOffset.FromUnixTimeMilliseconds(profile.Mills);
-            Response.Headers.LastModified = lastModified.ToString("R", CultureInfo.InvariantCulture);
-
-            // Check If-Modified-Since header for conditional requests
-            if (Request.Headers.IfModifiedSince.Count > 0)
+            if (IsNotModified(await ServedLastModifiedAsync(profile, cancellationToken)))
             {
-                if (
-                    DateTimeOffset.TryParse(
-                        Request.Headers.IfModifiedSince.ToString(),
-                        CultureInfo.InvariantCulture,
-                        DateTimeStyles.None,
-                        out var ifModifiedSince
-                    )
-                )
-                {
-                    if (lastModified <= ifModifiedSince)
-                    {
-                        _logger.LogDebug(
-                            "Returning 304 Not Modified for profile ID {ProfileId}",
-                            spec
-                        );
-                        return StatusCode(304, Array.Empty<Profile>());
-                    }
-                }
+                _logger.LogDebug("Returning 304 Not Modified for profile ID {ProfileId}", spec);
+                return StatusCode(304, Array.Empty<Profile>());
             }
 
             _logger.LogDebug("Returning profile with ID: {ProfileId}", spec);

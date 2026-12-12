@@ -297,10 +297,6 @@
 
   let hasActiveFilters = $derived(searchQuery.trim() !== "" || activeCategory !== "all");
 
-  function getRowLabel(record: EntryRecord): string {
-    return entryCategoryName(record.kind).toLowerCase();
-  }
-
   function formatRowTime(record: EntryRecord): string {
     if (!record.data.mills) return "Unknown";
     return formatDateTimeCompact(new Date(record.data.mills).toISOString());
@@ -471,10 +467,9 @@
     >
       <Card.Root class="w-full max-w-md">
         <Card.Header>
-          <Card.Title>Delete {getRowLabel(rowToDelete)}</Card.Title>
+          <Card.Title>Delete record</Card.Title>
           <Card.Description>
-            Are you sure you want to delete this {getRowLabel(rowToDelete)}? This action cannot be
-            undone.
+            Are you sure you want to delete this record? This action cannot be undone.
           </Card.Description>
         </Card.Header>
 

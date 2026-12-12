@@ -189,7 +189,7 @@ public sealed class AlertRuleChannelWriter(ISecretEncryptionService encryption)
 
     /// <summary>
     /// Returns the platform user ID linked to the calling subject within this tenant, or null when
-    /// the subject has no active link on that platform. Resolution happens here rather than at
+    /// the subject has no link on that platform. Resolution happens here rather than at
     /// delivery because a dispatch runs from the background orchestrator, where there is no caller
     /// to attribute a DM to — and a rule carries no owner of its own.
     /// </summary>

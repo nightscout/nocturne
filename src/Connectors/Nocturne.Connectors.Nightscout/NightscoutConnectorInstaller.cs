@@ -46,6 +46,8 @@ public class NightscoutConnectorInstaller()
         NightscoutConnectorConfiguration config)
     {
         services.AddSingleton<NightscoutCircuitBreaker>();
+        services.AddSingleton<IConnectorWriteBackPauses>(sp => sp.GetRequiredService<NightscoutCircuitBreaker>());
+        services.AddConnectorCacheInvalidator<NightscoutCircuitBreaker>();
         services.TryAddSingleton<NightscoutLookups>();
 
         void RegisterWriteBackClient<TSink>() where TSink : class =>

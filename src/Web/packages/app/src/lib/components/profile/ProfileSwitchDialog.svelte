@@ -16,6 +16,8 @@
   import Info from "@lucide/svelte/icons/info";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import { describeSubmitError } from "#lib/forms/index.js";
+  import { CreateProfileActivationRequestSchema } from "@nocturne/api-client/schemas";
+  import type { ZodNumber } from "zod";
 
   interface Props {
     open: boolean;
@@ -38,16 +40,21 @@
     statusQuery.current?.recordedSwitchesApply === false ? statusQuery.current.reported : undefined
   );
 
-  const percentageValid = $derived(
-    Number.isInteger(percentage) && percentage >= 30 && percentage <= 250
-  );
-  const timeshiftValid = $derived(
-    Number.isInteger(timeshiftHours) && timeshiftHours >= -23 && timeshiftHours <= 23
-  );
+  const fields = CreateProfileActivationRequestSchema.shape;
+  const range = (rule: ZodNumber) => ({
+    min: rule.minValue ?? undefined,
+    max: rule.maxValue ?? undefined,
+  });
+  const percentageRange = range(fields.percentage.unwrap());
+  const timeshiftRange = range(fields.timeshiftHours.unwrap());
+  const maxDurationDays =
+    (range(fields.durationMinutes.unwrap().def.in.unwrap().unwrap()).max ?? 0) / (24 * 60);
+
+  const percentageValid = $derived(fields.percentage.safeParse(percentage).success);
+  const timeshiftValid = $derived(fields.timeshiftHours.safeParse(timeshiftHours).success);
   const durationMinutes = $derived(durationUnit === "hours" ? durationValue * 60 : durationValue);
   const durationValid = $derived(
-    !temporary ||
-      (Number.isInteger(durationMinutes) && durationMinutes > 0 && durationMinutes <= 10080)
+    !temporary || (durationMinutes > 0 && fields.durationMinutes.safeParse(durationMinutes).success)
   );
   const canSubmit = $derived(percentageValid && timeshiftValid && durationValid && !submitting);
 
@@ -126,14 +133,16 @@
         <Input
           id="profile-switch-percentage"
           type="number"
-          min={30}
-          max={250}
+          min={percentageRange.min}
+          max={percentageRange.max}
           step={5}
           bind:value={percentage}
           aria-invalid={!percentageValid}
         />
         {#if !percentageValid}
-          <p class="text-xs text-destructive">Enter a whole number from 30 to 250.</p>
+          <p class="text-xs text-destructive">
+            Enter a whole number from {percentageRange.min} to {percentageRange.max}.
+          </p>
         {/if}
       </div>
 
@@ -142,14 +151,16 @@
         <Input
           id="profile-switch-timeshift"
           type="number"
-          min={-23}
-          max={23}
+          min={timeshiftRange.min}
+          max={timeshiftRange.max}
           step={1}
           bind:value={timeshiftHours}
           aria-invalid={!timeshiftValid}
         />
         {#if !timeshiftValid}
-          <p class="text-xs text-destructive">Enter a whole number from -23 to 23.</p>
+          <p class="text-xs text-destructive">
+            Enter a whole number from {timeshiftRange.min} to {timeshiftRange.max}.
+          </p>
         {/if}
       </div>
 
@@ -184,7 +195,9 @@
             </ToggleGroup.Root>
           </div>
           {#if !durationValid}
-            <p class="text-xs text-destructive">Enter a length from 1 minute to 7 days.</p>
+            <p class="text-xs text-destructive">
+              Enter a length from 1 minute to {maxDurationDays} days.
+            </p>
           {/if}
         {:else}
           <p class="text-xs text-muted-foreground">

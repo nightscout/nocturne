@@ -105,6 +105,7 @@ internal sealed class ViewerFlagRules(
                 rule.Field,
                 condition.Field.Label,
                 condition.Field.Unit,
+                condition.Glucose,
                 range == ReportRangeFamily.None ? null : EnumWireNames<ReportRangeFamily>.Of(range),
                 value,
                 rule.Comparison,

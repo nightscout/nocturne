@@ -1,10 +1,22 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("$app/env", () => ({ browser: true, building: false, dev: false, version: "test" }));
+const build = vi.hoisted(() => ({ version: "build-1" }));
+
+vi.mock("$app/env", () => ({
+  browser: true,
+  building: false,
+  dev: false,
+  get version() {
+    return build.version;
+  },
+}));
 vi.mock("#lib/stores/member-storage.js", () => ({ clearIfSignedOut: vi.fn() }));
+vi.mock("$app/navigation", () => ({ invalidate: async () => {} }));
 
 import { handleError, init } from "./hooks.client";
 import { authInterceptorState } from "#lib/api/auth-interceptor.js";
+import { lateSignIn } from "#lib/components/auth/late-sign-in.svelte.js";
+import { registerCodesOnScreen } from "#lib/components/auth/unsaved-sign-in.js";
 
 afterEach(() => {
   authInterceptorState.reset();
@@ -33,6 +45,147 @@ describe("client init", () => {
     await window.fetch("/_app/remote/abc123/complete", { method: "POST" });
 
     expect(location.href).toBe(`/auth/login?returnUrl=${encodeURIComponent("/trackers?id=7")}`);
+  });
+});
+
+describe("reloading after a chunk fails to load", () => {
+  const MISSING =
+    "Failed to fetch dynamically imported module: https://x.test/_app/immutable/a.1.js";
+  const OTHER = "Failed to fetch dynamically imported module: https://x.test/_app/immutable/b.2.js";
+  const CSS = "Unable to preload CSS for /_app/immutable/assets/a.1.css";
+  const WEBKIT = "Importing a module script failed.";
+
+  let stored: Map<string, string>;
+
+  /** Starts a page load. The storage outlives it, as a tab's does across a reload. */
+  function boot() {
+    vi.stubGlobal("sessionStorage", {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => stored.set(key, value),
+    });
+    let onPreloadError!: (event: Event) => void;
+    const window = {
+      location: { reload: vi.fn() },
+      fetch: vi.fn(),
+      addEventListener: vi.fn((type: string, listener: (event: Event) => void) => {
+        if (type === "vite:preloadError") onPreloadError = listener;
+      }),
+    };
+    vi.stubGlobal("window", window);
+    init();
+    const failWith = (payload: unknown) =>
+      onPreloadError(Object.assign(new Event("vite:preloadError"), { payload }));
+    return {
+      reload: window.location.reload,
+      failWith,
+      fail: (message: string) => failWith(new Error(message)),
+    };
+  }
+
+  beforeEach(() => {
+    stored = new Map();
+    build.version = "build-1";
+  });
+
+  afterEach(() => {
+    while (lateSignIn.recoveryCodes.length > 0) lateSignIn.dismiss();
+    lateSignIn.dismissRecoveryEnrolment();
+  });
+
+  it("reloads on the first failure", () => {
+    const { reload, fail } = boot();
+    fail(MISSING);
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it("reloads once for a chunk that is still missing, however many page loads fail on it", () => {
+    const first = boot();
+    first.fail(MISSING);
+    const reloads = [first.reload];
+    for (let load = 0; load < 3; load++) {
+      const next = boot();
+      next.fail(MISSING);
+      next.fail(MISSING);
+      reloads.push(next.reload);
+    }
+    expect(reloads.map((reload) => reload.mock.calls.length)).toEqual([1, 0, 0, 0]);
+  });
+
+  it("reloads once more for a chunk at a different URL", () => {
+    const first = boot();
+    first.fail(MISSING);
+    const next = boot();
+    next.fail(OTHER);
+    next.fail(OTHER);
+    next.fail(MISSING);
+    expect(next.reload).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["a CSS chunk", CSS],
+    ["a message with no URL", WEBKIT],
+  ])("reloads once for %s", (_kind, message) => {
+    const first = boot();
+    first.fail(message);
+    const next = boot();
+    next.fail(message);
+    expect(first.reload).toHaveBeenCalledOnce();
+    expect(next.reload).not.toHaveBeenCalled();
+  });
+
+  it("keys a payload that is not an Error by its text", () => {
+    const first = boot();
+    first.failWith("gone");
+    const next = boot();
+    next.failWith("gone");
+    next.failWith("elsewhere");
+    expect(first.reload).toHaveBeenCalledOnce();
+    expect(next.reload).toHaveBeenCalledOnce();
+  });
+
+  it("reloads once for each build the tab runs, even when the message names no URL", () => {
+    const first = boot();
+    first.fail(WEBKIT);
+    build.version = "build-2";
+    const next = boot();
+    next.fail(WEBKIT);
+    next.fail(WEBKIT);
+    expect(next.reload).toHaveBeenCalledOnce();
+  });
+
+  it("does not reload while first recovery codes wait to be saved, and reloads for the failure after they are", async () => {
+    const { reload, fail } = boot();
+    await lateSignIn.land(["AAAAA-BBBBB"]);
+
+    fail(MISSING);
+
+    expect(reload).not.toHaveBeenCalled();
+    expect(lateSignIn.recoveryCodes).toEqual(["AAAAA-BBBBB"]);
+    lateSignIn.dismiss();
+    fail(MISSING);
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it("does not reload while a recovery enrolment address is held", () => {
+    const { reload, fail } = boot();
+    lateSignIn.holdRecoveryEnrolment("/auth/recovery/passkey?username=alex");
+
+    fail(MISSING);
+
+    expect(reload).not.toHaveBeenCalled();
+    expect(lateSignIn.recoveryEnrolment).toBe("/auth/recovery/passkey?username=alex");
+  });
+
+  it("does not reload while first recovery codes show on screen, and reloads once they do not", () => {
+    const { reload, fail } = boot();
+    const clear = registerCodesOnScreen();
+
+    fail(MISSING);
+    expect(reload).not.toHaveBeenCalled();
+
+    clear();
+    fail(MISSING);
+    expect(reload).toHaveBeenCalledOnce();
   });
 });
 

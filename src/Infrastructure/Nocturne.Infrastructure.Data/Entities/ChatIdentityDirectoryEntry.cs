@@ -55,10 +55,6 @@ public class ChatIdentityDirectoryEntry
     [Column("display_unit"), MaxLength(8)]
     public string DisplayUnit { get; set; } = "mg/dL";
 
-    /// <summary>False once revoked; inactive links are retained for audit trail.</summary>
-    [Column("is_active")]
-    public bool IsActive { get; set; } = true;
-
     /// <summary>When this directory entry was created.</summary>
     [Column("created_at")]
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import {
   ChartColor,
+  FlagFactGlucose,
   GoalComparison,
   GoalEventKind,
   GoalOutcome,
@@ -675,6 +676,7 @@ describe("the Goals page's trajectory", () => {
       field: "mean",
       label: "Mean glucose",
       unit: "mg/dL",
+      glucose: FlagFactGlucose.Level,
       color: undefined,
       scaleMax: 250,
       range: undefined,
@@ -922,6 +924,7 @@ describe("the Goals page's past goals", () => {
       field: "mean",
       label: "Mean glucose",
       unit: "mg/dL",
+      glucose: FlagFactGlucose.Level,
       range: undefined,
       comparison: GoalComparison.AtMost,
       value: 170,

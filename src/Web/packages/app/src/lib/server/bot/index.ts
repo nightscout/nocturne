@@ -9,7 +9,7 @@ import {
   fitFailureError,
   type BotOptions,
 } from "@nocturne/bot";
-import type { BotApiClient, AlertDispatchEvent } from "@nocturne/bot";
+import type { BotApiClient, ChatAlertDispatch } from "@nocturne/bot";
 import { createServerApiClient, getApiBaseUrl } from "#lib/server/api-client-factory.js";
 import { getHashedInstanceKey } from "#lib/server/instance-key.js";
 import { fetchDecryptedPlatformCredentials } from "./platform-credentials";
@@ -161,7 +161,7 @@ function startHeartbeat(): void {
  * not started, the handler not built) is recorded here as the delivery failing. The delivery is in
  * flight until then, which is what `drainDeliveries` waits for when the web app stops.
  */
-export function handleBotDispatch(event: AlertDispatchEvent, api: BotApiClient): Promise<void> {
+export function handleBotDispatch(event: ChatAlertDispatch, api: BotApiClient): Promise<void> {
   return trackDelivery(event.deliveryId, api, async () => {
     try {
       const bot = await getBot();

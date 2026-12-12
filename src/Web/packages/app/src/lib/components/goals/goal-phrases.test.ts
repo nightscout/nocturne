@@ -11,6 +11,7 @@ import {
   GoalOutcome,
   GoalState,
   GoalUncheckableReason,
+  FlagFactGlucose,
 } from "@nocturne/api-client";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import { CLINICIAN, VIEWER, makeGoal, makeProgress } from "./goal-fixtures.js";
@@ -39,6 +40,7 @@ const mean = (over: Parameters<typeof makeGoal>[0] = {}) =>
     field: "mean",
     label: "Mean glucose",
     unit: "mg/dL",
+    glucose: FlagFactGlucose.Level,
     range: undefined,
     color: undefined,
     scaleMax: 250,
@@ -76,17 +78,29 @@ describe("a goal's value in words", () => {
   });
 
   it("writes a glucose value as the app writes glucose: a whole mg/dL, or mmol/L to one place", () => {
-    expect(measureValue({ unit: "mg/dL", value: 154 }, 162)).toBe("162 mg/dL");
-    expect(figureParts({ unit: "mg/dL", value: 154 }, 162)).toEqual({
-      value: "162",
-      unit: "mg/dL",
-    });
+    expect(measureValue({ unit: "mg/dL", glucose: FlagFactGlucose.Level, value: 154 }, 162)).toBe(
+      "162 mg/dL"
+    );
+    expect(figureParts({ unit: "mg/dL", glucose: FlagFactGlucose.Level, value: 154 }, 162)).toEqual(
+      { value: "162", unit: "mg/dL" }
+    );
     glucoseUnits.current = "mmol";
-    expect(measureValue({ unit: "mg/dL", value: 154 }, 162)).toBe("9.0 mmol/L");
-    expect(figureParts({ unit: "mg/dL", value: 154 }, 162)).toEqual({
-      value: "9.0",
-      unit: "mmol/L",
-    });
+    expect(measureValue({ unit: "mg/dL", glucose: FlagFactGlucose.Level, value: 154 }, 162)).toBe(
+      "9.0 mmol/L"
+    );
+    expect(figureParts({ unit: "mg/dL", glucose: FlagFactGlucose.Level, value: 154 }, 162)).toEqual(
+      { value: "9.0", unit: "mmol/L" }
+    );
+  });
+
+  it("reads the server's glucose field, not the unit text, to know a value is glucose", () => {
+    glucoseUnits.current = "mmol";
+    expect(measureValue({ unit: "mg/dl", glucose: FlagFactGlucose.Level, value: 154 }, 162)).toBe(
+      "9.0 mmol/L"
+    );
+    expect(measureValue({ unit: "mg/dL", glucose: FlagFactGlucose.None, value: 154 }, 162)).toBe(
+      "162 mg/dL"
+    );
   });
 
   it("reads a goal set at 8.5 mmol/L as 8.5 for a mmol/L reader and 153 for a mg/dL reader, in every place", () => {

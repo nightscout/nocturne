@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import {
   ChartColor,
+  FlagFactGlucose,
   GoalAcceptRefusal,
   GoalComparison,
   GoalEventKind,
@@ -466,6 +467,7 @@ describe("the goal editor", () => {
       field: "mean",
       label: "Mean glucose",
       unit: "mg/dL",
+      glucose: FlagFactGlucose.Level,
       color: undefined,
       scaleMax: 250,
       range: undefined,
@@ -495,12 +497,21 @@ describe("the goal editor", () => {
       field: "mean",
       label: "Mean glucose",
       unit: "mg/dL",
+      glucose: FlagFactGlucose.Level,
       color: undefined,
       scaleMax: 250,
       range: undefined,
     };
     goals.data = makeGoals(
-      [makeGoal({ id: TIR, ...mean, comparison: GoalComparison.AtMost, value: 161, steps: [] })],
+      [
+        makeGoal({
+          id: TIR,
+          ...mean,
+          comparison: GoalComparison.AtMost,
+          value: 161,
+          steps: [],
+        }),
+      ],
       owner
     );
     figure.data = makeFigure({ ...mean, value: 171 });

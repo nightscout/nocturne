@@ -26,24 +26,39 @@ import { PersistedState } from "runed";
 import { setMode, mode, userPrefersMode } from "mode-watcher";
 import supportedLocales from "@nocturne/locales";
 import {
+  A1cNamePreference,
+  A1cUnitsPreference,
+  CarbRatioFormatPreference,
+  ChartAreaMode,
+  ChartColorMode,
+  ColorThemePreference,
+  EnergyUnitPreference,
+  GlucoseRangePalettePreference,
+  GlucoseUnitsPreference,
   LegacyConsumableKind,
+  PredictionDisplayMode as PredictionDisplayModeName,
+  RegionFormatPreference,
+  TimeFormatPreference,
   WidgetId,
   type DashboardRailPreference,
   type UserDisplayPreferences,
 } from "@nocturne/api-client";
+import {
+  DEFAULT_CHART_COLOR_MODE,
+  DEFAULT_CHART_LINE_COLOR,
+  DEFAULT_PREDICTION_DISPLAY_MODE,
+  DEFAULT_PREDICTION_MINUTES,
+} from "./chart-defaults";
 import { DEFAULT_TOP_WIDGETS } from "../components/dashboard/top-widget-ids";
 import { parseRailPreference } from "../components/status-pills/rail";
 import { weekStartName } from "../components/calendar/calendar-date";
 import { resolveCookieDomain } from "../utils/tenant-host";
 import { isRecord } from "../utils/type-guards";
 import { isWrappedHostDocument } from "../wrapped-host-document";
-import { ENERGY_UNITS, type EnergyUnit } from "@nocturne/ui/energy";
-import {
-  COLOR_THEMES,
-  GLUCOSE_RANGE_PALETTES,
-  type ColorTheme,
-  type GlucoseRangePalette,
-} from "./appearance-values";
+import { type ColorTheme, type GlucoseRangePalette } from "./appearance-values";
+
+/** The unit food energy is shown in. */
+type EnergyUnit = `${EnergyUnitPreference}`;
 
 // ==========================================
 // Type Definitions
@@ -56,60 +71,24 @@ const COLOR_SCHEMES = ["system", "light", "dark"] as const;
 /** Color scheme - light/dark mode preference */
 export type ColorScheme = (typeof COLOR_SCHEMES)[number];
 
-const GLUCOSE_UNITS = ["mg/dl", "mmol"] as const;
-
 /** Glucose units preference */
-export type GlucoseUnits = (typeof GLUCOSE_UNITS)[number];
-
-const TIME_FORMATS = ["12", "24"] as const;
-// @wc-ignore
-const A1C_NAMES = ["HbA1c", "A1c"] as const;
-// @wc-ignore
-const A1C_UNITS = ["percent", "mmol/mol"] as const;
-// @wc-ignore
-export const CARB_RATIO_FORMATS = ["1:x", "g/U", "U/10g"] as const;
-
-export type CarbRatioFormat = (typeof CARB_RATIO_FORMATS)[number];
+export type GlucoseUnits = `${GlucoseUnitsPreference}`;
 
 /** Time format preference */
-export type TimeFormat = (typeof TIME_FORMATS)[number];
+export type TimeFormat = `${TimeFormatPreference}`;
+
+export type A1cName = `${A1cNamePreference}`;
+
+export type A1cUnits = `${A1cUnitsPreference}`;
+
+export type CarbRatioFormat = `${CarbRatioFormatPreference}`;
 
 /**
  * Regional format: a BCP-47 tag driving date ordering, month/weekday names and the first day of the
- * week. Empty string follows the display language.
+ * week. Empty string follows the display language. Labels are derived at render time from
+ * `Intl.DisplayNames` plus a sample date.
  */
-export type RegionFormat = (typeof REGION_FORMATS)[number];
-
-/**
- * Regional formats offered in settings, mirroring the backend allow-list. Labels are derived at
- * render time from `Intl.DisplayNames` plus a sample date, so a new region only needs its tag added
- * here (and to `AllowedRegionFormats` server-side).
- */
-export const REGION_FORMATS = [
-  "",
-  "en-US",
-  "en-GB",
-  "en-AU",
-  "en-CA",
-  "en-IE",
-  "en-NZ",
-  "en-ZA",
-  "de-DE",
-  "fr-FR",
-  "es-ES",
-  "it-IT",
-  "nl-NL",
-  "pl-PL",
-  "pt-PT",
-  "pt-BR",
-  "sv-SE",
-  "nb-NO",
-  "da-DK",
-  "fi-FI",
-  "cs-CZ",
-  "ru-RU",
-  "ja-JP",
-] as const;
+export type RegionFormat = `${RegionFormatPreference}`;
 
 /** Supported locale type - derived from supportedLocales.json */
 export type SupportedLocale = (typeof supportedLocales)[number];
@@ -437,14 +416,14 @@ export const colorTheme = new SyncedPref<ColorTheme>(
   "nocturne-color-theme",
   "nocturne",
   (p) => p.colorTheme,
-  oneOfPref(COLOR_THEMES)
+  oneOfPref<ColorTheme>(Object.values(ColorThemePreference))
 );
 
 export const glucoseRangePalette = new SyncedPref<GlucoseRangePalette>(
   "nocturne-glucose-range-palette",
   "theme",
   (p) => p.glucoseRangePalette,
-  oneOfPref(GLUCOSE_RANGE_PALETTES)
+  oneOfPref<GlucoseRangePalette>(Object.values(GlucoseRangePalettePreference))
 );
 
 /**
@@ -455,7 +434,7 @@ export const glucoseUnits = new SyncedPref<GlucoseUnits>(
   "nocturne-glucose-units",
   "mg/dl",
   (p) => p.glucoseUnits,
-  oneOfPref(GLUCOSE_UNITS)
+  oneOfPref<GlucoseUnits>(Object.values(GlucoseUnitsPreference))
 );
 
 /**
@@ -466,22 +445,22 @@ export const energyUnit = new SyncedPref<EnergyUnit | null>(
   "nocturne-energy-unit",
   null,
   (p) => p.energyUnit,
-  oneOfPref(ENERGY_UNITS)
+  oneOfPref<EnergyUnit>(Object.values(EnergyUnitPreference))
 );
 
 // @wc-ignore
-export const a1cName = new SyncedPref<(typeof A1C_NAMES)[number]>(
+export const a1cName = new SyncedPref<A1cName>(
   "nocturne-a1c-name",
   "HbA1c",
   (p) => p.a1cName,
-  oneOfPref(A1C_NAMES)
+  oneOfPref<A1cName>(Object.values(A1cNamePreference))
 );
 // @wc-ignore
-export const a1cUnits = new SyncedPref<(typeof A1C_UNITS)[number]>(
+export const a1cUnits = new SyncedPref<A1cUnits>(
   "nocturne-a1c-units",
   "percent",
   (p) => p.a1cUnits,
-  oneOfPref(A1C_UNITS)
+  oneOfPref<A1cUnits>(Object.values(A1cUnitsPreference))
 );
 
 /** Time format preference (12-hour or 24-hour) */
@@ -489,7 +468,7 @@ export const timeFormat = new SyncedPref<TimeFormat>(
   "nocturne-time-format",
   "12",
   (p) => p.timeFormat,
-  oneOfPref(TIME_FORMATS)
+  oneOfPref<TimeFormat>(Object.values(TimeFormatPreference))
 );
 
 // @wc-ignore
@@ -497,7 +476,7 @@ export const carbRatioFormat = new SyncedPref<CarbRatioFormat>(
   "nocturne-carb-ratio-format",
   "1:x",
   (p) => p.carbRatioFormat,
-  oneOfPref(CARB_RATIO_FORMATS)
+  oneOfPref<CarbRatioFormat>(Object.values(CarbRatioFormatPreference))
 );
 
 /**
@@ -509,7 +488,7 @@ export const regionFormat = new SyncedPref<RegionFormat>(
   "nocturne-region-format",
   "",
   (p) => p.regionFormat,
-  oneOfPref(REGION_FORMATS)
+  oneOfPref<RegionFormat>(Object.values(RegionFormatPreference))
 );
 
 /** Night mode schedule toggle When enabled, automatically switches to dark mode at night */
@@ -673,7 +652,7 @@ export function setGlucoseUnits(units: GlucoseUnits): void {
 // Energy Unit Helpers
 // ==========================================
 
-const energyUnitPref = oneOfPref(ENERGY_UNITS);
+const energyUnitPref = oneOfPref<EnergyUnit>(Object.values(EnergyUnitPreference));
 
 /**
  * The backend's `effectiveEnergyUnit`. It is an answer rather than a preference, so it is never
@@ -707,7 +686,7 @@ export function getEnergyUnit(): EnergyUnit {
 /** Prediction time horizon in minutes Controls how far into the future predictions are shown */
 export const predictionMinutes = new SyncedPref<number>(
   "nocturne-prediction-minutes",
-  30,
+  DEFAULT_PREDICTION_MINUTES,
   (p) => p.prediction?.minutes,
   numberPref
 );
@@ -744,19 +723,19 @@ export function setPredictionEnabled(enabled: boolean): void {
 // Prediction Display Mode
 // ==========================================
 
-const PREDICTION_DISPLAY_MODES = ["cone", "lines", "main", "iob", "zt", "uam", "cob"] as const;
-export type PredictionDisplayMode = (typeof PREDICTION_DISPLAY_MODES)[number];
+export type PredictionDisplayMode = `${PredictionDisplayModeName}`;
+const PREDICTION_DISPLAY_MODES: readonly PredictionDisplayMode[] =
+  Object.values(PredictionDisplayModeName);
 
-const LINE_COLOR_MODES = ["single", "threshold", "continuous"] as const;
-export type LineColorMode = (typeof LINE_COLOR_MODES)[number];
+export type LineColorMode = `${ChartColorMode}`;
+const LINE_COLOR_MODES: readonly LineColorMode[] = Object.values(ChartColorMode);
 
-const AREA_MODES = ["off", "full", "baseline", "deviation"] as const;
-export type AreaMode = (typeof AREA_MODES)[number];
+export type AreaMode = `${ChartAreaMode}`;
 
 /** Prediction display mode preference */
 export const predictionDisplayMode = new SyncedPref<PredictionDisplayMode>(
   "nocturne-prediction-display-mode",
-  "cone",
+  DEFAULT_PREDICTION_DISPLAY_MODE,
   (p) => p.prediction?.displayMode,
   oneOfPref(PREDICTION_DISPLAY_MODES)
 );
@@ -790,28 +769,28 @@ export const GLUCOSE_CHART_FETCH_HOURS = 48;
 
 export const chartLineColorMode = new SyncedPref<LineColorMode>(
   "nocturne-chart-line-color-mode",
-  "continuous",
+  DEFAULT_CHART_COLOR_MODE,
   (p) => p.chart?.lineColorMode,
   oneOfPref(LINE_COLOR_MODES)
 );
 
 export const chartLineColor = new SyncedPref<string>(
   "nocturne-chart-line-color",
-  "#22c55e",
+  DEFAULT_CHART_LINE_COLOR,
   (p) => p.chart?.lineColor,
   stringPref
 );
 
 export const chartPointColorMode = new SyncedPref<LineColorMode>(
   "nocturne-chart-point-color-mode",
-  "continuous",
+  DEFAULT_CHART_COLOR_MODE,
   (p) => p.chart?.pointColorMode,
   oneOfPref(LINE_COLOR_MODES)
 );
 
 export const chartPointColor = new SyncedPref<string>(
   "nocturne-chart-point-color",
-  "#22c55e",
+  DEFAULT_CHART_LINE_COLOR,
   (p) => p.chart?.pointColor,
   stringPref
 );
@@ -825,9 +804,9 @@ export const chartShowPoints = new SyncedPref<boolean>(
 
 export const chartAreaMode = new SyncedPref<AreaMode>(
   "nocturne-chart-area-mode",
-  "off",
+  ChartAreaMode.Off,
   (p) => p.chart?.areaMode,
-  oneOfPref(AREA_MODES)
+  oneOfPref<AreaMode>(Object.values(ChartAreaMode))
 );
 
 export const chartAreaOpacity = new SyncedPref<number>(
@@ -981,7 +960,7 @@ export function reconcilePreferences(serverPrefs: UserDisplayPreferences | null 
  */
 export function showTenantDefaultUnits(units: string | null | undefined): void {
   if (!browser) return;
-  const parsed = oneOfPref(GLUCOSE_UNITS)(units);
+  const parsed = oneOfPref<GlucoseUnits>(Object.values(GlucoseUnitsPreference))(units);
   if (parsed) glucoseUnits.showDefault(parsed);
 }
 
@@ -1138,7 +1117,7 @@ export function parseDevicePreferences(
   unitsCookie: string | null | undefined
 ): UserDisplayPreferences | null {
   const prefs = parsePrefsCookie(prefsCookie);
-  const glucoseUnits = oneOfPref(GLUCOSE_UNITS)(unitsCookie);
+  const glucoseUnits = oneOfPref<GlucoseUnits>(Object.values(GlucoseUnitsPreference))(unitsCookie);
   if (!prefs && !glucoseUnits) return null;
   return { ...prefs, glucoseUnits };
 }

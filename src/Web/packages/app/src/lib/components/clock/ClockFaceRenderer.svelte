@@ -17,6 +17,7 @@
 
 <script lang="ts">
   import { browser } from "$app/env";
+  import { elementName } from "#lib/clock-builder/labels.svelte.js";
   import { Now } from "#lib/hooks/now.svelte.js";
   import { getClockGlucoseSource } from "#lib/stores/realtime-store.svelte.js";
   import {
@@ -34,9 +35,11 @@
   import ClockChart from "#lib/components/clock/ClockChart.svelte";
   import ClockTrackers from "#lib/components/clock/ClockTrackers.svelte";
   import {
+    clockDefaultsOf,
     getClockFaceDataSource,
     visibleTrackers,
   } from "#lib/components/clock/clock-face-data.svelte.js";
+  import { getChartOptions } from "#lib/api/generated/metadatas.generated.remote.js";
   import type { ClockElement, ClockFaceConfig } from "#lib/api/index.js";
   import {
     advance,
@@ -81,6 +84,9 @@
   const glucose = getClockGlucoseSource(currentGlucoseStatus);
   // Everything else the elements show: IOB, COB, basal, forecast, time in range, trackers, charts.
   const faceData = getClockFaceDataSource();
+  // What an element draws for a setting it does not name; none until the API has served them.
+  const chartOptions = getChartOptions();
+  const defaults = $derived(clockDefaultsOf(chartOptions.current));
 
   const currentBG = $derived(glucose.currentBG);
   const direction = $derived(glucose.direction);
@@ -269,8 +275,9 @@
 </script>
 
 {#snippet placeholder(element: ClockElement)}
+  {@const info = elementInfo(element.type)}
   <span class="leading-none italic opacity-60" style={buildStyleString(element, faceStatus, scale)}>
-    {elementInfo(element.type)?.name ?? element.type}
+    {info ? elementName(info.type) : element.type}
   </span>
 {/snippet}
 
@@ -281,11 +288,12 @@
       style="width: {(element.width || 400) * scale}px; height: {(element.height || 200) *
         scale}px;"
     >
-      {#if showCharts}
+      {#if showCharts && defaults}
         <ClockChart
           chartConfig={element.chartConfig}
           hours={element.hours}
           glucoseUnits={faceUnits(config?.settings)}
+          {defaults}
         />
       {/if}
     </div>
@@ -320,7 +328,8 @@
       config.settings,
       glucose,
       currentTime,
-      faceData.data
+      faceData.data,
+      defaults
     )}
     {#if editor && !value}
       {@render placeholder(element)}
@@ -362,11 +371,12 @@
 
   {#if backgroundChart}
     <div class="absolute inset-0 z-0">
-      {#if showCharts}
+      {#if showCharts && defaults}
         <ClockChart
           chartConfig={backgroundChart.element.chartConfig}
           hours={backgroundChart.element.hours}
           glucoseUnits={faceUnits(config?.settings)}
+          {defaults}
         />
       {/if}
     </div>

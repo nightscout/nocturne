@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Component } from "svelte";
 import { page as pageState } from "$app/state";
 import {
+  FlagFactGlucose,
   GoalComparison,
   GoalState,
   GoalUncheckableReason,
@@ -312,7 +313,13 @@ describe.each([{ name: "executive summary", report: ExecutiveSummary as Componen
     it("converts a glucose goal for a mmol/L reader", async () => {
       applyPreferences({ glucoseUnits: "mmol" });
       withGoals(
-        makeGoal({ field: "mean", comparison: GoalComparison.AtMost, value: 154, unit: "mg/dL" })
+        makeGoal({
+          field: "mean",
+          comparison: GoalComparison.AtMost,
+          value: 154,
+          unit: "mg/dL",
+          glucose: FlagFactGlucose.Level,
+        })
       );
       render(Report);
 

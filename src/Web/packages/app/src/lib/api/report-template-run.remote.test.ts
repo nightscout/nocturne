@@ -1,3 +1,4 @@
+import { GlucoseUnitsPreference } from "@nocturne/api-client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signInLocals } from "#lib/test-utils/sign-in-locals.js";
 
@@ -48,7 +49,11 @@ describe("getTemplateRun", () => {
   afterEach(() => vi.restoreAllMocks());
 
   it("runs the template over the page's patient days, in the viewer's unit", async () => {
-    const run = await getTemplateRun({ template: "agp", days: 14, units: "mmol" });
+    const run = await getTemplateRun({
+      template: "agp",
+      days: 14,
+      units: GlucoseUnitsPreference.Mmol,
+    });
 
     expect(run).toEqual({ result: { panels: [] }, spec: {}, errors: [] });
     expect(resolveReportRange).toHaveBeenCalledWith({ days: 14 });
@@ -71,7 +76,7 @@ describe("getTemplateRun", () => {
   it("compares the page's periods and their names, and runs no range when the page names none", async () => {
     await getTemplateRun({
       template: "comparison",
-      units: "mg/dl",
+      units: GlucoseUnitsPreference.MgDl,
       periods: {
         a: { from: "2026-10-01", to: "2026-10-14", label: " Before " },
         b: { from: "2026-10-15", to: "2026-10-28", label: "" },

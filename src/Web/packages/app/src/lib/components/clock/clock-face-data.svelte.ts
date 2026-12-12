@@ -1,12 +1,15 @@
 // A .svelte.ts module so wuchale extracts its strings.
 import { getContext, setContext } from "svelte";
 import {
+  type ChartOptionsDto,
+  type ClockChartConfig,
   type ClockElement,
   type ClockFaceConfig,
   type ClockFaceData,
   type ClockPartAccessDto,
   type ClockTrackerDto,
 } from "@nocturne/api-client";
+import { ClockChartConfigSchema } from "@nocturne/api-client/schemas";
 import { readDashboardVisibility, shownAtVisibility } from "#lib/utils/dashboard-visibility.js";
 import { scopeLabels } from "#lib/constants/scope-labels.svelte.js";
 import type { PredictionData, TransformedChartData } from "@nocturne/charts/core";
@@ -35,19 +38,28 @@ export function getClockFaceDataSource(): ClockFaceDataSource {
   return getContext<ClockFaceDataSource>(CLOCK_FACE_DATA_KEY) ?? NO_DATA;
 }
 
-/** The hours a summary or chart element reads when it names none, as the API defaults it. */
-export const DEFAULT_ELEMENT_HOURS = 3;
+/**
+ * What a clock element draws when its config names none, as the API serves it from
+ * `getChartOptions`. Every field of the chart config is present, so an element never falls back to
+ * a value of its own.
+ */
+export interface ClockDefaults {
+  hours: number;
+  minutesAhead: number;
+  chart: Required<ClockChartConfig>;
+}
 
-/** The minutes ahead a forecast element reads when it names none, as the API defaults it. */
-export const DEFAULT_MINUTES_AHEAD = 30;
-
-/** The chart settings a chart element draws when its config names none, as the API defaults them. */
-export const DEFAULT_CHART_SETTINGS = {
-  predictionMinutes: 30,
-  predictionDisplayMode: "cone",
-  lineColorMode: "continuous",
-  lineColor: "#22c55e",
-} as const;
+/** The defaults the API served, or null until it has served all of them. */
+export function clockDefaultsOf(options: ChartOptionsDto | undefined): ClockDefaults | null {
+  const chart = ClockChartConfigSchema.required().safeParse(options?.chartDefaults);
+  if (!chart.success || options?.defaultHours === undefined) return null;
+  if (options.defaultMinutesAhead === undefined) return null;
+  return {
+    hours: options.defaultHours,
+    minutesAhead: options.defaultMinutesAhead,
+    chart: chart.data,
+  };
+}
 
 /** A summary element's time in range, as the face shows it. */
 export function inRangeLabel(percent: number): string {
@@ -122,25 +134,34 @@ export function dataShapeOf(config: ClockFaceConfig): ClockFaceConfig {
   };
 }
 
+/** A chart's on or off flag, or undefined when the chart does not set it. */
+export function chartFlag(
+  config: ClockChartConfig | null | undefined,
+  key: string
+): boolean | undefined {
+  const flag: unknown = config
+    ? Object.entries(config).find(([name]) => name === key)?.[1]
+    : undefined;
+  return typeof flag === "boolean" ? flag : undefined;
+}
+
 /**
- * The chart settings the server's chart read branches on; the colour and layout settings are not
- * among them.
+ * The chart flags the server's chart read branches on, as it lists them with the parts a caller may
+ * add; the drawing settings and layout flags are not among them.
  */
-const CHART_READ_FLAGS = [
-  "showBolus",
-  "showCarbs",
-  "showIob",
-  "showCob",
-  "showBasal",
-  "showDeviceEvents",
-  "showTrackers",
-  "showPredictions",
-  "predictionMinutes",
-  "predictionDisplayMode",
-] as const;
+function chartReadFlags(parts: readonly ClockPartAccessDto[]): string[] {
+  return parts.flatMap((p) => (p.type === "chart" && p.feature ? [p.feature] : []));
+}
+
+/** The forecast settings that decide which curves the chart read serves, and how far. */
+const FORECAST_SETTINGS = ["predictionMinutes", "predictionDisplayMode"] as const;
 
 /** Only what decides the chart read a layout makes, as {@link dataShapeOf} is for its values. */
-export function chartShapeOf(config: ClockFaceConfig): ClockFaceConfig {
+export function chartShapeOf(
+  config: ClockFaceConfig,
+  parts: readonly ClockPartAccessDto[]
+): ClockFaceConfig {
+  const flags = chartReadFlags(parts);
   return {
     rows: [
       {
@@ -149,12 +170,14 @@ export function chartShapeOf(config: ClockFaceConfig): ClockFaceConfig {
           .map((e) => ({
             type: e.type,
             hours: e.hours ?? undefined,
-            chartConfig: Object.fromEntries(
-              CHART_READ_FLAGS.filter((flag) => e.chartConfig?.[flag] !== undefined).map((flag) => [
-                flag,
-                e.chartConfig?.[flag],
-              ])
-            ),
+            chartConfig: Object.fromEntries([
+              ...flags
+                .filter((flag) => chartFlag(e.chartConfig, flag) !== undefined)
+                .map((flag) => [flag, chartFlag(e.chartConfig, flag)]),
+              ...FORECAST_SETTINGS.filter((setting) => e.chartConfig?.[setting] !== undefined).map(
+                (setting) => [setting, e.chartConfig?.[setting]]
+              ),
+            ]),
           })),
       },
     ],

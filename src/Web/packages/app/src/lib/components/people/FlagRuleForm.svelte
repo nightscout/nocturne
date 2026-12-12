@@ -13,7 +13,6 @@
   import * as Select from "#lib/components/ui/select/index.js";
   import * as ToggleGroup from "#lib/components/ui/toggle-group/index.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-  import { bgLabel } from "#lib/utils/formatting.js";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import {
     RULE_LEVELS,
@@ -25,7 +24,12 @@
     requestOf,
     type RuleDraft,
   } from "./flag-rule-form.js";
-  import { GLUCOSE_FACT_UNIT, ruleLevelLabel, ruleSentence } from "./flag-rule-text.svelte.js";
+  import {
+    factUnitLabel,
+    measureOf,
+    ruleLevelLabel,
+    ruleSentence,
+  } from "./flag-rule-text.svelte.js";
   import FlagRulePreviewCount from "./FlagRulePreviewCount.svelte";
 
   interface Props {
@@ -86,12 +90,6 @@
     }
   }
 
-  function unitOf(entry: CustomReportFlagFact): string | null {
-    const unit = entry.field.unit;
-    if (!unit) return null;
-    return unit === GLUCOSE_FACT_UNIT ? bgLabel() : unit;
-  }
-
   function choose(key: string) {
     const chosen = facts.find((entry) => factKey(entry.dataset, entry.field.name) === key);
     if (chosen) draft = draftOfFact(chosen);
@@ -123,7 +121,7 @@
 
 {#snippet factLine(entry: CustomReportFlagFact)}
   {@const family = familyOf(entry)}
-  {@const unit = unitOf(entry)}
+  {@const unit = factUnitLabel(measureOf(entry))}
   <span class="flex flex-wrap items-center gap-1.5">
     <span>{entry.field.label}</span>
     {#if family}
@@ -159,7 +157,7 @@
                   {ruleSentence(
                     { ...preset, days: preset.days ?? undefined },
                     presetFact.field.label,
-                    presetFact.field.unit
+                    measureOf(presetFact)
                   )}
                 </Item.Description>
               </Item.Content>
@@ -245,10 +243,10 @@
             class="w-28"
             bind:value={draft.value}
           />
-          {#if unitOf(fact)}
-            <span class="text-sm text-muted-foreground" data-testid="flag-rule-unit"
-              >{unitOf(fact)}</span
-            >
+          {#if factUnitLabel(measureOf(fact))}
+            <span class="text-sm text-muted-foreground" data-testid="flag-rule-unit">
+              {factUnitLabel(measureOf(fact))}
+            </span>
           {/if}
         </div>
       </div>

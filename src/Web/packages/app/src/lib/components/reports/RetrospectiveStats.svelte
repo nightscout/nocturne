@@ -8,7 +8,7 @@
   import Activity from "@lucide/svelte/icons/activity";
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
-  import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.js";
+  import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
   import { deltaColorClass } from "@nocturne/ui/glucose";

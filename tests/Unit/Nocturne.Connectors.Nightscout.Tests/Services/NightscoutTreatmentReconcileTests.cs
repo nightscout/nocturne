@@ -447,8 +447,10 @@ public class NightscoutTreatmentReconcileTests
         await harness.SyncAsync();
 
         harness.Deleted.Should().BeEmpty();
+        const string missingUpper = "0198C2A4-1F3B-7C2D-9E55-000000000000";
         harness.Lookups.Should().ContainInOrder(
-            $"find[id]={missingKey}", $"find[identifier][$in]={missingKey},{MongoObjectId.Coerce(missingKey)}");
+            $"find[id][$in]={missingKey},{missingUpper}",
+            $"find[identifier][$in]={missingKey},{missingUpper},{MongoObjectId.Coerce(missingKey)}");
         harness.Lookups.Should().NotContain(l => l.Contains(ownKey), "the read served it as an identifier, so it is neither missing nor the canary");
     }
 
@@ -458,9 +460,9 @@ public class NightscoutTreatmentReconcileTests
     /// prefix or the hash. Missing from the read, it is looked up under both forms at once, and kept.
     /// </summary>
     [Theory]
-    [InlineData("0198c2a4-1f3b-7c2d-9e55-0000000000aa")]
-    [InlineData("pump-history-42")]
-    public async Task A_relabelled_row_whose_copy_sits_under_its_coerced_key_is_kept(string storedKey)
+    [InlineData("0198c2a4-1f3b-7c2d-9e55-0000000000aa", "0198c2a4-1f3b-7c2d-9e55-0000000000aa,0198C2A4-1F3B-7C2D-9E55-0000000000AA")]
+    [InlineData("pump-history-42", "pump-history-42")]
+    public async Task A_relabelled_row_whose_copy_sits_under_its_coerced_key_is_kept(string storedKey, string storedForms)
     {
         var coerced = MongoObjectId.Coerce(storedKey)!;
         var harness = new Harness
@@ -473,7 +475,7 @@ public class NightscoutTreatmentReconcileTests
         await harness.SyncAsync();
 
         harness.Deleted.Should().BeEmpty();
-        harness.Lookups.Should().Contain($"find[identifier][$in]={storedKey},{coerced}");
+        harness.Lookups.Should().Contain($"find[identifier][$in]={storedForms},{coerced}");
         harness.Lookups.Count(l => l.StartsWith("find[identifier]", StringComparison.Ordinal)).Should().Be(1,
             "the canary was found by id, and the stored key's forms share one query");
     }
@@ -573,13 +575,16 @@ public class NightscoutTreatmentReconcileTests
                 return Task.FromResult(Json([]));
 
             var lookup = System.Text.RegularExpressions.Regex.Match(url, @"find\[(_id|id)\]=(.+)$");
+            var byClientId = System.Text.RegularExpressions.Regex.Matches(url, @"&find\[id\]\[\$in\]\[\d+\]=([^&]+)");
             var byIdentifier = System.Text.RegularExpressions.Regex.Matches(url, @"&find\[identifier\]\[\$in\]\[\d+\]=([^&]+)");
-            if (lookup.Success || byIdentifier.Count > 0)
+            if (lookup.Success || byClientId.Count > 0 || byIdentifier.Count > 0)
             {
                 var (field, ids) = lookup.Success
                     ? (lookup.Groups[1].Value, new[] { lookup.Groups[2].Value })
-                    : ("identifier", byIdentifier.Select(m => m.Groups[1].Value).ToArray());
-                Lookups.Add(lookup.Success ? $"find[{field}]={ids[0]}" : $"find[identifier][$in]={string.Join(',', ids)}");
+                    : byClientId.Count > 0
+                        ? ("id", byClientId.Select(m => m.Groups[1].Value).ToArray())
+                        : ("identifier", byIdentifier.Select(m => m.Groups[1].Value).ToArray());
+                Lookups.Add(lookup.Success ? $"find[{field}]={ids[0]}" : $"find[{field}][$in]={string.Join(',', ids)}");
                 LookupUrls.Add(url);
                 if (LookupFails)
                     return Task.FromResult(Failure());

@@ -9,7 +9,8 @@
   import type { ChartFormat } from "../../format.js";
   import type { ChartLabels } from "../../labels.js";
   import { gradientStroke, paint, staticText, type StaticRender } from "../../theme/static-theme.js";
-  import type { GradientStop, LineColorMode } from "../../view/glucose-gradient-stops.js";
+  import type { GradientStop } from "../../view/glucose-gradient-stops.js";
+  import type { LineColorMode } from "../../enums.js";
   import CategoryBars from "../CategoryBars.svelte";
   import LayeredPlot from "../layered/LayeredPlot.svelte";
   import { formatAxisValue } from "../layered/axis-format.js";
@@ -22,7 +23,7 @@
     still: StaticRender;
     panel: ReportPanel;
     format: ChartFormat;
-    lineColorMode: Exclude<LineColorMode, "single">;
+    lineColorMode: Exclude<LineColorMode, typeof LineColorMode.Single>;
     labels?: ChartLabels;
     title: string;
   }

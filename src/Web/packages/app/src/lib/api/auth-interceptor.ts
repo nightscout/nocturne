@@ -1,4 +1,5 @@
 import { browser } from "$app/env";
+import { GUEST_LINK_EXPIRED_CODE } from "#lib/navigation/guest-link-expired.js";
 import { signInAddress } from "#lib/navigation/sign-in-address.js";
 import { isAnonymousHost } from "#lib/wrapped-host.js";
 
@@ -91,11 +92,13 @@ export function createAuthenticatedFetch(
  * SvelteKit answers with a 200 whose body carries the status, and rejects at the call site. Every
  * command and form posts through the global `fetch`, so this is the one place that sees the refusal
  * for all of them. A query is sent with GET and redirects on the server.
+ *
+ * A refusal of an ended guest link stays on the page: a guest has no account to sign into.
  */
 export function createRemoteSignInFetch(originalFetch: typeof fetch): typeof fetch {
   return async (input, init) => {
     const response = await originalFetch(input, init);
-    if (init?.method === "POST" && isRemoteCall(input) && (await refusedAsUnauthorized(response))) {
+    if (init?.method === "POST" && isRemoteCall(input) && (await refusedAsSignedOut(response))) {
       authInterceptorState.redirectToLogin();
     }
     return response;
@@ -107,7 +110,7 @@ function isRemoteCall(input: RequestInfo | URL): boolean {
   return new URL(url, window.location.href).pathname.startsWith(REMOTE_CALL_PATH);
 }
 
-async function refusedAsUnauthorized(response: Response): Promise<boolean> {
+async function refusedAsSignedOut(response: Response): Promise<boolean> {
   const body: unknown = await response
     .clone()
     .json()
@@ -115,5 +118,7 @@ async function refusedAsUnauthorized(response: Response): Promise<boolean> {
   if (typeof body !== "object" || body === null || !("type" in body) || body.type !== "error")
     return false;
   const error = "error" in body ? body.error : null;
-  return typeof error === "object" && error !== null && "status" in error && error.status === 401;
+  if (typeof error !== "object" || error === null || !("status" in error) || error.status !== 401)
+    return false;
+  return !("code" in error) || error.code !== GUEST_LINK_EXPIRED_CODE;
 }

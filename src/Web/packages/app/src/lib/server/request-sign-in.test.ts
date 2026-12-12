@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { signInAddressForRequest } from "./request-sign-in";
+import { requireSignedIn, signInAddressForRequest } from "./request-sign-in";
 
 const ORIGIN = "https://nocturne.test";
 const ENDPOINT = `${ORIGIN}/_app/remote/abc123/getThing`;
@@ -129,6 +129,44 @@ describe("signInAddressForRequest", () => {
       expect(signInAddressForRequest({ isRemoteRequest: true, url, request })).toBe(
         loginFor("/settings?tab=a")
       );
+    });
+  });
+});
+
+describe("requireSignedIn", () => {
+  const signedOut = (guestLinkExpired: boolean) => ({
+    isAuthenticated: false,
+    user: null,
+    guestLinkExpired,
+    signInAddress: () => loginFor("/settings"),
+  });
+
+  function outcomeOf(locals: Parameters<typeof requireSignedIn>[0]): unknown {
+    try {
+      requireSignedIn(locals);
+    } catch (thrown) {
+      return thrown;
+    }
+    return undefined;
+  }
+
+  it("lets a signed-in person through", () => {
+    const user = { subjectId: "s1", name: "Sam", roles: [], permissions: [] };
+
+    expect(outcomeOf({ ...signedOut(false), isAuthenticated: true, user })).toBeUndefined();
+  });
+
+  it("sends a signed-out visitor to the sign-in address the hooks built", () => {
+    expect(outcomeOf(signedOut(false))).toMatchObject({
+      status: 303,
+      location: loginFor("/settings"),
+    });
+  });
+
+  it("refuses a browser whose guest link has ended rather than sending it to sign in", () => {
+    expect(outcomeOf(signedOut(true))).toMatchObject({
+      status: 401,
+      body: { code: "guest_link_expired" },
     });
   });
 });

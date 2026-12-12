@@ -56,7 +56,7 @@ public class ProfileActivationEntity
     public bool SnapshotIsCustomized { get; set; }
 
     [Column("entered_by")]
-    [MaxLength(256)]
+    [MaxLength(ColumnLengths.ProfileActivation.EnteredBy)]
     [FitToColumn]
     public string? EnteredBy { get; set; }
 

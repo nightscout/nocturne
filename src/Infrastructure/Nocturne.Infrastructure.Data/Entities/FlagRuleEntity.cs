@@ -7,8 +7,8 @@ namespace Nocturne.Infrastructure.Data.Entities;
 /// <summary>
 /// A flag rule (<see cref="Nocturne.Core.Models.Identity.FlagRule"/>). Not tenant-scoped: it spans every site its
 /// owner follows. Its owner is a subject or a team, exactly one of the two, so a team's rules sit beside a person's
-/// without moving them. Its <c>subject_pin</c> policy admits only the rows of the subject a context is pinned to, so
-/// an unpinned or tenant-pinned context reads none.
+/// without moving them. The owner never changes; a trigger refuses the update. Its <c>subject_pin</c> policy admits
+/// only the rows of the subject a context is pinned to, so an unpinned or tenant-pinned context reads none.
 /// </summary>
 [Table("flag_rules")]
 public class FlagRuleEntity : IEntityTimestamped

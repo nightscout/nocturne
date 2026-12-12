@@ -1271,7 +1271,7 @@ describe("the sort", () => {
       .toHaveAttribute("aria-selected", "true");
   });
 
-  it.each([
+  const SORT_MENU_CASES = [
     { name: "Now with its own columns", address: "" },
     { name: "Now with other columns", address: "?cols=reading-age.iob.trackers" },
     { name: "Review with its own columns", address: "?lens=review&days=14" },
@@ -1279,37 +1279,66 @@ describe("the sort", () => {
       name: "Review with other columns",
       address: "?lens=review&days=14&cols=time-in-ranges.time-above.gri.goals",
     },
-  ])(
-    "offers in the menu each sort of the headings shown and no other: $name",
+  ];
+
+  async function openSortMenuCase(address: string) {
+    state.review = makeReview(PEOPLE.map((slug) => makeReviewEntry(makePerson({ slug }))));
+    openAt(address);
+    await expect.element(page.getByText("Amy")).toBeVisible();
+    await expect.element(page.getByTestId("people-column-labels")).toBeVisible();
+    const menu = page.getByTestId("people-sort");
+    const shown = () => menu.element().textContent?.replace(/\s+/g, " ").trim();
+    return { menu, shown, offered: (await sortOptions()).slice(1) };
+  }
+
+  it.each(SORT_MENU_CASES)(
+    "offers in the menu each sort of the headings shown: $name",
     async ({ address }) => {
-      state.review = makeReview(PEOPLE.map((slug) => makeReviewEntry(makePerson({ slug }))));
-      openAt(address);
-      await expect.element(page.getByText("Amy")).toBeVisible();
-      await expect.element(page.getByTestId("people-column-labels")).toBeVisible();
-      const menu = page.getByTestId("people-sort");
-      const offered = (await sortOptions()).slice(1);
+      const { shown, offered } = await openSortMenuCase(address);
 
       const headingButtons = page
         .getByTestId("people-column-labels")
         .getByRole("button")
         .elements()
-        .filter((button) => button.dataset.testid !== "ranges-sort");
+        .filter(
+          (button): button is HTMLElement =>
+            button instanceof HTMLElement && button.dataset.testid !== "ranges-sort"
+        );
       expect(headingButtons.length).toBeGreaterThan(1);
       for (const button of headingButtons) {
         for (let press = 0; press < 2; press++) {
-          const before = menu.element().textContent;
-          await userEvent.click(button);
-          await expect.poll(() => menu.element().textContent).not.toBe(before);
-          expect(offered).toContain(menu.element().textContent?.replace(/\s+/g, " ").trim());
+          const before = shown();
+          button.click();
+          await vi.waitFor(() => expect(shown()).not.toBe(before));
+          expect(offered).toContain(shown());
         }
-        await userEvent.click(button);
+        button.click();
       }
+    }
+  );
 
-      for (const option of offered) {
-        await menu.click();
-        await page.getByRole("option", { name: option, exact: true }).click();
-        await expect.element(menu).toHaveTextContent(option!);
-        await expect.poll(() => sortedHeadings()).toHaveLength(1);
+  const SORT_MENU_HALVES = SORT_MENU_CASES.flatMap((menuCase) => [
+    { ...menuCase, half: "first" as const },
+    { ...menuCase, half: "second" as const },
+  ]);
+
+  it.each(SORT_MENU_HALVES)(
+    "marks one heading for each sort the menu offers, half $half: $name",
+    async ({ address, half }) => {
+      const { menu, shown, offered } = await openSortMenuCase(address);
+
+      for (const option of offered.filter((_, at) => at % 2 === (half === "first" ? 0 : 1))) {
+        await userEvent.click(menu.element());
+        const item = await vi.waitFor(() => {
+          const found = Array.from(document.querySelectorAll<HTMLElement>("[role=option]")).find(
+            (candidate) => candidate.textContent?.replace(/\s+/g, " ").trim() === option
+          );
+          expect(found).toBeDefined();
+          return found!;
+        });
+        await userEvent.click(item);
+        await vi.waitFor(() => expect(shown()).toBe(option));
+        await vi.waitFor(() => expect(sortedHeadings()).toHaveLength(1));
       }
     }
   );

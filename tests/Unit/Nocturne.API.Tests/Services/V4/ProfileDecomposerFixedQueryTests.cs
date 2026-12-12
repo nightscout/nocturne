@@ -100,6 +100,8 @@ public class ProfileDecomposerFixedQueryTests
             Double<ILoopClosedLoopStamper>().Object,
             Double<IProfileProjectionService>().Object,
             new AuditContext(),
-            NullLogger<ProfileDecomposer>.Instance);
+            NullLogger<ProfileDecomposer>.Instance,
+            Mock.Of<IRemoteControlRegistrationRepository>(),
+            TimeProvider.System);
     }
 }
