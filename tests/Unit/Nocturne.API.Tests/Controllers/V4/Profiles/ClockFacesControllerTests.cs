@@ -1,25 +1,30 @@
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
-using Npgsql;
-using Nocturne.API.Services.Platform;
-using Nocturne.API.Tests.Services.Platform;
-using Nocturne.Core.Contracts.Auth;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Profiles;
 using Nocturne.API.Extensions;
+using Nocturne.API.Services.Glucose;
+using Nocturne.API.Services.Platform;
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.Services.Platform;
 using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Infrastructure;
+using Npgsql;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V4.Profiles;
@@ -30,11 +35,19 @@ public class ClockFacesControllerTests
     private readonly Mock<IClockFaceService> _clockFaceServiceMock = new();
     private readonly Mock<ISensorGlucoseRepository> _sensorGlucoseRepositoryMock = new();
     private readonly Mock<ILogger<ClockFacesController>> _loggerMock = new();
+    private readonly Mock<IAlertRepository> _alertRepositoryMock = new();
+    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 6, 11, 12, 6, 0, TimeSpan.Zero));
     private readonly Mock<ITenantMemberService> _members = new();
     private readonly Guid _owner = Guid.NewGuid();
     private readonly Guid _tenant = Guid.NewGuid();
 
-    public ClockFacesControllerTests() => OwnerHolds(Scope.GlucoseRead);
+    public ClockFacesControllerTests()
+    {
+        OwnerHolds(Scope.GlucoseRead);
+        _alertRepositoryMock
+            .Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<AlertRuleSnapshot>());
+    }
 
     private void OwnerHolds(params string[] permissions)
     {
@@ -50,6 +63,10 @@ public class ClockFacesControllerTests
             _sensorGlucoseRepositoryMock.Object,
             _members.Object,
             SettableTenantAccessor.Resolved(_tenant),
+            new GlucoseStatusClassifier(new ConfigurationBuilder().Build(), NullLogger<GlucoseStatusClassifier>.Instance),
+            _alertRepositoryMock.Object,
+            Mock.Of<ICategoryReadContext>(),
+            _time,
             _loggerMock.Object);
 
         var httpContext = new DefaultHttpContext
@@ -388,6 +405,141 @@ public class ClockFacesControllerTests
                 It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(),
                 null, GlucoseStreams.Canonical),
             Times.Once);
+    }
+
+    private Guid AFaceShowing(params double[] newestFirstMgdl) => AFaceShowing(new ClockFaceConfig(), newestFirstMgdl);
+
+    private static ClockFaceConfig ShowingAlerts() => new() { Settings = new ClockSettings { ShowAlerts = true } };
+
+    private Guid AFaceShowing(ClockFaceConfig config, params double[] newestFirstMgdl)
+    {
+        var id = Guid.NewGuid();
+        _clockFaceServiceMock
+            .Setup(s => s.GetByIdAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ClockFace { Id = id, UserId = _owner.ToString(), Config = config });
+        var newestAt = _time.GetUtcNow().UtcDateTime.AddMinutes(-1);
+        _sensorGlucoseRepositoryMock
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(),
+                It.IsAny<Guid?>(), It.IsAny<GlucoseStreams>()))
+            .ReturnsAsync(newestFirstMgdl
+                .Select((mgdl, i) => new SensorGlucose { Timestamp = newestAt.AddMinutes(-5 * i), Mgdl = mgdl })
+                .ToArray());
+        return id;
+    }
+
+    private void TenantAlertsAbove(int mgdl) =>
+        _alertRepositoryMock
+            .Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new AlertRuleSnapshot(
+                    Guid.NewGuid(), _tenant, "High", AlertConditionType.Threshold,
+                    $$"""{"schema_version":2,"operator":">","value":{{mgdl}}}""",
+                    AlertRuleSeverity.Warning, "{}", 0, false, null),
+            ]);
+
+    private async Task<ClockGlucoseDto[]> ReadGlucoseAsync(Guid id) =>
+        (await CreateController().GetGlucose(id)).Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeAssignableTo<ClockGlucoseDto[]>().Subject;
+
+    [Theory]
+    [InlineData(40, GlucoseStatus.UrgentLow)]
+    [InlineData(70, GlucoseStatus.Low)]
+    [InlineData(120, GlucoseStatus.InRange)]
+    [InlineData(200, GlucoseStatus.High)]
+    [InlineData(300, GlucoseStatus.UrgentHigh)]
+    public async Task GetGlucose_GivesTheNewestReadingItsRange(double mgdl, GlucoseStatus expected)
+    {
+        var dtos = await ReadGlucoseAsync(AFaceShowing(mgdl, 120));
+
+        dtos[0].Status.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task GetGlucose_GivesTheOlderReadingNoRange()
+    {
+        var dtos = await ReadGlucoseAsync(AFaceShowing(120, 300));
+
+        dtos[0].Status.Should().Be(GlucoseStatus.InRange);
+        dtos[1].Status.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetGlucose_WhenTheOwnerMayNotGiveAlertsRead_ClassifiesAgainstTheDefaults_AndNeverReadsTheRules()
+    {
+        TenantAlertsAbove(140);
+
+        var dtos = await ReadGlucoseAsync(AFaceShowing(ShowingAlerts(), 170));
+
+        dtos[0].Status.Should().Be(GlucoseStatus.InRange,
+            "a link without alerts.read must not let anyone probe where the owner's thresholds sit");
+        _alertRepositoryMock.Verify(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GetGlucose_WhenTheFaceReadsNoAlerts_ClassifiesAgainstTheDefaults_ThoughItsOwnerMayGiveAlertsRead()
+    {
+        OwnerHolds(Scope.GlucoseRead, Scope.AlertsRead);
+        TenantAlertsAbove(140);
+
+        var dtos = await ReadGlucoseAsync(AFaceShowing(170));
+
+        dtos[0].Status.Should().Be(GlucoseStatus.InRange,
+            "a face saved without alerts.read reads only what it shows, and its range must not reveal the thresholds");
+        _alertRepositoryMock.Verify(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    public static TheoryData<string, ClockFaceConfig> FacesThatReadAlerts => new()
+    {
+        { "shows the alerts that fire", ShowingAlerts() },
+        {
+            "shows trackers",
+            new ClockFaceConfig { Rows = [new ClockRow { Elements = [new ClockElement { Type = "trackers" }] }] }
+        },
+    };
+
+    [Theory]
+    [MemberData(nameof(FacesThatReadAlerts))]
+    public async Task GetGlucose_WhenTheFaceReadsAlertsItsOwnerMayGive_ClassifiesAgainstTheTenantsThresholds(
+        string _, ClockFaceConfig config)
+    {
+        OwnerHolds(Scope.GlucoseRead, Scope.AlertsRead);
+        TenantAlertsAbove(140);
+
+        var dtos = await ReadGlucoseAsync(AFaceShowing(config, 170));
+
+        dtos[0].Status.Should().Be(GlucoseStatus.High);
+    }
+
+    [Fact]
+    public async Task GetGlucose_WhenTheReadIsCancelled_Throws_RatherThanServingTheReadingWithoutARange()
+    {
+        OwnerHolds(Scope.GlucoseRead, Scope.AlertsRead);
+        _alertRepositoryMock
+            .Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new OperationCanceledException());
+        var id = AFaceShowing(ShowingAlerts(), 170);
+
+        var read = () => CreateController().GetGlucose(id);
+
+        await read.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task GetGlucose_WhenTheRulesCannotBeRead_ServesTheReadingWithoutARange()
+    {
+        OwnerHolds(Scope.GlucoseRead, Scope.AlertsRead);
+        _alertRepositoryMock
+            .Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new NpgsqlException("refused"));
+
+        var dtos = await ReadGlucoseAsync(AFaceShowing(ShowingAlerts(), 170, 160));
+
+        dtos.Should().HaveCount(2);
+        dtos[0].Mgdl.Should().Be(170);
+        dtos[0].Status.Should().BeNull();
     }
 
     public static TheoryData<string, string[]> OwnersWhoMayNotGiveGlucose => new()

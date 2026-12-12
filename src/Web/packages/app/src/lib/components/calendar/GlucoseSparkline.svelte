@@ -14,7 +14,7 @@
   import { partialView, setGlucoseChartContext } from "@nocturne/charts";
   import { computeTrackLayout } from "@nocturne/charts/core";
   import { GlucoseTrack, ThresholdRules } from "@nocturne/charts";
-  import type { ChartThresholdsDto } from "@nocturne/api-client";
+  import { ChartAreaMode, ChartColorMode, type ChartThresholdsDto } from "@nocturne/api-client";
   import { resolveChartThresholds } from "@nocturne/charts/core";
   import { tenantChartThresholds } from "#lib/stores/realtime-store.svelte.js";
   import { hourLabel } from "#lib/utils/formatting.js";
@@ -152,8 +152,8 @@
               <ThresholdRules />
             {/if}
             <GlucoseTrack
-              lineColorMode="threshold"
-              areaMode="deviation"
+              lineColorMode={ChartColorMode.Threshold}
+              areaMode={ChartAreaMode.Deviation}
               showAxis={detailed}
               showPoints={false}
             />

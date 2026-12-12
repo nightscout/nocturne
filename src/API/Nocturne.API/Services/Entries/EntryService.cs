@@ -296,13 +296,15 @@ internal class EntryService : IEntryService
         Entry entry,
         CancellationToken cancellationToken = default)
     {
-        var existing = await _store.GetByIdAsync(id, cancellationToken);
-        if (existing is null) return null;
+        if (await _store.GetForEditAsync(id, cancellationToken) is not { } existing) return null;
 
-        // The id the request named is what the decomposer resolves the stored reading by.
-        entry.Id = id;
+        // The id the request named is what the decomposer resolves the stored reading by, unless it
+        // names a duplicate group's identity, whose edit is written onto the group's primary.
+        entry.Id = existing.PrimaryId?.ToString() ?? id;
         await _decomposer.DecomposeAsync(entry, WriteOrigin.Live, cancellationToken);
 
+        if (existing.PrimaryId is not null)
+            entry.Id = id;
         return entry;
     }
 
@@ -317,14 +319,16 @@ internal class EntryService : IEntryService
         JsonElement patchData,
         CancellationToken cancellationToken = default)
     {
-        var existing = await _store.GetByIdAsync(id, cancellationToken);
-        if (existing is null) return null;
+        if (await _store.GetForEditAsync(id, cancellationToken) is not { Entry: var existing, PrimaryId: var primaryId })
+            return null;
 
         ApplyJsonPatch(existing, patchData);
-        existing.Id = id;
+        existing.Id = primaryId?.ToString() ?? id;
 
         await _decomposer.DecomposeAsync(existing, WriteOrigin.Live, cancellationToken);
 
+        if (primaryId is not null)
+            existing.Id = id;
         return existing;
     }
 

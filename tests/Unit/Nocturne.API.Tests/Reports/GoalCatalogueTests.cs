@@ -5,6 +5,7 @@ using FluentAssertions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Reports;
 using Nocturne.API.Reports.Goals;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Goals;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -43,6 +44,37 @@ public class GoalCatalogueTests
                 GoalCatalogue.ScaleMaxes[name].Should().BeLessThanOrEqualTo(100, fact.Field.Name);
         }
         GoalCatalogue.ScaleMaxes.Keys.Should().BeSubsetOf(Catalogue.Facts.Select(f => (f.Dataset, f.Field.Name)), "an entry names a fact");
+    }
+
+    [Fact]
+    public void Every_period_fact_is_listed_in_a_section_and_group_of_the_report_builders_signal_catalogue()
+    {
+        var sections = ReportWorkspace.Build(ReportSpecValidatorTests.Registry, new HashSet<string>()).Sections
+            .ToDictionary(s => s.Id, s => s.Groups);
+        foreach (var name in Catalogue.Facts.Select(f => (f.Dataset, f.Field.Name)))
+        {
+            GoalCatalogue.Places.Should().ContainKey(name, "the goal editor lists every fact under a section");
+            var (section, group) = GoalCatalogue.Places[name];
+            sections.Should().ContainKey(section, $"{name} is placed in a section the report builder lists");
+            sections[section].Should().Contain(group, $"{name} is placed in a group of {section}");
+        }
+        GoalCatalogue.Places.Keys.Should().BeSubsetOf(Catalogue.Facts.Select(f => (f.Dataset, f.Field.Name)), "an entry names a fact");
+    }
+
+    [Fact]
+    public void The_presets_for_a_chosen_target_group_come_first_and_every_other_groups_apart()
+    {
+        var (first, others) = GoalPresetSet.ForGroup(GoalCatalogue.PresetSets, DiabetesPopulation.Elderly);
+        first.Select(s => s.Id).Should().Equal(GoalCatalogue.OlderAdultsId);
+        others.Select(s => s.Id).Should().Equal(GoalCatalogue.ConsensusId);
+
+        var (forPregnancy, notForPregnancy) = GoalPresetSet.ForGroup(GoalCatalogue.PresetSets, DiabetesPopulation.PregnancyType1);
+        forPregnancy.Should().BeEmpty();
+        notForPregnancy.Should().HaveCount(2);
+
+        var (none, noOthers) = GoalPresetSet.ForGroup(GoalCatalogue.PresetSets, null);
+        none.Should().BeSameAs(GoalCatalogue.PresetSets);
+        noOthers.Should().BeEmpty();
     }
 
     [Fact]
@@ -146,6 +178,12 @@ public class GoalCatalogueTests
             .Where((key, i) => !listed.TryGetValue(key, out var api) || !JsonNode.DeepEquals(facts[i], api))
             .Select(key => listed.TryGetValue(key, out var api) ? api.ToJsonString() : $"{key} is not listed");
         differing.Should().BeEmpty("each fixture fact is the API's");
+        fixture.Select(item => $"{item!["fact"]!["dataset"]}.{item["fact"]!["field"]!["name"]} {item["section"]} {item["group"]}")
+            .Should().Equal(fixture.Select(item =>
+            {
+                var (section, group) = GoalCatalogue.Places[((string)item!["fact"]!["dataset"]!, (string)item["fact"]!["field"]!["name"]!)];
+                return $"{item["fact"]!["dataset"]}.{item["fact"]!["field"]!["name"]} {section} {group}";
+            }), "each fixture fact is listed where the API lists it");
     }
 
     private static string WebFixture(string name) =>

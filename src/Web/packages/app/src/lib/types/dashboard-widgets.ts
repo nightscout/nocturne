@@ -15,6 +15,7 @@ import ListChecks from "@lucide/svelte/icons/list-checks";
 import BarChart3 from "@lucide/svelte/icons/chart-column";
 import CalendarDays from "@lucide/svelte/icons/calendar-days";
 import PieChart from "@lucide/svelte/icons/chart-pie";
+import Target from "@lucide/svelte/icons/target";
 import type { Component } from "svelte";
 
 /** Keyed by the registry's ids, so an icon and a loader cannot exist without each other. */
@@ -28,6 +29,7 @@ export const WIDGET_ICONS: Record<TopWidgetId, Component> = {
   [WidgetId.DailySummary]: CalendarDays,
   [WidgetId.Clock]: Clock,
   [WidgetId.Tdd]: PieChart,
+  [WidgetId.Goals]: Target,
 };
 
 /**

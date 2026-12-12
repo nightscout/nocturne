@@ -1,5 +1,4 @@
-import type { PredictionDisplayMode } from "./predictions.js";
-import type { AreaMode, LineColorMode } from "./view/glucose-gradient-stops.js";
+import type { AreaMode, LineColorMode, PredictionDisplayMode } from "./enums.js";
 
 /** How the glucose line draws; each field is optional and defaults as `GlucoseTrack` does. */
 export interface GlucoseLineAppearance {

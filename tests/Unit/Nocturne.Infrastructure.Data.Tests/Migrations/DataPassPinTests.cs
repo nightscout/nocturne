@@ -135,6 +135,8 @@ public class DataPassPinTests
         read_access_log: 3641495cac463e3a
         recreation_blocks: 4111c899b65461df
         rejected_uploads: 7e284f436176a884
+        remote_control_changes: 6fceb48623000531
+        remote_control_registrations: 1ac8e44818137b03
         report_specs: 61e7630dd42ce687
         sample_data_timelines: fb6334b9e46f1b11
         sensitivity_schedules: 90bf35b5c76167a7

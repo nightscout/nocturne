@@ -17,6 +17,7 @@
 
 <script lang="ts">
   import { browser } from "$app/env";
+  import { elementName } from "#lib/clock-builder/labels.svelte.js";
   import { Now } from "#lib/hooks/now.svelte.js";
   import { getClockGlucoseSource } from "#lib/stores/realtime-store.svelte.js";
   import {
@@ -34,9 +35,11 @@
   import ClockChart from "#lib/components/clock/ClockChart.svelte";
   import ClockTrackers from "#lib/components/clock/ClockTrackers.svelte";
   import {
+    clockDefaultsOf,
     getClockFaceDataSource,
     visibleTrackers,
   } from "#lib/components/clock/clock-face-data.svelte.js";
+  import { getChartOptions } from "#lib/api/generated/metadatas.generated.remote.js";
   import type { ClockElement, ClockFaceConfig } from "#lib/api/index.js";
   import {
     advance,
@@ -47,6 +50,8 @@
   } from "#lib/components/clock/screensaver-math.js";
   import ScreensaverPulse from "#lib/components/clock/ScreensaverPulse.svelte";
   import { isClockReadingStale } from "#lib/components/clock/staleness.js";
+  import { currentGlucoseStatus } from "#lib/stores/current-glucose-status.svelte.js";
+  import { glucoseReadingText } from "#lib/utils/glucose-reading-text.svelte.js";
 
   interface Props {
     config: ClockFaceConfig;
@@ -58,6 +63,8 @@
     class?: string;
     /** Enable bouncing screensaver mode. Only honour from fullscreen views. */
     screensaver?: boolean;
+    /** Speak the reading politely when it changes. Only the screen a person watches does. */
+    announce?: boolean;
     /** Set in the editor, where an element that shows nothing is named so it can be selected. */
     editor?: ClockFaceEditor;
   }
@@ -68,14 +75,18 @@
     showCharts = true,
     class: className = "",
     screensaver = false,
+    announce = false,
     editor,
   }: Props = $props();
 
   // Live glucose source: the realtime store in authenticated previews, or the
   // polling PublicClockStore on an anonymous public clock link.
-  const glucose = getClockGlucoseSource();
+  const glucose = getClockGlucoseSource(currentGlucoseStatus);
   // Everything else the elements show: IOB, COB, basal, forecast, time in range, trackers, charts.
   const faceData = getClockFaceDataSource();
+  // What an element draws for a setting it does not name; none until the API has served them.
+  const chartOptions = getChartOptions();
+  const defaults = $derived(clockDefaultsOf(chartOptions.current));
 
   const currentBG = $derived(glucose.currentBG);
   const direction = $derived(glucose.direction);
@@ -86,6 +97,17 @@
 
   const isStale = $derived(
     isClockReadingStale(config?.settings?.staleMinutes, lastUpdated, currentTime.getTime())
+  );
+
+  // A stale reading has no range, so neither its colours nor its text claim one.
+  const faceStatus = $derived(isStale ? undefined : glucose.status);
+
+  const readingText = $derived(
+    glucoseReadingText(
+      { value: currentBG, direction, status: faceStatus },
+      faceUnits(config?.settings),
+      !isStale
+    )
   );
 
   function isBackgroundChart(element: ClockElement): boolean {
@@ -102,9 +124,7 @@
     return null;
   });
 
-  const bgStyle = $derived(
-    clockBackgroundStyle(config?.settings, currentBG, "var(--background)", glucose.thresholds)
-  );
+  const bgStyle = $derived(clockBackgroundStyle(config?.settings, faceStatus, "var(--background)"));
 
   const overlayOpacity = $derived(
     config?.settings?.backgroundImage ? (100 - (config.settings.backgroundOpacity ?? 100)) / 100 : 0
@@ -255,11 +275,9 @@
 </script>
 
 {#snippet placeholder(element: ClockElement)}
-  <span
-    class="leading-none italic opacity-60"
-    style={buildStyleString(element, currentBG, scale, glucose.thresholds)}
-  >
-    {elementInfo(element.type)?.name ?? element.type}
+  {@const info = elementInfo(element.type)}
+  <span class="leading-none italic opacity-60" style={buildStyleString(element, faceStatus, scale)}>
+    {info ? elementName(info.type) : element.type}
   </span>
 {/snippet}
 
@@ -270,11 +288,12 @@
       style="width: {(element.width || 400) * scale}px; height: {(element.height || 200) *
         scale}px;"
     >
-      {#if showCharts}
+      {#if showCharts && defaults}
         <ClockChart
           chartConfig={element.chartConfig}
           hours={element.hours}
           glucoseUnits={faceUnits(config?.settings)}
+          {defaults}
         />
       {/if}
     </div>
@@ -283,8 +302,8 @@
     {@const customCss = buildCustomCssString(element)}
     <div
       class="flex items-center"
-      style="color: {getElementColor(element, currentBG, glucose.thresholds)}; opacity: {element
-        .style?.opacity ?? 1.0};{customCss ? ` ${customCss}` : ''}"
+      style="color: {getElementColor(element, faceStatus)}; opacity: {element.style?.opacity ??
+        1.0};{customCss ? ` ${customCss}` : ''}"
     >
       <TrendArrow {direction} {size} />
     </div>
@@ -299,8 +318,8 @@
         show={element.show}
         size={elementSize(element) * scale}
         class="{getFontClass(element.style?.font)} {getFontWeightClass(element.style?.fontWeight)}"
-        style="color: {getElementColor(element, currentBG, glucose.thresholds)}; opacity: {element
-          .style?.opacity ?? 1.0};{customCss ? ` ${customCss}` : ''}"
+        style="color: {getElementColor(element, faceStatus)}; opacity: {element.style?.opacity ??
+          1.0};{customCss ? ` ${customCss}` : ''}"
       />
     {/if}
   {:else}
@@ -309,7 +328,8 @@
       config.settings,
       glucose,
       currentTime,
-      faceData.data
+      faceData.data,
+      defaults
     )}
     {#if editor && !value}
       {@render placeholder(element)}
@@ -318,7 +338,7 @@
         class="leading-none tabular-nums {getFontClass(element.style?.font)} {getFontWeightClass(
           element.style?.fontWeight
         )} {isStale && element.type === 'sg' ? 'line-through opacity-60' : ''}"
-        style={buildStyleString(element, currentBG, scale, glucose.thresholds)}
+        style={buildStyleString(element, faceStatus, scale)}
       >
         {value}
       </span>
@@ -327,6 +347,11 @@
 {/snippet}
 
 {#snippet body()}
+  {#if announce}
+    <span role="status" aria-live="polite" aria-atomic="true" class="sr-only">
+      {readingText.announcement}
+    </span>
+  {/if}
   <!-- Background overlay for image opacity -->
   {#if config?.settings?.backgroundImage}
     <div class="absolute inset-0 bg-black" style="opacity: {overlayOpacity}"></div>
@@ -334,11 +359,12 @@
 
   {#if backgroundChart}
     <div class="absolute inset-0 z-0">
-      {#if showCharts}
+      {#if showCharts && defaults}
         <ClockChart
           chartConfig={backgroundChart.element.chartConfig}
           hours={backgroundChart.element.hours}
           glucoseUnits={faceUnits(config?.settings)}
+          {defaults}
         />
       {/if}
     </div>

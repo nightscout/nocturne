@@ -4,6 +4,7 @@
   import { Badge } from "#lib/components/ui/badge/index.js";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
+  import { supplyCategoryLabel } from "./packing-labels.svelte";
   import SupplyItem from "./supply-item.svelte";
   import type { SupplyCategoryConfig } from "./packing-config";
   import type { Component } from "svelte";
@@ -56,7 +57,7 @@
         <div class="flex items-center justify-between">
           <CardTitle class="flex items-center gap-2 text-sm font-semibold">
             <Icon class="h-4 w-4 text-muted-foreground" />
-            {config.label}
+            {supplyCategoryLabel(config.id)}
             {#if categoryTotal > 0}
               <Badge variant="secondary" class="tabular-nums">
                 {plural(categoryTotal, ["# item", "# items"])}

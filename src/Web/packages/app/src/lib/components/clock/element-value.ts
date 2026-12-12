@@ -13,11 +13,7 @@ import type { ClockGlucoseSource } from "#lib/stores/realtime-store.svelte.js";
 import { bg, bgDelta, bgLabel } from "#lib/utils/formatting.js";
 import { formatClockTime } from "./clock-time";
 import { readingAgePhrase } from "./staleness";
-import {
-  DEFAULT_ELEMENT_HOURS,
-  DEFAULT_MINUTES_AHEAD,
-  inRangeLabel,
-} from "./clock-face-data.svelte";
+import { inRangeLabel, type ClockDefaults } from "./clock-face-data.svelte";
 
 /** The face's units. A face saved before it carried units reads as mg/dL, as the API defaults it. */
 export function faceUnits(settings: ClockSettings | undefined): GlucoseUnits {
@@ -29,7 +25,8 @@ export function renderClockElementValue(
   settings: ClockSettings | undefined,
   glucose: ClockGlucoseSource,
   now: Date,
-  data: ClockFaceData | null = null
+  data: ClockFaceData | null = null,
+  defaults: ClockDefaults | null = null
 ): string {
   const { currentBG, lastUpdated } = glucose;
   const units = faceUnits(settings);
@@ -53,12 +50,12 @@ export function renderClockElementValue(
     case "basal":
       return data?.basal?.rate == null ? "" : `${data.basal.rate} U/h`;
     case "forecast": {
-      const minutes = element.minutesAhead || DEFAULT_MINUTES_AHEAD;
+      const minutes = element.minutesAhead || defaults?.minutesAhead;
       const forecast = data?.forecasts?.find((f) => f.minutesAhead === minutes);
       return forecast?.mgdl == null ? "" : withUnits(String(bg(forecast.mgdl, units)));
     }
     case "summary": {
-      const hours = element.hours || DEFAULT_ELEMENT_HOURS;
+      const hours = element.hours || defaults?.hours;
       const summary = data?.summaries?.find((s) => s.hours === hours);
       return !summary?.readings || summary.inRangePercent == null
         ? ""

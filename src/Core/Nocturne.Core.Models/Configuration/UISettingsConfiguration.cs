@@ -286,7 +286,10 @@ public enum WidgetId
     Predictions,
     DailyStats,
     Agp,
-    BatteryStatus
+    BatteryStatus,
+
+    // Top widgets added after the main sections: appended, so a stored number keeps its widget
+    Goals,
 }
 
 /// <summary>
@@ -330,6 +333,9 @@ public static class WidgetCatalog
         Top(WidgetId.Tdd, "Total Daily Dose",
             "Last 24 hours of insulin with basal/bolus breakdown",
             "PieChart"),
+        Top(WidgetId.Goals, "Goals",
+            "Each goal in force, one at a time",
+            "Target"),
         Main(WidgetId.GlucoseChart, "Glucose Chart",
             "Main glucose trend chart with treatments",
             "LineChart", on: true),

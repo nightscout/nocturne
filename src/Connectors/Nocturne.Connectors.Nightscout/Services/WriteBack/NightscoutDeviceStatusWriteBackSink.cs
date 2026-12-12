@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
@@ -22,8 +23,9 @@ public class NightscoutDeviceStatusWriteBackSink(
     HttpClient httpClient,
     IConnectorConfigurationLoader<NightscoutConnectorConfiguration> configLoader,
     NightscoutCircuitBreaker circuitBreaker,
+    ITenantAccessor tenant,
     ILogger<NightscoutDeviceStatusWriteBackSink> logger)
-    : NightscoutWriteBackSink<DeviceStatus>(httpClient, configLoader, circuitBreaker, logger)
+    : NightscoutWriteBackSink<DeviceStatus>(httpClient, configLoader, circuitBreaker, tenant, logger)
 {
     protected override JsonSerializerOptions SerializerOptions => UpstreamIdentityJson.Options;
 

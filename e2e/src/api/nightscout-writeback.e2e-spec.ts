@@ -237,7 +237,8 @@ describe("Nightscout connector write-back round trip", () => {
     ]);
 
     const sent = (await writtenBack("/api/v1/entries")).filter((e) => e.device === device);
-    expect(sent.map((e) => [e._id, e.identifier])).toEqual([[undefined, legacyId]]);
+    // A uuid legacy id is stored, and so written back, in lower case.
+    expect(sent.map((e) => [e._id, e.identifier])).toEqual([[undefined, legacyId.toLowerCase()]]);
 
     expect((await sync()).success).toBe(true);
 

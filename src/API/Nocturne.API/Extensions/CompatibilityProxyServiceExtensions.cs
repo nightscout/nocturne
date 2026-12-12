@@ -23,6 +23,11 @@ public static class CompatibilityProxyServiceExtensions
     public const string ManualTestHttpClientName = "CompatibilityManualTest";
 
     /// <summary>
+    /// The client the manual test reads Nocturne through.
+    /// </summary>
+    public const string ManualTestNocturneHttpClientName = "CompatibilityManualTestNocturne";
+
+    /// <summary>
     /// Add compatibility proxy services to the service collection
     /// </summary>
     public static IServiceCollection AddCompatibilityProxyServices(
@@ -94,6 +99,15 @@ public static class CompatibilityProxyServiceExtensions
                 }
             )
             .KeepNightscoutPathOutOfTelemetry();
+
+        services.AddHttpClient(
+            ManualTestNocturneHttpClientName,
+            client =>
+            {
+                client.Timeout = TimeSpan.FromSeconds(30);
+                client.DefaultRequestHeaders.Add("User-Agent", "Nocturne-CompatibilityProxy/1.0");
+            }
+        );
 
         // Discrepancy Forwarding HTTP client
         var forwardingConfig = proxyConfig.DiscrepancyForwarding;

@@ -46,7 +46,11 @@
 
   interface Props {
     returnUrl?: string;
-    onSuccess?: () => void;
+    /**
+     * Runs once the session is in place and every load has refreshed. The form stays busy until it
+     * settles.
+     */
+    onSuccess?: () => void | Promise<void>;
     /**
      * Whether this page is served on a host that resolves no tenant. Passkeys and recovery codes
      * are checked against a resolved tenant's members, so on such a host only the identity-provider
@@ -56,10 +60,10 @@
     /** A step-up token from an identity-provider sign-in that still needs the authenticator code. */
     pendingStepUpToken?: string;
     /**
-     * Told when a passkey sign-in starts and stops being in flight, and while first recovery codes
-     * show. A dialog that holds the form must not close in between: the request finishes whether or
-     * not the form is still there, and the codes are shown nowhere else. Told false when the form
-     * unmounts.
+     * Told when a passkey sign-in, an authenticator-code submission or a recovery-code submission
+     * starts and stops being in flight, and while first recovery codes show. A dialog that holds
+     * the form must not close in between: the request finishes whether or not the form is still
+     * there, and the codes are shown nowhere else. Told false when the form unmounts.
      */
     onBusyChange?: (busy: boolean) => void;
     /**
@@ -103,6 +107,7 @@
   type LoginMode = "default" | "username" | "recovery" | "totp" | "recovery-codes";
   let mode = $state<LoginMode>(untrack(() => (pendingStepUpToken ? "totp" : "default")));
   let isLoading = $state(false);
+  let finishing = $state(false);
   let isRedirecting = $state(false);
   let selectedProvider = $state<string | null>(null);
 
@@ -133,7 +138,13 @@
 
   let issuedRecoveryCodes = $state<string[]>([]);
 
-  const busy = $derived(isLoading || mode === "recovery-codes");
+  const busy = $derived(
+    isLoading ||
+      finishing ||
+      signInWithRecoveryCode.pending > 0 ||
+      signInWithAuthenticator.pending > 0 ||
+      mode === "recovery-codes"
+  );
 
   $effect(() => onBusyChange?.(busy));
   $effect(() => () => onBusyChange?.(false));
@@ -173,9 +184,14 @@
   async function finishSignIn() {
     if (destroyed) return;
     if (onSuccess) {
-      await invalidateAll();
-      if (destroyed) return;
-      onSuccess();
+      finishing = true;
+      try {
+        await invalidateAll();
+        if (destroyed) return;
+        await onSuccess();
+      } finally {
+        finishing = false;
+      }
     } else {
       await goToReturnUrl(returnUrl, { refreshAll: true });
     }

@@ -1,6 +1,22 @@
 <script lang="ts">
-  import { ChartColorMode, GlucoseProcessing } from "#lib/api/index.js";
-  import { colorModeLabel } from "#lib/utils/chart-option-labels.svelte.js";
+  import {
+    A1cNamePreference,
+    A1cUnitsPreference,
+    ChartAreaMode,
+    ChartColorMode,
+    ColorThemePreference,
+    EnergyUnitPreference,
+    GlucoseProcessing,
+    GlucoseRangePalettePreference,
+    GlucoseUnitsPreference,
+    RegionFormatPreference,
+    TimeFormatPreference,
+  } from "#lib/api/index.js";
+  import {
+    areaModeDescription,
+    areaModeLabel,
+    colorModeLabel,
+  } from "#lib/utils/chart-option-labels.svelte.js";
   import { isStringEnumMember } from "#lib/components/alerts/types.js";
   import { a1cLabel } from "#lib/utils/a1c-formatting.js";
   import { time } from "#lib/utils/formatting.js";
@@ -34,12 +50,8 @@
     chartAlwaysShowPatterns,
     regionFormat,
     regionFormatLabel,
-    REGION_FORMATS,
-    type AreaMode,
     type ColorScheme,
-    type RegionFormat,
   } from "#lib/stores/appearance-store.svelte.js";
-  import { ENERGY_UNITS } from "@nocturne/ui/energy";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import TitleFaviconSettings from "#lib/components/settings/TitleFaviconSettings.svelte";
   import DashboardWidgetConfigurator from "#lib/components/settings/DashboardWidgetConfigurator.svelte";
@@ -251,18 +263,11 @@
           aria-label="Color theme"
           value={currentTheme}
           onValueChange={(theme) => {
-            if (
-              theme === "nocturne" ||
-              theme === "trio" ||
-              theme === "aaps" ||
-              theme === "classic" ||
-              theme === "nightscout"
-            )
-              handleThemeChange(theme);
+            if (isStringEnumMember(ColorThemePreference, theme)) handleThemeChange(theme);
           }}
         >
           <!-- Nocturne Theme -->
-          <RadioGroup.Card value="nocturne">
+          <RadioGroup.Card value={ColorThemePreference.Nocturne}>
             {#if currentTheme === "nocturne"}
               <Badge class="absolute right-2 top-2" variant="default">Active</Badge>
             {/if}
@@ -294,7 +299,7 @@
           </RadioGroup.Card>
 
           <!-- Trio Theme -->
-          <RadioGroup.Card value="trio">
+          <RadioGroup.Card value={ColorThemePreference.Trio}>
             {#if currentTheme === "trio"}
               <Badge class="absolute right-2 top-2" variant="default">Active</Badge>
             {/if}
@@ -330,7 +335,7 @@
           </RadioGroup.Card>
 
           <!-- AAPS Theme -->
-          <RadioGroup.Card value="aaps">
+          <RadioGroup.Card value={ColorThemePreference.Aaps}>
             {#if currentTheme === "aaps"}
               <Badge class="absolute right-2 top-2" variant="default">Active</Badge>
             {/if}
@@ -354,7 +359,7 @@
           </RadioGroup.Card>
 
           <!-- Classic Theme -->
-          <RadioGroup.Card value="classic">
+          <RadioGroup.Card value={ColorThemePreference.Classic}>
             {#if currentTheme === "classic"}
               <Badge class="absolute right-2 top-2" variant="default">Active</Badge>
             {/if}
@@ -382,7 +387,7 @@
           </RadioGroup.Card>
 
           <!-- Nightscout Theme -->
-          <RadioGroup.Card value="nightscout">
+          <RadioGroup.Card value={ColorThemePreference.Nightscout}>
             {#if currentTheme === "nightscout"}
               <Badge class="absolute right-2 top-2" variant="default">Active</Badge>
             {/if}
@@ -409,16 +414,17 @@
             aria-label="Glucose range colors"
             value={glucoseRangePalette.current}
             onValueChange={(palette) => {
-              if (palette === "theme" || palette === "clarity") setGlucoseRangePalette(palette);
+              if (isStringEnumMember(GlucoseRangePalettePreference, palette))
+                setGlucoseRangePalette(palette);
             }}
           >
-            <RadioGroup.Card value="theme">
+            <RadioGroup.Card value={GlucoseRangePalettePreference.Theme}>
               <div class="font-semibold">Theme</div>
               <p class="text-sm text-muted-foreground">
                 The range colors of the selected color theme
               </p>
             </RadioGroup.Card>
-            <RadioGroup.Card value="clarity">
+            <RadioGroup.Card value={GlucoseRangePalettePreference.Clarity}>
               <div class="font-semibold">Distinct</div>
               <p class="text-sm text-muted-foreground">
                 Maroon, red, yellow and orange for the four out-of-range bands on every theme
@@ -608,18 +614,17 @@
               type="single"
               value={glucoseUnits.current}
               onValueChange={(value) => {
-                // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- value is constrained to the glucose unit options by the sibling SelectItems
-                glucoseUnits.current = value as "mg/dl" | "mmol";
+                if (isStringEnumMember(GlucoseUnitsPreference, value)) glucoseUnits.current = value;
               }}
             >
               <SelectTrigger>
                 <span>
-                  {glucoseUnits.current === "mg/dl" ? "mg/dL" : "mmol/L"}
+                  {glucoseUnits.current === GlucoseUnitsPreference.MgDl ? "mg/dL" : "mmol/L"}
                 </span>
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="mg/dl">mg/dL</SelectItem>
-                <SelectItem value="mmol">mmol/L</SelectItem>
+                <SelectItem value={GlucoseUnitsPreference.MgDl}>mg/dL</SelectItem>
+                <SelectItem value={GlucoseUnitsPreference.Mmol}>mmol/L</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -630,18 +635,19 @@
               type="single"
               value={getEnergyUnit()}
               onValueChange={(value) => {
-                const unit = ENERGY_UNITS.find((u) => u === value);
-                if (unit) energyUnit.current = unit;
+                if (isStringEnumMember(EnergyUnitPreference, value)) energyUnit.current = value;
               }}
             >
               <SelectTrigger id="energy-unit">
                 <span>
-                  {getEnergyUnit() === "kJ" ? "Kilojoules (kJ)" : "Calories (kcal)"}
+                  {getEnergyUnit() === EnergyUnitPreference.Kilojoules
+                    ? "Kilojoules (kJ)"
+                    : "Calories (kcal)"}
                 </span>
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="kJ">Kilojoules (kJ)</SelectItem>
-                <SelectItem value="kcal">Calories (kcal)</SelectItem>
+                <SelectItem value={EnergyUnitPreference.Kilojoules}>Kilojoules (kJ)</SelectItem>
+                <SelectItem value={EnergyUnitPreference.Kilocalories}>Calories (kcal)</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -655,18 +661,19 @@
               type="single"
               value={timeFormat.current}
               onValueChange={(value) => {
-                // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- value is constrained to the time format options by the sibling SelectItems
-                timeFormat.current = value as "12" | "24";
+                if (isStringEnumMember(TimeFormatPreference, value)) timeFormat.current = value;
               }}
             >
               <SelectTrigger>
                 <span>
-                  {timeFormat.current === "12" ? "12-hour (AM/PM)" : "24-hour"}
+                  {timeFormat.current === TimeFormatPreference.TwelveHour
+                    ? "12-hour (AM/PM)"
+                    : "24-hour"}
                 </span>
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="12">12-hour (AM/PM)</SelectItem>
-                <SelectItem value="24">24-hour</SelectItem>
+                <SelectItem value={TimeFormatPreference.TwelveHour}>12-hour (AM/PM)</SelectItem>
+                <SelectItem value={TimeFormatPreference.TwentyFourHour}>24-hour</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -678,15 +685,14 @@
             type="single"
             value={regionFormat.current}
             onValueChange={(value) => {
-              // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- value is constrained to REGION_FORMATS by the sibling SelectItems
-              regionFormat.current = value as RegionFormat;
+              if (isStringEnumMember(RegionFormatPreference, value)) regionFormat.current = value;
             }}
           >
             <SelectTrigger>
               <span>{regionFormatLabel(regionFormat.current)}</span>
             </SelectTrigger>
             <SelectContent>
-              {#each REGION_FORMATS as region (region)}
+              {#each Object.values(RegionFormatPreference) as region (region)}
                 <SelectItem value={region}>{regionFormatLabel(region)}</SelectItem>
               {/each}
             </SelectContent>
@@ -705,13 +711,13 @@
               type="single"
               value={a1cName.current}
               onValueChange={(value) => {
-                if (value === "HbA1c" || value === "A1c") a1cName.current = value;
+                if (isStringEnumMember(A1cNamePreference, value)) a1cName.current = value;
               }}
             >
               <SelectTrigger id="a1c-name">{a1cName.current}</SelectTrigger>
               <SelectContent>
-                <SelectItem value="HbA1c">HbA1c</SelectItem>
-                <SelectItem value="A1c">A1c</SelectItem>
+                <SelectItem value={A1cNamePreference.HbA1c}>HbA1c</SelectItem>
+                <SelectItem value={A1cNamePreference.A1c}>A1c</SelectItem>
               </SelectContent>
             </Select>
             <p class="text-xs text-muted-foreground">
@@ -725,15 +731,17 @@
               type="single"
               value={a1cUnits.current}
               onValueChange={(value) => {
-                if (value === "percent" || value === "mmol/mol") a1cUnits.current = value;
+                if (isStringEnumMember(A1cUnitsPreference, value)) a1cUnits.current = value;
               }}
             >
               <SelectTrigger id="a1c-units"
-                >{a1cUnits.current === "percent" ? "% (NGSP)" : "mmol/mol (IFCC)"}</SelectTrigger
+                >{a1cUnits.current === A1cUnitsPreference.Percent
+                  ? "% (NGSP)"
+                  : "mmol/mol (IFCC)"}</SelectTrigger
               >
               <SelectContent>
-                <SelectItem value="percent">% (NGSP)</SelectItem>
-                <SelectItem value="mmol/mol">mmol/mol (IFCC)</SelectItem>
+                <SelectItem value={A1cUnitsPreference.Percent}>% (NGSP)</SelectItem>
+                <SelectItem value={A1cUnitsPreference.MmolPerMol}>mmol/mol (IFCC)</SelectItem>
               </SelectContent>
             </Select>
             <p class="text-xs text-muted-foreground">
@@ -839,7 +847,7 @@
                   {/each}
                 </SelectContent>
               </Select>
-              {#if chartLineColorMode.current === "single"}
+              {#if chartLineColorMode.current === ChartColorMode.Single}
                 <!-- eslint-disable-next-line no-restricted-syntax -- native colour picker -->
                 <input
                   type="color"
@@ -890,7 +898,7 @@
                     {/each}
                   </SelectContent>
                 </Select>
-                {#if chartPointColorMode.current === "single"}
+                {#if chartPointColorMode.current === ChartColorMode.Single}
                   <!-- eslint-disable-next-line no-restricted-syntax -- native colour picker -->
                   <input
                     type="color"
@@ -912,42 +920,26 @@
               type="single"
               value={chartAreaMode.current}
               onValueChange={(value: string) => {
-                // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- value is constrained to the area fill options by the sibling SelectItems
-                chartAreaMode.current = value as AreaMode;
+                if (isStringEnumMember(ChartAreaMode, value)) chartAreaMode.current = value;
               }}
             >
               <SelectTrigger>
-                <span>
-                  {chartAreaMode.current === "off"
-                    ? "Off"
-                    : chartAreaMode.current === "full"
-                      ? "Full"
-                      : chartAreaMode.current === "baseline"
-                        ? "Fade (Trio style)"
-                        : "Outside target only"}
-                </span>
+                <span>{areaModeLabel(chartAreaMode.current)}</span>
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="off">Off</SelectItem>
-                <SelectItem value="full">Full</SelectItem>
-                <SelectItem value="baseline">Fade (Trio style)</SelectItem>
-                <SelectItem value="deviation">Outside target only</SelectItem>
+                {#each Object.values(ChartAreaMode) as mode (mode)}
+                  <SelectItem value={mode}>{areaModeLabel(mode)}</SelectItem>
+                {/each}
               </SelectContent>
             </Select>
             <p class="text-sm text-muted-foreground">
-              {chartAreaMode.current === "off"
-                ? "No fill under the glucose line."
-                : chartAreaMode.current === "full"
-                  ? "Fills from the glucose line to the bottom of the chart at one opacity."
-                  : chartAreaMode.current === "baseline"
-                    ? "Fills from the glucose line to the bottom of the chart, fading out toward the bottom."
-                    : "Fills only between the glucose line and the target range when it is out of range."}
+              {areaModeDescription(chartAreaMode.current)}
             </p>
           </div>
         </div>
 
         <!-- Area Opacity (visible only when area fill is not off) -->
-        {#if chartAreaMode.current !== "off"}
+        {#if chartAreaMode.current !== ChartAreaMode.Off}
           <div class="mt-4 space-y-2">
             <FormLabel>Area opacity: {Math.round(chartAreaOpacity.current * 100)}%</FormLabel>
             <Slider

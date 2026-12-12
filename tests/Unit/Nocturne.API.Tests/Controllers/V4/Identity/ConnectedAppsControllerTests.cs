@@ -12,8 +12,8 @@ using Xunit;
 namespace Nocturne.API.Tests.Controllers.V4.Identity;
 
 /// <summary>
-/// <c>DELETE /api/v4/account/connected-apps/{grantId}</c> authorizes against the grant's owner,
-/// through the same ownership-scoped lookup as the OAuth grants API.
+/// The connected apps list. Its revoke is pinned with the OAuth grants route's in
+/// <see cref="Nocturne.API.Tests.Authorization.OAuthControllerAndConnectedAppsRevokeTests"/>.
 /// </summary>
 [Trait("Category", "Unit")]
 public class ConnectedAppsControllerTests
@@ -23,67 +23,12 @@ public class ConnectedAppsControllerTests
     private readonly Guid _callerSubjectId = Guid.CreateVersion7();
 
     [Fact]
-    public async Task Revoke_a_grant_the_caller_does_not_own_is_not_found_and_is_not_revoked()
-    {
-        var grantId = Guid.CreateVersion7();
-        GrantFor(grantId, grant: null);
-
-        var result = await CreateController().Revoke(grantId, CancellationToken.None);
-
-        result.Should().BeOfType<NotFoundResult>();
-        _grantService.Verify(
-            s => s.RevokeGrantAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
-            Times.Never);
-    }
-
-    [Fact]
-    public async Task Revoke_the_callers_own_app_grant_is_revoked()
-    {
-        var grantId = Guid.CreateVersion7();
-        GrantFor(grantId, new OAuthGrantInfo
-        {
-            Id = grantId,
-            SubjectId = _callerSubjectId,
-            GrantType = OAuthGrantTypes.App,
-        });
-
-        var result = await CreateController().Revoke(grantId, CancellationToken.None);
-
-        result.Should().BeOfType<NoContentResult>();
-        _grantService.Verify(
-            s => s.RevokeGrantAsync(grantId, It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    /// <summary>
-    /// A guest link records the data owner's subject id, so the owner reaches their own guest
-    /// grant through this route; only app grants are connected apps.
-    /// </summary>
-    [Fact]
-    public async Task Revoke_a_guest_grant_is_not_found_and_is_not_revoked()
-    {
-        var grantId = Guid.CreateVersion7();
-        GrantFor(grantId, new OAuthGrantInfo
-        {
-            Id = grantId,
-            SubjectId = _callerSubjectId,
-            GrantType = OAuthGrantTypes.Guest,
-        });
-
-        var result = await CreateController().Revoke(grantId, CancellationToken.None);
-
-        result.Should().BeOfType<NotFoundResult>();
-        _grantService.Verify(
-            s => s.RevokeGrantAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
-            Times.Never);
-    }
-
-    [Fact]
     public async Task List_reports_each_apps_paired_device_count_from_one_grouped_lookup()
     {
         var grantA = Guid.CreateVersion7();
         var grantB = Guid.CreateVersion7();
         _grantService
-            .Setup(s => s.GetGrantsForSubjectAsync(_callerSubjectId, It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetOwnAppGrantsAsync(_callerSubjectId, It.IsAny<CancellationToken>()))
             .ReturnsAsync([
                 new OAuthGrantInfo
                 {
@@ -124,7 +69,7 @@ public class ConnectedAppsControllerTests
     public async Task List_omits_stored_scopes_a_client_cannot_hold()
     {
         _grantService
-            .Setup(s => s.GetGrantsForSubjectAsync(_callerSubjectId, It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetOwnAppGrantsAsync(_callerSubjectId, It.IsAny<CancellationToken>()))
             .ReturnsAsync([
                 new OAuthGrantInfo
                 {
@@ -141,11 +86,6 @@ public class ConnectedAppsControllerTests
         var apps = ok.Value.Should().BeAssignableTo<List<ConnectedAppDto>>().Subject;
         apps.Single().Scopes.Should().Equal(Scope.TreatmentsRead);
     }
-
-    private void GrantFor(Guid grantId, OAuthGrantInfo? grant) => _grantService
-        .Setup(s => s.GetGrantForSubjectAsync(
-            grantId, _callerSubjectId, It.IsAny<CancellationToken>()))
-        .ReturnsAsync(grant);
 
     private ConnectedAppsController CreateController()
     {

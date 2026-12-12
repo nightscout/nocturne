@@ -53,6 +53,9 @@ public interface ITherapySettingsRepository : IProfileScopedRepository<TherapySe
     /// </summary>
     Task<IReadOnlyList<string>> GetDocumentIdsAsync(CancellationToken ct = default);
 
+    /// <summary>The first id <see cref="GetDocumentIdsAsync"/> lists, or null when there is no document.</summary>
+    Task<string?> GetNewestDocumentIdAsync(CancellationToken ct = default);
+
     /// <summary>The number of stored profile documents <see cref="GetDocumentIdsAsync"/> lists.</summary>
     Task<long> CountDocumentsAsync(CancellationToken ct = default);
 

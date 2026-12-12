@@ -171,6 +171,25 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
             .Select(l => l.Label).Should().BeEquivalentTo(["ending", "staying"]);
     }
 
+    [Theory]
+    [InlineData(10, 2, true)]
+    [InlineData(null, 2, true)]
+    [InlineData(2, 10, false)]
+    [InlineData(2, null, false)]
+    public async Task SettingTheAccessEndReportsTheEndOnlyWhenItIsLoweredOrNewlySet(int? endDays, int? newDays, bool reported)
+    {
+        var seeded = await SeedAsync("lowered", endDays is { } d ? Now.UtcDateTime.AddDays(d) : null);
+        var memberId = (await MembershipRowsAsync(seeded)).Single().Id;
+        var newEnd = newDays is { } n ? Now.UtcDateTime.AddDays(n) : (DateTime?)null;
+
+        var change = await OwnerGuardedWrites.SetAccessEndReportingAsync(
+            seeded.Contexts, AccountLinkRoutes.Off, seeded.Tenant, memberId, newEnd, Now.UtcDateTime, CancellationToken.None);
+
+        change.Outcome.Should().Be(OwnerGuardedChange.Changed);
+        change.AccessEndLoweredTo.Should().Be(reported ? newEnd : null);
+        (await MembershipRowsAsync(seeded)).Single().AccessEndsAt.Should().Be(newEnd);
+    }
+
     /// <summary>An ended membership with a live grant and a chat link of its member, as a refused rejoin must leave it.</summary>
     private sealed record EndedState(Seeded Seeded, Guid MemberId, Guid Grant, Guid ChatLink);
 
@@ -380,6 +399,25 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
         details.RootElement.GetProperty("grant").GetString().Should().Be(long48.ToString());
         details.RootElement.GetProperty("expires_at").GetDateTime().ToUniversalTime().Should().Be(end);
         details.RootElement.GetProperty("kind").GetString().Should().Be("tenant");
+    }
+
+    [Fact]
+    public async Task LoweringAnEndDateCapsAtTheLoweredEndAndWideningOrClearingItCapsNothing()
+    {
+        var current = Now.UtcDateTime.AddDays(5);
+        var seeded = await SeedAsync("cap-direction", accessEndsAt: current);
+        var owner = await NewSubjectAsync(seeded, "cap-direction-owner");
+        var link = await GuestLinkAsync(seeded, seeded.Guest, owner, Now.UtcDateTime.AddDays(40));
+
+        (await SetEndAsync(seeded, Sessions(), Now.UtcDateTime.AddDays(10))).Should().Be(OwnerGuardedChange.Changed);
+        (await LinkAsync(seeded, link)).ExpiresAt.Should().Be(Now.UtcDateTime.AddDays(40), "widening the end lowers nothing");
+
+        (await SetEndAsync(seeded, Sessions(), null)).Should().Be(OwnerGuardedChange.Changed);
+        (await LinkAsync(seeded, link)).ExpiresAt.Should().Be(Now.UtcDateTime.AddDays(40), "clearing the end lowers nothing");
+
+        var lowered = Now.UtcDateTime.AddDays(3);
+        (await SetEndAsync(seeded, Sessions(), lowered)).Should().Be(OwnerGuardedChange.Changed);
+        (await LinkAsync(seeded, link)).ExpiresAt.Should().Be(lowered);
     }
 
     [Fact]

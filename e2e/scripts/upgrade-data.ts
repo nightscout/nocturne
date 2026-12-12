@@ -3,7 +3,7 @@
 // connector with a secret and an api-secret credential, and the snapshot each must still read as.
 
 import { createHash } from "node:crypto";
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { capture, E2E_DIR, REPO_ROOT } from "./lib.ts";
 
@@ -37,11 +37,19 @@ export class HttpError extends Error {
   }
 }
 
-/** The migrations this checkout ships, by id, read from their source file names. */
+/**
+ * The migrations this checkout ships, by the id in each `[Migration("...")]` attribute: the
+ * baseline's file is named `_Baseline` but keeps the id of the last migration it replaced.
+ */
 export function checkoutMigrations(): string[] {
-  return readdirSync(join(REPO_ROOT, "src/Infrastructure/Nocturne.Infrastructure.Data.Migrations/Migrations"))
-    .filter((f) => /^\d{14}_\w+\.cs$/.test(f) && !f.endsWith(".Designer.cs"))
-    .map((f) => f.slice(0, -".cs".length));
+  const dir = join(REPO_ROOT, "src/Infrastructure/Nocturne.Infrastructure.Data.Migrations/Migrations");
+  return readdirSync(dir)
+    .filter((f) => /^\d{14}_\w+\.Designer\.cs$/.test(f))
+    .map((f) => {
+      const id = /\[Migration\("([^"]+)"\)\]/.exec(readFileSync(join(dir, f), "utf8"))?.[1];
+      if (!id) throw new Error(`${f} has no [Migration] attribute`);
+      return id;
+    });
 }
 
 /**

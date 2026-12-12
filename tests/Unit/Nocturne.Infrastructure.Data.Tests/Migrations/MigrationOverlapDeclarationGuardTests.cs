@@ -274,6 +274,7 @@ public class MigrationOverlapDeclarationGuardTests
     [InlineData("20261124161251_MaskNightscoutSourceUrls", "updates rows")]
     [InlineData("20261209155714_AddStateSpanTenantHistoryIndex", null)]
     [InlineData("20261209223859_AddNotificationBellMutes", null)]
+    [InlineData("20261211111003_AddRemoteControlRegistrations", null)]
     [InlineData("20261205233900_AddQualityToSensorGlucose", null)]
     public void TheGuardReadsShippedMigrations(string id, string? expected)
     {

@@ -63,6 +63,9 @@ public class ReportTemplateTests
         spec.Panels[1].Tracks![0].Layers.Select(l => (l.Id, l.Title, l.Mark, l.XKind)).Should().Equal(
             ("target", "Consensus target range", ReportMark.Band, ReportXKind.TimeOfDay), ("bands", null, ReportMark.Band, ReportXKind.TimeOfDay));
         spec.Panels[1].Tracks![0].Layers[0].Bindings!.Edges.Should().Equal("targetLow", "targetHigh");
+        spec.Panels[1].Tracks![0].Layers[0].Bindings!.Y.Should().BeNullOrEmpty(
+            "the target range draws no median of its own beside the profile's, so the tooltip and the legend name the median once");
+        spec.Panels[1].Tracks![0].Layers[1].Bindings!.Y.Should().Equal("glucoseP50");
         spec.Panels[1].Tracks![0].Layers[1].Bindings!.Edges.Should().Equal(["glucoseP5", "glucoseP25", "glucoseP75", "glucoseP95"],
             "the AGP standard draws the 25th to 75th and the 5th to 95th percentiles");
         spec.Panels.Should().OnlyContain(p => p.Range!.Hours == 14 * 24);

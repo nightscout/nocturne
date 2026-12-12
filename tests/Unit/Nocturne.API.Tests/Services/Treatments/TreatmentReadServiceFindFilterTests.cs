@@ -19,7 +19,7 @@ namespace Nocturne.API.Tests.Services.Treatments;
 /// </summary>
 public class TreatmentReadServiceFindFilterTests
 {
-    private readonly Mock<IV4ToLegacyProjectionService> _projection = new();
+    private readonly Mock<IV4ToLegacyProjectionService> _projection = new Mock<IV4ToLegacyProjectionService>().AnswersNoDuplicateGroups();
     private readonly TreatmentReadService _service;
 
     public TreatmentReadServiceFindFilterTests()

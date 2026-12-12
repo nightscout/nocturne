@@ -30,8 +30,6 @@ export interface PillInfoItem {
 export interface PillDisplayProps {
   /** Formatted display value shown in the pill */
   display: string;
-  /** Label for the pill (IOB, COB, etc.) */
-  label: string;
   /** Array of info items for popover */
   info: PillInfoItem[];
   /** Alert level for styling */

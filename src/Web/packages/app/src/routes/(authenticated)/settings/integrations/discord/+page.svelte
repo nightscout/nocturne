@@ -1,7 +1,4 @@
 <script lang="ts">
-  import { page } from "$app/state";
-  import { goto } from "$app/navigation";
-  import { signInAddress } from "#lib/navigation/sign-in-address.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
@@ -25,14 +22,6 @@
   import { getDiscordConfig, initiateDiscordLink } from "./discord.remote";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
-
-  // Auth guard
-  $effect(() => {
-    if (!page.data.isAuthenticated) {
-      // eslint-disable-next-line svelte/no-navigation-without-resolve -- the sign-in address is a same-origin path
-      goto(signInAddress(page.url.pathname + page.url.search), { replace: true });
-    }
-  });
 
   // Queries
   const linksQuery = getLinks();

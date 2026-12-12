@@ -1,6 +1,7 @@
 using Nocturne.Core.Constants;
 using System.Linq.Expressions;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.Logging;
@@ -16,6 +17,7 @@ using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Mappers.V4;
+using Nocturne.Infrastructure.Data.Services.Deduplication;
 
 namespace Nocturne.API.Services.Treatments;
 
@@ -53,6 +55,8 @@ internal readonly record struct LegacyTreatmentRange(
 /// One record fetched for projection, carrying the table that owns it, the row's primary key, the
 /// creation and modification stamps of the row it came from, and whether that row is soft-deleted,
 /// which only a modified-since read and a time-range read that includes deleted rows return.
+/// <see cref="ServedAs"/> is the id of another row whose identity the record is served under
+/// (<see cref="ILegacyTreatmentTable.ServeAsync"/>).
 /// </summary>
 internal readonly record struct FetchedRecord(
     ILegacyTreatmentTable Table,
@@ -60,7 +64,8 @@ internal readonly record struct FetchedRecord(
     Guid Id,
     DateTime Created,
     DateTime Modified,
-    bool Deleted = false
+    bool Deleted = false,
+    Guid? ServedAs = null
 );
 
 /// <summary>Food breakdown rows for the carb intakes of one projected page, keyed by carb intake.</summary>
@@ -176,6 +181,21 @@ internal interface ILegacyTreatmentTable
     /// <summary>Projects a record this table owns that is not part of a meal pairing.</summary>
     Treatment Project(object record, CarbFoodIndex foods);
 
+    /// <summary>
+    /// <paramref name="rows"/>, this table's, as v1 and v3 serve them
+    /// (<see cref="DuplicateGroupServing.ServeAsync{TEntity, TModel}"/>): one result per row in their
+    /// order, null where an earlier row serves the same duplicate group.
+    /// </summary>
+    Task<IReadOnlyList<FetchedRecord?>> ServeAsync(
+        NocturneDbContext context, IReadOnlyList<FetchedRecord> rows, CancellationToken ct);
+
+    /// <summary>
+    /// The row a by-id read, update or delete naming each of <paramref name="recordIds"/> reaches when it
+    /// is another, keyed by the id named (<see cref="DuplicateGroupServing.ServedPrimaryIdsAsync{TEntity}"/>).
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, Guid>> ServedPrimaryIdsAsync(
+        NocturneDbContext context, IReadOnlyCollection<Guid> recordIds, CancellationToken ct);
+
     /// <summary>The treatment ids this table's live records were written under.</summary>
     IQueryable<string> TreatmentKeys(NocturneDbContext context);
 }
@@ -282,7 +302,7 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
     Func<LegacyTreatmentRepositories, IReadOnlyCollection<Guid>, CancellationToken, Task<IEnumerable<TRecord>>>? correlated = null
 ) : ILegacyKeyedTreatmentTable
     where TRecord : class, IV4Record
-    where TEntity : class, ISystemTimestamped, IDuplicateFlagged, ISoftDeletable, IObservationTimestamped, ITenantScoped, IIdentified, IWriterStamped
+    where TEntity : class, ISystemTimestamped, IDuplicateFlagged, ILegacyIdentified, IObservationTimestamped, IWriterStamped
 {
     /// <inheritdoc />
     public string RecordType { get; } = typeof(TRecord).Name;
@@ -411,7 +431,7 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
         CancellationToken ct
     )
     {
-        var keys = treatmentKeys.ToList();
+        var keys = LegacyIdCase.LookupForms(treatmentKeys);
         return await LiveAsync(
             context, e => keys.Contains(EF.Property<string?>(e, nameof(IV4Record.LegacyId))!), ct);
     }
@@ -430,6 +450,24 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
 
     /// <inheritdoc />
     public Treatment Project(object record, CarbFoodIndex foods) => project((TRecord)record, foods);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<FetchedRecord?>> ServeAsync(
+        NocturneDbContext context, IReadOnlyList<FetchedRecord> rows, CancellationToken ct)
+    {
+        var served = await DuplicateGroupServing.ServeAsync(context, [.. rows.Select(r => (TRecord)r.Record)], toRecord, ct);
+        return
+        [
+            .. rows.Zip(served, (row, record) => record is null
+                ? (FetchedRecord?)null
+                : row with { Record = record.Record, ServedAs = record.ServedAsAnother ? record.Id : null }),
+        ];
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<Guid, Guid>> ServedPrimaryIdsAsync(
+        NocturneDbContext context, IReadOnlyCollection<Guid> recordIds, CancellationToken ct) =>
+        DuplicateGroupServing.ServedPrimaryIdsAsync<TEntity>(context, recordIds, ct);
 }
 
 /// <summary>
@@ -467,8 +505,16 @@ internal sealed class LegacyStateSpanTable(
     internal IQueryable<StateSpanEntity> Rows(NocturneDbContext context) =>
         Served(context.StateSpans.AsNoTracking());
 
-    /// <summary>The served spans a read shows, by <see cref="ReadVisibilityFilter"/>.</summary>
-    private IQueryable<StateSpanEntity> Visible(NocturneDbContext context) => Rows(context).ExcludeDuplicates();
+    /// <summary>
+    /// Every live span of this category, served or not: an id may name a span this table does not serve
+    /// whose duplicate group it does serve (<see cref="DuplicateGroupServing.ReachedSpansAsync"/>).
+    /// </summary>
+    internal IQueryable<StateSpanEntity> Named(NocturneDbContext context) =>
+        context.StateSpans.AsNoTracking().Where(s => s.Category == _category);
+
+    /// <summary>The served spans a read shows, one per duplicate group (<see cref="DuplicateGroupServing.ShownOnce"/>).</summary>
+    private IQueryable<StateSpanEntity> Visible(NocturneDbContext context) =>
+        DuplicateGroupServing.ShownOnce(context, Rows(context), Rows(context), keepDeleted: false);
 
     /// <inheritdoc />
     public IQueryable<string> TreatmentKeys(NocturneDbContext context) => Rows(context).Select(s => s.LegacyId!);
@@ -497,7 +543,8 @@ internal sealed class LegacyStateSpanTable(
     )
     {
         var rows = range.IncludeDeleted
-            ? Served(context.StateSpans.IncludingDeleted().AsNoTracking()).ExcludeDuplicates()
+            ? DuplicateGroupServing.ShownOnce(
+                context, Served(context.StateSpans.IncludingDeleted().AsNoTracking()), Rows(context), keepDeleted: false)
             : Visible(context);
         var spans = await InStartOrder(rows.InWindow(s => s.StartTimestamp, range.From, range.To), range.Descending)
             .Take(range.Limit)
@@ -543,7 +590,8 @@ internal sealed class LegacyStateSpanTable(
     {
         var spans = await HistoryPage.GetAsync(
             context,
-            Served(context.StateSpans.IncludingDeleted().AsNoTracking()).ExcludeDuplicatesKeepingDeleted(),
+            DuplicateGroupServing.ShownOnce(
+                context, Served(context.StateSpans.IncludingDeleted().AsNoTracking()), Rows(context), keepDeleted: true),
             s => s.SysUpdatedAt, s => s.Id, cursorMills, limit, logger, RecordType, ct);
 
         return spans.Select(Fetched).ToList();
@@ -564,7 +612,7 @@ internal sealed class LegacyStateSpanTable(
         CancellationToken ct
     )
     {
-        var keys = treatmentKeys.ToList();
+        var keys = LegacyIdCase.LookupForms(treatmentKeys);
         var spans = await Visible(context).Where(s => keys.Contains(s.LegacyId!)).ToListAsync(ct);
         return spans.Select(Fetched).ToList();
     }
@@ -583,6 +631,36 @@ internal sealed class LegacyStateSpanTable(
         LegacyTreatmentTables.RestoreServedFields(treatment, metadata);
         return treatment;
     }
+
+    /// <inheritdoc />
+    /// <remarks>A span is served as it is stored, under its group's identity (<see cref="DuplicateGroupServing.ServeRowsAsync"/>).</remarks>
+    public async Task<IReadOnlyList<FetchedRecord?>> ServeAsync(
+        NocturneDbContext context, IReadOnlyList<FetchedRecord> rows, CancellationToken ct)
+    {
+        var served = await DuplicateGroupServing.ServeRowsAsync(context, [.. rows.Select(r => (StateSpanEntity)r.Record)], ct);
+        return
+        [
+            .. rows.Zip(served, (row, span) => span is null
+                ? (FetchedRecord?)null
+                : row with { Record = span.Record, ServedAs = span.ServedAsAnother ? span.Id : null }),
+        ];
+    }
+
+    /// <inheritdoc />
+    /// <remarks>The span reached is the one the group is shown as (<see cref="DuplicateGroupServing.ReachedSpansAsync"/>).</remarks>
+    public async Task<IReadOnlyDictionary<Guid, Guid>> ServedPrimaryIdsAsync(
+        NocturneDbContext context, IReadOnlyCollection<Guid> recordIds, CancellationToken ct) =>
+        (await ReachedAsync(context, recordIds, ct))
+            .Where(r => r.Value.Id != r.Key)
+            .ToDictionary(r => r.Key, r => r.Value.Id);
+
+    /// <summary>
+    /// The span a by-id read, edit or delete naming each of <paramref name="recordIds"/> reaches, keyed by
+    /// the id named (<see cref="DuplicateGroupServing.ReachedSpansAsync"/> over the spans this table serves).
+    /// </summary>
+    internal Task<IReadOnlyDictionary<Guid, StateSpanEntity>> ReachedAsync(
+        NocturneDbContext context, IReadOnlyCollection<Guid> recordIds, CancellationToken ct) =>
+        DuplicateGroupServing.ReachedSpansAsync(context, recordIds, Rows(context), ct);
 }
 
 /// <summary>
@@ -738,7 +816,7 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
         CancellationToken ct
     )
     {
-        var keys = treatmentKeys.ToList();
+        var keys = LegacyIdCase.LookupForms(treatmentKeys);
         var rows = await Rows(context).Where(a => keys.Contains(a.LegacyId!)).ToListAsync(ct);
         return rows.Select(Fetched).ToList();
     }
@@ -746,6 +824,17 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
     /// <inheritdoc />
     public Treatment Project(object record, CarbFoodIndex foods) =>
         LegacyTreatmentTables.ProjectProfileActivation((ProfileActivation)record);
+
+    /// <inheritdoc />
+    /// <remarks>Activations are not deduplicated, so each is served as itself.</remarks>
+    public Task<IReadOnlyList<FetchedRecord?>> ServeAsync(
+        NocturneDbContext context, IReadOnlyList<FetchedRecord> rows, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<FetchedRecord?>>([.. rows.Select(r => (FetchedRecord?)r)]);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<Guid, Guid>> ServedPrimaryIdsAsync(
+        NocturneDbContext context, IReadOnlyCollection<Guid> recordIds, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, Guid>>(new Dictionary<Guid, Guid>());
 }
 
 /// <summary>
@@ -840,10 +929,32 @@ internal static class LegacyTreatmentTables
     /// them as its own <c>notes</c> (<see cref="Assemble"/>): one treatment, served once. A state
     /// span's or activation's treatment wrote one only before <see cref="NotesKey"/> was kept on it.
     /// </summary>
-    internal static IQueryable<NoteEntity> NotesServedWithAnotherRecord(NocturneDbContext context)
+    internal static IQueryable<NoteEntity> NotesServedWithAnotherRecord(NocturneDbContext context) =>
+        NotesKeyedBy(context.Notes, TreatmentKeysOfRecords(context));
+
+    /// <summary>
+    /// The Notes of <paramref name="source"/> a treatment wrote beside one of <paramref name="spans"/>,
+    /// served as the span's <c>notes</c> (<see cref="NotesServedWithAnotherRecord"/>).
+    /// </summary>
+    internal static IQueryable<NoteEntity> NotesServedWithSpans(
+        NocturneDbContext context, string source, IQueryable<StateSpanEntity> spans) =>
+        NotesKeyedBy(context.Notes.Where(n => n.DataSource == source), spans.Select(s => s.LegacyId!));
+
+    /// <summary>
+    /// The Notes of <paramref name="notes"/> whose legacy id is one of <paramref name="keys"/>, a uuid in
+    /// either table in the case its uploader sent until the legacy id backfill job reaches it
+    /// (<see cref="LegacyIdCase.LookupForms(string)"/>).
+    /// </summary>
+    /// <remarks>
+    /// A uuid is compared in lower case on both sides, in one semi-join. An exact arm and a case arm
+    /// joined by OR are left as two subplans, hashed only while the tenant's keys fit in
+    /// <c>work_mem</c> and otherwise run again for every Note.
+    /// </remarks>
+    private static IQueryable<NoteEntity> NotesKeyedBy(IQueryable<NoteEntity> notes, IQueryable<string> keys)
     {
-        var keys = TreatmentKeysOfRecords(context);
-        return context.Notes.Where(n => n.LegacyId != null && keys.Contains(n.LegacyId));
+        var caseFolded = keys.Select(k => Regex.IsMatch(k, LegacyIdCase.UuidShapedPattern) ? k.ToLower() : k);
+        return notes.Where(n => n.LegacyId != null && caseFolded.Contains(
+            Regex.IsMatch(n.LegacyId, LegacyIdCase.UuidShapedPattern) ? n.LegacyId.ToLower() : n.LegacyId));
     }
 
     /// <summary>

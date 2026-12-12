@@ -279,6 +279,31 @@ public class AlertAcknowledgementServiceTests
     }
 
     [Fact]
+    public async Task AcknowledgesForEveryone_ACallerWithNoSubjectAndNoAlertsWrite_IsFalse()
+    {
+        var share = new AlertAcknowledgementAuthority(null, new HashSet<string> { Scope.AlertsRead });
+
+        (await _service.AcknowledgesForEveryoneAsync(_tenantId, share, CancellationToken.None)).Should().BeFalse();
+        _members.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task AcknowledgeExcursion_ACallerWithNoSubjectAndNoAlertsWrite_IsRefusedBeforeItMutesOrAcknowledges()
+    {
+        var (excursionId, _) = await SeedActiveExcursionAsync();
+        var share = new AlertAcknowledgementAuthority(null, new HashSet<string> { Scope.AlertsRead });
+
+        var act = () => _service.AcknowledgeExcursionAsync(
+            _tenantId, excursionId, "share", share, broadcast: true, CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        (await MutesAsync()).Should().BeEmpty();
+        await using var db = NewUnfilteredContext();
+        (await db.AlertExcursions.IgnoreQueryFilters().FirstAsync(e => e.Id == excursionId))
+            .AcknowledgedAt.Should().BeNull();
+    }
+
+    [Fact]
     public async Task AcknowledgeExcursion_RepeatMute_KeepsOneRow()
     {
         var (excursionId, _) = await SeedActiveExcursionAsync();

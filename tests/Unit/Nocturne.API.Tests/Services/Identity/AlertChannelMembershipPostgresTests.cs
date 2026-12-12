@@ -224,10 +224,10 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
         var (outcome, _) = await unit.CommitAsync(async ct =>
         {
             var change = await members.SetAccessEndUnlessOwnerAsync(site.Tenant, memberId, accessEndsAt, site.UtcNow, ct);
-            if (change == OwnerGuardedChange.Changed && accessEndsAt is { } end)
+            if (change.Outcome == OwnerGuardedChange.Changed && change.AccessEndLoweredTo is { } end)
                 await MemberCreations.CapAsync(unit, site.Guest, end, site.UtcNow, ct);
             await unit.Context.SaveChangesAsync(ct);
-            return (change, 0);
+            return (change.Outcome, 0);
         });
         outcome.Should().Be(OwnerGuardedChange.Changed);
     }
