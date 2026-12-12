@@ -9,6 +9,8 @@ using Nocturne.API.Reports.Goals;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Reports;
+using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Goals;
 using Nocturne.Core.Models.Identity;
@@ -28,6 +30,7 @@ public class GoalsControllerTests
     private readonly Mock<IGoalCatalogue> _catalogue = new();
     private readonly Mock<IGoalJudge> _judge = new();
     private readonly Mock<ITenantMembershipRepository> _members = new();
+    private readonly Mock<IPatientRecordRepository> _patientRecords = new();
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 11, 29, 9, 0, 0, TimeSpan.Zero));
     private readonly Guid _tenantId = Guid.CreateVersion7();
     private readonly Guid _subjectId = Guid.CreateVersion7();
@@ -79,7 +82,7 @@ public class GoalsControllerTests
         };
         httpContext.Items["GrantedScopes"] = scopes;
         var tenant = Mock.Of<ITenantAccessor>(t => t.TenantId == _tenantId);
-        return new GoalsController(_goals.Object, _catalogue.Object, _judge.Object, _members.Object, tenant, _time)
+        return new GoalsController(_goals.Object, _catalogue.Object, _judge.Object, _members.Object, _patientRecords.Object, tenant, _time)
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
         };
@@ -441,7 +444,7 @@ public class GoalsControllerTests
     [Fact]
     public async Task The_facts_are_the_catalogues_for_the_callers_scopes_each_with_its_goal_in_force()
     {
-        IReadOnlyList<GoalPresetSet> presets = [new("set", "Source", [])];
+        IReadOnlyList<GoalPresetSet> presets = [new("set", "Source", DiabetesPopulation.Type1Adult, [])];
         static CustomReportFlagFact Fact(string field) => new(
             "glucose_statistics",
             new CustomReportField(field, field, "percent", "%", field, null, true, null, null, false),
@@ -457,8 +460,26 @@ public class GoalsControllerTests
         var body = result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<GoalFactsResponse>().Which;
         body.HistoryLimited.Should().BeTrue();
         body.Presets.Should().BeSameAs(presets);
+        body.OtherGroupPresets.Should().BeEmpty("the person chose no target group");
         body.Facts.Select(f => (f.Fact.Field.Name, f.GoalInForceId)).Should().Equal(("timeInRangePercent", active.Id), ("cv", null));
+        body.Facts.Select(f => (f.Section, f.Group)).Should().Equal(("glucose", "ranges"), ("glucose", "statistics"));
         body.Facts.Select(f => f.Fact).Should().OnlyContain(f => f.Dataset == "glucose_statistics" && f.Kind == "period" && f.MaxDays == 90 && f.Scopes.Single() == Scope.GlucoseRead);
+    }
+
+    [Fact]
+    public async Task The_presets_for_the_persons_chosen_target_group_come_first_and_the_rest_apart()
+    {
+        GoalPresetSet adult = new("adult", "Source", DiabetesPopulation.Type1Adult, []);
+        GoalPresetSet older = new("older", "Source", DiabetesPopulation.Elderly, []);
+        _catalogue.Setup(c => c.Presets).Returns([adult, older]);
+        _catalogue.Setup(c => c.FactsFor(Proposer)).Returns([]);
+        _patientRecords.Setup(p => p.GetChosenTargetGroupAsync(It.IsAny<CancellationToken>())).ReturnsAsync(DiabetesPopulation.Elderly);
+
+        var result = await Controller(Proposer).GetGoalFacts(CancellationToken.None);
+
+        var body = result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<GoalFactsResponse>().Which;
+        body.Presets.Should().Equal(older);
+        body.OtherGroupPresets.Should().Equal(adult);
     }
 
     // ---- the figure a goal would be compared with ----

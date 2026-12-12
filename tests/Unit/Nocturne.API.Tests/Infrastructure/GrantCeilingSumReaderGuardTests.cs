@@ -60,7 +60,7 @@ public class GrantCeilingSumReaderGuardTests
         ["src/API/Nocturne.API/Authorization/LegacyStorageReadScopes.cs"] = (Reads.AccessCheck, "gates a legacy collection read"),
         ["src/API/Nocturne.API/Authorization/RefuseHistoryClampedAttribute.cs"] = (Reads.AccessCheck, "refuses a clamped caller an action the clamp does not bound"),
         ["src/API/Nocturne.API/Controllers/Authentication/DirectGrantController.cs"] = (Reads.OwnCredential, "Create bounds the caller's own token; Keep reads the ceiling"),
-        ["src/API/Nocturne.API/Controllers/Authentication/OAuthController.cs"] = (Reads.OwnCredential, "consent, device approval and an app grant's edit bound the caller's own app; a guest grant's edit is bounded by the ceiling in OAuthGrantService"),
+        ["src/API/Nocturne.API/Controllers/Authentication/OAuthController.cs"] = (Reads.OwnCredential, "consent, device approval and an app grant's edit bound the caller's own app"),
         ["src/API/Nocturne.API/Controllers/V1/ActivityController.cs"] = (Reads.AccessCheck, "redacts activity the caller may not read"),
         ["src/API/Nocturne.API/Controllers/V1/AuthenticationController.cs"] = (Reads.AccessCheck, "reports what the caller's credential may do"),
         ["src/API/Nocturne.API/Controllers/V2/DDataController.cs"] = (Reads.AccessCheck, "redacts what the caller may not read"),
@@ -125,7 +125,6 @@ public class GrantCeilingSumReaderGuardTests
         // A public year-in-review link gives a snapshot of the caller's story to anyone.
         "src/API/Nocturne.API/Controllers/V4/Wrapped/WrappedLinksController.cs",
         "src/API/Nocturne.API/Controllers/Authentication/DirectGrantController.cs: DirectGrantController.Keep",
-        "src/API/Nocturne.API/Controllers/Authentication/OAuthController.cs: OAuthController.UpdateGrant",
         "src/API/Nocturne.API/Controllers/V4/Connectors/ConfigurationController.cs: ConfigurationController.SaveSecrets",
         "src/API/Nocturne.API/Controllers/V4/Platform/ServicesController.cs: ServicesController.GetConnections",
         $"{Extensions}: HttpContextExtensions.OutlastsCallerAccess",

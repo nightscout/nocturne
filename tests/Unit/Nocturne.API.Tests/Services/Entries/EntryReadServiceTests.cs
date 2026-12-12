@@ -238,6 +238,51 @@ public class EntryReadServiceTests
         _sgRepo.Verify(r => r.GetByIdAsync(id, It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    /// <summary>
+    /// An id naming the member a duplicate group is served under reads the group: the primary's
+    /// reading, served under the id the caller named.
+    /// </summary>
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task GetByIdAsync_NamingAGroupsIdentity_ServesTheGroup()
+    {
+        const string identity = "507f1f77bcf86cd799439011";
+        var named = MakeSg(Now, 118, legacyId: identity, dataSource: "glooko-connector");
+        var primary = MakeSg(Now, 121, dataSource: "dexcom-connector");
+        var served = MakeSg(Now, 121, primary.Id, legacyId: identity, dataSource: "dexcom-connector");
+        _sgRepo.Setup(r => r.GetByLegacyIdAsync(identity, It.IsAny<CancellationToken>())).ReturnsAsync(named);
+        _sgRepo.Setup(r => r.GetServedPrimaryIdAsync(named.Id, It.IsAny<CancellationToken>())).ReturnsAsync(primary.Id);
+        _sgRepo.Setup(r => r.GetByIdAsync(primary.Id, It.IsAny<CancellationToken>())).ReturnsAsync(primary);
+        _sgRepo.Setup(r => r.GetServedForEntriesAsync(primary, It.IsAny<CancellationToken>())).ReturnsAsync(served);
+
+        var result = await _sut.GetByIdAsync(identity);
+
+        result!.Id.Should().Be(identity);
+        result.Sgv.Should().Be(121);
+    }
+
+    /// <summary>An edit naming a group's identity is written onto the group's primary.</summary>
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task GetForEditAsync_NamingAGroupsIdentity_NamesThePrimaryTheEditIsWrittenOnto()
+    {
+        const string identity = "507f1f77bcf86cd799439011";
+        var named = MakeSg(Now, 118, legacyId: identity, dataSource: "glooko-connector");
+        var primary = MakeSg(Now, 121, dataSource: "dexcom-connector");
+        var served = MakeSg(Now, 121, primary.Id, legacyId: identity, dataSource: "dexcom-connector");
+        _sgRepo.Setup(r => r.GetByLegacyIdAsync(identity, It.IsAny<CancellationToken>())).ReturnsAsync(named);
+        _sgRepo.Setup(r => r.GetServedPrimaryIdAsync(named.Id, It.IsAny<CancellationToken>())).ReturnsAsync(primary.Id);
+        _sgRepo.Setup(r => r.GetByIdAsync(primary.Id, It.IsAny<CancellationToken>())).ReturnsAsync(primary);
+        _sgRepo.Setup(r => r.GetServedForEntriesAsync(primary, It.IsAny<CancellationToken>())).ReturnsAsync(served);
+
+        var edited = await _sut.GetForEditAsync(identity);
+
+        edited!.PrimaryId.Should().Be(primary.Id);
+        edited.Entry.Id.Should().Be(identity);
+        edited.Entry.Sgv.Should().Be(121);
+        (await _sut.GetForEditAsync("507f1f77bcf86cd7994390ff")).Should().BeNull();
+    }
+
     [Fact]
     [Trait("Category", "Unit")]
     public async Task GetByIdAsync_WithLegacyId_QueriesByLegacyId()

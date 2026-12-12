@@ -87,8 +87,7 @@ internal static class V4RecordTables
             .WithDeduplication(table => new DeduplicatedTable<StateSpanEntity>(
                 RecordType.StateSpan, table, s => s.CreatedAt, MatchCriteriaMapper.From,
                 s => new SpanEnd(s.SupersededById, s.EndTimestamp),
-                DuplicateGroupPrimaries.ById, DuplicateGroupPrimaries.Touch,
-                s => new StreamRow { Id = s.Id, DataSource = null, Device = s.Source, At = s.StartTimestamp })),
+                DuplicateGroupPrimaries.ById, DuplicateGroupPrimaries.Touch)),
         TimeSeries<ProfileActivationEntity>(SourceDataTypes.StateSpans, typeof(ProfileActivation), V4RecordKind.StateSpan, db => db.ProfileActivations, discovered: false),
         TimeSeries<HeartRateEntity>(SourceDataTypes.HeartRate, typeof(HeartRate), V4RecordKind.Activity, db => db.HeartRates),
         TimeSeries<StepCountEntity>(SourceDataTypes.Steps, typeof(StepCount), V4RecordKind.Activity, db => db.StepCounts),
@@ -201,13 +200,15 @@ internal static class V4RecordTables
     /// <summary>The newest-stamp reads of the tables behind each legacy collection the V4 records hold.</summary>
     /// <remarks>
     /// Treatments reads every state span and profile activation, those v3 does not serve too: a client over-fetches one empty history page.
+    /// Profile reads when the remote-control registrations last changed too, a delete included, since the newest
+    /// document serves the newest of them.
     /// </remarks>
     internal static readonly IReadOnlyDictionary<string, IReadOnlyList<Func<NocturneDbContext, CancellationToken, Task<DateTime?>>>> LastModified =
         new Dictionary<string, IReadOnlyList<Func<NocturneDbContext, CancellationToken, Task<DateTime?>>>>
         {
             [ApplicationConstants.ApiRoutes.Native.Entries] = StampsOf(V4RecordKind.Glucose),
             [ApplicationConstants.ApiRoutes.Native.Treatments] = StampsOf(V4RecordKind.Treatment, V4RecordKind.StateSpan),
-            [ApplicationConstants.ApiRoutes.Native.Profile] = StampsOf(V4RecordKind.Profile),
+            [ApplicationConstants.ApiRoutes.Native.Profile] = [.. StampsOf(V4RecordKind.Profile), RemoteControlChangedAt],
             [ApplicationConstants.ApiRoutes.Native.DeviceStatus] = StampsOf(V4RecordKind.DeviceStatus),
         };
 
@@ -311,6 +312,9 @@ internal static class V4RecordTables
         [.. OfKind(kinds).Select(t => t.LastModifiedAsync
             ?? throw new InvalidOperationException($"{t.Entity.Name} moves a collection's stamp but has no SysUpdatedAt."))];
 
+    private static Task<DateTime?> RemoteControlChangedAt(NocturneDbContext db, CancellationToken ct) =>
+        db.RemoteControlChanges.AsNoTracking().Select(c => (DateTime?)c.ChangedAt).FirstOrDefaultAsync(ct);
+
     private static Task<DateTime?> NewestStamp<T>(IQueryable<T> rows, CancellationToken ct)
         where T : class, ISystemTimestamped =>
         rows.IncludingDeleted().AsNoTracking()
@@ -346,12 +350,10 @@ internal static class V4RecordTables
 
     private static V4RecordTable<T> LinkedAs<T>(
         this V4RecordTable<T> table, RecordType recordType, Func<T, MatchCriteria> criteria)
-        where T : class, ITenantScoped, ISoftDeletable, ILegacyIdentified, IDuplicateFlagged, ISystemTimestamped, IWriterStamped,
-            ISourcedEntity, IObservationTimestamped =>
+        where T : class, ITenantScoped, ISoftDeletable, ILegacyIdentified, IDuplicateFlagged, ISystemTimestamped, IWriterStamped =>
         table.WithDeduplication(t => new DeduplicatedTable<T>(
             recordType, t, e => e.SysCreatedAt, criteria, spanEnd: null,
-            DuplicateGroupPrimaries.ByUpdate, DuplicateGroupPrimaries.Touch,
-            e => new StreamRow { Id = e.Id, DataSource = e.DataSource, Device = e.Device, At = e.Timestamp }));
+            DuplicateGroupPrimaries.ByUpdate, DuplicateGroupPrimaries.Touch));
 
     /// <summary>
     /// The property <paramref name="member"/> reads. One query shape serves every entity type, so a
@@ -831,23 +833,11 @@ internal abstract class DeduplicatedTable(RecordType recordType)
 
     public abstract Task<HashSet<Guid>> LiveIdsAsync(NocturneDbContext ctx, Guid[] ids, CancellationToken ct);
 
-    /// <summary>The credits of <c>ISourceOwnedDataReader.DuplicateCreditsAsync</c> for this table.</summary>
-    public abstract Task<List<DuplicateCredit>> DuplicateCreditsAsync(
-        NocturneDbContext db, DateTime windowStart, DateTime last24HoursDate, string[] relayStreams, CancellationToken ct);
-}
-
-/// <summary>A row of a deduplicated table as its stream and event time, which the tables read alike.</summary>
-internal sealed class StreamRow
-{
-    public Guid Id { get; init; }
-
-    public string? DataSource { get; init; }
-
-    public string? Device { get; init; }
-
-    public DateTime At { get; init; }
-
-    public string Key { get; init; } = "";
+    /// <summary>
+    /// When each of <paramref name="ids"/> was stored and whether it is live, soft-deleted rows included:
+    /// what a duplicate group's served identity is picked by (<see cref="DuplicateGroupServing.IdentityOf"/>).
+    /// </summary>
+    public abstract Task<Dictionary<Guid, GroupArrival>> ArrivalsAsync(NocturneDbContext ctx, Guid[] ids, CancellationToken ct);
 }
 
 /// <inheritdoc cref="DeduplicatedTable"/>
@@ -865,8 +855,7 @@ internal sealed class DeduplicatedTable<T>(
     Func<T, MatchCriteria> criteria,
     Func<T, SpanEnd>? spanEnd,
     Func<NocturneDbContext, DbSet<T>, RecordType, int, CancellationToken, IAsyncEnumerable<DisagreeingRow[]>> pages,
-    Func<IQueryable<T>, IReadOnlyList<Guid>, DateTime, CancellationToken, Task<int>>? touch,
-    Expression<Func<T, StreamRow>> stream)
+    Func<IQueryable<T>, IReadOnlyList<Guid>, DateTime, CancellationToken, Task<int>>? touch)
     : DeduplicatedTable(recordType)
     where T : class, ITenantScoped, ISoftDeletable, ILegacyIdentified, IDuplicateFlagged, IWriterStamped
 {
@@ -898,70 +887,19 @@ internal sealed class DeduplicatedTable<T>(
     public override Task<HashSet<Guid>> LiveIdsAsync(NocturneDbContext ctx, Guid[] ids, CancellationToken ct) =>
         DuplicateGroupPrimaries.Live(Table.Set(ctx), ids, ct);
 
-    private static IQueryable<StreamRow> Keyed(IQueryable<StreamRow> rows) =>
-        rows.Select(r => new StreamRow
-        {
-            Id = r.Id,
-            DataSource = r.DataSource,
-            Device = r.Device,
-            At = r.At,
-            Key = (r.DataSource == null ? StreamKey.Absent : StreamKey.Present + r.DataSource)
-                + StreamKey.Separator
-                + (r.Device == null ? StreamKey.Absent : StreamKey.Present + r.Device),
-        });
+    /// <summary>When a row was stored, as <see cref="ArrivalsAsync"/> reads it.</summary>
+    public Func<T, DateTime> Arrived { get; } = createdAt.Compile();
 
-    /// <remarks>
-    /// A group's primary is read as the live row its primary link names, and its copies as the live rows
-    /// its other links name, in the order they were linked (<c>sys_created_at</c>, then the link's id). A
-    /// stream is compared by <see cref="StreamKey"/>, which tells a null handle from an empty one.
-    /// </remarks>
-    public override async Task<List<DuplicateCredit>> DuplicateCreditsAsync(
-        NocturneDbContext db, DateTime windowStart, DateTime last24HoursDate, string[] relayStreams, CancellationToken ct)
-    {
-        var key = RecordTypeKeys.Key(RecordType);
-        var primaries = Keyed(Table.Shown(db).Select(stream)).Where(r => r.At >= windowStart);
-        var copies = Keyed(Table.Set(db).Where(e => e.IsDuplicate).Select(stream));
-        var links = db.LinkedRecords.Where(lr => lr.RecordType == key);
+    /// <summary>The column <see cref="Arrived"/> reads, for a query that orders rows by arrival.</summary>
+    public string ArrivedColumn { get; } = V4RecordTables.MemberName(createdAt);
 
-        var credited =
-            from primary in primaries
-            where relayStreams.Contains(primary.Key)
-            join lead in links.Where(lr => lr.IsPrimary) on primary.Id equals lead.RecordId
-            join link in links.Where(lr => !lr.IsPrimary) on lead.CanonicalId equals link.CanonicalId
-            join copy in copies on link.RecordId equals copy.Id
-            where !relayStreams.Contains(copy.Key)
-            where !links.Any(earlier => !earlier.IsPrimary
-                && earlier.CanonicalId == lead.CanonicalId
-                && (earlier.SysCreatedAt < link.SysCreatedAt
-                    || (earlier.SysCreatedAt == link.SysCreatedAt && earlier.Id.CompareTo(link.Id) < 0))
-                && copies.Any(other => other.Id == earlier.RecordId
-                    && !relayStreams.Contains(other.Key)))
-            select new
-            {
-                FromDataSource = primary.DataSource,
-                FromDevice = primary.Device,
-                ToDataSource = copy.DataSource,
-                ToDevice = copy.Device,
-                primary.At,
-            };
-
-        var rows = await credited
-            .GroupBy(r => new { r.FromDataSource, r.FromDevice, r.ToDataSource, r.ToDevice })
-            .Select(g => new
-            {
-                g.Key.FromDataSource,
-                g.Key.FromDevice,
-                g.Key.ToDataSource,
-                g.Key.ToDevice,
-                Count = g.LongCount(),
-                Count24H = g.Count(x => x.At >= last24HoursDate),
-            })
-            .ToListAsync(ct);
-
-        return
-        [
-            .. rows.Select(r => new DuplicateCredit(
-                Table.DataType, r.FromDataSource, r.FromDevice, r.ToDataSource, r.ToDevice, r.Count, r.Count24H)),
-        ];
-    }
+    public override async Task<Dictionary<Guid, GroupArrival>> ArrivalsAsync(
+        NocturneDbContext ctx, Guid[] ids, CancellationToken ct) =>
+        ids.Length == 0
+            ? []
+            : (await Table.Set(ctx).AsNoTracking().IncludingDeleted()
+                    .Where(e => ids.Contains(e.Id))
+                    .Select(e => new { e.Id, Arrived = EF.Property<DateTime>(e, ArrivedColumn), e.DeletedAt })
+                    .ToListAsync(ct))
+                .ToDictionary(e => e.Id, e => new GroupArrival(e.Arrived, e.DeletedAt == null));
 }

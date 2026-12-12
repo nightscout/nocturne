@@ -71,6 +71,26 @@ public class UpstreamIdentityJsonTests
         (status.ExtensionData ?? []).Should().NotContainKey("identifier");
     }
 
+    /// <summary>
+    /// An upstream keeps the case its uploader sent a uuid in, and a stored record holds it in lower case, so a
+    /// pulled <c>identifier</c> holding a uuid names the record in lower case; any other identifier is kept as sent.
+    /// </summary>
+    [Fact]
+    public void A_pulled_identifier_holding_a_uuid_is_read_in_lower_case()
+    {
+        const string uuid = "4F1C1D2E-3A4B-4C5D-8E6F-7A8B9C0D1E2F";
+        var entry = JsonSerializer.Deserialize<Entry>(
+            $$"""{"_id":"66f0a1b2c3d4e5f6a7b8c9d0","identifier":"{{uuid}}","sgv":110}""", UpstreamIdentityJson.ReadOptions);
+        var status = JsonSerializer.Deserialize<DeviceStatus>(
+            $$"""{"_id":"66f0a1b2c3d4e5f6a7b8c9d2","identifier":"{{uuid.Replace("-", "")}}","device":"loop"}""", UpstreamIdentityJson.ReadOptions);
+        var treatment = JsonSerializer.Deserialize<Treatment>(
+            """{"_id":"66f0a1b2c3d4e5f6a7b8c9d1","identifier":"Syn-3A7C","eventType":"Note"}""", UpstreamIdentityJson.ReadOptions);
+
+        entry!.UpstreamIdentifier.Should().Be(uuid.ToLowerInvariant());
+        status!.UpstreamIdentifier.Should().Be(uuid.Replace("-", "").ToLowerInvariant());
+        treatment!.UpstreamIdentifier.Should().Be("Syn-3A7C");
+    }
+
     [Fact]
     public void A_pulled_document_without_an_identifier_reads_as_before()
     {
@@ -139,7 +159,7 @@ public class UpstreamIdentityJsonTests
     [Theory]
     [InlineData("65a1b2c3d4e5f60718293a4b", new[] { "65a1b2c3d4e5f60718293a4b", "@prefix", RecordUuid })]
     [InlineData("syn-3a7c0e9f1b2d4c6e", new[] { "@coerced", "@prefix", "syn-3a7c0e9f1b2d4c6e", RecordUuid })]
-    [InlineData("4F1C1D2E-3A4B-4C5D-8E6F-7A8B9C0D1E2F", new[] { "4f1c1d2e3a4b4c5d8e6f7a8b", "@prefix", "4F1C1D2E-3A4B-4C5D-8E6F-7A8B9C0D1E2F", RecordUuid })]
+    [InlineData("4F1C1D2E-3A4B-4C5D-8E6F-7A8B9C0D1E2F", new[] { "4f1c1d2e3a4b4c5d8e6f7a8b", "@prefix", "4f1c1d2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f", "4F1C1D2E-3A4B-4C5D-8E6F-7A8B9C0D1E2F", RecordUuid })]
     [InlineData(null, new[] { "@prefix", RecordUuid })]
     public void A_treatment_is_looked_for_under_every_form_a_write_back_sent_it_under(string? legacyId, string[] expected)
     {

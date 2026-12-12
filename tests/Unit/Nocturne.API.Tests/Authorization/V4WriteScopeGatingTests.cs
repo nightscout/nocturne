@@ -257,6 +257,10 @@ public class V4WriteScopeGatingTests
             // The heartbeat sets the instance-wide chat-channel availability; only the web app's own
             // bot process, which presents the instance key, reports it.
             ["SystemController"] = V4ScopeGuardExemptions.InstanceKey,
+
+            // Resolve is a POST only to keep the session token out of the URL; it reads a refresh
+            // token's owner and writes nothing. Only the hosting operator, with the instance key, asks.
+            ["SessionResolutionController"] = V4ScopeGuardExemptions.InstanceKey,
         };
 
     /// <summary>
@@ -459,6 +463,10 @@ public class V4WriteScopeGatingTests
             // therapy: an activation runs a stored profile, so recording, ending and deleting a
             // person's profile switch takes therapy.readwrite, as writing the profile does.
             ["ProfileActivationsController"] = Scope.TherapyReadWrite,
+
+            // therapy: a remote-control registration is served on the profile, which v1 uploaders
+            // write with therapy.readwrite.
+            ["RemoteControlRegistrationsController"] = Scope.TherapyReadWrite,
 
             // treatments: carb_intakes sits under treatments.read, POST /meals also writes a bolus,
             // and treatment_foods is keyed by carb intake (the food catalog is only read).

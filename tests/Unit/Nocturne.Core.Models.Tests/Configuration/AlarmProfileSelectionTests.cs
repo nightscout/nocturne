@@ -492,6 +492,28 @@ public class AlarmProfileSelectionTests
         Resolve(WithUrgentProfile(p => p.Vibration.Pattern = name)).VibrationPattern.Should().Equal(pattern);
     }
 
+    [Fact]
+    public void EveryPatternButSoundVibratesAPatternOfItsOwn()
+    {
+        var soundPattern = Resolve(WithUrgentProfile(p => p.Audio.SoundId = "chime")).VibrationPattern;
+
+        foreach (var pattern in Enum.GetValues<AlarmVibrationPattern>().Where(p => p != AlarmVibrationPattern.Sound))
+        {
+            var name = EnumWireNames<AlarmVibrationPattern>.Of(pattern);
+            Resolve(WithUrgentProfile(p =>
+            {
+                p.Audio.SoundId = "chime";
+                p.Vibration.Pattern = name;
+            })).VibrationPattern.Should().NotEqual(soundPattern, "{0} must have an entry in the pattern table", name);
+        }
+    }
+
+    [Fact]
+    public void SoundNamesTheSoundMemberOnTheWire()
+    {
+        AlarmVibrationPatterns.Sound.Should().Be("sound");
+    }
+
     [Theory]
     [InlineData("alarm-urgent", new[] { 200, 100, 200, 100, 400, 200, 200, 100, 200, 100, 400 })]
     [InlineData("alarm-high", new[] { 300, 150, 300, 150, 300 })]

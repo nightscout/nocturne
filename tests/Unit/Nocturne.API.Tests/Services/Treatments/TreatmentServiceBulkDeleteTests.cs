@@ -114,7 +114,7 @@ public class TreatmentServiceBulkDeleteTests
     [Fact]
     public async Task DeleteTreatmentsAsync_BareRegexLiteralOnEventType_DeletesExactlyTheRegexMatches()
     {
-        var projection = new Mock<IV4ToLegacyProjectionService>();
+        var projection = new Mock<IV4ToLegacyProjectionService>().AnswersNoDuplicateGroups();
         projection.SetupWindowRead(
             new List<Treatment>
             {
@@ -155,7 +155,7 @@ public class TreatmentServiceBulkDeleteTests
     [Fact]
     public async Task DeleteTreatmentsAsync_IsValidFalse_DeletesNothingBecauseTheMatchesAreAlreadyDeleted()
     {
-        var projection = new Mock<IV4ToLegacyProjectionService>();
+        var projection = new Mock<IV4ToLegacyProjectionService>().AnswersNoDuplicateGroups();
         projection.SetupWindowRead(
             new List<Treatment>
             {

@@ -121,7 +121,7 @@
     <section class="p-4 empty:hidden">
       <PersonStatusLine person={shown} />
     </section>
-    <PersonGoals goals={shown.goals} />
+    <PersonGoals goals={shown.goals} {siteHref} />
     <section class="space-y-2 p-4">
       <PersonEntries entries={detail.entries} />
     </section>

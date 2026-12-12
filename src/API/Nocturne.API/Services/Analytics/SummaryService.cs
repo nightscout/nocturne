@@ -534,7 +534,9 @@ public class SummaryService : ISummaryService
         if (row is null)
             return null;
 
-        var document = await _profileProjection.GetProfileByIdAsync(row.Id.ToString(), cancellationToken);
+        // As stored: only a store is read, so the remote-control registration a read lays over the newest
+        // document, and the ranking of every document that finds it, are not needed.
+        var document = await _profileProjection.GetStoredProfileByIdAsync(row.Id.ToString(), cancellationToken);
         return document?.Store.GetValueOrDefault(row.ProfileName);
     }
 

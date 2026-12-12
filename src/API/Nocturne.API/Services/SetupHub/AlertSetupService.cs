@@ -71,20 +71,21 @@ public class AlertSetupService(
     private static Starter StarterOf(StarterAlertKind kind)
     {
         var preset = AlertPresets.Starter(kind);
-        using var json = JsonDocument.Parse(preset.ConditionParams!);
-        var condition = json.RootElement;
         return kind switch
         {
             StarterAlertKind.UrgentLow => Threshold("Urgent low"),
             StarterAlertKind.Low => Threshold("Low"),
             StarterAlertKind.High => Threshold("High"),
             StarterAlertKind.NoReadings => new(
-                $"No readings for {condition.GetProperty("timeout_minutes").GetInt32()} minutes", preset, null, 0),
+                $"No readings for {AlertPresets.StarterSignalLoss(kind).TimeoutMinutes} minutes", preset, null, 0),
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
         };
 
-        Starter Threshold(string name) => new(
-            name, preset, condition.GetProperty("operator").GetString(), condition.GetProperty("value").GetDecimal());
+        Starter Threshold(string name)
+        {
+            var condition = AlertPresets.StarterThreshold(kind);
+            return new(name, preset, condition.Operator, condition.Value!.Value);
+        }
     }
 
     /// <summary>

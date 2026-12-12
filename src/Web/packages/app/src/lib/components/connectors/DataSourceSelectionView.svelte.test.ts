@@ -3,7 +3,7 @@ import { page } from "vitest/browser";
 import { describe, it, expect, vi } from "vitest";
 import type { UploaderApp } from "@nocturne/api-client";
 import { UploaderCategory, UploaderPlatform } from "@nocturne/api-client";
-import { getUploaderName } from "#lib/utils/uploader-labels.js";
+import { getUploaderName } from "#lib/utils/uploader-labels.svelte.js";
 import DataSourceSelectionView from "./DataSourceSelectionView.svelte";
 
 const xdrip: UploaderApp = {

@@ -525,7 +525,9 @@ public class ProfileDecomposerTests
             IReadOnlyCollection<string>? refusedLegacyIds = null,
             Action? onUpsert = null,
             IReadOnlyList<TherapySettings>? storedSettings = null,
-            UpsertOutcome outcome = UpsertOutcome.Created)
+            UpsertOutcome outcome = UpsertOutcome.Created,
+            IRemoteControlRegistrationRepository? registrations = null,
+            IReadOnlyCollection<string>? storedDocuments = null)
         {
             _outcome = outcome;
             var refused = refusedLegacyIds ?? [];
@@ -542,6 +544,11 @@ public class ProfileDecomposerTests
                 .Setup(x => x.GetDefaultsAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(stored.Where(s => s.IsDefault).ToList());
             therapyMock
+                .Setup(x => x.GetDocumentRowsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) => ids
+                    .Where(id => storedDocuments?.Contains(id) == true)
+                    .ToDictionary(id => id, id => (IReadOnlyList<TherapySettings>)[new TherapySettings { LegacyId = $"{id}:Default" }]));
+            therapyMock
                 .Setup(x => x.SetDefaultAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
                 .Callback((Guid? id, CancellationToken _) => SetDefaultCalls.Add(id))
                 .Returns(Task.CompletedTask);
@@ -556,7 +563,9 @@ public class ProfileDecomposerTests
                 ClosedLoop.Object,
                 Moq.Mock.Of<IProfileProjectionService>(),
                 new AuditContext(),
-                NullLogger<ProfileDecomposer>.Instance);
+                NullLogger<ProfileDecomposer>.Instance,
+                registrations ?? Moq.Mock.Of<IRemoteControlRegistrationRepository>(),
+                TimeProvider.System);
         }
 
         private TRepo Mock<TRepo, TRecord>(
@@ -594,6 +603,54 @@ public class ProfileDecomposerTests
                 });
             return repo.Object;
         }
+    }
+
+    /// <summary>A registration since replaced or deleted, and the repository that remembers what it served.</summary>
+    private static (Nocturne.Core.Models.V4.RemoteControlRegistration Past, IRemoteControlRegistrationRepository Repository)
+        PastRegistration()
+    {
+        var past = new Nocturne.Core.Models.V4.RemoteControlRegistration
+        {
+            DataSource = "trio", DeviceToken = "fake-token-past", BundleIdentifier = "org.example.Trio", IsAPNSProduction = false,
+            RemoteCommands = ["bolus"], ModifiedAt = new DateTime(2026, 12, 1, 8, 0, 0, DateTimeKind.Utc),
+        };
+        var repository = new Mock<IRemoteControlRegistrationRepository>();
+        repository.Setup(r => r.GetServedEchoesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Nocturne.Core.Models.ProfileUploaderFields.EchoOf(past)]);
+        return (past, repository.Object);
+    }
+
+    /// <summary><see cref="BuildProfile"/> carrying what <paramref name="registration"/> served.</summary>
+    private static Profile Carrying(Nocturne.Core.Models.V4.RemoteControlRegistration registration)
+    {
+        var profile = BuildProfile();
+        Nocturne.Core.Models.ProfileUploaderFields.Overlay(profile, registration);
+        return profile;
+    }
+
+    [Fact]
+    public async Task ANewDocumentLikeAPastRegistration_IsAnUpload_AndKeepsItsFields()
+    {
+        var (past, registrations) = PastRegistration();
+        var repos = new Repositories(registrations: registrations);
+
+        await repos.Decomposer.DecomposeBatchAsync([Carrying(past)], WriteOrigin.Live);
+
+        repos.Written.OfType<TherapySettings>().Single().AdditionalProperties.Should().ContainKey(
+            Nocturne.Core.Models.ProfileUploaderFields.DeviceTokenKey, "an upload of a new document is no read saved back");
+    }
+
+    [Fact]
+    public async Task AStoredDocumentSavedBackLikeAPastRegistration_KeepsNoneOfIt_WithNoRegistrationServed()
+    {
+        var (past, registrations) = PastRegistration();
+        var repos = new Repositories(registrations: registrations, storedDocuments: ["profile1"]);
+
+        await repos.Decomposer.DecomposeBatchAsync([Carrying(past)], WriteOrigin.Live);
+
+        (repos.Written.OfType<TherapySettings>().Single().AdditionalProperties
+            ?.ContainsKey(Nocturne.Core.Models.ProfileUploaderFields.DeviceTokenKey))
+            .Should().NotBe(true, "a stale save-back after the registration's delete would bring its token back");
     }
 
     private static Profile BuildProfile(

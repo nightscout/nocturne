@@ -26,9 +26,17 @@ and reads quietly skip the others. Everything you uploaded is still in the
 database, still attributed to the app that sent it, and still there if you
 export.
 
-Within a group, the record shown is the earliest surviving one, with its
-identifier breaking ties. That is usually the copy from whichever app got there
-first.
+Within a group, the record shown is the one the device or app itself sent. A
+copy from a relay (Glooko, Gluroo, Nightscout, Tidepool, another Nocturne
+server, or an import from a CSV file, a Tidepool export or a Nightscout
+database) is shown only when no other source sent the event. Between two
+records of the same kind, the earliest surviving one is shown, with its
+identifier breaking ties.
+
+Apps that read through the Nightscout API get one record for each group, under
+the identifier they got first. When the device's record arrives after a relay's
+copy, the record keeps that identifier, so the app does not count the event
+twice. A field that the shown record does not have comes from the other copies.
 
 ## When two records are treated as the same event
 

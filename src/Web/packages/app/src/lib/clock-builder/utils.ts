@@ -13,7 +13,8 @@ import type {
 } from "#lib/api/index.js";
 import { visibleTrackers } from "#lib/components/clock/clock-face-data.svelte.js";
 import { TEXT_ELEMENT_TYPES, elementInfo, type InternalElement } from "./types";
-import { getGlucoseColor, type GlucoseThresholds } from "@nocturne/charts/core";
+import type { GlucoseStatus } from "@nocturne/api-client";
+import { getGlucoseStatusColor } from "#lib/utils/glucose-status.js";
 
 export const DEFAULT_ELEMENT_COLOR = "#ffffff";
 
@@ -21,7 +22,8 @@ export const DEFAULT_ELEMENT_COLOR = "#ffffff";
  * Named colours a face may carry, resolved to CSS the browser will accept. `dynamic` is resolved
  * separately because it needs the reading.
  */
-const NAMED_ELEMENT_COLORS = new Map([["muted", "var(--muted-foreground)"]]);
+const MUTED_ELEMENT_COLOR = "var(--muted-foreground)";
+const NAMED_ELEMENT_COLORS = new Map([["muted", MUTED_ELEMENT_COLOR]]);
 
 const HEX_COLOR = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 
@@ -31,21 +33,21 @@ export function elementSize(element: ClockElement): number {
 }
 
 /**
- * Background of a whole clock face. A face set to colour itself by glucose takes `fallback` when
- * there is no reading, rather than painting the screen with the colour of a value nothing
- * reported.
+ * Background of a whole clock face. A face set to colour itself by glucose takes the colour of the
+ * server's status for the reading, and `fallback` when the status names no range, rather than
+ * painting the screen with a range nothing reported.
  */
 export function clockBackgroundStyle(
   settings: ClockSettings | undefined,
-  currentBG: number | null,
-  fallback: string,
-  thresholds: GlucoseThresholds
+  status: GlucoseStatus | undefined,
+  fallback: string
 ): string {
   if (settings?.backgroundImage) {
     return `background-image: url(${settings.backgroundImage}); background-size: cover; background-position: center;`;
   }
-  if (settings?.bgColor && currentBG !== null) {
-    return `background-color: ${getGlucoseColor(currentBG, thresholds)};`;
+  const statusColor = getGlucoseStatusColor(status);
+  if (settings?.bgColor && statusColor) {
+    return `background-color: ${statusColor};`;
   }
   return `background-color: ${fallback};`;
 }
@@ -100,19 +102,15 @@ export function getFontWeightClass(weight: string | undefined): string {
 }
 
 /**
- * Get element text color from style. A null `currentBG` has no glucose colour: a dynamic element
- * falls back to the static default rather than painting the absence of a reading as a severe low.
- * Anything that is neither a known token nor a hex literal takes the default too — emitting it raw
- * would be a colour the browser discards, leaving the element to inherit the page foreground.
+ * Get element text color from style. A dynamic element takes the colour of the server's status for
+ * the reading, muted when the status names no range, as the dashboard's tile is. Anything that is
+ * neither a known token nor a hex literal takes the default: emitting it raw would be a colour the
+ * browser discards, leaving the element to inherit the page foreground.
  */
-export function getElementColor(
-  element: ClockElement,
-  currentBG: number | null,
-  thresholds: GlucoseThresholds
-): string {
+export function getElementColor(element: ClockElement, status: GlucoseStatus | undefined): string {
   const color = element.style?.color;
   if (color === "dynamic") {
-    return currentBG === null ? DEFAULT_ELEMENT_COLOR : getGlucoseColor(currentBG, thresholds);
+    return getGlucoseStatusColor(status) ?? MUTED_ELEMENT_COLOR;
   }
   if (!color) return DEFAULT_ELEMENT_COLOR;
   return NAMED_ELEMENT_COLORS.get(color) ?? (HEX_COLOR.test(color) ? color : DEFAULT_ELEMENT_COLOR);
@@ -133,15 +131,14 @@ export function buildCustomCssString(element: ClockElement): string {
  */
 export function buildStyleString(
   element: ClockElement,
-  currentBG: number | null,
-  scale: number,
-  thresholds: GlucoseThresholds
+  status: GlucoseStatus | undefined,
+  scale: number
 ): string {
   const style = element.style;
   const parts: string[] = [];
 
   parts.push(`font-size: ${elementSize(element) * scale}px`);
-  parts.push(`color: ${getElementColor(element, currentBG, thresholds)}`);
+  parts.push(`color: ${getElementColor(element, status)}`);
   parts.push(`opacity: ${style?.opacity ?? 1.0}`);
 
   const customCss = buildCustomCssString(element);

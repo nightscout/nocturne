@@ -1070,6 +1070,10 @@ describe("RealtimeStore optimistic notification removal", () => {
     raisedOnDevice: false,
   });
 
+  beforeEach(() => {
+    api.emptyList.mockResolvedValue([]);
+  });
+
   function emit(
     store: TestStore,
     event: "notificationUpdated" | "notificationArchived",
@@ -1081,13 +1085,13 @@ describe("RealtimeStore optimistic notification removal", () => {
   it("applies a saved bell switch to every listed notification of its type, including one being removed", () => {
     const store = makeStore();
     store.inAppNotifications = [
-      { ...notification("a"), type: "tracker.alert" },
-      { ...notification("b"), type: "tracker.alert" },
+      { ...notification("a"), type: "meal_matching.suggested_match" },
+      { ...notification("b"), type: "meal_matching.suggested_match" },
       { ...notification("c"), type: "membership.approved" },
     ];
     const removal = store.removeNotification("b");
 
-    store.setShownInBell("tracker.alert", false);
+    store.setShownInBell("meal_matching.suggested_match", false);
     removal.restore();
 
     expect(Object.fromEntries(store.inAppNotifications.map((n) => [n.id, n.shownInBell]))).toEqual({
@@ -1236,6 +1240,62 @@ describe("RealtimeStore optimistic notification removal", () => {
     store.websocketClient.eventHandlers.notificationCreated?.(notification("a"));
 
     expect(store.inAppNotifications.map((n) => n.id)).toEqual(["a"]);
+    store.destroy();
+  });
+
+  it("gives a created notification, pushed without actions, the actions the list serves", async () => {
+    const store = makeStore();
+    const served = [{ actionId: "ack", label: "mute_for_me" }];
+    api.emptyList.mockResolvedValue([{ ...notification("a"), actions: served }]);
+
+    store.websocketClient.eventHandlers.notificationCreated?.({
+      ...notification("a"),
+      actions: [],
+    });
+
+    await vi.waitFor(() => expect(store.inAppNotifications[0]?.actions).toEqual(served));
+    store.destroy();
+  });
+
+  it("gives a notification waiting on its removal the actions the list serves", async () => {
+    const store = makeStore();
+    const served = [{ actionId: "dismiss", label: "dismiss" }];
+    store.inAppNotifications = [notification("a")];
+    api.emptyList.mockResolvedValue([{ ...notification("a"), actions: served }]);
+
+    const removal = store.removeNotification("a");
+    store.websocketClient.eventHandlers.notificationCreated?.(notification("b"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    removal.restore();
+
+    expect(store.inAppNotifications.find((n) => n.id === "a")?.actions).toEqual(served);
+    store.destroy();
+  });
+
+  it("keeps a created notification listed when the list cannot be read", async () => {
+    const store = makeStore();
+    api.emptyList.mockRejectedValue(new Error("offline"));
+
+    store.websocketClient.eventHandlers.notificationCreated?.(notification("a"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(api.emptyList).toHaveBeenCalled();
+    expect(store.inAppNotifications.map((n) => n.id)).toEqual(["a"]);
+    store.destroy();
+  });
+
+  it("keeps a notification's served actions when an update arrives without them", () => {
+    const store = makeStore();
+    const served = [{ actionId: "dismiss", label: "dismiss" }];
+    store.inAppNotifications = [{ ...notification("a"), actions: served }];
+
+    emit(store, "notificationUpdated", {
+      ...notification("a", "2026-09-21T09:00:00Z"),
+      actions: [],
+    });
+
+    expect(store.inAppNotifications[0]?.readAt).toBe("2026-09-21T09:00:00Z");
+    expect(store.inAppNotifications[0]?.actions).toEqual(served);
     store.destroy();
   });
 

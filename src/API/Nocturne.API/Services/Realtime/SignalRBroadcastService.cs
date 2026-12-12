@@ -102,14 +102,19 @@ public interface ISignalRBroadcastService
     Task BroadcastConfigChangeAsync(ConfigurationChangeEvent change);
 
     /// <summary>
-    /// Broadcast notification created event to a specific user
+    /// Broadcast notification created event to a specific user. This and the other notification
+    /// broadcasts send the notification without its actions: one push reaches every connection of the
+    /// user, each with its own credential, and the bridge's copy reaches clients the hub cannot see, so
+    /// none can be served the actions only its credential can run. A client reads them from the
+    /// notification list, which serves each credential its own (<see cref="Notifications.NotificationActionAccess"/>).
     /// </summary>
     /// <param name="userId">The user ID to broadcast to</param>
     /// <param name="notification">The notification that was created</param>
     Task BroadcastNotificationCreatedAsync(string userId, InAppNotificationDto notification);
 
     /// <summary>
-    /// Broadcast notification archived event to a specific user
+    /// Broadcast notification archived event to a specific user, without its actions
+    /// (<see cref="BroadcastNotificationCreatedAsync"/>)
     /// </summary>
     /// <param name="userId">The user ID to broadcast to</param>
     /// <param name="notification">The notification that was archived</param>
@@ -117,7 +122,8 @@ public interface ISignalRBroadcastService
     Task BroadcastNotificationArchivedAsync(string userId, InAppNotificationDto notification, NotificationArchiveReason archiveReason);
 
     /// <summary>
-    /// Broadcast notification updated event to a specific user
+    /// Broadcast notification updated event to a specific user, without its actions
+    /// (<see cref="BroadcastNotificationCreatedAsync"/>)
     /// </summary>
     /// <param name="userId">The user ID to broadcast to</param>
     /// <param name="notification">The notification that was updated</param>
@@ -167,7 +173,8 @@ public interface ISignalRBroadcastService
     /// <summary>
     /// Mirror a non-alert in-app notification to the tenant's authenticated clients. A device
     /// surfaces it only if it owns the notification (matches <see cref="DeviceNotificationMirror.UserId"/>);
-    /// web clients ignore it. Alerts do NOT use this path (they go via device_action).
+    /// web clients ignore it. Alerts do NOT use this path (they go via device_action). The notification
+    /// goes without its actions (<see cref="BroadcastNotificationCreatedAsync"/>).
     /// </summary>
     /// <param name="mirror">The user-tagged notification to mirror.</param>
     Task BroadcastDeviceNotificationAsync(DeviceNotificationMirror mirror);
@@ -491,24 +498,25 @@ public class SignalRBroadcastService : ISignalRBroadcastService
     public Task BroadcastNotificationCreatedAsync(string userId, InAppNotificationDto notification) =>
         IsolatedAsync(async () =>
         {
+            var pushed = notification.WithoutActions();
             _logger.LogDebug(
                 "Broadcasting notification created to user {UserId}: {NotificationId}",
                 userId,
-                notification.Id
+                pushed.Id
             );
 
             // Broadcast to tenant-scoped user-specific group for multi-user scenarios
             var userGroup = RealtimeGroups.ForSubject(userId);
             await _dataHubContext
                 .Clients.Group(TenantGroup(userGroup))
-                .SendCoreAsync("notificationCreated", new object[] { notification });
+                .SendCoreAsync("notificationCreated", new object[] { pushed });
 
             // The bridge's copy, naming the recipient. See RealtimeGroups.Relay.
             await _dataHubContext
                 .Clients.Group(TenantGroup(RealtimeGroups.Relay))
                 .SendCoreAsync(
                     "notificationCreated",
-                    new object[] { notification, RealtimeGroups.NormalizeSubjectId(userId) });
+                    new object[] { pushed, RealtimeGroups.NormalizeSubjectId(userId) });
 
             _logger.LogDebug("Notification created broadcast completed for user {UserId}", userId);
         }, "Error broadcasting notification created to user {UserId}", userId);
@@ -517,15 +525,16 @@ public class SignalRBroadcastService : ISignalRBroadcastService
     public Task BroadcastNotificationArchivedAsync(string userId, InAppNotificationDto notification, NotificationArchiveReason archiveReason) =>
         IsolatedAsync(async () =>
         {
+            var pushed = notification.WithoutActions();
             _logger.LogDebug(
                 "Broadcasting notification archived to user {UserId}: {NotificationId}, reason: {Reason}",
                 userId,
-                notification.Id,
+                pushed.Id,
                 archiveReason
             );
 
             var userGroup = RealtimeGroups.ForSubject(userId);
-            var payload = new { notification, archiveReason };
+            var payload = new { notification = pushed, archiveReason };
 
             // Broadcast to tenant-scoped user-specific group for multi-user scenarios
             await _dataHubContext
@@ -546,10 +555,11 @@ public class SignalRBroadcastService : ISignalRBroadcastService
     public Task BroadcastNotificationUpdatedAsync(string userId, InAppNotificationDto notification) =>
         IsolatedAsync(async () =>
         {
+            var pushed = notification.WithoutActions();
             _logger.LogDebug(
                 "Broadcasting notification updated to user {UserId}: {NotificationId}",
                 userId,
-                notification.Id
+                pushed.Id
             );
 
             var userGroup = RealtimeGroups.ForSubject(userId);
@@ -557,14 +567,14 @@ public class SignalRBroadcastService : ISignalRBroadcastService
             // Broadcast to tenant-scoped user-specific group for multi-user scenarios
             await _dataHubContext
                 .Clients.Group(TenantGroup(userGroup))
-                .SendCoreAsync("notificationUpdated", new object[] { notification });
+                .SendCoreAsync("notificationUpdated", new object[] { pushed });
 
             // The bridge's copy, naming the recipient. See RealtimeGroups.Relay.
             await _dataHubContext
                 .Clients.Group(TenantGroup(RealtimeGroups.Relay))
                 .SendCoreAsync(
                     "notificationUpdated",
-                    new object[] { notification, RealtimeGroups.NormalizeSubjectId(userId) });
+                    new object[] { pushed, RealtimeGroups.NormalizeSubjectId(userId) });
 
             _logger.LogDebug("Notification updated broadcast completed for user {UserId}", userId);
         }, "Error broadcasting notification updated to user {UserId}", userId);
@@ -637,6 +647,11 @@ public class SignalRBroadcastService : ISignalRBroadcastService
     public Task BroadcastDeviceNotificationAsync(DeviceNotificationMirror mirror) =>
         IsolatedAsync(async () =>
         {
+            var pushed = new DeviceNotificationMirror
+            {
+                UserId = mirror.UserId,
+                Notification = mirror.Notification.WithoutActions(),
+            };
             _logger.LogDebug(
                 "Broadcasting device_notification mirror for user {UserId}: {NotificationId}",
                 mirror.UserId, mirror.Notification.Id);
@@ -646,11 +661,11 @@ public class SignalRBroadcastService : ISignalRBroadcastService
             // client to do so made the mirror readable by every other connection in the tenant.
             await _dataHubContext
                 .Clients.Group(TenantGroup(RealtimeGroups.ForSubject(mirror.UserId)))
-                .SendCoreAsync("device_notification", new object[] { mirror });
+                .SendCoreAsync("device_notification", new object[] { pushed });
 
             await _dataHubContext
                 .Clients.Group(TenantGroup(RealtimeGroups.Relay))
-                .SendCoreAsync("device_notification", new object[] { mirror });
+                .SendCoreAsync("device_notification", new object[] { pushed });
         }, "Error broadcasting device_notification for user {UserId}", mirror.UserId);
 
     /// <inheritdoc />

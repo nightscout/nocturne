@@ -1,4 +1,5 @@
 import type { Entry, Treatment } from "#lib/api/index.js";
+import type { GlucoseUnits } from "./appearance-store.svelte.js";
 
 // Local type definition for device status
 export interface DeviceStatus {
@@ -70,7 +71,7 @@ export interface TitleFaviconSettings {
 }
 
 export interface ClientSettings {
-  units: "mg/dl" | "mmol";
+  units: GlucoseUnits;
   timeFormat: 12 | 24;
   nightMode: boolean;
   showBGON: boolean;

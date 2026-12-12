@@ -64,6 +64,7 @@ public class RequireInteractiveSessionTests
         { typeof(OidcController), nameof(OidcController.UnlinkIdentity) },
 
         { typeof(ChatIdentityController), nameof(ChatIdentityController.ClaimLink) },
+        { typeof(ConnectedAppsController), nameof(ConnectedAppsController.Revoke) },
         { typeof(CustomReportsController), nameof(CustomReportsController.CreateCustomReport) },
         { typeof(CustomReportsController), nameof(CustomReportsController.UpdateCustomReport) },
         { typeof(CustomReportsController), nameof(CustomReportsController.DeleteCustomReport) },

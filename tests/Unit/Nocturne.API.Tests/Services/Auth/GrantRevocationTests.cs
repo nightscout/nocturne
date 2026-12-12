@@ -102,7 +102,6 @@ public class GrantRevocationTests : IDisposable
                 var grants = new OAuthGrantService(
                     _db.ContextFactory.AsNocturneFactory(), new OAuthGrantRepository(_db.ContextFactory.AsNocturneFactory()),
                     new Mock<IOAuthClientService>().Object,
-                    _sessionCache,
                     new GrantRevocationService(
                         _sessionCache, new MemoryCache(new MemoryCacheOptions())),
                     new GrantConsentService(NullLogger<GrantConsentService>.Instance),

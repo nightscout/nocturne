@@ -68,6 +68,8 @@ public partial class DuplicateFlagWriterGuardTests
         $"{Data}/Services/Deduplication/DuplicateReconciler.cs",
         $"{Data}/Services/Deduplication/LinkedRecordTypes.cs",
         $"{Data}/Services/Deduplication/DeduplicationAdmin.cs",
+        $"{Data}/Services/Deduplication/DuplicateGroupServing.cs",
+        $"{Data}/Services/Deduplication/RelayPrimaryRepick.cs",
         $"{Data}/Extensions/DuplicateGroupPrimaries.cs",
     ];
 
@@ -83,8 +85,6 @@ public partial class DuplicateFlagWriterGuardTests
             "serves each recent reading with its group primary, so the copies of one reading are one point of the series",
         [$"{Data}/Repositories/V4/SensorGlucoseRepository.cs: SensorGlucoseRepository.GetHiddenAsync"] =
             "serves the hidden copies with their group primary, which alert replay needs to apply the same predecessor rule",
-        [$"{Data}/V4RecordTables.cs: DeduplicatedTable.DuplicateCreditsAsync"] =
-            "credits a group a relay leads to its first linked copy from a stream that is not a relay, for the Wrapped lineup; it decides no read's visibility",
         [$"{Data}/Repositories/V4/DeviceEventRepository.cs: DeviceEventRepository.GetLatestOfAnyTypeAsync"] =
             "serves the survivor of each matching event, so a change whose survivor is of another kind, an insulin change a person recorded for an inferred reservoir change, is still the latest",
         [$"{Data}/Repositories/V4/DeviceEventRepository.cs: DeviceEventRepository.GetLatestByEventTypesAsync"] =

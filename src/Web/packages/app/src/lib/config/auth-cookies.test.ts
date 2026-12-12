@@ -20,6 +20,12 @@ describe("clearAuthCookies", () => {
     expect(deleted.map((d) => d.name)).toContain(AUTH_COOKIE_NAMES.guestSession);
   });
 
+  it("clears the guest link marker so a guest who logs out is not told their link expired", () => {
+    const { cookies, deleted } = recordingCookies();
+    clearAuthCookies(cookies);
+    expect(deleted.map((d) => d.name)).toContain(AUTH_COOKIE_NAMES.guestLinkMarker);
+  });
+
   it("clears the platform-access grant", () => {
     const { cookies, deleted } = recordingCookies();
     clearAuthCookies(cookies);
@@ -35,6 +41,7 @@ describe("clearAuthCookies", () => {
         AUTH_COOKIE_NAMES.refreshToken,
         AUTH_COOKIE_NAMES.isAuthenticated,
         AUTH_COOKIE_NAMES.guestSession,
+        AUTH_COOKIE_NAMES.guestLinkMarker,
         AUTH_COOKIE_NAMES.platformAccess,
       ].sort()
     );

@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { flushSync } from "svelte";
 import { page as pageState } from "$app/state";
 import {
@@ -9,14 +9,15 @@ import {
   type ActiveExcursionResponse,
 } from "@nocturne/api-client";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import type { fakeTrackedAlarms } from "#lib/test-stubs/tracked-alarms.js";
 
 let activeAlerts = $state<ActiveExcursionResponse[]>([]);
 const calls = vi.hoisted(() => ({
   snoozes: [] as unknown[],
   seen: [] as unknown[],
   acks: [] as unknown[],
-  sounds: [] as string[],
-  urgencies: [] as unknown[],
+  sounds: [] as (string | null)[],
+  options: [] as { urgency: unknown }[],
   stops: 0,
   dropped: false,
 }));
@@ -37,21 +38,37 @@ vi.mock("#lib/api/generated/alerts.generated.remote.js", () => ({
   },
 }));
 
-vi.mock("#lib/audio/alarm-sounds.js", () => ({
-  startAlarmSound: (id: string, options: { urgency: unknown }) => {
+const channel = vi.hoisted(() => ({}) as { tracked: ReturnType<typeof fakeTrackedAlarms> });
+
+vi.mock("#lib/audio/alarm-sounds.js", async () => {
+  const { fakeTrackedAlarms } = await import("#lib/test-stubs/tracked-alarms.js");
+  channel.tracked = fakeTrackedAlarms((id, options) => {
     calls.sounds.push(id);
-    calls.urgencies.push(options.urgency);
+    calls.options.push(options);
     if (calls.dropped) return null;
     return {
       done: Promise.resolve(),
       stop: () => {
         calls.stops++;
       },
+      stopUpTo: () => {},
     };
-  },
+  });
+  return {
+    trackAlarm: channel.tracked.trackAlarm,
+    isOutrankedByAlarm: channel.tracked.isOutrankedByAlarm,
+    stopAlarmSound: () => channel.tracked.stopAll(),
+  };
+});
+vi.mock("#lib/api/generated/uiSettings.generated.remote.js", () => ({
+  getEffectiveAlarm: () => ({ refresh: () => new Promise(() => {}), current: undefined }),
 }));
 
 import CriticalAlertTakeover from "./CriticalAlertTakeover.svelte";
+import * as alarmState from "#lib/stores/alarm-state.svelte.js";
+
+/** The alarm the takeover tracks: alarm-state made its two at import, before any render. */
+const takeoverAlarm = () => channel.tracked.alarms.at(-1)!;
 
 function excursion(
   id: string,
@@ -63,11 +80,14 @@ function excursion(
     severity: AlertRuleSeverity.Critical,
     startedAt: new Date().toISOString(),
     activeInstances: [{ id: `inst-${id}` }],
+    acknowledgesForEveryone: true,
     ...overrides,
   };
 }
 
 describe("CriticalAlertTakeover", () => {
+  afterEach(() => alarmState.clear());
+
   beforeEach(() => {
     activeAlerts = [];
     pageState.data = {
@@ -78,7 +98,7 @@ describe("CriticalAlertTakeover", () => {
     calls.seen = [];
     calls.acks = [];
     calls.sounds = [];
-    calls.urgencies = [];
+    calls.options = [];
     calls.stops = 0;
     calls.dropped = false;
   });
@@ -90,8 +110,54 @@ describe("CriticalAlertTakeover", () => {
 
     await expect.element(page.getByRole("alertdialog")).toBeVisible();
     await expect.element(page.getByRole("heading", { name: "Rule a" })).toBeVisible();
-    expect(calls.sounds).toEqual(["alarm-urgent"]);
-    expect(calls.urgencies).toEqual([AlarmUrgency.Urgent]);
+    expect(calls.sounds).toEqual([null]);
+    expect(calls.options.map((o) => o.urgency)).toEqual([AlarmUrgency.Urgent]);
+    expect(takeoverAlarm().up).toBe(true);
+    expect(takeoverAlarm().urgency).toBe(AlarmUrgency.Urgent);
+  });
+
+  it("plays its sound again from the beginning when it comes back after the in-app alarm that silenced it is dismissed", async () => {
+    activeAlerts = [excursion("a")];
+    render(CriticalAlertTakeover);
+    await expect.element(page.getByRole("alertdialog")).toBeVisible();
+
+    takeoverAlarm().comeBack();
+
+    expect(calls.sounds).toEqual([null, null]);
+    expect(calls.options[1]).toEqual(calls.options[0]);
+    expect(calls.options[1]).toMatchObject({ minDurationSeconds: 60 });
+    await expect.element(page.getByRole("alertdialog")).toBeVisible();
+  });
+
+  it("lowers its alarm when it goes, so an in-app alarm it silenced can come back", async () => {
+    activeAlerts = [excursion("a")];
+    render(CriticalAlertTakeover);
+    await expect.element(page.getByRole("alertdialog")).toBeVisible();
+
+    activeAlerts = [];
+    flushSync();
+
+    expect(takeoverAlarm().up).toBe(false);
+  });
+
+  it("shows a less urgent in-app alarm as a banner in its dialog, with no sound", async () => {
+    activeAlerts = [excursion("a")];
+    render(CriticalAlertTakeover);
+    await expect.element(page.getByRole("alertdialog")).toBeVisible();
+
+    await alarmState.trigger({ level: "warn", title: "High" });
+
+    await expect
+      .element(page.getByRole("alertdialog").getByRole("status"))
+      .toHaveTextContent("Other alarm: High");
+    await expect.element(page.getByRole("button", { name: "Acknowledge" })).toBeVisible();
+    expect(alarmState.getActiveAlarm()).toBeNull();
+    expect(calls.sounds).toEqual([null]);
+
+    await page.getByRole("button", { name: "Dismiss High" }).click();
+
+    await expect.element(page.getByRole("status")).not.toBeInTheDocument();
+    await expect.element(page.getByRole("alertdialog")).toBeVisible();
   });
 
   it("leaves warning and info alerts to the banner", async () => {
@@ -126,6 +192,24 @@ describe("CriticalAlertTakeover", () => {
     await page.getByRole("button", { name: "Acknowledge" }).click();
 
     expect(calls.acks).toEqual([{ excursionId: "a", request: {} }]);
+  });
+
+  it("labels the press Mute for me when the server says it mutes for the caller only", async () => {
+    activeAlerts = [excursion("a", { acknowledgesForEveryone: false })];
+
+    render(CriticalAlertTakeover);
+
+    await expect.element(page.getByRole("button", { name: "Mute for me" })).toBeVisible();
+    expect(page.getByRole("button", { name: "Acknowledge" }).elements()).toHaveLength(0);
+  });
+
+  it("labels the press Acknowledge when the server says so, whatever the page's permissions", async () => {
+    pageState.data = { hasAccount: true, effectivePermissions: ["alerts.read"] };
+    activeAlerts = [excursion("a", { acknowledgesForEveryone: true })];
+
+    render(CriticalAlertTakeover);
+
+    await expect.element(page.getByRole("button", { name: "Acknowledge" })).toBeVisible();
   });
 
   it("snoozes the excursion's instance", async () => {
@@ -185,7 +269,7 @@ describe("CriticalAlertTakeover", () => {
     activeAlerts = [excursion("a")];
     flushSync();
 
-    expect(calls.sounds).toEqual(["alarm-urgent"]);
+    expect(calls.sounds).toEqual([null]);
   });
 
   it("names how many other critical alerts wait behind the one shown", async () => {

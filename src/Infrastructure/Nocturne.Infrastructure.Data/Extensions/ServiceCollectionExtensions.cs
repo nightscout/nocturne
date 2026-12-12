@@ -280,6 +280,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IDecomposedTreatmentKeys, DecomposedTreatmentKeys>();
         services.AddScoped<IDecomposedEntryKeys, DecomposedEntryKeys>();
         services.AddScoped<ICorrelationIdRepair, CorrelationIdRepair>();
+        services.AddScoped<ILegacyIdCaseBackfill, LegacyIdCaseBackfill>();
         services.AddScoped<IWriteBackSentRecords>(sp => sp.GetRequiredService<IDecomposedTreatmentKeys>());
         services.AddScoped<IDeviceRepository, DeviceRepository>();
 
@@ -299,6 +300,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ICarbRatioScheduleRepository, CarbRatioScheduleRepository>();
         services.AddScoped<ISensitivityScheduleRepository, SensitivityScheduleRepository>();
         services.AddScoped<ITargetRangeScheduleRepository, TargetRangeScheduleRepository>();
+        services.AddScoped<IRemoteControlRegistrationRepository, RemoteControlRegistrationRepository>();
 
         services.AddScoped<IPatientRecordRepository, PatientRecordRepository>();
         services.AddScoped<IPatientDeviceRepository, PatientDeviceRepository>();
@@ -315,6 +317,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IAlertTrackerRepository, AlertTrackerRepository>();
         services.AddScoped<IEvaluatedReadingStore, AlertEvaluatedReadingRepository>();
         services.AddScoped<IAlertRuleRepository, AlertRuleRepository>();
+        services.AddScoped<IAlertInviteRepository, AlertInviteRepository>();
         services.AddScoped<IDndWindowRepository, DndWindowRepository>();
         services.AddScoped<ITenantAlertSettingsRepository, TenantAlertSettingsRepository>();
         services.AddScoped<ITrackerRepository, TrackerRepository>();

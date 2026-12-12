@@ -25,7 +25,12 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// The ids of the live copies made their duplicate group's primary because the group's primary was
 /// deleted (<see cref="DuplicateGroupPrimaries"/>). Normal reads show them from now on.
 /// </param>
-public readonly record struct AuditedSoftDeleteResult<T>(int Count, List<T> Entities, IReadOnlyList<Guid> Promoted)
+/// <param name="Reidentified">
+/// The ids of the live primaries that kept their place in a group the delete moved the served identity
+/// of (<see cref="GroupRepoint.Reidentified"/>).
+/// </param>
+public readonly record struct AuditedSoftDeleteResult<T>(
+    int Count, List<T> Entities, IReadOnlyList<Guid> Promoted, IReadOnlyList<Guid> Reidentified)
 {
     /// <summary>
     /// True when the match set was too large to materialize: <see cref="Entities"/> is empty and the
@@ -180,7 +185,7 @@ public static class AuditedBulkDeleteExtensions
     {
         var result = await context.AuditedSoftDeleteWithEntitiesAsync(query, auditContext, scope, duplicates, ct);
         return new AuditedSoftDeleteResult<Guid>(
-            result.Count, result.Entities.Select(IdOf).ToList(), result.Promoted);
+            result.Count, result.Entities.Select(IdOf).ToList(), result.Promoted, result.Reidentified);
     }
 
     /// <summary>
@@ -235,7 +240,8 @@ public static class AuditedBulkDeleteExtensions
             if (collapsed)
                 await WriteBulkDeleteSummaryAsync<T>(context, deleted.Count + deleted.Hidden, scope, auditContext, token);
 
-            return new AuditedSoftDeleteResult<T>(deleted.Count, records, deleted.Promoted);
+            return new AuditedSoftDeleteResult<T>(
+                deleted.Count, records, deleted.Repoint.Promoted, deleted.Repoint.Reidentified);
         },
         standsWithoutCheck: _ => false,
         ct: ct);
@@ -260,7 +266,7 @@ public static class AuditedBulkDeleteExtensions
     /// clamp lifted (<see cref="HistoryClampLiftExtensions"/>) and counted apart in <c>Hidden</c>: the
     /// count a caller is given is what its clamp shows it, and the audit records every row written.
     /// </remarks>
-    private static async Task<(int Count, int Hidden, IReadOnlyList<Guid> Promoted)> SoftDeleteRowsAsync<T>(
+    private static async Task<(int Count, int Hidden, GroupRepoint Repoint)> SoftDeleteRowsAsync<T>(
         NocturneDbContext context,
         IQueryable<T> query,
         IReadOnlyList<Guid> hidden,
@@ -283,7 +289,7 @@ public static class AuditedBulkDeleteExtensions
                 s => s
                     .SetProperty(e => e.DeletedAt, deletedAt)
                     .SetProperty(e => EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty), isUserDelete), ct);
-            return (updated, 0, []);
+            return (updated, 0, GroupRepoint.None);
         }
 
         // The match set is read once and each group is then stamped by its ids alone. An update that
@@ -317,13 +323,13 @@ public static class AuditedBulkDeleteExtensions
         if (typeof(T) == typeof(StateSpanEntity))
             await context.ReopenSupersededAsync(written, StateSpanSupersessionExtensions.ReleaseCause.Deleted, ct);
 
-        IReadOnlyList<Guid> promoted = recordType is { } type && duplicates == DuplicateDelete.PromoteSurvivor
+        var repoint = recordType is { } type && duplicates == DuplicateDelete.PromoteSurvivor
             ? await DuplicateGroupPrimaries.RepointAwayFromAsync(
                 context, type, ids, deletedAt.AddMilliseconds(groups.Count), ct)
-            : [];
+            : GroupRepoint.None;
         if (typeof(T) == typeof(SensorGlucoseEntity))
             await GlucoseStreamFlags.AfterRowsChangedAsync(context, written, ct);
-        return (total, hiddenTotal, promoted);
+        return (total, hiddenTotal, repoint);
 
         async Task<int> StampAsync(IQueryable<T> source, List<Guid[]> idGroups, int firstGroup, CancellationToken token)
         {

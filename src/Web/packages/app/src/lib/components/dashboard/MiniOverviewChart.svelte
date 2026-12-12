@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { DEFAULT_CHART_COLOR_MODE } from "#lib/stores/chart-defaults.js";
   import {
     Chart,
     Svg,
@@ -30,12 +31,7 @@
     type GlucoseThresholds,
   } from "@nocturne/charts/core";
   import { glucoseRangePalette } from "#lib/stores/appearance-store.svelte.js";
-  import {
-    lineStopsFor,
-    fillStopsFor,
-    type AreaMode,
-    type LineColorMode,
-  } from "@nocturne/charts/core";
+  import { lineStopsFor, fillStopsFor, AreaMode, type LineColorMode } from "@nocturne/charts/core";
 
   interface GlucosePoint {
     time: Date;
@@ -102,9 +98,9 @@
     isZoomed,
     padding = { left: 48, right: 48, top: 20, bottom: 20 },
     thresholds,
-    lineColorMode = "continuous",
+    lineColorMode = DEFAULT_CHART_COLOR_MODE,
     lineColor = "var(--glucose-in-range)",
-    areaMode = "off",
+    areaMode = AreaMode.Off,
     areaOpacity = 0.5,
     variant = "default",
   }: Props = $props();

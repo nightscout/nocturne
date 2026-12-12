@@ -6,6 +6,8 @@ using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Services.Notifications;
 using Nocturne.API.Services.NotificationTemplates;
 using Nocturne.API.Services.Realtime;
+using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models.Authorization;
@@ -30,6 +32,7 @@ public class NotificationsControllerBellSettingsTests
 
         return new NotificationsController(
             Mock.Of<IInAppNotificationService>(),
+            new NotificationActionAccess([], Mock.Of<IAlertAcknowledgementService>(), Mock.Of<ITenantAccessor>()),
             new NotificationBell(
                 _mutes.Object,
                 new NotificationTemplateRegistry().AddBuiltInTemplates(),
@@ -46,11 +49,11 @@ public class NotificationsControllerBellSettingsTests
     public async Task TurningOffATypeThatCanBeTurnedOffStoresItForTheCaller()
     {
         var result = await CreateController(Subject).SetBellSetting(
-            new SetNotificationBellRequest(InAppNotificationType.TrackerAlert, false));
+            new SetNotificationBellRequest(InAppNotificationType.MealMatchingSuggestedMatch, false));
 
         result.Should().BeOfType<NoContentResult>();
         _mutes.Verify(m => m.SetMutedAsync(
-            Subject, InAppNotificationType.TrackerAlert.ToWireString(), true, It.IsAny<CancellationToken>()), Times.Once);
+            Subject, InAppNotificationType.MealMatchingSuggestedMatch.ToWireString(), true, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Theory]
@@ -72,7 +75,7 @@ public class NotificationsControllerBellSettingsTests
         var controller = CreateController(null);
 
         (await controller.GetBellSettings()).Result.Should().BeOfType<UnauthorizedResult>();
-        (await controller.SetBellSetting(new SetNotificationBellRequest(InAppNotificationType.TrackerAlert, false)))
+        (await controller.SetBellSetting(new SetNotificationBellRequest(InAppNotificationType.MealMatchingSuggestedMatch, false)))
             .Should().BeOfType<UnauthorizedResult>();
         _mutes.VerifyNoOtherCalls();
     }
