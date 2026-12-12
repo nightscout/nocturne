@@ -309,7 +309,8 @@ public class MembershipRequestServiceTests : IDisposable
             .SingleAsync(m => m.TenantId == _tenantId && m.SubjectId == _subjectId);
         member.LimitTo24Hours.Should().BeFalse();
         member.MemberRoles.Select(r => r.TenantRoleId).Should().BeEquivalentTo(roleIds);
-        ApprovalNotifications().Should().ContainSingle();
+        ApprovalNotifications().Should().ContainSingle()
+            .Which.Arguments[2].Should().Be(NotificationLabel.MembershipApproved.ToWireString());
     }
 
     [Fact]
@@ -529,6 +530,11 @@ public class MembershipRequestServiceTests : IDisposable
         request.Status.Should().Be("denied");
         request.DecidedBySubjectId.Should().Be(_adminSubjectId);
         request.DecidedAt.Should().NotBeNull();
+        _notificationService.Invocations
+            .Where(i => i.Method.Name == nameof(IInAppNotificationService.CreateNotificationAsync)
+                && (string)i.Arguments[1]! == "membership.denied")
+            .Should().ContainSingle()
+            .Which.Arguments[2].Should().Be(NotificationLabel.MembershipDenied.ToWireString());
     }
 
     [Fact]
