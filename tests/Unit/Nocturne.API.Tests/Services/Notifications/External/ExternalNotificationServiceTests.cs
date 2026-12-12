@@ -3,7 +3,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
+using Nocturne.API.Services.Notifications;
 using Nocturne.API.Services.Notifications.External;
+using Nocturne.API.Services.NotificationTemplates;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Repositories;
@@ -142,7 +144,7 @@ public sealed class ExternalNotificationServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task ANoticeIsAlwaysInformationThatNoDeviceMirrors()
+    public async Task ANoticeWithNoUrgencyIsInformationThatNoDeviceMirrors()
     {
         await SendAsync(Operator, Request("renewal", ExternalNotificationAudience.Owners, link: true));
 
@@ -160,6 +162,90 @@ public sealed class ExternalNotificationServiceTests : IDisposable
             [ExternalNotificationSender.LinkUrlKey] = "https://billing.nocturne.run/plan",
             [ExternalNotificationSender.LinkLabelKey] = "See your plan",
         });
+    }
+
+    [Fact]
+    public async Task AnInfoNoticeIsTheNoticeWithNoUrgency()
+    {
+        await SendAsync(Operator, Request("plain", ExternalNotificationAudience.Owners, link: true));
+        await SendAsync(Operator, Request("info", ExternalNotificationAudience.Owners, link: true) with
+        {
+            Urgency = ExternalNotificationUrgency.Info,
+        });
+
+        var plain = _stored.Values.Single(n => n.SourceId == "plain");
+        var info = _stored.Values.Single(n => n.SourceId == "info");
+        info.Should().BeEquivalentTo(plain, o => o.Excluding(n => n.Id).Excluding(n => n.SourceId));
+        MirroredToDevices(info).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task TheOperatorsWarnIsAReminderTheDevicesMirror()
+    {
+        await SendAsync(Operator, Request("build-expiry", ExternalNotificationAudience.Owners, link: true) with
+        {
+            Urgency = ExternalNotificationUrgency.Warn,
+        });
+
+        var created = _stored.Values.Single();
+        created.Urgency.Should().Be(NotificationUrgency.Warn);
+        created.Category.Should().Be(NotificationCategory.Reminder);
+        MirroredToDevices(created).Should().BeTrue("the template of an operator notice does not hold a reminder back");
+        created.Type.Should().Be(InAppNotificationType.ExternalOperator.ToWireString());
+        created.Source.Should().Be(ExternalNotificationSender.OperatorId);
+        created.Actions.Select(a => a.ActionId).Should().Equal("navigate", "dismiss");
+        created.Metadata.Should().Contain(new Dictionary<string, object>
+        {
+            [ExternalNotificationSender.SenderKindKey] = "operator",
+            [ExternalNotificationSender.SenderNameKey] = "Nocturne.run",
+        });
+        Conditions[created.Id]!.ExpiresAt.Should().Be(_clock.GetUtcNow().UtcDateTime.AddDays(30));
+    }
+
+    [Fact]
+    public async Task ARepeatOfAWarnSendsNothingMore()
+    {
+        var warn = Request("build-expiry", ExternalNotificationAudience.Owners) with { Urgency = ExternalNotificationUrgency.Warn };
+
+        var first = await SendAsync(Operator, warn);
+        var second = await SendAsync(Operator, warn);
+        var asInfo = await SendAsync(Operator, warn with { Urgency = ExternalNotificationUrgency.Info });
+
+        second.Should().BeEquivalentTo(first);
+        asInfo.Should().BeEquivalentTo(first, "the key is used, whatever urgency a repeat names");
+        _stored.Should().ContainSingle().Which.Value.Urgency.Should().Be(NotificationUrgency.Warn);
+    }
+
+    [Fact]
+    public async Task AnAppCannotSendAWarn()
+    {
+        var warn = Request("a", audience: null) with { Urgency = ExternalNotificationUrgency.Warn };
+
+        var refusal = await RefusedAsync(App, warn, grantingSubjectId: Owner);
+
+        refusal.StatusCode.Should().Be(400);
+        refusal.Error.Should().Be("urgency_not_allowed");
+        _stored.Should().BeEmpty();
+
+        var asInfo = await SendAsync(App, warn with { Urgency = ExternalNotificationUrgency.Info }, grantingSubjectId: Owner);
+        asInfo.Recipients.Should().ContainSingle("a refused send uses no key")
+            .Which.Status.Should().Be(ExternalNotificationDelivery.Created);
+        _stored.Values.Single().Urgency.Should().Be(NotificationUrgency.Info);
+        _stored.Values.Single().Category.Should().Be(NotificationCategory.Informational);
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(-1)]
+    public async Task AnUrgencyThatNamesNoLevelIsRefusedForEverySender(int value)
+    {
+        var request = Request("a", ExternalNotificationAudience.Owners) with { Urgency = (ExternalNotificationUrgency)value };
+
+        (await RefusedAsync(Operator, request)).Should().Be(
+            ExternalNotificationRefusal.BadRequest("invalid_urgency", "The urgency must be info or warn."));
+        (await RefusedAsync(App, request, grantingSubjectId: Owner)).Error.Should().Be("invalid_urgency");
+        _stored.Should().BeEmpty();
     }
 
     [Fact]
@@ -358,6 +444,12 @@ public sealed class ExternalNotificationServiceTests : IDisposable
         return outcome.Refusal!;
     }
 
+    /// <summary>Whether the notification service mirrors the notice, by the template the API registers for its type.</summary>
+    private static bool MirroredToDevices(InAppNotificationDto notice) =>
+        DeviceNotificationMirror.Qualifies(
+            notice,
+            new NotificationTemplateRegistry().AddBuiltInTemplates().GetTemplate(notice.Type)!.MirroredToDevices);
+
     private static TestRequest Request(string key, ExternalNotificationAudience? audience, bool link = false) =>
         new()
         {
@@ -397,10 +489,12 @@ public sealed class ExternalNotificationServiceTests : IDisposable
         public string Body { get; init; } = "";
         public ExternalNotificationLink? Link { get; init; }
         public DateTimeOffset? ExpiresAt { get; init; }
+        public ExternalNotificationUrgency? Urgency { get; init; }
 
         public static implicit operator ExternalNotificationRequest(TestRequest r) => new()
         {
             Key = r.Key, Audience = r.Audience, Title = r.Title, Body = r.Body, Link = r.Link, ExpiresAt = r.ExpiresAt,
+            Urgency = r.Urgency,
         };
     }
 }

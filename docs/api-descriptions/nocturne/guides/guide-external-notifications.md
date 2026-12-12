@@ -4,7 +4,7 @@ standalone: true
 ---
 How an app, or the operator of an instance, puts a notice in the notifications of a tenant's members.
 
-A notice has a title, a plain-text body, one optional link, and an expiry date. Each notice shows its sender's name. The member can open the link or dismiss the notice. A sender cannot set the urgency, the icon, or other actions: every notice is information, and Nocturne never sends it to a phone as a push notification.
+A notice has a title, a plain-text body, one optional link, and an expiry date. Each notice shows its sender's name. The member can open the link or dismiss the notice. A sender cannot set the icon or other actions. A notice is information: it stays in the notifications, with no banner and no sound. Only the operator can send a notice as a reminder (see [Urgency](#urgency)).
 
 ## Senders
 
@@ -28,7 +28,7 @@ An app can send notices with 5 new keys to one tenant in 24 hours. A repeat of a
 
 ### The operator
 
-The operator of an instance sends with the instance key, to the owners or the members of any tenant. The notice shows `Operator:Name`, so that setting must have a value. With no value, the endpoint gives `409 operator_not_configured`. The operator has no limit on the number of sends. An app can never send as the operator.
+The operator of an instance sends with the instance key, to the owners or the members of any tenant. The notice shows `Operator:Name`, so that setting must have a value. With no value, the endpoint gives `409 operator_not_configured`. The operator has no limit on the number of sends, and only the operator can set the `urgency` to `warn`. An app can never send as the operator.
 
 ## Send a notice
 
@@ -55,10 +55,24 @@ Content-Type: application/json
 | `body` | 1 to 500 characters. Line breaks are kept. Nocturne shows the text as written and never reads it as HTML or Markdown. |
 | `link` | Optional. `label` is 1 to 40 characters. `url` must be `https`, with no user name or password in it, on an allowed domain (see [Links](#links)). |
 | `expiresAt` | Optional. The notice is archived at this time. The default is 30 days after the send, and the maximum is 90 days. |
+| `urgency` | Optional. `info` (the default) or `warn`. Only the operator can send `warn` (see [Urgency](#urgency)). |
 
 The response gives `recipientCount`, the number of members who receive the notice, and `recipients`, with the `subjectId`, the `status` and the `notificationId` of each member.
 
 A tenant with no owner gets no `owners` notice: `recipientCount` is `0`. Nocturne does not send it to the other members.
+
+## Urgency
+
+| `urgency` | Sender | What the member gets |
+| --- | --- | --- |
+| `info`, or no `urgency` | An app or the operator | The notice in the notifications only. |
+| `warn` | The operator only | A reminder. It is in the notifications in the warning color, and Nocturne also sends it to the member's registered devices that are connected, as it does for each notification of the warning level. |
+
+A `warn` notice is not an alarm. Nocturne has no higher level for a notice from outside: the higher levels are for glucose and pump alarms. An app that sends `warn` gets `400 urgency_not_allowed`.
+
+A member's device shows a `warn` notice only while the device is connected to Nocturne. Nocturne does not send it by web push, to a chat, or to a phone that is not connected. Thus, do not use a notice as the only warning for something that affects a person's treatment.
+
+A repeat of a key sends nothing, also when the repeat has a different `urgency`. To send a stronger reminder later, use a new key.
 
 ## Keys and repeats
 
@@ -94,6 +108,8 @@ Errors use the ProblemDetails envelope. The `error` field gives the cause.
 | 400 | `invalid_key`, `invalid_title`, `invalid_body`, `invalid_link`, `invalid_expiry` | A field does not obey the rules above. |
 | 400 | `link_domain_not_allowed` | The link is not on an allowed domain. |
 | 400 | `audience_required` | The operator sent no `audience`. |
+| 400 | `invalid_urgency` | The `urgency` is a number that is not a level. A name other than `info` or `warn` gets a `400` validation error with no `error` field. |
+| 400 | `urgency_not_allowed` | An app sent an `urgency` other than `info`. |
 | 403 | `audience_not_allowed` | The app sent an `audience`, but the member who connected it is not an owner or an administrator. |
 | 403 | `oauth_app_required` | The credential is not an OAuth access token of an app. |
 | 404 | `tenant_not_found` | No tenant has this id. |

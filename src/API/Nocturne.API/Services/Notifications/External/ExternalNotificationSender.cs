@@ -63,6 +63,13 @@ public sealed record ExternalNotificationSender(
     /// </summary>
     public string NotificationSource => Kind == ExternalSenderKind.Operator ? OperatorId : $"app:{Id}";
 
+    /// <summary>
+    /// The most a notice of this sender may ask for attention. Only the operator sends a reminder
+    /// that reaches devices; an app's notice is always information.
+    /// </summary>
+    public ExternalNotificationUrgency HighestUrgency =>
+        Kind == ExternalSenderKind.Operator ? ExternalNotificationUrgency.Warn : ExternalNotificationUrgency.Info;
+
     /// <summary>Senders on new keys are capped per tenant per day; the operator is not.</summary>
     public int? DailyLimit => Kind == ExternalSenderKind.Operator ? null : AppDailyLimit;
 }

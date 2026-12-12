@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentAssertions;
 using Nocturne.API.Configuration;
 using Nocturne.API.Services.Notifications.External;
@@ -183,6 +184,88 @@ public class ExternalNotificationRulesTests
                 AccountPortal = new OperatorAccountPortalConfiguration { Url = "https://portal.example/" },
             },
         }.ResolveNotificationLinkDomains().Should().Equal("billing.example", "portal.example");
+    }
+
+    [Theory]
+    [InlineData(null, ExternalNotificationUrgency.Info)]
+    [InlineData(ExternalNotificationUrgency.Info, ExternalNotificationUrgency.Info)]
+    [InlineData(ExternalNotificationUrgency.Warn, ExternalNotificationUrgency.Warn)]
+    public void TheOperatorSendsInfoOrWarnAndInfoWhenItNamesNone(
+        ExternalNotificationUrgency? requested, ExternalNotificationUrgency expected)
+    {
+        var sender = ExternalNotificationSender.Operator("Nocturne.run", []);
+
+        ExternalNotificationRules.ValidateUrgency(requested, sender.HighestUrgency, out var urgency).Should().BeNull();
+        urgency.Should().Be(expected);
+    }
+
+    [Fact]
+    public void AnAppSendsOnlyInfo()
+    {
+        var sender = ExternalNotificationSender.App("client-1", "Sugarmate", null, []);
+
+        ExternalNotificationRules.ValidateUrgency(null, sender.HighestUrgency, out _).Should().BeNull();
+        ExternalNotificationRules.ValidateUrgency(ExternalNotificationUrgency.Info, sender.HighestUrgency, out _).Should().BeNull();
+        var refusal = ExternalNotificationRules.ValidateUrgency(ExternalNotificationUrgency.Warn, sender.HighestUrgency, out var urgency);
+        refusal!.StatusCode.Should().Be(400);
+        refusal.Error.Should().Be("urgency_not_allowed");
+        urgency.Should().Be(ExternalNotificationUrgency.Info);
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(-1)]
+    public void AnUrgencyThatNamesNoLevelIsRefused(int value)
+    {
+        var refusal = ExternalNotificationRules.ValidateUrgency(
+            (ExternalNotificationUrgency)value, ExternalNotificationUrgency.Warn, out var urgency);
+
+        refusal!.Error.Should().Be("invalid_urgency");
+        urgency.Should().Be(ExternalNotificationUrgency.Info);
+    }
+
+    [Fact]
+    public void NoExternalUrgencyIsStoredAboveWarn()
+    {
+        Enum.GetValues<ExternalNotificationUrgency>()
+            .Select(u => ExternalNotificationService.Presentation(u).Urgency)
+            .Should().BeEquivalentTo([NotificationUrgency.Info, NotificationUrgency.Warn],
+                "hazard and urgent belong to glucose and pump alarms");
+    }
+
+    private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web);
+
+    [Theory]
+    [InlineData("""{"key":"k","title":"t","body":"b"}""", null)]
+    [InlineData("""{"key":"k","title":"t","body":"b","urgency":null}""", null)]
+    [InlineData("""{"key":"k","title":"t","body":"b","urgency":"info"}""", ExternalNotificationUrgency.Info)]
+    [InlineData("""{"key":"k","title":"t","body":"b","urgency":"warn"}""", ExternalNotificationUrgency.Warn)]
+    public void TheUrgencyIsReadFromItsLowercaseName(string json, ExternalNotificationUrgency? expected)
+    {
+        JsonSerializer.Deserialize<ExternalNotificationRequest>(json, Wire)!.Urgency.Should().Be(expected);
+    }
+
+    [Fact]
+    public void TheUrgencyIsWrittenAsItsLowercaseName()
+    {
+        JsonSerializer.Serialize(new ExternalNotificationRequest { Urgency = ExternalNotificationUrgency.Warn }, Wire)
+            .Should().Contain("\"urgency\":\"warn\"");
+    }
+
+    [Theory]
+    [InlineData("\"hazard\"")]
+    [InlineData("\"urgent\"")]
+    [InlineData("\"Hazard\"")]
+    [InlineData("\"Urgent\"")]
+    [InlineData("\"\"")]
+    [InlineData("true")]
+    public void AnUrgencyNameThatIsNotInfoOrWarnDoesNotBind(string value)
+    {
+        var read = () => JsonSerializer.Deserialize<ExternalNotificationRequest>(
+            $$"""{"key":"k","title":"t","body":"b","urgency":{{value}}}""", Wire);
+
+        read.Should().Throw<JsonException>();
     }
 
     [Fact]
