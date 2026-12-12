@@ -449,19 +449,18 @@ public partial class TenantService : ITenantService
 
                 await TenantMembershipRepository.LockOwnerChangeAsync(unit, tenantId, target.SubjectId, token);
                 var change = await members.SetAccessEndUnlessOwnerAsync(tenantId, memberId, accessEndsAt, now, token);
-                if (change != OwnerGuardedChange.Changed)
-                    return (change, lowered);
+                if (change.Outcome != OwnerGuardedChange.Changed)
+                    return (change.Outcome, lowered);
 
-                await unit.Context.SaveChangesAsync(token);
-                if (accessEndsAt is not null
-                    && await members.GetMemberAsync(tenantId, memberId, token) is { AccessEndsAt: { } end })
+                if (change.AccessEndLoweredTo is { } end)
                 {
                     var cap = await MemberCreations.CapAsync(unit, target.SubjectId, end, now, token);
                     _grantRevocation.StageRouteEviction(cap.RouteHashes);
                     lowered = cap.Grants;
-                    await unit.Context.SaveChangesAsync(token);
                 }
-                return (change, [.. lowered, .. await TeamReasonWrites.SyncOwnerChangeAsync(unit, _grantRevocation, tenantId, target.SubjectId, now, token)]);
+
+                await unit.Context.SaveChangesAsync(token);
+                return (change.Outcome, [.. lowered, .. await TeamReasonWrites.SyncOwnerChangeAsync(unit, _grantRevocation, tenantId, target.SubjectId, now, token)]);
             },
             ct: ct);
 
