@@ -83,6 +83,7 @@ import { isRecord } from "#lib/utils/type-guards.js";
 import { SyncPhase, type GlucoseStatus, type V4BasalInjectionStatus } from "@nocturne/api-client";
 import { NightscoutEventType } from "#lib/constants/nightscout-event-types.js";
 import { toIsoString } from "#lib/utils/api-date.js";
+import { singleFlightWithRerun } from "#lib/utils/single-flight.js";
 import { resolveChartThresholds, type ChartThresholds } from "@nocturne/charts/core";
 
 /** The tracker levels loud enough for the notifications list; Info stays on the pill. */
@@ -1171,8 +1172,15 @@ export class RealtimeStore {
     void this.refreshNotificationActions();
   }
 
-  /** Takes each listed notification's actions from the list the server serves this session. */
-  private async refreshNotificationActions(): Promise<void> {
+  /**
+   * Takes each listed notification's actions from the list the server serves this session. Pushes
+   * that arrive while a read is in flight share one more read.
+   */
+  private readonly refreshNotificationActions = singleFlightWithRerun(() =>
+    this.mergeServedActions()
+  );
+
+  private async mergeServedActions(): Promise<void> {
     let served: InAppNotificationDto[];
     try {
       served = await notificationsClient().getNotifications();
