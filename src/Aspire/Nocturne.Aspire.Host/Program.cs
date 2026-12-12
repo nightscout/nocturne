@@ -668,6 +668,22 @@ class Program
 #pragma warning disable ASPIRECERTIFICATES001
         var gateway = builder.AddYarp("gateway");
 
+        // Publish mode runs Nocturne's own gateway image (see GatewayHost in src/Gateway); run mode
+        // keeps the prebuilt one, which needs no build. The compose image carries a default so an
+        // .env written before this variable existed still resolves.
+        if (builder.ExecutionContext.IsPublishMode)
+        {
+            const string gatewayImageDefault = "ghcr.io/nightscout/nocturne/nocturne-gateway:latest";
+            var gatewayImage = builder
+                .AddParameter("gateway-image", gatewayImageDefault)
+                .WithPublishMetadata("Gateway image", defaultValue: gatewayImageDefault);
+            gateway.PublishAsDockerComposeService((resource, service) =>
+            {
+                var placeholder = gatewayImage.Resource.AsEnvironmentPlaceholder(resource);
+                service.Image = placeholder.Replace("}", $":-{gatewayImageDefault}}}");
+            });
+        }
+
         // The gateway is the externally-published edge only in run mode (dev TLS)
         // or when no bundled Caddy is present. With Caddy enabled in publish mode
         // it stays internal — Caddy is the sole host-published service and reaches
