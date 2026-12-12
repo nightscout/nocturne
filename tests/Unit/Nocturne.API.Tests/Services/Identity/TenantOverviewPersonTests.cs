@@ -174,7 +174,7 @@ public class TenantOverviewPersonTests
         harness.Data[tenantId] = new TenantData { Latest = latest, Recent = [latest], Predecessor = hiddenCopy };
 
         await harness.Service.GetPersonAsync(
-            subjectId, tenantId, FullTokenScopes, AuthType.SessionCookie, OverviewRuleSet.All);
+            subjectId, tenantId, OverviewRuleSet.All);
         var report = await CurrentStatusGlucoseRateTests.RunAsync(latest, hiddenCopy);
 
         harness.Rules.RateJudged[tenantId].Should().Be(3m, "15 mg/dL in five minutes");
@@ -193,7 +193,7 @@ public class TenantOverviewPersonTests
         harness.Data[tenantId] = new TenantData { Latest = latest, Recent = [latest], Predecessor = before };
 
         await harness.Service.GetPersonAsync(
-            subjectId, tenantId, FullTokenScopes, AuthType.SessionCookie, OverviewRuleSet.All);
+            subjectId, tenantId, OverviewRuleSet.All);
 
         harness.PredecessorReads.Should().Be(0);
         harness.Rules.RateJudged[tenantId].Should().BeNull();
@@ -208,7 +208,7 @@ public class TenantOverviewPersonTests
         var harness = new Harness(options);
 
         await harness.Service.GetPersonAsync(
-            subjectId, tenantId, FullTokenScopes, AuthType.SessionCookie, OverviewRuleSet.All);
+            subjectId, tenantId, OverviewRuleSet.All);
 
         harness.Rules.RateJudged[tenantId].Should().BeNull();
     }
