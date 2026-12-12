@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseTypeScript } from "../test-utils/source-parse";
 import { sourceFiles } from "../test-utils/source-files";
 import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
 import { directives, extractable } from "../test-utils/wuchale-extract";
@@ -42,7 +43,7 @@ function extractedStrings(node: ts.Node, file: ts.SourceFile): string[] {
 
 function offences(source: string, fileName = "module.svelte.ts"): string[] {
   if (/@wc-ignore-file\b/.test(source)) return [];
-  const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true);
+  const file = parseTypeScript(fileName, source);
 
   const exportedNames = new Set(
     file.statements
