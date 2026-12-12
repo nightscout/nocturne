@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { createMessageTimer } from "#lib/hooks/message-timer.svelte.js";
   import SuccessBanner from "#lib/forms/SuccessBanner.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
@@ -38,13 +39,10 @@
   let errorMessage = $state<string | null>(null);
   let successMessage = $state<string | null>(null);
 
-  /** Clear messages after a delay */
-  function clearMessages() {
-    setTimeout(() => {
-      successMessage = null;
-      errorMessage = null;
-    }, 3000);
-  }
+  const messageTimer = createMessageTimer(3000, () => {
+    successMessage = null;
+    errorMessage = null;
+  });
 
   const MOBILE_DEVICES = ["iphone", "ipad", "android", "phone", "mobile"];
 
@@ -67,10 +65,10 @@
         return;
       }
       successMessage = "Session signed out.";
-      clearMessages();
+      messageTimer.restart();
     } catch (err) {
       errorMessage = describeSubmitError(err, "Failed to sign out the session. Try again.");
-      clearMessages();
+      messageTimer.restart();
     } finally {
       isRevoking = null;
     }
@@ -83,10 +81,10 @@
     try {
       await revokeOthers();
       successMessage = "All other sessions signed out.";
-      clearMessages();
+      messageTimer.restart();
     } catch (err) {
       errorMessage = describeSubmitError(err, "Failed to sign out other sessions. Try again.");
-      clearMessages();
+      messageTimer.restart();
     } finally {
       isRevokingOthers = false;
     }

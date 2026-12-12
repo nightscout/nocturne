@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { createMessageTimer } from "#lib/hooks/message-timer.svelte.js";
   import SuccessBanner from "#lib/forms/SuccessBanner.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
@@ -23,12 +24,10 @@
   let errorMessage = $state<string | null>(null);
   let successMessage = $state<string | null>(null);
 
-  function clearMessages() {
-    setTimeout(() => {
-      successMessage = null;
-      errorMessage = null;
-    }, 3000);
-  }
+  const messageTimer = createMessageTimer(3000, () => {
+    successMessage = null;
+    errorMessage = null;
+  });
 
   async function handleRemove(id: string) {
     isRemoving = id;
@@ -41,7 +40,7 @@
       errorMessage = describeSubmitError(err, "Could not remove the device. Try again.");
     } finally {
       isRemoving = null;
-      clearMessages();
+      messageTimer.restart();
     }
   }
 
@@ -56,7 +55,7 @@
       errorMessage = describeSubmitError(err, "Could not remove the trusted devices. Try again.");
     } finally {
       isRemovingAll = false;
-      clearMessages();
+      messageTimer.restart();
     }
   }
 </script>

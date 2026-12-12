@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { createMessageTimer } from "#lib/hooks/message-timer.svelte.js";
   import SuccessBanner from "#lib/forms/SuccessBanner.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
@@ -65,12 +66,10 @@
   let errorMessage = $state<string | null>(null);
   let approveFailure = $state<{ subjectId: string; message: string } | null>(null);
 
-  function clearMessages() {
-    setTimeout(() => {
-      successMessage = null;
-      errorMessage = null;
-    }, 3000);
-  }
+  const messageTimer = createMessageTimer(3000, () => {
+    successMessage = null;
+    errorMessage = null;
+  });
 
   async function handleApprove(subjectId: string) {
     approvingId = subjectId;
@@ -87,7 +86,7 @@
         },
       });
       successMessage = { text: "Access request approved.", wash: true };
-      clearMessages();
+      messageTimer.restart();
     } catch (err) {
       approveFailure = {
         subjectId,
@@ -104,10 +103,10 @@
     try {
       await deny(subjectId);
       successMessage = { text: "Access request denied.", wash: false };
-      clearMessages();
+      messageTimer.restart();
     } catch (err) {
       errorMessage = describeSubmitError(err, "Failed to deny request. Try again.");
-      clearMessages();
+      messageTimer.restart();
     } finally {
       denyingId = null;
     }

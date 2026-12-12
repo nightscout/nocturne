@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { createMessageTimer } from "#lib/hooks/message-timer.svelte.js";
   import SuccessBanner from "#lib/forms/SuccessBanner.svelte";
   import type { IconArtworkSource } from "water-ui";
   import { fingerprintArtwork } from "#lib/watercolour-icons.js";
@@ -150,10 +151,10 @@
     const linked = page.url.searchParams.get("linked");
     if (linked === "success") {
       successMessage = { text: "Account linked successfully.", wash: true };
-      clearMessages();
+      messageTimer.restart();
     } else if (linked === "already") {
       successMessage = { text: "This account was already linked.", wash: false };
-      clearMessages();
+      messageTimer.restart();
     }
     if (linked && typeof window !== "undefined") {
       const url = new URL(window.location.href);
@@ -193,6 +194,8 @@
       showLabelDialog = true;
     } catch (err) {
       console.error("Passkey registration failed:", err);
+      messageTimer.cancel();
+      successMessage = null;
       errorMessage = describePasskeyError(err, "register", "Failed to register passkey.");
     } finally {
       isRegistering = false;
@@ -220,13 +223,15 @@
         wash: true,
         icon: fingerprintArtwork,
       };
-      clearMessages();
+      messageTimer.restart();
       void invalidateAll();
     } catch (err) {
       const notAdded = "Nocturne did not add the passkey. To try again, select Add passkey.";
       const status = errorStatus(err);
       const answersItself = status === 401 || status === 429 || isSignInRequired(err);
       const refused = status !== undefined && status >= 400 && status < 500;
+      messageTimer.cancel();
+      successMessage = null;
       errorMessage = refused && !answersItself ? notAdded : describeSubmitError(err, notAdded);
     } finally {
       showLabelDialog = false;
@@ -259,9 +264,11 @@
     try {
       await removeCredential(removeTarget.id);
       successMessage = { text: "Passkey removed.", wash: false };
-      clearMessages();
+      messageTimer.restart();
       void invalidateAll();
     } catch (err) {
+      messageTimer.cancel();
+      successMessage = null;
       errorMessage = describeSubmitError(err, "Failed to remove passkey.");
     } finally {
       isRemoving = null;
@@ -284,6 +291,8 @@
       showNewCodesDialog = true;
       void invalidateAll();
     } catch (err) {
+      messageTimer.cancel();
+      successMessage = null;
       errorMessage = describeSubmitError(err, "Failed to regenerate recovery codes.");
     } finally {
       isRegenerating = false;
@@ -319,6 +328,8 @@
 
       showTotpSetup = true;
     } catch (err) {
+      messageTimer.cancel();
+      successMessage = null;
       errorMessage = describeTotpSetupStartError(err);
     } finally {
       totpSetupLoading = false;
@@ -344,7 +355,7 @@
       totpVerifyCode = "";
       totpLabel = "";
       successMessage = { text: "Authenticator app added successfully.", wash: true };
-      clearMessages();
+      messageTimer.restart();
     } catch (err) {
       totpSetupError = describeTotpSetupError(err);
     } finally {
@@ -366,8 +377,10 @@
     try {
       await totpRemoveCredential(totpRemoveTarget.id);
       successMessage = { text: "Authenticator removed.", wash: false };
-      clearMessages();
+      messageTimer.restart();
     } catch (err) {
+      messageTimer.cancel();
+      successMessage = null;
       errorMessage = describeSubmitError(err, "Failed to remove authenticator.");
     } finally {
       totpRemovingId = null;
@@ -375,16 +388,10 @@
     }
   }
 
-  let clearTimer: ReturnType<typeof setTimeout> | undefined;
-
-  // Restarted per message, so an earlier message's timer cannot cut a newer one short.
-  function clearMessages() {
-    clearTimeout(clearTimer);
-    clearTimer = setTimeout(() => {
-      successMessage = null;
-      errorMessage = null;
-    }, 3000);
-  }
+  const messageTimer = createMessageTimer(3000, () => {
+    successMessage = null;
+    errorMessage = null;
+  });
 </script>
 
 <svelte:head>

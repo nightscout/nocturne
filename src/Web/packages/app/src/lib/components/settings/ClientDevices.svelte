@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { createMessageTimer } from "#lib/hooks/message-timer.svelte.js";
   import SuccessBanner from "#lib/forms/SuccessBanner.svelte";
   import { indexBy } from "#lib/utils/collections.js";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -46,12 +47,10 @@
   let errorMessage = $state<string | null>(null);
   let successMessage = $state<{ text: string; wash: boolean } | null>(null);
 
-  function clearMessages() {
-    setTimeout(() => {
-      successMessage = null;
-      errorMessage = null;
-    }, 3000);
-  }
+  const messageTimer = createMessageTimer(3000, () => {
+    successMessage = null;
+    errorMessage = null;
+  });
 
   function startEdit(id: string, currentLabel: string | undefined) {
     editingId = id;
@@ -71,10 +70,10 @@
       await rename({ id, request: { label: editLabel.trim() || null } });
       successMessage = { text: "Device renamed.", wash: true };
       editingId = null;
-      clearMessages();
+      messageTimer.restart();
     } catch (err) {
       errorMessage = describeSubmitError(err, "Failed to rename device. Try again.");
-      clearMessages();
+      messageTimer.restart();
     } finally {
       isSaving = null;
     }
@@ -86,10 +85,10 @@
     try {
       await revoke(id);
       successMessage = { text: "Device revoked.", wash: false };
-      clearMessages();
+      messageTimer.restart();
     } catch (err) {
       errorMessage = describeSubmitError(err, "Failed to revoke device. Try again.");
-      clearMessages();
+      messageTimer.restart();
     } finally {
       isRevoking = null;
     }

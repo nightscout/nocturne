@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { createMessageTimer } from "#lib/hooks/message-timer.svelte.js";
   import SuccessBanner from "#lib/forms/SuccessBanner.svelte";
   import { page } from "$app/state";
   import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
@@ -154,12 +155,10 @@
   // public access card above, not as removable/editable cards.
   const visibleMembers = $derived(allMembers.filter((m) => !m.isSystemSubject));
 
-  function clearMessages() {
-    setTimeout(() => {
-      successMessage = null;
-      errorMessage = null;
-    }, 3000);
-  }
+  const messageTimer = createMessageTimer(3000, () => {
+    successMessage = null;
+    errorMessage = null;
+  });
 
   function toggleExpandMember(memberId: string) {
     memberSaveError = null;
@@ -197,7 +196,7 @@
       }
       successMessage = { text: "Member updated successfully.", wash: true };
       expandedMember = null;
-      clearMessages();
+      messageTimer.restart();
     } catch (e) {
       memberSaveError = describeSubmitError(
         e,
@@ -215,7 +214,7 @@
     try {
       await stopTeamAccess(teamId);
       successMessage = { text: "Access of the team stopped.", wash: false };
-      clearMessages();
+      messageTimer.restart();
     } catch (err) {
       errorMessage = describeRemoteError(err, "Failed to stop the access of the team. Try again.", {
         missing: () => "This team no longer has access.",
@@ -223,7 +222,7 @@
         serverError: false,
       });
       if (errorStatus(err) === 404) void teamAccessQuery?.refresh();
-      clearMessages();
+      messageTimer.restart();
     } finally {
       stoppingTeamId = null;
     }
@@ -234,14 +233,14 @@
     try {
       await approveRequest({ id: requestId, request: { roleIds, accessEndsAt } });
       successMessage = { text: "Membership request approved.", wash: true };
-      clearMessages();
+      messageTimer.restart();
     } catch (err) {
       errorMessage = describeSubmitError(
         err,
         "Failed to approve request. Try again.",
         memberProblemMessages
       );
-      clearMessages();
+      messageTimer.restart();
     }
   }
 
@@ -250,10 +249,10 @@
     try {
       await denyRequest(requestId);
       successMessage = { text: "Membership request denied.", wash: false };
-      clearMessages();
+      messageTimer.restart();
     } catch (err) {
       errorMessage = describeSubmitError(err, "Failed to deny request. Try again.");
-      clearMessages();
+      messageTimer.restart();
     }
   }
 </script>
@@ -372,14 +371,14 @@
                   try {
                     await removeMember(member.subjectId);
                     successMessage = { text: "Member removed successfully.", wash: false };
-                    clearMessages();
+                    messageTimer.restart();
                   } catch (e) {
                     errorMessage = describeSubmitError(
                       e,
                       "Failed to remove member. Try again.",
                       memberProblemMessages
                     );
-                    clearMessages();
+                    messageTimer.restart();
                   }
                 }}
               />
@@ -422,10 +421,10 @@
             try {
               await revokeInvite(inviteId);
               successMessage = { text: "Invite revoked successfully.", wash: false };
-              clearMessages();
+              messageTimer.restart();
             } catch (err) {
               errorMessage = describeSubmitError(err, "Failed to revoke invite. Try again.");
-              clearMessages();
+              messageTimer.restart();
             } finally {
               isRevokingInvite = null;
             }
@@ -452,7 +451,7 @@
       onStale={() => void teamAccessQuery?.refresh()}
       onSuccess={(text) => {
         successMessage = { text, wash: false };
-        clearMessages();
+        messageTimer.restart();
       }}
     />
     <TeamStaffBlocksSection
@@ -460,7 +459,7 @@
       canDecide={canEditMemberRoles && callerIsOwner}
       onSuccess={(text) => {
         successMessage = { text, wash: false };
-        clearMessages();
+        messageTimer.restart();
       }}
     />
   {/if}

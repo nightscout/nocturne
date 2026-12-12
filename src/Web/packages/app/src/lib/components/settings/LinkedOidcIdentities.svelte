@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { createMessageTimer } from "#lib/hooks/message-timer.svelte.js";
   import SuccessBanner from "#lib/forms/SuccessBanner.svelte";
   import * as Card from "#lib/components/ui/card/index.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
@@ -62,12 +63,10 @@
     (providersQuery.current?.providers ?? []).filter((p) => p.id && !linkedProviderIds.has(p.id))
   );
 
-  function clearMessagesSoon() {
-    setTimeout(() => {
-      errorMessage = null;
-      successMessage = null;
-    }, 5000);
-  }
+  const messageTimer = createMessageTimer(5000, () => {
+    errorMessage = null;
+    successMessage = null;
+  });
 
   function confirmRemove(identity: { id?: string; providerName?: string; email?: string | null }) {
     removeTarget = identity;
@@ -88,7 +87,7 @@
       await unlinkIdentity(removeTarget.id);
       await invalidateAll();
       successMessage = "Sign-in method removed.";
-      clearMessagesSoon();
+      messageTimer.restart();
     } catch (err) {
       confirmIdentity.askAfterRefusal(err);
       if (errorStatus(err) === 409 || errorBodyCode(err) === "last_factor") {
@@ -96,7 +95,7 @@
       } else {
         errorMessage = describeSubmitError(err, "Failed to remove sign-in method.");
       }
-      clearMessagesSoon();
+      messageTimer.restart();
     } finally {
       isRemoving = null;
       removeTarget = null;
