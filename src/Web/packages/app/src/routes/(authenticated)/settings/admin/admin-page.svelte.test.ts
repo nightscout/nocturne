@@ -78,6 +78,9 @@ describe("administration page: editing an identity provider", () => {
       force: false,
     });
     expect(mocks.disable).not.toHaveBeenCalled();
+    await expect
+      .element(page.getByRole("button", { name: "Save changes" }))
+      .not.toBeInTheDocument();
   });
 
   it("repeats a refused edit through update with force and the enabled state the form set", async () => {
@@ -111,5 +114,28 @@ describe("administration page: editing an identity provider", () => {
     expect(mocks.update).toHaveBeenCalledTimes(1);
     expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({ force: false }));
     expect(mocks.disable).not.toHaveBeenCalled();
+  });
+
+  it("keeps the dialog open with the edit and says it was not saved when the override is declined", async () => {
+    vi.mocked(window.confirm).mockReturnValue(false);
+    mocks.update.mockRejectedValueOnce({
+      status: 409,
+      body: { message: "Members would be locked out." },
+    });
+    render(AdminPage);
+
+    await page.getByRole("button", { name: "Edit" }).click();
+    await page.getByLabelText("Name").fill("Google renamed");
+    await page.getByLabelText("Enabled", { exact: true }).click();
+    await page.getByRole("button", { name: "Save changes" }).click();
+
+    await expect
+      .element(
+        page.getByText("Nocturne did not save the provider. Your changes are still in this form.")
+      )
+      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Save changes" })).toBeVisible();
+    await expect.element(page.getByLabelText("Enabled", { exact: true })).not.toBeChecked();
+    await expect.element(page.getByLabelText("Name")).toHaveValue("Google renamed");
   });
 });

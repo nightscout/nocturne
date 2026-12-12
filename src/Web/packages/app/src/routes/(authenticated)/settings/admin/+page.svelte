@@ -85,19 +85,19 @@
     }
   }
 
-  async function saveProvider(providerData: CreateOidcProviderRequest) {
+  async function saveProvider(providerData: CreateOidcProviderRequest): Promise<boolean> {
     try {
       const id = editingProvider?.id;
       if (id) {
         const saved = await withLockoutOverride(editingProvider?.name, (force) =>
           oidcRemote.update({ id, request: providerData, force })
         );
-        if (!saved) return;
+        if (!saved) return false;
       } else {
         await oidcRemote.create(providerData);
       }
-      isProviderDialogOpen = false;
       await loadOidcData();
+      return true;
     } catch (err: unknown) {
       console.error("Failed to save provider:", err);
       throw err;
