@@ -1,7 +1,7 @@
-namespace Nocturne.API.Services.Auth;
+namespace Nocturne.Core.Models.Authorization;
 
 /// <summary>
-/// Whether a token's <c>iss</c> names a configured provider.
+/// The stored form of an OIDC issuer URL, and whether a token's <c>iss</c> names a configured provider.
 /// </summary>
 /// <remarks>
 /// Exact equality with the configured issuer URL is too strict for real providers:
@@ -17,6 +17,12 @@ namespace Nocturne.API.Services.Auth;
 public static class OidcIssuer
 {
     private const string TenantIdPlaceholder = "{tenantid}";
+
+    /// <summary>
+    /// The form an issuer URL is stored, hashed into a provider id and looked up in: trimmed, with no
+    /// trailing slash.
+    /// </summary>
+    public static string Stored(string issuer) => issuer.Trim().TrimEnd('/');
 
     /// <param name="iss">The token's <c>iss</c> claim.</param>
     /// <param name="tid">The token's <c>tid</c> claim, when it has one.</param>
@@ -49,10 +55,10 @@ public static class OidcIssuer
         }
     }
 
-    /// <summary>Drops a trailing slash and supplies the https scheme to a bare host.</summary>
+    /// <summary>The stored form, with the https scheme supplied to a bare host.</summary>
     private static string Normalize(string issuer)
     {
-        var trimmed = issuer.Trim().TrimEnd('/');
+        var trimmed = Stored(issuer);
         return trimmed.Contains("://", StringComparison.Ordinal) ? trimmed : "https://" + trimmed;
     }
 }

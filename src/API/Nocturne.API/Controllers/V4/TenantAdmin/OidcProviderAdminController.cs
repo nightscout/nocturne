@@ -204,7 +204,7 @@ public class OidcProviderAdminController : ControllerBase
 
         try
         {
-            var discoveryUrl = request.IssuerUrl.TrimEnd('/') + "/.well-known/openid-configuration";
+            var discoveryUrl = OidcIssuer.Stored(request.IssuerUrl) + "/.well-known/openid-configuration";
 
             // Named, not the unnamed default, which carries no address policy.
             var httpClient = _httpClientFactory.CreateClient("OidcProvider");

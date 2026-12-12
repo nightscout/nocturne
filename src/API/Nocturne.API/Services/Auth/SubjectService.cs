@@ -303,6 +303,7 @@ public class SubjectService : ISubjectService
         Guid subjectId, Guid providerId, string oidcSubjectId, string issuer, string? email,
         bool emailVerified)
     {
+        issuer = OidcIssuer.Stored(issuer);
         var existing = await _subjects.FindByOidcIdentityAsync(oidcSubjectId, issuer, CancellationToken.None);
         if (existing != null)
         {
