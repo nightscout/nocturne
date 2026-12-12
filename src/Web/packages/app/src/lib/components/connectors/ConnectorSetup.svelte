@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { createMessageTimer } from "#lib/hooks/message-timer.svelte.js";
   import type { Snippet } from "svelte";
   import type { AvailableConnector } from "@nocturne/api-client";
   import {
@@ -321,6 +322,7 @@
   ): Promise<boolean> {
     if (!connectorInfo?.id) {
       fieldErrors = {};
+      messageTimer.cancel();
       saveMessage = {
         type: "error",
         text: "Nocturne did not save the connector. It has not loaded this connector yet. Your changes are still in this form.",
@@ -364,6 +366,7 @@
     } catch (e) {
       confirmIdentity.askAfterRefusal(e);
       fieldErrors = errorFields(e) ?? {};
+      messageTimer.cancel();
       saveMessage = {
         type: "error",
         text: describeSubmitError(e, "Failed to save configuration"),
@@ -371,7 +374,7 @@
       throw e;
     }
 
-    clearMessageAfterDelay();
+    messageTimer.restart();
     return true;
   }
 
@@ -399,15 +402,13 @@
     }
 
     isSaving = false;
-    clearMessageAfterDelay();
+    messageTimer.restart();
   }
 
   // --- Utility ---
-  function clearMessageAfterDelay() {
-    setTimeout(() => {
-      saveMessage = null;
-    }, 5000);
-  }
+  const messageTimer = createMessageTimer(5000, () => {
+    saveMessage = null;
+  });
 
   function resetToSelection() {
     step = "selection";

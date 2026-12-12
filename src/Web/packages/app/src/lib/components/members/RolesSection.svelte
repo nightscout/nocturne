@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { createMessageTimer } from "#lib/hooks/message-timer.svelte.js";
   import SuccessBanner from "#lib/forms/SuccessBanner.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
@@ -76,11 +77,9 @@
   let dialogError = $state<string | null>(null);
   let successMessage = $state<{ text: string; wash: boolean } | null>(null);
 
-  function clearMessages() {
-    setTimeout(() => {
-      successMessage = null;
-    }, 3000);
-  }
+  const messageTimer = createMessageTimer(3000, () => {
+    successMessage = null;
+  });
 
   function resetCreateForm() {
     createName = "";
@@ -146,7 +145,7 @@
       });
       successMessage = { text: "Role created successfully.", wash: true };
       resetCreateForm();
-      clearMessages();
+      messageTimer.restart();
     } catch (err) {
       dialogError = describeSubmitError(err, "Failed to create role. Try again.", roleProblems);
     } finally {
@@ -168,7 +167,7 @@
       });
       successMessage = { text: "Role updated successfully.", wash: true };
       isEditOpen = false;
-      clearMessages();
+      messageTimer.restart();
     } catch (err) {
       dialogError = describeSubmitError(err, "Failed to update role. Try again.", roleProblems);
     } finally {
@@ -183,7 +182,7 @@
       await deleteRole(deleteId);
       successMessage = { text: "Role deleted successfully.", wash: false };
       isDeleteOpen = false;
-      clearMessages();
+      messageTimer.restart();
     } catch (err) {
       dialogError = describeSubmitError(err, "Failed to delete role. Try again.", roleProblems);
     } finally {
