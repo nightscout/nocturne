@@ -350,6 +350,28 @@ describe("alerts/in-app-alarm page", () => {
     });
   });
 
+  it("drops a stored custom pattern when a named pattern is chosen, so the chosen one is felt", async () => {
+    config = {
+      ...baseConfig(),
+      profiles: [
+        {
+          ...nightHigh,
+          vibration: { enabled: false, pattern: "sos", customPattern: [50, 50, 50] },
+        },
+      ],
+    };
+    render(InAppAlarmPage, {});
+    await expect.element(pattern("Night high")).toHaveTextContent("SOS");
+
+    await pattern("Night high").click();
+    await page.getByRole("option", { name: "Long", exact: true }).click();
+
+    await vi.waitFor(() => expect(profileCalls).toHaveLength(1));
+    const saved = profileCalls[0] as AlarmProfileConfiguration;
+    expect(saved.vibration).toEqual({ enabled: false, pattern: "long" });
+    expect(saved.vibration).not.toHaveProperty("customPattern");
+  });
+
   it("saves the served default with the pattern chosen for an urgency without a stored profile", async () => {
     render(InAppAlarmPage, {});
 

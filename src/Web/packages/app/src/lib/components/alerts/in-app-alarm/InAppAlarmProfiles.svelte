@@ -31,6 +31,12 @@
 
   const patterns = $derived(vibrationPatternOptions());
 
+  /** The server vibrates a stored `customPattern` before the named one, so a chosen name drops it. */
+  function withPattern(profile: AlarmProfileConfiguration, pattern: string) {
+    const { customPattern: _stored, ...vibration } = profile.vibration ?? {};
+    return { ...profile, vibration: { ...vibration, pattern } };
+  }
+
   /** A name the server does not hold vibrates the sound's pattern, as the first option does. */
   function patternOf(profile: AlarmProfileConfiguration) {
     return patterns.find((p) => p.value === profile.vibration?.pattern) ?? patterns[0];
@@ -88,8 +94,7 @@
             type="single"
             value={patternOf(profile).value}
             disabled={!canWrite || saving}
-            onValueChange={(pattern) =>
-              onSave({ ...profile, vibration: { ...profile.vibration, pattern } })}
+            onValueChange={(pattern) => onSave(withPattern(profile, pattern))}
           >
             <Select.Trigger
               id="pattern-{profile.id}"
