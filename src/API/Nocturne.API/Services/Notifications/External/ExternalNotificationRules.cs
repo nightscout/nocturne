@@ -109,6 +109,36 @@ public static partial class ExternalNotificationRules
     }
 
     /// <summary>
+    /// Checks the urgency the sender asks for, and gives the urgency the notice is sent with:
+    /// information when the request names none.
+    /// </summary>
+    /// <param name="highest">The most this sender may ask for (<see cref="ExternalNotificationSender.HighestUrgency"/>).</param>
+    /// <returns>The refusal, or null when the notice may be sent with <paramref name="urgency"/>.</returns>
+    public static ExternalNotificationRefusal? ValidateUrgency(
+        ExternalNotificationUrgency? requested,
+        ExternalNotificationUrgency highest,
+        out ExternalNotificationUrgency urgency)
+    {
+        urgency = requested ?? ExternalNotificationUrgency.Info;
+
+        // The JSON converter also reads a number, which need not name a level.
+        if (!Enum.IsDefined(urgency))
+        {
+            urgency = ExternalNotificationUrgency.Info;
+            return ExternalNotificationRefusal.BadRequest("invalid_urgency", "The urgency must be info or warn.");
+        }
+
+        if (urgency > highest)
+        {
+            urgency = ExternalNotificationUrgency.Info;
+            return ExternalNotificationRefusal.BadRequest(
+                "urgency_not_allowed", "Only the operator may send a notice more urgent than info.");
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// Whether <paramref name="text"/> has 1 to <paramref name="maxLength"/> characters, is not only
     /// white space, and holds no control character other than a line break where one is allowed.
     /// </summary>
