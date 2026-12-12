@@ -55,6 +55,9 @@ public class DataPassPinTests
             credentials at rest: bcd0c429d681623f
             storage parameters: 7df19af30bcf6e19
             """),
+        ("20261212052757_CopyMemberUsernamesFromSubjects", """
+            member usernames: da5c50d01de49537
+            """),
     ];
 
     /// <summary>
@@ -285,6 +288,7 @@ public class DataPassPinTests
         {
             ["condition schema"] = ConditionSchema.Version.ToString(),
             ["alert condition rewrite"] = SourceHash("src/API/Nocturne.API/Services/Alerts/ConditionSchemaMigration.cs"),
+            ["member usernames"] = SourceHash("src/API/Nocturne.API/Services/Auth/MemberUsernameBackfill.cs"),
             ["credentials at rest"] = SourceHash(
                 "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/CredentialAtRestInitializationExtensions.cs",
                 "src/API/Nocturne.API/Services/Auth/CredentialAtRestStartupTask.cs"),
