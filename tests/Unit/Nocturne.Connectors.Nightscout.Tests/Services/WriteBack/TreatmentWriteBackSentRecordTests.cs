@@ -153,7 +153,7 @@ public class TreatmentWriteBackSentRecordTests
             .ReturnsAsync(new NightscoutConnectorConfiguration { WriteBackEnabled = false });
         var records = new Mock<IWriteBackSentRecords>(MockBehavior.Strict);
         var sink = new NightscoutTreatmentWriteBackSink(
-            new HttpClient(new Refusing()), loader.Object, new NightscoutCircuitBreaker(), records.Object,
+            new HttpClient(new Refusing()), loader.Object, new NightscoutCircuitBreaker(), Mock.Of<ITenantAccessor>(), records.Object,
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
 
         await sink.OnUpdatedAsync(Meal(preBolus: null));
