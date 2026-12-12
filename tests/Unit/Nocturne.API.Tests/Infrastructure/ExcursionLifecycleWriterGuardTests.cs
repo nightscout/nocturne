@@ -63,8 +63,8 @@ public partial class ExcursionLifecycleWriterGuardTests
             "reads the active excursion's stored repeat clock onto the tracker state the engine is given; it writes no row",
         [$"{Data}/Repositories/AlertTrackerRepository.cs: AlertTrackerRepository.MapAlertExcursion ({Create})"] =
             "maps a row to the domain AlertExcursion through a target-typed new(), which syntax cannot tell from a row; it writes no row",
-        [$"{Api}/Services/Seeding/SampleDataSeeder.cs: SampleDataSeeder.SeedAlertsAsync ({Create})"] =
-            "creates sample alert history: closed excursions, some acknowledged, which no engine action reaches",
+        [$"{Api}/Services/Seeding/SampleDataSeeder.cs: SampleDataSeeder.ExcursionOf ({Create})"] =
+            "creates sample alert history: closed excursions, some acknowledged, some silent at their close, which no engine action reaches",
     };
 
     private static readonly string[] Names =
