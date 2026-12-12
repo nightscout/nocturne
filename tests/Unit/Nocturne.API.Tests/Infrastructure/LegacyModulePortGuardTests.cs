@@ -108,6 +108,7 @@ public class LegacyModulePortGuardTests
         InTest("tests/Integration/Nocturne.API.Tests/Profiles/ProfileActivationWindowPlanTests.cs", "LegacyTreatmentTables", "runs the profile activation window read the treatment table serves, to read its plan"),
         InTest("tests/Integration/Nocturne.API.Tests/Profiles/ProfileActivationWindowPlanTests.cs", "LegacyTreatmentRange", "runs the profile activation window read the treatment table serves, to read its plan"),
         InTest("tests/Integration/Nocturne.API.Tests/Profiles/ProfileActivationWindowPlanTests.cs", "LegacyTreatmentRepositories", "runs the profile activation window read the treatment table serves, to read its plan"),
+        InTest("tests/Integration/Nocturne.API.Tests/Treatments/ServedNotesPlanTests.cs", "LegacyTreatmentTables", "runs the reads of the Notes served with another record, to read their plans"),
         InTest("tests/Unit/Nocturne.API.Tests/Services/Realtime/StorageDeleteBroadcastContractTests.cs", "SignalRTreatmentEventSink", "builds the treatment event sink to test what a delete broadcasts"),
         InTest("tests/Integration/Nocturne.API.Tests/UploadedInvalidTreatmentIntegrationTests.cs", "TreatmentService", "builds the service over a recording event sink, to test what an upload that deletes a treatment announces"),
         InTest("tests/Integration/Nocturne.API.Tests/UploadedInvalidTreatmentIntegrationTests.cs", "TreatmentReadService", "builds the store over a decomposer whose note repository fails, to test that a delete committed before the failure is announced"),

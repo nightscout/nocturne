@@ -35,6 +35,7 @@ public class ScheduledJobRegistrationTests(ApiIntegrationTestFixture fixture, IT
         ("glucose-stream-recompute", JobEnrolment.PerTenant),
         ("goal-judging", JobEnrolment.PerTenant),
         ("key-ring-notice", JobEnrolment.Platform),
+        ("legacy-id-case-backfill", JobEnrolment.PerTenant),
         ("membership-lapse", JobEnrolment.Platform),
         ("migration-run", JobEnrolment.OnRequest),
         ("notification-cleanup", JobEnrolment.PerTenant),

@@ -164,3 +164,25 @@ public class DirectionWireFormatTests
         entry.DirectionEnum.Should().Be(Direction.NotComputable);
     }
 }
+
+public class DirectionFromRateTests
+{
+    [Theory]
+    [InlineData("3.01", Direction.DoubleUp)]
+    [InlineData("3", Direction.SingleUp)]
+    [InlineData("2.01", Direction.SingleUp)]
+    [InlineData("2", Direction.FortyFiveUp)]
+    [InlineData("1.01", Direction.FortyFiveUp)]
+    [InlineData("1", Direction.Flat)]
+    [InlineData("0", Direction.Flat)]
+    [InlineData("-1", Direction.Flat)]
+    [InlineData("-1.01", Direction.FortyFiveDown)]
+    [InlineData("-2", Direction.FortyFiveDown)]
+    [InlineData("-2.01", Direction.SingleDown)]
+    [InlineData("-3", Direction.SingleDown)]
+    [InlineData("-3.01", Direction.DoubleDown)]
+    public void TheArrowEdgesAreStrictAndTheSameEitherWay(string rate, Direction expected)
+    {
+        DirectionExtensions.FromRate(decimal.Parse(rate, System.Globalization.CultureInfo.InvariantCulture)).Should().Be(expected);
+    }
+}

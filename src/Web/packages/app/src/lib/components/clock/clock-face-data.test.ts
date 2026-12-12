@@ -3,6 +3,7 @@ import { describe, it, expect, vi } from "vitest";
 vi.mock("#lib/constants/scope-labels.svelte.js", () => ({
   scopeLabels: () => ({ "treatments.read": "View treatments" }),
 }));
+import { servedChartOptions } from "#lib/test-fixtures/served-chart-options.js";
 import {
   NotificationUrgency,
   TrackerCategory,
@@ -14,6 +15,7 @@ import {
   canAdd,
   chartFlag,
   chartShapeOf,
+  clockDefaultsOf,
   dataShapeOf,
   faceDrawsChart,
   faceReadsData,
@@ -318,5 +320,27 @@ describe("missingScopeFor", () => {
     expect(missingScopeReason("treatments.read")).toBe(
       'You need the "View treatments" permission.'
     );
+  });
+});
+
+describe("clockDefaultsOf", () => {
+  const options = { ...servedChartOptions, defaultHours: 5, defaultMinutesAhead: 45 };
+
+  it("builds the defaults from what the API served", () => {
+    expect(clockDefaultsOf(options)).toEqual({
+      hours: 5,
+      minutesAhead: 45,
+      chart: servedChartOptions.chartDefaults,
+    });
+  });
+
+  it.each([
+    ["no options", undefined],
+    ["no default hours", { ...options, defaultHours: undefined }],
+    ["no default minutes ahead", { ...options, defaultMinutesAhead: undefined }],
+    ["no chart defaults", { ...options, chartDefaults: undefined }],
+    ["a chart default missing", { ...options, chartDefaults: { showIob: true } }],
+  ])("has none while the API served %s", (_name, served) => {
+    expect(clockDefaultsOf(served)).toBeNull();
   });
 });

@@ -222,6 +222,25 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         }
     }
 
+    /// <inheritdoc />
+    public async Task SettleSplitCarbsIdsAsync(IReadOnlyList<Treatment> carbs, CancellationToken ct = default)
+    {
+        var derived = carbs
+            .Where(c => c.PreBolusMealId is { Length: > 0 })
+            .Select(c => (Carbs: c, Others: PreBolusSplit.CarbsIdLookupForms(c.PreBolusMealId!).Skip(1).ToList()))
+            .Where(c => c.Others.Count > 0)
+            .ToList();
+        if (derived.Count == 0)
+            return;
+
+        var held = (await _keys.GetHeldLegacyIdsAsync([.. derived.SelectMany(c => c.Others).Distinct(StringComparer.Ordinal)], ct)).Held;
+        foreach (var (treatment, others) in derived)
+        {
+            if (others.FirstOrDefault(held.Contains) is { } stored)
+                treatment.Id = stored;
+        }
+    }
+
     /// <summary>
     /// The treatments <see cref="SettleIdentitiesAsync"/> settled onto a content id that only user
     /// tombstones of their own record hold, with the number of those tombstones.
@@ -1342,8 +1361,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     private static IQueryable<StateSpanEntity> StoredTreatmentSpans(NocturneDbContext db, string[] legacyIds)
     {
         string[] categories = [.. DecomposedTreatmentKeys.TreatmentSpanCategories];
+        var forms = LegacyIdCase.LookupForms(legacyIds);
         return db.StateSpans.Where(s =>
-            s.LegacyId != null && legacyIds.Contains(s.LegacyId) && categories.Contains(s.Category));
+            s.LegacyId != null && forms.Contains(s.LegacyId) && categories.Contains(s.Category));
     }
 
     /// <summary>The models of <see cref="DecomposedTreatmentTables"/> a classification writes.</summary>
@@ -2750,8 +2770,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var at = transition.At;
             if (type == DeviceEventType.PumpSuspend)
             {
-                var key = PumpSuspensionSpanKeys.OfTreatment(treatment.Id!);
-                var keyed = pumpModes.FirstOrDefault(s => s.OriginalId == key);
+                var forms = PumpSuspensionSpanKeys.LookupForms(PumpSuspensionSpanKeys.OfTreatment(treatment.Id!));
+                var keyed = pumpModes.FirstOrDefault(s => s.OriginalId is { } held && forms.Contains(held));
                 if (keyed is not null && ends.EndOf(keyed) is not null)
                     continue;
 
@@ -2766,7 +2786,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                     StartTimestamp = start,
                     EndTimestamp = null,
                     Source = SpanSource(treatment),
-                    OriginalId = key,
+                    OriginalId = keyed?.OriginalId ?? forms[0],
                     CreatedAt = transition.ArrivedAt,
                 };
 
@@ -2859,16 +2879,16 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             return 0;
 
         var ids = legacyIds.ToArray();
+        var forms = LegacyIdCase.LookupForms(ids);
         var spans = LegacyTreatmentTables.ServedStateSpansFromSource(db, source)
-            .Where(s => ids.Contains(s.LegacyId!));
-        var spanKeys = spans.Select(s => s.LegacyId!);
+            .Where(s => forms.Contains(s.LegacyId!));
         return await DeleteDecomposedAsync(
             db,
             new DecomposedDelete(
                 ids, source, $"data_source={source}", DuplicateDelete.PromoteSurvivor,
                 Spans: spans,
                 CarbIntakes: null,
-                ServedNotes: db.Notes.Where(n => n.DataSource == source && n.LegacyId != null && spanKeys.Contains(n.LegacyId))),
+                ServedNotes: LegacyTreatmentTables.NotesServedWithSpans(db, source, spans)),
             react: true,
             announceNothingDeleted: true,
             ct);
@@ -3000,13 +3020,14 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     {
         await using var db = await _contexts.CreateAsync(ct);
         var open = LegacyTreatmentTables.OpenStateSpansFromSource(db, source).AsNoTracking();
+        // The key reads in lower case (LegacyIdCase.Stored) where a row not yet backfilled holds it in another.
         if (after is { } last)
             open = open.Where(s => s.StartTimestamp > last.At
-                || (s.StartTimestamp == last.At && string.Compare(s.LegacyId, last.LegacyId) > 0));
+                || (s.StartTimestamp == last.At && string.Compare(s.LegacyId!.ToLower(), last.LegacyId.ToLower()) > 0));
 
         var rows = await open
             .OrderBy(s => s.StartTimestamp)
-            .ThenBy(s => s.LegacyId)
+            .ThenBy(s => s.LegacyId!.ToLower())
             .Select(s => new { Id = s.LegacyId!, At = s.StartTimestamp, Running = s.EndTimestamp == null })
             .Take(limit)
             .ToListAsync(ct);
@@ -3029,7 +3050,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         foreach (var treatment in treatments)
         {
             if (treatment.Id is { Length: > 0 } id && TreatmentClientId.Of(treatment) is { Length: > 0 } clientId
-                && clientId != id)
+                && LegacyIdCase.Stored(clientId) != id)
                 equivalents.Add(new ClientIdEquivalent(clientId, id, treatment.Mills));
         }
 

@@ -133,7 +133,7 @@ internal sealed class GlucoseDistributionByHourDataset : ReportDataset<GlucoseDi
                 ["veryHigh"] = P(h.TimeInRange.VeryHigh),
                 ["targetLow"] = consensus.Low,
                 ["targetHigh"] = consensus.High,
-                [ReportField.SentenceField] = HourSentence(h, useMmol),
+                [ReportField.SentenceField] = HourSentence(h),
             };
         }).ToList();
 
@@ -181,16 +181,16 @@ internal sealed class GlucoseDistributionByHourDataset : ReportDataset<GlucoseDi
         return $"Readings in {withData} of 24 hours, " + (utc ? "in UTC hours: the tenant has no time zone set." : "in the tenant's local hours.");
     }
 
-    /// <summary>"From 07:00 to 08:00: median 128 mg/dL, middle half 108 to 155 mg/dL, 168 readings on 14 days."</summary>
-    internal static string HourSentence(AveragedStats hour, bool useMmol)
+    /// <summary>
+    /// "From 07:00 to 08:00: 168 readings on 14 days." The sentence is drawn only beside a glucose field
+    /// (<see cref="RowSentenceAbout"/>), whose values the tooltip already lists, so it states what they do not.
+    /// </summary>
+    internal static string HourSentence(AveragedStats hour)
     {
         var head = $"From {Clock(hour.Hour * 60)} to {Clock((hour.Hour + 1) % 24 * 60)}";
         if (hour.Count == 0)
             return $"{head}: no readings.";
-        var unit = useMmol ? "mmol/L" : "mg/dL";
-        string G(double mgdl) => Number(Glucose(mgdl, useMmol)!.Value, useMmol ? "0.0" : "0");
-        return $"{head}: median {G(hour.Percentiles.P50)} {unit}, middle half {G(hour.Percentiles.P25)} to {G(hour.Percentiles.P75)} {unit}, "
-            + $"{hour.Count} {(hour.Count == 1 ? "reading" : "readings")} on {hour.DayCount} {(hour.DayCount == 1 ? "day" : "days")}.";
+        return $"{head}: {hour.Count} {(hour.Count == 1 ? "reading" : "readings")} on {hour.DayCount} {(hour.DayCount == 1 ? "day" : "days")}.";
     }
 
     internal static string Summarise(IReadOnlyList<AveragedStats> hours, DateTimeOffset from, DateTimeOffset to, bool utc, bool useMmol, ReportClock? clock = null)

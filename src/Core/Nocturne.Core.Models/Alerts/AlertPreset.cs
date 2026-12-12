@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Nocturne.Core.Constants;
 
@@ -76,7 +77,7 @@ public static class AlertPresets
             StarterKind = StarterAlertKind.Low,
         },
         new("high", AlertPresetGroup.Common, AlertRuleSeverity.Warning, CanWait: true,
-            AlertConditionType.Threshold, Body("""{"operator":">","value":250}"""), AutoResolve: true)
+            AlertConditionType.Threshold, Body($$"""{"operator":">","value":{{DefaultGlucoseThresholds.UrgentHigh}}}"""), AutoResolve: true)
         {
             StarterKind = StarterAlertKind.High,
         },
@@ -142,4 +143,18 @@ public static class AlertPresets
 
     /// <summary>The preset the setup hub starts a tenant with for <paramref name="kind"/>.</summary>
     public static AlertPreset Starter(StarterAlertKind kind) => All.Single(p => p.StarterKind == kind);
+
+    /// <summary>The condition of a glucose threshold starter: <see cref="ThresholdCondition.Value"/> is mg/dL.</summary>
+    public static ThresholdCondition StarterThreshold(StarterAlertKind kind) => StarterCondition<ThresholdCondition>(kind, AlertConditionType.Threshold);
+
+    /// <summary>The condition of the no-readings starter.</summary>
+    public static SignalLossCondition StarterSignalLoss(StarterAlertKind kind) => StarterCondition<SignalLossCondition>(kind, AlertConditionType.SignalLoss);
+
+    private static T StarterCondition<T>(StarterAlertKind kind, AlertConditionType type)
+    {
+        var preset = Starter(kind);
+        if (preset.ConditionType != type)
+            throw new ArgumentException($"The {kind} starter is not a {type} alert.", nameof(kind));
+        return JsonSerializer.Deserialize<T>(preset.ConditionParams!, ConditionJson.Options)!;
+    }
 }

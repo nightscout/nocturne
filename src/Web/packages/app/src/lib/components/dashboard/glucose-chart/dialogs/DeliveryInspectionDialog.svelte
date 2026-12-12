@@ -7,7 +7,7 @@
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import { BasalDeliveryOrigin } from "@nocturne/charts/core";
   import { bg, bgLabel, formatLocale, time } from "#lib/utils/formatting.js";
-  import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.js";
+  import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.svelte.js";
   import type { MissingTherapySetting } from "@nocturne/charts/core";
   import { getDataSourceDisplayName } from "#lib/utils/data-source-display.js";
   import { useApsPrediction } from "./aps-prediction.svelte";

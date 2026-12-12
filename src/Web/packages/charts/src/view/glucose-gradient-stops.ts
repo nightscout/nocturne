@@ -5,6 +5,8 @@ import {
 	type GlucoseThresholds
 } from '../colors.js';
 
+import { AreaMode, LineColorMode } from '../enums.js';
+
 export type GradientStop = [offset: number, color: string];
 
 /**
@@ -121,15 +123,12 @@ export function singleColorFillStops(color: string, areaOpacity: number): Gradie
 }
 
 export function areaY0Accessor(
-	areaMode: 'full' | 'baseline' | 'deviation',
+	areaMode: Exclude<AreaMode, typeof AreaMode.Off>,
 	thresholds: Pick<GlucoseThresholds, 'low' | 'high'>
 ): ((d: { sgv: number }) => number) | undefined {
-	if (areaMode !== 'deviation') return undefined;
+	if (areaMode !== AreaMode.Deviation) return undefined;
 	return (d) => Math.max(thresholds.low, Math.min(thresholds.high, d.sgv));
 }
-
-export type LineColorMode = 'single' | 'threshold' | 'continuous';
-export type AreaMode = 'off' | 'full' | 'baseline' | 'deviation';
 
 /**
  * Line stops for a colour mode; `undefined` in single mode, which strokes flat. `range` is
@@ -142,8 +141,8 @@ export function lineStopsFor(
 	chartHeight: number,
 	range?: ReadonlyArray<GlucoseColorStop>
 ): GradientStop[] | undefined {
-	if (mode === 'single') return undefined;
-	if (mode === 'threshold') return thresholdLineStops(thresholds, axisScale, chartHeight);
+	if (mode === LineColorMode.Single) return undefined;
+	if (mode === LineColorMode.Threshold) return thresholdLineStops(thresholds, axisScale, chartHeight);
 	return continuousLineStops(axisScale, chartHeight, range);
 }
 
@@ -157,8 +156,8 @@ export function fillStopsFor(
 	lineColor: string,
 	areaOpacity: number
 ): GradientStop[] | undefined {
-	if (areaMode === 'off') return undefined;
-	if (areaMode === 'full')
+	if (areaMode === AreaMode.Off) return undefined;
+	if (areaMode === AreaMode.Full)
 		return lineStops
 			? solidFillStopsFromLineStops(lineStops, areaOpacity)
 			: solidSingleColorFillStops(lineColor, areaOpacity);

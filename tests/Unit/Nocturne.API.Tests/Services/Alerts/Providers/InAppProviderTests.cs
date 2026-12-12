@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Alerts.Providers;
+using Nocturne.Core.Constants;
 using Nocturne.Tests.Shared.Logging;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models;
@@ -89,6 +90,39 @@ public class InAppProviderTests
             It.IsAny<string?>(),
             It.IsAny<string?>(),
             It.IsAny<string?>(),
+            It.IsAny<string?>(),
+            It.IsAny<List<NotificationActionDto>?>(),
+            It.IsAny<ResolutionConditions?>(),
+            It.IsAny<Dictionary<string, object>?>(),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData((double)GlucoseConstants.DoubleArrowMgdlPerMinute + 0.001, "65 ↑↑")]
+    [InlineData((double)GlucoseConstants.DoubleArrowMgdlPerMinute, "65 ↑")]
+    [InlineData((double)GlucoseConstants.SingleArrowMgdlPerMinute + 0.001, "65 ↑")]
+    [InlineData((double)GlucoseConstants.SingleArrowMgdlPerMinute, "65 ↗")]
+    [InlineData((double)GlucoseConstants.AngledArrowMgdlPerMinute + 0.001, "65 ↗")]
+    [InlineData((double)GlucoseConstants.AngledArrowMgdlPerMinute, "65 →")]
+    [InlineData(-(double)GlucoseConstants.AngledArrowMgdlPerMinute, "65 →")]
+    [InlineData(-(double)GlucoseConstants.AngledArrowMgdlPerMinute - 0.001, "65 ↘")]
+    [InlineData(-(double)GlucoseConstants.SingleArrowMgdlPerMinute, "65 ↘")]
+    [InlineData(-(double)GlucoseConstants.SingleArrowMgdlPerMinute - 0.001, "65 ↓")]
+    [InlineData(-(double)GlucoseConstants.DoubleArrowMgdlPerMinute, "65 ↓")]
+    [InlineData(-(double)GlucoseConstants.DoubleArrowMgdlPerMinute - 0.001, "65 ↓↓")]
+    public async Task SendAsync_ChangesTheArrowAtTheEdgesOfTheArrowRule(double rate, string expected)
+    {
+        await _sut.SendAsync(Recipient, MakePayload(trendRate: rate.ToDecimal()), CancellationToken.None);
+
+        _notification.Verify(n => n.CreateNotificationAsync(
+            It.IsAny<string>(),
+            It.IsAny<string>(),
+            It.IsAny<string>(),
+            It.IsAny<NotificationCategory?>(),
+            It.IsAny<NotificationUrgency?>(),
+            It.IsAny<string?>(),
+            It.IsAny<string?>(),
+            expected,
             It.IsAny<string?>(),
             It.IsAny<List<NotificationActionDto>?>(),
             It.IsAny<ResolutionConditions?>(),

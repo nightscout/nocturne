@@ -109,6 +109,16 @@
             Remove
           </Button>
         </div>
+        {#if info.accountPortalUrl}
+          <p class="text-sm text-muted-foreground">
+            If you pay for this site, we try to also use each address that you confirm here for your
+            subscription. Make sure that your subscription shows the correct email.
+            <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the operator's account portal, an absolute URL on another site -->
+            <a href={info.accountPortalUrl} class="text-primary underline-offset-4 hover:underline">
+              Manage your subscription
+            </a>
+          </p>
+        {/if}
       {/if}
       {#if notice}
         <RecoveryEmailOutcomeNotice

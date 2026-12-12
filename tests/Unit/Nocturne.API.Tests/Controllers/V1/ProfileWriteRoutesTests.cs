@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V1;
+using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
@@ -180,7 +181,8 @@ public class ProfileWriteRoutesTests
         var httpContext = new DefaultHttpContext();
         httpContext.Request.QueryString = new QueryString(queryString);
         return new ProfileController(
-            Mock.Of<IProfileProjectionService>(), service, NullLogger<ProfileController>.Instance)
+            Mock.Of<IProfileProjectionService>(), service, NullLogger<ProfileController>.Instance,
+            Mock.Of<ICollectionLastModifiedReader>(), TimeProvider.System)
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
         };

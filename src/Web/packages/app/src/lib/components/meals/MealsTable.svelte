@@ -15,7 +15,7 @@
   import MealSuggestionRow from "./MealSuggestionRow.svelte";
   import CarbBreakdownBar from "#lib/components/treatments/CarbBreakdownBar.svelte";
   import FoodEntryDetails from "#lib/components/treatments/FoodEntryDetails.svelte";
-  import { getMealNameForTime } from "#lib/constants/meal-times.js";
+  import { getMealNameForTime } from "#lib/constants/meal-time-labels.svelte.js";
   import { formatList, time } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
   import { PaintedMoment } from "#lib/forms/index.js";

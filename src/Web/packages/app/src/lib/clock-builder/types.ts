@@ -5,7 +5,13 @@
  * UI.
  */
 
-import type { ClockChartConfig, ClockElement, ClockSettings } from "#lib/api/index.js";
+import { isOneOf } from "#lib/utils/type-guards.js";
+import {
+  TrackerCategory,
+  type ClockChartConfig,
+  type ClockElement,
+  type ClockSettings,
+} from "#lib/api/index.js";
 
 // Element type for the clock face builder
 export type ClockElementType =
@@ -44,8 +50,6 @@ export const TEXT_ELEMENT_TYPES: string[] = [
 // Element info for the builder palette
 export interface ElementInfo {
   type: ClockElementType;
-  name: string;
-  description: string;
   defaultSize: number;
   minSize: number;
   maxSize: number;
@@ -61,8 +65,6 @@ export interface ElementInfo {
 export const ELEMENT_INFO: Record<ClockElementType, ElementInfo> = {
   sg: {
     type: "sg",
-    name: "BG",
-    description: "Blood glucose",
     defaultSize: 40,
     minSize: 8,
     maxSize: 500,
@@ -70,8 +72,6 @@ export const ELEMENT_INFO: Record<ClockElementType, ElementInfo> = {
   },
   delta: {
     type: "delta",
-    name: "Delta",
-    description: "Change",
     defaultSize: 14,
     minSize: 8,
     maxSize: 500,
@@ -79,8 +79,6 @@ export const ELEMENT_INFO: Record<ClockElementType, ElementInfo> = {
   },
   arrow: {
     type: "arrow",
-    name: "Arrow",
-    description: "Trend",
     defaultSize: 25,
     minSize: 8,
     maxSize: 500,
@@ -88,16 +86,12 @@ export const ELEMENT_INFO: Record<ClockElementType, ElementInfo> = {
   },
   age: {
     type: "age",
-    name: "Age",
-    description: "Reading age",
     defaultSize: 10,
     minSize: 8,
     maxSize: 500,
   },
   summary: {
     type: "summary",
-    name: "Summary",
-    description: "Time in range",
     defaultSize: 12,
     minSize: 8,
     maxSize: 500,
@@ -105,8 +99,6 @@ export const ELEMENT_INFO: Record<ClockElementType, ElementInfo> = {
   },
   forecast: {
     type: "forecast",
-    name: "Forecast",
-    description: "Predicted BG",
     defaultSize: 20,
     minSize: 8,
     maxSize: 500,
@@ -115,32 +107,24 @@ export const ELEMENT_INFO: Record<ClockElementType, ElementInfo> = {
   },
   iob: {
     type: "iob",
-    name: "IOB",
-    description: "Insulin on board",
     defaultSize: 14,
     minSize: 8,
     maxSize: 500,
   },
   cob: {
     type: "cob",
-    name: "COB",
-    description: "Carbs on board",
     defaultSize: 14,
     minSize: 8,
     maxSize: 500,
   },
   basal: {
     type: "basal",
-    name: "Basal",
-    description: "Basal rate",
     defaultSize: 14,
     minSize: 8,
     maxSize: 500,
   },
   tracker: {
     type: "tracker",
-    name: "Tracker",
-    description: "Single tracker",
     defaultSize: 14,
     minSize: 8,
     maxSize: 500,
@@ -148,8 +132,6 @@ export const ELEMENT_INFO: Record<ClockElementType, ElementInfo> = {
   },
   trackers: {
     type: "trackers",
-    name: "Trackers",
-    description: "All trackers",
     defaultSize: 12,
     minSize: 8,
     maxSize: 500,
@@ -157,16 +139,12 @@ export const ELEMENT_INFO: Record<ClockElementType, ElementInfo> = {
   },
   time: {
     type: "time",
-    name: "Time",
-    description: "Current time",
     defaultSize: 20,
     minSize: 8,
     maxSize: 500,
   },
   text: {
     type: "text",
-    name: "Text",
-    description: "Custom text",
     defaultSize: 14,
     minSize: 8,
     maxSize: 500,
@@ -174,8 +152,6 @@ export const ELEMENT_INFO: Record<ClockElementType, ElementInfo> = {
   },
   chart: {
     type: "chart",
-    name: "Chart",
-    description: "Full glucose chart",
     defaultSize: 200,
     minSize: 50,
     maxSize: 1000,
@@ -193,79 +169,60 @@ export function elementInfo(type: string | undefined): ElementInfo | undefined {
   return type === undefined ? undefined : ELEMENT_INFO_BY_TYPE.get(type);
 }
 
+export type ElementGroupId = "glucose" | "loop" | "trackers" | "display";
+
 export interface ElementGroup {
-  name: string;
+  id: ElementGroupId;
   types: ClockElementType[];
 }
 
 export const ELEMENT_GROUPS: ElementGroup[] = [
   {
-    name: "Glucose",
+    id: "glucose",
     types: ["sg", "delta", "arrow", "age", "summary", "forecast"],
   },
   {
-    name: "Loop",
+    id: "loop",
     types: ["iob", "cob", "basal"],
   },
-  { name: "Trackers", types: ["tracker", "trackers"] },
-  { name: "Display", types: ["time", "text", "chart"] },
+  { id: "trackers", types: ["tracker", "trackers"] },
+  { id: "display", types: ["time", "text", "chart"] },
 ];
 
-export interface SelectOption {
-  value: string;
-  label: string;
-}
+export type FontValue = (typeof FONT_VALUES)[number];
 
-export const FONT_OPTIONS: SelectOption[] = [
-  { value: "system", label: "System" },
-  { value: "mono", label: "Monospace" },
-  { value: "serif", label: "Serif" },
-  { value: "sans", label: "Sans-serif" },
-];
+export const FONT_VALUES = ["system", "mono", "serif", "sans"] as const;
 
-export const FONT_WEIGHT_OPTIONS: SelectOption[] = [
-  { value: "normal", label: "Normal" },
-  { value: "medium", label: "Medium" },
-  { value: "semibold", label: "Semibold" },
-  { value: "bold", label: "Bold" },
-];
+export type FontWeightValue = (typeof FONT_WEIGHT_VALUES)[number];
+
+export const FONT_WEIGHT_VALUES = ["normal", "medium", "semibold", "bold"] as const;
 
 /** `custom` is not a stored colour — it reveals the hex picker. */
 export const CUSTOM_COLOR_OPTION = "custom";
 
-export const COLOR_OPTIONS: SelectOption[] = [
-  { value: "dynamic", label: "Dynamic (by glucose)" },
-  { value: "muted", label: "Muted" },
-  { value: CUSTOM_COLOR_OPTION, label: "Custom" },
+export type ColorValue = (typeof COLOR_VALUES)[number];
+
+export const COLOR_VALUES = ["dynamic", "muted", CUSTOM_COLOR_OPTION] as const;
+
+export type VisibilityValue = (typeof VISIBILITY_VALUES)[number];
+
+export const VISIBILITY_VALUES = ["always", "info", "warn", "hazard", "urgent"] as const;
+
+export type TrackerShowValue = (typeof TRACKER_SHOW_VALUES)[number];
+
+export const TRACKER_SHOW_VALUES = ["name", "icon", "remaining"] as const;
+
+export const TRACKER_CATEGORIES: readonly TrackerCategory[] = [
+  TrackerCategory.Sensor,
+  TrackerCategory.Cannula,
+  TrackerCategory.Pod,
+  TrackerCategory.Reservoir,
+  TrackerCategory.Battery,
+  TrackerCategory.Consumable,
+  TrackerCategory.Appointment,
+  TrackerCategory.Reminder,
+  TrackerCategory.Custom,
 ];
-
-export const VISIBILITY_OPTIONS: SelectOption[] = [
-  { value: "always", label: "Always show" },
-  { value: "info", label: "Info or higher" },
-  { value: "warn", label: "Warning or higher" },
-  { value: "hazard", label: "Hazard or higher" },
-  { value: "urgent", label: "Urgent only" },
-];
-
-export const TRACKER_SHOW_OPTIONS: SelectOption[] = [
-  { value: "name", label: "Name" },
-  { value: "icon", label: "Icon" },
-  { value: "remaining", label: "Time left" },
-];
-
-export const TRACKER_CATEGORIES = [
-  "Sensor",
-  "Cannula",
-  "Pod",
-  "Reservoir",
-  "Battery",
-  "Consumable",
-  "Appointment",
-  "Reminder",
-  "Custom",
-] as const;
-
-export type TrackerCategory = (typeof TRACKER_CATEGORIES)[number];
 
 /**
  * A switch on a clock chart that turns a feature on or off. The legend is how the chart draws, not
@@ -276,31 +233,24 @@ export type ChartFeatureKey = Exclude<
   "showLegend"
 >;
 
-/** How a chart feature the server lists reads in the editor. */
-export const CHART_FEATURE_LABELS: Record<ChartFeatureKey, string> = {
-  showBolus: "Bolus markers",
-  showCarbs: "Carb markers",
-  showIob: "IOB track",
-  showCob: "COB track",
-  showBasal: "Basal track",
-  showPredictions: "Predictions",
-  showDeviceEvents: "Device events",
-  showTrackers: "Tracker markers",
-  showAlarms: "Alarms",
-};
-
-/** Whether a chart feature is on when a face does not set it. */
-export const CHART_FEATURE_DEFAULTS: Partial<Record<ChartFeatureKey, boolean>> = {
-  showBolus: true,
-  showCarbs: true,
-};
+export const CHART_FEATURE_KEYS = [
+  "showBolus",
+  "showCarbs",
+  "showIob",
+  "showCob",
+  "showBasal",
+  "showPredictions",
+  "showDeviceEvents",
+  "showTrackers",
+  "showAlarms",
+] as const satisfies readonly ChartFeatureKey[];
 
 /** The chart features the web draws that the server's chart read does not branch on. */
 export const WEB_ONLY_CHART_FEATURES = ["showAlarms"] as const satisfies readonly ChartFeatureKey[];
 
 /** Whether the web knows the chart feature a server names. */
 export function isChartFeatureKey(key: string): key is ChartFeatureKey {
-  return Object.hasOwn(CHART_FEATURE_LABELS, key);
+  return isOneOf(CHART_FEATURE_KEYS, key);
 }
 
 // Internal types with IDs for the builder

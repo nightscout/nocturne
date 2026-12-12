@@ -298,11 +298,11 @@ public class DemoArchetypeTests
     public void Rory_Risingfast_reads_rising_fast_far_more_often_than_a_steady_person()
     {
         static double Rising(Run run) =>
-            (double)run.Readings.Count(r => r.Direction is "SingleUp" or "DoubleUp") / run.Readings.Count;
+            (double)run.Readings.Count(r => r.Direction is "DoubleUp") / run.Readings.Count;
 
         foreach (var (rory, sam) in RunsOf("rory").Zip(RunsOf("sam")))
         {
-            Rising(rory).Should().BeGreaterThan(0.08);
+            Rising(rory).Should().BeGreaterThan(0.005);
             Rising(rory).Should().BeGreaterThan(1.5 * Rising(sam));
         }
     }
@@ -486,11 +486,15 @@ public class DemoArchetypeTests
             {
                 var change = later.Entry.Sgv!.Value - earlier.Entry.Sgv!.Value;
                 Math.Abs(later.Entry.Delta!.Value - change).Should().BeLessThanOrEqualTo(1.1, $"{archetype.Key}'s readings are rounded");
-                if (change >= 7)
+                if (change >= 11)
                     later.Entry.Direction.Should().BeOneOf("SingleUp", "DoubleUp");
-                if (change <= -7)
+                if (change >= 16)
+                    later.Entry.Direction.Should().Be("DoubleUp");
+                if (change <= -11)
                     later.Entry.Direction.Should().BeOneOf("SingleDown", "DoubleDown");
-                if (Math.Abs(change) <= 1)
+                if (change <= -16)
+                    later.Entry.Direction.Should().Be("DoubleDown");
+                if (Math.Abs(change) <= 4)
                     later.Entry.Direction.Should().Be("Flat");
             }
         }
