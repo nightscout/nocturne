@@ -1,0 +1,191 @@
+---
+title: Proxmox VE
+installSteps:
+  step-1-run-the-installer: "1"
+  step-2-connect-nocturne-to-the-internet: "2"
+  step-3-create-your-first-site: "3"
+  next-steps: next-steps
+---
+
+<script>
+  import Callout from '@nocturne/cms/components/Callout.svelte';
+</script>
+
+# Proxmox VE
+
+One command in the shell of a Proxmox VE node makes a container for Nocturne and
+installs Nocturne in it. The command asks a few questions and gives a default for
+each. You do not need to know Docker or Linux containers.
+
+The command makes an unprivileged Debian container that can run Docker. Then it
+runs the [install script](/docs/installation/install-script) in the container. The
+container is a normal Proxmox container: you can see it, back it up and stop it in
+the Proxmox web interface.
+
+## Before you start
+
+- Proxmox VE 8.1 or newer, on a 64-bit Intel or AMD processor.
+- At least 2 GB of memory and 10 GB of disk space that the container can use. The
+  defaults are 4 GB of memory and 20 GB of disk space.
+- A domain name. Nocturne gives each site its own subdomain, so the DNS provider must
+  support wildcard records. If you do not have a domain, a free one from
+  [DuckDNS](https://www.duckdns.org) is sufficient.
+- One of these two ways to serve HTTPS:
+  - **Nocturne serves HTTPS.** Nocturne gets its own certificates. Ports 80 and 443
+    of your router must forward to the container.
+  - **Your reverse proxy serves HTTPS.** You already operate a reverse proxy, such as
+    nginx, Traefik or Caddy. The proxy sends the requests to port 8080 of the
+    container.
+
+## Step 1: Run the installer
+
+In the Proxmox web interface, select your node, then select **Shell**. Run this
+command:
+
+```bash
+bash -c "$(curl -fsSL https://github.com/nightscout/nocturne/releases/latest/download/proxmox-install.sh)"
+```
+
+Enter these settings when the installer shows them:
+
+1. **Domain**: the domain that Nocturne answers on, such as `nocturne.example.com`.
+2. **HTTPS**: Nocturne serves HTTPS, or your own reverse proxy serves HTTPS.
+3. **DuckDNS token**: only for a domain under `duckdns.org` when Nocturne serves
+   HTTPS. The installer then sets the DNS record to your public address.
+4. **Container settings**: select **Yes** to use the defaults. To change them, select
+   **No**. You can then change the container ID, the hostname, the CPU cores, the
+   memory, the disk and the storage. You can also change the network bridge, the VLAN
+   tag and the IP address.
+
+The installer makes the container, starts it, and installs Nocturne in it. This
+takes from 5 to 15 minutes, most of it for downloads.
+
+The installer ends with your **instance key**. The instance key is the master
+credential for this installation. You use it for administrative API access and to
+recover an account. Save it in a password manager.
+
+<Callout type="info" title="If anything goes wrong, run it again">
+
+  Run the same command again on the same node. The installer finds the container
+  that it made, starts the container if it is stopped, and repairs the
+  installation. It does not change keys, passwords or data that exist. It never
+  changes a container that it did not make.
+
+</Callout>
+
+## Step 2: Connect Nocturne to the internet
+
+At the end, the installer shows the IP address of the container. Give the container
+a fixed address. To do this, make a DHCP reservation for it on your router. You can
+also enter a static address in the container settings in Step 1. If the address
+changes, the steps below stop working.
+
+### If Nocturne serves HTTPS
+
+1. On your router, forward ports **80** and **443** to the IP address of the
+   container.
+2. For a domain under `duckdns.org`, the installer sets the record if you entered
+   your DuckDNS token. If you did not, set the record at duckdns.org to your public
+   address. The installer sets the record only when it runs. If your public address
+   changes, run the installer again and enter your DuckDNS token, or let your
+   router update DuckDNS.
+3. For any other domain, create two **A** records at your domain provider. Both
+   point at the public IP address of your home network:
+
+   ```text
+   nocturne.example.com      A   <your public IP address>
+   *.nocturne.example.com    A   <your public IP address>
+   ```
+
+The installer waits for the DNS records. If they are not ready, the container
+continues to wait by itself, and Nocturne starts when the records resolve.
+
+### If your reverse proxy serves HTTPS
+
+Point your proxy at `http://<container IP address>:8080` for the domain, every
+subdomain of the domain, and every subdomain of `share` under the domain. Your proxy
+must keep the `Host` header and set the `X-Forwarded-Proto` and `X-Forwarded-Host`
+headers. [Bring your own reverse proxy](/docs/installation/reverse-proxy) has
+configurations for nginx, Traefik and Caddy.
+
+<Callout type="warning" title="Do not forward port 8080 from the internet">
+
+  Port 8080 does not use HTTPS, and requests to it do not go through your proxy.
+  Let only your proxy connect to it. In the container, port 8080 listens on every
+  address of the container. To limit it to one address, set `PROXY_BIND` as shown
+  below.
+
+</Callout>
+
+## Step 3: Create your first site
+
+Open `https://nocturne.example.com` in a browser, with your domain. The setup page
+opens. Name your first site and create the owner account, with a passkey or a
+sign-in provider. If you use a passkey, register a second device as soon as you can,
+because there is no password to fall back on.
+
+## Next steps
+
+- [Connect your apps and devices](/docs/connecting-apps).
+- Back up the container. In the Proxmox web interface, add a backup job for the
+  container under **Datacenter**, then **Backup**. The **Stop** mode makes the most
+  reliable copy of the database, because Nocturne stops while the copy is made.
+
+## Update and repair
+
+To update Nocturne to the newest release, run the command from Step 1 again on the
+same node. It also repairs an installation that does not start.
+
+In the container, Nocturne is in `/opt/nocturne`, and the install script is the
+command `nocturne-up`. To see the logs, open the console of the container and run:
+
+```bash
+journalctl -u nocturne
+cd /opt/nocturne && docker compose logs
+```
+
+## Run it without questions
+
+With `NOCTURNE_NO_PROMPT=1`, or without a terminal, the installer asks nothing. It
+uses the defaults and needs only `BASE_DOMAIN`. Each of these environment variables
+replaces a default:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `BASE_DOMAIN` | none | The domain that Nocturne answers on. |
+| `EDGE` | `caddy` | `caddy`: Nocturne serves HTTPS. `proxy`: your reverse proxy serves HTTPS. |
+| `PROXY_BIND` | `0.0.0.0` | With `EDGE=proxy`, the address of the container that port 8080 listens on. |
+| `DUCKDNS_TOKEN` | none | The DuckDNS token, for a domain under `duckdns.org`. |
+| `CTID` | next free ID | The container ID. An ID that exists must be a container that the installer made. |
+| `CT_HOSTNAME` | `nocturne` | The hostname of the container. |
+| `CT_CORES` | `2`, or 1 on a node with one core | The CPU cores. |
+| `CT_RAM_MB` | `4096` | The memory in MiB, at least 2048. |
+| `CT_SWAP_MB` | `512` | The swap in MiB. |
+| `CT_DISK_GB` | `20` | The disk in GiB, at least 10. |
+| `CT_STORAGE` | `local-lvm` | The storage for the disk. |
+| `TEMPLATE_STORAGE` | `local` | The storage for the Debian template. |
+| `CT_BRIDGE` | `vmbr0`, else the first bridge of the node | The network bridge. |
+| `CT_VLAN` | none | The VLAN tag. |
+| `CT_IP` | `dhcp` | `dhcp`, or a static address with its prefix, such as `192.168.1.50/24`. |
+| `CT_GATEWAY` | none | The gateway for a static address. |
+| `NOCTURNE_VERSION` | newest release | The release to install. |
+| `DNS_WAIT_MINUTES` | `10` | The number of minutes that the installer waits for the DNS records. After this time, the installer exits with status 3, and the container continues to wait. |
+
+For example:
+
+```bash
+curl -fsSL https://github.com/nightscout/nocturne/releases/latest/download/proxmox-install.sh -o proxmox-install.sh
+NOCTURNE_NO_PROMPT=1 BASE_DOMAIN=nocturne.example.com EDGE=proxy CT_IP=192.168.1.50/24 CT_GATEWAY=192.168.1.1 bash proxmox-install.sh
+```
+
+If the first run stops before it installs Nocturne, run it again with the same
+settings. The installer finds the container that it made and finishes the
+installation in it.
+
+The installer exits with status 0 when Nocturne is installed, and with status 3
+when Nocturne is installed but the DNS records are not ready. With status 3, the
+container continues to wait for the records by itself. Any other status means that
+the installation did not finish.
+
+The installer marks its container with the tag `nocturne`. If a node has more than
+one container with this tag, set `CTID` to select one.

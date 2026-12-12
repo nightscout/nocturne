@@ -1,0 +1,48 @@
+# The release workflow publishes this app with version and image tag set to the release. Here,
+# "develop" pulls the image of the newest build of main.
+name: Nocturne
+version: develop
+slug: nocturne
+description: Your diabetes data on your own server. Compatible with Nightscout.
+url: https://getnocturne.dev/docs/installation/home-assistant
+arch:
+  - amd64
+  - aarch64
+image: ghcr.io/nightscout/nocturne/nocturne-home-assistant-{arch}
+stage: experimental
+# The image brings its own init (s6-overlay).
+init: false
+startup: application
+boot: auto
+# Reads the app's own port mapping, to say in the log when it cannot work.
+hassio_api: true
+# The database writes as it runs; a copy taken while it is stopped is the one that restores.
+backup: cold
+# Postgres needs the time to shut down cleanly.
+timeout: 90
+ports:
+  80/tcp: 80
+  443/tcp: 443
+  443/udp: 443
+  8080/tcp: null
+ports_description:
+  80/tcp: HTTP, for Let's Encrypt and the redirect to HTTPS
+  443/tcp: HTTPS
+  443/udp: HTTPS over HTTP/3
+  8080/tcp: Plain HTTP for your reverse proxy (reverse_proxy only)
+map:
+  - type: ssl
+  - type: addon_config
+    read_only: false
+# The domain has no default, so Home Assistant does not start the app until it is set.
+options:
+  https: lets_encrypt
+  certfile: fullchain.pem
+  keyfile: privkey.pem
+schema:
+  domain: match(^([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}$)
+  https: list(lets_encrypt|certificate_files|reverse_proxy)
+  certfile: match(^[^/]+(/[^/]+)*$)
+  keyfile: match(^[^/]+(/[^/]+)*$)
+  allowed_frame_ancestors: str?
+  trusted_proxies: str?
