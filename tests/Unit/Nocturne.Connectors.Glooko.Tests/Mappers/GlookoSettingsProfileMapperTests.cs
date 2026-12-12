@@ -243,6 +243,19 @@ public class GlookoSettingsProfileMapperTests
     }
 
     [Fact]
+    public void TransformSettingsToProfile_SendsTheWholeDocument_UnderOneIdWithEveryProgramTheSnapshotHolds()
+    {
+        var record = Sample();
+        record.BasalSettings = [Basal("Day", current: true), Basal("Night", current: false), Basal("Sick", current: false)];
+        record.BolusSettings = [Bolus("Day", carbRatio: 10)];
+
+        var profile = _mapper.TransformSettingsToProfile([record]);
+
+        profile!.Id.Should().Be($"glooko_{profile.Mills}");
+        profile.Store.Keys.Should().BeEquivalentTo("Day", "Night", "Sick");
+    }
+
+    [Fact]
     public void TransformSettingsToProfile_BolusProfilesNamedLikeBasalPrograms_StayWithTheirOwn()
     {
         var record = Sample();

@@ -62,6 +62,15 @@ public interface IProfileDecomposer
     Task<bool> ReplaceDocumentAsync(Profile profile, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
+    /// <see cref="DecomposeBatchAsync(IReadOnlyList{Profile}, WriteOrigin, Profiles.RemoteControlStamp, CancellationToken)"/>
+    /// under the rule <see cref="ReplaceDocumentAsync"/> applies to each document: the stored stores a
+    /// document no longer carries are deleted, and a store whose rows did not change is not rewritten.
+    /// A document that carries no store, or one of whose stores was refused, deletes nothing.
+    /// </summary>
+    Task<InvalidatingDecomposition<Profile>> ReplaceBatchAsync(
+        IReadOnlyList<Profile> profiles, WriteOrigin origin, Profiles.RemoteControlStamp stamp, CancellationToken ct = default);
+
+    /// <summary>
     /// Deletes the profile document that answers to <paramref name="documentId"/>, as
     /// <see cref="TherapySettings.DocumentIdOf"/> resolves it, including one served under a row id.
     /// </summary>
