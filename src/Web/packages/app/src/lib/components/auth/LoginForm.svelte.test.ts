@@ -379,6 +379,27 @@ describe("LoginForm after an identity provider asks for the authenticator code",
       expect(onSuccess).toHaveBeenCalledOnce();
       expect(signIn.goToReturnUrl).not.toHaveBeenCalled();
     });
+
+    it("stays busy until the caller's onSuccess settles", async () => {
+      let finish!: () => void;
+      const onSuccess = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+      const onBusyChange = vi.fn();
+      render(LoginForm, {
+        props: { pendingStepUpToken: "step-up-token", onSuccess, onBusyChange },
+      });
+      await expect.element(page.getByTestId("authenticator-step")).toBeVisible();
+      const { submitted } = submission(Promise.resolve(true));
+      const entered = signIn.authenticatorEnhance!({ submit: () => submitted });
+
+      await vi.waitFor(() => expect(onSuccess).toHaveBeenCalled());
+      await vi.waitFor(() => expect(onBusyChange.mock.calls.at(-1)?.[0]).toBe(true));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(onBusyChange.mock.calls.at(-1)?.[0]).toBe(true);
+
+      finish();
+      await entered;
+      await vi.waitFor(() => expect(onBusyChange.mock.calls.at(-1)?.[0]).toBe(false));
+    });
   });
 });
 
@@ -863,6 +884,22 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
 
     cookies.release({ success: true });
     await expect.element(page.getByText("AAAAA-BBBBB")).toBeVisible();
+  });
+
+  it("cannot be closed while the page data refreshes, refreshes it once, and tells the caller the person signed in", async () => {
+    const refresh = hold<void>();
+    signIn.invalidateAll.mockImplementationOnce(() => refresh.promise);
+    signIn.result = { success: true, accessToken: "t" };
+    const { asked, settled } = openSignInDialog();
+
+    await page.getByRole("button", { name: "Sign in with passkey" }).click();
+    await vi.waitFor(() => expect(signIn.invalidateAll).toHaveBeenCalled());
+
+    await expectCannotClose(settled);
+
+    refresh.release();
+    await expect(asked).resolves.toBe(true);
+    expect(signIn.invalidateAll).toHaveBeenCalledOnce();
   });
 
   it("can be closed again when the sign-in is refused", async () => {

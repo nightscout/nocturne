@@ -46,7 +46,11 @@
 
   interface Props {
     returnUrl?: string;
-    onSuccess?: () => void;
+    /**
+     * Runs once the session is in place and every load has refreshed. The form stays busy until it
+     * settles.
+     */
+    onSuccess?: () => void | Promise<void>;
     /**
      * Whether this page is served on a host that resolves no tenant. Passkeys and recovery codes
      * are checked against a resolved tenant's members, so on such a host only the identity-provider
@@ -103,6 +107,7 @@
   type LoginMode = "default" | "username" | "recovery" | "totp" | "recovery-codes";
   let mode = $state<LoginMode>(untrack(() => (pendingStepUpToken ? "totp" : "default")));
   let isLoading = $state(false);
+  let finishing = $state(false);
   let isRedirecting = $state(false);
   let selectedProvider = $state<string | null>(null);
 
@@ -135,6 +140,7 @@
 
   const busy = $derived(
     isLoading ||
+      finishing ||
       signInWithRecoveryCode.pending > 0 ||
       signInWithAuthenticator.pending > 0 ||
       mode === "recovery-codes"
@@ -178,9 +184,14 @@
   async function finishSignIn() {
     if (destroyed) return;
     if (onSuccess) {
-      await invalidateAll();
-      if (destroyed) return;
-      onSuccess();
+      finishing = true;
+      try {
+        await invalidateAll();
+        if (destroyed) return;
+        await onSuccess();
+      } finally {
+        finishing = false;
+      }
     } else {
       await goToReturnUrl(returnUrl, { refreshAll: true });
     }
