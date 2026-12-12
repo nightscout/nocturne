@@ -941,6 +941,15 @@ internal static class LegacyTreatmentTables
         NotesKeyedBy(context.Notes.Where(n => n.DataSource == source), spans.Select(s => s.LegacyId!));
 
     /// <summary>
+    /// The Notes beside one of <paramref name="spans"/> that a delete of the span takes with it: those of
+    /// <paramref name="source"/> (<see cref="NotesServedWithSpans"/>) and those with no data source, which
+    /// is what a v1 upload that sent none stores beside a span sourced from its <c>enteredBy</c>.
+    /// </summary>
+    internal static IQueryable<NoteEntity> NotesDeletedWithSpans(
+        NocturneDbContext context, string source, IQueryable<StateSpanEntity> spans) =>
+        NotesKeyedBy(context.Notes.Where(n => n.DataSource == source || n.DataSource == null), spans.Select(s => s.LegacyId!));
+
+    /// <summary>
     /// The Notes of <paramref name="notes"/> whose legacy id is one of <paramref name="keys"/>, a uuid in
     /// either table in the case its uploader sent until the legacy id backfill job reaches it
     /// (<see cref="LegacyIdCase.LookupForms(string)"/>).

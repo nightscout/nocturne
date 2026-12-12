@@ -113,8 +113,8 @@ public interface IStateSpanService
         IReadOnlyCollection<DateTime> firstSuspensionAfter,
         CancellationToken cancellationToken = default);
 
-    /// <returns>True if deleted successfully, false otherwise</returns>
-    Task<bool> DeleteStateSpanAsync(
+    /// <returns>The spans deleted: the one named and every copy of its duplicate group, none when nothing was deleted.</returns>
+    Task<IReadOnlyList<StateSpan>> DeleteStateSpanAsync(
         string id,
         CancellationToken cancellationToken = default);
 

@@ -189,7 +189,7 @@ public class StateSpanService : IStateSpanService
         => _repository.GetStateSpansKeyedOrEndingAsync(category, originalIds, endingAt, firstSuspensionAfter, cancellationToken);
 
     /// <inheritdoc />
-    public async Task<bool> DeleteStateSpanAsync(
+    public async Task<IReadOnlyList<StateSpan>> DeleteStateSpanAsync(
         string id,
         CancellationToken cancellationToken = default)
     {
@@ -197,7 +197,7 @@ public class StateSpanService : IStateSpanService
 
         var deleted = await _repository.DeleteStateSpanAsync(id, cancellationToken);
         await ClearExclusionCachesAsync(deleted);
-        return deleted.Count > 0;
+        return deleted;
     }
 
     /// <inheritdoc />
