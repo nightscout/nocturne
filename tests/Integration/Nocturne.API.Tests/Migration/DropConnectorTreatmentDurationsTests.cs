@@ -1,26 +1,24 @@
 using System.Net;
 using System.Text.Json.Nodes;
 using FluentAssertions;
-using Microsoft.Extensions.DependencyInjection;
-using Nocturne.API.Services.Database;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Constants;
-using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Infrastructure.Data.Migrations;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Xunit;
 using Xunit.Abstractions;
 
-namespace Nocturne.API.Tests.Integration;
+namespace Nocturne.API.Tests.Integration.Migration;
 
 /// <summary>
-/// The startup pass (<see cref="ConnectorDurationPass"/>) over rows as the Nightscout connector stored them before it
-/// stopped keeping their uploaded duration: each is written by an uploader, which keeps it, then given the
-/// connector's source. On real PostgreSQL under the runtime role and Row Level Security.
+/// Runs the SQL of <see cref="DropConnectorTreatmentDurations"/> as the migrator, which row level security binds, over
+/// rows as the Nightscout connector stored them before it stopped keeping their uploaded duration: each is written by
+/// an uploader, which keeps it, then given the connector's source. Then reads them as v1 and ddata serve them.
 /// </summary>
 [Collection(ApiIntegrationShards.Four)]
 [Trait("Category", "Integration")]
-public class ConnectorDurationPassIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
+public class DropConnectorTreatmentDurationsTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)
 {
     private const double Uploaded = 29.999999966;
@@ -37,13 +35,13 @@ public class ConnectorDurationPassIntegrationTests(ApiIntegrationTestFixture fix
 
     private static string At(long mills) => At(DateTimeOffset.FromUnixTimeMilliseconds(mills));
 
-    /// <summary>Each row's table, the columns holding the key, its legacy id and its source.</summary>
-    private static readonly (string Id, string Table, string Column, string LegacyId, string Source)[] Rows =
+    /// <summary>Each row's table, the columns holding the key, its legacy id, its source and its stamps.</summary>
+    private static readonly (string Id, string Table, string Column, string LegacyId, string Source, string Stamps)[] Rows =
     [
-        (UploaderTempBasal, "temp_basals", "additional_properties", "legacy_id", "data_source"),
-        (ConnectorTempBasal, "temp_basals", "additional_properties", "legacy_id", "data_source"),
-        (ConnectorTempTarget, "state_spans", "metadata", "original_id", "source"),
-        (ConnectorProfileSwitch, "profile_activations", "additional_properties", "legacy_id", "data_source"),
+        (UploaderTempBasal, "temp_basals", "additional_properties", "legacy_id", "data_source", "sys_updated_at::text"),
+        (ConnectorTempBasal, "temp_basals", "additional_properties", "legacy_id", "data_source", "sys_updated_at::text"),
+        (ConnectorTempTarget, "state_spans", "metadata", "original_id", "source", "concat_ws(' ', sys_updated_at, updated_at)"),
+        (ConnectorProfileSwitch, "profile_activations", "additional_properties", "legacy_id", "data_source", "sys_updated_at::text"),
     ];
 
     private static readonly string[] ConnectorIds = [ConnectorTempBasal, ConnectorTempTarget, ConnectorProfileSwitch];
@@ -58,10 +56,9 @@ public class ConnectorDurationPassIntegrationTests(ApiIntegrationTestFixture fix
     };
 
     [Fact]
-    public async Task AConnectorRowServesItsDurationWhole_AndAnUploadersKeepsItsFraction()
+    public async Task AConnectorRowServesItsDurationRounded_AndAnUploadersAsSent_InPagesOfOne()
     {
         await StoreAsync();
-
         await using (var conn = await OpenPostgresAsync())
         {
             foreach (var row in Rows)
@@ -69,11 +66,11 @@ public class ConnectorDurationPassIntegrationTests(ApiIntegrationTestFixture fix
         }
         await ClearCachesAsync();
         (await V1Async())[ConnectorTempBasal].Should().Be(Uploaded, "the key is what serves the fraction");
+        var stamps = await StampsAsync();
 
-        var summary = await ConnectorDurationPass.RunAsync(Fixture.Services);
+        await RunAsync(pageSize: 1);
         await ClearCachesAsync();
 
-        (summary.Rows, summary.FailedTenants.Count).Should().Be((ConnectorIds.Length, 0));
         foreach (var read in new Func<Task<Dictionary<string, double>>>[] { V1Async, DDataAsync })
         {
             var served = await read();
@@ -81,23 +78,23 @@ public class ConnectorDurationPassIntegrationTests(ApiIntegrationTestFixture fix
             foreach (var id in ConnectorIds)
                 served[id].Should().Be(Rounded, $"{id} is the connector's");
         }
+        (await StampsAsync()).Should().Equal(stamps, "only the kept duration changes");
     }
 
     [Fact]
     public async Task ASecondRunChangesNothing()
     {
         await StoreAsync();
-        await ConnectorDurationPass.RunAsync(Fixture.Services);
-        var before = await StoredJsonAsync();
+        await RunAsync();
+        var before = await StoredAsync();
 
-        var again = await ConnectorDurationPass.RunAsync(Fixture.Services);
+        await RunAsync();
 
-        again.Rows.Should().Be(0);
-        (await StoredJsonAsync()).Should().Equal(before);
+        (await StoredAsync()).Should().Equal(before);
     }
 
     [Fact]
-    public async Task ATenantsRunLeavesAnotherTenantsRows_AndTheWholeRunReachesThem()
+    public async Task EveryTenantsConnectorRowsAreReached()
     {
         await StoreAsync();
         var other = Guid.CreateVersion7();
@@ -113,16 +110,18 @@ public class ConnectorDurationPassIntegrationTests(ApiIntegrationTestFixture fix
             """,
             ("id", Guid.CreateVersion7()), ("tenant", other), ("legacyId", ConnectorTempBasal));
 
-        var contexts = Fixture.Services.GetRequiredService<INocturneDbContextFactory>();
-        (await ConnectorDurationPass.RunForTenantAsync(contexts, Fixture.TenantId, CancellationToken.None))
-            .Should().Be(ConnectorIds.Length);
+        await RunAsync();
 
-        (await OtherTenantKeepsKeyAsync(conn, other)).Should().BeTrue("a tenant's run writes through a context pinned to it");
+        (await conn.ScalarAsync<bool>(
+            "SELECT additional_properties ? 'duration' FROM temp_basals WHERE tenant_id = @tenant",
+            ("tenant", other))).Should().BeFalse();
+        (await KeepsKeyAsync(conn, ConnectorTempBasal)).Should().BeFalse();
+    }
 
-        var summary = await ConnectorDurationPass.RunAsync(Fixture.Services);
-
-        summary.Rows.Should().Be(1);
-        (await OtherTenantKeepsKeyAsync(conn, other)).Should().BeFalse();
+    private async Task RunAsync(int pageSize = DropConnectorTreatmentDurations.PageSize)
+    {
+        foreach (var sql in DropConnectorTreatmentDurations.UpSql(pageSize))
+            await NpgsqlTestCommands.ExecuteAsync(Fixture.MigratorConnectionString, sql);
     }
 
     private async Task StoreAsync()
@@ -154,21 +153,20 @@ public class ConnectorDurationPassIntegrationTests(ApiIntegrationTestFixture fix
             ("id", id));
     }
 
-    private static Task<bool> OtherTenantKeepsKeyAsync(NpgsqlConnection conn, Guid tenant) =>
-        conn.ScalarAsync<bool>(
-            "SELECT additional_properties ? 'duration' FROM temp_basals WHERE tenant_id = @tenant",
-            ("tenant", tenant));
+    private Task<List<string>> StoredAsync() => ReadEachAsync(row => $"concat_ws(' ', {row.Column}::text, {row.Stamps})");
 
-    private async Task<List<string>> StoredJsonAsync()
+    private Task<List<string>> StampsAsync() => ReadEachAsync(row => row.Stamps);
+
+    private async Task<List<string>> ReadEachAsync(Func<(string Id, string Table, string Column, string LegacyId, string Source, string Stamps), string> select)
     {
         await using var conn = await OpenPostgresAsync();
-        var stored = new List<string>();
+        var read = new List<string>();
         foreach (var row in Rows)
         {
-            stored.Add(await conn.ScalarAsync<string>(
-                $"SELECT {row.Column}::text FROM {row.Table} WHERE {row.LegacyId} = @id", ("id", row.Id)));
+            read.Add(await conn.ScalarAsync<string>(
+                $"SELECT {select(row)} FROM {row.Table} WHERE {row.LegacyId} = @id", ("id", row.Id)));
         }
-        return stored;
+        return read;
     }
 
     private Task ClearCachesAsync() => ApiIntegrationTestFixture.ClearApiCachesAsync(Fixture.Services, Fixture.TenantId);
