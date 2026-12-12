@@ -1,15 +1,27 @@
 import { describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
-import type { ClockChartConfig } from "@nocturne/api-client";
+import {
+  type ChartOptionsDto,
+  type ClockChartConfig,
+  type ClockPartAccessDto,
+} from "@nocturne/api-client";
+import { servedChartOptions } from "#lib/test-fixtures/served-chart-options.js";
 import ElementInspector from "./ElementInspector.svelte";
 
-function show(chartConfig: ClockChartConfig) {
+const served: ChartOptionsDto = servedChartOptions;
+
+function show(
+  chartConfig: ClockChartConfig,
+  options: ChartOptionsDto | null = served,
+  parts: ClockPartAccessDto[] = []
+) {
   const onUpdateElement = vi.fn();
   render(ElementInspector, {
     element: { _id: "chart-1", type: "chart", hours: 3, chartConfig },
     trackerDefinitions: [],
-    parts: [],
+    parts,
+    options: options ?? undefined,
     onClose: () => {},
     onRemove: () => {},
     onUpdateElement,
@@ -115,5 +127,93 @@ describe("ElementInspector: chart settings", () => {
       "Threshold bands",
       "Single color",
     ]);
+  });
+
+  it("offers the values the server serves and no others", async () => {
+    show(
+      { showPredictions: true },
+      {
+        ...served,
+        hours: [2, 5],
+        predictionMinutes: [45, 90],
+      }
+    );
+
+    await page.getByText("3h", { exact: true }).click();
+    expect(
+      page
+        .getByRole("option")
+        .elements()
+        .map((option) => option.textContent?.trim())
+    ).toEqual(["2 hours", "5 hours"]);
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => expect(page.getByRole("option").elements()).toHaveLength(0));
+
+    await page.getByText("30 minutes").click();
+    expect(
+      page
+        .getByRole("option")
+        .elements()
+        .map((option) => option.textContent?.trim())
+    ).toEqual(["45 minutes", "90 minutes"]);
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => expect(page.getByRole("option").elements()).toHaveLength(0));
+  });
+
+  it("offers nothing to pick, and names no default, until the server answers", async () => {
+    show({ showPredictions: true }, null);
+
+    expect(page.getByText("30 minutes").elements()).toHaveLength(0);
+    expect(page.getByText("Prediction range").elements()).toHaveLength(0);
+    expect(page.getByText("3h", { exact: true }).elements()).toHaveLength(1);
+  });
+
+  it("shows the defaults the server serves for what the chart does not name", async () => {
+    const element = {
+      _id: "chart-1",
+      type: "chart",
+      chartConfig: { showPredictions: true },
+    };
+    render(ElementInspector, {
+      element,
+      trackerDefinitions: [],
+      parts: [{ type: "chart", feature: "showBolus" }],
+      options: {
+        ...served,
+        defaultHours: 6,
+        chartDefaults: {
+          ...served.chartDefaults,
+          showBolus: false,
+          predictionMinutes: 120,
+          lineColorMode: "threshold",
+        },
+      },
+      onClose: () => {},
+      onRemove: () => {},
+      onUpdateElement: () => {},
+      onUpdateStyle: () => {},
+      onUpdateCustomStyle: () => {},
+      onRemoveCustomStyle: () => {},
+    });
+
+    await expect.element(page.getByText("6h", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("2 hours", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("Threshold bands", { exact: true })).toBeVisible();
+    await expect.element(page.getByRole("checkbox").first()).not.toBeChecked();
+  });
+
+  it("offers the chart features the server lists that the web knows, in its order, and the web-only alarms", async () => {
+    show({}, served, [
+      { type: "chart", feature: "showTrackers" },
+      { type: "chart", feature: "showSparkles" },
+      { type: "chart", feature: "showBolus" },
+      { type: "forecast" },
+    ]);
+
+    const labels = page
+      .getByText(/Tracker markers|showSparkles|Bolus markers|IOB track|Alarms/)
+      .elements()
+      .map((element) => element.textContent?.trim());
+    expect(labels).toEqual(["Tracker markers", "Bolus markers", "Alarms"]);
   });
 });

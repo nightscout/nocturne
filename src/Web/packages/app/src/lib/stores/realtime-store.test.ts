@@ -1085,13 +1085,13 @@ describe("RealtimeStore optimistic notification removal", () => {
   it("applies a saved bell switch to every listed notification of its type, including one being removed", () => {
     const store = makeStore();
     store.inAppNotifications = [
-      { ...notification("a"), type: "tracker.alert" },
-      { ...notification("b"), type: "tracker.alert" },
+      { ...notification("a"), type: "meal_matching.suggested_match" },
+      { ...notification("b"), type: "meal_matching.suggested_match" },
       { ...notification("c"), type: "membership.approved" },
     ];
     const removal = store.removeNotification("b");
 
-    store.setShownInBell("tracker.alert", false);
+    store.setShownInBell("meal_matching.suggested_match", false);
     removal.restore();
 
     expect(Object.fromEntries(store.inAppNotifications.map((n) => [n.id, n.shownInBell]))).toEqual({

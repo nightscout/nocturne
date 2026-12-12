@@ -14,6 +14,8 @@ import {
   type SupportedLocale,
 } from "#lib/stores/appearance-store.svelte.js";
 import { updateDisplayPreferences } from "#lib/api/user-preferences.remote.js";
+import { getChartOptions } from "#lib/api/generated/metadatas.generated.remote.js";
+import { withOfferedPredictionMinutes } from "#lib/stores/offered-preferences.js";
 import { authInterceptorState } from "#lib/api/auth-interceptor.js";
 // so that the loaders are registered, only here, not required in nested ones (below)
 import "@nocturne/translations/main.loader.svelte.js";
@@ -43,7 +45,14 @@ export const load: LayoutLoad = async ({ url, data }) => {
     // Only a viewer with an account has a subject for the backend to save to; a layout
     // reload that loses the account withdraws the callback rather than leaving it behind.
     registerPreferencesWriteThrough(
-      data?.hasAccount ? (prefs) => updateDisplayPreferences(prefs) : null
+      data?.hasAccount
+        ? async (prefs) => {
+            const options = await getChartOptions().catch(() => undefined);
+            return updateDisplayPreferences(
+              withOfferedPredictionMinutes(prefs, options?.predictionMinutes)
+            );
+          }
+        : null
     );
   }
 

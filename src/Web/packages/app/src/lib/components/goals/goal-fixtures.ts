@@ -1,5 +1,6 @@
 import {
   ChartColor,
+  FlagFactGlucose,
   GoalAcceptRefusal,
   GoalComparison,
   GoalEventKind,
@@ -56,6 +57,7 @@ export function makeGoal(over: Partial<GoalView> = {}): GoalView {
     comparison: GoalComparison.AtLeast,
     value: 60,
     unit: "%",
+    glucose: FlagFactGlucose.None,
     state: GoalState.Active,
     createdAt: "2026-11-13T09:00:00Z",
     agreedAt: "2026-11-14T09:00:00Z",
@@ -229,6 +231,7 @@ function fact(
       kind: "period",
       scopes,
       maxDays: 90,
+      glucose: unit === "mg/dL" ? FlagFactGlucose.Level : FlagFactGlucose.None,
     },
   };
 }
@@ -291,6 +294,7 @@ export function makeFigure(over: Partial<GoalFigure> = {}): GoalFigure {
     days: 14,
     label: "Time in consensus range",
     unit: "%",
+    glucose: FlagFactGlucose.None,
     color: ChartColor.GlucoseInRange,
     scaleMax: 100,
     range: { low: 70, high: 180, variesOverDay: false },

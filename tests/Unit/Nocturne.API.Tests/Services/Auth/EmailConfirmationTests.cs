@@ -33,6 +33,7 @@ public class EmailConfirmationTests : IDisposable
     private readonly EmailRecoveryTests.RecordingDelivery _delivery = new();
     private readonly LoginCodeService _loginCodes;
     private readonly INocturneDbContextFactory _contexts;
+    private readonly Mock<IEmailConfirmedNotifier> _notifier = new();
 
     public EmailConfirmationTests()
     {
@@ -62,7 +63,7 @@ public class EmailConfirmationTests : IDisposable
             };
         }
 
-        return new EmailConfirmationController(new SubjectRepository(_contexts, AccountLinkRoutes.Off), _contexts, _loginCodes)
+        return new EmailConfirmationController(new SubjectRepository(_contexts, AccountLinkRoutes.Off), _contexts, _loginCodes, _notifier.Object)
         {
             ControllerContext = new ControllerContext { HttpContext = http },
         };
@@ -170,8 +171,10 @@ public class EmailConfirmationTests : IDisposable
         var result = await controller.Redeem(new EmailConfirmationRedeemRequest { Code = code }, default);
 
         result.Should().BeOfType<NoContentResult>();
-        (await SubjectAsync(memberId)).EmailConfirmedAt.Should().NotBeNull();
+        var confirmedAt = (await SubjectAsync(memberId)).EmailConfirmedAt;
+        confirmedAt.Should().NotBeNull();
         controller.HttpContext.Response.Headers.SetCookie.Should().BeEmpty("confirming an address starts no session");
+        _notifier.Verify(n => n.NotifyAsync(memberId), Times.Once);
     }
 
     [Fact]
@@ -189,6 +192,7 @@ public class EmailConfirmationTests : IDisposable
 
         result.ShouldBeProblem(400, AccountLinkProblemCodes.InvalidLink);
         (await SubjectAsync(memberId)).EmailConfirmedAt.Should().BeNull();
+        _notifier.VerifyNoOtherCalls();
     }
 
     [Fact]

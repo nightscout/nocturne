@@ -89,7 +89,7 @@ public class ChatAcknowledgeEndpointTests : IDisposable
         return id;
     }
 
-    private Guid InsertLink(Guid tenantId, bool isActive = true)
+    private Guid InsertLink(Guid tenantId)
     {
         var id = Guid.CreateVersion7();
         using var db = _db.CreateContext();
@@ -103,7 +103,6 @@ public class ChatAcknowledgeEndpointTests : IDisposable
             Label = "home",
             DisplayName = "home",
             IsDefault = true,
-            IsActive = isActive,
             CreatedAt = DateTime.UtcNow,
         });
         db.SaveChanges();
@@ -300,10 +299,12 @@ public class ChatAcknowledgeEndpointTests : IDisposable
     }
 
     [Fact]
-    public async Task RevokedLink_IsNotFound()
+    public async Task RemovedLink_IsNotFound()
     {
-        var linkId = InsertLink(_tenantId, isActive: false);
+        var linkId = InsertLink(_tenantId);
         var excursionId = InsertExcursion();
+        using (var db = _db.CreateContext())
+            await db.ChatIdentityDirectory.Where(d => d.Id == linkId).ExecuteDeleteAsync();
 
         var result = await CreateController().AcknowledgeAsLinkedMember(
             linkId, Request(excursionId), CancellationToken.None);

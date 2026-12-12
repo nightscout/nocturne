@@ -17,5 +17,14 @@ public static class PumpSuspensionSpanKeys
     public static string OfStatus(Guid snapshotId) => StatusPrefix + snapshotId;
 
     /// <summary>The key of the span the Pump Suspend treatment <paramref name="treatmentId"/> opens.</summary>
-    public static string OfTreatment(string treatmentId) => TreatmentPrefix + treatmentId;
+    public static string OfTreatment(string treatmentId) => TreatmentPrefix + LegacyIdCase.Stored(treatmentId);
+
+    /// <summary>
+    /// The keys a span stored under <paramref name="key"/> may be held under: for a treatment's span,
+    /// <see cref="LegacyIdCase.DerivedLookupForms"/> of its treatment's id; any other key as it is.
+    /// </summary>
+    public static IReadOnlyList<string> LookupForms(string key) =>
+        key.StartsWith(TreatmentPrefix, StringComparison.Ordinal)
+            ? LegacyIdCase.DerivedLookupForms(key[TreatmentPrefix.Length..], id => TreatmentPrefix + id)
+            : [key];
 }

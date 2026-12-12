@@ -28,7 +28,11 @@
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import Database from "@lucide/svelte/icons/database";
   import Wrench from "@lucide/svelte/icons/wrench";
-  import { SyncDataType, type ConnectorCapabilities } from "@nocturne/api-client";
+  import {
+    ConnectorWriteBackPause,
+    SyncDataType,
+    type ConnectorCapabilities,
+  } from "@nocturne/api-client";
   import type { SyncRequestInput } from "@nocturne/api-client/schemas";
   import { formatNumber } from "#lib/utils/formatting.js";
   import ConnectionTime from "./ConnectionTime.svelte";
@@ -215,6 +219,30 @@
             <p class="text-sm text-muted-foreground mt-1">
               This connector is not currently running, but data from previous syncs is still stored.
               You can delete this data below.
+            </p>
+          </div>
+        {/if}
+
+        {#if selectedConnector.writeBackPause != null}
+          <div
+            class="rounded-lg border border-warning/30 bg-warning/10 p-4"
+            data-testid="write-back-paused"
+          >
+            <div class="flex items-center gap-2 text-warning">
+              <TriangleAlert class="h-5 w-5" />
+              <span class="font-medium">Write-back is paused</span>
+            </div>
+            <p class="text-sm text-muted-foreground mt-1">
+              {#if selectedConnector.writeBackPause === ConnectorWriteBackPause.NeedsApiSecret}
+                The source refused a write because no API secret is set.
+              {:else}
+                The source refused the API secret.
+              {/if}
+              {#if selectedConnector.isHealthy}
+                Reading from the source still works.
+              {/if}
+              Nocturne does not send the records it saves while write-back is paused. Save the connector
+              settings with the correct API secret to start write-back again.
             </p>
           </div>
         {/if}

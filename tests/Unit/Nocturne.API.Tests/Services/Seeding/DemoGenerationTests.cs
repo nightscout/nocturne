@@ -7,6 +7,7 @@ using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Constants;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Alerts;
 using Nocturne.Services.Demo.Configuration;
 using Nocturne.Services.Demo.Services;
 using Xunit;
@@ -287,6 +288,43 @@ public class DemoGenerationTests
                     && candidate.LowestGlucose <= DemoCoverageSeeds.CompressionNadirMgdl,
                 $"the night of {night} carries the planted compression low");
         }
+    }
+
+    [Theory]
+    [InlineData("Urgent Low", StarterAlertKind.UrgentLow, 54, null)]
+    [InlineData("Low", StarterAlertKind.Low, 70, null)]
+    [InlineData("High", StarterAlertKind.High, null, 250)]
+    public void DemoAlertSeeds_ThresholdRulesAreTheStarterPresets(
+        string name, StarterAlertKind kind, int? below, int? above)
+    {
+        var seed = DemoAlertSeeds.Defaults.Single(s => s.Name == name);
+        var preset = AlertPresets.Starter(kind);
+
+        seed.ConditionType.Should().Be(preset.ConditionType);
+        seed.ConditionParamsJson.Should().Be(preset.ConditionParams);
+        seed.Severity.Should().Be(preset.Severity);
+        seed.EpisodeBelow.Should().Be(below);
+        seed.EpisodeAbove.Should().Be(above);
+    }
+
+    [Fact]
+    public void DemoAlertSeeds_SignalLossIsTheNoReadingsPreset()
+    {
+        var seed = DemoAlertSeeds.Defaults.Single(s => s.Name == "Signal Loss");
+        var preset = AlertPresets.Starter(StarterAlertKind.NoReadings);
+
+        seed.ConditionType.Should().Be(preset.ConditionType);
+        seed.ConditionParamsJson.Should().Be(preset.ConditionParams);
+        seed.Severity.Should().Be(preset.Severity);
+        seed.Description.Should().Be("No CGM readings for 20 minutes");
+    }
+
+    [Fact]
+    public void DemoAlertSeeds_DescriptionsNameTheLevelsOfTheirRules()
+    {
+        DemoAlertSeeds.Defaults.Where(s => s.ConditionType == AlertConditionType.Threshold)
+            .Select(s => s.Description)
+            .Should().Equal("Glucose below 54 mg/dL", "Glucose below 70 mg/dL", "Glucose above 250 mg/dL");
     }
 
     [Fact]

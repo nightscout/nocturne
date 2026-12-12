@@ -15,7 +15,6 @@ function loop(lastEnacted: Partial<LastEnacted>): LoopPillData {
     loopName: "AAPS",
     lastLoopTime: now,
     display: "",
-    label: "Loop",
     info: [],
     level: "none",
     lastEnacted: { time: now, type: "temp_basal", ...lastEnacted },

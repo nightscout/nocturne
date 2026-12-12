@@ -1,4 +1,5 @@
 import {
+  FlagFactGlucose,
   FlagRuleComparison,
   NotificationUrgency,
   type CustomReportFlagFact,
@@ -6,9 +7,14 @@ import {
   type FlagRulePreset,
   type FlagRuleRequest,
 } from "@nocturne/api-client";
-import { convertFromDisplayUnits, convertToDisplayUnits } from "@nocturne/ui/glucose";
+import {
+  convertFromDisplayUnits,
+  convertRateFromDisplayUnits,
+  convertRateToDisplayUnits,
+  convertToDisplayUnits,
+} from "@nocturne/ui/glucose";
+import { opening, sentBack, type Opened } from "#lib/utils/opened-value.js";
 import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-import { GLUCOSE_FACT_UNIT } from "./flag-rule-text.svelte.js";
 
 /** The levels a rule may give, most quiet first. */
 export const RULE_LEVELS = [
@@ -31,6 +37,8 @@ export interface RuleDraft {
   comparison: FlagRuleComparison;
   value: number;
   level: NotificationUrgency;
+  /** See {@link Opened}: a rule the viewer does not change is sent as it was. */
+  opened?: Opened;
 }
 
 export function factKey(dataset: string | undefined, field: string | undefined): string {
@@ -49,22 +57,39 @@ export function isPeriodFact(fact: CustomReportFlagFact): boolean {
   return fact.maxDays != null;
 }
 
-/** A value in the fact's unit as the viewer enters it: glucose in the viewer's unit. */
+/**
+ * A value in the fact's unit as the viewer enters it: glucose, and a glucose rate, in the viewer's
+ * unit.
+ */
 export function toDisplayValue(
   value: number,
   fact: CustomReportFlagFact,
   units: GlucoseUnits
 ): number {
-  return fact.field.unit === GLUCOSE_FACT_UNIT ? convertToDisplayUnits(value, units) : value;
+  switch (fact.glucose) {
+    case FlagFactGlucose.Level:
+      return convertToDisplayUnits(value, units);
+    case FlagFactGlucose.RatePerMinute:
+      return convertRateToDisplayUnits(value, units);
+    default:
+      return value;
+  }
 }
 
-/** A value the viewer entered, in the fact's unit: glucose in mg/dL. */
+/** A value the viewer entered, in the fact's unit: glucose in mg/dL, a rate in mg/dL per minute. */
 export function fromDisplayValue(
   value: number,
   fact: CustomReportFlagFact,
   units: GlucoseUnits
 ): number {
-  return fact.field.unit === GLUCOSE_FACT_UNIT ? convertFromDisplayUnits(value, units) : value;
+  switch (fact.glucose) {
+    case FlagFactGlucose.Level:
+      return convertFromDisplayUnits(value, units);
+    case FlagFactGlucose.RatePerMinute:
+      return convertRateFromDisplayUnits(value, units);
+    default:
+      return value;
+  }
 }
 
 export function draftOfPreset(
@@ -77,7 +102,7 @@ export function draftOfPreset(
     field: preset.field,
     days: preset.days ?? null,
     comparison: preset.comparison,
-    value: toDisplayValue(preset.value, fact, units),
+    ...opening(preset.value, toDisplayValue(preset.value, fact, units)),
     level: DEFAULT_RULE_LEVEL,
   };
 }
@@ -104,7 +129,7 @@ export function draftOfRule(
     field: rule.field ?? fact.field.name,
     days: rule.days ?? null,
     comparison: rule.comparison ?? FlagRuleComparison.Above,
-    value: toDisplayValue(rule.value ?? 0, fact, units),
+    ...opening(rule.value ?? 0, toDisplayValue(rule.value ?? 0, fact, units)),
     level: rule.level ?? DEFAULT_RULE_LEVEL,
   };
 }
@@ -123,7 +148,7 @@ export function requestOf(
     field: draft.field,
     days: isPeriodFact(fact) ? (draft.days ?? undefined) : undefined,
     comparison: draft.comparison,
-    value: fromDisplayValue(draft.value, fact, units),
+    value: sentBack(draft.value, draft.opened, (value) => fromDisplayValue(value, fact, units)),
     level: draft.level,
   };
 }

@@ -49,11 +49,11 @@ public class NotificationsControllerBellSettingsTests
     public async Task TurningOffATypeThatCanBeTurnedOffStoresItForTheCaller()
     {
         var result = await CreateController(Subject).SetBellSetting(
-            new SetNotificationBellRequest(InAppNotificationType.TrackerAlert, false));
+            new SetNotificationBellRequest(InAppNotificationType.MealMatchingSuggestedMatch, false));
 
         result.Should().BeOfType<NoContentResult>();
         _mutes.Verify(m => m.SetMutedAsync(
-            Subject, InAppNotificationType.TrackerAlert.ToWireString(), true, It.IsAny<CancellationToken>()), Times.Once);
+            Subject, InAppNotificationType.MealMatchingSuggestedMatch.ToWireString(), true, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Theory]
@@ -75,7 +75,7 @@ public class NotificationsControllerBellSettingsTests
         var controller = CreateController(null);
 
         (await controller.GetBellSettings()).Result.Should().BeOfType<UnauthorizedResult>();
-        (await controller.SetBellSetting(new SetNotificationBellRequest(InAppNotificationType.TrackerAlert, false)))
+        (await controller.SetBellSetting(new SetNotificationBellRequest(InAppNotificationType.MealMatchingSuggestedMatch, false)))
             .Should().BeOfType<UnauthorizedResult>();
         _mutes.VerifyNoOtherCalls();
     }

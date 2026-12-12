@@ -197,9 +197,7 @@ public class InAppNotificationService : IInAppNotificationService
 
         await _broadcastService.BroadcastNotificationCreatedAsync(userId, dto);
 
-        // Mirror qualifying non-alert notifications to the user's registered devices. Alerts reach
-        // devices via device_action channels, so alert.firing is excluded by Qualifies.
-        if (DeviceNotificationMirror.Qualifies(dto))
+        if (DeviceNotificationMirror.Qualifies(dto, _templateRegistry.GetTemplate(type)?.MirroredToDevices ?? true))
         {
             await _broadcastService.BroadcastDeviceNotificationAsync(
                 new DeviceNotificationMirror { UserId = userId, Notification = dto });

@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
+using Nocturne.Core.Constants;
 
 namespace Nocturne.Core.Models.Configuration;
 
@@ -35,7 +36,8 @@ public class AlarmProfileConfiguration
     public AlarmTriggerType AlarmType { get; set; } = AlarmTriggerType.High;
 
     /// <summary>
-    /// Glucose threshold that triggers this alarm (in mg/dL)
+    /// Level that triggers this alarm: mg/dL for the glucose types, mg/dL per minute for
+    /// <see cref="AlarmTriggerType.RisingFast"/> and <see cref="AlarmTriggerType.FallingFast"/>.
     /// </summary>
     [JsonPropertyName("threshold")]
     public int Threshold { get; set; }
@@ -121,8 +123,8 @@ public class AlarmProfileConfiguration
             AlarmTriggerType.UrgentHigh => ("Urgent High", "Critical high glucose alert", DefaultGlucoseThresholds.UrgentHigh, "alarm-urgent", "var(--glucose-very-high)", 15, AlarmPriority.Critical, (int?)null),
             AlarmTriggerType.Low => ("Low", "Below target range", DefaultGlucoseThresholds.Low, "alarm-low", "var(--glucose-low)", 15, AlarmPriority.High, null),
             AlarmTriggerType.UrgentLow => ("Urgent Low", "Critical low glucose alert", DefaultGlucoseThresholds.UrgentLow, "alarm-urgent", "var(--glucose-very-high)", 5, AlarmPriority.Critical, null),
-            AlarmTriggerType.RisingFast => ("Rising Fast", "Glucose rising rapidly", 3, "alert", "var(--glucose-high)", 30, AlarmPriority.Normal, null),
-            AlarmTriggerType.FallingFast => ("Falling Fast", "Glucose falling rapidly", 3, "alert", "var(--primary)", 15, AlarmPriority.High, null),
+            AlarmTriggerType.RisingFast => ("Rising Fast", "Glucose rising rapidly", (int)GlucoseConstants.DoubleArrowMgdlPerMinute, "alert", "var(--glucose-high)", 30, AlarmPriority.Normal, null),
+            AlarmTriggerType.FallingFast => ("Falling Fast", "Glucose falling rapidly", (int)GlucoseConstants.DoubleArrowMgdlPerMinute, "alert", "var(--primary)", 15, AlarmPriority.High, null),
             AlarmTriggerType.StaleData => ("Stale Data", "No new readings received", 15, "alert", "var(--muted-foreground)", 30, AlarmPriority.Normal, null),
             AlarmTriggerType.ForecastLow => ("Forecast Low", "Predicted to go low soon", 80, "alarm-low", "var(--glucose-low)", 15, AlarmPriority.High, 30),
             AlarmTriggerType.Custom => ("Custom Alarm", "Custom glucose range alert", 100, "alarm-default", "var(--primary)", 30, AlarmPriority.Normal, null),
@@ -250,8 +252,7 @@ public class AlarmVibrationSettings
     public bool Enabled { get; set; } = true;
 
     /// <summary>
-    /// The named pattern: <see cref="AlarmVibrationPatterns.Sound"/>, "short", "long", "sos" or "continuous".
-    /// <see cref="AlarmVibrationPatterns.For"/> reads it.
+    /// The wire name of an <see cref="AlarmVibrationPattern"/>. <see cref="AlarmVibrationPatterns.For"/> reads it.
     /// </summary>
     [JsonPropertyName("pattern")]
     public string Pattern { get; set; } = AlarmVibrationPatterns.Sound;

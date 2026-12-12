@@ -7,7 +7,7 @@ import {
 } from "@nocturne/api-client";
 import { formatList } from "#lib/utils/formatting.js";
 import { plural } from "#lib/utils/plural.js";
-import { ruleSentence } from "./flag-rule-text.svelte.js";
+import { measureOf, ruleSentence } from "./flag-rule-text.svelte.js";
 
 export const THERAPY_TYPES = [
   TherapyType.NoInsulin,
@@ -44,7 +44,7 @@ export interface FilterNames {
 export function filterSentence(filter: PeopleFilter, names: FilterNames): string {
   switch (filter.kind) {
     case PeopleFilterKind.Fact:
-      if (names.fact) return ruleSentence(filter, names.fact.field.label, names.fact.field.unit);
+      if (names.fact) return ruleSentence(filter, names.fact.field.label, measureOf(names.fact));
       return names.fact === null
         ? "A filter by a figure of their data"
         : "Loading the data filter…";

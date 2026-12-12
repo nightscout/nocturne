@@ -53,7 +53,7 @@ internal sealed class CurrentStatusDataset : ReportDataset<CurrentStatusParamete
     [
         new(HoursSinceReading, "Hours since the last reading", ReportFieldKind.Number, "h",
             "Hours from the latest glucose reading to now.") { FlagFact = ReportFlagFact.Live },
-        new(GlucoseRate, "Glucose rate of change", ReportFieldKind.Number, "mg/dL/min",
+        new(GlucoseRate, "Glucose rate of change", ReportFieldKind.Number, ReportField.GlucoseRateUnit,
             "How fast glucose is rising (positive) or falling (negative) at the latest reading, as the alert engine reads it. Blank when the reading has no rate.") { FlagFact = ReportFlagFact.Live },
         new(SensorHoursLeft, "Sensor hours left", ReportFieldKind.Number, "h",
             "Hours until the sensor tracker is due, now; negative once it is past due. The soonest when more than one runs.",
@@ -102,7 +102,7 @@ internal sealed class CurrentStatusDataset : ReportDataset<CurrentStatusParamete
 
         return new ReportDatasetOutput
         {
-            Rows = [row],
+            Rows = [request.UseMmol && row[GlucoseRate] is double rate ? new(row) { [GlucoseRate] = SensorDetailDataset.Rate(rate, true) } : row],
             Summary = string.Join('\n', lines),
             Facts = FactsOf(row, request.UseMmol),
             Sentence = latest is null ? "No glucose readings." : null,

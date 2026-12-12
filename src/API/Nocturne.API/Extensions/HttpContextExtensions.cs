@@ -254,13 +254,6 @@ public static class HttpContextExtensions
             _ => new GrantCeiling(context.GetGrantedScopes(), context.CallerAccessEndsAt(), context.IsCallerHistoryClamped()),
         };
 
-    /// <summary>
-    /// What bounds the scopes of a grant the caller edits: everything they hold for their own app, and
-    /// <see cref="CallerGrantCeiling"/> as well for a guest link, which gives another person access.
-    /// </summary>
-    public static GrantScopeBounds GrantScopeBounds(this HttpContext context) =>
-        new(context.GetGrantedScopes(), context.CallerGrantCeiling()?.Scopes);
-
     /// <summary>Records what the member the request resolved may give: <see cref="CallerGrantCeiling"/>.</summary>
     internal static void SetGrantCeiling(this HttpContext context, GrantCeiling? ceiling) =>
         context.Items[AuthContextKeys.GrantCeiling] = ceiling ?? (object)NoDirectReason.Instance;

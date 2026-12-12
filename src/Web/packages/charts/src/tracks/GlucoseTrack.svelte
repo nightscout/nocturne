@@ -23,9 +23,8 @@
     lineStopsFor,
     fillStopsFor,
     areaY0Accessor,
-    type AreaMode,
-    type LineColorMode,
   } from "../view/glucose-gradient-stops.js";
+  import { AreaMode, LineColorMode } from "../enums.js";
 
   /**
    * GlucoseTrack renders the glucose line/area/points layer of a chart.
@@ -81,8 +80,8 @@
   let {
     showAxis = true,
     showPoints,
-    areaMode = "off",
-    lineColorMode = "continuous",
+    areaMode = AreaMode.Off,
+    lineColorMode = LineColorMode.Continuous,
     lineColor = "var(--glucose-in-range)",
     pointColorMode,
     pointColor,
@@ -123,12 +122,12 @@
   );
 
   const effectivePointMode = $derived(
-    pointColorMode ?? (pointColor !== undefined ? "single" : lineColorMode),
+    pointColorMode ?? (pointColor !== undefined ? LineColorMode.Single : lineColorMode),
   );
   const effectivePointColor = $derived(pointColor ?? lineColor);
 
   const y0 = $derived(
-    areaMode === "off" ? undefined : areaY0Accessor(areaMode, thresholds),
+    areaMode === AreaMode.Off ? undefined : areaY0Accessor(areaMode, thresholds),
   );
 
   const rangeStops = $derived(
@@ -153,8 +152,8 @@
   );
 
   function pointFill(sgv: number): string {
-    if (effectivePointMode === "single") return effectivePointColor;
-    if (effectivePointMode === "continuous")
+    if (effectivePointMode === LineColorMode.Single) return effectivePointColor;
+    if (effectivePointMode === LineColorMode.Continuous)
       return getGlucoseColorContinuous(sgv, rangeStops);
     return getGlucoseColor(sgv, thresholds);
   }
@@ -187,7 +186,7 @@
 {/if}
 
 {#snippet splineOrArea(stroke: string)}
-  {#if areaMode === "off"}
+  {#if areaMode === AreaMode.Off}
     <Spline
       data={lineData}
       x={(d) => d.time}
@@ -225,7 +224,7 @@
 <ChartClipPath>
   {#if !showLine}
     <!-- Points only. -->
-  {:else if lineColorMode === "single"}
+  {:else if lineColorMode === LineColorMode.Single}
     {@render splineOrArea(lineColor)}
   {:else}
     <!-- A percentage extent resolves against the whole SVG, padding included,

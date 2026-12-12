@@ -28,7 +28,7 @@ public class ConnectedAppsControllerTests
         var grantA = Guid.CreateVersion7();
         var grantB = Guid.CreateVersion7();
         _grantService
-            .Setup(s => s.GetGrantsForSubjectAsync(_callerSubjectId, It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetOwnAppGrantsAsync(_callerSubjectId, It.IsAny<CancellationToken>()))
             .ReturnsAsync([
                 new OAuthGrantInfo
                 {
@@ -69,7 +69,7 @@ public class ConnectedAppsControllerTests
     public async Task List_omits_stored_scopes_a_client_cannot_hold()
     {
         _grantService
-            .Setup(s => s.GetGrantsForSubjectAsync(_callerSubjectId, It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetOwnAppGrantsAsync(_callerSubjectId, It.IsAny<CancellationToken>()))
             .ReturnsAsync([
                 new OAuthGrantInfo
                 {

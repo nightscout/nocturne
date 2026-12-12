@@ -93,7 +93,9 @@ public class TempBasal : IV4Record, IDeviceAttributed, IInsulinContextHolder
     /// <summary>
     /// Original v1/v3 record ID for migration traceability
     /// </summary>
-    public string? LegacyId { get; set; }
+    public string? LegacyId { get => _legacyId; set => _legacyId = LegacyIdCase.Stored(value); }
+
+    private string? _legacyId;
 
     public DateTime CreatedAt { get; set; }
 

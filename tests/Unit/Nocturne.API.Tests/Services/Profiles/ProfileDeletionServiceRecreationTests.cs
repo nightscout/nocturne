@@ -12,6 +12,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
@@ -252,7 +253,9 @@ public class ProfileDeletionServiceRecreationTests : IDisposable
         Moq.Mock.Of<ILoopClosedLoopStamper>(),
         Moq.Mock.Of<IProfileProjectionService>(),
         audit,
-        NullLogger<ProfileDecomposer>.Instance);
+        NullLogger<ProfileDecomposer>.Instance,
+        Moq.Mock.Of<IRemoteControlRegistrationRepository>(),
+        TimeProvider.System);
 
     private ProfileDeletionService Deletion(IAuditContext audit, IRecordChangePublisher? changes = null) => new(
         _factory,
