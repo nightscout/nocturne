@@ -323,7 +323,7 @@
       fieldErrors = {};
       saveMessage = {
         type: "error",
-        text: "Nothing was saved. Nocturne has not loaded this connector. What you typed is still in the form.",
+        text: "Nocturne did not save the connector. It has not loaded this connector yet. Your changes are still in this form.",
       };
       return false;
     }
