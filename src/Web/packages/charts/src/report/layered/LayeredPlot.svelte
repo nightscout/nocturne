@@ -14,7 +14,8 @@
   import { untrack } from "svelte";
   import type { ChartLabels } from "../../labels.js";
   import type { TextureKey } from "../../print/patterns.js";
-  import type { GradientStop, LineColorMode } from "../../view/glucose-gradient-stops.js";
+  import type { GradientStop } from "../../view/glucose-gradient-stops.js";
+  import type { LineColorMode } from "../../enums.js";
   import { reportGlucoseStops } from "../glucose-scale.js";
   import type { ReportLayer, ReportPanel, ReportXKind } from "../types.js";
   import {
@@ -52,7 +53,7 @@
   interface Props {
     panel: ReportPanel;
     labels?: ChartLabels;
-    lineColorMode: Exclude<LineColorMode, "single">;
+    lineColorMode: Exclude<LineColorMode, typeof LineColorMode.Single>;
     /** The colour a mark paints with for a colour expression: the expression itself on the page, a theme colour on a canvas. */
     paint: (css: string) => string;
     /** A canvas's gradient stroke for a line coloured by glucose; none on the page, which draws an SVG gradient. */

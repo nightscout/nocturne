@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.js";
+  import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.svelte.js";
   import type { MissingTherapySetting } from "@nocturne/charts/core";
   import { formatInsulinToCarbRatio } from "#lib/utils/formatting.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";

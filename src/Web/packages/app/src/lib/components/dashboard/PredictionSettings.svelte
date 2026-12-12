@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { DEFAULT_PREDICTION_DISPLAY_MODE } from "#lib/stores/chart-defaults.js";
   import * as ToggleGroup from "#lib/components/ui/toggle-group/index.js";
   import {
     Select,
@@ -27,7 +28,11 @@
     onPredictionModeChange?: (mode: PredictionDisplayMode) => void;
   }
 
-  let { showPredictions = true, predictionMode = "cone", onPredictionModeChange }: Props = $props();
+  let {
+    showPredictions = true,
+    predictionMode = DEFAULT_PREDICTION_DISPLAY_MODE,
+    onPredictionModeChange,
+  }: Props = $props();
 
   const options = getChartOptions();
 

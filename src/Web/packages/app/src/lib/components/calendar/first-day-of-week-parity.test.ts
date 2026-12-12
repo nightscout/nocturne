@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 import supportedLocales from "@nocturne/locales";
 import fixture from "@nocturne/web-test-sources/first-day-of-week";
-import { REGION_FORMATS } from "#lib/stores/appearance-store.svelte.js";
+import { RegionFormatPreference } from "@nocturne/api-client";
 import { firstDayOfWeek } from "./calendar-date";
 
 describe("first day of week parity with the backend", () => {
   it("lists every region the app offers and every display language", () => {
     expect(Object.keys(fixture).sort()).toEqual(
-      [...REGION_FORMATS.filter((tag) => tag !== ""), ...supportedLocales].sort()
+      [
+        ...Object.values(RegionFormatPreference).filter((tag) => tag !== ""),
+        ...supportedLocales,
+      ].sort()
     );
   });
 

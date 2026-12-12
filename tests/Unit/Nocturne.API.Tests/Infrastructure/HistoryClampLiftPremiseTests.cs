@@ -1,5 +1,10 @@
+using System.ComponentModel.DataAnnotations.Schema;
+using System.Reflection;
 using System.Text.RegularExpressions;
+using Nocturne.Core.Models.Authorization;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
+using RegexMatch = System.Text.RegularExpressions.Match;
 
 namespace Nocturne.API.Tests.Infrastructure;
 
@@ -80,6 +85,22 @@ public class HistoryClampLiftPremiseTests
         "src/Infrastructure/Nocturne.Infrastructure.Data.Migrations/Migrations/20261208235233_RepairBatchWideCorrelationIds.cs",
     ];
 
+    /// <summary>
+    /// The migrations that add a trigger and its function, with every table the trigger sits on or its body reads.
+    /// None is a table a clamp covers (<see cref="TheAllowedTriggersTouchOnlyUnclampedTables"/>), so a lifted insert
+    /// reaches nothing through them that the clamp hides, and each migration's SQL names no other
+    /// (<see cref="TheAllowedTriggersNameOnlyTheirDeclaredTables"/>).
+    /// </summary>
+    private static readonly (string File, string[] Tables)[] UnclampedTriggers =
+    [
+        // in_one_team on team_group_staff reads team_groups and team_members, platform tables no policy clamps.
+        ("src/Infrastructure/Nocturne.Infrastructure.Data.Migrations/Migrations/20261211212642_KeepStaffPlacesInTheirTeam.cs",
+            ["team_group_staff", "team_groups", "team_members"]),
+        // owner_fixed on each of these platform tables, which no policy clamps, reads no row.
+        ("src/Infrastructure/Nocturne.Infrastructure.Data.Migrations/Migrations/20261211212651_RefuseTeamRowOwnerChanges.cs",
+            ["team_groups", "team_group_people", "team_group_staff", "flag_rules"]),
+    ];
+
     [Fact]
     public void NoSqlUpsertsButTheUnliftedOnes()
     {
@@ -89,17 +110,64 @@ public class HistoryClampLiftPremiseTests
     }
 
     [Fact]
-    public void NoTriggers()
+    public void NoTriggersButOnUnclampedTables()
     {
         Matching(new Regex(@"\bCREATE\s+(OR\s+REPLACE\s+)?(CONSTRAINT\s+)?TRIGGER\b", RegexOptions.IgnoreCase))
-            .Should().BeEmpty("a trigger runs with the inserting statement's clamp lifted");
+            .Should().BeEquivalentTo(UnclampedTriggers.Select(t => t.File), "a trigger runs with the inserting statement's clamp lifted");
     }
 
     [Fact]
-    public void OnlySessionTemporaryFunctions()
+    public void OnlySessionTemporaryFunctionsButTheUnclampedTriggers()
     {
         Matching(new Regex(@"\bCREATE\s+(OR\s+REPLACE\s+)?FUNCTION\s+(?!pg_temp\.)", RegexOptions.IgnoreCase))
-            .Should().BeEmpty("a stored function could serve as a column default or a trigger body that reads other rows");
+            .Should().BeEquivalentTo(UnclampedTriggers.Select(t => t.File),
+                "a stored function could serve as a column default or a trigger body that reads other rows");
+    }
+
+    [Fact]
+    public void TheAllowedTriggersTouchOnlyUnclampedTables()
+    {
+        var entities = typeof(ITenantScoped).Assembly.GetTypes()
+            .Where(t => t.GetCustomAttribute<TableAttribute>() is not null)
+            .ToLookup(t => t.GetCustomAttribute<TableAttribute>()!.Name, StringComparer.Ordinal);
+        var clamped = ShareDataCategories.GovernedTables.Values.SelectMany(tables => tables)
+            .Concat(ShareDataCategories.RecencyColumns.Keys)
+            .Concat(ShareDataCategories.ClampedHiddenTables)
+            .ToHashSet(StringComparer.Ordinal);
+
+        foreach (var table in UnclampedTriggers.SelectMany(t => t.Tables).Distinct())
+        {
+            entities[table].Should().NotBeEmpty($"{table} is an entity's table");
+            entities[table].Should().NotContain(t => typeof(ITenantScoped).IsAssignableFrom(t), $"{table} is tenant-scoped, so a clamp can cover it");
+            clamped.Should().NotContain(table);
+        }
+    }
+
+    [Fact]
+    public void TheAllowedTriggersNameOnlyTheirDeclaredTables()
+    {
+        foreach (var (file, tables) in UnclampedTriggers)
+        {
+            var named = TablesNamedIn(Sources.Single(s => s.File == file).Text);
+            named.Should().NotBeEmpty($"{file} names its tables in its SQL");
+            named.Should().BeSubsetOf(tables, $"{file} declares every table its SQL names, and names each literally");
+        }
+    }
+
+    [Theory]
+    [InlineData("Sql(\"\"\"\nDELETE FROM a s USING b g WHERE g.id = s.b_id;\n\"\"\");", "a,b")]
+    [InlineData("Sql(\"\"\"\nselect x from h join i on i.id = h.id\n\"\"\");", "h,i")]
+    [InlineData("Sql(\"\"\"\nSELECT 1 FROM j, k AS kk, public.l WHERE j.id = kk.id\n\"\"\");", "j,k,l")]
+    [InlineData("Sql(\"\"\"\ndelete from m using n, o x where m.id = x.id\n\"\"\");", "m,n,o")]
+    [InlineData("Sql(\"\"\"\nIF NEW.a IS DISTINCT FROM OLD.a THEN RAISE EXCEPTION 'x' USING ERRCODE = 'check_violation';\n\"\"\");", "")]
+    [InlineData("Sql(\"\"\"\nCREATE TRIGGER t AFTER INSERT OR UPDATE ON c FOR EACH ROW\n\"\"\");", "c")]
+    [InlineData("Sql(\"\"\"\nIF x IS DISTINCT FROM (SELECT g.id FROM public.d g JOIN e USING (id))\n\"\"\");", "d,e")]
+    [InlineData("Sql(\"\"\"\nINSERT INTO f VALUES (1); UPDATE g SET x = 1\n\"\"\");", "f,g")]
+    [InlineData("Sql($\"\"\"\nDROP TRIGGER t ON {table};\n\"\"\");", "{")]
+    [InlineData("/// Refuses an UPDATE that changes FROM here\nSql(\"\"\"\nSELECT 1\n\"\"\");", "")]
+    public void TablesNamedInReadsTheSqlOfRawStringsOnly(string source, string tables)
+    {
+        TablesNamedIn(source).Should().Equal(tables.Split(',', StringSplitOptions.RemoveEmptyEntries));
     }
 
     [Fact]
@@ -156,6 +224,51 @@ public class HistoryClampLiftPremiseTests
     public void SafeDefaultsAreLiteralsOrTheClock(string value, bool safe)
     {
         SafeDefault.IsMatch(value).Should().Be(safe);
+    }
+
+    private static readonly Regex TableKeyword = new(@"\b(?:ON|FROM|JOIN|INTO|UPDATE|USING)\s+(?:ONLY\s+)?", RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// One item of a table list: a name, an optional alias that is not the next clause's keyword, and the comma that
+    /// introduces another item.
+    /// </summary>
+    private static readonly Regex TableItem = new(
+        @"\G(?<name>\{|(?:(?<qualifier>[a-z_]\w*)\.)?(?<table>[a-z_]\w*))"
+        + @"(?:\s+(?:AS\s+)?(?!(?:WHERE|USING|JOIN|INNER|LEFT|RIGHT|FULL|CROSS|NATURAL|ON|SET|FOR|RETURNING|GROUP|ORDER|LIMIT|UNION|VALUES|SELECT|WHEN|DEFAULT)\b)[a-z_]\w*)?"
+        + @"(?<comma>\s*,\s*)?",
+        RegexOptions.IgnoreCase);
+
+    /// <summary>Words that follow a table keyword without naming a table, as in <c>UPDATE ON</c> or <c>USING ERRCODE</c>.</summary>
+    private static readonly HashSet<string> NotTables =
+        new(["on", "only", "conflict", "errcode", "select", "lateral", "each", "set", "values", "of"], StringComparer.Ordinal);
+
+    /// <summary>
+    /// The tables named after ON, FROM, JOIN, INTO, UPDATE or USING in the raw string literals of
+    /// <paramref name="source"/>, in any case, every table of a comma-separated list, without a <c>public</c> qualifier,
+    /// with an interpolated name read as <c>{</c>. A name with another qualifier is a column, such as <c>NEW.team_id</c>.
+    /// </summary>
+    private static List<string> TablesNamedIn(string source)
+    {
+        var tables = new List<string>();
+        foreach (RegexMatch sql in Regex.Matches(source, "\"\"\"(.*?)\"\"\"", RegexOptions.Singleline))
+        {
+            var text = sql.Groups[1].Value;
+            foreach (RegexMatch keyword in TableKeyword.Matches(text))
+            {
+                RegexMatch item;
+                for (var at = keyword.Index + keyword.Length; (item = TableItem.Match(text, at)).Success; at = item.Index + item.Length)
+                {
+                    var qualifier = item.Groups["qualifier"];
+                    var table = item.Groups["name"].Value == "{" ? "{" : item.Groups["table"].Value.ToLowerInvariant();
+                    if ((!qualifier.Success || qualifier.Value.Equals("public", StringComparison.OrdinalIgnoreCase)) && !NotTables.Contains(table))
+                        tables.Add(table);
+                    if (!item.Groups["comma"].Success)
+                        break;
+                }
+            }
+        }
+
+        return tables.Distinct().ToList();
     }
 
     private static List<string> Matching(Regex pattern) =>

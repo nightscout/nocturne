@@ -1,8 +1,9 @@
 import { render } from "vitest-browser-svelte";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import { encodeBase64Utf8 } from "#lib/utils/index.js";
+import { decodePackingEntries, type PackingEntry } from "../packing-link.js";
 
 vi.mock("$app/navigation", () => ({
   goto: vi.fn((url: string) => {
@@ -13,7 +14,7 @@ vi.mock("$app/navigation", () => ({
 
 import PackingListPage from "./+page.svelte";
 
-function listUrl(items: Array<{ c: string; l: string; q: number; p?: 1 }>) {
+function listUrl(items: Array<Record<string, unknown>>) {
   const encoded = encodeURIComponent(encodeBase64Utf8(JSON.stringify(items)));
   return new URL(`http://localhost/tools/packing/list?d=${encoded}`) as typeof pageState.url;
 }
@@ -81,5 +82,57 @@ describe("packing list page", () => {
     expect(getComputedStyle(header).position).toBe("sticky");
     expect(header.className).toContain("top-(--app-sticky-top,0px)");
     expect(header.className).toContain("lg:top-[calc(var(--app-sticky-top,0px)_+_1.5rem)]");
+  });
+
+  describe("for a link that carries ids", () => {
+    const savedEntries = (): PackingEntry[] =>
+      decodePackingEntries(pageState.url.searchParams.get("d"));
+
+    it("shows the catalogue's names for the category and the item", async () => {
+      pageState.url = listUrl([{ c: "testing", i: "test-strips", q: 2 }]);
+      render(PackingListPage, {});
+
+      await expect.element(page.getByText("Testing", { exact: true })).toBeVisible();
+      await expect.element(packed("Test strips")).toBeVisible();
+      await expect.element(page.getByRole("textbox")).toHaveValue("Test strips");
+    });
+
+    it("shows a custom row under one Custom card, whichever way the link names it", async () => {
+      pageState.url = listUrl([
+        { c: "custom", l: "Spare pen needles", q: 1 },
+        { c: "Custom", l: "Glucose gel", q: 1 },
+      ]);
+      render(PackingListPage, {});
+
+      await expect.element(page.getByText("Custom", { exact: true })).toBeVisible();
+      expect(page.getByText("Custom", { exact: true }).elements()).toHaveLength(1);
+      await expect.element(packed("Spare pen needles")).toBeVisible();
+      await expect.element(packed("Glucose gel")).toBeVisible();
+    });
+
+    it("keeps the typed text and drops the id when a person renames an item", async () => {
+      pageState.url = listUrl([{ c: "testing", i: "test-strips", q: 2 }]);
+      render(PackingListPage, {});
+
+      const field = page.getByRole("textbox");
+      await field.fill("Strips for the pump");
+      await userEvent.keyboard("{Enter}");
+
+      await expect
+        .poll(() => savedEntries())
+        .toEqual([{ c: "testing", i: undefined, l: "Strips for the pump", q: 2, p: undefined }]);
+      expect(savedEntries()[0].i).toBeUndefined();
+    });
+
+    it("shows nothing for an id the catalogue does not know, and the other rows still show", async () => {
+      pageState.url = listUrl([
+        { c: "testing", i: "retired-item", q: 1 },
+        { c: "testing", i: "lancets", q: 1 },
+      ]);
+      render(PackingListPage, {});
+
+      await expect.element(packed("Lancets")).toBeVisible();
+      await expect.element(page.getByText("0/1 packed")).toBeVisible();
+    });
   });
 });

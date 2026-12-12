@@ -12,6 +12,7 @@
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { SLEEP_COMPOSITION_SEGMENTS, laneTexture } from "#lib/utils/sleep-stages.js";
+  import { sleepLaneLabel } from "#lib/utils/sleep-stage-labels.svelte.js";
   import { patternClass } from "@nocturne/charts/core";
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
   import { localDayStart } from "#lib/utils/timezone.js";
@@ -74,7 +75,14 @@
         const minutes = night?.[seg.key] ?? 0;
         const y0 = cumulative;
         cumulative += minutes;
-        return { key: seg.key, label: seg.label, lane: seg.lane, minutes, y0, y1: cumulative };
+        return {
+          key: seg.key,
+          label: sleepLaneLabel(seg.lane),
+          lane: seg.lane,
+          minutes,
+          y0,
+          y1: cumulative,
+        };
       });
       return {
         dayKey: day,
@@ -133,7 +141,7 @@
 
   const referenceRows = $derived.by<ReferenceRow[]>(() => [
     {
-      label: "Deep",
+      label: sleepLaneLabel("deep"),
       lane: SLEEP_COMPOSITION_SEGMENTS[0].lane,
       meanPct: meanDeepPct,
       band:
@@ -142,7 +150,7 @@
           : undefined,
     },
     {
-      label: "REM",
+      label: sleepLaneLabel("rem"),
       lane: SLEEP_COMPOSITION_SEGMENTS[1].lane,
       meanPct: meanRemPct,
       band:
@@ -268,7 +276,10 @@
 
     <ChartKey
       class="mt-3 justify-start"
-      items={visibleSegments.map((seg) => ({ texture: laneTexture(seg.lane), label: seg.label }))}
+      items={visibleSegments.map((seg) => ({
+        texture: laneTexture(seg.lane),
+        label: sleepLaneLabel(seg.lane),
+      }))}
     />
   </div>
 

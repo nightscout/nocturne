@@ -1,7 +1,17 @@
 <script lang="ts">
+  import { onMount } from "svelte";
+  import { BUILT_IN_SOUND_IDS, isBuiltInSoundId } from "#lib/audio/alarm-sound-ids.js";
+  import {
+    builtInSoundName,
+    missingSoundNotice,
+    missingSoundOption,
+  } from "#lib/audio/alarm-sound-labels.svelte.js";
+  import { loadCustomSounds, type CustomAlarmSound } from "#lib/audio/alarm-sounds.js";
+  import { trackMissingSounds } from "#lib/audio/missing-sounds.svelte.js";
   import type { AlarmProfileConfiguration } from "#lib/api/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import { Switch } from "#lib/components/ui/switch/index.js";
+  import * as Select from "#lib/components/ui/select/index.js";
   import {
     Card,
     CardContent,
@@ -9,6 +19,7 @@
     CardHeader,
     CardTitle,
   } from "#lib/components/ui/card/index.js";
+  import { vibrationPatternOptions } from "./vibration-pattern-labels.svelte";
 
   interface Props {
     profiles: AlarmProfileConfiguration[];
@@ -26,6 +37,43 @@
     ...profiles.map((profile) => ({ profile, isDefault: false })),
     ...defaults.map((profile) => ({ profile, isDefault: true })),
   ]);
+
+  const patterns = $derived(vibrationPatternOptions());
+
+  let customSounds = $state<CustomAlarmSound[]>([]);
+  onMount(async () => {
+    customSounds = await loadCustomSounds();
+  });
+
+  const missing = trackMissingSounds(() => rows.map(({ profile }) => profile.audio?.soundId));
+
+  const sounds = $derived([
+    ...BUILT_IN_SOUND_IDS.map((id): { value: string; label: string } => ({
+      value: id,
+      label: builtInSoundName(id),
+    })),
+    ...customSounds.map((sound) => ({ value: sound.id, label: sound.name })),
+  ]);
+
+  function soundLabelOf(profile: AlarmProfileConfiguration) {
+    const id = profile.audio?.soundId;
+    if (!id) return undefined;
+    if (missing.isMissing(id)) return missingSoundOption();
+    return isBuiltInSoundId(id)
+      ? builtInSoundName(id)
+      : customSounds.find((sound) => sound.id === id)?.name;
+  }
+
+  /** The server vibrates a stored `customPattern` before the named one, so a chosen name drops it. */
+  function withPattern(profile: AlarmProfileConfiguration, pattern: string) {
+    const { customPattern: _stored, ...vibration } = profile.vibration ?? {};
+    return { ...profile, vibration: { ...vibration, pattern } };
+  }
+
+  /** A name the server does not hold vibrates the sound's pattern, as the first option does. */
+  function patternOf(profile: AlarmProfileConfiguration) {
+    return patterns.find((p) => p.value === profile.vibration?.pattern) ?? patterns[0];
+  }
 </script>
 
 <Card>
@@ -72,6 +120,56 @@
                 visual: { ...profile.visual, showEmergencyContacts: on },
               })}
           />
+        </div>
+        <div class="space-y-1">
+          <div class="flex items-center justify-between gap-3">
+            <Label for="sound-{profile.id}">Sound</Label>
+            <Select.Root
+              type="single"
+              value={profile.audio?.soundId ?? ""}
+              disabled={!canWrite || saving}
+              onValueChange={(soundId) =>
+                onSave({ ...profile, audio: { ...profile.audio, soundId } })}
+            >
+              <Select.Trigger
+                id="sound-{profile.id}"
+                aria-label="Sound, {profile.name}"
+                class="w-48"
+              >
+                {soundLabelOf(profile)}
+              </Select.Trigger>
+              <Select.Content>
+                {#each sounds as option (option.value)}
+                  <Select.Item value={option.value} label={option.label} />
+                {/each}
+              </Select.Content>
+            </Select.Root>
+          </div>
+          {#if missing.isMissing(profile.audio?.soundId)}
+            <p class="text-xs text-destructive">{missingSoundNotice()}</p>
+          {/if}
+        </div>
+        <div class="flex items-center justify-between gap-3">
+          <Label for="pattern-{profile.id}">Vibration pattern</Label>
+          <Select.Root
+            type="single"
+            value={patternOf(profile).value}
+            disabled={!canWrite || saving}
+            onValueChange={(pattern) => onSave(withPattern(profile, pattern))}
+          >
+            <Select.Trigger
+              id="pattern-{profile.id}"
+              aria-label="Vibration pattern, {profile.name}"
+              class="w-48"
+            >
+              {patternOf(profile).label}
+            </Select.Trigger>
+            <Select.Content>
+              {#each patterns as option (option.value)}
+                <Select.Item value={option.value} label={option.label} />
+              {/each}
+            </Select.Content>
+          </Select.Root>
         </div>
       </div>
     {:else}

@@ -2,7 +2,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 
 type ShellProps = {
-  engine: { nowMinute: number; displayDateRangeWithPredictions: { to: Date } };
+  engine: {
+    nowMinute: number;
+    displayDateRange: { from: Date };
+    displayDateRangeWithPredictions: { to: Date };
+  };
+  legend: { bolus: boolean; carbs: boolean; iob: boolean };
   tracks?: (anchor: unknown) => void;
 };
 
@@ -52,8 +57,33 @@ import {
   predictionMinutes,
 } from "#lib/stores/appearance-store.svelte.js";
 import ClockChart from "./ClockChart.svelte";
+import type { ClockDefaults } from "./clock-face-data.svelte";
 
 const MINUTE = 60_000;
+
+/** Values no web constant holds, so a draw that matches them read them from the served defaults. */
+const served: ClockDefaults = {
+  hours: 6,
+  minutesAhead: 45,
+  chart: {
+    showIob: true,
+    showCob: false,
+    showBasal: false,
+    showBolus: false,
+    showCarbs: false,
+    showDeviceEvents: false,
+    showAlarms: false,
+    showTrackers: false,
+    showPredictions: true,
+    lockToggles: true,
+    showLegend: false,
+    asBackground: false,
+    predictionMinutes: 120,
+    predictionDisplayMode: "lines",
+    lineColorMode: "threshold",
+    lineColor: "#abcdef",
+  },
+};
 
 describe("ClockChart", () => {
   afterEach(() => {
@@ -73,6 +103,7 @@ describe("ClockChart", () => {
         chartConfig: undefined,
         hours: undefined,
         glucoseUnits: "mg/dl",
+        defaults: served,
       },
     });
   }
@@ -80,9 +111,16 @@ describe("ClockChart", () => {
   function renderWith(chartConfig: ClockChartConfig | undefined, predictions: object | null = {}) {
     const source = { data: null, chart: null, predictions };
     return render(ClockChart, {
-      props: { chartConfig, hours: undefined, glucoseUnits: "mg/dl" },
+      props: { chartConfig, hours: undefined, glucoseUnits: "mg/dl", defaults: served },
       context: new Map([["nocturne:app:clock-face-data", source]]),
     });
+  }
+
+  function lookbackHours(): number {
+    return (
+      (shell.props!.engine.nowMinute - shell.props!.engine.displayDateRange.from.getTime()) /
+      (60 * MINUTE)
+    );
   }
 
   function minutesAhead(): number {
@@ -123,21 +161,35 @@ describe("ClockChart", () => {
 
     it.each([
       ["names no chart config", undefined],
-      ["names none of the settings", { showPredictions: true }],
-    ])("draws the app defaults for a face that %s", (_name, chartConfig) => {
+      ["names none of the settings", {}],
+    ])("draws the served defaults for a face that %s", (_name, chartConfig) => {
       predictionMinutes.current = 240;
       predictionDisplayMode.current = "uam";
       chartLineColorMode.current = "single";
       chartLineColor.current = "#ff0000";
 
-      renderWith(chartConfig === undefined ? undefined : { ...chartConfig });
+      renderWith(chartConfig);
 
-      expect(shell.glucoseTrack!.lineColorMode).toBe("continuous");
-      expect(shell.glucoseTrack!.lineColor).toBe("#22c55e");
-      if (chartConfig !== undefined) {
-        expect(minutesAhead()).toBe(30);
-        expect(shell.predictionTrack!.displayMode).toBe("cone");
-      }
+      expect(shell.glucoseTrack!.lineColorMode).toBe("threshold");
+      expect(shell.glucoseTrack!.lineColor).toBe("#abcdef");
+      expect(minutesAhead()).toBe(120);
+      expect(shell.predictionTrack!.displayMode).toBe("lines");
+      expect(lookbackHours()).toBe(6);
+      expect(shell.props!.legend).toMatchObject({ bolus: false, carbs: false, iob: true });
+    });
+
+    it("draws the setting a face names over the served default", () => {
+      renderWith({ showBolus: true, predictionMinutes: 15 }, {});
+
+      expect(shell.props!.legend.bolus).toBe(true);
+      expect(minutesAhead()).toBe(15);
+    });
+
+    it("draws the served default for a setting whose saved value names no known mode", () => {
+      renderWith({ lineColorMode: "rainbow", predictionDisplayMode: "hologram" });
+
+      expect(shell.glucoseTrack!.lineColorMode).toBe("threshold");
+      expect(shell.predictionTrack!.displayMode).toBe("lines");
     });
   });
 

@@ -2,7 +2,7 @@
   import { ChartClipPath } from "layerchart";
   import { getGlucoseChartContext } from "../context.svelte.js";
   import PredictionVisualizations from "./PredictionVisualizations.svelte";
-  import type { PredictionDisplayMode } from "../predictions.js";
+  import { PredictionDisplayMode } from "../enums.js";
 
   interface Props {
     displayMode?: PredictionDisplayMode;
@@ -14,7 +14,7 @@
     dotRadius?: number;
   }
 
-  let { displayMode = "cone", enabled = true, markStyle, dotRadius }: Props = $props();
+  let { displayMode = PredictionDisplayMode.Cone, enabled = true, markStyle, dotRadius }: Props = $props();
 
   const ctx = getGlucoseChartContext();
 

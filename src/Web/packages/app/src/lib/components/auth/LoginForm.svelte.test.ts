@@ -20,6 +20,7 @@ interface StubProvider {
 
 let providers: StubProvider[] = [];
 let providersLoading = false;
+const pending = $state({ authenticator: 0, recovery: 0 });
 
 vi.mock("#routes/(unauthenticated)/auth/auth.remote.js", async () => ({
   getOidcProviders: () => ({
@@ -32,7 +33,9 @@ vi.mock("#routes/(unauthenticated)/auth/auth.remote.js", async () => ({
   }),
   setAuthCookies: () => signIn.setAuthCookies(),
   signInWithAuthenticator: {
-    pending: 0,
+    get pending() {
+      return pending.authenticator;
+    },
     enhance: (callback: unknown) => {
       signIn.authenticatorEnhance = callback as typeof signIn.authenticatorEnhance;
       return {};
@@ -40,7 +43,9 @@ vi.mock("#routes/(unauthenticated)/auth/auth.remote.js", async () => ({
     fields: (await import("#lib/test-stubs/remote-resource.js")).remoteFormFields(),
   },
   signInWithRecoveryCode: {
-    pending: 0,
+    get pending() {
+      return pending.recovery;
+    },
     get result() {
       return signIn.recoveryResult;
     },
@@ -374,6 +379,27 @@ describe("LoginForm after an identity provider asks for the authenticator code",
       expect(onSuccess).toHaveBeenCalledOnce();
       expect(signIn.goToReturnUrl).not.toHaveBeenCalled();
     });
+
+    it("stays busy until the caller's onSuccess settles", async () => {
+      let finish!: () => void;
+      const onSuccess = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+      const onBusyChange = vi.fn();
+      render(LoginForm, {
+        props: { pendingStepUpToken: "step-up-token", onSuccess, onBusyChange },
+      });
+      await expect.element(page.getByTestId("authenticator-step")).toBeVisible();
+      const { submitted } = submission(Promise.resolve(true));
+      const entered = signIn.authenticatorEnhance!({ submit: () => submitted });
+
+      await vi.waitFor(() => expect(onSuccess).toHaveBeenCalled());
+      await vi.waitFor(() => expect(onBusyChange.mock.calls.at(-1)?.[0]).toBe(true));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(onBusyChange.mock.calls.at(-1)?.[0]).toBe(true);
+
+      finish();
+      await entered;
+      await vi.waitFor(() => expect(onBusyChange.mock.calls.at(-1)?.[0]).toBe(false));
+    });
   });
 });
 
@@ -655,6 +681,106 @@ describe("LoginForm after a recovery code is accepted", () => {
 });
 
 /**
+ * A code the person submitted inside the confirm dialog is checked by the server whether or not the
+ * dialog is still open, so the form says it is busy for as long as the remote form is pending.
+ */
+describe("LoginForm telling its dialog a code is being checked", () => {
+  beforeEach(() => {
+    providersLoading = false;
+    providers = [];
+    setLastSignIn(null);
+    pending.authenticator = 0;
+    pending.recovery = 0;
+    signIn.recoveryResult = {
+      enrolment: "/auth/recovery/passkey?username=alex",
+    };
+  });
+
+  function lastBusy(onBusyChange: ReturnType<typeof vi.fn>) {
+    return onBusyChange.mock.calls.at(-1)?.[0];
+  }
+
+  /**
+   * Runs the form's enhance callback as SvelteKit's remote form does: the form counts as pending
+   * from the submit until the whole callback returns, so the step that finishes the sign-in after
+   * the server answers is inside it.
+   */
+  function submitThrough(kind: "authenticator" | "recovery", submitted: Submitted) {
+    const enhance =
+      kind === "authenticator" ? signIn.authenticatorEnhance! : signIn.recoveryEnhance!;
+    pending[kind]++;
+    return enhance({ submit: () => submitted }).finally(() => {
+      pending[kind]--;
+    });
+  }
+
+  async function renderCodeForm(kind: "authenticator" | "recovery") {
+    const onBusyChange = vi.fn();
+    render(LoginForm, {
+      props:
+        kind === "authenticator"
+          ? { pendingStepUpToken: "step-up-token", onBusyChange }
+          : { onBusyChange },
+    });
+    if (kind === "recovery") {
+      await page.getByRole("button", { name: "Use a recovery code" }).click();
+    }
+    await vi.waitFor(() => expect(lastBusy(onBusyChange)).toBe(false));
+    return onBusyChange;
+  }
+
+  it.each([
+    { kind: "authenticator", answered: true },
+    { kind: "authenticator", answered: false },
+    { kind: "recovery", answered: true },
+    { kind: "recovery", answered: false },
+  ] as const)(
+    "is busy while the $kind code is checked, and not once it is $answered",
+    async ({ kind, answered }) => {
+      const onBusyChange = await renderCodeForm(kind);
+      let answer!: (value: boolean) => void;
+      const { submitted } = submission(new Promise<boolean>((resolve) => (answer = resolve)));
+
+      const finished = submitThrough(kind, submitted);
+      await vi.waitFor(() => expect(lastBusy(onBusyChange)).toBe(true));
+      answer(answered);
+      await finished;
+
+      await vi.waitFor(() => expect(lastBusy(onBusyChange)).toBe(false));
+    }
+  );
+
+  it.each(["authenticator", "recovery"] as const)(
+    "stays busy after the %s code is accepted until the page has moved on",
+    async (kind) => {
+      const onBusyChange = await renderCodeForm(kind);
+      let moveOn!: () => void;
+      const moving = new Promise<void>((resolve) => (moveOn = resolve));
+      const navigation = kind === "authenticator" ? signIn.goToReturnUrl : signIn.goto;
+      navigation.mockClear();
+      navigation.mockImplementationOnce(() => moving);
+
+      const finished = submitThrough(kind, submission(Promise.resolve(true)).submitted);
+      await vi.waitFor(() => expect(navigation).toHaveBeenCalled());
+      expect(lastBusy(onBusyChange)).toBe(true);
+      moveOn();
+      await finished;
+
+      await vi.waitFor(() => expect(lastBusy(onBusyChange)).toBe(false));
+    }
+  );
+
+  it("is not busy when the code form is idle", async () => {
+    const onBusyChange = vi.fn();
+    render(LoginForm, {
+      props: { pendingStepUpToken: "step-up-token", onBusyChange },
+    });
+    await expect.element(page.getByTestId("authenticator-step")).toBeVisible();
+    expect(onBusyChange).not.toHaveBeenCalledWith(true);
+  });
+});
+
+/**
  * The request a passkey sign-in makes finishes whether or not the form is still on screen, and its
  * first recovery codes are shown nowhere else. A dialog holding the form therefore cannot be closed
  * from the moment the sign-in starts until it ends without codes or the codes are saved.
@@ -758,6 +884,22 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
 
     cookies.release({ success: true });
     await expect.element(page.getByText("AAAAA-BBBBB")).toBeVisible();
+  });
+
+  it("cannot be closed while the page data refreshes, refreshes it once, and tells the caller the person signed in", async () => {
+    const refresh = hold<void>();
+    signIn.invalidateAll.mockImplementationOnce(() => refresh.promise);
+    signIn.result = { success: true, accessToken: "t" };
+    const { asked, settled } = openSignInDialog();
+
+    await page.getByRole("button", { name: "Sign in with passkey" }).click();
+    await vi.waitFor(() => expect(signIn.invalidateAll).toHaveBeenCalled());
+
+    await expectCannotClose(settled);
+
+    refresh.release();
+    await expect(asked).resolves.toBe(true);
+    expect(signIn.invalidateAll).toHaveBeenCalledOnce();
   });
 
   it("can be closed again when the sign-in is refused", async () => {

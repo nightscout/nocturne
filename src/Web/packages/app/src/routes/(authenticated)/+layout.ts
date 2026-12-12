@@ -4,6 +4,7 @@ import type { LayoutLoad } from "./$types";
 import { AUTH_COOKIE_NAMES } from "#lib/config/auth-cookies.js";
 import { isTenantlessRoute } from "#lib/navigation/tenantless-navigation.js";
 import { signInAddress } from "#lib/navigation/sign-in-address.js";
+import { refuseExpiredGuestLink } from "#lib/navigation/guest-link-expired.js";
 import { isShareHost } from "#lib/share-host.js";
 
 /**
@@ -23,11 +24,13 @@ function guestLinkExpired(expiresAt: string | null | undefined): boolean {
 
 export const load: LayoutLoad = async ({ data, url, parent }) => {
   // The server load's data is reused across client navigations, so a session that has since
-  // expired or been signed out elsewhere is caught here, where the server would have redirected.
-  // A guest holds no session marker; its link's expiry stands in for it.
+  // expired or been signed out elsewhere is caught here, where the server would have answered.
+  // A guest holds no session marker; its link's expiry stands in for it, and an ended link is
+  // refused as the server refuses it, since a guest has no account to sign into.
   if (browser && data.user && !isShareHost(location.hostname)) {
-    const ended = data.isGuestSession ? guestLinkExpired(data.guestExpiresAt) : !hasSessionCookie();
-    if (ended) {
+    if (data.isGuestSession) {
+      if (guestLinkExpired(data.guestExpiresAt)) refuseExpiredGuestLink();
+    } else if (!hasSessionCookie()) {
       redirect(303, signInAddress(url.pathname + url.search));
     }
   }

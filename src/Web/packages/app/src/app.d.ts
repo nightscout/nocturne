@@ -72,6 +72,8 @@ declare global {
       signInAddress: () => string;
       /** Answers a query whose caller is not signed in. See `answerUnauthorizedQuery`. */
       answerUnauthorizedQuery: () => never;
+      /** Answers a command or form whose caller is not signed in. See `answerUnauthorizedCommand`. */
+      answerUnauthorizedCommand: () => never;
       /**
        * Set-Cookie headers to append verbatim to the outgoing response, for the half of a
        * same-named pair SvelteKit's cookie jar cannot hold. See propagateAuthCookies.
@@ -92,6 +94,11 @@ declare global {
        * that an unauthenticated request is not known to be signed out.
        */
       sessionUnreadable?: boolean;
+      /**
+       * Whether this browser held a guest link that has ended, so a refusal answers it as an
+       * expired link rather than sending it to sign in. See `authenticateGuestSession`.
+       */
+      guestLinkExpired?: boolean;
       /** Current authenticated user, or null if not authenticated */
       user: AuthUser | null;
       /** Whether the current request is authenticated */

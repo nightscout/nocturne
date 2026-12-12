@@ -331,6 +331,8 @@ public class ConnectionServiceTests
                 dataSource, 0, 0, null, null, 0, 0, null, null, 0, 0, null, null, [], []));
         var health = new ConnectorHealthService(
             new ConfigurationBuilder().Build(), _dataSources.Object, configurations.Object,
+            [],
+            Mock.Of<ITenantAccessor>(),
             NullLogger<ConnectorHealthService>.Instance, new FakeTimeProvider(Now));
 
         (await health.GetConnectorStatusesAsync()).Should().NotContain(s => s.Id == "oura");

@@ -2,7 +2,8 @@
  * Structural mirror of the API's report result (Nocturne.API/Reports/ReportResult.cs). Every value,
  * unit, label and colour arrives in it.
  */
-import type { ChartColor } from "../enums.js";
+import type { GlucoseUnits } from "@nocturne/ui/glucose";
+import type { ChartColor, LineColorMode } from "../enums.js";
 import type { ChartFormat } from "../format.js";
 
 export type ReportPanelKind = "chart" | "stat_tiles" | "table" | "comparison";
@@ -246,9 +247,9 @@ export function rowSentence(row: ReportRow | null | undefined): string | null {
 
 export interface ReportResult {
   spec: { version: number; title?: string | null };
-  units: "mg/dl" | "mmol";
+  units: GlucoseUnits;
   /** How every glucose line in the report is coloured; one value per report. */
-  glucoseColorMode?: "continuous" | "threshold";
+  glucoseColorMode?: Exclude<LineColorMode, typeof LineColorMode.Single>;
   /** The tenant's IANA zone, the one the summaries state local times in; null for UTC. */
   timeZone?: string | null;
   /** Why the report has no time zone (the API's reason, such as `NotConfigured`); absent when it has one. */
