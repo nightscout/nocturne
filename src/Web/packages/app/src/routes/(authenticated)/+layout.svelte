@@ -21,9 +21,12 @@
   import MobileHeader from "#lib/components/layout/MobileHeader.svelte";
   import type { LayoutData } from "./$types";
   import { getTitleFaviconService } from "#lib/services/title-favicon-service.svelte.js";
-  import { getDefaultSettings } from "#lib/components/settings/constants.js";
+  import {
+    TITLE_FAVICON_STORAGE_KEY,
+    loadTitleFaviconSettings,
+    type TitleFaviconSettings,
+  } from "#lib/components/settings/title-favicon-settings.js";
   import type { AlarmVisualSettings } from "#lib/api/index.js";
-  import type { TitleFaviconSettings } from "#lib/stores/serverSettings.js";
   import { browser, dev } from "$app/env";
   import { invalidate } from "$app/navigation";
   import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
@@ -61,9 +64,6 @@
   import { createTakeoverQueue } from "#lib/takeovers/takeover-queue.svelte.js";
   import { STALE_THRESHOLD_MS } from "@nocturne/charts/core";
   import ChartPrintPatterns from "#lib/components/charts/print/ChartPrintPatterns.svelte";
-
-  // LocalStorage key for title/favicon settings
-  const SETTINGS_STORAGE_KEY = "nocturne-title-favicon-settings";
 
   interface Props {
     data: LayoutData;
@@ -167,21 +167,6 @@
 
   // Title/Favicon service for dynamic updates
   const titleFaviconService = getTitleFaviconService();
-  const defaultSettings = getDefaultSettings();
-
-  // Load settings from localStorage with defaults
-  function loadTitleFaviconSettings(): TitleFaviconSettings {
-    if (!browser) return defaultSettings.titleFavicon;
-    try {
-      const stored = localStorage.getItem(SETTINGS_STORAGE_KEY);
-      if (stored) {
-        return { ...defaultSettings.titleFavicon, ...JSON.parse(stored) };
-      }
-    } catch (e) {
-      console.error("Failed to load title/favicon settings:", e);
-    }
-    return defaultSettings.titleFavicon;
-  }
 
   // Reactive settings state - reloads when localStorage changes
   let titleFaviconSettings = $state<TitleFaviconSettings>(loadTitleFaviconSettings());
@@ -195,7 +180,7 @@
 
   // Listen for storage changes to update settings in real-time
   function handleStorageChange(e: StorageEvent) {
-    if (e.key === SETTINGS_STORAGE_KEY) {
+    if (e.key === TITLE_FAVICON_STORAGE_KEY) {
       titleFaviconSettings = loadTitleFaviconSettings();
     }
   }
