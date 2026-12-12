@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { basename, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import { parseTypeScript } from "../test-utils/source-parse";
 import { sourceFiles } from "../test-utils/source-files";
 import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
 import { directives } from "../test-utils/wuchale-extract";
@@ -67,7 +68,7 @@ function shownTexts(node: ts.Expression): string[] {
 
 function labels(source: string, fileName = "module.ts"): string[] {
   if (/@wc-ignore-file\b/.test(source)) return [];
-  const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true);
+  const file = parseTypeScript(fileName, source);
   const found: string[] = [];
 
   const visit = (node: ts.Node): void => {
