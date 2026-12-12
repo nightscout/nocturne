@@ -561,7 +561,7 @@ public partial class TenantService : ITenantService
             // tenants, so an already-linked identity names the owner even when the checkout email
             // differs. Nothing else does: the owner email is never matched to an existing subject,
             // since a subject's email proves nothing about who holds the new credential.
-            var normalizedIssuer = oidcIdentity?.Issuer.TrimEnd('/');
+            var normalizedIssuer = oidcIdentity is null ? null : OidcIssuer.Stored(oidcIdentity.Issuer);
             var existingIdentity = oidcIdentity is null
                 ? null
                 : await subjects.FindByOidcIdentityAsync(oidcIdentity.OidcSubjectId, normalizedIssuer!, token);
