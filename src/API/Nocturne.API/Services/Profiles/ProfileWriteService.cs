@@ -57,10 +57,26 @@ public class ProfileWriteService : IProfileWriteService
         CreateProfilesAsync(profiles, RemoteControlStamp.Received, cancellationToken);
 
     /// <inheritdoc />
-    public async Task<BulkWrite<Profile>> CreateProfilesAsync(
+    public Task<BulkWrite<Profile>> CreateProfilesAsync(
         IEnumerable<Profile> profiles,
         RemoteControlStamp stamp,
         CancellationToken cancellationToken = default
+    ) =>
+        WriteAsync(profiles, stamp, _decomposer.DecomposeBatchAsync, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<BulkWrite<Profile>> ReplaceProfilesAsync(
+        IEnumerable<Profile> profiles,
+        RemoteControlStamp stamp,
+        CancellationToken cancellationToken = default
+    ) =>
+        WriteAsync(profiles, stamp, _decomposer.ReplaceBatchAsync, cancellationToken);
+
+    private async Task<BulkWrite<Profile>> WriteAsync(
+        IEnumerable<Profile> profiles,
+        RemoteControlStamp stamp,
+        Func<IReadOnlyList<Profile>, WriteOrigin, RemoteControlStamp, CancellationToken, Task<Nocturne.Core.Models.V4.InvalidatingDecomposition<Profile>>> decompose,
+        CancellationToken cancellationToken
     )
     {
         var profileList = profiles.ToList();
@@ -76,7 +92,7 @@ public class ProfileWriteService : IProfileWriteService
         var named = await ReadNamedAsync(
             profileList.Where(p => p.IsValid == false).Select(p => p.Id!), cancellationToken);
 
-        var result = await _decomposer.DecomposeBatchAsync(profileList, WriteOrigin.Live, stamp, cancellationToken);
+        var result = await decompose(profileList, WriteOrigin.Live, stamp, cancellationToken);
 
         var written = profileList.Where(p => p.IsValid != false).ToList();
         var invalidated = profileList.Where(result.Invalidated.Contains).ToList();

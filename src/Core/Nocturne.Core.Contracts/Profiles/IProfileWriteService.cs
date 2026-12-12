@@ -30,6 +30,18 @@ public interface IProfileWriteService
     );
 
     /// <summary>
+    /// <see cref="CreateProfilesAsync(IEnumerable{Profile}, RemoteControlStamp, CancellationToken)"/> for
+    /// documents that are whole, each replacing the stored document of its id through
+    /// <see cref="V4.IProfileDecomposer.ReplaceBatchAsync"/>: the stores a document no longer carries are
+    /// deleted.
+    /// </summary>
+    Task<BulkWrite<Profile>> ReplaceProfilesAsync(
+        IEnumerable<Profile> profiles,
+        RemoteControlStamp stamp,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
     /// Replace the profile document <paramref name="id"/> resolves to through
     /// <see cref="IProfileProjectionService.ResolveDocumentIdAsync"/> with <paramref name="profile"/>,
     /// inserting it under <paramref name="id"/> when none is stored, through
