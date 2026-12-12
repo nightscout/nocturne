@@ -46,7 +46,7 @@ public sealed class TreatmentSocketCollection(ITreatmentService treatments, IDoc
         Treatment record, IReadOnlyCollection<string> named, IReadOnlyCollection<string> unset, Action merge)
     {
         LegacyRetime.Change(record, [.. named, .. unset], merge, processing);
-        SanitizeNamed(record, named, processing);
+        processing.SanitizeNamed(record, named);
     }
 
     protected override async Task<IReadOnlyList<Treatment>> GetAsync(string id, CancellationToken cancellationToken) =>

@@ -516,7 +516,7 @@ internal class TreatmentService : ITreatmentService
 
     /// <summary>
     /// Merges <paramref name="patchData"/> into <paramref name="treatment"/>, moving it as
-    /// <see cref="LegacyRetime"/> does on every path.
+    /// <see cref="LegacyRetime"/> does on every path, and sanitizes the fields it names.
     /// </summary>
     /// <exception cref="UnreadablePatchException">
     /// The patch cannot be merged, or it names a <c>created_at</c> that leaves no time: a dose is never
@@ -527,11 +527,10 @@ internal class TreatmentService : ITreatmentService
     {
         var originalId = treatment.Id;
 
-        string[] fields = patchData.ValueKind == JsonValueKind.Object
-            ? [.. patchData.EnumerateObject().Select(field => field.Name)]
-            : [];
+        var fields = JsonMergePatch.NamesOf(patchData);
         if (!LegacyRetime.Change(treatment, fields, () => JsonMergePatch.ApplyClientPatch(treatment, patchData), processing))
             throw new UnreadablePatchException("The patch leaves created_at with no time.");
+        processing.SanitizeNamed(treatment, fields);
 
         // A PATCH updates the record identified by the URL; it never changes identity. Restore the
         // upsert key even if the client echoed an _id in the body (AAPS sends the derived ObjectId,

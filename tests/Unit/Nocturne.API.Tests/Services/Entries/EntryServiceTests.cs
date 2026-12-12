@@ -1,5 +1,7 @@
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Services.Legacy;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
@@ -33,6 +35,7 @@ public class EntryServiceTests
             _store.Object,
             _decomposer.Object,
             _cache.Object,
+            new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
             Mock.Of<ILogger<EntryService>>());
     }
 
@@ -571,6 +574,27 @@ public class EntryServiceTests
         decomposedAs().Should().Be(primary.ToString());
         result!.Id.Should().Be(identity);
         result.Sgv.Should().Be(125);
+    }
+
+    /// <summary>A PATCH sanitizes the text fields it sets as the v1 write sanitizes them, and only those.</summary>
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task PatchEntryAsync_SanitizesTheTextItSetsAsAV1WriteDoes()
+    {
+        const string id = "60a1b2c3d4e5f6789012345b";
+        const string markup = "<script>alert(1)</script><b>G7</b>";
+        _store.Setup(x => x.GetForEditAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EditedEntry(
+                new Entry { Id = id, Type = "<i>sgv</i><script>x</script>", Sgv = 120, Mills = 1234567890 }, null));
+        CaptureDecomposedId();
+        var v1 = new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance)
+            .ProcessEntry(new Entry { Device = markup, Mills = 1234567890 });
+
+        var result = await _sut.PatchEntryAsync(
+            id, System.Text.Json.JsonDocument.Parse($$"""{"device":"{{markup}}"}""").RootElement, CancellationToken.None);
+
+        result!.Device.Should().Be(v1.Device).And.Be("<b>G7</b>");
+        result.Type.Should().Be("<i>sgv</i><script>x</script>");
     }
 
     private Func<string?> CaptureDecomposedId()

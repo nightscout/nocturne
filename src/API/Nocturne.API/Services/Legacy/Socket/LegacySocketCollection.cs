@@ -1,10 +1,7 @@
-using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Text.Json.Serialization;
 using Nocturne.API.Configuration;
 using Nocturne.API.Helpers;
-using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 
@@ -153,18 +150,6 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
 
     /// <summary>The patch <paramref name="set"/> applies as, which a collection may narrow to what its record reads.</summary>
     protected virtual JsonElement PatchOf(JsonObject set) => JsonSerializer.SerializeToElement(set);
-
-    /// <summary>Sanitizes the sanitizable properties of <paramref name="record"/> that <paramref name="named"/> names.</summary>
-    protected static void SanitizeNamed(
-        ProcessableDocumentBase record, IReadOnlyCollection<string> named, IDocumentProcessingService processing)
-    {
-        foreach (var (property, value) in record.GetSanitizableFields())
-        {
-            var wire = record.GetType().GetProperty(property)?.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? property;
-            if (named.Contains(wire))
-                record.SetSanitizedField(property, processing.SanitizeHtml(value));
-        }
-    }
 
     /// <summary>
     /// Settles the time of <paramref name="record"/> on the fields that give it, which a change to

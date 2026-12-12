@@ -19,6 +19,13 @@ public interface IDocumentProcessingService
     string SanitizeHtml(string? htmlContent);
 
     /// <summary>
+    /// Sanitizes the sanitizable fields of <paramref name="document"/> that <paramref name="named"/>
+    /// names by wire name: a change sanitizes only the fields it sets, as Nightscout purifies only the
+    /// body of an update.
+    /// </summary>
+    void SanitizeNamed(IProcessableDocument document, IReadOnlyCollection<string> named);
+
+    /// <summary>
     /// Convert timezone-aware timestamps to UTC and set utcOffset. An entry's own time wins over
     /// <c>created_at</c>, as in Nightscout. For a treatment or activity, a <c>created_at</c> that names
     /// an offset sets the time and offset, and one that names none never moves a time it already
