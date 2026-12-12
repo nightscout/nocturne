@@ -115,6 +115,9 @@ internal sealed class SampleDataSeeder
     /// <summary>Most recent alarm episodes to materialize as excursions/instances.</summary>
     private const int MaxAlarmEpisodes = 40;
 
+    /// <summary>Most recent alarm episodes to mirror as in-app notifications.</summary>
+    private const int MaxAlarmNotifications = 6;
+
     /// <summary>The names the demo gave its rules before they carried a starter kind, which a re-seed finds them by.</summary>
     private static readonly IReadOnlyDictionary<StarterAlertKind, IReadOnlyList<string>> PreStarterNames =
         new Dictionary<StarterAlertKind, IReadOnlyList<string>>
@@ -124,9 +127,6 @@ internal sealed class SampleDataSeeder
             [StarterAlertKind.High] = ["High"],
             [StarterAlertKind.NoReadings] = ["Signal Loss"],
         };
-
-    /// <summary>Most recent alarm episodes to mirror as in-app notifications.</summary>
-    private const int MaxAlarmNotifications = 6;
 
     private const string SeededNotificationSource = "sample-seed";
 
@@ -713,8 +713,14 @@ internal sealed class SampleDataSeeder
         var rulesByKind = seeded.RuleIdsByKind;
         var rulesCreated = seeded.Created;
 
-        // Rebuild alarm history for the seeded rules (idempotent re-seed).
         var seededRuleIds = rulesByKind.Values.ToList();
+        var strandedRuleIds = seeded.StrandedRuleIds;
+        await db.AlertInstances.PurgeAsync(
+            i => i.AlertExcursion != null && strandedRuleIds.Contains(i.AlertExcursion.AlertRuleId), ct);
+        await db.AlertExcursions.PurgeAsync(e => strandedRuleIds.Contains(e.AlertRuleId), ct);
+        foreach (var strandedId in strandedRuleIds)
+            await _alertRules.DeleteAsync(strandedId, ct);
+
         await db.AlertInstances.PurgeAsync(
             i => i.AlertExcursion != null && seededRuleIds.Contains(i.AlertExcursion.AlertRuleId), ct);
         await db.AlertExcursions.PurgeAsync(e => seededRuleIds.Contains(e.AlertRuleId), ct);

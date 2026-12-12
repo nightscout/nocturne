@@ -118,7 +118,9 @@ public interface IAlertRuleRepository
     /// returns every one's id by kind. A rule already carrying the kind is left as it is. Else the
     /// tenant's rule of a kind-less <see cref="StarterRuleSeed.LegacyNames"/> name is adopted: given
     /// the kind and rewritten to the seed's rule, channels as they are. Else the rule is created.
-    /// Each is linked with the rules of the presets it supersedes or is superseded by.
+    /// Each is linked with the rules of the presets it supersedes or is superseded by. Any other
+    /// kind-less rule of a legacy name is left in place and named in
+    /// <see cref="SeededStarterRules.StrandedRuleIds"/>.
     /// </summary>
     Task<SeededStarterRules> SeedStarterRulesAsync(IReadOnlyList<StarterRuleSeed> seeds, CancellationToken ct);
 }

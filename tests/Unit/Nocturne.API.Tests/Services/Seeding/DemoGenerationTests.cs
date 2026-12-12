@@ -342,6 +342,19 @@ public class DemoGenerationTests
                 .GetProperty("threshold").GetProperty("operator").GetString().Should().Be(resolveOperator);
     }
 
+    [Theory]
+    [InlineData(StarterAlertKind.UrgentLow, "Urgent Low")]
+    [InlineData(StarterAlertKind.Low, "Low")]
+    [InlineData(StarterAlertKind.High, "High")]
+    [InlineData(StarterAlertKind.NoReadings, "Signal Loss")]
+    public void DemoRule_IsFoundByTheNameAnOlderSeedGaveIt(StarterAlertKind kind, string oldName)
+    {
+        var seed = SampleDataSeeder.StarterSeedOf(
+            DemoAlertSeeds.Defaults.Single(s => s.Kind == kind), new RuleScopeClassifier(NullLogger<RuleScopeClassifier>.Instance), []);
+
+        seed.LegacyNames.Should().Equal(oldName);
+    }
+
     [Fact]
     public void DemoRule_LevelsMatchTheSetupHubDefaults()
     {

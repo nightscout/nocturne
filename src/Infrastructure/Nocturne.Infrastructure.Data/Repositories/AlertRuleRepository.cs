@@ -437,6 +437,7 @@ public class AlertRuleRepository : IAlertRuleRepository
 
         var idsByKind = new Dictionary<StarterAlertKind, Guid>();
         var created = 0;
+        var strandedIds = new List<Guid>();
         foreach (var (rule, legacyNames) in seeds)
         {
             var kind = rule.StarterKind
@@ -463,6 +464,16 @@ public class AlertRuleRepository : IAlertRuleRepository
                 }
             }
 
+            else
+            {
+                var existingId = existing.Id;
+                strandedIds.AddRange(await db.AlertRules
+                    .AsNoTracking()
+                    .Where(r => r.StarterKind == null && r.Id != existingId && legacyNames.Contains(r.Name))
+                    .Select(r => r.Id)
+                    .ToListAsync(ct));
+            }
+
             if (existing is null)
             {
                 existing = NewEntity(db.TenantId, rule, Now);
@@ -475,7 +486,7 @@ public class AlertRuleRepository : IAlertRuleRepository
         }
 
         await SaveAsync(db, ct);
-        return new SeededStarterRules(idsByKind, created);
+        return new SeededStarterRules(idsByKind, created, strandedIds);
     }
 
     private IQueryable<AlertRuleEntity> RulesWithChannels(NocturneDbContext db) =>

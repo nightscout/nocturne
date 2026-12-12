@@ -2,7 +2,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Models.Requests.V4;
-using Nocturne.API.Models.Responses;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Conditions;
 using Nocturne.API.Services.Identity;
@@ -10,7 +9,6 @@ using Nocturne.API.Services.Migration;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
-using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Configuration;
@@ -185,19 +183,22 @@ public class AlertSetupService(
             var rule = starters.GetValueOrDefault(kind);
 
             var enabled = asked?.IsEnabled ?? rule?.IsEnabled ?? true;
-            var stored = rule is null ? defaultMgdl : StoredMgdl(kind, rule);
+            if (rule is null)
+            {
+                var created = @operator is null || asked is null || (asked.Threshold is null && !enabled)
+                    ? defaultMgdl
+                    : ToMgdl(kind, asked.Threshold, defaultMgdl, units);
+                rearmed.Add(await writer.CreateAsync(
+                    StarterAlertRules.Build(kind, created, routing, scopeClassifier, enabled, channelWrites), ct));
+                continue;
+            }
+
+            var stored = StoredMgdl(kind, rule);
             var mgdl = @operator is null || stored is not { } storedMgdl
                 ? stored
                 : asked is null || (asked.Threshold is null && !enabled)
                     ? storedMgdl
                     : ToMgdl(kind, asked.Threshold, storedMgdl, units);
-
-            if (rule is null)
-            {
-                rearmed.Add(await writer.CreateAsync(
-                    StarterAlertRules.Build(kind, mgdl.GetValueOrDefault(), routing, scopeClassifier, enabled, channelWrites), ct));
-                continue;
-            }
 
             string conditionParams;
             string? autoResolve;

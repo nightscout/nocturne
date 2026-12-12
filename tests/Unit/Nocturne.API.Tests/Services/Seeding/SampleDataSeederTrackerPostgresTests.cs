@@ -6,6 +6,8 @@ using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Seeding;
+using Nocturne.API.Services.SetupHub;
+using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Entries;
@@ -20,6 +22,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
@@ -33,7 +36,8 @@ namespace Nocturne.API.Tests.Services.Seeding;
 /// Seeding trackers twice leaves the tenant's four sample definitions and the instances its device
 /// schedule calls for, and the purge that rebuilds instances reaches only the seeded tenant's rows,
 /// on PostgreSQL under the runtime role and Row Level Security. What the dashboard reads as current is
-/// written before the older history.
+/// written before the older history. Seeding alert rules over the rules an older seed made leaves one
+/// rule per starter, on the same ids, with the alarm history rebuilt on them.
 /// </summary>
 [Trait("Category", "Integration")]
 public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgresTests.Database database)
@@ -187,5 +191,129 @@ public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgre
         written.TrackerInstances.Should().BePositive("the trackers are current before the older history");
         written.PumpModeSpans.Should().BePositive("the pump mode is current before the older history");
         written.AlertRules.Should().BePositive("the alert rules are in before the older history");
+    }
+
+    private static readonly (StarterAlertKind Kind, string OldName)[] OldDemoRules =
+    [
+        (StarterAlertKind.UrgentLow, "Urgent Low"),
+        (StarterAlertKind.Low, "Low"),
+        (StarterAlertKind.High, "High"),
+        (StarterAlertKind.NoReadings, "Signal Loss"),
+    ];
+
+    private static readonly DateTime OldHistoryAt = Instant.UtcDateTime.AddYears(-1);
+
+    private async Task<Guid> InsertOldRuleAsync(Guid tenant, string name, StarterAlertKind? kind = null)
+    {
+        await using var db = Context(tenant);
+        var rule = new AlertRuleEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            Name = name,
+            StarterKind = kind,
+            Preset = kind is null ? null : AlertPresets.Starter(kind.Value).Id,
+            Severity = AlertRuleSeverity.Info,
+            AutoResolveEnabled = false,
+            AllowThroughDnd = false,
+        };
+        var excursion = new AlertExcursionEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            AlertRuleId = rule.Id,
+            StartedAt = OldHistoryAt,
+            EndedAt = OldHistoryAt.AddMinutes(20),
+        };
+        excursion.Instances.Add(new AlertInstanceEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            AlertExcursionId = excursion.Id,
+            Status = "resolved",
+            TriggeredAt = OldHistoryAt,
+            ResolvedAt = OldHistoryAt.AddMinutes(20),
+            ResolutionReason = "hysteresis",
+        });
+        db.AlertRules.Add(rule);
+        db.AlertExcursions.Add(excursion);
+        await db.SaveChangesAsync();
+        return rule.Id;
+    }
+
+    private async Task SeedAsync(Guid tenant) =>
+        await CreateSeeder(tenant).SeedAsync(
+            new TenantContext(tenant, "alert-seed", "Alert seed", true, false), days: 30, ownerSubjectId: Guid.NewGuid());
+
+    [Fact]
+    public async Task Seeding_over_the_rules_an_older_seed_made_adopts_each_and_rebuilds_its_history()
+    {
+        var tenant = await InsertTenantAsync();
+        var oldIds = new Dictionary<StarterAlertKind, Guid>();
+        foreach (var (kind, oldName) in OldDemoRules)
+            oldIds[kind] = await InsertOldRuleAsync(tenant, oldName);
+
+        await SeedAsync(tenant);
+
+        await using var db = Context(tenant);
+        var rules = await db.AlertRules.ToListAsync();
+        rules.Should().HaveCount(4, "a re-seed leaves one rule per starter");
+        foreach (var (kind, oldId) in oldIds)
+        {
+            var rule = rules.Should().ContainSingle(r => r.StarterKind == kind).Subject;
+            var starter = StarterAlertRules.Of(kind);
+            rule.Id.Should().Be(oldId);
+            rule.Name.Should().Be(starter.Name);
+            rule.Preset.Should().Be(starter.Preset.Id);
+            rule.Severity.Should().Be(starter.Preset.Severity);
+            rule.AllowThroughDnd.Should().Be(StarterAlertRules.ThroughDnd(kind, AlertRouting.ToYou));
+            rule.AutoResolveEnabled.Should().Be(starter.Operator is not null);
+        }
+
+        var urgentLow = rules.Single(r => r.StarterKind == StarterAlertKind.UrgentLow);
+        var low = rules.Single(r => r.StarterKind == StarterAlertKind.Low);
+        urgentLow.Supersedes.Should().Contain(low.Id);
+
+        var excursions = await db.AlertExcursions.ToListAsync();
+        excursions.Should().NotBeEmpty();
+        excursions.Should().OnlyContain(e => e.StartedAt > OldHistoryAt.AddDays(1), "the old history is rebuilt");
+        excursions.Should().OnlyContain(e => oldIds.Values.Contains(e.AlertRuleId));
+        (await db.AlertInstances.CountAsync()).Should().Be(excursions.Count);
+    }
+
+    [Fact]
+    public async Task Seeding_next_to_a_starter_rule_retires_the_old_demo_rule_of_its_kind_and_its_history_only()
+    {
+        var tenant = await InsertTenantAsync();
+        var kept = await InsertOldRuleAsync(tenant, "Urgent low", StarterAlertKind.UrgentLow);
+        var oldUrgent = await InsertOldRuleAsync(tenant, "Urgent Low");
+        var yours = await InsertOldRuleAsync(tenant, "Before bed");
+
+        await SeedAsync(tenant);
+
+        await using var db = Context(tenant);
+        var rules = await db.AlertRules.ToListAsync();
+        rules.Where(r => r.StarterKind == StarterAlertKind.UrgentLow).Should().ContainSingle().Which.Id.Should().Be(kept);
+        rules.Should().NotContain(r => r.Id == oldUrgent);
+        rules.Should().Contain(r => r.Id == yours, "a rule with any other name is never touched");
+        (await db.AlertExcursions.CountAsync(e => e.AlertRuleId == oldUrgent)).Should().Be(0);
+        (await db.AlertExcursions.CountAsync(e => e.AlertRuleId == yours && e.StartedAt == OldHistoryAt)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Each_seeded_alarm_notification_is_urgent_for_an_urgent_low_and_a_warning_otherwise_under_the_starter_name()
+    {
+        var tenant = await InsertTenantAsync();
+
+        await SeedAsync(tenant);
+
+        await using var db = Context(tenant);
+        var notifications = await db.InAppNotifications.ToListAsync();
+        notifications.Should().NotBeEmpty();
+        var urgentName = StarterAlertRules.Of(StarterAlertKind.UrgentLow).Name;
+        var starterNames = Enum.GetValues<StarterAlertKind>().Select(k => StarterAlertRules.Of(k).Name).ToList();
+        notifications.Should().OnlyContain(n => starterNames.Contains(n.Title));
+        notifications.Where(n => n.Title == urgentName).Should().OnlyContain(n => n.Urgency == NotificationUrgency.Urgent);
+        notifications.Where(n => n.Title != urgentName).Should().OnlyContain(n => n.Urgency == NotificationUrgency.Warn);
     }
 }

@@ -232,6 +232,8 @@ public sealed record StarterRuleSeed(NewAlertRule Rule, IReadOnlyList<string> Le
 
 /// <summary>
 /// The outcome of seeding starter rules: every one's id by its kind, whether it was already stored,
-/// adopted from a legacy name or made by this call, and how many were made.
+/// adopted from a legacy name or made by this call, how many were made, and the kind-less rules of a
+/// legacy name that now sit beside a rule of the kind, which the caller retires.
 /// </summary>
-public sealed record SeededStarterRules(IReadOnlyDictionary<StarterAlertKind, Guid> RuleIdsByKind, int Created);
+public sealed record SeededStarterRules(
+    IReadOnlyDictionary<StarterAlertKind, Guid> RuleIdsByKind, int Created, IReadOnlyList<Guid> StrandedRuleIds);
