@@ -61670,3 +61670,7 @@ msgstr "This guest link does not give access to this page."
 #: src/lib/components/admin/OidcProviderDialog.svelte
 msgid "Nocturne did not save the provider. Your changes are still in this form."
 msgstr "Nocturne did not save the provider. Your changes are still in this form."
+
+#: src/lib/components/connectors/ConnectorSetup.svelte
+msgid "Nocturne did not save the connector. It has not loaded this connector yet. Your changes are still in this form."
+msgstr "Nocturne did not save the connector. It has not loaded this connector yet. Your changes are still in this form."
