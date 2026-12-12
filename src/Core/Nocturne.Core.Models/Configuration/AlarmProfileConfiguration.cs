@@ -204,10 +204,11 @@ public class AlarmAudioSettings
     public bool Enabled { get; set; } = true;
 
     /// <summary>
-    /// Sound identifier - can be built-in or custom audio file reference
+    /// Sound identifier - can be built-in or custom audio file reference. Null, or a key left out, serves the sound of the
+    /// alarm's urgency (<see cref="AlarmDefaultSounds"/>); a blank value is saved as null.
     /// </summary>
     [JsonPropertyName("soundId")]
-    public string SoundId { get; set; } = "alarm-default";
+    public string? SoundId { get; set; }
 
     /// <summary>
     /// Path to custom audio file (if using custom sound)

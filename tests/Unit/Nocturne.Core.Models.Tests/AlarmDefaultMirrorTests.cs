@@ -9,7 +9,8 @@ namespace Nocturne.Core.Models.Tests;
 /// <summary>
 /// The web plays and vibrates a default when no answer from the server gave one, a failed profile read among
 /// them, so <c>lib/audio/alarm-sounds.ts</c> holds a copy of <c>AlarmVibrationPatterns.Default</c> and of
-/// <see cref="AlarmDefaultSounds"/>. The server's default pattern is read through
+/// <see cref="AlarmDefaultSounds"/>, and <c>lib/audio/alarm-sound-ids.ts</c> holds the built-in sound ids of
+/// <see cref="AlarmVibrationPatterns.BuiltInSoundIds"/>. The server's default pattern is read through
 /// <see cref="AlarmVibrationPatterns.For"/>, as the pattern of a sound with none of its own. The web file is
 /// read as text with its comments blanked; a declaration renamed, deleted or duplicated fails rather than
 /// passing on nothing.
@@ -20,6 +21,9 @@ public class AlarmDefaultMirrorTests
 {
     private static readonly string Source = Path.Combine(
         RepoTree.Root, "src", "Web", "packages", "app", "src", "lib", "audio", "alarm-sounds.ts");
+
+    private static readonly string SoundIdsSource = Path.Combine(
+        RepoTree.Root, "src", "Web", "packages", "app", "src", "lib", "audio", "alarm-sound-ids.ts");
 
     [Fact]
     public void The_web_fallback_pattern_is_the_servers_default()
@@ -46,15 +50,25 @@ public class AlarmDefaultMirrorTests
             Enum.GetValues<AlarmUrgency>().ToDictionary(u => u.ToString(), AlarmDefaultSounds.For));
     }
 
-    private static MatchCollection Declarations(string name, string value)
+    [Fact]
+    public void The_web_built_in_sound_ids_are_the_servers()
     {
-        File.Exists(Source).Should().BeTrue($"{Source} holds the web's fallbacks");
-        var text = File.ReadAllText(Source);
+        var matches = Declarations("BUILT_IN_SOUND_IDS", @"\[(?<items>[^\[\]]*)\](?:\s*as const)?", SoundIdsSource);
+        Regex.Matches(matches[0].Groups["items"].Value, @"""(?<id>[^""]*)""")
+            .Select(m => m.Groups["id"].Value)
+            .Should().BeEquivalentTo(AlarmVibrationPatterns.BuiltInSoundIds);
+    }
+
+    private static MatchCollection Declarations(string name, string value, string? source = null)
+    {
+        source ??= Source;
+        File.Exists(source).Should().BeTrue($"{source} holds the web's copy");
+        var text = File.ReadAllText(source);
         text = Regex.Replace(text, @"/\*.*?\*/", match => Regex.Replace(match.Value, @"[^\r\n]", " "), RegexOptions.Singleline);
         text = Regex.Replace(text, @"//[^\r\n]*", match => new string(' ', match.Length));
 
-        var matches = Regex.Matches(text, $@"(?m)^const {name}\b[^=\r\n]*=\s*{value}\s*;");
-        matches.Count.Should().Be(1, $"{Source} declares {name} once, as a literal");
+        var matches = Regex.Matches(text, $@"(?m)^(?:export )?const {name}\b[^=\r\n]*=\s*{value}\s*;");
+        matches.Count.Should().Be(1, $"{source} declares {name} once, as a literal");
         return matches;
     }
 }
