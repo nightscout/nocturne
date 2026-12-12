@@ -54,6 +54,7 @@ describe("SidebarGlucoseWidget", () => {
   beforeEach(() => {
     store.currentEntry = null;
     store.currentBG = 0;
+    store.bgDelta = null;
     store.entries = [];
     store.currentReadingLoaded = true;
     summary.current = undefined;
@@ -85,51 +86,47 @@ describe("SidebarGlucoseWidget", () => {
     expect(page.getByText("0", { exact: true }).elements()).toHaveLength(0);
   });
 
+  const rangeLabels = ["Very low", "Low", "In range", "High", "Very high", "Out of range"];
+
   it.each([
-    [GlucoseStatus.UrgentLow, "Very low"],
-    [GlucoseStatus.Low, "Low"],
-    [GlucoseStatus.High, "High"],
-    [GlucoseStatus.UrgentHigh, "Very high"],
-  ])("shows the %s range as text beside the reading", async (status, label) => {
+    GlucoseStatus.UrgentLow,
+    GlucoseStatus.Low,
+    GlucoseStatus.InRange,
+    GlucoseStatus.High,
+    GlucoseStatus.UrgentHigh,
+  ])("shows no range text for a %s reading, expanded or collapsed", async (status) => {
     reading(141);
+    store.bgDelta = 5;
     summary.current = { mills: store.currentEntry!.mills, status };
 
-    render(SidebarGlucoseWidget);
-
-    await expect.element(page.getByText(label, { exact: true }).first()).toBeVisible();
-  });
-
-  it("shows no range text for a reading in range, expanded or collapsed", async () => {
-    reading(141);
-    summary.current = { mills: store.currentEntry!.mills, status: GlucoseStatus.InRange };
-
-    render(SidebarGlucoseWidget);
-    render(CollapsedHarness);
+    const expanded = render(SidebarGlucoseWidget);
+    const collapsed = render(CollapsedHarness);
 
     await expect.element(page.getByText("141").first()).toBeInTheDocument();
-    expect(page.getByText("In range").elements()).toHaveLength(0);
+    await expect.element(page.getByText("+5").first()).toBeInTheDocument();
+    for (const label of rangeLabels)
+      expect(page.getByText(label, { exact: true }).elements()).toHaveLength(0);
+    expect(expanded.container.textContent).not.toMatch(/range|low|high/i);
+    expect(collapsed.container.textContent).not.toMatch(/range|low|high/i);
   });
 
-  it("shows no range text before the server has classified the reading", async () => {
+  it("colours the tile by the server's range while naming none", async () => {
+    const tileClass = async () => {
+      const value = page.getByText("141").first();
+      await expect.element(value).toBeInTheDocument();
+      return value.element().closest("[class*='bg-']")?.className;
+    };
+
     reading(141);
+    const unclassified = render(SidebarGlucoseWidget);
+    const neutral = await tileClass();
+    unclassified.unmount();
 
-    render(SidebarGlucoseWidget);
-
-    await expect.element(page.getByText("141").first()).toBeInTheDocument();
-    expect(page.getByText("In range").elements()).toHaveLength(0);
-  });
-
-  it("shows the range as text on the collapsed icon rail too", async () => {
-    reading(141);
     summary.current = { mills: store.currentEntry!.mills, status: GlucoseStatus.High };
+    render(SidebarGlucoseWidget);
 
-    render(CollapsedHarness);
-
-    const shown = () =>
-      page
-        .getByText("High", { exact: true })
-        .elements()
-        .filter((el) => el.checkVisibility());
-    await expect.poll(() => shown()).toHaveLength(1);
+    expect(neutral).toBeDefined();
+    expect(await tileClass()).not.toBe(neutral);
+    expect(page.getByText("High", { exact: true }).elements()).toHaveLength(0);
   });
 });
