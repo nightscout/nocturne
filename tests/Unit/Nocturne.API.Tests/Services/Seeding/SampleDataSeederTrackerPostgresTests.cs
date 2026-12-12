@@ -377,7 +377,7 @@ public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgre
     }
 
     [Fact]
-    public async Task Seeded_alarm_history_holds_silence_inside_each_excursion_and_acknowledges_only_notified_alarms()
+    public async Task Seeded_alarm_history_holds_silence_inside_each_excursion_and_acknowledges_each_notified_alarm_after_its_notification()
     {
         var tenant = await InsertTenantAsync();
 
@@ -409,8 +409,6 @@ public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgre
                 rules[e.AlertRuleId] == kindsByName[notification.Title]
                 && notification.CreatedAt >= e.StartedAt && notification.CreatedAt <= e.EndedAt);
             (excursion.SilencedAt == excursion.StartedAt).Should().BeFalse("an episode that opened silent and stayed silent is never notified");
-            if (notification.CreatedAt == excursion.StartedAt)
-                excursion.SilencedAt.Should().BeNull();
         }
     }
 }

@@ -183,9 +183,6 @@ public static class DemoAlertSeeds
                 .Concat(closedNow)
                 .Where(e => silencers.Contains(e.Kind) && e.Start < endedAt && e.End > openedAt)
                 .Select(e => (From: e.Start > openedAt ? e.Start : openedAt, To: e.End))
-                .Concat(_states
-                    .Where(h => silencers.Contains(h.Rule.Kind) && h.OpenedAt is { } open && open < endedAt)
-                    .Select(h => (From: h.OpenedAt!.Value > openedAt ? h.OpenedAt.Value : openedAt, To: DateTime.MaxValue)))
                 .ToList();
 
             var holdingAtClose = silences.Where(s => s.To >= endedAt).Select(s => s.From).ToList();
