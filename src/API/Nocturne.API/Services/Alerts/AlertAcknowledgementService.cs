@@ -244,7 +244,7 @@ internal sealed class AlertAcknowledgementService(
         if (membership is null)
             return false;
 
-        return Scope.Satisfies(MemberScopeResolver.ResolveForMember(membership.EffectivePermissions), Scope.AlertsReadWrite);
+        return MemberScopeResolver.AcknowledgesForEveryone(membership.EffectivePermissions);
     }
 
     private async Task MuteAsync(
