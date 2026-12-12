@@ -263,7 +263,7 @@
         </p>
         <p class="text-muted-foreground mb-4">
             Point your proxy at port 8080 of the server.
-            <a href={resolve("/docs/installation/reverse-proxy")} class="text-primary hover:underline">Bring your own reverse proxy</a>
+            <a href={resolve("/docs/[...slug]", { slug: "installation/reverse-proxy" })} class="text-primary hover:underline">Bring your own reverse proxy</a>
             has the headers that your proxy must send, and configurations for nginx, Traefik and
             Caddy.
         </p>
@@ -277,7 +277,7 @@
             </li>
             <li>
                 You use a Proxmox VE server: the
-                <a href={resolve("/docs/installation/proxmox")} class="text-primary hover:underline">Proxmox VE guide</a>
+                <a href={resolve("/docs/[...slug]", { slug: "installation/proxmox" })} class="text-primary hover:underline">Proxmox VE guide</a>
                 makes a container and runs this same installer in it.
             </li>
             <li>
