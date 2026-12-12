@@ -51,9 +51,8 @@ public class GoalCatalogueTests
     {
         var sections = ReportWorkspace.Build(ReportSpecValidatorTests.Registry, new HashSet<string>()).Sections
             .ToDictionary(s => s.Id, s => s.Groups);
-        foreach (var fact in Catalogue.Facts)
+        foreach (var name in Catalogue.Facts.Select(f => (f.Dataset, f.Field.Name)))
         {
-            var name = (fact.Dataset, fact.Field.Name);
             GoalCatalogue.Places.Should().ContainKey(name, "the goal editor lists every fact under a section");
             var (section, group) = GoalCatalogue.Places[name];
             sections.Should().ContainKey(section, $"{name} is placed in a section the report builder lists");
