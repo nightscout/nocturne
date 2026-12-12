@@ -428,8 +428,8 @@
                     <span>Created {formatDate(link.createdAt)}</span>
                     {#if categoriesIn(link.scopes).length > 0}
                       <span>
-                        Sees {formatList(
-                          categoriesIn(link.scopes).map((c) => dataCategoryName(c).toLowerCase())
+                        Sees: {formatList(
+                          categoriesIn(link.scopes).map((c) => dataCategoryName(c))
                         )}
                       </span>
                     {/if}
