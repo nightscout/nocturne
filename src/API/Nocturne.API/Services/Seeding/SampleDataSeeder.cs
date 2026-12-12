@@ -729,10 +729,10 @@ internal sealed class SampleDataSeeder
             var referencing = await _alertReferences.FindReferencingRulesAsync(strandedId, ct);
             (referencing.Count == 0 ? strandedRuleIds : referencedRuleIds).Add(strandedId);
         }
-        if (seeded.StrandedRuleIds.Count > 0)
-            await _alertRetirement.CloseAsync(seeded.StrandedRuleIds, tenantId, ct);
         foreach (var referencedId in referencedRuleIds)
             await _alertRules.SetManagedFieldsAsync(referencedId, new AlertRuleManagedFields(IsEnabled: false), ct);
+        if (seeded.StrandedRuleIds.Count > 0)
+            await _alertRetirement.CloseAsync(seeded.StrandedRuleIds, tenantId, ct);
         await db.AlertInstances.PurgeAsync(
             i => i.AlertExcursion != null && strandedRuleIds.Contains(i.AlertExcursion.AlertRuleId), ct);
         await db.AlertExcursions.PurgeAsync(e => strandedRuleIds.Contains(e.AlertRuleId), ct);
