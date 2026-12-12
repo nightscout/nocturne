@@ -1,0 +1,8 @@
+#!/usr/bin/with-contenv bash
+# shellcheck shell=bash
+# Certificates and the ACME account live in /data/caddy, so a restart does not ask for new ones.
+set -euo pipefail
+settings=()
+mapfile -t settings < /run/nocturne/caddy.env
+exec env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/data/caddy XDG_DATA_HOME=/data/caddy \
+  XDG_CONFIG_HOME=/data/caddy "${settings[@]}" /usr/bin/caddy run --config /etc/nocturne/Caddyfile --adapter caddyfile

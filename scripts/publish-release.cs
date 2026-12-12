@@ -59,6 +59,7 @@ try
     var envMetadataPath = Path.Combine(tempDir, "env-metadata.json");
     var installScriptPath = Path.Combine(tempDir, "install.sh");
     var oracleScriptPath = Path.Combine(tempDir, "oracle-cloud-install.sh");
+    var proxmoxScriptPath = Path.Combine(tempDir, "proxmox-install.sh");
 
     if (!File.Exists(composePath))
     {
@@ -84,7 +85,7 @@ try
         return 1;
     }
 
-    foreach (var script in new[] { installScriptPath, oracleScriptPath })
+    foreach (var script in new[] { installScriptPath, oracleScriptPath, proxmoxScriptPath })
     {
         if (File.Exists(script))
             continue;
@@ -133,8 +134,8 @@ try
     PruneUnwritten(repoRoot, deployPortainerDir, portainerWritten);
     Console.WriteLine("[publish-release] Updated deploy/portainer/");
 
-    // deploy/install/ and deploy/oracle-cloud/ — the installer for any Linux server, and the
-    // Oracle Cloud one that embeds it (see InstallScriptPublisher).
+    // deploy/install/, deploy/oracle-cloud/ and deploy/proxmox/ — the installer for any Linux
+    // server, and the scripts that embed it (see InstallScriptPublisher).
     var deployInstallDir = Path.Combine(repoRoot, "deploy", "install");
     var installWritten = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     Directory.CreateDirectory(deployInstallDir);
@@ -148,6 +149,32 @@ try
     File.Copy(oracleScriptPath, Owned(deployOracleDir, "oracle-cloud-install.sh", oracleWritten), overwrite: true);
     PruneUnwritten(repoRoot, deployOracleDir, oracleWritten);
     Console.WriteLine("[publish-release] Updated deploy/oracle-cloud/");
+
+    var deployProxmoxDir = Path.Combine(repoRoot, "deploy", "proxmox");
+    var proxmoxWritten = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    Directory.CreateDirectory(deployProxmoxDir);
+    File.Copy(proxmoxScriptPath, Owned(deployProxmoxDir, "proxmox-install.sh", proxmoxWritten), overwrite: true);
+    PruneUnwritten(repoRoot, deployProxmoxDir, proxmoxWritten);
+    Console.WriteLine("[publish-release] Updated deploy/proxmox/");
+
+    // deploy/home-assistant/ — a Home Assistant app repository (see HomeAssistantAppPublisher).
+    var homeAssistantSource = Path.Combine(tempDir, "home-assistant");
+    if (!File.Exists(Path.Combine(homeAssistantSource, "repository.yaml")))
+    {
+        Console.Error.WriteLine("[publish-release] ERROR: aspire publish did not produce home-assistant/repository.yaml");
+        return 1;
+    }
+    var deployHomeAssistantDir = Path.Combine(repoRoot, "deploy", "home-assistant");
+    var homeAssistantWritten = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    foreach (var file in Directory.EnumerateFiles(homeAssistantSource, "*", SearchOption.AllDirectories))
+    {
+        var relative = Path.GetRelativePath(homeAssistantSource, file);
+        var destination = Owned(deployHomeAssistantDir, relative, homeAssistantWritten);
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        File.Copy(file, destination, overwrite: true);
+    }
+    PruneUnwritten(repoRoot, deployHomeAssistantDir, homeAssistantWritten);
+    Console.WriteLine("[publish-release] Updated deploy/home-assistant/");
 
     // docs/diagrams/ — Mermaid architecture diagrams produced by MermaidDiagramPublisher.
     var diagramsDir = Path.Combine(repoRoot, "docs", "diagrams");

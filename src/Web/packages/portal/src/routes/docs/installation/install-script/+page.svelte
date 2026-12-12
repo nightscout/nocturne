@@ -37,6 +37,8 @@
         `${domainName}      A   <the IP address of your server>\n*.${domainName}    A   <the IP address of your server>`,
     );
     // @wc-ignore
+    const proxyCommand = $derived(`sudo BASE_DOMAIN=${domainName} EDGE=proxy bash install.sh`);
+    // @wc-ignore
     const repairCommand = "sudo /usr/local/sbin/nocturne-up";
     // @wc-ignore
     const updateCommand = "cd /opt/nocturne && sudo docker compose pull && sudo docker compose up -d";
@@ -244,13 +246,39 @@
             both servers.
         </p>
     </details>
+    <details class="mb-3">
+        <summary class={SUMMARY}>Use your own reverse proxy</summary>
+        <p class="text-muted-foreground mt-2 mb-4">
+            If you already operate a reverse proxy, such as nginx, Traefik or Caddy, it can serve
+            HTTPS for Nocturne. Add <code class={CODE}>EDGE=proxy</code> to the command in Step 2.
+            The installer then does not start its own HTTPS server and does not wait for DNS.
+            Nocturne answers on port 8080 of the server:
+        </p>
+        <CodeBlock code={proxyCommand} class="mb-4" />
+        <p class="text-muted-foreground mb-4">
+            Port 8080 does not go through your proxy, so it listens only on
+            <code class={CODE}>127.0.0.1</code>, for a proxy on the same server. For a proxy on
+            another computer, also add <code class={CODE}>PROXY_BIND=</code> with the LAN address of
+            the server. Do not forward port 8080 from the internet.
+        </p>
+        <p class="text-muted-foreground mb-4">
+            Point your proxy at port 8080 of the server.
+            <a href={resolve("/docs/installation/reverse-proxy")} class="text-primary hover:underline">Bring your own reverse proxy</a>
+            has the headers that your proxy must send, and configurations for nginx, Traefik and
+            Caddy.
+        </p>
+    </details>
     <details class="mb-8">
         <summary class={SUMMARY}>When to use a different guide</summary>
         <ul class="list-disc list-inside space-y-2 text-muted-foreground mt-2 mb-4">
             <li>
-                You operate your own reverse proxy, or you want the PostgreSQL data in a host
-                directory: use the
+                You want the PostgreSQL data in a host directory: use the
                 <a href={resolve("/docs/installation/docker-compose")} class="text-primary hover:underline">Docker Compose guide</a>.
+            </li>
+            <li>
+                You use a Proxmox VE server: the
+                <a href={resolve("/docs/installation/proxmox")} class="text-primary hover:underline">Proxmox VE guide</a>
+                makes a container and runs this same installer in it.
             </li>
             <li>
                 You manage your server with Portainer: use the

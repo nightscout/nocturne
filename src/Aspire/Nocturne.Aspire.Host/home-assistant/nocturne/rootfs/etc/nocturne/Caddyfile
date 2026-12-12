@@ -1,0 +1,32 @@
+# Nocturne's edge in the Home Assistant app, in the place of both the bundled Caddy and the
+# gateway. The init script exports what this reads:
+#   NOCTURNE_HTTPS     the option, which picks the file of https/ that serves the domain
+#   BASE_DOMAIN        the domain
+#   TRUSTED_PROXIES    whose client address headers are believed
+#   NOCTURNE_CERTFILE  and NOCTURNE_KEYFILE, for certificate_files
+# routes.caddy and tls-ask.caddy are generated from the compose bundle.
+{
+	admin off
+	on_demand_tls {
+		import /usr/share/nocturne/tls-ask.caddy
+	}
+	servers {
+		trusted_proxies static {$TRUSTED_PROXIES}
+		trusted_proxies_strict
+		client_ip_headers CF-Connecting-IP X-Forwarded-For
+	}
+}
+
+import /usr/share/nocturne/routes.caddy
+
+# What the bundled Caddyfile's to_gateway adds in front of the gateway, for the same reasons.
+(edge) {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		?X-Content-Type-Options nosniff
+	}
+	import nocturne_routes
+}
+
+import /etc/nocturne/https/{$NOCTURNE_HTTPS}.caddy

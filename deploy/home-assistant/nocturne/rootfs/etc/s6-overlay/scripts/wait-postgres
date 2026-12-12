@@ -1,0 +1,10 @@
+#!/bin/bash
+# Returns once Postgres takes connections. Every refused connection is a FATAL line in the server's
+# log, so the status Postgres writes to the eighth line of postmaster.pid is read first, and a
+# connection is tried only once it says ready. A file left by an unclean stop may still say ready
+# before the server replaces it; the connection then fails and the wait goes on.
+set -euo pipefail
+until [[ "$(sed -n 8p /data/postgres/postmaster.pid 2>/dev/null)" == ready* ]] \
+    && /usr/lib/postgresql/17/bin/pg_isready -q -h 127.0.0.1 -p 5432; do
+  sleep 1
+done

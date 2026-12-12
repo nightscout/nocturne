@@ -1,0 +1,19 @@
+# As the bundled Caddyfile: the domain by HTTP-01, and each site and share link on demand once the
+# API confirms it exists.
+{$BASE_DOMAIN} {
+	import edge
+}
+
+*.{$BASE_DOMAIN} {
+	tls {
+		on_demand
+	}
+	import edge
+}
+
+*.share.{$BASE_DOMAIN} {
+	tls {
+		on_demand
+	}
+	import edge
+}

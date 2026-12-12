@@ -37,6 +37,20 @@
       desc: "No server yet? One command in the browser makes a free one and runs the install script on it. No SSH or Docker knowledge needed.",
     },
     {
+      id: "proxmox",
+      href: resolve("/docs/installation/proxmox"),
+      logo: "/logos/proxmox.svg",
+      title: "Proxmox VE",
+      desc: "One command in the shell of a Proxmox VE node makes a container and installs Nocturne in it. Run the command again to update or repair it.",
+    },
+    {
+      id: "home-assistant",
+      href: resolve("/docs/installation/home-assistant"),
+      logo: "/logos/home-assistant.png",
+      title: "Home Assistant",
+      desc: "Install Nocturne as an app on Home Assistant OS. Home Assistant backups include its data.",
+    },
+    {
       id: "byo-postgres",
       href: resolve("/docs/installation/byo-postgres"),
       logo: "/logos/postgresql.svg",

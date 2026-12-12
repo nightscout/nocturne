@@ -1308,6 +1308,18 @@ jobs:
           git diff --stat -- deploy docs/diagrams
           echo "::error::The compose bundle is out of date. Run 'dotnet run scripts/publish-release.cs' and commit deploy/ and docs/diagrams/."
           exit 1
+      - name: Shellcheck the installers and the Home Assistant app's scripts
+        run: |
+          set -euo pipefail
+          shellcheck -x \
+            deploy/install/install.sh \
+            deploy/proxmox/proxmox-install.sh \
+            deploy/home-assistant/nocturne/rootfs/etc/s6-overlay/scripts/* \
+            deploy/home-assistant/nocturne/rootfs/etc/s6-overlay/s6-rc.d/*/run
+      - name: Lint the Home Assistant app
+        uses: frenck/action-addon-linter@v2
+        with:
+          path: deploy/home-assistant/nocturne
       - name: Postgres keeps its data volume
         run: |
           set -euo pipefail

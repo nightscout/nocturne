@@ -51,6 +51,8 @@ export const INSTALL_PLATFORM_IDS = [
   'docker-compose',
   'portainer',
   'oracle-cloud',
+  'proxmox',
+  'home-assistant',
   'byo-postgres',
   'reverse-proxy',
 ] as const;
