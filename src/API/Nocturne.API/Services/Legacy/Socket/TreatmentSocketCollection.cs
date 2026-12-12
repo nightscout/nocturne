@@ -31,7 +31,7 @@ public sealed class TreatmentSocketCollection(ITreatmentService treatments, IDoc
         treatment => treatment.Carbs,
         treatment => treatment.Percent,
         treatment => treatment.Absolute,
-        treatment => treatment.HasSetDuration ? treatment.DurationOnWire : null,
+        treatment => treatment.HasSetDuration ? treatment.Duration : null,
     ];
 
     public override string Name => LegacySocketConditions.Treatments;

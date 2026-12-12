@@ -106,6 +106,42 @@ public class TreatmentPublisherTests
     }
 
     /// <summary>
+    /// A connector's copy of another server's temp basal keeps no uploaded duration, so it serves whole
+    /// on every read path, as every duration Nocturne writes does.
+    /// </summary>
+    [Fact]
+    public async Task PublishTreatmentsAsync_StoresAFractionalDurationAsNocturnesOwn()
+    {
+        var copied = System.Text.Json.JsonSerializer.Deserialize<Treatment>(
+            """{"eventType":"Temp Basal","duration":29.999999966,"created_at":"2026-01-15T08:30:00.000Z"}""")!;
+        List<Treatment> written = [];
+        _mockTreatmentService
+            .Setup(s => s.CreateTreatmentsAsync(It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<IEnumerable<Treatment>, WriteOrigin, CancellationToken>((sent, _, _) => written = [.. sent])
+            .ReturnsAsync([]);
+
+        await _publisher.PublishTreatmentsAsync([copied], "nightscout-connector", WriteOrigin.Live);
+
+        var stored = written.Should().ContainSingle().Subject;
+        StateSpanMetadataExtensions.UploadedDurationOf(stored).Should().BeNull();
+        stored.DurationOnWire.Should().Be(30);
+    }
+
+    [Fact]
+    public async Task PublishRecentTreatmentsAsync_ComparesDurationsAsNocturnesOwn()
+    {
+        var copied = System.Text.Json.JsonSerializer.Deserialize<Treatment>(
+            """{"eventType":"Temporary Target","duration":29.999999966,"created_at":"2026-01-15T08:30:00.000Z"}""")!;
+        _mockTreatmentService
+            .Setup(s => s.SelectForRepublishAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TreatmentRepublish([], []));
+
+        await _publisher.PublishRecentTreatmentsAsync([copied], "nightscout-connector", WriteOrigin.Live);
+
+        StateSpanMetadataExtensions.UploadedDurationOf(copied).Should().BeNull();
+    }
+
+    /// <summary>
     /// A connector's initial sync is a backfill, which the treatment service writes without
     /// announcing; see <c>TreatmentServiceTests.CreateTreatmentsAsync_AsABackfill_WritesWithThatOriginAndAnnouncesNothing</c>.
     /// </summary>
