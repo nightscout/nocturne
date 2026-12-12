@@ -268,7 +268,6 @@ export class RealtimeStore {
   private decompositionRefreshTimer: ReturnType<typeof setTimeout> | null = null;
   private static readonly DECOMPOSITION_REFRESH_MS = 3_000;
   private static readonly ARCHIVED_IDS_KEPT = 200;
-  private static readonly NOTIFICATION_READ_TIMEOUT_MS = 15_000;
 
   /** Whether the socket connected once already, so a connect is a reconnection. */
   private connectedBefore = false;
@@ -1184,9 +1183,7 @@ export class RealtimeStore {
   private async mergeServedActions(): Promise<void> {
     let served: InAppNotificationDto[];
     try {
-      served = await notificationsClient().getNotifications(
-        AbortSignal.timeout(RealtimeStore.NOTIFICATION_READ_TIMEOUT_MS)
-      );
+      served = await notificationsClient().getNotifications();
     } catch {
       return;
     }
