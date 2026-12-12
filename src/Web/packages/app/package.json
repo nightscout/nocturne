@@ -128,7 +128,7 @@
     "import-in-the-middle": "^3.0.1",
     "libsodium-wrappers": "0.8.4",
     "lucide": "^1.47.0",
-    "node-forge": "1.4.3",
+    "node-forge": "1.4.4",
     "qrcode": "^1.5.4",
     "runed": "^0.38.0",
     "sveltekit-search-params": "^4.0.1",
