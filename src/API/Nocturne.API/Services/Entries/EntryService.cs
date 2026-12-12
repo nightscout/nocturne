@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Entries;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -30,6 +31,7 @@ internal class EntryService : IEntryService
     private readonly IEntryStore _store;
     private readonly IEntryDecomposer _decomposer;
     private readonly IEntryCache _cache;
+    private readonly IDocumentProcessingService _processing;
     private readonly ILogger<EntryService> _logger;
 
     /// <summary>
@@ -38,16 +40,19 @@ internal class EntryService : IEntryService
     /// <param name="store">The entry store for query operations.</param>
     /// <param name="decomposer">The entry decomposer for writing to V4 tables.</param>
     /// <param name="cache">The entry cache for read-through caching.</param>
+    /// <param name="processing">Sanitizes the text fields a patch names.</param>
     /// <param name="logger">The logger instance.</param>
     public EntryService(
         IEntryStore store,
         IEntryDecomposer decomposer,
         IEntryCache cache,
+        IDocumentProcessingService processing,
         ILogger<EntryService> logger)
     {
         _store = store;
         _decomposer = decomposer;
         _cache = cache;
+        _processing = processing;
         _logger = logger;
     }
 
@@ -322,7 +327,7 @@ internal class EntryService : IEntryService
         if (await _store.GetForEditAsync(id, cancellationToken) is not { Entry: var existing, PrimaryId: var primaryId })
             return null;
 
-        ApplyJsonPatch(existing, patchData);
+        ApplyJsonPatch(existing, patchData, _processing);
         existing.Id = primaryId?.ToString() ?? id;
 
         await _decomposer.DecomposeAsync(existing, WriteOrigin.Live, cancellationToken);
@@ -332,7 +337,7 @@ internal class EntryService : IEntryService
         return existing;
     }
 
-    private static void ApplyJsonPatch(Entry entry, JsonElement patchData)
+    private static void ApplyJsonPatch(Entry entry, JsonElement patchData, IDocumentProcessingService processing)
     {
         // The id the request named resolves the stored reading, so it must survive the merge, even when
         // the patch names _id.
@@ -340,6 +345,7 @@ internal class EntryService : IEntryService
         var originalType = entry.Type;
 
         JsonMergePatch.ApplyClientPatch(entry, patchData, CarrySgvAndMgdl);
+        processing.SanitizeNamed(entry, JsonMergePatch.NamesOf(patchData));
 
         entry.Id = originalId;
         if (EntryTypePatch.KeepsStoredType(patchData))

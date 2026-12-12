@@ -1,3 +1,5 @@
+using System.Reflection;
+using System.Text.Json.Serialization;
 using Ganss.Xss;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models;
@@ -119,6 +121,17 @@ public class DocumentProcessingService : IDocumentProcessingService
         {
             _logger.LogWarning(ex, "Failed to sanitize HTML content: {Content}", htmlContent);
             return string.Empty;
+        }
+    }
+
+    /// <inheritdoc />
+    public void SanitizeNamed(IProcessableDocument document, IReadOnlyCollection<string> named)
+    {
+        foreach (var (property, value) in document.GetSanitizableFields())
+        {
+            var wire = document.GetType().GetProperty(property)?.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? property;
+            if (named.Contains(wire))
+                document.SetSanitizedField(property, SanitizeHtml(value));
         }
     }
 

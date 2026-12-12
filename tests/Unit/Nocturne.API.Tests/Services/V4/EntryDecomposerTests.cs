@@ -5,6 +5,7 @@ using Moq;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Projections;
 using Nocturne.Core.Models.V4;
@@ -240,7 +241,7 @@ public class EntryDecomposerTests : IDisposable
             SensorGlucoseMapper.ToDomainModel(_context.SensorGlucose.Single(e => e.LegacyId == id)));
         var store = new Mock<IEntryStore>();
         store.Setup(s => s.GetForEditAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(new EditedEntry(projected, null));
-        return new EntryService(store.Object, _decomposer, Mock.Of<IEntryCache>(), NullLogger<EntryService>.Instance);
+        return new EntryService(store.Object, _decomposer, Mock.Of<IEntryCache>(), Mock.Of<IDocumentProcessingService>(), NullLogger<EntryService>.Instance);
     }
 
     [Fact]

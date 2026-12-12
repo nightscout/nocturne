@@ -102,4 +102,29 @@ public class TreatmentPatchNamedFieldsTests
 
         stored.Id.Should().Be("5f0c00000000000000000001");
     }
+
+    [Theory]
+    [MemberData(nameof(Records))]
+    public void APatchSanitizesTheTextItSetsAsAV1WriteDoes(string factory)
+    {
+        const string markup = "<script>alert(1)</script><b>bolus</b>";
+        var v1 = new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance)
+            .ProcessTreatment(new Treatment { Notes = markup, EnteredBy = markup });
+
+        var stored = Patch(Stored(factory), $$"""{"notes":"{{markup}}","enteredBy":"{{markup}}"}""");
+
+        (stored.Notes, stored.EnteredBy).Should().Be((v1.Notes, v1.EnteredBy));
+        stored.Notes.Should().Be("<b>bolus</b>");
+    }
+
+    [Fact]
+    public void APatchLeavesTextItDoesNotNameAsStored()
+    {
+        var stored = PreBolusCarbHalf();
+        stored.Reason = "<script>kept</script>";
+
+        Patch(stored, """{"notes":"after"}""");
+
+        stored.Reason.Should().Be("<script>kept</script>");
+    }
 }
