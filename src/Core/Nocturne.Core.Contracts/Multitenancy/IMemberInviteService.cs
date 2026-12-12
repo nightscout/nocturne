@@ -76,6 +76,22 @@ public interface IMemberInviteService
     /// </param>
     Task<AcceptMemberInviteResult> AcceptInviteAsync(string token, Guid acceptingSubjectId, Guid tenantId);
 
+    /// <summary>
+    /// Accepts an invite for a subject that was created to enrol under <paramref name="username"/>, and
+    /// stores the username on the membership it makes, so the tenant's unique username index decides
+    /// between two enrolments that chose the same one.
+    /// </summary>
+    /// <param name="token">The opaque token from the invite URL.</param>
+    /// <param name="acceptingSubjectId">The subject joining the tenant.</param>
+    /// <param name="tenantId">As for <see cref="AcceptInviteAsync"/>.</param>
+    /// <param name="username">The normalized username the enrolment chose.</param>
+    /// <returns>
+    /// As <see cref="AcceptInviteAsync"/>, or the <see cref="AcceptMemberInviteResult.UsernameTakenCode"/>
+    /// refusal, with nothing stored, when a member of the tenant already holds the username.
+    /// </returns>
+    Task<AcceptMemberInviteResult> AcceptEnrolmentAsync(
+        string token, Guid acceptingSubjectId, Guid tenantId, string username);
+
     /// <summary>Returns all invites for the specified tenant, including usage history.</summary>
     Task<List<MemberInviteInfo>> GetInvitesForTenantAsync(Guid tenantId);
 
@@ -208,4 +224,8 @@ public record AcceptMemberInviteResult(
     bool Success,
     string? ErrorCode = null,
     string? ErrorDescription = null,
-    Guid? MembershipId = null);
+    Guid? MembershipId = null)
+{
+    /// <summary>The <see cref="ErrorCode"/> of an enrolment whose username a member of the tenant holds.</summary>
+    public const string UsernameTakenCode = "username_taken";
+}
