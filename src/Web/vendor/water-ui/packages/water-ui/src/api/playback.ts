@@ -100,9 +100,10 @@ export interface PlayerOptions extends ArtworkOptions, AssetOptions {
    * the still's seed and detail settles to the finished frame on a hidden
    * canvas, on screen or off, and replaces the still once that frame is
    * presented. It stays the still where live would not be chosen (reduced
-   * motion, no GPU, the instance cap), fails, or never presents. A seed or intensity of its own has no still to
-   * match, so such a player is not still-first; one that releases after
-   * finishing is, and keeps the still, whose seed differs.
+   * motion, no GPU, the instance cap), fails, or never presents. A seed or
+   * intensity of its own has no still to match, so such a player is not
+   * still-first; one that releases after finishing is, and keeps the still,
+   * whose seed differs.
    */
   stillUntilReady?: boolean;
   /** Skips the reveal: finishes on first appearance whatever the motion, as a repaint of a finished artwork does. */
