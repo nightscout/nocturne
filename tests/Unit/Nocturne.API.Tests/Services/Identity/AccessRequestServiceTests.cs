@@ -257,17 +257,91 @@ public sealed class AccessRequestServiceTests : IDisposable
         bool limitTo24Hours = false) =>
         _service.ApproveAsync(subjectId, _tenantId, roleIds ?? [], directPermissions, limitTo24Hours, Granter, Approver);
 
-    private async Task<Guid> SeedPendingRequestAsync(string approvalStatus = "Pending")
+    private async Task<Guid> SeedPendingRequestAsync(string approvalStatus = "Pending", string? username = null)
     {
         var subjectId = Guid.CreateVersion7();
         _dbContext.Subjects.Add(new SubjectEntity
         {
             Id = subjectId,
             Name = "Requestor",
+            Username = username,
             IsActive = false,
             ApprovalStatus = approvalStatus,
         });
         await _dbContext.SaveChangesAsync();
         return subjectId;
+    }
+
+    private async Task SeedMemberAsync(string? membershipUsername, string? subjectUsername = null)
+    {
+        var subjectId = Guid.CreateVersion7();
+        _dbContext.Subjects.Add(new SubjectEntity { Id = subjectId, Name = $"holder-{subjectId:N}", Username = subjectUsername, IsActive = true });
+        _dbContext.TenantMembers.Add(new TenantMemberEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = _tenantId,
+            SubjectId = subjectId,
+            Username = membershipUsername,
+        });
+        await _dbContext.SaveChangesAsync();
+    }
+
+    private async Task<(string? Membership, string? Subject)> UsernamesAsync(Guid subjectId) =>
+        ((await _dbContext.TenantMembers.AsNoTracking().SingleAsync(m => m.SubjectId == subjectId)).Username,
+            (await _dbContext.Subjects.AsNoTracking().SingleAsync(s => s.Id == subjectId)).Username);
+
+    [Fact]
+    public async Task Approve_writesTheRequestsUsernameOnTheMembership()
+    {
+        var requestorId = await SeedPendingRequestAsync(username: "sam");
+
+        (await Approve(requestorId, directPermissions: ["api:*:read"])).Outcome.Should().Be(ApproveAccessRequestOutcome.Approved);
+
+        (await UsernamesAsync(requestorId)).Should().Be(("sam", "sam"));
+    }
+
+    [Theory]
+    [InlineData("sam", null)]
+    [InlineData(null, "sam")]
+    public async Task Approve_whenAMemberHoldsTheUsername_givesTheMembershipAndTheSubjectTheFirstFreeVariant(
+        string? membershipUsername, string? subjectUsername)
+    {
+        var requestorId = await SeedPendingRequestAsync(username: "sam");
+        await SeedMemberAsync(membershipUsername, subjectUsername);
+
+        (await Approve(requestorId, directPermissions: ["api:*:read"])).Outcome.Should().Be(ApproveAccessRequestOutcome.Approved);
+
+        (await UsernamesAsync(requestorId)).Should().Be(("sam-2", "sam-2"));
+    }
+
+    [Fact]
+    public async Task Approve_keepsAFreeUsernameThatBreaksTheRules()
+    {
+        var requestorId = await SeedPendingRequestAsync(username: "josé-smith");
+
+        await Approve(requestorId, directPermissions: ["api:*:read"]);
+
+        (await UsernamesAsync(requestorId)).Should().Be(("josé-smith", "josé-smith"));
+    }
+
+    [Fact]
+    public async Task Approve_whenAMemberHoldsAUsernameThatBreaksTheRules_givesTheFirstFreeOneMadeFromIt()
+    {
+        var requestorId = await SeedPendingRequestAsync(username: "josé-smith");
+        await SeedMemberAsync("josé-smith");
+
+        await Approve(requestorId, directPermissions: ["api:*:read"]);
+
+        (await UsernamesAsync(requestorId)).Should().Be(("jose-smith", "jose-smith"));
+    }
+
+    [Fact]
+    public async Task Approve_ofARequestWithNoUsername_makesOneFromItsName()
+    {
+        var requestorId = await SeedPendingRequestAsync();
+
+        await Approve(requestorId, directPermissions: ["api:*:read"]);
+
+        (await UsernamesAsync(requestorId)).Should().Be(("requestor", "requestor"));
     }
 }

@@ -874,7 +874,6 @@ public class PasskeyController : ControllerBase
             return Problem(detail: "Display name is required", statusCode: 400, title: "Bad Request");
 
         var displayName = request.DisplayName.Trim();
-        var username = displayName.ToLowerInvariant().Replace(" ", "-");
 
         if (await _subjects.AnyPendingAccessRequestNamedAsync(tenantId, displayName, HttpContext.RequestAborted))
             return Conflict(new ProblemDetails
@@ -883,6 +882,9 @@ public class PasskeyController : ControllerBase
                 Status = 409,
                 Title = "Conflict",
             });
+
+        var username = await UsernameRules.FirstFreeAsync(
+            displayName, candidate => _members.MemberHoldsUsernameAsync(tenantId, candidate, HttpContext.RequestAborted));
 
         var subjectId = await _subjects.CreateAsync(
             new NewSubject(
