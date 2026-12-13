@@ -79,7 +79,9 @@ describe("TrustedDevices", () => {
     await page.getByRole("button", { name: "Remove", exact: true }).click();
     await page.getByRole("button", { name: "Remove", exact: true }).last().click();
 
-    await expect.element(page.getByText("Device removed.")).toBeVisible();
+    const banner = page.getByRole("status");
+    await expect.element(banner).toHaveTextContent("Device removed.");
+    expect(banner.element().querySelector("canvas")).toBeNull();
     expect(revoked).toEqual(["device-1"]);
   });
 
@@ -108,7 +110,9 @@ describe("TrustedDevices", () => {
     await page.getByRole("button", { name: "Remove all" }).click();
     await page.getByRole("button", { name: "Remove all" }).last().click();
 
-    await expect.element(page.getByText("All trusted devices removed.")).toBeVisible();
+    const banner = page.getByRole("status");
+    await expect.element(banner).toHaveTextContent("All trusted devices removed.");
+    expect(banner.element().querySelector("canvas")).toBeNull();
     expect(revokeAll).toHaveBeenCalledOnce();
   });
 });

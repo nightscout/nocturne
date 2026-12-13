@@ -356,7 +356,7 @@
 
       // Secrets are write-only — drop the entered values once they're stored.
       secrets = {};
-      message.success("Configuration saved");
+      message.success("Configuration saved", { wash: true });
 
       if (primaryAction === "save-and-finish") onComplete?.();
     } catch (e) {

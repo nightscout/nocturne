@@ -28,7 +28,7 @@
     message.clear();
     try {
       await revoke(id);
-      message.success("Device removed.");
+      message.success("Device removed.", { wash: false });
     } catch (err) {
       confirmIdentity.askAfterRefusal(err);
       message.error(describeSubmitError(err, "Could not remove the device. Try again."));
@@ -42,7 +42,7 @@
     message.clear();
     try {
       await revokeAll();
-      message.success("All trusted devices removed.");
+      message.success("All trusted devices removed.", { wash: false });
     } catch (err) {
       confirmIdentity.askAfterRefusal(err);
       message.error(describeSubmitError(err, "Could not remove the trusted devices. Try again."));

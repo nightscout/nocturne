@@ -79,7 +79,7 @@
     try {
       await unlinkIdentity(removeTarget.id);
       await invalidateAll();
-      message.success("Sign-in method removed.");
+      message.success("Sign-in method removed.", { wash: false });
     } catch (err) {
       confirmIdentity.askAfterRefusal(err);
       if (errorStatus(err) === 409 || errorBodyCode(err) === "last_factor") {

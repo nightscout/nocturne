@@ -2,6 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect } from "vitest";
 import MessageBanner from "./MessageBanner.svelte";
+import { fingerprintArtwork } from "#lib/watercolour-icons.js";
 
 describe("MessageBanner", () => {
   it("renders nothing for no message", async () => {
@@ -12,7 +13,7 @@ describe("MessageBanner", () => {
   });
 
   it("announces a success as a status", async () => {
-    render(MessageBanner, { message: { kind: "success", text: "Device removed." } });
+    render(MessageBanner, { message: { kind: "success", text: "Device removed.", wash: true } });
 
     await expect.element(page.getByRole("status")).toHaveTextContent("Device removed.");
     expect(page.getByRole("alert").elements()).toHaveLength(0);
@@ -26,6 +27,16 @@ describe("MessageBanner", () => {
     const banner = page.getByRole("status");
     await expect.element(banner).toHaveTextContent("Device removed.");
     expect(banner.element().querySelector("canvas")).toBeNull();
+  });
+
+  it("paints the added thing beside a success, over the wash", async () => {
+    render(MessageBanner, {
+      message: { kind: "success", text: "Passkey added.", wash: true, icon: fingerprintArtwork },
+    });
+
+    const banner = page.getByRole("status");
+    await expect.element(banner).toHaveTextContent("Passkey added.");
+    expect(banner.element().querySelectorAll("canvas")).toHaveLength(2);
   });
 
   it("announces an error as an alert", async () => {

@@ -2,17 +2,17 @@ import type { IconArtworkSource } from "water-ui";
 import { createMessageTimer } from "./message-timer.svelte.js";
 
 export type Message =
-  | { kind: "success"; text: string; wash?: boolean; icon?: IconArtworkSource }
+  | { kind: "success"; text: string; wash: boolean; icon?: IconArtworkSource }
   | { kind: "error"; text: string };
 
 export interface SuccessOptions {
-  wash?: boolean;
+  wash: boolean;
   icon?: IconArtworkSource;
 }
 
 export interface MessageState {
   readonly current: Message | null;
-  success(text: string, options?: SuccessOptions): void;
+  success(text: string, options: SuccessOptions): void;
   error(text: string): void;
   clear(): void;
 }

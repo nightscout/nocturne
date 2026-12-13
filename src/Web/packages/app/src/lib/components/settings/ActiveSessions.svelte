@@ -58,7 +58,7 @@
         logoutForm?.requestSubmit();
         return;
       }
-      message.success("Session signed out.");
+      message.success("Session signed out.", { wash: false });
     } catch (err) {
       message.error(describeSubmitError(err, "Failed to sign out the session. Try again."));
     } finally {
@@ -72,7 +72,7 @@
     message.clear();
     try {
       await revokeOthers();
-      message.success("All other sessions signed out.");
+      message.success("All other sessions signed out.", { wash: false });
     } catch (err) {
       message.error(describeSubmitError(err, "Failed to sign out other sessions. Try again."));
     } finally {

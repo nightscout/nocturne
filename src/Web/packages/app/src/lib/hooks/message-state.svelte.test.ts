@@ -32,9 +32,9 @@ describe("createMessageState", () => {
   it("clears a success after the delay", () => {
     const state = createHarness(3000);
 
-    state.success("Saved.");
+    state.success("Saved.", { wash: true });
 
-    expect(state.current).toEqual({ kind: "success", text: "Saved." });
+    expect(state.current).toEqual({ kind: "success", text: "Saved.", wash: true });
     vi.advanceTimersByTime(2999);
     expect(state.current).not.toBeNull();
     vi.advanceTimersByTime(1);
@@ -53,9 +53,9 @@ describe("createMessageState", () => {
   it("does not let an earlier success's timer clear a newer success", () => {
     const state = createHarness(3000);
 
-    state.success("First.");
+    state.success("First.", { wash: true });
     vi.advanceTimersByTime(2000);
-    state.success("Second.");
+    state.success("Second.", { wash: true });
 
     vi.advanceTimersByTime(2000);
     expect(state.current?.text).toBe("Second.");
@@ -66,7 +66,7 @@ describe("createMessageState", () => {
   it("does not let an earlier success's timer clear a newer error", () => {
     const state = createHarness(3000);
 
-    state.success("Saved.");
+    state.success("Saved.", { wash: true });
     vi.advanceTimersByTime(2000);
     state.error("Failed.");
 
@@ -91,7 +91,7 @@ describe("createMessageState", () => {
 
     state.error("Failed.");
     vi.advanceTimersByTime(10_000);
-    state.success("Saved.");
+    state.success("Saved.", { wash: true });
 
     expect(state.current?.kind).toBe("success");
     vi.advanceTimersByTime(3000);
@@ -105,7 +105,7 @@ describe("createMessageState", () => {
     state.clear();
     expect(state.current).toBeNull();
 
-    state.success("Saved.");
+    state.success("Saved.", { wash: true });
     state.clear();
     state.error("Failed.");
     vi.advanceTimersByTime(60_000);
@@ -115,7 +115,7 @@ describe("createMessageState", () => {
   it("fires nothing once the owner is destroyed", () => {
     const state = createHarness(3000);
 
-    state.success("Saved.");
+    state.success("Saved.", { wash: true });
     roots.pop()!();
 
     vi.advanceTimersByTime(10_000);
