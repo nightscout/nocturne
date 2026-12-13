@@ -63,11 +63,11 @@ public class DataExclusionCacheInvalidationTests
     {
         var repository = new Mock<IStateSpanRepository>();
         var span = Exclusion(new(2025, 6, 1), new(2025, 6, 2));
-        repository.Setup(r => r.BulkUpsertAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<CancellationToken>()))
+        repository.Setup(r => r.BulkUpsertAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([new StateSpanUpsert(span, null)]);
-        repository.Setup(r => r.UpdateStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<CancellationToken>()))
+        repository.Setup(r => r.UpdateStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([span]);
-        repository.Setup(r => r.RewriteFromUpstreamAsync("up", It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<CancellationToken>()))
+        repository.Setup(r => r.RewriteFromUpstreamAsync("up", It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(["x"]);
         repository.Setup(r => r.BulkRestoreAsync(It.IsAny<IEnumerable<Guid>>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new BulkRestoreResult<StateSpan> { Restored = [span] });
@@ -75,10 +75,10 @@ public class DataExclusionCacheInvalidationTests
 
         foreach (var write in new Func<Task>[]
                  {
-                     () => service.UpsertStateSpansAsync([span]),
-                     () => service.UpdateStateSpansAsync([span]),
-                     () => service.RewriteFromUpstreamAsync("up", [span]),
-                     () => service.BulkRestoreStateSpansAsync([Guid.CreateVersion7()]),
+                     () => service.UpsertStateSpansAsync([span], WriteOrigin.Live),
+                     () => service.UpdateStateSpansAsync([span], WriteOrigin.Live),
+                     () => service.RewriteFromUpstreamAsync("up", [span], WriteOrigin.Live),
+                     () => service.BulkRestoreStateSpansAsync([Guid.CreateVersion7()], WriteOrigin.Live),
                  })
         {
             _cleared.Clear();
@@ -91,13 +91,13 @@ public class DataExclusionCacheInvalidationTests
     public async Task A_delete_answers_whether_a_span_went()
     {
         var repository = new Mock<IStateSpanRepository>();
-        repository.Setup(r => r.DeleteStateSpanAsync("x", It.IsAny<CancellationToken>()))
+        repository.Setup(r => r.DeleteStateSpanAsync("x", It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([Exclusion(new(2025, 6, 1), new(2025, 6, 2))]);
-        repository.Setup(r => r.DeleteStateSpanAsync("gone", It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        repository.Setup(r => r.DeleteStateSpanAsync("gone", It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         var service = new StateSpanService(repository.Object, NullLogger<StateSpanService>.Instance, Invalidation());
 
-        (await service.DeleteStateSpanAsync("x")).Should().ContainSingle();
-        (await service.DeleteStateSpanAsync("gone")).Should().BeEmpty();
+        (await service.DeleteStateSpanAsync("x", WriteOrigin.Live)).Should().ContainSingle();
+        (await service.DeleteStateSpanAsync("gone", WriteOrigin.Live)).Should().BeEmpty();
     }
 
     [Fact]
@@ -106,12 +106,12 @@ public class DataExclusionCacheInvalidationTests
         var service = new Mock<IStateSpanService>();
         service.Setup(s => s.GetStateSpanByIdAsync("x", It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => Exclusion(new(2024, 6, 1), new(2024, 6, 2)));
-        service.Setup(s => s.UpdateStateSpanAsync("x", It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string _, StateSpan span, CancellationToken _) => span);
+        service.Setup(s => s.UpdateStateSpanAsync("x", It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, StateSpan span, WriteOrigin _, CancellationToken _) => span);
         var httpContext = new DefaultHttpContext();
         httpContext.Items["AuthContext"] = new AuthContext { IsAuthenticated = true };
         httpContext.Items["GrantedScopes"] = (IReadOnlySet<string>)new HashSet<string>([Scope.FullAccess]);
-        var controller = new StateSpansController(service.Object, Mock.Of<ISignalRBroadcastService>())
+        var controller = new StateSpansController(service.Object)
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
         };
@@ -139,25 +139,25 @@ public class DataExclusionCacheInvalidationTests
         var after = Exclusion(new(2025, 6, 1), new(2025, 6, 2));
         var pump = new StateSpan { Id = "p", Category = StateSpanCategory.PumpMode, StartTimestamp = new(2025, 6, 1) };
         repository.Setup(r => r.GetStateSpanByIdAsync("x", It.IsAny<CancellationToken>())).ReturnsAsync(before);
-        repository.Setup(r => r.UpdateStateSpanAsync("x", after, It.IsAny<CancellationToken>())).ReturnsAsync(after);
-        repository.Setup(r => r.UpdateStateSpanAsync("p", pump, It.IsAny<CancellationToken>())).ReturnsAsync(pump);
-        repository.Setup(r => r.DeleteStateSpanAsync("x", It.IsAny<CancellationToken>())).ReturnsAsync([before]);
-        repository.Setup(r => r.UpsertStateSpanAsync(after, It.IsAny<CancellationToken>())).ReturnsAsync(after);
+        repository.Setup(r => r.UpdateStateSpanAsync("x", after, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>())).ReturnsAsync(after);
+        repository.Setup(r => r.UpdateStateSpanAsync("p", pump, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>())).ReturnsAsync(pump);
+        repository.Setup(r => r.DeleteStateSpanAsync("x", It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>())).ReturnsAsync([before]);
+        repository.Setup(r => r.UpsertStateSpanAsync(after, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>())).ReturnsAsync(after);
         repository.Setup(r => r.RestoreAsync(It.IsAny<Guid>(), WriteOrigin.Live, It.IsAny<CancellationToken>())).ReturnsAsync(after);
         var service = new StateSpanService(repository.Object, NullLogger<StateSpanService>.Instance, Invalidation());
 
-        await service.UpdateStateSpanAsync("p", pump);
+        await service.UpdateStateSpanAsync("p", pump, WriteOrigin.Live);
         repository.Verify(r => r.GetStateSpanByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         _cleared.Should().BeEmpty();
 
-        await service.UpdateStateSpanAsync("x", after);
+        await service.UpdateStateSpanAsync("x", after, WriteOrigin.Live);
         _cleared.Should().Contain([$"{TenantCacheFamily.EHbA1c}:2024", $"{TenantCacheFamily.EHbA1c}:2025"], "a move clears the year it leaves");
 
         foreach (var write in new Func<Task>[]
                  {
-                     () => service.UpsertStateSpanAsync(after),
-                     () => service.DeleteStateSpanAsync("x"),
-                     () => service.RestoreStateSpanAsync(Guid.CreateVersion7()),
+                     () => service.UpsertStateSpanAsync(after, WriteOrigin.Live),
+                     () => service.DeleteStateSpanAsync("x", WriteOrigin.Live),
+                     () => service.RestoreStateSpanAsync(Guid.CreateVersion7(), WriteOrigin.Live),
                  })
         {
             _cleared.Clear();

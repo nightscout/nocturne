@@ -1,4 +1,5 @@
 using Nocturne.API.Tests.Services.Profiles;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Tests.Shared.Infrastructure;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.BackgroundServices;
@@ -38,8 +39,8 @@ public class CompressionLowServiceTests
             .ReturnsAsync(OwnerSubjectId);
 
         _stateSpanService
-            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((StateSpan span, CancellationToken _) =>
+            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((StateSpan span, WriteOrigin _, CancellationToken _) =>
             {
                 span.Id = Guid.NewGuid().ToString();
                 return span;
@@ -153,15 +154,29 @@ public class CompressionLowServiceTests
         VerifyArchivedUnder(OwnerSubjectId);
     }
 
+    [Theory]
+    [InlineData(true, WriteOrigin.Backfill)]
+    [InlineData(false, WriteOrigin.Live)]
+    public async Task AcceptSuggestionAsync_WritesTheExclusionSpanWithTheOriginOfTheAcceptance(bool demoSeed, WriteOrigin expected)
+    {
+        var suggestion = PendingSuggestion(stillPendingAfterReview: 1);
+
+        await _sut.AcceptSuggestionAsync(
+            suggestion.Id, suggestion.StartMills, suggestion.EndMills, demoSeed: demoSeed);
+
+        _stateSpanService.Verify(
+            s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), expected, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Fact]
     public async Task AcceptSuggestionAsync_DemoSeedTagsTheCreatedExclusionSpan()
     {
         var suggestion = PendingSuggestion(stillPendingAfterReview: 1);
         StateSpan? captured = null;
         _stateSpanService
-            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()))
-            .Callback<StateSpan, CancellationToken>((span, _) => captured = span)
-            .ReturnsAsync((StateSpan span, CancellationToken _) =>
+            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<StateSpan, WriteOrigin, CancellationToken>((span, _, _) => captured = span)
+            .ReturnsAsync((StateSpan span, WriteOrigin _, CancellationToken _) =>
             {
                 span.Id = Guid.NewGuid().ToString();
                 return span;
@@ -234,8 +249,8 @@ public class CompressionLowServiceTests
     {
         _repository.Verify(r => r.UpdateAsync(It.IsAny<CompressionLowSuggestion>(), It.IsAny<CancellationToken>()), Times.Never);
         _repository.Verify(r => r.DeleteAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
-        _stateSpanService.Verify(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()), Times.Never);
-        _stateSpanService.Verify(s => s.DeleteStateSpanAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _stateSpanService.Verify(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
+        _stateSpanService.Verify(s => s.DeleteStateSpanAsync(It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -294,9 +309,9 @@ public class CompressionLowServiceTests
         var detected = StoredSuggestion(CompressionLowStatus.Pending, startMills: 1_760_100_000_000);
         var spans = new List<StateSpan>();
         _stateSpanService
-            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()))
-            .Callback<StateSpan, CancellationToken>((span, _) => spans.Add(span))
-            .ReturnsAsync((StateSpan span, CancellationToken _) =>
+            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<StateSpan, WriteOrigin, CancellationToken>((span, _, _) => spans.Add(span))
+            .ReturnsAsync((StateSpan span, WriteOrigin _, CancellationToken _) =>
             {
                 span.Id = Guid.NewGuid().ToString();
                 return span;
@@ -386,7 +401,7 @@ public class CompressionLowServiceTests
 
         await _sut.ApplyBatchAsync(CompressionLowBatchAction.Delete, [Item(accepted), Item(gone)]);
 
-        _stateSpanService.Verify(s => s.DeleteStateSpanAsync(spanId.ToString(), It.IsAny<CancellationToken>()), Times.Once);
+        _stateSpanService.Verify(s => s.DeleteStateSpanAsync(spanId.ToString(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
         _repository.Verify(r => r.DeleteAsync(accepted.Id, It.IsAny<CancellationToken>()), Times.Once);
         _repository.Verify(r => r.DeleteAsync(gone.Id, It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -396,7 +411,7 @@ public class CompressionLowServiceTests
     {
         var accepted = StoredSuggestion(CompressionLowStatus.Accepted, stateSpanId: Guid.NewGuid());
         _stateSpanService
-            .Setup(s => s.DeleteStateSpanAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.DeleteStateSpanAsync(It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new TimeoutException());
 
         await _sut.Invoking(s => s.ApplyBatchAsync(CompressionLowBatchAction.Delete, [Item(accepted)]))

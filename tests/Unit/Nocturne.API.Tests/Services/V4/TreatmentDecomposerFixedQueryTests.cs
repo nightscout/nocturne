@@ -191,11 +191,11 @@ public class TreatmentDecomposerFixedQueryTests : IDisposable
                 It.IsAny<StateSpanCategory>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(),
                 It.IsAny<IReadOnlyCollection<string?>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
-        spans.Setup(s => s.UpsertStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyList<StateSpan> written, CancellationToken _) =>
+        spans.Setup(s => s.UpsertStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<StateSpan> written, WriteOrigin _, CancellationToken _) =>
                 [.. written.Select(s => new StateSpanUpsert(s, UpsertOutcome.Created))]);
-        spans.Setup(s => s.UpdateStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyList<StateSpan> written, CancellationToken _) => [.. written]);
+        spans.Setup(s => s.UpdateStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<StateSpan> written, WriteOrigin _, CancellationToken _) => [.. written]);
 
         var devices = Double<IDeviceService>();
         devices.Setup(s => s.ResolveManyAsync(It.IsAny<IReadOnlyList<DeviceSighting>>(), It.IsAny<CancellationToken>()))

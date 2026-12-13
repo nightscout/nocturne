@@ -980,6 +980,7 @@ internal sealed class SampleDataSeeder
                 Source = dataSource,
                 Metadata = seed.Metadata?.ToDictionary(pair => pair.Key, pair => pair.Value),
             }).ToList(),
+            WriteOrigin.Backfill,
             ct);
 
         return spans.Count;

@@ -6,6 +6,7 @@ using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 
 namespace Nocturne.API.Tests.Services.V4;
@@ -53,7 +54,7 @@ public class RefoldOverlappingPumpSuspensionsJobTests
     {
         (await RunAsync(cursor: null)).Should().Be(JobOutcome.Done);
 
-        _store.Verify(s => s.ResetPumpModeSpansAsync(It.IsAny<DateTime>(), It.IsAny<PumpFoldSpans>(), It.IsAny<CancellationToken>()), Times.Never);
+        _store.Verify(s => s.ResetPumpModeSpansAsync(It.IsAny<DateTime>(), It.IsAny<WriteOrigin>(), It.IsAny<PumpFoldSpans>(), It.IsAny<CancellationToken>()), Times.Never);
         _store.Verify(s => s.GetPumpModeWindowStartAsync(It.IsAny<DateTime>(), It.IsAny<PumpFoldSpans>(), It.IsAny<CancellationToken>()), Times.Never);
         _ledger.VerifyNoOtherCalls();
     }
@@ -66,7 +67,7 @@ public class RefoldOverlappingPumpSuspensionsJobTests
         (await RunAsync(cursor: null)).Should().Be(JobOutcome.Resume(new JobCursor(Page: FromMinute), Now));
 
         _store.Verify(s => s.GetPumpModeWindowStartAsync(Start, PumpFoldSpans.Suspensions, It.IsAny<CancellationToken>()));
-        _store.Verify(s => s.ResetPumpModeSpansAsync(It.IsAny<DateTime>(), It.IsAny<PumpFoldSpans>(), It.IsAny<CancellationToken>()), Times.Never);
+        _store.Verify(s => s.ResetPumpModeSpansAsync(It.IsAny<DateTime>(), It.IsAny<WriteOrigin>(), It.IsAny<PumpFoldSpans>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -110,7 +111,7 @@ public class RefoldOverlappingPumpSuspensionsJobTests
         (await RunAsync(new JobCursor(Page: FromMinute))).Should().Be(
             JobOutcome.Resume(new JobCursor(At: PumpModeSpanRefold.ResetDone, Page: FromMinute), Now));
 
-        _store.Verify(s => s.ResetPumpModeSpansAsync(From, PumpFoldSpans.Suspensions, It.IsAny<CancellationToken>()));
+        _store.Verify(s => s.ResetPumpModeSpansAsync(From, WriteOrigin.Backfill, PumpFoldSpans.Suspensions, It.IsAny<CancellationToken>()));
         _store.Verify(s => s.GetFirstOverlappingPumpSuspensionAsync(It.IsAny<CancellationToken>()), Times.Never);
         _ledger.VerifyNoOtherCalls();
     }
@@ -123,8 +124,8 @@ public class RefoldOverlappingPumpSuspensionsJobTests
 
         (await RunAsync(new JobCursor(At: PumpModeSpanRefold.ResetDone, Page: FromMinute))).Should().Be(JobOutcome.Done);
 
-        _store.Verify(s => s.KeepPumpModeSpanEndsAsync(From, PumpFoldSpans.Suspensions, false, It.IsAny<CancellationToken>()));
-        _store.Verify(s => s.KeepPumpModeSpanEndsAsync(It.IsAny<DateTime>(), It.IsAny<PumpFoldSpans>(), true, It.IsAny<CancellationToken>()), Times.Never);
+        _store.Verify(s => s.KeepPumpModeSpanEndsAsync(From, WriteOrigin.Backfill, PumpFoldSpans.Suspensions, false, It.IsAny<CancellationToken>()));
+        _store.Verify(s => s.KeepPumpModeSpanEndsAsync(It.IsAny<DateTime>(), It.IsAny<WriteOrigin>(), It.IsAny<PumpFoldSpans>(), true, It.IsAny<CancellationToken>()), Times.Never);
     }
 
     private void OverlapAt(DateTime start) =>

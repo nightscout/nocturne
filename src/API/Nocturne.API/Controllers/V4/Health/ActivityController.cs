@@ -195,7 +195,7 @@ public class ActivityController : ControllerBase
         if (missingScope is not null)
             return this.ForbiddenForScope(missingScope);
 
-        var updated = await _activityService.UpdateActivityAsync(id, activity, cancellationToken);
+        var updated = await _activityService.UpdateActivityAsync(id, activity, WriteOrigin.Live, cancellationToken);
         if (updated == null)
             return NotFound();
 
@@ -221,7 +221,7 @@ public class ActivityController : ControllerBase
         if (missingScope is not null)
             return this.ForbiddenForScope(missingScope);
 
-        var deleted = await _activityService.DeleteActivityAsync(id, cancellationToken);
+        var deleted = await _activityService.DeleteActivityAsync(id, WriteOrigin.Live, cancellationToken);
         if (!deleted)
             return NotFound();
 

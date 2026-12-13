@@ -163,7 +163,7 @@ public class PumpModeRemovedSupersederReleaseTests : IAsyncLifetime
             if (purge)
                 await DemoPurge(scope).PurgeAsync(CancellationToken.None);
             else
-                (await Repository(scope).DeleteBySourceAsync(source)).Should().Be(2);
+                (await Repository(scope).DeleteBySourceAsync(source, WriteOrigin.Live)).Should().Be(2);
         }
 
         var released = await ReadAsync(Pump);
@@ -194,7 +194,7 @@ public class PumpModeRemovedSupersederReleaseTests : IAsyncLifetime
             var repository = new StateSpanRepository(
                 ctx.AsFactory(), new Mock<IDuplicateLinker>().Object, new TestAuditActor(),
                 NullLogger<StateSpanRepository>.Instance);
-            (await repository.DeleteBySourceAsync(source)).Should().Be(run);
+            (await repository.DeleteBySourceAsync(source, WriteOrigin.Live)).Should().Be(run);
         }
 
         recorder.Statements.Count(s => s.Contains("WITH RECURSIVE", StringComparison.Ordinal)).Should().Be(1);
@@ -227,7 +227,7 @@ public class PumpModeRemovedSupersederReleaseTests : IAsyncLifetime
         (await ReadAsync(Pump)).EndTimestamp.Should().Be(Noon.AddMinutes(20));
 
         await using (var scope = _provider.CreateAsyncScope())
-            await Repository(scope).ReplaceBySourceAsync(seeder, [Suspension("seeded", 20, 30, seeder)]);
+            await Repository(scope).ReplaceBySourceAsync(seeder, [Suspension("seeded", 20, 30, seeder)], WriteOrigin.Live);
 
         var cut = await ReadAsync(Pump);
         cut.EndTimestamp.Should().Be(Noon.AddMinutes(20));
@@ -262,7 +262,7 @@ public class PumpModeRemovedSupersederReleaseTests : IAsyncLifetime
         before.SupersededById.Should().Be((await ReadAsync(Treatment)).Id);
 
         await using (var scope = _provider.CreateAsyncScope())
-            (await Repository(scope).ResetPumpModeSpansAsync(Noon)).Should().Be(1);
+            (await Repository(scope).ResetPumpModeSpansAsync(Noon, WriteOrigin.Live)).Should().Be(1);
         var reopened = Suspension(Treatment, 20, null);
         reopened.Id = null;
         await UpsertAsync(reopened);
@@ -297,19 +297,19 @@ public class PumpModeRemovedSupersederReleaseTests : IAsyncLifetime
     private async Task UpsertAsync(StateSpan span)
     {
         await using var scope = _provider.CreateAsyncScope();
-        await Repository(scope).BulkUpsertAsync([span]);
+        await Repository(scope).BulkUpsertAsync([span], WriteOrigin.Live);
     }
 
     private async Task UpdateAsync(StateSpan span)
     {
         await using var scope = _provider.CreateAsyncScope();
-        (await Repository(scope).UpdateStateSpansAsync([span])).Should().NotContainNulls();
+        (await Repository(scope).UpdateStateSpansAsync([span], WriteOrigin.Live)).Should().NotContainNulls();
     }
 
     private async Task DeleteAsync(string originalId)
     {
         await using var scope = _provider.CreateAsyncScope();
-        (await Repository(scope).DeleteStateSpanAsync(originalId)).Should().NotBeEmpty();
+        (await Repository(scope).DeleteStateSpanAsync(originalId, WriteOrigin.Live)).Should().NotBeEmpty();
     }
 
     private DemoDataPurgeRepository DemoPurge(AsyncServiceScope scope)

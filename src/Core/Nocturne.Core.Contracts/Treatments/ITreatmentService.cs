@@ -307,7 +307,8 @@ public interface ITreatmentService
     /// (<see cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.CarryPumpModeSpansAsync"/>).
     /// </returns>
     Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpSuspensionsAsync(
-        IReadOnlyCollection<Guid> deviceEventIds, CancellationToken cancellationToken = default);
+        IReadOnlyCollection<Guid> deviceEventIds, WriteOrigin origin,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Delete multiple treatments with optional filtering

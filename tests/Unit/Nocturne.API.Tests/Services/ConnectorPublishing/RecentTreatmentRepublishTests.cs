@@ -186,7 +186,7 @@ public class RecentTreatmentRepublishTests : IDisposable
         await CrawlAsync(Override(60));
         var edited = await _stateSpans.GetStateSpanByIdAsync("ov-1");
         edited!.EndTimestamp = At.AddMinutes(45);
-        await _stateSpans.UpdateStateSpanAsync("ov-1", edited);
+        await _stateSpans.UpdateStateSpanAsync("ov-1", edited, WriteOrigin.Live);
 
         (await PublishAsync(Override(60))).Should().Be(0);
         (await StoredSpanAsync()).EndTimestamp.Should().Be(At.AddMinutes(45));

@@ -1694,10 +1694,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             foreach (var (span, source) in sources)
                 result.SpanOwners[span] = source.CorrelationId;
 
-            // The span repository's writes take no origin, so a live batch marks its spans as the
-            // repositories mark their rows.
+            // A live batch marks its spans as the repositories mark their rows.
             using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
-            await spans.WriteAsync(_stateSpanService, result, result.SpanOwners, ct, (span, refusal) =>
+            await spans.WriteAsync(_stateSpanService, result, result.SpanOwners, origin, ct, (span, refusal) =>
             {
                 if (sources.TryGetValue(span, out var source))
                     result.Reject(source.Index, refusal);
@@ -2183,7 +2182,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// its span is keyed to, and arrives when its device event was stored.
     /// </remarks>
     public async Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpSuspensionsAsync(
-        IReadOnlyCollection<Guid> deviceEventIds, CancellationToken ct = default)
+        IReadOnlyCollection<Guid> deviceEventIds, WriteOrigin origin,
+        CancellationToken ct = default)
     {
         var stored = (await _deviceEventRepository.GetByIdsAsync(deviceEventIds, ct)).Where(IsFolded).ToList();
         if (stored.Count == 0)
@@ -2203,7 +2203,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var spans = await FoldPumpSuspensionsAsync(events, storedAs, arrivals, stored.Max(e => e.CreatedAt), sources, ct);
         foreach (var (span, source) in sources)
             result.SpanOwners[span] = source.CorrelationId;
-        await spans.WriteAsync(_stateSpanService, result, result.SpanOwners, ct);
+        await spans.WriteAsync(_stateSpanService, result, result.SpanOwners, origin, ct);
         return spans.OpenedArrivals();
     }
 
@@ -3179,7 +3179,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         IReadOnlyList<string> written;
         using (LiveWriteScope.Open(origin == WriteOrigin.Live))
-            written = await _stateSpanService.RewriteFromUpstreamAsync(source, spans, ct);
+            written = await _stateSpanService.RewriteFromUpstreamAsync(source, spans, origin, ct);
         if (written.Count == 0)
             return [];
 

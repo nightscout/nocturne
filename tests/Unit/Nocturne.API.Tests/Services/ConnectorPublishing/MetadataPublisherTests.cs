@@ -232,8 +232,23 @@ public class MetadataPublisherTests
 
         result.Should().BeTrue();
         _mockStateSpanService.Verify(
-            s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()),
+            s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Exactly(3)
+        );
+    }
+
+    [Theory]
+    [InlineData(WriteOrigin.Live)]
+    [InlineData(WriteOrigin.Backfill)]
+    public async Task PublishStateSpansAsync_WritesEachSpanWithTheOriginOfThePublish(WriteOrigin origin)
+    {
+        var publisher = CreatePublisher();
+
+        await publisher.PublishStateSpansAsync([new StateSpan()], "test-source", origin);
+
+        _mockStateSpanService.Verify(
+            s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), origin, It.IsAny<CancellationToken>()),
+            Times.Once
         );
     }
 
@@ -242,7 +257,7 @@ public class MetadataPublisherTests
     public async Task PublishStateSpansAsync_ReturnsFalse_OnAStoreFailure(Exception failure)
     {
         _mockStateSpanService
-            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(failure);
         var publisher = CreatePublisher();
 
@@ -256,7 +271,7 @@ public class MetadataPublisherTests
     public async Task PublishStateSpansAsync_Propagates_ADefect(Exception defect)
     {
         _mockStateSpanService
-            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(defect);
         var publisher = CreatePublisher();
 

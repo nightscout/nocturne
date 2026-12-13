@@ -1,5 +1,6 @@
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.V4;
@@ -35,7 +36,7 @@ internal sealed class RestoreCutTreatmentOverridesJob(
         var (restored, unproven) = (0, 0);
         for (var pages = 0; pages < pagesPerRun; pages++)
         {
-            var page = await store.RestoreCutTreatmentOverridesAsync(after, TenantSweepPaging.PageSize, ct);
+            var page = await store.RestoreCutTreatmentOverridesAsync(after, TenantSweepPaging.PageSize, WriteOrigin.Backfill, ct);
             (restored, unproven) = (restored + page.Restored, unproven + page.Unproven);
             if (page.Last is not { } last)
             {

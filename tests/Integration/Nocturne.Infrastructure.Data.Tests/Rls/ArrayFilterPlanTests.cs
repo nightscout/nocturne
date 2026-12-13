@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Data.Entities.V4;
@@ -151,7 +152,7 @@ public class ArrayFilterPlanTests(SourceDeletePlanTests.NeverAnalysedDatabase db
             ctx.AsFactory(), DeduplicationModules.Linker(ctx.AsFactory()), SystemAuditContext.ForService("test"),
             NullLogger<StateSpanRepository>.Instance);
 
-        await repository.UpdateStateSpansAsync(ending);
+        await repository.UpdateStateSpansAsync(ending, WriteOrigin.Live);
 
         var statements = recorder.All.ToList();
         var plan = statements.FindIndex(IsPlanSetting);

@@ -5,6 +5,7 @@ using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Analytics;
 using Nocturne.Core.Models.Authorization;
@@ -96,7 +97,7 @@ public class ErroneousReadingsController(
 
         var mark = await dataExclusions.MarkAsync(
             DataExclusionState.UserMarked, request.StartMills, request.EndMills, MarkSource,
-            cancellationToken: cancellationToken);
+            WriteOrigin.Live, cancellationToken: cancellationToken);
         return StatusCode(StatusCodes.Status201Created, mark);
     }
 
@@ -120,7 +121,7 @@ public class ErroneousReadingsController(
         if (Refusal(request) is { } refusal)
             return this.BadRequestProblem(refusal);
 
-        var mark = await dataExclusions.UpdateMarkAsync(id, request.StartMills, request.EndMills, cancellationToken);
+        var mark = await dataExclusions.UpdateMarkAsync(id, request.StartMills, request.EndMills, WriteOrigin.Live, cancellationToken);
         return mark is null ? NotFound() : Ok(mark);
     }
 
@@ -136,7 +137,7 @@ public class ErroneousReadingsController(
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DeleteMark(string id, CancellationToken cancellationToken = default) =>
-        await dataExclusions.DeleteMarkAsync(id, cancellationToken) ? NoContent() : NotFound();
+        await dataExclusions.DeleteMarkAsync(id, WriteOrigin.Live, cancellationToken) ? NoContent() : NotFound();
 
     private string? Refusal(DataExclusionMarkRequest request) =>
         request.EndMills <= request.StartMills
