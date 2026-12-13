@@ -8,6 +8,7 @@ using Microsoft.Extensions.Time.Testing;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
@@ -523,7 +524,7 @@ public class ConnectorStateResetTests
             TestConfig config, TokenSession session, CancellationToken cancellationToken)
         {
             if (!AccountFound)
-                TrackFailedAuthentication("The source did not say which account the sign-in belongs to.");
+                TrackFailedAuthentication(ConnectorSyncReason.SignInUnavailable);
             return Task.FromResult(AccountFound);
         }
 
@@ -552,7 +553,7 @@ public class ConnectorStateResetTests
             TestConfig config, CancellationToken cancellationToken)
         {
             if (token is null)
-                RecordSignInRefused();
+                RecordSignInRefused(ConnectorSyncReason.SignInCredentialsRefused);
 
             return Task.FromResult<(string?, DateTime, IReadOnlyDictionary<string, string>?)>(
                 (token, DateTime.UtcNow.AddHours(1), null));

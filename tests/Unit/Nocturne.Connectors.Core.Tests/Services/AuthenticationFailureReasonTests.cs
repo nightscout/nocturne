@@ -31,7 +31,8 @@ public class AuthenticationFailureReasonTests
             CancellationToken cancellationToken)
             => Task.FromResult(new SyncResult { Success = true });
 
-        public void FailAuthentication(string reason) => TrackFailedAuthentication(reason);
+        public void FailAuthentication(ConnectorSyncReason reason, string? detail = null) =>
+            TrackFailedAuthentication(reason, detail);
         public void Succeed() => TrackSuccessfulRequest();
         public SyncResult Refused() => AuthenticationFailedResult();
         public void Refuse(string reason) => TrackRefusedRequest(new OutboundRefusedException(reason, isFinal: true), "A request");
@@ -42,10 +43,11 @@ public class AuthenticationFailureReasonTests
     {
         var service = new TestConnectorService();
 
-        service.FailAuthentication("Could not reach the site");
+        service.FailAuthentication(ConnectorSyncReason.SignInAccountLocked, "locked for 30 minutes");
 
-        service.Refused().Message.Should().Be("Could not reach the site");
-        service.Refused().Reason.Should().Be(ConnectorSyncReason.SignInFailed);
+        var result = service.Refused();
+        result.Reason.Should().Be(ConnectorSyncReason.SignInAccountLocked);
+        result.Message.Should().Be("locked for 30 minutes");
     }
 
     [Fact]
@@ -65,22 +67,29 @@ public class AuthenticationFailureReasonTests
     {
         var service = new TestConnectorService();
 
-        service.FailAuthentication("Could not reach the site");
+        service.FailAuthentication(ConnectorSyncReason.SignInCredentialsRefused);
         service.Refuse("not sent");
 
-        service.Refused().Reason.Should().Be(ConnectorSyncReason.SignInFailed);
+        service.Refused().Reason.Should().Be(ConnectorSyncReason.SignInCredentialsRefused);
     }
 
+    /// <summary>
+    ///     A sign-in that failed with nothing recorded proves nothing about the credentials, so it is
+    ///     never worded as a refusal of them.
+    /// </summary>
     [Fact]
-    public void SuccessAfterRecordedReason_RefusalFallsBackToGenericWording()
+    public void SuccessAfterRecordedReason_RefusalSaysNothingAboutTheCredentials()
     {
         var service = new TestConnectorService();
 
-        service.FailAuthentication("Could not reach the site");
+        service.FailAuthentication(ConnectorSyncReason.SignInCredentialsRefused, "refused");
         service.Succeed();
 
         var result = service.Refused();
-        result.Message.Should().Be("Authentication failed");
-        result.Errors.Should().ContainSingle().Which.Should().Be("Authentication failed for test");
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
+        result.Message.Should().Be("Sign-in failed: SignInUnavailable");
+        result.Errors.Should().ContainSingle().Which.Should().Be(result.Message);
+        ConnectorErrorCategory.Classify(false, result.Message).Should().Be(
+            ConnectorErrorCategory.Upstream, "the stored message is classified as the outage it is");
     }
 }

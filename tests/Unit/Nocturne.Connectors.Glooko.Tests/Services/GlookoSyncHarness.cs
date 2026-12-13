@@ -14,6 +14,7 @@ using Nocturne.Connectors.Glooko.Services;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Logging;
@@ -234,7 +235,7 @@ internal sealed class StaticGlookoTokenProvider : GlookoAuthTokenProvider
         AcquireCount++;
         if (_refuses)
         {
-            RecordSignInRefused();
+            RecordSignInRefused(ConnectorSyncReason.SignInCredentialsRefused);
             return Task.FromResult<(string?, DateTime, IReadOnlyDictionary<string, string>?)>(
                 (null, _clock.GetUtcNow().UtcDateTime, null));
         }

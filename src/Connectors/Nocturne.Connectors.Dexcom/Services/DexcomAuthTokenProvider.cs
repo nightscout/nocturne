@@ -1,4 +1,3 @@
-using System.Net;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -6,6 +5,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Dexcom.Configurations;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.Connectors.Dexcom.Services;
 
@@ -142,18 +142,20 @@ public class DexcomAuthTokenProvider(
     ///     Classifies a failed login response. The body is read before the status because the status
     ///     is the part Dexcom gets wrong: a refused credential arrives as a 500, and a status Dexcom
     ///     does get right would otherwise short-circuit the codes in
-    ///     <see cref="DexcomConstants.RejectedCredentialCodes"/> before they are looked at. A refusal
-    ///     leaves as the status it stands for, so the shared retry loop classifies it like any other.
+    ///     <see cref="DexcomConstants.RejectedCredentialCodes"/> before they are looked at.
     /// </summary>
     private async Task<bool> ShouldRetryFailureAsync(
         HttpResponseMessage response, string operationName, CancellationToken cancellationToken)
     {
         var code = ReadErrorCode(await response.Content.ReadAsStringAsync(cancellationToken));
-        if (code != null && DexcomConstants.RejectedCredentialCodes.Contains(code))
-            throw new HttpRequestException(
-                $"{operationName} was refused by Dexcom: {code}", null, HttpStatusCode.Unauthorized);
+        if (code == null || !DexcomConstants.RejectedCredentialCodes.Contains(code))
+            return await HandleErrorResponseAsync(response, operationName, cancellationToken);
 
-        return await HandleErrorResponseAsync(response, operationName, cancellationToken);
+        _logger.LogError("{OperationName} was refused by Dexcom: {Code}", operationName, code);
+        RecordLoginAnswer(string.Equals(code, DexcomConstants.AccountLockedCode, StringComparison.OrdinalIgnoreCase)
+            ? ConnectorSyncReason.SignInAccountLocked
+            : ConnectorSyncReason.SignInCredentialsRefused);
+        return false;
     }
 
     private static string? ReadErrorCode(string body)

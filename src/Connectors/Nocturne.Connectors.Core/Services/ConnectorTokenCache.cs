@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.Connectors.Core.Services;
 
@@ -13,7 +14,7 @@ public class ConnectorTokenCache(TimeProvider? timeProvider = null) : IConnector
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     private readonly ConcurrentDictionary<(string ConnectorName, Guid TenantId), ConnectorSession> _sessions = new();
     private readonly ConcurrentDictionary<(string ConnectorName, Guid TenantId), SemaphoreSlim> _locks = new();
-    private readonly ConcurrentDictionary<(string ConnectorName, Guid TenantId), string> _signInFailures = new();
+    private readonly ConcurrentDictionary<(string ConnectorName, Guid TenantId), ConnectorSyncReason> _signInFailures = new();
 
     public Task<ConnectorSession?> GetAsync(string connectorName, Guid tenantId)
     {
@@ -35,17 +36,17 @@ public class ConnectorTokenCache(TimeProvider? timeProvider = null) : IConnector
     }
 
     /// <inheritdoc />
-    public string? GetSignInFailure(string connectorName, Guid tenantId) =>
-        _signInFailures.GetValueOrDefault(Key(connectorName, tenantId));
+    public ConnectorSyncReason? GetSignInFailure(string connectorName, Guid tenantId) =>
+        _signInFailures.TryGetValue(Key(connectorName, tenantId), out var reason) ? reason : null;
 
     /// <inheritdoc />
-    public void SetSignInFailure(string connectorName, Guid tenantId, string? reason)
+    public void SetSignInFailure(string connectorName, Guid tenantId, ConnectorSyncReason? reason)
     {
         var key = Key(connectorName, tenantId);
-        if (reason == null)
-            _signInFailures.TryRemove(key, out _);
+        if (reason is { } failure)
+            _signInFailures[key] = failure;
         else
-            _signInFailures[key] = reason;
+            _signInFailures.TryRemove(key, out _);
     }
 
     public void Invalidate(string connectorName, Guid tenantId)

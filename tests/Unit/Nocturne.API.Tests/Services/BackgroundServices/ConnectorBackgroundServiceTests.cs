@@ -505,17 +505,16 @@ public class ConnectorBackgroundServiceTests
     {
         var (tenant, db) = Tenant();
         using var _ = db;
-        const string refusal = "TestConnector did not accept this sign-in.";
         var tokenCache = new ConnectorTokenCache();
-        tokenCache.SetSignInFailure("TestConnector", tenant, refusal);
+        tokenCache.SetSignInFailure("TestConnector", tenant, ConnectorSyncReason.SignInAccountLocked);
         var configServiceMock = BuildEnabledConfigMock();
         var sut = new TestConnectorBackgroundService(new SyncResult { Success = true, Message = "OK" }, NullLogger.Instance);
 
         await RunAsync(sut, BuildServiceProvider(db, configServiceMock, Enabled(), tokenCache: tokenCache), tenant);
 
         VerifyHealth(
-            configServiceMock, refusal, healthy: false, "a run that never signed in is not a healthy sync",
-            ConnectorSyncReason.SignInFailed);
+            configServiceMock, "Sign-in failed: SignInAccountLocked", healthy: false,
+            "a run that never signed in is not a healthy sync", ConnectorSyncReason.SignInAccountLocked);
     }
 
     /// <summary>
@@ -529,9 +528,8 @@ public class ConnectorBackgroundServiceTests
         using var db = TestDbContextFactory.CreateSqlite()
             .SeedTenant(tenantIds[0], "tenant-a")
             .SeedTenant(tenantIds[1], "tenant-b");
-        const string failure = "Could not sign in to TestConnector.";
         var tokenCache = new ConnectorTokenCache();
-        tokenCache.SetSignInFailure("TestConnector", tenantIds[0], failure);
+        tokenCache.SetSignInFailure("TestConnector", tenantIds[0], ConnectorSyncReason.SignInUnavailable);
         var configServiceMock = BuildEnabledConfigMock();
         var root = BuildServiceProvider(db, configServiceMock, Enabled(), tokenCache: tokenCache);
         var sut = new TestConnectorBackgroundService(new SyncResult { Success = true, Message = "OK" }, NullLogger.Instance);
@@ -540,9 +538,106 @@ public class ConnectorBackgroundServiceTests
         await RunAsync(sut, root, tenantIds[1], slug: "tenant-b");
 
         VerifyHealth(
-            configServiceMock, failure, healthy: false, "the tenant whose sign-in failed",
-            ConnectorSyncReason.SignInFailed);
+            configServiceMock, "Sign-in failed: SignInUnavailable", healthy: false, "the tenant whose sign-in failed",
+            ConnectorSyncReason.SignInUnavailable);
         VerifyHealth(configServiceMock, string.Empty, healthy: true, "the other tenant, whose sign-in was never in question");
+    }
+
+    /// <summary>
+    ///     A token provider's verdict on the source's answer reaches the stored health unchanged:
+    ///     only a refusal is stored as one, and any other answer never names the credentials.
+    /// </summary>
+    [Theory]
+    [InlineData(System.Net.HttpStatusCode.Unauthorized, ConnectorSyncReason.SignInCredentialsRefused)]
+    [InlineData(System.Net.HttpStatusCode.NotFound, ConnectorSyncReason.SignInUnavailable)]
+    public async Task ATokenProvidersRefusal_IsStoredAsItsReason(
+        System.Net.HttpStatusCode answer, ConnectorSyncReason stored)
+    {
+        var (tenant, db) = Tenant();
+        using var _ = db;
+        var tokenCache = new ConnectorTokenCache();
+        var configServiceMock = BuildEnabledConfigMock();
+        var sut = new TestConnectorBackgroundService(
+            new SyncResult { Success = true, Message = "OK" },
+            NullLogger.Instance,
+            onSyncScope: scope =>
+            {
+                using var provider = new AnsweringTokenProvider(
+                    answer, scope.GetRequiredService<IConnectorTokenCache>(), scope.GetRequiredService<ITenantAccessor>());
+                provider.GetValidTokenAsync(new TestConnectorConfig()).GetAwaiter().GetResult();
+            });
+
+        await RunAsync(sut, BuildServiceProvider(db, configServiceMock, Enabled(), tokenCache: tokenCache), tenant);
+
+        VerifyHealth(configServiceMock, $"Sign-in failed: {stored}", healthy: false, reason: stored);
+    }
+
+    /// <summary>
+    ///     A refusal is not carried into a later run that failed for another cause: an outage after a
+    ///     refused password is stored as the outage, not as the refusal.
+    /// </summary>
+    [Fact]
+    public async Task ARefusalThenAnOutage_StoresTheOutage()
+    {
+        var (tenant, db) = Tenant();
+        using var _ = db;
+        var tokenCache = new ConnectorTokenCache();
+        var configServiceMock = BuildEnabledConfigMock();
+        var root = BuildServiceProvider(db, configServiceMock, Enabled(), tokenCache: tokenCache);
+
+        TestConnectorBackgroundService SigningIn(System.Net.HttpStatusCode answer, SyncResult result) =>
+            new(result, NullLogger.Instance, onSyncScope: scope =>
+            {
+                using var provider = new AnsweringTokenProvider(
+                    answer, scope.GetRequiredService<IConnectorTokenCache>(), scope.GetRequiredService<ITenantAccessor>());
+                provider.GetValidTokenAsync(new TestConnectorConfig { MaxRetryAttempts = 3 }).GetAwaiter().GetResult();
+            });
+
+        await RunAsync(SigningIn(System.Net.HttpStatusCode.Unauthorized, new SyncResult { Success = true }), root, tenant);
+        await RunAsync(
+            SigningIn(
+                System.Net.HttpStatusCode.ServiceUnavailable,
+                new SyncResult
+                {
+                    Success = false,
+                    Reason = ConnectorSyncReason.SignInUnavailable,
+                    Message = "Sign-in failed: SignInUnavailable"
+                }),
+            root,
+            tenant);
+
+        VerifyHealth(
+            configServiceMock, "Sign-in failed: SignInCredentialsRefused", healthy: false,
+            "the first run was refused", ConnectorSyncReason.SignInCredentialsRefused);
+        VerifyHealth(
+            configServiceMock, "Sign-in failed: SignInUnavailable", healthy: false,
+            "the second run ran out of attempts on 503s, which proves nothing about the credentials",
+            ConnectorSyncReason.SignInUnavailable);
+    }
+
+    /// <summary>A sign-in whose source answers every attempt with <paramref name="answer"/>.</summary>
+    private sealed class AnsweringTokenProvider(
+        System.Net.HttpStatusCode answer, IConnectorTokenCache cache, ITenantAccessor tenant)
+        : AuthTokenProviderBase<TestConnectorConfig>(
+            new HttpClient(),
+            cache,
+            new ConnectorServerResolver<TestConnectorConfig>(null, null, null),
+            tenant,
+            NullLogger.Instance,
+            Mock.Of<IRetryDelayStrategy>())
+    {
+        protected override string ConnectorName => "TestConnector";
+
+        protected override async Task<(string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata)> AcquireTokenAsync(
+            TestConnectorConfig config, CancellationToken cancellationToken)
+        {
+            var token = await ExecuteWithRetryAsync<string>(
+                _ => throw new HttpRequestException("answered", null, answer),
+                LoginAttempts(config),
+                "Test sign-in",
+                cancellationToken);
+            return (token, DateTime.MinValue, null);
+        }
     }
 
     [Fact]

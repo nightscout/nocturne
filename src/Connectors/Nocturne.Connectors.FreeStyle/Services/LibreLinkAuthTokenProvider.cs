@@ -5,6 +5,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.FreeStyle.Configurations;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.Connectors.FreeStyle.Services;
 
@@ -97,7 +98,7 @@ public class LibreLinkAuthTokenProvider(
 
                 if (loginResponse?.Status == LibreLinkUpConstants.AccountActionRequiredStatus)
                 {
-                    RecordLoginAnswer(credentialsRefused: true);
+                    RecordLoginAnswer(ConnectorSyncReason.SignInAccountActionRequired);
                     _logger.LogError(
                         "LibreLinkUp authentication failed: the account must accept updated terms in the LibreLinkUp app");
                     return (null, false);

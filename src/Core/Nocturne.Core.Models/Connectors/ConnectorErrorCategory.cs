@@ -8,8 +8,9 @@ namespace Nocturne.Core.Models.Connectors;
 /// address it failed on, so only the category it maps to leaves the instance.
 /// </summary>
 /// <remarks>
-/// The mapping reads the message for HTTP status codes, exception names and the phrases the connector
-/// base writes (<c>AuthTokenProviderBase</c>, <c>ConnectorBackgroundService</c>). Rules are tried in
+/// The mapping reads the message for HTTP status codes, exception names, the sign-in phrases that
+/// stored rows of older builds hold, and the <see cref="ConnectorSyncReason"/> names that
+/// <c>ConnectorBackgroundService</c> writes for a sign-in failure. Rules are tried in
 /// order and the first match wins, so a status code decides before a word that several kinds share.
 /// A message nothing matches is <see cref="Unknown"/>.
 /// </remarks>
@@ -62,12 +63,12 @@ public static partial class ConnectorErrorCategory
     private static partial Regex UpstreamStatusPattern();
 
     [GeneratedRegex(
-        @"unauthori[sz]ed|forbidden|did not accept this sign-in|authenticat|credential|password|invalid_grant|access denied|denied data access|rejected the session|session expired|(access|refresh) token",
+        @"unauthori[sz]ed|forbidden|did not accept this sign-in|SignIn(CredentialsRefused|AccountLocked|ReconnectRequired|AccountActionRequired|WrongServer)\b|authenticat|credential|password|invalid_grant|access denied|denied data access|rejected the session|session expired|(access|refresh) token",
         RegexOptions.IgnoreCase)]
     private static partial Regex AuthPhrasePattern();
 
     [GeneratedRegex(
-        @"not configured|configuration|must be an http|must stay under|invalid ur[il]|UriFormatException|is required|missing required",
+        @"not configured|configuration|Sign-in failed: RequestRefused\b|saved account ID cannot be sent|must be an http|must stay under|invalid ur[il]|UriFormatException|is required|missing required",
         RegexOptions.IgnoreCase)]
     private static partial Regex ConfigPattern();
 
@@ -77,7 +78,7 @@ public static partial class ConnectorErrorCategory
     private static partial Regex NetworkPattern();
 
     [GeneratedRegex(
-        @"internal server error|bad gateway|service unavailable|could not sign in|no data returned|newer data format|JsonException|invalid start of a value|unexpected response",
+        @"internal server error|bad gateway|service unavailable|could not sign in|SignInUnavailable\b|no data returned|newer data format|JsonException|invalid start of a value|unexpected response",
         RegexOptions.IgnoreCase)]
     private static partial Regex UpstreamPhrasePattern();
 }
