@@ -83,7 +83,7 @@ export interface WasmEngine {
   /** `createInstance` for a catalogue artwork: `catalogueScene`'s arguments, then `createInstance`'s after the document, with no JSON in between. Absent from older builds. */
   createCatalogueInstance?(
     artworkId: string,
-    seed: number,
+    seed: number | undefined,
     palette: string,
     intensity: number,
     detail: string,
@@ -98,7 +98,7 @@ export interface WasmEngine {
   createIconInstance?(
     elementsJson: string,
     name: string,
-    seed: number,
+    seed: number | undefined,
     palette: string,
     intensity: number,
     detail: string,
@@ -120,9 +120,9 @@ export interface WasmEngine {
 export interface WasmModule {
   default(moduleOrPath?: unknown): Promise<unknown>;
   WatercolourEngine: { create(): Promise<WasmEngine> };
-  catalogueScene(artworkId: string, seed: number, palette: string, intensity: number, detail: string, surface: string, simResolution: number): string;
+  catalogueScene(artworkId: string, seed: number | undefined, palette: string, intensity: number, detail: string, surface: string, simResolution: number): string;
   /** Authors a watercolour scene from a Lucide element list (JSON) and returns its scene document. `hintsJson` is per-icon tuning (`""` keeps the defaults). */
-  iconScene(elementsJson: string, name: string, seed: number, palette: string, intensity: number, detail: string, surface: string, simResolution: number, hintsJson: string): string;
+  iconScene(elementsJson: string, name: string, seed: number | undefined, palette: string, intensity: number, detail: string, surface: string, simResolution: number, hintsJson: string): string;
   catalogueIds(): string[];
   bakedManifest(frames: number, width: number, height: number, durationMs: number): string;
 }

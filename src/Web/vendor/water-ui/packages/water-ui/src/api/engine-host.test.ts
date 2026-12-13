@@ -196,6 +196,43 @@ describe('EngineHost.booting', () => {
   });
 });
 
+describe('EngineHost.onReady', () => {
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it('tells a listener once a boot has made the engine ready, with no boot left in progress', async () => {
+    const host = new EngineHost({ loadModule: async () => fakeModule().module, capabilities: gpu });
+    const seen: [boolean, boolean][] = [];
+    host.onReady(() => seen.push([host.ready, host.booting === null]));
+
+    await host.warm();
+    await settle();
+
+    expect(seen).toEqual([[true, true]]);
+  });
+
+  it('stays quiet when the boot fails', async () => {
+    const host = new EngineHost({ loadModule: () => Promise.reject(new Error('no device')), capabilities: gpu });
+    const listener = vi.fn();
+    host.onReady(listener);
+
+    await host.warm();
+    await settle();
+
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('stops telling a listener that unsubscribed', async () => {
+    const host = new EngineHost({ loadModule: async () => fakeModule().module, capabilities: gpu });
+    const listener = vi.fn();
+    host.onReady(listener)();
+
+    await host.warm();
+    await settle();
+
+    expect(listener).not.toHaveBeenCalled();
+  });
+});
+
 describe('EngineHost.stillTurn', () => {
   it('hands out one turn at a time, in the order asked', async () => {
     const host = new EngineHost();

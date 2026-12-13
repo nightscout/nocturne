@@ -187,7 +187,7 @@ impl WatercolourEngine {
     pub fn create_catalogue_instance(
         &self,
         artwork_id: &str,
-        seed: f64,
+        seed: Option<f64>,
         palette: &str,
         intensity: f32,
         detail: &str,
@@ -225,7 +225,7 @@ impl WatercolourEngine {
         &self,
         elements_json: &str,
         name: &str,
-        seed: f64,
+        seed: Option<f64>,
         palette: &str,
         intensity: f32,
         detail: &str,
@@ -374,7 +374,7 @@ impl WatercolourEngine {
 #[wasm_bindgen(js_name = catalogueScene)]
 pub fn catalogue_scene(
     artwork_id: &str,
-    seed: f64,
+    seed: Option<f64>,
     palette: &str,
     intensity: f32,
     detail: &str,
@@ -393,12 +393,9 @@ pub fn catalogue_scene(
     .map_err(|e| JsError::new(&e.to_string()))
 }
 
-fn seed_arg(seed: f64) -> Seed {
-    Seed(if seed.is_finite() {
-        seed.max(0.0) as u64
-    } else {
-        0
-    })
+fn seed_arg(seed: Option<f64>) -> Seed {
+    seed.filter(|seed| seed.is_finite())
+        .map_or(scene_tools::DEFAULT_SEED, |seed| Seed(seed.max(0.0) as u64))
 }
 
 fn detail_arg(detail: &str) -> Result<DetailLevel, JsError> {
@@ -421,7 +418,7 @@ fn sim_arg(sim_resolution: f64) -> Option<u32> {
 
 fn catalogue_scene_value(
     artwork_id: &str,
-    seed: f64,
+    seed: Option<f64>,
     palette: &str,
     intensity: f32,
     detail: &str,
@@ -444,7 +441,7 @@ fn catalogue_scene_value(
 fn icon_scene_value(
     elements_json: &str,
     name: &str,
-    seed: f64,
+    seed: Option<f64>,
     palette: &str,
     intensity: f32,
     detail: &str,
@@ -481,7 +478,7 @@ pub fn catalogue_ids() -> Vec<String> {
 pub fn icon_scene(
     elements_json: &str,
     name: &str,
-    seed: f64,
+    seed: Option<f64>,
     palette: &str,
     intensity: f32,
     detail: &str,

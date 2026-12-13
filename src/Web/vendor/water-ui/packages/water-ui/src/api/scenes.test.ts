@@ -46,7 +46,7 @@ describe('parseSceneDocument', () => {
 });
 
 describe('resolveSceneJson', () => {
-  it('passes the palette key, defaults and detail through to the engine', () => {
+  it('passes the palette key, defaults and detail through to the engine, leaving an unset seed to it', () => {
     const calls: unknown[][] = [];
     const module = {
       catalogueScene: (...args: unknown[]) => {
@@ -59,7 +59,7 @@ describe('resolveSceneJson', () => {
     resolveSceneJson(module, { id: 'wash' });
     expect(calls).toEqual([
       ['crescent-moon', 42, 'dusk', 0.9, 'small', 'dark', 0],
-      ['wash', 0, 'slate', 0.7, 'large', 'light', 0],
+      ['wash', undefined, 'slate', 0.7, 'large', 'light', 0],
     ]);
   });
 
@@ -75,8 +75,8 @@ describe('resolveSceneJson', () => {
     resolveSceneJson(module, { id: 'moonlit-shoreline', detail: 'medium' }, { detail: 'extraLarge', simResolution: 480 });
     resolveSceneJson(module, { id: 'wash' }, { simResolution: 512 });
     expect(calls).toEqual([
-      ['moonlit-shoreline', 0, 'moonlight', 0.7, 'extraLarge', 'light', 480],
-      ['wash', 0, 'slate', 0.7, 'large', 'light', 512],
+      ['moonlit-shoreline', undefined, 'moonlight', 0.7, 'extraLarge', 'light', 480],
+      ['wash', undefined, 'slate', 0.7, 'large', 'light', 512],
     ]);
   });
 
@@ -119,7 +119,7 @@ describe('createRefInstance', () => {
     createRefInstance(engine, documents, { id: 'avatar-wash', seed: 3 }, { detail: 'small', simResolution: 0 }, instanceArgs);
     createRefInstance(engine, documents, { icon: clock, name: 'clock' }, {}, instanceArgs);
     expect(calls[0]).toEqual(['catalogue', 'avatar-wash', 3, 'water', 0.7, 'small', 'light', 0, 4000, 0, 0.8, 1]);
-    expect(calls[1]).toEqual(['icon', JSON.stringify(clock), 'clock', 0, 'moonlight', 0.7, 'large', 'light', 0, '{"markRadius":1.4}', 4000, 0, 0.8, 1]);
+    expect(calls[1]).toEqual(['icon', JSON.stringify(clock), 'clock', undefined, 'moonlight', 0.7, 'large', 'light', 0, '{"markRadius":1.4}', 4000, 0, 0.8, 1]);
   });
 
   it('goes through the scene document on a build without the direct constructors', () => {
@@ -166,7 +166,7 @@ describe('resolveSceneJson with an icon source', () => {
     expect(calls[1]).toEqual([
       JSON.stringify(clock),
       'clock',
-      0,
+      undefined,
       'moonlight',
       0.7,
       'large',
