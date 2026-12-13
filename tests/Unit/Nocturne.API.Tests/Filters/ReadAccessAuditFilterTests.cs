@@ -27,7 +27,7 @@ public class ReadAccessAuditFilterTests
     private static readonly TenantContext TestTenantContext = new(TestTenantId, "test", "Test Tenant", true, IsDemo: false);
 
     private readonly Mock<ITenantAuditConfigCache> _configCache = new();
-    private readonly Mock<IAuditContext> _auditContext = new();
+    private readonly TestAuditActor _auditContext = new();
     private readonly Mock<IDbContextFactory<NocturneDbContext>> _contextFactory = new();
     private readonly ILogger<ReadAccessAuditFilter> _logger = NullLogger<ReadAccessAuditFilter>.Instance;
 
@@ -37,7 +37,7 @@ public class ReadAccessAuditFilterTests
     {
         _writer = new ReadAccessLogWriter(
             _contextFactory.Object.AsNocturneFactory(), TimeProvider.System, NullLogger<ReadAccessLogWriter>.Instance);
-        return new(_configCache.Object, _auditContext.Object, _writer, CredentialRouteRedactor.Create(), _logger);
+        return new(_configCache.Object, _auditContext, _writer, CredentialRouteRedactor.Create(), _logger);
     }
 
     private Task DrainQueuedAsync()
@@ -204,7 +204,7 @@ public class ReadAccessAuditFilterTests
         _configCache
             .Setup(c => c.GetConfigAsync(TestTenantId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TenantAuditConfig(ReadAuditEnabled: true, null, null));
-        _auditContext.Setup(a => a.AuthType).Returns("Bearer");
+        _auditContext.AuthType = "Bearer";
 
         // Use a semaphore to observe the fire-and-forget DB write completing.
         var saveCompleted = new SemaphoreSlim(0, 1);
@@ -244,7 +244,7 @@ public class ReadAccessAuditFilterTests
         _configCache
             .Setup(c => c.GetConfigAsync(TestTenantId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TenantAuditConfig(ReadAuditEnabled: true, null, null));
-        _auditContext.Setup(a => a.AuthType).Returns(AuthType.ApiKey.ToString());
+        _auditContext.AuthType = AuthType.ApiKey.ToString();
 
         var saveCompleted = new SemaphoreSlim(0, 1);
         var mockDbContext = CreateMockDbContext();
@@ -288,8 +288,8 @@ public class ReadAccessAuditFilterTests
         _configCache
             .Setup(c => c.GetConfigAsync(TestTenantId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TenantAuditConfig(ReadAuditEnabled: true, null, null));
-        _auditContext.Setup(a => a.SubjectId).Returns(caller);
-        _auditContext.Setup(a => a.SubjectName).Returns("Alex");
+        _auditContext.SubjectId = caller;
+        _auditContext.SubjectName = "Alex";
 
         var saveCompleted = new SemaphoreSlim(0, 1);
         var mockDbContext = CreateMockDbContext();
@@ -378,7 +378,7 @@ public class ReadAccessAuditFilterTests
         _configCache
             .Setup(c => c.GetConfigAsync(TestTenantId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TenantAuditConfig(ReadAuditEnabled: true, null, null));
-        _auditContext.Setup(a => a.AuthType).Returns("Bearer");
+        _auditContext.AuthType = "Bearer";
 
         _contextFactory
             .Setup(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>()))

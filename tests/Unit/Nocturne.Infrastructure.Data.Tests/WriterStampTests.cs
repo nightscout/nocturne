@@ -32,7 +32,7 @@ public class WriterStampTests : IDisposable
     {
         var grant = Guid.NewGuid();
 
-        var bolus = await InsertAsAsync(new Actor(authType, grant));
+        var bolus = await InsertAsAsync(Actor(authType, grant));
 
         bolus.WriterGrantId.Should().Be(grant);
     }
@@ -40,7 +40,7 @@ public class WriterStampTests : IDisposable
     [Fact]
     public async Task ASessionCookiesTokenIdIsNotAGrant()
     {
-        var bolus = await InsertAsAsync(new Actor(AuthType.SessionCookie, Guid.NewGuid()));
+        var bolus = await InsertAsAsync(Actor(AuthType.SessionCookie, Guid.NewGuid()));
 
         bolus.WriterGrantId.Should().BeNull();
     }
@@ -48,7 +48,7 @@ public class WriterStampTests : IDisposable
     [Fact]
     public async Task ASystemWriteHasNoWriter()
     {
-        var bolus = await InsertAsAsync(new Actor(AuthType.DirectGrant, Guid.NewGuid(), IsSystem: true));
+        var bolus = await InsertAsAsync(Actor(AuthType.DirectGrant, Guid.NewGuid(), isSystem: true));
 
         bolus.WriterGrantId.Should().BeNull();
     }
@@ -58,7 +58,7 @@ public class WriterStampTests : IDisposable
     {
         var original = Guid.NewGuid();
 
-        var bolus = await InsertAsAsync(new Actor(AuthType.DirectGrant, Guid.NewGuid()), writer: original);
+        var bolus = await InsertAsAsync(Actor(AuthType.DirectGrant, Guid.NewGuid()), writer: original);
 
         bolus.WriterGrantId.Should().Be(original);
     }
@@ -67,10 +67,10 @@ public class WriterStampTests : IDisposable
     public async Task AnEditByAnotherCredentialLeavesTheFirstWriter()
     {
         var first = Guid.NewGuid();
-        var bolus = await InsertAsAsync(new Actor(AuthType.DirectGrant, first));
+        var bolus = await InsertAsAsync(Actor(AuthType.DirectGrant, first));
 
         using var context = _db.CreateContext();
-        context.AttributedTo(new Actor(AuthType.OAuthAccessToken, Guid.NewGuid()));
+        context.AttributedTo(Actor(AuthType.OAuthAccessToken, Guid.NewGuid()));
         var stored = await context.Boluses.SingleAsync(b => b.Id == bolus.Id);
         stored.Insulin = 2;
         await context.SaveChangesAsync();
@@ -78,13 +78,11 @@ public class WriterStampTests : IDisposable
         stored.WriterGrantId.Should().Be(first);
     }
 
-    private sealed record Actor(AuthType Type, Guid? TokenId, bool IsSystem = false) : IAuditContext
+    private static TestAuditActor Actor(AuthType type, Guid? tokenId, bool isSystem = false) => new()
     {
-        public Guid? SubjectId => null;
-        public string? SubjectName => null;
-        public string? AuthType => Type.ToString();
-        public string? IpAddress => null;
-        public string? TraceId => null;
-        public string? Endpoint => "POST /api/v3/treatments";
-    }
+        AuthType = type.ToString(),
+        TokenId = tokenId,
+        IsSystem = isSystem,
+        Endpoint = "POST /api/v3/treatments",
+    };
 }

@@ -5,7 +5,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Moq;
 using Nocturne.Core.Constants;
-using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Repositories;
@@ -40,10 +39,10 @@ public class StateSpanRepositoryTests : IDisposable
 
     /// <summary>
     /// The one audit context both the repository and the interceptor read, so flipping
-    /// <see cref="StubAuditContext.IsSystem"/> switches a delete between user-initiated and
+    /// <see cref="TestAuditActor.IsSystem"/> switches a delete between user-initiated and
     /// system sweep the way <c>SystemAuditScope</c> does in the connector pipeline.
     /// </summary>
-    private readonly StubAuditContext _auditContext = new()
+    private readonly TestAuditActor _auditContext = new()
     {
         SubjectId = Guid.Parse("00000000-0000-0000-0000-0000000000aa"),
         SubjectName = "tester",
@@ -65,18 +64,6 @@ public class StateSpanRepositoryTests : IDisposable
         _logger.Setup(l => l.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
         _repository = new StateSpanRepository(
             _context.AsFactory(), _mockDedup.Object, _auditContext, _logger.Object);
-    }
-
-    private sealed class StubAuditContext : IAuditContext
-    {
-        public Guid? SubjectId { get; init; }
-        public string? SubjectName { get; init; }
-        public string? AuthType { get; init; }
-        public string? IpAddress { get; init; }
-        public Guid? TokenId { get; init; }
-        public string? TraceId { get; init; }
-        public string? Endpoint { get; init; }
-        public bool IsSystem { get; set; }
     }
 
     private sealed class SaveCounter : SaveChangesInterceptor

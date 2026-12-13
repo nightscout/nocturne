@@ -25,7 +25,7 @@ public class NocturneDbContextFactoryTests : IAsyncDisposable
         var database = Guid.NewGuid().ToString();
         services.AddDbContextFactory<NocturneDbContext>(o => o.UseInMemoryDatabase(database));
         services.AddScoped<ITenantAccessor, SettableTenantAccessor>();
-        services.AddScoped<IAuditContext, StubAuditContext>();
+        services.AddScoped<IAuditContext, TestAuditActor>();
         services.AddSingleton<FactoryHoldingSingleton>();
         services.AddDataServices();
         services.AddSingleton(AccountLinkRoutes.Off);
@@ -182,16 +182,5 @@ public class NocturneDbContextFactoryTests : IAsyncDisposable
     private sealed class FactoryHoldingSingleton(INocturneDbContextFactory factory)
     {
         public INocturneDbContextFactory Factory { get; } = factory;
-    }
-
-    private sealed class StubAuditContext : IAuditContext
-    {
-        public Guid? SubjectId => null;
-        public string? SubjectName => null;
-        public string? AuthType => null;
-        public string? IpAddress => null;
-        public Guid? TokenId => null;
-        public string? TraceId => null;
-        public string? Endpoint => null;
     }
 }

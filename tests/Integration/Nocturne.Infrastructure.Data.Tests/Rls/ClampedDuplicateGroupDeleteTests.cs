@@ -326,12 +326,7 @@ public class ClampedDuplicateGroupDeleteTests : IAsyncLifetime
             .Where(n => ids.Contains(n.Id) && n.DeletedAt != null).Select(n => n.Id).ToListAsync();
     }
 
-    private static IAuditContext Actor()
-    {
-        var actor = new Mock<IAuditContext>();
-        actor.SetupGet(a => a.SubjectId).Returns(Guid.NewGuid());
-        return actor.Object;
-    }
+    private static IAuditContext Actor() => new TestAuditActor { SubjectId = Guid.NewGuid() };
 
     private async Task<List<MutationAuditLogEntity>> AuditRowsAsync(IAuditContext actor)
     {

@@ -46,7 +46,7 @@ public class TrackedSoftDeleteAuditTests : IDisposable
     {
         var (id, entityType) = Seed(record);
 
-        await DeleteAsync(record, id, new UserAudit());
+        await DeleteAsync(record, id, User());
 
         var state = await ReadStateAsync(record, id);
         state.DeletedAt.Should().Be(Now.UtcDateTime);
@@ -161,15 +161,5 @@ public class TrackedSoftDeleteAuditTests : IDisposable
         return await db.Set<MutationAuditLogEntity>().ToListAsync();
     }
 
-    private sealed class UserAudit : IAuditContext
-    {
-        public Guid? SubjectId => Guid.CreateVersion7();
-        public string? SubjectName => "tester";
-        public string? AuthType => "SessionCookie";
-        public string? IpAddress => "127.0.0.1";
-        public Guid? TokenId => null;
-        public string? TraceId => null;
-        public string? Endpoint => "DELETE /api/v4/record";
-        public bool IsSystem => false;
-    }
+    private static TestAuditActor User() => new() { SubjectName = "tester" };
 }

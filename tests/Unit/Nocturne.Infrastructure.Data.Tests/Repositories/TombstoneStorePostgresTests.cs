@@ -1,4 +1,3 @@
-using Nocturne.Core.Contracts.Audit;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Interceptors;
@@ -21,7 +20,7 @@ public class TombstoneStorePostgresTests(TombstoneStorePostgresTests.Database da
     private static readonly DateTime LongAgo = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
     private NocturneDbContext Context(Guid tenant) =>
-        TestContexts.Context(database.AppConnectionString, tenant).AttributedTo(new UserAuditContext());
+        TestContexts.Context(database.AppConnectionString, tenant).AttributedTo(User());
 
     private TombstoneStore Store(Guid tenant) => new(new SuppliedContextFactory(() => Context(tenant)));
 
@@ -85,7 +84,7 @@ public class TombstoneStorePostgresTests(TombstoneStorePostgresTests.Database da
             foreach (var (type, id) in new[] { (typeof(BolusEntity), bolus.Id), (typeof(CarbIntakeEntity), carbs.Id) })
             {
                 db.MutationAuditLog.Add(MutationAuditLogEntity.Create(
-                    tenant, new UserAuditContext(), MutationAuditInterceptor.EntityName(type),
+                    tenant, User(), MutationAuditInterceptor.EntityName(type),
                     AuditedEntityIds.Recorded(type, id, null), "create", """{"insulin":2,"carbs":30}""", LongAgo));
             }
 
@@ -223,9 +222,9 @@ public class TombstoneStorePostgresTests(TombstoneStorePostgresTests.Database da
         await using (var seed = Context(tenant))
         {
             var otherType = MutationAuditLogEntity.Create(
-                tenant, new UserAuditContext(), "Note", bolus.Id, "create", """{"text":"kept"}""", LongAgo);
+                tenant, User(), "Note", bolus.Id, "create", """{"text":"kept"}""", LongAgo);
             var otherId = MutationAuditLogEntity.Create(
-                tenant, new UserAuditContext(), MutationAuditInterceptor.EntityName(typeof(BolusEntity)),
+                tenant, User(), MutationAuditInterceptor.EntityName(typeof(BolusEntity)),
                 Guid.CreateVersion7(), "create", """{"insulin":1}""", LongAgo);
             seed.MutationAuditLog.AddRange(otherType, otherId);
             await seed.SaveChangesAsync();
@@ -281,15 +280,5 @@ public class TombstoneStorePostgresTests(TombstoneStorePostgresTests.Database da
             .Should().BeEquivalentTo(["boluses", "carb_intakes"], "the user asked for the erasure, whoever deleted the rows");
     }
 
-    private sealed class UserAuditContext : IAuditContext
-    {
-        public Guid? SubjectId => Guid.Empty;
-        public string? SubjectName => "tester";
-        public string? AuthType => "SessionCookie";
-        public string? IpAddress => "127.0.0.1";
-        public Guid? TokenId => null;
-        public string? TraceId => null;
-        public string? Endpoint => "DELETE /api/v3/treatments/erased-meal";
-        public bool IsSystem => false;
-    }
+    private static TestAuditActor User() => new() { SubjectName = "tester" };
 }

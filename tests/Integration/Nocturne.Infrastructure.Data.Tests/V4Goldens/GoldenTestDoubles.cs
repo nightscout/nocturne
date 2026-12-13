@@ -1,38 +1,22 @@
 using System.Collections.Concurrent;
-using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.Infrastructure.Data.Tests.V4Goldens;
 
-/// <summary>
-/// Stand-in for the request-scoped <see cref="IAuditContext"/> the API populates per request (that
-/// implementation lives in the API layer, which this project does not reference). Defaults to system
-/// attribution (no human actor), matching how connectors ingest — so audited soft-deletes in the
-/// dedup paths are treated as system-initiated, as in production. A golden pinning the
-/// user-attributed audit path calls <see cref="AttributeToUser"/> on its own scope's instance.
-/// </summary>
-internal sealed class TestAuditContext : IAuditContext
+public static class GoldenAuditActors
 {
-    public Guid? SubjectId { get; private set; }
-    public string? SubjectName { get; private set; }
-    public string? AuthType { get; private set; }
-    public string? IpAddress => null;
-    public Guid? TokenId => null;
-    public string? TraceId => null;
-    public string? Endpoint { get; private set; }
-    public bool IsSystem { get; private set; } = true;
-
-    /// <summary>Attributes subsequent writes on this scope to a human actor.</summary>
-    public void AttributeToUser(Guid subjectId)
+    /// <summary>Attributes subsequent writes on this scope's actor to a human with an access token.</summary>
+    public static void AttributeToUser(this TestAuditActor actor, Guid subjectId)
     {
-        SubjectId = subjectId;
-        SubjectName = "golden-user";
-        AuthType = "AccessToken";
-        Endpoint = "DELETE /api/v4/goldens";
-        IsSystem = false;
+        actor.SubjectId = subjectId;
+        actor.SubjectName = "golden-user";
+        actor.AuthType = "AccessToken";
+        actor.Endpoint = "DELETE /api/v4/goldens";
+        actor.IsSystem = false;
     }
 }
 

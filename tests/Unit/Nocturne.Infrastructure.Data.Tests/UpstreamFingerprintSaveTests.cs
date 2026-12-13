@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Http;
-using Nocturne.Core.Contracts.Audit;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Services;
@@ -42,7 +41,7 @@ public class UpstreamFingerprintSaveTests : IDisposable
 
         await using (var ctx = _db.CreateContext())
         {
-            ctx.AttributedTo(new UserAuditContext());
+            ctx.AttributedTo(User());
             (await ctx.CarbIntakes.SingleAsync(c => c.Id == id)).Carbs = 50;
             using (Scope(Connector, "fingerprint-value"))
                 await ctx.SaveChangesAsync();
@@ -108,15 +107,5 @@ public class UpstreamFingerprintSaveTests : IDisposable
         return id;
     }
 
-    private sealed class UserAuditContext : IAuditContext
-    {
-        public Guid? SubjectId => Guid.Empty;
-        public string? SubjectName => "tester";
-        public string? AuthType => "SessionCookie";
-        public string? IpAddress => "127.0.0.1";
-        public Guid? TokenId => null;
-        public string? TraceId => null;
-        public string? Endpoint => "PUT /api/v4/carbs";
-        public bool IsSystem => false;
-    }
+    private static TestAuditActor User() => new() { SubjectName = "tester" };
 }

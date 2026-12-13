@@ -46,8 +46,8 @@ public class AutoPreparedStatementRecoveryTests(RlsCompletenessFixture fx) : IAs
         }.ConnectionString;
         _provider = TestContexts.BuildProvider(_connectionString, c => c.MaxPoolSize = 1, services =>
         {
-            services.AddScoped<TestAuditContext>();
-            services.AddScoped<IAuditContext>(sp => sp.GetRequiredService<TestAuditContext>());
+            services.AddScoped(_ => new TestAuditActor { IsSystem = true });
+            services.AddScoped<IAuditContext>(sp => sp.GetRequiredService<TestAuditActor>());
         });
     }
 
@@ -191,7 +191,7 @@ public class AutoPreparedStatementRecoveryTests(RlsCompletenessFixture fx) : IAs
     {
         var scope = _provider.CreateAsyncScope();
         if (audited)
-            scope.ServiceProvider.GetRequiredService<TestAuditContext>().AttributeToUser(Guid.NewGuid());
+            scope.ServiceProvider.GetRequiredService<TestAuditActor>().AttributeToUser(Guid.NewGuid());
         return scope;
     }
 

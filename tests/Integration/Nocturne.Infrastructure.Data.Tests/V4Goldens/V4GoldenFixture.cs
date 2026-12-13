@@ -37,9 +37,10 @@ public class V4GoldenFixture() : MigratedDatabase("v4_goldens")
             {
                 services.AddSingleton<ITenantAccessor>(_accessor);
                 // Scoped, mirroring the API's request-scoped registration, so a golden can attribute its
-                // own scope to a user without leaking that attribution into the next test.
-                services.AddScoped<TestAuditContext>();
-                services.AddScoped<IAuditContext>(sp => sp.GetRequiredService<TestAuditContext>());
+                // own scope to a user without leaking that attribution into the next test. A scope starts as
+                // system attribution, as connectors ingest, so the dedup paths' audited soft-deletes read as system-initiated.
+                services.AddScoped(_ => new TestAuditActor { IsSystem = true });
+                services.AddScoped<IAuditContext>(sp => sp.GetRequiredService<TestAuditActor>());
                 services.AddSingleton<BroadcastCapture>();
                 services.AddScoped<IRecordChangeSubscriber, CapturingRecordChangeSubscriber>();
                 services.AddScoped<IRecordChangeSubscriber, CacheInvalidationSubscriber>();

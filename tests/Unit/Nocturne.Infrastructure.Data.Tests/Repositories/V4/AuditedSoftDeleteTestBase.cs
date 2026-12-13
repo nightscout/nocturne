@@ -26,7 +26,7 @@ public abstract class AuditedSoftDeleteTestBase<TEntity> : IDisposable
         _db = TestDbContextFactory.CreateSqliteWithTenant(TestTenantId);
 
         _context = _db.CreateContext();
-        UseAuditContext(new UserAuditContext());
+        UseAuditContext(User());
     }
 
     public void Dispose()
@@ -89,15 +89,5 @@ public abstract class AuditedSoftDeleteTestBase<TEntity> : IDisposable
             doc.RootElement.GetProperty("scope").GetString()!);
     }
 
-    protected sealed class UserAuditContext : IAuditContext
-    {
-        public Guid? SubjectId => Guid.Empty;
-        public string? SubjectName => "tester";
-        public string? AuthType => "SessionCookie";
-        public string? IpAddress => "127.0.0.1";
-        public Guid? TokenId => null;
-        public string? TraceId => null;
-        public string? Endpoint => "DELETE /api/v4/data-sources/dexcom";
-        public bool IsSystem => false;
-    }
+    private static TestAuditActor User() => new() { SubjectName = "tester" };
 }

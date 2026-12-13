@@ -4,7 +4,6 @@ using Moq;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Sleep;
-using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -24,7 +23,7 @@ public class SleepReportServiceTests
     private readonly Mock<ISleepSessionRepository> _sessionRepo = new();
     private readonly Mock<ISensorGlucoseRepository> _glucoseRepo = new();
     private readonly Mock<IPatientRecordRepository> _patientRecord = new();
-    private readonly Mock<IAuditContext> _caller = new();
+    private readonly TestAuditActor _caller = new();
     private readonly NocturneDbContext _db = TestDbContextFactory.CreateInMemoryContext();
     private readonly SleepReportService _sut;
 
@@ -42,7 +41,7 @@ public class SleepReportServiceTests
             _glucoseRepo.Object,
             _patientRecord.Object,
             new SubjectRepository(_db.AsFactory(), AccountLinkRoutes.Off),
-            _caller.Object,
+            _caller,
             TimeProvider.System,
             NullLogger<SleepReportService>.Instance);
     }
@@ -568,7 +567,7 @@ public class SleepReportServiceTests
             Id = id, Name = "Caller", Preferences = preferences, PreferredLanguage = language,
         });
         _db.SaveChanges();
-        _caller.Setup(c => c.SubjectId).Returns(id);
+        _caller.SubjectId = id;
     }
 
     private async Task<List<(DateTime WeekStart, int NightCount)>> WeeksOfSaturdayAndSundayNights()
@@ -611,7 +610,7 @@ public class SleepReportServiceTests
     [Fact]
     public async Task GetTrendsReportAsync_StartsWeeksOnMonday_ForACallerWithNoPreferences()
     {
-        _caller.Setup(c => c.SubjectId).Returns((Guid?)null);
+        _caller.SubjectId = null;
 
         var weeks = await WeeksOfSaturdayAndSundayNights();
 
