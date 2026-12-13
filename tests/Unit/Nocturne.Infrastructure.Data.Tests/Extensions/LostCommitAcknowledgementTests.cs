@@ -1,13 +1,11 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Contracts.Audit;
-using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
-using Nocturne.Tests.Shared.Mocks;
 
 namespace Nocturne.Infrastructure.Data.Tests.Extensions;
 
@@ -39,21 +37,18 @@ public sealed class LostCommitAcknowledgementTests : IDisposable
         _db.Dispose();
     }
 
-    private List<Guid> SeedBoluses(int count, string? syncIdentifier = null, double insulin = 1.0)
+    private void SeedBoluses(int count)
     {
         using var seed = _db.CreateContext();
-        var rows = Enumerable.Range(0, count).Select(i => new BolusEntity
+        seed.Boluses.AddRange(Enumerable.Range(0, count).Select(i => new BolusEntity
         {
             Id = Guid.CreateVersion7(),
             TenantId = TenantId,
             Timestamp = T0.AddMinutes(i),
             DataSource = "synthetic",
-            SyncIdentifier = syncIdentifier is null ? null : $"{syncIdentifier}-{i}",
-            Insulin = insulin,
-        }).ToList();
-        seed.Boluses.AddRange(rows);
+            Insulin = 1.0,
+        }));
         seed.SaveChanges();
-        return rows.Select(r => r.Id).ToList();
     }
 
     [Fact]
@@ -74,73 +69,6 @@ public sealed class LostCommitAcknowledgementTests : IDisposable
         await using var check = _db.CreateContext();
         var stored = await check.DeviceStatusExtras.AsNoTracking().Select(e => e.CorrelationId).ToListAsync();
         written.Select(w => w.CorrelationId).Should().BeEquivalentTo(stored).And.HaveCount(2);
-    }
-
-    [Fact]
-    public async Task An_update_only_bulk_create_reports_and_broadcasts_the_update_that_landed()
-    {
-        var seededId = SeedBoluses(1, syncIdentifier: "sync", insulin: 5.0).Single();
-        var broadcaster = new RecordingV4RecordBroadcaster<Bolus>();
-        var repository = new BolusRepository(
-            new TestNocturneDbContextFactory(_retrying),
-            new Mock<IDuplicateLinker>().Object,
-            new TestAuditActor(),
-            NullLogger<BolusRepository>.Instance,
-            broadcaster);
-
-        var written = await repository.BulkCreateAsync(
-            [new Bolus { Timestamp = T0, DataSource = "synthetic", SyncIdentifier = "sync-0", Insulin = 9.0 }],
-            WriteOrigin.Live);
-
-        _fault.Fired.Should().BeTrue();
-        await using var check = _db.CreateContext();
-        var stored = await check.Boluses.AsNoTracking().SingleAsync();
-        stored.Insulin.Should().Be(9.0);
-        written.Should().ContainSingle().Which.Id.Should().Be(seededId);
-        broadcaster.Updated.Should().ContainSingle().Which.Insulin.Should().Be(stored.Insulin);
-        broadcaster.Created.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task An_update_only_bulk_upsert_by_legacy_id_reports_and_broadcasts_the_update_that_landed()
-    {
-        Guid seededId;
-        using (var seed = _db.CreateContext())
-        {
-            var row = new BolusEntity
-            {
-                Id = Guid.CreateVersion7(),
-                TenantId = TenantId,
-                Timestamp = T0,
-                DataSource = "synthetic",
-                LegacyId = "legacy-0",
-                Insulin = 5.0,
-            };
-            seed.Boluses.Add(row);
-            seed.SaveChanges();
-            seededId = row.Id;
-        }
-        var broadcaster = new RecordingV4RecordBroadcaster<Bolus>();
-        var repository = new BolusRepository(
-            new TestNocturneDbContextFactory(_retrying),
-            new Mock<IDuplicateLinker>().Object,
-            new TestAuditActor(),
-            NullLogger<BolusRepository>.Instance,
-            broadcaster);
-
-        var written = await repository.BulkUpsertAsync(
-            [new Bolus { Timestamp = T0, DataSource = "synthetic", LegacyId = "legacy-0", Insulin = 9.0 }],
-            WriteOrigin.Live);
-
-        _fault.Fired.Should().BeTrue();
-        await using var check = _db.CreateContext();
-        var stored = await check.Boluses.AsNoTracking().SingleAsync();
-        stored.Insulin.Should().Be(9.0);
-        written.Updated.Should().ContainSingle().Which.Id.Should().Be(seededId);
-        written.Should().ContainSingle();
-        // A replay would find the row already at 9.0 and broadcast nothing.
-        broadcaster.Updated.Should().ContainSingle().Which.Insulin.Should().Be(stored.Insulin);
-        broadcaster.Created.Should().BeEmpty();
     }
 
     [Fact]

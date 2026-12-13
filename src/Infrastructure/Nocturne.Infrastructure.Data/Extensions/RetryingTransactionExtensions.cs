@@ -209,26 +209,6 @@ public static class RetryingTransactionExtensions
         return await context.Set<TEntity>().IncludingDeleted().AnyAsync(e => e.Id == id, ct);
     }
 
-    /// <summary>
-    /// A <c>verifySucceeded</c> for work that updates <paramref name="updated"/> in place: one
-    /// transaction commits all of them or none, so the first one decides: it landed when its stored
-    /// row carries the <see cref="ISystemTimestamped.SysUpdatedAt"/> the attempt stamped, which
-    /// <see cref="NocturneDbContext"/> takes at the stored precision. Pass only rows the attempt
-    /// saved with a changed value, so that each was stamped. With none there is nothing to report,
-    /// and the work runs again.
-    /// </summary>
-    public static async Task<bool> AnyUpdateLandedAsync<TEntity>(
-        this DbContext context, IReadOnlyList<TEntity> updated, CancellationToken ct)
-        where TEntity : class, IIdentified, ISystemTimestamped
-    {
-        if (updated.Count == 0)
-            return false;
-        var id = updated[0].Id;
-        var stamp = updated[0].SysUpdatedAt;
-        return await context.Set<TEntity>().IncludingDeleted()
-            .AnyAsync(e => e.Id == id && e.SysUpdatedAt == stamp, ct);
-    }
-
     /// <inheritdoc cref="ExecuteInTransactionAsync{T}"/>
     public static Task ExecuteInTransactionAsync(
         this DbContext context,
