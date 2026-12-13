@@ -182,14 +182,19 @@ public interface ITrackerRepository
     /// writers succeeding one tracker's run take turns.
     /// </summary>
     /// <remarks>
-    /// <paramref name="work"/> can run more than once when the store retries a transient failure.
-    /// <paramref name="verifySucceeded"/> judges, after a commit that reported failure, whether the
-    /// result the attempt returned landed anyway.
+    /// <paramref name="work"/> can run more than once when the store retries a transient failure. It
+    /// must be a compare-and-set write: it re-checks under the lock what it read, so a replay of an
+    /// attempt that committed finds that changed and writes nothing. A commit that reported failure is
+    /// judged by whether the attempt's own transaction committed, which no later writer can change.
     /// </remarks>
+    /// <param name="standsWithoutCheck">
+    /// Whether the result is one a replay would return again, such as an attempt that found nothing to
+    /// change, so it stands without asking whether the commit landed.
+    /// </param>
     Task<T> ExecuteUnderDefinitionLockAsync<T>(
         Guid definitionId,
         Func<ITrackerRepository, CancellationToken, Task<T>> work,
-        Func<ITrackerRepository, T, CancellationToken, Task<bool>>? verifySucceeded = null,
+        Func<T, bool> standsWithoutCheck,
         CancellationToken cancellationToken = default);
 
     /// <summary>Acknowledges a run's notification and snoozes it for <paramref name="snoozeMins"/>.</summary>

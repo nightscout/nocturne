@@ -269,7 +269,7 @@ public partial class DeviceSetupService(
                 await unit.Context.SaveChangesAsync(token);
                 return written;
             },
-            async (tx, attempt, token) => attempt is null || await ConsumableTrackerWriter.LandedAsync(tx, attempt, token),
+            standsWithoutCheck: attempt => attempt is null,
             ct);
         if (created is null)
             return;
@@ -309,7 +309,7 @@ public partial class DeviceSetupService(
                 await unit.Context.SaveChangesAsync(token);
                 return id;
             },
-            async (tx, attempt, token) => attempt is not { } id || await tx.GetDefinitionByIdAsync(id, token) is null,
+            standsWithoutCheck: attempt => attempt is null,
             ct);
 
         // TrackersController.DeleteDefinition gives the order: the definition, then its rules.

@@ -194,7 +194,8 @@ public class TrackerSuccessionPostgresTests(TrackerSuccessionPostgresTests.Datab
             {
                 await tx.StartInstanceAsync(definition.Id, OwnerId, startedAt: Now, cancellationToken: ct);
                 throw new InvalidOperationException("refused");
-            });
+            },
+            standsWithoutCheck: _ => false);
 
         await start.Should().ThrowAsync<InvalidOperationException>();
         changes.Batches.Should().BeEmpty();
@@ -259,7 +260,7 @@ public class TrackerSuccessionPostgresTests(TrackerSuccessionPostgresTests.Datab
     private static Task<TrackerStartRevert?> RevertAsync(
         TrackerRepository repository, TrackerDefinition definition, string eventId) =>
         repository.ExecuteUnderDefinitionLockAsync(
-            definition.Id, (tx, ct) => tx.RevertStartAsync(definition.Id, eventId, ct));
+            definition.Id, (tx, ct) => tx.RevertStartAsync(definition.Id, eventId, ct), revert => revert is null);
 
     [Fact]
     public async Task RevertingTheRunningRunsStart_DeletesItAndResumesTheRunItReplaced()
@@ -467,7 +468,7 @@ public class TrackerSuccessionPostgresTests(TrackerSuccessionPostgresTests.Datab
     private static Task<IReadOnlyList<TrackerInstance>> ReopenAsync(
         TrackerRepository repository, TrackerDefinition definition, string eventId) =>
         repository.ExecuteUnderDefinitionLockAsync(
-            definition.Id, (tx, ct) => tx.ReopenCompletedByAsync(definition.Id, [eventId], ct));
+            definition.Id, (tx, ct) => tx.ReopenCompletedByAsync(definition.Id, [eventId], ct), reopened => reopened.Count == 0);
 
     [Fact]
     public async Task ReopeningAnEnd_ResumesTheRunItCompleted()
