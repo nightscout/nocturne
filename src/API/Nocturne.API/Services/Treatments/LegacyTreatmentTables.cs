@@ -127,7 +127,7 @@ internal interface ILegacyTreatmentTable
         CancellationToken ct
     );
 
-    /// <summary>The query <see cref="AtAsync"/> runs.</summary>
+    /// <summary>The shape of the query <see cref="AtAsync"/> runs.</summary>
     IQueryable AtQuery(NocturneDbContext context, IReadOnlyCollection<DateTime> instants);
 
     /// <summary>
@@ -496,7 +496,7 @@ internal sealed class LegacyStateSpanTable(
         LegacyTreatmentRepositories repositories, NocturneDbContext context, DateTime? from, DateTime? to,
         ILogger logger, CancellationToken ct) =>
         LegacyTreatmentTables.GuardedAsync(
-            this, logger, () => Visible(context).InWindow(s => s.StartTimestamp, from, to).LongCountAsync(ct), 0L);
+            this, logger, () => ReadVisibleAsync(context, InWindow(context, from, to), (spans, token) => spans.LongCountAsync(token), ct), 0L);
 
     /// <summary>
     /// Every served span of this category, duplicate copies included: the id lookups and the bulk
@@ -512,9 +512,14 @@ internal sealed class LegacyStateSpanTable(
     internal IQueryable<StateSpanEntity> Named(NocturneDbContext context) =>
         context.StateSpans.AsNoTracking().Where(s => s.Category == _category);
 
-    /// <summary>The served spans a read shows, one per duplicate group (<see cref="DuplicateGroupServing.ShownOnce"/>).</summary>
-    private IQueryable<StateSpanEntity> Visible(NocturneDbContext context) =>
-        DuplicateGroupServing.ShownOnce(context, Rows(context), Rows(context), keepDeleted: false);
+    /// <summary>
+    /// <paramref name="read"/> over the served spans of <paramref name="rows"/> a read shows, one per duplicate
+    /// group (<see cref="DuplicateGroupServing.ReadShownOnceAsync{TResult}"/>).
+    /// </summary>
+    private Task<TResult> ReadVisibleAsync<TResult>(
+        NocturneDbContext context, IQueryable<StateSpanEntity> rows,
+        Func<IQueryable<StateSpanEntity>, CancellationToken, Task<TResult>> read, CancellationToken ct) =>
+        DuplicateGroupServing.ReadShownOnceAsync(context, rows, Rows(context), keepDeleted: false, read, ct);
 
     /// <inheritdoc />
     public IQueryable<string> TreatmentKeys(NocturneDbContext context) => Rows(context).Select(s => s.LegacyId!);
@@ -542,13 +547,12 @@ internal sealed class LegacyStateSpanTable(
         CancellationToken ct
     )
     {
-        var rows = range.IncludeDeleted
-            ? DuplicateGroupServing.ShownOnce(
-                context, Served(context.StateSpans.IncludingDeleted().AsNoTracking()), Rows(context), keepDeleted: false)
-            : Visible(context);
-        var spans = await InStartOrder(rows.InWindow(s => s.StartTimestamp, range.From, range.To), range.Descending)
-            .Take(range.Limit)
-            .ToListAsync(ct);
+        var rows = range.IncludeDeleted ? Served(context.StateSpans.IncludingDeleted().AsNoTracking()) : Rows(context);
+        var spans = await ReadVisibleAsync(
+            context,
+            rows.InWindow(s => s.StartTimestamp, range.From, range.To),
+            (shown, token) => InStartOrder(shown, range.Descending).Take(range.Limit).ToListAsync(token),
+            ct);
 
         return spans.Select(Fetched).ToList();
     }
@@ -561,19 +565,16 @@ internal sealed class LegacyStateSpanTable(
         CancellationToken ct
     )
     {
-        var spans = await At(context, instants).ToListAsync(ct);
+        var spans = await ReadVisibleAsync(
+            context, Rows(context).AtInstants(instants), (shown, token) => InStartOrder(shown, descending: true).ToListAsync(token), ct);
 
         return LegacyTreatmentTables.FirstAtEach(spans, s => s.StartTimestamp, limit).Select(Fetched).ToList();
     }
 
     /// <inheritdoc />
+    /// <remarks>As it runs when no copy is shown: which copies are shown is read before it.</remarks>
     IQueryable ILegacyTreatmentTable.AtQuery(NocturneDbContext context, IReadOnlyCollection<DateTime> instants) =>
-        At(context, instants);
-
-    private IQueryable<StateSpanEntity> At(NocturneDbContext context, IReadOnlyCollection<DateTime> instants)
-    {
-        return InStartOrder(Visible(context).AtInstants(instants), descending: true);
-    }
+        InStartOrder(DuplicateGroupServing.ShownAmong(Rows(context).AtInstants(instants), keepDeleted: false, []), descending: true);
 
     private static IOrderedQueryable<StateSpanEntity> InStartOrder(IQueryable<StateSpanEntity> spans, bool descending) =>
         (descending ? spans.OrderByDescending(s => s.StartTimestamp) : spans.OrderBy(s => s.StartTimestamp))
@@ -588,11 +589,17 @@ internal sealed class LegacyStateSpanTable(
         CancellationToken ct
     )
     {
-        var spans = await HistoryPage.GetAsync(
+        // The horizon is read outside a transaction (HistoryHorizon), and the shown-once read may open one.
+        using var horizon = HistoryHorizon.Share();
+        await HistoryHorizon.GetAsync(context, logger, ct);
+        var from = HistoryPage.From(cursorMills);
+        var spans = await DuplicateGroupServing.ReadShownOnceAsync(
             context,
-            DuplicateGroupServing.ShownOnce(
-                context, Served(context.StateSpans.IncludingDeleted().AsNoTracking()), Rows(context), keepDeleted: true),
-            s => s.SysUpdatedAt, s => s.Id, cursorMills, limit, logger, RecordType, ct);
+            Served(context.StateSpans.IncludingDeleted().AsNoTracking()).Where(s => s.SysUpdatedAt >= from),
+            Rows(context),
+            keepDeleted: true,
+            (shown, token) => HistoryPage.GetAsync(context, shown, s => s.SysUpdatedAt, s => s.Id, cursorMills, limit, logger, RecordType, token),
+            ct);
 
         return spans.Select(Fetched).ToList();
     }
@@ -613,7 +620,8 @@ internal sealed class LegacyStateSpanTable(
     )
     {
         var keys = LegacyIdCase.LookupForms(treatmentKeys);
-        var spans = await Visible(context).Where(s => keys.Contains(s.LegacyId!)).ToListAsync(ct);
+        var spans = await ReadVisibleAsync(
+            context, Rows(context).Where(s => keys.Contains(s.LegacyId!)), (shown, token) => shown.ToListAsync(token), ct);
         return spans.Select(Fetched).ToList();
     }
 

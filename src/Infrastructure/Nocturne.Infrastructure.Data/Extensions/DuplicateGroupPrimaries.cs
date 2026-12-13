@@ -335,7 +335,7 @@ internal static class DuplicateGroupPrimaries
         => set.IgnoreQueryFilters([NocturneDbContext.InferredSensorSessionFilterKey]);
 
     /// <summary>The other records linked into the duplicate groups of <paramref name="ids"/>.</summary>
-    private static async Task<Guid[]> GroupMatesAsync(
+    internal static async Task<Guid[]> GroupMatesAsync(
         NocturneDbContext ctx, RecordType recordType, Guid[] ids, CancellationToken ct)
     {
         var own = ids.ToHashSet();
@@ -346,26 +346,53 @@ internal static class DuplicateGroupPrimaries
     }
 
     /// <summary>Every link of the duplicate groups <paramref name="ids"/> are linked into, theirs included.</summary>
-    internal static async Task<List<(Guid CanonicalId, Guid RecordId, bool IsPrimary)>> GroupLinksAsync(
-        NocturneDbContext ctx, RecordType recordType, Guid[] ids, CancellationToken ct)
+    internal static Task<List<GroupLink>> GroupLinksAsync(
+        NocturneDbContext ctx, RecordType recordType, Guid[] ids, CancellationToken ct) =>
+        GroupLinksAsync(ctx, [recordType], ids, ct);
+
+    /// <summary>
+    /// Every link of the duplicate groups <paramref name="ids"/> are linked into as any of
+    /// <paramref name="recordTypes"/>, theirs included: one id can lead groups of several types.
+    /// </summary>
+    /// <remarks>
+    /// The groups are read in one statement and their links in the next, so no statement joins the links to
+    /// themselves. PostgreSQL plans that join, on tables not yet analysed (after a first import, a restore or
+    /// a seed), as a nested loop over every link the tenant holds for every link it holds, which runs past
+    /// the statement timeout. Every request read of a duplicate group goes through here.
+    /// </remarks>
+    internal static async Task<List<GroupLink>> GroupLinksAsync(
+        NocturneDbContext ctx, IReadOnlyCollection<RecordType> recordTypes, Guid[] ids, CancellationToken ct)
     {
         if (ids.Length == 0)
             return [];
 
-        var key = RecordTypeKeys.Key(recordType);
-        var canonicals = await ctx.LinkedRecords.AsNoTracking()
-            .Where(lr => lr.RecordType == key && ids.Contains(lr.RecordId))
-            .Select(lr => lr.CanonicalId)
+        var ofTypes = OfTypes([.. recordTypes.Select(RecordTypeKeys.Key)]);
+        var groups = await ctx.LinkedRecords.AsNoTracking()
+            .Where(ofTypes)
+            .Where(lr => ids.Contains(lr.RecordId))
+            .Select(lr => new { lr.RecordType, lr.CanonicalId })
             .Distinct()
-            .ToArrayAsync(ct);
-        if (canonicals.Length == 0)
+            .ToListAsync(ct);
+        if (groups.Count == 0)
             return [];
 
+        Guid[] canonicals = [.. groups.Select(g => g.CanonicalId).Distinct()];
+        var held = groups.Select(g => (g.RecordType, g.CanonicalId)).ToHashSet();
         return [.. (await ctx.LinkedRecords.AsNoTracking()
-                .Where(lr => lr.RecordType == key && canonicals.Contains(lr.CanonicalId))
-                .Select(lr => new { lr.CanonicalId, lr.RecordId, lr.IsPrimary })
+                .Where(ofTypes)
+                .Where(lr => canonicals.Contains(lr.CanonicalId))
+                .Select(lr => new GroupLink(lr.RecordType, lr.CanonicalId, lr.RecordId, lr.IsPrimary, lr.DataSource))
                 .ToListAsync(ct))
-            .Select(l => (l.CanonicalId, l.RecordId, l.IsPrimary))];
+            .Where(l => held.Contains((l.RecordType, l.CanonicalId)))];
+    }
+
+    private static Expression<Func<LinkedRecordEntity, bool>> OfTypes(string[] keys)
+    {
+        if (keys.Length != 1)
+            return lr => keys.Contains(lr.RecordType);
+
+        var key = keys[0];
+        return lr => lr.RecordType == key;
     }
 
     /// <summary>
@@ -391,40 +418,37 @@ internal static class DuplicateGroupPrimaries
     }
 
     /// <summary>
-    /// The survivors of the duplicate groups of <paramref name="rows"/>: each row no other record
-    /// survives, and the survivor of each row that is a copy. A read that filters on what a copy holds
-    /// and its survivor need not (the device it names, the kind of record it is) finds the change
+    /// <paramref name="read"/> over the survivors of the duplicate groups of <paramref name="rows"/>: each row
+    /// no other record survives, and the survivor of each row that is a copy. A read that filters on what a
+    /// copy holds and its survivor need not (the device it names, the kind of record it is) finds the change
     /// through the survivor.
     /// </summary>
-    internal static IQueryable<TEntity> SurvivorsOf<TEntity>(
-        NocturneDbContext ctx, RecordType recordType, IQueryable<TEntity> rows)
+    /// <remarks>
+    /// The rows can be every record of a kind the tenant holds, so a list long enough to hash has its groups
+    /// read by id in a transaction planned for it (<see cref="ArrayFilterPlans"/>).
+    /// </remarks>
+    internal static async Task<TResult> ReadSurvivorsAsync<TEntity, TResult>(
+        NocturneDbContext ctx, RecordType recordType, IQueryable<TEntity> rows,
+        Func<IQueryable<TEntity>, CancellationToken, Task<TResult>> read, CancellationToken ct)
         where TEntity : class, IDuplicateFlagged
     {
-        var key = RecordTypeKeys.Key(recordType);
-        var ids = rows.Select(e => e.Id);
-        var groups = ctx.LinkedRecords.Where(lr => lr.RecordType == key && ids.Contains(lr.RecordId)).Select(lr => lr.CanonicalId);
-        var primaries = ctx.LinkedRecords
-            .Where(lr => lr.RecordType == key && lr.IsPrimary && groups.Contains(lr.CanonicalId))
-            .Select(lr => lr.RecordId);
-        return ctx.Set<TEntity>().ExcludeDuplicates().Where(e => ids.Contains(e.Id) || primaries.Contains(e.Id));
-    }
+        var ids = await rows.Select(e => e.Id).ToArrayAsync(ct);
 
-    /// <summary>
-    /// The live records in the duplicate groups of <paramref name="rows"/>, other than those rows,
-    /// including inferred sensor starts hidden while detection is off, since they are still the group's
-    /// copies and what a person's delete leaves to promote.
-    /// </summary>
-    internal static IQueryable<TEntity> GroupMatesOf<TEntity>(
-        NocturneDbContext ctx, RecordType recordType, IQueryable<TEntity> rows)
-        where TEntity : class, IDuplicateFlagged
-    {
-        var key = RecordTypeKeys.Key(recordType);
-        var ids = rows.Select(e => e.Id);
-        var groups = ctx.LinkedRecords.Where(lr => lr.RecordType == key && ids.Contains(lr.RecordId)).Select(lr => lr.CanonicalId);
-        var mates = ctx.LinkedRecords
-            .Where(lr => lr.RecordType == key && groups.Contains(lr.CanonicalId))
-            .Select(lr => lr.RecordId);
-        return GroupCopies(ctx.Set<TEntity>()).Where(e => mates.Contains(e.Id) && !ids.Contains(e.Id));
+        async Task<TResult> ReadAsync(CancellationToken token)
+        {
+            var primaries = (await GroupLinksAsync(ctx, recordType, ids, token)).Where(l => l.IsPrimary).Select(l => l.RecordId);
+            Guid[] survivors = [.. ids.Union(primaries)];
+            return await read(ctx.Set<TEntity>().ExcludeDuplicates().Where(e => survivors.Contains(e.Id)), token);
+        }
+
+        if (ids.Length < ArrayFilterPlans.HashedArrayLength)
+            return await ReadAsync(ct);
+
+        return await ctx.ExecuteInTransactionAsync(async token =>
+        {
+            await ctx.PlanForEachArrayAsync(ids.Length, token);
+            return await ReadAsync(token);
+        }, ct: ct);
     }
 
     /// <summary>
@@ -939,3 +963,9 @@ internal readonly record struct PrimaryChange(Guid RecordId, bool IsPrimary);
 
 /// <summary>A row whose flag disagrees with its link, and the flag it holds.</summary>
 internal readonly record struct DisagreeingRow(Guid Id, bool IsDuplicate);
+
+/// <summary>
+/// A link of a duplicate group (<see cref="DuplicateGroupPrimaries.GroupLinksAsync(NocturneDbContext, IReadOnlyCollection{RecordType}, Guid[], CancellationToken)"/>),
+/// with the source its record names.
+/// </summary>
+internal readonly record struct GroupLink(string RecordType, Guid CanonicalId, Guid RecordId, bool IsPrimary, string DataSource);

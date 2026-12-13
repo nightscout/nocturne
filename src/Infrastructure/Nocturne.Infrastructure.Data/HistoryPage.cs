@@ -44,7 +44,7 @@ public static class HistoryPage
         string table,
         CancellationToken ct)
     {
-        var from = (cursorMills + 1).ToUtcDateTime();
+        var from = From(cursorMills);
         var horizon = await HistoryHorizon.GetAsync(context, logger, ct);
         var page = await source
             .InHalfOpenWindow(stamp, from, horizon)
@@ -78,6 +78,9 @@ public static class HistoryPage
 
         return page;
     }
+
+    /// <summary>The first stamp a page read from <paramref name="cursorMills"/> takes.</summary>
+    public static DateTime From(long cursorMills) => (cursorMills + 1).ToUtcDateTime();
 
     /// <summary>
     /// Every row whose stamp falls in <c>[millisecond, millisecond + 1)</c>, ordered by

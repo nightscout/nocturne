@@ -2,8 +2,10 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
+using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 
@@ -157,6 +159,82 @@ public class ArrayFilterPlanTests(SourceDeletePlanTests.NeverAnalysedDatabase db
         statements.FindIndex(s => IsArrayFilter(s) && s.Contains("linked_records", StringComparison.Ordinal))
             .Should().BeGreaterThan(plan);
         (await ctx.StateSpans.AsNoTracking().CountAsync(s => s.EndTimestamp == null)).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(ArrayFilterPlans.HashedArrayLength, 1)]
+    [InlineData(ArrayFilterPlans.HashedArrayLength - 1, 0)]
+    public async Task ReadingTheSurvivorsOfAHashedArrayOfEvents_PlansBeforeReadingTheirGroups(int events, int planned)
+    {
+        var tenant = Guid.NewGuid();
+        await NpgsqlTestCommands.SeedTenantAsync(db.MigratorConnectionString, tenant);
+        await using var source = TestContexts.RuntimePool(db.AppConnectionString);
+        await using var conn = await source.OpenPinnedAsync(tenant);
+        await using (var seed = TestContexts.ContextOver(conn, tenant))
+        {
+            seed.DeviceEvents.AddRange(Enumerable.Range(0, events).Select(i => new DeviceEventEntity
+            {
+                Id = Guid.CreateVersion7(),
+                Timestamp = DateTime.UtcNow.AddMinutes(-i),
+                EventType = nameof(DeviceEventType.SiteChange),
+                LegacyId = $"event-{i}",
+            }));
+            await seed.SaveChangesAsync();
+        }
+
+        var recorder = new StatementRecorder();
+        await using var ctx = TestContexts.ContextOver(conn, tenant, recorder);
+
+        (await DuplicateGroupPrimaries.ReadSurvivorsAsync(
+                ctx, RecordType.DeviceEvent, ctx.DeviceEvents.AsNoTracking(), (survivors, token) => survivors.CountAsync(token), default))
+            .Should().Be(events);
+
+        PlannedBeforeTheGroupRead(recorder.All.ToList(), planned);
+    }
+
+    [Theory]
+    [InlineData(ArrayFilterPlans.HashedArrayLength, 1)]
+    [InlineData(ArrayFilterPlans.HashedArrayLength - 1, 0)]
+    public async Task ShowingAHashedArrayOfCopiesOnce_PlansBeforeReadingTheirGroups(int groups, int planned)
+    {
+        var tenant = Guid.NewGuid();
+        await NpgsqlTestCommands.SeedTenantAsync(db.MigratorConnectionString, tenant);
+        await using var source = TestContexts.RuntimePool(db.AppConnectionString);
+        await using var conn = await source.OpenPinnedAsync(tenant);
+        var start = DateTime.UtcNow.Date;
+        await using (var seed = TestContexts.ContextOver(conn, tenant))
+        {
+            for (var i = 0; i < groups; i++)
+            {
+                var primary = Illness($"primary-{i}", "source-a", start.AddHours(-i));
+                var copy = Illness($"copy-{i}", "source-b", start.AddHours(-i));
+                var canonical = Guid.CreateVersion7();
+                seed.StateSpans.AddRange(primary, copy);
+                seed.LinkedRecords.AddRange(SpanLink(canonical, primary, true), SpanLink(canonical, copy, false));
+            }
+
+            await seed.SaveChangesAsync();
+            await seed.Database.ExecuteSqlAsync($"UPDATE state_spans SET is_duplicate = true WHERE original_id LIKE 'copy-%'");
+        }
+
+        var recorder = new StatementRecorder();
+        await using var ctx = TestContexts.ContextOver(conn, tenant, recorder);
+        var spans = ctx.StateSpans.AsNoTracking();
+
+        (await DuplicateGroupServing.ReadShownOnceAsync(
+                ctx, spans, spans, keepDeleted: false, (shown, token) => shown.CountAsync(token), default))
+            .Should().Be(groups);
+
+        PlannedBeforeTheGroupRead(recorder.All.ToList(), planned);
+    }
+
+    private static void PlannedBeforeTheGroupRead(List<string> statements, int planned)
+    {
+        var groupRead = statements.FindIndex(s => IsArrayFilter(s) && s.Contains("linked_records", StringComparison.Ordinal));
+        groupRead.Should().BeGreaterThan(-1, "the groups are read by id");
+        statements.Count(IsPlanSetting).Should().Be(planned);
+        if (planned > 0)
+            statements.FindIndex(IsPlanSetting).Should().BeLessThan(groupRead);
     }
 
     private static StateSpanEntity Illness(string originalId, string source, DateTime start) =>
