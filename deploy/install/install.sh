@@ -558,6 +558,9 @@ ensure_env() {
       info "added new setting $key"
     fi
   done < <(grep -E '^[A-Za-z_][A-Za-z0-9_]*=' default.env.example)
+  # Compose drops the carriage return of a line saved on Windows, so `KEY=\r` is empty to it.
+  # Unstripped, the check for a blank below reads the \r as a value and generates nothing.
+  sed -i 's/\r$//' .env
 
   set_env BASE_DOMAIN "$BASE_DOMAIN"
   # Compose reads COMPOSE_FILE from .env, so a bare docker compose here runs this edge.

@@ -529,6 +529,7 @@ ensure_env() {
       info "added new setting $key"
     fi
   done < <(grep -E '^[A-Za-z_][A-Za-z0-9_]*=' default.env.example)
+  sed -i 's/\r$//' .env
 
   set_env BASE_DOMAIN "$BASE_DOMAIN"
   grep -q '^COMPOSE_FILE=' .env || printf 'COMPOSE_FILE=\n' >> .env

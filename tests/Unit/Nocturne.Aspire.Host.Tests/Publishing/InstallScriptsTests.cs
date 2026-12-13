@@ -273,8 +273,43 @@ public class InstallScriptsTests
         BashParse(InstallScripts.WithoutComments(install)).Should().Be(BashParse(install));
     }
 
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void TheInstallerFillsTheSecretsOfAnEnvSavedWithWindowsLineEndings()
+    {
+        var directory = Directory.CreateTempSubdirectory("nocturne-env-");
+        try
+        {
+            const string template = "BASE_DOMAIN=\r\nINSTANCE_KEY=\r\nPOSTGRES_PASSWORD=\r\n";
+            File.WriteAllText(Path.Combine(directory.FullName, "default.env.example"), template);
+            File.WriteAllText(Path.Combine(directory.FullName, ".env"), template);
+            var install = Path.Combine(RepoTree.Root, "deploy", "install", "install.sh").Replace('\\', '/');
+            var work = directory.FullName.Replace('\\', '/');
+
+            Bash(
+                $"NOCTURNE_INSTALL_LIB=1 source '{install}'\n" +
+                $"cd '{work}'\n" +
+                "EDGE=caddy BASE_DOMAIN=nocturne.example.com\n" +
+                "GENERATED_SECRETS=(INSTANCE_KEY POSTGRES_PASSWORD)\n" +
+                "ensure_env >/dev/null\n");
+
+            var env = File.ReadAllText(Path.Combine(directory.FullName, ".env"));
+            env.Should().NotContain("\r");
+            env.Should().MatchRegex("(?m)^INSTANCE_KEY=[0-9a-f]{48}$")
+                .And.MatchRegex("(?m)^POSTGRES_PASSWORD=[0-9a-f]{48}$")
+                .And.Contain("BASE_DOMAIN=nocturne.example.com\n");
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     /// <summary>The script as bash parses it: the body of a function, printed back by declare -f, run by nothing.</summary>
     private static string BashParse(string script)
+        => Bash("parsed() {\n" + script + "\n}\ndeclare -f parsed\n");
+
+    private static string Bash(string script)
     {
         // Git for Windows' bash; the bash.exe on the Windows path can be WSL's.
         var bash = OperatingSystem.IsWindows()
@@ -293,7 +328,7 @@ public class InstallScriptsTests
         using var process = Process.Start(start) ?? throw new InvalidOperationException($"could not start {bash}");
         var output = process.StandardOutput.ReadToEndAsync();
         var error = process.StandardError.ReadToEndAsync();
-        process.StandardInput.Write("parsed() {\n" + script + "\n}\ndeclare -f parsed\n");
+        process.StandardInput.Write(script);
         process.StandardInput.Close();
         process.WaitForExit();
 
