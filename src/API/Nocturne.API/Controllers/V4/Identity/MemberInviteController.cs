@@ -115,12 +115,12 @@ public class MemberInviteController : ControllerBase
                 ceiling.Scopes,
                 request.RoleIds,
                 accessEndsAt,
+                HttpContext.PublicSiteOrigin(),
                 request.DirectPermissions,
                 request.Label,
                 request.ExpiresInDays,
                 request.MaxUses,
-                limitTo24Hours,
-                HttpContext.PublicSiteOrigin());
+                limitTo24Hours);
 
             return StatusCode(StatusCodes.Status201Created, result);
         }

@@ -20,8 +20,10 @@ namespace Nocturne.API.Tests.Controllers.V4.PlatformAdmin;
 [Trait("Category", "Unit")]
 public sealed class PlatformAccessControllerTests
 {
-    [Fact]
-    public async Task The_operator_is_sent_to_the_target_sites_configured_origin()
+    [Theory]
+    [InlineData("nocturne.run:8443", "https://acme.nocturne.run:8443/")]
+    [InlineData("", "/")]
+    public async Task The_operator_is_sent_to_the_target_sites_configured_origin(string baseDomain, string expectedUrl)
     {
         var adminId = Guid.CreateVersion7();
         var target = new TenantRecord(
@@ -54,7 +56,7 @@ public sealed class PlatformAccessControllerTests
             jwt.Object,
             Mock.Of<IAuthAuditService>(),
             Options.Create(new OidcOptions()),
-            Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.run:8443" }),
+            Options.Create(new BaseDomainOptions { BaseDomain = baseDomain }),
             NullLogger<PlatformAccessController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = http },
@@ -62,6 +64,6 @@ public sealed class PlatformAccessControllerTests
 
         var result = await controller.Access("acme", CancellationToken.None);
 
-        result.Should().BeOfType<RedirectResult>().Which.Url.Should().Be("https://acme.nocturne.run:8443/");
+        result.Should().BeOfType<RedirectResult>().Which.Url.Should().Be(expectedUrl);
     }
 }

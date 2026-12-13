@@ -26,9 +26,9 @@ public static class TestRequestServices
 
     /// <summary>
     /// Request services for a caller that is, or is not, limited to the last 24 hours, with any
-    /// further services the action resolves.
+    /// further services the action resolves, and the base domain addresses are built on.
     /// </summary>
-    public static IServiceProvider Build(bool clamped, Action<IServiceCollection>? also = null)
+    public static IServiceProvider Build(bool clamped, Action<IServiceCollection>? also = null, string baseDomain = "")
     {
         var category = new CategoryReadContext();
         if (clamped)
@@ -39,7 +39,7 @@ public static class TestRequestServices
         services.AddMvcCore();
         services.AddSingleton<ICategoryReadContext>(category);
         services.AddLiveSession();
-        services.AddBaseDomain();
+        services.AddBaseDomain(baseDomain);
         also?.Invoke(services);
         return services.BuildServiceProvider();
     }

@@ -114,7 +114,7 @@ public class GuestLinkControllerTests : IDisposable
     {
         BuildMixedContext(new GrantCeiling(new HashSet<string> { Scope.GlucoseRead, Scope.SharingGuest }, null, false));
         var http = _controller.HttpContext;
-        http.RequestServices = TestRequestServices.Build(clamped: false, s => s.AddBaseDomain("nocturne.test:8443"));
+        http.RequestServices = TestRequestServices.Build(clamped: false, baseDomain: "nocturne.test:8443");
         http.Request.Scheme = "http";
         http.Request.Host = new HostString("test.nocturne.test");
         http.SetTenantContext(new TenantContext(_tenantId, "test", "Test Tenant", true, false));

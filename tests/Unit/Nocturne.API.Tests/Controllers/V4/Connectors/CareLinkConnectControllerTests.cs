@@ -148,7 +148,7 @@ public sealed class CareLinkConnectControllerTests
             .Returns("t");
         var controller = Build(Tenant(), Auth());
         controller.HttpContext.RequestServices =
-            TestRequestServices.Build(clamped: false, s => s.AddBaseDomain("nocturne.run:8443"));
+            TestRequestServices.Build(clamped: false, baseDomain: "nocturne.run:8443");
         controller.HttpContext.Request.Scheme = "http";
         controller.HttpContext.Request.Host = new HostString("acme.nocturne.run");
         controller.HttpContext.SetTenantContext(Tenant());

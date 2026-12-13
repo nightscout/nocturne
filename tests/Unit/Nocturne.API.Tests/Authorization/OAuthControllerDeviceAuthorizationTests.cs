@@ -3,12 +3,11 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using Moq;
 using Nocturne.API.Controllers.Authentication;
 using Nocturne.API.Extensions;
 using Nocturne.API.Models.OAuth;
-using Nocturne.API.Multitenancy;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Xunit;
@@ -33,10 +32,7 @@ public class OAuthControllerDeviceAuthorizationTests
 
         var http = new DefaultHttpContext
         {
-            RequestServices = new ServiceCollection()
-                .AddSingleton<IOptions<BaseDomainOptions>>(
-                    Options.Create(new BaseDomainOptions { BaseDomain = baseDomain }))
-                .BuildServiceProvider(),
+            RequestServices = new ServiceCollection().AddBaseDomain(baseDomain).BuildServiceProvider(),
         };
         http.Request.Scheme = "https";
         http.Request.Host = new HostString(host);
@@ -65,22 +61,21 @@ public class OAuthControllerDeviceAuthorizationTests
     }
 
     [Theory]
-    [InlineData("dev.nocturne.test", "dev", null)]
-    [InlineData("dev.nocturne.test", "dev", "chrome-extension://mhjenjoadnjghlpcjoahnbkaichdmbpj")]
-    [InlineData("dev.nocturne.test", "dev", "https://elsewhere.example")]
-    [InlineData("nocturne.test", "dev", "https://elsewhere.example")]
+    [InlineData("dev.nocturne.test", "dev", null, "https://dev.nocturne.test")]
+    [InlineData("dev.nocturne.test", "dev", "chrome-extension://mhjenjoadnjghlpcjoahnbkaichdmbpj", "https://dev.nocturne.test")]
+    [InlineData("dev.nocturne.test", "dev", "https://elsewhere.example", "https://dev.nocturne.test")]
+    [InlineData("nocturne.test", "dev", "https://elsewhere.example", "https://nocturne.test")]
     public async Task TheApprovalPageNamesTheConfiguredSiteWhateverTheRequestCarries(
-        string host, string slug, string? origin)
+        string host, string slug, string? origin, string expectedOrigin)
     {
         var body = await Authorize("nocturne.test", host, slug, origin);
 
-        var expectedOrigin = host == "nocturne.test" ? "https://nocturne.test" : "https://dev.nocturne.test";
         body.VerificationUri.Should().Be($"{expectedOrigin}/oauth/device");
         body.VerificationUriComplete.Should().Be($"{expectedOrigin}/oauth/device?user_code=ABCD-EFGH");
     }
 
     [Fact]
-    public async Task ADevStackBehindTheGatewayNamesTheGatewayOriginNotTheForwardedHost()
+    public async Task AHostOutsideTheBaseDomainNamesTheConfiguredApex()
     {
         var body = await Authorize(
             "nocturne.localhost:1612", "localhost:1610", "dev", "http://localhost:5173");

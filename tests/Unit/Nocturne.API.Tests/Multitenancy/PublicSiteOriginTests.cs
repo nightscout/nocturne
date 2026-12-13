@@ -1,9 +1,9 @@
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
 using Nocturne.API.Extensions;
 using Nocturne.API.Multitenancy;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Multitenancy;
 using Xunit;
 
@@ -18,10 +18,7 @@ public class PublicSiteOriginTests
     {
         var http = new DefaultHttpContext
         {
-            RequestServices = new ServiceCollection()
-                .AddSingleton<IOptions<BaseDomainOptions>>(
-                    Options.Create(new BaseDomainOptions { BaseDomain = baseDomain }))
-                .BuildServiceProvider(),
+            RequestServices = new ServiceCollection().AddBaseDomain(baseDomain).BuildServiceProvider(),
         };
         http.Request.Scheme = scheme;
         http.Request.Host = new HostString(host);
