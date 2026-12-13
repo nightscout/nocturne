@@ -26,6 +26,9 @@ internal static class ProfileScopedRepositoryMocks
                 .Select(g => g.OrderByDescending(s => s.Timestamp).First())
                 .ToList());
         repository
+            .Setup(r => r.GetProfileNamesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => (IReadOnlyList<string>)stored.Select(s => s.ProfileName).Distinct().ToList());
+        repository
             .Setup(r => r.GetByProfileNamesAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<string> names, CancellationToken _) =>
                 stored.Where(s => names.Contains(s.ProfileName)).ToList());

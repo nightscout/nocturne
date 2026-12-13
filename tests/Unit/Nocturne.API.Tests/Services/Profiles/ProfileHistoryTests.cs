@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Moq;
 using Nocturne.API.Services.Profiles;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Models.V4;
@@ -54,7 +55,8 @@ public class ProfileHistoryTests
             _carbRatioRepo.Object,
             _sensitivityRepo.Object,
             _targetRangeRepo.Object,
-            Mock.Of<IRemoteControlRegistrationRepository>());
+            Mock.Of<IRemoteControlRegistrationRepository>(),
+            Mock.Of<ITenantAccessor>());
     }
 
     [Fact]

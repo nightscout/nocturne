@@ -8,6 +8,7 @@ using Nocturne.API.Services.Profiles;
 using Nocturne.API.Tests.Services.Profiles;
 using Nocturne.API.Tests.Services.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Legacy;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
@@ -89,7 +90,8 @@ public class SummaryServiceTests
                 _mockCarbRatio.Object,
                 _mockSensitivity.Object,
                 _mockTargetRange.Object,
-                _mockRegistrations.Object
+                _mockRegistrations.Object,
+                Mock.Of<ITenantAccessor>()
             ),
             time, _mockLogger.Object
         );

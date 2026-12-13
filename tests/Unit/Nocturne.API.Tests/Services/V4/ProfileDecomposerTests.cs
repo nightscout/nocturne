@@ -87,6 +87,19 @@ public class ProfileDecomposerTests
         rows.Should().HaveCount(2).And.AllSatisfy(r => r.IsAPNSProduction.Should().Be(isApnsProduction));
     }
 
+    [Theory]
+    [InlineData(15, 15)]
+    [InlineData(null, 0)]
+    public void MapToTherapySettings_StoresTheDelayTheUploadSaid_AndZeroForOneItCouldNotRead(int? uploaded, int stored)
+    {
+        var profile = BuildProfile(stores: ["Default"]);
+        var data = profile.Store["Default"];
+        data.Delay = uploaded;
+
+        ProfileDecomposer.MapToTherapySettings(profile, data, "Default", "profile1:Default", false, null)
+            .Delay.Should().Be(stored);
+    }
+
     [Fact]
     public void MapToTherapySettings_KeepsTheUploadersAppDateAndUtcOffsetOnEveryStore()
     {
