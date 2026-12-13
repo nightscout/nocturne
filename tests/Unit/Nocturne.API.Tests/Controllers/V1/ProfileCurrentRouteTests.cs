@@ -89,6 +89,95 @@ public class ProfileCurrentRouteTests
             "a poller echoing it would be answered 304 over a write later in the same second");
     }
 
+    private static readonly Profile Projected = new() { Id = "5f8d0c1e8a7b4c3d9e5f00aa", DefaultProfile = "Default" };
+
+    private static Mock<IProfileProjectionService> NothingStoredProjecting()
+    {
+        var projection = new Mock<IProfileProjectionService>();
+        projection.Setup(p => p.GetCurrentProfileAsync(It.IsAny<CancellationToken>())).ReturnsAsync((Profile?)null);
+        projection.Setup(p => p.GetProfilesAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        projection.Setup(p => p.GetProjectedProfileAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Projected);
+        return projection;
+    }
+
+    [Fact]
+    public async Task GetCurrentProfile_NothingStoredButSchedules_AnswersTheProjectedDocument()
+    {
+        var result = await NewController(NothingStoredProjecting().Object).GetCurrentProfile();
+
+        result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeSameAs(Projected);
+    }
+
+    [Fact]
+    public async Task GetCurrentProfile_AStoredDocumentExists_NeverAsksForTheProjection()
+    {
+        var stored = new Profile { Id = "5f8d0c1e8a7b4c3d9e5f0001", DefaultProfile = "Day" };
+        var projection = NothingStoredProjecting();
+        projection.Setup(p => p.GetCurrentProfileAsync(It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+
+        var result = await NewController(projection.Object).GetCurrentProfile();
+
+        result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeSameAs(stored);
+        projection.Verify(p => p.GetProjectedProfileAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GetProfiles_NothingStoredButSchedules_AnswersTheProjectedDocumentAlone()
+    {
+        var result = await NewController(NothingStoredProjecting().Object).GetProfiles();
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeEquivalentTo(new[] { Projected });
+    }
+
+    [Fact]
+    public async Task GetProfiles_AStoredDocumentExists_NeverAsksForTheProjection()
+    {
+        var stored = new Profile { Id = "5f8d0c1e8a7b4c3d9e5f0001", DefaultProfile = "Day" };
+        var projection = NothingStoredProjecting();
+        projection.Setup(p => p.GetProfilesAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([stored]);
+
+        var result = await NewController(projection.Object).GetProfiles();
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeEquivalentTo(new[] { stored });
+        projection.Verify(p => p.GetProjectedProfileAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task TheHistoryAndTheSpecRead_DoNotServeTheProjection()
+    {
+        var projection = NothingStoredProjecting();
+        var controller = NewController(projection.Object);
+
+        (await controller.GetProfileHistory()).Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeEquivalentTo(Array.Empty<Profile>());
+        (await controller.GetProfile(Projected.Id!)).Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeEquivalentTo(Array.Empty<Profile>());
+
+        projection.Verify(p => p.GetProjectedProfileAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GetCurrentProfile_AScheduleChangedAfterTheProjectionWasRead_IsNotAnsweredNotModified()
+    {
+        var projection = NothingStoredProjecting();
+        var collections = new Mock<ICollectionLastModifiedReader>();
+        var stamp = Now.AddSeconds(-30);
+        collections.Setup(c => c.LastModifiedAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(stamp.UtcDateTime);
+        var seen = NewController(projection.Object, collections.Object, new FakeTimeProvider(Now));
+        seen.Request.Headers.IfModifiedSince = stamp.ToString("R", CultureInfo.InvariantCulture);
+        (await seen.GetCurrentProfile()).Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status304NotModified);
+
+        collections.Setup(c => c.LastModifiedAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(stamp.AddSeconds(10).UtcDateTime);
+        var changed = NewController(projection.Object, collections.Object, new FakeTimeProvider(Now));
+        changed.Request.Headers.IfModifiedSince = stamp.ToString("R", CultureInfo.InvariantCulture);
+
+        (await changed.GetCurrentProfile()).Should().BeOfType<OkObjectResult>();
+    }
+
     private static ProfileController NewController(
         IProfileProjectionService projection, ICollectionLastModifiedReader? collections = null, TimeProvider? time = null) =>
         new(projection, Mock.Of<IProfileWriteService>(), NullLogger<ProfileController>.Instance,

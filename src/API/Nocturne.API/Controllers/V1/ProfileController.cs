@@ -143,6 +143,8 @@ public class ProfileController : ControllerBase
                 ct: cancellationToken
             );
             var profilesArray = profiles.ToArray();
+            if (profilesArray.Length == 0 && await _projectionService.GetProjectedProfileAsync(cancellationToken) is { } projected)
+                profilesArray = [projected];
 
             // Set Last-Modified header for caching
             DateTimeOffset lastModified;
@@ -397,7 +399,8 @@ public class ProfileController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
-        var profile = await _projectionService.GetCurrentProfileAsync(cancellationToken);
+        var profile = await _projectionService.GetCurrentProfileAsync(cancellationToken)
+            ?? await _projectionService.GetProjectedProfileAsync(cancellationToken);
 
         if (profile == null)
         {
