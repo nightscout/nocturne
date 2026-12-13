@@ -63,7 +63,7 @@ public static partial class ConnectorErrorCategory
     private static partial Regex UpstreamStatusPattern();
 
     [GeneratedRegex(
-        @"unauthori[sz]ed|forbidden|did not accept this sign-in|SignIn(CredentialsRefused|AccountLocked|ReconnectRequired|AccountActionRequired|WrongServer)\b|authenticat|credential|password|invalid_grant|access denied|denied data access|rejected the session|session expired|(access|refresh) token",
+        @"unauthori[sz]ed|forbidden|did not accept this sign-in|SignIn(CredentialsRefused|SecretRefused|AccountLocked|ReconnectRequired|AccountActionRequired|WrongServer)\b|authenticat|credential|password|invalid_grant|access denied|denied data access|rejected the session|session expired|(access|refresh) token",
         RegexOptions.IgnoreCase)]
     private static partial Regex AuthPhrasePattern();
 

@@ -8,6 +8,7 @@ using Nocturne.Connectors.NocturneRemote.Configurations;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Connectors.NocturneRemote.Services;
@@ -135,6 +136,7 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
             "[{ConnectorSource}] The remote Nocturne instance at {Url} rejected the connector's credential",
             ConnectorSource,
             _resolvedBaseUrl);
+        TrackFailedAuthentication(ConnectorSyncReason.SignInSecretRefused);
         return AuthenticationFailedResult();
     }
 

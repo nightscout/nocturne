@@ -26,6 +26,7 @@ public class ConnectorErrorCategoryTests
     [InlineData("Re-authentication failed after Glooko rejected the session", "auth")]
     [InlineData("invalid_grant: refresh token expired", "auth")]
     [InlineData("Sign-in failed: SignInCredentialsRefused", "auth")]
+    [InlineData("Sign-in failed: SignInSecretRefused", "auth")]
     [InlineData("Sign-in failed: SignInAccountLocked", "auth")]
     [InlineData("Sign-in failed: SignInReconnectRequired", "auth")]
     [InlineData("Sign-in failed: SignInAccountActionRequired", "auth")]
