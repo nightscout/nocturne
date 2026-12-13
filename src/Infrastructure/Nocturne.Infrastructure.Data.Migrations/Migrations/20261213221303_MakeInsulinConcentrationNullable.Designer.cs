@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261213184744_MakeInsulinConcentrationNullable")]
+    [Migration("20261213221303_MakeInsulinConcentrationNullable")]
     partial class MakeInsulinConcentrationNullable
     {
         /// <inheritdoc />
