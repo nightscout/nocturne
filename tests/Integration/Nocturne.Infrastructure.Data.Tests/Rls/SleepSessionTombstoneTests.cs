@@ -197,7 +197,7 @@ public class SleepSessionTombstoneTests(RlsCompletenessFixture fx)
     private Guid _tenant;
 
     private NocturneDbContext Context(NpgsqlConnection conn) =>
-        new(new DbContextOptionsBuilder<NocturneDbContext>().UseNpgsql(conn).Options) { TenantId = _tenant };
+        TestContexts.ContextOver(conn, _tenant);
 
     private async Task<NpgsqlConnection> OpenForNewTenantAsync()
     {

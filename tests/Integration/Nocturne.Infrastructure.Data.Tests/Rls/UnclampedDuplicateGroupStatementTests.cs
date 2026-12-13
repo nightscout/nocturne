@@ -112,10 +112,7 @@ public class UnclampedDuplicateGroupStatementTests : IAsyncLifetime
         await conn.PinTenantAsync(_tenant);
 
         var recorder = new StatementRecorder();
-        var context = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(conn)
-            .AddInterceptors(recorder)
-            .Options) { TenantId = _tenant };
+        var context = TestContexts.ContextOver(conn, _tenant, recorder);
         return new Store(conn, context, recorder);
     }
 

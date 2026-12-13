@@ -75,6 +75,25 @@ public static class TestContexts
         Pinned(new NocturneDbContext(Options(dataSource, interceptors)), tenant);
 
     /// <summary>
+    /// A context over a connection the caller opened and pinned to <paramref name="tenant"/>. It adds no
+    /// <see cref="TenantConnectionInterceptor"/>, which would write the GUCs the pin already holds, so the
+    /// context reads as that tenant and nothing more.
+    /// </summary>
+    public static NocturneDbContext ContextOver(
+        NpgsqlConnection connection, Guid tenant, params IInterceptor[] interceptors) =>
+        new(new DbContextOptionsBuilder<NocturneDbContext>()
+            .UseNpgsql(connection)
+            .AddInterceptors(interceptors)
+            .Options)
+        {
+            TenantId = tenant,
+        };
+
+    /// <summary>The runtime pool as the API builds it, held to one connection so every run shares a backend.</summary>
+    public static NpgsqlDataSource RuntimePool(string connectionString) => PostgresRuntimeOptions.BuildRuntimeDataSource(
+        new PostgreSqlConfiguration { ConnectionString = connectionString, MaxPoolSize = 1 });
+
+    /// <summary>
     /// Scope validation is on, as the API has it in development. The caller disposes the provider, which
     /// disposes the pools it built.
     /// </summary>

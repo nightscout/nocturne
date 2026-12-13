@@ -132,8 +132,7 @@ public class HiddenTableHistoryClampTests(RlsCompletenessFixture fx)
 
         await using var conn = await fx.OpenAppConnectionAsync();
         await SetReaderAsync(conn, tenant, isShare: false, historyClamped: "true");
-        await using var db = new NocturneDbContext(
-            new DbContextOptionsBuilder<NocturneDbContext>().UseNpgsql(conn).Options) { TenantId = tenant };
+        await using var db = TestContexts.ContextOver(conn, tenant);
 
         var failed = await db.AlertDeliveries
             .Include(d => d.AlertInstance)
@@ -180,8 +179,7 @@ public class HiddenTableHistoryClampTests(RlsCompletenessFixture fx)
 
         await using var conn = await fx.OpenAppConnectionAsync();
         await SetReaderAsync(conn, tenant, isShare: false);
-        await using var db = new NocturneDbContext(
-            new DbContextOptionsBuilder<NocturneDbContext>().UseNpgsql(conn).Options) { TenantId = tenant };
+        await using var db = TestContexts.ContextOver(conn, tenant);
 
         var lastNight = new SleepSessionEntity
         {

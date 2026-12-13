@@ -6,6 +6,7 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import { ReportsFilterSidebar } from "#lib/components/layout/index.js";
   import ResourceGuard from "#lib/components/reports/ResourceGuard.svelte";
+  import ReportContent from "#lib/components/reports/ReportContent.svelte";
   import ReportPageSwitcher from "#lib/components/reports/ReportPageSwitcher.svelte";
   import { loopAnalysisHeaderMark } from "#lib/components/reports/loop-analysis/loop-analysis-tour.svelte.js";
   import HistoryLimitNotice from "#lib/components/layout/HistoryLimitNotice.svelte";
@@ -247,11 +248,7 @@
   {/if}
 
   <!-- Main Content -->
-  <div
-    class={useResourceGuard
-      ? "relative mx-auto w-full max-w-7xl p-3 @md:p-6 print:max-w-none print:p-3"
-      : "relative"}
-  >
+  <ReportContent padded={useResourceGuard}>
     {#if useResourceGuard}
       <ResourceGuard
         loading={resourceCtx.loading}
@@ -266,7 +263,7 @@
     {:else}
       {@render children()}
     {/if}
-  </div>
+  </ReportContent>
 
   <!-- Filter Sidebar -->
   {#if showFilters}

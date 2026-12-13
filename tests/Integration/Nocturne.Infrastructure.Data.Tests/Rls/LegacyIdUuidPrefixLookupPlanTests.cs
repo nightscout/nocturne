@@ -94,11 +94,7 @@ public class LegacyIdUuidPrefixLookupPlanTests(RlsCompletenessFixture fx)
         await conn.PinTenantAsync(tenant);
 
         var capture = new QueryPlans.LastReaderCapture();
-        await using var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(conn)
-            .AddInterceptors(capture)
-            .Options)
-        { TenantId = tenant };
+        await using var ctx = TestContexts.ContextOver(conn, tenant, capture);
 
         (await lookup(new TestNocturneDbContextFactory(ctx))(ids, CancellationToken.None)).Should().BeEquivalentTo(
             expected, "a live row and a deleted row both resolve their uuid prefix, in either stored form, read in lower case");

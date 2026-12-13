@@ -33,10 +33,7 @@ public class SubjectAuditPlanTests(RlsCompletenessFixture fx)
 
         await using var conn = await fx.OpenAppConnectionAsync();
         var capture = new QueryPlans.NonQueryCapture();
-        await using var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(conn)
-            .AddInterceptors(capture)
-            .Options) { TenantId = tenant };
+        await using var ctx = TestContexts.ContextOver(conn, tenant, capture);
 
         var outcome = await SubjectDeletions.DeleteAsync(
             new TestNocturneDbContextFactory(ctx), AccountLinkRoutes.Off, subject, CancellationToken.None);
