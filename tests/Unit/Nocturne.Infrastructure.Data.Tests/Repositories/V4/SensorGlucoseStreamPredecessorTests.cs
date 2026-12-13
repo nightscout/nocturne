@@ -247,6 +247,31 @@ public class SensorGlucoseStreamPredecessorTests : IDisposable
             (xdrip[2].Id, dexcom[2].Id));
     }
 
+    /// <summary>
+    /// A copy whose duplicate group has no primary names none: the hidden rows and the series give it
+    /// no <c>DuplicateOf</c>, not its group's other member.
+    /// </summary>
+    [Fact]
+    public async Task A_copy_in_a_group_with_no_primary_has_no_duplicate_of()
+    {
+        var (dexcom, xdrip) = await TakingTurnsAsync();
+        var primary = await _context.LinkedRecords.SingleAsync(l => l.RecordId == dexcom[0].Id);
+        primary.IsPrimary = false;
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+
+        (await _glucose.GetHiddenAsync(Start.AddMinutes(-15), Start.AddMinutes(15), 10, null, null))
+            .Select(h => (h.Reading.Id, h.DuplicateOf)).Should().Equal(
+                (xdrip[0].Id, (Guid?)null),
+                (dexcom[1].Id, xdrip[1].Id),
+                (xdrip[2].Id, dexcom[2].Id));
+        (await _glucose.GetStreamSeriesAsync(xdrip[2], Start.AddMinutes(-180)))
+            .Select(r => (r.Reading.Id, r.DuplicateOf)).Should().Equal(
+                (xdrip[0].Id, (Guid?)null),
+                (xdrip[1].Id, (Guid?)null),
+                (xdrip[2].Id, dexcom[2].Id));
+    }
+
     private async Task<bool> IsSecondaryStreamAsync(SensorGlucose reading) =>
         await _context.SensorGlucose.AsNoTracking().Where(e => e.Id == reading.Id).Select(e => e.IsSecondaryStream).SingleAsync();
 

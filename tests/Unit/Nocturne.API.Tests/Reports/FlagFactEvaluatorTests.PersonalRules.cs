@@ -220,6 +220,10 @@ public partial class FlagFactEvaluatorTests
             .WaitAsync(Eventually.DefaultPatience);
         await harness.GlucoseReadsAtOnceReach(2).WaitAsync(Eventually.DefaultPatience);
         harness.Reads.Counts.Reading.Should().Be(2);
+        await Eventually.UntilAsync(
+            "the other eight glucose reads to wait for a slot",
+            () => harness.Reads.Counts.Waiting == 8,
+            lastSeen: () => harness.Reads.Counts.ToString());
         var overview = RulesPassAsync(harness, rules, [devices]);
         var finished = await Task.WhenAny(overview, Task.Delay(Eventually.DefaultPatience));
 

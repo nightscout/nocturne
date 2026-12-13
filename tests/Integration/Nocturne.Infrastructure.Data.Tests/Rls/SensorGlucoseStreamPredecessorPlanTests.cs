@@ -11,10 +11,12 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 /// <summary>
 /// The previous-reading read a derived trend makes per evaluated reading ranges
 /// <c>ix_sensor_glucose_tenant_timestamp</c> over the 15 minutes before the reading, since it has to
-/// see the duplicate copies the partial list indexes leave out, and probes
-/// <c>ix_linked_records_tenant_type_id</c> for the reading's own duplicate group. The query the
-/// repository sends is captured and explained as <c>nocturne_app</c>. Four other tenants hold readings
-/// over the same minutes, so ranging the cross-tenant timestamp index would read theirs too.
+/// see the duplicate copies the partial list indexes leave out. The reads of the stream read their
+/// duplicate groups in statements of their own, before or after the stream query. The index tests
+/// capture the stream query, the last the read sends, and explain it as <c>nocturne_app</c>. Four other
+/// tenants hold readings over the same minutes, so ranging the cross-tenant timestamp index would read
+/// theirs too. The group reads are covered by <see cref="EachQueryReadsTheLinksOnceAsync"/>, which
+/// explains every query a read sends.
 /// </summary>
 [Trait("Category", "Integration")]
 [Collection("RLS completeness")]
