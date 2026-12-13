@@ -205,23 +205,9 @@ function offences(files: SourceFile[] = sources()): {
 }
 
 /**
- * The other way a site loses the copy it chose: `errorMessage` is the raw accessor for
- * `body.message`, which reports what NSwag, SvelteKit or our own codegen synthesized as readily as
- * what the server wrote. A `??` on it therefore renders "An unexpected server error occurred."
- * exactly where the fallback beside it was meant to stand in. `describeSubmitError` and
- * `remoteErrorMessage` take that same sentence as their fallback and consult
- * `CLIENT_WRITTEN_REASONS` first.
- *
- * Reading the value for something other than display — matching it against a closed set of failure
- * codes, as `totp-errors` does — is not this shape and is not asked about.
- *
- * Limits: a value bound on one line and defaulted on the next, or defaulted through a ternary, is
- * not seen.
- */
-/**
- * Whether `node`, or the chain of `&&`, `||` and `??` operands it ends, is the left side of a `??`
- * or `||`. `a || errorMessage(e) || "x"` groups as `(a || errorMessage(e)) || "x"`, so the call is
- * the right side of the inner operator.
+ * Whether `node`, or the chain of binary right operands it ends, is the left side of a `??` or
+ * `||`. `a || errorMessage(e) || "x"` groups as `(a || errorMessage(e)) || "x"`, so the call is the
+ * right side of the inner operator.
  */
 function isDefaulted(node: ts.Node): boolean {
   let child = node;
@@ -235,6 +221,20 @@ function isDefaulted(node: ts.Node): boolean {
   );
 }
 
+/**
+ * The other way a site loses the copy it chose: `errorMessage` is the raw accessor for
+ * `body.message`, which reports what NSwag, SvelteKit or our own codegen synthesized as readily as
+ * what the server wrote. A `??` on it therefore renders "An unexpected server error occurred."
+ * exactly where the fallback beside it was meant to stand in. `describeSubmitError` and
+ * `remoteErrorMessage` take that same sentence as their fallback and consult
+ * `CLIENT_WRITTEN_REASONS` first.
+ *
+ * Reading the value for something other than display — matching it against a closed set of failure
+ * codes, as `totp-errors` does — is not this shape and is not asked about.
+ *
+ * Limits: a value bound on one line and defaulted on the next, or defaulted through a ternary, is
+ * not seen.
+ */
 function rawFallbacks(files: SourceFile[] = sources()): { found: Offence[]; scanned: number } {
   const found: Offence[] = [];
 
