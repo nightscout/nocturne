@@ -77,7 +77,7 @@ public class PredictionControllerProfileSnapshotTests
         var predictions = new Mock<IPredictionService>();
         predictions
             .Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException("oref could not calculate IOB, so there is no forecast"));
+            .ThrowsAsync(new NoForecastToGiveException("oref could not calculate IOB, so there is no forecast"));
 
         var response = await Controller(predictions.Object).GetPredictions();
 

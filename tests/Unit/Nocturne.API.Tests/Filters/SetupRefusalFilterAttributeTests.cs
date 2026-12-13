@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Identity;
+using Nocturne.API.Filters;
 using Nocturne.Core.Contracts.SetupHub;
 
 namespace Nocturne.API.Tests.Filters;

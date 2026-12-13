@@ -1,6 +1,7 @@
 using System.Net;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
+using Nocturne.API.Services.Glucose;
 using Nocturne.API.Tests.GoldenFiles.Infrastructure;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
@@ -24,6 +25,7 @@ public class V4ExceptionTextPipelineTests : IClassFixture<GoldenFileWebAppFactor
 
     private readonly Mock<IStatisticsService> _statistics = new();
     private readonly Mock<ISetupHubService> _setupHub = new();
+    private readonly Mock<IPredictionService> _predictions = new();
     private readonly HttpClient _client;
 
     public V4ExceptionTextPipelineTests(GoldenFileWebAppFactory factory)
@@ -40,6 +42,7 @@ public class V4ExceptionTextPipelineTests : IClassFixture<GoldenFileWebAppFactor
                     services.AddScoped(_ => _statistics.Object);
                     services.AddScoped(_ => therapySettings.Object);
                     services.AddScoped(_ => _setupHub.Object);
+                    services.AddScoped(_ => _predictions.Object);
                 }))
             .CreateClient();
     }
@@ -140,5 +143,35 @@ public class V4ExceptionTextPipelineTests : IClassFixture<GoldenFileWebAppFactor
         var body = await response.Content.ReadAsStringAsync();
         ((int)response.StatusCode).Should().BeGreaterThanOrEqualTo(500, "the body was: {0}", body);
         body.Should().NotContain(tenant);
+    }
+
+    [Fact]
+    public async Task APredictionSourceWithNoForecastToGive_Is404WithAFixedDetail()
+    {
+        _predictions
+            .Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new NoForecastToGiveException("No glucose readings available for predictions"));
+
+        var response = await _client.GetAsync("/api/v4/predictions");
+
+        var body = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound, "the body was: {0}", body);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        problem!.Detail.Should().Be("The prediction source has no forecast to give.");
+    }
+
+    [Fact]
+    public async Task ADefectInvalidOperationFromTheForecast_IsA5xxCarryingNoText()
+    {
+        const string defect = "The profile could not be read, so there is no forecast.";
+        _predictions
+            .Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException(defect));
+
+        var response = await _client.GetAsync("/api/v4/predictions");
+
+        var body = await response.Content.ReadAsStringAsync();
+        ((int)response.StatusCode).Should().BeGreaterThanOrEqualTo(500, "the body was: {0}", body);
+        body.Should().NotContain(defect);
     }
 }

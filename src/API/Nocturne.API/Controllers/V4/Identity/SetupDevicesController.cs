@@ -6,6 +6,7 @@ using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Filters;
 using Nocturne.API.Services.SetupHub;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models.Authorization;

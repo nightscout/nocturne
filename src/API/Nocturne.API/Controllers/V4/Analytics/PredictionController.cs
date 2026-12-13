@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Options;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
@@ -100,7 +99,7 @@ public class PredictionController : ControllerBase
                 ((ProblemDetails)problem.Value!).Extensions[MissingSettingExtension] = EnumWireNames<MissingTherapySetting>.Of(ex.Missing);
             return problem;
         }
-        catch (InvalidOperationException ex)
+        catch (NoForecastToGiveException ex)
         {
             // The source has no forecast to give, which is the normal state for a care-portal-only
             // tenant on the default DeviceStatus source. Not a client fault.

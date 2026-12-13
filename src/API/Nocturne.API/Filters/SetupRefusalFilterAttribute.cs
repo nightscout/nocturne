@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Nocturne.Core.Contracts.SetupHub;
 
-namespace Nocturne.API.Attributes;
+namespace Nocturne.API.Filters;
 
 /// <summary>
 /// Answers the refusals a setup service throws on purpose: a <see cref="SetupConflictException"/> as
@@ -12,8 +12,7 @@ namespace Nocturne.API.Attributes;
 /// </summary>
 /// <remarks>
 /// Every other exception, a framework or defect exception included, is left unhandled so the global
-/// handler reports it as a 5xx. A filter on the setup controllers keeps the mapping in one place
-/// rather than a catch in each action.
+/// handler reports it as a 5xx.
 /// </remarks>
 /// <seealso cref="Middleware.ApiErrorEnvelopeHandler"/>
 [AttributeUsage(AttributeTargets.Class)]

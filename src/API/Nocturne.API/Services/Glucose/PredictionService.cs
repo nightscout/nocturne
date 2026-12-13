@@ -70,7 +70,7 @@ public class PredictionService : IPredictionService
 
         if (orefVersion is null)
         {
-            throw new InvalidOperationException("The oref library is not available");
+            throw new NoForecastToGiveException("The oref library is not available");
         }
 
         // Fetch recent glucose readings (last 10 entries at-or-before the anchor for delta
@@ -82,7 +82,7 @@ public class PredictionService : IPredictionService
 
         if (!glucoseEntries.Any())
         {
-            throw new InvalidOperationException("No glucose readings available for predictions");
+            throw new NoForecastToGiveException("No glucose readings available for predictions");
         }
 
         // Convert to oref glucose readings
@@ -99,7 +99,7 @@ public class PredictionService : IPredictionService
 
         if (!orefGlucose.Any())
         {
-            throw new InvalidOperationException("No valid glucose readings available");
+            throw new NoForecastToGiveException("No valid glucose readings available");
         }
 
         // Calculate glucose status (delta, avgdelta)
@@ -108,7 +108,7 @@ public class PredictionService : IPredictionService
             glucoseStatus?.Glucose ?? 0, glucoseStatus?.Delta ?? 0, glucoseStatus != null);
         if (glucoseStatus == null)
         {
-            throw new InvalidOperationException("The glucose status could not be calculated");
+            throw new NoForecastToGiveException("The glucose status could not be calculated");
         }
 
         // Fetch treatments in the 24h window ending at the anchor. 24h matches what
@@ -140,7 +140,7 @@ public class PredictionService : IPredictionService
             .ToList();
 
         var iobData = CalculateIob(profile, orefTreatments, now)
-            ?? throw new InvalidOperationException("oref could not calculate IOB, so there is no forecast");
+            ?? throw new NoForecastToGiveException("oref could not calculate IOB, so there is no forecast");
 
         double? cob = hasCarbRatio ? CalculateCob(profile, orefGlucose, orefTreatments, now)?.Cob ?? 0 : null;
 

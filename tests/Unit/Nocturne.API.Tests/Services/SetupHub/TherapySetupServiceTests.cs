@@ -245,7 +245,7 @@ public class TherapySetupServiceTests : IDisposable
     {
         var confirm = () => Service().ConfirmAsync(CancellationToken.None);
 
-        await confirm.Should().ThrowAsync<SetupConflictException>();
+        (await confirm.Should().ThrowAsync<SetupConflictException>()).WithMessage("There is no synced or imported profile to confirm.");
     }
 
     [Fact]
@@ -283,24 +283,25 @@ public class TherapySetupServiceTests : IDisposable
     [Theory]
     [MemberData(nameof(IncompleteEntries))]
     public async Task AnIncompleteEntry_IsRefused_AndWritesNothing(
-        List<TherapyEntryInput> basal, List<TargetEntryInput> target)
+        List<TherapyEntryInput> basal, List<TargetEntryInput> target, string text)
     {
         var enter = () => Service().EnterAsync("mg/dl", basal, [], [], target, null, CancellationToken.None);
 
-        await enter.Should().ThrowAsync<SetupInputException>();
+        (await enter.Should().ThrowAsync<SetupInputException>()).WithMessage(text);
         (await _db.TherapySettings.AnyAsync()).Should().BeFalse();
     }
 
-    public static TheoryData<List<TherapyEntryInput>, List<TargetEntryInput>> IncompleteEntries => new()
+    public static TheoryData<List<TherapyEntryInput>, List<TargetEntryInput>, string> IncompleteEntries => new()
     {
-        { [], [] },
-        { [new("00:00", null), new("00:00", null)], [] },
-        { [new("00:00", 0.8), new("06:00", null)], [] },
-        { [new("06:00", 0.8)], [] },
-        { [new("00:00", 0.8), new("00:00", 0.9)], [] },
-        { [new("00:00", 0)], [] },
-        { [], [new("00:00", 100, null)] },
-        { [], [new("00:00", 140, 100)] },
+        { [], [], "Enter at least one schedule or the carbs absorbed per hour." },
+        { [new("00:00", null), new("00:00", null)], [], "Enter at least one schedule or the carbs absorbed per hour." },
+        { [new("00:00", 0.8), new("06:00", null)], [], "Every time block of the basal rates needs a value above zero." },
+        { [new("06:00", 0.8)], [], "The basal rates needs a time block starting at midnight (00:00)." },
+        { [new("00:00", 0.8), new("00:00", 0.9)], [], "The basal rates has two time blocks starting at the same time." },
+        { [new("6am", 0.8)], [], "Every time block of the basal rates needs a start time." },
+        { [new("00:00", 0)], [], "Every time block of the basal rates needs a value above zero." },
+        { [], [new("00:00", 100, null)], "Every time block of the target range needs a low and a high above zero." },
+        { [], [new("00:00", 140, 100)], "Each low target must not be above its high target." },
     };
 
     [Fact]
@@ -369,7 +370,7 @@ public class TherapySetupServiceTests : IDisposable
 
         var enter = () => Service().EnterAsync("mg/dl", One(0.8), [], [], [], null, CancellationToken.None);
 
-        await enter.Should().ThrowAsync<SetupConflictException>();
+        (await enter.Should().ThrowAsync<SetupConflictException>()).WithMessage("A therapy profile already exists.");
     }
 
     [Fact]

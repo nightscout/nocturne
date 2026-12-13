@@ -19,7 +19,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// argument (a conditional or a <c>switch</c>), or set in a <c>ProblemWithCode</c> call, nor a call whose string
 /// literal holds an unbalanced parenthesis.
 /// The exception text scan reads an exception variable, a catch variable or a parameter typed <c>...Exception</c>, by its name
-/// in the same file, so it does not see a message copied into another variable first, or one read through a property chain.
+/// in the same file, so it does not see a message copied into another variable first, or one read through another property chain.
 /// </remarks>
 [Trait("Category", "Unit")]
 [Trait("Category", "Guard")]
@@ -105,6 +105,7 @@ public class V4ErrorBodyGuardTests
         ($"{Folder}/TenantAdmin/DeduplicationController.cs", "return Problem(detail: ex.Message, statusCode: 403", 1, NotConverted),
         ($"{Folder}/TenantAdmin/OidcProviderAdminController.cs", "result.Error = $\"Failed to connect: {ex.Message}\";", 1, NotConverted),
         ($"{Folder}/Treatments/FoodsController.cs", "this.BadRequestProblem(ex.Message);", 1, NotConverted),
+        ($"{Folder}/DevOnly/DevAdminController.cs", "message = ex.Message,", 1, "dev-only, not served in production"),
     ];
 
     [Fact]
@@ -125,31 +126,88 @@ public class V4ErrorBodyGuardTests
     [InlineData("catch (InvalidOperationException e) { return Problem(detail: e.Message, statusCode: 409); }")]
     [InlineData("private ObjectResult Refused(StepLimitException ex) => this.BadRequestProblem(ex.Message);")]
     [InlineData("catch (Exception ex) { return Problem(detail: $\"failed: {ex.Message}\"); }")]
-    public void TheGuardSeesAnExceptionMessageInAResponse(string source) =>
+    [InlineData("catch (Exception ex) { return this.BadRequestProblem(ex?.Message); }")]
+    [InlineData("catch (Exception ex) { return this.BadRequestProblem(ex.InnerException?.Message); }")]
+    [InlineData("catch (Exception ex) { return this.BadRequestProblem(ex.InnerException!.Message); }")]
+    [InlineData("catch (Exception ex) { return this.BadRequestProblem(ex.GetBaseException().Message); }")]
+    [InlineData("catch (Exception ex) { return this.BadRequestProblem(ex.ToString()); }")]
+    [InlineData("catch (Exception ex) { return this.BadRequestProblem($\"failed: {ex}\"); }")]
+    [InlineData("catch (Exception ex) { return this.BadRequestProblem($\"failed: {ex:G}\"); }")]
+    public void TheGuardSeesAnExceptionsTextInAResponse(string source) =>
         ExceptionTextIn("X.cs", source).Should().ContainSingle();
 
     [Theory]
     [InlineData("catch (ArgumentException ex) { _logger.LogWarning(ex, \"no\"); return this.BadRequestProblem(\"Fixed.\"); }")]
     [InlineData("var texts = errors.Select(e => e.Message).ToArray();")]
     [InlineData("catch (ArgumentException ex) { return this.BadRequestProblem(ex.ParamName); }")]
-    public void TheGuardPassesAResponseThatCarriesNoExceptionMessage(string source) =>
+    [InlineData("catch (ArgumentException ex) { return this.BadRequestProblem($\"Bad {ex.ParamName}.\"); }")]
+    [InlineData("catch (ArgumentException ex) { return this.BadRequestProblem($\"Bad {exact}.\"); }")]
+    public void TheGuardPassesAResponseThatCarriesNoExceptionText(string source) =>
         ExceptionTextIn("X.cs", source).Should().BeEmpty();
+
+    [Fact]
+    public void NoSetupServiceWrapsAnExceptionsTextInARefusal() =>
+        SetupRefusalsReadingAnException().Should().BeEmpty(
+            "the setup filter answers a refusal's text as it is, so it has to be written for people and not read from a deeper exception");
+
+    [Theory]
+    [InlineData("catch (ArgumentException ex) { throw new SetupInputException(ex.Message); }")]
+    [InlineData("catch (InvalidOperationException e) { throw new SetupConflictException(e.InnerException?.Message ?? \"x\"); }")]
+    [InlineData("catch (Exception ex) { throw new SetupInputException($\"Failed: {ex}\"); }")]
+    [InlineData("catch (Exception ex) { throw new SetupInputException(\n    Describe(ex.Message)); }")]
+    public void TheGuardSeesARefusalThatReadsAnException(string source) =>
+        SetupRefusalsReading("X.cs", source).Should().ContainSingle();
+
+    [Theory]
+    [InlineData("catch (ArgumentException ex) { _logger.LogWarning(ex, \"no\"); throw new SetupInputException(\"Fixed.\"); }")]
+    [InlineData("throw new SetupConflictException($\"{key} is done.\");")]
+    [InlineData("catch (ArgumentException ex) { throw new SetupInputException(badChannel); }")]
+    public void TheGuardPassesARefusalThatReadsNoException(string source) =>
+        SetupRefusalsReading("X.cs", source).Should().BeEmpty();
+
+    private const string SetupServices = "src/API/Nocturne.API/Services/SetupHub";
+
+    private static readonly Regex SetupRefusal = new(
+        @"\bnew\s+Setup(?:Input|Conflict)Exception\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)");
+
+    private static List<string> SetupRefusalsReadingAnException() =>
+        RepoSources.Under(SetupServices)
+            .SelectMany(file => SetupRefusalsReading(file.Path, file.Text))
+            .ToList();
+
+    private static List<string> SetupRefusalsReading(string path, string source)
+    {
+        var names = ExceptionNames(source);
+        return SetupRefusal.Matches(source)
+            .Select(match => match.Value)
+            .Where(call => names.Any(name => ReadsException(call, name)))
+            .Select(call => $"{path}: {string.Join(' ', call.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))}")
+            .ToList();
+    }
 
     private static List<(string Path, string Call)> ExceptionTextUses() =>
         V4Sources()
-            .Where(file => !file.Path.StartsWith($"{Folder}/DevOnly/", StringComparison.Ordinal))
             .SelectMany(file => ExceptionTextIn(file.Path, file.Source))
             .ToList();
 
     private static List<(string Path, string Call)> ExceptionTextIn(string path, string source)
     {
-        var names = ExceptionVariable.Matches(source).Select(match => match.Groups["name"].Value).Distinct().ToList();
+        var names = ExceptionNames(source);
         return source.Split('\n')
             .Select(line => string.Join(' ', line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)))
-            .Where(line => names.Any(name => Regex.IsMatch(line, $@"\b{Regex.Escape(name)}\.Message\b")))
+            .Where(line => names.Any(name => ReadsException(line, name)))
             .Select(line => (path, line))
             .ToList();
     }
+
+    private static List<string> ExceptionNames(string source) =>
+        ExceptionVariable.Matches(source).Select(match => match.Groups["name"].Value).Distinct().ToList();
+
+    private static bool ReadsException(string text, string name) =>
+        Regex.IsMatch(
+            text,
+            $@"\b{Regex.Escape(name)}\s*[?!]?\.\s*(?:Message\b|InnerException\b|GetBaseException\(|ToString\()"
+            + $@"|\{{\s*{Regex.Escape(name)}\s*[,:}}]");
 
     private static bool Excuses(string allowedPath, string allowedLine, (string Path, string Call) site) =>
         allowedPath == site.Path && site.Call.StartsWith(allowedLine, StringComparison.Ordinal);

@@ -5,6 +5,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
+using Nocturne.API.Filters;
 using Nocturne.API.Services.SetupHub;
 using Nocturne.Core.Models.Authorization;
 
