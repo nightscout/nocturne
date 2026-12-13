@@ -54,7 +54,9 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// that takes one of these locks before the add takes the row first; setup's adoption of a provider
 /// holder takes the holder's row before the setup lock and its two membership locks. A consent takes its own lock on the
 /// subject and client, then the subject row, then one membership lock
-/// (<see cref="Nocturne.Core.Contracts.Auth.IOAuthGrantRepository.LockConsentAsync"/>). Each of these takes
+/// (<see cref="Nocturne.Core.Contracts.Auth.IOAuthGrantRepository.LockConsentAsync"/>). An alert invite's
+/// creation takes its maker's row, then that one membership lock
+/// (<see cref="Repositories.AlertInviteRepository.CreateAsync"/>). Each of these takes
 /// the locks of the memberships it changes last. Account deletion takes the subject's row, then the owners
 /// locks of its sites (only an active subject's, unless it removes even a last owner), then the manager
 /// locks of its teams, then the team access locks of every site the teams it will remove have access to,

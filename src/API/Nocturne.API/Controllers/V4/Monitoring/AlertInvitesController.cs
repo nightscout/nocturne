@@ -13,8 +13,10 @@ using Nocturne.Core.Models.Authorization;
 namespace Nocturne.API.Controllers.V4.Monitoring;
 
 /// <summary>
-/// Invite links for alerts. Create, validate, redeem and revoke invites. An invite lasts 7 days and
-/// can be redeemed once. Redeeming an invite records who used it.
+/// Invite links for alerts. Create, validate, redeem and revoke invites. Only a member in force on the
+/// tenant can make one. An invite lasts 7 days, or until its maker's access ends if that is sooner, and
+/// can be redeemed once while its maker is a member in force. Validation answers what a redeem at the
+/// same moment would. Redeeming an invite records who used it.
 /// </summary>
 /// <remarks>
 /// An invite attaches a follower to an alert rule channel, so creating, redeeming and revoking one
@@ -58,6 +60,7 @@ public class AlertInvitesController : ControllerBase
     [RemoteCommand]
     [ProducesResponseType(typeof(AlertInviteResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<AlertInviteResponse>> CreateInvite(
         [FromBody] CreateAlertInviteRequest request, CancellationToken ct)
     {
@@ -78,6 +81,11 @@ public class AlertInvitesController : ControllerBase
                 request.PermissionScope ?? "view_acknowledge",
                 _time.GetUtcNow().UtcDateTime),
             ct);
+        if (invite is null)
+            return this.ProblemWithCode(
+                AlertInviteProblemCodes.MakerNotInForce,
+                "Only a member with current access to this site can make an invite.",
+                StatusCodes.Status403Forbidden);
 
         return CreatedAtAction(nameof(ValidateInvite), new { token = invite.Token }, ToResponse(invite));
     }
@@ -94,18 +102,8 @@ public class AlertInvitesController : ControllerBase
     [ProducesResponseType(StatusCodes.Status410Gone)]
     public async Task<ActionResult<AlertInviteResponse>> ValidateInvite([CredentialRouteValue] string token, CancellationToken ct)
     {
-        var invite = await _invites.FindByTokenAsync(token, ct);
-
-        if (invite is null)
-            return NotFound();
-
-        if (invite.IsUsed)
-            return Problem(detail: "Invite has already been redeemed", statusCode: 410, title: "Gone");
-
-        if (invite.ExpiresAt < _time.GetUtcNow().UtcDateTime)
-            return Problem(detail: "Invite has expired", statusCode: 410, title: "Gone");
-
-        return Ok(ToResponse(invite));
+        var validity = await _invites.ValidateAsync(token, _time.GetUtcNow().UtcDateTime, ct);
+        return validity.Refusal is { } refusal ? Refused(refusal) : Ok(ToResponse(validity.Invite!));
     }
 
     /// <summary>
@@ -120,15 +118,8 @@ public class AlertInvitesController : ControllerBase
     [ProducesResponseType(StatusCodes.Status410Gone)]
     public async Task<ActionResult> RedeemInvite([CredentialRouteValue] string token, CancellationToken ct)
     {
-        return await _invites.RedeemAsync(token, HttpContext.GetSubjectId(), _time.GetUtcNow().UtcDateTime, ct) switch
-        {
-            AlertInviteRedemption.Redeemed => NoContent(),
-            AlertInviteRedemption.AlreadyRedeemed => Problem(detail: "Invite has already been redeemed", statusCode: 410, title: "Gone"),
-            AlertInviteRedemption.Expired => Problem(detail: "Invite has expired", statusCode: 410, title: "Gone"),
-            AlertInviteRedemption.NoSubject => Unauthorized(),
-            AlertInviteRedemption.NotFound => NotFound(),
-            var other => throw new UnreachableException($"Unknown invite redemption {other}"),
-        };
+        var did = await _invites.RedeemAsync(token, HttpContext.GetSubjectId(), _time.GetUtcNow().UtcDateTime, ct);
+        return did == AlertInviteRedemption.Redeemed ? NoContent() : Refused(did);
     }
 
     /// <summary>
@@ -152,6 +143,15 @@ public class AlertInvitesController : ControllerBase
         };
     }
 
+    private ActionResult Refused(AlertInviteRedemption refusal) => refusal switch
+    {
+        AlertInviteRedemption.AlreadyRedeemed => Problem(detail: "Invite has already been redeemed", statusCode: 410, title: "Gone"),
+        AlertInviteRedemption.Expired => Problem(detail: "Invite has expired", statusCode: 410, title: "Gone"),
+        AlertInviteRedemption.NoSubject => Unauthorized(),
+        AlertInviteRedemption.NotFound => NotFound(),
+        var other => throw new UnreachableException($"Unknown invite refusal {other}"),
+    };
+
     private static AlertInviteResponse ToResponse(AlertInviteRecord invite) => new()
     {
         Id = invite.Id,
@@ -162,6 +162,13 @@ public class AlertInvitesController : ControllerBase
         ExpiresAt = invite.ExpiresAt,
         CreatedAt = invite.CreatedAt,
     };
+}
+
+/// <summary>The problem codes the alert invite routes answer with, which the web app words itself.</summary>
+public static class AlertInviteProblemCodes
+{
+    /// <summary>The caller holds no membership in force on the tenant, so no invite it made could be redeemed.</summary>
+    public const string MakerNotInForce = "alert_invite_maker_not_in_force";
 }
 
 #region DTOs
