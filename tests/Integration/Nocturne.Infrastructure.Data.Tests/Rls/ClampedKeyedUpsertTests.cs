@@ -12,6 +12,7 @@ using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.Health;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.Infrastructure.Data.Tests.Rls;
@@ -384,7 +385,7 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
     };
 
     private static StateSpanRepository StateSpans(AsyncServiceScope scope) => new(
-        Factory(scope), new Mock<IDuplicateLinker>().Object, new Mock<IAuditContext>().Object,
+        Factory(scope), new Mock<IDuplicateLinker>().Object, new TestAuditActor(),
         NullLogger<StateSpanRepository>.Instance);
 
     private async Task SeedAsync(Action<NocturneDbContext> add)

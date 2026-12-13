@@ -45,14 +45,14 @@ public class StoredDataSourceEditTests : IDisposable
     private StepCountRepository StepCounts() => new(_factory, TimeProvider.System);
 
     private MeterGlucoseRepository Meters() =>
-        new(_factory, new Mock<IAuditContext>().Object, NullLogger<MeterGlucoseRepository>.Instance);
+        new(_factory, new TestAuditActor(), NullLogger<MeterGlucoseRepository>.Instance);
 
     private BolusRepository Boluses() =>
-        new(_factory, new Mock<IDuplicateLinker>().Object, new Mock<IAuditContext>().Object,
+        new(_factory, new Mock<IDuplicateLinker>().Object, new TestAuditActor(),
             NullLogger<BolusRepository>.Instance);
 
     private StateSpanRepository StateSpans() =>
-        new(_factory, new Mock<IDuplicateLinker>().Object, new Mock<IAuditContext>().Object,
+        new(_factory, new Mock<IDuplicateLinker>().Object, new TestAuditActor(),
             new Mock<ILogger<StateSpanRepository>>().Object);
 
     private static StateSpan Span(string? source) => new()

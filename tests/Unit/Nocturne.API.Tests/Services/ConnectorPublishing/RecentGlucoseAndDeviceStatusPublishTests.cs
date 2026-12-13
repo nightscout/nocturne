@@ -317,14 +317,14 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
         IApsSnapshotRepository aps,
         IPumpSnapshotRepository pump,
         IUploaderSnapshotRepository uploader) =>
-        new(deviceStatuses, Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientDeviceStamper>(), Mock.Of<IAuditContext>(),
+        new(deviceStatuses, Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientDeviceStamper>(), new TestAuditActor(),
             aps, Mock.Of<IPatientDeviceRepository>(), pump, uploader, new PublishSkipTally(),
             new SettableTenantAccessor(), NullLogger<DevicePublisher>.Instance);
 
     private GlucosePublisher RealGlucosePublisher()
     {
         var ctxFactory = new TestNocturneDbContextFactory(_context);
-        var audit = Mock.Of<IAuditContext>();
+        var audit = new TestAuditActor();
         var sensorGlucose = new SensorGlucoseRepository(
             ctxFactory, Mock.Of<IDuplicateLinker>(), audit, NullLogger<SensorGlucoseRepository>.Instance);
         var meterGlucose = new MeterGlucoseRepository(ctxFactory, audit, NullLogger<MeterGlucoseRepository>.Instance);

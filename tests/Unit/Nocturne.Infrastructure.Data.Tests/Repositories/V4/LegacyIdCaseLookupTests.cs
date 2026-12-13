@@ -31,7 +31,7 @@ public class LegacyIdCaseLookupTests : IDisposable
         _context = _db.CreateContext();
         _bgChecks = new BGCheckRepository(
             new TestNocturneDbContextFactory(_context), new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object, NullLogger<BGCheckRepository>.Instance);
+            new TestAuditActor(), NullLogger<BGCheckRepository>.Instance);
     }
 
     public void Dispose()

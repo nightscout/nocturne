@@ -50,7 +50,7 @@ public class DevicePublisherTests
             _mockDeviceStatuses.Object,
             _mockDeviceEventRepository.Object,
             _mockPatientDeviceStamper.Object,
-            Mock.Of<IAuditContext>(),
+            new TestAuditActor(),
             _mockApsSnapshotRepository.Object,
             _mockPatientDeviceRepository.Object,
             _mockPumpSnapshotRepository.Object,

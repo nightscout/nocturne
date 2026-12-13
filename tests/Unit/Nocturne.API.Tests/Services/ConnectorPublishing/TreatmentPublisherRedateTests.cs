@@ -37,7 +37,7 @@ public class TreatmentPublisherRedateTests
             Mock.Of<ITreatmentService>(), Mock.Of<IBolusRepository>(), Mock.Of<ICarbIntakeRepository>(), Mock.Of<IBGCheckRepository>(),
             _calculations.Object, _tempBasals.Object, Mock.Of<IBasalInjectionRepository>(), Mock.Of<INoteRepository>(),
             Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientInsulinRepository>(), _basalRates.Object,
-            Mock.Of<IPatientDeviceStamper>(), Mock.Of<IAuditContext>(), new PublishSkipTally(), new SettableTenantAccessor(),
+            Mock.Of<IPatientDeviceStamper>(), new TestAuditActor(), new PublishSkipTally(), new SettableTenantAccessor(),
             NullLogger<TreatmentPublisher>.Instance);
     }
 

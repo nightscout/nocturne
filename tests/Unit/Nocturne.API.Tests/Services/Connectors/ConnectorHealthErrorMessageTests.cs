@@ -68,7 +68,7 @@ public class ConnectorHealthErrorMessageTests : IDisposable
             new OAuthGrantRepository(contexts),
             encryptionService.Object,
             Mock.Of<ISignalRBroadcastService>(),
-            Mock.Of<IAuditContext>(),
+            new TestAuditActor(),
             new ConfigurationBuilder().Build(),
             Mock.Of<IHostEnvironment>(),
             Enumerable.Empty<IConnectorCacheInvalidator>(),

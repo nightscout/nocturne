@@ -53,7 +53,7 @@ public class ConnectorConfigurationUnknownKeyTests : IDisposable
             new OAuthGrantRepository(_dbContext.AsFactory()),
             new SecretEncryptionService(new ConfigurationBuilder().Build(), NullLogger<SecretEncryptionService>.Instance),
             Mock.Of<ISignalRBroadcastService>(),
-            Mock.Of<IAuditContext>(),
+            new TestAuditActor(),
             new ConfigurationBuilder().Build(),
             Mock.Of<IHostEnvironment>(),
             Enumerable.Empty<IConnectorCacheInvalidator>(),

@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -65,7 +64,7 @@ public class LegacyIdCaseTombstonePlanTests(RlsCompletenessFixture fx)
         await using var ctx = TestContexts.ContextOver(conn, tenant, capture);
 
         var tombstones = await new MeterGlucoseRepository(
-                new TestNocturneDbContextFactory(ctx), new Mock<IAuditContext>().Object,
+                new TestNocturneDbContextFactory(ctx), new TestAuditActor(),
                 NullLogger<MeterGlucoseRepository>.Instance)
             .GetTombstonesAsync(id);
 

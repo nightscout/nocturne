@@ -1,7 +1,6 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models.V4;
@@ -44,7 +43,7 @@ public class SensorGlucoseStreamPredecessorTests : IDisposable
         _glucose = new SensorGlucoseRepository(
             new TestNocturneDbContextFactory(_context),
             DeduplicationModules.Linker(dedupContext.AsFactory()),
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<SensorGlucoseRepository>.Instance);
     }
 

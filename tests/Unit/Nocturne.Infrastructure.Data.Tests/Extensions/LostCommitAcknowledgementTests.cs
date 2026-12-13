@@ -84,7 +84,7 @@ public sealed class LostCommitAcknowledgementTests : IDisposable
         var repository = new BolusRepository(
             new TestNocturneDbContextFactory(_retrying),
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<BolusRepository>.Instance,
             broadcaster);
 
@@ -124,7 +124,7 @@ public sealed class LostCommitAcknowledgementTests : IDisposable
         var repository = new BolusRepository(
             new TestNocturneDbContextFactory(_retrying),
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<BolusRepository>.Instance,
             broadcaster);
 
@@ -148,7 +148,7 @@ public sealed class LostCommitAcknowledgementTests : IDisposable
     {
         SeedBoluses(2);
 
-        var count = await _retrying.AuditedExecuteDeleteAsync(_retrying.Boluses, new Mock<IAuditContext>().Object);
+        var count = await _retrying.AuditedExecuteDeleteAsync(_retrying.Boluses, new TestAuditActor());
 
         _fault.Fired.Should().BeTrue();
         await using var check = _db.CreateContext();

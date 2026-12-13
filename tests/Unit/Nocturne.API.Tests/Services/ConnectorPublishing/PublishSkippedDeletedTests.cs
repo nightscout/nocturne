@@ -134,7 +134,7 @@ public class PublishSkippedDeletedTests : IDisposable
             Mock.Of<IBolusCalculationRepository>(), Mock.Of<ITempBasalRepository>(),
             Mock.Of<IBasalInjectionRepository>(), Mock.Of<INoteRepository>(), Mock.Of<IDeviceEventRepository>(),
             Mock.Of<IPatientInsulinRepository>(), Mock.Of<IBasalRateResolver>(),
-            Mock.Of<IPatientDeviceStamper>(), Mock.Of<IAuditContext>(), _tally,
+            Mock.Of<IPatientDeviceStamper>(), new TestAuditActor(), _tally,
             new SettableTenantAccessor(), NullLogger<TreatmentPublisher>.Instance);
     }
 
@@ -149,7 +149,7 @@ public class PublishSkippedDeletedTests : IDisposable
                 new BulkWrite<DeviceStatus>(statuses, statuses.Count));
         var publisher = new DevicePublisher(
             deviceStatuses.Object, Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientDeviceStamper>(),
-            Mock.Of<IAuditContext>(), Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPatientDeviceRepository>(),
+            new TestAuditActor(), Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPatientDeviceRepository>(),
             Mock.Of<IPumpSnapshotRepository>(), Mock.Of<IUploaderSnapshotRepository>(), _tally,
             new SettableTenantAccessor(), NullLogger<DevicePublisher>.Instance);
 
@@ -163,7 +163,7 @@ public class PublishSkippedDeletedTests : IDisposable
     private GlucosePublisher RealGlucosePublisher()
     {
         var ctxFactory = new TestNocturneDbContextFactory(_context);
-        var audit = Mock.Of<IAuditContext>();
+        var audit = new TestAuditActor();
         var sensorGlucose = new SensorGlucoseRepository(
             ctxFactory, Mock.Of<IDuplicateLinker>(), audit, NullLogger<SensorGlucoseRepository>.Instance);
         var meterGlucose = new MeterGlucoseRepository(ctxFactory, audit, NullLogger<MeterGlucoseRepository>.Instance);

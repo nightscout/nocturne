@@ -45,7 +45,7 @@ public class GlucosePublisherTests
             _mockMeterGlucoseRepository.Object,
             _mockCalibrationRepository.Object,
             _mockPatientDeviceStamper.Object,
-            Mock.Of<IAuditContext>(),
+            new TestAuditActor(),
             new PublishSkipTally(),
             new SettableTenantAccessor(), NullLogger<GlucosePublisher>.Instance
         );

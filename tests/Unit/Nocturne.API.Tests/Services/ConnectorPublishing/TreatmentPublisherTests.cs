@@ -64,7 +64,7 @@ public class TreatmentPublisherTests
             .Setup(r => r.BuildResolverAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Func<long, double?>)(_ => 1.0));
 
-        _publisher = CreatePublisher(Mock.Of<IAuditContext>());
+        _publisher = CreatePublisher(new TestAuditActor());
     }
 
     private TreatmentPublisher CreatePublisher(IAuditContext auditContext)
