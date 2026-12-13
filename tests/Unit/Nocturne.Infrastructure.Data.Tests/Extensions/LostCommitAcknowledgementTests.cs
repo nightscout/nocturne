@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -82,5 +83,54 @@ public sealed class LostCommitAcknowledgementTests : IDisposable
         await using var check = _db.CreateContext();
         (await check.Boluses.IgnoreQueryFilters().CountAsync()).Should().Be(0);
         count.Should().Be(2);
+    }
+
+    private Guid SeedSubject()
+    {
+        var subject = Guid.CreateVersion7();
+        using var seed = _db.CreateContext();
+        seed.Subjects.Add(new SubjectEntity { Id = subject, Name = "maker" });
+        seed.SaveChanges();
+        return subject;
+    }
+
+    private static NewOAuthGrant Made(Guid maker) =>
+        new(null, maker, OAuthGrantTypes.Direct, [Scope.GlucoseRead], "made", "made-hash", null, T0.AddDays(1), false,
+            CreatedBySubjectId: maker);
+
+    private async Task<List<Guid>> StoredGrantsAsync()
+    {
+        await using var check = _db.CreateContext();
+        return await check.OAuthGrants.AsNoTracking().Select(g => g.Id).ToListAsync();
+    }
+
+    [Fact]
+    public async Task A_grant_a_member_made_is_stored_once_and_its_id_returned()
+    {
+        var maker = SeedSubject();
+
+        var id = await new OAuthGrantRepository(new TestNocturneDbContextFactory(_retrying))
+            .CreateMadeAsync(Made(maker), CancellationToken.None);
+
+        _fault.Fired.Should().BeTrue();
+        (await StoredGrantsAsync()).Should().Equal(id);
+    }
+
+    [Fact]
+    public async Task A_grant_inserted_on_a_unit_judged_by_whether_it_landed_is_stored_once()
+    {
+        var maker = SeedSubject();
+        await using var unit = DbUnitOfWork.Own(_retrying);
+        var grants = new OAuthGrantRepository(unit);
+
+        var id = await unit.CommitAsync(async token =>
+        {
+            var created = await grants.CreateMadeAsync(Made(maker), token);
+            await unit.Context.SaveChangesAsync(token);
+            return created;
+        }, grants.LandedAsync);
+
+        _fault.Fired.Should().BeTrue();
+        (await StoredGrantsAsync()).Should().Equal(id);
     }
 }

@@ -153,8 +153,25 @@ public interface IOAuthGrantRepository
     /// </summary>
     Task<Guid> CreateAsync(NewOAuthGrant grant, CancellationToken ct);
 
+    /// <summary>
+    /// Stores a grant a member made as <see cref="CreateAsync"/> does, holding the row and the membership lock of
+    /// its <see cref="NewOAuthGrant.CreatedBySubjectId"/> to the commit, and ending it no later than that member's
+    /// access end read under them, as <see cref="AdoptMadeCredentialAsync"/> does.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">On a unit of work, no transaction is open.</exception>
+    Task<Guid> CreateMadeAsync(NewOAuthGrant grant, CancellationToken ct);
+
     /// <summary>Stores an adopted credential as a migrated direct grant and returns its id.</summary>
     Task<Guid> AdoptLegacyCredentialAsync(AdoptedLegacyCredential credential, CancellationToken ct);
+
+    /// <summary>
+    /// Stores a credential a member made as <see cref="AdoptLegacyCredentialAsync"/> does, holding the row and
+    /// the membership lock of its <see cref="AdoptedLegacyCredential.CreatedBySubjectId"/> to the commit, and
+    /// ending it no later than that member's access end read under them. A cap of the member then either
+    /// commits first and its end is stamped, or waits and caps the credential.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">On a unit of work, no transaction is open.</exception>
+    Task<Guid> AdoptMadeCredentialAsync(AdoptedLegacyCredential credential, CancellationToken ct);
 
     /// <summary>Applies <paramref name="edit"/> to grant <paramref name="grantId"/> and returns it as edited, with its client.</summary>
     Task<OAuthGrantRecord?> UpdateAsync(Guid grantId, OAuthGrantEdit edit, CancellationToken ct);
