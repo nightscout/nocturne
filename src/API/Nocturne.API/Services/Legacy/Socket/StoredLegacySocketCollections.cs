@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Helpers;
 using Nocturne.API.Services.Health;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Health;
@@ -37,12 +38,7 @@ public sealed class EntrySocketCollection(IEntryService entries, IDocumentProces
         return JsonSerializer.SerializeToElement(withoutType);
     }
 
-    protected override void Retime(Entry record)
-    {
-        record.DateMills = record.DateMills;
-        record.DateString = record.DateString;
-        record.Mills = 0;
-    }
+    protected override void Retime(Entry record) => LegacyRetime.Release(record);
 
     protected override async Task<IReadOnlyList<Entry>> GetAsync(string id, CancellationToken cancellationToken) =>
         NoneOrOne(await entries.GetEntryByIdAsync(id, cancellationToken));
