@@ -354,7 +354,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         }
 
         // A site's secret, not the saver's: see ISubjectRepository.FindDeviceSubjectAsync.
-        var grantId = await _grants.AdoptLegacyCredentialAsync(
+        var grantId = await _grants.AdoptMadeCredentialAsync(
             new AdoptedLegacyCredential(
                 await _subjects.EnsureDeviceSubjectAsync(ct),
                 "Nightscout (migrated)",
