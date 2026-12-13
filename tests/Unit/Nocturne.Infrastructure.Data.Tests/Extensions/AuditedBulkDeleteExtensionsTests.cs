@@ -86,17 +86,7 @@ public class AuditedBulkDeleteExtensionsTests : IDisposable
         await context.SaveChangesAsync();
     }
 
-    private sealed class UserAuditContext : IAuditContext
-    {
-        public Guid? SubjectId => Guid.Empty;
-        public string? SubjectName => "tester";
-        public string? AuthType => "SessionCookie";
-        public string? IpAddress => "127.0.0.1";
-        public Guid? TokenId => null;
-        public string? TraceId => null;
-        public string? Endpoint => "DELETE /api/v4/treatments";
-        public bool IsSystem => false;
-    }
+    private static TestAuditActor User() => new() { SubjectName = "tester", AuthType = "SessionCookie" };
 
     private static (int Count, string Scope) ReadSummary(string? changesJson)
     {
@@ -168,7 +158,7 @@ public class AuditedBulkDeleteExtensionsTests : IDisposable
         await using var context = CreateContext();
         var deleted = await context.AuditedSoftDeleteAsync(
             context.TestAuditables.Where(e => e.Name == "SweepMe"),
-            new UserAuditContext(),
+            User(),
             Scope);
 
         deleted.Should().Be(3);
@@ -192,7 +182,7 @@ public class AuditedBulkDeleteExtensionsTests : IDisposable
         await using var context = CreateContext();
         var deleted = await context.AuditedSoftDeleteAsync(
             context.TestAuditables.Where(e => e.Name == "Absent"),
-            new UserAuditContext(),
+            User(),
             Scope);
 
         deleted.Should().Be(0);
@@ -207,7 +197,7 @@ public class AuditedBulkDeleteExtensionsTests : IDisposable
         await using var context = CreateContext();
         var result = await context.AuditedSoftDeleteWithEntitiesAsync(
             context.TestAuditables.Where(e => e.Name == "SweepMe"),
-            new UserAuditContext(),
+            User(),
             Scope);
 
         result.Count.Should().Be(AuditedBulkDeleteExtensions.BroadcastMaterializationCap);
@@ -229,7 +219,7 @@ public class AuditedBulkDeleteExtensionsTests : IDisposable
         await using var context = CreateContext();
         var result = await context.AuditedSoftDeleteWithEntitiesAsync(
             context.TestAuditables.Where(e => e.Name == "SweepMe"),
-            new UserAuditContext(),
+            User(),
             Scope);
 
         result.Count.Should().Be(total);
@@ -285,7 +275,7 @@ public class AuditedBulkDeleteExtensionsTests : IDisposable
         await using var context = CreateContext();
         await context.AuditedExecuteDeleteAsync(
             context.TestAuditables.Where(e => e.Id == id),
-            new UserAuditContext());
+            User());
 
         await using var verify = CreateContext();
         var log = await verify.Set<MutationAuditLogEntity>().SingleAsync();
@@ -305,7 +295,7 @@ public class AuditedBulkDeleteExtensionsTests : IDisposable
         await using var context = CreateContext(recorder);
         var deleted = await context.AuditedExecuteDeleteAsync(
             context.TestAuditables.Where(e => e.Name == "SweepMe"),
-            new UserAuditContext());
+            User());
 
         deleted.Should().Be(total);
         recorder.Count("DELETE").Should().Be(2);
@@ -324,13 +314,13 @@ public class AuditedBulkDeleteExtensionsTests : IDisposable
         var id = await SeedAsync();
         await using (var seed = CreateContext())
         {
-            await seed.AuditedSoftDeleteAsync(seed.TestAuditables.Where(e => e.Id == id), new UserAuditContext(), Scope);
+            await seed.AuditedSoftDeleteAsync(seed.TestAuditables.Where(e => e.Id == id), User(), Scope);
         }
 
         await using var context = CreateContext();
         var deleted = await context.AuditedExecuteDeleteAsync(
             context.TestAuditables.IncludingDeleted().Where(e => e.Id == id),
-            new UserAuditContext());
+            User());
 
         deleted.Should().Be(1);
 
@@ -352,7 +342,7 @@ public class AuditedBulkDeleteExtensionsTests : IDisposable
 
         await using var context = CreateContext();
         await context.AuditedSoftDeleteWithEntitiesAsync(
-            context.TestAuditables.Where(e => e.Name == "SweepMe"), new UserAuditContext(), Scope);
+            context.TestAuditables.Where(e => e.Name == "SweepMe"), User(), Scope);
 
         await using var verify = CreateContext();
         var snapshot = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(
@@ -383,7 +373,7 @@ public class AuditedBulkDeleteExtensionsTests : IDisposable
 
         await using var context = CreateContext();
         await context.AuditedExecuteDeleteAsync(
-            context.AlertRules.Where(r => r.Id == ruleId), new UserAuditContext());
+            context.AlertRules.Where(r => r.Id == ruleId), User());
 
         await using var verify = CreateContext();
         var snapshot = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(

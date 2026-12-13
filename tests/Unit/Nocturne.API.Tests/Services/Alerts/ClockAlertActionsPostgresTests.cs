@@ -54,18 +54,18 @@ public class ClockAlertActionsPostgresTests(ClockAlertActionsPostgresTests.Datab
     public sealed class Database() : MigratedDatabase("clock_alert_actions");
 
     /// <summary>The scope of a request to a public clock: authenticated as no one.</summary>
-    private static readonly TestAuditActor Anonymous = new()
+    private static TestAuditActor Anonymous() => new()
     {
         AuthType = nameof(AuthType.None),
         Endpoint = "POST /api/v4/clockfaces/{id}/alerts/{excursionId}/acknowledge",
     };
 
     /// <summary>The scope the alert sweep runs in.</summary>
-    private static readonly TestAuditActor Sweep = new() { IsSystem = true, Endpoint = "AlertSweepJob" };
+    private static TestAuditActor Sweep() => new() { IsSystem = true, Endpoint = "AlertSweepJob" };
 
     private NocturneDbContext Context(Guid tenant) =>
         TestContexts.Context(database.AppConnectionString, tenant, [new MutationAuditInterceptor()])
-            .ActingAs(Anonymous);
+            .ActingAs(Anonymous());
 
     private ClockAlertActions Actions(Guid tenant)
     {
@@ -458,7 +458,7 @@ public class ClockAlertActionsPostgresTests(ClockAlertActionsPostgresTests.Datab
     private async Task SweepSnoozesAsync(Guid tenant, DateTime at, double[] rising)
     {
         var stored = new AlertRepository(new SuppliedContextFactory(() =>
-            TestContexts.Context(database.AppConnectionString, tenant).ActingAs(Sweep)));
+            TestContexts.Context(database.AppConnectionString, tenant).ActingAs(Sweep())));
         var repository = AlertSweepRuns.Repository(tenant, () => at.AddMinutes(-1));
         repository
             .Setup(r => r.GetExpiredSnoozedInstancesAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))

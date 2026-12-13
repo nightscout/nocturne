@@ -2,7 +2,6 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Moq;
-using Nocturne.Core.Contracts.Audit;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Interceptors;
@@ -281,21 +280,11 @@ public class SaveChangesChangeDetectionTests : IDisposable
     private static NocturneDbContext NewAuditedContext(SqliteTestDatabase db)
     {
         var ctx = db.CreateContext();
-        ctx.AttributedTo(new StubAuditContext());
+        ctx.AttributedTo(Actor());
         return ctx;
     }
 
-    private sealed class StubAuditContext : IAuditContext
-    {
-        public Guid? SubjectId { get; } = Guid.CreateVersion7();
-        public string? SubjectName => "tester";
-        public string? AuthType => "SessionCookie";
-        public string? IpAddress => null;
-        public Guid? TokenId => null;
-        public string? TraceId => null;
-        public string? Endpoint => "PUT /api/v4/basal-schedules";
-        public bool IsSystem => false;
-    }
+    private static TestAuditActor Actor() => new() { SubjectName = "tester" };
 
     public void Dispose()
     {

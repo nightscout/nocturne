@@ -9,7 +9,6 @@ using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Utilities;
-using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -38,7 +37,7 @@ public class ConnectorConfigurationDemoSubjectTests : IDisposable
     private readonly SqliteTestDatabase _db;
     private readonly NocturneDbContext _dbContext;
     private readonly Guid _tenantId = Guid.CreateVersion7();
-    private readonly Mock<IAuditContext> _auditContext = new();
+    private readonly TestAuditActor _auditContext = new();
     private readonly ConnectorConfigurationService _service;
 
     public ConnectorConfigurationDemoSubjectTests()
@@ -68,7 +67,7 @@ public class ConnectorConfigurationDemoSubjectTests : IDisposable
             new OAuthGrantRepository(_dbContext.AsFactory()),
             encryption.Object,
             Mock.Of<ISignalRBroadcastService>(),
-            _auditContext.Object,
+            _auditContext,
             new ConfigurationBuilder().Build(),
             Mock.Of<IHostEnvironment>(),
             Enumerable.Empty<IConnectorCacheInvalidator>(),
@@ -193,7 +192,7 @@ public class ConnectorConfigurationDemoSubjectTests : IDisposable
     public async Task SaveConfiguration_IsAllowedWhenThereIsNoSubject()
     {
         // Instance-key and background callers carry no subject and are not demo visitors.
-        _auditContext.Setup(a => a.SubjectId).Returns((Guid?)null);
+        _auditContext.SubjectId = null;
 
         await _service.SaveConfigurationAsync(
             ConnectorName, CareLinkAccount("service@example.com", "AU"), "service");
@@ -212,7 +211,7 @@ public class ConnectorConfigurationDemoSubjectTests : IDisposable
         };
         _dbContext.Subjects.Add(subject);
         _dbContext.SaveChanges();
-        _auditContext.Setup(a => a.SubjectId).Returns(subject.Id);
+        _auditContext.SubjectId = subject.Id;
     }
 
     private static JsonDocument CareLinkAccount(string username, string country) =>

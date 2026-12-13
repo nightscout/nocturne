@@ -12,6 +12,7 @@ using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.Infrastructure.Data.Tests.V4Goldens;
 
@@ -118,7 +119,7 @@ public class InferredSensorSessionVisibilityTests
         (await ReadAsync(repo)).Should().Equal(persons.Id);
         await SetDetectionAsync(tenant, false);
 
-        scope.ServiceProvider.GetRequiredService<TestAuditContext>().AttributeToUser(Guid.NewGuid());
+        scope.ServiceProvider.GetRequiredService<TestAuditActor>().AttributeToUser(Guid.NewGuid());
         await repo.DeleteAsync(persons.Id, WriteOrigin.Live, CancellationToken.None);
         (await ReadAsync(repo)).Should().BeEmpty("the surviving copy is the hidden inference");
 
@@ -171,7 +172,7 @@ public class InferredSensorSessionVisibilityTests
         (await ReadAsync(repo)).Should().Equal(persons.Id);
         await SetDetectionAsync(tenant, false);
 
-        scope.ServiceProvider.GetRequiredService<TestAuditContext>().AttributeToUser(Guid.NewGuid());
+        scope.ServiceProvider.GetRequiredService<TestAuditActor>().AttributeToUser(Guid.NewGuid());
         await repo.DeleteAsync(persons.Id, WriteOrigin.Live, CancellationToken.None);
         (await ReadAsync(repo)).Should().BeEmpty();
         (await DeletedAtAsync(tenant, inferred.Id))
@@ -189,7 +190,7 @@ public class InferredSensorSessionVisibilityTests
         var repo = scope.ServiceProvider.GetRequiredService<IDeviceEventRepository>();
         var (inferred, persons) = await RecordedThreeWaysAsync(repo);
         await SetDetectionAsync(tenant, false);
-        scope.ServiceProvider.GetRequiredService<TestAuditContext>().AttributeToUser(Guid.NewGuid());
+        scope.ServiceProvider.GetRequiredService<TestAuditActor>().AttributeToUser(Guid.NewGuid());
         await repo.DeleteAsync(persons.Id, WriteOrigin.Live, CancellationToken.None);
 
         await repo.RestoreAsync(persons.Id, WriteOrigin.Live, CancellationToken.None);

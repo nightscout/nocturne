@@ -223,7 +223,7 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
             services.AddSingleton<TimeProvider>(Time);
             services.AddSingleton(auditConfig.Object);
             services.AddSingleton(_writer);
-            services.AddScoped(_ => Mock.Of<IAuditContext>(a => a.SubjectId == Viewer && a.SubjectName == "Viewer" && a.AuthType == "Session"));
+            services.AddScoped<IAuditContext>(_ => new TestAuditActor { SubjectId = Viewer, SubjectName = "Viewer", AuthType = "Session" });
             services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
             services.AddScoped(sp => Pumps(sp.GetRequiredService<ITenantAccessor>().TenantId));
             services.AddSingleton(Mock.Of<IUploaderSnapshotRepository>());
@@ -267,7 +267,7 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
         {
             var evaluator = new FlagFactEvaluator(
                 ReportSpecValidatorTests.Registry, Validator, Reads, Request,
-                Mock.Of<IAuditContext>(a => a.SubjectId == viewer && a.SubjectName == "Viewer" && a.AuthType == "Session"),
+                new TestAuditActor { SubjectId = viewer, SubjectName = "Viewer", AuthType = "Session" },
                 new HttpContextAccessor(), Time);
             Owners.Add(evaluator, this);
             return evaluator;

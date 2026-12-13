@@ -138,7 +138,7 @@ public class MutationAuditInterceptorTests : IDisposable
     private TestNocturneDbContext CreateInterceptedContext() =>
         CreateContext(DefaultAuditContext(), _interceptedOptions);
 
-    private static StubAuditContext DefaultAuditContext() => new()
+    private static TestAuditActor DefaultAuditContext() => new()
     {
         SubjectId = Guid.CreateVersion7(),
         SubjectName = "tester",
@@ -153,18 +153,6 @@ public class MutationAuditInterceptorTests : IDisposable
         context.TenantId = _tenantId;
         context.AttributedTo(auditContext);
         return context;
-    }
-
-    private sealed class StubAuditContext : IAuditContext
-    {
-        public Guid? SubjectId { get; init; }
-        public string? SubjectName { get; init; }
-        public string? AuthType { get; init; }
-        public string? IpAddress { get; init; }
-        public Guid? TokenId { get; init; }
-        public string? TraceId { get; init; }
-        public string? Endpoint { get; init; }
-        public bool IsSystem { get; init; }
     }
 
     public void Dispose()
@@ -404,9 +392,7 @@ public class MutationAuditInterceptorTests : IDisposable
         await context.SaveChangesAsync();
 
         using var context2 = CreateContext();
-        var auditContext = new Mock<IAuditContext>();
-        auditContext.Setup(x => x.AuthType).Returns("Bearer");
-        context2.AttributedTo(auditContext.Object);
+        context2.AttributedTo(new TestAuditActor { AuthType = "Bearer" });
 
         var tracked = await context2.TestAuditables.FindAsync(entity.Id);
         tracked!.DeletedAt = DateTime.UtcNow;
@@ -431,7 +417,7 @@ public class MutationAuditInterceptorTests : IDisposable
         trackedByUser!.DeletedAt = DateTime.UtcNow;
         await InvokeSavingChanges(userContext);
 
-        using var systemContext = CreateContext(new StubAuditContext { IsSystem = true });
+        using var systemContext = CreateContext(new TestAuditActor { IsSystem = true });
         var trackedBySystem = await systemContext.HeartRates.FindAsync(_tenantId, systemDeleted.Id);
         trackedBySystem!.DeletedAt = DateTime.UtcNow;
         await InvokeSavingChanges(systemContext);
@@ -492,7 +478,7 @@ public class MutationAuditInterceptorTests : IDisposable
     [Fact]
     public async Task ContextAuditContext_AttributesTheLog()
     {
-        using var context = CreateContext(new StubAuditContext
+        using var context = CreateContext(new TestAuditActor
         {
             AuthType = "SessionCookie",
             SubjectName = "clicker",

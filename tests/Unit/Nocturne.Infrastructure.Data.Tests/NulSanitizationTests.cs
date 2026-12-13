@@ -2,7 +2,6 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Moq;
-using Nocturne.Core.Contracts.Audit;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -132,7 +131,7 @@ public class NulSanitizationTests : IDisposable
 
         await using (var ctx = _db.CreateContext())
         {
-            ctx.AttributedTo(new UserAuditContext());
+            ctx.AttributedTo(User());
             var reading = await ctx.MeterGlucose.SingleAsync(r => r.Id == id);
             reading.Device = "iPhone" + Nul;
             await ctx.SaveChangesAsync();
@@ -244,15 +243,5 @@ public class NulSanitizationTests : IDisposable
         }
     }
 
-    private sealed class UserAuditContext : IAuditContext
-    {
-        public Guid? SubjectId => Guid.Empty;
-        public string? SubjectName => "tester";
-        public string? AuthType => "SessionCookie";
-        public string? IpAddress => "127.0.0.1";
-        public Guid? TokenId => null;
-        public string? TraceId => null;
-        public string? Endpoint => "PUT /api/v4/meter-glucose";
-        public bool IsSystem => false;
-    }
+    private static TestAuditActor User() => new() { SubjectName = "tester" };
 }
