@@ -378,6 +378,45 @@ public sealed class TenantCacheTests : IDisposable
     }
 
     [Fact]
+    public async Task A_failed_local_read_reaches_its_waiting_caller_and_the_next_local_read_runs_its_factory()
+    {
+        var held = new TaskCompletionSource<Box>();
+        var joinerRuns = 0;
+        var owner = Cache(Owner()).GetOrCreateLocalAsync("family:local", Held(held, () => { }), Ttl);
+        var joiner = Cache(Owner()).GetOrCreateLocalAsync(
+            "family:local", () => { joinerRuns++; return Task.FromResult(new Box("joiner")); }, Ttl);
+        held.SetException(new InvalidOperationException("database down"));
+
+        var ownerRead = () => owner;
+        var joinerRead = () => joiner;
+        await ownerRead.Should().ThrowAsync<InvalidOperationException>();
+        await joinerRead.Should().ThrowAsync<InvalidOperationException>();
+        var next = await Cache(Owner()).GetOrCreateLocalAsync(
+            "family:local", () => Task.FromResult(new Box("loaded")), Ttl).WaitAsync(Eventually.DefaultPatience);
+
+        next.Value.Should().Be("loaded");
+        joinerRuns.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_cancelled_local_read_leaves_no_run_for_a_waiting_caller_or_the_next_local_read_to_join()
+    {
+        var held = new TaskCompletionSource<Box>();
+        var owner = Cache(Owner()).GetOrCreateLocalAsync("family:local", Held(held, () => { }), Ttl);
+        var joiner = Cache(Owner()).GetOrCreateLocalAsync(
+            "family:local", () => Task.FromResult(new Box("joiner")), Ttl);
+        held.SetCanceled();
+
+        var ownerRead = () => owner;
+        await ownerRead.Should().ThrowAsync<OperationCanceledException>();
+        (await joiner.WaitAsync(Eventually.DefaultPatience)).Value.Should().Be("joiner");
+        var next = await Cache(Owner()).GetOrCreateLocalAsync(
+            "family:local", () => Task.FromResult(new Box("next")), Ttl).WaitAsync(Eventually.DefaultPatience);
+
+        next.Value.Should().Be("joiner", "the waiting caller's run kept its value");
+    }
+
+    [Fact]
     public async Task After_a_read_and_an_invalidation_the_next_read_runs_its_factory()
     {
         await Cache(Owner()).GetOrSetAsync("family:key", () => Task.FromResult(new Box("old")), Ttl);

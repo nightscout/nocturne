@@ -32,6 +32,10 @@ internal sealed class FlagFactReads
     private readonly ILogger<FlagFactReads> _logger;
     private readonly SemaphoreSlim _limit;
     private readonly ConcurrentDictionary<Task, byte> _running = new();
+    private int _kept;
+    private int _failed;
+    private int _died;
+    private int _waiting;
 
     public FlagFactReads(IServiceScopeFactory scopes, TimeProvider time, ILogger<FlagFactReads> logger)
         : this(scopes, time, logger, Environment.ProcessorCount)
@@ -49,6 +53,10 @@ internal sealed class FlagFactReads
 
     /// <summary>The most reads that run at once.</summary>
     public int Size { get; }
+
+    /// <inheritdoc cref="FlagFactReadCounts"/>
+    internal FlagFactReadCounts Counts => new(
+        Volatile.Read(ref _kept), Volatile.Read(ref _failed), Volatile.Read(ref _died), Size - _limit.CurrentCount, Volatile.Read(ref _waiting));
 
     /// <summary>A read to keep for a person, and the reader and key it is kept under.</summary>
     /// <param name="Current">
@@ -72,7 +80,7 @@ internal sealed class FlagFactReads
         if (warms.Count == 0)
             return;
 
-        var run = WithoutFlow(() => Task.Run(() => Task.WhenAll(warms.Select(WarmAsync))));
+        var run = WithoutFlow(() => Task.Run(() => Task.WhenAll(warms.Select(warm => CountedAsync(WarmAsync(warm))))));
         _running.TryAdd(run, 0);
         WithoutFlow(() => run.ContinueWith(
             finished =>
@@ -91,6 +99,20 @@ internal sealed class FlagFactReads
     {
         while (!_running.IsEmpty)
             await Task.WhenAll(_running.Keys).ContinueWith(_ => { }, TaskScheduler.Default);
+    }
+
+    /// <summary><paramref name="warm"/>, counted as died when it ends with nothing kept.</summary>
+    private async Task CountedAsync(Task warm)
+    {
+        try
+        {
+            await warm;
+        }
+        finally
+        {
+            if (!warm.IsCompletedSuccessfully)
+                Interlocked.Increment(ref _died);
+        }
     }
 
     private async Task WarmAsync(Warm warm)
@@ -129,7 +151,16 @@ internal sealed class FlagFactReads
 
     private async Task<T> LimitedAsync<T>(Func<Task<T>> read)
     {
-        await _limit.WaitAsync();
+        Interlocked.Increment(ref _waiting);
+        try
+        {
+            await _limit.WaitAsync();
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _waiting);
+        }
+
         try
         {
             return await read();
@@ -153,16 +184,25 @@ internal sealed class FlagFactReads
                 $"{warm.Condition.Dataset.Name}.{warm.Condition.Field.Name} has no days, so no days before them")));
         try
         {
-            return new FlagFactKeep(
-                await FlagFactEvaluator.ReadAsync(warm.Condition, warm.Shape, warm.Granted, services, to, CancellationToken.None),
-                now);
+            var figures = await FlagFactEvaluator.ReadAsync(warm.Condition, warm.Shape, warm.Granted, services, to, CancellationToken.None);
+            Interlocked.Increment(ref _kept);
+            return new FlagFactKeep(figures, now);
         }
         // The one person's read is the boundary: whatever fails it, the store or a defect, is kept as a failure for the
         // keep's life, so the person is judged failed rather than read again, and pending, on every call.
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            Interlocked.Increment(ref _failed);
             _logger.LogError(ex, "Flag facts could not be read for tenant {TenantId}; its rules wait for the next read", warm.TenantId);
             return new FlagFactKeep(null, now);
         }
     }
 }
+
+/// <summary>What <see cref="FlagFactReads"/> has done since the host started, and what it holds now.</summary>
+/// <param name="Kept">Reads kept with their figures.</param>
+/// <param name="Failed">Reads that failed and were kept as failures (<see cref="FlagPersonState.Failed"/>).</param>
+/// <param name="Died">Warms that ended with nothing kept, so the people they were for stay pending.</param>
+/// <param name="Reading">Reads that hold a slot of the limit now.</param>
+/// <param name="Waiting">Reads that wait for a slot now.</param>
+internal sealed record FlagFactReadCounts(int Kept, int Failed, int Died, int Reading, int Waiting);
