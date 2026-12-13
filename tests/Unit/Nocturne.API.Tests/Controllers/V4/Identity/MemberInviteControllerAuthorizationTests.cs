@@ -71,7 +71,7 @@ public sealed class MemberInviteControllerAuthorizationTests : IDisposable
     {
         var tenantAccessor = SettableTenantAccessor.Resolved(_tenantId);
 
-        var httpContext = new DefaultHttpContext();
+        var httpContext = new DefaultHttpContext { RequestServices = TestRequestServices.Build(clamped: false) };
         httpContext.Items["GrantedScopes"] = (IReadOnlySet<string>)new HashSet<string>(grantedScopes);
         httpContext.Items["AuthContext"] = new AuthContext
         {
@@ -368,6 +368,34 @@ public sealed class MemberInviteControllerAuthorizationTests : IDisposable
             It.IsAny<DateTime?>(),
             It.IsAny<List<string>?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int?>(),
             It.IsAny<bool>(), "https://chris-natoli-aps.nocturne.run"),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task CreateInvite_buildsTheInviteOnTheConfiguredSiteOrigin()
+    {
+        _inviteService
+            .Setup(s => s.CreateInviteAsync(
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IEnumerable<string>>(), It.IsAny<List<Guid>>(),
+                It.IsAny<DateTime?>(),
+                It.IsAny<List<string>?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int?>(),
+                It.IsAny<bool>(), It.IsAny<string?>()))
+            .ReturnsAsync(new MemberInviteResult(Guid.CreateVersion7(), "tok", "/join?token=tok", DateTime.UtcNow, "Chris"));
+
+        var controller = BuildController(Scope.MembersInvite);
+        controller.HttpContext.RequestServices =
+            TestRequestServices.Build(clamped: false, s => s.AddBaseDomain("nocturne.run:8443"));
+        controller.HttpContext.Request.Scheme = "http";
+        controller.HttpContext.Request.Host = new HostString("chris.nocturne.run");
+        controller.HttpContext.SetTenantContext(new TenantContext(_tenantId, "chris", "Chris", true, false));
+
+        await controller.CreateInvite(ClinicianInvite(Guid.CreateVersion7()), TimeProvider.System);
+
+        _inviteService.Verify(s => s.CreateInviteAsync(
+            It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IEnumerable<string>>(), It.IsAny<List<Guid>>(),
+            It.IsAny<DateTime?>(),
+            It.IsAny<List<string>?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int?>(),
+            It.IsAny<bool>(), "https://chris.nocturne.run:8443"),
             Times.Once);
     }
 

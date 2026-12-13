@@ -1,11 +1,16 @@
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Moq;
 using Nocturne.API.Controllers.Authentication;
+using Nocturne.API.Extensions;
 using Nocturne.API.Models.OAuth;
+using Nocturne.API.Multitenancy;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Contracts.Multitenancy;
 using Xunit;
 
 namespace Nocturne.API.Tests.Authorization;
@@ -14,11 +19,8 @@ namespace Nocturne.API.Tests.Authorization;
 [Trait("Category", "OAuth")]
 public class OAuthControllerDeviceAuthorizationTests
 {
-    [Theory]
-    [InlineData(null)]
-    [InlineData("chrome-extension://mhjenjoadnjghlpcjoahnbkaichdmbpj")]
-    [InlineData("https://elsewhere.example")]
-    public async Task TheApprovalPageIsOnThisSiteWhateverOriginTheCallerSends(string? origin)
+    private static async Task<OAuthDeviceAuthorizationResponse> Authorize(
+        string baseDomain, string host, string? slug, string? origin)
     {
         var clients = new Mock<IOAuthClientService>();
         clients
@@ -29,10 +31,18 @@ public class OAuthControllerDeviceAuthorizationTests
             .Setup(s => s.CreateDeviceCodeAsync("client", It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DeviceCodeResult { DeviceCode = "dc", UserCode = "ABCD-EFGH", ExpiresIn = 1800, Interval = 5 });
 
-        var http = new DefaultHttpContext();
+        var http = new DefaultHttpContext
+        {
+            RequestServices = new ServiceCollection()
+                .AddSingleton<IOptions<BaseDomainOptions>>(
+                    Options.Create(new BaseDomainOptions { BaseDomain = baseDomain }))
+                .BuildServiceProvider(),
+        };
         http.Request.Scheme = "https";
-        http.Request.Host = new HostString("dev.nocturne.test");
+        http.Request.Host = new HostString(host);
         if (origin is not null) http.Request.Headers.Origin = origin;
+        if (slug is not null)
+            http.SetTenantContext(new TenantContext(Guid.NewGuid(), slug, slug, true, false));
 
         var controller = new OAuthController(
             clients.Object,
@@ -50,8 +60,39 @@ public class OAuthControllerDeviceAuthorizationTests
 
         var result = await controller.DeviceAuthorization("client", "glucose.read");
 
-        var body = result.Result.Should().BeOfType<OkObjectResult>().Subject
+        return result.Result.Should().BeOfType<OkObjectResult>().Subject
             .Value.Should().BeOfType<OAuthDeviceAuthorizationResponse>().Subject;
+    }
+
+    [Theory]
+    [InlineData("dev.nocturne.test", "dev", null)]
+    [InlineData("dev.nocturne.test", "dev", "chrome-extension://mhjenjoadnjghlpcjoahnbkaichdmbpj")]
+    [InlineData("dev.nocturne.test", "dev", "https://elsewhere.example")]
+    [InlineData("nocturne.test", "dev", "https://elsewhere.example")]
+    public async Task TheApprovalPageNamesTheConfiguredSiteWhateverTheRequestCarries(
+        string host, string slug, string? origin)
+    {
+        var body = await Authorize("nocturne.test", host, slug, origin);
+
+        var expectedOrigin = host == "nocturne.test" ? "https://nocturne.test" : "https://dev.nocturne.test";
+        body.VerificationUri.Should().Be($"{expectedOrigin}/oauth/device");
+        body.VerificationUriComplete.Should().Be($"{expectedOrigin}/oauth/device?user_code=ABCD-EFGH");
+    }
+
+    [Fact]
+    public async Task ADevStackBehindTheGatewayNamesTheGatewayOriginNotTheForwardedHost()
+    {
+        var body = await Authorize(
+            "nocturne.localhost:1612", "localhost:1610", "dev", "http://localhost:5173");
+
+        body.VerificationUri.Should().Be("https://nocturne.localhost:1612/oauth/device");
+    }
+
+    [Fact]
+    public async Task WithNoBaseDomainTheApprovalPageIsOnTheRequestHost()
+    {
+        var body = await Authorize("", "dev.nocturne.test", "dev", "https://elsewhere.example");
+
         body.VerificationUri.Should().Be("https://dev.nocturne.test/oauth/device");
         body.VerificationUriComplete.Should().Be("https://dev.nocturne.test/oauth/device?user_code=ABCD-EFGH");
     }

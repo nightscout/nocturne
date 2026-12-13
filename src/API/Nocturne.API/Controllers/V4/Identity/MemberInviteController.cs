@@ -6,6 +6,7 @@ using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Extensions;
+using Nocturne.API.Multitenancy;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -119,7 +120,7 @@ public class MemberInviteController : ControllerBase
                 request.ExpiresInDays,
                 request.MaxUses,
                 limitTo24Hours,
-                $"{Request.PublicScheme()}://{Request.Host}");
+                HttpContext.PublicSiteOrigin());
 
             return StatusCode(StatusCodes.Status201Created, result);
         }

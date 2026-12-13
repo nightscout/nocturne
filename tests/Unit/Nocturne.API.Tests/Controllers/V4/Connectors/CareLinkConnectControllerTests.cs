@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Controllers.V4.Connectors;
+using Nocturne.API.Extensions;
 using Nocturne.API.Middleware;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Connectors.CareLink.Configurations;
@@ -44,7 +45,7 @@ public sealed class CareLinkConnectControllerTests
             NullLoggerFactory.Instance,
             NullLogger<CareLinkConnectController>.Instance);
 
-        var httpContext = new DefaultHttpContext();
+        var httpContext = new DefaultHttpContext { RequestServices = TestRequestServices.Build(clamped: false) };
         httpContext.Request.Scheme = "https";
         httpContext.Request.Host = new HostString("acme.nocturne.run");
         if (auth != null)
@@ -137,6 +138,28 @@ public sealed class CareLinkConnectControllerTests
     }
 
     [Fact]
+    public async Task DesktopToken_names_the_configured_site_origin_not_the_request_port()
+    {
+        _jwtService
+            .Setup(j => j.GenerateAccessToken(
+                It.IsAny<SubjectInfo>(), It.IsAny<IEnumerable<string>>(), It.IsAny<IEnumerable<string>>(),
+                It.IsAny<IEnumerable<string>>(), It.IsAny<string?>(), It.IsAny<bool>(),
+                It.IsAny<Guid?>(), It.IsAny<TimeSpan?>(), It.IsAny<bool>(), It.IsAny<Guid?>()))
+            .Returns("t");
+        var controller = Build(Tenant(), Auth());
+        controller.HttpContext.RequestServices =
+            TestRequestServices.Build(clamped: false, s => s.AddBaseDomain("nocturne.run:8443"));
+        controller.HttpContext.Request.Scheme = "http";
+        controller.HttpContext.Request.Host = new HostString("acme.nocturne.run");
+        controller.HttpContext.SetTenantContext(Tenant());
+
+        var result = await controller.DesktopToken(CancellationToken.None);
+
+        var response = (CareLinkDesktopTokenResponse)((OkObjectResult)result.Result!).Value!;
+        response.LinkCode.Should().Contain(Uri.EscapeDataString("https://acme.nocturne.run:8443"));
+    }
+
+    [Fact]
     public async Task DesktopToken_rejects_an_unauthenticated_caller()
     {
         var result = await Build(Tenant(), auth: null).DesktopToken(CancellationToken.None);
@@ -174,7 +197,7 @@ public sealed class CareLinkConnectControllerTests
         auth.AuthType = AuthType.SessionCookie;
         auth.SessionId = sessionId;
         var controller = Build(Tenant(), auth);
-        controller.HttpContext.RequestServices = new ServiceCollection().AddLiveSession().BuildServiceProvider();
+        controller.HttpContext.RequestServices = new ServiceCollection().AddLiveSession().AddBaseDomain().BuildServiceProvider();
         new RequestMembership(SubjectId, TenantId, null).StoreOn(controller.HttpContext);
         _jwtService.Setup(j => j.GenerateAccessToken(
                 It.IsAny<SubjectInfo>(), It.IsAny<IEnumerable<string>>(), It.IsAny<IEnumerable<string>>(),

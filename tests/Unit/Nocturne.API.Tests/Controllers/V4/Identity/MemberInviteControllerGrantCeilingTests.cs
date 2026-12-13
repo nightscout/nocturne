@@ -132,7 +132,7 @@ public sealed class MemberInviteControllerGrantCeilingTests : IDisposable
     {
         var tenantAccessor = SettableTenantAccessor.Resolved(_tenantId);
 
-        var httpContext = new DefaultHttpContext();
+        var httpContext = new DefaultHttpContext { RequestServices = TestRequestServices.Build(clamped: false) };
         httpContext.Items["GrantedScopes"] = (IReadOnlySet<string>)new HashSet<string>(grantedScopes);
         httpContext.Items["AuthContext"] = new AuthContext
         {

@@ -1,4 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Nocturne.API.Multitenancy;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -11,6 +13,14 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// </summary>
 public static class TestRequestServices
 {
+    /// <summary>
+    /// Registers the base domain the address helper reads. The default is none, so an address
+    /// names the request's own host.
+    /// </summary>
+    public static IServiceCollection AddBaseDomain(this IServiceCollection services, string baseDomain = "") =>
+        services.AddSingleton<IOptions<BaseDomainOptions>>(
+            Options.Create(new BaseDomainOptions { BaseDomain = baseDomain }));
+
     /// <summary>Request services for a caller limited to the last 24 hours.</summary>
     public static IServiceProvider HistoryClamped() => Build(clamped: true);
 
@@ -29,6 +39,7 @@ public static class TestRequestServices
         services.AddMvcCore();
         services.AddSingleton<ICategoryReadContext>(category);
         services.AddLiveSession();
+        services.AddBaseDomain();
         also?.Invoke(services);
         return services.BuildServiceProvider();
     }
