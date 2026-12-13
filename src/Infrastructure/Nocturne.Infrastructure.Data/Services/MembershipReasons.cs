@@ -120,9 +120,12 @@ internal static class MembershipReasons
     /// attributed to the scope's actor. A member whose only reason it is is removed with it
     /// (<see cref="RemoveMemberAsync"/>); any other keeps its row, projected from what is left.
     /// </summary>
-    /// <returns>Whether the member keeps its row for another reason.</returns>
+    /// <returns>
+    /// Whether the member keeps its row for another reason, and the end the kept row's was lowered to
+    /// (<see cref="Write"/>), null when it was not lowered or the row went.
+    /// </returns>
     /// <exception cref="InvalidOperationException">The member holds no direct reason.</exception>
-    public static async Task<bool> RemoveDirectReasonAsync(
+    public static async Task<(bool Kept, DateTime? AccessEndLoweredTo)> RemoveDirectReasonAsync(
         NocturneDbContext db, TenantMemberEntity member, MembershipEndHow how, DateTime now, CancellationToken ct)
     {
         var reasons = await AlignedAsync(db, member, now, ct);
@@ -131,13 +134,12 @@ internal static class MembershipReasons
         if (reasons.Count == 1)
         {
             await RemoveMemberAsync(db, member, how, ct);
-            return false;
+            return (false, null);
         }
 
         MemberAccessAudit.StageRemoved(db, member.TenantId, member.SubjectId, how, team: null, source: null);
         RemoveReason(db, direct);
-        Project(db, member, now);
-        return true;
+        return (true, Project(db, member, now));
     }
 
     /// <summary>

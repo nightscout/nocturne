@@ -20,8 +20,9 @@ namespace Nocturne.API.Services.Identity;
 /// membership; one who also holds a team's reason keeps it for that reason, and loses the rest all
 /// the same, since it was made under the direct membership. What the subject made and does not lose
 /// (<see cref="MemberCreations"/>) lasts as long as their access: a kept membership caps it at the end
-/// it keeps, and a membership that goes stops it at once when its direct reason had an end date, and
-/// leaves it otherwise, as a member who never had an end date made it to last.
+/// the removal lowered it to, and caps nothing when the end did not move, and a membership that goes
+/// stops it at once when its direct reason had an end date, and leaves it otherwise, as a member who
+/// never had an end date made it to last.
 /// </summary>
 /// <remarks>
 /// Chat identity directory rows are global and carry no membership join, so a link left behind
@@ -65,7 +66,7 @@ internal static class MembershipRemoval
         }
 
         var capAt = removal.MembershipKept
-            ? removal.KeptAccessEndsAt
+            ? removal.AccessEndLoweredTo
             : member.DirectReason?.AccessEndsAt is not null ? now : null;
         var revoked = await StageLossAsync(unit, made, grantRevocation, tenantId, member.SubjectId, capAt, ct);
         await context.SaveChangesAsync(ct);

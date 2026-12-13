@@ -766,7 +766,7 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
     }
 
     [Fact]
-    public async Task Removing_a_direct_reason_with_an_end_beside_a_later_teams_lets_what_the_person_made_last_to_the_teams_end()
+    public async Task Removing_a_direct_reason_with_an_end_beside_a_later_teams_caps_nothing_the_person_made()
     {
         var s = await SeedAsync("remove-ended-direct-kept");
         var directEnds = Now.UtcDateTime.AddDays(10);
@@ -784,8 +784,10 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
 
         (await AccessEndAsync(s)).Should().Be(teamEnds);
         (await LinkStateAsync(s, link)).Revoked.Should().BeTrue("a guest link made under the direct access goes with it");
-        (await MadeStateAsync(s, made)).Should().Be(((DateTime?)teamEnds, false, (DateTime?)teamEnds));
-        IsCached(sessions, s, made.Credential).Should().BeFalse();
+        (await MadeStateAsync(s, made)).Should().Be(
+            ((DateTime?)null, false, (DateTime?)null), "the removal left the end where it was, so it lowered nothing to cap at");
+        IsCached(sessions, s, link).Should().BeFalse();
+        IsCached(sessions, s, made.Credential).Should().BeTrue("nothing capped the credential");
         await RowIsTheSumAsync(s, s.Person);
     }
 
