@@ -1,7 +1,10 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.Infrastructure.Data.Repositories;
@@ -15,11 +18,13 @@ public class OidcProviderRepository : IOidcProviderRepository
 {
     private readonly INocturneDbContextFactory? _contexts;
     private readonly DbUnitOfWork? _unit;
+    private readonly ILogger<OidcProviderRepository> _logger;
 
     /// <summary>A repository whose calls each open their own context and save what they write.</summary>
-    public OidcProviderRepository(INocturneDbContextFactory contexts)
+    public OidcProviderRepository(INocturneDbContextFactory contexts, ILogger<OidcProviderRepository>? logger = null)
     {
         _contexts = contexts ?? throw new ArgumentNullException(nameof(contexts));
+        _logger = logger ?? NullLogger<OidcProviderRepository>.Instance;
     }
 
     /// <summary>
@@ -29,6 +34,7 @@ public class OidcProviderRepository : IOidcProviderRepository
     public OidcProviderRepository(DbUnitOfWork unit)
     {
         _unit = unit ?? throw new ArgumentNullException(nameof(unit));
+        _logger = NullLogger<OidcProviderRepository>.Instance;
     }
 
     private ValueTask<DbContextLease> OpenAsync(CancellationToken ct) => DbContextLease.OpenAsync(_unit, _contexts, ct);
@@ -163,10 +169,29 @@ public class OidcProviderRepository : IOidcProviderRepository
     }
 
     /// <inheritdoc/>
+    /// <exception cref="InvalidOperationException">
+    /// A unit stages the save, so the lock would end before the write.
+    /// </exception>
     public virtual async Task<IReadOnlyDictionary<string, Guid>> SyncConfiguredAsync(IReadOnlyList<NewOidcProvider> configured, DateTime now, CancellationToken ct)
     {
+        if (_unit is not null)
+            throw new InvalidOperationException("A unit stages the save, so the sync lock would end before the write.");
+
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
+
+        return await db.ExecuteInTransactionAsync(
+            async token =>
+            {
+                await db.LockOidcConfigSyncAsync(token);
+                return await SyncLockedAsync(db, configured, now, token);
+            },
+            ct: ct);
+    }
+
+    private async Task<IReadOnlyDictionary<string, Guid>> SyncLockedAsync(
+        NocturneDbContext db, IReadOnlyList<NewOidcProvider> configured, DateTime now, CancellationToken ct)
+    {
         var existing = await db.OidcProviders.ToListAsync(ct);
         var kept = new HashSet<Guid>();
         var ids = new Dictionary<string, Guid>();
@@ -192,29 +217,34 @@ public class OidcProviderRepository : IOidcProviderRepository
                 kept.Add(byIssuer.Id);
         }
 
+        var plans = configured
+            .Select((config, i) => new IssuerPlan(matched[i]?.Id ?? config.Id!.Value, matched[i]?.IssuerUrl, OidcIssuer.Stored(config.IssuerUrl)))
+            .ToList();
+        CancelUnwritableIssuers([.. plans, .. existing.Where(p => !kept.Contains(p.Id)).Select(p => new IssuerPlan(p.Id, p.IssuerUrl, p.IssuerUrl))]);
+
+        var inserts = new List<OidcProviderEntity>();
         for (var i = 0; i < configured.Count; i++)
         {
+            if (plans[i].Final is not { } finalIssuer)
+                continue;
+
             var config = configured[i];
-            var id = config.Id!.Value;
-            var issuer = OidcIssuer.Stored(config.IssuerUrl);
             var entity = matched[i];
             if (entity is null)
             {
-                entity = new OidcProviderEntity { Id = id };
-                db.OidcProviders.Add(entity);
+                entity = new OidcProviderEntity { Id = plans[i].Id };
+                inserts.Add(entity);
             }
             else
             {
                 entity.UpdatedAt = now;
             }
 
-            kept.Add(entity.Id);
-            ids[issuer] = entity.Id;
-
+            ids[OidcIssuer.Stored(config.IssuerUrl)] = entity.Id;
             entity.Name = config.Name;
             entity.ProviderType = config.ProviderType;
             entity.OAuth2SettingsJson = config.OAuth2SettingsJson;
-            entity.IssuerUrl = issuer;
+            entity.IssuerUrl = finalIssuer;
             entity.ClientId = config.ClientId;
             entity.IsEnabled = config.IsEnabled;
             entity.DisplayOrder = config.DisplayOrder;
@@ -229,8 +259,81 @@ public class OidcProviderRepository : IOidcProviderRepository
             stale.IsEnabled = false;
         }
 
-        await SaveAsync(db, ct);
+        await db.SaveChangesAsync(ct);
+        if (inserts.Count > 0)
+        {
+            db.OidcProviders.AddRange(inserts);
+            await db.SaveChangesAsync(ct);
+        }
+
         return ids;
+    }
+
+    private sealed class IssuerPlan(Guid id, string? current, string? final)
+    {
+        public Guid Id { get; } = id;
+        public string? Current { get; } = current;
+        public string? Final { get; set; } = final;
+        public bool Moves => Final is not null && Final != Current;
+    }
+
+    /// <summary>
+    /// Cancels each planned issuer move or insert the unique issuer index refuses: one whose issuer
+    /// another row will hold, or one in a cycle of moves no save order can write. A cancelled move
+    /// keeps its current issuer and a cancelled insert holds none, which can block another plan, so
+    /// it repeats until nothing changes. Each round decides every plan at once, so the result does
+    /// not depend on the order of the configuration.
+    /// </summary>
+    private void CancelUnwritableIssuers(List<IssuerPlan> plans)
+    {
+        while (true)
+        {
+            var blocked = plans.Where(p => p.Moves)
+                .Select(p => (Plan: p, HolderId: plans.FirstOrDefault(o => o.Id != p.Id && o.Final == p.Final)?.Id))
+                .Where(b => b.HolderId is not null)
+                .ToList();
+            if (blocked.Count == 0)
+                blocked = InCycles(plans);
+            if (blocked.Count == 0)
+                return;
+
+            foreach (var (plan, holderId) in blocked)
+            {
+                if (plan.Current is null)
+                {
+                    _logger.LogError(
+                        "The configured OIDC provider with issuer {Issuer} has no row, and row {HolderId} holds that issuer. "
+                        + "It is not added and is not served. An operator must remove or change the issuer of that row.",
+                        plan.Final, holderId);
+                }
+                else
+                {
+                    _logger.LogError(
+                        "The configured OIDC provider with issuer {Issuer} is kept on row {KeptId}, but row {HolderId} holds that issuer. "
+                        + "That row keeps its stored issuer {StoredIssuer} and is still served. An operator must remove or change the issuer of one of the rows.",
+                        plan.Final, plan.Id, holderId, plan.Current);
+                }
+
+                plan.Final = plan.Current;
+            }
+        }
+
+        static List<(IssuerPlan Plan, Guid? HolderId)> InCycles(List<IssuerPlan> plans)
+        {
+            var holders = plans.Where(p => p.Current is not null)
+                .GroupBy(p => p.Current!)
+                .ToDictionary(g => g.Key, g => g.First().Id);
+            var pending = plans.Where(p => p.Moves).ToList();
+            while (pending.Find(p => !holders.ContainsKey(p.Final!)) is { } next)
+            {
+                if (next.Current is not null)
+                    holders.Remove(next.Current);
+                holders[next.Final!] = next.Id;
+                pending.Remove(next);
+            }
+
+            return [.. pending.Select(p => (p, (Guid?)holders[p.Final!]))];
+        }
     }
 
     /// <inheritdoc/>
