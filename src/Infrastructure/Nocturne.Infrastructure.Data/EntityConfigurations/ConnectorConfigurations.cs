@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.Infrastructure.Data.EntityConfigurations;
@@ -13,7 +14,9 @@ internal sealed class ConnectorConfigurationEntityConfiguration : IEntityTypeCon
             .HasDatabaseName("ix_connector_configurations_connector_name_tenant")
             .IsUnique();
 
-        entity.Property(c => c.LastErrorReason).HasConversion<string>().HasMaxLength(64);
+        entity.Property(c => c.LastErrorReason)
+            .HasConversion(new Converters.FallbackEnumToStringConverter<ConnectorSyncReason>(ConnectorSyncReason.Failed))
+            .HasMaxLength(64);
 
         // The index above is case-sensitive, so it only means "one row per connector per tenant"
         // while the column holds one spelling of each name. Enforced here rather than trusted to
