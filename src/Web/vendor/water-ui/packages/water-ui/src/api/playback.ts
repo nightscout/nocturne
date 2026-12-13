@@ -98,9 +98,9 @@ export interface PlayerOptions extends ArtworkOptions, AssetOptions {
    * (`seek`, `play`, `paint`), which a still cannot follow. Once the host is
    * ready it goes live without a visible change: a live instance painted on
    * the still's seed and detail settles to the finished frame on a hidden
-   * canvas, and replaces the still once that frame is presented. It stays
-   * the still where live would not be chosen (reduced motion, no GPU, the
-   * instance cap) or fails. A seed or intensity of its own has no still to
+   * canvas, on screen or off, and replaces the still once that frame is
+   * presented. It stays the still where live would not be chosen (reduced
+   * motion, no GPU, the instance cap), fails, or never presents. A seed or intensity of its own has no still to
    * match, so such a player is not still-first; one that releases after
    * finishing is, and keeps the still, whose seed differs.
    */
@@ -162,6 +162,8 @@ interface BackendCallbacks {
   onFinished(): void;
   onFault(error: WatercolourError): void;
   onProgress?: PlayerProgressCallback;
+  /** Live only: a frame was counted as drawn without being presented (see {@link MAX_UNPRESENTED_RENDERS}). */
+  onUnpresented?(): void;
 }
 
 interface PixelSize {
@@ -319,6 +321,7 @@ class LiveBackend implements Backend {
     options: PlayerOptions,
     signal: AbortSignal,
     endTurn?: () => void,
+    unobserved = endTurn !== undefined,
   ): Promise<LiveBackend> {
     try {
       const lease = await host.acquire();
@@ -366,6 +369,7 @@ class LiveBackend implements Backend {
           resolvedDetail,
           durationMs,
           endTurn,
+          unobserved,
         );
       } catch (error) {
         instance.dispose();
@@ -394,20 +398,35 @@ class LiveBackend implements Backend {
      * later still; it waited to be near the viewport before taking one.
      */
     private readonly endTurn: (() => void) | undefined,
+    /** Ticked on screen or off until {@link observe}. */
+    unobserved: boolean,
   ) {
     this.releaseAfterFinish = releaseAfterFinish;
     this.easing = easing;
     this.resolvedDetail = resolvedDetail;
     this.durationMs = durationMs;
     this.scheduler = scheduler;
-    this.handle = scheduler.register({
-      element: endTurn ? null : canvas,
+    this.handle = this.register(unobserved ? null : canvas);
+    this.unsubscribeLost = host.onLost((message) => this.fault(new WatercolourError('DeviceLost', message)));
+    this.handle.setActive(true);
+  }
+
+  /** Skips frames while the canvas is out of view, for a backend created unobserved. */
+  observe(): void {
+    if (this.disposed || this.released) return;
+    const active = this.handle.active;
+    this.handle.dispose();
+    this.handle = this.register(this.canvas);
+    this.handle.setActive(active);
+  }
+
+  private register(element: HTMLCanvasElement | null): SchedulerHandle {
+    return this.scheduler.register({
+      element,
       tick: (dt) => this.tick(dt),
       render: () => this.render(),
       gpuCostMs: (elapsedSeconds) => this.gpuCostMs(elapsedSeconds),
     });
-    this.unsubscribeLost = host.onLost((message) => this.fault(new WatercolourError('DeviceLost', message)));
-    this.handle.setActive(true);
   }
 
   get seeking(): boolean {
@@ -731,6 +750,7 @@ class LiveBackend implements Backend {
       const seekPresented = this.seekPresentPending && this.seekTick === undefined;
       if (seekPresented) this.seekPresentPending = false;
       if (presented !== false) this.callbacks.onProgress?.(this.progress, this.seekPresentPending);
+      else this.callbacks.onUnpresented?.();
       if (this.disposed || this.released) return;
       if (seekPresented && this.playAfterSeek) {
         this.playAfterSeek = false;
@@ -1434,6 +1454,7 @@ class Player implements ArtworkPlayer {
       canvas.style.cssText = still.canvas.style.cssText;
       still.canvas.remove();
       still.dispose();
+      live.observe();
       this.backend = live;
       this.currentCanvas = canvas;
       this.mode = 'live';
@@ -1455,6 +1476,9 @@ class Player implements ArtworkPlayer {
         if (swapped) this.options.onProgress?.(progress, seeking);
         else if (upgrade.backend?.finished) swap(upgrade.backend);
       },
+      onUnpresented: () => {
+        if (!swapped) this.abandonUpgrade();
+      },
     };
     try {
       upgrade.backend = await LiveBackend.create(
@@ -1467,6 +1491,8 @@ class Player implements ArtworkPlayer {
         callbacks,
         { ...this.options, detail: BAKED_DETAIL, simResolution: undefined },
         this.creation.signal,
+        undefined,
+        true,
       );
     } catch {
       if (this.upgrade === upgrade) this.abandonUpgrade();
@@ -1476,6 +1502,7 @@ class Player implements ArtworkPlayer {
       upgrade.backend.dispose();
       return;
     }
+    upgrade.backend.resize(this.size);
     upgrade.backend.finish(true);
   }
 

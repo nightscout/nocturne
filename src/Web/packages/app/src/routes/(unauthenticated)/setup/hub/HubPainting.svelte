@@ -39,6 +39,13 @@
   /** The stop last targeted, which a later stop is painted forward from rather than jumped to. */
   let lastStop: number | undefined = untrack(() => from);
   let seekable = $state(true);
+  /**
+   * A player that drew the still goes live on that finished picture, so it stays out of sight until
+   * the frame at its stop is presented. Kept in the layout (`invisible`, not `hidden`): the player
+   * presents no frame on a canvas with no box.
+   */
+  let shownStill = false;
+  let awaitingStop = $state(false);
 
   /** Handles the next presented frame for the stop being painted towards. */
   let onFrame: ((progress: number, seeking: boolean) => void) | undefined;
@@ -54,11 +61,17 @@
     // Untracked: the host's state written in the callback must not become this effect's input.
     const reached = () => {
       onFrame = undefined;
+      awaitingStop = false;
       untrack(() => onpainted?.(target));
     };
     if (!seekable) {
+      shownStill = true;
       reached();
       return;
+    }
+    if (shownStill) {
+      shownStill = false;
+      awaitingStop = true;
     }
 
     const previous = lastStop;
@@ -96,5 +109,5 @@
   autoplay="never"
   onready={handleReady}
   onprogress={handleProgress}
-  class="{seekable ? '' : 'hidden'} {className ?? ''}"
+  class="{seekable ? '' : 'hidden'} {awaitingStop ? 'invisible' : ''} {className ?? ''}"
 />
