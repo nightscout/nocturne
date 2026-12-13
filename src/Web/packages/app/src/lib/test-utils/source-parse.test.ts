@@ -253,6 +253,17 @@ describe("codeRoots and forEachCodeNode", () => {
     }
   });
 
+  it("leaves the children of a node whose visit returns false", () => {
+    const names: string[] = [];
+    forEachCodeNode(codeRoots("a.ts", "a(b(1)); c();"), (node, { file }) => {
+      if (!ts.isCallExpression(node)) return;
+      names.push(node.expression.getText(file));
+      return node.expression.getText(file) === "a" ? false : undefined;
+    });
+
+    expect(names).toEqual(["a", "c"]);
+  });
+
   it("reads a .svelte.ts file as TypeScript", () => {
     expect(calledNames("state.svelte.ts", "a();")).toEqual(["a"]);
   });

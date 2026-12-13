@@ -155,15 +155,17 @@ export function codeRoots(fileName: string, text: string): CodeRoot[] {
   ];
 }
 
-/** Calls `visit` on every node under each root, the root first, with the root it lies under. */
+/**
+ * Calls `visit` on every node under each root, the root first, with the root it lies under. A visit
+ * that returns `false` leaves the node's children unread.
+ */
 export function forEachCodeNode(
   roots: readonly CodeRoot[],
-  visit: (node: ts.Node, root: CodeRoot) => void
+  visit: (node: ts.Node, root: CodeRoot) => void | false
 ): void {
   for (const root of roots) {
     const walk = (node: ts.Node): void => {
-      visit(node, root);
-      ts.forEachChild(node, walk);
+      if (visit(node, root) !== false) ts.forEachChild(node, walk);
     };
     walk(root.node);
   }

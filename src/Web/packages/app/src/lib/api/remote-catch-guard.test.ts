@@ -154,8 +154,8 @@ let cachedSources: SourceFile[] | undefined;
 
 /**
  * Every source file under `src/` with its text. Walking the tree and reading ~800 files
- * synchronously is the entire cost of this file — the matching below is milliseconds — so both
- * guards share one pass rather than each taking its own.
+ * synchronously is the entire cost of this file; the matching below is milliseconds. So both guards
+ * share one pass rather than each taking its own.
  */
 function sources(): SourceFile[] {
   cachedSources ??= sourceFiles(SRC, {
@@ -218,6 +218,23 @@ function offences(files: SourceFile[] = sources()): {
  * Limits: a value bound on one line and defaulted on the next, or defaulted through a ternary, is
  * not seen.
  */
+/**
+ * Whether `node`, or the chain of `&&`, `||` and `??` operands it ends, is the left side of a `??`
+ * or `||`. `a || errorMessage(e) || "x"` groups as `(a || errorMessage(e)) || "x"`, so the call is
+ * the right side of the inner operator.
+ */
+function isDefaulted(node: ts.Node): boolean {
+  let child = node;
+  while (ts.isBinaryExpression(child.parent) && child.parent.right === child) child = child.parent;
+  const parent = child.parent;
+  return (
+    ts.isBinaryExpression(parent) &&
+    parent.left === child &&
+    (parent.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken ||
+      parent.operatorToken.kind === ts.SyntaxKind.BarBarToken)
+  );
+}
+
 function rawFallbacks(files: SourceFile[] = sources()): { found: Offence[]; scanned: number } {
   const found: Offence[] = [];
 
@@ -225,14 +242,8 @@ function rawFallbacks(files: SourceFile[] = sources()): { found: Offence[]; scan
     if (!source.includes("errorMessage")) continue;
 
     forEachCodeNode(codeRoots(file, source), (node, root) => {
-      if (
-        ts.isBinaryExpression(node) &&
-        (node.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken ||
-          node.operatorToken.kind === ts.SyntaxKind.BarBarToken) &&
-        isCallOf(node.left, ["errorMessage"])
-      ) {
-        found.push({ file, line: lineOf(source, root, node.left) });
-      }
+      if (!isCallOf(node, ["errorMessage"]) || !isDefaulted(node)) return;
+      found.push({ file, line: lineOf(source, root, node) });
     });
   }
 
@@ -257,6 +268,26 @@ describe("fallbacks beside a remote call's reason", () => {
 
     expect(rawFallbacks([{ file: "a.ts", source: lossy }]).found).toHaveLength(1);
     expect(rawFallbacks([{ file: "a.ts", source: nested }]).found).toHaveLength(1);
+  });
+
+  it("recognises a raw fallback that is the right side of an earlier operand", () => {
+    for (const source of [
+      `shown = p || errorMessage(err) || "Failed.";`,
+      `shown = a ?? errorMessage(err) ?? "Failed.";`,
+      `shown = ok && errorMessage(err) || "Failed.";`,
+    ]) {
+      expect(rawFallbacks([{ file: "a.ts", source }]).found, source).toHaveLength(1);
+    }
+  });
+
+  it("leaves a call that nothing defaults alone", () => {
+    for (const source of [
+      `shown = (ok && errorMessage(err)) || "Failed.";`,
+      `shown = p || errorMessage(err);`,
+      `shown = a ?? errorMessage(err);`,
+    ]) {
+      expect(rawFallbacks([{ file: "a.ts", source }]).found, source).toEqual([]);
+    }
   });
 
   it("finds a raw fallback in a handler in markup, on its line", () => {
@@ -362,6 +393,23 @@ describe("catches around generated remote calls", () => {
     `;
 
     expect(found(routed)).toEqual([]);
+  });
+
+  it("does not read a property or a property name as the binding", () => {
+    const lossy = (body: string) => `
+      ${IMPORT("revoke")}
+      async function handle() {
+        try {
+          await revoke(id);
+        } catch (err) {
+          ${body}
+        }
+      }
+    `;
+
+    expect(found(lossy('msg = state.err ?? "Try again.";'))).toHaveLength(1);
+    expect(found(lossy('msg = { err: 1 }; other = "Try again.";'))).toHaveLength(1);
+    expect(found(lossy('msg = { err }; other = "Try again.";'))).toEqual([]);
   });
 
   it("leaves a destructured binding alone", () => {

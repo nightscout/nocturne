@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { basename, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
-import { parseTypeScript } from "../test-utils/source-parse";
+import { codeRoots, forEachCodeNode } from "../test-utils/source-parse";
 import { sourceFiles } from "../test-utils/source-files";
 import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
 import { directives, extractable } from "../test-utils/wuchale-extract";
@@ -128,12 +128,13 @@ function isDeveloperCall(literal: ts.Node): boolean {
 
 function sentences(source: string, fileName = "module.ts"): string[] {
   if (/@wc-ignore-file\b/.test(source)) return [];
-  const file = parseTypeScript(fileName, source);
   const found: string[] = [];
 
-  const visit = (node: ts.Node): void => {
-    if (ts.isTypeNode(node) || ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return;
-    if (directives(node, file).includes("@wc-ignore")) return;
+  forEachCodeNode(codeRoots(fileName, source), (node, { file }) => {
+    if (ts.isTypeNode(node) || ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+      return false;
+    }
+    if (directives(node, file).includes("@wc-ignore")) return false;
 
     let text: string | undefined;
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
@@ -145,12 +146,10 @@ function sentences(source: string, fileName = "module.ts"): string[] {
     }
     if (text !== undefined) {
       if (!isDeveloperCall(node)) found.push(text);
-      return;
+      return false;
     }
-    ts.forEachChild(node, visit);
-  };
+  });
 
-  visit(file);
   return found;
 }
 
