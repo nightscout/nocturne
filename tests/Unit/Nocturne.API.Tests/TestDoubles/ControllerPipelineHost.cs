@@ -18,11 +18,22 @@ namespace Nocturne.API.Tests.TestDoubles;
 
 /// <summary>
 /// Serves one prebuilt controller through MVC routing, binding, filters and model validation, which
-/// a direct call on the controller skips. The caller holds every scope and is authenticated.
+/// a direct call on the controller skips. The caller is authenticated and holds every scope unless
+/// <c>scopes</c> says otherwise.
 /// </summary>
 internal static class ControllerPipelineHost
 {
-    public static IHost For<TController>(TController controller) where TController : ControllerBase =>
+    /// <param name="controller">The instance every request is served by.</param>
+    /// <param name="configureServices">Registers what the controller's filters and binders resolve; runs after the host's own services.</param>
+    /// <param name="configureMvc">Adjusts the MVC options, such as the binding conventions.</param>
+    /// <param name="scopes">The scopes the caller holds, in place of full access.</param>
+    /// <param name="subjectId">The signed-in subject, a new one when omitted.</param>
+    public static IHost For<TController>(
+        TController controller,
+        Action<IServiceCollection>? configureServices = null,
+        Action<MvcOptions>? configureMvc = null,
+        IReadOnlySet<string>? scopes = null,
+        Guid? subjectId = null) where TController : ControllerBase =>
         new HostBuilder()
             .ConfigureWebHost(web =>
             {
@@ -33,19 +44,20 @@ internal static class ControllerPipelineHost
                     services.AddAuthentication("Test").AddScheme<AuthenticationSchemeOptions, SignedIn>("Test", _ => { });
                     services.AddAuthorization();
                     services.Configure<RouteOptions>(o => o.SuppressCheckForUnhandledSecurityMetadata = true);
-                    services.AddControllers().ConfigureApplicationPartManager(manager =>
+                    services.AddControllers(options => configureMvc?.Invoke(options)).ConfigureApplicationPartManager(manager =>
                     {
                         manager.ApplicationParts.Clear();
                         manager.ApplicationParts.Add(new AssemblyPart(typeof(TController).Assembly));
                         manager.FeatureProviders.Add(new Only(typeof(TController)));
                     });
+                    configureServices?.Invoke(services);
                 });
                 web.Configure(app =>
                 {
                     app.Use((context, next) =>
                     {
-                        context.Items["GrantedScopes"] = (IReadOnlySet<string>)new HashSet<string> { Scope.FullAccess };
-                        context.Items["AuthContext"] = new AuthContext { IsAuthenticated = true, SubjectId = Guid.CreateVersion7() };
+                        context.Items["GrantedScopes"] = scopes ?? new HashSet<string> { Scope.FullAccess };
+                        context.Items["AuthContext"] = new AuthContext { IsAuthenticated = true, SubjectId = subjectId ?? Guid.CreateVersion7() };
                         return next(context);
                     });
                     app.UseRouting();
