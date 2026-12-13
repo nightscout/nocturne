@@ -100,7 +100,8 @@ try
             (string)n!["name"]!,
             (string)n["label"]!,
             (string?)n["description"],
-            (string?)n["default"]))
+            (string?)n["default"],
+            (bool?)n["optional"] ?? false))
         .ToArray();
 
     var groups = ParseAspireEnv(Path.Combine(tempDir, ".env"), envMetadata);
@@ -205,26 +206,7 @@ static EnvVarGroups ParseAspireEnv(string aspireEnvPath, EnvVarMeta[] metadata)
         "BASE_DOMAIN",
     };
 
-    var optional = new HashSet<string>
-    {
-        "DISCORD_BOT_TOKEN",
-        "DISCORD_APPLICATION_ID",
-        "DISCORD_CLIENT_SECRET",
-        "DISCORD_PUBLIC_KEY",
-        "TELEGRAM_BOT_TOKEN",
-        "TELEGRAM_WEBHOOK_SECRET_TOKEN",
-        "SLACK_BOT_TOKEN",
-        "SLACK_SIGNING_SECRET",
-        "WHATSAPP_ACCESS_TOKEN",
-        "WHATSAPP_APP_SECRET",
-        "WHATSAPP_PHONE_NUMBER_ID",
-        "WHATSAPP_VERIFY_TOKEN",
-        "RESEND_API_KEY",
-        "RESEND_FROM_ADDRESS",
-        "RESEND_FROM_NAME",
-        "RESEND_WEBHOOK_SECRET",
-        "WATCHTOWER_API_TOKEN",
-    };
+    var optional = metadata.Where(m => m.Optional).Select(m => m.Name).ToHashSet();
 
     var seen = new HashSet<string>();
     var configVars = new List<(string, string)>();
@@ -261,7 +243,7 @@ static EnvVarGroups ParseAspireEnv(string aspireEnvPath, EnvVarMeta[] metadata)
 
     // Fill in defaults from env-metadata for config vars that Aspire emits as empty.
     var metaDefaults = metadata
-        .Where(m => m.Default is not null)
+        .Where(m => !m.Optional && m.Default is not null)
         .ToDictionary(m => m.Name, m => m.Default!);
     configVars = [.. configVars
         .Select(v => string.IsNullOrEmpty(v.Item2) && metaDefaults.TryGetValue(v.Item1, out var def)
@@ -327,7 +309,7 @@ static string GeneratePortainerTemplate(EnvVarGroups groups, EnvVarMeta[] metada
     var configValues = groups.Config.ToDictionary(v => v.Name, v => v.Value);
 
     var envArray = new JsonArray();
-    foreach (var m in metadata)
+    foreach (var m in metadata.Where(m => !m.Optional))
     {
         var defaultValue = configValues.GetValueOrDefault(m.Name);
 
@@ -375,4 +357,4 @@ record EnvVarGroups(
     List<(string Name, string Value)> Secrets,
     List<(string Name, string Value)> Optional);
 
-record EnvVarMeta(string Name, string Label, string? Description, string? Default);
+record EnvVarMeta(string Name, string Label, string? Description, string? Default, bool Optional);
