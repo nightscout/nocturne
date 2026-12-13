@@ -2967,9 +2967,8 @@ msgstr "Failed"
 #~ msgid "Cancelled"
 #~ msgstr "Cancelled"
 
-#: src/lib/components/connectors/DeduplicationDialog.svelte
-msgid "Job failed"
-msgstr "Job failed"
+#~ msgid "Job failed"
+#~ msgstr "Job failed"
 
 #: src/lib/components/connectors/DeduplicationDialog.svelte
 #: src/lib/components/connectors/DeduplicationDialog.svelte
@@ -2985,9 +2984,8 @@ msgstr "Processed {0} records, found {1} duplicate groups"
 msgid "Deduplication failed"
 msgstr "Deduplication failed"
 
-#: src/lib/components/connectors/DeduplicationDialog.svelte
-msgid "An unknown error occurred"
-msgstr "An unknown error occurred"
+#~ msgid "An unknown error occurred"
+#~ msgstr "An unknown error occurred"
 
 #~ msgid "Deduplication cancelled"
 #~ msgstr "Deduplication cancelled"
@@ -61754,3 +61752,11 @@ msgstr "This rule uses the glucose forecast."
 #: src/lib/components/shared/ForecastOffNote.svelte
 msgid "Forecast off: {0} set. <0/>"
 msgstr "Forecast off: {0} set. <0/>"
+
+#: src/lib/components/connectors/DeduplicationDialog.svelte
+msgid "The deduplication job failed. Try again."
+msgstr "The deduplication job failed. Try again."
+
+#: src/lib/components/connectors/DeduplicationDialog.svelte
+msgid "The job did not finish. Try again."
+msgstr "The job did not finish. Try again."

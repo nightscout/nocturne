@@ -3012,9 +3012,8 @@ msgstr "Fallido"
 #~ msgid "Cancelled"
 #~ msgstr "Cancelado"
 
-#: src/lib/components/connectors/DeduplicationDialog.svelte
-msgid "Job failed"
-msgstr "La tarea ha fallado"
+#~ msgid "Job failed"
+#~ msgstr "La tarea ha fallado"
 
 #: src/lib/components/connectors/DeduplicationDialog.svelte
 #: src/lib/components/connectors/DeduplicationDialog.svelte
@@ -3031,9 +3030,8 @@ msgstr "Se procesaron {0} registros y se encontraron {1} grupos de duplicados"
 msgid "Deduplication failed"
 msgstr "La eliminación de duplicados ha fallado"
 
-#: src/lib/components/connectors/DeduplicationDialog.svelte
-msgid "An unknown error occurred"
-msgstr "Se produjo un error desconocido"
+#~ msgid "An unknown error occurred"
+#~ msgstr "Se produjo un error desconocido"
 
 #~ msgid "Deduplication cancelled"
 #~ msgstr "Eliminación de duplicados cancelada"
@@ -62692,4 +62690,12 @@ msgstr ""
 #. 0: copy.phrase
 #: src/lib/components/shared/ForecastOffNote.svelte
 msgid "Forecast off: {0} set. <0/>"
+msgstr ""
+
+#: src/lib/components/connectors/DeduplicationDialog.svelte
+msgid "The deduplication job failed. Try again."
+msgstr ""
+
+#: src/lib/components/connectors/DeduplicationDialog.svelte
+msgid "The job did not finish. Try again."
 msgstr ""

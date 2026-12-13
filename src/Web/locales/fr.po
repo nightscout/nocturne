@@ -2967,9 +2967,8 @@ msgstr ""
 #~ msgid "Cancelled"
 #~ msgstr ""
 
-#: src/lib/components/connectors/DeduplicationDialog.svelte
-msgid "Job failed"
-msgstr ""
+#~ msgid "Job failed"
+#~ msgstr ""
 
 #: src/lib/components/connectors/DeduplicationDialog.svelte
 #: src/lib/components/connectors/DeduplicationDialog.svelte
@@ -2985,9 +2984,8 @@ msgstr ""
 msgid "Deduplication failed"
 msgstr ""
 
-#: src/lib/components/connectors/DeduplicationDialog.svelte
-msgid "An unknown error occurred"
-msgstr ""
+#~ msgid "An unknown error occurred"
+#~ msgstr ""
 
 #~ msgid "Deduplication cancelled"
 #~ msgstr ""
@@ -61756,4 +61754,12 @@ msgstr ""
 #. 0: copy.phrase
 #: src/lib/components/shared/ForecastOffNote.svelte
 msgid "Forecast off: {0} set. <0/>"
+msgstr ""
+
+#: src/lib/components/connectors/DeduplicationDialog.svelte
+msgid "The deduplication job failed. Try again."
+msgstr ""
+
+#: src/lib/components/connectors/DeduplicationDialog.svelte
+msgid "The job did not finish. Try again."
 msgstr ""
