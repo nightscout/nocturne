@@ -17,6 +17,7 @@ using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Tandem.Configurations;
 using Nocturne.Connectors.Tandem.Models;
 using Nocturne.Connectors.Tandem.Services;
@@ -375,7 +376,7 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     public async Task A_redate_finds_the_rows_stored_under_the_keys_the_pump_writes(string bareKeyOwner, string keyStart)
     {
         var state = new InMemoryConnectorStateStore();
-        state.Vendor[TandemPumpKey.BareKeyOwnerStateKey] = JsonValue.Create(bareKeyOwner)!;
+        state.Vendor[BareKeyOwner.StateKey] = JsonValue.Create(bareKeyOwner)!;
         await SyncAsync(new TandemSource(PumperJson, SetBackLog(withClockChange: false)), From, To, state: state);
         (await RowsAsync("temp_basals")).Should().OnlyContain(b => b.LegacyId!.StartsWith(keyStart));
         var publisher = new Mock<IConnectorPublisher>();
@@ -784,7 +785,7 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         await ExecuteAsync("UPDATE pump_snapshots SET legacy_id = @legacyId WHERE id = @id",
             ("legacyId", withoutPump), ("id", snapshot.Id));
         var state = new InMemoryConnectorStateStore();
-        state.Vendor[TandemPumpKey.BareKeyOwnerStateKey] = JsonValue.Create("another-assignment")!;
+        state.Vendor[BareKeyOwner.StateKey] = JsonValue.Create("another-assignment")!;
         var publisher = new Mock<IConnectorPublisher>();
         publisher.Setup(p => p.IsAvailable).Returns(true);
         publisher.Setup(p => p.State).Returns(state);
@@ -819,7 +820,7 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         var snapshot = (await RowsAsync("pump_snapshots")).Single();
         await ExecuteAsync("UPDATE pump_snapshots SET legacy_id = NULL WHERE id = @id", ("id", snapshot.Id));
         var state = new InMemoryConnectorStateStore();
-        state.Vendor[TandemPumpKey.BareKeyOwnerStateKey] = JsonValue.Create("another-assignment")!;
+        state.Vendor[BareKeyOwner.StateKey] = JsonValue.Create("another-assignment")!;
         var publisher = new Mock<IConnectorPublisher>();
         publisher.Setup(p => p.IsAvailable).Returns(true);
         publisher.Setup(p => p.State).Returns(state);
