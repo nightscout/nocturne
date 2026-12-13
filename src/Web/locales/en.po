@@ -31606,10 +31606,8 @@ msgstr "Notifications are not allowed in this browser yet. <0>Allow notification
 msgid "Nocturne sent it."
 msgstr "Nocturne sent it."
 
-#. 0: delivery.lastError ? ` (${delivery.lastError})` \\: ""
-#: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
-msgid "Nocturne could not send it{0}."
-msgstr "Nocturne could not send it{0}."
+#~ msgid "Nocturne could not send it{0}."
+#~ msgstr "Nocturne could not send it{0}."
 
 #: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
 msgid "still sending."
@@ -61760,3 +61758,7 @@ msgstr "The deduplication job failed. Try again."
 #: src/lib/components/connectors/DeduplicationDialog.svelte
 msgid "The job did not finish. Try again."
 msgstr "The job did not finish. Try again."
+
+#: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
+msgid "Nocturne could not send it."
+msgstr "Nocturne could not send it."

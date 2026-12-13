@@ -31606,10 +31606,8 @@ msgstr ""
 msgid "Nocturne sent it."
 msgstr ""
 
-#. 0: delivery.lastError ? ` (${delivery.lastError})` \\: ""
-#: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
-msgid "Nocturne could not send it{0}."
-msgstr ""
+#~ msgid "Nocturne could not send it{0}."
+#~ msgstr ""
 
 #: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
 msgid "still sending."
@@ -61759,4 +61757,8 @@ msgstr ""
 
 #: src/lib/components/connectors/DeduplicationDialog.svelte
 msgid "The job did not finish. Try again."
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
+msgid "Nocturne could not send it."
 msgstr ""

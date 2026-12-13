@@ -32348,11 +32348,9 @@ msgstr "Las notificaciones aún no están permitidas en este navegador. <0>Permi
 msgid "Nocturne sent it."
 msgstr "Nocturne la ha enviado."
 
-#. 0: delivery.lastError ? ` (${delivery.lastError})` \\: ""
-#: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
 #, python-brace-format
-msgid "Nocturne could not send it{0}."
-msgstr "Nocturne no ha podido enviarla{0}."
+#~ msgid "Nocturne could not send it{0}."
+#~ msgstr "Nocturne no ha podido enviarla{0}."
 
 #: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
 msgid "still sending."
@@ -62698,4 +62696,8 @@ msgstr ""
 
 #: src/lib/components/connectors/DeduplicationDialog.svelte
 msgid "The job did not finish. Try again."
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
+msgid "Nocturne could not send it."
 msgstr ""
