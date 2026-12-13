@@ -41,7 +41,7 @@ internal sealed class InAppProvider(
     private static string NotificationTypeFor(AlertPayloadKind kind) => kind switch
     {
         AlertPayloadKind.Unevaluable or AlertPayloadKind.PartlyUnevaluable or AlertPayloadKind.RepeatUnevaluable
-            or AlertPayloadKind.NoLevelZeroChannel => InAppNotificationType.AlertUnevaluable.ToWireString(),
+            or AlertPayloadKind.NoLevelZeroChannel or AlertPayloadKind.ForecastOff => InAppNotificationType.AlertUnevaluable.ToWireString(),
         AlertPayloadKind.Held or AlertPayloadKind.HeldClosed => InAppNotificationType.AlertHeld.ToWireString(),
         _ => InAppNotificationType.AlertFiring.ToWireString(),
     };
@@ -54,8 +54,18 @@ internal sealed class InAppProvider(
         AlertPayloadKind.NoLevelZeroChannel => NotificationLabel.AlertNoLevelZeroChannelSubtitle.ToWireString(),
         AlertPayloadKind.Held => NotificationLabel.AlertHeldSubtitle.ToWireString(),
         AlertPayloadKind.HeldClosed => NotificationLabel.AlertHeldClosedSubtitle.ToWireString(),
+        AlertPayloadKind.ForecastOff => NotificationLabel.AlertForecastOffSubtitle.ToWireString(),
         _ => null,
     };
+
+    /// <summary>The metadata key the web app reads to name the setting a <see cref="AlertPayloadKind.ForecastOff"/> notice is about.</summary>
+    internal const string MissingSettingMetadata = "missingSetting";
+
+    /// <summary>What a notice carries beyond its subtitle: the missing setting of a forecast notice, by its wire name.</summary>
+    private static Dictionary<string, object>? NoticeMetadata(AlertPayload payload) =>
+        payload.MissingSetting is { } missing
+            ? new Dictionary<string, object> { [MissingSettingMetadata] = EnumWireNames<MissingTherapySetting>.Of(missing) }
+            : null;
 
     private static readonly List<NotificationActionDto> AlertActions = new()
     {
@@ -89,6 +99,7 @@ internal sealed class InAppProvider(
             subtitle: notice ? NoticeSubtitle(payload.Kind) : BuildSubtitle(payload),
             sourceId: payload.ExcursionId.ToString(),
             actions: notice ? null : AlertActions,
+            metadata: notice ? NoticeMetadata(payload) : null,
             cancellationToken: ct);
 
         logger.LogDebug(

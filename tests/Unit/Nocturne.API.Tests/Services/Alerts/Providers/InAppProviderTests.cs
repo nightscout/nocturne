@@ -254,6 +254,63 @@ public class InAppProviderTests
     }
 
     [Fact]
+    public async Task SendAsync_ForecastOffNotice_NamesTheMissingSettingForTheWebApp_AndIsNotMirrored()
+    {
+        string? type = null, title = null, subtitle = null;
+        NotificationCategory? category = null;
+        NotificationUrgency? urgency = null;
+        Dictionary<string, object>? metadata = null;
+        _notification
+            .Setup(n => n.CreateNotificationAsync(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(),
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
+                It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
+            .Callback<string, string, string, NotificationCategory?, NotificationUrgency?, string?, string?, string?, string?,
+                List<NotificationActionDto>?, ResolutionConditions?, Dictionary<string, object>?, CancellationToken>(
+                (_, t, ti, c, u, _, _, s, _, _, _, m, _) =>
+                {
+                    (type, title, category, urgency, subtitle, metadata) = (t, ti, c, u, s, m);
+                })
+            .ReturnsAsync(new InAppNotificationDto());
+
+        await _sut.SendAsync(
+            Recipient,
+            MakePayload(AlertRuleSeverity.Critical, glucose: null) with
+            {
+                Kind = AlertPayloadKind.ForecastOff,
+                MissingSetting = MissingTherapySetting.InsulinActionTime,
+            },
+            CancellationToken.None);
+
+        type.Should().Be(InAppNotificationType.AlertUnevaluable.ToWireString());
+        subtitle.Should().Be(NotificationLabel.AlertForecastOffSubtitle.ToWireString());
+        metadata.Should().Equal(new Dictionary<string, object> { ["missingSetting"] = "insulin_action_time" });
+        DeviceNotificationMirror.Qualifies(new InAppNotificationDto
+        {
+            Type = type!,
+            Title = title!,
+            Subtitle = subtitle,
+            Category = category!.Value,
+            Urgency = urgency!.Value,
+        }, typeMirrored: true).Should().BeFalse("its subtitle is a label key, as every notice about a rule is");
+    }
+
+    [Fact]
+    public async Task SendAsync_AnExcursion_CarriesNoMetadata()
+    {
+        await _sut.SendAsync(Recipient, MakePayload() with { MissingSetting = MissingTherapySetting.Sensitivity }, CancellationToken.None);
+
+        _notification.Verify(n => n.CreateNotificationAsync(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(),
+            It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+            It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
+            null, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task SendAsync_ReportsTheRecipientReached()
     {
         (await _sut.SendAsync(Recipient, MakePayload(), CancellationToken.None)).Should().BeTrue();

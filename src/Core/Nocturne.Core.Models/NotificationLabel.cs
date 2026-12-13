@@ -56,6 +56,13 @@ public enum NotificationLabel
     [EnumMember(Value = "alert_held_closed_subtitle"), JsonStringEnumMemberName("alert_held_closed_subtitle")]
     AlertHeldClosedSubtitle,
 
+    /// <summary>
+    /// The subtitle of the notice that a rule reads the forecast and there is none, which the web app
+    /// words with the missing setting the notification's <c>missingSetting</c> metadata names.
+    /// </summary>
+    [EnumMember(Value = "alert_forecast_off_subtitle"), JsonStringEnumMemberName("alert_forecast_off_subtitle")]
+    AlertForecastOffSubtitle,
+
     [EnumMember(Value = "alert_channel_stopped"), JsonStringEnumMemberName("alert_channel_stopped")]
     AlertChannelStopped,
 

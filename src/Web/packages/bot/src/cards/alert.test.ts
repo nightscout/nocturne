@@ -110,6 +110,17 @@ describe("AlertCard for a rule that cannot run", () => {
     expect(cardButtons(card)).toHaveLength(0);
   });
 
+  it("says a rule that uses the forecast has none because a setting is not set", () => {
+    const card = AlertCard({ payload: { ...notice, kind: "forecast_off" } });
+
+    expect(cardTitle(card)).toBe("CRITICAL: Urgent low");
+    expect(cardTexts(card)).toEqual([
+      "This rule uses the glucose forecast, but there is no forecast because a therapy setting is not set. Open the rule to see which setting.",
+    ]);
+    expect(cardFields(card)).toHaveLength(0);
+    expect(cardButtons(card)).toHaveLength(0);
+  });
+
   it("says a rule whose auto-resolve or smart snooze cannot run still sends alerts", () => {
     const card = AlertCard({ payload: { ...notice, kind: "partly_unevaluable" } });
 

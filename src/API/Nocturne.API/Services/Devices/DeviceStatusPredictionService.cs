@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.API.Services.Glucose;
 using Nocturne.Core.Clinical.Treatments;
@@ -28,6 +29,11 @@ public class DeviceStatusPredictionService : IPredictionService
         _time = timeProvider;
         _logger = logger;
     }
+
+    /// <inheritdoc />
+    /// <remarks>The forecast is the AID system's own, so no setting here refuses it.</remarks>
+    public Task<MissingTherapySetting?> MissingSettingAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<MissingTherapySetting?>(null);
 
     public async Task<GlucosePredictionResponse> GetPredictionsAsync(
         string? profileId = null,

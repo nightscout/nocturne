@@ -88,6 +88,9 @@ describe("the app's and the bot's alert text", () => {
     expect(CARD_TEXT.noLevelZeroChannel).toBe(
       resolveNotificationLabel(NotificationLabel.AlertNoLevelZeroChannelSubtitle)
     );
+    expect(CARD_TEXT.forecastOff).toBe(
+      resolveNotificationLabel(NotificationLabel.AlertForecastOffSubtitle)
+    );
     expect(CARD_TEXT.held + ALLOWED_DIFFERENCES.heldSubtitleSuffix).toBe(
       resolveNotificationLabel(NotificationLabel.AlertHeldSubtitle)
     );

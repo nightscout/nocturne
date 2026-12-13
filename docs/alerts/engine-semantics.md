@@ -1732,6 +1732,27 @@ is told again; every query over `alert_excursions` excludes it through `AlertExc
 sweep also evaluates every enabled rule whose hold has lasted `HOLD_BOUND` and is not yet reported,
 so a rule that reads nothing on the wall clock reaches the bound with no reading.
 
+**A forecast the host refuses.** The host's server-side forecast refuses to run while a therapy
+setting it needs is not set (a `MissingTherapySetting`, such as the insulin action time or the
+sensitivity), so a `predicted` leaf goes unknown as for any absent forecast and the rule holds. The
+host does not wait for the bound to say why: the alert sweep asks which setting is missing
+(`IPredictionService.MissingSettingAsync`, the forecast's own rule) for every tenant with an enabled
+rule whose body, auto-resolve tree or snooze conditions read `predicted`, and sends each such rule a
+notice of payload kind `forecast_off` naming the setting (`MissingSetting`, by its wire name) on the
+notice row of §1.4, versioned by the setting. A rule whose body cannot be true while the forecast is
+unknown, whatever its other leaves read under the three-valued logic of §2.4, cannot fire. Its notice
+goes at the rule's severity behind the Do Not Disturb gate as `unevaluable` does. Any other goes at
+`info` and never through Do Not Disturb, as `partly_unevaluable` does, since its other leaves still
+decide it. The rule editor shows the same split, from the same reading of the tree (`POST
+/api/v4/alert-rules/forecast-use`). The sweep resolves the notice once the setting is set, the missing
+setting changes (and sends the new one), the rule no longer reads `predicted`, the forecast service is
+no longer registered, or the rule is no longer enabled. Too few readings, or any refusal that is not a
+setting, sends nothing. While that notice stands, a hold whose only held fact is `predictions` is not
+sent the held notice, which would name the same cause again; the hold, and the close of an open alert
+at the bound, go on as for any hold. Once the notice is taken back, a hold that goes on is sent the
+held notice as any other is. A public share is not told the setting: the therapy settings are in no
+share category, so every one reads as not set there.
+
 **A rule the host cannot read.** A stored rule whose condition type, severity or scope class names
 no member is not evaluated at all, so no evaluation, auto-resolve or hysteresis close (§6.1) moves
 its open excursion, and the host keeps it alarming. Its hold is counted from its unevaluable notice

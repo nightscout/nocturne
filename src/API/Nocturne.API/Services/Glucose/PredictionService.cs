@@ -183,6 +183,27 @@ public class PredictionService : IPredictionService
         };
     }
 
+    /// <inheritdoc />
+    public async Task<MissingTherapySetting?> MissingSettingAsync(CancellationToken cancellationToken = default) =>
+        (await ReadForecastSettingsAsync(null, _time.GetUtcNow().ToUnixTimeMilliseconds(), cancellationToken)).Missing;
+
+    /// <summary>The settings every forecast needs, in force at <paramref name="nowMills"/>.</summary>
+    private readonly record struct ForecastSettings(double Dia, double Sensitivity, MissingTherapySetting? Missing);
+
+    /// <summary>
+    /// The insulin action time and sensitivity in force at <paramref name="nowMills"/>, or the first
+    /// of them that is not set. The one rule for which settings refuse a forecast, for
+    /// <see cref="GetProfileAsync"/> and <see cref="MissingSettingAsync"/> alike.
+    /// </summary>
+    private async Task<ForecastSettings> ReadForecastSettingsAsync(string? profileId, long nowMills, CancellationToken ct)
+    {
+        if (await _therapySettings.GetDIAAsync(nowMills, profileId, ct) is not { } dia)
+            return new ForecastSettings(0, 0, MissingTherapySetting.InsulinActionTime);
+        if (await _sensitivity.FindSensitivityAsync(nowMills, profileId, ct) is not { } sensitivity)
+            return new ForecastSettings(dia, 0, MissingTherapySetting.Sensitivity);
+        return new ForecastSettings(dia, sensitivity, null);
+    }
+
     /// <summary>
     /// Build an oref profile from V4 resolvers, anchored at <paramref name="nowMills"/> so
     /// schedule-driven settings (basal, sensitivity, carb ratio, target) reflect the
@@ -201,18 +222,18 @@ public class PredictionService : IPredictionService
         var bolusInsulin = await ResolveBolusInsulinAsync();
         var peak = bolusInsulin is { Peak: > 0 } ? bolusInsulin.Peak : (int?)null;
         var curve = bolusInsulin?.Curve;
-        var dia = await _therapySettings.GetDIAAsync(nowMills, profileId, cancellationToken)
-            ?? throw new NoForecastException(
-                MissingTherapySetting.InsulinActionTime, "No insulin action time is set, so there is no forecast.");
         var carbRatio = await _carbRatio.GetCarbRatioAsync(nowMills, profileId, cancellationToken);
         double? basal = null;
 
         try
         {
+            var (dia, sens) = await ReadForecastSettingsAsync(profileId, nowMills, cancellationToken) switch
+            {
+                { Missing: { } missing } => throw new NoForecastException(
+                    missing, $"No forecast: {EnumWireNames<MissingTherapySetting>.Of(missing)} is not set."),
+                var read => (read.Dia, read.Sensitivity),
+            };
             basal = await _basalRate.GetBasalRateAsync(nowMills, profileId, cancellationToken);
-            var sens = await _sensitivity.FindSensitivityAsync(nowMills, profileId, cancellationToken)
-                ?? throw new NoForecastException(
-                    MissingTherapySetting.Sensitivity, "No insulin sensitivity is set, so there is no forecast.");
 
             var hasTherapySettings = await _therapySettings.HasDataAsync(cancellationToken);
             var minBg = hasTherapySettings

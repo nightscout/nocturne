@@ -6,9 +6,13 @@
   import {
     InAppNotificationType,
     type InAppNotificationDto,
+    MissingTherapySetting,
     NotificationActionId,
+    NotificationLabel,
     NotificationUrgency,
   } from "@nocturne/api-client";
+  import { isStringEnumMember } from "#lib/utils/type-guards.js";
+  import ForecastOffNote from "#lib/components/shared/ForecastOffNote.svelte";
   import { resolveNotificationIcon } from "#lib/utils/notification-icons.js";
   import { resolveNotificationLabel } from "#lib/utils/notification-labels.js";
   import { channelNoticeSubtitle } from "#lib/components/alerts/channelState.svelte.js";
@@ -67,6 +71,13 @@
     (channelNotice ? channelNoticeSubtitle(notification.metadata) : null) ??
       resolveNotificationLabel(notification.subtitle)
   );
+  const forecastOffSetting = $derived.by(() => {
+    const setting = notification.metadata?.["missingSetting"]?.toString();
+    return notification.subtitle === NotificationLabel.AlertForecastOffSubtitle &&
+      isStringEnumMember(MissingTherapySetting, setting)
+      ? setting
+      : undefined;
+  });
   const releaseVersion = $derived(notification.metadata?.["Version"]?.toString());
   const renamedFrom = $derived(notification.metadata?.["oldName"]?.toString());
   const renamedTo = $derived(notification.metadata?.["newName"]?.toString());
@@ -159,6 +170,11 @@
       <p class="text-xs mt-0.5 opacity-75">
         The team {staffTeam} has new staff who can now see this site's data.
       </p>
+    {:else if forecastOffSetting}
+      <div class="text-xs mt-0.5 opacity-75">
+        <p>This rule uses the glucose forecast.</p>
+        <ForecastOffNote setting={forecastOffSetting} />
+      </div>
     {:else if notification.subtitle}
       <p class="text-xs mt-0.5 opacity-75">
         {subtitle}

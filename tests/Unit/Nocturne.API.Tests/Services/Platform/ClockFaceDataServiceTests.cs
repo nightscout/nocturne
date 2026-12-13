@@ -172,6 +172,27 @@ public class ClockFaceDataServiceTests
         data.Forecasts.Should().ContainSingle().Which.Mgdl.Should().Be(100 + index);
     }
 
+    [Theory]
+    [InlineData(MissingTherapySetting.InsulinActionTime)]
+    [InlineData(MissingTherapySetting.Sensitivity)]
+    public async Task AForecastRefusedForAMissingSetting_LeavesTheForecastAndTheChartsForecastBlank(MissingTherapySetting missing)
+    {
+        _charts.Setup(c => c.GetDashboardChartDataAsync(
+                It.IsAny<long>(), It.IsAny<long>(), 5, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DashboardChartData());
+        _predictions.Setup(p => p.GetPredictionsAsync(null, null, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new NoForecastException(missing, "no forecast"));
+
+        var data = await Service().ReadAsync(
+            Face(new ClockElement { Type = "forecast", MinutesAhead = 30 }), AllScopes, CancellationToken.None);
+        var chart = await Service().ReadChartAsync(
+            Face(new ClockElement { Type = "chart", ChartConfig = new ClockChartConfig { ShowPredictions = true } }),
+            AllScopes, CancellationToken.None);
+
+        data.Forecasts.Should().BeEmpty();
+        chart.Predictions.Should().BeNull();
+    }
+
     [Fact]
     public async Task AChart_CarriesNoFieldItsTracksDoNotDraw()
     {
