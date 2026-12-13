@@ -124,6 +124,7 @@ public class OidcProviderService : IOidcProviderService
     /// <inheritdoc />
     public async Task<OidcProvider> CreateProviderAsync(OidcProvider provider)
     {
+        RefuseWhileConfigManaged();
         provider.Id = await _providers.CreateAsync(
             new NewOidcProvider(
                 provider.Name,
@@ -144,6 +145,7 @@ public class OidcProviderService : IOidcProviderService
     /// <inheritdoc />
     public async Task<OidcProvider?> UpdateProviderAsync(OidcProvider provider)
     {
+        RefuseWhileConfigManaged();
         var updated = await _providers.UpdateAsync(
             provider.Id,
             new OidcProviderEdit(
@@ -163,16 +165,32 @@ public class OidcProviderService : IOidcProviderService
     }
 
     /// <inheritdoc />
-    public Task<bool> DeleteProviderAsync(Guid providerId) =>
-        _providers.DeleteAsync(providerId, CancellationToken.None);
+    public Task<bool> DeleteProviderAsync(Guid providerId)
+    {
+        RefuseWhileConfigManaged();
+        return _providers.DeleteAsync(providerId, CancellationToken.None);
+    }
 
     /// <inheritdoc />
-    public Task<bool> EnableProviderAsync(Guid providerId) =>
-        _providers.SetEnabledAsync(providerId, true, CancellationToken.None);
+    public Task<bool> EnableProviderAsync(Guid providerId)
+    {
+        RefuseWhileConfigManaged();
+        return _providers.SetEnabledAsync(providerId, true, CancellationToken.None);
+    }
 
     /// <inheritdoc />
-    public Task<bool> DisableProviderAsync(Guid providerId) =>
-        _providers.SetEnabledAsync(providerId, false, CancellationToken.None);
+    public Task<bool> DisableProviderAsync(Guid providerId)
+    {
+        RefuseWhileConfigManaged();
+        return _providers.SetEnabledAsync(providerId, false, CancellationToken.None);
+    }
+
+    /// <exception cref="InvalidOperationException">The providers come from configuration, whose sync owns their rows.</exception>
+    private void RefuseWhileConfigManaged()
+    {
+        if (IsConfigManaged)
+            throw new InvalidOperationException("OIDC providers are config-managed; admin writes are refused.");
+    }
 
     /// <inheritdoc />
     public async Task<OidcDiscoveryDocument?> GetDiscoveryDocumentAsync(
