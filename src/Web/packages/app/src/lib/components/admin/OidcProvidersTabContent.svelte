@@ -22,7 +22,10 @@
   import type { OidcProviderResponse } from "#lib/api/index.js";
   import ProviderIcon from "#lib/components/auth/ProviderIcon.svelte";
 
+  import type { ProviderActionNotice } from "./provider-action.svelte";
+
   interface Props {
+    notice: ProviderActionNotice | null;
     providers: OidcProviderResponse[];
     configManaged: boolean;
     loading: boolean;
@@ -33,8 +36,17 @@
     onToggle: (provider: OidcProviderResponse) => void;
   }
 
-  let { providers, configManaged, loading, error, onAdd, onEdit, onDelete, onToggle }: Props =
-    $props();
+  let {
+    notice,
+    providers,
+    configManaged,
+    loading,
+    error,
+    onAdd,
+    onEdit,
+    onDelete,
+    onToggle,
+  }: Props = $props();
 </script>
 
 {#if !configManaged}
@@ -50,7 +62,13 @@
           Add provider
         </Button>
       </CardHeader>
-      <CardContent>
+      <CardContent class="space-y-3">
+        {#if notice}
+          <Alert.Root variant={notice.failed ? "destructive" : "default"}>
+            <AlertTriangle class="h-4 w-4" />
+            <Alert.Description>{notice.text}</Alert.Description>
+          </Alert.Root>
+        {/if}
         {#if loading}
           <div class="flex items-center justify-center py-8">
             <Loader2 class="h-6 w-6 animate-spin text-muted-foreground" />
