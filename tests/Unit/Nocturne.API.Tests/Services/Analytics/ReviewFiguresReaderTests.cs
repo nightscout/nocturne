@@ -64,8 +64,17 @@ public class ReviewFiguresReaderTests
         await AssertSameFiguresAsync(Series(current: 3, previous: 1), DiabetesPopulation.Elderly);
     }
 
+    [Fact]
+    public async Task A_reading_at_the_start_of_the_period_counts_in_both_periods()
+    {
+        var read = await AssertSameFiguresAsync([new SensorGlucose { Mgdl = 120, Timestamp = From }]);
+
+        read.Figures.TimeInRange.Should().NotBeNull();
+        read.Figures.PreviousTimeInRange.Should().NotBeNull();
+    }
+
     private static async Task<(ReviewFigures Figures, bool PreviousIsReliable)> AssertSameFiguresAsync(
-        Func<DateTime, DateTime, IReadOnlyList<SensorGlucose>> series,
+        IReadOnlyList<SensorGlucose> series,
         DiabetesPopulation population = TargetGroups.Default)
     {
         var statistics = new StatisticsService(TimeProvider.System);
@@ -79,7 +88,8 @@ public class ReviewFiguresReaderTests
                 It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), It.IsAny<Guid?>(), It.IsAny<GlucoseStreams>()))
             .Returns((DateTime? from, DateTime? to, string? _, string? _, int _, int _, bool _,
                 DateTime? _, Guid? _, CancellationToken _, Guid? _, GlucoseStreams _) =>
-                Task.FromResult<IEnumerable<SensorGlucose>>(series(from!.Value, to!.Value)));
+                Task.FromResult<IEnumerable<SensorGlucose>>(
+                    series.Where(r => r.Timestamp >= from!.Value && r.Timestamp <= to!.Value).ToList()));
         glucose
             .Setup(r => r.CountByPatientDeviceAsync(
                 It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
@@ -147,11 +157,13 @@ public class ReviewFiguresReaderTests
         return (figures, previousIsReliable);
     }
 
-    private static Func<DateTime, DateTime, IReadOnlyList<SensorGlucose>> Series(
+    private static IReadOnlyList<SensorGlucose> Series(
         int current, int previous, int? previousDays = null, int? currentDays = null) =>
-        (from, to) => to == To
-            ? Readings(currentDays is { } shown ? to.AddDays(-shown) : from, to, current)
-            : Readings(previousDays is { } days ? to.AddDays(-days) : from, to, previous);
+    [
+        .. Readings(previousDays is { } days ? From.AddDays(-days) : PreviousFrom, From, previous),
+        // Off the boundary, which A_reading_at_the_start_of_the_period_counts_in_both_periods covers alone.
+        .. Readings(currentDays is { } shown ? To.AddDays(-shown) : From.AddMinutes(5), To, current),
+    ];
 
     private static List<SensorGlucose> Readings(DateTime from, DateTime to, int inRangeOfFour)
     {
