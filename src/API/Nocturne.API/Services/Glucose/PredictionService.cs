@@ -212,8 +212,8 @@ public class PredictionService : IPredictionService
     /// schedule is in force the current basal is 0, so a zero temp withholds nothing and the zero-temp
     /// curve follows the IOB curve. With no insulin action time or no sensitivity set there is no
     /// forecast, so it throws <see cref="NoForecastException"/>. With no carb ratio the profile carries
-    /// none. A store failure reading the profile throws <see cref="InvalidOperationException"/>, the
-    /// service's "no forecast" refusal.
+    /// none. A store failure reading the profile throws a plain <see cref="InvalidOperationException"/>,
+    /// which is a defect and not a "no forecast" refusal: the controller does not answer it as a 404.
     /// </summary>
     private async Task<(OrefModels.OrefProfile Profile, bool HasScheduledBasal)> GetProfileAsync(
         string? profileId, long nowMills, CancellationToken cancellationToken)

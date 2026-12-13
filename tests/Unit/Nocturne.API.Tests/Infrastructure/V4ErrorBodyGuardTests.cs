@@ -18,8 +18,13 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// most two parentheses deep, so it does not see a status passed by position, held in a variable, computed in the
 /// argument (a conditional or a <c>switch</c>), or set in a <c>ProblemWithCode</c> call, nor a call whose string
 /// literal holds an unbalanced parenthesis.
-/// The exception text scan reads an exception variable, a catch variable or a parameter typed <c>...Exception</c>, by its name
-/// in the same file, so it does not see a message copied into another variable first, or one read through another property chain.
+/// The exception text scan reads an exception variable, a catch variable or a parameter typed <c>...Exception</c>
+/// (or <c>...Exception?</c>), by its name in the same file. It takes <c>.Message</c>, <c>.StackTrace</c>, <c>.ToString(</c>, the
+/// variable in an interpolation hole, and the variable beside a <c>+</c>, each through any chain of <c>.InnerException</c>
+/// and <c>.GetBaseException()</c>; those two alone are not text, so <c>when (ex.InnerException is X)</c> passes. It does not see
+/// a message copied into another variable first, one read through another property chain, <c>string.Format</c> given the
+/// exception, or the exception passed on as a value. A name is matched across the whole file, so a lambda parameter that
+/// shares a name with a catch variable, as in <c>e.ToString()</c>, is refused too: rename one of them.
 /// </remarks>
 [Trait("Category", "Unit")]
 [Trait("Category", "Guard")]
@@ -67,7 +72,7 @@ public class V4ErrorBodyGuardTests
         ($"{Folder}/SetupController.cs", "Problem(detail: \"Passkey registration failed during setup\"", "its title is Registration Failed"),
     ];
 
-    private static readonly Regex ExceptionVariable = new(@"\b\w*Exception\s+(?<name>\w+)\b");
+    private static readonly Regex ExceptionVariable = new(@"\b\w*Exception\??\s+(?<name>\w+)\b");
 
     private const string NotConverted = "not yet converted";
 
@@ -133,6 +138,12 @@ public class V4ErrorBodyGuardTests
     [InlineData("catch (Exception ex) { return this.BadRequestProblem(ex.ToString()); }")]
     [InlineData("catch (Exception ex) { return this.BadRequestProblem($\"failed: {ex}\"); }")]
     [InlineData("catch (Exception ex) { return this.BadRequestProblem($\"failed: {ex:G}\"); }")]
+    [InlineData("catch (Exception ex) { return this.BadRequestProblem(\"failed: \" + ex); }")]
+    [InlineData("catch (Exception ex) { return this.BadRequestProblem(\"failed: \" + ex.InnerException);}")]
+    [InlineData("catch (Exception ex) { return this.BadRequestProblem(ex + \" failed\"); }")]
+    [InlineData("catch (Exception ex) { return this.BadRequestProblem(ex.StackTrace); }")]
+    [InlineData("catch (Exception ex) { return this.BadRequestProblem($\"failed: {ex.InnerException}\"); }")]
+    [InlineData("private ObjectResult Refused(StepLimitException? ex) => this.BadRequestProblem(ex?.Message);")]
     public void TheGuardSeesAnExceptionsTextInAResponse(string source) =>
         ExceptionTextIn("X.cs", source).Should().ContainSingle();
 
@@ -142,6 +153,9 @@ public class V4ErrorBodyGuardTests
     [InlineData("catch (ArgumentException ex) { return this.BadRequestProblem(ex.ParamName); }")]
     [InlineData("catch (ArgumentException ex) { return this.BadRequestProblem($\"Bad {ex.ParamName}.\"); }")]
     [InlineData("catch (ArgumentException ex) { return this.BadRequestProblem($\"Bad {exact}.\"); }")]
+    [InlineData("catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: \"23505\" }) { return this.BadRequestProblem(\"Taken.\"); }")]
+    [InlineData("catch (Exception ex) when (ex.GetBaseException() is TimeoutException) { return this.BadRequestProblem(\"Slow.\"); }")]
+    [InlineData("catch (Exception ex) { return this.BadRequestProblem(\"Bad \" + ex.ParamName); }")]
     public void TheGuardPassesAResponseThatCarriesNoExceptionText(string source) =>
         ExceptionTextIn("X.cs", source).Should().BeEmpty();
 
@@ -165,6 +179,11 @@ public class V4ErrorBodyGuardTests
     public void TheGuardPassesARefusalThatReadsNoException(string source) =>
         SetupRefusalsReading("X.cs", source).Should().BeEmpty();
 
+    /// <summary>
+    /// A source scan of the two refusal types in <c>Services/SetupHub</c> only: it does not see a refusal built by a target-typed
+    /// <c>new(...)</c> in a helper, an argument nested deeper than two parentheses (the call then does not match at all), or a
+    /// refusal thrown from outside that folder.
+    /// </summary>
     private const string SetupServices = "src/API/Nocturne.API/Services/SetupHub";
 
     private static readonly Regex SetupRefusal = new(
@@ -203,11 +222,17 @@ public class V4ErrorBodyGuardTests
     private static List<string> ExceptionNames(string source) =>
         ExceptionVariable.Matches(source).Select(match => match.Groups["name"].Value).Distinct().ToList();
 
-    private static bool ReadsException(string text, string name) =>
-        Regex.IsMatch(
+    private static bool ReadsException(string text, string name)
+    {
+        var variable = Regex.Escape(name);
+        const string link = @"(?:\s*[?!]?\s*\.\s*(?:InnerException\b|GetBaseException\(\s*\)))*";
+        return Regex.IsMatch(
             text,
-            $@"\b{Regex.Escape(name)}\s*[?!]?\.\s*(?:Message\b|InnerException\b|GetBaseException\(|ToString\()"
-            + $@"|\{{\s*{Regex.Escape(name)}\s*[,:}}]");
+            $@"\b{variable}{link}\s*[?!]?\s*\.\s*(?:Message\b|StackTrace\b|ToString\()"
+            + $@"|\{{\s*{variable}{link}\s*[,:}}]"
+            + $@"|\+\s*{variable}{link}\s*(?:[;,)+]|$)"
+            + $@"|\b{variable}\s*\+\s*\$?""");
+    }
 
     private static bool Excuses(string allowedPath, string allowedLine, (string Path, string Call) site) =>
         allowedPath == site.Path && site.Call.StartsWith(allowedLine, StringComparison.Ordinal);
