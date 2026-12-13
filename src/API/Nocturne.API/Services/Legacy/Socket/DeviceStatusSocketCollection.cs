@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Queries;
@@ -32,7 +33,7 @@ public sealed class DeviceStatusSocketCollection(IDeviceStatusService statuses)
     protected override void PrepareChange(DeviceStatus record, IReadOnlyCollection<string> named, bool retimed) =>
         record.Device ??= string.Empty;
 
-    protected override void Retime(DeviceStatus record) => record.Mills = 0;
+    protected override void Retime(DeviceStatus record) => LegacyRetime.Release(record);
 
     protected override async Task<IReadOnlyList<DeviceStatus>> GetAsync(string id, CancellationToken cancellationToken) =>
         NoneOrOne(await statuses.GetDeviceStatusByIdAsync(id, cancellationToken));
