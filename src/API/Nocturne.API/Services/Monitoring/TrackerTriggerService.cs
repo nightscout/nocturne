@@ -139,13 +139,7 @@ public class TrackerTriggerService : IDeviceEventReactor
                 }
                 return completed;
             },
-            async (tx, attempt, token) =>
-            {
-                foreach (var instance in attempt)
-                    if (await tx.GetInstanceByIdAsync(instance.Id, token) is not { CompletedAt: not null })
-                        return false;
-                return true;
-            },
+            standsWithoutCheck: completed => completed.Count == 0,
             ct);
 
         foreach (var instance in ended)
@@ -191,8 +185,7 @@ public class TrackerTriggerService : IDeviceEventReactor
             var revert = await _trackerRepository.ExecuteUnderDefinitionLockAsync(
                 run.DefinitionId,
                 (tx, token) => tx.RevertStartAsync(run.DefinitionId, run.StartTreatmentId!, token),
-                async (tx, attempt, token) =>
-                    attempt is not null && await tx.GetInstanceByIdAsync(attempt.Removed.Id, token) is null,
+                standsWithoutCheck: attempt => attempt is null,
                 ct);
             if (revert is null)
                 continue;
@@ -231,13 +224,7 @@ public class TrackerTriggerService : IDeviceEventReactor
             var reopened = await _trackerRepository.ExecuteUnderDefinitionLockAsync(
                 definitionId,
                 (tx, token) => tx.ReopenCompletedByAsync(definitionId, deletedIds, token),
-                async (tx, attempt, token) =>
-                {
-                    foreach (var instance in attempt)
-                        if (await tx.GetInstanceByIdAsync(instance.Id, token) is not { CompletedAt: null })
-                            return false;
-                    return true;
-                },
+                standsWithoutCheck: attempt => attempt.Count == 0,
                 ct);
 
             foreach (var instance in reopened)

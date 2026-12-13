@@ -1,6 +1,7 @@
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Models;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.Monitoring;
 
@@ -35,6 +36,13 @@ public static class TrackerSuccession
     /// before any broadcast, for a caller that owns no outer transaction, as the broadcasts are (see
     /// <see cref="TrackerDeviceEventWriter"/>).
     /// </summary>
+    /// <remarks>
+    /// A Duration start is a compare-and-set write: a replay of a start that committed finds its run
+    /// running and starts nothing. It compares <paramref name="startedAt"/> at the precision the store
+    /// keeps (<see cref="NocturneDbContext.AtStoredPrecision"/>), because the run it reads back holds
+    /// the time truncated to the microsecond. An Event start checks nothing, so a replay while the
+    /// first attempt's transaction is still in progress at the commit check starts a second run.
+    /// </remarks>
     public static async Task<TrackerSuccessionResult> StartAsync(
         ITrackerRepository repository,
         ISignalRBroadcastService? broadcast,
@@ -50,6 +58,7 @@ public static class TrackerSuccession
         bool replay = false,
         Func<TrackerInstance, Task>? afterCommit = null)
     {
+        startedAt = NocturneDbContext.AtStoredPrecision(startedAt);
         var result = await repository.ExecuteUnderDefinitionLockAsync(
             definition.Id,
             async (tx, token) =>
@@ -84,9 +93,7 @@ public static class TrackerSuccession
 
                 return new TrackerSuccessionResult(TrackerSuccessionOutcome.Started, await start(tx, token), completed);
             },
-            async (tx, attempt, token) =>
-                attempt.Started is { } started
-                && await tx.GetInstanceByIdAsync(started.Id, token) is not null,
+            standsWithoutCheck: attempt => attempt.Started is null && attempt.Completed.Count == 0,
             ct
         );
 

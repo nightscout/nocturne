@@ -150,6 +150,7 @@ public static class RetryingTransactionExtensions
     /// Whether the result is one a replay would return again, so its answer stands without asking
     /// whether the commit landed: the attempt lost its compare-and-set, and a replay loses it too.
     /// </param>
+    /// <param name="detachBeforeEachAttempt">As for <see cref="ExecuteInTransactionAsync{T}"/>.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <remarks>
     /// A transaction id is the attempt's own and no later writer can change what it stands for, so a
@@ -165,6 +166,7 @@ public static class RetryingTransactionExtensions
         this DbContext context,
         Func<CancellationToken, Task<T>> work,
         Func<T, bool> standsWithoutCheck,
+        Func<object, bool>? detachBeforeEachAttempt = null,
         CancellationToken ct = default)
     {
         string? transactionId = null;
@@ -183,7 +185,8 @@ public static class RetryingTransactionExtensions
                     && await context.Database
                         .SqlQueryRaw<bool>(TransactionCommittedSql, new NpgsqlParameter("xid", transactionId))
                         .SingleAsync(token)),
-            ct: ct);
+            detachBeforeEachAttempt,
+            ct);
     }
 
     private const string CurrentTransactionIdSql = """SELECT pg_current_xact_id()::text AS "Value" """;
