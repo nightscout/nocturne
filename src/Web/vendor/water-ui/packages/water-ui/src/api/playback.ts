@@ -1,5 +1,5 @@
 import type { ArtworkAutoplay, ArtworkOptions, CropWindow, DetailLevel, LiveClock, Surface, TimedOp } from '../types';
-import { DEFAULT_DURATION_MS, DEFAULT_TAIL, detailForEdge } from '../types';
+import { BAKED_DETAIL, DEFAULT_DURATION_MS, DEFAULT_TAIL, detailForEdge } from '../types';
 import { type AssetKey, type AssetOptions, type AssetVariant, assetAvailable, assetUrl, iconAssetKey, loadManifest } from './assets';
 import { bakedServesEdge, type BakedManifest, type StripBitmap, drawStill, drawStripFrame, parseBakedManifest, sharedStill, sharedStrip } from './baked';
 import { type Capabilities, detectCapabilities } from './capabilities';
@@ -11,6 +11,7 @@ import { type ArtworkRef, type IconRef, type InstanceArgs, type SceneSource, aut
 import { type Scheduler, type SchedulerHandle, getScheduler } from './scheduler';
 import { type ViewportWait, waitNearViewport } from './viewport';
 
+/** `ready` fires again when a still-first player goes live (see `PlayerOptions.stillUntilReady`). */
 export type PlayerEvent = 'ready' | 'finished' | 'fallback' | 'error' | 'statechange';
 
 declare global {
@@ -92,6 +93,16 @@ export interface PlayerOptions extends ArtworkOptions, AssetOptions {
    * the engine host is not ready (no device yet, or one being built) and a
    * still exists: the boot stalls frame presentation for most of a second.
    * A player created once the host is ready runs live. Default true.
+   *
+   * A player that does not release after finishing is one its host drives
+   * (`seek`, `play`, `paint`), which a still cannot follow. Once the host is
+   * ready it goes live without a visible change: a live instance painted on
+   * the still's seed and detail settles to the finished frame on a hidden
+   * canvas, and replaces the still once that frame is presented. It stays
+   * the still where live would not be chosen (reduced motion, no GPU, the
+   * instance cap) or fails. A seed or intensity of its own has no still to
+   * match, so such a player is not still-first; one that releases after
+   * finishing is, and keeps the still, whose seed differs.
    */
   stillUntilReady?: boolean;
   /** Skips the reveal: finishes on first appearance whatever the motion, as a repaint of a finished artwork does. */
@@ -1156,6 +1167,7 @@ class Player implements ArtworkPlayer {
   private fallbackReason: string | undefined;
   private currentCanvas: HTMLCanvasElement;
   private viewportWait: ViewportWait | undefined;
+  private upgrade: { cancel: () => void; backend?: LiveBackend; canvas?: HTMLCanvasElement } | undefined;
   private readonly listeners = new Map<PlayerEvent, Set<Listener>>();
   private readonly durationMs: number;
   private readonly host: EngineHost;
@@ -1266,6 +1278,7 @@ class Player implements ArtworkPlayer {
   resize(width: number, height: number, dpr?: number): void {
     this.size = pixelSize(width, height, dpr ?? (typeof devicePixelRatio === 'number' ? devicePixelRatio : 1));
     this.backend?.resize(this.size);
+    this.upgrade?.backend?.resize(this.size);
   }
 
   async exportPng(width: number, height: number): Promise<Uint8Array> {
@@ -1291,6 +1304,7 @@ class Player implements ArtworkPlayer {
     this.disposed = true;
     this.creation.abort();
     this.viewportWait?.cancel();
+    this.abandonUpgrade();
     this.backend?.dispose();
     this.backend = undefined;
     this.listeners.clear();
@@ -1314,7 +1328,9 @@ class Player implements ArtworkPlayer {
     // A still draws assets, so it reads their availability first; anything
     // else reads it only when the mode depends on it (see `resolveFirst`).
     const engineReady = this.host.ready && !this.host.booting;
-    const stillFirst = !still && !engineReady && (this.options.mode ?? 'auto') === 'auto' && this.options.stillUntilReady !== false;
+    const driven = !this.options.releaseAfterFinish;
+    const stillFirst =
+      !still && !engineReady && (this.options.mode ?? 'auto') === 'auto' && this.options.stillUntilReady !== false && !(driven && this.customised());
     let assets = still || stillFirst ? await this.availability() : undefined;
     if (this.disposed) return;
     // A still that will not run live never asks for an adapter: the probe is
@@ -1382,6 +1398,95 @@ class Player implements ArtworkPlayer {
     }
     const known = assets;
     await this.start([first], async () => fallbackOrder(first, known ?? (await this.availability())));
+    if (stillFirst && driven && this.backend instanceof StaticBackend) this.upgradeWhenReady(known!);
+  }
+
+  /** See `PlayerOptions.stillUntilReady`. */
+  private upgradeWhenReady(assets: Availability): void {
+    const begin = () => {
+      upgrade.cancel();
+      void this.goLive(assets);
+    };
+    const upgrade = { cancel: this.host.onReady(begin) };
+    this.upgrade = upgrade;
+    if (this.host.ready && !this.host.booting) begin();
+  }
+
+  private async goLive(assets: Availability): Promise<void> {
+    const capabilities = await (this.options.capabilities ?? detectCapabilities)();
+    const still = this.backend;
+    const upgrade = this.upgrade;
+    if (this.disposed || !upgrade || !(still instanceof StaticBackend)) return;
+    const motionRequest = this.options.motion ?? 'auto';
+    const resolved = resolveMode({ requested: 'auto', motion: motionRequest, capabilities, capReached: this.host.capReached, ...assets });
+    if (resolved !== 'live') {
+      this.upgrade = undefined;
+      return;
+    }
+    const canvas = still.canvas.cloneNode(false) as HTMLCanvasElement;
+    canvas.style.visibility = 'hidden';
+    still.canvas.after(canvas);
+    upgrade.canvas = canvas;
+    let swapped = false;
+    const swap = (live: LiveBackend) => {
+      swapped = true;
+      this.upgrade = undefined;
+      canvas.style.cssText = still.canvas.style.cssText;
+      still.canvas.remove();
+      still.dispose();
+      this.backend = live;
+      this.currentCanvas = canvas;
+      this.mode = 'live';
+      this.motion = resolveMotion(motionRequest, capabilities.reducedMotion);
+      this.emit('ready');
+      this.emit('statechange');
+    };
+    const callbacks: BackendCallbacks = {
+      onFinished: () => {
+        if (!swapped) return;
+        this.emit('finished');
+        this.emit('statechange');
+      },
+      onFault: (error) => {
+        if (swapped) this.handleFault(error);
+        else this.abandonUpgrade();
+      },
+      onProgress: (progress, seeking) => {
+        if (swapped) this.options.onProgress?.(progress, seeking);
+        else if (upgrade.backend?.finished) swap(upgrade.backend);
+      },
+    };
+    try {
+      upgrade.backend = await LiveBackend.create(
+        canvas,
+        this.source,
+        this.durationMs,
+        this.size,
+        this.host,
+        this.scheduler,
+        callbacks,
+        { ...this.options, detail: BAKED_DETAIL, simResolution: undefined },
+        this.creation.signal,
+      );
+    } catch {
+      if (this.upgrade === upgrade) this.abandonUpgrade();
+      return;
+    }
+    if (this.upgrade !== upgrade) {
+      upgrade.backend.dispose();
+      return;
+    }
+    upgrade.backend.finish(true);
+  }
+
+  /** Leaves the still in place. */
+  private abandonUpgrade(): void {
+    const upgrade = this.upgrade;
+    if (!upgrade) return;
+    this.upgrade = undefined;
+    upgrade.cancel();
+    upgrade.backend?.dispose();
+    upgrade.canvas?.remove();
   }
 
   /**

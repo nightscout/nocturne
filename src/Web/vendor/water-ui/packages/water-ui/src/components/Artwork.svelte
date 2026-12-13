@@ -53,7 +53,7 @@
      * host drives the player (`seek`, `play`) and needs it alive.
      */
     releaseAfterFinish?: boolean;
-    /** Fires once a backend is drawing; the returned cleanup runs with the player's disposal. */
+    /** See `MountOptions.onReady`. */
     onready?: PlayerReadyCallback;
     /** Fires on every player state change, including settling on `none`, where `onready` never fires. */
     onstatechange?: PlayerStateCallback;

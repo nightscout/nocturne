@@ -138,6 +138,7 @@ export interface LiveClock {
 export interface ArtworkOptions {
   /** Default: the palette the artwork is baked in (`DEFAULT_PALETTE`), else moonlight. */
   palette?: PaletteId;
+  /** Default: the engine's `DEFAULT_SEED`, which the baked assets are painted on, so live and baked show one picture. */
   seed?: number;
   /** 0..1, default 0.7: scales pigment concentration. */
   intensity?: number;
@@ -213,6 +214,8 @@ export const ARTWORK_IDS: readonly ArtworkId[] = [
 export const PALETTE_IDS: readonly PaletteId[] = ['moonlight', 'water', 'dusk', 'ember', 'moss', 'slate'];
 
 export const DEFAULT_INTENSITY = 0.7;
+/** The detail the baked stills and strips are painted at (`scripts/bake-manifest.json`). */
+export const BAKED_DETAIL: DetailLevel = 'large';
 export const DEFAULT_DURATION_MS = 3000;
 export const DEFAULT_TAIL = 0.8;
 

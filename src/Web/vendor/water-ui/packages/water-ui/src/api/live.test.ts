@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BAKED_DETAIL } from '../types';
+import { clearSharedStills } from './baked';
 import { EngineHost } from './engine-host';
 import { MAX_UNPRESENTED_RENDERS, type PlayerOptions, createArtworkPlayer } from './playback';
 import { Scheduler } from './scheduler';
@@ -707,5 +709,302 @@ describe('GPU reservation', () => {
     for (let i = 0; i < 30; i++) frame();
     expect(reveals.map((instance) => instance.advances)).toEqual([30, 30]);
     for (const live of players) live.dispose();
+  });
+});
+
+describe('a still-first player its host drives', () => {
+  const noopContext = new Proxy({}, { get: () => () => {}, set: () => true });
+
+  /** A frame's canvases in DOM order, as `after` and `remove` leave them. */
+  function frameOf() {
+    const canvases: HTMLCanvasElement[] = [];
+    const make = (css: string): HTMLCanvasElement => {
+      let cssText = css;
+      const style = {
+        visibility: '',
+        get cssText() {
+          return cssText;
+        },
+        set cssText(value: string) {
+          cssText = value;
+          style.visibility = '';
+        },
+      };
+      const element = {
+        width: 64,
+        height: 64,
+        clientWidth: 64,
+        clientHeight: 64,
+        style,
+        getContext: () => noopContext,
+        cloneNode: () => make(cssText),
+        after: (next: HTMLCanvasElement) => canvases.splice(canvases.indexOf(element) + 1, 0, next),
+        remove: () => {
+          const at = canvases.indexOf(element);
+          if (at >= 0) canvases.splice(at, 1);
+        },
+      } as unknown as HTMLCanvasElement;
+      return element;
+    };
+    const still = make('width: 32px; height: 32px;');
+    canvases.push(still);
+    return { still, canvases };
+  }
+
+  function coldHost(instance: ReturnType<typeof fakeInstance>, createInstance: () => unknown = () => instance) {
+    const scenes: unknown[][] = [];
+    const engine = {
+      createInstance,
+      onDeviceLost() {},
+      stats: () => ({ liveInstances: 0, maxLiveInstances: 4 }),
+      maxLiveInstances: 4,
+    };
+    const module = {
+      default: async () => {},
+      WatercolourEngine: { create: async () => engine },
+      catalogueScene: (...args: unknown[]) => (scenes.push(args), '{"version":1}'),
+    } as unknown as WasmModule;
+    return { host: new EngineHost({ loadModule: async () => module, capabilities: gpu }), scenes };
+  }
+
+  function drivenPlayer(canvas: HTMLCanvasElement, host: EngineHost, scheduler: Scheduler, options: PlayerOptions = {}) {
+    return createArtworkPlayer(canvas, { id: 'plug' }, {
+      width: 32,
+      height: 32,
+      dpr: 1,
+      engineHost: host,
+      scheduler,
+      capabilities: gpu,
+      autoplay: 'never',
+      releaseAfterFinish: false,
+      assets: stills,
+      ...options,
+    });
+  }
+
+  /** Every variant named, so availability never loads the bundled asset map. */
+  const stills = { final: '/plug.webp', 'final-small': '/plug-small.webp', strip: '/plug-strip.webp', manifest: '/plug.json' };
+
+  const renders = (instance: ReturnType<typeof fakeInstance>) => instance.calls.filter((call) => call.startsWith('render@'));
+
+  async function framesUntil(frame: () => void, done: () => boolean) {
+    for (let i = 0; i < 20 && !done(); i++) {
+      frame();
+      await idle();
+    }
+  }
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', async () => new Response(new Blob([])));
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 128, height: 128, close() {} }));
+  });
+
+  afterEach(() => clearSharedStills());
+
+  it('draws its still while the engine is cold', async () => {
+    const instance = fakeInstance(6);
+    const { host } = coldHost(instance);
+    const { still, canvases } = frameOf();
+    const { scheduler } = manualScheduler();
+
+    const player = drivenPlayer(still, host, scheduler);
+    await player.ready;
+
+    expect(player.state.mode).toBe('static');
+    expect(canvases).toEqual([still]);
+    player.dispose();
+  });
+
+  it('goes live once the engine is ready, showing nothing until the painted frame replaces the still', async () => {
+    const instance = fakeInstance(6);
+    const { host, scenes } = coldHost(instance);
+    const { still, canvases } = frameOf();
+    const { scheduler, frame } = manualScheduler();
+    const player = drivenPlayer(still, host, scheduler);
+    let readies = 0;
+    player.on('ready', () => readies++);
+    await player.ready;
+    readies = 0;
+
+    await host.warm();
+    await idle();
+
+    const hidden = canvases[1]!;
+    expect(canvases).toEqual([still, hidden]);
+    expect(hidden.style.visibility).toBe('hidden');
+    expect(player.canvas).toBe(still);
+    expect(player.state.mode).toBe('static');
+
+    await framesUntil(frame, () => player.state.mode === 'live');
+
+    expect(renders(instance)).toEqual(['render@6']);
+    expect(canvases).toEqual([hidden]);
+    expect(hidden.style.visibility).toBe('');
+    expect(hidden.style.cssText).toBe('width: 32px; height: 32px;');
+    expect(player.canvas).toBe(hidden);
+    expect(player.state.finished).toBe(true);
+    expect(player.state.motion).toBe('full');
+    expect(readies).toBe(1);
+    player.dispose();
+  });
+
+  it('keeps the still in place until the painted frame is presented', async () => {
+    const instance = fakeInstance(6);
+    instance.render = () => {
+      instance.calls.push(`render@${instance.tick}`);
+      return false;
+    };
+    const { host } = coldHost(instance);
+    const { still, canvases } = frameOf();
+    const { scheduler, frame } = manualScheduler();
+    const player = drivenPlayer(still, host, scheduler);
+    await player.ready;
+    await host.warm();
+    await idle();
+
+    await framesUntil(frame, () => renders(instance).length >= 3);
+
+    expect(player.state.mode).toBe('static');
+    expect(player.canvas).toBe(still);
+    expect(canvases[0]).toBe(still);
+    expect(canvases[1]!.style.visibility).toBe('hidden');
+    player.dispose();
+    expect(canvases).toEqual([still]);
+  });
+
+  it('paints the live frame on the seed and detail the still was baked on', async () => {
+    const instance = fakeInstance(6);
+    const { host, scenes } = coldHost(instance);
+    const { still } = frameOf();
+    const { scheduler, frame } = manualScheduler();
+    const player = drivenPlayer(still, host, scheduler);
+    await player.ready;
+    await host.warm();
+    await idle();
+    await framesUntil(frame, () => player.state.mode === 'live');
+
+    expect(scenes).toHaveLength(1);
+    const [id, seed, , , detail, , simResolution] = scenes[0]!;
+    expect([id, seed, detail, simResolution]).toEqual(['plug', undefined, BAKED_DETAIL, 0]);
+    expect(player.state.detail).toBe(BAKED_DETAIL);
+    player.dispose();
+  });
+
+  it('keeps the still when the live instance faults while it settles', async () => {
+    const instance = fakeInstance(6);
+    instance.advanceTicks = () => {
+      throw new Error('device lost');
+    };
+    const { host } = coldHost(instance);
+    const { still, canvases } = frameOf();
+    const { scheduler, frame } = manualScheduler();
+    const player = drivenPlayer(still, host, scheduler);
+    const fallbacks = vi.fn();
+    player.on('fallback', fallbacks);
+    await player.ready;
+    await host.warm();
+    await idle();
+    await framesUntil(frame, () => instance.calls.includes('dispose'));
+
+    expect(instance.calls).toContain('dispose');
+    expect(canvases).toEqual([still]);
+    expect(player.state.mode).toBe('static');
+    expect(player.canvas).toBe(still);
+    expect(host.refCount).toBe(0);
+    expect(fallbacks).not.toHaveBeenCalled();
+    player.dispose();
+  });
+
+  it('keeps the still when the engine refuses the instance', async () => {
+    const instance = fakeInstance(6);
+    const { host } = coldHost(instance, () => {
+      throw new Error('InstanceLimit: four already');
+    });
+    const { still, canvases } = frameOf();
+    const { scheduler } = manualScheduler();
+    const player = drivenPlayer(still, host, scheduler);
+    await player.ready;
+    await host.warm();
+    await idle();
+
+    expect(canvases).toEqual([still]);
+    expect(player.state.mode).toBe('static');
+    expect(host.refCount).toBe(0);
+    player.dispose();
+  });
+
+  it.each([
+    ['releases after finishing', { releaseAfterFinish: true }],
+    ['plays under reduced motion', { motion: 'reduced' as const }],
+  ])('keeps its still when it %s', async (_, options) => {
+    const instance = fakeInstance(6);
+    const { host, scenes } = coldHost(instance);
+    const { still, canvases } = frameOf();
+    const { scheduler, frame } = manualScheduler();
+    const player = drivenPlayer(still, host, scheduler, options);
+    await player.ready;
+    await host.warm();
+    await idle();
+    await framesUntil(frame, () => false);
+
+    expect(player.state.mode).toBe('static');
+    expect(canvases).toEqual([still]);
+    expect(scenes).toEqual([]);
+    player.dispose();
+  });
+
+  it('drops the hidden canvas and the instance when it is disposed while settling', async () => {
+    const instance = fakeInstance(600);
+    const { host } = coldHost(instance);
+    const { still, canvases } = frameOf();
+    const { scheduler, frame, spend } = manualScheduler();
+    const advance = instance.advanceTicks;
+    instance.advanceTicks = (ticks) => (spend(ticks), advance(ticks));
+    const player = drivenPlayer(still, host, scheduler);
+    await player.ready;
+    await host.warm();
+    await idle();
+    frame();
+    expect(canvases).toHaveLength(2);
+    expect(instance.tick).toBeLessThan(600);
+
+    player.dispose();
+
+    expect(canvases).toEqual([still]);
+    expect(instance.calls).toContain('dispose');
+    expect(host.refCount).toBe(0);
+  });
+
+  it('goes live at once, booting the engine, when it has a seed of its own', async () => {
+    const instance = fakeInstance(6);
+    const { host } = coldHost(instance);
+    const { still } = frameOf();
+    const { scheduler } = manualScheduler();
+
+    const player = createArtworkPlayer(still, { id: 'plug', seed: 7 }, {
+      width: 32, height: 32, dpr: 1, engineHost: host, scheduler, capabilities: gpu,
+      autoplay: 'never', releaseAfterFinish: false, assets: stills,
+    });
+    await player.ready;
+
+    expect(player.state.mode).toBe('live');
+    player.dispose();
+  });
+
+  it('draws the still when it has a seed of its own but releases after finishing', async () => {
+    const instance = fakeInstance(6);
+    const { host } = coldHost(instance);
+    const { still } = frameOf();
+    const { scheduler } = manualScheduler();
+
+    const player = createArtworkPlayer(still, { id: 'plug', seed: 7 }, {
+      width: 32, height: 32, dpr: 1, engineHost: host, scheduler, capabilities: gpu,
+      releaseAfterFinish: true, assets: stills,
+    });
+    await player.ready;
+
+    expect(player.state.mode).toBe('static');
+    expect(host.ready).toBe(false);
+    player.dispose();
   });
 });

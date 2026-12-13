@@ -227,8 +227,9 @@ what carries the shape here, and only the pigment colour is approximated.
 
 The full catalogue (every artwork x 6 palettes x 2 surfaces) is too large to
 check in, so the bundle ships a **curated subset**: each of the 50 artworks and
-icons in the manifest in one default palette x both surfaces, baked at seed
-1610, intensity 0.7 and `large` detail. The set is **5.4 MB on disk** (400
+icons in the manifest in one default palette x both surfaces, baked at the
+engine's `DEFAULT_SEED` (1610, the seed of every live artwork without its own),
+intensity 0.7 and `large` detail. The set is **5.4 MB on disk** (400
 files: 100 sets x 4 files) and is tracked in git so the baked fallback works on
 a fresh clone with no GPU. It was 20.3 MB as PNG.
 

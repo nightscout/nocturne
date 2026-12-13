@@ -326,6 +326,10 @@ pub fn crescent_moon(seed: Seed, palette: Palette) -> Scene {
 
 pub const DEFAULT_INTENSITY: f32 = 0.7;
 
+/// The seed of a piece that sets none. The baked stills and strips are painted on it, so a live
+/// piece without its own seed paints the same picture they show.
+pub const DEFAULT_SEED: Seed = Seed(1610);
+
 /// Ticks of a reveal spent settling, for a caller that wants a fixed tail
 /// rather than the catalogue's own (which settles from the last stroke on,
 /// so the whole tail is the sheet setting into the page).

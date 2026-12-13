@@ -111,6 +111,17 @@ describe("HubPainting", () => {
     expect(onpainted).toHaveBeenCalledWith(1);
   });
 
+  it("comes into sight at its stop once the still drawn while the engine was cold goes live", async () => {
+    fakePlayer.state.mode = "static";
+    render(HubPainting, { stop: 2 });
+    await expect.element(artwork()).toHaveClass("hidden");
+
+    fakePlayer.goLive();
+
+    await expect.poll(() => fakePlayer.seeks.at(-1)).toBe(2 / 6);
+    await expect.element(artwork()).not.toHaveClass("hidden");
+  });
+
   it("reports a painted-forward stop only once the frame at its exact position is presented", async () => {
     const onpainted = vi.fn();
     render(HubPainting, { stop: 6, from: 5, onpainted });
