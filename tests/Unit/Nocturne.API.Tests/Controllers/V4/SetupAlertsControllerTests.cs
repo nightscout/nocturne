@@ -12,6 +12,7 @@ using Nocturne.API.Services.SetupHub;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.SetupHub;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
@@ -43,11 +44,11 @@ public class SetupAlertsControllerTests
     }
 
     [Fact]
-    public async Task ARefusalTheServiceMeans_IsA409WithItsText()
+    public async Task ARefusalTheServiceMeans_LeavesItsTextToTheSetupFilter()
     {
-        var result = await Controller(Service()).SendSetupTestAlert(CancellationToken.None);
+        var send = () => Controller(Service()).SendSetupTestAlert(CancellationToken.None);
 
-        result.Result.ShouldBeProblem(StatusCodes.Status409Conflict, detail: "No starter alert is switched on.");
+        await send.Should().ThrowAsync<SetupConflictException>().WithMessage("No starter alert is switched on.");
     }
 
     [Fact]

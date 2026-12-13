@@ -46,7 +46,6 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 [Tags("Analytics")]
 [Route("api/v4/[controller]")]
 [Produces("application/json")]
-[BadRequestOnInvalidInput]
 [RequestSizeLimit(StatisticsController.ComputeBodyLimitBytes)]
 public class StatisticsController : ControllerBase
 {
@@ -771,6 +770,9 @@ public class StatisticsController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
+        if (request.HoursBeforeChange < 0 || request.HoursAfterChange < 0 || request.BucketSizeMinutes < 1)
+            return this.BadRequestProblem("The hours must not be negative and the bucket size must be at least one minute.");
+
         var result = _statisticsService.CalculateSiteChangeImpact(
             await CountedAsync(request.Entries, cancellationToken),
             request.DeviceEvents,

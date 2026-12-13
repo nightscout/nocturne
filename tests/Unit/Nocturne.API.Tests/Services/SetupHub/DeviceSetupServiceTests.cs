@@ -10,6 +10,7 @@ using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.SetupHub;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
+using Nocturne.Core.Contracts.SetupHub;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.SetupHub;
@@ -328,7 +329,7 @@ public class DeviceSetupServiceTests
     public async Task Confirm_RefusesWhatIsNotInTheCatalogue()
     {
         await _service.Invoking(s => s.ConfirmDeviceAsync("dexcom-g99", null, CancellationToken.None))
-            .Should().ThrowAsync<ArgumentException>();
+            .Should().ThrowAsync<SetupInputException>().WithMessage("'dexcom-g99' is not a CGM or pump in the device catalogue.");
     }
 
     [Fact]
@@ -409,7 +410,7 @@ public class DeviceSetupServiceTests
         setup.OtherInsulins.Select(i => i.Name).Should().Equal("Humalog U10");
 
         await _service.Invoking(s => s.RemoveInsulinAsync("novorapid", CancellationToken.None))
-            .Should().ThrowAsync<DeviceSetupConflictException>();
+            .Should().ThrowAsync<SetupConflictException>().WithMessage("This insulin was on record before; change it in patient settings.");
         (await Setup()).Insulins.Should().HaveCount(2);
     }
 
@@ -417,7 +418,7 @@ public class DeviceSetupServiceTests
     public async Task AddInsulin_RefusesWhatIsNotOnTheList()
     {
         await _service.Invoking(s => s.AddInsulinAsync("humalog-u10", CancellationToken.None))
-            .Should().ThrowAsync<ArgumentException>();
+            .Should().ThrowAsync<SetupInputException>().WithMessage("'humalog-u10' is not on the insulin list.");
     }
 
     [Fact]
@@ -430,7 +431,7 @@ public class DeviceSetupServiceTests
         (await Setup()).TakesNoInsulin.Should().BeFalse();
 
         await _service.Invoking(s => s.SetTakesNoInsulinAsync(true, CancellationToken.None))
-            .Should().ThrowAsync<DeviceSetupConflictException>();
+            .Should().ThrowAsync<SetupConflictException>().WithMessage("An insulin is on record; remove it before answering none.");
     }
 
     [Fact]
@@ -541,7 +542,7 @@ public class DeviceSetupServiceTests
         });
 
         await _service.Invoking(s => s.RemoveTrackerAsync(TrackerOfferKind.Sensor, CancellationToken.None))
-            .Should().ThrowAsync<DeviceSetupConflictException>();
+            .Should().ThrowAsync<SetupConflictException>().WithMessage("This tracker was there before; change it in tracker settings.");
         await _service.AddTrackerAsync(TrackerOfferKind.Sensor, "Another", Owner, CancellationToken.None);
 
         _db.TrackerDefinitions.Should().ContainSingle().Which.Id.Should().Be(mine.Id);
@@ -700,7 +701,7 @@ public class DeviceSetupServiceTests
     public async Task ATrackerForADeviceNotOnRecord_IsRefused()
     {
         await _service.Invoking(s => s.AddTrackerAsync(TrackerOfferKind.Pod, "Pod", Owner, CancellationToken.None))
-            .Should().ThrowAsync<ArgumentException>();
+            .Should().ThrowAsync<SetupInputException>().WithMessage("No Pod tracker is offered for the recorded devices.");
     }
 
     [Fact]
