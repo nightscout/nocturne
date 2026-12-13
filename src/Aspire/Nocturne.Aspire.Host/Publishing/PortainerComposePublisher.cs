@@ -44,6 +44,9 @@ public static class PortainerComposePublisherExtensions
 
                 var entries = new List<EnvVarMetadataEntry>();
 
+                foreach (var name in await OptionalVariablesAsync(ctx.Model.Resources, ctx.CancellationToken))
+                    entries.Add(new(name, name, null, null) { Optional = true });
+
                 foreach (var resource in ctx.Model.Resources)
                 {
                     var meta = resource.Annotations
@@ -51,7 +54,7 @@ public static class PortainerComposePublisherExtensions
                         .FirstOrDefault();
                     if (meta is null) continue;
 
-                    var prefix = resource.Name.ToUpperInvariant().Replace("-", "_");
+                    var prefix = EnvVarName(resource);
 
                     if (resource is ParameterResource)
                     {
@@ -91,7 +94,8 @@ public static class PortainerComposePublisherExtensions
 
                 var composePath = Path.Combine(outputPath, "docker-compose.yaml");
                 var rawCompose = await File.ReadAllTextAsync(composePath, ctx.CancellationToken);
-                var portainerCompose = SelfContainCompose(rawCompose, initScriptPath, caddyfilePath);
+                var optional = await OptionalVariablesAsync(ctx.Model.Resources, ctx.CancellationToken);
+                var portainerCompose = SelfContainCompose(rawCompose, initScriptPath, caddyfilePath, optional);
 
                 await File.WriteAllTextAsync(
                     Path.Combine(outputPath, "docker-compose.portainer.yaml"),
@@ -118,7 +122,8 @@ public static class PortainerComposePublisherExtensions
 
                 var composePath = Path.Combine(outputPath, "docker-compose.yaml");
                 var rawCompose = await File.ReadAllTextAsync(composePath, ctx.CancellationToken);
-                var transformed = SelfContainCompose(rawCompose, initScriptPath, caddyfilePath);
+                var optional = await OptionalVariablesAsync(ctx.Model.Resources, ctx.CancellationToken);
+                var transformed = SelfContainCompose(rawCompose, initScriptPath, caddyfilePath, optional);
 
                 if (transformed != rawCompose)
                 {
@@ -138,15 +143,51 @@ public static class PortainerComposePublisherExtensions
     /// as Compose configs (removing the ./init and ./caddy/Caddyfile bind-mounts),
     /// adds the Postgres readiness healthcheck + service_healthy gate, scopes
     /// Watchtower to this stack's own containers, and turns Watchtower's HTTP API on
-    /// only when its token is set. Each transform is idempotent and
+    /// only when its token is set, and reads each optional variable as blank when unset. Each transform is idempotent and
     /// no-ops when its target isn't present, so applying it to an already-transformed
     /// compose is safe.
     /// </summary>
-    internal static string SelfContainCompose(string composeYaml, string initScriptPath, string caddyfilePath)
-        => GateWatchtowerApiOnToken(ScopeWatchtowerToStack(
-            InlineCaddyfile(
-                HardenPostgresStartup(InlineInitScript(composeYaml, initScriptPath)),
-                caddyfilePath)));
+    internal static string SelfContainCompose(
+        string composeYaml, string initScriptPath, string caddyfilePath, IReadOnlySet<string> optionalVariables)
+        => BlankOptionalVariables(
+            GateWatchtowerApiOnToken(ScopeWatchtowerToStack(
+                InlineCaddyfile(
+                    HardenPostgresStartup(InlineInitScript(composeYaml, initScriptPath)),
+                    caddyfilePath))),
+            optionalVariables);
+
+    internal static string EnvVarName(IResource resource) => resource.Name.ToUpperInvariant().Replace("-", "_");
+
+    /// <summary>
+    /// The variables of the parameters the AppHost declares optional: no publish metadata, and a blank
+    /// value. A parameter with publish metadata is one the installers or the operator are meant to set,
+    /// so it stays required.
+    /// </summary>
+    internal static async Task<IReadOnlySet<string>> OptionalVariablesAsync(
+        IEnumerable<IResource> resources, CancellationToken cancellationToken)
+    {
+        var optional = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var parameter in resources.OfType<ParameterResource>())
+        {
+            if (parameter.Annotations.OfType<EnvVarMetadataAnnotation>().Any())
+                continue;
+            if (string.IsNullOrEmpty(await parameter.GetValueAsync(cancellationToken)))
+                optional.Add(EnvVarName(parameter));
+        }
+        return optional;
+    }
+
+    /// <summary>
+    /// Rewrites each <c>${NAME}</c> of an optional variable to <c>${NAME:-}</c>, so Compose reads an
+    /// unset one as blank without a warning. Any other reference to a variable is left as it is.
+    /// </summary>
+    internal static string BlankOptionalVariables(string composeYaml, IReadOnlySet<string> optionalVariables)
+        => optionalVariables.Count == 0
+            ? composeYaml
+            : Regex.Replace(
+                composeYaml,
+                @"(?<!\$)\$\{(" + string.Join('|', optionalVariables.Select(Regex.Escape)) + @")\}",
+                match => $"${{{match.Groups[1].Value}:-}}");
 
     /// <summary>
     /// Replaces the ./init bind-mount on the postgres service with a docker compose
