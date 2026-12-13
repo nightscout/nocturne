@@ -18,8 +18,11 @@
   import OidcProvidersTabContent from "#lib/components/admin/OidcProvidersTabContent.svelte";
   import JobsTabContent from "#lib/components/admin/JobsTabContent.svelte";
   import OidcProviderDialog from "#lib/components/admin/OidcProviderDialog.svelte";
-  import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { withLockoutOverride } from "#lib/components/admin/lockout-override.js";
+  import {
+    providerActionNotice,
+    type ProviderActionNotice,
+  } from "#lib/components/admin/provider-action.svelte.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import type {
     TenantRoleDto,
@@ -48,6 +51,7 @@
   let oidcConfigManaged = $state(false);
   let oidcLoading = $state(false);
   let oidcError = $state<string | null>(null);
+  let oidcNotice = $state<ProviderActionNotice | null>(null);
 
   // Provider dialog
   let isProviderDialogOpen = $state(false);
@@ -73,6 +77,7 @@
       ]);
       oidcConfigManaged = managed?.isConfigManaged ?? false;
       oidcProviders = providers ?? [];
+      oidcNotice = null;
       // The Identity Providers tab is hidden when config-managed; fall back to Integrations.
       if (oidcConfigManaged && activeTab === "identity-providers") {
         activeTab = "integrations";
@@ -108,27 +113,27 @@
     const id = p.id;
     if (!id) return;
     if (!confirm(`Delete provider "${p.name}"?`)) return;
-    try {
-      await withLockoutOverride(p.name, (force) => oidcRemote.remove({ id, force }));
-      await loadOidcData();
-    } catch (err: unknown) {
-      oidcError = describeSubmitError(err, "Failed to delete provider.");
-    }
+    await runProviderAction(
+      () => withLockoutOverride(p.name, (force) => oidcRemote.remove({ id, force })),
+      "Failed to delete provider."
+    );
   }
 
   async function toggleProvider(p: OidcProviderResponse) {
     const id = p.id;
     if (!id) return;
-    try {
-      if (p.isEnabled) {
-        await withLockoutOverride(p.name, (force) => oidcRemote.disable({ id, force }));
-      } else {
+    await runProviderAction(async () => {
+      if (!p.isEnabled) {
         await oidcRemote.enable(id);
+        return true;
       }
-      await loadOidcData();
-    } catch (err: unknown) {
-      oidcError = describeSubmitError(err, "Failed to change whether this provider is enabled.");
-    }
+      return withLockoutOverride(p.name, (force) => oidcRemote.disable({ id, force }));
+    }, "Failed to change whether this provider is enabled.");
+  }
+
+  async function runProviderAction(run: () => Promise<boolean>, failure: string) {
+    oidcNotice = await providerActionNotice(run, failure);
+    if (oidcNotice === null) await loadOidcData();
   }
 
   let jobs = $state<JobLedgerListing | null>(null);
@@ -254,6 +259,7 @@
       </Tabs.List>
 
       <OidcProvidersTabContent
+        notice={oidcNotice}
         providers={oidcProviders}
         configManaged={oidcConfigManaged}
         loading={oidcLoading}
