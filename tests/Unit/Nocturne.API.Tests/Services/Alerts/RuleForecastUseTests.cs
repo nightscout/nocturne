@@ -5,9 +5,8 @@ using Nocturne.Core.Models.Alerts;
 namespace Nocturne.API.Tests.Services.Alerts;
 
 /// <summary>
-/// Whether a rule can still fire while the forecast is off is read off the tree the engine describes:
-/// an "and" needs the forecast when one condition does, an "or" when every one does, a "not" or a wait
-/// when its condition does.
+/// Whether a rule can still be true while the forecast is unknown is read off the tree the engine
+/// describes, in the engine's three-valued logic.
 /// </summary>
 public class RuleForecastUseTests
 {
@@ -41,6 +40,12 @@ public class RuleForecastUseTests
         { All(Low, Low), AlertForecastUse.None },
         { Not(Low), AlertForecastUse.None },
         { Sustained(Low), AlertForecastUse.None },
+        { Not(All(Forecast, Low)), AlertForecastUse.Partly },
+        { Not(Any(Forecast, Low)), AlertForecastUse.Required },
+        { Not(Not(Forecast)), AlertForecastUse.Required },
+        { Not(All(Forecast, Forecast)), AlertForecastUse.Required },
+        { Not(Any(Low, Low)), AlertForecastUse.None },
+        { Not(Sustained(Any(Forecast, Low))), AlertForecastUse.Partly },
         { Any(), AlertForecastUse.None },
     };
 
@@ -70,6 +75,12 @@ public class RuleForecastUseTests
             AutoResolveParams: """{"schema_version": 2, "type": "predicted", "predicted": {"operator": ">", "value": 90, "within_minutes": 30}}""");
 
         RuleForecastUse.Of(rule).Should().Be(AlertForecastUse.Partly);
+    }
+
+    [NativeFact]
+    public void A_not_over_a_wait_on_the_forecast_is_required_because_the_wait_is_never_false_while_the_forecast_is_unknown()
+    {
+        RuleForecastUse.OfNode(Not(Sustained(Forecast))).Should().Be(AlertForecastUse.Required);
     }
 
     [NativeTheory]

@@ -53,6 +53,29 @@ public class RefusedForecastEvaluationTests
         result.Unknown.Should().BeTrue();
     }
 
+    private const string ForecastAndHigh =
+        """{"type": "composite", "composite": {"operator": "and", "conditions": [{"type": "predicted", "predicted": {"operator": "<", "value": 70, "within_minutes": 30}}, {"type": "threshold", "threshold": {"operator": "<", "value": 120}}]}}""";
+
+    private const string ForecastOrHigh =
+        """{"type": "composite", "composite": {"operator": "or", "conditions": [{"type": "predicted", "predicted": {"operator": "<", "value": 70, "within_minutes": 30}}, {"type": "threshold", "threshold": {"operator": "<", "value": 120}}]}}""";
+
+    [NativeFact]
+    public void A_not_over_an_and_with_the_forecast_fires_when_its_other_condition_is_false()
+    {
+        var result = Evaluate(AlertConditionType.Not, $$"""{"schema_version": 2, "child": {{ForecastAndHigh}}}""", latest: 150);
+
+        result.Unknown.Should().BeFalse();
+        result.Root.Should().BeTrue();
+    }
+
+    [NativeFact]
+    public void A_not_over_an_or_with_the_forecast_does_not_fire()
+    {
+        var result = Evaluate(AlertConditionType.Not, $$"""{"schema_version": 2, "child": {{ForecastOrHigh}}}""", latest: 150);
+
+        result.Unknown.Should().BeTrue();
+    }
+
     [NativeFact]
     public void A_rule_of_only_the_forecast_is_unknown()
     {

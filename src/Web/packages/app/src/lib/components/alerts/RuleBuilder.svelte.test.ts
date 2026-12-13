@@ -162,6 +162,25 @@ describe("RuleBuilder with the forecast off", () => {
     expect(page.getByTestId("rule-forecast-off").elements()).toHaveLength(0);
   });
 
+  it("asks once after a run of edits, not once per edit", async () => {
+    forecast.missingSetting = "sensitivity";
+    forecast.use = "required";
+    const node: ConditionNode = $state(ensureCompositeRoot(defaultPayload("threshold")));
+    addLeaf(node, "predicted");
+    render(RuleBuilder, { props: { node, purpose: "notify" } });
+    await vi.waitFor(() => expect(forecast.asked).toHaveLength(1));
+
+    for (let edit = 0; edit < 3; edit++) {
+      addLeaf(node, "trend");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+
+    await vi.waitFor(() => expect(forecast.asked).toHaveLength(2));
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(forecast.asked).toHaveLength(2);
+    expect(JSON.stringify(forecast.asked.at(-1)).match(/"type":"trend"/g)).toHaveLength(3);
+  });
+
   it("does not ask or warn while the forecast runs", async () => {
     forecast.use = "required";
     renderWith(["predicted"]);

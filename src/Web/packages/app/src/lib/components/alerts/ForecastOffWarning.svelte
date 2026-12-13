@@ -1,5 +1,6 @@
 <script lang="ts">
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
+  import { Debounced } from "runed";
   import { AlertForecastUse } from "@nocturne/api-client";
   import * as Alert from "#lib/components/ui/alert/index.js";
   import { getPredictionStatus } from "#lib/api/predictions.remote.js";
@@ -24,17 +25,22 @@
   // The server says which setting the forecast lacks; null while it runs or is not set up.
   const missing = $derived(getPredictionStatus({}).current?.missingSetting ?? null);
 
+  const tree = $derived(warning.inline ? null : JSON.stringify(stripEditorFields(warning.node)));
+  // One question once the person stops editing, not one per keystroke.
+  const settled = new Debounced(() => tree, 400);
+
   let use = $state<AlertForecastUse>(AlertForecastUse.None);
   let asked = 0;
 
   $effect(() => {
-    if (warning.inline || !missing) {
+    const condition = settled.current;
+    if (condition === null || !missing) {
+      asked++;
       use = AlertForecastUse.None;
       return;
     }
-    const condition = stripEditorFields(warning.node);
     const ask = ++asked;
-    void classifyForecastUse({ condition }).then(
+    void classifyForecastUse({ condition: JSON.parse(condition) }).then(
       (answer) => {
         if (ask === asked) use = answer.forecastUse ?? AlertForecastUse.None;
       },

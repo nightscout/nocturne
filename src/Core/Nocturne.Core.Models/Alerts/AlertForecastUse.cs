@@ -18,10 +18,7 @@ public enum AlertForecastUse
     [EnumMember(Value = "partly"), JsonStringEnumMemberName("partly")]
     Partly,
 
-    /// <summary>
-    /// The tree cannot be true without the forecast: an "and" needs it when one of its conditions does,
-    /// an "or" when every one does, and a "not" or a wait when its condition does.
-    /// </summary>
+    /// <summary>The tree cannot be true while the forecast is unknown, whatever the other conditions read.</summary>
     [EnumMember(Value = "required"), JsonStringEnumMemberName("required")]
     Required,
 }

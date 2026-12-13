@@ -1153,6 +1153,12 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
     private const string ForecastOrLow =
         """{"schema_version": 2, "operator": "or", "conditions": [{"type": "predicted", "predicted": {"operator": "<", "value": 70, "within_minutes": 30}}, {"type": "threshold", "threshold": {"operator": "<", "value": 54}}]}""";
 
+    private const string NotForecastOrHigh =
+        """{"schema_version": 2, "child": {"type": "composite", "composite": {"operator": "or", "conditions": [{"type": "predicted", "predicted": {"operator": "<", "value": 70, "within_minutes": 30}}, {"type": "threshold", "threshold": {"operator": "<", "value": 120}}]}}}""";
+
+    private const string NotForecastAndHigh =
+        """{"schema_version": 2, "child": {"type": "composite", "composite": {"operator": "and", "conditions": [{"type": "predicted", "predicted": {"operator": "<", "value": 70, "within_minutes": 30}}, {"type": "threshold", "threshold": {"operator": "<", "value": 120}}]}}}""";
+
     private const string EmptyComposite = """{"schema_version": 2, "operator": "and", "conditions": []}""";
 
     private const string ForecastSnooze =
@@ -1189,6 +1195,30 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
             run.Process(), Enabled(run.Forecasting(ForecastAndHigh, AlertConditionType.Composite)), CancellationToken.None);
 
         run.VerifySentForecastOff(Times.Once(), MissingTherapySetting.Sensitivity, AlertRuleSeverity.Critical);
+    }
+
+    [NativeFact]
+    public async Task A_rule_that_is_not_an_or_with_the_forecast_cannot_fire_so_is_told_at_its_severity()
+    {
+        var run = await SeedAsync();
+        run.ForecastLacks(MissingTherapySetting.Sensitivity);
+
+        await run.CheckAsync(
+            run.Process(), Enabled(run.Forecasting(NotForecastOrHigh, AlertConditionType.Not)), CancellationToken.None);
+
+        run.VerifySentForecastOff(Times.Once(), MissingTherapySetting.Sensitivity, AlertRuleSeverity.Critical);
+    }
+
+    [NativeFact]
+    public async Task A_rule_that_is_not_an_and_with_the_forecast_can_still_fire_so_is_told_at_info()
+    {
+        var run = await SeedAsync();
+        run.ForecastLacks(MissingTherapySetting.Sensitivity);
+
+        await run.CheckAsync(
+            run.Process(), Enabled(run.Forecasting(NotForecastAndHigh, AlertConditionType.Not)), CancellationToken.None);
+
+        run.VerifySentForecastOff(Times.Once(), MissingTherapySetting.Sensitivity, AlertRuleSeverity.Info);
     }
 
     [NativeFact]
