@@ -1,7 +1,6 @@
 <script lang="ts">
-  import { createMessageTimer } from "#lib/hooks/message-timer.svelte.js";
-  import SuccessBanner from "#lib/forms/SuccessBanner.svelte";
-  import type { IconArtworkSource } from "water-ui";
+  import { createMessageState } from "#lib/hooks/message-state.svelte.js";
+  import MessageBanner from "#lib/forms/MessageBanner.svelte";
   import { fingerprintArtwork } from "#lib/watercolour-icons.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
@@ -13,7 +12,6 @@
   import User from "@lucide/svelte/icons/user";
   import ShieldAlert from "@lucide/svelte/icons/shield-alert";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
-  import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import Info from "@lucide/svelte/icons/info";
   import Server from "@lucide/svelte/icons/server";
@@ -79,10 +77,7 @@
   const credentialsQuery = listCredentials();
   const recoveryQuery = getRecoveryStatus();
 
-  let errorMessage = $state<string | null>(null);
-  let successMessage = $state<{ text: string; wash: boolean; icon?: IconArtworkSource } | null>(
-    null
-  );
+  const message = createMessageState({ clearAfterMs: 3000 });
 
   // Passkey add flow
   let isRegistering = $state(false);
@@ -150,11 +145,9 @@
   $effect(() => {
     const linked = page.url.searchParams.get("linked");
     if (linked === "success") {
-      successMessage = { text: "Account linked successfully.", wash: true };
-      messageTimer.restart();
+      message.success("Account linked successfully.", { wash: true });
     } else if (linked === "already") {
-      successMessage = { text: "This account was already linked.", wash: false };
-      messageTimer.restart();
+      message.success("This account was already linked.", { wash: false });
     }
     if (linked && typeof window !== "undefined") {
       const url = new URL(window.location.href);
@@ -171,7 +164,7 @@
   async function handleAddPasskey() {
     if (!user?.name) return;
     isRegistering = true;
-    errorMessage = null;
+    message.clear();
 
     try {
       // The account the passkey is added to comes from the session, not this call.
@@ -194,9 +187,7 @@
       showLabelDialog = true;
     } catch (err) {
       console.error("Passkey registration failed:", err);
-      messageTimer.cancel();
-      successMessage = null;
-      errorMessage = describePasskeyError(err, "register", "Failed to register passkey.");
+      message.error(describePasskeyError(err, "register", "Failed to register passkey."));
     } finally {
       isRegistering = false;
     }
@@ -210,7 +201,7 @@
   async function completePasskeyRegistration() {
     if (!pendingPasskey || isSavingPasskey) return;
     isSavingPasskey = true;
-    errorMessage = null;
+    message.clear();
 
     try {
       await registerComplete({
@@ -218,21 +209,14 @@
         challengeToken: pendingPasskey.challengeToken,
         label: newPasskeyLabel.trim() || undefined,
       }).updates(credentialsQuery);
-      successMessage = {
-        text: "Passkey added successfully.",
-        wash: true,
-        icon: fingerprintArtwork,
-      };
-      messageTimer.restart();
+      message.success("Passkey added successfully.", { wash: true, icon: fingerprintArtwork });
       void invalidateAll();
     } catch (err) {
       const notAdded = "Nocturne did not add the passkey. To try again, select Add passkey.";
       const status = errorStatus(err);
       const answersItself = status === 401 || status === 429 || isSignInRequired(err);
       const refused = status !== undefined && status >= 400 && status < 500;
-      messageTimer.cancel();
-      successMessage = null;
-      errorMessage = refused && !answersItself ? notAdded : describeSubmitError(err, notAdded);
+      message.error(refused && !answersItself ? notAdded : describeSubmitError(err, notAdded));
     } finally {
       showLabelDialog = false;
       pendingPasskey = null;
@@ -258,18 +242,15 @@
   async function handleRemovePasskey() {
     if (!removeTarget?.id) return;
     isRemoving = removeTarget.id;
-    errorMessage = null;
+    message.clear();
     showRemoveDialog = false;
 
     try {
       await removeCredential(removeTarget.id);
-      successMessage = { text: "Passkey removed.", wash: false };
-      messageTimer.restart();
+      message.success("Passkey removed.", { wash: false });
       void invalidateAll();
     } catch (err) {
-      messageTimer.cancel();
-      successMessage = null;
-      errorMessage = describeSubmitError(err, "Failed to remove passkey.");
+      message.error(describeSubmitError(err, "Failed to remove passkey."));
     } finally {
       isRemoving = null;
       removeTarget = null;
@@ -282,7 +263,7 @@
 
   async function handleRegenerateCodes() {
     isRegenerating = true;
-    errorMessage = null;
+    message.clear();
     showRegenerateDialog = false;
 
     try {
@@ -291,9 +272,7 @@
       showNewCodesDialog = true;
       void invalidateAll();
     } catch (err) {
-      messageTimer.cancel();
-      successMessage = null;
-      errorMessage = describeSubmitError(err, "Failed to regenerate recovery codes.");
+      message.error(describeSubmitError(err, "Failed to regenerate recovery codes."));
     } finally {
       isRegenerating = false;
     }
@@ -328,9 +307,7 @@
 
       showTotpSetup = true;
     } catch (err) {
-      messageTimer.cancel();
-      successMessage = null;
-      errorMessage = describeTotpSetupStartError(err);
+      message.error(describeTotpSetupStartError(err));
     } finally {
       totpSetupLoading = false;
     }
@@ -354,8 +331,7 @@
       totpQrDataUrl = null;
       totpVerifyCode = "";
       totpLabel = "";
-      successMessage = { text: "Authenticator app added successfully.", wash: true };
-      messageTimer.restart();
+      message.success("Authenticator app added successfully.", { wash: true });
     } catch (err) {
       totpSetupError = describeTotpSetupError(err);
     } finally {
@@ -371,27 +347,19 @@
   async function handleRemoveTotp() {
     if (!totpRemoveTarget?.id) return;
     totpRemovingId = totpRemoveTarget.id;
-    errorMessage = null;
+    message.clear();
     showTotpRemoveDialog = false;
 
     try {
       await totpRemoveCredential(totpRemoveTarget.id);
-      successMessage = { text: "Authenticator removed.", wash: false };
-      messageTimer.restart();
+      message.success("Authenticator removed.", { wash: false });
     } catch (err) {
-      messageTimer.cancel();
-      successMessage = null;
-      errorMessage = describeSubmitError(err, "Failed to remove authenticator.");
+      message.error(describeSubmitError(err, "Failed to remove authenticator."));
     } finally {
       totpRemovingId = null;
       totpRemoveTarget = null;
     }
   }
-
-  const messageTimer = createMessageTimer(3000, () => {
-    successMessage = null;
-    errorMessage = null;
-  });
 </script>
 
 <svelte:head>
@@ -448,20 +416,7 @@
     <!-- User Profile Card -->
     <UserProfileCard {user} />
 
-    {#if errorMessage}
-      <div
-        class="flex items-start gap-3 rounded-md border border-destructive/20 bg-destructive/5 p-3"
-      >
-        <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
-        <p class="text-sm text-destructive">{errorMessage}</p>
-      </div>
-    {/if}
-
-    {#if successMessage}
-      <SuccessBanner wash={successMessage.wash} icon={successMessage.icon}
-        >{successMessage.text}</SuccessBanner
-      >
-    {/if}
+    <MessageBanner message={message.current} />
 
     {#if isSecurityLoading}
       <Card.Root>
