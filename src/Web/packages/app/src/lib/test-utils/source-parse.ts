@@ -27,6 +27,26 @@ export interface TemplateExpression {
   /** Where the expression lies in the `.svelte` file. */
   start: number;
   end: number;
+  /**
+   * Where `file`'s position 0 lies in the `.svelte` file, so `origin + node.getStart(file)` is the
+   * node's place there.
+   */
+  origin: number;
+}
+
+/** A tree of code read from one source, and where `file`'s position 0 lies in the source. */
+export interface CodeRoot {
+  node: ts.Node;
+  file: ts.SourceFile;
+  origin: number;
+}
+
+/** An element or component of a `.svelte` template. */
+export interface SvelteElement {
+  start: number;
+  end: number;
+  /** Whether it holds anything between its tags; a self-closing element holds nothing. */
+  hasChildren: boolean;
 }
 
 interface AstNode {
@@ -67,18 +87,23 @@ const hasSyntaxError = (file: ts.SourceFile) =>
 
 /**
  * Code from the template: an expression, else a binding pattern or snippet parameter, else a
- * declaration such as a `{@const}`. Anything else is not code, and throws.
+ * declaration such as a `{@const}`. Anything else is not code, and throws. `at` is where the slice
+ * begins in `file`, which wraps it when it has to.
  */
-export function parseTemplateCode(slice: string): { node: ts.Node; file: ts.SourceFile } {
+export function parseTemplateCode(slice: string): {
+  node: ts.Node;
+  file: ts.SourceFile;
+  at: number;
+} {
   const asExpression = parseTypeScript("expression.ts", `(${slice})`);
   const expression = (asExpression.statements[0] as ts.ExpressionStatement).expression;
   if (!hasSyntaxError(asExpression) && ts.isParenthesizedExpression(expression)) {
-    return { node: expression.expression, file: asExpression };
+    return { node: expression.expression, file: asExpression, at: 1 };
   }
   const asParameter = parseTypeScript("parameter.ts", `(${slice}) => 0`);
   if (!hasSyntaxError(asParameter)) {
     const arrow = (asParameter.statements[0] as ts.ExpressionStatement).expression;
-    return { node: (arrow as ts.ArrowFunction).parameters[0], file: asParameter };
+    return { node: (arrow as ts.ArrowFunction).parameters[0], file: asParameter, at: 1 };
   }
   const asDeclaration = parseTypeScript("declaration.ts", slice);
   if (hasSyntaxError(asDeclaration)) {
@@ -86,7 +111,7 @@ export function parseTemplateCode(slice: string): { node: ts.Node; file: ts.Sour
       `The template code "${slice}" is not an expression, a pattern or a declaration`
     );
   }
-  return { node: asDeclaration.statements[0], file: asDeclaration };
+  return { node: asDeclaration.statements[0], file: asDeclaration, at: 0 };
 }
 
 /**
@@ -101,11 +126,60 @@ export function svelteTemplateExpressions(text: string): TemplateExpression[] {
     if (typeof value !== "object" || value === null) return;
     const node = value as AstNode;
     if (typeof node.type === "string" && !TEMPLATE_NODE.test(node.type)) {
-      const { node: code, file } = parseTemplateCode(text.slice(node.start, node.end));
-      found.push({ node: code, file, start: node.start, end: node.end });
+      const { node: code, file, at } = parseTemplateCode(text.slice(node.start, node.end));
+      found.push({ node: code, file, start: node.start, end: node.end, origin: node.start - at });
     } else {
       Object.values(value).forEach(visit);
     }
+  };
+  visit(parse(text, { modern: true }).fragment);
+  return found.sort((a, b) => a.start - b.start);
+}
+
+/**
+ * Every tree of code in a source: a `.ts` or `.js` file as one, a `.svelte` file as each script and
+ * each template expression, so a script, a handler in markup and a module read alike.
+ */
+export function codeRoots(fileName: string, text: string): CodeRoot[] {
+  if (!fileName.endsWith(".svelte")) {
+    const file = parseTypeScript(fileName, text);
+    return [{ node: file, file, origin: 0 }];
+  }
+  return [
+    ...svelteScripts(text).map((script) => ({
+      node: script.file,
+      file: script.file,
+      origin: script.codeStart,
+    })),
+    ...svelteTemplateExpressions(text).map(({ node, file, origin }) => ({ node, file, origin })),
+  ];
+}
+
+/** Calls `visit` on every node under each root, the root first, with the root it lies under. */
+export function forEachCodeNode(
+  roots: readonly CodeRoot[],
+  visit: (node: ts.Node, root: CodeRoot) => void
+): void {
+  for (const root of roots) {
+    const walk = (node: ts.Node): void => {
+      visit(node, root);
+      ts.forEachChild(node, walk);
+    };
+    walk(root.node);
+  }
+}
+
+/** Every element or component of the template that is named `name`, in file order. */
+export function svelteElements(text: string, name: string): SvelteElement[] {
+  const found: SvelteElement[] = [];
+  const visit = (value: unknown): void => {
+    if (typeof value !== "object" || value === null) return;
+    const node = value as AstNode;
+    if ((node.type === "RegularElement" || node.type === "Component") && node.name === name) {
+      const { nodes } = node.fragment as { nodes: unknown[] };
+      found.push({ start: node.start, end: node.end, hasChildren: nodes.length > 0 });
+    }
+    Object.values(value).forEach(visit);
   };
   visit(parse(text, { modern: true }).fragment);
   return found.sort((a, b) => a.start - b.start);
