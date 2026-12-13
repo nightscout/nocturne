@@ -41,6 +41,14 @@ describe("ActiveSessions", () => {
     revokeImpl = () => Promise.resolve({});
   });
 
+  it("confirms a signed out session with a plain banner, no wash", async () => {
+    await attemptRevoke();
+
+    const banner = page.getByRole("status");
+    await expect.element(banner).toHaveTextContent("Session signed out.");
+    expect(banner.element().querySelector("canvas")).toBeNull();
+  });
+
   it("shows the server's reason when signing out a session is refused", async () => {
     revokeImpl = () => rejection(409, "That session was already signed out elsewhere.");
 
@@ -49,6 +57,17 @@ describe("ActiveSessions", () => {
     await expect
       .element(page.getByText("That session was already signed out elsewhere."))
       .toBeInTheDocument();
+  });
+
+  it("confirms signing out every other session with a plain banner, no wash", async () => {
+    render(ActiveSessions);
+
+    await page.getByRole("button", { name: "Sign out everywhere else" }).click();
+    await page.getByRole("button", { name: "Sign out", exact: true }).last().click();
+
+    const banner = page.getByRole("status");
+    await expect.element(banner).toHaveTextContent("All other sessions signed out.");
+    expect(banner.element().querySelector("canvas")).toBeNull();
   });
 
   it("answers a 404 with the caller's own wording", async () => {
