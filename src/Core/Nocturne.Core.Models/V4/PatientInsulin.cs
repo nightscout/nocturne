@@ -60,10 +60,14 @@ public class PatientInsulin
 
     /// <summary>
     /// Identifier in the <see cref="InsulinCatalog"/> (e.g., "humalog", "fiasp").
-    /// Null for custom insulins not present in the catalog; an empty value is stored as null, so the
-    /// formulation match never looks for an id of "".
+    /// Null for custom insulins not present in the catalog; an empty value, or "custom", is stored as
+    /// null, so the formulation match never looks for an id of "" or "custom".
     /// </summary>
-    public string? FormulationId { get; set => field = string.IsNullOrEmpty(value) ? null : value; }
+    public string? FormulationId
+    {
+        get;
+        set => field = string.IsNullOrEmpty(value) || value == "custom" ? null : value;
+    }
 
     /// <summary>
     /// Duration of Insulin Action in hours; 0 when it is not set.
@@ -83,9 +87,9 @@ public class PatientInsulin
     public string Curve { get; set; } = "rapid-acting";
 
     /// <summary>
-    /// Insulin concentration in units per mL (e.g., 100, 200, 300, 500).
+    /// Insulin concentration in units per mL (e.g., 100, 200, 300, 500); null when nobody set it.
     /// </summary>
-    public int Concentration { get; set; } = 100;
+    public int? Concentration { get; set; }
 
     /// <summary>
     /// Delivery role: bolus only, basal only, or both.

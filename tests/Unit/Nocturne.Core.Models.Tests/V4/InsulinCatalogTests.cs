@@ -65,12 +65,10 @@ public class InsulinCatalogTests
     }
 
     [Fact]
-    public void Custom_ShouldExistWithDefaultValues()
+    public void Custom_IsNoFormulation()
     {
-        var custom = InsulinCatalog.GetById("custom");
-        custom.Should().NotBeNull();
-        custom!.Category.Should().Be(InsulinCategory.RapidActing);
-        custom.Concentration.Should().Be(100);
+        InsulinCatalog.GetById("custom").Should().BeNull();
+        InsulinCatalog.GetAll().Should().NotContain(f => f.Id == "custom");
     }
 
     [Theory]
@@ -158,10 +156,6 @@ public class InsulinCatalogTests
     }
 
     [Fact]
-    public void GetNamed_HoldsNoCustomEntry_AndGetAllStillDoes()
-    {
-        InsulinCatalog.GetNamed().Should().NotContain(f => f.Id == InsulinCatalog.CustomId);
-        InsulinCatalog.GetByCategory(InsulinCategory.RapidActing).Should().NotContain(f => f.Id == InsulinCatalog.CustomId);
-        InsulinCatalog.GetAll().Should().Contain(f => f.Id == InsulinCatalog.CustomId);
-    }
+    public void A_name_of_custom_matches_no_formulation() =>
+        InsulinCatalog.MatchName("Custom").Should().BeNull();
 }

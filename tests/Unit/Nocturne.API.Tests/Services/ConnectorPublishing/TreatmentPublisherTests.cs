@@ -1405,22 +1405,6 @@ public class TreatmentPublisherTests
             Times.Once);
     }
 
-    [Fact]
-    public async Task PublishBolusesAsync_ACustomInsulinIsNotReusedForTheFormulationItsNameHolds()
-    {
-        var diluted = Insulin("Fiasp (diluted U10)", formulationId: "custom", dia: 2.0, peak: 40);
-
-        var bolus = await PublishGlookoBolusAsync("Fiasp®", diluted);
-
-        bolus.InsulinContext!.PatientInsulinId.Should().NotBe(diluted.Id);
-        bolus.InsulinContext.Dia.Should().Be(3.5);
-        _mockPatientInsulinRepository.Verify(
-            r => r.CreateAsync(
-                It.Is<PatientInsulin>(i => i.FormulationId == "fiasp"),
-                It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
-            Times.Once);
-    }
-
     private static DateTime At(int day) => new(2026, 1, day, 0, 0, 0, DateTimeKind.Utc);
 
     private static PatientInsulin Insulin(

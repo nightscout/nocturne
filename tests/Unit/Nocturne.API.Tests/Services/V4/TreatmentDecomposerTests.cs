@@ -3860,6 +3860,26 @@ public class TreatmentDecomposerTests : IDisposable
     }
 
     [Fact]
+    public void ExtractAapsIcfg_NoConcentration_LeavesItUnset()
+    {
+        var icfgJson = JsonSerializer.SerializeToElement(new
+        {
+            insulinLabel = "NovoRapid",
+            insulinEndTime = 12600000L,
+            insulinPeakTime = 3300000L
+        });
+
+        var treatment = new Treatment
+        {
+            Id = "icfg-no-concentration",
+            Mills = 1700000000000,
+            AdditionalProperties = new Dictionary<string, object> { ["icfg"] = icfgJson }
+        };
+
+        TreatmentDecomposer.ExtractAapsIcfg(treatment)!.Concentration.Should().BeNull();
+    }
+
+    [Fact]
     public void ExtractAapsIcfg_U40Concentration_ConvertsCorrectly()
     {
         var icfgJson = JsonSerializer.SerializeToElement(new
@@ -3920,6 +3940,33 @@ public class TreatmentDecomposerTests : IDisposable
         insulin.Peak.Should().Be(55);
         insulin.Concentration.Should().Be(100);
         insulin.Curve.Should().BeNull("AAPS sends no curve");
+    }
+
+    [Fact]
+    public async Task DecomposeProfileSwitch_WithAapsIcfgSendingNoConcentration_KeepsNoConcentrationOnTheSnapshot()
+    {
+        var treatment = new Treatment
+        {
+            Id = "profile-switch-icfg-no-concentration",
+            EventType = "Profile Switch",
+            Mills = 1700000000000,
+            Profile = "Default",
+            EnteredBy = "AAPS",
+            AdditionalProperties = new Dictionary<string, object>
+            {
+                ["icfg"] = JsonSerializer.SerializeToElement(new
+                {
+                    insulinLabel = "NovoRapid",
+                    insulinEndTime = 12600000L,
+                    insulinPeakTime = 3300000L
+                })
+            }
+        };
+
+        var result = await _decomposer.DecomposeOneAsync(treatment, WriteOrigin.Live);
+
+        result.CreatedRecords.OfType<V4Models.ProfileActivation>().Single().Snapshot!.Insulin!
+            .Concentration.Should().BeNull();
     }
 
     #endregion

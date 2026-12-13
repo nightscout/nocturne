@@ -15,7 +15,7 @@ public class InsulinCatalogControllerTests
         var okResult = result.Result.Should().BeOfType<OkObjectResult>().Subject;
         var formulations = okResult.Value.Should().BeAssignableTo<IReadOnlyList<InsulinFormulation>>().Subject;
         formulations.Should().NotBeEmpty();
-        formulations.Should().NotContain(f => f.Id == InsulinCatalog.CustomId);
+        formulations.Should().NotContain(f => f.Id == "custom");
     }
 
     [Fact]
@@ -26,6 +26,6 @@ public class InsulinCatalogControllerTests
         var okResult = result.Result.Should().BeOfType<OkObjectResult>().Subject;
         var formulations = okResult.Value.Should().BeAssignableTo<IReadOnlyList<InsulinFormulation>>().Subject;
         formulations.Should().OnlyContain(f => f.Category == InsulinCategory.RapidActing);
-        formulations.Should().NotContain(f => f.Id == InsulinCatalog.CustomId);
+        formulations.Should().NotContain(f => f.Id == "custom");
     }
 }
