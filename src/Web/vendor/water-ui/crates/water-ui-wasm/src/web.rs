@@ -393,6 +393,12 @@ pub fn catalogue_scene(
     .map_err(|e| JsError::new(&e.to_string()))
 }
 
+/// The seed of a scene that sets none; see [`scene_tools::DEFAULT_SEED`].
+#[wasm_bindgen(js_name = defaultSeed)]
+pub fn default_seed() -> f64 {
+    scene_tools::DEFAULT_SEED.0 as f64
+}
+
 fn seed_arg(seed: Option<f64>) -> Seed {
     seed.filter(|seed| seed.is_finite())
         .map_or(scene_tools::DEFAULT_SEED, |seed| Seed(seed.max(0.0) as u64))

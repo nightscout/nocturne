@@ -28,6 +28,9 @@ function fakeInstance(total: number, ticksPerSecond = 25) {
       canvas.width = width;
       canvas.height = height;
     },
+    resize(width: number, height: number) {
+      calls.push(`resize:${width}x${height}`);
+    },
     setCrop: vi.fn(),
     enableTickBlending: vi.fn(() => void (blending = true)),
     setProgressCurve() {},
@@ -115,7 +118,7 @@ function timedHost(gpuTimings: { gpuTickMs?: number; gpuRenderMs?: number }, ...
 
 const gpu = async () => ({ webgpu: true, adapter: true, reducedMotion: false, offscreenCanvas: false });
 
-function manualScheduler() {
+function manualScheduler(intersectionObserver?: typeof IntersectionObserver) {
   const frames = new Map<number, (time: number) => void>();
   let clock = 0;
   let vsync = 0;
@@ -127,6 +130,7 @@ function manualScheduler() {
     },
     cancelAnimationFrame: (h) => void frames.delete(h),
     now: () => clock,
+    IntersectionObserver: intersectionObserver,
   });
   return {
     scheduler,
@@ -751,12 +755,12 @@ describe('a still-first player its host drives', () => {
     return { still, canvases };
   }
 
-  function coldHost(instance: ReturnType<typeof fakeInstance>, createInstance: () => unknown = () => instance) {
+  function coldHost(instance: ReturnType<typeof fakeInstance>, createInstance: () => unknown = () => instance, liveInstances = 0) {
     const scenes: unknown[][] = [];
     const engine = {
       createInstance,
       onDeviceLost() {},
-      stats: () => ({ liveInstances: 0, maxLiveInstances: 4 }),
+      stats: () => ({ liveInstances, maxLiveInstances: 4 }),
       maxLiveInstances: 4,
     };
     const module = {
@@ -1005,6 +1009,138 @@ describe('a still-first player its host drives', () => {
 
     expect(player.state.mode).toBe('static');
     expect(host.ready).toBe(false);
+    player.dispose();
+  });
+
+  it('lets go of the live instance and keeps the still when the painted frame is never presented', async () => {
+    const instance = fakeInstance(6);
+    instance.render = () => {
+      instance.calls.push(`render@${instance.tick}`);
+      return false;
+    };
+    const { host } = coldHost(instance);
+    const { still, canvases } = frameOf();
+    const { scheduler, frame } = manualScheduler();
+    const player = drivenPlayer(still, host, scheduler);
+    await player.ready;
+    await host.warm();
+    await idle();
+
+    for (let i = 0; i < MAX_UNPRESENTED_RENDERS + 5; i++) frame();
+
+    expect(instance.calls).toContain('dispose');
+    expect(canvases).toEqual([still]);
+    expect(player.state.mode).toBe('static');
+    expect(host.refCount).toBe(0);
+    player.dispose();
+  });
+
+  it('resizes the settling live instance with the still', async () => {
+    const instance = fakeInstance(600);
+    const { host } = coldHost(instance);
+    const { still } = frameOf();
+    const { scheduler, spend } = manualScheduler();
+    const advance = instance.advanceTicks;
+    instance.advanceTicks = (ticks) => (spend(ticks), advance(ticks));
+    const player = drivenPlayer(still, host, scheduler);
+    await player.ready;
+    await host.warm();
+    await idle();
+
+    player.resize(40, 40, 1);
+
+    expect(instance.calls).toContain('resize:40x40');
+    player.dispose();
+  });
+
+  it('takes a resize made while the live instance is being created', async () => {
+    const instance = fakeInstance(6);
+    const { host } = coldHost(instance);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const acquire = host.acquire.bind(host);
+    let acquires = 0;
+    host.acquire = () => (++acquires === 1 ? acquire() : gate.then(acquire));
+    const { still } = frameOf();
+    const { scheduler } = manualScheduler();
+    const player = drivenPlayer(still, host, scheduler);
+    await player.ready;
+    await host.warm();
+    await idle();
+    expect(acquires).toBe(2);
+
+    player.resize(48, 48, 1);
+    release();
+    await idle();
+
+    expect(instance.calls).toContain('resize:48x48');
+    player.dispose();
+  });
+
+  it('goes live when the engine became ready while its still was being drawn', async () => {
+    let decode!: () => void;
+    const decoded = new Promise<void>((resolve) => (decode = resolve));
+    vi.stubGlobal('createImageBitmap', async () => (await decoded, { width: 128, height: 128, close() {} }));
+    const instance = fakeInstance(6);
+    const { host } = coldHost(instance);
+    const { still } = frameOf();
+    const { scheduler, frame } = manualScheduler();
+    const player = drivenPlayer(still, host, scheduler);
+    await idle();
+    await host.warm();
+    await idle();
+
+    decode();
+    await player.ready;
+    expect(player.state.mode).toBe('static');
+    await idle();
+    await framesUntil(frame, () => player.state.mode === 'live');
+
+    expect(player.state.mode).toBe('live');
+    player.dispose();
+  });
+
+  it('keeps the still when the engine has no live slot to spare', async () => {
+    const instance = fakeInstance(6);
+    const { host, scenes } = coldHost(instance, () => instance, 4);
+    const { still, canvases } = frameOf();
+    const { scheduler, frame } = manualScheduler();
+    const player = drivenPlayer(still, host, scheduler);
+    await player.ready;
+    await host.warm();
+    await idle();
+    await framesUntil(frame, () => false);
+
+    expect(scenes).toEqual([]);
+    expect(canvases).toEqual([still]);
+    expect(player.state.mode).toBe('static');
+    player.dispose();
+  });
+
+  it('settles out of view, then watches the live canvas once it has replaced the still', async () => {
+    const observed: Element[] = [];
+    class NothingInView {
+      constructor(private readonly report: (records: { isIntersecting: boolean }[]) => void) {}
+      observe(element: Element) {
+        observed.push(element);
+        this.report([{ isIntersecting: false }]);
+      }
+      disconnect() {}
+    }
+    const instance = fakeInstance(6);
+    const { host } = coldHost(instance);
+    const { still } = frameOf();
+    const { scheduler, frame } = manualScheduler(NothingInView as unknown as typeof IntersectionObserver);
+    const player = drivenPlayer(still, host, scheduler);
+    await player.ready;
+    await host.warm();
+    await idle();
+    expect(observed).toEqual([]);
+
+    await framesUntil(frame, () => player.state.mode === 'live');
+
+    expect(player.state.mode).toBe('live');
+    expect(observed).toEqual([player.canvas]);
     player.dispose();
   });
 });

@@ -111,15 +111,27 @@ describe("HubPainting", () => {
     expect(onpainted).toHaveBeenCalledWith(1);
   });
 
-  it("comes into sight at its stop once the still drawn while the engine was cold goes live", async () => {
+  it("comes into sight only on its stop's frame once the still drawn while the engine was cold goes live", async () => {
     fakePlayer.state.mode = "static";
-    render(HubPainting, { stop: 2 });
+    const onpainted = vi.fn();
+    render(HubPainting, { stop: 2, onpainted });
     await expect.element(artwork()).toHaveClass("hidden");
+    onpainted.mockClear();
 
     fakePlayer.goLive();
 
     await expect.poll(() => fakePlayer.seeks.at(-1)).toBe(2 / 6);
+    await expect.element(artwork()).toHaveClass("invisible");
     await expect.element(artwork()).not.toHaveClass("hidden");
+    fakePlayer.present(true);
+    await expect.element(artwork()).toHaveClass("invisible");
+    expect(onpainted).not.toHaveBeenCalled();
+
+    fakePlayer.present();
+
+    await expect.element(artwork()).not.toHaveClass("invisible");
+    await expect.element(artwork()).not.toHaveClass("hidden");
+    expect(onpainted).toHaveBeenCalledWith(2);
   });
 
   it("reports a painted-forward stop only once the frame at its exact position is presented", async () => {

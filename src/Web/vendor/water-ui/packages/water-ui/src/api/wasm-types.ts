@@ -124,5 +124,7 @@ export interface WasmModule {
   /** Authors a watercolour scene from a Lucide element list (JSON) and returns its scene document. `hintsJson` is per-icon tuning (`""` keeps the defaults). */
   iconScene(elementsJson: string, name: string, seed: number | undefined, palette: string, intensity: number, detail: string, surface: string, simResolution: number, hintsJson: string): string;
   catalogueIds(): string[];
+  /** The seed of a scene that sets none, which the baked assets are painted on. */
+  defaultSeed(): number;
   bakedManifest(frames: number, width: number, height: number, durationMs: number): string;
 }
