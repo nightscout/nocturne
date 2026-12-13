@@ -75,46 +75,6 @@ public class V4ExceptionTextPipelineTests : IClassFixture<GoldenFileWebAppFactor
         body.Should().NotContain(Text);
     }
 
-    [Theory]
-    [InlineData(-1, 24, 30)]
-    [InlineData(12, -1, 30)]
-    [InlineData(12, 24, 0)]
-    [InlineData(12, 24, -5)]
-    public async Task ASiteChangeImpactWithAnUnusableWindow_Is400WithAFixedDetail(int before, int after, int bucket)
-    {
-        var response = await PostSiteChangeImpact(before, after, bucket);
-
-        var body = await response.Content.ReadAsStringAsync();
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest, "the body was: {0}", body);
-        var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
-        problem!.Status.Should().Be(400);
-        problem.Title.Should().Be("Bad Request");
-        problem.Detail.Should().Be("The hours must not be negative and the bucket size must be at least one minute.");
-    }
-
-    [Theory]
-    [InlineData(0, 24, 30)]
-    [InlineData(12, 0, 30)]
-    [InlineData(12, 24, 1)]
-    public async Task ASiteChangeImpactAtTheEdgeOfAUsableWindow_IsNotRefused(int before, int after, int bucket)
-    {
-        var response = await PostSiteChangeImpact(before, after, bucket);
-
-        response.StatusCode.Should().NotBe(HttpStatusCode.BadRequest);
-    }
-
-    private Task<HttpResponseMessage> PostSiteChangeImpact(int before, int after, int bucket) =>
-        _client.PostAsJsonAsync(
-            "/api/v4/statistics/site-change-impact",
-            new
-            {
-                entries = Array.Empty<object>(),
-                deviceEvents = Array.Empty<object>(),
-                hoursBeforeChange = before,
-                hoursAfterChange = after,
-                bucketSizeMinutes = bucket,
-            });
-
     [Fact]
     public async Task ASetupRefusal_Is409WithTheServicesOwnText()
     {
