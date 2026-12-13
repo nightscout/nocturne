@@ -3,7 +3,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
 using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Models;
@@ -43,7 +42,7 @@ public class StateSpanDedupSupersessionTests : IDisposable
         _dedup = DeduplicationModules.Reconciler(dedupContext.AsFactory());
 
         _repository = new StateSpanRepository(
-            _context.AsFactory(), DeduplicationModules.Linker(dedupContext.AsFactory()), new Mock<IAuditContext>().Object,
+            _context.AsFactory(), DeduplicationModules.Linker(dedupContext.AsFactory()), new TestAuditActor(),
             NullLogger<StateSpanRepository>.Instance);
     }
 

@@ -115,7 +115,7 @@ public class StateSpanDoubleParityTests : IDisposable
     private async Task<Dictionary<string, (DateTime? End, string? SupersededBy)>> InTheStore(Write[] writes)
     {
         var repository = new StateSpanRepository(
-            _db.CreateContext().AsFactory(), Mock.Of<IDuplicateLinker>(), Mock.Of<IAuditContext>(), Mock.Of<ILogger<StateSpanRepository>>());
+            _db.CreateContext().AsFactory(), Mock.Of<IDuplicateLinker>(), new TestAuditActor(), Mock.Of<ILogger<StateSpanRepository>>());
         foreach (var write in writes)
         {
             if (write.Update)

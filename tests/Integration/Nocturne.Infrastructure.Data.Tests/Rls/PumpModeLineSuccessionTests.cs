@@ -8,6 +8,7 @@ using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.Infrastructure.Data.Tests.Rls;
 
@@ -171,7 +172,7 @@ public class PumpModeLineSuccessionTests : IAsyncLifetime
         return new StateSpanRepository(
             scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>(),
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<StateSpanRepository>.Instance);
     }
 

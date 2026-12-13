@@ -101,7 +101,7 @@ public class SyncProgressConnectorIdTests
             Mock.Of<IMeterGlucoseRepository>(),
             Mock.Of<ICalibrationRepository>(),
             Mock.Of<IRemoteControlRegistrationPurge>(),
-            Mock.Of<IAuditContext>(),
+            new TestAuditActor(),
             Mock.Of<IConnectorConfigurationService>(),
             null!,
             [],

@@ -31,9 +31,9 @@ public class EntryDecomposerTests : IDisposable
         _context.TenantId = Guid.Parse("00000000-0000-0000-0000-000000000001");
         var mockDedup = new Mock<IDuplicateLinker>();
         var ctxFactory = new TestNocturneDbContextFactory(_context);
-        var sgRepo = new SensorGlucoseRepository(ctxFactory, mockDedup.Object, new Mock<IAuditContext>().Object, NullLogger<SensorGlucoseRepository>.Instance);
-        var mgRepo = new MeterGlucoseRepository(ctxFactory, new Mock<IAuditContext>().Object, NullLogger<MeterGlucoseRepository>.Instance);
-        var calRepo = new CalibrationRepository(ctxFactory, new Mock<IAuditContext>().Object, NullLogger<CalibrationRepository>.Instance);
+        var sgRepo = new SensorGlucoseRepository(ctxFactory, mockDedup.Object, new TestAuditActor(), NullLogger<SensorGlucoseRepository>.Instance);
+        var mgRepo = new MeterGlucoseRepository(ctxFactory, new TestAuditActor(), NullLogger<MeterGlucoseRepository>.Instance);
+        var calRepo = new CalibrationRepository(ctxFactory, new TestAuditActor(), NullLogger<CalibrationRepository>.Instance);
 
         var mockConfigProvider = new Mock<IGlucoseProcessingConfigProvider>();
         mockConfigProvider.Setup(x => x.GetSourceDefaultsAsync(It.IsAny<CancellationToken>()))

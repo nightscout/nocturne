@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
 using Nocturne.API.Services.ProfileActivations;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -17,7 +16,7 @@ public static class ProfileActivationTestDeps
         Repository(new TestNocturneDbContextFactory(context));
 
     public static ProfileActivationRepository Repository(INocturneDbContextFactory contexts) =>
-        new(contexts, Mock.Of<IAuditContext>(), NullLogger<ProfileActivationRepository>.Instance);
+        new(contexts, new TestAuditActor(), NullLogger<ProfileActivationRepository>.Instance);
 
     public static ProfileActivationWriter Writer(NocturneDbContext context) =>
         Writer(Repository(context));

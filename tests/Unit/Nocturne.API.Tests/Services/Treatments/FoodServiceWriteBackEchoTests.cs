@@ -59,7 +59,7 @@ public class FoodServiceWriteBackEchoTests : IDisposable
             NullLogger<NightscoutFoodWriteBackSink>.Instance);
 
         _service = new FoodService(
-            _repository, documents.Object, sink, Mock.Of<IAuditContext>(), NullLogger<FoodService>.Instance);
+            _repository, documents.Object, sink, new TestAuditActor(), NullLogger<FoodService>.Instance);
     }
 
     public void Dispose()

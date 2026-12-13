@@ -31,7 +31,7 @@ public class SensorGlucoseGroupServingTests : IDisposable
     private readonly Exposed _repo;
 
     private sealed class Exposed(INocturneDbContextFactory contexts)
-        : SensorGlucoseRepository(contexts, Mock.Of<IDuplicateLinker>(), Mock.Of<IAuditContext>(), NullLogger<SensorGlucoseRepository>.Instance)
+        : SensorGlucoseRepository(contexts, Mock.Of<IDuplicateLinker>(), new TestAuditActor(), NullLogger<SensorGlucoseRepository>.Instance)
     {
         public Task<IReadOnlyList<SensorGlucose>> Gate(IReadOnlyList<SensorGlucose> readings) =>
             FilterLegacyProjectionAsync(readings, CancellationToken.None);

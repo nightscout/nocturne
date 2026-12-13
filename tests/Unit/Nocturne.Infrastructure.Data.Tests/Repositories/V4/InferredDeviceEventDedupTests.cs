@@ -60,7 +60,7 @@ public class InferredDeviceEventDedupTests : IDisposable
 
         _factory = new TestNocturneDbContextFactory(_context);
         _events = new DeviceEventRepository(
-            _factory, _linker, new Mock<IAuditContext>().Object, NullLogger<DeviceEventRepository>.Instance,
+            _factory, _linker, new TestAuditActor(), NullLogger<DeviceEventRepository>.Instance,
             reactor: _reactor.Object);
         _groups = new DuplicateGroupReader(_factory);
     }

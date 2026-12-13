@@ -192,7 +192,7 @@ public class PumpModeRemovedSupersederReleaseTests : IAsyncLifetime
         await using (var ctx = TestContexts.Context(_fx.AppConnectionString, _tenant, [recorder]))
         {
             var repository = new StateSpanRepository(
-                ctx.AsFactory(), new Mock<IDuplicateLinker>().Object, new Mock<IAuditContext>().Object,
+                ctx.AsFactory(), new Mock<IDuplicateLinker>().Object, new TestAuditActor(),
                 NullLogger<StateSpanRepository>.Instance);
             (await repository.DeleteBySourceAsync(source)).Should().Be(run);
         }
@@ -327,7 +327,7 @@ public class PumpModeRemovedSupersederReleaseTests : IAsyncLifetime
         return new StateSpanRepository(
             scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>(),
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<StateSpanRepository>.Instance);
     }
 

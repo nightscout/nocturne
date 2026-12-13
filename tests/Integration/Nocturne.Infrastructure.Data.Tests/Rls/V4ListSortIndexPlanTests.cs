@@ -41,7 +41,7 @@ public class V4ListSortIndexPlanTests(RlsCompletenessFixture fx)
                 var repository = new SensorGlucoseRepository(
                     factory,
                     new Mock<IDuplicateLinker>().Object,
-                    new Mock<IAuditContext>().Object,
+                    new TestAuditActor(),
                     NullLogger<SensorGlucoseRepository>.Instance);
                 (await repository.GetAsync(null, null, null, null, Limit, 0, descending: true))
                     .Should().HaveCount(Limit);
@@ -57,7 +57,7 @@ public class V4ListSortIndexPlanTests(RlsCompletenessFixture fx)
             async (factory, now) =>
             {
                 var repository = new PumpSnapshotRepository(
-                    factory, new Mock<IAuditContext>().Object, NullLogger<PumpSnapshotRepository>.Instance);
+                    factory, new TestAuditActor(), NullLogger<PumpSnapshotRepository>.Instance);
                 (await repository.GetTimelineAsync(now, now)).Should().NotBeEmpty();
             },
             otherTenantsValues: $"gen_random_uuid(), @tid, now() - make_interval(mins => g), 'aaps', {SomeDeleted}, now(), now()");
@@ -73,7 +73,7 @@ public class V4ListSortIndexPlanTests(RlsCompletenessFixture fx)
             $"ix_{table}_tenant_timestamp_id",
             async (factory, _) =>
             {
-                var audit = new Mock<IAuditContext>().Object;
+                var audit = new TestAuditActor();
                 var listed = table == "meter_glucose"
                     ? (await new MeterGlucoseRepository(factory, audit, NullLogger<MeterGlucoseRepository>.Instance)
                         .GetAsync(null, null, null, null, Limit, 0, descending: true)).Count()

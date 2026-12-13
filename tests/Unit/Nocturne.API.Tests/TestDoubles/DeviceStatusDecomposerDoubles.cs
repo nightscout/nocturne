@@ -9,6 +9,7 @@ using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.TestDoubles;
 
@@ -35,7 +36,7 @@ internal static class DeviceStatusDecomposerDoubles
             sensorState ?? Mock.Of<ISensorStateReportRepository>(),
             stateSpans ?? Mock.Of<IStateSpanService>(),
             devices ?? new UnresolvedDevices(),
-            audit ?? Mock.Of<IAuditContext>(),
+            audit ?? new TestAuditActor(),
             closedLoop ?? Mock.Of<ILoopClosedLoopStamper>(),
             time ?? TimeProvider.System,
             logger ?? NullLogger<DeviceStatusDecomposer>.Instance);

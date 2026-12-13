@@ -39,7 +39,7 @@ public class CarbIntakeRepositoryTests : IDisposable
         _repo = new CarbIntakeRepository(
             new TestNocturneDbContextFactory(_context),
             _linker.Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<CarbIntakeRepository>.Instance);
     }
 

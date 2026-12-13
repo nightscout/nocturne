@@ -9,6 +9,7 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Models;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 using Nocturne.API.Services.Realtime;
 
@@ -37,7 +38,7 @@ public class FoodServiceTests
             _mockFoodRepository.Object,
             _mockDocumentProcessingService.Object,
             Mock.Of<IDataEventSink<Food>>(),
-            Mock.Of<IAuditContext>(),
+            new TestAuditActor(),
             _mockLogger.Object
         );
     }
@@ -54,7 +55,7 @@ public class FoodServiceTests
             _mockFoodRepository.Object,
             _mockDocumentProcessingService.Object,
             Mock.Of<IDataEventSink<Food>>(),
-            Mock.Of<IAuditContext>(),
+            new TestAuditActor(),
             _mockLogger.Object
         );
 
@@ -73,7 +74,7 @@ public class FoodServiceTests
                 null!,
                 _mockDocumentProcessingService.Object,
                     Mock.Of<IDataEventSink<Food>>(),
-                Mock.Of<IAuditContext>(),
+                new TestAuditActor(),
                 _mockLogger.Object
             )
         );
@@ -90,7 +91,7 @@ public class FoodServiceTests
                 _mockFoodRepository.Object,
                 null!,
                     Mock.Of<IDataEventSink<Food>>(),
-                Mock.Of<IAuditContext>(),
+                new TestAuditActor(),
                 _mockLogger.Object
             )
         );
@@ -107,7 +108,7 @@ public class FoodServiceTests
                 _mockFoodRepository.Object,
                 _mockDocumentProcessingService.Object,
                     Mock.Of<IDataEventSink<Food>>(),
-                Mock.Of<IAuditContext>(),
+                new TestAuditActor(),
                 null!
             )
         );

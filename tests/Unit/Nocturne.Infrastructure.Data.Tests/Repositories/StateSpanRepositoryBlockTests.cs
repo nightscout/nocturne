@@ -26,7 +26,7 @@ public class StateSpanRepositoryBlockTests : IDisposable
         _context = _db.CreateContext();
         _spans = new StateSpanRepository(
             new TestNocturneDbContextFactory(_context), new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object, NullLogger<StateSpanRepository>.Instance);
+            new TestAuditActor(), NullLogger<StateSpanRepository>.Instance);
     }
 
     public void Dispose()

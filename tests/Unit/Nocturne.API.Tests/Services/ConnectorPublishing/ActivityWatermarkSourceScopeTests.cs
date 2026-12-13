@@ -89,7 +89,7 @@ public class ActivityWatermarkSourceScopeTests(ActivityWatermarkSourceScopeTests
         var stateSpanRepository = new StateSpanRepository(
             _context.AsFactory(),
             Mock.Of<IDuplicateLinker>(),
-            Mock.Of<IAuditContext>(),
+            new TestAuditActor(),
             NullLogger<StateSpanRepository>.Instance);
 
         _stateSpanService = new StateSpanService(
@@ -131,7 +131,7 @@ public class ActivityWatermarkSourceScopeTests(ActivityWatermarkSourceScopeTests
             new DecomposedActivityKeys(_context.AsFactory()),
             Mock.Of<IProfileActivationRepository>(),
             new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
-            Mock.Of<IAuditContext>(),
+            new TestAuditActor(),
             new PublishSkipTally(),
             NullLogger<MetadataPublisher>.Instance);
     }

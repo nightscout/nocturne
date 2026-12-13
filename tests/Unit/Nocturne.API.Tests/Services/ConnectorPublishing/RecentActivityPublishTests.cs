@@ -384,7 +384,7 @@ public class RecentActivityPublishTests : IDisposable
         keys ?? new DecomposedActivityKeys(_context.AsFactory()),
         Mock.Of<IProfileActivationRepository>(),
         new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
-        Mock.Of<IAuditContext>(),
+        new TestAuditActor(),
         new PublishSkipTally(),
         NullLogger<MetadataPublisher>.Instance);
 }
