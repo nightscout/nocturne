@@ -3,6 +3,7 @@ import {
   AlertLimitFact,
   AlertRuleSeverity,
   ForecastCurve,
+  MissingTherapySetting,
   NotificationLabel,
 } from "@nocturne/api-client";
 import {
@@ -10,9 +11,13 @@ import {
   CURVE_NAMES,
   FACT_NAMES,
   LIMIT_FACT_NAMES,
+  MISSING_SETTING_HELP,
+  MISSING_SETTING_PHRASES,
   REASONS,
   SEVERITY_TITLES,
+  forecastOffText,
 } from "@nocturne/bot/alert-text";
+import { missingTherapySettingCopy } from "#lib/utils/missing-therapy-setting.svelte.js";
 import { resolveNotificationLabel } from "#lib/utils/notification-labels.js";
 import { forecastCurveLabel, limitFactWords } from "./alert-labels.svelte";
 import { KNOWN_FACTS, KNOWN_REASONS, heldFactName, heldReason } from "./holdText.svelte";
@@ -72,6 +77,26 @@ describe("the app's and the bot's alert text", () => {
     expect(sorted(Object.keys(LIMIT_FACT_NAMES))).toEqual(sorted(facts));
     for (const fact of facts) {
       expect(LIMIT_FACT_NAMES[fact], fact).toBe(limitFactWords(fact));
+    }
+  });
+
+  it("names the same missing therapy settings, with the app's phrase and help", () => {
+    const settings = Object.values<MissingTherapySetting>(MissingTherapySetting);
+    expect(sorted(Object.keys(MISSING_SETTING_PHRASES))).toEqual(sorted(settings));
+    expect(sorted(Object.keys(MISSING_SETTING_HELP))).toEqual(sorted(settings));
+    for (const setting of settings) {
+      const copy = missingTherapySettingCopy(setting);
+      expect(MISSING_SETTING_PHRASES[setting], setting).toBe(copy.phrase);
+      expect(MISSING_SETTING_HELP[setting], setting).toBe(copy.help);
+    }
+  });
+
+  it("words the forecast-off card as the app's notice for each missing setting", () => {
+    for (const setting of Object.values<MissingTherapySetting>(MissingTherapySetting)) {
+      const copy = missingTherapySettingCopy(setting);
+      expect(forecastOffText(setting), setting).toBe(
+        `This rule uses the glucose forecast. Forecast off: ${copy.phrase} set. ${copy.help}`
+      );
     }
   });
 
