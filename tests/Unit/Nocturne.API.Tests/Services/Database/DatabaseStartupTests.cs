@@ -1,4 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Alerts;
+using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Database;
 using Nocturne.Infrastructure.Data.Configuration;
 using Nocturne.Tests.Shared.Logging;
@@ -102,6 +104,40 @@ public class DatabaseStartupTests
         (await start.Should().ThrowAsync<InvalidOperationException>())
             .Which.Message.Should().Contain("the alert condition rewrite, which failed for 1 tenant(s)")
             .And.Contain("fix their rows, or start this instance with PostgreSql:StartupMigrations=Apply");
+    }
+
+    private static readonly Guid FailedTenant = new(7, 0, 0, new byte[8]);
+
+    private static ConditionSchemaMigration.Summary Conditions(params Guid[] failed) =>
+        new(3, 10, 4, 0, 0, 0, failed);
+
+    private static MemberUsernameBackfill.Summary Usernames(params Guid[] failed) =>
+        new(3, 5, 0, failed);
+
+    [Fact]
+    public void Data_passes_that_failed_for_no_tenant_leave_nothing_unfinished()
+    {
+        DatabaseStartup.UnfinishedDataPasses(Conditions(), Usernames()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_condition_rewrite_that_failed_for_a_tenant_is_unfinished_work_naming_it()
+    {
+        DatabaseStartup.UnfinishedDataPasses(Conditions(FailedTenant), Usernames()).Should().ContainSingle()
+            .Which.Should().Contain("alert condition rewrite").And.Contain("1 tenant(s)").And.Contain(FailedTenant.ToString());
+    }
+
+    [Fact]
+    public void A_member_username_copy_that_failed_for_a_tenant_is_unfinished_work_naming_it()
+    {
+        DatabaseStartup.UnfinishedDataPasses(Conditions(), Usernames(FailedTenant)).Should().ContainSingle()
+            .Which.Should().Contain("member username copy").And.Contain("1 tenant(s)").And.Contain(FailedTenant.ToString());
+    }
+
+    [Fact]
+    public void Both_passes_failing_are_both_unfinished_work()
+    {
+        DatabaseStartup.UnfinishedDataPasses(Conditions(FailedTenant), Usernames(FailedTenant)).Should().HaveCount(2);
     }
 
     [Fact]

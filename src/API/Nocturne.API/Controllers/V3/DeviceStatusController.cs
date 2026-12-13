@@ -208,6 +208,14 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
                 // deletes it, when the write names it (InvalidUploads in Services/V4).
                 if (existing != null && single.IsValid != false)
                 {
+                    var sent = deviceStatusData.ValueKind == JsonValueKind.Array
+                        ? deviceStatusData[0]
+                        : deviceStatusData;
+                    if (UnwrittenUpdateAnswer(
+                            V3Collection.DeviceStatus, sent, ToDocument(existing), existing.Id,
+                            replace: true, deduplication: true) is { } refused)
+                        return refused;
+
                     return V3Deduplicated(existing.Id, existing.SrvModified);
                 }
             }
