@@ -367,10 +367,7 @@ public class ApsSnapshotPredictionProjectionTests(RlsCompletenessFixture fx)
         await using var conn = await fx.OpenAppConnectionAsync();
         await conn.PinTenantAsync(tenant);
 
-        await using var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(conn)
-            .AddInterceptors(recorder ?? new StatementRecorder())
-            .Options) { TenantId = tenant };
+        await using var ctx = TestContexts.ContextOver(conn, tenant, recorder ?? new StatementRecorder());
         var repository = new ApsSnapshotRepository(
             new TestNocturneDbContextFactory(ctx), new SystemAuditContext(), NullLogger<ApsSnapshotRepository>.Instance);
 

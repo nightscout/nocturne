@@ -45,11 +45,7 @@ public class LegacyIdCaseBackfillPlanTests(RlsCompletenessFixture fx)
         await conn.PinTenantAsync(tenant);
         var readers = new QueryPlans.LastReaderCapture();
         var writes = new QueryPlans.NonQueryCapture();
-        await using var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(conn)
-            .AddInterceptors(readers, writes)
-            .Options)
-        { TenantId = tenant };
+        await using var ctx = TestContexts.ContextOver(conn, tenant, readers, writes);
         var backfill = new LegacyIdCaseBackfill(new TestNocturneDbContextFactory(ctx), 5_000);
         var table = LegacyIdCaseBackfill.Tables(ctx).FindIndex(t => t.Name == Table);
 

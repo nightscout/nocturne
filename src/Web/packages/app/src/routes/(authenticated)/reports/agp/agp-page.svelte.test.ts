@@ -27,6 +27,11 @@ import ReportPrintHarness, {
   printContexts,
 } from "#lib/components/reports/ReportPrintHarness.test.svelte";
 import ReportMenuHarness from "#lib/components/reports/ReportMenuHarness.test.svelte";
+import {
+  millimetresToPx,
+  PAPER_CONTENT_HEIGHT_MM,
+  PAPER_CONTENT_MM,
+} from "#lib/components/reports/print/paper.js";
 import { bandsPanel } from "#lib/server/report-image/report-image.fixtures.js";
 import { formatLocale } from "#lib/utils/formatting.js";
 
@@ -699,17 +704,14 @@ describe("the AGP page's daily glucose profiles", () => {
 });
 
 describe("the AGP page on paper", () => {
-  const MARGIN_MM = 12;
-  const px = (mm: number) => Math.floor((mm * 96) / 25.4);
-  const A4_MM = { width: 210, height: 297 };
-  const LETTER_MM = { width: 215.9, height: 279.4 };
+  const px = (mm: number) => Math.floor(millimetresToPx(mm));
   /**
    * What app.css's `@page` margin leaves of the smaller sheet, at 96 px to the inch: the page must
    * fit Letter as well as A4, which is taller.
    */
   const PAPER = {
-    width: px(Math.min(A4_MM.width, LETTER_MM.width) - 2 * MARGIN_MM),
-    height: px(Math.min(A4_MM.height, LETTER_MM.height) - 2 * MARGIN_MM),
+    width: px(PAPER_CONTENT_MM),
+    height: px(PAPER_CONTENT_HEIGHT_MM),
   };
   const targetLayer = {
     ...bandsPanel.tracks[0].layers[0],

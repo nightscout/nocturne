@@ -68,10 +68,7 @@ public class SyncKeyLookupPlanTests(RlsCompletenessFixture fx)
         await conn.PinTenantAsync(tenant);
 
         var capture = new QueryPlans.LastReaderCapture();
-        await using var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(conn)
-            .AddInterceptors(capture)
-            .Options) { TenantId = tenant };
+        await using var ctx = TestContexts.ContextOver(conn, tenant, capture);
 
         (await lookup(new TestNocturneDbContextFactory(ctx), "sync-7777")).Should().NotBeNull();
 

@@ -127,13 +127,8 @@ public class SensorGlucoseDataExclusionPlanTests(RlsCompletenessFixture fx)
         }
     }
 
-    private static NocturneDbContext Context(Npgsql.NpgsqlConnection conn, Guid tenant, QueryPlans.LastReaderCapture? capture = null)
-    {
-        var options = new DbContextOptionsBuilder<NocturneDbContext>().UseNpgsql(conn);
-        if (capture is not null)
-            options.AddInterceptors(capture);
-        return new NocturneDbContext(options.Options) { TenantId = tenant };
-    }
+    private static NocturneDbContext Context(Npgsql.NpgsqlConnection conn, Guid tenant, QueryPlans.LastReaderCapture? capture = null) =>
+        TestContexts.ContextOver(conn, tenant, capture is null ? [] : [capture]);
 
     private static SensorGlucoseRepository Repository(NocturneDbContext ctx) =>
         new(

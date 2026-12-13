@@ -126,10 +126,7 @@ public class LegacyIdTombstoneLookupPlanTests(RlsCompletenessFixture fx)
         await conn.PinTenantAsync(tenant);
 
         var capture = new QueryPlans.LastReaderCapture();
-        await using var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(conn)
-            .AddInterceptors(capture)
-            .Options) { TenantId = tenant };
+        await using var ctx = TestContexts.ContextOver(conn, tenant, capture);
 
         var blocks = await ctx.GetBlockingLegacyIdsAsync<TEntity>(lookedUp);
 
@@ -168,10 +165,7 @@ public class LegacyIdTombstoneLookupPlanTests(RlsCompletenessFixture fx)
         await conn.PinTenantAsync(tenant);
 
         var capture = new QueryPlans.LastReaderCapture();
-        await using var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(conn)
-            .AddInterceptors(capture)
-            .Options) { TenantId = tenant };
+        await using var ctx = TestContexts.ContextOver(conn, tenant, capture);
 
         (await read(new TestNocturneDbContextFactory(ctx), lookedUp)).Should().BeEquivalentTo(
             lookedUp.Where(id => id.StartsWith("swept-") || id.StartsWith("user-")),

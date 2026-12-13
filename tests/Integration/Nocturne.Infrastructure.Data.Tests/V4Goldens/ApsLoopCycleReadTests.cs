@@ -69,10 +69,7 @@ public class ApsLoopCycleReadTests(V4GoldenFixture fixture)
         await conn.OpenAsync();
         await conn.PinTenantAsync(tenant);
         var statements = new StatementRecorder();
-        await using var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(conn)
-            .AddInterceptors(statements)
-            .Options) { TenantId = tenant };
+        await using var ctx = TestContexts.ContextOver(conn, tenant, statements);
         var repo = new ApsSnapshotRepository(
             new TestNocturneDbContextFactory(ctx), new SystemAuditContext(), NullLogger<ApsSnapshotRepository>.Instance);
 

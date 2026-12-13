@@ -50,11 +50,7 @@ public sealed class ServedNotesPlanTests(ServedNotesPlanFixture fixture) : IClas
         await conn.OpenAsync();
         await conn.PinTenantAsync(fixture.Tenant);
         var capture = new QueryPlans.LastReaderCapture();
-        await using var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(conn)
-            .AddInterceptors(capture)
-            .Options)
-        { TenantId = fixture.Tenant };
+        await using var ctx = TestContexts.ContextOver(conn, fixture.Tenant, capture);
 
         return (await count(ctx), capture.Command!);
     }

@@ -100,10 +100,7 @@ public class V4ListSortIndexPlanTests(RlsCompletenessFixture fx)
         await conn.PinTenantAsync(tenant);
 
         var capture = new QueryPlans.LastReaderCapture();
-        await using var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(conn)
-            .AddInterceptors(capture)
-            .Options) { TenantId = tenant };
+        await using var ctx = TestContexts.ContextOver(conn, tenant, capture);
 
         await read(new TestNocturneDbContextFactory(ctx), DateTime.UtcNow.AddMinutes(1));
 

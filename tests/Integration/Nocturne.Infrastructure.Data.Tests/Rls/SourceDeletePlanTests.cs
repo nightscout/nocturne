@@ -32,10 +32,7 @@ public class SourceDeletePlanTests(SourceDeletePlanTests.NeverAnalysedDatabase d
 
         await using var conn = await db.OpenAppConnectionAsync(tenant);
         var recorder = new UpdateRecorder();
-        await using var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(conn)
-            .AddInterceptors(recorder)
-            .Options) { TenantId = tenant };
+        await using var ctx = TestContexts.ContextOver(conn, tenant, recorder);
 
         var clock = Stopwatch.StartNew();
         var deleted = await ctx.AuditedSoftDeleteAsync(

@@ -54,10 +54,7 @@ public class SourceCountPlanTests(RlsCompletenessFixture fx)
         await conn.PinTenantAsync(tenant);
 
         var capture = new QueryPlans.LastReaderCapture();
-        await using var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(conn)
-            .AddInterceptors(capture)
-            .Options) { TenantId = tenant };
+        await using var ctx = TestContexts.ContextOver(conn, tenant, capture);
 
         var count = await V4RecordTables.All.Single(t => t.Entity == entity).CountAsync(ctx, Source, CancellationToken.None);
         count.Should().Be(expected);

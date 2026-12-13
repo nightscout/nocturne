@@ -62,11 +62,7 @@ public class LegacyIdCaseTombstonePlanTests(RlsCompletenessFixture fx)
         await using var conn = await fx.OpenAppConnectionAsync();
         await conn.PinTenantAsync(tenant);
         var capture = new QueryPlans.LastReaderCapture();
-        await using var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(conn)
-            .AddInterceptors(capture)
-            .Options)
-        { TenantId = tenant };
+        await using var ctx = TestContexts.ContextOver(conn, tenant, capture);
 
         var tombstones = await new MeterGlucoseRepository(
                 new TestNocturneDbContextFactory(ctx), new Mock<IAuditContext>().Object,

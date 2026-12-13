@@ -1,5 +1,6 @@
 import { getContext, setContext } from "svelte";
 import { PRINT_LAYOUT_CLASS } from "#lib/components/charts/print/print-mode.svelte.js";
+import { millimetresToPx, PAPER_CONTENT_MM } from "./paper.js";
 
 /**
  * Print-document metadata the reports layout cannot derive itself. A period is needed by a report
@@ -71,13 +72,6 @@ export function setReportPrintPreparation(prepare: () => Promise<void>): void {
   if (!ctx) return;
   $effect.pre(() => ctx.providePreparation(prepare));
 }
-
-/**
- * Printable width inside the `@page` margins in `app.css`: A4's 210mm less two 1.2cm margins. US
- * Letter is 6mm wider, so a report laid out at this width fits either in width. Letter is shorter,
- * so a height claim needs Letter's.
- */
-const PAPER_CONTENT_MM = 186;
 
 function settle(): Promise<void> {
   return new Promise((resolve) =>
@@ -184,7 +178,3 @@ export function installPrintFitFallback(container: () => HTMLElement | null): ()
  * {@link PAPER_CONTENT_MM}.
  */
 const MULTIPLES_GAP_PX = 24;
-
-function millimetresToPx(mm: number): number {
-  return (mm * 96) / 25.4;
-}
