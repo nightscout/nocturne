@@ -770,9 +770,6 @@ public class StatisticsController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
-        if (request.HoursBeforeChange < 0 || request.HoursAfterChange < 0 || request.BucketSizeMinutes < 1)
-            return this.BadRequestProblem("The hours must not be negative and the bucket size must be at least one minute.");
-
         var result = _statisticsService.CalculateSiteChangeImpact(
             await CountedAsync(request.Entries, cancellationToken),
             request.DeviceEvents,
@@ -1222,6 +1219,11 @@ public class ClinicalAssessmentRequest
 /// </summary>
 public class DataSufficiencyRequest
 {
+    public const int MinDays = 1;
+    public const int MaxDays = 365;
+    public const int MinExpectedReadingsPerDay = 1;
+    public const int MaxExpectedReadingsPerDay = 24 * 60;
+
     /// <summary>
     /// Collection of sensor glucose readings
     /// </summary>
@@ -1230,11 +1232,13 @@ public class DataSufficiencyRequest
     /// <summary>
     /// Number of days to assess (default: 14)
     /// </summary>
+    [Range(MinDays, MaxDays)]
     public int Days { get; set; } = 14;
 
     /// <summary>
     /// Expected readings per day based on sensor type (default: 288 for 5-minute intervals)
     /// </summary>
+    [Range(MinExpectedReadingsPerDay, MaxExpectedReadingsPerDay)]
     public int ExpectedReadingsPerDay { get; set; } = 288;
 }
 
@@ -1243,6 +1247,11 @@ public class DataSufficiencyRequest
 /// </summary>
 public class SiteChangeImpactRequest
 {
+    public const int MinHours = 1;
+    public const int MaxHours = 7 * 24;
+    public const int MinBucketSizeMinutes = 5;
+    public const int MaxBucketSizeMinutes = 240;
+
     /// <summary>
     /// Collection of sensor glucose readings
     /// </summary>
@@ -1256,15 +1265,18 @@ public class SiteChangeImpactRequest
     /// <summary>
     /// Hours before site change to analyze (default: 12)
     /// </summary>
+    [Range(MinHours, MaxHours)]
     public int HoursBeforeChange { get; set; } = 12;
 
     /// <summary>
     /// Hours after site change to analyze (default: 24)
     /// </summary>
+    [Range(MinHours, MaxHours)]
     public int HoursAfterChange { get; set; } = 24;
 
     /// <summary>
     /// Time bucket size for averaging in minutes (default: 30)
     /// </summary>
+    [Range(MinBucketSizeMinutes, MaxBucketSizeMinutes)]
     public int BucketSizeMinutes { get; set; } = 30;
 }
