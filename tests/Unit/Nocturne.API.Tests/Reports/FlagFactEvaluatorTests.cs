@@ -1245,7 +1245,25 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
         again[1].State.Should().Be(FlagPersonState.Failed, "the failure is kept, so the person is not read again on every call");
         harness.GlucoseReads.Should().Be(2);
         harness.Log.Errors.Should().ContainSingle("the failure is logged once for the keep it makes");
+        harness.Reads.Counts.Should().Be(new FlagFactReadCounts(Kept: 1, Failed: 1, Died: 0, Reading: 0, Waiting: 0));
         (await harness.AuditRowsAsync()).Should().ContainSingle().Which.TenantId.Should().Be(served.Tenant.Id);
+    }
+
+    [Fact]
+    public async Task A_read_that_ends_cancelled_keeps_nothing_so_its_person_stays_pending_and_is_counted_as_died()
+    {
+        var harness = new Harness { ScheduleDefect = new OperationCanceledException() };
+        var person = harness.Follow(new Person(Pattern, TimeSpan.FromDays(15), AllDay(80, 160)), Therapy);
+        IReadOnlyList<FlagFactCondition> conditions = [TimeBelowOwnRange(harness)];
+
+        await Harness.JudgeOnceAsync(harness.Evaluator, [person], conditions, false, CancellationToken.None);
+        await harness.Reads.WhenIdleAsync();
+        var (judged, pending) = await Harness.JudgeOnceAsync(harness.Evaluator, [person], conditions, false, CancellationToken.None);
+        await harness.Reads.WhenIdleAsync();
+
+        judged.Single().State.Should().Be(FlagPersonState.Pending);
+        pending.Should().Be(1);
+        harness.Reads.Counts.Should().Be(new FlagFactReadCounts(Kept: 0, Failed: 0, Died: 2, Reading: 0, Waiting: 0));
     }
 
     [Fact]
