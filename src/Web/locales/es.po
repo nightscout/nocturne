@@ -62672,3 +62672,24 @@ msgstr ""
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "The date range is not valid. Choose a different range."
 msgstr ""
+
+#: src/lib/components/alerts/ForecastOffWarning.svelte
+msgid "While the forecast is off, only the forecast conditions stop. The other conditions still work."
+msgstr ""
+
+#: src/lib/components/alerts/ForecastOffWarning.svelte
+msgid "This rule does not fire while the forecast is off."
+msgstr ""
+
+#: src/lib/components/alerts/ForecastOffWarning.svelte
+msgid "These conditions are not true while the forecast is off."
+msgstr ""
+
+#: src/lib/components/layout/NotificationItem.svelte
+msgid "This rule uses the glucose forecast."
+msgstr ""
+
+#. 0: copy.phrase
+#: src/lib/components/shared/ForecastOffNote.svelte
+msgid "Forecast off: {0} set. <0/>"
+msgstr ""
