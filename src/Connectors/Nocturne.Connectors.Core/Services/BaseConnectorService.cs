@@ -33,18 +33,15 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     /// <summary>The API publisher, or <c>null</c> when running detached (e.g. dry-run tooling).</summary>
     protected IConnectorPublisher? Publisher => _publisher;
 
-    // Broadcast origin for this run's glucose / care (treatment-family) publishes, resolved once from the
-    // pre-run resume watermark and memoized so every batch and granular publish in the run agrees — a
-    // paginated or multi-call first sync can't flip to Live mid-backfill. The connector service is
-    // resolved fresh per sync run, so these are naturally per-run.
-    private WriteOrigin? _glucosePublishOrigin;
-    private WriteOrigin? _treatmentPublishOrigin;
-    private WriteOrigin? _devicePublishOrigin;
-    private WriteOrigin? _activityPublishOrigin;
+    // Each family's latest timestamp, read once per run and shared by its catch-up and its publish origin,
+    // so the catch-up and every batch and granular publish in the run agree on the pre-run value: a
+    // paginated or multi-call first sync can't flip to Live mid-backfill. Reset with the run's other
+    // state in RunWithProgressAsync.
+    private readonly Dictionary<ResumeFamily, Task<DateTime?>> _latestTimestamps = [];
 
     // Carried on the instance rather than through PerformSyncInternalAsync's callees so the shared
-    // publish path can report without every connector threading it; safe for the same reason the
-    // publish-origin memos above are.
+    // publish path can report without every connector threading it; set per run in RunWithProgressAsync,
+    // like the timestamp memo above.
     private ISyncProgressReporter? _progressReporter;
 
     /// <param name="httpClient">Owned by IHttpClientFactory; never disposed here.</param>
@@ -186,6 +183,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     )
     {
         _progressReporter = progressReporter;
+        _latestTimestamps.Clear();
         _resumeState = null;
         _resetCrawled = null;
         _pendingReset = null;
@@ -379,8 +377,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     /// </summary>
     private async Task<DateTime?> CalculateSinceTimestampAsync(TConfig config)
     {
-        var latestEntryTimestamp = await FetchLatestWatermarkAsync(
-            "entry", () => _publisher!.Glucose.GetLatestEntryTimestampAsync(ConnectorSource, WatermarkCeiling()));
+        var latestEntryTimestamp = await LatestGlucoseTimestampAsync();
 
         return CalculateSinceFromTimestamp(latestEntryTimestamp, "entries", config);
     }
@@ -391,8 +388,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     /// </summary>
     private async Task<DateTime?> CalculateTreatmentSinceTimestampAsync(TConfig config)
     {
-        var latestTreatmentTimestamp = await FetchLatestWatermarkAsync(
-            "treatment", () => _publisher!.Treatments.GetLatestTreatmentTimestampAsync(ConnectorSource, WatermarkCeiling()));
+        var latestTreatmentTimestamp = await LatestTreatmentTimestampAsync();
 
         return CalculateSinceFromTimestamp(latestTreatmentTimestamp, "treatments", config);
     }
@@ -404,8 +400,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     /// </summary>
     private async Task<DateTime?> CalculateDeviceStatusCatchUpSinceAsync(TConfig config)
     {
-        var latest = await FetchLatestWatermarkAsync(
-            "device status", () => _publisher!.Device.GetLatestDeviceStatusTimestampAsync(ConnectorSource, WatermarkCeiling()));
+        var latest = await LatestDeviceStatusTimestampAsync();
         return TryCalculateCatchUpSince(latest, "device status") ?? HistoryStart(config);
     }
 
@@ -415,8 +410,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     /// </summary>
     private async Task<DateTime?> CalculateActivityCatchUpSinceAsync(TConfig config)
     {
-        var latest = await FetchLatestWatermarkAsync(
-            "activity", () => _publisher!.Metadata.GetLatestActivityTimestampAsync(ConnectorSource, WatermarkCeiling()));
+        var latest = await LatestActivityTimestampAsync();
         return TryCalculateCatchUpSince(latest, "activity") ?? HistoryStart(config);
     }
 
@@ -444,6 +438,25 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
             "state span", () => _publisher!.Metadata.GetLatestStateSpanTimestampAsync(ConnectorSource, WatermarkCeiling()));
 
         return CalculateSinceFromTimestamp(latest, "state spans", config);
+    }
+
+    private Task<DateTime?> LatestGlucoseTimestampAsync() =>
+        LatestTimestampOnce(ResumeFamily.Glucose, "entry", () => _publisher!.Glucose.GetLatestEntryTimestampAsync(ConnectorSource, WatermarkCeiling()));
+
+    private Task<DateTime?> LatestTreatmentTimestampAsync() =>
+        LatestTimestampOnce(ResumeFamily.Treatments, "treatment", () => _publisher!.Treatments.GetLatestTreatmentTimestampAsync(ConnectorSource, WatermarkCeiling()));
+
+    private Task<DateTime?> LatestDeviceStatusTimestampAsync() =>
+        LatestTimestampOnce(ResumeFamily.DeviceStatus, "device status", () => _publisher!.Device.GetLatestDeviceStatusTimestampAsync(ConnectorSource, WatermarkCeiling()));
+
+    private Task<DateTime?> LatestActivityTimestampAsync() =>
+        LatestTimestampOnce(ResumeFamily.Activity, "activity", () => _publisher!.Metadata.GetLatestActivityTimestampAsync(ConnectorSource, WatermarkCeiling()));
+
+    private Task<DateTime?> LatestTimestampOnce(ResumeFamily family, string name, Func<Task<DateTime?>> read)
+    {
+        if (!_latestTimestamps.TryGetValue(family, out var latest))
+            _latestTimestamps[family] = latest = FetchLatestWatermarkAsync(name, read);
+        return latest;
     }
 
     /// <summary>The bound every resume watermark is read under: <see cref="DeviceClockSkew.LatestCredible"/>.</summary>
@@ -687,47 +700,31 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     ///     on the source's first-ever glucose sync (no prior data — suppress so a first sync of history
     ///     doesn't flood clients), else <see cref="WriteOrigin.Live"/>. Memoized for the run.
     /// </summary>
-    protected async Task<WriteOrigin> GlucosePublishOriginAsync()
-    {
-        _glucosePublishOrigin ??= await ResolvePublishOriginAsync(
-            () => _publisher!.Glucose.GetLatestEntryTimestampAsync(ConnectorSource, WatermarkCeiling()));
-        return _glucosePublishOrigin.Value;
-    }
+    protected Task<WriteOrigin> GlucosePublishOriginAsync() =>
+        ResolvePublishOriginAsync(LatestGlucoseTimestampAsync);
 
     /// <summary>
     ///     The broadcast origin for this run's care-family (treatment) publishes — Bolus, CarbIntake,
     ///     BG check, calculations, basal, notes, device events. Backfill on the source's first-ever
     ///     treatment sync, else Live. Memoized for the run.
     /// </summary>
-    protected async Task<WriteOrigin> TreatmentPublishOriginAsync()
-    {
-        _treatmentPublishOrigin ??= await ResolvePublishOriginAsync(
-            () => _publisher!.Treatments.GetLatestTreatmentTimestampAsync(ConnectorSource, WatermarkCeiling()));
-        return _treatmentPublishOrigin.Value;
-    }
+    protected Task<WriteOrigin> TreatmentPublishOriginAsync() =>
+        ResolvePublishOriginAsync(LatestTreatmentTimestampAsync);
 
     /// <summary>
     ///     The broadcast origin for this run's device-status (snapshot) publishes — APS, pump, and uploader
     ///     snapshots. Backfill on the source's first-ever device-status sync (suppress so a first sync of
     ///     history doesn't flood the device category), else Live. Memoized for the run.
     /// </summary>
-    protected async Task<WriteOrigin> DevicePublishOriginAsync()
-    {
-        _devicePublishOrigin ??= await ResolvePublishOriginAsync(
-            () => _publisher!.Device.GetLatestDeviceStatusTimestampAsync(ConnectorSource, WatermarkCeiling()));
-        return _devicePublishOrigin.Value;
-    }
+    protected Task<WriteOrigin> DevicePublishOriginAsync() =>
+        ResolvePublishOriginAsync(LatestDeviceStatusTimestampAsync);
 
     /// <summary>
     ///     The broadcast origin for this run's activity-family publishes: activity spans, heart rate, steps
     ///     and body weight. Backfill on the source's first-ever activity sync, else Live. Memoized for the run.
     /// </summary>
-    protected async Task<WriteOrigin> ActivityPublishOriginAsync()
-    {
-        _activityPublishOrigin ??= await ResolvePublishOriginAsync(
-            () => _publisher!.Metadata.GetLatestActivityTimestampAsync(ConnectorSource, WatermarkCeiling()));
-        return _activityPublishOrigin.Value;
-    }
+    protected Task<WriteOrigin> ActivityPublishOriginAsync() =>
+        ResolvePublishOriginAsync(LatestActivityTimestampAsync);
 
     /// <summary>
     ///     Resolves a publish origin from a resume watermark: Backfill when no prior data exists (initial
