@@ -1378,6 +1378,61 @@ public class PasskeyControllerTests : IDisposable
             Times.Once);
     }
 
+    private async Task<string?> AccessRequestUsernameAsync(string displayName)
+    {
+        _passkeyService
+            .Setup(s => s.GenerateRegistrationOptionsAsync(It.IsAny<Guid>(), It.IsAny<string>(), PasskeyRegistrationFlow.AccessRequest))
+            .ReturnsAsync(new PasskeyRegistrationOptions("{\"challenge\":\"abc\"}", "token-data"));
+
+        var result = await _controller.AccessRequestOptions(new AccessRequestOptionsRequest { DisplayName = displayName });
+
+        Assert.IsType<OkObjectResult>(result.Result);
+        var requestor = await _dbContext.Subjects.AsNoTracking()
+            .SingleAsync(s => s.Name == displayName.Trim() && s.ApprovalStatus == "Pending");
+        _passkeyService.Verify(
+            s => s.GenerateRegistrationOptionsAsync(requestor.Id, requestor.Username!, PasskeyRegistrationFlow.AccessRequest),
+            Times.Once);
+        return requestor.Username;
+    }
+
+    [Theory]
+    [InlineData("José Smith", "jose-smith")]
+    [InlineData("  SAM  ", "sam")]
+    [InlineData("Admin", "admin-2")]
+    public async Task AccessRequestOptions_GivesTheRequestAUsernameMadeByTheUsernameRules(string displayName, string expected)
+    {
+        await AllowAccessRequestsAsync();
+
+        (await AccessRequestUsernameAsync(displayName)).Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task AccessRequestOptions_WithANameOfOnlySymbols_GivesAMemberUsername()
+    {
+        await AllowAccessRequestsAsync();
+
+        (await AccessRequestUsernameAsync("!!!")).Should().MatchRegex("^member-[a-z0-9]{4}$");
+    }
+
+    [Fact]
+    public async Task AccessRequestOptions_WhenAMemberHoldsTheUsername_TakesTheFirstFreeVariant()
+    {
+        await AllowAccessRequestsAsync();
+        await SeedMemberWithMembershipUsernameAsync("sam-smith");
+        await SeedMemberWithSubjectUsernameAsync("sam-smith-2");
+
+        (await AccessRequestUsernameAsync("Sam Smith")).Should().Be("sam-smith-3");
+    }
+
+    [Fact]
+    public async Task AccessRequestOptions_WhenOnlyAnotherTenantsMemberHoldsTheUsername_TakesIt()
+    {
+        await AllowAccessRequestsAsync();
+        await SeedMemberWithMembershipUsernameAsync("sam-smith", Guid.CreateVersion7());
+
+        (await AccessRequestUsernameAsync("Sam Smith")).Should().Be("sam-smith");
+    }
+
     [Fact]
     public async Task AccessRequestComplete_TellsTheStandingOwnersOfTheFiledRequestOnly()
     {

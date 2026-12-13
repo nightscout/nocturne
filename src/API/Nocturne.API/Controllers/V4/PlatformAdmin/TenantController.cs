@@ -196,6 +196,10 @@ public class TenantController : ControllerBase
         {
             return Problem(detail: ex.Message, statusCode: 409, title: "Conflict");
         }
+        catch (ProvisionRefusedException ex)
+        {
+            return this.BadRequestProblem(ex.Message);
+        }
     }
 
     // ── Credential management (admin proxy for account portal) ──────────
