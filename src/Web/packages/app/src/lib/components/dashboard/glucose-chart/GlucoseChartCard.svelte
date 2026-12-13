@@ -233,9 +233,12 @@
     showPredictions && engine.predictionAvailability !== "unavailable"
   );
 
-  // The engine reads the same status on mount, so this shares its request.
+  // The engine reads the same status on mount, so this shares its request. A forecast the caller
+  // draws (the APS one) is not the server forecast the status speaks for.
   const forecastOff = $derived(
-    effectiveShowPredictions && engine.predictionAvailability === "available"
+    effectiveShowPredictions &&
+      externalPredictionData === undefined &&
+      engine.predictionAvailability === "available"
       ? (getPredictionStatus({}).current?.missingSetting ?? null)
       : null
   );

@@ -214,7 +214,8 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
             return rules.Object;
         }
 
-        public UnevaluableRuleNotice Process(ConditionVersionLog? log = null, AlertRepository? repository = null) =>
+        public UnevaluableRuleNotice Process(
+            ConditionVersionLog? log = null, AlertRepository? repository = null, bool forecastRegistered = true) =>
             new(
                 repository ?? Counting(),
                 ChannelRepository(),
@@ -226,7 +227,7 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
                 Validator.Object,
                 new FakeTimeProvider(new DateTimeOffset(Now)),
                 Log,
-                Predictions.Object);
+                forecastRegistered ? Predictions.Object : null);
 
         /// <summary>The setting the forecast lacks from now on; null when none is missing.</summary>
         public void ForecastLacks(MissingTherapySetting? missing) =>
@@ -1146,6 +1147,9 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
 
     private const string ForecastBody = """{"schema_version": 2, "operator": "<", "value": 70, "within_minutes": 30}""";
 
+    private const string ForecastAndHigh =
+        """{"schema_version": 2, "operator": "and", "conditions": [{"type": "predicted", "predicted": {"operator": "<", "value": 70, "within_minutes": 30}}, {"type": "threshold", "threshold": {"operator": "<", "value": 120}}]}""";
+
     private const string ForecastOrLow =
         """{"schema_version": 2, "operator": "or", "conditions": [{"type": "predicted", "predicted": {"operator": "<", "value": 70, "within_minutes": 30}}, {"type": "threshold", "threshold": {"operator": "<", "value": 54}}]}""";
 
@@ -1173,6 +1177,44 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
             It.Is<AlertPayload>(p => p.Kind != AlertPayloadKind.ForecastOff), It.IsAny<CancellationToken>()), Times.Never);
         (await run.ExcursionsAsync()).Should().ContainSingle()
             .Which.UnevaluableConditionVersion.Should().Be("forecast:sensitivity");
+    }
+
+    [NativeFact]
+    public async Task A_rule_whose_and_needs_the_forecast_cannot_fire_so_is_told_at_its_severity()
+    {
+        var run = await SeedAsync();
+        run.ForecastLacks(MissingTherapySetting.Sensitivity);
+
+        await run.CheckAsync(
+            run.Process(), Enabled(run.Forecasting(ForecastAndHigh, AlertConditionType.Composite)), CancellationToken.None);
+
+        run.VerifySentForecastOff(Times.Once(), MissingTherapySetting.Sensitivity, AlertRuleSeverity.Critical);
+    }
+
+    [NativeFact]
+    public async Task A_forecast_rule_beside_a_rule_without_the_forecast_is_still_told()
+    {
+        var run = await SeedAsync();
+        run.ForecastLacks(MissingTherapySetting.Sensitivity);
+
+        await run.CheckAsync(
+            run.Process(), Enabled(run.Rule(Valid, id: run.OtherRuleId), run.Forecasting()), CancellationToken.None);
+
+        run.VerifySentForecastOff(Times.Once(), MissingTherapySetting.Sensitivity);
+    }
+
+    [NativeFact]
+    public async Task A_notice_standing_when_the_forecast_service_goes_is_resolved()
+    {
+        var run = await SeedAsync();
+        run.ForecastLacks(MissingTherapySetting.Sensitivity);
+        await run.CheckAsync(run.Process(), Enabled(run.Forecasting()), CancellationToken.None);
+        var notice = (await run.StandingAsync()).Single();
+
+        await run.CheckAsync(run.Process(forecastRegistered: false), Enabled(run.Forecasting()), CancellationToken.None);
+
+        run.VerifyResolved(notice, ExcursionCloseReason.Manual);
+        (await run.StandingAsync()).Should().BeEmpty();
     }
 
     [NativeFact]

@@ -50,10 +50,10 @@ namespace Nocturne.API.Services.Alerts;
 /// (<see cref="IPredictionService.MissingSettingAsync"/>) is sent <see cref="AlertPayloadKind.ForecastOff"/>,
 /// naming the setting, on its own row per rule and setting (<see cref="UnevaluableRuleNotice.ForecastOffVersion"/>), and the
 /// notice is taken back once the setting is set or the rule no longer reads the forecast. A rule whose
-/// body is only forecast conditions cannot fire, so it is sent as <see cref="AlertPayloadKind.Unevaluable"/>
-/// is; one that reads the forecast in only some of its conditions still fires on the others, so it is
-/// sent as a partly notice is (<see cref="UnevaluableRuleNotice.PartlyNoticeRule"/>). Too few readings, or any refusal that is
-/// not a setting, sends nothing.
+/// body cannot be true without the forecast (<see cref="AlertForecastUse.Required"/>) cannot fire, so it
+/// is sent as <see cref="AlertPayloadKind.Unevaluable"/> is; one that can still fire on its other conditions
+/// is sent as a partly notice is (<see cref="UnevaluableRuleNotice.PartlyNoticeRule"/>). Too few readings,
+/// or any refusal that is not a setting, sends nothing.
 /// </para>
 /// <para>
 /// Only <see cref="AlertSweepJob"/> sends, as the system, so that no upload waits on a webhook
@@ -129,6 +129,10 @@ internal sealed class UnevaluableRuleNotice(
     internal const string NoLevelZeroChannelVersion = "level0:";
 
     private const string ForecastOffPrefix = "forecast:";
+
+    /// <summary>Whether <paramref name="conditionVersion"/> is a <see cref="ForecastOffVersion"/>.</summary>
+    internal static bool IsForecastOffVersion(string conditionVersion) =>
+        conditionVersion.StartsWith(ForecastOffPrefix, StringComparison.Ordinal);
 
     /// <summary>
     /// The version a <see cref="AlertPayloadKind.ForecastOff"/> notice is sent for: the setting the
@@ -260,7 +264,7 @@ internal sealed class UnevaluableRuleNotice(
 
         var all = await repository.GetStandingUnevaluableNoticesAsync(null, ct);
         var levelZero = all.Where(n => n.ConditionVersion == NoLevelZeroChannelVersion).ToList();
-        var forecastOff = all.Where(n => n.ConditionVersion.StartsWith(ForecastOffPrefix, StringComparison.Ordinal)).ToList();
+        var forecastOff = all.Where(n => IsForecastOffVersion(n.ConditionVersion)).ToList();
         var standing = all.Except(levelZero).Except(forecastOff).ToList();
         var enabledIds = enabled.Rules.Select(r => r.Id).Concat(enabled.Unreadable.Select(r => r.Id)).ToHashSet();
 
@@ -348,7 +352,7 @@ internal sealed class UnevaluableRuleNotice(
     {
         var uses = rules.Select(rule => (Rule: rule, Use: ForecastUseOf(rule, tenantId))).ToList();
         MissingTherapySetting? missing = null;
-        if (predictions is not null && uses.Any(u => u.Use is ForecastUse.Partly or ForecastUse.Whole))
+        if (predictions is not null && uses.Any(u => u.Use is AlertForecastUse.Partly or AlertForecastUse.Required))
         {
             try
             {
@@ -367,9 +371,9 @@ internal sealed class UnevaluableRuleNotice(
         {
             if (use is null)
                 continue;
-            var version = use is ForecastUse.None || missing is not { } setting ? null : ForecastOffVersion(setting);
+            var version = use is AlertForecastUse.None || missing is not { } setting ? null : ForecastOffVersion(setting);
             await SendOnceAsync(
-                use is ForecastUse.Whole ? NoticeRule.Of(rule) : PartlyNoticeRule(rule),
+                use is AlertForecastUse.Required ? NoticeRule.Of(rule) : PartlyNoticeRule(rule),
                 version,
                 AlertPayloadKind.ForecastOff,
                 at => repository.RecordUnevaluableNoticeAsync(rule, version!, at, ct),
@@ -377,37 +381,12 @@ internal sealed class UnevaluableRuleNotice(
         }
     }
 
-    /// <summary>How much of a rule reads the forecast.</summary>
-    private enum ForecastUse
-    {
-        /// <summary>No condition of the rule reads it.</summary>
-        None,
-
-        /// <summary>Some do: its body has other conditions, or only its auto-resolve or snooze conditions read it.</summary>
-        Partly,
-
-        /// <summary>Every condition of its body does, so it cannot fire without a forecast.</summary>
-        Whole,
-    }
-
-    /// <summary>
-    /// How much of <paramref name="rule"/>'s body, auto-resolve tree and smart-snooze conditions read the
-    /// forecast (<c>predicted</c>); null when the engine cannot read them.
-    /// </summary>
-    private ForecastUse? ForecastUseOf(AlertRuleSnapshot rule, Guid tenantId)
+    /// <summary><see cref="RuleForecastUse.Of"/>, or null when the engine cannot read the rule's trees.</summary>
+    private AlertForecastUse? ForecastUseOf(AlertRuleSnapshot rule, Guid tenantId)
     {
         try
         {
-            var body = RuleTrees.Leaves(rule, includeAutoResolve: false);
-            if (body.Count > 0 && body.All(ReadsForecast))
-                return ForecastUse.Whole;
-            var snooze = SmartSnoozeConditions.StoredConditions(rule.ClientConfiguration) is { } conditions
-                         && conditions.GetArrayLength() > 0
-                ? RuleTrees.Leaves(AlertConditionType.Composite, SmartSnoozeConditions.AndBody(conditions))
-                : [];
-            return RuleTrees.Leaves(rule, includeAutoResolve: true).Concat(snooze).Any(ReadsForecast)
-                ? ForecastUse.Partly
-                : ForecastUse.None;
+            return RuleForecastUse.Of(rule);
         }
         catch (RustAlertEngineException ex)
         {
@@ -415,8 +394,6 @@ internal sealed class UnevaluableRuleNotice(
                 rule.Id, tenantId);
             return null;
         }
-
-        static bool ReadsForecast(ConditionLeaf leaf) => leaf.Kind == AlertConditionType.Predicted;
     }
 
     /// <summary>

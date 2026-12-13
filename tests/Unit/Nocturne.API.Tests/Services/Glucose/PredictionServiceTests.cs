@@ -127,6 +127,7 @@ public class PredictionServiceTests
         var ex = await Assert.ThrowsAsync<NoForecastException>(() => service.GetPredictionsAsync());
 
         Assert.Equal(MissingTherapySetting.InsulinActionTime, ex.Missing);
+        Assert.Equal("No forecast: insulin_action_time is not set.", ex.Message);
         Assert.Null(service.Profile);
     }
 
@@ -171,6 +172,7 @@ public class PredictionServiceTests
         var ex = await Assert.ThrowsAsync<NoForecastException>(() => service.GetPredictionsAsync());
 
         Assert.Equal(MissingTherapySetting.Sensitivity, ex.Missing);
+        Assert.Equal("No forecast: sensitivity is not set.", ex.Message);
         Assert.Null(service.Profile);
     }
 

@@ -6,6 +6,7 @@ using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Tests.Services.Glucose;
 using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Tests.Controllers.V4.Analytics;
@@ -14,11 +15,12 @@ public class PredictionControllerProfileSnapshotTests
 {
     private readonly Mock<IProfileSnapshotService> _snapshots = new();
 
-    private PredictionController Controller(IPredictionService? predictions = null) =>
+    private PredictionController Controller(IPredictionService? predictions = null, bool share = false) =>
         new(
             NullLogger<PredictionController>.Instance,
             new ConfigurationBuilder().Build(),
             _snapshots.Object,
+            Mock.Of<ICategoryReadContext>(c => c.IsShare == share),
             predictions)
         {
             ProblemDetailsFactory = new EchoingProblemDetailsFactory(),
@@ -80,6 +82,24 @@ public class PredictionControllerProfileSnapshotTests
         var status = response.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<PredictionStatusResponse>().Subject;
         status.Available.Should().BeTrue();
         status.MissingSetting.Should().Be(MissingTherapySetting.Sensitivity);
+    }
+
+    [Fact]
+    public async Task AShare_IsNotToldWhichSettingTurnsTheForecastOff()
+    {
+        var predictions = new Mock<IPredictionService>();
+        predictions.Setup(p => p.MissingSettingAsync(It.IsAny<CancellationToken>())).ReturnsAsync(MissingTherapySetting.InsulinActionTime);
+        predictions
+            .Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new NoForecastException(MissingTherapySetting.InsulinActionTime, "no forecast"));
+
+        var status = await Controller(predictions.Object, share: true).GetStatus();
+        var forecast = await Controller(predictions.Object, share: true).GetPredictions();
+
+        status.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<PredictionStatusResponse>()
+            .Which.MissingSetting.Should().BeNull();
+        predictions.Verify(p => p.MissingSettingAsync(It.IsAny<CancellationToken>()), Times.Never);
+        forecast.Result.ShouldBeProblem(StatusCodes.Status404NotFound).Extensions.Should().NotContainKey("missingSetting");
     }
 
     [Fact]

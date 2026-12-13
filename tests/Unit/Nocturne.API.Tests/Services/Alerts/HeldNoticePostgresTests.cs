@@ -42,7 +42,7 @@ public class HeldNoticePostgresTests(HeldNoticePostgresTests.Database database)
     /// A tenant with one enabled rule whose stored tracker state holds since
     /// <see cref="HeldSince"/>, its bound reported when <paramref name="reported"/>.
     /// </summary>
-    private async Task<(Guid Tenant, Guid Rule)> SeedAsync(bool reported = true)
+    private async Task<(Guid Tenant, Guid Rule)> SeedAsync(bool reported = true, string heldFacts = "glucose:stale")
     {
         var tenant = Guid.NewGuid();
         await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
@@ -72,7 +72,7 @@ public class HeldNoticePostgresTests(HeldNoticePostgresTests.Database database)
             State = "idle",
             UpdatedAt = reported ? Bound : HeldSince,
             HeldSince = HeldSince,
-            HeldFacts = "glucose:stale",
+            HeldFacts = heldFacts,
         });
         await seed.SaveChangesAsync();
         return (tenant, rule);
@@ -299,5 +299,40 @@ public class HeldNoticePostgresTests(HeldNoticePostgresTests.Database database)
         sent.Delivery.VerifyNoOtherCalls();
         (await Instance(tenant).GetStandingHeldNoticesAsync(rule, CancellationToken.None)).Should().BeEmpty(
             "an active state past the bound is one this engine never leaves while it holds");
+    }
+
+    /// <summary>Records a standing notice that the rule's forecast is off for want of its sensitivity.</summary>
+    private async Task ToldTheForecastIsOffAsync(Guid tenant, Guid rule) =>
+        (await Instance(tenant).RecordUnevaluableNoticeAsync(
+            Snapshot(tenant, rule), "forecast:sensitivity", HeldSince, CancellationToken.None))
+            .Should().NotBeNull();
+
+    [Fact]
+    public async Task A_hold_only_on_the_forecast_is_not_sent_while_the_rule_is_told_the_forecast_is_off()
+    {
+        var (tenant, rule) = await SeedAsync(heldFacts: "predictions:absent");
+        await ToldTheForecastIsOffAsync(tenant, rule);
+
+        var sent = Process(tenant, rule);
+        await sent.Notice.CheckAsync([Snapshot(tenant, rule)], CancellationToken.None);
+
+        sent.Delivery.VerifyNoOtherCalls();
+        (await Instance(tenant).GetStandingHeldNoticesAsync(rule, CancellationToken.None)).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("glucose:stale", true)]
+    [InlineData("predictions:absent,glucose:stale", true)]
+    [InlineData("predictions:absent", false)]
+    public async Task A_hold_is_sent_when_it_waits_for_more_than_the_forecast_or_no_forecast_notice_stands(
+        string heldFacts, bool toldTheForecastIsOff)
+    {
+        var (tenant, rule) = await SeedAsync(heldFacts: heldFacts);
+        if (toldTheForecastIsOff)
+            await ToldTheForecastIsOffAsync(tenant, rule);
+
+        await Process(tenant, rule).Notice.CheckAsync([Snapshot(tenant, rule)], CancellationToken.None);
+
+        (await Instance(tenant).GetStandingHeldNoticesAsync(rule, CancellationToken.None)).Should().ContainSingle();
     }
 }

@@ -202,6 +202,17 @@ public class AlertRulesController : ControllerBase
     }
 
     /// <summary>
+    /// How much of the given condition tree, as a rule's body, needs the glucose forecast: whether the
+    /// rule cannot fire while the forecast is off, or only its forecast conditions stop.
+    /// </summary>
+    [HttpPost("forecast-use")]
+    [RequireScope(Scope.AlertsReadWrite)]
+    [RemoteCommand]
+    [ProducesResponseType(typeof(ForecastUseResponse), StatusCodes.Status200OK)]
+    public ActionResult<ForecastUseResponse> ClassifyForecastUse([FromBody] ForecastUseRequest request) =>
+        Ok(new ForecastUseResponse { ForecastUse = RuleForecastUse.OfNode(JsonSerializer.Serialize(request.Condition)) });
+
+    /// <summary>
     /// Get a single alert rule with its flat channel list.
     /// </summary>
     [HttpGet("{id:guid}")]
@@ -887,6 +898,18 @@ public class AutoResolveSuggestionRequest
 {
     /// <summary>A condition node as a rule stores it: its type, and its payload under that name.</summary>
     public object? Condition { get; set; }
+}
+
+public class ForecastUseRequest
+{
+    /// <summary>A condition node as a rule stores it: its type, and its payload under that name.</summary>
+    public object? Condition { get; set; }
+}
+
+public class ForecastUseResponse
+{
+    /// <summary>How much of the condition needs the forecast; none when it cannot be read.</summary>
+    public AlertForecastUse ForecastUse { get; set; }
 }
 
 public class AutoResolveSuggestionResponse

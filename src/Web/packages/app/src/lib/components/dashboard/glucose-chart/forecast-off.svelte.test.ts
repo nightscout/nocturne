@@ -72,6 +72,38 @@ describe("GlucoseChartCard with no forecast", () => {
       .toHaveAttribute("href", expect.stringMatching(/\/setup\/devices$/));
   });
 
+  it("keeps the forecast controls when the card draws a forecast it was given", async () => {
+    predictionStatus.value = { available: true, source: "OrefWasm", missingSetting: "sensitivity" };
+    const at = Date.now();
+    render(Harness, {
+      props: {
+        initiallyDeferred: false,
+        showPredictions: true,
+        externalPredictionData: {
+          timestamp: new Date(at),
+          currentBg: 120,
+          delta: 0,
+          eventualBg: 110,
+          iob: 1,
+          cob: 0,
+          sensitivityRatio: 1,
+          intervalMinutes: 5,
+          curves: {
+            main: [{ timestamp: at + 5 * 60 * 1000, value: 115 }],
+            iobOnly: [],
+            uam: [],
+            cob: [],
+            zeroTemp: [],
+          },
+        },
+        onready: () => {},
+      },
+    });
+
+    await vi.waitFor(() => expect(controls().element().childElementCount).toBeGreaterThan(0));
+    expect(page.getByTestId("forecast-off").elements()).toHaveLength(0);
+  });
+
   it("shows no note when prediction is not set up", async () => {
     predictionStatus.value = { available: false, source: "None", missingSetting: null };
     render(Harness, {

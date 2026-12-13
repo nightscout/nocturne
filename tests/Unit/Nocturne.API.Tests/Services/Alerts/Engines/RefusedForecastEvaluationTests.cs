@@ -43,6 +43,17 @@ public class RefusedForecastEvaluationTests
     }
 
     [NativeFact]
+    public void A_composite_rule_whose_and_needs_the_forecast_does_not_fire()
+    {
+        var result = Evaluate(
+            AlertConditionType.Composite,
+            """{"schema_version": 2, "operator": "and", "conditions": [{"type": "predicted", "predicted": {"operator": "<", "value": 70, "within_minutes": 30}}, {"type": "threshold", "threshold": {"operator": "<", "value": 120}}]}""",
+            latest: 50);
+
+        result.Unknown.Should().BeTrue();
+    }
+
+    [NativeFact]
     public void A_rule_of_only_the_forecast_is_unknown()
     {
         var result = Evaluate(

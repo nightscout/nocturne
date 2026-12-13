@@ -229,7 +229,8 @@ public class PredictionService : IPredictionService
         {
             var (dia, sens) = await ReadForecastSettingsAsync(profileId, nowMills, cancellationToken) switch
             {
-                { Missing: { } missing } => throw new NoForecastException(missing, $"No {missing} is set, so there is no forecast."),
+                { Missing: { } missing } => throw new NoForecastException(
+                    missing, $"No forecast: {EnumWireNames<MissingTherapySetting>.Of(missing)} is not set."),
                 var read => (read.Dia, read.Sensitivity),
             };
             basal = await _basalRate.GetBasalRateAsync(nowMills, profileId, cancellationToken);

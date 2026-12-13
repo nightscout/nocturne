@@ -62,6 +62,7 @@ vi.mock("#lib/api/generated/alertRules.generated.remote.js", () => ({
   getInAppRecipients: () => remoteQuery(() => []),
   keepChannel: remoteCommand(() => Promise.reject(new Error("not under test"))),
   suggestAutoResolve: remoteCommand(() => Promise.resolve({ condition: null })),
+  classifyForecastUse: remoteCommand(() => Promise.resolve({ forecastUse: "none" })),
 }));
 
 vi.mock("#lib/api/generated/alerts.generated.remote.js", () => ({

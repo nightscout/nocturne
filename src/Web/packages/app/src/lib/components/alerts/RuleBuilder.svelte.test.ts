@@ -5,7 +5,11 @@ import RuleBuilder from "./RuleBuilder.svelte";
 import { defaultPayload, ensureCompositeRoot, type ConditionNode, type RulePurpose } from "./types";
 import { addLeaf } from "./ruleTree";
 
-const forecast = vi.hoisted(() => ({ missingSetting: null as string | null }));
+const forecast = vi.hoisted(() => ({
+  missingSetting: null as string | null,
+  use: "none" as string,
+  asked: [] as unknown[],
+}));
 
 vi.mock("#lib/api/predictions.remote.js", () => ({
   getPredictionStatus: () => ({
@@ -14,6 +18,16 @@ vi.mock("#lib/api/predictions.remote.js", () => ({
     },
   }),
 }));
+
+vi.mock("#lib/api/generated/alertRules.generated.remote.js", async () => {
+  const { remoteCommand } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    classifyForecastUse: remoteCommand((request) => {
+      forecast.asked.push(request);
+      return { forecastUse: forecast.use };
+    }),
+  };
+});
 
 function renderLow(purpose: RulePurpose) {
   const node = $state(ensureCompositeRoot(defaultPayload("threshold")));
@@ -88,20 +102,25 @@ describe("RuleBuilder clear margin", () => {
 describe("RuleBuilder with the forecast off", () => {
   afterEach(() => {
     forecast.missingSetting = null;
+    forecast.use = "none";
+    forecast.asked = [];
   });
 
-  function renderWith(kinds: ("predicted" | "trend")[]): void {
+  function renderWith(kinds: ("predicted" | "trend")[], purpose: RulePurpose = "notify"): void {
     const node: ConditionNode = $state(ensureCompositeRoot(defaultPayload("threshold")));
     for (const kind of kinds) addLeaf(node, kind);
-    render(RuleBuilder, { props: { node, purpose: "notify" } });
+    render(RuleBuilder, { props: { node, purpose } });
   }
 
-  it("warns over a rule that uses the forecast, naming the missing setting and where to set it", async () => {
+  it("says a rule that needs the forecast does not fire, naming the missing setting and where to set it", async () => {
     forecast.missingSetting = "sensitivity";
+    forecast.use = "required";
     renderWith(["predicted"]);
 
     const warning = page.getByTestId("rule-forecast-off");
-    await expect.element(warning).toHaveTextContent("This rule uses the glucose forecast.");
+    await expect
+      .element(warning)
+      .toHaveTextContent("This rule does not fire while the forecast is off.");
     await expect
       .element(warning.getByTestId("forecast-off"))
       .toHaveTextContent("Forecast off: no insulin sensitivity set.");
@@ -110,20 +129,45 @@ describe("RuleBuilder with the forecast off", () => {
         warning.getByRole("link", { name: "Set the insulin sensitivity in the therapy profile." })
       )
       .toHaveAttribute("href", expect.stringMatching(/\/settings\/profile$/));
+    expect(JSON.stringify(forecast.asked.at(-1))).toContain('"predicted"');
   });
 
-  it("does not warn over a rule with no forecast condition", async () => {
+  it("says only the forecast conditions stop when the rule can fire on the others", async () => {
+    forecast.missingSetting = "sensitivity";
+    forecast.use = "partly";
+    renderWith(["predicted"]);
+
+    await expect
+      .element(page.getByTestId("rule-forecast-off"))
+      .toHaveTextContent(
+        "While the forecast is off, only the forecast conditions stop. The other conditions still work."
+      );
+  });
+
+  it("says conditions that close an alert are not true when they need the forecast", async () => {
+    forecast.missingSetting = "sensitivity";
+    forecast.use = "required";
+    renderWith(["predicted"], "resolve");
+
+    await expect
+      .element(page.getByTestId("rule-forecast-off"))
+      .toHaveTextContent("These conditions are not true while the forecast is off.");
+  });
+
+  it("does not warn over a rule the server says does not read the forecast", async () => {
     forecast.missingSetting = "sensitivity";
     renderWith(["trend"]);
 
-    await expect.element(page.getByText("Notify when")).toBeVisible();
+    await vi.waitFor(() => expect(forecast.asked).toHaveLength(1));
     expect(page.getByTestId("rule-forecast-off").elements()).toHaveLength(0);
   });
 
-  it("does not warn while the forecast runs", async () => {
+  it("does not ask or warn while the forecast runs", async () => {
+    forecast.use = "required";
     renderWith(["predicted"]);
 
     await expect.element(page.getByText("Notify when")).toBeVisible();
     expect(page.getByTestId("rule-forecast-off").elements()).toHaveLength(0);
+    expect(forecast.asked).toHaveLength(0);
   });
 });

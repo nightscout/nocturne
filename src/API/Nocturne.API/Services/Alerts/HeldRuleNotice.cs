@@ -28,6 +28,12 @@ namespace Nocturne.API.Services.Alerts;
 /// holds since the instant it was sent for: the hold ended at a known root, or a new hold began.
 /// A rule disabled while held is never sent one, since only enabled rules are.
 /// </para>
+/// <para>
+/// A hold that waits only for the forecast is not sent while the rule has a standing
+/// <see cref="AlertPayloadKind.ForecastOff"/> notice, which already names the cause. The hold and
+/// the engine's close of an open alert at the bound are not changed by it, and once that notice is
+/// taken back a hold that goes on is sent as any other.
+/// </para>
 /// </remarks>
 public interface IHeldRuleNotice
 {
@@ -93,9 +99,23 @@ internal sealed class HeldRuleNotice(
             if (!enabledById.TryGetValue(hold.AlertRuleId, out var rule)
                 || standing.Any(n => n.AlertRuleId == rule.Id && n.HeldSince == hold.HeldSince && n.Dispatched))
                 continue;
-            await IsolatedAsync(rule.Id, "sending", () => NotifyAsync(rule, hold, tenantId, bound, ct));
+            await IsolatedAsync(rule.Id, "sending", async () =>
+            {
+                if (!await ToldTheForecastIsOffAsync(rule.Id, hold, ct))
+                    await NotifyAsync(rule, hold, tenantId, bound, ct);
+            });
         }
     }
+
+    /// <summary>
+    /// Whether <paramref name="hold"/> waits only for the forecast and the rule's recipients have a
+    /// standing notice that the forecast is off.
+    /// </summary>
+    private async Task<bool> ToldTheForecastIsOffAsync(Guid ruleId, HeldRuleState hold, CancellationToken ct) =>
+        HeldFacts.Parse(hold.HeldFacts) is { Count: > 0 } facts
+        && facts.All(f => f.Fact == ContextFactWrites.Predictions)
+        && (await repository.GetStandingUnevaluableNoticesAsync(ruleId, ct))
+            .Any(n => UnevaluableRuleNotice.IsForecastOffVersion(n.ConditionVersion));
 
     /// <summary>
     /// Runs one rule's notice work, logging a data or provider failure (<see cref="ProviderFailure"/>)

@@ -610,6 +610,7 @@ public partial class AnalyticsReadScopeGuardTests
             NullLogger<PredictionController>.Instance,
             configuration,
             Mock.Of<IProfileSnapshotService>(),
+            Mock.Of<ICategoryReadContext>(),
             predictions.Object)
         {
             ControllerContext = ContextWith(Granted(Scope.GlucoseRead)),

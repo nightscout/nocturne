@@ -5,6 +5,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Glucose;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
@@ -22,7 +23,11 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 /// in application configuration. If the source is <c>None</c> or no
 /// <see cref="IPredictionService"/> is registered, the endpoint returns <c>404 Not Found</c>
 /// with an actionable error message.
-///
+/// <para>
+/// A public share is not told which setting turns the forecast off: the therapy settings are in no
+/// share category, so under its row security every setting reads as not set, and the person who
+/// could set one is not the viewer.
+/// </para>
 /// </remarks>
 /// <seealso cref="IPredictionService"/>
 /// <seealso cref="GlucosePredictionResponse"/>
@@ -38,15 +43,18 @@ public class PredictionController : ControllerBase
     private readonly IPredictionService? _predictionService;
     private readonly IProfileSnapshotService _profileSnapshotService;
     private readonly PredictionSource _source;
+    private readonly ICategoryReadContext _readContext;
     private readonly ILogger<PredictionController> _logger;
 
     public PredictionController(
         ILogger<PredictionController> logger,
         IConfiguration configuration,
         IProfileSnapshotService profileSnapshotService,
+        ICategoryReadContext readContext,
         IPredictionService? predictionService = null)
     {
         _predictionService = predictionService;
+        _readContext = readContext;
         _profileSnapshotService = profileSnapshotService;
         _source = PredictionOptions.ResolveSource(configuration);
         _logger = logger;
@@ -88,7 +96,8 @@ public class PredictionController : ControllerBase
             _logger.LogWarning(ex, "No forecast: {Missing} is not set", ex.Missing);
             var problem = this.ProblemWithCode(
                 NoSettingCode(ex.Missing), NoSettingDetail(ex.Missing), StatusCodes.Status404NotFound, "Not Found");
-            ((ProblemDetails)problem.Value!).Extensions[MissingSettingExtension] = EnumWireNames<MissingTherapySetting>.Of(ex.Missing);
+            if (!_readContext.IsShare)
+                ((ProblemDetails)problem.Value!).Extensions[MissingSettingExtension] = EnumWireNames<MissingTherapySetting>.Of(ex.Missing);
             return problem;
         }
         catch (InvalidOperationException ex)
@@ -115,7 +124,7 @@ public class PredictionController : ControllerBase
         {
             Available = available,
             Source = _source.ToString(),
-            MissingSetting = available ? await MissingSettingAsync(cancellationToken) : null,
+            MissingSetting = available && !_readContext.IsShare ? await MissingSettingAsync(cancellationToken) : null,
         });
     }
 
@@ -208,7 +217,7 @@ public class PredictionStatusResponse
 
     /// <summary>
     /// The therapy setting whose absence turns the forecast off now, while the service is available;
-    /// null when none is missing, or it could not be read.
+    /// null when none is missing, it could not be read, or the reader is a public share.
     /// </summary>
     public MissingTherapySetting? MissingSetting { get; set; }
 }
