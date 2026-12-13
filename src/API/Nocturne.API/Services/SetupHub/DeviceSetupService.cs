@@ -5,6 +5,7 @@ using Nocturne.API.Services.Monitoring;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
+using Nocturne.Core.Contracts.SetupHub;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -17,12 +18,6 @@ using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.SetupHub;
-
-/// <summary>
-/// A Devices setup write that would undo something the item did not do, or contradict what is on
-/// record.
-/// </summary>
-public sealed class DeviceSetupConflictException(string message) : Exception(message);
 
 /// <summary>
 /// The Devices setup item: guesses the patient's CGM, pump and AID algorithm from what is connected
@@ -131,12 +126,12 @@ public partial class DeviceSetupService(
     /// and the new one starts today, so attribution can tell their readings apart. The AID
     /// algorithm is only what the owner confirmed with the pump, never the guess itself.
     /// </summary>
-    /// <exception cref="ArgumentException">The id is not a CGM or pump in the catalogue.</exception>
+    /// <exception cref="SetupInputException">The id is not a CGM or pump in the catalogue.</exception>
     public async Task ConfirmDeviceAsync(string catalogId, AidAlgorithm? algorithm, CancellationToken ct)
     {
         var entry = DeviceCatalog.GetById(catalogId);
         if (entry is null || !SlotCategories.Contains(entry.Category))
-            throw new ArgumentException($"'{catalogId}' is not a CGM or pump in the device catalogue.", nameof(catalogId));
+            throw new SetupInputException($"'{catalogId}' is not a CGM or pump in the device catalogue.");
 
         var replaced = (await devices.GetCurrentAsync(ct)).Where(d => d.DeviceCategory == entry.Category).ToList();
         DateOnly? today = replaced.Count > 0 ? await PatientTodayAsync(ct) : null;
@@ -177,14 +172,14 @@ public partial class DeviceSetupService(
     /// insulin is used for basal and bolus when a pump is on record, else for bolus. It becomes the
     /// primary insulin for its role unless one already is.
     /// </summary>
-    /// <exception cref="ArgumentException">The formulation is not offered on the insulin list.</exception>
+    /// <exception cref="SetupInputException">The formulation is not offered on the insulin list.</exception>
     public async Task AddInsulinAsync(string formulationId, CancellationToken ct)
     {
         var (group, formulation) = ShortList()
             .SelectMany(g => g.Formulations.Select(f => (g.Group, Formulation: f)))
             .FirstOrDefault(c => c.Formulation.Id == formulationId);
         if (formulation is null)
-            throw new ArgumentException($"'{formulationId}' is not on the insulin list.", nameof(formulationId));
+            throw new SetupInputException($"'{formulationId}' is not on the insulin list.");
 
         var current = (await insulins.GetCurrentAsync(ct)).ToList();
         if (current.Any(i => i.FormulationId == formulationId))
@@ -217,25 +212,25 @@ public partial class DeviceSetupService(
     }
 
     /// <summary>Takes back an insulin this item added. One that was on record before stays.</summary>
-    /// <exception cref="DeviceSetupConflictException">The insulin was not added here.</exception>
+    /// <exception cref="SetupConflictException">The insulin was not added here.</exception>
     public async Task RemoveInsulinAsync(string formulationId, CancellationToken ct)
     {
         var recorded = (await insulins.GetCurrentAsync(ct)).FirstOrDefault(i => i.FormulationId == formulationId);
         if (recorded is null)
             return;
         if (!(await AdditionsAsync(SetupHubRecordKind.Insulin, ct)).Contains(recorded.Id))
-            throw new DeviceSetupConflictException("This insulin was on record before; change it in patient settings.");
+            throw new SetupConflictException("This insulin was on record before; change it in patient settings.");
 
         await insulins.DeleteAsync(recorded.Id, WriteOrigin.Live, ct);
         await ForgetAdditionAsync(recorded.Id, ct);
     }
 
     /// <summary>Answers the insulin question with "none", or takes that answer back.</summary>
-    /// <exception cref="DeviceSetupConflictException">"None" while an insulin is on record.</exception>
+    /// <exception cref="SetupConflictException">"None" while an insulin is on record.</exception>
     public async Task SetTakesNoInsulinAsync(bool takesNoInsulin, CancellationToken ct)
     {
         if (takesNoInsulin && (await insulins.GetCurrentAsync(ct)).Any())
-            throw new DeviceSetupConflictException("An insulin is on record; remove it before answering none.");
+            throw new SetupConflictException("An insulin is on record; remove it before answering none.");
         await SetTakesNoInsulinFlagAsync(takesNoInsulin, ct);
     }
 
@@ -252,7 +247,7 @@ public partial class DeviceSetupService(
     /// (<see cref="ITrackerConsumableLock"/>), so none of them adds a
     /// second tracker for a consumable another has just added.
     /// </remarks>
-    /// <exception cref="ArgumentException">No tracker of that kind is offered for the recorded devices.</exception>
+    /// <exception cref="SetupInputException">No tracker of that kind is offered for the recorded devices.</exception>
     public async Task AddTrackerAsync(TrackerOfferKind kind, string name, string createdBy, CancellationToken ct)
     {
         var created = await consumableLock.ExecuteAsync(
@@ -293,8 +288,8 @@ public partial class DeviceSetupService(
     /// Deletes a tracker this item created, with its record, in one transaction under the consumable
     /// lock. A tracker the owner had before is never touched.
     /// </summary>
-    /// <exception cref="ArgumentException">No tracker of that kind is offered for the recorded devices.</exception>
-    /// <exception cref="DeviceSetupConflictException">The tracker was not created here.</exception>
+    /// <exception cref="SetupInputException">No tracker of that kind is offered for the recorded devices.</exception>
+    /// <exception cref="SetupConflictException">The tracker was not created here.</exception>
     public async Task RemoveTrackerAsync(TrackerOfferKind kind, CancellationToken ct)
     {
         var removed = await consumableLock.ExecuteAsync(
@@ -304,7 +299,7 @@ public partial class DeviceSetupService(
                 if (offer.State == TrackerOfferState.Off)
                     return (Guid?)null;
                 if (offer.State != TrackerOfferState.AddedHere)
-                    throw new DeviceSetupConflictException("This tracker was there before; change it in tracker settings.");
+                    throw new SetupConflictException("This tracker was there before; change it in tracker settings.");
 
                 var id = offer.DefinitionId!.Value;
                 await tx.DeleteDefinitionAsync(id, token);
@@ -333,7 +328,7 @@ public partial class DeviceSetupService(
         var current = (await devices.GetCurrentAsync(ct)).ToList();
         var offered = (await TrackerOffersAsync(current, ct, tx, db)).FirstOrDefault(o => o.Offer.Kind == kind);
         if (offered.Offer is null)
-            throw new ArgumentException($"No {kind} tracker is offered for the recorded devices.", nameof(kind));
+            throw new SetupInputException($"No {kind} tracker is offered for the recorded devices.");
         return offered;
     }
 

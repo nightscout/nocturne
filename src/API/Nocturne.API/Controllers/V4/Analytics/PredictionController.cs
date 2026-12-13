@@ -105,7 +105,7 @@ public class PredictionController : ControllerBase
             // The source has no forecast to give, which is the normal state for a care-portal-only
             // tenant on the default DeviceStatus source. Not a client fault.
             _logger.LogWarning(ex, "No prediction data available");
-            return Problem(detail: ex.Message, statusCode: 404, title: "Not Found");
+            return Problem(detail: "The prediction source has no forecast to give.", statusCode: 404, title: "Not Found");
         }
     }
 

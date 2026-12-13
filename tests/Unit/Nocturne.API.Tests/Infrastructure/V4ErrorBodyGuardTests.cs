@@ -18,6 +18,8 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// most two parentheses deep, so it does not see a status passed by position, held in a variable, computed in the
 /// argument (a conditional or a <c>switch</c>), or set in a <c>ProblemWithCode</c> call, nor a call whose string
 /// literal holds an unbalanced parenthesis.
+/// The exception text scan reads an exception variable, a catch variable or a parameter typed <c>...Exception</c>, by its name
+/// in the same file, so it does not see a message copied into another variable first, or one read through a property chain.
 /// </remarks>
 [Trait("Category", "Unit")]
 [Trait("Category", "Guard")]
@@ -64,6 +66,93 @@ public class V4ErrorBodyGuardTests
         ($"{Folder}/PlatformAdmin/TenantController.cs", "Problem( detail: \"This provider account is already linked", "carries an extension"),
         ($"{Folder}/SetupController.cs", "Problem(detail: \"Passkey registration failed during setup\"", "its title is Registration Failed"),
     ];
+
+    private static readonly Regex ExceptionVariable = new(@"\b\w*Exception\s+(?<name>\w+)\b");
+
+    private const string NotConverted = "not yet converted";
+
+    private const string Auth = "auth: separate PR";
+
+    /// <summary>
+    /// The v4 sites that put an exception's message into a response or a log line, by the file, the start of
+    /// the line with its whitespace collapsed and how many lines of that file start so. The statistics,
+    /// prediction and setup controllers are not here, and none may be added.
+    /// </summary>
+    private static readonly (string Path, string Line, int Count, string Reason)[] ExceptionTextSites =
+    [
+        ($"{Folder}/ClientDevices/ClientDevicesController.cs", "return this.BadRequestProblem(ex.Message);", 1, Auth),
+        ($"{Folder}/ClientDevices/ClientDevicesController.cs", "return Problem(detail: ex.Message, statusCode: 409", 1, Auth),
+        ($"{Folder}/Identity/ChatIdentityController.cs", "return this.BadRequestProblem(ex.Message);", 1, Auth),
+        ($"{Folder}/Identity/ChatIdentityController.cs", "return Problem(detail: ex.Message, statusCode: StatusCodes.Status409Conflict", 1, Auth),
+        ($"{Folder}/Identity/GuestLinkController.cs", "return this.BadRequestProblem(ex.Message);", 2, Auth),
+        ($"{Folder}/Identity/MemberInviteController.cs", "return this.BadRequestProblem(ex.Message);", 1, Auth),
+        ($"{Folder}/Identity/RoleController.cs", "return this.BadRequestProblem(ex.Message);", 1, Auth),
+        ($"{Folder}/PlatformAdmin/TenantController.cs", "return Problem(detail: ex.Message, statusCode: 409", 1, Auth),
+        ($"{Folder}/Connectors/ConfigurationController.cs", "return this.BadRequestProblem(ex.Message);", 1, NotConverted),
+        ($"{Folder}/Health/GoogleHealth/GoogleHealthController.cs", "if (ex.Message == \"rate_limited\"", 1, NotConverted),
+        ($"{Folder}/Health/GoogleHealth/GoogleHealthController.cs", "statusCode: ex.Message switch", 1, NotConverted),
+        ($"{Folder}/Health/GoogleHealth/GoogleHealthController.cs", "}, detail: ex.Message);", 1, NotConverted),
+        ($"{Folder}/Health/PatientRecordController.cs", "return this.BadRequestProblem(ex.Message);", 2, NotConverted),
+        ($"{Folder}/Monitoring/AlertReplayController.cs", "return this.BadRequestProblem(ex.Message);", 2, NotConverted),
+        ($"{Folder}/Monitoring/AlertReplayController.cs", "private ObjectResult StepLimit(ReplayStepLimitException ex) => this.BadRequestProblem(ex.Message);", 1, NotConverted),
+        ($"{Folder}/Monitoring/NotificationsController.cs", "return this.BadRequestProblem(ex.Message);", 1, NotConverted),
+        ($"{Folder}/Platform/CompatibilityController.cs", "result.NocturneError = $\"Failed to connect: {ex.Message}\";", 1, NotConverted),
+        ($"{Folder}/Platform/ContentContributionsController.cs", "return this.BadRequestProblem(ex.Message);", 1, NotConverted),
+        ($"{Folder}/Platform/DebugController.cs", "this.BadRequestProblem($\"Invalid JSON format for entry array: {ex.Message}\")", 1, NotConverted),
+        ($"{Folder}/Platform/DebugController.cs", "this.BadRequestProblem($\"Invalid JSON format for entry: {ex.Message}\")", 1, NotConverted),
+        ($"{Folder}/Platform/TranslationsController.cs", "return this.BadRequestProblem(ex.Message);", 3, NotConverted),
+        ($"{Folder}/Profiles/UISettingsController.cs", "return this.BadRequestProblem($\"Invalid {section} patch: {ex.Message}\");", 1, NotConverted),
+        ($"{Folder}/TenantAdmin/DeduplicationController.cs", "return Problem(detail: ex.Message, statusCode: 403", 1, NotConverted),
+        ($"{Folder}/TenantAdmin/OidcProviderAdminController.cs", "result.Error = $\"Failed to connect: {ex.Message}\";", 1, NotConverted),
+        ($"{Folder}/Treatments/FoodsController.cs", "this.BadRequestProblem(ex.Message);", 1, NotConverted),
+    ];
+
+    [Fact]
+    public void NoV4ControllerPutsAnExceptionMessageIntoAResponse()
+    {
+        var sites = ExceptionTextUses();
+
+        sites.Where(site => !ExceptionTextSites.Any(allowed => Excuses(allowed.Path, allowed.Line, site)))
+            .Select(site => $"{site.Path}: {site.Call}")
+            .Should().BeEmpty("an exception's message is written for the developer: answer with a fixed detail, or a typed refusal whose text is written for people");
+        ExceptionTextSites.Where(allowed => sites.Count(site => Excuses(allowed.Path, allowed.Line, site)) != allowed.Count)
+            .Select(allowed => $"{allowed.Path}: {allowed.Line}")
+            .Should().BeEmpty("an allowlist entry excuses exactly its count of lines: with fewer it is stale, and with more it hides a new one");
+    }
+
+    [Theory]
+    [InlineData("catch (ArgumentException ex)\n{\n    return this.BadRequestProblem(ex.Message);\n}")]
+    [InlineData("catch (InvalidOperationException e) { return Problem(detail: e.Message, statusCode: 409); }")]
+    [InlineData("private ObjectResult Refused(StepLimitException ex) => this.BadRequestProblem(ex.Message);")]
+    [InlineData("catch (Exception ex) { return Problem(detail: $\"failed: {ex.Message}\"); }")]
+    public void TheGuardSeesAnExceptionMessageInAResponse(string source) =>
+        ExceptionTextIn("X.cs", source).Should().ContainSingle();
+
+    [Theory]
+    [InlineData("catch (ArgumentException ex) { _logger.LogWarning(ex, \"no\"); return this.BadRequestProblem(\"Fixed.\"); }")]
+    [InlineData("var texts = errors.Select(e => e.Message).ToArray();")]
+    [InlineData("catch (ArgumentException ex) { return this.BadRequestProblem(ex.ParamName); }")]
+    public void TheGuardPassesAResponseThatCarriesNoExceptionMessage(string source) =>
+        ExceptionTextIn("X.cs", source).Should().BeEmpty();
+
+    private static List<(string Path, string Call)> ExceptionTextUses() =>
+        V4Sources()
+            .Where(file => !file.Path.StartsWith($"{Folder}/DevOnly/", StringComparison.Ordinal))
+            .SelectMany(file => ExceptionTextIn(file.Path, file.Source))
+            .ToList();
+
+    private static List<(string Path, string Call)> ExceptionTextIn(string path, string source)
+    {
+        var names = ExceptionVariable.Matches(source).Select(match => match.Groups["name"].Value).Distinct().ToList();
+        return source.Split('\n')
+            .Select(line => string.Join(' ', line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)))
+            .Where(line => names.Any(name => Regex.IsMatch(line, $@"\b{Regex.Escape(name)}\.Message\b")))
+            .Select(line => (path, line))
+            .ToList();
+    }
+
+    private static bool Excuses(string allowedPath, string allowedLine, (string Path, string Call) site) =>
+        allowedPath == site.Path && site.Call.StartsWith(allowedLine, StringComparison.Ordinal);
 
     [Fact]
     public void NoV4ControllerBuildsABadRequestProblemInline()

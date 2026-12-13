@@ -223,19 +223,14 @@ describe("alerts guided page", () => {
   });
 
   it("troubleshoots a test that did not arrive: permission, Do Not Disturb and what Nocturne sent", async () => {
+    const providerText = "No destination";
+    const failed = Object.assign(
+      { channelType: ChannelType.InApp, status: "failed" },
+      { lastError: providerText }
+    );
     api.requestPermission.mockResolvedValue("denied");
-    api.send.mockResolvedValue({
-      ...sentTest,
-      deliveries: [
-        { channelType: ChannelType.InApp, status: "failed", lastError: "No destination" },
-      ],
-    });
-    api.test = {
-      ...sentTest,
-      deliveries: [
-        { channelType: ChannelType.InApp, status: "failed", lastError: "No destination" },
-      ],
-    };
+    api.send.mockResolvedValue({ ...sentTest, deliveries: [failed] });
+    api.test = { ...sentTest, deliveries: [failed] };
     render(AlertSetup, { status: status(), voice: self });
 
     await page.getByRole("button", { name: "Send a test alert" }).click();
@@ -243,9 +238,9 @@ describe("alerts guided page", () => {
 
     await expect.element(page.getByTestId("troubleshoot-permission")).toHaveTextContent(/blocked/);
     await expect.element(page.getByText(/Do Not Disturb/)).toBeVisible();
-    await expect
-      .element(page.getByTestId("troubleshoot-delivery"))
-      .toHaveTextContent(/could not send it \(No destination\)/);
+    const delivery = page.getByTestId("troubleshoot-delivery");
+    await expect.element(delivery).toHaveTextContent(/Nocturne could not send it\./);
+    await expect.element(delivery).not.toHaveTextContent(providerText);
     expect(api.confirm).not.toHaveBeenCalled();
     await expect.element(page.getByRole("button", { name: "Send another test" })).toBeVisible();
   });

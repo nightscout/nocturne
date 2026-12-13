@@ -5,7 +5,6 @@ using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
-using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.SetupHub;
 using Nocturne.Core.Constants;
@@ -25,6 +24,7 @@ namespace Nocturne.API.Controllers.V4.Identity;
 [Route("api/v4/setup-hub/devices")]
 [Produces("application/json")]
 [Authorize]
+[SetupRefusalFilter]
 public class SetupDevicesController(DeviceSetupService deviceSetup) : ControllerBase
 {
     [HttpGet]
@@ -122,19 +122,7 @@ public class SetupDevicesController(DeviceSetupService deviceSetup) : Controller
 
     private async Task<ActionResult<DeviceSetup>> Write(Func<Task> write, CancellationToken ct)
     {
-        try
-        {
-            await write();
-        }
-        catch (ArgumentException ex)
-        {
-            return this.BadRequestProblem(ex.Message);
-        }
-        catch (DeviceSetupConflictException ex)
-        {
-            return Problem(detail: ex.Message, statusCode: 409, title: "Conflict");
-        }
-
+        await write();
         return Ok(await deviceSetup.GetAsync(ct));
     }
 }

@@ -532,7 +532,7 @@ public class SetupHubServiceTests
         await Service.Invoking(s => s.SetStateAsync(null, SetupHubItemKey.Alerts, SetupHubItemState.Done, CancellationToken.None))
             .Should().ThrowAsync<ArgumentException>();
         await Service.Invoking(s => s.SetStateAsync(null, SetupHubItemKey.Devices, SetupHubItemState.NotForMe, CancellationToken.None))
-            .Should().ThrowAsync<InvalidOperationException>();
+            .Should().ThrowAsync<SetupConflictException>().WithMessage("A done item stays done.");
         await Service.Invoking(s => s.SetStateAsync(null, SetupHubItemKey.ConnectData, SetupHubItemState.NotForMe, CancellationToken.None))
             .Should().ThrowAsync<KeyNotFoundException>();
     }
