@@ -164,6 +164,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
     [ProducesResponseType(500)]
     [ErrorEnvelope]
+    [BufferRequestBody]
     public async Task<ActionResult> CreateTreatment(
         [FromBody] Treatment treatment,
         CancellationToken cancellationToken = default
@@ -189,6 +190,12 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             // deletes it (InvalidUploads in Services/V4).
             if (existingTreatment != null && treatment.IsValid != false)
             {
+                if (UnwrittenUpdateAnswer(
+                        V3Collection.Treatments, await SentBodyAsync(cancellationToken),
+                        ToV3Document(existingTreatment, existingTreatment.Id), existingTreatment.Id,
+                        replace: true, deduplication: true) is { } refused)
+                    return refused;
+
                 return V3Deduplicated(existingTreatment.Id, existingTreatment.SrvModified);
             }
         }

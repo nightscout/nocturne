@@ -122,7 +122,8 @@ public class V3CreateResponseTests
     public async Task A_deduplicated_entry_answers_the_stored_identifier_not_the_submitted_one()
     {
         var stored = new Entry { Id = StoredId, Type = "sgv", Sgv = 120, Mills = SrvModified, SrvModified = SrvModified };
-        var (controller, service) = EntriesController(existing: stored);
+        var (controller, service) = EntriesController(
+            existing: stored, body: $$"""{"identifier":"{{SubmittedId}}","type":"sgv","sgv":120,"date":{{SrvModified}}}""");
 
         var result = await controller.CreateEntry(new Entry { Id = SubmittedId, Type = "sgv", Sgv = 120, Mills = SrvModified });
 
@@ -146,7 +147,8 @@ public class V3CreateResponseTests
     public async Task A_deduplicated_treatment_answers_the_stored_identifier()
     {
         var stored = new Treatment { Id = StoredId, EventType = "Note", SrvModified = SrvModified };
-        var (controller, service) = TreatmentsController(existing: stored);
+        var (controller, service) = TreatmentsController(
+            existing: stored, body: $$"""{"identifier":"{{SubmittedId}}","eventType":"Note"}""");
 
         var result = await controller.CreateTreatment(new Treatment { Id = SubmittedId, EventType = "Note" });
 
@@ -176,7 +178,7 @@ public class V3CreateResponseTests
         status.Value.Should().BeOfType<Profile[]>().Which.Should().HaveCount(2);
     }
 
-    private static (EntriesController, Mock<IEntryService>) EntriesController(Entry? existing)
+    private static (EntriesController, Mock<IEntryService>) EntriesController(Entry? existing, string? body = null)
     {
         var processing = new Mock<IDocumentProcessingService>();
         processing.Setup(p => p.ProcessEntry(It.IsAny<Entry>())).Returns<Entry>(e => e);
@@ -190,11 +192,11 @@ public class V3CreateResponseTests
         var controller = WithContext(new EntriesController(
             processing.Object,
             service.Object,
-            NullLogger<EntriesController>.Instance));
+            NullLogger<EntriesController>.Instance), body);
         return (controller, service);
     }
 
-    private static (TreatmentsController, Mock<ITreatmentService>) TreatmentsController(Treatment? existing)
+    private static (TreatmentsController, Mock<ITreatmentService>) TreatmentsController(Treatment? existing, string? body = null)
     {
         var processing = new Mock<IDocumentProcessingService>();
         processing.Setup(p => p.ProcessTreatment(It.IsAny<Treatment>())).Returns<Treatment>(t => t);
@@ -209,7 +211,7 @@ public class V3CreateResponseTests
         var controller = WithContext(new TreatmentsController(
             processing.Object,
             service.Object,
-            NullLogger<TreatmentsController>.Instance));
+            NullLogger<TreatmentsController>.Instance), body);
         return (controller, service);
     }
 
@@ -246,9 +248,16 @@ public class V3CreateResponseTests
 
     private static JsonElement Json(string json) => JsonDocument.Parse(json).RootElement.Clone();
 
-    private static T WithContext<T>(T controller) where T : ControllerBase
+    private static T WithContext<T>(T controller, string? body = null) where T : ControllerBase
     {
-        controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
+        var context = new DefaultHttpContext();
+        if (body is not null)
+        {
+            context.Request.ContentType = "application/json";
+            context.Request.Body = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(body));
+        }
+
+        controller.ControllerContext = new ControllerContext { HttpContext = context };
         return controller;
     }
 }
