@@ -61,7 +61,6 @@ msgstr ""
 
 #: src/lib/components/alerts/alert-labels.svelte.ts
 #: src/lib/components/connectors/ConnectionStatusLabel.svelte
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 #: src/lib/components/connectors/ConnectorSelectionGrid.svelte
 #: src/lib/components/connectors/ConnectorSetup.svelte
 #: src/lib/components/connectors/DeduplicationDialog.svelte
@@ -12309,7 +12308,7 @@ msgstr ""
 #~ msgid "No migration data available yet."
 #~ msgstr ""
 
-#. 0: connector.stateMessage
+#. 0: syncReasonText(connector.stateReason)
 #. 0: formatTimestamp(status.migration?.lastSyncTime)
 #: src/lib/components/dashboard/first-reading/FirstReadingEmptyState.svelte
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
@@ -23887,15 +23886,15 @@ msgstr "주기 추적"
 #~ msgid "Google rejected the client ID or secret."
 #~ msgstr "Google에서 클라이언트 ID 또는 비밀번호를 거부했습니다."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google rejected a requested Health scope."
 msgstr "Google은 요청된 상태 범위를 거부했습니다."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google rejected the OAuth request."
 msgstr "Google에서 OAuth 요청을 거부했습니다."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google did not return a usable session."
 msgstr "Google이 사용 가능한 세션을 반환하지 않았습니다."
 
@@ -23916,78 +23915,78 @@ msgstr "가져오기를 시작하기 전에 하나 이상의 데이터 유형을
 #~ msgid "Disconnect before changing these settings."
 #~ msgstr "이 설정을 변경하기 전에 연결을 끊으십시오."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "This is a different Google account. Purge the old import before switching."
 msgstr "다른 Google 계정입니다. 전환하기 전에 이전 가져오기를 제거하세요."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "The sign-in attempt expired. Start again."
 msgstr "로그인 시도가 만료되었습니다. 다시 시작하세요."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google did not grant background access. Revoke access and reconnect."
 msgstr "Google은 백그라운드 액세스 권한을 부여하지 않았습니다. 액세스를 취소하고 다시 연결하세요."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Not every requested permission was granted."
 msgstr "요청한 모든 권한이 부여되지는 않았습니다."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google denied access."
 msgstr "Google에서 액세스를 거부했습니다."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google access expired or was revoked. Reconnect."
 msgstr "Google 액세스가 만료되었거나 취소되었습니다. 다시 연결하세요."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google's request limit was reached. Nocturne will retry later."
 msgstr "Google의 요청 한도에 도달했습니다. Nocturne은 나중에 다시 시도합니다."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google is temporarily unavailable. Existing data was preserved."
 msgstr "Google을 일시적으로 사용할 수 없습니다. 기존 데이터는 보존되었습니다."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "This Google account is not linked to Fitbit."
 msgstr "이 Google 계정은 Fitbit에 연결되어 있지 않습니다."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google rejected the data request."
 msgstr "Google은 데이터 요청을 거부했습니다."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "This account cannot access this API version."
 msgstr "이 계정은 이 API 버전에 액세스할 수 없습니다."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "This data type is unavailable for this account."
 msgstr "이 계정에서는 이 데이터 유형을 사용할 수 없습니다."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google does not permit this data type to be read."
 msgstr "Google은 이 데이터 유형을 읽는 것을 허용하지 않습니다."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google rejected this date range. Choose a later start date."
 msgstr "Google에서는 이 기간을 거부했습니다. 나중에 시작일을 선택하세요."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google rejected Nocturne's time filter."
 msgstr "Google은 Nocturne의 시간 필터를 거부했습니다."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google rejected the filter for this data type."
 msgstr "Google은 이 데이터 유형에 대한 필터를 거부했습니다."
 
 #~ msgid "Google did not recognise this data type."
 #~ msgstr "Google이 이 데이터 유형을 인식하지 못했습니다."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google could not reconcile the sources."
 msgstr "Google에서 소스를 조정할 수 없습니다."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google returned an incomplete response."
 msgstr "Google에서 불완전한 응답을 반환했습니다."
 
@@ -23998,19 +23997,19 @@ msgstr "Google에서 불완전한 응답을 반환했습니다."
 msgid "The saved connection cannot be read. Configure it again."
 msgstr "저장된 연결을 읽을 수 없습니다. 다시 구성하십시오."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "The saved selection contains an unsupported type."
 msgstr "저장된 선택 항목에 지원되지 않는 유형이 포함되어 있습니다."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Disconnected locally. Revoke the app in Google as well."
 msgstr "로컬에서 연결이 끊어졌습니다. Google에서도 앱을 취소합니다."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google exceeded the pagination safety limit. Try a later start date, or report the technical code if this persists."
 msgstr "Google은 페이지 매김 안전 한도를 초과했습니다. 이후 시작 날짜를 시도하거나 문제가 계속되면 기술 코드를 보고하세요."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google returned an unexpected data format."
 msgstr "Google에서 예상치 못한 데이터 형식을 반환했습니다."
 
@@ -24020,11 +24019,11 @@ msgstr "Google에서 예상치 못한 데이터 형식을 반환했습니다."
 #~ msgid "Google returned data outside the requested range."
 #~ msgstr "Google에서 요청한 범위를 벗어난 데이터를 반환했습니다."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Nocturne could not retrieve every page."
 msgstr "Nocturne이 모든 페이지를 가져오지 못했습니다."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Nocturne could not complete the import. Check the server log for the technical code and stage."
 msgstr "Nocturne에서 가져오기를 완료하지 못했습니다. 기술 코드와 단계는 서버 로그를 확인하세요."
 
@@ -25175,11 +25174,11 @@ msgstr ""
 #~ msgid "{0} Google pages read for this data type"
 #~ msgstr ""
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Connect Google Health first."
 msgstr ""
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google Health is not enabled on this Nocturne server."
 msgstr ""
 
@@ -25190,11 +25189,11 @@ msgstr ""
 msgid "Check the import start date."
 msgstr ""
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google rejected this server's redirect URI. Ask your Nocturne operator to check the Google Health setup."
 msgstr ""
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google rejected this server's Google client. Ask your Nocturne operator to check the Google Health setup."
 msgstr ""
 
@@ -28749,7 +28748,7 @@ msgstr ""
 msgid "This report cannot group the data into local days and years."
 msgstr ""
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google Health is connected, but Nocturne could not finish the set-up. Imports continue. Check the server log if this message stays."
 msgstr ""
 
@@ -29937,7 +29936,7 @@ msgstr ""
 msgid "If you do not have the Home Assistant Community Store (HACS), install it with the instructions at hacs.xyz."
 msgstr ""
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "This server's Google client has changed since you connected. Connect Google Health again. Nocturne keeps your imported data."
 msgstr ""
 
@@ -29945,11 +29944,11 @@ msgstr ""
 msgid "Another Google Health import is already running. The inventory will be available when it finishes. Refresh this page after that."
 msgstr ""
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google did not recognize this data type."
 msgstr ""
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Nocturne downloaded the data, but could not store it locally. Retry the same range. If the problem continues, use the technical stage from the server log."
 msgstr ""
 
@@ -61673,4 +61672,64 @@ msgstr ""
 
 #: src/lib/components/connectors/ConnectorSetup.svelte
 msgid "Nocturne did not save the connector. It has not loaded this connector yet. Your changes are still in this form."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The last sync failed. Try again, or check the connector settings."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The connector is turned off."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The connector is not configured. Enter the required settings."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "Nocturne cannot read the saved settings. Enter them again."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "Nocturne cannot read a saved address. Enter it again or clear it."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "A saved setting cannot be sent to the service. Check the connector settings."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "Sign-in to the connector failed. Check the connector settings."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "Nocturne could not fetch data from the service. Try again later."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "Nocturne could not save the data it fetched. Try again later."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service refused the request. Try again later."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The sync took too long and was stopped. It will try again."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The sync stopped getting data. It will try again."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "A sync is already running. Wait for it to finish."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "This connector is not configured, or it is turned off."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The date range is not valid. Choose a different range."
 msgstr ""
