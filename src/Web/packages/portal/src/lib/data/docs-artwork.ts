@@ -66,6 +66,7 @@ export const DOCS_HERO: Record<string, DocsHero> = {
   observability: { artwork: 'distant-mountains', palette: 'slate' },
   'page-counts': { artwork: 'shield', palette: 'slate' },
   sdks: { artwork: 'magnifying-glass', palette: 'water' },
+  'ai-skills': { artwork: 'linked-rings', palette: 'moonlight' },
   'windows-widget': { artwork: 'phone', palette: 'slate' },
   'windows-widget-privacy': { artwork: 'shield', palette: 'water' },
   'browser-extension': { artwork: 'alarm-bell', palette: 'dusk' },

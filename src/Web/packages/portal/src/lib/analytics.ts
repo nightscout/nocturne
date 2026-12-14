@@ -39,6 +39,7 @@ export const DOCS_SECTION_IDS = [
   'browser-extension',
   'connecting-apps',
   'sdks',
+  'ai-skills',
   'api-reference',
 ] as const;
 
