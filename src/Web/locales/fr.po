@@ -2110,7 +2110,6 @@ msgid "Visibility threshold"
 msgstr ""
 
 #: src/lib/clock-builder/labels.svelte.ts
-#: src/lib/components/trackers/TrackerVisibilityField.svelte
 msgid "Always show"
 msgstr ""
 
@@ -7182,21 +7181,17 @@ msgstr ""
 #~ msgid "Off - Don't show on dashboard"
 #~ msgstr ""
 
-#: src/lib/components/trackers/TrackerVisibilityField.svelte
-msgid "Show after Info threshold"
-msgstr ""
+#~ msgid "Show after Info threshold"
+#~ msgstr ""
 
-#: src/lib/components/trackers/TrackerVisibilityField.svelte
-msgid "Show after Warn threshold"
-msgstr ""
+#~ msgid "Show after Warn threshold"
+#~ msgstr ""
 
-#: src/lib/components/trackers/TrackerVisibilityField.svelte
-msgid "Show after Hazard threshold"
-msgstr ""
+#~ msgid "Show after Hazard threshold"
+#~ msgstr ""
 
-#: src/lib/components/trackers/TrackerVisibilityField.svelte
-msgid "Show after Urgent threshold"
-msgstr ""
+#~ msgid "Show after Urgent threshold"
+#~ msgstr ""
 
 #: src/lib/components/trackers/TrackerVisibilityField.svelte
 msgid "When to show this tracker as a pill on the dashboard"
@@ -29513,9 +29508,8 @@ msgstr ""
 #~ msgid "Your report is filed as a public issue on GitHub. Anything you turn on here is published with it, and anyone can read it. Check the preview before you send."
 #~ msgstr ""
 
-#: src/lib/components/trackers/TrackerVisibilityField.svelte
-msgid "Off - Do not show on dashboard"
-msgstr ""
+#~ msgid "Off - Do not show on dashboard"
+#~ msgstr ""
 
 #~ msgid "None - do not create event"
 #~ msgstr ""
@@ -61762,4 +61756,8 @@ msgstr ""
 
 #: src/lib/components/admin/provider-action.svelte.ts
 msgid "Nocturne did not change the provider."
+msgstr ""
+
+#: src/lib/clock-builder/labels.svelte.ts
+msgid "Never show"
 msgstr ""

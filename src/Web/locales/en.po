@@ -2110,7 +2110,6 @@ msgid "Visibility threshold"
 msgstr "Visibility threshold"
 
 #: src/lib/clock-builder/labels.svelte.ts
-#: src/lib/components/trackers/TrackerVisibilityField.svelte
 msgid "Always show"
 msgstr "Always show"
 
@@ -7182,21 +7181,17 @@ msgstr "Event trackers are scheduled for a specific date and time."
 #~ msgid "Off - Don't show on dashboard"
 #~ msgstr "Off - Don't show on dashboard"
 
-#: src/lib/components/trackers/TrackerVisibilityField.svelte
-msgid "Show after Info threshold"
-msgstr "Show after Info threshold"
+#~ msgid "Show after Info threshold"
+#~ msgstr "Show after Info threshold"
 
-#: src/lib/components/trackers/TrackerVisibilityField.svelte
-msgid "Show after Warn threshold"
-msgstr "Show after Warn threshold"
+#~ msgid "Show after Warn threshold"
+#~ msgstr "Show after Warn threshold"
 
-#: src/lib/components/trackers/TrackerVisibilityField.svelte
-msgid "Show after Hazard threshold"
-msgstr "Show after Hazard threshold"
+#~ msgid "Show after Hazard threshold"
+#~ msgstr "Show after Hazard threshold"
 
-#: src/lib/components/trackers/TrackerVisibilityField.svelte
-msgid "Show after Urgent threshold"
-msgstr "Show after Urgent threshold"
+#~ msgid "Show after Urgent threshold"
+#~ msgstr "Show after Urgent threshold"
 
 #: src/lib/components/trackers/TrackerVisibilityField.svelte
 msgid "When to show this tracker as a pill on the dashboard"
@@ -29510,9 +29505,8 @@ msgstr "What you expected to happen..."
 #~ msgid "Your report is filed as a public issue on GitHub. Anything you turn on here is published with it, and anyone can read it. Check the preview before you send."
 #~ msgstr "Your report is filed as a public issue on GitHub. Anything you turn on here is published with it, and anyone can read it. Check the preview before you send."
 
-#: src/lib/components/trackers/TrackerVisibilityField.svelte
-msgid "Off - Do not show on dashboard"
-msgstr "Off - Do not show on dashboard"
+#~ msgid "Off - Do not show on dashboard"
+#~ msgstr "Off - Do not show on dashboard"
 
 #~ msgid "None - do not create event"
 #~ msgstr "None - do not create event"
@@ -61760,3 +61754,7 @@ msgstr "Identity providers come from configuration. Change them there."
 #: src/lib/components/admin/provider-action.svelte.ts
 msgid "Nocturne did not change the provider."
 msgstr "Nocturne did not change the provider."
+
+#: src/lib/clock-builder/labels.svelte.ts
+msgid "Never show"
+msgstr "Never show"

@@ -2110,7 +2110,6 @@ msgid "Visibility threshold"
 msgstr "Práh viditelnosti"
 
 #: src/lib/clock-builder/labels.svelte.ts
-#: src/lib/components/trackers/TrackerVisibilityField.svelte
 msgid "Always show"
 msgstr "Vždy zobrazovat"
 
@@ -7182,21 +7181,17 @@ msgstr "Sledování události je naplánováno na konkrétní datum a čas."
 #~ msgid "Off - Don't show on dashboard"
 #~ msgstr "Vypnuto – nezobrazovat na přehledu"
 
-#: src/lib/components/trackers/TrackerVisibilityField.svelte
-msgid "Show after Info threshold"
-msgstr "Zobrazit po dosažení prahu Informace"
+#~ msgid "Show after Info threshold"
+#~ msgstr "Zobrazit po dosažení prahu Informace"
 
-#: src/lib/components/trackers/TrackerVisibilityField.svelte
-msgid "Show after Warn threshold"
-msgstr "Zobrazit po dosažení prahu Varování"
+#~ msgid "Show after Warn threshold"
+#~ msgstr "Zobrazit po dosažení prahu Varování"
 
-#: src/lib/components/trackers/TrackerVisibilityField.svelte
-msgid "Show after Hazard threshold"
-msgstr "Zobrazit po dosažení prahu Nebezpečí"
+#~ msgid "Show after Hazard threshold"
+#~ msgstr "Zobrazit po dosažení prahu Nebezpečí"
 
-#: src/lib/components/trackers/TrackerVisibilityField.svelte
-msgid "Show after Urgent threshold"
-msgstr "Zobrazit po dosažení prahu Naléhavé"
+#~ msgid "Show after Urgent threshold"
+#~ msgstr "Zobrazit po dosažení prahu Naléhavé"
 
 #: src/lib/components/trackers/TrackerVisibilityField.svelte
 msgid "When to show this tracker as a pill on the dashboard"
@@ -29543,9 +29538,8 @@ msgstr "Co jste očekávali, že se stane…"
 #~ msgid "Your report is filed as a public issue on GitHub. Anything you turn on here is published with it, and anyone can read it. Check the preview before you send."
 #~ msgstr ""
 
-#: src/lib/components/trackers/TrackerVisibilityField.svelte
-msgid "Off - Do not show on dashboard"
-msgstr "Vypnuto – nezobrazovat na hlavním panelu"
+#~ msgid "Off - Do not show on dashboard"
+#~ msgstr "Vypnuto – nezobrazovat na hlavním panelu"
 
 #~ msgid "None - do not create event"
 #~ msgstr ""
@@ -61804,4 +61798,8 @@ msgstr ""
 
 #: src/lib/components/admin/provider-action.svelte.ts
 msgid "Nocturne did not change the provider."
+msgstr ""
+
+#: src/lib/clock-builder/labels.svelte.ts
+msgid "Never show"
 msgstr ""
