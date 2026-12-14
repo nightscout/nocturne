@@ -17,8 +17,8 @@ namespace Nocturne.API.Services.AppBuilds;
 /// The installation acts for the person who linked it: their GitHub authorization proved they
 /// administer the repository. So only that person (<see cref="AppBuildLink.LinkedBySubjectId"/>) may
 /// choose its repository, write a secret or start a build. Any caller the controller admits may read
-/// the status and runs, or unlink, which only forgets the link in Nocturne. Another person takes over
-/// by linking with their own GitHub authorization.
+/// the status, the runs and a run's details, or unlink, which only forgets the link in Nocturne.
+/// Another person takes over by linking with their own GitHub authorization.
 /// </para>
 /// <para>
 /// Before each secret write and dispatch, GitHub is asked again whether the linker still has the admin
@@ -177,18 +177,42 @@ public sealed class AppBuildService(
         var (link, target) = await RequireLinkAsync(targetId, ct);
         var repository = link.RepositoryFullName ?? throw new AppBuildException(AppBuildException.RepositoryNotChosen);
         var runs = await github.ListWorkflowRunsAsync(link.InstallationId, repository, target.WorkflowFile, RunCount, ct);
-        return runs.Select(run => new AppBuildRun
+        return runs.Select(ToRun).ToList();
+    }
+
+    /// <summary>
+    /// One run with its jobs, their steps and the files it uploaded. <paramref name="runId"/> comes from
+    /// the browser. GitHub answers for it only under the linked repository's path, and a run of any
+    /// workflow but the target's is refused as not found before its jobs or artifacts are read.
+    /// </summary>
+    public async Task<AppBuildRunDetails> GetRunAsync(string targetId, long runId, CancellationToken ct)
+    {
+        var (link, target) = await RequireLinkAsync(targetId, ct);
+        var repository = link.RepositoryFullName ?? throw new AppBuildException(AppBuildException.RepositoryNotChosen);
+        if (runId <= 0)
+            throw new AppBuildException(AppBuildException.RunNotFound);
+
+        var run = await github.GetWorkflowRunAsync(link.InstallationId, repository, runId, ct);
+        if (run.Id != runId || !string.Equals(run.Path, WorkflowPath(target), StringComparison.Ordinal))
+            throw new AppBuildException(AppBuildException.RunNotFound);
+
+        var jobs = await github.ListRunJobsAsync(link.InstallationId, repository, runId, ct);
+        var artifacts = await github.ListRunArtifactsAsync(link.InstallationId, repository, runId, ct);
+        return new AppBuildRunDetails
         {
-            Id = run.Id,
-            RunNumber = run.RunNumber,
-            Title = run.DisplayTitle,
-            State = RunState(run.Status, run.Conclusion),
-            Status = run.Status,
-            Conclusion = run.Conclusion,
-            CreatedAt = run.CreatedAt,
-            UpdatedAt = run.UpdatedAt,
-            HtmlUrl = run.HtmlUrl,
-        }).ToList();
+            Run = ToRun(run),
+            Jobs = jobs.Select(ToJob).ToList(),
+            Artifacts = artifacts.Select(artifact => new AppBuildRunArtifact
+            {
+                Id = artifact.Id,
+                Name = artifact.Name ?? string.Empty,
+                SizeInBytes = artifact.SizeInBytes,
+                Expired = artifact.Expired,
+                ExpiresAt = artifact.ExpiresAt,
+                CreatedAt = artifact.CreatedAt,
+                DownloadUrl = artifact.Expired ? null : $"https://github.com/{repository}/actions/runs/{runId}/artifacts/{artifact.Id}",
+            }).ToList(),
+        };
     }
 
     /// <summary>Forgets the link. The App stays installed on GitHub until the user removes it there.</summary>
@@ -245,6 +269,60 @@ public sealed class AppBuildService(
         "in_progress" => AppBuildRunState.Running,
         _ => AppBuildRunState.Queued,
     };
+
+    /// <summary>
+    /// As <see cref="RunState"/>, except that <c>skipped</c> stays skipped: a workflow skips a job or a
+    /// step by its own conditions, which is not a cancellation.
+    /// </summary>
+    internal static AppBuildJobState JobState(string? status, string? conclusion) => status switch
+    {
+        "completed" => conclusion switch
+        {
+            "success" => AppBuildJobState.Succeeded,
+            "skipped" => AppBuildJobState.Skipped,
+            "cancelled" => AppBuildJobState.Cancelled,
+            _ => AppBuildJobState.Failed,
+        },
+        "in_progress" => AppBuildJobState.Running,
+        _ => AppBuildJobState.Queued,
+    };
+
+    private static AppBuildRun ToRun(GitHubWorkflowRun run) => new()
+    {
+        Id = run.Id,
+        RunNumber = run.RunNumber,
+        Title = run.DisplayTitle,
+        State = RunState(run.Status, run.Conclusion),
+        Status = run.Status,
+        Conclusion = run.Conclusion,
+        CreatedAt = run.CreatedAt,
+        UpdatedAt = run.UpdatedAt,
+        HtmlUrl = run.HtmlUrl,
+    };
+
+    private static AppBuildRunJob ToJob(GitHubWorkflowJob job)
+    {
+        var state = JobState(job.Status, job.Conclusion);
+        return new AppBuildRunJob
+        {
+            Id = job.Id,
+            Name = job.Name ?? string.Empty,
+            State = state,
+            // GitHub stamps started_at when it creates the job, before a runner takes it.
+            StartedAt = state == AppBuildJobState.Queued ? null : job.StartedAt,
+            CompletedAt = job.CompletedAt,
+            HtmlUrl = job.HtmlUrl,
+            Steps = (job.Steps ?? [])
+                .OrderBy(step => step.Number)
+                .Select(step => new AppBuildRunStep
+                {
+                    Number = step.Number,
+                    Name = step.Name ?? string.Empty,
+                    State = JobState(step.Status, step.Conclusion),
+                })
+                .ToList(),
+        };
+    }
 
     private async Task<AppBuildLinkStatus> LinkStatusAsync(AppBuildLink link, BuildTarget target, Guid callerSubjectId, CancellationToken ct)
     {
@@ -352,6 +430,8 @@ public sealed class AppBuildService(
 
     private static string RunsUrl(string repository, BuildTarget target) =>
         $"https://github.com/{repository}/actions/workflows/{Uri.EscapeDataString(target.WorkflowFile)}";
+
+    private static string WorkflowPath(BuildTarget target) => $".github/workflows/{target.WorkflowFile}";
 
     private static string Query(string name, string value) => $"{name}={Uri.EscapeDataString(value)}";
 

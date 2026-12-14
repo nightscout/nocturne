@@ -1,4 +1,9 @@
-import { AppBuildLinkState, AppBuildRepositoryProblem, AppBuildRunState } from "#lib/api/index.js";
+import {
+  AppBuildJobState,
+  AppBuildLinkState,
+  AppBuildRepositoryProblem,
+  AppBuildRunState,
+} from "#lib/api/index.js";
 import {
   describeRemoteError,
   errorMessage,
@@ -31,6 +36,8 @@ export function errorText(code: string | null | undefined): string | undefined {
       return "The repository did not pass the checks. It must be private and made from the template of the app.";
     case "repository_not_found":
       return "GitHub could not find the repository. Connect the repository again.";
+    case "run_not_found":
+      return "Nocturne could not find this build on GitHub. Reload the page.";
     case "secret_not_allowed":
       return "Nocturne cannot write this secret to the repository.";
     case "input_invalid":
@@ -100,6 +107,17 @@ export function describeError(err: unknown): string {
   }
   recordApiFailure(status, known);
   return known;
+}
+
+/**
+ * The sentence for a rejected read of one build. The generated wrapper forwards a 404 without its
+ * code, and for this read the build is what is missing.
+ */
+export function describeRunError(err: unknown): string {
+  if (errorStatus(err) !== 404) return describeError(err);
+  const text = errorText("run_not_found")!;
+  recordApiFailure(404, text);
+  return text;
 }
 
 export function linkedText(): string {
@@ -184,6 +202,67 @@ export function runStateLabel(state: AppBuildRunState | undefined): string {
     default:
       return "Unknown";
   }
+}
+
+/** The state of a job or of a step in a build. */
+export function jobStateLabel(state: AppBuildJobState | undefined): string {
+  switch (state) {
+    case AppBuildJobState.Queued:
+      return "Queued";
+    case AppBuildJobState.Running:
+      return "Running";
+    case AppBuildJobState.Succeeded:
+      return "Succeeded";
+    case AppBuildJobState.Failed:
+      return "Failed";
+    case AppBuildJobState.Cancelled:
+      return "Canceled";
+    case AppBuildJobState.Skipped:
+      return "Skipped";
+    default:
+      return "Unknown";
+  }
+}
+
+/** When a job started and, once it ended, when it completed. Both are already formatted. */
+export function jobTimesText(started: string, completed: string | undefined): string {
+  return completed === undefined
+    ? `Started ${started}.`
+    : `Started ${started}. Completed ${completed}.`;
+}
+
+/** What stands in the place of a build's steps while GitHub has none to show. */
+export function noStepsText(state: AppBuildRunState | undefined): string {
+  return state === AppBuildRunState.Queued || state === AppBuildRunState.Running
+    ? "The build did not start yet."
+    : "GitHub has no steps for this build.";
+}
+
+/** What stands in the place of a build's files while it has none. */
+export function noFilesText(state: AppBuildRunState | undefined): string {
+  switch (state) {
+    case AppBuildRunState.Queued:
+    case AppBuildRunState.Running:
+      return "No files yet. The files show here when the build is complete.";
+    case AppBuildRunState.Succeeded:
+      return "This build made no files.";
+    default:
+      return "This build made no files. Start a new build.";
+  }
+}
+
+/**
+ * `until` is the date GitHub deletes the file, already formatted, or undefined when GitHub gave
+ * none.
+ */
+export function fileKeptText(until: string | undefined): string {
+  return until === undefined
+    ? "GitHub keeps this file for a limited time."
+    : `GitHub keeps this file until ${until}.`;
+}
+
+export function fileExpiredText(): string {
+  return "GitHub deleted this file. Start a new build to make the file again.";
 }
 
 export function inputLabel(targetId: string | undefined, name: string | undefined): string {

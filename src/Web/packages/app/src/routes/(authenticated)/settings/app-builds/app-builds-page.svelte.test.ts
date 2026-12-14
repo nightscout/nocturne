@@ -7,10 +7,12 @@ import { page } from "$app/state";
 import {
   AppBuildLinkState,
   AppBuildRepositoryProblem,
+  AppBuildJobState,
   AppBuildRunState,
   BuildInputKind,
   type AppBuildLinkStatus,
   type AppBuildRun,
+  type AppBuildRunDetails,
   type AppBuildsStatus,
   type BuildTarget,
 } from "#lib/api/index.js";
@@ -18,6 +20,7 @@ import { appBuildsMocks } from "#lib/test-stubs/app-builds.js";
 import { afterNavigateCallbacks } from "#lib/test-stubs/app-navigation.js";
 import {
   createQueryResource,
+  pendingQuery,
   remoteQuery,
   remoteQueryError,
 } from "#lib/test-stubs/remote-resource.js";
@@ -97,6 +100,65 @@ function run(
   };
 }
 
+/**
+ * The details of a finished AAPS Builder run: two jobs, a skipped step, a phone APK and an expired
+ * watch APK.
+ */
+function details(of: AppBuildRun, overrides: Partial<AppBuildRunDetails> = {}): AppBuildRunDetails {
+  const runUrl = `https://github.com/octo/my-aaps/actions/runs/${of.id}`;
+  return {
+    run: of,
+    jobs: [
+      {
+        id: 500,
+        name: "AAPS / Check",
+        state: AppBuildJobState.Succeeded,
+        startedAt: "2026-11-15T09:00:10Z",
+        completedAt: "2026-11-15T09:00:40Z",
+        htmlUrl: `${runUrl}/job/500`,
+        steps: [{ number: 1, name: "Check the signing key", state: AppBuildJobState.Succeeded }],
+      },
+      {
+        id: 501,
+        name: "AAPS / Build AAPS 4.0.1",
+        state: AppBuildJobState.Succeeded,
+        startedAt: "2026-11-15T09:01:00Z",
+        completedAt: "2026-11-15T09:20:00Z",
+        htmlUrl: `${runUrl}/job/501`,
+        steps: [
+          { number: 1, name: "Build APKs", state: AppBuildJobState.Succeeded },
+          {
+            number: 2,
+            name: "Upload phone APK (download it from this page)",
+            state: AppBuildJobState.Succeeded,
+          },
+          { number: 3, name: "Upload APKs to Google Drive", state: AppBuildJobState.Skipped },
+        ],
+      },
+    ],
+    artifacts: [
+      {
+        id: 9001,
+        name: "aaps-4.0.1.apk",
+        sizeInBytes: 154_658_755,
+        expired: false,
+        createdAt: "2026-11-15T09:19:00Z",
+        expiresAt: "2026-11-29T09:19:00Z",
+        downloadUrl: `${runUrl}/artifacts/9001`,
+      },
+      {
+        id: 9002,
+        name: "aaps-wear-4.0.1.apk",
+        sizeInBytes: 58_786_602,
+        expired: true,
+        createdAt: "2026-11-15T09:19:30Z",
+        expiresAt: "2026-11-29T09:19:30Z",
+      },
+    ],
+    ...overrides,
+  };
+}
+
 const button = (name: string) => browserPage.getByRole("button", { name, exact: true });
 
 /** A refusal as SvelteKit hands a remote command's `error(status, code)` to the browser. */
@@ -110,6 +172,7 @@ describe("App builds page", () => {
     vi.resetAllMocks();
     page.data.effectivePermissions = ["*"];
     appBuildsMocks.runs.mockReturnValue(remoteQuery(() => []));
+    appBuildsMocks.run.mockReturnValue(pendingQuery());
     appBuildsMocks.repositories.mockReturnValue(remoteQuery(() => []));
   });
 
@@ -236,7 +299,9 @@ describe("App builds page", () => {
     await expect
       .element(browserPage.getByRole("link", { name: "Open on GitHub" }))
       .toHaveAttribute("href", "https://github.com/octo/my-aaps/actions/runs/7");
-    await expect.element(browserPage.getByText("GitHub keeps the file for 14 days")).toBeVisible();
+    await expect
+      .element(browserPage.getByText("download the APK file from the files of the build"))
+      .toBeVisible();
 
     await button("Start build").click();
 
@@ -655,6 +720,230 @@ describe("Signing key step", () => {
 describe("Recent builds", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    appBuildsMocks.run.mockReturnValue(pendingQuery());
+  });
+
+  const toggle = (title: string) =>
+    browserPage.getByRole("button", { name: `Details ${title}`, exact: true });
+  const jobsList = () => browserPage.getByRole("list", { name: "Jobs of this build" });
+  const filesList = () => browserPage.getByRole("list", { name: "Files of this build" });
+
+  /** Lists `runs`, and answers each run's details from `detailsOf`. */
+  function showRuns(
+    runs: AppBuildRun[],
+    detailsOf: (of: AppBuildRun) => AppBuildRunDetails = details
+  ) {
+    appBuildsMocks.runs.mockReturnValue(remoteQuery(() => runs));
+    appBuildsMocks.run.mockImplementation(({ runId }) =>
+      remoteQuery(() => detailsOf(runs.find((r) => String(r.id) === runId)!))
+    );
+  }
+
+  it("shows the details of the newest run only, with its jobs and their steps", async () => {
+    showRuns([
+      run(9, AppBuildRunState.Succeeded, "AAPS 4.0.1 fullRelease"),
+      run(8, AppBuildRunState.Failed, "AAPS 4.0.0 fullRelease"),
+    ]);
+    render(BuildRuns, { targetId: "aaps" });
+
+    await expect.element(toggle("AAPS 4.0.1 fullRelease")).toHaveAttribute("aria-expanded", "true");
+    await expect
+      .element(toggle("AAPS 4.0.0 fullRelease"))
+      .toHaveAttribute("aria-expanded", "false");
+    expect(appBuildsMocks.run.mock.calls.map(([arg]) => arg)).toEqual([
+      { targetId: "aaps", runId: "9" },
+    ]);
+
+    await expect.element(jobsList().getByText("AAPS / Check")).toBeVisible();
+    await expect.element(jobsList().getByText("AAPS / Build AAPS 4.0.1")).toBeVisible();
+    const steps = browserPage.getByRole("list", { name: "Steps of AAPS / Build AAPS 4.0.1" });
+    await expect.poll(() => steps.getByRole("listitem").elements().length).toBe(3);
+    await expect.element(steps.getByText("Build APKs")).toBeVisible();
+    const skipped = steps.getByRole("listitem").filter({ hasText: "Upload APKs to Google Drive" });
+    await expect.element(skipped).toHaveTextContent("Skipped");
+    await expect.element(skipped).toHaveClass(/text-muted-foreground/);
+    await expect
+      .element(steps.getByRole("listitem").filter({ hasText: "Build APKs" }))
+      .not.toHaveClass(/text-muted-foreground/);
+    await expect
+      .element(browserPage.getByRole("link", { name: "Open the log on GitHub" }).first())
+      .toHaveAttribute("href", "https://github.com/octo/my-aaps/actions/runs/9/job/500");
+    await expect
+      .element(browserPage.getByRole("link", { name: "Open on GitHub" }).first())
+      .toHaveAttribute("href", "https://github.com/octo/my-aaps/actions/runs/9");
+  });
+
+  it("opens and closes the details of a run from its button", async () => {
+    showRuns([
+      run(9, AppBuildRunState.Succeeded, "AAPS 4.0.1 fullRelease"),
+      run(8, AppBuildRunState.Failed, "AAPS 4.0.0 fullRelease"),
+    ]);
+    render(BuildRuns, { targetId: "aaps" });
+    await expect.element(filesList()).toBeVisible();
+
+    await toggle("AAPS 4.0.1 fullRelease").click();
+
+    await expect
+      .element(toggle("AAPS 4.0.1 fullRelease"))
+      .toHaveAttribute("aria-expanded", "false");
+    await expect.element(filesList()).not.toBeInTheDocument();
+
+    await toggle("AAPS 4.0.0 fullRelease").click();
+
+    await expect.element(toggle("AAPS 4.0.0 fullRelease")).toHaveAttribute("aria-expanded", "true");
+    await expect.element(filesList()).toBeVisible();
+    expect(appBuildsMocks.run).toHaveBeenLastCalledWith({ targetId: "aaps", runId: "8" });
+  });
+
+  it("lists the files of a run with a GitHub download for each one GitHub still has", async () => {
+    showRuns([run(9, AppBuildRunState.Succeeded)]);
+    render(BuildRuns, { targetId: "aaps" });
+
+    await expect.poll(() => filesList().getByRole("listitem").elements().length).toBe(2);
+    const phone = filesList().getByRole("listitem").filter({ hasText: "aaps-4.0.1.apk" });
+    await expect.element(phone).toHaveTextContent(/147[.,]5 MB/);
+    await expect.element(phone).toHaveTextContent("GitHub keeps this file until");
+    await expect
+      .element(browserPage.getByRole("link", { name: "Download aaps-4.0.1.apk" }))
+      .toHaveAttribute("href", "https://github.com/octo/my-aaps/actions/runs/9/artifacts/9001");
+
+    const watch = filesList().getByRole("listitem").filter({ hasText: "aaps-wear-4.0.1.apk" });
+    await expect.element(watch).toHaveTextContent("GitHub deleted this file.");
+    expect(browserPage.getByRole("link", { name: /^Download/ }).elements()).toHaveLength(1);
+
+    await expect
+      .element(
+        browserPage.getByText(
+          "A download opens GitHub. You must be signed in to GitHub in this browser"
+        )
+      )
+      .toBeVisible();
+  });
+
+  it("gives no download for an expired file or for an address that is not https", async () => {
+    const newest = run(9, AppBuildRunState.Succeeded);
+    showRuns([newest], (of) => ({
+      ...details(of),
+      artifacts: [
+        {
+          id: 1,
+          name: "expired.apk",
+          sizeInBytes: 10,
+          expired: true,
+          downloadUrl: "https://github.com/octo/my-aaps/actions/runs/9/artifacts/1",
+        },
+        {
+          id: 2,
+          name: "plain.apk",
+          sizeInBytes: 10,
+          expired: false,
+          downloadUrl: "http://github.com/octo/my-aaps/actions/runs/9/artifacts/2",
+        },
+        { id: 3, name: "script.apk", sizeInBytes: 10, expired: false, downloadUrl: "javascript:1" },
+      ],
+    }));
+    render(BuildRuns, { targetId: "aaps" });
+
+    await expect.poll(() => filesList().getByRole("listitem").elements().length).toBe(3);
+    await expect
+      .element(browserPage.getByRole("link", { name: /^Download/ }))
+      .not.toBeInTheDocument();
+    expect(
+      filesList().getByText("GitHub keeps this file for a limited time.").elements()
+    ).toHaveLength(2);
+  });
+
+  it("says a running build has no files yet, and a finished one made none", async () => {
+    const running = run(9, AppBuildRunState.Running);
+    showRuns([running], (of) => ({ run: of, jobs: [], artifacts: [] }));
+    const screen = render(BuildRuns, { targetId: "aaps", pollMs: 60_000 });
+
+    await expect.element(browserPage.getByText("The build did not start yet.")).toBeVisible();
+    await expect
+      .element(
+        browserPage.getByText("No files yet. The files show here when the build is complete.")
+      )
+      .toBeVisible();
+    await expect.element(browserPage.getByText("A download opens GitHub")).not.toBeInTheDocument();
+    screen.unmount();
+
+    showRuns([run(9, AppBuildRunState.Succeeded)], (of) => ({ ...details(of), artifacts: [] }));
+    render(BuildRuns, { targetId: "aaps" });
+
+    await expect.element(browserPage.getByText("This build made no files.")).toBeVisible();
+  });
+
+  it("words a details read that failed, and keeps the run in the list", async () => {
+    appBuildsMocks.runs.mockReturnValue(
+      remoteQuery(() => [run(9, AppBuildRunState.Succeeded, "AAPS 4.0.1 fullRelease")])
+    );
+    appBuildsMocks.run.mockReturnValue(remoteQueryError(refused(404, "Not Found")));
+    const missing = render(BuildRuns, { targetId: "aaps" });
+
+    await expect
+      .element(browserPage.getByRole("alert"))
+      .toHaveTextContent("Nocturne could not find this build on GitHub. Reload the page.");
+    await expect.element(toggle("AAPS 4.0.1 fullRelease")).toBeVisible();
+    await expect
+      .element(browserPage.getByRole("link", { name: "Open on GitHub" }))
+      .toHaveAttribute("href", "https://github.com/octo/my-aaps/actions/runs/9");
+    await expect.element(jobsList()).not.toBeInTheDocument();
+    missing.unmount();
+
+    appBuildsMocks.run.mockReturnValue(remoteQueryError(refused(502, "github_unavailable")));
+    render(BuildRuns, { targetId: "aaps" });
+
+    await expect
+      .element(browserPage.getByRole("alert"))
+      .toHaveTextContent("GitHub did not respond. Try again later.");
+  });
+
+  it("says the details are on their way while GitHub has not answered", async () => {
+    appBuildsMocks.runs.mockReturnValue(remoteQuery(() => [run(9, AppBuildRunState.Succeeded)]));
+    render(BuildRuns, { targetId: "aaps" });
+
+    await expect
+      .element(browserPage.getByText("Nocturne is getting the build details from GitHub."))
+      .toBeVisible();
+  });
+
+  it("refreshes the open details while its run is in progress, until both reads say it ended", async () => {
+    const source = reactiveFields({
+      listed: run(9, AppBuildRunState.Running),
+      detailed: run(9, AppBuildRunState.Running),
+    });
+    appBuildsMocks.runs.mockReturnValue(remoteQuery(() => [source.listed]));
+    const resource = remoteQuery(() => details(source.detailed));
+    const refresh = vi.spyOn(resource, "refresh");
+    appBuildsMocks.run.mockReturnValue(resource);
+    render(BuildRuns, { targetId: "aaps", pollMs: 20 });
+
+    await expect.poll(() => refresh.mock.calls.length).toBeGreaterThanOrEqual(3);
+
+    source.listed = run(9, AppBuildRunState.Succeeded);
+    await expect.element(browserPage.getByText("Succeeded").first()).toBeVisible();
+    const afterList = refresh.mock.calls.length;
+    await expect.poll(() => refresh.mock.calls.length).toBeGreaterThan(afterList + 1);
+
+    source.detailed = run(9, AppBuildRunState.Succeeded);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    const settled = refresh.mock.calls.length;
+    await new Promise((resolve) => setTimeout(resolve, 150));
+
+    expect(refresh.mock.calls.length).toBe(settled);
+  });
+
+  it("does not refresh the details of a run that ended", async () => {
+    appBuildsMocks.runs.mockReturnValue(remoteQuery(() => [run(9, AppBuildRunState.Succeeded)]));
+    const resource = remoteQuery(() => details(run(9, AppBuildRunState.Succeeded)));
+    const refresh = vi.spyOn(resource, "refresh");
+    appBuildsMocks.run.mockReturnValue(resource);
+    render(BuildRuns, { targetId: "aaps", pollMs: 20 });
+
+    await expect.element(filesList()).toBeVisible();
+    await new Promise((resolve) => setTimeout(resolve, 150));
+
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it("refreshes while a run is queued or running, and stops when none is", async () => {

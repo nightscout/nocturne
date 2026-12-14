@@ -153,6 +153,7 @@ public class RequireInteractiveSessionTests
         { typeof(AppBuildsController), nameof(AppBuildsController.PutAppBuildSecret) },
         { typeof(AppBuildsController), nameof(AppBuildsController.DispatchAppBuild) },
         { typeof(AppBuildsController), nameof(AppBuildsController.GetAppBuildRuns) },
+        { typeof(AppBuildsController), nameof(AppBuildsController.GetAppBuildRun) },
         { typeof(AppBuildsController), nameof(AppBuildsController.UnlinkAppBuild) },
     };
 

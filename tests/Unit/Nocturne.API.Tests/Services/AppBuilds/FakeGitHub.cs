@@ -121,6 +121,29 @@ internal sealed class FakeGitHub : HttpMessageHandler
             secrets = names.Select(name => new { name, created_at = "2026-11-01T00:00:00Z", updated_at = "2026-11-01T00:00:00Z" }),
         }));
 
+    /// <summary>Run <paramref name="runId"/> of <see cref="Repository"/>, as a run of the workflow file at <paramref name="path"/>.</summary>
+    public FakeGitHub OnRun(long runId, string path = ".github/workflows/build.yml", string status = "completed", string? conclusion = "success") =>
+        On(HttpMethod.Get, $"/repos/{Repository}/actions/runs/{runId}", _ => Json(HttpStatusCode.OK, new
+        {
+            id = runId,
+            run_number = 12,
+            display_title = "Build AAPS 4.0.1 (fullRelease)",
+            status,
+            conclusion,
+            path,
+            created_at = "2026-12-01T08:00:00Z",
+            updated_at = "2026-12-01T08:21:00Z",
+            html_url = $"https://github.com/{Repository}/actions/runs/{runId}",
+        }));
+
+    public FakeGitHub OnRunJobs(long runId, params object[] jobs) =>
+        On(HttpMethod.Get, $"/repos/{Repository}/actions/runs/{runId}/jobs?per_page=100",
+            _ => Json(HttpStatusCode.OK, new { total_count = jobs.Length, jobs }));
+
+    public FakeGitHub OnRunArtifacts(long runId, params object[] artifacts) =>
+        On(HttpMethod.Get, $"/repos/{Repository}/actions/runs/{runId}/artifacts?per_page=100",
+            _ => Json(HttpStatusCode.OK, new { total_count = artifacts.Length, artifacts }));
+
     public static HttpResponseMessage Json(HttpStatusCode status, object body) => new(status)
     {
         Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json"),

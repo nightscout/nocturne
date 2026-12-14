@@ -186,6 +186,32 @@ public partial class GitHubBuildAppClient(
         return listing.WorkflowRuns;
     }
 
+    /// <summary>One run of the repository, whichever workflow it belongs to: the caller checks <see cref="GitHubWorkflowRun.Path"/>.</summary>
+    public Task<GitHubWorkflowRun> GetWorkflowRunAsync(long installationId, string fullName, long runId, CancellationToken ct) =>
+        GetAsync<GitHubWorkflowRun>(installationId, $"/repos/{Escape(fullName)}/actions/runs/{runId}",
+            "workflow run", AppBuildException.RunNotFound, ct);
+
+    /// <summary>The jobs of the run's latest attempt, up to one page.</summary>
+    public async Task<IReadOnlyList<GitHubWorkflowJob>> ListRunJobsAsync(long installationId, string fullName, long runId, CancellationToken ct)
+    {
+        var listing = await GetAsync<WorkflowJobsResponse>(installationId,
+            $"/repos/{Escape(fullName)}/actions/runs/{runId}/jobs?per_page={PageSize}",
+            "workflow run jobs", AppBuildException.RunNotFound, ct);
+        return listing.Jobs;
+    }
+
+    /// <summary>
+    /// What the run uploaded, up to one page. Only the listing is read: an artifact's bytes and GitHub's
+    /// signed download address for them are never requested.
+    /// </summary>
+    public async Task<IReadOnlyList<GitHubArtifact>> ListRunArtifactsAsync(long installationId, string fullName, long runId, CancellationToken ct)
+    {
+        var listing = await GetAsync<ArtifactsResponse>(installationId,
+            $"/repos/{Escape(fullName)}/actions/runs/{runId}/artifacts?per_page={PageSize}",
+            "workflow run artifacts", AppBuildException.RunNotFound, ct);
+        return listing.Artifacts;
+    }
+
     private async Task<T> GetAsync<T>(long installationId, string path, string what, string notFoundCode, CancellationToken ct)
     {
         using var client = GitHubApi.CreateClient(httpClientFactory, await GetInstallationTokenAsync(installationId, ct));
@@ -415,6 +441,10 @@ public partial class GitHubBuildAppClient(
     private sealed record SecretName(string Name);
 
     private sealed record WorkflowRunsResponse(List<GitHubWorkflowRun> WorkflowRuns);
+
+    private sealed record WorkflowJobsResponse(List<GitHubWorkflowJob> Jobs);
+
+    private sealed record ArtifactsResponse(List<GitHubArtifact> Artifacts);
 }
 
 /// <param name="Login">The account the App is installed on.</param>
@@ -442,6 +472,7 @@ public sealed record GitHubTemplateRepository(string FullName);
 
 public sealed record GitHubSecretKey(string KeyId, string Key);
 
+/// <param name="Path">The run's workflow file from the repository root, such as <c>.github/workflows/build.yml</c>.</param>
 public sealed record GitHubWorkflowRun(
     long Id,
     int RunNumber,
@@ -450,4 +481,27 @@ public sealed record GitHubWorkflowRun(
     string? Conclusion,
     DateTime CreatedAt,
     DateTime UpdatedAt,
-    string HtmlUrl);
+    string HtmlUrl,
+    string? Path = null);
+
+/// <param name="StartedAt">Set from the job's creation, so a queued job carries one too.</param>
+/// <param name="Steps">Absent until a runner takes the job.</param>
+public sealed record GitHubWorkflowJob(
+    long Id,
+    string? Name,
+    string? Status,
+    string? Conclusion,
+    DateTime? StartedAt,
+    DateTime? CompletedAt,
+    string? HtmlUrl,
+    List<GitHubWorkflowStep>? Steps);
+
+public sealed record GitHubWorkflowStep(int Number, string? Name, string? Status, string? Conclusion);
+
+public sealed record GitHubArtifact(
+    long Id,
+    string? Name,
+    long SizeInBytes,
+    bool Expired,
+    DateTime? ExpiresAt,
+    DateTime? CreatedAt);

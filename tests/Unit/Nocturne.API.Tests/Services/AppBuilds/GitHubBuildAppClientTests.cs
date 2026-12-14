@@ -122,6 +122,105 @@ public class GitHubBuildAppClientTests
     }
 
     [Fact]
+    public async Task A_run_its_jobs_and_its_artifacts_are_read_from_the_runs_own_routes_with_the_installation_token()
+    {
+        var client = _github.CreateClient();
+        _github.OnRun(77)
+            .OnRunJobs(77, new
+            {
+                id = 501L,
+                run_id = 77L,
+                name = "AAPS / Build AAPS 4.0.1",
+                status = "completed",
+                conclusion = "success",
+                started_at = "2026-12-01T08:01:00Z",
+                completed_at = "2026-12-01T08:20:00Z",
+                html_url = "https://github.com/alice/my-aaps/actions/runs/77/job/501",
+                steps = new object[]
+                {
+                    new { name = "Build APKs", status = "completed", conclusion = "success", number = 1 },
+                    new { name = "Upload APKs to Google Drive", status = "completed", conclusion = "skipped", number = 2 },
+                },
+            })
+            .OnRunArtifacts(77, new
+            {
+                id = 9001L,
+                name = "aaps-4.0.1.apk",
+                size_in_bytes = 154_658_755L,
+                expired = false,
+                created_at = "2026-12-01T08:19:00Z",
+                expires_at = "2026-12-15T08:19:00Z",
+                archive_download_url = "https://api.github.com/repos/alice/my-aaps/actions/artifacts/9001/zip",
+            });
+
+        var run = await client.GetWorkflowRunAsync(FakeGitHub.InstallationId, FakeGitHub.Repository, 77, default);
+        var jobs = await client.ListRunJobsAsync(FakeGitHub.InstallationId, FakeGitHub.Repository, 77, default);
+        var artifacts = await client.ListRunArtifactsAsync(FakeGitHub.InstallationId, FakeGitHub.Repository, 77, default);
+
+        run.Should().Be(new GitHubWorkflowRun(77, 12, "Build AAPS 4.0.1 (fullRelease)", "completed", "success",
+            new DateTime(2026, 12, 1, 8, 0, 0, DateTimeKind.Utc), new DateTime(2026, 12, 1, 8, 21, 0, DateTimeKind.Utc),
+            "https://github.com/alice/my-aaps/actions/runs/77", ".github/workflows/build.yml"));
+
+        var job = jobs.Should().ContainSingle().Subject;
+        job.Should().BeEquivalentTo(new
+        {
+            Id = 501L,
+            Name = "AAPS / Build AAPS 4.0.1",
+            Status = "completed",
+            Conclusion = "success",
+            StartedAt = new DateTime(2026, 12, 1, 8, 1, 0, DateTimeKind.Utc),
+            CompletedAt = new DateTime(2026, 12, 1, 8, 20, 0, DateTimeKind.Utc),
+            HtmlUrl = "https://github.com/alice/my-aaps/actions/runs/77/job/501",
+        });
+        job.Steps.Should().Equal(
+            new GitHubWorkflowStep(1, "Build APKs", "completed", "success"),
+            new GitHubWorkflowStep(2, "Upload APKs to Google Drive", "completed", "skipped"));
+
+        artifacts.Should().Equal(new GitHubArtifact(9001, "aaps-4.0.1.apk", 154_658_755, false,
+            new DateTime(2026, 12, 15, 8, 19, 0, DateTimeKind.Utc), new DateTime(2026, 12, 1, 8, 19, 0, DateTimeKind.Utc)));
+
+        _github.Requests.Where(r => !r.Path.EndsWith("/access_tokens", StringComparison.Ordinal)).Select(r => (r.Method, r.Path))
+            .Should().Equal(
+                (HttpMethod.Get, "/repos/alice/my-aaps/actions/runs/77"),
+                (HttpMethod.Get, "/repos/alice/my-aaps/actions/runs/77/jobs?per_page=100"),
+                (HttpMethod.Get, "/repos/alice/my-aaps/actions/runs/77/artifacts?per_page=100"));
+        _github.Requests.Where(r => !r.Path.EndsWith("/access_tokens", StringComparison.Ordinal))
+            .Should().OnlyContain(r => r.Authorization == "Bearer ghs_installation");
+    }
+
+    [Fact]
+    public async Task A_queued_job_and_an_expired_artifact_are_read_without_the_members_GitHub_leaves_null()
+    {
+        var client = _github.CreateClient();
+        _github
+            .OnRunJobs(77, new { id = 502L, name = "AAPS / Check", status = "queued", conclusion = (string?)null, started_at = (string?)null, completed_at = (string?)null })
+            .OnRunArtifacts(77, new { id = 9002L, name = "aaps-wear-4.0.1.apk", size_in_bytes = 58_786_602L, expired = true, created_at = (string?)null, expires_at = (string?)null });
+
+        var job = (await client.ListRunJobsAsync(FakeGitHub.InstallationId, FakeGitHub.Repository, 77, default)).Single();
+        var artifact = (await client.ListRunArtifactsAsync(FakeGitHub.InstallationId, FakeGitHub.Repository, 77, default)).Single();
+
+        job.Should().Be(new GitHubWorkflowJob(502, "AAPS / Check", "queued", null, null, null, null, null));
+        artifact.Should().Be(new GitHubArtifact(9002, "aaps-wear-4.0.1.apk", 58_786_602, true, null, null));
+    }
+
+    [Fact]
+    public async Task A_run_GitHub_does_not_find_in_the_repository_is_run_not_found()
+    {
+        var client = _github.CreateClient();
+        foreach (var suffix in new[] { "", "/jobs?per_page=100", "/artifacts?per_page=100" })
+            _github.On(HttpMethod.Get, $"/repos/{FakeGitHub.Repository}/actions/runs/77{suffix}", _ => new HttpResponseMessage(HttpStatusCode.NotFound));
+
+        var reads = new Func<Task>[]
+        {
+            () => client.GetWorkflowRunAsync(FakeGitHub.InstallationId, FakeGitHub.Repository, 77, default),
+            () => client.ListRunJobsAsync(FakeGitHub.InstallationId, FakeGitHub.Repository, 77, default),
+            () => client.ListRunArtifactsAsync(FakeGitHub.InstallationId, FakeGitHub.Repository, 77, default),
+        };
+        foreach (var read in reads)
+            await read.Should().ThrowAsync<AppBuildException>().WithMessage(AppBuildException.RunNotFound);
+    }
+
+    [Fact]
     public async Task The_user_token_finds_the_installation_and_the_repositories_the_user_administers_and_is_then_revoked()
     {
         var client = _github.CreateClient();

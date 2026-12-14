@@ -10,6 +10,7 @@ public sealed class AppBuildException(string code) : Exception(code)
     public const string RepositoryNotInInstallation = "repository_not_in_installation";
     public const string RepositoryInvalid = "repository_invalid";
     public const string RepositoryNotFound = "repository_not_found";
+    public const string RunNotFound = "run_not_found";
     public const string SecretNotAllowed = "secret_not_allowed";
     public const string InputInvalid = "input_invalid";
     public const string InvalidState = "invalid_state";
@@ -30,7 +31,7 @@ public sealed class AppBuildException(string code) : Exception(code)
 
     public int StatusCode => Code switch
     {
-        NotConfigured or UnknownTarget or NotLinked => StatusCodes.Status404NotFound,
+        NotConfigured or UnknownTarget or NotLinked or RunNotFound => StatusCodes.Status404NotFound,
         RepositoryNotChosen or RepositoryInvalid or InstallationGone or RepositoryNotFound => StatusCodes.Status409Conflict,
         InstallationNotYours or NoAdminRepository or NotLinker or LinkerNotAdmin => StatusCodes.Status403Forbidden,
         GitHubRateLimited => StatusCodes.Status429TooManyRequests,

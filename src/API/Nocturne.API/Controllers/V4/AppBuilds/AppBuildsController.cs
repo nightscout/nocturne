@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
@@ -122,6 +123,22 @@ public class AppBuildsController(AppBuildService service, IOptions<BaseDomainOpt
     [ProducesResponseType(typeof(AppBuildRun[]), 200)]
     public Task<ActionResult<IReadOnlyList<AppBuildRun>>> GetAppBuildRuns(string targetId, CancellationToken ct) =>
         Run(() => service.ListRunsAsync(targetId, ct));
+
+    /// <summary>A run of the target's workflow, with its jobs, their steps and the files it uploaded.</summary>
+    /// <remarks>
+    /// The run id binds as text because the remote function generator types every path parameter as a
+    /// string, which the generated client would not accept for a number.
+    /// </remarks>
+    [HttpGet("{targetId}/builds/{runId}"), RemoteQuery]
+    [ProducesResponseType(typeof(AppBuildRunDetails), 200)]
+    public Task<ActionResult<AppBuildRunDetails>> GetAppBuildRun(string targetId, string runId, CancellationToken ct) =>
+        Run(() => service.GetRunAsync(targetId, ParseRunId(runId), ct));
+
+    /// <summary>GitHub's run id: decimal digits only, so no sign, space or separator reaches a GitHub path.</summary>
+    internal static long ParseRunId(string? runId) =>
+        long.TryParse(runId, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0
+            ? id
+            : throw new AppBuildException(AppBuildException.RunNotFound);
 
     [HttpDelete("{targetId}/link"), RemoteCommand(Invalidates = [nameof(GetAppBuildsStatus)])]
     [ProducesResponseType(typeof(AppBuildUnlinkResult), 200)]

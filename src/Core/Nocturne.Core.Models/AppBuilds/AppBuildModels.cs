@@ -202,8 +202,92 @@ public sealed class AppBuildRun
     public DateTime CreatedAt { get; init; }
     public DateTime UpdatedAt { get; init; }
 
-    /// <summary>The run page on github.com, where the APK artifact is downloaded. Nocturne does not proxy it.</summary>
+    /// <summary>The run page on github.com.</summary>
     public required string HtmlUrl { get; init; }
+}
+
+/// <summary>
+/// One run as Nocturne composes it from GitHub's run, jobs and artifacts reads. GitHub's API does not
+/// serve the job summary a workflow writes, so the jobs and their steps stand in for it.
+/// </summary>
+public sealed class AppBuildRunDetails
+{
+    public required AppBuildRun Run { get; init; }
+
+    /// <summary>The jobs of the run's latest attempt.</summary>
+    public IReadOnlyList<AppBuildRunJob> Jobs { get; init; } = [];
+
+    public IReadOnlyList<AppBuildRunArtifact> Artifacts { get; init; } = [];
+}
+
+/// <summary>The state of a job or of a step. Unlike a run, either can be skipped by the workflow's own conditions.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<AppBuildJobState>))]
+public enum AppBuildJobState
+{
+    [EnumMember(Value = "queued"), JsonStringEnumMemberName("queued")]
+    Queued,
+
+    [EnumMember(Value = "running"), JsonStringEnumMemberName("running")]
+    Running,
+
+    [EnumMember(Value = "succeeded"), JsonStringEnumMemberName("succeeded")]
+    Succeeded,
+
+    [EnumMember(Value = "failed"), JsonStringEnumMemberName("failed")]
+    Failed,
+
+    [EnumMember(Value = "cancelled"), JsonStringEnumMemberName("cancelled")]
+    Cancelled,
+
+    [EnumMember(Value = "skipped"), JsonStringEnumMemberName("skipped")]
+    Skipped,
+}
+
+public sealed class AppBuildRunJob
+{
+    public long Id { get; init; }
+    public required string Name { get; init; }
+    public AppBuildJobState State { get; init; }
+
+    /// <summary>Null until a runner takes the job.</summary>
+    public DateTime? StartedAt { get; init; }
+
+    public DateTime? CompletedAt { get; init; }
+
+    /// <summary>The job's log page on github.com.</summary>
+    public string? HtmlUrl { get; init; }
+
+    /// <summary>In the order the job runs them. Empty until a runner takes the job.</summary>
+    public IReadOnlyList<AppBuildRunStep> Steps { get; init; } = [];
+}
+
+public sealed class AppBuildRunStep
+{
+    /// <summary>The step's position in its job, from 1.</summary>
+    public int Number { get; init; }
+
+    public required string Name { get; init; }
+    public AppBuildJobState State { get; init; }
+}
+
+/// <summary>A file the run uploaded, such as the APK. GitHub keeps its bytes; Nocturne neither fetches nor proxies them.</summary>
+public sealed class AppBuildRunArtifact
+{
+    public long Id { get; init; }
+    public required string Name { get; init; }
+    public long SizeInBytes { get; init; }
+
+    /// <summary>GitHub deleted the file at the end of the repository's retention period.</summary>
+    public bool Expired { get; init; }
+
+    public DateTime? ExpiresAt { get; init; }
+    public DateTime? CreatedAt { get; init; }
+
+    /// <summary>
+    /// The artifact's page on github.com, which downloads it for a browser signed in to a GitHub
+    /// account that can read the repository. Null when <see cref="Expired"/>.
+    /// </summary>
+    public string? DownloadUrl { get; init; }
 }
 
 public sealed class AppBuildUnlinkResult

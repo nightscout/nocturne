@@ -120,8 +120,9 @@ short-lived installation token from GitHub when it needs one. Nocturne does not 
 token that GitHub gives during installation. It uses that token to find the installation and
 the repositories that the user administers, then revokes it.
 
-The built APK stays in the owner's repository. The owner downloads it from the build page on
-GitHub. Nocturne does not get or keep the APK.
+The built APK stays in the owner's repository. Nocturne shows the steps of a build and the names
+of its files, with a link to each file on GitHub. The owner downloads the file from GitHub, in a
+browser that is signed in to GitHub. Nocturne does not get or keep the APK.
 
 Only a site owner, or a member who manages site settings, can use app builds. The person who
 connects the repository does so with their own GitHub account. Only that person can choose the
