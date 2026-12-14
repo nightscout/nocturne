@@ -1422,6 +1422,28 @@ public class TreatmentPublisherTests
     }
 
     [Fact]
+    public async Task PublishBolusesAsync_AnInsulinSavedWithAnAcceptedCatalogueMatchIsReusedBySync()
+    {
+        var accepted = Insulin("Humalog (Insulin Lispro)", formulationId: "humalog");
+
+        var bolus = await PublishGlookoBolusAsync("Humalog®", accepted);
+
+        bolus.InsulinContext!.PatientInsulinId.Should().Be(accepted.Id);
+        VerifyNoInsulinCreated();
+    }
+
+    [Fact]
+    public async Task PublishBolusesAsync_TheAcceptedFormulationAloneCarriesTheMatchWhenTheNameHoldsNone()
+    {
+        var accepted = Insulin("Pink pen", formulationId: "humalog");
+
+        var bolus = await PublishGlookoBolusAsync("Humalog®", accepted);
+
+        bolus.InsulinContext!.PatientInsulinId.Should().Be(accepted.Id);
+        VerifyNoInsulinCreated();
+    }
+
+    [Fact]
     public async Task PublishBolusesAsync_AnInsulinWithNoFormulationAndNoFlagIsReusedByItsName()
     {
         var created = Insulin("Fiasp (diluted U10)", dia: 2.0, peak: 40);

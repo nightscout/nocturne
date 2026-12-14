@@ -151,6 +151,7 @@ public class ReadEndpointScopeEnforcementTests
             ["DeviceCatalogController.GetCatalogByCategory"] = V4Reason.StaticReference,
             ["InsulinCatalogController.GetCatalog"] = V4Reason.StaticReference,
             ["InsulinCatalogController.GetCatalogByCategory"] = V4Reason.StaticReference,
+            ["InsulinCatalogController.GetNameMatch"] = V4Reason.StaticReference,
             ["ClientDevicesController.GetCapabilityCatalog"] = V4Reason.StaticReference,
             ["TranslationsController.GetCatalogSource"] = V4Reason.StaticReference,
             ["PlatformController.GetTransitionStatus"] = V4Reason.StaticReference,
