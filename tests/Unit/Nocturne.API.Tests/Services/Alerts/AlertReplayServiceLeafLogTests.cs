@@ -86,6 +86,8 @@ public class AlertReplayServiceLeafLogTests
             Mock.Of<Nocturne.Core.Contracts.V4.Repositories.ISensorStateReportRepository>(),
             Mock.Of<Nocturne.Core.Contracts.Glucose.ICanonicalGlucoseService>(),
             Nocturne.API.Tests.TestDoubles.InsulinDeliveryReaders.Over(),
+            Mock.Of<Nocturne.Core.Contracts.Health.IFluidIntakeService>(),
+
             Options.Create(new AlertEvaluationOptions()));
         var enricher = new SensorContextEnricher(
             enricherDeps,

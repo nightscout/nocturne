@@ -138,6 +138,11 @@ export function leafFactBinding(node: ConditionNode): LeafFactBinding | null {
         factKey: "time_since_last_bolus_minutes",
         format: formatMinutesDuration,
       };
+    case "time_since_last_fluid":
+      return {
+        factKey: "time_since_last_fluid_minutes",
+        format: formatMinutesDuration,
+      };
     default:
       return null;
   }

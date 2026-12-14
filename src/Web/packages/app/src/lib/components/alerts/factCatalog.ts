@@ -15,6 +15,7 @@ export type FactGroup =
   | "glucose"
   | "insulin"
   | "carbs"
+  | "fluid"
   | "device"
   | "behaviour"
   | "state"
@@ -54,7 +55,8 @@ export type LucideIconName =
   | "calendar-clock"
   | "calendar-days"
   | "moon"
-  | "timer";
+  | "timer"
+  | "glass-water";
 
 /** Authoritative leaf-fact catalogue. Order within each group is the order shown in the picker. */
 export const LEAF_FACTS: readonly FactDef[] = [
@@ -80,6 +82,9 @@ export const LEAF_FACTS: readonly FactDef[] = [
   { kind: "carbs_required", group: "carbs", icon: "apple" },
   { kind: "time_since_last_carb", group: "carbs", icon: "clock" },
   { kind: "time_since_last_bolus", group: "insulin", icon: "clock" },
+
+  // Fluid
+  { kind: "time_since_last_fluid", group: "fluid", icon: "glass-water" },
 
   // Device
   { kind: "reservoir", group: "device", icon: "fuel" },
@@ -129,6 +134,7 @@ export const FACT_GROUP_ORDER: readonly FactGroup[] = [
   "glucose",
   "insulin",
   "carbs",
+  "fluid",
   "device",
   "behaviour",
   "state",
@@ -146,6 +152,7 @@ export const FACT_GROUP_COLOURS: Record<FactGroup, { fg: string; bg: string }> =
   glucose: { fg: "text-teal-600 dark:text-teal-400", bg: "bg-teal-500/15" },
   insulin: { fg: "text-sky-600 dark:text-sky-400", bg: "bg-sky-500/15" },
   carbs: { fg: "text-orange-600 dark:text-orange-400", bg: "bg-orange-500/15" },
+  fluid: { fg: "text-blue-600 dark:text-blue-400", bg: "bg-blue-500/15" },
   device: { fg: "text-violet-600 dark:text-violet-400", bg: "bg-violet-500/15" },
   behaviour: { fg: "text-indigo-600 dark:text-indigo-400", bg: "bg-indigo-500/15" },
   state: { fg: "text-fuchsia-600 dark:text-fuchsia-400", bg: "bg-fuchsia-500/15" },

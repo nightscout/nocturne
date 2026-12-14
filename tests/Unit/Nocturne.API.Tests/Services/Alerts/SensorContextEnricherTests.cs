@@ -58,6 +58,7 @@ public class SensorContextEnricherTests
     private readonly Mock<IReservoirEstimationService> _reservoirEstimator = new();
     private readonly Mock<ISensorStateReportRepository> _sensorStates = new();
     private readonly Mock<ICanonicalGlucoseService> _canonicalGlucose = new();
+    private readonly Mock<Nocturne.Core.Contracts.Health.IFluidIntakeService> _fluid = new();
     private readonly FakeTimeProvider _timeProvider = new(new DateTimeOffset(2026, 3, 22, 12, 0, 0, TimeSpan.Zero));
     private readonly Guid _tenantId = Guid.NewGuid();
 
@@ -1852,6 +1853,8 @@ public class SensorContextEnricherTests
             _sensorStates.Object,
             _canonicalGlucose.Object,
             Nocturne.API.Tests.TestDoubles.InsulinDeliveryReaders.Over(),
+            Mock.Of<Nocturne.Core.Contracts.Health.IFluidIntakeService>(),
+
             Options.Create(new AlertEvaluationOptions()));
         var enricher2 = new SensorContextEnricher(
             deps2,
@@ -2809,6 +2812,49 @@ public class SensorContextEnricherTests
         VerifyNoSeriesRead();
     }
 
+    private static readonly AlertRuleSnapshot FluidRule =
+        MakeRule(AlertConditionType.TimeSinceLastFluid, """{"schema_version":2,"operator":">","minutes":120}""");
+
+    private void FluidRecordsAre(params (int MinutesAgo, decimal VolumeMl)[] records) =>
+        _fluid.Setup(f => f.GetFluidIntakesAsync(10, 0, null, It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(records.Select(r => new FluidIntake
+            {
+                Timestamp = _timeProvider.GetUtcNow().UtcDateTime.AddMinutes(-r.MinutesAgo),
+                VolumeMl = r.VolumeMl,
+            }).ToList());
+
+    /// <summary>A record of 0 mL is not a drink, so the newest one with a volume is the last fluid.</summary>
+    [Fact]
+    public async Task A_fluid_rule_reads_the_newest_record_with_a_volume()
+    {
+        FluidRecordsAre((10, 0m), (45, 250m), (90, 300m));
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), [FluidRule], CancellationToken.None);
+
+        enriched.LastFluidAt.Should().Be(_timeProvider.GetUtcNow().UtcDateTime.AddMinutes(-45));
+    }
+
+    [Fact]
+    public async Task A_fluid_rule_with_no_drink_recorded_leaves_the_last_fluid_unknown()
+    {
+        FluidRecordsAre((10, 0m));
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), [FluidRule], CancellationToken.None);
+
+        enriched.LastFluidAt.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_rule_set_without_a_fluid_rule_reads_no_fluid()
+    {
+        FluidRecordsAre((45, 250m));
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), [FallRule], CancellationToken.None);
+
+        enriched.LastFluidAt.Should().BeNull();
+        _fluid.VerifyNoOtherCalls();
+    }
+
     private static string TryResolve(string ianaId, string windowsId)
     {
         try { TimeZoneInfo.FindSystemTimeZoneById(ianaId); return ianaId; }
@@ -2855,6 +2901,8 @@ public class SensorContextEnricherTests
             _canonicalGlucose.Object,
             Nocturne.API.Tests.TestDoubles.InsulinDeliveryReaders.Over(
                 _tempBasalRepository.Object, boluses: _bolusRepository.Object, stateSpans: _stateSpans.Object),
+            _fluid.Object,
+
             Options.Create(options ?? new AlertEvaluationOptions()));
 
         return new SensorContextEnricher(

@@ -39,6 +39,7 @@ public sealed record DataNeedsSet(
     bool NeedsApsDetermination,
     bool NeedsTargetRange,
     bool NeedsGlucoseSeries,
+    bool NeedsFluid,
     IReadOnlySet<(StateSpanCategory Category, string? State)> ReferencedStateSpans,
     IReadOnlySet<Guid> ReferencedTrackerDefinitions)
 // Note: there is intentionally no `NeedsDoNotDisturb` here. DND state must be available for
@@ -51,7 +52,7 @@ public sealed record DataNeedsSet(
     public static DataNeedsSet None { get; } =
         new(false, false, false, false, false, false, false,
             false, false, false, false, false, false, false, false,
-            false, false, false, false, false, false, false, false, false,
+            false, false, false, false, false, false, false, false, false, false,
             new HashSet<(StateSpanCategory, string?)>(),
             new HashSet<Guid>());
 }
@@ -153,6 +154,7 @@ public static class RuleDataNeeds
             // Carb/bolus times are derived from the same treatment fetch; one flag covers both.
             case AlertConditionType.TimeSinceLastCarb: b.Treatments = true; break;
             case AlertConditionType.TimeSinceLastBolus: b.Treatments = true; break;
+            case AlertConditionType.TimeSinceLastFluid: b.Fluid = true; break;
             case AlertConditionType.DayOfWeek: b.TenantTimeZone = true; break;
             // TimeOfDay falls back to the tenant timezone when the rule's own Timezone is
             // null (the default the UI saves), so the enricher must populate it. Without
@@ -222,6 +224,7 @@ public static class RuleDataNeeds
         public bool ApsDetermination;
         public bool TargetRange;
         public bool GlucoseSeries;
+        public bool Fluid;
         public readonly HashSet<(StateSpanCategory Category, string? State)> StateSpans = new();
         public readonly HashSet<Guid> TrackerDefinitionIds = new();
 
@@ -230,7 +233,7 @@ public static class RuleDataNeeds
                 LastApsCycle, LastApsEnacted, PumpStatus, TempBasal, UploaderStatus, TransmitterStatus, Override,
                 SensitivityRatio,
                 GlucoseBucket, Treatments, TenantTimeZone, SleepSession, PumpModes, SensorState, ApsDetermination,
-                TargetRange, GlucoseSeries,
+                TargetRange, GlucoseSeries, Fluid,
                 StateSpans,
                 TrackerDefinitionIds);
     }

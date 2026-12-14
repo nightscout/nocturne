@@ -65,6 +65,7 @@ import type {
   GlucoseBucketCondition,
   TimeSinceLastCarbCondition,
   TimeSinceLastBolusCondition,
+  TimeSinceLastFluidCondition,
   DayOfWeekCondition,
   PumpStateCondition,
   StateSpanActiveCondition,
@@ -123,6 +124,7 @@ export type {
   GlucoseBucketCondition,
   TimeSinceLastCarbCondition,
   TimeSinceLastBolusCondition,
+  TimeSinceLastFluidCondition,
   DayOfWeekCondition,
   PumpStateCondition,
   StateSpanActiveCondition,
@@ -443,6 +445,7 @@ export interface ConditionNode {
   glucose_bucket?: GlucoseBucketCondition;
   time_since_last_carb?: TimeSinceLastCarbCondition;
   time_since_last_bolus?: TimeSinceLastBolusCondition;
+  time_since_last_fluid?: TimeSinceLastFluidCondition;
   day_of_week?: DayOfWeekCondition;
   pump_state?: PumpStateCondition;
   state_span_active?: StateSpanActiveCondition;
@@ -662,6 +665,14 @@ function makeDefault(kind: ConditionKind): ConditionNode {
           minutes: 60,
         },
       };
+    case "time_since_last_fluid":
+      return {
+        type: "time_since_last_fluid",
+        time_since_last_fluid: {
+          operator: AlertComparisonOperator.Gte,
+          minutes: 180,
+        },
+      };
     case "day_of_week":
       return {
         type: "day_of_week",
@@ -787,6 +798,7 @@ const SHOWN_DEFAULTS: Partial<Record<ConditionKind, Record<string, unknown>>> = 
   alert_state: { state: "firing" },
   time_since_last_carb: { operator: AlertComparisonOperator.Gte, minutes: 0 },
   time_since_last_bolus: { operator: AlertComparisonOperator.Gte, minutes: 0 },
+  time_since_last_fluid: { operator: AlertComparisonOperator.Gte, minutes: 0 },
   pump_suspended: inactiveShown,
   override_active: inactiveShown,
   do_not_disturb: inactiveShown,

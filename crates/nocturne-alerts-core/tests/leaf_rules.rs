@@ -1258,6 +1258,28 @@ fn time_since_bolus_model(c: &Case) -> Verdict {
     time_since_model(c, "last_bolus_at")
 }
 
+fn time_since_fluid_model(c: &Case) -> Verdict {
+    time_since_model(c, "last_fluid_at")
+}
+
+family!(
+    time_since_last_fluid_measures_minutes_and_reads_no_drink_as_infinitely_long_ago,
+    ConditionKind::TimeSinceLastFluid,
+    near_bound(
+        "last_fluid_at",
+        leaf(whole_compare_payload("minutes", 0..=5))
+    ),
+    time_since_fluid_model,
+    [
+        "true:measured",
+        "false:measured",
+        "true:bound",
+        "false:bound",
+        "true:never",
+        "false:never"
+    ]
+);
+
 family!(
     time_since_last_carb_measures_minutes_and_reads_no_carb_as_infinitely_long_ago,
     ConditionKind::TimeSinceLastCarb,
@@ -2066,6 +2088,7 @@ fn presence(ctx: &SensorContext) -> Vec<(&'static str, bool)> {
         target_high,
         last_carb_at,
         last_bolus_at,
+        last_fluid_at,
         tenant_time_zone_id,
         active_pump_modes,
         active_state_spans,
@@ -2118,6 +2141,7 @@ fn presence(ctx: &SensorContext) -> Vec<(&'static str, bool)> {
         ("target_high", target_high.is_some()),
         ("last_carb_at", last_carb_at.is_some()),
         ("last_bolus_at", last_bolus_at.is_some()),
+        ("last_fluid_at", last_fluid_at.is_some()),
         ("tenant_time_zone_id", tenant_time_zone_id.is_some()),
         ("active_pump_modes", !active_pump_modes.is_empty()),
         ("active_state_spans", !active_state_spans.is_empty()),

@@ -38,6 +38,7 @@ internal static class ContextFactWrites
     public const string ApsDetermination = "aps_determination";
     public const string TargetRange = "target_range";
     public const string GlucoseSeries = "glucose_series";
+    public const string Fluid = "fluid";
 
     /// <param name="EveryWriteAnnounces">
     /// Every write that moves the fact reaches the record-changed event and evaluates the rules that
@@ -92,6 +93,7 @@ internal static class ContextFactWrites
         [ApsDetermination] = new(EveryWriteAnnounces: true, MovesWithClock: false),
         [TargetRange] = new(EveryWriteAnnounces: true, MovesWithClock: true),
         [GlucoseSeries] = new(EveryWriteAnnounces: true, MovesWithClock: false),
+        [Fluid] = new(EveryWriteAnnounces: true, MovesWithClock: false),
     };
 
     /// <summary>
@@ -102,7 +104,7 @@ internal static class ContextFactWrites
     /// <remarks>
     /// The stores of the other facts' rows have no V4 record and announce a model type in its place:
     /// the <see cref="TrackerDefinition"/> and <see cref="TrackerInstance"/> the trackers read, a
-    /// <see cref="SleepSession"/>, an <see cref="AlertExcursion"/>, and a Do Not Disturb window
+    /// <see cref="SleepSession"/>, a <see cref="FluidIntake"/>, an <see cref="AlertExcursion"/>, and a Do Not Disturb window
     /// (<see cref="DndWindowRecord"/>) or the schedule in the tenant's alert settings
     /// (<see cref="TenantAlertSettingsSnapshot"/>).
     /// </remarks>
@@ -133,6 +135,7 @@ internal static class ContextFactWrites
         [typeof(TrackerDefinition)] = [Trackers],
         [typeof(TrackerInstance)] = [Trackers],
         [typeof(SleepSession)] = [Sleep],
+        [typeof(FluidIntake)] = [Fluid],
         [typeof(AlertExcursion)] = [ActiveAlerts],
         [typeof(DndWindowRecord)] = [DoNotDisturb],
         [typeof(TenantAlertSettingsSnapshot)] = [DoNotDisturb],
@@ -142,8 +145,8 @@ internal static class ContextFactWrites
     /// Whether the sweep may wait for the next change of a rule that reads <paramref name="fact"/>:
     /// every write that moves it evaluates the rule, and nothing else does (§5.3). Only
     /// <see cref="Glucose"/>, <see cref="Aps"/>, <see cref="Uploader"/>, <see cref="Transmitter"/>,
-    /// <see cref="SensorState"/>, <see cref="ApsDetermination"/>, <see cref="DeviceAges"/> and
-    /// <see cref="GlucoseSeries"/> qualify.
+    /// <see cref="SensorState"/>, <see cref="ApsDetermination"/>, <see cref="DeviceAges"/>,
+    /// <see cref="GlucoseSeries"/> and <see cref="Fluid"/> qualify.
     /// An unknown fact does not.
     /// </summary>
     public static bool SweepMayWaitFor(string fact) =>

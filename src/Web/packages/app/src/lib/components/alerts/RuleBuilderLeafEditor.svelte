@@ -948,7 +948,7 @@
         </ToggleGroup.Item>
       {/each}
     </ToggleGroup.Root>
-  {:else if (node.type === "time_since_last_carb" || node.type === "time_since_last_bolus") && node[node.type]}
+  {:else if (node.type === "time_since_last_carb" || node.type === "time_since_last_bolus" || node.type === "time_since_last_fluid") && node[node.type]}
     {@const payload = node[node.type]!}
     <Select.Root
       type="single"

@@ -563,6 +563,12 @@ describe("summarizeCondition", () => {
         time_since_last_bolus: { operator: AlertComparisonOperator.Gt, minutes: 120 },
       })
     ).toBe("Time since last bolus > 2 hours");
+    expect(
+      summarizeCondition({
+        type: "time_since_last_fluid",
+        time_since_last_fluid: { operator: AlertComparisonOperator.Gte, minutes: 180 },
+      })
+    ).toBe("Time since last fluid ≥ 3 hours");
     const transmitterAge = (value: number, clear_margin?: number): ConditionNode => ({
       type: "transmitter_battery",
       transmitter_battery: {

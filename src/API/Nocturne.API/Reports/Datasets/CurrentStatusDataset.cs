@@ -251,7 +251,7 @@ internal sealed class CurrentStatusDataset : ReportDataset<CurrentStatusParamete
 internal sealed record FluidNow(double? HoursSinceLatest, double Today, int Read)
 {
     /// <summary>How many records are looked at to find the latest with a volume: a record of 0 mL is not a drink.</summary>
-    private const int LatestScan = 10;
+    internal const int LatestScan = 10;
 
     public static async Task<FluidNow> ReadAsync(
         IFluidIntakeService fluid, TimeZoneInfo? zone, DateTimeOffset now, CancellationToken cancellationToken)

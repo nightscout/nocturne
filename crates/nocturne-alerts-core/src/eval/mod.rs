@@ -351,6 +351,7 @@ fn eval_payload_held(payload: &Payload, path: &str, env: &mut Env) -> Held {
         | Payload::DoNotDisturb(_)
         | Payload::TimeSinceLastCarb(_)
         | Payload::TimeSinceLastBolus(_)
+        | Payload::TimeSinceLastFluid(_)
         | Payload::PumpState(_)
         | Payload::StateSpanActive(_)
         | Payload::SensorState(_)

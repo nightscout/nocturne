@@ -270,6 +270,9 @@ pub(crate) fn clock_leaf(
         Payload::TimeSinceLastBolus(p) => {
             super::clock::time_since(p, ctx.last_bolus_at, ClockAnchor::LastBolusAt)
         }
+        Payload::TimeSinceLastFluid(p) => {
+            super::clock::time_since(p, ctx.last_fluid_at, ClockAnchor::LastFluidAt)
+        }
         Payload::Threshold(_)
         | Payload::RateOfChange(_)
         | Payload::Composite(_)

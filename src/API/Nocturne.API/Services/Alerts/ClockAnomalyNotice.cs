@@ -273,6 +273,7 @@ internal sealed class ClockAnomalyNotice(
         ["last_site_change_at"] = context.LastSiteChangeAt,
         ["last_sensor_start_at"] = context.LastSensorStartAt,
         ["last_carb_at"] = context.LastCarbAt,
+        ["last_fluid_at"] = context.LastFluidAt,
         ["last_bolus_at"] = context.LastBolusAt,
         ["aps_determination"] = context.ApsDetermination?.At,
         ["active_pump_suspension"] = context.ActivePumpSuspension?.StartedAt,

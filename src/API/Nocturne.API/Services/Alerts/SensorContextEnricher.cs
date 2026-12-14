@@ -1,4 +1,5 @@
 using Nocturne.API.Services.Alerts.Conditions;
+using Nocturne.API.Reports.Datasets;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Monitoring;
@@ -269,6 +270,12 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
                     lastBolusAt = at;
             }
             enriched = enriched with { LastCarbAt = lastCarbAt, LastBolusAt = lastBolusAt };
+        }
+
+        if (needs.NeedsFluid)
+        {
+            var recent = await _deps.Fluid.GetFluidIntakesAsync(FluidNow.LatestScan, 0, to: now, cancellationToken: ct);
+            enriched = enriched with { LastFluidAt = recent.FirstOrDefault(r => r.VolumeMl > 0)?.Mills.ToUtcDateTime() };
         }
 
         if (needs.NeedsPumpModes)
