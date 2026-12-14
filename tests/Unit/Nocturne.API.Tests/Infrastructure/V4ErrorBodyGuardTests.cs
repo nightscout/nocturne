@@ -93,6 +93,8 @@ public class V4ErrorBodyGuardTests
         ($"{Folder}/Identity/MemberInviteController.cs", "return this.BadRequestProblem(ex.Message);", 1, Auth),
         ($"{Folder}/Identity/RoleController.cs", "return this.BadRequestProblem(ex.Message);", 1, Auth),
         ($"{Folder}/PlatformAdmin/TenantController.cs", "return Problem(detail: ex.Message, statusCode: 409", 1, Auth),
+        // Temporary: #5840 turns the provisioning refusal into a typed refusal and removes this entry.
+        ($"{Folder}/PlatformAdmin/TenantController.cs", "return this.BadRequestProblem(ex.Message);", 1, Auth),
         ($"{Folder}/Connectors/ConfigurationController.cs", "return this.BadRequestProblem(ex.Message);", 1, NotConverted),
         ($"{Folder}/Health/GoogleHealth/GoogleHealthController.cs", "if (ex.Message == \"rate_limited\"", 1, NotConverted),
         ($"{Folder}/Health/GoogleHealth/GoogleHealthController.cs", "statusCode: ex.Message switch", 1, NotConverted),
