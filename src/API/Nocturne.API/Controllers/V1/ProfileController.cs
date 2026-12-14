@@ -8,6 +8,7 @@ using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Helpers;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.Profiles;
@@ -33,6 +34,7 @@ public class ProfileController : ControllerBase
 {
     private readonly IProfileProjectionService _projectionService;
     private readonly IProfileWriteService _writeService;
+    private readonly IDocumentProcessingService _documentProcessingService;
     private readonly ILogger<ProfileController> _logger;
     private readonly ICollectionLastModifiedReader _collections;
     private readonly TimeProvider _time;
@@ -42,12 +44,14 @@ public class ProfileController : ControllerBase
     /// </summary>
     /// <param name="projectionService">Service for reading legacy profile projections from V4 data.</param>
     /// <param name="writeService">Service for profile write operations.</param>
+    /// <param name="documentProcessingService">Sanitizes every string of a profile a write stores.</param>
     /// <param name="logger">Logger instance.</param>
     /// <param name="collections">When the profile collection last changed, for <c>Last-Modified</c>.</param>
     /// <param name="time">The clock that tells whether the second of the last change is over.</param>
     public ProfileController(
         IProfileProjectionService projectionService,
         IProfileWriteService writeService,
+        IDocumentProcessingService documentProcessingService,
         ILogger<ProfileController> logger,
         ICollectionLastModifiedReader collections,
         TimeProvider time
@@ -55,6 +59,7 @@ public class ProfileController : ControllerBase
     {
         _projectionService = projectionService;
         _writeService = writeService;
+        _documentProcessingService = documentProcessingService;
         _logger = logger;
         _collections = collections;
         _time = time;
@@ -251,7 +256,10 @@ public class ProfileController : ControllerBase
             }
 
             foreach (var created in profiles)
+            {
+                _documentProcessingService.PurifyDocument(created);
                 StampCreatedAt(created);
+            }
 
             var createdProfiles = await _writeService.CreateProfilesAsync(
                 profiles,
@@ -298,6 +306,7 @@ public class ProfileController : ControllerBase
             return BadRequest("Profile store must name at least one profile");
         }
 
+        _documentProcessingService.PurifyDocument(profile);
         StampCreatedAt(profile);
 
         var saved = await _writeService.UpdateProfileAsync(

@@ -199,7 +199,6 @@ public class Entry : ProcessableDocumentBase
     /// </summary>
     [JsonPropertyName("type")]
     [JsonConverter(typeof(StringOrMissingConverter))]
-    [Sanitizable]
     public string Type
     {
         get => _type;
@@ -209,7 +208,6 @@ public class Entry : ProcessableDocumentBase
 
     [JsonPropertyName("device")]
     [JsonConverter(typeof(FlexibleStringConverter))]
-    [Sanitizable]
     public string? Device { get; set; }
 
     [JsonPropertyName("notes")]

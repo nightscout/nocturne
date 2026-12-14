@@ -9,6 +9,7 @@ using Nocturne.API.Helpers;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.API.Services.Legacy;
 using Nocturne.Core.Contracts.DeviceStatuses;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Queries;
 
@@ -29,6 +30,7 @@ namespace Nocturne.API.Controllers.V1;
 public class DeviceStatusController : ControllerBase
 {
     private readonly IDeviceStatusService _deviceStatuses;
+    private readonly IDocumentProcessingService _documentProcessingService;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<DeviceStatusController> _logger;
 
@@ -37,11 +39,13 @@ public class DeviceStatusController : ControllerBase
     /// </summary>
     public DeviceStatusController(
         IDeviceStatusService deviceStatuses,
+        IDocumentProcessingService documentProcessingService,
         TimeProvider timeProvider,
         ILogger<DeviceStatusController> logger
     )
     {
         _deviceStatuses = deviceStatuses;
+        _documentProcessingService = documentProcessingService;
         _timeProvider = timeProvider;
         _logger = logger;
     }
@@ -157,6 +161,7 @@ public class DeviceStatusController : ControllerBase
             for (int i = 0; i < deviceStatusEntries.Count; i++)
             {
                 var deviceStatus = deviceStatusEntries[i];
+                _documentProcessingService.PurifyDocument(deviceStatus);
                 if (deviceStatus.Device == null)
                 {
                     deviceStatus.Device = string.Empty;

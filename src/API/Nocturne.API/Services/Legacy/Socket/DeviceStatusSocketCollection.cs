@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.DeviceStatuses;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Queries;
 
@@ -17,7 +18,7 @@ namespace Nocturne.API.Services.Legacy.Socket;
 /// <c>NSCLIENT_ID</c> anywhere in the collection; a re-send carries the document it sent, so its
 /// time is the stored one's.
 /// </remarks>
-public sealed class DeviceStatusSocketCollection(IDeviceStatusService statuses)
+public sealed class DeviceStatusSocketCollection(IDeviceStatusService statuses, IDocumentProcessingService processing)
     : LegacySocketCollection<DeviceStatus>
 {
     private const string NsClientIdField = "NSCLIENT_ID";
@@ -26,12 +27,16 @@ public sealed class DeviceStatusSocketCollection(IDeviceStatusService statuses)
 
     protected override DeviceStatus Prepare(DeviceStatus record)
     {
+        processing.PurifyDocument(record);
         record.Device ??= string.Empty;
         return record;
     }
 
-    protected override void PrepareChange(DeviceStatus record, IReadOnlyCollection<string> named, bool retimed) =>
+    protected override void PrepareChange(DeviceStatus record, IReadOnlyCollection<string> named, bool retimed)
+    {
+        processing.SanitizeNamed(record, named);
         record.Device ??= string.Empty;
+    }
 
     protected override void Retime(DeviceStatus record) => LegacyRetime.Release(record);
 

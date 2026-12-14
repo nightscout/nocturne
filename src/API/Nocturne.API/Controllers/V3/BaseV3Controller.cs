@@ -675,7 +675,7 @@ public abstract class BaseV3Controller<T> : ControllerBase
     /// </summary>
     private void Purify(V3Collection collection, JsonObject sent)
     {
-        if (collection is not (V3Collection.Treatments or V3Collection.Entries))
+        if (collection is not (V3Collection.Treatments or V3Collection.Entries or V3Collection.DeviceStatus))
             return;
 
         var text = new JsonObject();
@@ -689,7 +689,7 @@ public abstract class BaseV3Controller<T> : ControllerBase
             return;
 
         var before = ToServedDocument(probe);
-        _documentProcessingService.SanitizeNamed((IProcessableDocument)probe, [.. text.Select(field => field.Key)]);
+        _documentProcessingService.SanitizeNamed(probe, [.. text.Select(field => field.Key)]);
         var after = ToServedDocument(probe);
         foreach (var (field, _) in text)
         {

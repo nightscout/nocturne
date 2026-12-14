@@ -484,18 +484,34 @@ public class V3ImmutableFieldTests
 
     private readonly Mock<IDeviceStatusService> _deviceStatuses = new();
 
-    private DeviceStatusController DeviceStatuses(bool readOnly = false, string? body = null)
+    private DeviceStatusController DeviceStatuses(bool readOnly = false, string? body = null, string device = "", IDocumentProcessingService? processing = null)
     {
         var stored = new DeviceStatus
         {
-            Id = Id, Mills = At, CreatedAt = AtInBrisbane, UtcOffset = 600,
+            Id = Id,
+            Mills = At,
+            CreatedAt = AtInBrisbane,
+            UtcOffset = 600,
+            Device = device,
             ExtensionData = readOnly ? new() { ["isReadOnly"] = JsonDocument.Parse("true").RootElement.Clone() } : null,
         };
         _deviceStatuses.Setup(s => s.GetDeviceStatusByIdAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
         _deviceStatuses.Setup(s => s.ReplaceDeviceStatusAsync(Id, It.IsAny<DeviceStatus>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(stored);
         return WithRequest(new DeviceStatusController(
-            _deviceStatuses.Object, Mock.Of<IDocumentProcessingService>(), NullLogger<DeviceStatusController>.Instance), body);
+            _deviceStatuses.Object, processing ?? Mock.Of<IDocumentProcessingService>(), NullLogger<DeviceStatusController>.Instance), body);
+    }
+
+    [Fact]
+    public async Task A_device_status_put_is_compared_to_the_stored_device_after_it_is_purified()
+    {
+        var processing = new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance);
+        var sent = $$"""{"app":"AAPS","device":"<script>x</script>openaps://phone","date":{{At}},"utcOffset":600}""";
+
+        var result = await DeviceStatuses(body: sent, device: "openaps://phone", processing: processing)
+            .UpdateDeviceStatus(Id, Json(sent));
+
+        result.Should().BeOfType<OkObjectResult>();
     }
 
     [Fact]

@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Models;
 
@@ -13,13 +14,23 @@ namespace Nocturne.API.Services.Legacy.Socket;
 /// Reads the documents as stored (<see cref="IProfileProjectionService.GetStoredProfileByIdAsync"/>): a
 /// <c>dbUpdate</c> merges into what it read and writes the whole document back.
 /// </remarks>
-public sealed class ProfileSocketCollection(IProfileProjectionService profiles, IProfileWriteService writes)
+public sealed class ProfileSocketCollection(
+    IProfileProjectionService profiles, IProfileWriteService writes, IDocumentProcessingService processing)
     : LegacySocketCollection<Profile>
 {
     /// <summary>More profile documents than an instance keeps, so every stored one is compared.</summary>
     private const int AllProfiles = 10_000;
 
     public override string Name => "profile";
+
+    protected override Profile Prepare(Profile record)
+    {
+        processing.PurifyDocument(record);
+        return record;
+    }
+
+    protected override void PrepareChange(Profile record, IReadOnlyCollection<string> named, bool retimed) =>
+        processing.SanitizeNamed(record, named);
 
     protected override async Task<IReadOnlyList<Profile>> GetAsync(string id, CancellationToken cancellationToken) =>
         NoneOrOne(await profiles.GetStoredProfileByIdAsync(id, cancellationToken));

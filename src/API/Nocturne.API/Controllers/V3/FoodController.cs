@@ -495,6 +495,7 @@ public class FoodController : BaseV3Controller<Food>
             return refused;
         }
 
+        _documentProcessingService.PurifyDocument(food);
         var updatedFood = await _foodService.UpdateFoodAsync(id, food, FoodWriteMode.Legacy, cancellationToken);
 
         if (updatedFood == null)

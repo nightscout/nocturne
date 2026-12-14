@@ -1,5 +1,4 @@
-using System.Reflection;
-using System.Text.Json.Serialization;
+using AngleSharp.Dom;
 using Ganss.Xss;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models;
@@ -14,6 +13,32 @@ namespace Nocturne.API.Services.Legacy;
 /// <seealso cref="IDocumentProcessingService"/>
 public class DocumentProcessingService : IDocumentProcessingService
 {
+    private static readonly string[] AllowedTags =
+    [
+        "address", "article", "aside", "footer", "header",
+        "h1", "h2", "h3", "h4", "h5", "h6", "hgroup",
+        "main", "nav", "section",
+        "blockquote", "dd", "div", "dl", "dt", "figcaption", "figure",
+        "hr", "li", "menu", "ol", "p", "pre", "ul",
+        "a", "abbr", "b", "bdi", "bdo", "br", "cite", "code", "data", "dfn",
+        "em", "i", "kbd", "mark", "q",
+        "rb", "rp", "rt", "rtc", "ruby",
+        "s", "samp", "small", "span", "strong", "sub", "sup", "time", "u", "var", "wbr",
+        "caption", "col", "colgroup", "table", "tbody", "td", "tfoot", "th",
+        "thead", "tr",
+        "img",
+    ];
+
+    private static readonly Dictionary<string, string[]> AllowedAttributes = new()
+    {
+        ["a"] = ["href", "name", "target"],
+        ["img"] = ["src", "srcset", "alt", "title", "width", "height", "loading"],
+    };
+
+    private static readonly string[] AllowedSchemes = ["http", "https", "ftp", "mailto", "tel"];
+
+    private static readonly HashSet<string> DroppedWithContents = ["script", "style", "textarea", "option", "xmp"];
+
     private readonly HtmlSanitizer _htmlSanitizer;
     private readonly TimeProvider _time;
     private readonly ILogger<DocumentProcessingService> _logger;
@@ -22,34 +47,46 @@ public class DocumentProcessingService : IDocumentProcessingService
     {
         _time = timeProvider;
         _logger = logger;
-        _htmlSanitizer = new HtmlSanitizer();
+        _htmlSanitizer = new HtmlSanitizer { KeepChildNodes = true };
 
-        // Configure allowed tags and attributes - similar to legacy Nightscout purifier
         _htmlSanitizer.AllowedTags.Clear();
-        _htmlSanitizer.AllowedTags.Add("img");
-        _htmlSanitizer.AllowedTags.Add("b");
-        _htmlSanitizer.AllowedTags.Add("i");
-        _htmlSanitizer.AllowedTags.Add("u");
-        _htmlSanitizer.AllowedTags.Add("strong");
-        _htmlSanitizer.AllowedTags.Add("em");
-        _htmlSanitizer.AllowedTags.Add("a");
-        _htmlSanitizer.AllowedTags.Add("br");
-        _htmlSanitizer.AllowedTags.Add("p");
-        _htmlSanitizer.AllowedTags.Add("span");
-        _htmlSanitizer.AllowedTags.Add("div");
+        foreach (var tag in AllowedTags)
+        {
+            _htmlSanitizer.AllowedTags.Add(tag);
+        }
 
-        // Remove dangerous attributes
         _htmlSanitizer.AllowedAttributes.Clear();
-        _htmlSanitizer.AllowedAttributes.Add("class");
-        _htmlSanitizer.AllowedAttributes.Add("style");
-        _htmlSanitizer.AllowedAttributes.Add("title");
-        _htmlSanitizer.AllowedAttributes.Add("alt");
+        foreach (var attribute in AllowedAttributes.Values.SelectMany(names => names).Distinct())
+        {
+            _htmlSanitizer.AllowedAttributes.Add(attribute);
+        }
 
-        // Remove javascript: and other dangerous schemes
         _htmlSanitizer.AllowedSchemes.Clear();
-        _htmlSanitizer.AllowedSchemes.Add("http");
-        _htmlSanitizer.AllowedSchemes.Add("https");
-        _htmlSanitizer.AllowedSchemes.Add("mailto");
+        foreach (var scheme in AllowedSchemes)
+        {
+            _htmlSanitizer.AllowedSchemes.Add(scheme);
+        }
+
+        _htmlSanitizer.RemovingTag += (_, e) =>
+        {
+            if (DroppedWithContents.Contains(e.Tag.LocalName))
+            {
+                e.Tag.InnerHtml = string.Empty;
+            }
+        };
+        _htmlSanitizer.PostProcessNode += (_, e) =>
+        {
+            if (e.Node is not IElement element)
+            {
+                return;
+            }
+
+            var allowed = AllowedAttributes.TryGetValue(element.LocalName, out var names) ? names : [];
+            foreach (var attribute in element.Attributes.Where(a => !allowed.Contains(a.Name)).ToList())
+            {
+                element.RemoveAttribute(attribute.NamespaceUri, attribute.LocalName);
+            }
+        };
 
         _ = _htmlSanitizer.Sanitize("<b>warmup</b>");
     }
@@ -70,19 +107,9 @@ public class DocumentProcessingService : IDocumentProcessingService
 
         foreach (var document in documents)
         {
-            // Process timestamp and timezone
             ProcessTimestamp(document);
 
-            // Sanitize HTML content in all sanitizable fields
-            var sanitizableFields = document.GetSanitizableFields();
-            foreach (var field in sanitizableFields)
-            {
-                if (!string.IsNullOrWhiteSpace(field.Value))
-                {
-                    var sanitized = SanitizeHtml(field.Value);
-                    document.SetSanitizedField(field.Key, sanitized);
-                }
-            }
+            PurifyDocument(document);
 
             processedDocuments.Add(document);
         }
@@ -99,41 +126,54 @@ public class DocumentProcessingService : IDocumentProcessingService
     /// <inheritdoc />
     public string SanitizeHtml(string? htmlContent)
     {
-        if (string.IsNullOrWhiteSpace(htmlContent))
+        if (htmlContent is null)
         {
             return string.Empty;
+        }
+
+        if (!HoldsPossibleMarkup(htmlContent))
+        {
+            return htmlContent;
         }
 
         try
         {
             var sanitized = _htmlSanitizer.Sanitize(htmlContent);
-            if (_logger.IsEnabled(LogLevel.Debug))
-            {
-                _logger.LogDebug(
-                    "Sanitized HTML content: {Original} -> {Sanitized}",
-                    htmlContent.Substring(0, Math.Min(htmlContent.Length, 50)),
-                    sanitized.Substring(0, Math.Min(sanitized.Length, 50))
-                );
-            }
-            return sanitized;
+            return HtmlEntityDecoder.Decode(sanitized) == HtmlEntityDecoder.Decode(htmlContent) ? htmlContent : sanitized;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or DomException)
         {
             _logger.LogWarning(ex, "Failed to sanitize HTML content: {Content}", htmlContent);
             return string.Empty;
         }
     }
 
-    /// <inheritdoc />
-    public void SanitizeNamed(IProcessableDocument document, IReadOnlyCollection<string> named)
+    private static bool HoldsPossibleMarkup(string text)
     {
-        foreach (var (property, value) in document.GetSanitizableFields())
+        for (var i = text.IndexOf('<'); i >= 0 && i + 1 < text.Length; i = text.IndexOf('<', i + 1))
         {
-            var wire = document.GetType().GetProperty(property)?.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? property;
-            if (named.Contains(wire))
-                document.SetSanitizedField(property, SanitizeHtml(value));
+            var next = text[i + 1];
+            if (next is '!' or '/' or '?' || char.IsAsciiLetter(next))
+            {
+                return true;
+            }
         }
+
+        return false;
     }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout 15.0.9 gives a document one 64 KiB budget for the length of every string
+    /// that holds markup and refuses the write past it, and refuses a document of over 10,240 objects or 51,200
+    /// properties. Nocturne has neither limit: it sanitizes every string, as request body limits already bound
+    /// the size. It refuses only a document nested deeper than 15.0.9's 1,024 levels.
+    /// </remarks>
+    public void PurifyDocument(object document) => StoredStrings.Rewrite(document, SanitizeHtml);
+
+    /// <inheritdoc />
+    public void SanitizeNamed(object document, IReadOnlyCollection<string> named) =>
+        StoredStrings.RewriteNamed(document, named, SanitizeHtml);
 
     /// <inheritdoc />
     public void ProcessTimestamp(IProcessableDocument document)
@@ -236,16 +276,7 @@ public class DocumentProcessingService : IDocumentProcessingService
     public Entry ProcessEntry(Entry entry)
     {
         ProcessTimestamp(entry);
-
-        var sanitizableFields = entry.GetSanitizableFields();
-        foreach (var field in sanitizableFields)
-        {
-            if (!string.IsNullOrEmpty(field.Value))
-            {
-                entry.SetSanitizedField(field.Key, SanitizeHtml(field.Value));
-            }
-        }
-
+        PurifyDocument(entry);
         return entry;
     }
 
@@ -253,16 +284,7 @@ public class DocumentProcessingService : IDocumentProcessingService
     public Treatment ProcessTreatment(Treatment treatment)
     {
         ProcessTimestamp(treatment);
-
-        var sanitizableFields = treatment.GetSanitizableFields();
-        foreach (var field in sanitizableFields)
-        {
-            if (!string.IsNullOrEmpty(field.Value))
-            {
-                treatment.SetSanitizedField(field.Key, SanitizeHtml(field.Value));
-            }
-        }
-
+        PurifyDocument(treatment);
         return treatment;
     }
 }

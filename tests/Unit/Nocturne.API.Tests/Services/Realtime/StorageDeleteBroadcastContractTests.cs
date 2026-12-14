@@ -394,10 +394,6 @@ public class StorageDeleteBroadcastContractTests
         public string? CreatedAt { get; set; }
         public long Mills { get; set; }
         public int? UtcOffset { get; set; }
-
-        public Dictionary<string, string?> GetSanitizableFields() => [];
-
-        public void SetSanitizedField(string fieldName, string? sanitizedValue) { }
     }
 
     [Fact]

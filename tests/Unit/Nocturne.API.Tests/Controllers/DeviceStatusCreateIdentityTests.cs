@@ -38,6 +38,7 @@ public class DeviceStatusCreateIdentityTests
 
     private V1DeviceStatusController V1() => WithContext(new V1DeviceStatusController(
         _deviceStatuses.Object,
+        Mock.Of<IDocumentProcessingService>(),
         TimeProvider.System,
         NullLogger<V1DeviceStatusController>.Instance));
 
