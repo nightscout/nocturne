@@ -3236,6 +3236,23 @@ public class StateSpanRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task ReplaceBySourceAsync_AnnouncesOnlyTheSpansOfItsSourceAsDeleted()
+    {
+        var (repository, changes) = AnnouncingRepository();
+        var other = Span(StateSpanCategory.Illness, "flu", 7, "ill-other");
+        other.Source = "other";
+        await repository.UpsertStateSpanAsync(other, WriteOrigin.Live);
+        await repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 8, "ov-old"), WriteOrigin.Live);
+        changes.Announced.Clear();
+
+        await repository.ReplaceBySourceAsync("connector", [], WriteOrigin.Live);
+
+        var change = changes.Announced.Should().ContainSingle().Subject;
+        change.Created.Should().BeEmpty();
+        change.Deleted.Cast<StateSpan>().Should().ContainSingle().Which.OriginalId.Should().Be("ov-old");
+    }
+
+    [Fact]
     public async Task BulkRestoreAsync_AnnouncesTheRestoredSpansAsCreated()
     {
         var (repository, changes) = AnnouncingRepository();

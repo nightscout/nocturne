@@ -3179,7 +3179,6 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (written.Count == 0)
             return [];
 
-        await ReportWrittenAsync([typeof(StateSpan)]);
         var rewritten = written.ToHashSet(StringComparer.Ordinal);
         return [.. treatments.Where(t => t.Id is { } id && rewritten.Contains(id))];
     }
