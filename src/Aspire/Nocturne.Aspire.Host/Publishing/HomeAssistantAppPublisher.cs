@@ -281,7 +281,8 @@ internal static class HomeAssistantApp
     private static readonly Regex IgnoredGatewaySetting = new(
         @"^REVERSEPROXY__CLUSTERS__[^_]+(_[^_]+)*__HTTPREQUEST__ACTIVITYTIMEOUT$", RegexOptions.CultureInvariant);
 
-    private static readonly Regex Placeholder = new(@"\$\{(?<name>[A-Z][A-Z0-9_]*)\}", RegexOptions.CultureInvariant);
+    private static readonly Regex Placeholder = new(
+        @"\$\{(?<name>[A-Z][A-Z0-9_]*)(:-(?<fallback>[^$}]*))?\}", RegexOptions.CultureInvariant);
 
     public static IReadOnlyDictionary<string, string> ReadDefaults(string envMetadataJson)
         => JsonNode.Parse(envMetadataJson)!.AsArray()
@@ -421,19 +422,24 @@ internal static class HomeAssistantApp
         var resolved = Placeholder.Replace(raw, match =>
         {
             var variable = match.Groups["name"].Value;
+            // Compose reads ${NAME:-fallback} as the fallback when NAME is unset or empty.
+            var fallback = match.Groups["fallback"].Value;
             if (runtime.Contains(variable))
-                return match.Value;
+                return fallback.Length == 0
+                    ? $"${{{variable}}}"
+                    : throw new InvalidOperationException(
+                        $"[home-assistant-app] {serviceName} sets {name} to \"{raw}\", whose fallback the app's init script cannot apply.");
             if (defaults.TryGetValue(variable, out var value))
-                return value;
+                return value.Length == 0 ? fallback : value;
             if (Unset.Contains(variable))
-                return "";
+                return fallback;
             throw new InvalidOperationException(
                 $"[home-assistant-app] {serviceName} sets {name} from ${{{variable}}}, which the Home Assistant app does not decide. Add it to {nameof(HomeAssistantApp)}.{nameof(Unset)}, give it a published default, or make it an option of the app.");
         });
 
         if (Placeholder.Replace(resolved, "").Contains('$'))
             throw new InvalidOperationException(
-                $"[home-assistant-app] {serviceName} sets {name} to \"{raw}\", whose interpolation the app's init script cannot fill; only ${{NAME}} is supported.");
+                $"[home-assistant-app] {serviceName} sets {name} to \"{raw}\", whose interpolation the app's init script cannot fill; only ${{NAME}} and ${{NAME:-fallback}} are supported.");
         return resolved;
     }
 

@@ -48,7 +48,7 @@ public class HomeAssistantAppTests
             environment:
               PORT: "8000"
               NOCTURNE_API_URL: "http://nocturne-api:8080"
-              DISCORD_BOT_TOKEN: "${DISCORD_BOT_TOKEN}"
+              DISCORD_BOT_TOKEN: "${DISCORD_BOT_TOKEN:-}"
             expose: ["8000"]
           gateway:
             environment:
@@ -175,7 +175,7 @@ public class HomeAssistantAppTests
     [Fact]
     public void ASettingNobodyDecidedForTheAppFailsThePublish()
     {
-        var compose = Compose.Replace("\"${DISCORD_BOT_TOKEN}\"", "\"${SOMETHING_NEW}\"");
+        var compose = Compose.Replace("\"${DISCORD_BOT_TOKEN:-}\"", "\"${SOMETHING_NEW:-}\"");
 
         var render = () => Render(compose);
 
@@ -185,11 +185,37 @@ public class HomeAssistantAppTests
     [Fact]
     public void AnInterpolationTheInitScriptCannotFillFailsThePublish()
     {
-        var compose = Compose.Replace("\"${DISCORD_BOT_TOKEN}\"", "\"${DISCORD_BOT_TOKEN:-none}\"");
+        var compose = Compose.Replace("\"${DISCORD_BOT_TOKEN:-}\"", "\"${DISCORD_BOT_TOKEN:?required}\"");
 
         var render = () => Render(compose);
 
-        render.Should().Throw<InvalidOperationException>().WithMessage("*only ${NAME} is supported*");
+        render.Should().Throw<InvalidOperationException>().WithMessage("*init script cannot fill*");
+    }
+
+    [Fact]
+    public void AFeatureTheAppDoesNotOfferRunsWithItsComposeFallback()
+    {
+        var compose = Compose.Replace("\"${DISCORD_BOT_TOKEN:-}\"", "\"${DISCORD_BOT_TOKEN:-off}\"");
+
+        Env(Render(compose)["web.env"])["DISCORD_BOT_TOKEN"].Should().Be("off");
+    }
+
+    [Fact]
+    public void AFallbackTheInitScriptWouldHaveToApplyFailsThePublish()
+    {
+        var compose = Compose.Replace("\"${BASE_DOMAIN}\"", "\"${BASE_DOMAIN:-nocturne.local}\"");
+
+        var render = () => Render(compose);
+
+        render.Should().Throw<InvalidOperationException>().WithMessage("*BASE_DOMAIN*fallback the app's init script cannot apply*");
+    }
+
+    [Fact]
+    public void AnEmptyFallbackOfWhatTheInitScriptFillsStaysAPlaceholder()
+    {
+        var compose = Compose.Replace("\"${BASE_DOMAIN}\"", "\"${BASE_DOMAIN:-}\"");
+
+        Env(Render(compose)["api.env"])["BASE_DOMAIN"].Should().Be("${BASE_DOMAIN}");
     }
 
     [Fact]
@@ -485,7 +511,7 @@ public class HomeAssistantAppSourceTests
     }
 
     private static IEnumerable<string> TextFiles
-        => Directory.GetFiles(App, "*", SearchOption.AllDirectories).Where(file => Path.GetExtension(file) != ".png");
+        => RepoTree.EnumerateFiles(App).Where(file => Path.GetExtension(file) != ".png");
 
     [Fact]
     public void ThePostgresMajorVersionComesFromTheAppHost()
