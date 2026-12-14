@@ -143,14 +143,14 @@ public class ConnectorDataStallTests
     }
 
     [ConnectorRegistration("ShortReach", "short-reach", "SHORTREACH", "ShortReach", "short-reach-source",
-        HistoryReachUnit = HistoryReachUnit.Hours, HistoryReachAmount = 8, SensorReadingIntervalSeconds = 300)]
+        HistoryReachUnit = HistoryReachUnit.Hours, HistoryReachAmount = 8, SensorReadingIntervalSeconds = 300, Manufacturer = null, Relay = false)]
     private sealed class ShortReachCgm;
 
     [ConnectorRegistration("WholeHistory", "whole-history", "WHOLEHISTORY", "WholeHistory", "whole-history-source",
-        SensorReadingIntervalSeconds = 60)]
+        SensorReadingIntervalSeconds = 60, Manufacturer = null, Relay = false)]
     private sealed class WholeHistoryCgm;
 
-    [ConnectorRegistration("NoCadence", "no-cadence", "NOCADENCE", "NoCadence", "no-cadence-source")]
+    [ConnectorRegistration("NoCadence", "no-cadence", "NOCADENCE", "NoCadence", "no-cadence-source", Manufacturer = null, Relay = false)]
     private sealed class NoCadence;
 
     [Fact]

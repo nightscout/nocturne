@@ -22,5 +22,5 @@ public class NightscoutActivityWriteBackSink(
     protected override string Endpoint => "/api/v1/activity";
 
     protected override bool ShouldSkip(Activity item)
-        => item.DataSource == DataSources.NightscoutConnector;
+        => DataSources.IsNightscoutConnector(item.DataSource);
 }

@@ -230,13 +230,13 @@ public class ConnectorSyncExecutorTests
     private static ConnectorSyncExecutor<StubService<TConfig>, TConfig> Executor<TConfig>()
         where TConfig : BaseConnectorConfiguration => new();
 
-    [ConnectorRegistration("AcmePump", "acme-service", "ACME", "ConnectSource.Nightscout")]
+    [ConnectorRegistration("AcmePump", "acme-service", "ACME", "ConnectSource.Nightscout", Manufacturer = null, Relay = false)]
     private class AcmeConfiguration : BaseConnectorConfiguration;
 
-    [ConnectorRegistration("AcmePumpPlus", "acme-service", "ACME", "ConnectSource.Nightscout")]
+    [ConnectorRegistration("AcmePumpPlus", "acme-service", "ACME", "ConnectSource.Nightscout", Manufacturer = null, Relay = false)]
     private sealed class DerivedConfiguration : AcmeConfiguration;
 
-    [ConnectorRegistration("ManualSync", "manual-service", "MANUAL", "ConnectSource.Nightscout")]
+    [ConnectorRegistration("ManualSync", "manual-service", "MANUAL", "ConnectSource.Nightscout", Manufacturer = null, Relay = false)]
     private sealed class ManualSyncConfiguration : BaseConnectorConfiguration
     {
         [ConnectorProperty(ConnectorPropertyKey.ApiSecret, Required = true, Secret = true)]

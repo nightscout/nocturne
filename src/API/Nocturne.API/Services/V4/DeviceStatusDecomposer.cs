@@ -610,7 +610,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
                 Table(_pumpRepo, WireForms.UuidPrefix),
                 Table(_uploaderRepo, WireForms.UuidPrefix),
             ],
-            _ => source == DataSources.NightscoutConnector,
+            _ => DataSources.IsNightscoutConnector(source),
             ct);
 
     /// <summary>

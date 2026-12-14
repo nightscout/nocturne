@@ -23,6 +23,17 @@ public class DataSourcesTests
     }
 
     [Theory]
+    [InlineData(DataSources.NightscoutConnector, true)]
+    [InlineData(DataSources.NightscoutApiImport, false)]
+    [InlineData(DataSources.NocturneRemoteConnector, false)]
+    [InlineData("NIGHTSCOUT-CONNECTOR", false)]
+    [InlineData(null, false)]
+    public void Only_the_nightscout_connectors_own_source_is_pulled_from_nightscout(string? dataSource, bool expected)
+    {
+        DataSources.IsNightscoutConnector(dataSource).Should().Be(expected);
+    }
+
+    [Theory]
     [InlineData(DataSources.DexcomConnector)]
     [InlineData(DataSources.LibreConnector)]
     [InlineData(DataSources.CareLinkConnector)]

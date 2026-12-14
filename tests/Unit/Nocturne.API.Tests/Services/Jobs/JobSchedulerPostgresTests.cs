@@ -668,7 +668,7 @@ public sealed class JobSchedulerPostgresTests(JobSchedulerPostgresTests.Database
         (await RowAsync(PagingJob.JobName, tenant)).NextDueAt.Should().Be(Start + TimeSpan.FromSeconds(5));
     }
 
-    [ConnectorRegistration("JobLedgerTest", "job-ledger-test", "JOBLEDGERTEST", "JobLedgerTest")]
+    [ConnectorRegistration("JobLedgerTest", "job-ledger-test", "JOBLEDGERTEST", "JobLedgerTest", Manufacturer = null, Relay = false)]
     private sealed class TestConnectorConfiguration : BaseConnectorConfiguration;
 
     [Fact]
