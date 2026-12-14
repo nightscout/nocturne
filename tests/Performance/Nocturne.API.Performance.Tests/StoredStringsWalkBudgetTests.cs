@@ -40,23 +40,23 @@ public class StoredStringsWalkBudgetTests(ITestOutputHelper output)
         output.WriteLine($"10,000 entries, medians: walk {walkMedian:F1} ms and the replaced loop with the shared sanitizer {reflectionMedian:F1} ms (7 runs); the replaced loop with its own sanitizer {withSanitizerMedian:F1} ms (3 runs)");
         Assert.True(walkMedian <= withSanitizerMedian * 1.25, $"walk {walkMedian:F1} ms against the replaced loop's {withSanitizerMedian:F1} ms");
         Assert.All(entries, entry => Assert.Equal("BG < 70 & falling", entry.Notes));
-    }
 
-    private static double Median(Action run, int warmUps = 3, int runs = 7)
-    {
-        for (var i = 0; i < warmUps; i++)
-            run();
-
-        var times = new List<double>();
-        for (var i = 0; i < runs; i++)
+        static double Median(Action run, int warmUps = 3, int runs = 7)
         {
-            var start = Stopwatch.GetTimestamp();
-            run();
-            times.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
-        }
+            for (var i = 0; i < warmUps; i++)
+                run();
 
-        times.Sort();
-        return times[runs / 2];
+            var times = new List<double>();
+            for (var i = 0; i < runs; i++)
+            {
+                var start = Stopwatch.GetTimestamp();
+                run();
+                times.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+            }
+
+            times.Sort();
+            return times[runs / 2];
+        }
     }
 
     private static HtmlSanitizer ReplacedSanitizer()
