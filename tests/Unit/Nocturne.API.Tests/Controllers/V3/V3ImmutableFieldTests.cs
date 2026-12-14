@@ -499,7 +499,7 @@ public class V3ImmutableFieldTests
         _deviceStatuses.Setup(s => s.ReplaceDeviceStatusAsync(Id, It.IsAny<DeviceStatus>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(stored);
         return WithRequest(new DeviceStatusController(
-            _deviceStatuses.Object, processing ?? Mock.Of<IDocumentProcessingService>(), NullLogger<DeviceStatusController>.Instance), body);
+            _deviceStatuses.Object, processing ?? new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance), NullLogger<DeviceStatusController>.Instance), body);
     }
 
     [Fact]
@@ -1039,7 +1039,7 @@ public class V3ImmutableFieldTests
         _deviceStatuses.Setup(s => s.ReplaceDeviceStatusAsync(Id, It.IsAny<DeviceStatus>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DeviceStatus { Id = Id });
         var controller = WithRequest(new DeviceStatusController(
-            _deviceStatuses.Object, Mock.Of<IDocumentProcessingService>(), NullLogger<DeviceStatusController>.Instance));
+            _deviceStatuses.Object, new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance), NullLogger<DeviceStatusController>.Instance));
 
         var result = await controller.UpdateDeviceStatus(
             Id, Json($$"""{"app":"AAPS","date":{{At}}{{(invalid ? ",\"isValid\":false" : "")}}}"""));

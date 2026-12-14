@@ -257,7 +257,8 @@ public class ProfileController : ControllerBase
 
             foreach (var created in profiles)
             {
-                _documentProcessingService.PurifyDocument(created);
+                // The stamp reads created_at before the service purifies the record.
+                _documentProcessingService.SanitizeNamed(created, ["created_at"]);
                 StampCreatedAt(created);
             }
 

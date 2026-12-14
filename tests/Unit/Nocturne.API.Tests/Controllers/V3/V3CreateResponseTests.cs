@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Services.Legacy;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.API.Controllers.V3;
 using Nocturne.Core.Contracts.Alerts;
@@ -99,7 +100,7 @@ public class V3CreateResponseTests
                 new BulkWrite<DeviceStatus>(statuses, 0));
         var controller = WithContext(new DeviceStatusController(
             deviceStatuses.Object,
-            Mock.Of<IDocumentProcessingService>(),
+            new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
             NullLogger<DeviceStatusController>.Instance));
 
         var result = await controller.CreateDeviceStatus(
