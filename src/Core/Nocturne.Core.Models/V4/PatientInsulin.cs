@@ -77,11 +77,11 @@ public class PatientInsulin
     }
 
     /// <summary>
-    /// Whether this is the person's own insulin, not a catalogue one. Matching an insulin by name never
-    /// links to one that has it, so a diluted or compounded insulin named like a catalogue one is not
-    /// taken for it. Once set it stays set, whatever order a request's properties arrive in.
+    /// Whether this is the person's own insulin, not a catalogue one. A person's own insulin is never
+    /// matched by name or by formulation, so a diluted or compounded insulin named like a catalogue one
+    /// is not taken for it; only its id links to it. A write may set or clear it.
     /// </summary>
-    public bool IsOwnInsulin { get; set => field |= value; }
+    public bool IsOwnInsulin { get; set; }
 
     private const string RetiredCustomFormulationId = "custom";
 

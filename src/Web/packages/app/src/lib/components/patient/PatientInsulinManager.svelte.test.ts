@@ -311,6 +311,53 @@ describe("PatientInsulinManager", () => {
       await expect.element(page.getByRole("checkbox", { name: ownLabel })).not.toBeChecked();
     });
 
+    it("keeps an own insulin's box ticked when its category changes, and saves the flag", async () => {
+      insulinsCurrent = [
+        {
+          id: "i1",
+          name: "Fiasp (diluted U10)",
+          insulinCategory: "RapidActing",
+          role: "Bolus",
+          isOwnInsulin: true,
+        },
+      ];
+      render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Edit insulin" }).click();
+      await page.getByLabelText("Category").click();
+      await page
+        .getByRole("option", { name: /Long acting/ })
+        .first()
+        .click();
+      await expect.element(page.getByRole("checkbox", { name: ownLabel })).toBeChecked();
+      await page.getByLabelText("Brand / name").fill("Fiasp (diluted U10)");
+      await page.getByRole("button", { name: "Update Insulin", exact: true }).click();
+
+      await vi.waitFor(() => expect(updateInsulin).toHaveBeenCalledOnce());
+      expect(updateInsulin.mock.calls[0][0].request.isOwnInsulin).toBe(true);
+    });
+
+    it("saves an own insulin as not own once its box is unticked", async () => {
+      insulinsCurrent = [
+        {
+          id: "i1",
+          name: "Fiasp (diluted U10)",
+          insulinCategory: "RapidActing",
+          role: "Bolus",
+          isOwnInsulin: true,
+        },
+      ];
+      render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Edit insulin" }).click();
+      await page.getByRole("checkbox", { name: ownLabel }).click();
+      await expect.element(page.getByRole("checkbox", { name: ownLabel })).not.toBeChecked();
+      await page.getByRole("button", { name: "Update Insulin", exact: true }).click();
+
+      await vi.waitFor(() => expect(updateInsulin).toHaveBeenCalledOnce());
+      expect(updateInsulin.mock.calls[0][0].request.isOwnInsulin).toBeFalsy();
+    });
+
     it("checks it for a typed new insulin in the inline form", async () => {
       render(PatientInsulinManager, { variant: "inline" });
 

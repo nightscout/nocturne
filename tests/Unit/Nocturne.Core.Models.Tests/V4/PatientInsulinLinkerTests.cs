@@ -33,15 +33,6 @@ public class PatientInsulinLinkerTests
     }
 
     [Fact]
-    public void AnOwnInsulinIsLinkedByItsId()
-    {
-        var own = Insulin("Fiasp (diluted U10)");
-        own.IsOwnInsulin = true;
-
-        PatientInsulinLinker.Link(Context("Fiasp (diluted U10)"), own).PatientInsulinId.Should().Be(own.Id);
-    }
-
-    [Fact]
     public void AnInsulinWithNoFormulationAndNoFlagStillLinksByName()
     {
         var plain = Insulin("Fiasp (diluted U10)");

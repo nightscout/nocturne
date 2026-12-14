@@ -22,6 +22,7 @@ public class AddOwnInsulinFlagFixture : IAsyncLifetime
 
     internal Dictionary<string, (bool Own, string? Formulation)> AfterUp { get; private set; } = [];
     internal Dictionary<string, (bool Own, string? Formulation)> AfterSecondRun { get; private set; } = [];
+    internal HashSet<string> Touched { get; private set; } = [];
 
     public async Task InitializeAsync()
     {
@@ -41,6 +42,7 @@ public class AddOwnInsulinFlagFixture : IAsyncLifetime
         await using (var context = new NocturneDbContext(TestContexts.MigrationsOptions(_migrator)))
             await context.GetService<IMigrator>().MigrateAsync(Migration);
         AfterUp = await InsulinsAsync();
+        Touched = await TouchedAsync();
 
         await NpgsqlTestCommands.ExecuteAsync(_migrator, AddOwnInsulinFlag.MoveCustomInsulinsToTheFlagSql);
         AfterSecondRun = await InsulinsAsync();
@@ -54,8 +56,24 @@ public class AddOwnInsulinFlagFixture : IAsyncLifetime
                 (id, tenant_id, name, role, insulin_category, formulation_id, dia, peak, curve,
                  is_current, is_primary, deleted_at, sys_created_at, sys_updated_at)
             VALUES ('{Guid.CreateVersion7()}', '{tenant}', '{name}', 'Bolus', 'RapidActing', {formulation}, 4.0, 75, 'rapid-acting',
-                    true, false, {(deleted ? "now()" : "NULL")}, now(), now());
+                    true, false, {(deleted ? "now()" : "NULL")}, '2026-01-01Z', '2026-01-01Z');
             """);
+
+    private async Task<HashSet<string>> TouchedAsync()
+    {
+        var names = new HashSet<string>();
+        foreach (var tenant in new[] { First, Second })
+        {
+            await using var conn = new NpgsqlConnection(_migrator);
+            await conn.OpenAsync();
+            await conn.PinTenantAsync(tenant);
+            foreach (var name in await conn.QueryAsync(
+                "SELECT name FROM patient_insulins WHERE sys_updated_at > sys_created_at",
+                r => r.GetString(0)))
+                names.Add(name);
+        }
+        return names;
+    }
 
     private async Task<Dictionary<string, (bool Own, string? Formulation)>> InsulinsAsync()
     {
@@ -90,6 +108,10 @@ public class AddOwnInsulinFlagTests(AddOwnInsulinFlagFixture fixture) : IClassFi
     [InlineData("none", null)]
     public void Any_other_insulin_is_untouched(string name, string? formulation) =>
         fixture.AfterUp[name].Should().Be((false, formulation));
+
+    [Fact]
+    public void Only_the_rows_it_moves_take_a_new_modified_time() =>
+        fixture.Touched.Should().BeEquivalentTo(["custom-first", "custom-second", "custom-deleted"]);
 
     [Fact]
     public void No_stored_row_holds_custom() =>

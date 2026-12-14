@@ -1432,6 +1432,18 @@ public class TreatmentPublisherTests
         VerifyNoInsulinCreated();
     }
 
+    [Fact]
+    public async Task PublishBolusesAsync_AContextNamingAnOwnInsulinByIdKeepsItAndCreatesNone()
+    {
+        var own = Insulin("Fiasp (diluted U10)", own: true, dia: 2.0, peak: 40);
+
+        var bolus = await PublishBolusAsync(
+            new TreatmentInsulinContext { PatientInsulinId = own.Id, InsulinName = "Fiasp", Dia = 3.5, Peak = 55 }, own);
+
+        bolus.InsulinContext!.PatientInsulinId.Should().Be(own.Id);
+        VerifyNoInsulinCreated();
+    }
+
     private static DateTime At(int day) => new(2026, 1, day, 0, 0, 0, DateTimeKind.Utc);
 
     private static PatientInsulin Insulin(

@@ -22,7 +22,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     PERFORM set_config('app.current_tenant_id', t.id::text, true);
 
                     UPDATE patient_insulins
-                    SET is_own_insulin = true, formulation_id = NULL
+                    SET is_own_insulin = true, formulation_id = NULL, sys_updated_at = now()
                     WHERE tenant_id = t.id AND formulation_id = 'custom';
                 END LOOP;
             END $$;

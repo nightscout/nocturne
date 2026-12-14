@@ -89,7 +89,6 @@
 
   function handleCategoryChange() {
     onCategoryChange?.();
-    isOwnInsulin = false;
     ownChosen = false;
   }
 

@@ -35,9 +35,9 @@ public static class PatientInsulinLinker
     /// The insulin whose name is the context's, else one of the same formulation (its
     /// <see cref="PatientInsulin.FormulationId"/> alone when set, else the formulation its name holds), among those
     /// whose role is <paramref name="role"/> or <see cref="InsulinRole.Both"/>. An insulin that is
-    /// <see cref="PatientInsulin.IsOwnInsulin"/> is never found: a name does not link to it, only its id does. Of several of one formulation the
-    /// current one wins, then the primary, then the oldest, so a repeated sync always links the same insulin and
-    /// the one the person has used longest.
+    /// <see cref="PatientInsulin.IsOwnInsulin"/> is never found: a name does not link to it, only its id
+    /// does. Of several of one formulation the current one wins, then the primary, then the oldest, so a
+    /// repeated sync always links the same insulin and the one the person has used longest.
     /// </summary>
     public static PatientInsulin? Find(
         TreatmentInsulinContext context, IReadOnlyList<PatientInsulin> insulins, InsulinRole role)

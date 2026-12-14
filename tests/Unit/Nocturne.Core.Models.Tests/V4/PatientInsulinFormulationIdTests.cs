@@ -19,8 +19,6 @@ public class PatientInsulinFormulationIdTests
 
     [Theory]
     [InlineData("""{"formulationId":"custom"}""")]
-    [InlineData("""{"formulationId":"custom","isOwnInsulin":false}""")]
-    [InlineData("""{"isOwnInsulin":false,"formulationId":"custom"}""")]
     [InlineData("""{"formulationId":"custom","isOwnInsulin":true}""")]
     public void TheRetiredCustomFormulationIdIsStoredAsNullAndSetsTheOwnInsulinFlag(string body)
     {
@@ -28,6 +26,16 @@ public class PatientInsulinFormulationIdTests
 
         insulin.FormulationId.Should().BeNull();
         insulin.IsOwnInsulin.Should().BeTrue();
+    }
+
+    [Fact]
+    public void TheOwnInsulinFlagCanBeClearedByAWrite()
+    {
+        var insulin = new PatientInsulin { IsOwnInsulin = true };
+
+        insulin.IsOwnInsulin = false;
+
+        insulin.IsOwnInsulin.Should().BeFalse();
     }
 
     [Fact]

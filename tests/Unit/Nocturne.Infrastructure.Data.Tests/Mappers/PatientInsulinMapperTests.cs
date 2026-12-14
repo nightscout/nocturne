@@ -26,6 +26,16 @@ public class PatientInsulinMapperTests
     }
 
     [Fact]
+    public void AnUpdateFromAModelWithoutTheFlagClearsIt()
+    {
+        var entity = new PatientInsulinEntity { IsOwnInsulin = true };
+
+        PatientInsulinMapper.UpdateEntity(entity, new PatientInsulin { IsOwnInsulin = false });
+
+        entity.IsOwnInsulin.Should().BeFalse();
+    }
+
+    [Fact]
     public void AnInsulinWithNoFlagIsNotOwn() =>
         PatientInsulinMapper.ToEntity(new PatientInsulin { Name = "Humalog" }).IsOwnInsulin.Should().BeFalse();
 }
