@@ -35,6 +35,13 @@ public class MakeInsulinConcentrationNullableFixture : IAsyncLifetime
             await context.GetService<IMigrator>().MigrateAsync(Migration);
 
         await InsulinAsync("none", null);
+        await NpgsqlTestCommands.ExecuteAsTenantAsync(_migrator, Tenant, $"""
+            INSERT INTO patient_insulins
+                (id, tenant_id, name, role, insulin_category, dia, peak, curve,
+                 is_current, is_primary, sys_created_at, sys_updated_at)
+            VALUES ('{Guid.CreateVersion7()}', '{Tenant}', 'omitted', 'Bolus', 'RapidActing', 4.0, 75, 'rapid-acting',
+                    true, false, now(), now());
+            """);
         AfterUp = await ConcentrationsAsync();
     }
 
@@ -67,7 +74,11 @@ public class MakeInsulinConcentrationNullableTests(MakeInsulinConcentrationNulla
 {
     [Fact]
     public void Up_keeps_every_stored_concentration() =>
-        fixture.AfterUp.Where(r => r.Key != "none").Should().BeEquivalentTo(fixture.Before);
+        fixture.AfterUp.Where(r => r.Key is not ("none" or "omitted")).Should().BeEquivalentTo(fixture.Before);
+
+    [Fact]
+    public void An_insert_that_leaves_out_the_column_stores_none() =>
+        fixture.AfterUp.Should().Contain("omitted", (int?)null);
 
     [Fact]
     public void The_column_takes_an_insulin_with_no_concentration() =>

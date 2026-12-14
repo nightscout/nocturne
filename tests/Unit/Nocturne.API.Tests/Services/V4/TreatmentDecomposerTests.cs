@@ -3880,6 +3880,25 @@ public class TreatmentDecomposerTests : IDisposable
     }
 
     [Fact]
+    public void ExtractAapsIcfg_NullConcentration_KeepsTheCurveAndLeavesItUnset()
+    {
+        var icfgJson = JsonSerializer.Deserialize<JsonElement>(
+            """{"insulinLabel":"NovoRapid","insulinEndTime":12600000,"insulinPeakTime":3300000,"concentration":null}""");
+
+        var treatment = new Treatment
+        {
+            Id = "icfg-null-concentration",
+            Mills = 1700000000000,
+            AdditionalProperties = new Dictionary<string, object> { ["icfg"] = icfgJson }
+        };
+
+        var ctx = TreatmentDecomposer.ExtractAapsIcfg(treatment);
+
+        ctx.Should().NotBeNull();
+        (ctx!.Dia, ctx.Peak, ctx.Concentration).Should().Be((3.5, 55, (int?)null));
+    }
+
+    [Fact]
     public void ExtractAapsIcfg_U40Concentration_ConvertsCorrectly()
     {
         var icfgJson = JsonSerializer.SerializeToElement(new

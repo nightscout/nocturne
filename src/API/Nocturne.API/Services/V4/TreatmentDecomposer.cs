@@ -1164,7 +1164,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var label = icfgElement.TryGetProperty("insulinLabel", out var lp) ? lp.GetString() ?? "" : "";
             var endTimeMs = icfgElement.TryGetProperty("insulinEndTime", out var ep) ? ep.GetInt64() : 0L;
             var peakTimeMs = icfgElement.TryGetProperty("insulinPeakTime", out var pp) ? pp.GetInt64() : 0L;
-            double? concentrationRatio = icfgElement.TryGetProperty("concentration", out var cp) ? cp.GetDouble() : null;
+            double? concentrationRatio = icfgElement.TryGetProperty("concentration", out var cp) && cp.ValueKind == JsonValueKind.Number
+                ? cp.GetDouble()
+                : null;
 
             if (endTimeMs <= 0 || peakTimeMs <= 0)
                 return null;

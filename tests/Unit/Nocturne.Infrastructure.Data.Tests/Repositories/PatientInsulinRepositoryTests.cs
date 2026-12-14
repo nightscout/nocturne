@@ -102,7 +102,7 @@ public class PatientInsulinRepositoryTests : IDisposable
     }
 
     [Fact]
-    public async Task AnInsulinUpdatedWithAConcentrationKeepsItAndOneUpdatedWithNoneLosesIt()
+    public async Task AnInsulinUpdatedWithNoConcentrationLosesTheOneItHeld()
     {
         var created = await _repository.CreateAsync(CreateInsulin("Humalog", InsulinRole.Bolus), WriteOrigin.Live);
         created.Concentration.Should().Be(100);

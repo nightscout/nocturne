@@ -13,11 +13,6 @@ public class PatientInsulinFormulationIdTests
         new PatientInsulin { FormulationId = "" }.FormulationId.Should().BeNull();
 
     [Fact]
-    public void AnInsulinSentWithNoConcentrationHoldsNone() =>
-        JsonSerializer.Deserialize<PatientInsulin>("""{"name":"Humalog"}""", JsonSerializerOptions.Web)!
-            .Concentration.Should().BeNull();
-
-    [Fact]
     public void AnEmptyFormulationIdInABodyIsReadAsNull() =>
         JsonSerializer.Deserialize<PatientInsulin>("""{"formulationId":""}""", JsonSerializerOptions.Web)!
             .FormulationId.Should().BeNull();

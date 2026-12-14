@@ -8,7 +8,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// An insulin's concentration is null until someone sets it. A stored concentration stays: a 100 an
     /// earlier release wrote cannot be told apart from one a person chose.
     /// </summary>
-    [NotOverlapSafe("An older build reads the column as a non-null integer and fails on a row with no concentration.")]
+    [NotOverlapSafe("An older build reads the concentration as a non-null integer: it fails on an insulin with none, and drops the insulin context or profile snapshot of a record that holds none.")]
     public partial class MakeInsulinConcentrationNullable : Migration
     {
         /// <inheritdoc />
@@ -20,7 +20,8 @@ namespace Nocturne.Infrastructure.Data.Migrations
                 type: "integer",
                 nullable: true,
                 oldClrType: typeof(int),
-                oldType: "integer");
+                oldType: "integer",
+                oldDefaultValue: 100);
         }
 
         /// <inheritdoc />
@@ -31,7 +32,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
                 table: "patient_insulins",
                 type: "integer",
                 nullable: false,
-                defaultValue: 0,
+                defaultValue: 100,
                 oldClrType: typeof(int),
                 oldType: "integer",
                 oldNullable: true);
