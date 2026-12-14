@@ -96,6 +96,36 @@ public class RelayRegistrationEntity : ISystemTimestamped
     [Column("socket_lease_expires_at")]
     public DateTime? SocketLeaseExpiresAt { get; set; }
 
+    /// <summary>
+    /// Whether the holder's socket was open when it last renewed the lease. The socket columns are
+    /// the holder's report, so every replica judges the relay's health from the same facts.
+    /// </summary>
+    [Column("socket_open")]
+    public bool SocketOpen { get; set; }
+
+    /// <summary>When the holder's socket last opened or closed, or the holder started without one.</summary>
+    [Column("socket_changed_at")]
+    public DateTime? SocketChangedAt { get; set; }
+
+    /// <summary>When the relay last answered a heartbeat.</summary>
+    [Column("socket_heartbeat_at")]
+    public DateTime? SocketHeartbeatAt { get; set; }
+
+    /// <summary>The relay's status of each transport from its last <c>pong</c>, as JSON.</summary>
+    [Column("socket_transports", TypeName = "jsonb")]
+    public string? SocketTransports { get; set; }
+
+    /// <summary>Sends through the relay that failed in a row, reset by one that arrived.</summary>
+    [Column("send_failures")]
+    public int SendFailures { get; set; }
+
+    /// <summary>
+    /// When the relay last stopped delivering, while it still does not; null while it delivers. The
+    /// replica that sets or clears it sends the message that the relay stopped or came back.
+    /// </summary>
+    [Column("outage_since")]
+    public DateTime? OutageSince { get; set; }
+
     [Column("sys_created_at")]
     public DateTime SysCreatedAt { get; set; }
 

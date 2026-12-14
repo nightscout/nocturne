@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Controllers.V4.Monitoring;
+using Nocturne.API.Services.Alerts;
 using Nocturne.API.Tests.Services.Alerts;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models.Alerts;
@@ -321,6 +322,7 @@ public class TenantAlertSettingsControllerTests
                 new TenantAlertSettingsRepository(factory, time),
                 new DndWindowRepository(factory, time),
                 therapy.Object),
+            Mock.Of<IRelayFallbackChannels>(),
             time);
         return (controller, options);
     }

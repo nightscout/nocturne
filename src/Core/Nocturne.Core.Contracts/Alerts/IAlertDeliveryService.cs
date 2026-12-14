@@ -121,4 +121,13 @@ public interface IAlertDeliveryService
     /// that names no message, such as a dispatch timeout, does not: the send report replaces it.
     /// </summary>
     Task MarkSentMessageFailedAsync(Guid deliveryId, string platformMessageId, string error, CancellationToken ct);
+
+    /// <summary>
+    /// Sends the alert of a delivery through Nocturne Relay to the tenant's fallback channels, with
+    /// <paramref name="reason"/>, once per send of the alert: not when another of its deliveries fell
+    /// back since the send began, nor once the alert is resolved or acknowledged. A delivery not
+    /// through the relay, a test, or, with <paramref name="onlyWhilePending"/>, one that has a status
+    /// does nothing.
+    /// </summary>
+    Task FallBackAsync(Guid deliveryId, string reason, bool onlyWhilePending, CancellationToken ct);
 }

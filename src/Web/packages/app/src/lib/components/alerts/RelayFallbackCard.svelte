@@ -1,0 +1,181 @@
+<script lang="ts">
+  import { ChannelType, type RelayFallbackChannelDto } from "@nocturne/api-client";
+  import Plus from "@lucide/svelte/icons/plus";
+  import X from "@lucide/svelte/icons/x";
+  import { toast } from "svelte-sonner";
+  import { Button } from "#lib/components/ui/button/index.js";
+  import { Card, CardContent, CardHeader, CardTitle } from "#lib/components/ui/card/index.js";
+  import { Input } from "#lib/components/ui/input/index.js";
+  import { Label } from "#lib/components/ui/label/index.js";
+  import * as Select from "#lib/components/ui/select/index.js";
+  import {
+    getRelayFallback,
+    updateRelayFallback,
+  } from "#lib/api/generated/tenantAlertSettings.generated.remote.js";
+  import { getInAppRecipients } from "#lib/api/generated/alertRules.generated.remote.js";
+  import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import { findChannelMeta, isChannelKind } from "./channelMeta";
+  import { channelDestinationLabel, channelLabel, destinationError } from "./channelText.svelte";
+
+  interface Props {
+    /** Whether the caller may change the fallback channels. */
+    canEdit: boolean;
+  }
+
+  let { canEdit }: Props = $props();
+
+  /** The server's limit on fallback channels. */
+  const MAX_CHANNELS = 5;
+
+  const fallbackQuery = getRelayFallback();
+  const allowed = $derived(
+    (fallbackQuery.current?.allowedChannelTypes ?? []).filter(isChannelKind)
+  );
+  const recipientsQuery = $derived(canEdit ? getInAppRecipients() : null);
+  const recipients = $derived(recipientsQuery?.current ?? []);
+
+  let draft = $state<RelayFallbackChannelDto[] | null>(null);
+  let saving = $state(false);
+  const channels = $derived(draft ?? fallbackQuery.current?.channels ?? []);
+
+  function memberName(subjectId: string | undefined): string {
+    return recipients.find((r) => r.subjectId === subjectId)?.name ?? "Member";
+  }
+
+  function edit(): RelayFallbackChannelDto[] {
+    draft ??= (fallbackQuery.current?.channels ?? []).map((c) => ({ ...c }));
+    return draft;
+  }
+
+  function add(type: ChannelType): void {
+    edit().push({ channelType: type, destination: "" });
+  }
+
+  function invalid(channel: RelayFallbackChannelDto): boolean {
+    if (channel.channelType === ChannelType.InApp) return !channel.destination;
+    return (
+      !channel.destination ||
+      destinationError(findChannelMeta(channel.channelType), channel.destination) !== null
+    );
+  }
+
+  async function save(): Promise<void> {
+    if (!draft) return;
+    saving = true;
+    try {
+      await updateRelayFallback({ channels: draft });
+      draft = null;
+      toast.success("Fallback channels saved");
+    } catch (err) {
+      toast.error(describeSubmitError(err, "Could not save the fallback channels. Try again."));
+    } finally {
+      saving = false;
+    }
+  }
+</script>
+
+<Card data-testid="relay-fallback-card">
+  <CardHeader>
+    <CardTitle>When Nocturne Relay does not send alerts</CardTitle>
+  </CardHeader>
+  <CardContent class="space-y-3">
+    <p class="text-sm text-muted-foreground">
+      If a channel that uses Nocturne Relay cannot send an alert, the alert goes to these channels.
+    </p>
+    {#if channels.length === 0}
+      <p class="text-sm" data-testid="relay-fallback-default">
+        No fallback channel is set. The owners of this site get the alert in the app.
+      </p>
+    {/if}
+    {#each channels as channel, i (i)}
+      {@const type = channel.channelType}
+      <div
+        class="flex items-start gap-2 rounded-md border p-3"
+        data-testid="relay-fallback-channel"
+      >
+        <div class="flex-1 space-y-1.5">
+          <div class="text-sm font-medium">
+            {isChannelKind(type) ? channelLabel(type) : "Channel"}
+          </div>
+          {#if !canEdit}
+            <p class="text-xs text-muted-foreground">
+              {type === ChannelType.InApp ? memberName(channel.destination) : channel.destination}
+            </p>
+          {:else if type === ChannelType.InApp}
+            <Label size="sm" for="relay-fallback-member-{i}">Recipient</Label>
+            <Select.Root
+              type="single"
+              value={channel.destination ?? ""}
+              onValueChange={(v) => {
+                edit()[i].destination = v;
+              }}
+            >
+              <Select.Trigger id="relay-fallback-member-{i}" size="sm" class="w-56">
+                {channel.destination ? memberName(channel.destination) : "Select a member"}
+              </Select.Trigger>
+              <Select.Content>
+                {#each recipients as r (r.subjectId)}
+                  <Select.Item value={r.subjectId ?? ""} label={r.name ?? ""} />
+                {/each}
+              </Select.Content>
+            </Select.Root>
+          {:else if isChannelKind(type)}
+            {@const error = destinationError(findChannelMeta(type), channel.destination)}
+            <Label size="sm" for="relay-fallback-dest-{i}">
+              {channelDestinationLabel(type) ?? "Destination"}
+            </Label>
+            <Input
+              id="relay-fallback-dest-{i}"
+              type="text"
+              size="sm"
+              aria-invalid={error != null}
+              value={channel.destination ?? ""}
+              oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
+                edit()[i].destination = e.currentTarget.value.trim();
+              }}
+            />
+            {#if error}
+              <p class="text-xs text-status-warning">{error}</p>
+            {/if}
+          {/if}
+        </div>
+        {#if canEdit}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            aria-label="Remove fallback channel"
+            onclick={() => edit().splice(i, 1)}
+          >
+            <X class="h-4 w-4" />
+          </Button>
+        {/if}
+      </div>
+    {/each}
+    {#if canEdit}
+      <div class="flex flex-wrap items-center gap-2">
+        {#if channels.length < MAX_CHANNELS}
+          {#each allowed as type (type)}
+            <Button type="button" variant="dashed" size="sm" onclick={() => add(type)}>
+              <Plus class="mr-1 h-4 w-4" />
+              {channelLabel(type)}
+            </Button>
+          {/each}
+        {:else}
+          <p class="text-xs text-muted-foreground">You can set at most 5 fallback channels.</p>
+        {/if}
+        {#if draft}
+          <Button
+            type="button"
+            size="sm"
+            class="ml-auto"
+            disabled={saving || draft.some(invalid)}
+            onclick={save}
+          >
+            Save
+          </Button>
+        {/if}
+      </div>
+    {/if}
+  </CardContent>
+</Card>

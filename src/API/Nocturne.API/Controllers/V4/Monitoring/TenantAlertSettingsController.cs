@@ -34,16 +34,48 @@ public class TenantAlertSettingsController : ControllerBase
 {
     private readonly ITenantAlertSettingsRepository _settings;
     private readonly IDoNotDisturbNow _doNotDisturb;
+    private readonly IRelayFallbackChannels _fallbackChannels;
     private readonly TimeProvider _timeProvider;
 
     public TenantAlertSettingsController(
         ITenantAlertSettingsRepository settings,
         IDoNotDisturbNow doNotDisturb,
+        IRelayFallbackChannels fallbackChannels,
         TimeProvider timeProvider)
     {
         _settings = settings;
         _doNotDisturb = doNotDisturb;
+        _fallbackChannels = fallbackChannels;
         _timeProvider = timeProvider;
+    }
+
+    /// <summary>
+    /// The channels an alert goes to when a channel on Nocturne Relay cannot deliver it. Empty means
+    /// the in-app notifications of the site's owners.
+    /// </summary>
+    [HttpGet("relay-fallback")]
+    [RequireScope(Scope.AlertsRead)]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(RelayFallbackChannelsResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<RelayFallbackChannelsResponse>> GetRelayFallback(CancellationToken ct) =>
+        Ok(new RelayFallbackChannelsResponse
+        {
+            Channels = [.. (await _fallbackChannels.ReadAsync(ct)).Select(RelayFallbackChannelDto.From)],
+            AllowedChannelTypes = [.. RelayFallbackChannel.Allowed],
+        });
+
+    /// <summary>Replace the channels an alert goes to when a channel on Nocturne Relay cannot deliver it.</summary>
+    [HttpPut("relay-fallback")]
+    [RequireScope(Scope.AlertsReadWrite)]
+    [RemoteCommand(Invalidates = ["GetRelayFallback"])]
+    [ProducesResponseType(typeof(RelayFallbackChannelsResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<RelayFallbackChannelsResponse>> UpdateRelayFallback(
+        [FromBody] UpdateRelayFallbackChannelsRequest request, CancellationToken ct)
+    {
+        await _fallbackChannels.SaveAsync(
+            [.. request.Channels.Select(c => new RelayFallbackChannel(c.ChannelType, c.Destination.Trim()))], ct);
+        return await GetRelayFallback(ct);
     }
 
     /// <summary>
@@ -174,6 +206,30 @@ public class UpdateTenantAlertSettingsRequest
     public bool DndScheduleEnabled { get; set; }
     public TimeOnly? DndScheduleStart { get; set; }
     public TimeOnly? DndScheduleEnd { get; set; }
+}
+
+public class RelayFallbackChannelDto
+{
+    public ChannelType ChannelType { get; set; }
+
+    /// <summary>A member's subject id for <c>in_app</c>, a URL for a webhook, an email address, or a chat channel.</summary>
+    public string Destination { get; set; } = string.Empty;
+
+    internal static RelayFallbackChannelDto From(RelayFallbackChannel channel) =>
+        new() { ChannelType = channel.ChannelType, Destination = channel.Destination };
+}
+
+public class RelayFallbackChannelsResponse
+{
+    public List<RelayFallbackChannelDto> Channels { get; set; } = [];
+
+    /// <summary>The kinds of channel a fallback may use.</summary>
+    public List<ChannelType> AllowedChannelTypes { get; set; } = [];
+}
+
+public class UpdateRelayFallbackChannelsRequest
+{
+    public List<RelayFallbackChannelDto> Channels { get; set; } = [];
 }
 
 #endregion

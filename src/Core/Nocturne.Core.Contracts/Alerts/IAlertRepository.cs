@@ -282,6 +282,13 @@ public interface IAlertRepository
         IReadOnlyCollection<ChannelType> channelTypes, DateTime createdBefore, string error, CancellationToken ct);
 
     /// <summary>
+    /// The sends through Nocturne Relay, not tests and not fallbacks, still <c>pending</c> that were
+    /// created at or before <paramref name="createdBefore"/>, with the severity and scope class of
+    /// their rule.
+    /// </summary>
+    Task<IReadOnlyList<PendingRelaySend>> GetPendingRelaySendsAsync(DateTime createdBefore, CancellationToken ct);
+
+    /// <summary>
     /// Deletes every member's mute of an excursion, so no mute outlives the excursion it silenced.
     /// </summary>
     /// <param name="excursionId">The closed excursion.</param>
@@ -455,3 +462,6 @@ public record OwedTransition(
     ExcursionTransitionType Kind,
     DateTime TakenUpAt,
     DateTime? EndedAt);
+
+/// <summary>A send through Nocturne Relay still waiting for its status (<see cref="IAlertRepository.GetPendingRelaySendsAsync"/>).</summary>
+public sealed record PendingRelaySend(Guid DeliveryId, DateTime CreatedAt, AlertRuleSeverity Severity, RuleScopeClass ScopeClass);

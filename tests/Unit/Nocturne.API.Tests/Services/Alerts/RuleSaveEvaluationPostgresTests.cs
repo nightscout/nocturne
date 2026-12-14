@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
+using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Alerts.Corpus;
 using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Models.Requests.V4;
@@ -191,6 +192,7 @@ public class RuleSaveEvaluationPostgresTests(RuleSaveEvaluationPostgresTests.Dat
                     It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
                 .Returns([]);
             return new AlertRulesController(
+                TestRelayGate.Off,
                 Contexts,
                 new TenantMembershipRepository(Contexts, AccountLinkRoutes.Off),
                 new SubjectRepository(Contexts, AccountLinkRoutes.Off, time: TimeProvider.System),

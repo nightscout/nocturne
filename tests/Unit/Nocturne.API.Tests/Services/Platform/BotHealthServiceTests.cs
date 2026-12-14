@@ -164,4 +164,50 @@ public class BotHealthServiceTests
         statuses.First(s => s.ChannelType == ChannelType.DiscordDm).RequiresLink.Should().BeTrue();
         statuses.First(s => s.ChannelType == ChannelType.WebPush).RequiresLink.Should().BeFalse();
     }
+
+    [Fact]
+    public void A_platform_the_bot_reaches_through_the_relay_is_relayed_and_named_so()
+    {
+        _sut.Record(["discord", "slack"], relayPlatforms: ["discord"]);
+
+        _sut.IsRelayed(ChannelType.DiscordChannel).Should().BeTrue();
+        _sut.IsRelayed(ChannelType.DiscordDm).Should().BeTrue();
+        _sut.IsRelayed(ChannelType.SlackChannel).Should().BeFalse();
+        _sut.IsRelayed(ChannelType.Webhook).Should().BeFalse();
+        _sut.AnyRelayed.Should().BeTrue();
+        var statuses = _sut.GetChannelStatuses();
+        statuses.First(s => s.ChannelType == ChannelType.DiscordChannel).ViaRelay.Should().BeTrue();
+        statuses.First(s => s.ChannelType == ChannelType.SlackChannel).ViaRelay.Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_relay_platform_the_bot_does_not_run_is_not_relayed()
+    {
+        _sut.Record(["slack"], relayPlatforms: ["discord"]);
+
+        _sut.IsRelayed(ChannelType.DiscordChannel).Should().BeFalse();
+        _sut.AnyRelayed.Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_heartbeat_without_relay_platforms_relays_nothing()
+    {
+        _sut.Record(["discord"], relayPlatforms: ["discord"]);
+        _sut.Record(["discord"]);
+
+        _sut.AnyRelayed.Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_relayed_channel_is_unavailable_while_the_relay_does_not_deliver()
+    {
+        _sut.Record(["discord", "slack"], relayPlatforms: ["discord"]);
+
+        var statuses = _sut.GetChannelStatuses(relayDelivers: false);
+
+        var discord = statuses.First(s => s.ChannelType == ChannelType.DiscordChannel);
+        discord.Status.Should().Be(ChannelStatus.Unavailable);
+        discord.Reason.Should().Be(ChannelUnavailableReason.RelayUnavailable);
+        statuses.First(s => s.ChannelType == ChannelType.SlackChannel).Status.Should().Be(ChannelStatus.Available);
+    }
 }

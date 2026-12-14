@@ -12,6 +12,7 @@ using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Engines;
 using Nocturne.API.Services.Alerts.Conditions;
 using Nocturne.API.Services.Identity;
+using Nocturne.API.Services.Relay;
 using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Auth;
@@ -78,11 +79,13 @@ public class AlertRulesController : ControllerBase
     private readonly AlertRuleRetirement _retirement;
     private readonly ILogger<AlertRulesController> _logger;
     private readonly TimeProvider _time;
+    private readonly IRelayChannelGate _relay;
 
     /// <summary>
     /// Initializes a new instance of <see cref="AlertRulesController"/>.
     /// </summary>
     public AlertRulesController(
+        IRelayChannelGate relay,
         INocturneDbContextFactory contextFactory,
         ITenantMembershipRepository members,
         ISubjectRepository subjects,
@@ -100,6 +103,7 @@ public class AlertRulesController : ControllerBase
         TimeProvider timeProvider)
     {
         _time = timeProvider;
+        _relay = relay;
         _contextFactory = contextFactory;
         _members = members;
         _subjects = subjects;
@@ -213,6 +217,24 @@ public class AlertRulesController : ControllerBase
         Ok(new ForecastUseResponse { ForecastUse = RuleForecastUse.OfNode(JsonSerializer.Serialize(request.Condition)) });
 
     /// <summary>
+    /// What a rule with the given condition and severity needs of its channels on Nocturne Relay: an
+    /// urgent low rule needs a channel that does not use the relay before one that does, and other
+    /// low rules only warn when every channel uses it.
+    /// </summary>
+    [HttpPost("relay-channel-requirement")]
+    [RequireScope(Scope.AlertsReadWrite)]
+    [RemoteCommand]
+    [ProducesResponseType(typeof(RelayChannelRequirementResponse), StatusCodes.Status200OK)]
+    public ActionResult<RelayChannelRequirementResponse> ClassifyRelayChannelRequirement(
+        [FromBody] RelayChannelRequirementRequest request) =>
+        Ok(new RelayChannelRequirementResponse
+        {
+            Requirement = RelayChannelRequirements.Of(
+                request.Severity ?? AlertRuleSeverity.Warning,
+                _scopeClassifier.Classify(request.ConditionType, RequestTrees.From(request.ConditionParams, null, null).ConditionParams)),
+        });
+
+    /// <summary>
     /// Get a single alert rule with its flat channel list.
     /// </summary>
     [HttpGet("{id:guid}")]
@@ -245,6 +267,10 @@ public class AlertRulesController : ControllerBase
             return invalid;
         if (RejectChannelLevels(request.Channels?.Select(c => c.FromLevel), request.Renotify) is { } badLevel)
             return badLevel;
+        var scopeClass = _scopeClassifier.Classify(request.ConditionType, trees.ConditionParams);
+        if (RejectRelayOnlyUrgentLow(
+                request.Severity ?? AlertRuleSeverity.Warning, scopeClass, request.Channels?.Select(c => c.ChannelType)) is { } relayOnly)
+            return relayOnly;
 
         // No cycle detection on create: the new id is server-generated, so the proposed tree
         // cannot reference an id it doesn't yet know. Cycles can only be introduced via PUT.
@@ -275,7 +301,7 @@ public class AlertRulesController : ControllerBase
                         request.Description,
                         request.ConditionType,
                         conditionParamsJson,
-                        _scopeClassifier.Classify(request.ConditionType, conditionParamsJson),
+                        scopeClass,
                         request.Severity ?? AlertRuleSeverity.Warning,
                         request.IsEnabled,
                         request.SortOrder,
@@ -324,6 +350,12 @@ public class AlertRulesController : ControllerBase
         if (RejectChannelLevels(
                 request.Channels?.Select(c => c.FromLevel) ?? rule.Channels.Select(c => c.FromLevel), renotify) is { } badLevel)
             return badLevel;
+        var scopeClass = _scopeClassifier.Classify(request.ConditionType, trees.ConditionParams);
+        if (RejectRelayOnlyUrgentLow(
+                request.Severity ?? AlertRuleSeverity.Warning,
+                scopeClass,
+                request.Channels?.Select(c => c.ChannelType) ?? rule.Channels.Select(c => c.ChannelType)) is { } relayOnly)
+            return relayOnly;
 
         await using var unit = await DbUnitOfWork.OpenAsync(_contextFactory, ct);
         var db = unit.Context;
@@ -363,7 +395,7 @@ public class AlertRulesController : ControllerBase
             request.Description,
             request.ConditionType,
             sameBody ? rule.Rule.ConditionParams : conditionParamsJson,
-            _scopeClassifier.Classify(request.ConditionType, conditionParamsJson),
+            scopeClass,
             request.Severity ?? AlertRuleSeverity.Warning,
             request.IsEnabled,
             request.SortOrder,
@@ -498,7 +530,7 @@ public class AlertRulesController : ControllerBase
         // Judged as the rule editor shows it: a typed WhatsApp number a member has since linked goes
         // to that member, so its typed-in stamps decide nothing and there is nothing to keep.
         var states = await AlertChannelStates.LoadAsync(
-            [channel], _tenantAccessor.TenantId, _time.GetUtcNow().UtcDateTime, _members, _contextFactory, ct);
+            [channel], _tenantAccessor.TenantId, _time.GetUtcNow().UtcDateTime, _members, _contextFactory, _relay, ct);
         if (!states.Of(channel).TypedIn)
             return this.BadRequestProblem(KeepMemberChannelDetail);
 
@@ -645,7 +677,7 @@ public class AlertRulesController : ControllerBase
         var allRules = tenantRules ?? rules;
         var issues = allRules.ToDictionary(r => r.Rule.Id, r => StoredIssues(r.Rule));
         var states = await AlertChannelStates.LoadAsync(
-            allRules.Concat(rules).SelectMany(r => r.Channels), tenantId, now, _members, _contextFactory, ct);
+            allRules.Concat(rules).SelectMany(r => r.Channels), tenantId, now, _members, _contextFactory, _relay, ct);
         var covering = LowCoverage.CoveringRuleIds(allRules.Select(r => (r, issues[r.Rule.Id])), states);
         var holds = (await _alerts.GetHeldRuleStatesAsync(ct)).ToDictionary(h => h.AlertRuleId, AlertHold.Of);
         var ruleIds = allRules.Select(r => r.Rule.Id).ToHashSet();
@@ -836,6 +868,14 @@ public class AlertRulesController : ControllerBase
             : null;
     }
 
+    /// <summary>Refuses an urgent low rule whose channels all send through Nocturne Relay (<see cref="RelayChannelRequirements"/>).</summary>
+    private ObjectResult? RejectRelayOnlyUrgentLow(
+        AlertRuleSeverity severity, RuleScopeClass scopeClass, IEnumerable<ChannelType>? channelTypes) =>
+        RelayChannelRequirements.Refuses(
+            RelayChannelRequirements.Of(severity, scopeClass), [.. channelTypes ?? []], _relay.IsRelayed)
+            ? this.BadRequestProblem(RelayChannelRequirements.NonRelayFirstDetail)
+            : null;
+
     /// <inheritdoc cref="RejectInvalidConditions"/>
     private ActionResult? ConditionProblem(IReadOnlyList<RustValidationIssue> issues)
     {
@@ -904,6 +944,18 @@ public class ForecastUseRequest
 {
     /// <summary>A condition node as a rule stores it: its type, and its payload under that name.</summary>
     public object? Condition { get; set; }
+}
+
+public class RelayChannelRequirementRequest
+{
+    public AlertConditionType ConditionType { get; set; } = AlertConditionType.Threshold;
+    public object? ConditionParams { get; set; }
+    public AlertRuleSeverity? Severity { get; set; }
+}
+
+public class RelayChannelRequirementResponse
+{
+    public RelayChannelRequirement Requirement { get; set; }
 }
 
 public class ForecastUseResponse

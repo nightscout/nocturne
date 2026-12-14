@@ -41,6 +41,7 @@ vi.mock("#lib/api/generated/alertRules.generated.remote.js", () => ({
   deleteRule: remoteCommand(() => deleteImpl()),
   toggleRule: remoteCommand(() => toggleImpl()),
   testFire: remoteCommand((id) => testFireImpl(id)),
+  getInAppRecipients: () => remoteQuery(() => []),
 }));
 
 vi.mock("#lib/api/generated/alerts.generated.remote.js", () => ({
@@ -54,8 +55,13 @@ let dndSettings: TenantAlertSettingsResponse | null = null;
 vi.mock("#lib/api/generated/tenantAlertSettings.generated.remote.js", () => ({
   get: () => remoteQuery(() => dndSettings),
   update: remoteCommand(() => undefined),
+  getRelayFallback: () => remoteQuery(() => ({ channels: [], allowedChannelTypes: [] })),
+  updateRelayFallback: remoteCommand(() => undefined),
 }));
 
+vi.mock("#lib/api/generated/systems.generated.remote.js", () => ({
+  getChannelStatuses: () => ({ current: { channels: [] } }),
+}));
 vi.mock("svelte-sonner", () => ({ toast: { error: toastError } }));
 
 import AlertsPage from "./+page.svelte";

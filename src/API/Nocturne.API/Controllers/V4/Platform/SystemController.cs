@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Services.Platform;
+using Nocturne.API.Services.Relay;
 using Nocturne.Core.Models.Alerts;
 
 namespace Nocturne.API.Controllers.V4.Platform;
@@ -21,23 +22,24 @@ namespace Nocturne.API.Controllers.V4.Platform;
 [Tags("Platform")]
 [Authorize]
 [Route("api/v4/system")]
-public class SystemController(BotHealthService botHealth) : ControllerBase
+public class SystemController(BotHealthService botHealth, IRelayChannelGate relay) : ControllerBase
 {
     [HttpPost("heartbeat")]
     [RequireInstanceKeyAuth]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public ActionResult Heartbeat([FromBody] HeartbeatRequest request)
     {
-        botHealth.Record(request.Platforms);
+        botHealth.Record(request.Platforms, request.RelayPlatforms);
         return Ok();
     }
 
     [HttpGet("channels")]
     [RemoteQuery]
     [ProducesResponseType(typeof(ChannelStatusResponse), StatusCodes.Status200OK)]
-    public ActionResult<ChannelStatusResponse> GetChannelStatuses()
+    public async Task<ActionResult<ChannelStatusResponse>> GetChannelStatuses(CancellationToken ct)
     {
-        var statuses = botHealth.GetChannelStatuses();
+        var relayDelivers = !relay.AnyRelayed || (await relay.HealthAsync(ct)).Delivers;
+        var statuses = botHealth.GetChannelStatuses(relayDelivers);
         return Ok(new ChannelStatusResponse { Channels = statuses });
     }
 }
@@ -45,6 +47,10 @@ public class SystemController(BotHealthService botHealth) : ControllerBase
 public class HeartbeatRequest
 {
     public string[] Platforms { get; set; } = [];
+
+    /// <summary>The platforms among <see cref="Platforms"/> the bot reaches through Nocturne Relay.</summary>
+    public string[] RelayPlatforms { get; set; } = [];
+
     public string Service { get; set; } = string.Empty;
 }
 

@@ -239,6 +239,7 @@ public class AlertsController : ControllerBase
         var excursionIds = items.Select(e => e.Id).ToList();
         var receipts = await AlertReceiptService.ReadAsync(db, excursionIds, onlyFor: null, ct);
         var timelines = await AlertTimeline.ReadAsync(db, excursionIds, receipts, ct);
+        var fallbacks = await RelayFallbacksAsync(db, excursionIds, ct);
         var result = new AlertHistoryResponse
         {
             Page = page,
@@ -260,10 +261,45 @@ public class AlertsController : ControllerBase
                 ResolutionReason = e.ResolutionReason,
                 Receipts = AlertReceiptResponse.From(receipts[e.Id]),
                 Timeline = AlertTimelineEntryResponse.From(timelines[e.Id]),
+                Fallbacks = fallbacks[e.Id].ToList(),
             }).ToList(),
         };
 
         return Ok(result);
+    }
+
+    /// <summary>
+    /// The sends of each excursion that went to a fallback channel because a channel on Nocturne
+    /// Relay did not deliver, oldest first. Channel types only: a destination is not read here.
+    /// </summary>
+    private static async Task<ILookup<Guid, AlertFallbackResponse>> RelayFallbacksAsync(
+        NocturneDbContext db, IReadOnlyCollection<Guid> excursionIds, CancellationToken ct)
+    {
+        if (excursionIds.Count == 0)
+            return Array.Empty<(Guid, AlertFallbackResponse)>().ToLookup(x => x.Item1, x => x.Item2);
+
+        var rows = await db.AlertDeliveries
+            .AsNoTracking()
+            .Where(d => d.FallbackForDeliveryId != null && excursionIds.Contains(d.AlertInstance!.AlertExcursionId))
+            .OrderBy(d => d.CreatedAt)
+            .ThenBy(d => d.Id)
+            .Select(d => new
+            {
+                d.AlertInstance!.AlertExcursionId,
+                Response = new AlertFallbackResponse
+                {
+                    At = d.CreatedAt,
+                    ChannelType = d.ChannelType,
+                    Status = d.Status,
+                    Reason = d.FallbackReason,
+                    FromChannelType = db.AlertDeliveries
+                        .Where(f => f.Id == d.FallbackForDeliveryId)
+                        .Select(f => (ChannelType?)f.ChannelType)
+                        .FirstOrDefault(),
+                },
+            })
+            .ToListAsync(ct);
+        return rows.ToLookup(r => r.AlertExcursionId, r => r.Response);
     }
 
     /// <summary>
@@ -667,6 +703,27 @@ public class HistoryExcursionResponse
     /// actor's entries for a caller with an account, only its own for a share or guest link.
     /// </summary>
     public List<AlertTimelineEntryResponse> Timeline { get; set; } = [];
+
+    /// <summary>The sends that went to a fallback channel because a channel on Nocturne Relay did not deliver.</summary>
+    public List<AlertFallbackResponse> Fallbacks { get; set; } = [];
+}
+
+/// <summary>A send to a fallback channel, for an alert a channel on Nocturne Relay did not deliver.</summary>
+public class AlertFallbackResponse
+{
+    public DateTime At { get; set; }
+
+    /// <summary>The channel the alert went to instead.</summary>
+    public ChannelType ChannelType { get; set; }
+
+    /// <summary>The channel on the relay that did not deliver it; null when that delivery is gone.</summary>
+    public ChannelType? FromChannelType { get; set; }
+
+    /// <summary><c>pending</c>, <c>delivered</c> or <c>failed</c>.</summary>
+    public string Status { get; set; } = string.Empty;
+
+    /// <summary>Why the alert fell back, as the server recorded it.</summary>
+    public string? Reason { get; set; }
 }
 
 /// <summary>One entry of an alarm's timeline.</summary>

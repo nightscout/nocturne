@@ -111,7 +111,7 @@ public sealed class RelayWorker(
             await StopSessionAsync();
             try
             {
-                await store.ReleaseSocketAsync(_holder, CancellationToken.None);
+                await store.ReleaseSocketAsync(_holder, time.GetUtcNow(), CancellationToken.None);
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, CancellationToken.None))
             {
@@ -133,7 +133,7 @@ public sealed class RelayWorker(
         }
 
         var now = time.GetUtcNow();
-        if (!await store.TryHoldSocketAsync(_holder, now, now + LeaseDuration, ct))
+        if (!await store.TryHoldSocketAsync(_holder, now, now + LeaseDuration, state.Report(), ct))
         {
             logger.LogDebug("Another process holds the relay socket lease");
             await StopSessionAsync();

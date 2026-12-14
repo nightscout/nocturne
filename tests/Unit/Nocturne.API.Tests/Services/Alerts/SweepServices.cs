@@ -3,6 +3,8 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Moq;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Audit;
+using Nocturne.API.Services.Relay;
+using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -38,6 +40,7 @@ internal static class SweepServices
             == Task.FromResult<IReadOnlyDictionary<Guid, IReadOnlyList<AlertRuleChannelSnapshot>>>(
                 new Dictionary<Guid, IReadOnlyList<AlertRuleChannelSnapshot>>())));
         services.TryAddSingleton(Mock.Of<INocturneDbContextFactory>());
+        services.TryAddSingleton<IRelayChannelGate>(TestRelayGate.Off);
         services.TryAddScoped<ITenantAccessor>(_ => new SettableTenantAccessor());
         services.TryAddScoped<IAuditContext, AuditContext>();
         services.TryAddSingleton(_ => Lifecycles.Engine());

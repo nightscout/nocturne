@@ -1,0 +1,65 @@
+import { render } from "vitest-browser-svelte";
+import { page } from "vitest/browser";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { ChannelType } from "@nocturne/api-client";
+import type { RelayFallbackChannelsResponse } from "@nocturne/api-client";
+import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
+
+let fallback: RelayFallbackChannelsResponse;
+const saved = vi.fn();
+
+vi.mock("#lib/api/generated/tenantAlertSettings.generated.remote.js", () => ({
+  getRelayFallback: () => remoteQuery(() => fallback),
+  updateRelayFallback: remoteCommand((request) => saved(request)),
+}));
+
+vi.mock("#lib/api/generated/alertRules.generated.remote.js", () => ({
+  getInAppRecipients: () =>
+    remoteQuery(() => [{ subjectId: "0199a1b2-0000-7000-8000-00000000000a", name: "Alex" }]),
+}));
+
+vi.mock("svelte-sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
+import RelayFallbackCard from "./RelayFallbackCard.svelte";
+
+describe("RelayFallbackCard", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    fallback = {
+      channels: [],
+      allowedChannelTypes: [ChannelType.InApp, ChannelType.Webhook, ChannelType.ResendEmail],
+    };
+  });
+
+  it("says the owners get the alert in the app while no fallback channel is set", async () => {
+    render(RelayFallbackCard, { canEdit: false });
+
+    await expect.element(page.getByTestId("relay-fallback-default")).toBeVisible();
+    expect(page.getByRole("button", { name: "Webhook" }).elements()).toHaveLength(0);
+  });
+
+  it("shows a set channel to a member who cannot change it", async () => {
+    fallback = {
+      ...fallback,
+      channels: [{ channelType: ChannelType.Webhook, destination: "https://example.test/hook" }],
+    };
+    render(RelayFallbackCard, { canEdit: false });
+
+    await expect.element(page.getByText("https://example.test/hook")).toBeVisible();
+  });
+
+  it("saves a webhook fallback only once its URL is valid", async () => {
+    render(RelayFallbackCard, { canEdit: true });
+
+    await page.getByRole("button", { name: "Webhook" }).click();
+    await expect.element(page.getByRole("button", { name: "Save" })).toBeDisabled();
+    await page.getByRole("textbox").fill("https://example.test/hook");
+    await page.getByRole("button", { name: "Save" }).click();
+
+    await expect
+      .poll(() => saved.mock.calls[0]?.[0])
+      .toEqual({
+        channels: [{ channelType: ChannelType.Webhook, destination: "https://example.test/hook" }],
+      });
+  });
+});

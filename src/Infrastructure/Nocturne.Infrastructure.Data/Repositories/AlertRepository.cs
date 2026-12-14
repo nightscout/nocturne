@@ -739,6 +739,24 @@ public class AlertRepository : IAlertRepository
     }
 
     /// <inheritdoc/>
+    public virtual async Task<IReadOnlyList<PendingRelaySend>> GetPendingRelaySendsAsync(
+        DateTime createdBefore, CancellationToken ct)
+    {
+        await using var context = await _contexts.CreateAsync(ct);
+
+        return await context.AlertDeliveries
+            .AsNoTracking()
+            .Where(d => d.ViaRelay && !d.IsTest && d.Status == "pending" && d.FallbackForDeliveryId == null
+                        && d.CreatedAt <= createdBefore)
+            .Select(d => new PendingRelaySend(
+                d.Id,
+                d.CreatedAt,
+                d.AlertInstance!.AlertExcursion!.AlertRule!.Severity,
+                d.AlertInstance!.AlertExcursion!.AlertRule!.ScopeClass))
+            .ToListAsync(ct);
+    }
+
+    /// <inheritdoc/>
     public virtual async Task DeleteExcursionMutesAsync(Guid excursionId, CancellationToken ct)
     {
         await using var context = await _contexts.CreateAsync(ct);

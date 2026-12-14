@@ -290,6 +290,8 @@ internal sealed class TenantAlertSettingsEntityConfiguration : IEntityTypeConfig
         entity.HasIndex(e => e.TenantId)
             .IsUnique()
             .HasDatabaseName("IX_tenant_alert_settings_tenant_id_unique");
+
+        entity.Property(e => e.FallbackChannels).HasDefaultValue("[]");
     }
 }
 

@@ -8,10 +8,13 @@
   import X from "@lucide/svelte/icons/x";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import CalendarClock from "@lucide/svelte/icons/calendar-clock";
+  import RadioTower from "@lucide/svelte/icons/radio-tower";
+  import { Debounced } from "runed";
   import { getLinkedPlatforms } from "#lib/api/generated/linkedPlatforms.generated.remote.js";
   import { getChannelStatuses } from "#lib/api/generated/systems.generated.remote.js";
   import { getCapabilityCatalog } from "#lib/api/generated/clientDevices.generated.remote.js";
   import {
+    classifyRelayChannelRequirement,
     getInAppRecipients,
     keepChannel,
   } from "#lib/api/generated/alertRules.generated.remote.js";
@@ -19,7 +22,12 @@
   import * as Select from "#lib/components/ui/select/index.js";
   import { page } from "$app/state";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
-  import { ChannelType, AlertRuleSeverity, AlertChannelState } from "@nocturne/api-client";
+  import {
+    ChannelType,
+    AlertRuleSeverity,
+    AlertChannelState,
+    RelayChannelRequirement,
+  } from "@nocturne/api-client";
   import type {
     ChannelStatusEntry,
     DeviceCapabilityCatalog,
@@ -27,7 +35,13 @@
   } from "@nocturne/api-client";
   import { EmptyState } from "#lib/components/shared/index.js";
   import DeviceChannelEditor from "./DeviceChannelEditor.svelte";
-  import { applyChannelDestination, channelStateOf, type ChannelDef } from "./types";
+  import {
+    applyChannelDestination,
+    channelStateOf,
+    conditionBody,
+    type ChannelDef,
+    type ConditionNode,
+  } from "./types";
   import { channelStateLine } from "./channelState.svelte";
   import { CHANNEL_META, findChannelMeta, type ChannelMetaEntry } from "./channelMeta";
   import {
@@ -46,6 +60,11 @@
     kinds?: ChannelType[];
     /** The stored rule the channels belong to. A channel can be kept only on a stored rule. */
     ruleId?: string;
+    /**
+     * The rule's conditions. With them, the server says whether the rule may use only channels on
+     * Nocturne Relay, and the menu shows that before a channel is picked.
+     */
+    condition?: ConditionNode | null;
   }
 
   let {
@@ -53,6 +72,7 @@
     severity = AlertRuleSeverity.Warning,
     kinds,
     ruleId,
+    condition = null,
   }: Props = $props();
 
   const linkedPlatformsQuery = getLinkedPlatforms();
@@ -70,6 +90,53 @@
   );
   const statusPending = $derived(statusQuery.current == null && statusQuery.error == null);
   const statusFailed = $derived(statusQuery.current == null && statusQuery.error != null);
+
+  function isRelayed(channelType: ChannelType | undefined): boolean {
+    return channelType !== undefined && statuses.get(channelType)?.viaRelay === true;
+  }
+
+  const anyRelayed = $derived(
+    (statusQuery.current?.channels ?? []).some((c) => c.viaRelay === true)
+  );
+
+  // The server decides what a rule needs of its channels on the relay; asked only when a kind goes
+  // through it, and once the person stops editing.
+  const requirementInput = $derived(
+    anyRelayed && condition ? JSON.stringify({ ...conditionBody(condition), severity }) : null
+  );
+  const settledRequirementInput = new Debounced(() => requirementInput, 400);
+  let relayRequirement = $state<RelayChannelRequirement>(RelayChannelRequirement.None);
+  let requirementAsked = 0;
+
+  $effect(() => {
+    const input = settledRequirementInput.current;
+    const ask = ++requirementAsked;
+    if (input === null) {
+      relayRequirement = RelayChannelRequirement.None;
+      return;
+    }
+    void classifyRelayChannelRequirement(JSON.parse(input)).then(
+      (answer) => {
+        if (ask === requirementAsked)
+          relayRequirement = answer.requirement ?? RelayChannelRequirement.None;
+      },
+      () => {
+        if (ask === requirementAsked) relayRequirement = RelayChannelRequirement.None;
+      }
+    );
+  });
+
+  const hasNonRelayChannel = $derived(channels.some((c) => !isRelayed(c.channelType)));
+  const allOnRelay = $derived(channels.length > 0 && !hasNonRelayChannel);
+
+  /** A relayed kind waits for a channel off the relay on a rule that needs one first. */
+  function needsNonRelayFirst(type: ChannelType): boolean {
+    return (
+      relayRequirement === RelayChannelRequirement.NonRelayFirst &&
+      isRelayed(type) &&
+      !hasNonRelayChannel
+    );
+  }
 
   const catalogQuery = getCapabilityCatalog();
   const catalog = $derived<DeviceCapabilityCatalog | null>(catalogQuery.current ?? null);
@@ -244,8 +311,17 @@
       <div class="flex-1 space-y-2">
         <div class="flex items-center justify-between gap-2">
           <div>
-            <div id="channel-name-{i}" class="text-sm font-medium">
+            <div id="channel-name-{i}" class="flex items-center gap-1.5 text-sm font-medium">
               {opt ? channelLabel(opt.type) : ch.channelType}
+              {#if isRelayed(ch.channelType)}
+                <span
+                  class="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-2xs font-normal text-muted-foreground"
+                  data-testid="channel-via-relay"
+                >
+                  <RadioTower class="h-3 w-3" aria-hidden="true" />
+                  Via Nocturne Relay
+                </span>
+              {/if}
             </div>
             {#if opt}
               <div class="text-xs text-muted-foreground">{channelDescription(opt.type)}</div>
@@ -429,6 +505,30 @@
     </div>
   {/each}
 
+  {#if relayRequirement === RelayChannelRequirement.NonRelayFirst && !hasNonRelayChannel}
+    <p
+      class="flex items-start gap-1.5 text-xs text-status-warning"
+      data-testid="relay-non-relay-first"
+    >
+      <TriangleAlert class="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+      <span>
+        An urgent low alert needs a channel that does not use Nocturne Relay. Add a channel that
+        does not use Nocturne Relay first.
+      </span>
+    </p>
+  {:else if relayRequirement === RelayChannelRequirement.Warn && allOnRelay}
+    <p
+      class="flex items-start gap-1.5 text-xs text-status-warning"
+      data-testid="relay-only-warning"
+    >
+      <TriangleAlert class="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+      <span>
+        All channels of this rule use Nocturne Relay. If the relay stops, this alert goes only to
+        the fallback channels.
+      </span>
+    </p>
+  {/if}
+
   <DropdownMenu.Root>
     <DropdownMenu.Trigger>
       {#snippet child({ props }: { props: Record<string, unknown> })}
@@ -446,9 +546,10 @@
         {@const catalogPending = o.isDeviceAction === true && catalog === null && !catalogFailed}
         {@const pending = statusPending || catalogPending}
         {@const unavailable = statusFailed || catalogFailed}
+        {@const waitsForNonRelay = needsNonRelayFirst(o.type)}
         <DropdownMenu.Item
           class="items-start"
-          disabled={pending || unavailable}
+          disabled={pending || unavailable || waitsForNonRelay}
           title={linked
             ? undefined
             : `${platformLabel(o.platform!)} not linked. ${linkInstruction(o.platform!)}`}
@@ -486,11 +587,22 @@
                 >
                   Not linked
                 </span>
+              {:else if isRelayed(o.type)}
+                <span
+                  class="rounded bg-muted px-1.5 py-0.5 text-2xs uppercase tracking-wide text-muted-foreground"
+                >
+                  Via Nocturne Relay
+                </span>
               {/if}
             </span>
             <span class="text-xs text-muted-foreground leading-tight"
               >{channelDescription(o.type)}</span
             >
+            {#if waitsForNonRelay}
+              <span class="text-xs text-status-warning leading-tight">
+                Add a channel that does not use Nocturne Relay first.
+              </span>
+            {/if}
           </span>
         </DropdownMenu.Item>
       {/each}

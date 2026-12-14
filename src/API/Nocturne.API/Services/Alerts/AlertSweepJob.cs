@@ -4,6 +4,7 @@ using System.Text.Json;
 using Nocturne.API.Services.Alerts.Conditions;
 using Nocturne.API.Services.Alerts.Engines;
 using Nocturne.API.Services.Alerts.Providers;
+using Nocturne.API.Services.Relay;
 using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Glucose;
@@ -34,6 +35,7 @@ namespace Nocturne.API.Services.Alerts;
 ///   <item>Evaluate every enabled rule against a newest reading no evaluation completed for (<see cref="EvaluateLostReadingAsync"/>).</item>
 ///   <item>Evaluate rules with a wall-clock-sensitive condition (<see cref="RuleTrees.ReferencesWallClock"/>).</item>
 ///   <item>Run periodic auto-resolve for excursions whose conditions don't depend on the latest reading.</item>
+///   <item>Fall back from sends through Nocturne Relay with no status (<see cref="FallBackFromSilentRelaySendsAsync"/>).</item>
 ///   <item>Fail chat deliveries still pending past <see cref="ChatBotProvider.ReportBound"/> (<see cref="FailUnreportedChatDeliveriesAsync"/>).</item>
 /// </list>
 /// The wall-clock pass evaluates every such rule of the tenant, so it runs after the cheap,
@@ -132,6 +134,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
                      (EvaluateAutoResolveAsync, "evaluating auto-resolve"),
                      (CheckSupersessionAsync, "checking superseded alerts"),
                      (CheckRepeatsAsync, "sending due repeats"),
+                     (FallBackFromSilentRelaySendsAsync, "falling back from relay sends with no status"),
                      (FailUnreportedChatDeliveriesAsync, "failing chat deliveries the bot never reported"),
                  })
         {
@@ -198,6 +201,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
                 now,
                 services.GetRequiredService<ITenantMembershipRepository>(),
                 services.GetRequiredService<INocturneDbContextFactory>(),
+                services.GetRequiredService<IRelayChannelGate>(),
                 ct);
 
         /// <summary>The tenant's enabled rules that can be read, read once per run.</summary>
@@ -782,6 +786,29 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
     private static async Task CheckAlertChannelsAsync(Sweep sweep, CancellationToken ct) =>
         await sweep.Services.GetRequiredService<IAlertChannelNotice>()
             .CheckAsync(await sweep.EnabledRulesAsync(ct), await sweep.ChannelStatesAsync(ct), ct);
+
+    /// <summary>
+    /// Falls back from each send through Nocturne Relay still pending past
+    /// <see cref="RelayDeliveryWatch.Bound"/> for an urgent or a low alert, or past
+    /// <see cref="ChatBotProvider.ReportBound"/> for any other, which the next pass fails without a
+    /// fallback of its own. The timer of the process that sent it has usually fallen back already.
+    /// </summary>
+    private static async Task FallBackFromSilentRelaySendsAsync(Sweep sweep, CancellationToken ct)
+    {
+        var reportBound = sweep.Now - ChatBotProvider.ReportBound;
+        var silent = await sweep.Repository.GetPendingRelaySendsAsync(sweep.Now - RelayDeliveryWatch.Bound, ct);
+        if (silent.Count == 0)
+            return;
+
+        var deliveries = sweep.Services.GetRequiredService<IAlertDeliveryService>();
+        foreach (var send in silent)
+        {
+            if (send.CreatedAt <= reportBound)
+                await deliveries.FallBackAsync(send.DeliveryId, ChatBotProvider.NoReport, onlyWhilePending: true, ct);
+            else if (RelayDeliveryWatch.IsWatched(send.Severity, send.ScopeClass))
+                await deliveries.FallBackAsync(send.DeliveryId, RelayDeliveryWatch.NoStatus, onlyWhilePending: true, ct);
+        }
+    }
 
     private async Task FailUnreportedChatDeliveriesAsync(Sweep sweep, CancellationToken ct)
     {
