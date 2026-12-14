@@ -327,9 +327,9 @@ public class StoredLegacySocketCollectionsTests
             .ReturnsAsync([stored]);
         Activity? saved = null;
         activities
-            .Setup(a => a.UpdateActivityAsync("a", It.IsAny<Activity>(), It.IsAny<CancellationToken>()))
-            .Callback((string _, Activity record, CancellationToken _) => saved = record)
-            .ReturnsAsync((string _, Activity record, CancellationToken _) => record);
+            .Setup(a => a.UpdateActivityAsync("a", It.IsAny<Activity>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .Callback((string _, Activity record, WriteOrigin _, CancellationToken _) => saved = record)
+            .ReturnsAsync((string _, Activity record, WriteOrigin _, CancellationToken _) => record);
         var decomposer = new Mock<IActivityDecomposer>();
         decomposer
             .Setup(d => d.RequiredWriteScope(It.IsAny<Activity>()))
@@ -423,9 +423,9 @@ public class StoredLegacySocketCollectionsTests
             .ReturnsAsync([new Activity { Id = "a", Type = "heartrate" }]);
         Activity? saved = null;
         activities
-            .Setup(a => a.UpdateActivityAsync("a", It.IsAny<Activity>(), It.IsAny<CancellationToken>()))
-            .Callback((string _, Activity record, CancellationToken _) => saved = record)
-            .ReturnsAsync((string _, Activity record, CancellationToken _) => record);
+            .Setup(a => a.UpdateActivityAsync("a", It.IsAny<Activity>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .Callback((string _, Activity record, WriteOrigin _, CancellationToken _) => saved = record)
+            .ReturnsAsync((string _, Activity record, WriteOrigin _, CancellationToken _) => record);
         var decomposer = new Mock<IActivityDecomposer>();
         decomposer
             .Setup(d => d.RequiredWriteScope(It.IsAny<Activity>()))
@@ -444,6 +444,35 @@ public class StoredLegacySocketCollectionsTests
         answer.ToJsonString().Should().Be("""{"result":"success"}""");
         saved!.Type.Should().Be("exercise");
         activities.Verify(a => a.GetStoredActivitiesAsync("a", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_dbRemove_deletes_the_activity_as_a_live_write()
+    {
+        var activities = new Mock<IActivityService>();
+        activities
+            .Setup(a => a.GetStoredActivitiesAsync("a", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new Activity { Id = "a", Type = "exercise" }]);
+        activities
+            .Setup(a => a.DeleteActivityAsync("a", WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        var decomposer = new Mock<IActivityDecomposer>();
+        decomposer
+            .Setup(d => d.RequiredWriteScope(It.IsAny<Activity>()))
+            .Returns(Scope.TreatmentsReadWrite);
+        var service = new LegacySocketWriteService(
+            [new ActivitySocketCollection(activities.Object, decomposer.Object)],
+            new FakeTimeProvider(), NullLogger<LegacySocketWriteService>.Instance);
+
+        var answer = await service.HandleAsync(
+            LegacySocketEvent.DbRemove,
+            JsonDocument.Parse("""{"collection":"activity","_id":"a"}""").RootElement,
+            authorized: true,
+            new LegacySocketPermissions(Read: true, Write: true, WriteTreatment: true) { WriteScopes = Scope.Normalize([Scope.FullAccess]) },
+            CancellationToken.None);
+
+        answer.ToJsonString().Should().Be("""{"result":"success"}""");
+        activities.Verify(a => a.DeleteActivityAsync("a", WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     private static readonly Activity StoredHeartRate = new() { Id = "hr" };

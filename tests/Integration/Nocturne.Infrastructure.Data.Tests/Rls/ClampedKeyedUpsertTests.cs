@@ -5,6 +5,7 @@ using Moq;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
@@ -131,7 +132,7 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
         {
             Category = StateSpanCategory.Override, State = "resent", StartTimestamp = now.AddDays(-5),
             OriginalId = "span-hidden",
-        });
+        }, WriteOrigin.Live);
 
         answered.Id.Should().Be("span-hidden");
         answered.State.Should().Be("resent");
@@ -169,7 +170,7 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
                 Category = StateSpanCategory.Override, State = "resent", StartTimestamp = now.AddDays(-5),
                 OriginalId = "span-deleted",
             },
-        ])).Single();
+        ], WriteOrigin.Live)).Single();
 
         answered.Outcome.Should().BeNull();
         answered.Span.State.Should().Be("resent", "the answer is the span as sent");
@@ -318,12 +319,12 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
         await using (var unclamped = _provider.CreateAsyncScope())
         {
             TenantReaderData.Resolve(unclamped.ServiceProvider, _tenant);
-            (await StateSpans(unclamped).BulkUpsertAsync([Upload()])).Single().Outcome
+            (await StateSpans(unclamped).BulkUpsertAsync([Upload()], WriteOrigin.Live)).Single().Outcome
                 .Should().Be(UpsertOutcome.Unchanged, "the control: a writer who can read the row is told it matches");
         }
 
         await using var scope = ClampedScope();
-        (await StateSpans(scope).BulkUpsertAsync([Upload()])).Single().Outcome
+        (await StateSpans(scope).BulkUpsertAsync([Upload()], WriteOrigin.Live)).Single().Outcome
             .Should().Be(UpsertOutcome.Updated, "a clamped writer is not told whether a guess equals a row it cannot read");
     }
 

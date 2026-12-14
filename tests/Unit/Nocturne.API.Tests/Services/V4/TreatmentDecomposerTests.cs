@@ -763,7 +763,7 @@ public class TreatmentDecomposerTests : IDisposable
         activation.Phase.Should().Be(V4Models.ProfileActivationPhase.Requested);
         activation.Mills.Should().Be(1700000000000);
         _stateSpanServiceMock.Verify(
-            s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()), Times.Never);
+            s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -2015,7 +2015,7 @@ public class TreatmentDecomposerTests : IDisposable
         };
 
         _stateSpanServiceMock
-            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(expectedStateSpan);
 
         // Act
@@ -2040,6 +2040,7 @@ public class TreatmentDecomposerTests : IDisposable
                     && ss.Metadata.ContainsKey("enteredBy")
                     && ss.Metadata.TryReadString(StateSpanMetadataExtensions.CollectionKey)
                         == StateSpanMetadataExtensions.TreatmentsCollection),
+                It.IsAny<WriteOrigin>(),
                 It.IsAny<CancellationToken>()),
             Times.Once);
     }
@@ -2852,7 +2853,7 @@ public class TreatmentDecomposerTests : IDisposable
 
         var expectedStateSpan = new StateSpan { Id = "ss-3", Category = StateSpanCategory.Override };
         _stateSpanServiceMock
-            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(expectedStateSpan);
 
         await _decomposer.DecomposeOneAsync(treatment, WriteOrigin.Live);
@@ -2861,6 +2862,7 @@ public class TreatmentDecomposerTests : IDisposable
             s => s.UpsertStateSpanAsync(
                 It.Is<StateSpan>(ss =>
                     ss.EndMills == 1700000000000 + (60 * 60 * 1000)),
+                It.IsAny<WriteOrigin>(),
                 It.IsAny<CancellationToken>()),
             Times.Once);
     }
@@ -2887,9 +2889,9 @@ public class TreatmentDecomposerTests : IDisposable
         };
         StateSpan? written = null;
         _stateSpanServiceMock
-            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()))
-            .Callback<StateSpan, CancellationToken>((span, _) => written = span)
-            .ReturnsAsync((StateSpan span, CancellationToken _) => span);
+            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<StateSpan, WriteOrigin, CancellationToken>((span, _, _) => written = span)
+            .ReturnsAsync((StateSpan span, WriteOrigin _, CancellationToken _) => span);
 
         var result = await _decomposer.DecomposeOneAsync(treatment, WriteOrigin.Live);
 
@@ -2933,9 +2935,9 @@ public class TreatmentDecomposerTests : IDisposable
             """)!;
         StateSpan? written = null;
         _stateSpanServiceMock
-            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()))
-            .Callback<StateSpan, CancellationToken>((span, _) => written = span)
-            .ReturnsAsync((StateSpan span, CancellationToken _) => span);
+            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<StateSpan, WriteOrigin, CancellationToken>((span, _, _) => written = span)
+            .ReturnsAsync((StateSpan span, WriteOrigin _, CancellationToken _) => span);
 
         await _decomposer.DecomposeOneAsync(treatment, WriteOrigin.Live);
 
@@ -3327,7 +3329,7 @@ public class TreatmentDecomposerTests : IDisposable
         };
 
         _stateSpanServiceMock
-            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(expectedStateSpan);
 
         var treatment = new Treatment
@@ -3357,6 +3359,7 @@ public class TreatmentDecomposerTests : IDisposable
                     && ss.State == "Suspended"
                     && ss.EndTimestamp == null
                     && ss.OriginalId == "pump-suspended-tx:pump-suspend-1"),
+                It.IsAny<WriteOrigin>(),
                 It.IsAny<CancellationToken>()),
             Times.Once);
     }
@@ -3382,8 +3385,8 @@ public class TreatmentDecomposerTests : IDisposable
             .ReturnsAsync(new[] { openSpan });
 
         _stateSpanServiceMock
-            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((StateSpan ss, CancellationToken _) => ss);
+            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((StateSpan ss, WriteOrigin _, CancellationToken _) => ss);
 
         var treatment = new Treatment
         {
@@ -3406,6 +3409,7 @@ public class TreatmentDecomposerTests : IDisposable
                 It.Is<StateSpan>(ss =>
                     ss.Id == "ss-open-suspend"
                     && ss.EndTimestamp == DateTimeOffset.FromUnixTimeMilliseconds(1700000000000).UtcDateTime),
+                It.IsAny<WriteOrigin>(),
                 It.IsAny<CancellationToken>()),
             Times.Once);
 
@@ -3437,7 +3441,7 @@ public class TreatmentDecomposerTests : IDisposable
         result.CreatedRecords.OfType<V4Models.DeviceEvent>().Should().HaveCount(1);
 
         _stateSpanServiceMock.Verify(
-            s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()),
+            s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -3470,7 +3474,7 @@ public class TreatmentDecomposerTests : IDisposable
         };
 
         _stateSpanServiceMock
-            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(expectedStateSpan);
 
         // Act
@@ -3494,6 +3498,7 @@ public class TreatmentDecomposerTests : IDisposable
                     && ss.Metadata.ContainsKey("reason")
                     && ss.Metadata.ContainsKey("units")
                     && ss.Metadata.ContainsKey("enteredBy")),
+                It.IsAny<WriteOrigin>(),
                 It.IsAny<CancellationToken>()),
             Times.Once);
     }
@@ -3515,8 +3520,8 @@ public class TreatmentDecomposerTests : IDisposable
         };
         StateSpan? written = null;
         _stateSpanServiceMock
-            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()))
-            .Callback<StateSpan, CancellationToken>((span, _) => written = span)
+            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<StateSpan, WriteOrigin, CancellationToken>((span, _, _) => written = span)
             .ReturnsAsync(new StateSpan { Id = "state-span-tt-2", Category = StateSpanCategory.TemporaryTarget });
 
         await _decomposer.DecomposeOneAsync(treatment, WriteOrigin.Live);
@@ -3545,7 +3550,7 @@ public class TreatmentDecomposerTests : IDisposable
         };
 
         _stateSpanServiceMock
-            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(expectedStateSpan);
 
         // Act
@@ -3560,6 +3565,7 @@ public class TreatmentDecomposerTests : IDisposable
                     ss.Category == StateSpanCategory.TemporaryTarget
                     && ss.State == "Cancelled"
                     && ss.EndTimestamp == null),
+                It.IsAny<WriteOrigin>(),
                 It.IsAny<CancellationToken>()),
             Times.Once);
     }
@@ -3584,7 +3590,7 @@ public class TreatmentDecomposerTests : IDisposable
         };
 
         _stateSpanServiceMock
-            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(expectedStateSpan);
 
         // Act
@@ -3596,6 +3602,7 @@ public class TreatmentDecomposerTests : IDisposable
                 It.Is<StateSpan>(ss =>
                     ss.State == "Cancelled"
                     && ss.EndTimestamp == null),
+                It.IsAny<WriteOrigin>(),
                 It.IsAny<CancellationToken>()),
             Times.Once);
     }
@@ -4386,8 +4393,8 @@ public class TreatmentDecomposerTests : IDisposable
         };
 
         _stateSpanServiceMock
-            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((StateSpan ss, CancellationToken _) => ss);
+            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((StateSpan ss, WriteOrigin _, CancellationToken _) => ss);
 
         _tempBasalRepoMock
             .Setup(r => r.BulkUpsertAsync(It.IsAny<IEnumerable<V4Models.TempBasal>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
@@ -4423,8 +4430,8 @@ public class TreatmentDecomposerTests : IDisposable
             .Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync([new V4Models.PatientInsulin { Id = insulinId, Name = "Fiasp", Role = V4Models.InsulinRole.Both, Dia = 5, Peak = 55 }]);
         _stateSpanServiceMock
-            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((StateSpan ss, CancellationToken _) => ss);
+            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((StateSpan ss, WriteOrigin _, CancellationToken _) => ss);
         _tempBasalRepoMock
             .Setup(r => r.BulkUpsertAsync(It.IsAny<IEnumerable<V4Models.TempBasal>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<V4Models.TempBasal> list, WriteOrigin origin, CancellationToken _) => [.. list]);

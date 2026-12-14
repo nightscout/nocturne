@@ -124,13 +124,14 @@ public class StateSpanService : IStateSpanService
     /// <inheritdoc />
     public async Task<StateSpan> UpsertStateSpanAsync(
         StateSpan stateSpan,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default)
     {
         _logger.LogDebug(
             "Upserting state span with OriginalId: {OriginalId}, Category: {Category}",
             stateSpan.OriginalId, stateSpan.Category);
 
-        var upserted = await _repository.UpsertStateSpanAsync(stateSpan, cancellationToken);
+        var upserted = await _repository.UpsertStateSpanAsync(stateSpan, origin, cancellationToken);
         await ClearExclusionCachesAsync([upserted]);
         return upserted;
     }
@@ -138,12 +139,13 @@ public class StateSpanService : IStateSpanService
     /// <inheritdoc />
     public async Task<IReadOnlyList<StateSpanUpsert>> UpsertStateSpansAsync(
         IReadOnlyList<StateSpan> stateSpans,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default)
     {
         if (stateSpans.Count == 0)
             return [];
 
-        var upserted = await _repository.BulkUpsertAsync(stateSpans, cancellationToken);
+        var upserted = await _repository.BulkUpsertAsync(stateSpans, origin, cancellationToken);
         await ClearExclusionCachesAsync(upserted.Select(u => u.Span));
         return upserted;
     }
@@ -151,9 +153,10 @@ public class StateSpanService : IStateSpanService
     /// <inheritdoc />
     public async Task<IReadOnlyList<StateSpan?>> UpdateStateSpansAsync(
         IReadOnlyList<StateSpan> stateSpans,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default)
     {
-        var updated = await _repository.UpdateStateSpansAsync(stateSpans, cancellationToken);
+        var updated = await _repository.UpdateStateSpansAsync(stateSpans, origin, cancellationToken);
         await ClearExclusionCachesAsync(updated);
         return updated;
     }
@@ -162,9 +165,10 @@ public class StateSpanService : IStateSpanService
     public async Task<IReadOnlyList<string>> RewriteFromUpstreamAsync(
         string source,
         IReadOnlyList<StateSpan> stateSpans,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default)
     {
-        var rewritten = await _repository.RewriteFromUpstreamAsync(source, stateSpans, cancellationToken);
+        var rewritten = await _repository.RewriteFromUpstreamAsync(source, stateSpans, origin, cancellationToken);
         await ClearExclusionCachesAsync(stateSpans);
         return rewritten;
     }
@@ -191,11 +195,12 @@ public class StateSpanService : IStateSpanService
     /// <inheritdoc />
     public async Task<IReadOnlyList<StateSpan>> DeleteStateSpanAsync(
         string id,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default)
     {
         _logger.LogDebug("Deleting state span with ID: {Id}", id);
 
-        var deleted = await _repository.DeleteStateSpanAsync(id, cancellationToken);
+        var deleted = await _repository.DeleteStateSpanAsync(id, origin, cancellationToken);
         await ClearExclusionCachesAsync(deleted);
         return deleted;
     }
@@ -209,9 +214,10 @@ public class StateSpanService : IStateSpanService
     /// <inheritdoc />
     public async Task<StateSpan> RestoreStateSpanAsync(
         Guid id,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default)
     {
-        var restored = await _repository.RestoreAsync(id, WriteOrigin.Live, cancellationToken);
+        var restored = await _repository.RestoreAsync(id, origin, cancellationToken);
         await ClearExclusionCachesAsync([restored]);
         return restored;
     }
@@ -219,9 +225,10 @@ public class StateSpanService : IStateSpanService
     /// <inheritdoc />
     public async Task<BulkRestoreResult<StateSpan>> BulkRestoreStateSpansAsync(
         IEnumerable<Guid> ids,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default)
     {
-        var result = await _repository.BulkRestoreAsync(ids, WriteOrigin.Live, cancellationToken);
+        var result = await _repository.BulkRestoreAsync(ids, origin, cancellationToken);
         await ClearExclusionCachesAsync(result.Restored);
         return result;
     }
@@ -230,6 +237,7 @@ public class StateSpanService : IStateSpanService
     public async Task<StateSpan?> UpdateStateSpanAsync(
         string id,
         StateSpan stateSpan,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default)
     {
         _logger.LogDebug(
@@ -241,7 +249,7 @@ public class StateSpanService : IStateSpanService
         var before = stateSpan.Category == StateSpanCategory.DataExclusion
             ? await _repository.GetStateSpanByIdAsync(id, cancellationToken)
             : null;
-        var updated = await _repository.UpdateStateSpanAsync(id, stateSpan, cancellationToken);
+        var updated = await _repository.UpdateStateSpanAsync(id, stateSpan, origin, cancellationToken);
         await ClearExclusionCachesAsync([before, updated]);
         return updated;
     }
@@ -330,6 +338,7 @@ public class StateSpanService : IStateSpanService
     /// <inheritdoc />
     public async Task<IEnumerable<Activity>> CreateActivitiesAsync(
         IEnumerable<Activity> activities,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default)
     {
         var activityList = activities.ToList();
@@ -341,6 +350,7 @@ public class StateSpanService : IStateSpanService
         // Create the StateSpans
         var createdSpans = await _repository.CreateActivitiesAsStateSpansAsync(
             stateSpans,
+            origin,
             cancellationToken);
 
         // Convert back to activities
@@ -359,6 +369,7 @@ public class StateSpanService : IStateSpanService
     public async Task<Activity?> UpdateActivityAsync(
         string id,
         Activity activity,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default)
     {
         _logger.LogDebug("Updating activity with ID: {Id}", id);
@@ -370,6 +381,7 @@ public class StateSpanService : IStateSpanService
         var updatedSpan = await _repository.UpdateActivityStateSpanAsync(
             id,
             stateSpan,
+            origin,
             cancellationToken);
 
         if (updatedSpan == null)
@@ -383,11 +395,12 @@ public class StateSpanService : IStateSpanService
     /// <inheritdoc />
     public async Task<IReadOnlyList<string>> DeleteActivityAsync(
         string id,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default)
     {
         _logger.LogDebug("Deleting activity with ID: {Id}", id);
 
-        var deleted = await _repository.DeleteActivityStateSpanAsync(id, cancellationToken);
+        var deleted = await _repository.DeleteActivityStateSpanAsync(id, origin, cancellationToken);
         if (deleted.Count == 0)
             return [];
 

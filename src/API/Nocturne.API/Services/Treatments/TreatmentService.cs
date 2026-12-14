@@ -566,8 +566,9 @@ internal class TreatmentService : ITreatmentService
 
     /// <inheritdoc />
     public Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpSuspensionsAsync(
-        IReadOnlyCollection<Guid> deviceEventIds, CancellationToken cancellationToken = default) =>
-        _decomposer.ReplayPumpSuspensionsAsync(deviceEventIds, cancellationToken);
+        IReadOnlyCollection<Guid> deviceEventIds, WriteOrigin origin,
+        CancellationToken cancellationToken = default) =>
+        _decomposer.ReplayPumpSuspensionsAsync(deviceEventIds, origin, cancellationToken);
 
     /// <inheritdoc />
     /// <returns>The number of treatments deleted.</returns>

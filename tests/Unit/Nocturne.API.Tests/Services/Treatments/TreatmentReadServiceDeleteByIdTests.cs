@@ -63,7 +63,7 @@ public class TreatmentReadServiceDeleteByIdTests
         _projection
             .Setup(p => p.GetStateSpanTreatmentIdAsync(clientId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(clientId);
-        _stateSpans.Setup(s => s.DeleteStateSpanAsync(spanId, It.IsAny<CancellationToken>()))
+        _stateSpans.Setup(s => s.DeleteStateSpanAsync(spanId, WriteOrigin.Live, It.IsAny<CancellationToken>()))
             .ReturnsAsync([new StateSpan { Id = spanId, Source = "test" }]);
 
         var deleted = await _service.DeleteAsync(clientId, findUpstreamCopies: false);
@@ -74,7 +74,7 @@ public class TreatmentReadServiceDeleteByIdTests
             p => p.DeleteNotesServedWithSpansAsync(
                 It.Is<IReadOnlyCollection<StateSpan>>(spans => spans.Single().Id == spanId), It.IsAny<CancellationToken>()),
             Times.Once);
-        _stateSpans.Verify(s => s.DeleteStateSpanAsync(spanId, It.IsAny<CancellationToken>()), Times.Once);
+        _stateSpans.Verify(s => s.DeleteStateSpanAsync(spanId, WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
         _decomposer.Verify(
             p => p.DeleteByLegacyIdAsync(clientId, WriteOrigin.Live, It.IsAny<CancellationToken>()),
             Times.Once);
@@ -93,13 +93,13 @@ public class TreatmentReadServiceDeleteByIdTests
         _projection
             .Setup(p => p.GetStateSpanTreatmentIdAsync(servedId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(servedId);
-        _stateSpans.Setup(s => s.DeleteStateSpanAsync(spanId, It.IsAny<CancellationToken>()))
+        _stateSpans.Setup(s => s.DeleteStateSpanAsync(spanId, WriteOrigin.Live, It.IsAny<CancellationToken>()))
             .ReturnsAsync([new StateSpan { Id = spanId, Source = "test" }]);
 
         var deleted = await _service.DeleteAsync(servedId, findUpstreamCopies: false);
 
         deleted!.Served!.EventType.Should().Be("Exercise");
-        _stateSpans.Verify(s => s.DeleteStateSpanAsync(spanId, It.IsAny<CancellationToken>()), Times.Once);
+        _stateSpans.Verify(s => s.DeleteStateSpanAsync(spanId, WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
         _decomposer.Verify(
             p => p.DeleteByLegacyIdAsync(servedId, WriteOrigin.Live, It.IsAny<CancellationToken>()),
             Times.Once);
@@ -158,13 +158,13 @@ public class TreatmentReadServiceDeleteByIdTests
         _projection
             .Setup(p => p.GetStateSpanTreatmentIdAsync(memberId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(shownId);
-        _stateSpans.Setup(s => s.DeleteStateSpanAsync(spanId, It.IsAny<CancellationToken>()))
+        _stateSpans.Setup(s => s.DeleteStateSpanAsync(spanId, WriteOrigin.Live, It.IsAny<CancellationToken>()))
             .ReturnsAsync([new StateSpan { Id = spanId, Source = "test" }]);
 
         var deleted = await _service.DeleteAsync(id.ToString(), findUpstreamCopies: false);
 
         deleted!.Served!.Id.Should().Be(spanId);
-        _stateSpans.Verify(s => s.DeleteStateSpanAsync(spanId, It.IsAny<CancellationToken>()), Times.Once);
+        _stateSpans.Verify(s => s.DeleteStateSpanAsync(spanId, WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
         _decomposer.Verify(
             p => p.DeleteByLegacyIdAsync(shownId, WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
         _decomposer.Verify(

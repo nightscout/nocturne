@@ -132,7 +132,7 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
             Source = "Loop",
             OriginalId = $"treatment-{slot}",
             Metadata = metadata,
-        });
+        }, WriteOrigin.Live);
     }
 
     [Fact]
@@ -612,7 +612,7 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
                 [StateSpanMetadataExtensions.UploadedDurationKey] = 90,
                 ["enteredBy"] = "Loop",
             },
-        });
+        }, WriteOrigin.Live);
 
         var nextCycle = Snapshot(0, null);
         nextCycle.Id = "ds-0-next-cycle";

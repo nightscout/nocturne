@@ -92,8 +92,9 @@ internal sealed class DeviceStatusService(
         decomposer.GetPumpSuspensionInputsAsync(from, storedAfter, count, cancellationToken);
 
     public Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpModesAsync(
-        IReadOnlyCollection<Guid> snapshotIds, CancellationToken cancellationToken = default) =>
-        decomposer.ReplayPumpModesAsync(snapshotIds, cancellationToken);
+        IReadOnlyCollection<Guid> snapshotIds, WriteOrigin origin,
+        CancellationToken cancellationToken = default) =>
+        decomposer.ReplayPumpModesAsync(snapshotIds, origin, cancellationToken);
 
     public Task<IReadOnlySet<Guid>> GetPumpModeTransitionsAsync(
         DateTime from, DateTime? storedAfter, DateTime storedThrough, CancellationToken cancellationToken = default) =>

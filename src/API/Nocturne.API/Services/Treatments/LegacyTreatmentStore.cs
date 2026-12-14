@@ -718,7 +718,7 @@ internal sealed class LegacyTreatmentStore(
         if (!spanIdSwept && spanId != treatmentId)
             await _decomposer.DeleteByLegacyIdAsync(spanId, WriteOrigin.Live, ct);
 
-        var deleted = await _stateSpans.DeleteStateSpanAsync(id, ct);
+        var deleted = await _stateSpans.DeleteStateSpanAsync(id, WriteOrigin.Live, ct);
         if (deleted.Count == 0)
             return null;
 

@@ -120,10 +120,10 @@ public sealed class ActivitySocketCollection(IActivityService activities, IActiv
         [.. await activities.CreateActivitiesAsync([record], WriteOrigin.Live, cancellationToken)];
 
     protected override Task<bool> UpdateAsync(string id, Activity record, CancellationToken cancellationToken) =>
-        Accepted(activities.UpdateActivityAsync(id, record, cancellationToken));
+        Accepted(activities.UpdateActivityAsync(id, record, WriteOrigin.Live, cancellationToken));
 
     protected override Task DeleteAsync(string id, CancellationToken cancellationToken) =>
-        activities.DeleteActivityAsync(id, cancellationToken);
+        activities.DeleteActivityAsync(id, WriteOrigin.Live, cancellationToken);
 
     protected override void SetId(Activity record, string id) => record.Id = id;
 }

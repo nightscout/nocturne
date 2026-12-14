@@ -333,7 +333,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
                 }
 
                 span.Source = source;
-                await _stateSpanService.UpsertStateSpanAsync(span, cancellationToken);
+                await _stateSpanService.UpsertStateSpanAsync(span, origin, cancellationToken);
             }
             return true;
         }

@@ -133,6 +133,6 @@ public sealed class MetadataPublisherProfileActivationTests : IDisposable
         (await _publisher.PublishStateSpansAsync([span], Source, WriteOrigin.Live)).Should().BeTrue();
 
         (await _context.ProfileActivations.SingleAsync()).BaseProfileName.Should().Be("Weekday");
-        _stateSpans.Verify(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()), Times.Never);
+        _stateSpans.Verify(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }
