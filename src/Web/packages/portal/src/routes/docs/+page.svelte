@@ -30,7 +30,7 @@
             hosting: "self-host",
         },
         {
-            href: resolve("/docs/configuration"),
+            href: resolve("/docs/[...slug]", { slug: "configuration" }),
             title: "Configuration guide",
             desc: "The environment variables of your instance: domain, database, secrets, telemetry, and chat bots.",
             hosting: "self-host",
