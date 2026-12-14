@@ -76,6 +76,7 @@ function layoutData(overrides: Partial<LayoutData> = {}): LayoutData {
     showBackupSignInPrompt: false,
     showRecoveryEmailPrompt: false,
     recoveryEmailHasAddress: false,
+    relayNotice: { show: false },
     tenantTargets: [],
     isDemo: false,
     isGuestSession: false,

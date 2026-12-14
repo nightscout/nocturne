@@ -14,6 +14,7 @@
   import * as oidcRemote from "#lib/api/generated/oidcProviderAdmins.generated.remote.js";
   import * as platformSettingsRemote from "#lib/api/generated/platformSettings.generated.remote.js";
   import * as jobLedgerRemote from "#lib/api/generated/jobLedgers.generated.remote.js";
+  import * as relayRemote from "#lib/api/generated/relayAdmins.generated.remote.js";
   import IntegrationsTabContent from "#lib/components/admin/IntegrationsTabContent.svelte";
   import OidcProvidersTabContent from "#lib/components/admin/OidcProvidersTabContent.svelte";
   import JobsTabContent from "#lib/components/admin/JobsTabContent.svelte";
@@ -27,7 +28,9 @@
     PlatformSettingsSummary,
     CreateOidcProviderRequest,
     JobLedgerListing,
+    RelayStatus,
   } from "#lib/api/index.js";
+  import { RelayConnectionPhase } from "#lib/api/index.js";
   import { fresh } from "#lib/api/fresh-query.js";
   import { createMessageState } from "#lib/hooks/message-state.svelte.js";
 
@@ -41,6 +44,7 @@
 
   let roles = $state<TenantRoleDto[]>([]);
   let platformSettings = $state<PlatformSettingsSummary[]>([]);
+  let relayStatus = $state<RelayStatus | null>(null);
 
   // ============================================================================
   // Identity Providers (OIDC) state
@@ -170,9 +174,45 @@
     }
   }
 
+  /** A failed read shows the relay card without a status; the rest of the page still loads. */
+  async function loadRelay() {
+    try {
+      relayStatus = await fresh(relayRemote.getRelayStatus());
+    } catch (err) {
+      console.error("Failed to read the relay status:", err);
+      relayStatus = null;
+    }
+  }
+
   onMount(() => {
     void loadData();
+    void loadRelay();
   });
+
+  // The server polls the relay while a connect waits for approval; this shows when it is approved.
+  $effect(() => {
+    if (relayStatus?.phase !== RelayConnectionPhase.Pending) return;
+    const timer = setInterval(() => void loadRelay(), 5000);
+    return () => clearInterval(timer);
+  });
+
+  const relay = {
+    get status() {
+      return relayStatus;
+    },
+    onConnect: async () => {
+      relayStatus = await relayRemote.connectRelay();
+    },
+    onCancel: async () => {
+      await relayRemote.cancelRelayConnect();
+      await loadRelay();
+    },
+    onDisconnect: async () => {
+      const result = await relayRemote.disconnectRelay();
+      await loadRelay();
+      return result;
+    },
+  };
 
   // The ledger is read only once its tab is opened.
   $effect(() => {
@@ -271,6 +311,7 @@
         platforms={platformSettings}
         onSave={handlePlatformSettingsSave}
         onDelete={handlePlatformSettingsDelete}
+        {relay}
       />
 
       <JobsTabContent

@@ -7,6 +7,7 @@ using Nocturne.API.Services.Notifications;
 using Nocturne.API.Services.Notifications.External;
 using Nocturne.API.Services.Platform.InstanceKey;
 using Nocturne.API.Services.Platform.Releases;
+using Nocturne.API.Services.Relay;
 using Nocturne.API.Services.Timezones;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.API.Services.Uploads;
@@ -185,6 +186,16 @@ public static class BuiltInNotificationTemplates
                     Variant = "default"
                 }
             ]
+        });
+
+        registry.Register(new NotificationTemplate
+        {
+            Type = InAppNotificationType.SystemRelayEnding,
+            Category = NotificationCategory.ActionRequired,
+            NamesSubject = false,
+            DefaultUrgency = NotificationUrgency.Warn,
+            Icon = "radio-tower",
+            Source = RelayEndingNoticeJob.Source
         });
 
         registry.Register(new NotificationTemplate

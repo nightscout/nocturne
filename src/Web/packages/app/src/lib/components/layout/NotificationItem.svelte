@@ -2,7 +2,7 @@
   import { resolve } from "$app/paths";
   import { Button } from "#lib/components/ui/button/index.js";
   import { cn } from "#lib/utils/index.js";
-  import { relativeAge } from "#lib/utils/formatting.js";
+  import { formatLongDate, relativeAge } from "#lib/utils/formatting.js";
   import {
     InAppNotificationType,
     type InAppNotificationDto,
@@ -84,6 +84,10 @@
     return url?.startsWith("https://") ? url : undefined;
   });
   const linkLabel = $derived(notification.metadata?.["linkLabel"]?.toString());
+  const relayStopsOn = $derived.by(() => {
+    const until = notification.metadata?.["GraceUntil"]?.toString();
+    return until ? formatLongDate(until) : undefined;
+  });
 </script>
 
 <div class={cn("flex items-start gap-3 border-b p-3", urgencyClasses, isRead && "opacity-60")}>
@@ -136,6 +140,16 @@
       </p>
     {:else if notification.type === InAppNotificationType.SystemReleaseInstalled}
       <p class="text-xs mt-0.5 opacity-75">See what changed in this version.</p>
+    {:else if notification.type === InAppNotificationType.SystemRelayEnding}
+      <p class="text-xs mt-0.5 opacity-75">
+        {#if relayStopsOn}
+          The relay plan is not paid. On {relayStopsOn}, alerts that go through Nocturne Relay stop.
+        {:else}
+          A payment for the relay plan failed. If the plan stays unpaid, alerts that go through
+          Nocturne Relay stop.
+        {/if}
+        Pay for the plan in your Nocturne account.
+      </p>
     {:else if notification.type === InAppNotificationType.SystemInstanceKeyChanged || notification.type === InAppNotificationType.SystemInstanceKeyChangedPlatform}
       <div class="text-xs mt-0.5 opacity-75 space-y-0.5">
         <InstanceKeyChanged
