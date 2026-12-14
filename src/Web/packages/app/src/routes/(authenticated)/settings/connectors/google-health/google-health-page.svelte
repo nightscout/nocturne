@@ -413,7 +413,9 @@
             A date requests a one-time import of older data shared with Google Health, back to that
             day. Choose an earlier date and save to request more history. The field clears once the
             requested history is complete. {lookbackSentence(status.historyDays)} Automatic sync does
-            not re-import that period each time, and an empty field does not remove older records. Empty
+            not import that period again each time, and an empty field does not remove older records. Each
+            automatic sync reads your meals and drinks from today and yesterday again, so changes that you
+            make to them in Google Health come into Nocturne. Empty
             results are not errors. To pause imports, clear all selections and save. Data that was already
             imported is kept.
           </p>

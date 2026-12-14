@@ -145,6 +145,19 @@ public sealed class GoogleHealthConnectorService(
         return new DateTimeOffset(from.Ticks - from.Ticks % TimeSpan.TicksPerMinute, TimeSpan.Zero);
     }
 
+    /// <summary>
+    /// Where a live sync reads food and fluid logs from. A person types a log, and can backdate, change or
+    /// delete it after the sync that read it; each live sync reads the logs again from UTC midnight two days
+    /// back, which holds the current and the previous local day in every offset.
+    /// </summary>
+    internal static DateTimeOffset LogsFrom(DateTimeOffset liveFrom, DateTimeOffset now)
+    {
+        var trailing = new DateTimeOffset(now.UtcDateTime.Date.AddDays(-2), TimeSpan.Zero);
+        return trailing < liveFrom ? trailing : liveFrom;
+    }
+
+    private static bool IsLog(string type) => type is "nutrition-log" or "hydration-log";
+
     private static DateTimeOffset ComputeBackfillFloor(GoogleHealthConnectorConfiguration config, DateTimeOffset today) =>
         string.IsNullOrWhiteSpace(config.ImportFrom)
             ? today.AddDays(-config.HistoryDays)
@@ -256,7 +269,8 @@ public sealed class GoogleHealthConnectorService(
                 "Starting live Google Health sync for tenant {TenantId} from {From} to {To}. Active data types: {ActiveDataTypes}",
                 tenantId, liveFrom, now, string.Join(',', active));
             var accessToken = await ReadWithRefreshAsync(
-                config, session.AccessToken!, active, liveFrom, now, tenantId, result, WriteOrigin.Live, cancellationToken);
+                config, session.AccessToken!, active, liveFrom, now, tenantId, result, WriteOrigin.Live, cancellationToken,
+                LogsFrom(liveFrom, now));
             if (coversConfiguredTypes)
                 await PersistWatermarkAsync(now, cancellationToken);
 
@@ -341,14 +355,15 @@ public sealed class GoogleHealthConnectorService(
             Guid tenantId,
             SyncResult result,
             WriteOrigin origin,
-            CancellationToken ct)
+            CancellationToken ct,
+            DateTimeOffset? logsFrom = null)
     {
         var previousCounts = result.ItemsSynced.ToDictionary();
         try
         {
             return await sessions.WithAccessTokenAsync(config, accessToken, async token =>
             {
-                await ReadOnceAsync(config, token, active, from, to, tenantId, result, origin, ct);
+                await ReadOnceAsync(config, token, active, from, to, tenantId, result, origin, ct, logsFrom);
                 return token;
             }, ct, async () =>
             {
@@ -366,7 +381,7 @@ public sealed class GoogleHealthConnectorService(
             var middle = new DateTimeOffset((from + (to - from) / 2).UtcDateTime.Date, TimeSpan.Zero);
             if (middle <= from) middle = new DateTimeOffset(from.UtcDateTime.Date.AddDays(1), TimeSpan.Zero);
             RestoreCounts();
-            var token = await ReadWithRefreshAsync(config, accessToken, active, from, middle, tenantId, result, origin, ct);
+            var token = await ReadWithRefreshAsync(config, accessToken, active, from, middle, tenantId, result, origin, ct, logsFrom);
             return await ReadWithRefreshAsync(config, token, active, middle, to, tenantId, result, origin, ct);
         }
 
@@ -386,7 +401,8 @@ public sealed class GoogleHealthConnectorService(
             Guid tenantId,
             SyncResult result,
             WriteOrigin origin,
-            CancellationToken ct)
+            CancellationToken ct,
+            DateTimeOffset? logsFrom = null)
     {
         foreach (var type in active)
             result.ItemsSynced.TryAdd(GoogleHealthClient.TryGetSyncDataType(type, out var dataType)
@@ -395,11 +411,12 @@ public sealed class GoogleHealthConnectorService(
         for (var index = 0; index < active.Length; index++)
         {
             var type = active[index];
+            var typeFrom = logsFrom is { } earlier && earlier < from && IsLog(type) ? earlier : from;
             var reconciliationRun = Guid.Empty;
             var stage = "native_reconciliation_begin";
             try
             {
-                reconciliationRun = await writer.BeginReconciliationAsync([type], from, to, ct);
+                reconciliationRun = await writer.BeginReconciliationAsync([type], typeFrom, to, ct);
                 stage = "google_read";
                 await coordinator.ReportAsync(tenantId, GoogleHealthSyncPhase.Reading, type, index, active.Length, 0);
                 var progressAt = Clock.GetTimestamp();
@@ -428,7 +445,7 @@ public sealed class GoogleHealthConnectorService(
                             result.ItemsSynced.GetValueOrDefault(SyncDataType.Sleep) + unique.Length;
                     }
                 else if (type == "nutrition-log")
-                    await foreach (var page in google.ReadNutritionPagesAsync(accessToken, from, to, ct, PageRead))
+                    await foreach (var page in google.ReadNutritionPagesAsync(accessToken, typeFrom, to, ct, PageRead))
                     {
                         var unique = page.DistinctBy(GoogleHealthClient.NutritionKey, StringComparer.Ordinal).ToArray();
                         stage = "native_reconciliation_stage";
@@ -460,7 +477,7 @@ public sealed class GoogleHealthConnectorService(
                     AddCount(result, type, unique.Count);
                 }
                 else
-                    await foreach (var page in google.ReadPagesAsync(accessToken, type, from, to, ct, PageRead))
+                    await foreach (var page in google.ReadPagesAsync(accessToken, type, typeFrom, to, ct, PageRead))
                     {
                         var unique = page.DistinctBy(GoogleHealthClient.Key, StringComparer.Ordinal).ToArray();
                         stage = "native_reconciliation_stage";

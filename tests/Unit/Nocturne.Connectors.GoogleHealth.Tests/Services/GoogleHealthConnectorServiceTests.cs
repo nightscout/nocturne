@@ -292,6 +292,33 @@ public class GoogleHealthConnectorServiceTests
     }
 
     [Fact]
+    public async Task A_live_sync_reads_food_and_fluid_logs_again_from_the_previous_local_day()
+    {
+        var scopes = $"{GoogleHealthClient.MetricsScope} {GoogleHealthClient.NutritionScope}";
+        var fixture = new Fixture(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/token" => Json($$"""{"access_token":"access","expires_in":3600,"scope":"{{scopes}}"}"""),
+            _ => Json("{\"dataPoints\":[]}")
+        }, new FixedTimeProvider(Now));
+        fixture.SetSession("refresh", scopes);
+        fixture.State.Resume[GoogleHealthState.LastSyncedTo] = Now.AddMinutes(-15).UtcDateTime;
+        var config = fixture.Configuration();
+        config.SyncFood = true;
+        config.SyncHydration = true;
+
+        var result = await fixture.Service.SyncDataAsync(new SyncRequest(), config, CancellationToken.None);
+
+        Assert.True(result.Success);
+        var twoDaysBack = new DateTimeOffset(2026, 10, 19, 0, 0, 0, TimeSpan.Zero);
+        var liveFrom = new DateTimeOffset(2026, 10, 21, 4, 4, 0, TimeSpan.Zero);
+        foreach (var log in new[] { "nutrition-log", "hydration-log" })
+            fixture.Writer.Verify(writer => writer.BeginReconciliationAsync(
+                It.Is<IReadOnlyCollection<string>>(types => types.Single() == log), twoDaysBack, Now, It.IsAny<CancellationToken>()), Times.Once);
+        fixture.Writer.Verify(writer => writer.BeginReconciliationAsync(
+            It.Is<IReadOnlyCollection<string>>(types => types.Single() == "weight"), liveFrom, Now, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task Successful_sync_persists_its_own_resume_watermark()
     {
         var sampleTime = DateTimeOffset.UtcNow.AddMinutes(-10);
