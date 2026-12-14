@@ -41,11 +41,14 @@ vi.mock("#lib/api/wrapped-links.remote.js", async () => {
 import Page from "./+page.svelte";
 import { createQueryResource, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { words } from "#lib/test-utils/words.js";
+import { dayMonthYearText, parseIsoDate } from "#lib/components/wrapped/slides/story-format.js";
 
 const open: WrappedAvailability = {
   available: true,
   year: 2026,
-  final: false,
+  final: true,
+  from: "2025-12-01",
+  to: "2026-11-30",
   opensOn: "2026-12-01",
   closesOn: "2027-01-31",
 };
@@ -53,9 +56,9 @@ const open: WrappedAvailability = {
 function story(unit: WrappedUnit): WrappedStory {
   return {
     year: 2026,
-    final: false,
-    from: "2026-01-01",
-    to: "2026-12-03",
+    final: true,
+    from: "2025-12-01",
+    to: "2026-11-30",
     timeZone: "Australia/Sydney",
     unit,
     hour12: false,
@@ -68,7 +71,7 @@ function story(unit: WrappedUnit): WrappedStory {
     })),
     days: Array.from({ length: 10 }, (_, i) => ({
       day: i,
-      date: `2026-01-${String(i + 1).padStart(2, "0")}`,
+      date: `2025-12-${String(i + 1).padStart(2, "0")}`,
       tirPercent: 80,
       full: false,
       coverage: 1,
@@ -297,6 +300,9 @@ describe("wrapped page", () => {
       .element(page.getByRole("heading", { name: "Your year in review is not open" }))
       .toBeVisible();
     await expect.element(page.getByRole("link", { name: "Back to the dashboard" })).toBeVisible();
+    const from = dayMonthYearText(parseIsoDate("2025-12-01"));
+    const to = dayMonthYearText(parseIsoDate("2026-11-30"));
+    await expect.element(page.getByText(`It shows your data from ${from} to ${to}.`)).toBeVisible();
     expect(requests.story).not.toHaveBeenCalled();
     expect(requests.updateStatus).not.toHaveBeenCalled();
   });
@@ -354,16 +360,19 @@ describe("wrapped page", () => {
     expect(requests.story).toHaveBeenCalledWith({ year: 2026 });
   });
 
-  it("names the year the data must come from", async () => {
+  it("names the dates the data must come from", async () => {
     requests.availability.mockResolvedValue({
       ...open,
-      year: 2025,
       available: false,
       reason: WrappedUnavailableReason.NotEnoughData,
     });
     render(Page);
 
-    await expect.element(page.getByText(/glucose readings from 2025\./)).toBeVisible();
+    const from = dayMonthYearText(parseIsoDate("2025-12-01"));
+    const to = dayMonthYearText(parseIsoDate("2026-11-30"));
+    await expect
+      .element(page.getByText(`glucose readings from ${from} to ${to}.`, { exact: false }))
+      .toBeVisible();
   });
 
   it("names each slide for a screen reader by what it shows", async () => {
