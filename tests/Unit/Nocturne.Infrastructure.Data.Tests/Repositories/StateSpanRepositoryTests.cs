@@ -3233,6 +3233,117 @@ public class StateSpanRepositoryTests : IDisposable
         change.Created.Cast<StateSpan>().Should().ContainSingle().Which.OriginalId.Should().Be("ov-back-1");
     }
 
+    [Theory]
+    [InlineData(WriteOrigin.Live, true)]
+    [InlineData(WriteOrigin.Backfill, false)]
+    public async Task A_connector_write_marks_the_span_written_live_by_its_origin_alone(WriteOrigin origin, bool marked)
+    {
+        await _repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 8, "ov-origin"), origin);
+
+        (await RowsForAsync("ov-origin")).Single().WrittenLive.Should().Be(marked);
+    }
+
+    [Theory]
+    [InlineData(WriteOrigin.Live, true)]
+    [InlineData(WriteOrigin.Backfill, false)]
+    public async Task A_controller_edit_marks_the_span_written_live_by_its_origin_alone(WriteOrigin origin, bool marked)
+    {
+        await _repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 8, "ov-edit"), WriteOrigin.Backfill);
+        (await RowsForAsync("ov-edit")).Single().WrittenLive.Should().BeFalse();
+
+        await _repository.UpdateStateSpanAsync(
+            "ov-edit", Span(StateSpanCategory.Override, "Custom", 9, "ov-edit"), origin);
+
+        (await RowsForAsync("ov-edit")).Single().WrittenLive.Should().Be(marked);
+    }
+
+    [Theory]
+    [InlineData(WriteOrigin.Live, true)]
+    [InlineData(WriteOrigin.Backfill, false)]
+    public async Task A_batch_update_marks_the_span_written_live_by_its_origin_alone(WriteOrigin origin, bool marked)
+    {
+        await _repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 8, "ov-batch"), WriteOrigin.Backfill);
+
+        var edit = Span(StateSpanCategory.Override, "Custom", 9, "ov-batch");
+        edit.Id = (await RowIdAsync("ov-batch")).ToString();
+
+        await _repository.UpdateStateSpansAsync([edit], origin);
+
+        (await RowsForAsync("ov-batch")).Single().WrittenLive.Should().Be(marked);
+    }
+
+    [Theory]
+    [InlineData(WriteOrigin.Live, true)]
+    [InlineData(WriteOrigin.Backfill, false)]
+    public async Task An_upstream_rewrite_marks_the_span_written_live_by_its_origin_alone(WriteOrigin origin, bool marked)
+    {
+        await _repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 8, "ov-up"), WriteOrigin.Backfill);
+
+        await _repository.RewriteFromUpstreamAsync(
+            "connector", [Span(StateSpanCategory.Override, "Custom", 9, "ov-up")], origin);
+
+        (await RowsForAsync("ov-up")).Single().WrittenLive.Should().Be(marked);
+    }
+
+    [Theory]
+    [InlineData(WriteOrigin.Live, true)]
+    [InlineData(WriteOrigin.Backfill, false)]
+    public async Task A_replacement_by_source_marks_the_spans_written_live_by_its_origin_alone(WriteOrigin origin, bool marked)
+    {
+        await _repository.ReplaceBySourceAsync(
+            "connector", [Span(StateSpanCategory.Override, "Custom", 8, "ov-replaced")], origin);
+
+        (await RowsForAsync("ov-replaced")).Single().WrittenLive.Should().Be(marked);
+    }
+
+    [Theory]
+    [InlineData(WriteOrigin.Live, true)]
+    [InlineData(WriteOrigin.Backfill, false)]
+    public async Task A_carry_of_a_refolded_suspension_marks_it_written_live_by_its_origin_alone(WriteOrigin origin, bool marked)
+    {
+        var key = PumpSuspensionSpanKeys.OfStatus(Guid.NewGuid());
+        await _repository.UpsertStateSpanAsync(
+            Span(StateSpanCategory.PumpMode, nameof(PumpModeState.Suspended), 8, key), WriteOrigin.Backfill);
+
+        var carried = await _repository.CarryPumpModeSpansAsync(
+            new Dictionary<string, DateTime> { [key] = BatchDay.AddYears(-1) }, origin);
+
+        carried.Should().Be(1);
+        (await RowsForAsync(key)).Single().WrittenLive.Should().Be(marked);
+    }
+
+    [Theory]
+    [InlineData(WriteOrigin.Live, true)]
+    [InlineData(WriteOrigin.Backfill, false)]
+    public async Task Keeping_the_end_of_a_refolded_suspension_marks_it_written_live_by_its_origin_alone(WriteOrigin origin, bool marked)
+    {
+        const string treatment = "tx-suspend";
+        var key = PumpSuspensionSpanKeys.TreatmentPrefix + treatment;
+        _context.DeviceEvents.Add(new DeviceEventEntity
+        {
+            Id = Guid.NewGuid(),
+            TenantId = _context.TenantId,
+            Timestamp = BatchDay.AddHours(8),
+            SysUpdatedAt = BatchDay.AddHours(8),
+            EventType = nameof(DeviceEventType.PumpSuspend),
+            CorrelationId = Guid.NewGuid(),
+            LegacyId = treatment,
+        });
+        await _repository.UpsertStateSpanAsync(
+            Span(StateSpanCategory.PumpMode, nameof(PumpModeState.Suspended), 8, key), WriteOrigin.Backfill);
+        var gone = SpanEntity(
+            _context.TenantId, StateSpanCategory.PumpMode, nameof(PumpModeState.Suspended), BatchDay.AddHours(8), BatchDay.AddHours(9));
+        gone.LegacyId = key;
+        gone.DeletedAt = DateTime.UtcNow;
+        _context.StateSpans.Add(gone);
+        await _context.SaveChangesAsync();
+
+        var kept = await _repository.KeepPumpModeSpanEndsAsync(BatchDay.AddYears(-1), origin);
+
+        kept.Should().Be(1);
+        (await RowsForAsync(key)).Single(r => r.DeletedAt == null).WrittenLive.Should().Be(marked);
+    }
+
     private sealed class OrderRecordingChanges(List<string> order) : IRecordChangePublisher
     {
         public Task PublishAsync(RecordsChanged batch, CancellationToken ct)

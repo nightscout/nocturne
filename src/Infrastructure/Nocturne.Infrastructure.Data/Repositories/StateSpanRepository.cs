@@ -307,6 +307,7 @@ public class StateSpanRepository : IStateSpanRepository
 
         var guids = ids.Select(id => Guid.TryParse(id, out var guid) ? guid : (Guid?)null).OfType<Guid>().ToList();
         var forms = LegacyIdCase.LookupForms(ids);
+        using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var entities = await db.StateSpans
             .Where(s => (s.LegacyId != null && forms.Contains(s.LegacyId)) || guids.Contains(s.Id))
@@ -379,6 +380,7 @@ public class StateSpanRepository : IStateSpanRepository
 
         var ids = LegacyIdCase.LookupForms(sent.Keys);
         string[] categories = [.. DecomposedTreatmentKeys.TreatmentSpanCategories];
+        using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var (written, updated, vacated) = await db.ExecuteInTransactionAsync(async ct =>
         {
@@ -593,6 +595,7 @@ public class StateSpanRepository : IStateSpanRepository
             return [];
 
         AtRecordTime(stateSpans);
+        using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var originalIds = stateSpans
             .Select(s => s.OriginalId)
@@ -605,12 +608,12 @@ public class StateSpanRepository : IStateSpanRepository
         // user tombstone does (RecreationBlockStore).
         var blocked = await db.HeldKeysAsync<StateSpanEntity>(
             RecreationBlockKind.LegacyId, originalIds.Except(governingByOriginalId.Keys), cancellationToken);
-        var live = governingByOriginalId.Values.Where(s => s.DeletedAt == null).ToList();
-        var tracked = live.ToDictionary(s => s.Id);
+        var notDeleted = governingByOriginalId.Values.Where(s => s.DeletedAt == null).ToList();
+        var tracked = notDeleted.ToDictionary(s => s.Id);
         // A hidden row's superseder is hidden too, since it starts where the row ends.
         var superseders = hidden.Count == 0
-            ? await db.SupersedersAsync(live, cancellationToken)
-            : await db.WriteWithHistoryClampLiftedAsync(token => db.SupersedersAsync(live, token), cancellationToken);
+            ? await db.SupersedersAsync(notDeleted, cancellationToken)
+            : await db.WriteWithHistoryClampLiftedAsync(token => db.SupersedersAsync(notDeleted, token), cancellationToken);
         var moved = new HashSet<Guid>();
 
         var written = new List<(StateSpanEntity Row, StateSpan Sent, UpsertOutcome? Outcome)>(stateSpans.Count);
@@ -873,6 +876,7 @@ public class StateSpanRepository : IStateSpanRepository
         CancellationToken cancellationToken)
     {
         AtRecordTime([stateSpan]);
+        using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var entity = await FindByIdAsync(scope(db.StateSpans), id, cancellationToken);
         if (entity == null)
@@ -1017,6 +1021,7 @@ public class StateSpanRepository : IStateSpanRepository
         WriteOrigin origin,
         CancellationToken cancellationToken = default)
     {
+        using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var page = await TreatmentOverrides(db.StateSpans.AsNoTracking())
             .Where(s => s.Id > after)
@@ -1172,16 +1177,17 @@ public class StateSpanRepository : IStateSpanRepository
         if (keys.Length == 0)
             return 0;
 
+        using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var carried = await db.ExecuteInTransactionAsync(async token =>
         {
             var keyOf = KeysByForm(keys);
             string[] forms = [.. keyOf.Keys];
             await db.PlanForEachArrayAsync(forms.Length, token);
-            var live = await Refolded(db.StateSpans, spans).Where(s => forms.Contains(s.LegacyId!)).ToListAsync(token);
+            var refolded = await Refolded(db.StateSpans, spans).Where(s => forms.Contains(s.LegacyId!)).ToListAsync(token);
             var deleted = await DeletedRowsAsync(db, keys, token);
             List<StateSpanEntity> written = [];
-            foreach (var span in live)
+            foreach (var span in refolded)
             {
                 var key = keyOf[span.LegacyId!];
                 var arrived = opened[key];
@@ -1213,6 +1219,7 @@ public class StateSpanRepository : IStateSpanRepository
         bool moveWithStart = false,
         CancellationToken cancellationToken = default)
     {
+        using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var ended = await db.ExecuteInTransactionAsync(async token =>
         {
@@ -1429,6 +1436,7 @@ public class StateSpanRepository : IStateSpanRepository
         CancellationToken cancellationToken = default
     )
     {
+        using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var purged = await db.ExecuteInTransactionAsync(async ct =>
         {
