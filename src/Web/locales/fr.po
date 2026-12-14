@@ -7869,6 +7869,7 @@ msgstr ""
 #~ msgid "Recent Requests ({0}{1})"
 #~ msgstr ""
 
+#: src/lib/components/wizard/ChoiceCardHarness.test.svelte
 #: src/routes/(authenticated)/compatibility/+page.svelte
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
@@ -9208,11 +9209,13 @@ msgstr ""
 
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
+#: src/routes/(unauthenticated)/setup/StepSidebarHarness.test.svelte
 msgid "Choose your path"
 msgstr ""
 
 #: src/lib/components/connectors/DataSourceSelectionView.svelte
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
+#: src/routes/(unauthenticated)/setup/StepSidebarHarness.test.svelte
 msgid "Connect a data source"
 msgstr ""
 
@@ -13276,6 +13279,7 @@ msgstr ""
 #~ msgid "Fresh start"
 #~ msgstr ""
 
+#: src/lib/components/wizard/ChoiceCardHarness.test.svelte
 #: src/routes/(unauthenticated)/setup/steps/PathChoice.svelte
 msgid "Start with a blank slate"
 msgstr ""
@@ -30840,6 +30844,7 @@ msgstr ""
 
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
+#: src/routes/(unauthenticated)/setup/StepSidebarHarness.test.svelte
 #: src/routes/(unauthenticated)/setup/hub/HubBasics.svelte
 #: src/routes/(unauthenticated)/setup/hub/HubBasics.svelte
 msgid "Who it is for"
@@ -30852,6 +30857,7 @@ msgstr ""
 
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
+#: src/routes/(unauthenticated)/setup/StepSidebarHarness.test.svelte
 msgid "Units and timezone"
 msgstr ""
 
@@ -31288,6 +31294,7 @@ msgstr ""
 msgid "Migrate {0}'s Nightscout data"
 msgstr ""
 
+#: src/lib/components/wizard/ChoiceCardHarness.test.svelte
 #: src/routes/(unauthenticated)/setup/steps/PathChoice.svelte
 msgid "Migrate Nightscout data"
 msgstr ""
@@ -61760,4 +61767,13 @@ msgstr ""
 
 #: src/lib/clock-builder/labels.svelte.ts
 msgid "Never show"
+msgstr ""
+
+#. 0: option.value
+#: src/lib/components/wizard/ChoiceCardHarness.test.svelte
+msgid "About {0}"
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/StepSidebarHarness.test.svelte
+msgid "Anna"
 msgstr ""

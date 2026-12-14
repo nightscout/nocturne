@@ -7869,6 +7869,7 @@ msgstr "Anwenden"
 #~ msgid "Recent Requests ({0}{1})"
 #~ msgstr "Letzte Anfragen ({0}{1})"
 
+#: src/lib/components/wizard/ChoiceCardHarness.test.svelte
 #: src/routes/(authenticated)/compatibility/+page.svelte
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
@@ -9205,11 +9206,13 @@ msgstr "Erstelle dein Konto"
 
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
+#: src/routes/(unauthenticated)/setup/StepSidebarHarness.test.svelte
 msgid "Choose your path"
 msgstr "Wähle deinen Weg"
 
 #: src/lib/components/connectors/DataSourceSelectionView.svelte
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
+#: src/routes/(unauthenticated)/setup/StepSidebarHarness.test.svelte
 msgid "Connect a data source"
 msgstr "Datenquelle verbinden"
 
@@ -13273,6 +13276,7 @@ msgstr "Wie <0>kommst du</0> hierher?"
 #~ msgid "Fresh start"
 #~ msgstr "Neustart"
 
+#: src/lib/components/wizard/ChoiceCardHarness.test.svelte
 #: src/routes/(unauthenticated)/setup/steps/PathChoice.svelte
 msgid "Start with a blank slate"
 msgstr "Mit leerem Blatt starten"
@@ -30837,6 +30841,7 @@ msgstr "Den Verlauf importieren"
 
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
+#: src/routes/(unauthenticated)/setup/StepSidebarHarness.test.svelte
 #: src/routes/(unauthenticated)/setup/hub/HubBasics.svelte
 #: src/routes/(unauthenticated)/setup/hub/HubBasics.svelte
 msgid "Who it is for"
@@ -30849,6 +30854,7 @@ msgstr "Wer"
 
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
+#: src/routes/(unauthenticated)/setup/StepSidebarHarness.test.svelte
 msgid "Units and timezone"
 msgstr "Einheiten und Zeitzone"
 
@@ -31285,6 +31291,7 @@ msgstr "Zum Dashboard gehen"
 msgid "Migrate {0}'s Nightscout data"
 msgstr "Nightscout-Daten von {0} migrieren"
 
+#: src/lib/components/wizard/ChoiceCardHarness.test.svelte
 #: src/routes/(unauthenticated)/setup/steps/PathChoice.svelte
 msgid "Migrate Nightscout data"
 msgstr "Nightscout-Daten migrieren"
@@ -61757,4 +61764,13 @@ msgstr ""
 
 #: src/lib/clock-builder/labels.svelte.ts
 msgid "Never show"
+msgstr ""
+
+#. 0: option.value
+#: src/lib/components/wizard/ChoiceCardHarness.test.svelte
+msgid "About {0}"
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/StepSidebarHarness.test.svelte
+msgid "Anna"
 msgstr ""
