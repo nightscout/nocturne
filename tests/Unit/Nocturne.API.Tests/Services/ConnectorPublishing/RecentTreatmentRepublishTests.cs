@@ -10,6 +10,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -475,6 +476,6 @@ public class RecentTreatmentRepublishTests : IDisposable
             bolus, carbs, bgChecks, calculations, Mock.Of<ITempBasalRepository>(),
             Mock.Of<IBasalInjectionRepository>(), notes, deviceEvents,
             Mock.Of<IPatientInsulinRepository>(), Mock.Of<IBasalRateResolver>(),
-            Mock.Of<IPatientDeviceStamper>(), audit, _tally, new SettableTenantAccessor(), NullLogger<TreatmentPublisher>.Instance);
+            Mock.Of<IPatientDeviceStamper>(), audit, _tally, new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), NullLogger<TreatmentPublisher>.Instance);
     }
 }

@@ -15,6 +15,7 @@ using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -319,7 +320,7 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
         IUploaderSnapshotRepository uploader) =>
         new(deviceStatuses, Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientDeviceStamper>(), new TestAuditActor(),
             aps, Mock.Of<IPatientDeviceRepository>(), pump, uploader, new PublishSkipTally(),
-            new SettableTenantAccessor(), NullLogger<DevicePublisher>.Instance);
+            new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), NullLogger<DevicePublisher>.Instance);
 
     private GlucosePublisher RealGlucosePublisher()
     {
@@ -334,6 +335,6 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
 
         return new GlucosePublisher(
             entryService, new DecomposedEntryKeys(ctxFactory), sensorGlucose, meterGlucose, calibration, Mock.Of<IPatientDeviceStamper>(),
-            audit, new PublishSkipTally(), new SettableTenantAccessor(), NullLogger<GlucosePublisher>.Instance);
+            audit, new PublishSkipTally(), new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), NullLogger<GlucosePublisher>.Instance);
     }
 }

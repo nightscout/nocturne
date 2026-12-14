@@ -9,6 +9,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -47,7 +48,7 @@ public class GlucosePublisherTests
             _mockPatientDeviceStamper.Object,
             new TestAuditActor(),
             new PublishSkipTally(),
-            new SettableTenantAccessor(), NullLogger<GlucosePublisher>.Instance
+            new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), NullLogger<GlucosePublisher>.Instance
         );
     }
 

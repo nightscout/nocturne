@@ -29,6 +29,9 @@ public interface IDocumentProcessingService
     /// </summary>
     void PurifyDocument(object document);
 
+    /// <summary>Calls <see cref="PurifyDocument"/> on each of <paramref name="documents"/>.</summary>
+    void PurifyDocuments(IEnumerable<object> documents);
+
     /// <summary>
     /// Sanitizes the strings of the members of <paramref name="document"/> that <paramref name="named"/>
     /// names by wire name: a change sanitizes only the fields it sets, as Nightscout purifies only the
