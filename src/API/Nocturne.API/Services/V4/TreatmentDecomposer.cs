@@ -1694,8 +1694,6 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             foreach (var (span, source) in sources)
                 result.SpanOwners[span] = source.CorrelationId;
 
-            // Opened here, not by the span repository, whose other live writers must not store their spans as written live.
-            using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
             await spans.WriteAsync(_stateSpanService, result, result.SpanOwners, origin, ct, (span, refusal) =>
             {
                 if (sources.TryGetValue(span, out var source))
@@ -3177,9 +3175,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             }
         }
 
-        IReadOnlyList<string> written;
-        using (LiveWriteScope.Open(origin == WriteOrigin.Live))
-            written = await _stateSpanService.RewriteFromUpstreamAsync(source, spans, origin, ct);
+        var written = await _stateSpanService.RewriteFromUpstreamAsync(source, spans, origin, ct);
         if (written.Count == 0)
             return [];
 
