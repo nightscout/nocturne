@@ -17,6 +17,28 @@ public class PatientInsulinFormulationIdTests
         JsonSerializer.Deserialize<PatientInsulin>("""{"formulationId":""}""", JsonSerializerOptions.Web)!
             .FormulationId.Should().BeNull();
 
+    [Theory]
+    [InlineData("""{"formulationId":"custom"}""")]
+    [InlineData("""{"formulationId":"custom","isOwnInsulin":false}""")]
+    [InlineData("""{"isOwnInsulin":false,"formulationId":"custom"}""")]
+    [InlineData("""{"formulationId":"custom","isOwnInsulin":true}""")]
+    public void TheRetiredCustomFormulationIdIsStoredAsNullAndSetsTheOwnInsulinFlag(string body)
+    {
+        var insulin = JsonSerializer.Deserialize<PatientInsulin>(body, JsonSerializerOptions.Web)!;
+
+        insulin.FormulationId.Should().BeNull();
+        insulin.IsOwnInsulin.Should().BeTrue();
+    }
+
+    [Fact]
+    public void ACatalogueFormulationIdLeavesTheOwnInsulinFlagOff()
+    {
+        var insulin = new PatientInsulin { FormulationId = "humalog" };
+
+        insulin.IsOwnInsulin.Should().BeFalse();
+        new PatientInsulin().IsOwnInsulin.Should().BeFalse();
+    }
+
     [Fact]
     public void AFormulationIdIsKept() =>
         new PatientInsulin { FormulationId = "humalog" }.FormulationId.Should().Be("humalog");

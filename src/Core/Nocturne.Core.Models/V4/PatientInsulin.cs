@@ -12,7 +12,7 @@ namespace Nocturne.Core.Models.V4;
 /// </para>
 /// <para>
 /// When <see cref="FormulationId"/> is set, the record is linked to a known <see cref="InsulinFormulation"/>
-/// from <see cref="InsulinCatalog"/>. Custom insulins have a null <see cref="FormulationId"/>.
+/// from <see cref="InsulinCatalog"/>. An insulin with no formulation has a null <see cref="FormulationId"/>.
 /// </para>
 /// </remarks>
 /// <seealso cref="InsulinFormulation"/>
@@ -34,7 +34,7 @@ public class PatientInsulin
     public InsulinCategory InsulinCategory { get; set; }
 
     /// <summary>
-    /// Display name for this insulin (e.g., "Humalog", "Custom Rapid").
+    /// Display name for this insulin (e.g., "Humalog", "Fiasp (diluted U10)").
     /// </summary>
     public string Name { get; set; } = string.Empty;
 
@@ -60,10 +60,30 @@ public class PatientInsulin
 
     /// <summary>
     /// Identifier in the <see cref="InsulinCatalog"/> (e.g., "humalog", "fiasp").
-    /// Null for custom insulins not present in the catalog; an empty value is stored as null, so the
-    /// formulation match never looks for an id of "".
+    /// Null for an insulin not present in the catalog; an empty value is stored as null, so the
+    /// formulation match never looks for an id of "". The value <c>"custom"</c> an earlier release
+    /// wrote is stored as null too, and sets <see cref="IsOwnInsulin"/>, so a client that still sends it
+    /// cannot bring the marker back.
     /// </summary>
-    public string? FormulationId { get; set => field = string.IsNullOrEmpty(value) ? null : value; }
+    public string? FormulationId
+    {
+        get;
+        set
+        {
+            if (value == RetiredCustomFormulationId)
+                IsOwnInsulin = true;
+            field = string.IsNullOrEmpty(value) || value == RetiredCustomFormulationId ? null : value;
+        }
+    }
+
+    /// <summary>
+    /// Whether this is the person's own insulin, not a catalogue one. Matching an insulin by name never
+    /// links to one that has it, so a diluted or compounded insulin named like a catalogue one is not
+    /// taken for it. Once set it stays set, whatever order a request's properties arrive in.
+    /// </summary>
+    public bool IsOwnInsulin { get; set => field |= value; }
+
+    private const string RetiredCustomFormulationId = "custom";
 
     /// <summary>
     /// Duration of Insulin Action in hours; 0 when it is not set.

@@ -29,6 +29,10 @@
     dia?: number | null;
     peak?: number | null;
     concentration?: number | null;
+    isOwnInsulin?: boolean;
+
+    /** An insulin not saved yet: typing a name with no formulation marks it as the person's own. */
+    isNew?: boolean;
 
     // Data
     formulations?: InsulinFormulation[];
@@ -58,6 +62,8 @@
     dia = $bindable(null),
     peak = $bindable(null),
     concentration = $bindable(null),
+    isOwnInsulin = $bindable(false),
+    isNew = false,
     formulations = [],
     catalog = [],
     startDate = $bindable(""),
@@ -79,12 +85,26 @@
     }))
   );
 
+  let ownChosen = $state(false);
+
   function handleCategoryChange() {
     onCategoryChange?.();
+    isOwnInsulin = false;
+    ownChosen = false;
   }
 
   function handleFormulationChange() {
+    if (formulationId) isOwnInsulin = false;
     onFormulationChange?.();
+  }
+
+  function handleOwnInsulinChange(checked: boolean) {
+    ownChosen = true;
+    if (checked) formulationId = "";
+  }
+
+  function handleNameInput() {
+    if (isNew && !ownChosen && !formulationId && name.trim()) isOwnInsulin = true;
   }
 </script>
 
@@ -145,12 +165,6 @@
                 </div>
               </Select.Item>
             {/each}
-            <Select.Item value="" label="Custom">
-              <div>
-                <div>Custom</div>
-                <div class="text-xs text-muted-foreground">Enter a custom insulin name</div>
-              </div>
-            </Select.Item>
           </Select.Content>
         </Select.Root>
       </div>
@@ -165,8 +179,9 @@
         name={fields.name.as("text").name}
         id="insulin-name"
         bind:value={name}
+        oninput={handleNameInput}
         placeholder="e.g. Humalog, Lantus, Fiasp"
-        readonly={!!formulationId}
+        readonly={!!formulationId && !isOwnInsulin}
       />
     </div>
 
@@ -190,6 +205,16 @@
         </Select.Content>
       </Select.Root>
     </div>
+  </div>
+
+  <div class="flex items-center gap-2">
+    <Checkbox
+      id="insulin-own"
+      name={fields.isOwnInsulin.as("checkbox").name}
+      bind:checked={isOwnInsulin}
+      onCheckedChange={handleOwnInsulinChange}
+    />
+    <Label for="insulin-own">This is my own insulin, not a catalog one</Label>
   </div>
 
   <!-- DIA, Peak, Concentration -->

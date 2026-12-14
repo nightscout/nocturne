@@ -23,6 +23,34 @@ public class PatientInsulinLinkerTests
     }
 
     [Fact]
+    public void AnOwnInsulinIsNeverLinkedByItsNameOrByTheFormulationItsNameHolds()
+    {
+        var own = Insulin("Fiasp");
+        own.IsOwnInsulin = true;
+
+        PatientInsulinLinker.Link(Context("Fiasp"), [own], InsulinRole.Bolus).Should().BeNull();
+        PatientInsulinLinker.Find(Context("Fiasp (Faster Aspart)"), [own], InsulinRole.Bolus).Should().BeNull();
+    }
+
+    [Fact]
+    public void AnOwnInsulinIsLinkedByItsId()
+    {
+        var own = Insulin("Fiasp (diluted U10)");
+        own.IsOwnInsulin = true;
+
+        PatientInsulinLinker.Link(Context("Fiasp (diluted U10)"), own).PatientInsulinId.Should().Be(own.Id);
+    }
+
+    [Fact]
+    public void AnInsulinWithNoFormulationAndNoFlagStillLinksByName()
+    {
+        var plain = Insulin("Fiasp (diluted U10)");
+
+        PatientInsulinLinker.Link(Context("Fiasp (diluted U10)"), [plain], InsulinRole.Bolus)!
+            .PatientInsulinId.Should().Be(plain.Id);
+    }
+
+    [Fact]
     public void AFormulationMatchLinksWhenNoNameMatches()
     {
         var humalog = Insulin("Humalog");
