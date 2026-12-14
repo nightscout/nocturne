@@ -1440,16 +1440,20 @@ public class StateSpanRepository : IStateSpanRepository
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var purged = await db.ExecuteInTransactionAsync(async ct =>
         {
+            var replaced = await db.StateSpans.AsNoTracking().Where(s => s.Source == source).ToListAsync(ct);
             var count = await db.StateSpans.PurgeAsync(
                 s => s.Source == source, StateSpanSupersessionExtensions.ReleaseCause.Replaced, ct);
             var written = stateSpans.Select(StateSpanMapper.ToEntity).ToList();
             db.StateSpans.AddRange(written);
             await db.SaveChangesAsync(ct);
             await db.SupersedeByArrivedAsync([.. written.Select(s => s.Id)], asGiven: true, ct);
-            return (Purged: count, Created: (IReadOnlyList<StateSpan>)[.. written.Select(StateSpanMapper.ToDomainModel)]);
+            return (
+                Purged: count,
+                Vanished: (IReadOnlyList<StateSpan>)[.. replaced.Select(StateSpanMapper.ToDomainModel)],
+                Created: (IReadOnlyList<StateSpan>)[.. written.Select(StateSpanMapper.ToDomainModel)]);
         }, ct: cancellationToken);
         if (purged.Purged > 0 || stateSpans.Count > 0)
-            await PublishAsync(origin, created: purged.Created);
+            await PublishAsync(origin, created: purged.Created, deleted: purged.Vanished);
     }
 
     /// <inheritdoc />
