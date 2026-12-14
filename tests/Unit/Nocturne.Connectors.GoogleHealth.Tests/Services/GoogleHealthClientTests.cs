@@ -591,11 +591,12 @@ public class GoogleHealthClientTests
         var amount = type == "nutrition-log" ? "\"foodDisplayName\":\"Tea\"" : "\"amountConsumed\":{\"milliliters\":200}";
         string Point(string start) =>
             "{\"" + payload + "\":{\"interval\":{\"startTime\":\"" + start + "\"}," + amount + "}}";
-        var client = new GoogleHealthClient(new HttpClient(new StubHandler(request =>
+        using var http = new HttpClient(new StubHandler(request =>
         {
             filter = Uri.UnescapeDataString(request.RequestUri!.Query);
             return Json($$"""{"dataPoints":[{{Point("2026-09-04T23:59:59Z")}},{{Point("2026-09-05T08:00:00Z")}},{{Point("2026-09-06T00:00:00Z")}}]}""");
-        })));
+        }));
+        var client = new GoogleHealthClient(http);
         var from = DateTimeOffset.Parse("2026-09-05T00:00:00Z");
 
         var count = 0;

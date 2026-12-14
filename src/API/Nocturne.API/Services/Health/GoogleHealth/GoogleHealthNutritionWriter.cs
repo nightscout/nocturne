@@ -89,9 +89,10 @@ public sealed class GoogleHealthNutritionWriter(
             }
 
             var moving = members.Where(entry => entry.MatchedCarbIntakeId != intake.Id).ToList();
-            foreach (var entry in moving)
-                if (entry.MatchedCarbIntakeId is { } previous && owned.Contains(previous))
-                    affected.Add(previous);
+            affected.UnionWith(moving
+                .Select(entry => entry.MatchedCarbIntakeId)
+                .OfType<Guid>()
+                .Where(owned.Contains));
             withdrawn.AddRange(moving.Where(entry => entry.Status == ConnectorFoodEntryStatus.Pending).Select(entry => entry.Id));
             await entries.SetResolutionAsync(
                 moving.Select(entry => entry.Id).ToList(), ConnectorFoodEntryStatus.Matched, intake.Id, ct);
