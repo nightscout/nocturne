@@ -1,7 +1,14 @@
 <script lang="ts">
+    import Maximize2 from "@lucide/svelte/icons/maximize-2";
+    import Tag from "@lucide/svelte/icons/tag";
+    import { Button } from "@nocturne/ui/ui/button";
+    import { Toggle } from "@nocturne/ui/ui/toggle";
     import { syncedAsset } from "#lib/synced-asset.js";
     import manifest from "@nocturne/screenshots/manifest.json";
     import type { Manifest, Theme } from "@nocturne/screenshots";
+    import ScreenshotCallouts, { type ScreenshotCallout } from "./ScreenshotCallouts.svelte";
+    import ScreenshotInspector from "./ScreenshotInspector.svelte";
+    import { trueSize } from "./screenshot-view.js";
 
     interface Props {
         id: string;
@@ -12,6 +19,7 @@
     let { id, callouts = [], class: className = "" }: Props = $props();
 
     const themes: Theme[] = ["light", "dark"];
+    const themeClass: Record<Theme, string> = { light: "block dark:hidden", dark: "hidden dark:block" };
     const entries: Manifest = manifest;
 
     // A stale id or anchor throws rather than degrading, so a capture that dropped
@@ -27,7 +35,7 @@
     });
 
     const chips = $derived(
-        callouts.map(({ anchor, label }, index) => {
+        callouts.map(({ anchor, label }, index): ScreenshotCallout => {
             const box = entry.anchors?.[anchor];
             if (!box) {
                 const declared = Object.keys(entry.anchors ?? {});
@@ -46,39 +54,79 @@
             };
         }),
     );
+
+    // Never shown larger than the screen showed it, so a control keeps its real size beside the
+    // text that describes it. The wider variant sets the limit when a theme renders wider.
+    const size = $derived(
+        trueSize(
+            {
+                width: Math.max(entry.variants.light.width, entry.variants.dark.width),
+                height: Math.max(entry.variants.light.height, entry.variants.dark.height),
+            },
+            entry.scale,
+        ),
+    );
+
+    const images = $derived(
+        themes.map((theme) => ({
+            src: syncedAsset(`screenshots/${entry.variants[theme].file}`),
+            themeClass: themeClass[theme],
+        })),
+    );
+
+    let inspecting = $state(false);
+    let showCallouts = $state(true);
 </script>
 
-<figure class="not-prose my-6 {className}">
+<figure class="not-prose mx-auto my-6 max-w-(--true-width) {className}" style:--true-width="{size.width}px">
     <div class="relative rounded-lg border border-border/60 bg-muted/30">
         {#each themes as theme (theme)}
             {@const variant = entry.variants[theme]}
             <img
                 src={syncedAsset(`screenshots/${variant.file}`)}
                 alt={entry.alt}
-                width={variant.width}
-                height={variant.height}
+                width={variant.width / entry.scale}
+                height={variant.height / entry.scale}
                 loading="lazy"
                 decoding="async"
-                class="w-full h-auto rounded-lg {theme === 'light' ? 'block dark:hidden' : 'hidden dark:block'}"
+                class="h-auto w-full rounded-lg {themeClass[theme]}"
             />
         {/each}
 
-        {#each chips as chip (chip.number)}
-            <span
-                class="absolute left-(--chip-left) top-(--chip-top) -translate-x-1/2 -translate-y-1/2 flex items-center gap-1.5
-                       rounded-full border border-border/60 bg-background/90 px-2 py-1
-                       text-xs font-medium shadow-sm backdrop-blur-sm"
-                style:--chip-left="{chip.left}%"
-                style:--chip-top="{chip.top}%"
-            >
-                <span
-                    class="size-4 shrink-0 rounded-full bg-primary text-primary-foreground
-                           text-2xs font-semibold flex items-center justify-center"
-                >
-                    {chip.number}
-                </span>
-                {chip.label}
-            </span>
-        {/each}
+        {#if showCallouts}
+            <ScreenshotCallouts callouts={chips} />
+        {/if}
+
+        <!-- The image itself opens the inspector for a pointer; the Enlarge button under it is the
+             same action for a keyboard or a screen reader, which this one would only repeat. -->
+        <Button
+            variant="ghost"
+            tabindex={-1}
+            aria-hidden="true"
+            class="absolute inset-0 size-auto cursor-zoom-in"
+            onclick={() => (inspecting = true)}
+        />
+    </div>
+
+    <div class="mt-1.5 flex justify-end gap-1 text-muted-foreground">
+        {#if chips.length > 0}
+            <Toggle size="xs" bind:pressed={showCallouts}>
+                <Tag aria-hidden="true" />
+                Labels
+            </Toggle>
+        {/if}
+        <Button variant="ghost" size="xs" aria-haspopup="dialog" onclick={() => (inspecting = true)}>
+            <Maximize2 aria-hidden="true" />
+            Enlarge
+        </Button>
     </div>
 </figure>
+
+<ScreenshotInspector
+    bind:open={inspecting}
+    bind:showCallouts
+    alt={entry.alt}
+    {images}
+    {size}
+    callouts={chips}
+/>

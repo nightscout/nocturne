@@ -43,7 +43,7 @@ const MODE_STORAGE_KEY = 'mode-watcher-mode';
 const COACH_DISABLED_KEY = 'nocturne:coach-marks-disabled';
 
 const SCENARIO_SEEDS: Record<Scenario, { sampleData: boolean; sampleDataDays: number }> = {
-	patient: { sampleData: true, sampleDataDays: 7 },
+	patient: { sampleData: true, sampleDataDays: 30 },
 	'first-run': { sampleData: false, sampleDataDays: 0 },
 };
 
@@ -670,6 +670,7 @@ async function main(): Promise<void> {
 
 			manifest[definition.id] = {
 				alt: definition.alt,
+				scale: DEVICE_SCALE_FACTOR,
 				variants: { light: light.variant, dark: dark.variant },
 				...(light.anchors ? { anchors: light.anchors } : {}),
 			};

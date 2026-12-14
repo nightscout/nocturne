@@ -127,11 +127,29 @@ async function showOnly(page: Page, container: string, keep: string[]): Promise<
 	await page.addStyleTag({ content: `${container} > :not(${keep.join(', ')}) { display: none !important; }` });
 }
 
-async function seededClockFace({ fetch }: ArrangeContext): Promise<Record<string, string>> {
+/** The face the sample data seeds; {@link aSecondClockFace} adds another beside it. */
+const SEEDED_CLOCK_NAME = 'Bedside Clock';
+const SECOND_CLOCK_NAME = 'Kitchen display';
+
+async function clockFaces({ fetch }: ArrangeContext): Promise<unknown[]> {
 	const faces = await fetch('/api/v4/clockfaces');
-	const clockId = stringField(Array.isArray(faces) ? faces[0] : undefined, 'id');
-	if (!clockId) throw new Error('the seeded tenant has no clock face');
+	return Array.isArray(faces) ? faces : [];
+}
+
+async function seededClockFace(context: ArrangeContext): Promise<Record<string, string>> {
+	const face = (await clockFaces(context)).find((f) => stringField(f, 'name') === SEEDED_CLOCK_NAME);
+	const clockId = stringField(face, 'id');
+	if (!clockId) throw new Error(`the seeded tenant has no "${SEEDED_CLOCK_NAME}" clock face`);
 	return { clockId };
+}
+
+/** A list of one face reads as a placeholder; a second, made from the starter face, reads as a list. */
+async function aSecondClockFace(context: ArrangeContext): Promise<Record<string, string>> {
+	const faces = await clockFaces(context);
+	if (!faces.some((f) => stringField(f, 'name') === SECOND_CLOCK_NAME)) {
+		await context.fetch('/api/v4/clockfaces', { method: 'POST', body: { name: SECOND_CLOCK_NAME } });
+	}
+	return {};
 }
 
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -702,7 +720,8 @@ export const definitions: ScreenshotDefinition[] = [
 		id: 'clock-list',
 		route: '/clock',
 		scenario: 'patient',
-		alt: 'The Clock page, listing the clock faces saved on this instance. One called Bedside Clock is shown as a card: a small live copy of the face on top, then the date it was last changed and buttons to edit it or open it full screen. A New Clock button sits in the page header.',
+		arrange: aSecondClockFace,
+		alt: 'The Clock page, listing the clock faces saved on this instance: one called Bedside Clock and one called Kitchen display. Each is a card with a small live copy of the face on top, then the date it was last changed and buttons to edit it or open it full screen. A New Clock button sits in the page header.',
 	},
 	{
 		id: 'clock-example',

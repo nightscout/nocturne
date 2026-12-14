@@ -48,7 +48,6 @@ public class SubjectServiceOidcLostRacePostgresTests(SubjectServiceOidcLostRaceP
     private SubjectService Service(Func<Task> winner) => new(
         new ReadBeforeTheWinner(Contexts(), winner),
         Mock.Of<IAuthAuditService>(),
-        Mock.Of<IRecoveryCodeService>(),
         NullLogger<SubjectService>.Instance,
         TimeProvider.System,
         Mock.Of<IEmailConfirmedNotifier>());

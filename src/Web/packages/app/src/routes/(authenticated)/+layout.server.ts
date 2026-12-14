@@ -27,17 +27,7 @@ function hasGlucoseReadPermission(permissions: string[]): boolean {
   return permissions.some((p) => GLUCOSE_READ_PERMISSIONS.includes(p));
 }
 
-/** A failed read hides the banner: it is a nudge, and must not take the shell down with it. */
-async function readShowBackupSignInPrompt(apiClient: App.Locals["apiClient"]): Promise<boolean> {
-  try {
-    return (await apiClient.backupSignInPrompt.getBackupSignInPrompt()).show ?? false;
-  } catch (error) {
-    console.error("Failed to read the backup sign-in prompt:", error);
-    return false;
-  }
-}
-
-/** A failed read hides the reminder, for the same reason. */
+/** A failed read hides the reminder: it is a nudge, and must not take the shell down with it. */
 async function readRecoveryEmailPrompt(
   apiClient: App.Locals["apiClient"]
 ): Promise<{ show: boolean; hasAddress: boolean }> {
@@ -90,10 +80,6 @@ export const load: LayoutServerLoad = async ({
   // (fail safe: require sign-in rather than over-expose).
   // Started with the status call so the prompt read adds no round-trip of its own; it never
   // rejects, so a redirect below leaves nothing unhandled.
-  const backupSignInPrompt =
-    locals.user && !locals.isGuestSession
-      ? readShowBackupSignInPrompt(locals.apiClient)
-      : Promise.resolve(false);
   const recoveryEmailPrompt =
     locals.user && !locals.isGuestSession
       ? readRecoveryEmailPrompt(locals.apiClient)
@@ -188,19 +174,15 @@ export const load: LayoutServerLoad = async ({
   const nextResetAt = toIsoString(status?.nextResetAt);
   const nextVisitorResetAt = toIsoString(status?.nextVisitorResetAt);
 
-  const showBackupSignInPrompt = !tenantless && !isDemo && (await backupSignInPrompt);
   const resolvedTenantTargets = await tenantTargets;
-  // One banner at a time: the backup sign-in prompt is the more urgent, so the reminder waits for it.
   const recoveryEmail = await recoveryEmailPrompt;
-  const showRecoveryEmailPrompt =
-    !tenantless && !isDemo && !showBackupSignInPrompt && recoveryEmail.show;
+  const showRecoveryEmailPrompt = !tenantless && !isDemo && recoveryEmail.show;
 
   return {
     user: locals.user ?? null,
     isGuestSession: locals.isGuestSession ?? false,
     guestExpiresAt: locals.guestExpiresAt ?? null,
     canViewRealtimeData,
-    showBackupSignInPrompt,
     showRecoveryEmailPrompt,
     recoveryEmailHasAddress: recoveryEmail.hasAddress,
     tenantTargets: resolvedTenantTargets,

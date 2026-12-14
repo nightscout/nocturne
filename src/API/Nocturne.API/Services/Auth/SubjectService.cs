@@ -20,21 +20,18 @@ public class SubjectService : ISubjectService
 {
     private readonly ISubjectRepository _subjects;
     private readonly IAuthAuditService _auditService;
-    private readonly IRecoveryCodeService _recoveryCodeService;
     private readonly ILogger<SubjectService> _logger;
     private readonly TimeProvider _time;
     private readonly IEmailConfirmedNotifier _emailConfirmed;
 
     /// <param name="subjects">Repository for the stored subjects, their roles and their OIDC identities.</param>
     /// <param name="auditService">Service for recording audit events on authentication actions.</param>
-    /// <param name="recoveryCodeService">Service for counting the subject's unused recovery codes.</param>
     /// <param name="logger">Logger for subject and role changes.</param>
     /// <param name="time">Clock for every timestamp the service stamps.</param>
     /// <param name="emailConfirmed">Tells the operator when a provider assertion confirms the member's address.</param>
     public SubjectService(
         ISubjectRepository subjects,
         IAuthAuditService auditService,
-        IRecoveryCodeService recoveryCodeService,
         ILogger<SubjectService> logger,
         TimeProvider time,
         IEmailConfirmedNotifier emailConfirmed
@@ -42,7 +39,6 @@ public class SubjectService : ISubjectService
     {
         _subjects = subjects ?? throw new ArgumentNullException(nameof(subjects));
         _auditService = auditService;
-        _recoveryCodeService = recoveryCodeService;
         _logger = logger;
         _time = time;
         _emailConfirmed = emailConfirmed;
@@ -479,17 +475,6 @@ public class SubjectService : ISubjectService
     /// <inheritdoc />
     public Task<int> CountPrimaryAuthFactorsAsync(Guid subjectId) =>
         _subjects.CountPrimaryAuthFactorsAsync(subjectId, CancellationToken.None);
-
-    /// <inheritdoc />
-    public async Task<bool> HasSingleSignInMethodAsync(Guid subjectId)
-    {
-        if (await CountPrimaryAuthFactorsAsync(subjectId) != 1)
-        {
-            return false;
-        }
-
-        return await _recoveryCodeService.GetRemainingCountAsync(subjectId) == 0;
-    }
 
     /// <inheritdoc />
     public Task UpdateOidcIdentityLastUsedAsync(Guid identityId) =>

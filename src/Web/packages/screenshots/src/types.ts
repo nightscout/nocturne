@@ -84,6 +84,11 @@ export interface ManifestAnchor {
 
 export interface ManifestEntry {
 	alt: string;
+	/**
+	 * Device pixels per CSS pixel the entry was captured at. A variant's width over this is the
+	 * size the screen showed it at, which the docs never display it above.
+	 */
+	scale: number;
 	variants: Record<Theme, ManifestVariant>;
 	anchors?: Record<string, ManifestAnchor>;
 }

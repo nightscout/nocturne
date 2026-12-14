@@ -52,7 +52,6 @@ public class TenantControllerEmailConfirmationTests : IDisposable
         _subjectService = new SubjectService(
             new SubjectRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off),
             _audit.Object,
-            Mock.Of<IRecoveryCodeService>(),
             NullLogger<SubjectService>.Instance,
             TimeProvider.System, Mock.Of<IEmailConfirmedNotifier>());
 
