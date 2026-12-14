@@ -23,6 +23,8 @@ export const DOCS_HERO: Record<string, DocsHero> = {
   'installation/docker-compose': { artwork: 'overlapping-shapes', palette: 'dusk' },
   'installation/portainer': { artwork: 'suitcase', palette: 'dusk' },
   'installation/oracle-cloud': { artwork: 'chat-bubble', palette: 'water' },
+  'installation/proxmox': { artwork: 'overlapping-shapes', palette: 'slate' },
+  'installation/home-assistant': { artwork: 'apartment', palette: 'moss' },
   'installation/byo-postgres': { artwork: 'key', palette: 'ember', wrap: false },
   'installation/reverse-proxy': { artwork: 'shield', palette: 'water' },
 
