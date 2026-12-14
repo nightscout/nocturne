@@ -4,36 +4,53 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("water-ui", async (importOriginal) => ({
   ...(await importOriginal<typeof import("water-ui")>()),
-  DropSurface: (await import("#lib/test-stubs/DropSurface.test-stub.svelte")).default,
+  Artwork: (await import("#lib/test-stubs/Artwork.test-stub.svelte")).default,
 }));
 
 import ChoiceCard from "./ChoiceCardHarness.test.svelte";
 
+const card = (name: string) => page.getByRole("radio", { name });
+
 describe("ChoiceCard", () => {
-  it("is the radio itself, and holds the wash on the chosen card only", async () => {
+  it("fills the chosen card with the wash, and moves it with the choice", async () => {
     render(ChoiceCard);
 
-    const fresh = page.getByRole("radio", { name: "Start with a blank slate" });
-    const migration = page.getByRole("radio", { name: "Migrate Nightscout data" });
+    const fresh = card("Start with a blank slate");
+    const migration = card("Migrate Nightscout data");
     await expect.element(fresh).toHaveAttribute("aria-checked", "true");
-    await expect.element(fresh).toHaveAttribute("data-mark-shown", "true");
-    await expect.element(migration).not.toHaveAttribute("data-mark-shown");
+    await expect.element(fresh.getByTestId("artwork")).toHaveAttribute("data-artwork", "wash");
+    expect(migration.getByTestId("artwork").query()).toBeNull();
 
     await migration.click();
 
     await expect.element(migration).toHaveAttribute("aria-checked", "true");
-    await expect.element(migration).toHaveAttribute("data-mark-shown", "true");
-    await expect.element(fresh).not.toHaveAttribute("data-mark-shown");
+    await expect.element(migration.getByTestId("artwork")).toBeInTheDocument();
+    expect(fresh.getByTestId("artwork").query()).toBeNull();
+  });
+
+  it("sets the chosen card's muted copy in the foreground, which holds its contrast on the wash", async () => {
+    render(ChoiceCard);
+
+    const muted = (name: string) =>
+      getComputedStyle(card(name).element().querySelector(".text-muted-foreground")!).color;
+    const foreground = getComputedStyle(document.documentElement).getPropertyValue("--foreground");
+    await expect.element(card("Start with a blank slate")).toBeVisible();
+
+    const probe = document.createElement("span");
+    probe.style.color = foreground;
+    document.body.append(probe);
+    const foregroundColour = getComputedStyle(probe).color;
+    probe.remove();
+
+    expect(muted("Start with a blank slate")).toBe(foregroundColour);
+    expect(muted("Migrate Nightscout data")).not.toBe(foregroundColour);
   });
 
   it("fills the chosen card's dot", async () => {
     render(ChoiceCard);
 
-    const dot = (name: string) =>
-      page.getByRole("radio", { name }).element().querySelector("[data-choice-dot]")!;
-    await expect
-      .element(page.getByRole("radio", { name: "Start with a blank slate" }))
-      .toBeVisible();
+    const dot = (name: string) => card(name).element().querySelector("[data-choice-dot]")!;
+    await expect.element(card("Start with a blank slate")).toBeVisible();
     expect(dot("Start with a blank slate").className).toContain("bg-primary");
     expect(dot("Migrate Nightscout data").className).not.toContain("bg-primary");
   });
