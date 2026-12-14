@@ -24,7 +24,8 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// (<c>ReadVisibilityFilter</c>), so a query of the links anywhere else is either a second visibility
 /// rule or group bookkeeping the module owns. A read is a member access of <c>LinkedRecords</c>, a
 /// <c>Set&lt;LinkedRecordEntity&gt;()</c>, SQL selecting from or joining <c>linked_records</c>, or a
-/// call of the module's <c>ReadSurvivorsAsync</c>, which shows rows by their group's primary for its caller.
+/// call of the module's <c>ReadSurvivorsAsync</c> or <c>ReadNewestSurvivorAsync</c>, which show rows by their
+/// group's primary for their caller.
 /// </para>
 /// </remarks>
 [Trait("Category", "Unit")]
@@ -139,6 +140,7 @@ public partial class DuplicateFlagWriterGuardTests
     [InlineData("class C { object M(List<LinkedRecord> all) => new Response { LinkedRecords = all }; }", false)]
     [InlineData("class C { object M(Db db) => db.Notes.Where(n => !n.IsDuplicate); }", false)]
     [InlineData("class C { object M(Db db) => DuplicateGroupPrimaries.ReadSurvivorsAsync(db, RecordType.DeviceEvent, db.DeviceEvents, read, ct); }", true)]
+    [InlineData("class C { object M(Db db) => DuplicateGroupPrimaries.ReadNewestSurvivorAsync(db, RecordType.DeviceEvent, db.DeviceEvents, kept, ct); }", true)]
     [InlineData("class C { object M(Db db) => DuplicateGroupPrimaries.SurvivorsAsync(db, RecordType.DeviceEvent, ids, ct); }", false)]
     public void RecognisesARead(string source, bool read) =>
         Reads(CSharpSyntaxTree.ParseText(source)).Any().Should().Be(read);
@@ -149,7 +151,7 @@ public partial class DuplicateFlagWriterGuardTests
         {
             if (node is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax { Identifier.ValueText: "LinkedRecords" } }
                 || (node is GenericNameSyntax generic && IsLinkSetName(generic))
-                || node is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "ReadSurvivorsAsync" } })
+                || node is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "ReadSurvivorsAsync" or "ReadNewestSurvivorAsync" } })
                 yield return node;
         }
 

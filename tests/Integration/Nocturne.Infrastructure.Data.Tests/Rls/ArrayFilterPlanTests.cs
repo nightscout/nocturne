@@ -163,6 +163,7 @@ public class ArrayFilterPlanTests(SourceDeletePlanTests.NeverAnalysedDatabase db
     }
 
     [Theory]
+    [InlineData(ArrayFilterPlans.HashedArrayLength + 1, 1)]
     [InlineData(ArrayFilterPlans.HashedArrayLength, 1)]
     [InlineData(ArrayFilterPlans.HashedArrayLength - 1, 0)]
     public async Task ReadingTheSurvivorsOfAHashedArrayOfEvents_PlansBeforeReadingTheirGroups(int events, int planned)
@@ -194,6 +195,7 @@ public class ArrayFilterPlanTests(SourceDeletePlanTests.NeverAnalysedDatabase db
     }
 
     [Theory]
+    [InlineData(ArrayFilterPlans.HashedArrayLength + 1, 1)]
     [InlineData(ArrayFilterPlans.HashedArrayLength, 1)]
     [InlineData(ArrayFilterPlans.HashedArrayLength - 1, 0)]
     public async Task ShowingAHashedArrayOfCopiesOnce_PlansBeforeReadingTheirGroups(int groups, int planned)
@@ -228,6 +230,118 @@ public class ArrayFilterPlanTests(SourceDeletePlanTests.NeverAnalysedDatabase db
 
         PlannedBeforeTheGroupRead(recorder.All.ToList(), planned);
     }
+
+    [Theory]
+    [InlineData(0, ArrayFilterPlans.HashedArrayLength - 1, 1)]
+    [InlineData(0, ArrayFilterPlans.HashedArrayLength - 2, 0)]
+    [InlineData(ArrayFilterPlans.HashedArrayLength - 1, 0, 1)]
+    [InlineData(ArrayFilterPlans.HashedArrayLength - 2, 0, 0)]
+    public async Task ReadingTheNewestSurvivor_PlansOnceForTheLongestListItSends(int later, int copies, int planned)
+    {
+        var tenant = Guid.NewGuid();
+        await NpgsqlTestCommands.SeedTenantAsync(db.MigratorConnectionString, tenant);
+        await using var source = TestContexts.RuntimePool(db.AppConnectionString);
+        await using var conn = await source.OpenPinnedAsync(tenant);
+        var newest = DateTime.UtcNow.AddHours(-1);
+        DeviceEventEntity Event(DeviceEventType kind, DateTime at, string legacyId) => new()
+        {
+            Id = Guid.CreateVersion7(),
+            Timestamp = at,
+            EventType = kind.ToString(),
+            LegacyId = legacyId,
+            DataSource = "source-a",
+        };
+        var change = Event(DeviceEventType.SiteChange, newest, "change");
+        await using (var seed = TestContexts.ContextOver(conn, tenant))
+        {
+            seed.DeviceEvents.Add(change);
+            seed.DeviceEvents.AddRange(Enumerable.Range(0, 2 * ArrayFilterPlans.HashedArrayLength)
+                .Select(i => Event(DeviceEventType.SiteChange, newest.AddDays(-1 - i), $"old-{i}")));
+            seed.DeviceEvents.AddRange(Enumerable.Range(0, later)
+                .Select(i => Event(DeviceEventType.PumpSuspend, newest.AddMinutes(1 + i), $"later-{i}")));
+            var copyEvents = Enumerable.Range(0, copies)
+                .Select(i => Event(DeviceEventType.SiteChange, newest.AddMinutes(-1 - i), $"copy-{i}")).ToList();
+            seed.DeviceEvents.AddRange(copyEvents);
+            var canonical = Guid.CreateVersion7();
+            seed.LinkedRecords.AddRange(copyEvents.Prepend(change).Select((e, i) => new LinkedRecordEntity
+            {
+                Id = Guid.CreateVersion7(),
+                CanonicalId = canonical,
+                RecordType = RecordTypeKeys.Key(RecordType.DeviceEvent),
+                RecordId = e.Id,
+                SourceTimestamp = e.Timestamp.ToMills(),
+                DataSource = e.DataSource!,
+                IsPrimary = i == 0,
+            }));
+            await seed.SaveChangesAsync();
+            await seed.Database.ExecuteSqlAsync($"UPDATE device_events SET is_duplicate = true WHERE legacy_id LIKE 'copy-%'");
+        }
+
+        var recorder = new StatementRecorder();
+        await using var ctx = TestContexts.ContextOver(conn, tenant, recorder);
+        var kinds = new[] { nameof(DeviceEventType.SiteChange) };
+
+        (await DuplicateGroupPrimaries.ReadNewestSurvivorAsync(
+                ctx, RecordType.DeviceEvent, ctx.DeviceEvents.AsNoTracking().Where(e => kinds.Contains(e.EventType)),
+                survivors => survivors, default))!
+            .Id.Should().Be(change.Id);
+
+        var statements = recorder.All.ToList();
+        statements.Count(IsPlanSetting).Should().Be(planned,
+            $"the records from the change on are {1 + later}, and with the change's copies {1 + later + copies}");
+        var rowCheck = statements.FindLastIndex(s => IsArrayFilter(s) && s.Contains("device_events", StringComparison.Ordinal)
+            && !s.Contains("ORDER BY", StringComparison.Ordinal));
+        if (planned > 0)
+            statements.FindIndex(IsPlanSetting).Should().BeLessThan(rowCheck);
+    }
+
+    [Fact]
+    public async Task ReadingTheNewestSurvivorOfARareKind_CountsWhatFollowsItUnderALimitOnTheVisibleIndex()
+    {
+        const string columns = "(id, tenant_id, timestamp, legacy_id, data_source, event_type, sys_created_at, sys_updated_at)";
+        const int changes = 40;
+        for (var i = 0; i < 2; i++)
+            await PlanTestSupport.SeedAsync(db, Guid.NewGuid(), "device_events", columns,
+                "gen_random_uuid(), @tid, now() - make_interval(mins => g), 'l-' || g, 'source-a', 'PumpSuspend', now(), now()",
+                5_000, analysed: false);
+        var tenant = Guid.NewGuid();
+        await PlanTestSupport.SeedAsync(db, tenant, "device_events", columns,
+            $"""
+            gen_random_uuid(), @tid,
+            now() - make_interval(mins => g) - CASE WHEN g <= {changes} THEN interval '365 days' ELSE interval '0' END,
+            'l-' || g, 'source-a', CASE WHEN g <= {changes} THEN 'SiteChange' ELSE 'PumpSuspend' END, now(), now()
+            """,
+            changes + 5_000, analysed: false);
+
+        await using var conn = await db.OpenAppConnectionAsync(tenant);
+        var capture = new QueryPlans.LastReaderCapture();
+        await using var ctx = TestContexts.ContextOver(conn, tenant, capture);
+
+        (await DuplicateGroupPrimaries.ReadNewestSurvivorAsync(
+                ctx, RecordType.DeviceEvent,
+                ctx.DeviceEvents.AsNoTracking().Where(e => e.EventType == nameof(DeviceEventType.SiteChange)),
+                survivors => survivors, default))
+            .Should().NotBeNull();
+
+        var count = capture.Commands[1];
+        count.CommandText.Should().Contain("count(*)").And.Contain("LIMIT", "the records from the change on are counted only as far as its kind's rows");
+        foreach (var plan in new[] { await QueryPlans.ExplainAsync(conn, count), await QueryPlans.ExplainGenericAsync(conn, count) })
+        {
+            PlanNodes(plan).Where(n => n.GetProperty("Node Type").GetString() == "Limit")
+                .SelectMany(n => n.Descendants("Index Name"))
+                .Should().Contain("ix_device_events_tenant_visible_timestamp_id", $"the count stops at the kind's {changes} rows; plan: {plan}");
+            plan.Descendants("Node Type").Should().NotContain(["Seq Scan", "Sort"], plan.ToString());
+        }
+    }
+
+    private static IEnumerable<JsonElement> PlanNodes(JsonElement element) =>
+        element.ValueKind switch
+        {
+            JsonValueKind.Object => (element.TryGetProperty("Node Type", out _) ? [element] : Enumerable.Empty<JsonElement>())
+                .Concat(element.EnumerateObject().SelectMany(p => PlanNodes(p.Value))),
+            JsonValueKind.Array => element.EnumerateArray().SelectMany(PlanNodes),
+            _ => [],
+        };
 
     private static void PlannedBeforeTheGroupRead(List<string> statements, int planned)
     {

@@ -1,3 +1,4 @@
+using System.Collections;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Core.Contracts.Audit;
@@ -7,6 +8,7 @@ using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Tests.Shared.Infrastructure;
+using Npgsql;
 
 namespace Nocturne.Infrastructure.Data.Tests.Rls;
 
@@ -37,6 +39,14 @@ public class DuplicateGroupReadPlanTests(RlsCompletenessFixture fx)
             (await repository.GetLatestByEventTypesAsync([DeviceEventType.ReservoirChange])).Should().NotBeNull());
 
     [Fact]
+    public Task The_latest_change_sends_only_the_ids_of_the_newest_group() =>
+        EachQueryReadsTheLinksOnceAsync(async (repository, _, group) =>
+        {
+            (await repository.GetLatestOfAnyTypeAsync([DeviceEventType.ReservoirChange], null))!.Id.Should().Be(group.Primary);
+            (await repository.GetLatestByEventTypesAsync([DeviceEventType.ReservoirChange]))!.Id.Should().Be(group.Primary);
+        }, mostValuesSent: 2);
+
+    [Fact]
     public Task The_count_of_changes_reads_the_links_once_per_query() =>
         EachQueryReadsTheLinksOnceAsync(async (repository, _, _) =>
             (await repository.CountByEventTypesSinceAsync([DeviceEventType.ReservoirChange], DateTime.UtcNow.AddDays(-30)))
@@ -55,9 +65,11 @@ public class DuplicateGroupReadPlanTests(RlsCompletenessFixture fx)
 
     /// <summary>
     /// Runs <paramref name="read"/> with the tenant's newest copy and its group's primary, and explains, as
-    /// <c>nocturne_app</c>, every query it sends.
+    /// <c>nocturne_app</c>, every query it sends. With <paramref name="mostValuesSent"/>, no list a query
+    /// sends holds more values.
     /// </summary>
-    private async Task EachQueryReadsTheLinksOnceAsync(Func<DeviceEventRepository, NocturneDbContext, Group, Task> read)
+    private async Task EachQueryReadsTheLinksOnceAsync(
+        Func<DeviceEventRepository, NocturneDbContext, Group, Task> read, int? mostValuesSent = null)
     {
         var tenant = Guid.NewGuid();
         await SeedAsync(tenant);
@@ -93,6 +105,11 @@ public class DuplicateGroupReadPlanTests(RlsCompletenessFixture fx)
             var plan = await QueryPlans.ExplainAsync(conn, command);
             plan.Descendants("Relation Name").Count(r => r == "linked_records")
                 .Should().BeLessThanOrEqualTo(1, $"{command.CommandText}; plan: {plan}");
+            if (mostValuesSent is { } most)
+            {
+                command.Parameters.Cast<NpgsqlParameter>().Select(p => p.Value is ICollection list ? list.Count : 0)
+                    .Should().OnlyContain(count => count <= most, command.CommandText);
+            }
         }
     }
 
