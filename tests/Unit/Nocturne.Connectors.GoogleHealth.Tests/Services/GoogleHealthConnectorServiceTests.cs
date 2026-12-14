@@ -449,7 +449,7 @@ public class GoogleHealthConnectorServiceTests
     }
 
     [Fact]
-    public async Task Partial_consent_does_not_advance_the_shared_watermark_or_consume_history()
+    public async Task Partial_consent_reads_the_granted_types_and_advances_their_progress()
     {
         var fixture = new Fixture(request => request.RequestUri!.AbsolutePath switch
         {
@@ -466,11 +466,8 @@ public class GoogleHealthConnectorServiceTests
         Assert.True(result.Success);
         Assert.StartsWith("partial_consent", result.Message);
         Assert.Equal(ConnectorSyncReason.GoogleHealthPartialConsent, result.Reason);
-        Assert.False(fixture.ImportFromWasConsumed);
-        using var stored = JsonDocument.Parse(fixture.StoredConfiguration);
-        Assert.True(stored.RootElement.TryGetProperty("importFrom", out var importFrom));
-        Assert.Equal(JsonValueKind.String, importFrom.ValueKind);
-        Assert.False(fixture.State.Resume.ContainsKey(GoogleHealthState.LastSyncedTo));
+        Assert.True(fixture.State.Resume.ContainsKey(GoogleHealthState.LastSyncedTo));
+        Assert.True(fixture.State.Resume.ContainsKey(GoogleHealthState.BackfillCursor));
     }
 
     [Theory]

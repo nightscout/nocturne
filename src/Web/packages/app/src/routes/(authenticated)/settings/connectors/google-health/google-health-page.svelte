@@ -81,7 +81,7 @@
     historyDays,
     importFrom: importFrom ? `${importFrom}T00:00:00.000Z` : null,
     previewOnly,
-    nutritionAsCarbs,
+    nutritionAsCarbs: selected.includes("nutrition-log") && nutritionAsCarbs,
   });
 
   async function run(
@@ -334,6 +334,19 @@
         <p class="text-sm text-muted-foreground">
           Change the import start date and selection below without reconnecting.
         </p>
+        {#if status.accessMissing}
+          <p class="text-sm text-muted-foreground">
+            Google Health does not give Nocturne access to all the data that Nocturne can import. To
+            give access to more data, sign in to Google again. You do not have to disconnect.
+          </p>
+          <Button
+            variant="outline"
+            disabled={busy || disconnecting || status.isSyncing}
+            onclick={() => void connect()}
+          >
+            Give access to more data
+          </Button>
+        {/if}
         <div class="flex gap-2">
           <Button
             variant="outline"
@@ -413,11 +426,10 @@
             A date requests a one-time import of older data shared with Google Health, back to that
             day. Choose an earlier date and save to request more history. The field clears once the
             requested history is complete. {lookbackSentence(status.historyDays)} Automatic sync does
-            not import that period again each time, and an empty field does not remove older records. Each
-            automatic sync reads your meals and drinks from today and yesterday again, so changes that you
-            make to them in Google Health come into Nocturne. Empty
-            results are not errors. To pause imports, clear all selections and save. Data that was already
-            imported is kept.
+            not import that period again each time, and an empty field does not remove older records.
+            Each automatic sync reads your meals and drinks from today and yesterday again. Thus, Nocturne
+            gets the changes that you make to them in Google Health. Empty results are not errors. To
+            pause imports, clear all selections and save. Data that was already imported is kept.
           </p>
           {#if inventoryBusy}
             <p class="text-sm text-muted-foreground">
@@ -448,21 +460,20 @@
                 />
               </div>
               <p class="text-sm text-muted-foreground">
-                When this is off, Nocturne suggests each meal from Google Health as a match to carbs
-                that your pump or loop recorded at about the same time. These suggestions show on
-                the Meals page.
+                When this is off, Nocturne suggests each Google Health meal as a match to carbs from
+                your pump or loop at about the same time. These suggestions show on the Meals page.
               </p>
               <p class="text-sm text-muted-foreground">
-                When this is on, Nocturne records each meal from Google Health as a carb entry at the
-                time that you ate it. These carbs count toward carbs on board in Nocturne. Turn this on
-                only if you record your carbs only in Google Health. If you use a pump or a loop that
-                also records your carbs, the carbs can count two times.
+                When this is on, Nocturne records each meal from Google Health as a carb entry at
+                the time that you ate it. These carbs count toward carbs on board in Nocturne. Turn
+                this on only if you record your carbs only in Google Health. If you use a pump or a
+                loop that also records your carbs, the carbs can count two times.
               </p>
               <p class="text-sm text-muted-foreground">
-                A loop that reads your treatments from Nocturne gets a meal only if Nocturne imports it
-                not more than 30 minutes after the time that you ate it. A loop does not get a meal that
-                you record later. If you change or delete a meal after a loop got it, Nocturne removes
-                that meal from what the loop reads. The loop does not get the changed meal.
+                A loop can read your treatments from Nocturne. The loop gets a meal only if Nocturne
+                imports it not more than 30 minutes after you ate it. A loop does not get a meal
+                that you record later. If you change or delete a meal after a loop got it, Nocturne
+                removes that meal from what the loop reads. The loop does not get the changed meal.
               </p>
             </div>
           {/if}

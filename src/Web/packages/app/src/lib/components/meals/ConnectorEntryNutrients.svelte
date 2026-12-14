@@ -26,7 +26,7 @@
           <dd class="text-right tabular-nums">{amount(entry.protein)} g</dd>
           <dt>Energy</dt>
           <dd class="text-right tabular-nums">{amount(entry.energy)} kJ</dd>
-          {#each (entry.nutrients ?? []).filter((n) => n.nutrient?.toLowerCase() !== "protein") as nutrient (nutrient.nutrient)}
+          {#each (entry.nutrients ?? []).filter((n) => n.nutrient?.toLowerCase() !== "protein") as nutrient, index (index)}
             <dt>{nutrientLabel(nutrient.nutrient)}</dt>
             <dd class="text-right tabular-nums">{amount(nutrient.amount)} {nutrient.unit}</dd>
           {/each}

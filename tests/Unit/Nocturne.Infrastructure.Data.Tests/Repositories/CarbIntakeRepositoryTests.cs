@@ -210,6 +210,20 @@ public class CarbIntakeRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task DeleteWrittenAsync_OfAGroupsPrimaryFoodLogCopy_LeavesThePumpsCopyServed()
+    {
+        var at = DateTime.UtcNow;
+        var log = await FoodLogAsync(at, FoodLogCarbs.Held(Guid.CreateVersion7()));
+        var pump = await _repo.CreateAsync(new CarbIntake { Timestamp = at, DataSource = "pump", Carbs = 20.0 }, WriteOrigin.Live);
+        await DuplicateGroups.LinkAsync(_context, RecordType.CarbIntake, log.Id, pump.Id);
+        (await _repo.GetAsync(null, null, null, null)).Select(c => c.Id).Should().Equal(log.Id);
+
+        await _repo.DeleteWrittenAsync(DataSources.GoogleHealthConnector, [log.Id], WriteOrigin.Live);
+
+        (await _repo.GetAsync(null, null, null, null)).Select(c => c.Id).Should().Equal(pump.Id);
+    }
+
+    [Fact]
     public async Task GetMealCandidatesAsync_NeverOffersAFoodLogsIntake()
     {
         var at = DateTime.UtcNow;

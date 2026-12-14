@@ -1616,6 +1616,91 @@ public class GoogleHealthTests : IDisposable
         Assert.Equal(expected, GoogleHealthService.ConnectionState(status, syncing));
     }
 
+    private static string AllScopes => "openid " + string.Join(' ', GoogleHealthClient.SupportedScopes);
+
+    [Fact]
+    public async Task A_sign_in_over_a_grant_without_meal_access_adds_it_without_a_disconnect()
+    {
+        var scope = $"openid {GoogleHealthClient.MetricsScope}";
+        var revoked = new List<string>();
+        var store = new TestConnectorStore();
+        var handler = new StubHandler(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/token" => Json($$"""{"access_token":"access","refresh_token":"refresh","expires_in":3600,"token_type":"Bearer","scope":"{{scope}}"}"""),
+            "/v1/userinfo" => Json("""{"sub":"account-1"}"""),
+            "/revoke" => Revoked(request, revoked),
+            _ => Json("{}")
+        });
+        var service = Service(store, handler, Guid.NewGuid());
+        await ConnectAsync(service);
+        Assert.True((await service.StatusAsync(default)).AccessMissing);
+        store.State.Resume[GoogleHealthState.LastSyncedTo] = new DateTime(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc);
+        store.State.Resume[GoogleHealthState.BackfillCursor] = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        scope = AllScopes;
+
+        await ConnectAsync(service);
+
+        Assert.Empty(revoked);
+        Assert.Contains(GoogleHealthClient.NutritionScope, store.Secrets["grantedScopes"]);
+        Assert.False((await service.StatusAsync(default)).AccessMissing);
+        Assert.False(store.State.Resume.ContainsKey(GoogleHealthState.LastSyncedTo));
+        Assert.False(store.State.Resume.ContainsKey(GoogleHealthState.BackfillCursor));
+    }
+
+    [Fact]
+    public async Task A_save_that_does_not_name_the_carbs_choice_keeps_the_saved_one()
+    {
+        var store = new TestConnectorStore();
+        var service = Service(store, new StubHandler(_ => Json("{}")), Guid.NewGuid());
+        var subject = Guid.NewGuid();
+        await service.SaveAsync(new GoogleHealthOptions { DataTypes = ["nutrition-log"], NutritionAsCarbs = true }, subject, default);
+
+        await service.SaveAsync(new GoogleHealthOptions { DataTypes = ["nutrition-log"] }, subject, default);
+
+        Assert.True((await service.StatusAsync(default)).NutritionAsCarbs);
+    }
+
+    [Fact]
+    public async Task A_sign_in_over_a_grant_with_every_access_still_asks_for_a_disconnect()
+    {
+        var store = new TestConnectorStore();
+        var handler = new StubHandler(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/token" => Json($$"""{"access_token":"access","refresh_token":"refresh","expires_in":3600,"token_type":"Bearer","scope":"{{AllScopes}}"}"""),
+            "/v1/userinfo" => Json("""{"sub":"account-1"}"""),
+            _ => Json("{}")
+        });
+        var service = Service(store, handler, Guid.NewGuid());
+        await ConnectAsync(service);
+
+        var error = await Assert.ThrowsAsync<GoogleHealthException>(() => service.StartAsync(Guid.NewGuid(), null, default));
+
+        Assert.Equal("disconnect_first", error.Message);
+    }
+
+    [Fact]
+    public async Task Adding_access_from_another_google_account_is_refused_its_grant_revoked_and_the_stored_one_kept()
+    {
+        var accounts = 0;
+        var revoked = new List<string>();
+        var store = new TestConnectorStore();
+        var handler = new StubHandler(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/token" => Json($$"""{"access_token":"access","refresh_token":"refresh-{{accounts + 1}}","expires_in":3600,"token_type":"Bearer","scope":"openid {{GoogleHealthClient.MetricsScope}}"}"""),
+            "/v1/userinfo" => Json($$"""{"sub":"account-{{++accounts}}"}"""),
+            "/revoke" => Revoked(request, revoked),
+            _ => Json("{}")
+        });
+        var service = Service(store, handler, Guid.NewGuid());
+        await ConnectAsync(service);
+
+        var error = await Assert.ThrowsAsync<GoogleHealthException>(() => ConnectAsync(service));
+
+        Assert.Equal("account_mismatch", error.Message);
+        Assert.Equal("refresh-1", store.Secrets["refreshToken"]);
+        Assert.Contains(revoked, body => body.Contains("refresh-2", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task A_different_google_account_is_refused_even_when_its_token_cannot_be_revoked()
     {

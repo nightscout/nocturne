@@ -245,8 +245,12 @@ public sealed class GoogleHealthConnectorService(
             if (active.Length == 0)
                 throw new GoogleHealthException("permission_denied", stage: "scope_validation");
             var missingConsent = selected.Except(active, StringComparer.Ordinal).ToArray();
+            // A type the grant lacks access to does not hold progress back: the sign-in that adds the
+            // access starts the history and live position again (GoogleHealthService).
             var coversConfiguredTypes = ResolveActiveTypes(new SyncRequest(), config)
-                .All(type => GoogleHealthClient.TryGetDataType(type, out var name) && active.Contains(name, StringComparer.Ordinal));
+                .All(type => GoogleHealthClient.TryGetDataType(type, out var name) &&
+                             (active.Contains(name, StringComparer.Ordinal) ||
+                              !session.Scopes.Contains(GoogleHealthClient.ScopeFor(name), StringComparer.Ordinal)));
 
             var now = Clock.GetUtcNow();
             var window = await ResolveWindowAsync(request, config, now, cancellationToken);

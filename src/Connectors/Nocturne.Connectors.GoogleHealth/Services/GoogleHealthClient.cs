@@ -72,6 +72,9 @@ public sealed class GoogleHealthClient(
         new() { DataType = "cervical-mucus", Category = GoogleHealthCategoryKind.CycleTracking, UnavailableReason = GoogleHealthTypeState.NotReadable },
         new() { DataType = "sexual-activity", Category = GoogleHealthCategoryKind.CycleTracking, UnavailableReason = GoogleHealthTypeState.NotReadable }
     ];
+    /// <summary>The scopes of <see cref="SupportedTypes"/>, which a sign-in asks Google for.</summary>
+    public static string[] SupportedScopes => SupportedTypes.Select(ScopeFor).Distinct(StringComparer.Ordinal).ToArray();
+
     public static string[] SupportedTypes => Capabilities.Where(c => c.Supported).Select(c => c.DataType).ToArray();
     public static bool TryGetDataType(SyncDataType type, out string dataType) =>
         SyncDataTypes.TryGetValue(type, out dataType!);

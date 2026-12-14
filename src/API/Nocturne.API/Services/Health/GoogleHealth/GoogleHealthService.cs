@@ -85,7 +85,7 @@ public sealed class GoogleHealthService(
         configuration["syncSleep"] = options.DataTypes.Contains("sleep", StringComparer.Ordinal);
         configuration["syncFood"] = options.DataTypes.Contains("nutrition-log", StringComparer.Ordinal);
         configuration["syncHydration"] = options.DataTypes.Contains("hydration-log", StringComparer.Ordinal);
-        configuration["nutritionAsCarbs"] = options.NutritionAsCarbs;
+        configuration["nutritionAsCarbs"] = options.NutritionAsCarbs ?? false;
         using var document = JsonDocument.Parse(configuration.ToJsonString(Json));
         await connectorConfigurations.SaveConfigurationAsync(
             GoogleHealthConnectorService.ConnectorName, document, subject.ToString(), ct: ct);
@@ -144,6 +144,7 @@ public sealed class GoogleHealthService(
         {
             Configured = true,
             Connected = session is not null,
+            AccessMissing = session is not null && GoogleHealthClient.SupportedScopes.Except(session.Scopes, StringComparer.Ordinal).Any(),
             SelectedTypes = selected,
             Categories = GoogleHealthInventory.Categories(await InventoryAsync(ct), new(
                 session?.Scopes ?? [],
@@ -154,7 +155,7 @@ public sealed class GoogleHealthService(
                 await IncludeCycleTrackingAsync(ct))),
             HistoryDays = settings.HistoryDays,
             ImportFrom = settings.ImportFrom,
-            NutritionAsCarbs = settings.NutritionAsCarbs,
+            NutritionAsCarbs = settings.NutritionAsCarbs ?? false,
             LastAttempt = AsOffset(stored.LastSyncAttempt),
             LastSync = AsOffset(stored.LastSuccessfulSync),
             BackfillSyncedThrough = AsOffset(backfillCursor),
@@ -189,9 +190,13 @@ public sealed class GoogleHealthService(
         var prior = configuration is null ? null : Options(configuration);
         await ClearFlowAsync(ct);
         // A change of nutrition form re-reads the history, which stores each log again in the new form.
-        var nutritionFormChanged = (prior?.NutritionAsCarbs ?? false) != options.NutritionAsCarbs;
+        // The carb entries go first: a save that then fails leaves the old form saved, and the next sync
+        // writes them again, where the reverse would leave carb entries the saved form does not own.
+        var asCarbs = options.NutritionAsCarbs ?? prior?.NutritionAsCarbs ?? false;
+        options.NutritionAsCarbs = asCarbs;
+        var nutritionFormChanged = (prior?.NutritionAsCarbs ?? false) != asCarbs;
         if (nutritionFormChanged)
-            await writer.SwitchNutritionFormAsync(options.NutritionAsCarbs, ct);
+            await writer.SwitchNutritionFormAsync(asCarbs, ct);
         if (prior is not null && (options.ImportFrom != prior.ImportFrom || options.HistoryDays != prior.HistoryDays ||
                                  nutritionFormChanged ||
                                  !options.DataTypes.Order(StringComparer.Ordinal).SequenceEqual(prior.DataTypes.Order(StringComparer.Ordinal))))
@@ -219,7 +224,8 @@ public sealed class GoogleHealthService(
         var configuration = await StoredConfigurationAsync(ct);
         if (await sessions.IssuedToAnotherClientAsync(configuration, ct))
             await sessions.ClearAsync(removeAccount: false, subject, revoke: true, ct);
-        else if (!string.IsNullOrWhiteSpace(configuration.RefreshToken))
+        else if (!string.IsNullOrWhiteSpace(configuration.RefreshToken) &&
+                 !GoogleHealthClient.SupportedScopes.Except(configuration.ParsedGrantedScopes(), StringComparer.Ordinal).Any())
             throw new GoogleHealthException("disconnect_first");
         var verifier = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(48));
         var expires = time.GetUtcNow().Add(FlowLifetime);
@@ -271,17 +277,22 @@ public sealed class GoogleHealthService(
             var platform = await platformOptions.GetAsync(ct);
             if (flow.ClientId != platform.ClientId || flow.RedirectUri != platform.RedirectUri)
                 throw new GoogleHealthException("expired_signin");
-            var requestedScopes = GoogleHealthClient.SupportedTypes
-                .Select(GoogleHealthClient.ScopeFor).Append("openid")
-                .Distinct(StringComparer.Ordinal).ToArray();
+            var requestedScopes = GoogleHealthClient.SupportedScopes.Append("openid").ToArray();
+            // A sign-in over a stored grant adds access to it: Google returns the grant combined with the
+            // stored one, so revoking it would revoke the stored grant too.
+            var configuration = await StoredConfigurationAsync(ct);
+            var adding = await HasLiveSessionAsync(configuration, ct);
+            var priorScopes = configuration.ParsedGrantedScopes();
             var token = await oauth.ExchangeAuthorizationCodeAsync(
                 callback.Code, flow.Verifier, requestedScopes, ct);
             var stored = false;
             string? account = null;
+            string? priorAccount = null;
             try
             {
                 account = await oauth.AccountKeyAsync(token.AccessToken!, ct);
-                if (await sessions.AccountKeyAsync(ct) is { } priorAccount && priorAccount != account)
+                priorAccount = await sessions.AccountKeyAsync(ct);
+                if (priorAccount is not null && priorAccount != account)
                     throw new GoogleHealthException("account_mismatch");
 
                 await sessions.StoreAsync(token, account, subject, ct);
@@ -289,10 +300,14 @@ public sealed class GoogleHealthService(
             }
             finally
             {
-                // StartAsync refuses while a refresh token is stored, so this grant is not one the
-                // tenant still relies on, and unrevoked it would stay live at Google.
-                if (!stored) await DiscardUnstoredGrantAsync(token, account);
+                // A new grant the tenant does not rely on would stay live at Google unrevoked. One that
+                // added access to the stored grant, or whose account is not known, may be that grant.
+                if (!stored)
+                    await DiscardUnstoredGrantAsync(token, account,
+                        revoke: !adding || (account is not null && priorAccount is not null && account != priorAccount));
             }
+            if (adding && token.Scopes.Except(priorScopes, StringComparer.Ordinal).Any())
+                await ReadAgainForAddedAccessAsync(ct);
             await ActivateAsync(token, subject, ct);
         }
         catch (Exception ex) when (ex is GoogleHealthException or HttpRequestException or JsonException or TaskCanceledException)
@@ -351,7 +366,7 @@ public sealed class GoogleHealthService(
     /// <see cref="GoogleHealthSessionStore.RevokeAsync"/> keeps a grant whose account it cannot
     /// name, so the lookup is repeated here without the request's cancellation.
     /// </remarks>
-    private async Task DiscardUnstoredGrantAsync(GoogleHealthTokenSession token, string? account)
+    private async Task DiscardUnstoredGrantAsync(GoogleHealthTokenSession token, string? account, bool revoke)
     {
         try
         {
@@ -366,6 +381,7 @@ public sealed class GoogleHealthService(
             // The unstored grant is revoked below whatever happens to the hold, and the sign-in keeps its own refusal.
             logger.LogWarning(ex, "Google Health could not release the hold of tenant {TenantId} on an unstored grant", TenantId);
         }
+        if (!revoke) return;
         account ??= await AccountOfUnstoredGrantAsync(token.AccessToken!);
         if (await sessions.RevokeAsync(token.RefreshToken, account, CancellationToken.None) == GoogleHealthRevocation.Failed)
             logger.LogWarning("Google Health could not revoke an unstored grant for tenant {TenantId}", TenantId);
@@ -382,6 +398,21 @@ public sealed class GoogleHealthService(
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// Starts the history and live position again after a sign-in added access, so the types it opened
+    /// are read from the import start date; the types read before are read again and kept as they are.
+    /// </summary>
+    private async Task ReadAgainForAddedAccessAsync(CancellationToken ct)
+    {
+        await connectorState.SetResumeAsync(Source, new Dictionary<string, DateTime?>
+        {
+            [GoogleHealthState.BackfillCursor] = null,
+            [GoogleHealthState.BackfillFloor] = null,
+            [GoogleHealthState.LastSyncedTo] = null
+        }, ct);
+        await connectorState.SetVendorAsync(Source, GoogleHealthState.BackfillChunkDays, null, ct);
     }
 
     public async Task DisconnectAsync(Guid subject, CancellationToken ct)

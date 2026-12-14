@@ -36,10 +36,11 @@ public class GoogleHealthOptions
 
     /// <summary>
     /// Whether imported nutrition logs become carb entries that count toward carbs on board, one per
-    /// meal and day, for a person who logs carbs only in Google Health. Off, each log is a food entry
-    /// offered as a match to the carb entries a pump or loop recorded.
+    /// log, for a person who logs carbs only in Google Health. Off, each log is a food entry offered as
+    /// a match to the carb entries a pump or loop recorded. Null keeps the saved choice, so a save that
+    /// does not name it never removes or creates carb entries.
     /// </summary>
-    public bool NutritionAsCarbs { get; set; }
+    public bool? NutritionAsCarbs { get; set; }
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<GoogleHealthCategoryKind>))]
@@ -174,6 +175,11 @@ public class GoogleHealthStatus
     public GoogleHealthConnectionState ConnectionState { get; set; }
     public bool Configured { get; set; }
     public bool Connected { get; set; }
+    /// <summary>
+    /// Whether the connected grant lacks a scope Nocturne can import under, so a sign-in can give it
+    /// more access without a disconnect.
+    /// </summary>
+    public bool AccessMissing { get; set; }
     public bool IsDisconnecting { get; set; }
     public string[] SelectedTypes { get; set; } = [];
     public GoogleHealthCategory[] Categories { get; set; } = [];
