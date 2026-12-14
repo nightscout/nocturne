@@ -740,6 +740,25 @@ public partial class TenantOverviewServiceTests
     }
 
     [Fact]
+    public async Task GetOverview_aTrackerBeforeItsFirstStep_hasNoUrgencyAndBuildsNoTrackerDue()
+    {
+        var subjectId = Guid.NewGuid();
+        var options = NewOptions();
+        SeedMembership(options, subjectId, "with", [Scope.GlucoseRead, Scope.AlertsRead]);
+        var fakes = new Fakes();
+        fakes.Default = new TenantData
+        {
+            Trackers = [EventTracker("early", hoursUntil: 30, NotificationUrgency.Urgent)],
+        };
+
+        var item = (await NewService(options, fakes: fakes)
+            .GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty)).Tenants.Single();
+
+        item.Trackers.Should().ContainSingle().Which.Urgency.Should().BeNull();
+        item.Attention.Should().NotContain(r => r.Kind == TenantOverviewAttentionKind.TrackerDue);
+    }
+
+    [Fact]
     public async Task GetOverview_trackers_followTheScheduleRuleForTheirVisibility()
     {
         var subjectId = Guid.NewGuid();
