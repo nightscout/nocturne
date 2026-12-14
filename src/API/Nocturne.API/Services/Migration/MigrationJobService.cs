@@ -361,7 +361,7 @@ public class MigrationJobService : IMigrationJobService
             return new TestMigrationConnectionResult
             {
                 IsSuccess = false,
-                ErrorMessage = ex.Message,
+                Failure = MigrationConnectionFailure.Failed,
             };
         }
     }
@@ -376,7 +376,7 @@ public class MigrationJobService : IMigrationJobService
             return new TestMigrationConnectionResult
             {
                 IsSuccess = false,
-                ErrorMessage = "Nightscout URL is required",
+                Failure = MigrationConnectionFailure.NightscoutUrlMissing,
             };
         }
 
@@ -385,7 +385,7 @@ public class MigrationJobService : IMigrationJobService
             return new TestMigrationConnectionResult
             {
                 IsSuccess = false,
-                ErrorMessage = NightscoutAddress.InvalidUrlMessage,
+                Failure = MigrationConnectionFailure.NightscoutUrlInvalid,
             };
         }
 
@@ -405,13 +405,22 @@ public class MigrationJobService : IMigrationJobService
         }
         catch (MigrationSourceException ex)
         {
-            // The button and the run reach the same source the same way, so a test that passes and
-            // a run that then fails on the connection would be a contradiction the user has to
-            // resolve; both report the cause in the same words.
+            _logger.LogWarning(ex, "Migration connection test failed reading the source");
             return new TestMigrationConnectionResult
             {
                 IsSuccess = false,
-                ErrorMessage = ex.Message,
+                Failure = ex.Cause switch
+                {
+                    MigrationFailureCause.ApiSecretRejected when ex.StatusCode is System.Net.HttpStatusCode.Forbidden =>
+                        MigrationConnectionFailure.Refused,
+                    MigrationFailureCause.ApiSecretRejected when string.IsNullOrEmpty(request.NightscoutApiSecret) =>
+                        MigrationConnectionFailure.ApiSecretMissing,
+                    MigrationFailureCause.ApiSecretRejected => MigrationConnectionFailure.ApiSecretRejected,
+                    MigrationFailureCause.Unreachable => MigrationConnectionFailure.Unreachable,
+                    MigrationFailureCause.NotSent => MigrationConnectionFailure.NotSent,
+                    MigrationFailureCause.Status => MigrationConnectionFailure.SourceError,
+                    _ => MigrationConnectionFailure.Failed,
+                },
             };
         }
     }
@@ -451,7 +460,7 @@ public class MigrationJobService : IMigrationJobService
             return new TestMigrationConnectionResult
             {
                 IsSuccess = false,
-                ErrorMessage = "MongoDB connection string is required",
+                Failure = MigrationConnectionFailure.MongoConnectionStringMissing,
             };
         }
 
@@ -460,7 +469,7 @@ public class MigrationJobService : IMigrationJobService
             return new TestMigrationConnectionResult
             {
                 IsSuccess = false,
-                ErrorMessage = "MongoDB database name is required",
+                Failure = MigrationConnectionFailure.MongoDatabaseNameMissing,
             };
         }
 
@@ -664,12 +673,12 @@ internal class MigrationJob
                 CurrentOperation = _currentOperation,
                 Phase = _state.IsLive() ? _phase : null,
                 CurrentCollection = _state.IsLive() ? _currentCollection : null,
-                ErrorMessage = _errorMessage,
                 StartedAt = _startedAt,
                 CompletedAt = _completedAt,
                 EstimatedTimeRemaining = EstimateTimeRemaining(
                     _state, _documentWeighted, _pullStartedAt, _currentCollection, _collectionProgress, _progressPercentage, UtcNow),
                 HasFailures = HasFailures(_state, _collectionProgress.Values),
+                HasUnimportedCollections = _state is MigrationJobState.Completed && _errorMessage is not null,
                 RecentDataReady = _recentDataReady || _state is MigrationJobState.Completed,
                 CollectionProgress = _collectionProgress.ToDictionary(kvp => kvp.Key, kvp => kvp.Value),
             };
@@ -828,14 +837,7 @@ internal class MigrationJob
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            var message = ex switch
-            {
-                // Already worded for the person who has to fix it; an inner transport message
-                // appended to it would only add jargon.
-                MigrationSourceException => ex.Message,
-                { InnerException: not null } => $"{ex.Message} Inner: {ex.InnerException.Message}",
-                _ => ex.Message,
-            };
+            var message = ex is MigrationSourceException source ? source.Cause.ToString() : ex.GetType().Name;
             lock (_statusLock)
             {
                 if (_state.IsLive())
@@ -1240,7 +1242,6 @@ internal class MigrationJob
             CurrentOperation = saved?.Operation,
             Phase = state.IsLive() ? saved?.Phase ?? MigrationPhase.Connecting : null,
             CurrentCollection = saved?.Collection,
-            ErrorMessage = run.ErrorMessage,
             StartedAt = run.StartedAt,
             CompletedAt = run.CompletedAt,
             EstimatedTimeRemaining = saved is null
@@ -1248,6 +1249,7 @@ internal class MigrationJob
                 : EstimateTimeRemaining(
                     state, saved.DocumentWeighted, saved.PullStartedAt, saved.Collection, outcomes, progress, now),
             HasFailures = HasFailures(state, outcomes.Values),
+            HasUnimportedCollections = state is MigrationJobState.Completed && run.ErrorMessage is not null,
             RecentDataReady = state == MigrationJobState.Completed || saved?.RecentDataReady == true,
             CollectionProgress = outcomes,
         };
@@ -1258,7 +1260,27 @@ internal class MigrationJob
     /// recorded one, since it can end before reaching any collection at all.
     /// </summary>
     private static bool HasFailures(MigrationJobState state, IEnumerable<CollectionProgress> collections) =>
-        state is MigrationJobState.Failed || collections.Any(c => c.FailureReason is not null);
+        state is MigrationJobState.Failed || collections.Any(c => c.FailureCause is not null);
+
+    /// <summary>
+    /// Outcomes a run stored before it kept a cause hold the text of a failure or skip and no
+    /// cause. They read as the unknown cause, which is shown as the generic line.
+    /// </summary>
+    private static string WithCauses(string outcomes)
+    {
+        if (System.Text.Json.Nodes.JsonNode.Parse(outcomes) is not System.Text.Json.Nodes.JsonArray rows)
+            return outcomes;
+
+        foreach (var row in rows.OfType<System.Text.Json.Nodes.JsonObject>())
+        {
+            if (row["failureReason"] is not null && row["failureCause"] is null)
+                row["failureCause"] = nameof(MigrationFailureCause.Unknown);
+            if (row["skippedReason"] is not null && row["skipCause"] is null)
+                row["skipCause"] = nameof(MigrationSkipCause.Unknown);
+        }
+
+        return rows.ToJsonString();
+    }
 
     /// <summary>
     /// Per-collection outcomes for a persisted run. Runs recorded before
@@ -1275,7 +1297,7 @@ internal class MigrationJob
             var stored = string.IsNullOrEmpty(run.CollectionOutcomes)
                 ? null
                 : System.Text.Json.JsonSerializer
-                    .Deserialize<List<CollectionProgress>>(run.CollectionOutcomes, s_outcomeJson);
+                    .Deserialize<List<CollectionProgress>>(WithCauses(run.CollectionOutcomes), s_outcomeJson);
 
             if (stored is { Count: > 0 })
                 return stored.ToDictionary(c => c.CollectionName);
@@ -1315,8 +1337,8 @@ internal class MigrationJob
             State = state,
             StartedAt = run.StartedAt,
             CompletedAt = run.CompletedAt,
-            ErrorMessage = run.ErrorMessage,
             HasFailures = HasFailures(state, OutcomesFromRecord(run, state).Values),
+            HasUnimportedCollections = state is MigrationJobState.Completed && run.ErrorMessage is not null,
         };
     }
 
@@ -1523,7 +1545,7 @@ internal class MigrationJob
                         return;
 
                     UpdateOverallProgress();
-                    if (Progress(name).SkippedReason is null)
+                    if (Progress(name).SkipCause is null)
                         _answered.Add(name);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
@@ -1535,7 +1557,7 @@ internal class MigrationJob
                         MigrationFailureCause.Internal,
                         ex);
 
-                    RecordCollectionFailure(name, ReasonFor(failure));
+                    RecordCollectionFailure(name, CauseFor(failure));
                     UpdateOverallProgress();
 
                     if (IsFatal(failure.Cause))
@@ -1557,7 +1579,7 @@ internal class MigrationJob
 
             // A collection that failed has no recent data to show, and the run's end is where
             // that is reported.
-            if (!_collectionProgress.Values.Any(c => c.FailureReason is not null))
+            if (!_collectionProgress.Values.Any(c => c.FailureCause is not null))
                 _recentDataReady = true;
 
             (_pass, _next) = (p + 1, null);
@@ -1570,24 +1592,14 @@ internal class MigrationJob
     /// </summary>
     private void RecordHistoryAbandoned(MigrationFailureCause cause)
     {
-        var reason = "The older history was not imported because " + EarlierFailure(cause);
-
         foreach (var name in _answered.Where(name => !Progress(name).IsComplete).ToList())
-            RecordCollectionFailure(name, reason);
+            RecordCollectionFailure(name, cause);
     }
 
     /// <summary>A cause that belongs to the connection, so every remaining collection would meet it too.</summary>
     private static bool IsConnectionLevel(MigrationFailureCause cause) =>
         cause is MigrationFailureCause.ApiSecretRejected or MigrationFailureCause.Unreachable
             or MigrationFailureCause.NotSent;
-
-    /// <summary>The end of a sentence that says why a collection was not read: a connection-level cause.</summary>
-    private static string EarlierFailure(MigrationFailureCause cause) => cause switch
-    {
-        MigrationFailureCause.Unreachable => "the connection to Nightscout had already failed.",
-        MigrationFailureCause.NotSent => "Nocturne had already stopped a request to Nightscout.",
-        _ => "Nightscout had already refused this credential.",
-    };
 
     /// <summary>Set when a connection-level failure ended the run's remaining collections early.</summary>
     private MigrationFailureCause? _abandonedAfter;
@@ -1619,33 +1631,33 @@ internal class MigrationJob
     /// admin route says nothing about whether the rest of the source is answering.
     /// </summary>
     private static bool IsCleanCompletion(CollectionProgress c) =>
-        c.IsComplete && c.FailureReason is null && c.SkippedReason is null;
+        c.IsComplete && c.FailureCause is null && c.SkipCause is null;
 
     /// <summary>
     /// What to record against the collection that failed. A rejection arriving after other data
-    /// has already come across is not the "check your API_SECRET" case — the secret demonstrably
-    /// works — so it is worded as a limit on what this credential may read.
+    /// has already come across is not the "check your API_SECRET" case, because the secret demonstrably
+    /// works, so it is a limit on what this credential may read.
     /// </summary>
-    private string ReasonFor(MigrationSourceException failure) =>
+    private MigrationFailureCause CauseFor(MigrationSourceException failure) =>
         failure.Cause is MigrationFailureCause.ApiSecretRejected
         && _collectionProgress.Values.Any(c => c.DocumentsMigrated > 0)
-            ? PartialAccessMessage
-            : failure.Message;
+            ? MigrationFailureCause.PartialAccess
+            : failure.Cause;
 
     /// <summary>Marks a collection finished-and-failed, keeping whatever it managed to import.</summary>
-    internal void RecordCollectionFailure(string collectionName, string reason) =>
+    internal void RecordCollectionFailure(string collectionName, MigrationFailureCause cause) =>
         _collectionProgress[collectionName] = Progress(collectionName) with
         {
             IsComplete = true,
-            FailureReason = reason,
+            FailureCause = cause,
         };
 
-    /// <summary>Marks a collection passed over rather than attempted. See <see cref="CollectionProgress.SkippedReason"/>.</summary>
-    internal void RecordCollectionSkipped(string collectionName, string reason) =>
+    /// <summary>Marks a collection passed over rather than attempted. See <see cref="CollectionProgress.SkipCause"/>.</summary>
+    internal void RecordCollectionSkipped(string collectionName, MigrationSkipCause cause) =>
         _collectionProgress[collectionName] = Progress(collectionName) with
         {
             IsComplete = true,
-            SkippedReason = reason,
+            SkipCause = cause,
         };
 
     private CollectionProgress Progress(string collectionName) =>
@@ -1654,46 +1666,34 @@ internal class MigrationJob
             : new CollectionProgress { CollectionName = collectionName };
 
     /// <summary>
-    /// How much of the run got through, each collection that did not and why, and — once — the
-    /// reason any remaining collections were never attempted. <see langword="null"/> when every
-    /// collection finished, so an untroubled run carries no message at all.
+    /// How many collections failed, were skipped or were not attempted, for the operator reading
+    /// the database. <see langword="null"/> when every collection finished. Only whether it is
+    /// null reaches a page.
     /// </summary>
     /// <remarks>
-    /// A collection is "not attempted" when it never completed and recorded no reason of its own:
-    /// the run stopped before reaching it. Naming those separately is what keeps one connection
-    /// failure from being reported as six. A skip is counted apart again — see
-    /// <see cref="CollectionProgress.SkippedReason"/> — so a summary can be entirely untroubled.
+    /// A collection is "not attempted" when it never completed and recorded no cause of its own:
+    /// the run stopped before reaching it. A skip is counted apart, see
+    /// <see cref="CollectionProgress.SkipCause"/>.
     /// </remarks>
     private string? FailureSummary()
     {
-        var failed = _collectionProgress.Values.Where(c => c.FailureReason is not null).ToList();
-        var skipped = _collectionProgress.Values.Where(c => c.SkippedReason is not null).ToList();
+        var failed = _collectionProgress.Values.Where(c => c.FailureCause is not null).ToList();
+        var skipped = _collectionProgress.Values.Where(c => c.SkipCause is not null).ToList();
         var notAttempted = _collectionProgress.Values
-            .Count(c => c.FailureReason is null && c.SkippedReason is null && !c.IsComplete);
+            .Count(c => c.FailureCause is null && c.SkipCause is null && !c.IsComplete);
 
         if (failed.Count == 0 && skipped.Count == 0 && notAttempted == 0)
             return null;
 
-        var total = _collectionProgress.Count;
-        var counts = $"{total - failed.Count - skipped.Count - notAttempted} of {total} collections imported";
+        var parts = new List<string>();
         if (failed.Count > 0)
-            counts += $", {failed.Count} failed";
+            parts.Add($"{failed.Count} failed");
         if (skipped.Count > 0)
-            counts += $", {skipped.Count} skipped";
+            parts.Add($"{skipped.Count} skipped");
         if (notAttempted > 0)
-            counts += $", {notAttempted} not attempted";
+            parts.Add($"{notAttempted} not attempted");
 
-        var detail = failed.Select(c => $"{c.CollectionName}: {c.FailureReason}").ToList();
-
-        // A skip reason already names what was passed over, so prefixing the collection repeats it.
-        detail.AddRange(skipped.Select(c => c.SkippedReason!));
-
-        if (_abandonedAfter is { } cause && notAttempted > 0)
-        {
-            detail.Add("The rest were not attempted because " + EarlierFailure(cause));
-        }
-
-        return $"{counts}. " + string.Join(" ", detail);
+        return string.Join(", ", parts);
     }
 
     /// <summary>Reads one URL from the source and returns the body as a string.</summary>
@@ -1779,16 +1779,6 @@ internal class MigrationJob
             };
         }
     }
-
-    private const string SubjectsNeedAdminSecretMessage =
-        "Skipped: listing the people and devices that can sign in needs an admin API secret.";
-
-    private const string NoProfileEndpointMessage =
-        "Skipped: this Nightscout has no profile to hand over.";
-
-    private const string PartialAccessMessage =
-        "Nightscout refused to hand this over. The API secret was accepted for other data, so it "
-        + "may not be allowed to read this.";
 
     /// <summary>How long a count may take before the run goes on without it.</summary>
     private static readonly TimeSpan CountBudget = TimeSpan.FromSeconds(30);
@@ -2312,7 +2302,7 @@ internal class MigrationJob
         if (history is null)
         {
             _logger.LogInformation("Skipping profile migration: the source has no profile endpoint");
-            RecordCollectionSkipped(collectionName, NoProfileEndpointMessage);
+            RecordCollectionSkipped(collectionName, MigrationSkipCause.NoProfileEndpoint);
             return;
         }
 
@@ -2509,7 +2499,7 @@ internal class MigrationJob
                     break;
                 default:
                     _logger.LogWarning("MongoDB migration cannot import the {Collection} collection; skipping it", collectionName);
-                    RecordCollectionSkipped(collectionName, $"{collectionName} cannot be imported in MongoDB mode.");
+                    RecordCollectionSkipped(collectionName, MigrationSkipCause.NotInMongoMode);
                     break;
             }
 
@@ -2897,12 +2887,12 @@ internal class MigrationJob
             {
                 _logger.LogInformation(
                     "Skipping subject migration: the API secret lacks admin access ({Reason})", ex.Message);
-                RecordCollectionSkipped(collectionName, SubjectsNeedAdminSecretMessage);
+                RecordCollectionSkipped(collectionName, MigrationSkipCause.NeedsAdminSecret);
             }
             else
             {
                 _logger.LogWarning("Failed to fetch subjects: {Reason}", ex.Message);
-                RecordCollectionFailure(collectionName, ex.Message);
+                RecordCollectionFailure(collectionName, ex.Cause);
             }
 
             return;

@@ -1,7 +1,13 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { MigrationJobState, MigrationMode, MigrationPhase } from "#lib/api/index.js";
+import {
+  MigrationConnectionFailure,
+  MigrationFailureCause,
+  MigrationJobState,
+  MigrationMode,
+  MigrationPhase,
+} from "#lib/api/index.js";
 import type { MigrationJobInfo } from "#lib/api/index.js";
 
 let history: MigrationJobInfo[] = [];
@@ -18,6 +24,8 @@ const remote = vi.hoisted(() => ({
   enhanceCallback: undefined as
     | undefined
     | ((args: { submit: () => Promise<void> }) => Promise<void>),
+  testEnhance: undefined as undefined | ((args: { submit: () => Promise<void> }) => Promise<void>),
+  testResult: undefined as Record<string, unknown> | undefined,
   onCancel: undefined as undefined | (() => void),
   pending: { hasPendingConfig: false } as Record<string, unknown>,
 }));
@@ -51,7 +59,16 @@ vi.mock("#lib/api/generated/migrations.generated.remote.js", async () => {
         history = polled.history;
         return Promise.resolve(polled.status);
       }),
-    testConnection: inertForm,
+    testConnection: {
+      ...inertForm,
+      get result() {
+        return remote.testResult;
+      },
+      enhance: (callback: typeof remote.testEnhance) => {
+        remote.testEnhance = callback;
+        return {};
+      },
+    },
     startMigration: {
       fields: remoteFormFields(),
       pending: 0,
@@ -112,8 +129,7 @@ describe("settings/migration history", () => {
   it("shows a skip-only summary without the error colour", async () => {
     history = [
       entry({
-        errorMessage:
-          "6 of 7 collections imported, 1 skipped. Skipped: listing the people and devices that can sign in needs an admin API secret.",
+        hasUnimportedCollections: true,
         hasFailures: false,
       }),
     ];
@@ -121,7 +137,7 @@ describe("settings/migration history", () => {
     render(MigrationPage, {});
     await openHistory();
 
-    const summary = page.getByText(/6 of 7 collections imported/);
+    const summary = page.getByText("Some collections were skipped.");
     await expect.element(summary).toBeVisible();
     await expect.element(summary).not.toHaveClass("text-destructive");
   });
@@ -129,8 +145,7 @@ describe("settings/migration history", () => {
   it("shows a summary naming a failed collection in the error colour", async () => {
     history = [
       entry({
-        errorMessage:
-          "1 of 2 collections imported, 1 failed. treatments: Nightscout answered with a server error (500). It may be down or restarting; try again shortly.",
+        hasUnimportedCollections: true,
         hasFailures: true,
       }),
     ];
@@ -138,9 +153,34 @@ describe("settings/migration history", () => {
     render(MigrationPage, {});
     await openHistory();
 
-    const summary = page.getByText(/1 of 2 collections imported/);
+    const summary = page.getByText(
+      "Some collections were not imported. Start the import again to retry them."
+    );
     await expect.element(summary).toBeVisible();
     await expect.element(summary).toHaveClass("text-destructive");
+  });
+
+  // A server of an earlier build may still send the stored text. The page shows its own sentence.
+  it("shows one fixed sentence for a failed run, not text the server sent", async () => {
+    history = [
+      entry({
+        state: MigrationJobState.Failed,
+        hasFailures: true,
+        ...({
+          errorMessage: "Could not connect to mongodb://owner:hunter2@db.example/ns",
+        } as object),
+      }),
+    ];
+
+    render(MigrationPage, {});
+    await openHistory();
+
+    const note = page.getByText(
+      "The import failed. Check the source details, then start it again."
+    );
+    await expect.element(note).toBeVisible();
+    await expect.element(note).toHaveClass("text-destructive");
+    await expect.element(page.getByText(/hunter2/)).not.toBeInTheDocument();
   });
 });
 
@@ -165,12 +205,12 @@ describe("settings/migration completion moment", () => {
   });
 
   it("stays quiet when a watched run completes with a failed collection", async () => {
-    finishRunning({ hasFailures: true, errorMessage: "1 of 2 collections imported, 1 failed." });
+    finishRunning({ hasFailures: true, hasUnimportedCollections: true });
 
     render(MigrationPage, {});
     await openHistory();
 
-    await expect.element(page.getByText(/1 of 2 collections imported/)).toBeVisible();
+    await expect.element(page.getByText(/Some collections were not imported/)).toBeVisible();
     await expect.element(moment()).not.toBeInTheDocument();
   });
 
@@ -201,6 +241,7 @@ describe("settings/migration completion moment", () => {
 describe("settings/migration running job", () => {
   beforeEach(() => {
     polled = null;
+    remote.testResult = undefined;
     remote.historyCalls = 0;
     remote.statusCalls = 0;
     remote.statusError = undefined;
@@ -277,12 +318,14 @@ describe("settings/migration running job", () => {
       jobId: "22222222-2222-2222-2222-222222222222",
       state: MigrationJobState.Completed,
       hasFailures: true,
-      errorMessage: "1 of 2 collections imported, 1 failed.",
+      hasUnimportedCollections: true,
+      errorMessage: "Could not connect to mongodb://owner:hunter2@db.example/ns",
       collectionProgress: {
         treatments: {
           collectionName: "treatments",
           isComplete: true,
-          failureReason: "Could not reach your Nightscout server.",
+          failureCause: MigrationFailureCause.Unreachable,
+          failureReason: "Could not connect to mongodb://owner:hunter2@db.example/ns",
         },
       },
     };
@@ -291,9 +334,14 @@ describe("settings/migration running job", () => {
     await page.getByRole("tab", { name: /Progress/ }).click();
 
     await expect
-      .element(page.getByText("1 of 2 collections imported, 1 failed."))
+      .element(
+        page.getByText("Some collections were not imported. Start the import again to retry them.")
+      )
       .toHaveClass("text-destructive");
-    await expect.element(page.getByText("Could not reach your Nightscout server.")).toBeVisible();
+    await expect
+      .element(page.getByText("Nocturne could not reach Nightscout. Start the import again later."))
+      .toBeVisible();
+    await expect.element(page.getByText(/hunter2/)).not.toBeInTheDocument();
   });
 
   it("switches to Progress as soon as a started job has an id", async () => {
@@ -326,6 +374,30 @@ describe("settings/migration running job", () => {
     });
 
     await expect.element(page.getByText("The Nightscout address is not reachable")).toBeVisible();
+  });
+
+  it.each([
+    [
+      MigrationConnectionFailure.Unreachable,
+      "Nocturne could not reach Nightscout. Check the URL and that the site is online.",
+    ],
+    [MigrationConnectionFailure.MongoDatabaseNameMissing, "Enter the MongoDB database name."],
+    [undefined, "The connection test failed. Check the details and try again."],
+    ["NotAReason", "The connection test failed. Check the details and try again."],
+  ])("shows one fixed sentence for a failed connection test (%s)", async (failure, sentence) => {
+    history = [];
+    remote.testResult = {
+      isSuccess: false,
+      failure,
+      errorMessage: "Could not connect to mongodb://owner:hunter2@db.example/ns",
+    };
+
+    render(MigrationPage, {});
+    await expect.element(page.getByRole("tab", { name: /History/ })).toBeVisible();
+    await remote.testEnhance!({ submit: () => Promise.resolve() });
+
+    await expect.element(page.getByText(sentence)).toBeVisible();
+    await expect.element(page.getByText(/hunter2/)).not.toBeInTheDocument();
   });
 
   it("stops polling when the page is unmounted", async () => {

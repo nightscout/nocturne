@@ -8,6 +8,7 @@ using Moq;
 using Nocturne.API.Configuration;
 using Nocturne.API.Controllers.V4.Platform;
 using Nocturne.API.Extensions;
+using Nocturne.API.Models.Compatibility;
 using Nocturne.API.Services.Compatibility;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Nightscout.Configurations;
@@ -82,7 +83,6 @@ public class CompatibilityManualTestTests
         };
         var forwarding = new RequestForwardingService(
             factory.Object,
-            Options.Create(new CompatibilityProxyConfiguration()),
             nightscoutConfig ?? new NightscoutConnectorConfiguration(),
             new NightscoutCircuitBreaker(),
             Mock.Of<ITenantAccessor>(),
@@ -180,7 +180,7 @@ public class CompatibilityManualTestTests
 
         response.Result.Should().BeOfType<OkObjectResult>()
             .Which.Value.Should().BeOfType<ManualTestResult>()
-            .Which.NocturneError.Should().NotBeNull("the Nocturne side was tried and its failure logged");
+            .Which.NocturneFailed.Should().BeTrue("the Nocturne side was tried and its failure logged");
         logger.Properties.Should().Contain(p => p.ContainsKey("NocturneUrl"))
             .Which["NocturneUrl"].Should().Be($"http://{Unanswered}/api/v1/entries.json");
         logger.Properties.Should().Contain(p => p.ContainsKey("Url"))
@@ -197,9 +197,9 @@ public class CompatibilityManualTestTests
             QueryPath = "/api/v1/status",
         });
 
-        var problem = response.Result.Should().BeOfType<ObjectResult>().Subject;
-        problem.StatusCode.Should().Be(400);
-        problem.Value.Should().BeOfType<ProblemDetails>().Which.Detail.Should().Be(NightscoutAddress.InvalidUrlMessage);
+        response.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<ManualTestResult>()
+            .Which.Should().Match<ManualTestResult>(r => r.NightscoutFailure == ForwardingFailure.InvalidUrl && r.Refused);
     }
 
     [Theory]
@@ -231,9 +231,9 @@ public class CompatibilityManualTestTests
             QueryPath = queryPath,
         }, nightscout: nightscout);
 
-        var problem = response.Result.Should().BeOfType<ObjectResult>().Subject;
-        problem.StatusCode.Should().Be(400);
-        problem.Value.Should().BeOfType<ProblemDetails>().Which.Detail.Should().Be(NightscoutAddress.OutsideBaseMessage);
+        response.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<ManualTestResult>()
+            .Which.Should().Match<ManualTestResult>(r => r.NightscoutFailure == ForwardingFailure.OutsideBase && r.Refused);
         logger.Entries.Should().BeEmpty("nothing is fetched");
         nightscout.Requests.Should().BeEmpty();
     }
@@ -256,10 +256,9 @@ public class CompatibilityManualTestTests
             QueryPath = queryPath,
         }, nightscout: nightscout);
 
-        var problem = response.Result.Should().BeOfType<ObjectResult>().Subject;
-        problem.StatusCode.Should().Be(400);
-        problem.Value.Should().BeOfType<ProblemDetails>()
-            .Which.Detail.Should().Be(CredentialPathRedactor.CredentialRouteMessage);
+        response.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<ManualTestResult>()
+            .Which.Should().Match<ManualTestResult>(r => r.NightscoutFailure == ForwardingFailure.CredentialRoute && r.Refused);
         logger.Entries.Should().BeEmpty("nothing is fetched");
         nightscout.Requests.Should().BeEmpty();
     }
@@ -369,7 +368,9 @@ public class CompatibilityManualTestTests
         }, nightscout: new RecordingHandler { Unreachable = true }, nocturne: nocturne);
 
         var result = response.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<ManualTestResult>().Subject;
-        result.NightscoutError.Should().StartWith("Failed to connect: ");
+        result.NightscoutFailure.Should().Be(ForwardingFailure.Failed);
+        result.Refused.Should().BeFalse();
+        System.Text.Json.JsonSerializer.Serialize(result).Should().NotContain("unreachable");
         result.NightscoutStatusCode.Should().BeNull();
         result.NocturneStatusCode.Should().Be(200);
         nocturne.Requests.Should().ContainSingle();
@@ -385,9 +386,10 @@ public class CompatibilityManualTestTests
         }, nocturne: new RecordingHandler { Unreachable = true });
 
         var result = response.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<ManualTestResult>().Subject;
-        result.NocturneError.Should().StartWith("Failed to connect: ");
+        result.NocturneFailed.Should().BeTrue();
+        result.Refused.Should().BeFalse();
         result.NightscoutStatusCode.Should().Be(200);
-        result.NightscoutError.Should().BeNull();
+        result.NightscoutFailure.Should().BeNull();
     }
 
     [Fact]

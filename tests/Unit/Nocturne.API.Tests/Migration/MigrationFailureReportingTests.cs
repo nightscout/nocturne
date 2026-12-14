@@ -2,12 +2,15 @@ using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services;
 using Nocturne.API.Services.Migration;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
 using static Nocturne.API.Tests.Migration.MigrationJobHarness;
@@ -109,11 +112,11 @@ public class MigrationFailureReportingTests
             : Json(HttpStatusCode.Unauthorized));
 
         await using var provider = MigrationJobHarness.BuildProvider(handler);
-        var status = await MigrationJobHarness.RunAsync(provider, "entries");
+        var log = new ExceptionLog();
+        var status = await MigrationJobHarness.RunAsync(provider, onCreated: null, ["entries"], log);
 
         status.State.Should().Be(MigrationJobState.Failed);
-        status.ErrorMessage.Should().StartWith(NightscoutMessages.ApiSecretMissing);
-        status.ErrorMessage.Should().NotContain("rejected");
+        log.Messages.Should().Contain(m => m.StartsWith(NightscoutMessages.ApiSecretMissing) && !m.Contains("rejected"));
     }
 
     [Fact]
@@ -125,7 +128,63 @@ public class MigrationFailureReportingTests
         var result = await BuildService(provider).TestConnectionAsync(TestRequest(apiSecret: null));
 
         result.IsSuccess.Should().BeFalse();
-        result.ErrorMessage.Should().Be(NightscoutMessages.ApiSecretMissing);
+        result.Failure.Should().Be(MigrationConnectionFailure.ApiSecretMissing);
+    }
+
+    [Fact]
+    public async Task The_connection_test_with_a_secret_says_it_was_rejected_when_refused_with_401()
+    {
+        await using var provider = MigrationJobHarness.BuildProvider(
+            new RoutedNightscout(_ => Json(HttpStatusCode.Unauthorized)));
+
+        var result = await BuildService(provider).TestConnectionAsync(TestRequest(apiSecret: "secret"));
+
+        result.Failure.Should().Be(MigrationConnectionFailure.ApiSecretRejected);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("secret")]
+    public async Task The_connection_test_names_a_403_a_refusal_whether_or_not_a_secret_was_sent(string? secret)
+    {
+        await using var provider = MigrationJobHarness.BuildProvider(
+            new RoutedNightscout(_ => Json(HttpStatusCode.Forbidden)));
+
+        var result = await BuildService(provider).TestConnectionAsync(TestRequest(apiSecret: secret));
+
+        result.Failure.Should().Be(MigrationConnectionFailure.Refused);
+    }
+
+    [Fact]
+    public async Task A_failed_run_stores_the_name_of_the_exception_and_not_its_message()
+    {
+        await using var provider = MigrationJobHarness.BuildProvider(
+            new RoutedNightscout(path => path.StartsWith("/api/v1/count/")
+                ? Json(HttpStatusCode.NotFound)
+                : Json(HttpStatusCode.InternalServerError)));
+
+        var status = await MigrationJobHarness.RunAsync(provider, null, ["entries"], new ExceptionLog());
+
+        status.State.Should().Be(MigrationJobState.Failed);
+        await using var db = await provider.GetRequiredService<IDbContextFactory<NocturneDbContext>>().CreateDbContextAsync();
+        (await db.MigrationRuns.AsNoTracking().SingleAsync()).ErrorMessage.Should().Be(nameof(MigrationFailureCause.Status));
+    }
+
+    [Fact]
+    public async Task A_completed_run_stores_only_the_counts_of_what_was_left()
+    {
+        var handler = new RoutedNightscout(path => path switch
+        {
+            "/api/v2/authorization/subjects" => Json(HttpStatusCode.Forbidden),
+            "/api/v1/entries.json" => Json(HttpStatusCode.OK, """[{"date":1770000000000}]"""),
+            _ => Json(HttpStatusCode.NotFound),
+        });
+
+        await using var provider = MigrationJobHarness.BuildProvider(handler);
+        await MigrationJobHarness.RunAsync(provider, "subjects", "entries");
+
+        await using var db = await provider.GetRequiredService<IDbContextFactory<NocturneDbContext>>().CreateDbContextAsync();
+        (await db.MigrationRuns.AsNoTracking().SingleAsync()).ErrorMessage.Should().Be("1 skipped");
     }
 
     [Fact]
@@ -138,11 +197,11 @@ public class MigrationFailureReportingTests
             : Json(HttpStatusCode.Unauthorized));
 
         await using var provider = MigrationJobHarness.BuildProvider(handler);
-        var status = await RunWithSecretAsync(provider, "entries");
+        var log = new ExceptionLog();
+        var status = await MigrationJobHarness.RunAsync(provider, null, ["entries"], log, apiSecret: "secret");
 
         status.State.Should().Be(MigrationJobState.Failed);
-        status.ErrorMessage.Should().StartWith(ApiSecretMessage);
-        status.ErrorMessage.Should().Contain("leave it blank", "the import reads without a secret");
+        log.Messages.Should().Contain(m => m.StartsWith(ApiSecretMessage) && m.Contains("leave it blank"));
         status.CollectionProgress.Values.Sum(c => c.DocumentsMigrated).Should().Be(0);
     }
 
@@ -152,21 +211,22 @@ public class MigrationFailureReportingTests
         var handler = new RoutedNightscout(_ => Json(HttpStatusCode.Unauthorized));
 
         await using var provider = MigrationJobHarness.BuildProvider(handler);
-        var status = await RunWithSecretAsync(provider, "entries");
+        var log = new ExceptionLog();
+        var status = await MigrationJobHarness.RunAsync(provider, null, ["entries"], log, apiSecret: "secret");
 
         status.State.Should().Be(MigrationJobState.Failed);
-        status.ErrorMessage.Should().StartWith(ApiSecretMessage);
+        log.Messages.Should().Contain(m => m.StartsWith(ApiSecretMessage));
     }
 
     [Fact]
     public async Task A_host_that_never_answers_fails_the_run_as_unreachable()
     {
         await using var provider = MigrationJobHarness.BuildProvider(UnreachableHost());
-        var status = await MigrationJobHarness.RunAsync(provider, "entries");
+        var log = new ExceptionLog();
+        var status = await MigrationJobHarness.RunAsync(provider, null, ["entries"], log);
 
         status.State.Should().Be(MigrationJobState.Failed);
-        status.ErrorMessage.Should().StartWith(UnreachableMessage);
-        status.ErrorMessage.Should().NotContain("secret");
+        log.Messages.Should().Contain(m => m.StartsWith(UnreachableMessage) && !m.Contains("secret"));
     }
 
     [Fact]
@@ -179,14 +239,15 @@ public class MigrationFailureReportingTests
             "Could not find 'mynightscout.xyx'. Check the address is spelled correctly and that the site is online."));
 
         await using var provider = MigrationJobHarness.BuildProvider(handler);
-        var status = await MigrationJobHarness.RunAsync(provider, "entries");
+        var log = new ExceptionLog();
+        var status = await MigrationJobHarness.RunAsync(provider, null, ["entries"], log);
 
         status.State.Should().Be(MigrationJobState.Failed);
-        status.ErrorMessage.Should().StartWith("Could not find 'mynightscout.xyx'.");
+        log.Messages.Should().Contain(m => m.StartsWith("Could not find 'mynightscout.xyx'."));
     }
 
     [Fact]
-    public async Task The_connection_test_reports_a_rejected_secret_in_the_same_words_as_a_run()
+    public async Task The_connection_test_reports_a_rejected_secret()
     {
         await using var provider = MigrationJobHarness.BuildProvider(
             new RoutedNightscout(_ => Json(HttpStatusCode.Unauthorized)));
@@ -194,7 +255,7 @@ public class MigrationFailureReportingTests
         var result = await BuildService(provider).TestConnectionAsync(TestRequest());
 
         result.IsSuccess.Should().BeFalse();
-        result.ErrorMessage.Should().StartWith(ApiSecretMessage);
+        result.Failure.Should().Be(MigrationConnectionFailure.ApiSecretRejected);
     }
 
     /// <summary>
@@ -210,18 +271,18 @@ public class MigrationFailureReportingTests
         var result = await BuildService(provider).TestConnectionAsync(TestRequest());
 
         result.IsSuccess.Should().BeFalse();
-        result.ErrorMessage.Should().StartWith(NotNightscoutMessage);
+        result.Failure.Should().Be(MigrationConnectionFailure.SourceError);
     }
 
     [Fact]
-    public async Task The_connection_test_reports_an_unreachable_host_in_the_same_words_as_a_run()
+    public async Task The_connection_test_reports_an_unreachable_host()
     {
         await using var provider = MigrationJobHarness.BuildProvider(UnreachableHost());
 
         var result = await BuildService(provider).TestConnectionAsync(TestRequest());
 
         result.IsSuccess.Should().BeFalse();
-        result.ErrorMessage.Should().StartWith(UnreachableMessage);
+        result.Failure.Should().Be(MigrationConnectionFailure.Unreachable);
     }
 
     [Fact]
@@ -233,12 +294,11 @@ public class MigrationFailureReportingTests
         var handler = new RoutedNightscout(_ => Json(HttpStatusCode.Forbidden));
 
         await using var provider = MigrationJobHarness.BuildProvider(handler);
-        var status = await MigrationJobHarness.RunAsync(provider, "entries");
+        var log = new ExceptionLog();
+        var status = await MigrationJobHarness.RunAsync(provider, null, ["entries"], log);
 
         status.State.Should().Be(MigrationJobState.Failed);
-        status.ErrorMessage.Should().StartWith(RefusedMessage);
-        status.ErrorMessage.Should().NotContain("403");
-        status.ErrorMessage.Should().NotContain("API_SECRET");
+        log.Messages.Should().Contain(m => m.StartsWith(RefusedMessage) && !m.Contains("403") && !m.Contains("API_SECRET"));
     }
 
     [Fact]
@@ -251,10 +311,11 @@ public class MigrationFailureReportingTests
             : Json(HttpStatusCode.OK));
 
         await using var provider = MigrationJobHarness.BuildProvider(handler);
-        var status = await RunWithSecretAsync(provider, "entries");
+        var log = new ExceptionLog();
+        var status = await MigrationJobHarness.RunAsync(provider, null, ["entries"], log, apiSecret: "secret");
 
         status.State.Should().Be(MigrationJobState.Failed);
-        status.ErrorMessage.Should().StartWith(ApiSecretMessage);
+        log.Messages.Should().Contain(m => m.StartsWith(ApiSecretMessage));
     }
 
     [Fact]
@@ -272,7 +333,7 @@ public class MigrationFailureReportingTests
             provider, job => running = job, ["entries"]);
 
         status.State.Should().Be(MigrationJobState.Cancelled);
-        status.ErrorMessage.Should().NotBe(UnreachableMessage);
+        status.CollectionProgress.Values.Should().OnlyContain(c => c.FailureCause == null);
     }
 
     [Fact]
@@ -283,10 +344,11 @@ public class MigrationFailureReportingTests
             : Json(HttpStatusCode.InternalServerError));
 
         await using var provider = MigrationJobHarness.BuildProvider(handler);
-        var status = await MigrationJobHarness.RunAsync(provider, "entries");
+        var log = new ExceptionLog();
+        var status = await MigrationJobHarness.RunAsync(provider, null, ["entries"], log);
 
         status.State.Should().Be(MigrationJobState.Failed);
-        status.ErrorMessage.Should().Be(ServerErrorMessage);
+        log.Messages.Should().Contain(ServerErrorMessage);
     }
 
     /// <summary>
@@ -299,10 +361,11 @@ public class MigrationFailureReportingTests
         var handler = new RoutedNightscout(_ => Json(HttpStatusCode.NotFound));
 
         await using var provider = MigrationJobHarness.BuildProvider(handler);
-        var status = await MigrationJobHarness.RunAsync(provider, "entries");
+        var log = new ExceptionLog();
+        var status = await MigrationJobHarness.RunAsync(provider, null, ["entries"], log);
 
-        status.ErrorMessage.Should().Be("Nightscout answered 404 for entries.");
-        status.ErrorMessage.Should().NotContain("site address");
+        status.State.Should().Be(MigrationJobState.Failed);
+        log.Messages[^1].Should().Be("Nightscout answered 404 for entries.");
     }
 
     [Fact]
@@ -321,13 +384,10 @@ public class MigrationFailureReportingTests
         var status = await MigrationJobHarness.RunAsync(provider, "subjects", "entries");
 
         status.State.Should().Be(MigrationJobState.Completed);
-        status.CollectionProgress["subjects"].SkippedReason.Should().Be(
-            "Skipped: listing the people and devices that can sign in needs an admin API secret.");
-        status.CollectionProgress["subjects"].FailureReason.Should().BeNull();
-        status.ErrorMessage.Should().Be(
-            "1 of 2 collections imported, 1 skipped. "
-            + "Skipped: listing the people and devices that can sign in needs an admin API secret.");
-        status.ErrorMessage.Should().NotContain("failed");
+        status.CollectionProgress["subjects"].SkipCause.Should().Be(MigrationSkipCause.NeedsAdminSecret);
+        status.CollectionProgress["subjects"].FailureCause.Should().BeNull();
+        status.HasUnimportedCollections.Should().BeTrue();
+        status.HasFailures.Should().BeFalse();
     }
 
     [Fact]
@@ -342,8 +402,8 @@ public class MigrationFailureReportingTests
         await using var provider = MigrationJobHarness.BuildProvider(handler);
         var status = await MigrationJobHarness.RunAsync(provider, "subjects");
 
-        status.CollectionProgress["subjects"].SkippedReason.Should().BeNull();
-        status.CollectionProgress["subjects"].FailureReason.Should().Be(ServerErrorMessage);
+        status.CollectionProgress["subjects"].SkipCause.Should().BeNull();
+        status.CollectionProgress["subjects"].FailureCause.Should().Be(MigrationFailureCause.Status);
     }
 
     [Fact]
@@ -368,10 +428,11 @@ public class MigrationFailureReportingTests
     public async Task Subjects_does_not_tolerate_a_server_it_cannot_reach()
     {
         await using var provider = MigrationJobHarness.BuildProvider(UnreachableHost());
-        var status = await MigrationJobHarness.RunAsync(provider, "subjects");
+        var log = new ExceptionLog();
+        var status = await MigrationJobHarness.RunAsync(provider, null, ["subjects"], log);
 
         status.State.Should().Be(MigrationJobState.Failed);
-        status.ErrorMessage.Should().StartWith(UnreachableMessage);
+        log.Messages.Should().Contain(m => m.StartsWith(UnreachableMessage));
     }
 
     [Fact]
@@ -389,13 +450,13 @@ public class MigrationFailureReportingTests
             provider, "entries", "treatments", "profile", "food", "activity");
 
         status.State.Should().Be(MigrationJobState.Completed);
-        status.ErrorMessage.Should().StartWith(
-            "1 of 5 collections imported, 1 failed, 3 not attempted.");
-        status.ErrorMessage.Should().Contain(UnreachableMessage);
+        status.HasFailures.Should().BeTrue();
+        status.HasUnimportedCollections.Should().BeTrue();
+        status.CollectionProgress["treatments"].FailureCause.Should().Be(MigrationFailureCause.Unreachable);
 
-        // The connection failed once; saying so once is the point of abandoning the rest.
-        Regex.Matches(status.ErrorMessage!, Regex.Escape(UnreachableMessage)).Should().ContainSingle();
-        status.CollectionProgress["profile"].FailureReason.Should().BeNull();
+        // The connection failed once; recording it once is the point of abandoning the rest.
+        status.CollectionProgress.Values.Count(c => c.FailureCause is not null).Should().Be(1);
+        status.CollectionProgress["profile"].FailureCause.Should().BeNull();
     }
 
     [Fact]
@@ -411,8 +472,8 @@ public class MigrationFailureReportingTests
         var status = await MigrationJobHarness.RunAsync(provider, "entries", "profile");
 
         status.State.Should().Be(MigrationJobState.Completed);
-        status.CollectionProgress["profile"].FailureReason.Should().BeNull();
-        status.CollectionProgress["profile"].SkippedReason.Should().Be("Skipped: this Nightscout has no profile to hand over.");
+        status.CollectionProgress["profile"].FailureCause.Should().BeNull();
+        status.CollectionProgress["profile"].SkipCause.Should().Be(MigrationSkipCause.NoProfileEndpoint);
     }
 
     [Fact]
@@ -431,7 +492,7 @@ public class MigrationFailureReportingTests
         await using var provider = MigrationJobHarness.BuildProvider(handler);
         var status = await MigrationJobHarness.RunAsync(provider, "entries", "treatments");
 
-        status.CollectionProgress["treatments"].FailureReason.Should().StartWith(UnreachableMessage);
+        status.CollectionProgress["treatments"].FailureCause.Should().Be(MigrationFailureCause.Unreachable);
     }
 
     [Fact]
@@ -470,11 +531,9 @@ public class MigrationFailureReportingTests
             provider, "entries", "treatments", "profile");
 
         status.State.Should().Be(MigrationJobState.Completed);
-        status.CollectionProgress["treatments"].FailureReason.Should().StartWith(
-            "Nightscout refused to hand this over.");
 
         // The secret plainly works — it fetched the entries — so telling them to check it is wrong.
-        status.ErrorMessage.Should().NotContain("API_SECRET");
+        status.CollectionProgress["treatments"].FailureCause.Should().Be(MigrationFailureCause.PartialAccess);
     }
 
     [Fact]
@@ -493,8 +552,7 @@ public class MigrationFailureReportingTests
         var status = await MigrationJobHarness.RunAsync(provider, "entries", "treatments");
 
         status.State.Should().Be(MigrationJobState.Completed);
-        status.CollectionProgress["treatments"].FailureReason.Should()
-            .Be("Nocturne could not store the treatments it received.");
+        status.CollectionProgress["treatments"].FailureCause.Should().Be(MigrationFailureCause.Internal);
     }
 
     [Fact]
@@ -504,16 +562,15 @@ public class MigrationFailureReportingTests
         {
             State = nameof(MigrationJobState.Completed),
             CollectionOutcomes = """
-                [{"collectionName":"entries","totalDocuments":9,"documentsMigrated":9,"documentsFailed":0,"isComplete":true,"failureReason":null},
-                 {"collectionName":"treatments","totalDocuments":0,"documentsMigrated":0,"documentsFailed":0,"isComplete":true,"failureReason":"Nightscout answered with a server error (500)."}]
+                [{"collectionName":"entries","totalDocuments":9,"documentsMigrated":9,"documentsFailed":0,"isComplete":true,"failureCause":null},
+                 {"collectionName":"treatments","totalDocuments":0,"documentsMigrated":0,"documentsFailed":0,"isComplete":true,"failureCause":"Status"}]
                 """,
         };
 
         var status = MigrationJob.StatusFromRecord(run, DateTime.UtcNow);
 
         status.CollectionProgress["entries"].DocumentsMigrated.Should().Be(9);
-        status.CollectionProgress["treatments"].FailureReason.Should()
-            .Be("Nightscout answered with a server error (500).");
+        status.CollectionProgress["treatments"].FailureCause.Should().Be(MigrationFailureCause.Status);
     }
 
     [Fact]
@@ -534,8 +591,8 @@ public class MigrationFailureReportingTests
     }
 
     [Theory]
-    [InlineData("""[{"collectionName":"subjects","isComplete":true,"skippedReason":"Skipped: needs an admin API secret."}]""", false)]
-    [InlineData("""[{"collectionName":"treatments","isComplete":true,"failureReason":"Nightscout answered with a server error (500)."}]""", true)]
+    [InlineData("""[{"collectionName":"subjects","isComplete":true,"skipCause":"NeedsAdminSecret"}]""", false)]
+    [InlineData("""[{"collectionName":"treatments","isComplete":true,"failureCause":"Status"}]""", true)]
     [InlineData(null, false)]
     public void History_marks_a_run_at_fault_only_when_a_collection_failed(string? outcomes, bool expected)
     {
@@ -574,8 +631,139 @@ public class MigrationFailureReportingTests
 
         status.State.Should().Be(MigrationJobState.Completed);
         status.CollectionProgress["entries"].DocumentsMigrated.Should().Be(1);
-        status.CollectionProgress["entries"].FailureReason.Should().BeNull();
-        status.CollectionProgress["treatments"].FailureReason.Should().Be(ServerErrorMessage);
-        status.ErrorMessage.Should().StartWith("1 of 2 collections imported, 1 failed.");
+        status.CollectionProgress["entries"].FailureCause.Should().BeNull();
+        status.CollectionProgress["treatments"].FailureCause.Should().Be(MigrationFailureCause.Status);
+        status.HasUnimportedCollections.Should().BeTrue();
+    }
+
+    private const string Leak = "mongodb://owner:hunter2@db.example.invalid/nightscout";
+
+    private static string Served(object dto) => System.Text.Json.JsonSerializer.Serialize(dto);
+
+    [Fact]
+    public async Task A_connection_test_that_throws_reports_the_generic_failure_and_not_the_exception_text()
+    {
+        await using var provider = MigrationJobHarness.BuildProvider(
+            new ThrowingHost(() => new InvalidOperationException($"Could not connect to {Leak}")));
+
+        var result = await BuildService(provider).TestConnectionAsync(TestRequest());
+
+        result.Failure.Should().Be(MigrationConnectionFailure.Failed);
+        Served(result).Should().NotContain("hunter2").And.NotContain("mongodb://");
+    }
+
+    [Theory]
+    [InlineData(MigrationMode.Api, null, null, null, MigrationConnectionFailure.NightscoutUrlMissing)]
+    [InlineData(MigrationMode.Api, "ftp://nightscout.example", null, null, MigrationConnectionFailure.NightscoutUrlInvalid)]
+    [InlineData(MigrationMode.MongoDb, null, null, "nightscout", MigrationConnectionFailure.MongoConnectionStringMissing)]
+    [InlineData(MigrationMode.MongoDb, null, Leak, null, MigrationConnectionFailure.MongoDatabaseNameMissing)]
+    public async Task A_connection_test_missing_what_it_needs_names_which_input(
+        MigrationMode mode, string? url, string? mongo, string? database, MigrationConnectionFailure expected)
+    {
+        await using var provider = MigrationJobHarness.BuildProvider(UnreachableHost());
+
+        var result = await BuildService(provider).TestConnectionAsync(new TestMigrationConnectionRequest
+        {
+            Mode = mode,
+            NightscoutUrl = url,
+            MongoConnectionString = mongo,
+            MongoDatabaseName = database,
+        });
+
+        result.IsSuccess.Should().BeFalse();
+        result.Failure.Should().Be(expected);
+        Served(result).Should().NotContain("hunter2");
+    }
+
+    [Fact]
+    public void A_failed_run_record_serves_no_failure_text_in_its_status_or_its_history_entry()
+    {
+        var run = new MigrationRunEntity
+        {
+            State = nameof(MigrationJobState.Failed),
+            ErrorMessage = $"Could not connect to {Leak} Inner: refused",
+        };
+
+        var status = MigrationJob.StatusFromRecord(run, DateTime.UtcNow);
+        var info = MigrationJob.InfoFromRecord(run);
+
+        status.HasFailures.Should().BeTrue();
+        info.HasFailures.Should().BeTrue();
+        Served(status).Should().NotContain("hunter2");
+        Served(info).Should().NotContain("hunter2");
+    }
+
+    [Theory]
+    [InlineData(nameof(MigrationJobState.Completed), "1 of 2 collections imported, 1 skipped.", true)]
+    [InlineData(nameof(MigrationJobState.Completed), null, false)]
+    [InlineData(nameof(MigrationJobState.Failed), "The import failed.", false)]
+    public void A_run_record_says_it_has_unimported_collections_only_when_it_completed_with_a_note(
+        string state, string? note, bool expected)
+    {
+        var run = new MigrationRunEntity { State = state, ErrorMessage = note };
+
+        MigrationJob.StatusFromRecord(run, DateTime.UtcNow).HasUnimportedCollections.Should().Be(expected);
+        MigrationJob.InfoFromRecord(run).HasUnimportedCollections.Should().Be(expected);
+    }
+
+    [Fact]
+    public void Outcomes_an_earlier_build_stored_with_text_and_no_cause_read_as_the_unknown_cause()
+    {
+        var run = new MigrationRunEntity
+        {
+            State = nameof(MigrationJobState.Completed),
+            CollectionOutcomes = $$"""
+                [{"collectionName":"treatments","isComplete":true,"failureReason":"Could not connect to {{Leak}}"},
+                 {"collectionName":"subjects","isComplete":true,"skippedReason":"Skipped: needs an admin API secret."}]
+                """,
+        };
+
+        var status = MigrationJob.StatusFromRecord(run, DateTime.UtcNow);
+
+        status.CollectionProgress["treatments"].FailureCause.Should().Be(MigrationFailureCause.Unknown);
+        status.CollectionProgress["subjects"].SkipCause.Should().Be(MigrationSkipCause.Unknown);
+        status.HasFailures.Should().BeTrue();
+        Served(status).Should().NotContain("hunter2").And.NotContain("admin API secret");
+    }
+
+    [Fact]
+    public void Outcomes_that_hold_a_cause_keep_it_beside_the_stored_text()
+    {
+        var run = new MigrationRunEntity
+        {
+            State = nameof(MigrationJobState.Completed),
+            CollectionOutcomes = """
+                [{"collectionName":"treatments","isComplete":true,"failureReason":"old text","failureCause":"Status"},
+                 {"collectionName":"subjects","isComplete":true,"skippedReason":"old text","skipCause":"NoProfileEndpoint"}]
+                """,
+        };
+
+        var status = MigrationJob.StatusFromRecord(run, DateTime.UtcNow);
+
+        status.CollectionProgress["treatments"].FailureCause.Should().Be(MigrationFailureCause.Status);
+        status.CollectionProgress["subjects"].SkipCause.Should().Be(MigrationSkipCause.NoProfileEndpoint);
+    }
+
+    [Fact]
+    public async Task A_live_run_says_it_has_unimported_collections_only_when_it_completed_with_some()
+    {
+        var clean = new RoutedNightscout(path => path switch
+        {
+            "/api/v1/entries.json" => Json(HttpStatusCode.OK, """[{"date":1770000000000}]"""),
+            _ => Json(HttpStatusCode.NotFound),
+        });
+        await using var cleanProvider = MigrationJobHarness.BuildProvider(clean);
+        var cleanStatus = await MigrationJobHarness.RunAsync(cleanProvider, "entries");
+
+        var failing = new RoutedNightscout(path => path.StartsWith("/api/v1/count/")
+            ? Json(HttpStatusCode.NotFound)
+            : Json(HttpStatusCode.InternalServerError));
+        await using var failingProvider = MigrationJobHarness.BuildProvider(failing);
+        var failedStatus = await MigrationJobHarness.RunAsync(failingProvider, "entries");
+
+        cleanStatus.State.Should().Be(MigrationJobState.Completed);
+        cleanStatus.HasUnimportedCollections.Should().BeFalse();
+        failedStatus.State.Should().Be(MigrationJobState.Failed);
+        failedStatus.HasUnimportedCollections.Should().BeFalse();
     }
 }

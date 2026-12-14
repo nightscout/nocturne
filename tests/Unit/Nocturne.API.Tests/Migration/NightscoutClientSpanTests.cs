@@ -94,7 +94,6 @@ public class NightscoutClientSpanTests
         {
             var service = new RequestForwardingService(
                 services.GetRequiredService<IHttpClientFactory>(),
-                Options.Create(new CompatibilityProxyConfiguration()),
                 new NightscoutConnectorConfiguration { Url = $"http://127.0.0.1:{port}/{ShortSecret}?token={Token}" },
                 new NightscoutCircuitBreaker(),
                 Mock.Of<ITenantAccessor>(),
@@ -104,7 +103,7 @@ public class NightscoutClientSpanTests
 
             var response = await service.ForwardToNightscoutAsync(
                 new ClonedRequest { Method = "GET", Path = $"/api/v2/authorization/request/{accessToken}" });
-            response!.ErrorMessage.Should().Be(CredentialPathRedactor.CredentialRouteMessage);
+            response!.Failure.Should().Be(ForwardingFailure.CredentialRoute);
         });
 
         spans.Should().BeEmpty();

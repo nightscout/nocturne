@@ -6,6 +6,7 @@
   import { formatDateTimeCompact } from "#lib/utils/formatting.js";
   import { formatElapsedMs } from "#lib/utils/duration.svelte.js";
   import { getMatchTypeDisplay } from "#lib/utils/compatibility-match.svelte.js";
+  import { comparisonFailedText } from "#lib/utils/compatibility-failure.svelte.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { EmptyState } from "#lib/components/shared/index.js";
 
@@ -335,12 +336,10 @@
   {/if}
 
   <!-- Error Message -->
-  {#if analysis.errorMessage}
+  {#if analysis.hasError}
     <div class="bg-destructive/10 rounded-lg shadow p-6 border border-destructive/30">
       <h2 class="text-xl font-semibold text-destructive mb-4">Error</h2>
-      <p class="text-sm font-mono whitespace-pre-wrap">
-        {analysis.errorMessage}
-      </p>
+      <p class="text-sm">{comparisonFailedText()}</p>
     </div>
   {/if}
 </div>

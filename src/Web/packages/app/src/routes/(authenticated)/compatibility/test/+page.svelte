@@ -2,6 +2,10 @@
   import { HttpMethod } from "#lib/constants/http-methods.js";
   import { runCompatibilityTest } from "./data.remote";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
+  import {
+    forwardingFailureText,
+    nocturneRequestFailedText,
+  } from "#lib/utils/compatibility-failure.svelte.js";
   import { createPatch } from "diff";
   import { formatElapsedMs } from "#lib/utils/duration.svelte.js";
 
@@ -496,7 +500,13 @@
   {/if}
 
   <!-- Results -->
-  {#if result}
+  {#if result?.refused}
+    <Card.Root variant="destructive">
+      <Card.Content class="py-4">
+        <p class="text-destructive">{forwardingFailureText(result.nightscoutFailure)}</p>
+      </Card.Content>
+    </Card.Root>
+  {:else if result}
     <!-- Status Cards -->
     <div class="grid grid-cols-1 @4xl:grid-cols-4 gap-4">
       <Card.Root>
@@ -509,9 +519,9 @@
           >
             {result.nightscoutStatusCode ?? "Error"}
           </p>
-          {#if result.nightscoutError}
+          {#if result.nightscoutFailure}
             <p class="text-xs text-destructive mt-1">
-              {result.nightscoutError}
+              {forwardingFailureText(result.nightscoutFailure)}
             </p>
           {/if}
         </Card.Content>
@@ -527,8 +537,8 @@
           >
             {result.nocturneStatusCode ?? "Error"}
           </p>
-          {#if result.nocturneError}
-            <p class="text-xs text-destructive mt-1">{result.nocturneError}</p>
+          {#if result.nocturneFailed}
+            <p class="text-xs text-destructive mt-1">{nocturneRequestFailedText()}</p>
           {/if}
         </Card.Content>
       </Card.Root>

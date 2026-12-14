@@ -42,7 +42,8 @@ public class CompatibilityAnalysisDetailTests : IDisposable
         seed.DiscrepancyAnalyses.Add(
             Analysis(OlderAnalysisId, "trace-older", DateTimeOffset.UnixEpoch));
         seed.DiscrepancyAnalyses.Add(
-            Analysis(NewerAnalysisId, "trace-newer", DateTimeOffset.UnixEpoch.AddDays(1)));
+            Analysis(NewerAnalysisId, "trace-newer", DateTimeOffset.UnixEpoch.AddDays(1),
+                "Could not connect to mongodb://owner:hunter2@db.example.invalid/nightscout"));
         seed.DiscrepancyDetails.Add(Detail(OlderAnalysisId, "older-field"));
         seed.DiscrepancyDetails.Add(Detail(NewerAnalysisId, "newer-field"));
         seed.SaveChanges();
@@ -87,6 +88,17 @@ public class CompatibilityAnalysisDetailTests : IDisposable
 
         detail.Id.Should().Be(NewerAnalysisId);
         detail.Discrepancies.Should().ContainSingle().Which.Field.Should().Be("newer-field");
+    }
+
+    [Fact]
+    public async Task GetAnalysisDetail_SaysAnAnalysisFailedWithoutServingTheStoredText()
+    {
+        var failed = await DetailAsync(NewerAnalysisId);
+        var clean = await DetailAsync(OlderAnalysisId);
+
+        failed.HasError.Should().BeTrue();
+        System.Text.Json.JsonSerializer.Serialize(failed).Should().NotContain("hunter2");
+        clean.HasError.Should().BeFalse();
     }
 
     [Fact]
@@ -160,9 +172,10 @@ public class CompatibilityAnalysisDetailTests : IDisposable
         };
 
     private static DiscrepancyAnalysisEntity Analysis(
-        Guid id, string traceId, DateTimeOffset timestamp) =>
+        Guid id, string traceId, DateTimeOffset timestamp, string? errorMessage = null) =>
         new()
         {
+            ErrorMessage = errorMessage,
             Id = id,
             TraceId = traceId,
             AnalysisTimestamp = timestamp,

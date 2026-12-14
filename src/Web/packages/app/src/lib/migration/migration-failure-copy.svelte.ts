@@ -1,0 +1,116 @@
+import {
+  MigrationConnectionFailure,
+  MigrationFailureCause,
+  MigrationJobState,
+  MigrationSkipCause,
+} from "#lib/api/index.js";
+
+const connectionMessages: Record<MigrationConnectionFailure, string> = {
+  [MigrationConnectionFailure.Failed]:
+    "The connection test failed. Check the details and try again.",
+  [MigrationConnectionFailure.NightscoutUrlMissing]: "Enter the Nightscout URL.",
+  [MigrationConnectionFailure.NightscoutUrlInvalid]:
+    "The Nightscout URL must start with http:// or https://.",
+  [MigrationConnectionFailure.MongoConnectionStringMissing]: "Enter the MongoDB connection string.",
+  [MigrationConnectionFailure.MongoDatabaseNameMissing]: "Enter the MongoDB database name.",
+  [MigrationConnectionFailure.ApiSecretRejected]:
+    "Nightscout did not accept the API secret. Check the secret and try again.",
+  [MigrationConnectionFailure.ApiSecretMissing]: "Enter the API secret.",
+  [MigrationConnectionFailure.Refused]:
+    "Nightscout refused the request. A firewall, a proxy or the API secret can cause this.",
+  [MigrationConnectionFailure.Unreachable]:
+    "Nocturne could not reach Nightscout. Check the URL and that the site is online.",
+  [MigrationConnectionFailure.NotSent]:
+    "Nocturne did not send the request because the address is not allowed. Check the URL.",
+  [MigrationConnectionFailure.SourceError]:
+    "Nightscout answered with an error. Check that the URL is a Nightscout site.",
+};
+
+const failureMessages: Record<MigrationFailureCause, string> = {
+  [MigrationFailureCause.ApiSecretRejected]:
+    "Nightscout refused access to this data. Check the API secret and start the import again.",
+  [MigrationFailureCause.Unreachable]:
+    "Nocturne could not reach Nightscout. Start the import again later.",
+  [MigrationFailureCause.NotSent]:
+    "Nocturne did not send the request because the address is not allowed. Check the URL.",
+  [MigrationFailureCause.Status]:
+    "Nightscout answered with an error for this data. Start the import again later.",
+  [MigrationFailureCause.Internal]: "Nocturne could not save this data. Start the import again.",
+  [MigrationFailureCause.PartialAccess]:
+    "Nightscout did not allow this API secret to read this data.",
+  [MigrationFailureCause.Unknown]: "This data was not imported. Start the import again.",
+};
+
+const skipMessages: Record<MigrationSkipCause, string> = {
+  [MigrationSkipCause.Unknown]: "This data was skipped.",
+  [MigrationSkipCause.NeedsAdminSecret]:
+    "Skipped. To import access tokens, use an admin API secret.",
+  [MigrationSkipCause.NoProfileEndpoint]: "Skipped. This Nightscout has no profile to import.",
+  [MigrationSkipCause.NotInMongoMode]: "Skipped. This data cannot be imported from MongoDB.",
+};
+
+const connectionMessageByName: ReadonlyMap<string, string> = new Map(
+  Object.entries(connectionMessages)
+);
+const failureMessageByName: ReadonlyMap<string, string> = new Map(Object.entries(failureMessages));
+const skipMessageByName: ReadonlyMap<string, string> = new Map(Object.entries(skipMessages));
+
+/** The sentence for a failed connection test, or the generic line for none or an unknown reason. */
+export function connectionFailureText(
+  reason: MigrationConnectionFailure | string | null | undefined
+) {
+  return (
+    (reason ? connectionMessageByName.get(reason) : undefined) ??
+    connectionMessages[MigrationConnectionFailure.Failed]
+  );
+}
+
+/** The sentence for a collection that failed, or the generic line for none or an unknown cause. */
+export function collectionFailureText(cause: MigrationFailureCause | string | null | undefined) {
+  return (
+    (cause ? failureMessageByName.get(cause) : undefined) ??
+    failureMessages[MigrationFailureCause.Unknown]
+  );
+}
+
+/** The sentence for a collection that was skipped, or the generic line for none or an unknown cause. */
+export function collectionSkipText(cause: MigrationSkipCause | string | null | undefined) {
+  return (
+    (cause ? skipMessageByName.get(cause) : undefined) ?? skipMessages[MigrationSkipCause.Unknown]
+  );
+}
+
+type RunOutcome = {
+  state?: MigrationJobState;
+  hasFailures?: boolean;
+  hasUnimportedCollections?: boolean;
+};
+
+/**
+ * The note under a run that ended, or null when its badge says all there is to say. The server does
+ * not serve the text of a failure, so a failed run gets one fixed line.
+ */
+export function migrationRunNote(run: RunOutcome): string | null {
+  switch (run.state) {
+    case MigrationJobState.Failed:
+      return "The import failed. Check the source details, then start it again.";
+    case MigrationJobState.Interrupted:
+      return "The import stopped because the server restarted. Start it again.";
+    case MigrationJobState.Completed:
+      if (!run.hasUnimportedCollections) return null;
+      return run.hasFailures
+        ? "Some collections were not imported. Start the import again to retry them."
+        : "Some collections were skipped.";
+    default:
+      return null;
+  }
+}
+
+/** Whether the note from {@link migrationRunNote} reports a fault rather than a skip. */
+export function migrationRunNoteIsFault(run: RunOutcome): boolean {
+  return (
+    run.state === MigrationJobState.Failed ||
+    run.state === MigrationJobState.Interrupted ||
+    (run.hasFailures ?? false)
+  );
+}
