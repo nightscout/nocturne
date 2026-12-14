@@ -13,8 +13,16 @@ import type {
 } from "#lib/api/index.js";
 import { visibleTrackers } from "#lib/components/clock/clock-face-data.svelte.js";
 import { TEXT_ELEMENT_TYPES, elementInfo, type InternalElement } from "./types";
-import type { GlucoseStatus } from "@nocturne/api-client";
+import { DashboardVisibility, type GlucoseStatus } from "@nocturne/api-client";
 import { getGlucoseStatusColor } from "#lib/utils/glucose-status.js";
+
+export function storedVisibility(stored: string | undefined): DashboardVisibility {
+  const lower = stored?.toLowerCase();
+  return (
+    Object.values(DashboardVisibility).find((v) => v.toLowerCase() === lower) ??
+    DashboardVisibility.Always
+  );
+}
 
 export const DEFAULT_ELEMENT_COLOR = "#ffffff";
 
