@@ -522,7 +522,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     private const WireForms TreatmentWireForms = WireForms.UuidPrefix | WireForms.Hashed | WireForms.KeyedOwnId;
 
     private static bool PulledFromNightscout(Treatment treatment)
-        => treatment.DataSource == Nocturne.Core.Constants.DataSources.NightscoutConnector;
+        => Nocturne.Core.Constants.DataSources.IsNightscoutConnector(treatment.DataSource);
 
     /// <summary>
     /// <see cref="DecomposerBase.PlanStoredIdentitiesAsync"/> across the treatment tables, telling a

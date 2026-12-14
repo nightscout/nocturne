@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Devices;
 using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Timezones;
@@ -260,6 +261,24 @@ public class PatientDeviceStamperTests
 
         carelinkRecord.PatientDeviceId.Should().Be(medtronic.Id);
         minimedRecord.PatientDeviceId.Should().Be(medtronic.Id);
+    }
+
+    [Fact]
+    public async Task EveryConnectorsDeclaredManufacturer_DecidesWhichDeviceItsRecordsMatch()
+    {
+        foreach (var connector in ConnectorMetadataService.GetAll()
+                     .Where(c => ConnectorMetadataService.GetRegistrationByConnectorId(c.ConnectorId)!.Manufacturer is not null))
+        {
+            var declared = ConnectorMetadataService.GetRegistrationByConnectorId(connector.ConnectorId)!.Manufacturer!;
+            var own = Cgm(declared);
+            var other = Cgm(declared == "dexcom" ? "abbott" : "dexcom");
+            SetupDevices(own, other);
+            var record = Reading(dataSource: connector.DataSourceId);
+
+            await _stamper.StampAsync([record], [DeviceCategory.CGM], batchSource: null);
+
+            record.PatientDeviceId.Should().Be(own.Id, connector.ConnectorName);
+        }
     }
 
     [Fact]

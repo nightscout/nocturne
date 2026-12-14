@@ -226,6 +226,20 @@ public class TreatmentReadServiceDeleteByIdTests
     }
 
     [Fact]
+    public async Task DeleteAsync_ARecordWithAnEmptyLegacyId_IsNeverNamedForUpstream()
+    {
+        var bolus = StoredBolus("");
+        _sentRecords
+            .Setup(r => r.GetSentRowsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<Guid> { bolus.Id });
+
+        var deleted = await _service.DeleteAsync(bolus.Id.ToString(), findUpstreamCopies: true);
+
+        deleted!.UpstreamLegacyIds.Should().BeEmpty();
+        _sentRecords.Verify(r => r.GetSentRowsAsync(It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 0), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task DeleteAsync_ARecordTheNightscoutConnectorPulled_IsNeverNamedForUpstream()
     {
         var bolus = StoredBolus("507f1f77bcf86cd799439011");

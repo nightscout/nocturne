@@ -19,6 +19,7 @@ namespace Nocturne.Connectors.Tandem.Configurations;
     ConnectorCategory.Pump,
     "Import t:slim X2 / Mobi pump data (boluses, basal, CGM, alarms, profiles) from Tandem Source",
     "Tandem Source",
+    Manufacturer = "tandem", Relay = false,
     SupportsHistoricalSync = true,
     SupportsManualSync = true,
     DefaultActiveThresholdMinutes = 180,
