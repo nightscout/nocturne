@@ -712,7 +712,6 @@ msgstr "{0}h"
 #~ msgid "Identity Providers"
 #~ msgstr "Identitätsanbieter"
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 msgid "Configure OpenID Connect providers for single sign-on."
 msgstr "Konfiguriere OpenID-Connect-Anbieter für Single Sign-on."
@@ -723,7 +722,6 @@ msgstr "Konfiguriere OpenID-Connect-Anbieter für Single Sign-on."
 #~ msgid "No identity providers configured."
 #~ msgstr "Keine Identitätsanbieter konfiguriert."
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/IntegrationsTabContent.svelte
 #: src/lib/components/admin/OidcProviderDialog.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
@@ -733,7 +731,6 @@ msgstr "Konfiguriere OpenID-Connect-Anbieter für Single Sign-on."
 msgid "Enabled"
 msgstr "Aktiviert"
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/IntegrationsTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 #: src/lib/components/alerts/AlertRuleRow.svelte
@@ -741,7 +738,6 @@ msgstr "Aktiviert"
 msgid "Disabled"
 msgstr "Deaktiviert"
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 #: src/lib/components/alerts/AlertRuleRow.svelte
 #: src/lib/components/alerts/DndNoticeStrip.svelte
@@ -750,12 +746,10 @@ msgstr "Deaktiviert"
 msgid "Disable"
 msgstr "Deaktivieren"
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 msgid "Enable"
 msgstr "Aktivieren"
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 #: src/lib/components/members/MemberCard.svelte
@@ -766,7 +760,6 @@ msgstr "Aktivieren"
 msgid "Edit"
 msgstr "Bearbeiten"
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 #: src/lib/components/alerts/AlertRuleRow.svelte
 #: src/lib/components/audit/AuditMutationsTable.svelte
@@ -32819,12 +32812,10 @@ msgstr "Kontodetails"
 msgid "<0/> Back to settings"
 msgstr "<0/> Zurück zu den Einstellungen"
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 msgid "Identity providers"
 msgstr "Identitätsanbieter"
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 msgid "<0/> Add provider"
 msgstr "<0/> Anbieter hinzufügen"
@@ -37242,7 +37233,6 @@ msgstr "Hinzugefügt"
 msgid "No active tracker alerts"
 msgstr "Keine aktiven Tracker-Alarme"
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 msgid "No identity providers configured"
 msgstr "Keine Identitätsanbieter konfiguriert"
@@ -61761,4 +61751,12 @@ msgstr ""
 
 #: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
 msgid "Nocturne could not send it."
+msgstr ""
+
+#: src/lib/components/admin/provider-action.svelte.ts
+msgid "Identity providers come from configuration. Change them there."
+msgstr ""
+
+#: src/lib/components/admin/provider-action.svelte.ts
+msgid "Nocturne did not change the provider."
 msgstr ""

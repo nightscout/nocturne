@@ -712,7 +712,6 @@ msgstr "{0} h"
 #~ msgid "Identity Providers"
 #~ msgstr "Poskytovatelé identity"
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 msgid "Configure OpenID Connect providers for single sign-on."
 msgstr "Nakonfigurujte poskytovatele OpenID Connect pro jednotné přihlašování (SSO)."
@@ -723,7 +722,6 @@ msgstr "Nakonfigurujte poskytovatele OpenID Connect pro jednotné přihlašován
 #~ msgid "No identity providers configured."
 #~ msgstr "Nejsou nakonfigurováni žádní poskytovatelé identity."
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/IntegrationsTabContent.svelte
 #: src/lib/components/admin/OidcProviderDialog.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
@@ -733,7 +731,6 @@ msgstr "Nakonfigurujte poskytovatele OpenID Connect pro jednotné přihlašován
 msgid "Enabled"
 msgstr "Povoleno"
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/IntegrationsTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 #: src/lib/components/alerts/AlertRuleRow.svelte
@@ -741,7 +738,6 @@ msgstr "Povoleno"
 msgid "Disabled"
 msgstr "Zakázáno"
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 #: src/lib/components/alerts/AlertRuleRow.svelte
 #: src/lib/components/alerts/DndNoticeStrip.svelte
@@ -750,12 +746,10 @@ msgstr "Zakázáno"
 msgid "Disable"
 msgstr "Zakázat"
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 msgid "Enable"
 msgstr "Povolit"
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 #: src/lib/components/members/MemberCard.svelte
@@ -766,7 +760,6 @@ msgstr "Povolit"
 msgid "Edit"
 msgstr "Upravit"
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 #: src/lib/components/alerts/AlertRuleRow.svelte
 #: src/lib/components/audit/AuditMutationsTable.svelte
@@ -32854,12 +32847,10 @@ msgstr "Podrobnosti účtu"
 msgid "<0/> Back to settings"
 msgstr "<0/> Zpět do nastavení"
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 msgid "Identity providers"
 msgstr "Poskytovatelé identity"
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 msgid "<0/> Add provider"
 msgstr "<0/> Přidat poskytovatele"
@@ -37277,7 +37268,6 @@ msgstr "Přidáno"
 msgid "No active tracker alerts"
 msgstr "Žádné aktivní výstrahy sledování"
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 msgid "No identity providers configured"
 msgstr "Nejsou nastaveni žádní poskytovatelé identity"
@@ -61806,4 +61796,12 @@ msgstr ""
 
 #: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
 msgid "Nocturne could not send it."
+msgstr ""
+
+#: src/lib/components/admin/provider-action.svelte.ts
+msgid "Identity providers come from configuration. Change them there."
+msgstr ""
+
+#: src/lib/components/admin/provider-action.svelte.ts
+msgid "Nocturne did not change the provider."
 msgstr ""
