@@ -207,6 +207,56 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_resync_does_not_make_again_a_carb_entry_a_person_deleted()
+    {
+        var writer = Writer();
+        await writer.WriteAsync(Day, asCarbs: true, WriteOrigin.Live, default);
+        var juice = (await IntakesAsync())[1];
+        var row = await _db.CarbIntakes.SingleAsync(c => c.Id == juice.Id);
+        row.DeletedAt = DateTime.UtcNow;
+        _db.Entry(row).Property(NocturneDbContext.DeletedByUserProperty).CurrentValue = true;
+        await _db.SaveChangesAsync();
+        _db.ChangeTracker.Clear();
+
+        await writer.WriteAsync(Day, asCarbs: true, WriteOrigin.Live, default);
+
+        (await IntakesAsync()).Select(c => c.Carbs).Should().Equal(40d, 35d);
+    }
+
+    [Fact]
+    public async Task A_meal_type_changed_in_Google_renames_the_meal_and_keeps_one_carb_entry()
+    {
+        var writer = Writer();
+        await writer.WriteAsync(Day, asCarbs: true, WriteOrigin.Live, default);
+        var juice = (await IntakesAsync())[1];
+        GoogleHealthNutritionLog[] moved = [Day[0], Log("b", Morning.AddMinutes(10), "SNACK", "Juice", 20), Day[2]];
+
+        await writer.WriteAsync(moved, asCarbs: true, WriteOrigin.Live, default);
+
+        var entries = await EntriesAsync();
+        entries.Select(e => e.MealName).Should().Equal("Breakfast", "Snack", "Lunch");
+        (await IntakesAsync()).Should().HaveCount(3).And.ContainSingle(c => c.Id == juice.Id && c.Carbs == 20d);
+    }
+
+    /// <summary>Each log carries its own offset, so two meals on either side of a clock change keep their instants.</summary>
+    [Fact]
+    public async Task Each_carb_entry_is_at_the_instant_eaten_with_its_own_logs_offset()
+    {
+        var beforeChange = new DateTimeOffset(2026, 4, 5, 1, 30, 0, TimeSpan.FromHours(11));
+        var afterChange = new DateTimeOffset(2026, 4, 5, 2, 30, 0, TimeSpan.FromHours(10));
+        GoogleHealthNutritionLog[] night =
+        [
+            Log("x", beforeChange, "SNACK", "Toast", 15),
+            Log("y", afterChange, "SNACK", "Milk", 12),
+        ];
+
+        await Writer().WriteAsync(night, asCarbs: true, WriteOrigin.Backfill, default);
+
+        (await IntakesAsync()).Select(c => (c.Timestamp, c.UtcOffset)).Should().Equal(
+            (beforeChange.UtcDateTime, 660), (afterChange.UtcDateTime, 600));
+    }
+
+    [Fact]
     public async Task An_edit_in_Google_replaces_the_carbs_it_changed_and_keeps_the_bolus_a_person_attributed()
     {
         var writer = Writer();
