@@ -67,21 +67,14 @@ public class FoodService : IFoodService
         CancellationToken cancellationToken = default
     )
     {
-        try
-        {
-            _logger.LogDebug(
-                "Getting food records with find: {Find}, count: {Count}, skip: {Skip}",
-                find,
-                count,
-                skip
-            );
-            return await _food.SearchFoodAsync(find, count, skip, cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error getting food records");
-            throw;
-        }
+        // Stryker disable once Statement,String : a debug trace line, not behaviour
+        _logger.LogDebug(
+            "Getting food records with find: {Find}, count: {Count}, skip: {Skip}",
+            find,
+            count,
+            skip
+        );
+        return await _food.SearchFoodAsync(find, count, skip, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -90,16 +83,9 @@ public class FoodService : IFoodService
         CancellationToken cancellationToken = default
     )
     {
-        try
-        {
-            _logger.LogDebug("Getting food record by ID: {Id}", id);
-            return await _food.GetFoodByIdAsync(id, cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error getting food record by ID: {Id}", id);
-            throw;
-        }
+        // Stryker disable once Statement,String : a debug trace line, not behaviour
+        _logger.LogDebug("Getting food record by ID: {Id}", id);
+        return await _food.GetFoodByIdAsync(id, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -301,21 +287,14 @@ public class FoodService : IFoodService
 
     private async Task<List<Food>> PersistCreatedAsync(List<Food> processedList, CancellationToken cancellationToken)
     {
-        try
-        {
-            var createdFoods = await _food.CreateFoodAsync(processedList, WriteOrigin.Live, cancellationToken);
-            var resultList = createdFoods.ToList();
+        var createdFoods = await _food.CreateFoodAsync(processedList, WriteOrigin.Live, cancellationToken);
+        var resultList = createdFoods.ToList();
 
-            await _events.OnCreatedAsync(resultList, cancellationToken);
+        await _events.OnCreatedAsync(resultList, cancellationToken);
 
-            _logger.LogDebug("Successfully created {Count} food records", resultList.Count);
-            return resultList;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error creating food records");
-            throw;
-        }
+        // Stryker disable once Statement,String : a debug trace line, not behaviour
+        _logger.LogDebug("Successfully created {Count} food records", resultList.Count);
+        return resultList;
     }
 
     private bool TrySanitizeFood(Food food)
@@ -366,25 +345,19 @@ public class FoodService : IFoodService
             throw new FoodNameRequiredException();
         }
 
-        try
+        // Stryker disable once Statement,String : a debug trace line, not behaviour
+        _logger.LogDebug("Updating food record with ID: {Id}", id);
+
+        var updatedFood = await _food.UpdateFoodAsync(id, food, cancellationToken);
+
+        if (updatedFood != null)
         {
-            _logger.LogDebug("Updating food record with ID: {Id}", id);
-
-            var updatedFood = await _food.UpdateFoodAsync(id, food, cancellationToken);
-
-            if (updatedFood != null)
-            {
-                await _events.OnUpdatedAsync(updatedFood, cancellationToken);
-                _logger.LogDebug("Successfully updated food record with ID: {Id}", id);
-            }
-
-            return updatedFood;
+            await _events.OnUpdatedAsync(updatedFood, cancellationToken);
+            // Stryker disable once Statement,String : a debug trace line, not behaviour
+            _logger.LogDebug("Successfully updated food record with ID: {Id}", id);
         }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error updating food record with ID: {Id}", id);
-            throw;
-        }
+
+        return updatedFood;
     }
 
     /// <inheritdoc />
@@ -393,26 +366,20 @@ public class FoodService : IFoodService
         CancellationToken cancellationToken = default
     )
     {
-        try
+        // Stryker disable once Statement,String : a debug trace line, not behaviour
+        _logger.LogDebug("Deleting food record with ID: {Id}", id);
+
+        var existing = await _food.GetFoodByIdAsync(id, cancellationToken);
+        var deleted = await _food.DeleteFoodAsync(id, WriteOrigin.Live, cancellationToken);
+
+        if (deleted)
         {
-            _logger.LogDebug("Deleting food record with ID: {Id}", id);
-
-            var existing = await _food.GetFoodByIdAsync(id, cancellationToken);
-            var deleted = await _food.DeleteFoodAsync(id, WriteOrigin.Live, cancellationToken);
-
-            if (deleted)
-            {
-                await _events.OnDeletedAsync(existing, cancellationToken);
-                _logger.LogDebug("Successfully deleted food record with ID: {Id}", id);
-            }
-
-            return deleted;
+            await _events.OnDeletedAsync(existing, cancellationToken);
+            // Stryker disable once Statement,String : a debug trace line, not behaviour
+            _logger.LogDebug("Successfully deleted food record with ID: {Id}", id);
         }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error deleting food record with ID: {Id}", id);
-            throw;
-        }
+
+        return deleted;
     }
 
     /// <inheritdoc />
@@ -421,20 +388,13 @@ public class FoodService : IFoodService
         CancellationToken cancellationToken = default
     )
     {
-        try
-        {
-            _logger.LogDebug("Bulk deleting food records matching: {Find}", find);
+        // Stryker disable once Statement,String : a debug trace line, not behaviour
+        _logger.LogDebug("Bulk deleting food records matching: {Find}", find);
 
-            var deletedCount = await _food.BulkDeleteFoodAsync(find, cancellationToken);
+        var deletedCount = await _food.BulkDeleteFoodAsync(find, cancellationToken);
 
-            await _events.OnBulkDeletedAsync(deletedCount, cancellationToken);
+        await _events.OnBulkDeletedAsync(deletedCount, cancellationToken);
 
-            return deletedCount;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error bulk deleting food records");
-            throw;
-        }
+        return deletedCount;
     }
 }
