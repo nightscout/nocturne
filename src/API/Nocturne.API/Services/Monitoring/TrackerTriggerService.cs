@@ -291,7 +291,7 @@ public class TrackerTriggerService : IDeviceEventReactor
                 cancellationToken: token
             ),
             ct,
-            alreadyStarted: running => running.Any(i => i.StartTreatmentId == startTreatmentId),
+            alreadyStarted: (running, _) => running.Any(i => i.StartTreatmentId == startTreatmentId),
             replay
         );
         if (succession.Started is not { } newInstance)

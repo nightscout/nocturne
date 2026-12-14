@@ -37,11 +37,14 @@ public static class TrackerSuccession
     /// <see cref="TrackerDeviceEventWriter"/>).
     /// </summary>
     /// <remarks>
-    /// A Duration start is a compare-and-set write: a replay of a start that committed finds its run
-    /// running and starts nothing. It compares <paramref name="startedAt"/> at the precision the store
-    /// keeps (<see cref="NocturneDbContext.AtStoredPrecision"/>), because the run it reads back holds
-    /// the time truncated to the microsecond. An Event start checks nothing, so a replay while the
-    /// first attempt's transaction is still in progress at the commit check starts a second run.
+    /// Every start is a compare-and-set write: a replay of a start that committed finds its run
+    /// running and starts nothing. A Duration start finds it by what runs at all; an Event start,
+    /// which never replaces a run, finds it only through <paramref name="alreadyStarted"/>, so a
+    /// second distinct start of an Event definition is never refused. It cuts
+    /// <paramref name="startedAt"/> to the precision the store keeps
+    /// (<see cref="NocturneDbContext.AtStoredPrecision"/>), because the run it reads back holds the
+    /// time truncated to the microsecond, and hands that cut time to <paramref name="alreadyStarted"/>
+    /// beside the running runs, so a check compares against the stored form and never truncates itself.
     /// </remarks>
     public static async Task<TrackerSuccessionResult> StartAsync(
         ITrackerRepository repository,
@@ -54,7 +57,7 @@ public static class TrackerSuccession
         string? completeTreatmentId,
         Func<ITrackerRepository, CancellationToken, Task<TrackerInstance>> start,
         CancellationToken ct,
-        Func<IReadOnlyList<TrackerInstance>, bool>? alreadyStarted = null,
+        Func<IReadOnlyList<TrackerInstance>, DateTime, bool>? alreadyStarted = null,
         bool replay = false,
         Func<TrackerInstance, Task>? afterCommit = null)
     {
@@ -64,11 +67,11 @@ public static class TrackerSuccession
             async (tx, token) =>
             {
                 List<TrackerInstance> completed = [];
+                var running = await tx.GetActiveInstancesForDefinitionAsync(definition.Id, token);
+                if (alreadyStarted?.Invoke(running, startedAt) == true)
+                    return new TrackerSuccessionResult(TrackerSuccessionOutcome.AlreadyStarted, null, completed);
                 if (definition.Mode == TrackerMode.Duration)
                 {
-                    var running = await tx.GetActiveInstancesForDefinitionAsync(definition.Id, token);
-                    if (alreadyStarted?.Invoke(running) == true)
-                        return new TrackerSuccessionResult(TrackerSuccessionOutcome.AlreadyStarted, null, completed);
                     if (replay && running.Count == 0
                         && await tx.HasRunEndedAfterAsync(definition.Id, startedAt, token))
                         return new TrackerSuccessionResult(TrackerSuccessionOutcome.EndedSince, null, completed);

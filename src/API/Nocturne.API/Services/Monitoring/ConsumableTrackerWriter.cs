@@ -84,7 +84,7 @@ public sealed class ConsumableTrackerWriter(
                 startedAt: latest.Timestamp,
                 cancellationToken: token),
             ct,
-            alreadyStarted: running => running.Any(i => i.StartTreatmentId == startTreatmentId));
+            alreadyStarted: (running, _) => running.Any(i => i.StartTreatmentId == startTreatmentId));
         return new CreatedConsumableTracker(definition, spec, succession.Started, latest);
     }
 
