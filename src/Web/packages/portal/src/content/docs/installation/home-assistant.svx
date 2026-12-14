@@ -37,12 +37,17 @@ Assistant Core cannot install apps.
 
 ## Step 1: Add the repository
 
+If you open Home Assistant in this browser, use this link to add the repository:
+[add the Nocturne repository to Home Assistant](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fnightscout%2Fnocturne%23home-assistant).
+Then go to step 4. Otherwise, do these steps:
+
 1. In Home Assistant, go to **Settings**, then **Apps**, then the app store.
 2. Open the menu at the top right, then select **Repositories**.
-3. Add this address, then select **Add**:
+3. Add this address, then select **Add**. The address includes `#home-assistant`,
+   which is the branch that holds the app:
 
    ```text
-   https://github.com/nightscout/nocturne-home-assistant
+   https://github.com/nightscout/nocturne#home-assistant
    ```
 
 4. Find **Nocturne** in the app store, then select **Install**.

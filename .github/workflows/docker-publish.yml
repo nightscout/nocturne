@@ -410,49 +410,58 @@ jobs:
             --push \
             .
 
-  # The app store reads a repository of its own: the Nocturne repository holds other config.yaml
-  # files that Home Assistant would take for apps. A release copies deploy/home-assistant there
-  # with the version set, once the images it names exist. HOME_ASSISTANT_REPOSITORY names the
-  # repository and HOME_ASSISTANT_REPOSITORY_TOKEN may push to it; without the token the step
-  # only reports. A pre-release stays out of the store, which offers only the newest version.
+  # The app store reads a branch of its own: the store clones the whole branch it is given, and
+  # main holds other config.yaml files it would take for apps. A release replaces the branch's
+  # tree with deploy/home-assistant, the version set, once the images it names exist. A
+  # pre-release stays off the branch, since the store offers only the newest version.
   home-assistant-repository:
     needs: [home-assistant-image]
     if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-')
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
     env:
-      TARGET_REPOSITORY: ${{ vars.HOME_ASSISTANT_REPOSITORY || 'nightscout/nocturne-home-assistant' }}
-      PUSH_TOKEN: ${{ secrets.HOME_ASSISTANT_REPOSITORY_TOKEN }}
+      BRANCH: home-assistant
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
 
-      - name: Publish the app repository
+      - name: Publish the app branch
         run: |
           set -euo pipefail
           version="${GITHUB_REF#refs/tags/v}"
-          if [[ -z "$PUSH_TOKEN" ]]; then
-            echo "::warning::HOME_ASSISTANT_REPOSITORY_TOKEN is not set, so ${TARGET_REPOSITORY} keeps its current version"
-            exit 0
-          fi
           target="$RUNNER_TEMP/home-assistant"
-          git clone --depth 1 "https://x-access-token:${PUSH_TOKEN}@github.com/${TARGET_REPOSITORY}.git" "$target"
-          find "$target" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
-          cp -R deploy/home-assistant/. "$target/"
-          sed -i "s/^version: .*/version: \"${version}\"/" "$target/nocturne/config.yaml"
-          grep -qx "version: \"${version}\"" "$target/nocturne/config.yaml" \
-            || { echo "::error::could not set the version in nocturne/config.yaml"; exit 1; }
+          status=0
+          git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null || status=$?
+          case "$status" in
+            0)
+              git fetch --depth 1 origin "$BRANCH"
+              git worktree add "$target" FETCH_HEAD
+              published=$(sed -n 's/^version: "\(.*\)"$/\1/p' "$target/nocturne/config.yaml")
+              # A re-run of an older tag must not take the store back to it.
+              if [[ -n "$published" && "$(printf '%s\n%s\n' "$published" "$version" | sort -V | tail -n 1)" != "$version" ]]; then
+                echo "::notice::${BRANCH} holds ${published}, newer than ${version}"
+                exit 0
+              fi
+              ;;
+            2) git worktree add --orphan -b "$BRANCH" "$target" ;;
+            *) echo "::error::could not read the branches of origin"; exit 1 ;;
+          esac
           cd "$target"
+          git rm -rq --ignore-unmatch .
+          cp -R "$GITHUB_WORKSPACE/deploy/home-assistant/." .
+          sed -i "s/^version: .*/version: \"${version}\"/" nocturne/config.yaml
+          grep -qx "version: \"${version}\"" nocturne/config.yaml \
+            || { echo "::error::could not set the version in nocturne/config.yaml"; exit 1; }
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add --all
           if git diff --cached --quiet; then
-            echo "${TARGET_REPOSITORY} already holds ${version}"
+            echo "${BRANCH} already holds ${version}"
             exit 0
           fi
-          git commit -m "Nocturne ${version}"
-          git push origin HEAD
+          git commit -qm "Nocturne ${version}"
+          git push origin "HEAD:refs/heads/${BRANCH}"
 
   report:
     needs: [dotnet-images, web-image]
