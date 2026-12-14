@@ -1,8 +1,10 @@
 using System.Reflection;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models.Configuration;
+using Nocturne.Core.Models.Services;
 
 namespace Nocturne.Connectors.Core.Services;
 
@@ -96,6 +98,34 @@ public static class ConnectorMetadataService
         return ConnectorsByDataSourceId.Values
             .Select(c => c.ToAvailableService())
             .ToList();
+    }
+
+    /// <summary>
+    ///     How every data source id is named: each registered connector's display name under its
+    ///     <see cref="ConnectorRegistrationAttribute.DataSourceId"/> and every
+    ///     <see cref="ConnectorRegistrationAttribute.LegacyDataSourceIds"/>, the app brands of
+    ///     <see cref="DataSourceNames.Brands"/>, and the kinds of <see cref="DataSourceNames.Kinds"/>.
+    ///     Ids are lower case.
+    /// </summary>
+    public static IReadOnlyList<DataSourceLabel> GetDataSourceLabels()
+    {
+        EnsureInitialized();
+
+        var labels = new Dictionary<string, DataSourceLabel>(StringComparer.OrdinalIgnoreCase);
+        foreach (var info in ConnectorsByDataSourceId.Values)
+        {
+            var legacyIds = RegistrationsByConnectorId[info.ConnectorId].LegacyDataSourceIds;
+            foreach (string id in (string[])[info.DataSourceId, .. legacyIds])
+                labels[id] = new DataSourceLabel { Id = id.ToLowerInvariant(), BrandName = info.DisplayName };
+        }
+
+        foreach (var (id, brand) in DataSourceNames.Brands)
+            labels[id] = new DataSourceLabel { Id = id.ToLowerInvariant(), BrandName = brand };
+
+        foreach (var (id, kind) in DataSourceNames.Kinds)
+            labels[id] = new DataSourceLabel { Id = id.ToLowerInvariant(), Kind = kind };
+
+        return labels.Values.OrderBy(l => l.Id, StringComparer.Ordinal).ToList();
     }
 
     /// <summary>
