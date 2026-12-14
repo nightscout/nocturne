@@ -37,10 +37,13 @@ public static class TrackerSuccession
     /// <see cref="TrackerDeviceEventWriter"/>).
     /// </summary>
     /// <remarks>
-    /// Every start is a compare-and-set write: a replay of a start that committed finds its run
-    /// running and starts nothing. A Duration start finds it by what runs at all; an Event start,
-    /// which never replaces a run, finds it only through <paramref name="alreadyStarted"/>, so a
-    /// second distinct start of an Event definition is never refused. It cuts
+    /// Every start is a compare-and-set write. A replay of a start that committed, inside this call,
+    /// finds the run an earlier attempt started by its id and answers it as
+    /// <see cref="TrackerSuccessionOutcome.StartedEarlier"/>, with the runs that attempt completed, so
+    /// the caller reports it as it does a fresh start. A run this call did not start is found by what
+    /// runs at all for a Duration start, and for an Event start, which never replaces a run, only
+    /// through <paramref name="alreadyStarted"/>, so a second distinct start of an Event definition
+    /// is never refused; either starts nothing. It cuts
     /// <paramref name="startedAt"/> to the precision the store keeps
     /// (<see cref="NocturneDbContext.AtStoredPrecision"/>), because the run it reads back holds the
     /// time truncated to the microsecond, and hands that cut time to <paramref name="alreadyStarted"/>
@@ -62,12 +65,15 @@ public static class TrackerSuccession
         Func<TrackerInstance, Task>? afterCommit = null)
     {
         startedAt = NocturneDbContext.AtStoredPrecision(startedAt);
+        TrackerSuccessionResult? attempted = null;
         var result = await repository.ExecuteUnderDefinitionLockAsync(
             definition.Id,
             async (tx, token) =>
             {
                 List<TrackerInstance> completed = [];
                 var running = await tx.GetActiveInstancesForDefinitionAsync(definition.Id, token);
+                if (attempted?.Started is { } earlier && running.FirstOrDefault(i => i.Id == earlier.Id) is { } found)
+                    return attempted with { Outcome = TrackerSuccessionOutcome.StartedEarlier, Started = found };
                 if (alreadyStarted?.Invoke(running, startedAt) == true)
                     return new TrackerSuccessionResult(TrackerSuccessionOutcome.AlreadyStarted, null, completed);
                 if (definition.Mode == TrackerMode.Duration)
@@ -94,7 +100,8 @@ public static class TrackerSuccession
                     }
                 }
 
-                return new TrackerSuccessionResult(TrackerSuccessionOutcome.Started, await start(tx, token), completed);
+                return attempted = new TrackerSuccessionResult(
+                    TrackerSuccessionOutcome.Started, await start(tx, token), completed);
             },
             standsWithoutCheck: attempt => attempt.Started is null && attempt.Completed.Count == 0,
             ct
@@ -132,6 +139,7 @@ public static class TrackerSuccession
 public enum TrackerSuccessionOutcome
 {
     Started,
+    StartedEarlier,
     NewerRunning,
     AlreadyStarted,
     CompletedElsewhere,
@@ -139,7 +147,7 @@ public enum TrackerSuccessionOutcome
 }
 
 /// <param name="Outcome">How the call ended.</param>
-/// <param name="Started">The new run, when <paramref name="Outcome"/> is Started.</param>
+/// <param name="Started">The new run, when <paramref name="Outcome"/> is Started or StartedEarlier.</param>
 /// <param name="Completed">The runs this call completed, which a CompletedElsewhere call keeps.</param>
 public sealed record TrackerSuccessionResult(
     TrackerSuccessionOutcome Outcome,
