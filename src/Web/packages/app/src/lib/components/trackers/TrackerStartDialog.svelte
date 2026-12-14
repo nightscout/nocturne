@@ -7,6 +7,7 @@
   import { TextareaAutosize } from "#lib/components/ui/textarea/index.js";
   import Play from "@lucide/svelte/icons/play";
   import { cn } from "#lib/utils/index.js";
+  import { severityStyle } from "#lib/utils/severity-style.js";
   import { formatClock, formatShortDate, time } from "#lib/utils/formatting.js";
   import { useToastSubmission } from "#lib/forms/index.js";
 
@@ -240,17 +241,10 @@
           <div class="space-y-2">
             {#each startPreview as preview, i (i)}
               {@const isPast = preview.isPast}
-              {@const urgencyLower = String(preview.urgency).toLowerCase()}
               <div class="flex items-center justify-between text-xs">
                 <div class="flex items-center gap-2">
                   <div
-                    class={cn(
-                      "w-2 h-2 rounded-full",
-                      (urgencyLower === "info" || urgencyLower === "0") && "bg-severity-info",
-                      (urgencyLower === "warn" || urgencyLower === "1") && "bg-severity-warn",
-                      (urgencyLower === "hazard" || urgencyLower === "2") && "bg-severity-hazard",
-                      (urgencyLower === "urgent" || urgencyLower === "3") && "bg-severity-urgent"
-                    )}
+                    class={cn("w-2 h-2 rounded-full", severityStyle(preview.urgency).fill)}
                   ></div>
                   <span>{preview.hours}h</span>
                 </div>

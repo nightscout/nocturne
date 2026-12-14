@@ -4,16 +4,9 @@
   the colour is never the only sign.
 -->
 <script lang="ts">
-  import {
-    NotificationUrgency,
-    type TenantOverviewItem,
-    type V4TrackerStatus,
-  } from "@nocturne/api-client";
-  import {
-    VALUE_TONE,
-    alertLevel,
-    alertLevelPrefix,
-  } from "#lib/components/status-pills/tracker-pill-style.svelte.js";
+  import type { TenantOverviewItem, V4TrackerStatus } from "@nocturne/api-client";
+  import { alertLevelPrefix } from "#lib/components/status-pills/tracker-pill-style.svelte.js";
+  import { loudLevel, SEVERITY_STYLES } from "#lib/utils/severity-style.js";
   import { formatAge } from "#lib/components/trackers/age.svelte.js";
   import Lock from "@lucide/svelte/icons/lock";
 
@@ -30,12 +23,6 @@
     if (hours != null) return hours <= 0 ? "overdue" : `in ${formatAge(hours)}`;
     return tracker.ageHours != null ? formatAge(tracker.ageHours) : "";
   }
-
-  function levelOf(tracker: V4TrackerStatus) {
-    return alertLevel(
-      tracker.urgency && tracker.urgency !== NotificationUrgency.Info ? tracker.urgency : null
-    );
-  }
 </script>
 
 {#if trackers == null}
@@ -50,10 +37,10 @@
 {:else if trackers.length > 0}
   <ul class="flex flex-wrap gap-x-2 text-xs tabular-nums">
     {#each trackers as tracker (tracker.id)}
-      {@const level = levelOf(tracker)}
+      {@const level = loudLevel(tracker.urgency)}
       {@const prefix = alertLevelPrefix(level)}
       <li
-        class="max-w-full truncate {VALUE_TONE[level] || 'text-muted-foreground'}"
+        class="max-w-full truncate {SEVERITY_STYLES[level].text || 'text-muted-foreground'}"
         data-testid="tracker"
       >
         {#if prefix}<span class="sr-only">{prefix}</span>{/if}

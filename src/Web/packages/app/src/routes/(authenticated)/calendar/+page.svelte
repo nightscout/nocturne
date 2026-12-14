@@ -1,6 +1,7 @@
 <script lang="ts">
   import { refreshHistoryOnTrackerChange } from "#lib/components/trackers/refresh-history-on-tracker-change.svelte.js";
   import { goto } from "$app/navigation";
+  import { SEVERITY_STYLES, alertLevel, type AlertLevel } from "#lib/utils/severity-style.js";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { startQueries } from "#lib/utils/start-queries.js";
@@ -231,8 +232,8 @@
     return defs.find((d) => d.id === instance.definitionId);
   }
 
-  function getTrackerLevel(instance: TrackerInstanceDto): string {
-    return reachedUrgency(instance, Date.now())?.toLowerCase() ?? "none";
+  function getTrackerLevel(instance: TrackerInstanceDto): AlertLevel {
+    return alertLevel(reachedUrgency(instance, Date.now()));
   }
 
   function buildTrackerEvents(
@@ -256,14 +257,11 @@
     );
   }
 
-  /**
-   * The tone a tracker icon is drawn in, emitted as a data attribute so the colour itself lives in
-   * CSS (see CalendarDayCell).
-   */
-  function getTrackerTone(eventType: string, level: string): string {
-    if (eventType === "completed") return "completed";
-    if (eventType === "start") return "start";
-    return level;
+  /** The text colour a tracker icon is drawn in. */
+  function getTrackerTone(eventType: string, level: AlertLevel): string {
+    if (eventType === "start") return "text-status-normal";
+    if (eventType === "completed") return "text-muted-foreground";
+    return SEVERITY_STYLES[level].text || "text-muted-foreground";
   }
 
   function formatTrackerStartTime(startedAt: string | undefined): string | null {

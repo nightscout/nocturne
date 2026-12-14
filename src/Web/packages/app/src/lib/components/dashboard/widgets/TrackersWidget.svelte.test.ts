@@ -56,4 +56,15 @@ describe("TrackersWidget", () => {
     await expect.element(page.getByText("No active trackers")).toBeVisible();
     expect(page.getByText("Sensor").elements()).toHaveLength(0);
   });
+
+  it("draws a tracker that has reached no step in the neutral style", async () => {
+    store.now = NOW;
+    store.trackerDefinitions = [definition("a", "Sensor")];
+    store.trackerInstances = [instance("i-a", "a", NOW - HOUR)];
+    renderWidget();
+
+    const row = page.getByText("Sensor").element().closest("div.rounded");
+    expect(row?.className).toContain("text-muted-foreground");
+    expect(row?.className).not.toContain("severity");
+  });
 });

@@ -355,3 +355,36 @@ describe("NotificationItem forecast notice", () => {
     expect(page.getByTestId("forecast-off").elements()).toHaveLength(0);
   });
 });
+
+describe("NotificationItem urgency tint", () => {
+  function raised(urgency: NotificationUrgency): InAppNotificationDto {
+    return {
+      id: "n3",
+      type: InAppNotificationType.TeamRenamed,
+      urgency,
+      title: NotificationLabel.TeamRenamed,
+      shownInBell: true,
+      raisedOnDevice: false,
+      createdAt: new Date().toISOString(),
+      metadata: { oldName: "Clinic", newName: "Ward 4" },
+    } as InAppNotificationDto;
+  }
+
+  function rowOf(text: string) {
+    return page.getByText(text).element().closest("div.border-b");
+  }
+
+  it("draws an Info notification without the info tint", async () => {
+    render(NotificationItem, { notification: raised(NotificationUrgency.Info) });
+
+    const row = rowOf("The team Clinic is now named Ward 4.");
+    expect(row?.className).not.toContain("severity-info");
+  });
+
+  it("draws a Warn notification with the warn tint", async () => {
+    render(NotificationItem, { notification: raised(NotificationUrgency.Warn) });
+
+    const row = rowOf("The team Clinic is now named Ward 4.");
+    expect(row?.className).toContain("bg-severity-warn/10");
+  });
+});
