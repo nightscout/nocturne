@@ -185,7 +185,7 @@ public class LegacyPostBodyTests
     private static Handler V1FoodHandler()
     {
         var foods = new List<Food>();
-        var controller = WithContext(new LegacyV1.FoodController(FoodRepository(foods), FoodServices.Over(FoodRepository(foods)), NullLogger<LegacyV1.FoodController>.Instance));
+        var controller = WithContext(new LegacyV1.FoodController(FoodRepository(foods), FoodServices.Over(FoodRepository(foods)), new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance), NullLogger<LegacyV1.FoodController>.Instance));
         return new Handler(
             """{"Name":"Apple","Carbs":"12"}""",
             """{"Name":"Apple","Carbs":"abc"}""",
@@ -211,7 +211,7 @@ public class LegacyPostBodyTests
     {
         var profiles = new List<Profile>();
         var controller = WithContext(new LegacyV1.ProfileController(
-            Mock.Of<IProfileProjectionService>(), ProfileWriter(profiles), NullLogger<LegacyV1.ProfileController>.Instance,
+            Mock.Of<IProfileProjectionService>(), ProfileWriter(profiles), Mock.Of<IDocumentProcessingService>(), NullLogger<LegacyV1.ProfileController>.Instance,
             Mock.Of<ICollectionLastModifiedReader>(), TimeProvider.System));
         return new Handler(
             $$"""{"DefaultProfile":"Default","Mills":{{Millis}}}""",
@@ -318,6 +318,7 @@ public class LegacyPostBodyTests
         {
             var v1 = WithContext(new LegacyV1.DeviceStatusController(
                 deviceStatuses.Object,
+                Mock.Of<IDocumentProcessingService>(),
                 TimeProvider.System,
                 NullLogger<LegacyV1.DeviceStatusController>.Instance));
             return new Handler(single, malformed, async body => Unwrap(await v1.CreateDeviceStatus(Json(body))), () => statuses.Count, () => statuses.All(s => s.Device == "openaps://phone"));

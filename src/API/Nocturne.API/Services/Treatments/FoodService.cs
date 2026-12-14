@@ -127,6 +127,7 @@ public class FoodService : IFoodService
             {
                 if (mode == FoodWriteMode.Legacy)
                 {
+                    _documentProcessingService.PurifyDocument(food);
                     processed.Add(food);
                     continue;
                 }
@@ -317,16 +318,17 @@ public class FoodService : IFoodService
 
     private bool TrySanitizeFood(Food food)
     {
-        food.Type = Sanitize(food.Type, "food");
-        food.Category = Sanitize(food.Category);
-        food.Subcategory = Sanitize(food.Subcategory);
-        food.Name = Sanitize(food.Name);
+        _documentProcessingService.PurifyDocument(food);
+        food.Type = Trimmed(food.Type, "food");
+        food.Category = Trimmed(food.Category);
+        food.Subcategory = Trimmed(food.Subcategory);
+        food.Name = Trimmed(food.Name);
         if (food.Name.Length == 0)
         {
             return false;
         }
 
-        food.Unit = Sanitize(food.Unit);
+        food.Unit = Trimmed(food.Unit);
         food.ApplyUnitAndGiDefaults();
 
         if (food.Foods == null || food.Foods.Count == 0)
@@ -336,22 +338,17 @@ public class FoodService : IFoodService
 
         foreach (var quickPick in food.Foods)
         {
-            quickPick.Name = Sanitize(quickPick.Name);
-            quickPick.Unit = Sanitize(quickPick.Unit);
+            quickPick.Name = Trimmed(quickPick.Name);
+            quickPick.Unit = Trimmed(quickPick.Unit);
         }
 
         return true;
     }
 
-    private string Sanitize(string? value, string defaultValue = "")
+    private static string Trimmed(string? value, string defaultValue = "")
     {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return defaultValue;
-        }
-
-        var sanitized = _documentProcessingService.SanitizeHtml(value).Trim();
-        return sanitized.Length == 0 ? defaultValue : sanitized;
+        var trimmed = value?.Trim();
+        return string.IsNullOrEmpty(trimmed) ? defaultValue : trimmed;
     }
 
     /// <inheritdoc />

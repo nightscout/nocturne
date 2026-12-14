@@ -660,6 +660,7 @@ public class EntriesController : ControllerBase
 
         // Ensure the ID in the data matches the URL parameter
         entryData.Id = id;
+        _documentProcessingService.PurifyDocument(entryData);
 
         var updatedEntry = await _entryService.UpdateEntryAsync(
             id,

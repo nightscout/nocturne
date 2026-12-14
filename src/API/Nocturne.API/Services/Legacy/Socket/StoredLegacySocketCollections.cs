@@ -56,7 +56,7 @@ public sealed class EntrySocketCollection(IEntryService entries, IDocumentProces
 }
 
 /// <summary>The <c>food</c> collection, stored under the rules the v1 food endpoints use.</summary>
-public sealed class FoodSocketCollection(IFoodService foods) : LegacySocketCollection<Food>
+public sealed class FoodSocketCollection(IFoodService foods, IDocumentProcessingService processing) : LegacySocketCollection<Food>
 {
     public override string Name => "food";
 
@@ -68,6 +68,7 @@ public sealed class FoodSocketCollection(IFoodService foods) : LegacySocketColle
 
     protected override void PrepareChange(Food record, IReadOnlyCollection<string> named, bool retimed)
     {
+        processing.SanitizeNamed(record, named);
         if (named.Contains("unit") || named.Contains("gi"))
             record.ApplyUnitAndGiDefaults();
     }

@@ -18,6 +18,9 @@ namespace Nocturne.API.Tests.Services.Legacy.Socket;
 [Trait("Category", "Unit")]
 public class StoredLegacySocketCollectionsTests
 {
+    private static readonly DocumentProcessingService FoodProcessing =
+        new(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance);
+
     public static TheoryData<ILegacySocketCollection, string> Collections() => new()
     {
         {
@@ -26,7 +29,7 @@ public class StoredLegacySocketCollectionsTests
                 new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance)),
             "entries"
         },
-        { new FoodSocketCollection(Mock.Of<IFoodService>()), "food" },
+        { new FoodSocketCollection(Mock.Of<IFoodService>(), FoodProcessing), "food" },
         { new ActivitySocketCollection(Mock.Of<IActivityService>(), Mock.Of<IActivityDecomposer>()), "activity" },
     };
 
@@ -51,7 +54,7 @@ public class StoredLegacySocketCollectionsTests
                 return new BulkWrite<Food>(batch, 0);
             });
 
-        await new FoodSocketCollection(foods.Object).AddAsync(
+        await new FoodSocketCollection(foods.Object, FoodProcessing).AddAsync(
             JsonNode.Parse("""{"name":"Toast","carbs":15,"gi":7}""")!.AsObject(), CancellationToken.None);
 
         created.Should().ContainSingle().Which.Should().Match<Food>(food => food.Unit == "g" && food.Gi == 2);
@@ -71,7 +74,7 @@ public class StoredLegacySocketCollectionsTests
                 return new BulkWrite<Food>(batch, 0);
             });
 
-        await new FoodSocketCollection(foods.Object).AddAsync(
+        await new FoodSocketCollection(foods.Object, FoodProcessing).AddAsync(
             JsonNode.Parse("""{"_id":"5f0c00000000000000000009","name":"Toast"}""")!.AsObject(), CancellationToken.None);
 
         created.Should().ContainSingle().Which.Id.Should().Be("5f0c00000000000000000009");
@@ -173,7 +176,7 @@ public class StoredLegacySocketCollectionsTests
             .Callback((string _, Food record, FoodWriteMode _, CancellationToken _) => saved = record)
             .ReturnsAsync((string _, Food record, FoodWriteMode _, CancellationToken _) => record);
 
-        await new FoodSocketCollection(foods.Object).ChangeAsync("f1", new JsonObject(), ["unit"], CancellationToken.None);
+        await new FoodSocketCollection(foods.Object, FoodProcessing).ChangeAsync("f1", new JsonObject(), ["unit"], CancellationToken.None);
 
         saved!.Unit.Should().Be(new Food().Unit);
     }
@@ -243,7 +246,7 @@ public class StoredLegacySocketCollectionsTests
             .Callback((string _, Food record, FoodWriteMode _, CancellationToken _) => saved = record)
             .ReturnsAsync((string _, Food record, FoodWriteMode _, CancellationToken _) => record);
 
-        await new FoodSocketCollection(foods.Object).ChangeAsync(
+        await new FoodSocketCollection(foods.Object, FoodProcessing).ChangeAsync(
             "f1", JsonNode.Parse(set)!.AsObject(), [], CancellationToken.None);
 
         (saved!.Unit, (double)saved.Gi).Should().Be((unit, gi));
@@ -273,7 +276,7 @@ public class StoredLegacySocketCollectionsTests
     [Fact]
     public async Task A_document_that_is_not_stored_is_not_found()
     {
-        (await new FoodSocketCollection(Mock.Of<IFoodService>()).FindAsync("gone", CancellationToken.None))
+        (await new FoodSocketCollection(Mock.Of<IFoodService>(), FoodProcessing).FindAsync("gone", CancellationToken.None))
             .Should().BeNull();
     }
 
@@ -289,7 +292,7 @@ public class StoredLegacySocketCollectionsTests
             .Callback((string _, Food record, FoodWriteMode _, CancellationToken _) => saved = record)
             .ReturnsAsync((string _, Food record, FoodWriteMode _, CancellationToken _) => record);
 
-        await new FoodSocketCollection(foods.Object).ChangeAsync(
+        await new FoodSocketCollection(foods.Object, FoodProcessing).ChangeAsync(
             "f1", JsonNode.Parse("""{"name":"Rye"}""")!.AsObject(), ["category"], CancellationToken.None);
 
         saved!.Should().BeEquivalentTo(
@@ -534,6 +537,6 @@ public class StoredLegacySocketCollectionsTests
     [Fact]
     public void Another_collection_checks_nothing_beyond_its_write_scope()
     {
-        new FoodSocketCollection(Mock.Of<IFoodService>()).Permits(null, new HashSet<string>()).Should().BeTrue();
+        new FoodSocketCollection(Mock.Of<IFoodService>(), FoodProcessing).Permits(null, new HashSet<string>()).Should().BeTrue();
     }
 }

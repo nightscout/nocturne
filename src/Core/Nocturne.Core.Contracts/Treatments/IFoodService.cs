@@ -57,7 +57,10 @@ public interface IFoodService
     /// Update an existing food record with WebSocket broadcasting
     /// </summary>
     /// <param name="food">Updated food data</param>
-    /// <param name="mode">The write rules. V1 and V3 pass <see cref="FoodWriteMode.Legacy"/>.</param>
+    /// <param name="mode">
+    /// The write rules. V1 and V3 pass <see cref="FoodWriteMode.Legacy"/>, under which the food is stored as given:
+    /// the caller purifies it first.
+    /// </param>
     /// <exception cref="FoodNameRequiredException">A <see cref="FoodWriteMode.Native"/> write leaves the name empty.</exception>
     /// <returns>Updated food record if successful, null otherwise</returns>
     Task<Food?> UpdateFoodAsync(

@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Controllers.V1;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Models;
@@ -180,7 +181,7 @@ public class ProfileCurrentRouteTests
 
     private static ProfileController NewController(
         IProfileProjectionService projection, ICollectionLastModifiedReader? collections = null, TimeProvider? time = null) =>
-        new(projection, Mock.Of<IProfileWriteService>(), NullLogger<ProfileController>.Instance,
+        new(projection, Mock.Of<IProfileWriteService>(), Mock.Of<IDocumentProcessingService>(), NullLogger<ProfileController>.Instance,
             collections ?? Mock.Of<ICollectionLastModifiedReader>(), time ?? TimeProvider.System)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },

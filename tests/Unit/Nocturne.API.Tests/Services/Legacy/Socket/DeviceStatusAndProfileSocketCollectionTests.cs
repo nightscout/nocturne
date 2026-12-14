@@ -1,5 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Legacy.Socket;
 using Nocturne.Core.Contracts;
 using Nocturne.Core.Contracts.DeviceStatuses;
@@ -16,6 +18,9 @@ public class DeviceStatusAndProfileSocketCollectionTests
 {
     private const string At = "2026-12-03T04:00:00.000Z";
     private const string StoredId = "5f0c00000000000000000001";
+
+    private static DocumentProcessingService Processing() =>
+        new(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance);
 
     private static JsonObject Doc(string json) => JsonNode.Parse(json)!.AsObject();
 
@@ -48,7 +53,7 @@ public class DeviceStatusAndProfileSocketCollectionTests
                 created.AddRange(sent);
                 return new BulkWrite<DeviceStatus>(sent, 0);
             });
-        return (new DeviceStatusSocketCollection(service.Object), service, created);
+        return (new DeviceStatusSocketCollection(service.Object, Processing()), service, created);
     }
 
     [Fact]
@@ -110,7 +115,7 @@ public class DeviceStatusAndProfileSocketCollectionTests
             .Callback((string _, Profile record, CancellationToken _) => saved = record)
             .ReturnsAsync((string _, Profile record, CancellationToken _) => record);
 
-        await new ProfileSocketCollection(profiles.Object, writes.Object)
+        await new ProfileSocketCollection(profiles.Object, writes.Object, Processing())
             .ChangeAsync(StoredId, new JsonObject(), ["store"], CancellationToken.None);
 
         saved!.Store.Should().BeEmpty();
@@ -131,7 +136,7 @@ public class DeviceStatusAndProfileSocketCollectionTests
             .Callback((string _, Profile record, CancellationToken _) => saved = record)
             .ReturnsAsync((string _, Profile record, CancellationToken _) => record);
 
-        await new ProfileSocketCollection(profiles.Object, writes.Object)
+        await new ProfileSocketCollection(profiles.Object, writes.Object, Processing())
             .ChangeAsync(StoredId, new JsonObject { ["units"] = "mmol" }, [], CancellationToken.None);
 
         saved!.DeviceToken.Should().BeNull("a token copied into the rows would outlive the registration's delete");
@@ -233,7 +238,7 @@ public class DeviceStatusAndProfileSocketCollectionTests
         writes
             .Setup(w => w.CreateProfilesAsync(It.IsAny<IEnumerable<Profile>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<Profile> sent, CancellationToken _) => new BulkWrite<Profile>(sent.ToList(), 0));
-        return (new ProfileSocketCollection(projection.Object, writes.Object), writes);
+        return (new ProfileSocketCollection(projection.Object, writes.Object, Processing()), writes);
     }
 
     [Fact]
