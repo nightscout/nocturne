@@ -122,7 +122,7 @@ public class StateSpanWriteScopeTests
     public async Task Create_WithTheMatchingCategoryScope_IsAllowed()
     {
         var service = new Mock<IStateSpanService>(MockBehavior.Strict);
-        service.Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+        service.Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new StateSpan { Id = "s1", Category = StateSpanCategory.DataExclusion });
         var controller = Build(service, [Scope.GlucoseReadWrite]);
 
@@ -136,7 +136,7 @@ public class StateSpanWriteScopeTests
     public async Task Create_WithTreatmentsOnly_IsAllowedATreatmentsSpan()
     {
         var service = new Mock<IStateSpanService>(MockBehavior.Strict);
-        service.Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+        service.Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new StateSpan { Id = "s1", Category = StateSpanCategory.Exercise });
         var controller = Build(service, TreatmentsOnly);
 
@@ -187,7 +187,7 @@ public class StateSpanWriteScopeTests
         var service = new Mock<IStateSpanService>(MockBehavior.Strict);
         service.Setup(s => s.GetStateSpanByIdAsync("s1", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new StateSpan { Id = "s1", Category = StateSpanCategory.Exercise });
-        service.Setup(s => s.UpdateStateSpanAsync("s1", It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+        service.Setup(s => s.UpdateStateSpanAsync("s1", It.IsAny<StateSpan>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new StateSpan { Id = "s1", Category = StateSpanCategory.Exercise });
         var controller = Build(service, TreatmentsOnly);
 
@@ -219,7 +219,7 @@ public class StateSpanWriteScopeTests
         var service = new Mock<IStateSpanService>(MockBehavior.Strict);
         service.Setup(s => s.ResolveDeletedAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<Guid, DeletedStateSpan> { [rowId] = new("glooko-1", StateSpanCategory.Exercise) });
-        service.Setup(s => s.RestoreStateSpanAsync(rowId, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+        service.Setup(s => s.RestoreStateSpanAsync(rowId, WriteOrigin.Live, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new StateSpan { Id = "glooko-1", Category = StateSpanCategory.Exercise });
         var controller = Build(service, TreatmentsOnly);
 
@@ -273,7 +273,7 @@ public class StateSpanWriteScopeTests
                 [clashing] = new("glooko-1", StateSpanCategory.Exercise),
                 [restoredId] = new("glooko-2", StateSpanCategory.Exercise),
             });
-        service.Setup(s => s.BulkRestoreStateSpansAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+        service.Setup(s => s.BulkRestoreStateSpansAsync(It.IsAny<IEnumerable<Guid>>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new BulkRestoreResult<StateSpan>
             {
                 Restored = [new StateSpan { Id = "glooko-2", Category = StateSpanCategory.Exercise }],

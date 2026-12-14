@@ -11,6 +11,7 @@ namespace Nocturne.API.Services.Realtime;
 /// <remarks>
 /// A span an update moved to another category is published among the deleted in its old category, with
 /// the id it keeps. It is sent as deleted only from a broadcast category its new form does not ride.
+/// The order of sends is safe on a category move because the two categories are separate groups.
 /// </remarks>
 internal sealed class StateSpanRecordChangeSubscriber(ISignalRBroadcastService broadcast) : IRecordChangeSubscriber
 {

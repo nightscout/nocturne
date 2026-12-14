@@ -401,7 +401,7 @@ public class CompressionLowServiceTests
 
         await _sut.ApplyBatchAsync(CompressionLowBatchAction.Delete, [Item(accepted), Item(gone)]);
 
-        _stateSpanService.Verify(s => s.DeleteStateSpanAsync(spanId.ToString(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
+        _stateSpanService.Verify(s => s.DeleteStateSpanAsync(spanId.ToString(), WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
         _repository.Verify(r => r.DeleteAsync(accepted.Id, It.IsAny<CancellationToken>()), Times.Once);
         _repository.Verify(r => r.DeleteAsync(gone.Id, It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -411,7 +411,7 @@ public class CompressionLowServiceTests
     {
         var accepted = StoredSuggestion(CompressionLowStatus.Accepted, stateSpanId: Guid.NewGuid());
         _stateSpanService
-            .Setup(s => s.DeleteStateSpanAsync(It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.DeleteStateSpanAsync(It.IsAny<string>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new TimeoutException());
 
         await _sut.Invoking(s => s.ApplyBatchAsync(CompressionLowBatchAction.Delete, [Item(accepted)]))

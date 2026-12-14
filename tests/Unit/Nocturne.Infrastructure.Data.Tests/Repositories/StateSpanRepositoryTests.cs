@@ -2615,18 +2615,6 @@ public class StateSpanRepositoryTests : IDisposable
     }
 
     [Fact]
-    public async Task DeleteBySourceAsync_ReopensALiveSpanADeletedOneSuperseded()
-    {
-        await SupersededPairAsync("other-connector");
-
-        await _repository.DeleteBySourceAsync("other-connector", WriteOrigin.Live);
-
-        var first = (await LiveRowsAsync()).Should().ContainSingle().Which.Value;
-        first.SupersededById.Should().BeNull();
-        first.EndTimestamp.Should().BeNull();
-    }
-
-    [Fact]
     public async Task DeleteStateSpanAsync_EndsTheReopenedSpanAtItsNextLiveSuccessor()
     {
         await SupersededPairAsync("connector");
@@ -2657,29 +2645,6 @@ public class StateSpanRepositoryTests : IDisposable
         var first = (await LiveRowsAsync())["first"];
         first.SupersededById.Should().BeNull();
         first.EndTimestamp.Should().Be(BatchDay.AddHours(8.5));
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task DeleteBySourceAsync_NeverEndsAReopenedSpanAtASpanTheSameDeleteRemoves(bool laterSurvivor)
-    {
-        await _repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 8, "kept"), WriteOrigin.Live);
-        foreach (var (hour, id) in new[] { (9, "removed-1"), (10, "removed-2") })
-        {
-            var removed = Span(StateSpanCategory.Override, "Custom", hour, id);
-            removed.Source = "removed-connector";
-            await _repository.UpsertStateSpanAsync(removed, WriteOrigin.Live);
-        }
-
-        if (laterSurvivor)
-            await _repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 11, "later"), WriteOrigin.Live);
-
-        await _repository.DeleteBySourceAsync("removed-connector", WriteOrigin.Live);
-
-        var rows = await LiveRowsAsync();
-        rows["kept"].EndTimestamp.Should().Be(laterSurvivor ? BatchDay.AddHours(11) : (DateTime?)null);
-        rows["kept"].SupersededById.Should().Be(laterSurvivor ? rows["later"].Id : (Guid?)null);
     }
 
     [Fact]
@@ -2798,7 +2763,8 @@ public class StateSpanRepositoryTests : IDisposable
         }
 
         var removedIds = new[] { await RowIdAsync("removed-1"), await RowIdAsync("removed-2") };
-        await _repository.DeleteBySourceAsync("removed-connector", WriteOrigin.Live);
+        await _repository.DeleteStateSpanAsync("removed-2", WriteOrigin.Live);
+        await _repository.DeleteStateSpanAsync("removed-1", WriteOrigin.Live);
         (await LiveRowsAsync())["kept"].EndTimestamp.Should().BeNull();
 
         await _repository.BulkRestoreAsync(removedIds, WriteOrigin.Live);
@@ -3186,69 +3152,6 @@ public class StateSpanRepositoryTests : IDisposable
             "connector", [Span(StateSpanCategory.Override, "Custom", 8, "ov-same")], WriteOrigin.Live);
 
         changes.Announced.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task DeleteBySourceAsync_AnnouncesTheDeletedSpans()
-    {
-        var (repository, changes) = AnnouncingRepository();
-        var created = await repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 8, "ov-src"), WriteOrigin.Live);
-        await repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 9, "ov-other"), WriteOrigin.Live);
-        changes.Announced.Clear();
-
-        var count = await repository.DeleteBySourceAsync("connector", WriteOrigin.Live);
-
-        count.Should().Be(2);
-        var change = changes.Announced.Should().ContainSingle().Subject;
-        change.Origin.Should().Be(WriteOrigin.Live);
-        change.Deleted.Cast<StateSpan>().Select(s => s.Id).Should().Contain(created.Id).And.HaveCount(2);
-    }
-
-    [Fact]
-    public async Task DeleteBySourceAsync_OfAnotherSource_AnnouncesNothing()
-    {
-        var (repository, changes) = AnnouncingRepository();
-        await repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 8, "ov-src"), WriteOrigin.Live);
-        changes.Announced.Clear();
-
-        var count = await repository.DeleteBySourceAsync("nobody", WriteOrigin.Live);
-
-        count.Should().Be(0);
-        changes.Announced.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task DeleteBySourceAsync_OfMoreThanTheBroadcastCap_NamesNoSpan()
-    {
-        var (repository, changes) = AnnouncingRepository();
-        var spans = Enumerable.Range(0, AuditedBulkDeleteExtensions.BroadcastMaterializationCap + 1)
-            .Select(i => Span(StateSpanCategory.Override, "Custom", 1, $"ov-bulk-{i}"))
-            .Select(s => { s.StartTimestamp = BatchDay.AddMinutes(int.Parse(s.OriginalId![8..])); s.Source = "bulk"; return s; })
-            .ToList();
-        await repository.BulkUpsertAsync(spans, WriteOrigin.Live);
-        changes.Announced.Clear();
-
-        var count = await repository.DeleteBySourceAsync("bulk", WriteOrigin.Live);
-
-        count.Should().Be(spans.Count);
-        changes.Announced.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task DeleteBySourceAsync_OfExactlyTheBroadcastCap_NamesEverySpan()
-    {
-        var (repository, changes) = AnnouncingRepository();
-        var spans = Enumerable.Range(0, AuditedBulkDeleteExtensions.BroadcastMaterializationCap)
-            .Select(i => Span(StateSpanCategory.Override, "Custom", 1, $"ov-bulk-{i}"))
-            .Select(s => { s.StartTimestamp = BatchDay.AddMinutes(int.Parse(s.OriginalId![8..])); s.Source = "bulk"; return s; })
-            .ToList();
-        await repository.BulkUpsertAsync(spans, WriteOrigin.Live);
-        changes.Announced.Clear();
-
-        await repository.DeleteBySourceAsync("bulk", WriteOrigin.Live);
-
-        var change = changes.Announced.Should().ContainSingle().Subject;
-        change.Deleted.Should().HaveCount(spans.Count);
     }
 
     [Fact]

@@ -299,22 +299,6 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
                 t => t.Id == servedId && t.IsValid == false, "the client is sent the delete of the id it holds");
     }
 
-    [Fact]
-    public async Task A_span_deleted_alone_while_another_of_its_group_stays_live_is_not_sent_as_the_groups_delete()
-    {
-        var (relay, device) = await SeedSpansAsync();
-        var servedId = relay.Id.ToString();
-
-        (await InScopeAsync(s => s.GetRequiredService<IStateSpanRepository>().DeleteBySourceAsync(DataSources.DexcomConnector, WriteOrigin.Live)))
-            .Should().Be(1);
-
-        (await ServedSpansAsync()).Should().ContainSingle().Which.Id.Should().Be(servedId, "the group is still served");
-        var history = await InScopeAsync(s => s.GetRequiredService<ITreatmentService>().GetTreatmentsModifiedSinceAsync(0));
-        history.Should().ContainSingle(t => t.Id == servedId).Which.IsValid.Should().NotBe(false,
-            "a delete under the group's id would take a live group from the client");
-        history.Should().ContainSingle(t => t.IsValid == false).Which.Id.Should().Be(device.Id.ToString());
-    }
-
     /// <summary>
     /// A device status's override leads a group of two copies the Nightscout connector pulled, which a
     /// second sync wrote under another id. The override table serves not the device status's span but

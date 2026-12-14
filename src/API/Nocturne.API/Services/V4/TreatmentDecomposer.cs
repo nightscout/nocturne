@@ -1694,7 +1694,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             foreach (var (span, source) in sources)
                 result.SpanOwners[span] = source.CorrelationId;
 
-            // A live batch marks its spans as the repositories mark their rows.
+            // Opened here, not by the span repository, whose other live writers must not store their spans as written live.
             using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
             await spans.WriteAsync(_stateSpanService, result, result.SpanOwners, origin, ct, (span, refusal) =>
             {

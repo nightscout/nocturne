@@ -304,15 +304,6 @@ public interface IStateSpanRepository
         IEnumerable<Guid> ids, WriteOrigin origin, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Deletes all state spans originating from the specified data source.
-    /// </summary>
-    /// <returns>The number of records deleted.</returns>
-    Task<long> DeleteBySourceAsync(
-        string source,
-        WriteOrigin origin,
-        CancellationToken cancellationToken = default);
-
-    /// <summary>
     /// Hard-deletes every span written by <paramref name="source"/> and writes <paramref name="stateSpans"/>
     /// in their place in one transaction, as given: no end-at-successor or deduplication of them. A span of
     /// another source that a purged span ended is reopened, whatever end the purged span had of its own, as

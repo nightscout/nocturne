@@ -187,16 +187,4 @@ public class StoredDataSourceEditTests : IDisposable
 
         purged.Should().Be(1);
     }
-
-    [Fact]
-    public async Task AStateSpanEditedByAPerson_IsStillDeletedWithItsSource()
-    {
-        await StateSpans().UpsertStateSpanAsync(Span(Stored), WriteOrigin.Live);
-        var rowId = _context.StateSpans.Single().Id.ToString();
-        await StateSpans().UpdateStateSpanAsync(rowId, Span("manual"), WriteOrigin.Live);
-
-        var deleted = await StateSpans().DeleteBySourceAsync(Stored, WriteOrigin.Live);
-
-        deleted.Should().Be(1);
-    }
 }

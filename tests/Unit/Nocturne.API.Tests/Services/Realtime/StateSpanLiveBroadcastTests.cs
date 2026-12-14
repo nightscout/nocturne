@@ -81,7 +81,7 @@ public sealed class StateSpanLiveBroadcastTests : IDisposable
         _broadcast.Verify(b => b.BroadcastStorageCreateAsync(category, It.Is<object>(p => IsSpanOf(p, category))), Times.Once);
 
     [Fact]
-    public async Task A_span_a_connector_publishes_live_is_sent_to_the_care_category()
+    public async Task A_live_span_written_through_the_service_is_sent_to_the_care_category()
     {
         await _service.UpsertStateSpanAsync(Override(), WriteOrigin.Live);
 
@@ -89,7 +89,7 @@ public sealed class StateSpanLiveBroadcastTests : IDisposable
     }
 
     [Fact]
-    public async Task A_span_a_connector_publishes_as_a_backfill_is_sent_nowhere()
+    public async Task A_backfill_span_written_through_the_service_is_sent_nowhere()
     {
         await _service.UpsertStateSpanAsync(Override(), WriteOrigin.Backfill);
 

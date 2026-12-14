@@ -1135,14 +1135,16 @@ public class StateSpanRepository : IStateSpanRepository
         IReadOnlyList<StateSpan> announced = [];
         var deleted = await db.ExecuteInTransactionAsync(async token =>
         {
-            var rows = await KeyedToRecordsFrom(db, from, spans).AsNoTracking().ToListAsync(token);
-            Guid[] rebuilt = [.. rows.Select(s => s.Id)];
+            var rebuilt = await KeyedToRecordsFrom(db, from, spans).AsNoTracking()
+                .Select(s => s.Id).ToArrayAsync(token);
             if (rebuilt.Length == 0)
                 return 0;
 
             await db.PlanForEachArrayAsync(rebuilt.Length, token);
             // First, so the delete's own release, which would end them at a deleted span's own end, finds none.
             await db.ReopenSupersededAsync(rebuilt, StateSpanSupersessionExtensions.ReleaseCause.Rewritten, token);
+            var rows = await db.StateSpans.AsNoTracking().Where(s => rebuilt.Contains(s.Id))
+                .Take(AuditedBulkDeleteExtensions.BroadcastMaterializationCap + 1).ToListAsync(token);
             var count = await db.AuditedSoftDeleteAsync(
                 db.StateSpans.Where(s => rebuilt.Contains(s.Id)), auditContext: null,
                 spans == PumpFoldSpans.Suspensions ? "pump-suspension-rebuild" : "pump-mode-span-rebuild", ct: token);
@@ -1417,36 +1419,6 @@ public class StateSpanRepository : IStateSpanRepository
             .Map(StateSpanMapper.ToDomainModel);
         await PublishAsync(origin, created: restored.Restored);
         return restored;
-    }
-
-    /// <summary>
-    /// Delete all state spans with the specified data source
-    /// </summary>
-    /// <param name="source">The source identifier.</param>
-    /// <param name="origin">Whether the write is live or a backfill import.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The number of deleted records.</returns>
-    public async Task<long> DeleteBySourceAsync(
-        string source,
-        WriteOrigin origin,
-        CancellationToken cancellationToken = default
-    )
-    {
-        await using var db = await _contexts.CreateAsync(cancellationToken);
-        var matched = await db.StateSpans.AsNoTracking()
-            .Where(s => s.Source == source)
-            .Take(AuditedBulkDeleteExtensions.BroadcastMaterializationCap + 1)
-            .ToListAsync(cancellationToken);
-        var deletedCount = await db.AuditedSoftDeleteAsync(
-            db.StateSpans.Where(s => s.Source == source), _auditContext,
-            $"data_source={source}", ct: cancellationToken);
-        if (deletedCount > 0)
-            await PublishAsync(
-                origin,
-                deleted: matched.Count > AuditedBulkDeleteExtensions.BroadcastMaterializationCap
-                    ? []
-                    : [.. matched.Select(StateSpanMapper.ToDomainModel)]);
-        return deletedCount;
     }
 
     /// <inheritdoc />
