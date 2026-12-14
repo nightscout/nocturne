@@ -282,13 +282,28 @@ public class SensorSessionInferenceServiceTests
     [InlineData(DeviceCategory.InsulinPump, "dexcom-g7")]
     [InlineData(DeviceCategory.CGM, null)]
     [InlineData(DeviceCategory.CGM, "no-such-cgm")]
-    public async Task ADeviceThatIsNotACataloguedCgm_IsSkipped(DeviceCategory category, string? catalogId)
+    [InlineData(DeviceCategory.CGM, "eversense-365")]
+    [InlineData(DeviceCategory.CGM, "eversense-e3")]
+    public async Task ADeviceThatIsNotACgmInferenceCovers_IsSkipped(DeviceCategory category, string? catalogId)
     {
         _devices = [new PatientDevice { Id = G7.Id, DeviceCategory = category, CatalogId = catalogId }];
 
         await _service.InferAsync(From, Now);
 
         _glucose.VerifyNoOtherCalls();
+        VerifyNothingWritten();
+    }
+
+    [Theory]
+    [InlineData("eversense-365")]
+    [InlineData("eversense-e3")]
+    public async Task AnImplantedSensorsDayLongGap_InfersNoStart(string catalogId)
+    {
+        _devices = [new PatientDevice { Id = G7.Id, DeviceId = G7.DeviceId, DeviceCategory = DeviceCategory.CGM, CatalogId = catalogId, IsCurrent = true }];
+        _readings = [.. Run(Now.AddHours(-40), OldSensorEnds), .. Run(OldSensorEnds.AddHours(24), Now)];
+
+        await _service.InferAsync(From, Now);
+
         VerifyNothingWritten();
     }
 
@@ -508,7 +523,7 @@ public class SensorSessionInferenceServiceTests
         await _service.InferHistoryAsync(G7);
 
         reads.Should().NotBeEmpty();
-        reads.Min().Should().BeOnOrAfter(Now - SensorSessionInferenceService.HistoryDepth - TimeSpan.FromDays(1));
+        reads.Min().Should().Be(Now - SensorSessionInferenceService.HistoryDepth - TimeSpan.FromHours(8));
     }
 
     /// <summary>Readings with one gap, and so one start, whose first reading resumes at <paramref name="resumes"/>.</summary>
