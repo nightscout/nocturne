@@ -3,7 +3,6 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.API.Configuration;
-using Nocturne.API.Multitenancy;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Logging.Abstractions;
 using FluentAssertions;
@@ -256,7 +255,6 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
             state.Seeded.Contexts,
             Mock.Of<IJwtService>(),
             Mock.Of<ITenantRoleService>(),
-            Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.example" }),
             new FakeTimeProvider(Now),
             NullLogger<MemberInviteService>.Instance,
             AccountLinkRoutes.Off,
@@ -668,7 +666,6 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
             seeded.Contexts,
             Mock.Of<IJwtService>(),
             Mock.Of<ITenantRoleService>(),
-            Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.example" }),
             new FakeTimeProvider(Now),
             NullLogger<MemberInviteService>.Instance,
             AccountLinkRoutes.Off,
