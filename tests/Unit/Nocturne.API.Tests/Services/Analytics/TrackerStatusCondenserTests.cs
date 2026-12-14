@@ -120,6 +120,58 @@ public class TrackerStatusCondenserTests
         TrackerStatusCondenser.All([hidden], Reference).Should().ContainSingle();
     }
 
+    public static TheoryData<DashboardVisibility, int, bool> ShownAfter()
+    {
+        var data = new TheoryData<DashboardVisibility, int, bool>();
+        foreach (var visibility in Enum.GetValues<DashboardVisibility>())
+        {
+            data.Add(visibility, 0, visibility == DashboardVisibility.Always);
+            data.Add(visibility, 5, visibility == DashboardVisibility.Always);
+        }
+
+        data.Add(DashboardVisibility.Info, 10, true);
+        data.Add(DashboardVisibility.Warn, 19, false);
+        data.Add(DashboardVisibility.Warn, 20, true);
+        data.Add(DashboardVisibility.Hazard, 30, false);
+        data.Add(DashboardVisibility.Urgent, 100, false);
+        data.Add(DashboardVisibility.Off, 100, false);
+        data.Add(DashboardVisibility.Always, 100, true);
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(ShownAfter))]
+    public void Condense_ShowsATrackerOnlyOnceTheScheduleShowsItAtTheVisibility(
+        DashboardVisibility visibility, int hoursIn, bool shown)
+    {
+        var instance = Run(TrackerMode.Duration, 240, (NotificationUrgency.Info, 10), (NotificationUrgency.Warn, 20)) with
+        {
+            Definition = TrackerDefinition.Restore(
+                Guid.NewGuid(), "Sensor", lifespanHours: 240, dashboardVisibility: visibility,
+                notificationThresholds:
+                [
+                    new TrackerNotificationThreshold(Guid.NewGuid(), NotificationUrgency.Info, 10, null, 0),
+                    new TrackerNotificationThreshold(Guid.NewGuid(), NotificationUrgency.Warn, 20, null, 1),
+                ]),
+        };
+
+        TrackerStatusCondenser.Condense([instance], Reference.AddHours(hoursIn)).Should().HaveCount(shown ? 1 : 0);
+    }
+
+    [Fact]
+    public void Condense_DoesNotShowATrackerBeforeItsFirstStepAtInfo()
+    {
+        var instance = Run(TrackerMode.Duration, 240, (NotificationUrgency.Info, 10)) with
+        {
+            Definition = TrackerDefinition.Restore(
+                Guid.NewGuid(), "Sensor", lifespanHours: 240, dashboardVisibility: DashboardVisibility.Info,
+                notificationThresholds: [new TrackerNotificationThreshold(Guid.NewGuid(), NotificationUrgency.Info, 10, null, 0)]),
+        };
+
+        TrackerStatusCondenser.Condense([instance], Reference.AddHours(9)).Should().BeEmpty();
+        TrackerStatusCondenser.Condense([instance], Reference.AddHours(10)).Should().ContainSingle();
+    }
+
     [Fact]
     public void Condense_GivesTheOverviewTheSameStatusAsBefore()
     {
@@ -170,7 +222,7 @@ public class TrackerStatusCondenserTests
     ];
 
     private static V4TrackerStatus Condense(TrackerInstance instance, DateTime now) =>
-        TrackerStatusCondenser.Condense([instance], now).Single();
+        TrackerStatusCondenser.All([instance], now).Single().Status;
 
     private static TrackerInstance Run(
         TrackerMode mode, int? lifespanHours, params (NotificationUrgency Urgency, int Hours)[] thresholds) =>

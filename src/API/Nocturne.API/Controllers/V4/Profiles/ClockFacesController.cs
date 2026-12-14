@@ -270,7 +270,7 @@ public class ClockFacesController : ControllerBase
             return this.BadRequestProblem("Name is required");
         }
 
-        if (request.Config?.Validate() is { } configError)
+        if (request.Config?.ValidateForSave() is { } configError)
         {
             return this.BadRequestProblem(configError);
         }
@@ -309,7 +309,7 @@ public class ClockFacesController : ControllerBase
             return Unauthorized();
         }
 
-        if (request.Config?.Validate() is { } configError)
+        if (request.Config?.ValidateForSave() is { } configError)
         {
             return this.BadRequestProblem(configError);
         }

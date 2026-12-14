@@ -3,8 +3,8 @@
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { EmptyState } from "#lib/components/shared/index.js";
-  import { DashboardVisibility, NotificationUrgency } from "#lib/api/index.js";
-  import { reachedUrgency } from "#lib/components/trackers/schedule.js";
+  import { NotificationUrgency } from "#lib/api/index.js";
+  import { hasShown, reachedUrgency } from "#lib/components/trackers/schedule.js";
 
   const realtimeStore = getRealtimeStore();
 
@@ -30,8 +30,7 @@
         const def = realtimeStore.trackerDefinitions.find((d) => d.id === instance.definitionId);
         if (!def) return null;
 
-        // Check dashboard visibility
-        if (def.dashboardVisibility === DashboardVisibility.Off) return null;
+        if (!hasShown(instance.shownFrom, realtimeStore.now)) return null;
 
         // Compute age dynamically
         const age = instance.startedAt
