@@ -580,10 +580,9 @@ public class FoodController : BaseV3Controller<Food>
     /// <returns>The 400 to answer when the record has no name; null otherwise</returns>
     private ActionResult? ProcessFoodForCreation(Food food)
     {
-        // Generate identifier if not present (legacy behavior)
         if (string.IsNullOrEmpty(food.Id))
         {
-            food.Id = GenerateIdentifier(food);
+            food.Id = MongoObjectId.NewObjectId();
         }
 
         // Validate food type (food or quickpick)
@@ -596,37 +595,6 @@ public class FoodController : BaseV3Controller<Food>
         return string.IsNullOrEmpty(food.Name)
             ? CreateV3ErrorResponse(400, "Invalid request data", "Food name is required")
             : null;
-    }
-
-    /// <summary>
-    /// Generate identifier for food record following legacy API v3 logic
-    /// Uses food name for food deduplication fallback
-    /// </summary>
-    /// <param name="food">Food record</param>
-    /// <returns>Generated identifier</returns>
-    private string GenerateIdentifier(Food food)
-    {
-        // Legacy API v3 uses food name for food deduplication
-        var identifierParts = new List<string>();
-
-        // Add food name for identification
-        if (!string.IsNullOrEmpty(food.Name))
-        {
-            identifierParts.Add(food.Name.Replace(" ", "-"));
-        }
-
-        // Add timestamp for uniqueness
-        identifierParts.Add(IsoTimestamp.Format(DateTime.UtcNow));
-
-        // If we have identifying parts, create a hash-based identifier
-        if (identifierParts.Any())
-        {
-            var combined = string.Join("-", identifierParts);
-            return $"food-{combined.GetHashCode():X}";
-        }
-
-        // Fallback to GUID for unique identification
-        return Guid.CreateVersion7().ToString();
     }
 
     /// <summary>

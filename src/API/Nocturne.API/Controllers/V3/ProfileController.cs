@@ -364,7 +364,6 @@ public class ProfileController : BaseV3Controller<Profile>
     /// <param name="profile">Profile to process</param>
     private void ProcessProfileForCreation(Profile profile)
     {
-        // Generate identifier if not present (legacy behavior)
         if (string.IsNullOrEmpty(profile.Id))
         {
             profile.Id = GenerateIdentifier(profile);
@@ -384,39 +383,17 @@ public class ProfileController : BaseV3Controller<Profile>
     }
 
     /// <summary>
-    /// Generate identifier for profile following legacy API v3 logic
-    /// Uses created_at for profile deduplication fallback
+    /// The id of a profile posted without one. Upstream deduplicates a v3 profile on its
+    /// <c>created_at</c>, and the id is what the profile store deduplicates on, so a profile with a
+    /// <c>created_at</c> gets an id derived from it and its <c>defaultProfile</c>: the same body
+    /// posted again, after a restart or to another replica, writes the same document. One without
+    /// a <c>created_at</c> names no moment to match on and gets a fresh id.
     /// </summary>
-    /// <param name="profile">Profile record</param>
-    /// <returns>Generated identifier</returns>
-    private string GenerateIdentifier(Profile profile)
-    {
-        // Legacy API v3 uses created_at for profile deduplication
-        var identifierParts = new List<string>();
-
-        if (
-            UploaderTimestamp.TryParse(profile.CreatedAt, out var parsedDate)
-        )
-        {
-            identifierParts.Add(IsoTimestamp.Format(parsedDate.UtcDateTime));
-        }
-
-        // Add profile name if available for better identification
-        if (!string.IsNullOrEmpty(profile.DefaultProfile))
-        {
-            identifierParts.Add(profile.DefaultProfile);
-        }
-
-        // If we have identifying parts, create a hash-based identifier
-        if (identifierParts.Any())
-        {
-            var combined = string.Join("-", identifierParts);
-            return $"profile-{combined.GetHashCode():X}";
-        }
-
-        // Fallback to GUID for unique identification
-        return Guid.CreateVersion7().ToString();
-    }
+    private static string GenerateIdentifier(Profile profile) =>
+        UploaderTimestamp.TryParse(profile.CreatedAt, out var createdAt)
+            ? MongoObjectId.Derive(
+                $"v3/profile\0{IsoTimestamp.Format(createdAt.UtcDateTime)}\0{profile.DefaultProfile}")
+            : MongoObjectId.NewObjectId();
 
     /// <summary>
     /// Parse create request from JsonElement for Profile objects
