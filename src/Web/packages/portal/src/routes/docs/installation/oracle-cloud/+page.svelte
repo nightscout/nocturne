@@ -1,6 +1,4 @@
 <script lang="ts">
-    import { ArtworkHero } from "water-ui";
-    import { DOCS_HERO } from "#lib/data/docs-artwork.js";
     import Callout from "@nocturne/cms/components/Callout.svelte";
     import NextSteps from "#lib/components/docs/NextSteps.svelte";
     import SupportNocturne from "#lib/components/docs/SupportNocturne.svelte";
@@ -50,19 +48,9 @@
             description: "The account stays Always Free and cannot be billed. A research client runs on the server for two hours each night.",
         },
     ];
-
-    const hero = DOCS_HERO["installation/oracle-cloud"];
 </script>
 
 <div class="max-w-3xl">
-    <ArtworkHero
-        artwork={hero.artwork}
-        palette={hero.palette}
-        motion="auto"
-        autoplay="once"
-        size={400}
-        wrap={hero.wrap ?? true}
-    />
     <h1 class="text-4xl font-bold tracking-tight mb-4">Oracle Cloud</h1>
     <p class="text-lg text-muted-foreground mb-8">
         Run Nocturne on Oracle Cloud's Always Free tier. One command in the browser sets

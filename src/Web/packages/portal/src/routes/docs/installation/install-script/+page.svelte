@@ -1,7 +1,5 @@
 <script lang="ts">
-    import { ArtworkHero } from "water-ui";
     import { resolve } from "$app/paths";
-    import { DOCS_HERO } from "#lib/data/docs-artwork.js";
     import Callout from "@nocturne/cms/components/Callout.svelte";
     import SystemRequirements from "#lib/components/docs/SystemRequirements.svelte";
     import NextSteps from "#lib/components/docs/NextSteps.svelte";
@@ -14,8 +12,6 @@
     import DuckDnsSteps from "#lib/components/docs/install/DuckDnsSteps.svelte";
     import { createInstallGuide } from "#lib/components/docs/install/guide.svelte.js";
     import installScript from "#lib/release/install/install.sh?raw";
-
-    const hero = DOCS_HERO["installation/install-script"];
 
     const guide = createInstallGuide({ id: "install-script" });
     // The installer sets the DNS record of a name under duckdns.org itself.
@@ -58,14 +54,6 @@
 </script>
 
 <div class="max-w-3xl">
-    <ArtworkHero
-        artwork={hero.artwork}
-        palette={hero.palette}
-        motion="auto"
-        autoplay="once"
-        size={400}
-        wrap={hero.wrap ?? true}
-    />
     <h1 class="text-4xl font-bold tracking-tight mb-4">Install script</h1>
     <p class="text-lg text-muted-foreground mb-8">
         One script installs Nocturne on a Linux server. It installs Docker, makes the keys
