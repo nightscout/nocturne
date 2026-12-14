@@ -172,6 +172,13 @@ public class DocumentProcessingService : IDocumentProcessingService
     public void PurifyDocument(object document) => StoredStrings.Rewrite(document, SanitizeHtml);
 
     /// <inheritdoc />
+    public void PurifyDocuments(IEnumerable<object> documents)
+    {
+        foreach (var document in documents)
+            PurifyDocument(document);
+    }
+
+    /// <inheritdoc />
     public void SanitizeNamed(object document, IReadOnlyCollection<string> named) =>
         StoredStrings.RewriteNamed(document, named, SanitizeHtml);
 

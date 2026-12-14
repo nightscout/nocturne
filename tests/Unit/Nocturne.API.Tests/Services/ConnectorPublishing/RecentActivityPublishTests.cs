@@ -13,6 +13,7 @@ using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Identity;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Sleep;
@@ -386,5 +387,5 @@ public class RecentActivityPublishTests : IDisposable
         new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
         new TestAuditActor(),
         new PublishSkipTally(),
-        NullLogger<MetadataPublisher>.Instance);
+        Mock.Of<IDocumentProcessingService>(), NullLogger<MetadataPublisher>.Instance);
 }

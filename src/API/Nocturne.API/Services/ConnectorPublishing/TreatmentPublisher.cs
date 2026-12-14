@@ -1,4 +1,5 @@
 using Nocturne.API.Services.V4;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
@@ -52,8 +53,9 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         IAuditContext auditContext,
         PublishSkipTally skips,
         ITenantAccessor tenantAccessor,
+        IDocumentProcessingService processing,
         ILogger<TreatmentPublisher> logger)
-        : base(auditContext, skips, tenantAccessor, logger)
+        : base(auditContext, skips, tenantAccessor, processing, logger)
     {
         _treatmentService = treatmentService ?? throw new ArgumentNullException(nameof(treatmentService));
         _bolusRepository = bolusRepository ?? throw new ArgumentNullException(nameof(bolusRepository));

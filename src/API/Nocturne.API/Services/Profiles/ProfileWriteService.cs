@@ -1,5 +1,6 @@
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -31,6 +32,7 @@ public class ProfileWriteService : IProfileWriteService
     private readonly ITherapySettingsRepository _therapySettings;
     private readonly IRecordChangePublisher _changes;
     private readonly IDataEventSink<Profile> _events;
+    private readonly IDocumentProcessingService _processing;
     private readonly ILogger<ProfileWriteService> _logger;
 
     public ProfileWriteService(
@@ -39,6 +41,7 @@ public class ProfileWriteService : IProfileWriteService
         ITherapySettingsRepository therapySettings,
         IRecordChangePublisher changes,
         IDataEventSink<Profile> events,
+        IDocumentProcessingService processing,
         ILogger<ProfileWriteService> logger
     )
     {
@@ -47,6 +50,7 @@ public class ProfileWriteService : IProfileWriteService
         _therapySettings = therapySettings;
         _changes = changes;
         _events = events;
+        _processing = processing;
         _logger = logger;
     }
 
@@ -76,6 +80,7 @@ public class ProfileWriteService : IProfileWriteService
     )
     {
         var profileList = profiles.ToList();
+        _processing.PurifyDocuments(profileList);
 
         foreach (var profile in profileList)
         {

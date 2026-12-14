@@ -233,6 +233,8 @@ public class FoodService : IFoodService
         if (foods.Count == 0)
             return;
 
+        _documentProcessingService.PurifyDocuments(foods);
+
         await CreateWithInvalidAsync([.. foods], announce: false, cancellationToken);
     }
 

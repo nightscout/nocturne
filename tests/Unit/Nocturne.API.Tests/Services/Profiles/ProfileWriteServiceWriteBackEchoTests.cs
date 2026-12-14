@@ -6,6 +6,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.V4;
@@ -56,6 +57,7 @@ public class ProfileWriteServiceWriteBackEchoTests
             Mock.Of<ITherapySettingsRepository>(),
             new RecordingDocumentChanges<Profile>(),
             sink,
+            Mock.Of<IDocumentProcessingService>(),
             NullLogger<ProfileWriteService>.Instance);
     }
 

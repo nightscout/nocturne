@@ -270,7 +270,55 @@ public class MongoMigrationTests : ApiIntegrationTestBase, IClassFixture<Migrati
         stored.GetProperty("uploaderBattery").GetInt32().Should().Be(81);
     }
 
+    /// <summary>
+    /// A migration stores free text as 15.0.9's storage purifier does, so a profile name and an activity note
+    /// holding markup are served without it and text that is not markup is served as it was.
+    /// </summary>
+    [Fact]
+    public async Task MigrateProfileAndActivity_FromMongo_StoreFreeTextPurified()
+    {
+        var databaseName = $"nightscout_purified_{Guid.NewGuid():N}";
+        var database = new MongoClient(_migration.MongoConnectionString).GetDatabase(databaseName);
+        await database.GetCollection<BsonDocument>("profile").InsertOneAsync(BsonDocument.Parse("""
+            {
+              "_id": { "$oid": "65f0000000000000000000c1" },
+              "defaultProfile": "<script>x</script>Name",
+              "startDate": "2026-06-01T00:00:00.000Z",
+              "mills": 1780272000000,
+              "units": "mg/dl",
+              "store": { "Name": { "dia": 3 } }
+            }
+            """));
+        await database.GetCollection<BsonDocument>("activity").InsertOneAsync(BsonDocument.Parse("""
+            {
+              "_id": { "$oid": "65f0000000000000000000c2" },
+              "created_at": "2026-02-02T02:40:00.000Z",
+              "description": "BG < 70 & falling",
+              "notes": "<script>x</script>Name"
+            }
+            """));
+
+        var status = await RunMigrationToCompletionAsync(
+            MigrationMode.MongoDb, collections: ["profile", "activity"], databaseName: databaseName);
+
+        status.CollectionProgress["profile"].DocumentsFailed.Should().Be(0);
+        status.CollectionProgress["activity"].DocumentsFailed.Should().Be(0);
+        var profile = await GetSingleV1Async("/api/v1/profile?count=10");
+        profile.GetProperty("defaultProfile").GetString().Should().Be("Name");
+        var activity = await GetSingleV1Async("/api/v1/activity?count=10&find[created_at][$gte]=2026-02-01");
+        activity.GetProperty("notes").GetString().Should().Be("Name");
+        activity.GetProperty("description").GetString().Should().Be("BG < 70 & falling");
+    }
+
     #region Helpers
+
+    private async Task<JsonElement> GetSingleV1Async(string path)
+    {
+        var response = await AuthenticatedClient.GetAsync(path);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        return JsonSerializer.Deserialize<JsonElement>(await response.Content.ReadAsStringAsync(), JsonOptions)
+            .EnumerateArray().Should().ContainSingle().Subject;
+    }
 
     private async Task<List<JsonElement>> GetV3EntriesAsync()
     {

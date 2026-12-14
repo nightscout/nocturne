@@ -2054,7 +2054,12 @@ internal class MigrationJob
         (sp, _) =>
         {
             var decomposer = sp.GetRequiredService<IActivityDecomposer>();
-            return async (page, ct) => await decomposer.DecomposeBatchAsync(page, WriteOrigin.Backfill, ct);
+            var processing = sp.GetRequiredService<Nocturne.Core.Contracts.Legacy.IDocumentProcessingService>();
+            return async (page, ct) =>
+            {
+                processing.PurifyDocuments(page);
+                return await decomposer.DecomposeBatchAsync(page, WriteOrigin.Backfill, ct);
+            };
         });
 
     /// <summary>
@@ -2326,6 +2331,7 @@ internal class MigrationJob
 
         using var scope = CreateTenantScope();
         var decomposer = scope.ServiceProvider.GetRequiredService<Nocturne.Core.Contracts.V4.IProfileDecomposer>();
+        var processing = scope.ServiceProvider.GetRequiredService<Nocturne.Core.Contracts.Legacy.IDocumentProcessingService>();
 
         foreach (var profile in profiles)
         {
@@ -2333,6 +2339,7 @@ internal class MigrationJob
 
             try
             {
+                processing.PurifyDocument(profile);
                 if (string.IsNullOrEmpty(profile.Id))
                 {
                     profile.Id = Guid.CreateVersion7().ToString();
@@ -2790,6 +2797,8 @@ internal class MigrationJob
 
         using var scope = CreateTenantScope();
         var decomposer = scope.ServiceProvider.GetRequiredService<Nocturne.Core.Contracts.V4.IProfileDecomposer>();
+        // Stryker disable once Statement : only the direct MongoDB import reaches this method; MongoMigrationTests pins it, and the mutate gate runs no integration test
+        scope.ServiceProvider.GetRequiredService<Nocturne.Core.Contracts.Legacy.IDocumentProcessingService>().PurifyDocument(profile);
         await decomposer.DecomposeBatchAsync([profile], WriteOrigin.Backfill, ct);
     }
 

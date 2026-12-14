@@ -2,6 +2,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.Core.Contracts.Legacy;
 using Npgsql;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.Legacy;
@@ -86,7 +87,7 @@ public class TreatmentBatchPublishTests
             new TestAuditActor(),
             new PublishSkipTally(),
             new SettableTenantAccessor(),
-            NullLogger<TreatmentPublisher>.Instance);
+            Mock.Of<IDocumentProcessingService>(), NullLogger<TreatmentPublisher>.Instance);
     }
 
     private static List<Treatment> Batch() =>
