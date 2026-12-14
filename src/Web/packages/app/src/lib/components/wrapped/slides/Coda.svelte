@@ -5,7 +5,7 @@
   import CodaLayout from "../engine/CodaLayout.svelte";
   import { plot } from "../engine/dot-field.svelte.js";
   import type { SlideEntry } from "../engine/story.js";
-  import { daysInYear, yearRing } from "../formations/formations.js";
+  import { yearRing } from "../formations/formations.js";
   import { headlines } from "./headlines.svelte.js";
   import { archetypeName } from "./names.svelte.js";
   import { numberText, storyView } from "./story-format.js";
@@ -27,7 +27,11 @@
 <CodaLayout year={view.year} {actions}>
   <div
     class="card-ring"
-    use:plot={{ slide: entry, build: yearRing(daysInYear(view.year), 1.5, true), over: true }}
+    use:plot={{
+      slide: entry,
+      build: yearRing(Math.max(1, view.days.length), 1.5, true),
+      over: true,
+    }}
   ></div>
   {#if archetypeName(coda.archetype)}
     <div class="card-name">

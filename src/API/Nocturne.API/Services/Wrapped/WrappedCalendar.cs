@@ -3,14 +3,27 @@ using Nocturne.Core.Models;
 namespace Nocturne.API.Services.Wrapped;
 
 /// <summary>
-/// Where a local date falls in the Wrapped calendar: from 1 December the year to date is open, and from
-/// 1 to 31 January the whole of the year before is, final. The rest of the year has no story.
+/// The dates a Wrapped year covers, both inclusive: 1 December of the year before to 30 November. The period ends
+/// the day before its story opens, so a story never changes while it can be read.
+/// </summary>
+public static class WrappedPeriod
+{
+    /// <summary>The first local date of the period of <paramref name="year"/>: 1 December of the year before.</summary>
+    public static DateOnly FirstDay(int year) => new(year - 1, WrappedCalendar.OpensMonth, 1);
+
+    /// <summary>The last local date of the period of <paramref name="year"/>: 30 November.</summary>
+    public static DateOnly LastDay(int year) => new DateOnly(year, WrappedCalendar.OpensMonth, 1).AddDays(-1);
+}
+
+/// <summary>
+/// Where a local date falls in the Wrapped calendar: from 1 December to 31 January the story of the
+/// <see cref="WrappedPeriod"/> that ended on 30 November can be read. The rest of the year has no story.
 /// </summary>
 /// <param name="Year">The year the story covers, or while closed the year whose window opens next.</param>
 /// <param name="Open">Whether a story of <paramref name="Year"/> can be read today.</param>
-/// <param name="Final">The whole year is over, so the story no longer changes.</param>
-/// <param name="From">1 January of <paramref name="Year"/>.</param>
-/// <param name="To">The last local date covered, inclusive: today in December, 31 December once final.</param>
+/// <param name="Final">The period is over, so the story no longer changes. True whenever the story is open.</param>
+/// <param name="From">The first local date covered (<see cref="WrappedPeriod.FirstDay"/>).</param>
+/// <param name="To">The last local date covered, inclusive (<see cref="WrappedPeriod.LastDay"/>).</param>
 /// <param name="OpensOn">1 December of <paramref name="Year"/>.</param>
 /// <param name="ClosesOn">31 January after <paramref name="Year"/>, the last day the story can be read.</param>
 public sealed record WrappedOpening(
@@ -23,8 +36,8 @@ public sealed record WrappedOpening(
     DateOnly ClosesOn)
 {
     /// <summary>
-    /// The instants the story reads, <c>[from, to)</c>: from local midnight on 1 January to local midnight
-    /// after <see cref="To"/>, or to <paramref name="nowUtc"/> while the year is still running.
+    /// The instants the story reads, <c>[from, to)</c>: from local midnight on <see cref="From"/> to local midnight
+    /// after <see cref="To"/>, or to <paramref name="nowUtc"/> while the period is still running.
     /// </summary>
     public (DateTime FromUtc, DateTime ToUtc) Instants(TimeZoneInfo zone, DateTime nowUtc)
     {
@@ -38,7 +51,7 @@ public sealed record WrappedOpening(
 public sealed class WrappedCalendar(TimeProvider time)
 {
     public const int OpensMonth = 12;
-    public const int FinalMonth = 1;
+    public const int ClosesMonth = 1;
 
     public DateTime UtcNow => time.GetUtcNow().UtcDateTime;
 
@@ -50,11 +63,12 @@ public sealed class WrappedCalendar(TimeProvider time)
     /// <summary>The opening on local date <paramref name="today"/>.</summary>
     public static WrappedOpening On(DateOnly today) => today.Month switch
     {
-        OpensMonth => Of(today.Year, open: true, final: false, to: today),
-        FinalMonth => Of(today.Year - 1, open: true, final: true, to: new DateOnly(today.Year - 1, 12, 31)),
-        _ => Of(today.Year, open: false, final: false, to: new DateOnly(today.Year, 12, 31)),
+        OpensMonth => Of(today.Year, open: true),
+        ClosesMonth => Of(today.Year - 1, open: true),
+        _ => Of(today.Year, open: false),
     };
 
-    private static WrappedOpening Of(int year, bool open, bool final, DateOnly to) =>
-        new(year, open, final, new DateOnly(year, 1, 1), to, new DateOnly(year, OpensMonth, 1), new DateOnly(year + 1, FinalMonth, 31));
+    private static WrappedOpening Of(int year, bool open) =>
+        new(year, open, open, WrappedPeriod.FirstDay(year), WrappedPeriod.LastDay(year),
+            new DateOnly(year, OpensMonth, 1), new DateOnly(year + 1, ClosesMonth, 31));
 }
