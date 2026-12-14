@@ -62597,124 +62597,124 @@ msgstr "Nocturne no ha guardado el conector. Todavía no ha cargado este conecto
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "The last sync failed. Try again, or check the connector settings."
-msgstr ""
+msgstr "La última sincronización ha fallado. Inténtalo de nuevo o revisa los ajustes del conector."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "The connector is turned off."
-msgstr ""
+msgstr "El conector está desactivado."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "The connector is not configured. Enter the required settings."
-msgstr ""
+msgstr "El conector no está configurado. Introduce los ajustes necesarios."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Nocturne cannot read the saved settings. Enter them again."
-msgstr ""
+msgstr "Nocturne no puede leer los ajustes guardados. Vuelve a introducirlos."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Nocturne cannot read a saved address. Enter it again or clear it."
-msgstr ""
+msgstr "Nocturne no puede leer una dirección guardada. Vuelve a introducirla o bórrala."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "A saved setting cannot be sent to the service. Check the connector settings."
-msgstr ""
+msgstr "Un ajuste guardado no se puede enviar al servicio. Revisa los ajustes del conector."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Sign-in to the connector failed. Check the connector settings."
-msgstr ""
+msgstr "No se pudo iniciar sesión en el conector. Revisa los ajustes del conector."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Nocturne could not fetch data from the service. Try again later."
-msgstr ""
+msgstr "Nocturne no ha podido obtener datos del servicio. Inténtalo más tarde."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Nocturne could not save the data it fetched. Try again later."
-msgstr ""
+msgstr "Nocturne no ha podido guardar los datos obtenidos. Inténtalo más tarde."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "The service refused the request. Try again later."
-msgstr ""
+msgstr "El servicio ha rechazado la solicitud. Inténtalo más tarde."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "The sync took too long and was stopped. It will try again."
-msgstr ""
+msgstr "La sincronización tardó demasiado y se detuvo. Se volverá a intentar."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "The sync stopped getting data. It will try again."
-msgstr ""
+msgstr "La sincronización dejó de recibir datos. Se volverá a intentar."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "A sync is already running. Wait for it to finish."
-msgstr ""
+msgstr "Ya hay una sincronización en curso. Espera a que termine."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "This connector is not configured, or it is turned off."
-msgstr ""
+msgstr "Este conector no está configurado o está desactivado."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "The date range is not valid. Choose a different range."
-msgstr ""
+msgstr "El intervalo de fechas no es válido. Elige otro intervalo."
 
 #: src/lib/components/alerts/ForecastOffWarning.svelte
 msgid "While the forecast is off, only the forecast conditions stop. The other conditions still work."
-msgstr ""
+msgstr "Mientras la previsión está desactivada, solo dejan de funcionar las condiciones de previsión. Las demás condiciones siguen funcionando."
 
 #: src/lib/components/alerts/ForecastOffWarning.svelte
 msgid "This rule does not fire while the forecast is off."
-msgstr ""
+msgstr "Esta regla no se activa mientras la previsión está desactivada."
 
 #: src/lib/components/alerts/ForecastOffWarning.svelte
 msgid "These conditions are not true while the forecast is off."
-msgstr ""
+msgstr "Estas condiciones no se cumplen mientras la previsión está desactivada."
 
 #: src/lib/components/layout/NotificationItem.svelte
 msgid "This rule uses the glucose forecast."
-msgstr ""
+msgstr "Esta regla usa la previsión de glucosa."
 
 #. 0: copy.phrase
 #: src/lib/components/shared/ForecastOffNote.svelte
 msgid "Forecast off: {0} set. <0/>"
-msgstr ""
+msgstr "Previsión desactivada: {0} configurado. <0/>"
 
 #: src/lib/components/connectors/DeduplicationDialog.svelte
 msgid "The deduplication job failed. Try again."
-msgstr ""
+msgstr "La tarea de eliminación de duplicados ha fallado. Inténtalo de nuevo."
 
 #: src/lib/components/connectors/DeduplicationDialog.svelte
 msgid "The job did not finish. Try again."
-msgstr ""
+msgstr "La tarea no ha terminado. Inténtalo de nuevo."
 
 #: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
 msgid "Nocturne could not send it."
-msgstr ""
+msgstr "Nocturne no ha podido enviarlo."
 
 #: src/lib/components/admin/provider-action.svelte.ts
 msgid "Identity providers come from configuration. Change them there."
-msgstr ""
+msgstr "Los proveedores de identidad se definen en la configuración. Cámbialos allí."
 
 #: src/lib/components/admin/provider-action.svelte.ts
 msgid "Nocturne did not change the provider."
-msgstr ""
+msgstr "Nocturne no ha cambiado el proveedor."
 
 #: src/lib/clock-builder/labels.svelte.ts
 msgid "Never show"
-msgstr ""
+msgstr "No mostrar nunca"
 
 #. 0: option.value
 #: src/lib/components/wizard/ChoiceCardHarness.test.svelte
 msgid "About {0}"
-msgstr ""
+msgstr "Acerca de {0}"
 
 #: src/routes/(unauthenticated)/setup/StepSidebarHarness.test.svelte
 msgid "Anna"
-msgstr ""
+msgstr "Anna"
 
 #. 0: dates.from; 1: dates.to
 #: src/routes/(authenticated)/wrapped/+page.svelte
 msgid "It shows your data from {0} to {1}."
-msgstr ""
+msgstr "Muestra tus datos del {0} al {1}."
 
 #. 0: dates.from; 1: dates.to
 #: src/routes/(authenticated)/wrapped/+page.svelte
 msgid "A year in review needs at least seven days of glucose readings from {0} to {1}."
-msgstr ""
+msgstr "El resumen del año necesita al menos siete días de lecturas de glucosa entre el {0} y el {1}."
