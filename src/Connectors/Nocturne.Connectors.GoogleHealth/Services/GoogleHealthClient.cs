@@ -157,7 +157,7 @@ public sealed class GoogleHealthClient(
     {
         await foreach (var (page, points) in PagesAsync(token, "nutrition-log", from, to, "data_read", ct))
         {
-            var logs = points.Select(ParseNutrition)
+            var logs = ParseEach("nutrition-log", points, ParseNutrition)
                 .Where(log => log.StartMills >= from.ToUnixTimeMilliseconds() &&
                               log.StartMills < to.ToUnixTimeMilliseconds())
                 .ToArray();
@@ -172,13 +172,37 @@ public sealed class GoogleHealthClient(
     {
         await foreach (var (page, points) in PagesAsync(token, type, from, to, "data_read", ct))
         {
-            var readings = points.Select(point => Parse(type, point))
+            var readings = (IsLogSession(type) ? ParseEach(type, points, point => Parse(type, point)) : points.Select(point => Parse(type, point)))
                 .Where(reading => reading.Mills >= from.ToUnixTimeMilliseconds() &&
                                   reading.Mills < to.ToUnixTimeMilliseconds())
                 .ToArray();
             if (onPageRead is not null) await onPageRead(page);
             yield return readings;
         }
+    }
+
+    /// <summary>
+    /// The points of a log page that parse. A person types each log, so one Google holds malformed is
+    /// skipped and counted rather than stopping every log after it; a measured type still fails whole.
+    /// </summary>
+    private List<T> ParseEach<T>(string type, JsonElement[] points, Func<JsonElement, T> parse)
+    {
+        var parsed = new List<T>(points.Length);
+        var skipped = 0;
+        foreach (var point in points)
+        {
+            try
+            {
+                parsed.Add(parse(point));
+            }
+            catch (GoogleHealthException ex) when (ex.Message == "invalid_google_data")
+            {
+                skipped++;
+            }
+        }
+        if (skipped > 0)
+            logger?.LogWarning("Skipped {Count} malformed Google Health {DataType} points", skipped, type);
+        return parsed;
     }
 
     /// <summary>
@@ -526,6 +550,8 @@ public sealed class GoogleHealthClient(
     /// <summary>
     /// One <c>nutrition-log</c> point: the food, its serving, the meal it was logged under and every
     /// nutrient Google sent. Protein and fibre are read out of the nutrient list, which keeps them too.
+    /// A nutrient, serving amount, energy or fat that is not a possible value is left out and the log
+    /// kept; a log without a readable time or with impossible carbs is refused, as its carbs would count.
     /// </summary>
     public static GoogleHealthNutritionLog ParseNutrition(JsonElement point)
     {
@@ -542,15 +568,13 @@ public sealed class GoogleHealthClient(
             if (payload.TryGetProperty("nutrients", out var list))
                 foreach (var item in list.EnumerateArray())
                 {
-                    var name = item.GetProperty("nutrient").GetString();
-                    if (string.IsNullOrWhiteSpace(name) || name == "NUTRIENT_UNSPECIFIED") continue;
-                    nutrients.Add(new FoodNutrient
-                    {
-                        Nutrient = name, Amount = Grams(item.GetProperty("quantity")), Unit = "g"
-                    });
+                    var name = OptionalString(item, "nutrient");
+                    if (name is null || name == "NUTRIENT_UNSPECIFIED") continue;
+                    if ((name == "CARBOHYDRATES" ? Grams(item.GetProperty("quantity")) : Optional(() => Grams(item.GetProperty("quantity")))) is { } grams)
+                        nutrients.Add(new FoodNutrient { Nutrient = name, Amount = grams, Unit = "g" });
                 }
-            if (payload.TryGetProperty("energyFromFat", out var energyFromFat))
-                nutrients.Add(new FoodNutrient { Nutrient = "ENERGY_FROM_FAT", Amount = Kcal(energyFromFat), Unit = "kcal" });
+            if (payload.TryGetProperty("energyFromFat", out var energyFromFat) && Optional(() => Kcal(energyFromFat)) is { } fromFat)
+                nutrients.Add(new FoodNutrient { Nutrient = "ENERGY_FROM_FAT", Amount = fromFat, Unit = "kcal" });
 
             decimal? Nutrient(string name) =>
                 nutrients.FirstOrDefault(n => n.Unit == "g" && n.Nutrient == name)?.Amount;
@@ -559,11 +583,11 @@ public sealed class GoogleHealthClient(
             string? servingUnit = null;
             if (payload.TryGetProperty("serving", out var serving))
             {
-                if (serving.TryGetProperty("amount", out var amount)) servingAmount = ParseNumber(amount);
+                if (serving.TryGetProperty("amount", out var amount))
+                    servingAmount = Optional(() => ParseNumber(amount)) is >= 0 and var parsed ? parsed : null;
                 servingUnit = OptionalString(serving, "foodMeasurementUnitDisplayName") ??
                               OptionalString(serving, "foodMeasurementUnit");
             }
-            if (servingAmount < 0) throw new GoogleHealthException("invalid_google_data", stage: "data_parse", dataType: type);
 
             var mealType = OptionalString(payload, "mealType");
             return new GoogleHealthNutritionLog
@@ -577,9 +601,9 @@ public sealed class GoogleHealthClient(
                 FoodResource = OptionalString(payload, "food"),
                 ServingAmount = servingAmount,
                 ServingUnit = servingUnit,
-                EnergyKcal = payload.TryGetProperty("energy", out var energy) ? Kcal(energy) : null,
+                EnergyKcal = payload.TryGetProperty("energy", out var energy) ? Optional(() => Kcal(energy)) : null,
                 CarbsGrams = payload.TryGetProperty("totalCarbohydrate", out var carbs) ? Grams(carbs) : Nutrient("CARBOHYDRATES"),
-                FatGrams = payload.TryGetProperty("totalFat", out var fat) ? Grams(fat) : null,
+                FatGrams = payload.TryGetProperty("totalFat", out var fat) ? Optional(() => Grams(fat)) : null,
                 ProteinGrams = Nutrient("PROTEIN"),
                 FiberGrams = Nutrient("DIETARY_FIBER"),
                 Nutrients = nutrients
@@ -589,6 +613,19 @@ public sealed class GoogleHealthClient(
         catch (Exception ex) when (ex is KeyNotFoundException or FormatException or InvalidOperationException or OverflowException or ArgumentException)
         {
             throw new GoogleHealthException("invalid_google_data", stage: "data_parse", dataType: type);
+        }
+
+        static decimal? Optional(Func<decimal> read)
+        {
+            try
+            {
+                return read();
+            }
+            catch (Exception ex) when (ex is GoogleHealthException or KeyNotFoundException or FormatException
+                                           or InvalidOperationException or OverflowException or ArgumentException)
+            {
+                return null;
+            }
         }
 
         static decimal Grams(JsonElement quantity) => Bounded(quantity.GetProperty("grams"));

@@ -525,9 +525,8 @@ public class GoogleHealthClientTests
     [Theory]
     [InlineData("\"totalCarbohydrate\":{\"grams\":-1}")]
     [InlineData("\"totalCarbohydrate\":{\"grams\":100001}")]
-    [InlineData("\"serving\":{\"foodMeasurementUnit\":\"GRAM\",\"amount\":-2}")]
-    [InlineData("\"nutrients\":[{\"nutrient\":\"SUGAR\",\"quantity\":{\"grams\":\"many\"}}]")]
-    public void Nutrition_log_with_an_impossible_value_is_refused(string field)
+    [InlineData("\"nutrients\":[{\"nutrient\":\"CARBOHYDRATES\",\"quantity\":{\"grams\":\"many\"}}]")]
+    public void Nutrition_log_with_impossible_carbs_is_refused(string field)
     {
         using var document = JsonDocument.Parse(
             "{\"nutritionLog\":{" + field + ",\"interval\":{\"startTime\":\"2026-09-01T12:00:00Z\"}}}");
@@ -536,6 +535,48 @@ public class GoogleHealthClientTests
 
         Assert.Equal("invalid_google_data", error.Message);
         Assert.Equal("nutrition-log", error.DataType);
+    }
+
+    [Fact]
+    public void Nutrition_log_keeps_its_carbs_and_leaves_out_an_impossible_part()
+    {
+        using var document = JsonDocument.Parse("""
+            {"nutritionLog":{"interval":{"startTime":"2026-09-01T12:00:00Z"},"foodDisplayName":"Rice",
+              "totalCarbohydrate":{"grams":45},"totalFat":{"grams":-3},"energy":{"kcal":"lots"},
+              "serving":{"foodMeasurementUnit":"GRAM","amount":-2},
+              "nutrients":[{"nutrient":"SUGAR","quantity":{"grams":"many"}},{"nutrient":7,"quantity":{"grams":1}},
+                           {"nutrient":"PROTEIN","quantity":{"grams":4}}]}}
+            """);
+
+        var log = GoogleHealthClient.ParseNutrition(document.RootElement);
+
+        Assert.Equal((45m, (decimal?)null, (decimal?)null, (decimal?)null, "GRAM"),
+            (log.CarbsGrams!.Value, log.FatGrams, log.EnergyKcal, log.ServingAmount, log.ServingUnit));
+        Assert.Equal([("PROTEIN", 4m)], log.Nutrients.Select(n => (n.Nutrient, n.Amount)));
+    }
+
+    [Theory]
+    [InlineData("nutrition-log")]
+    [InlineData("hydration-log")]
+    public async Task A_malformed_log_is_skipped_and_the_logs_beside_it_are_read(string type)
+    {
+        var payload = type == "nutrition-log" ? "nutritionLog" : "hydrationLog";
+        var amount = type == "nutrition-log" ? "\"totalCarbohydrate\":{\"grams\":20}" : "\"amountConsumed\":{\"milliliters\":200}";
+        var bad = type == "nutrition-log" ? "\"totalCarbohydrate\":{\"grams\":-5}" : "\"amountConsumed\":{\"milliliters\":-5}";
+        string Point(string start, string body) =>
+            "{\"" + payload + "\":{\"interval\":{\"startTime\":\"" + start + "\"}," + body + "}}";
+        using var http = new HttpClient(new StubHandler(_ => Json(
+            $$"""{"dataPoints":[{{Point("2026-09-05T08:00:00Z", amount)}},{{Point("2026-09-05T09:00:00Z", bad)}},{{Point("not a time", amount)}},{{Point("2026-09-05T10:00:00Z", amount)}}]}""")));
+        var client = new GoogleHealthClient(http);
+        var from = DateTimeOffset.Parse("2026-09-05T00:00:00Z");
+
+        var count = 0;
+        if (type == "nutrition-log")
+            await foreach (var page in client.ReadNutritionPagesAsync("token", from, from.AddDays(1), default)) count += page.Count;
+        else
+            count = (await ReadAllAsync(client.ReadPagesAsync("token", type, from, from.AddDays(1), default))).Count;
+
+        Assert.Equal(2, count);
     }
 
     [Fact]
