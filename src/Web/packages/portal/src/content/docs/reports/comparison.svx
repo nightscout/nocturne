@@ -4,6 +4,7 @@ title: Comparison
 
 <script>
   import Video from '#lib/components/docs/Video.svelte';
+  import Cite from '#lib/components/docs/Cite.svelte';
 </script>
 
 # Comparison
@@ -30,6 +31,9 @@ in the second period, a bar, and the change.
 | **Mean Glucose** | Your average glucose |
 | **Hyper Duration** and **Hyper Events** | Total hours above range, and the number of separate highs |
 | **Hypo Duration** and **Hypo Events** | Total hours below range, and the number of separate lows |
+
+The GMI is from <Cite id="bergenstal2018" />. The Glycemic Risk Index is from
+<Cite id="klonoff2023" />.
 
 The bar shows the direction and the size of the change:
 
