@@ -62,6 +62,37 @@ describe("Authentication error page", () => {
     }
   );
 
+  it("words the description itself and shows no text a link carries", async () => {
+    state.url = new URL(
+      "https://acme.nocturne.example/auth/error?error=provider_error&description=INJECTED"
+    );
+    render(ErrorPage);
+
+    await expect
+      .element(page.getByText("The sign-in provider returned an error."))
+      .toBeInTheDocument();
+    await expect.element(page.getByText("INJECTED")).not.toBeInTheDocument();
+  });
+
+  it("answers a code it does not know with a generic sentence", async () => {
+    visit("a_code_only_the_provider_knows");
+
+    await expect.element(page.getByText("The sign-in did not finish.")).toBeInTheDocument();
+  });
+
+  it("shows the code of a known error and no text a link carries as a code", async () => {
+    visit("access_denied");
+    await expect.element(page.getByText("access_denied")).toBeInTheDocument();
+  });
+
+  it("hides a code it does not know, so a link cannot put its own text on the page", async () => {
+    visit("INJECTED TEXT");
+
+    await expect.element(page.getByText("The sign-in did not finish.")).toBeInTheDocument();
+    await expect.element(page.getByText("INJECTED TEXT")).not.toBeInTheDocument();
+    await expect.element(page.getByText("Error code:")).not.toBeInTheDocument();
+  });
+
   it("explains an ended recovery session and points to an administrator when email recovery is not offered", async () => {
     visit("recovery_session_required");
 

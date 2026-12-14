@@ -15,6 +15,7 @@ using DirectGrantLookup = Nocturne.Core.Models.Authorization.DirectGrantLookup;
 using OAuthGrantEdit = Nocturne.Core.Models.Authorization.OAuthGrantEdit;
 using OAuthGrantRecord = Nocturne.Core.Models.Authorization.OAuthGrantRecord;
 using OAuthGrantTypes = Nocturne.Core.Models.Authorization.OAuthGrantTypes;
+using InputRefusedException = Nocturne.Core.Models.InputRefusedException;
 using Scope = Nocturne.Core.Models.Authorization.Scope;
 using ScopeTranslator = Nocturne.Core.Models.Authorization.ScopeTranslator;
 
@@ -381,9 +382,8 @@ public class AuthorizationService : IAuthorizationService, IDisposable
             // request. Also catches a roles list Nocturne has no translation for.
             if (scopes.Count == 0)
             {
-                throw new ArgumentException(
-                    "A subject needs at least one role that maps to a Nocturne permission.",
-                    nameof(subject));
+                throw new InputRefusedException(
+                    "A subject needs at least one role that maps to a Nocturne permission.");
             }
 
             var result = await _directGrantService.CreateAsync(
@@ -401,8 +401,7 @@ public class AuthorizationService : IAuthorizationService, IDisposable
 
             if (result.Response is not { } created)
             {
-                throw new ArgumentException(
-                    result.Error ?? "The subject could not be created.", nameof(subject));
+                throw new InputRefusedException(result.Error ?? "The subject could not be created.");
             }
 
             _logger.LogDebug("Successfully created subject: {Name} with ID: {Id}", label, created.Id);
@@ -467,9 +466,8 @@ public class AuthorizationService : IAuthorizationService, IDisposable
                 // nothing said about why.
                 if (scopes.Count == 0)
                 {
-                    throw new ArgumentException(
-                        "A subject needs at least one role that maps to a Nocturne permission.",
-                        nameof(subject));
+                    throw new InputRefusedException(
+                        "A subject needs at least one role that maps to a Nocturne permission.");
                 }
 
                 edit = edit with { Scopes = Scope.NormalizeForStorage(scopes) };

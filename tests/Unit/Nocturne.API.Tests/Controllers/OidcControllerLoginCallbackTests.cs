@@ -235,4 +235,40 @@ public class OidcControllerLoginCallbackTests
         json.RootElement.GetProperty("providerId").GetGuid().Should().Be(providerId);
         json.RootElement.TryGetProperty("externalIdentityDigest", out _).Should().BeFalse();
     }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task Callback_WhenTheProviderAnswersAnError_RedirectsWithItsCodeAndNoDescription()
+    {
+        var result = await _controller.Callback(null, null, "access_denied", "Visit https://idp.example/?token=hunter2");
+
+        var url = result.Should().BeOfType<RedirectResult>().Subject.Url;
+        url.Should().Be("/auth/error?error=access_denied");
+        url.Should().NotContain("hunter2").And.NotContain("description");
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task Callback_WhenTheExchangeFailsWithText_RedirectsWithItsCodeAndNoText()
+    {
+        SetupCallbackResult(OidcCallbackResult.Failed(
+            "token_exchange_failed", "POST https://idp.example/token?client_secret=hunter2 failed"));
+
+        var result = await _controller.Callback("code", "state", null, null);
+
+        var url = result.Should().BeOfType<RedirectResult>().Subject.Url;
+        url.Should().Be("/auth/error?error=token_exchange_failed");
+        url.Should().NotContain("hunter2");
+    }
+
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData("Your account is locked. Call 555-0100")]
+    [InlineData("login_required")]
+    public async Task Callback_WhenTheProviderErrorIsNotACodeTheErrorPageKnows_RedirectsWithProviderError(string error)
+    {
+        var result = await _controller.Callback(null, null, error, null);
+
+        result.Should().BeOfType<RedirectResult>().Which.Url.Should().Be("/auth/error?error=provider_error");
+    }
 }

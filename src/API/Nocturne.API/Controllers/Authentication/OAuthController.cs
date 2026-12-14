@@ -9,6 +9,7 @@ using Nocturne.API.Models.OAuth;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Docs;
 using Nocturne.API.Services.Identity;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using OpenApi.Remote.Attributes;
 
@@ -881,12 +882,13 @@ public class OAuthController : ControllerBase
 
             return Ok(MapToDto(updated));
         }
-        catch (ArgumentException ex)
+        catch (InputRefusedException ex)
         {
+            _logger.LogWarning(ex, "Refused a change to the scopes of grant {GrantId}", grantId);
             return BadRequest(new OAuthError
             {
                 Error = "invalid_scope",
-                ErrorDescription = ex.Message,
+                ErrorDescription = "A scope is not valid for this grant, or the grant has none.",
             });
         }
         catch (GrantCeilingViolationException ex)

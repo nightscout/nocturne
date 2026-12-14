@@ -45,7 +45,7 @@ public sealed class OidcProviderAdminForcedRemovalTests : IDisposable
             new EphemeralDataProtectionProvider(),
             Options.Create(new OidcOptions()),
             new ConfiguredOidcProviderIds());
-        _controller = new OidcProviderAdminController(providers, subjects, Mock.Of<IHttpClientFactory>())
+        _controller = new OidcProviderAdminController(providers, subjects, Mock.Of<IHttpClientFactory>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Nocturne.API.Controllers.V4.TenantAdmin.OidcProviderAdminController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };

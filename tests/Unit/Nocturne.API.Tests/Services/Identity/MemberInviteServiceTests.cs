@@ -12,6 +12,7 @@ using Nocturne.Connectors.Core.Utilities;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -198,7 +199,7 @@ public class MemberInviteServiceTests : IDisposable
         var act = () => _service.CreateInviteAsync(
             _tenantId, _creatorSubjectId, OwnerPermissions, [ownerRole], accessEndsAt: _time.GetUtcNow().UtcDateTime.AddDays(1));
 
-        (await act.Should().ThrowAsync<ArgumentException>()).Which.Message.Should().Be(AccessEndRequest.OwnerDetail);
+        (await act.Should().ThrowAsync<InputRefusedException>()).Which.Message.Should().Be(AccessEndRequest.OwnerDetail);
     }
 
     [Fact]
@@ -233,7 +234,7 @@ public class MemberInviteServiceTests : IDisposable
             OwnerPermissions,
             [], null);
 
-        await act.Should().ThrowAsync<ArgumentException>()
+        await act.Should().ThrowAsync<InputRefusedException>()
             .WithMessage("*At least one role or direct permission*");
     }
 
@@ -266,7 +267,7 @@ public class MemberInviteServiceTests : IDisposable
             null,
             directPermissions: [Scope.FullAccess]);
 
-        await act.Should().ThrowAsync<ArgumentException>()
+        await act.Should().ThrowAsync<InputRefusedException>()
             .WithMessage("*Cannot grant '*'*");
 
         (await _dbContext.MemberInvites.AnyAsync()).Should().BeFalse();
@@ -283,7 +284,7 @@ public class MemberInviteServiceTests : IDisposable
             null,
             directPermissions: [Scope.TreatmentsReadWrite]);
 
-        await act.Should().ThrowAsync<ArgumentException>()
+        await act.Should().ThrowAsync<InputRefusedException>()
             .WithMessage("*treatments.readwrite*");
     }
 
@@ -298,7 +299,7 @@ public class MemberInviteServiceTests : IDisposable
             null,
             directPermissions: ["glucose.destroy"]);
 
-        await act.Should().ThrowAsync<ArgumentException>()
+        await act.Should().ThrowAsync<InputRefusedException>()
             .WithMessage("*not a known permission*");
     }
 
@@ -313,7 +314,7 @@ public class MemberInviteServiceTests : IDisposable
             [Scope.MembersInvite],
             [_followerRoleId], null);
 
-        await act.Should().ThrowAsync<ArgumentException>()
+        await act.Should().ThrowAsync<InputRefusedException>()
             .WithMessage("*Cannot grant*");
     }
 
@@ -427,7 +428,7 @@ public class MemberInviteServiceTests : IDisposable
             null,
             expiresInDays: expiresInDays);
 
-        await act.Should().ThrowAsync<ArgumentException>();
+        await act.Should().ThrowAsync<InputRefusedException>();
     }
 
     [Fact]

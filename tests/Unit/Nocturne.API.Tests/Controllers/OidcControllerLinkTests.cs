@@ -142,7 +142,7 @@ public class OidcControllerLinkTests
         var result = await _controller.LinkCallback("code", "expected-state", null, null);
 
         result.Should().BeOfType<RedirectResult>().Which.Url.Should().Be(
-            "/auth/error?error=callback_failed&description=" + Uri.EscapeDataString("Your session has ended. Sign in again."));
+            "/auth/error?error=callback_failed");
         _controller.HttpContext.Response.Headers.SetCookie.ToString()
             .Should().Contain(_options.Cookie.LinkStateCookieName, "the link state is cleared");
         _authService.Verify(

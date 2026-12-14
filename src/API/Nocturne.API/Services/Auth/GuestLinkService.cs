@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -93,7 +94,7 @@ public class GuestLinkService : IGuestLinkService
         var activeCount = await GetActiveCountAsync(dataOwnerSubjectId, ct);
         if (activeCount >= MaxActiveLinks)
         {
-            throw new InvalidOperationException(
+            throw new InputRefusedException(
                 $"Maximum of {MaxActiveLinks} active guest links reached for this data owner.");
         }
 

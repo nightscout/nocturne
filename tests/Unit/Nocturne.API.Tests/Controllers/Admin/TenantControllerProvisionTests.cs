@@ -52,7 +52,7 @@ public class TenantControllerProvisionTests
     }
 
     [Fact]
-    public async Task Provision_WithAnOwnerUsernameTheRulesRefuse_Returns400WithTheReason()
+    public async Task Provision_WithAnOwnerUsernameTheRulesRefuse_RefusesWithTheReason()
     {
         _tenantService
             .Setup(s => s.ProvisionWithOwnerAsync(
@@ -62,12 +62,11 @@ public class TenantControllerProvisionTests
         var credential = new ProvisionCredentialData(
             Convert.ToBase64String(new byte[32]), Convert.ToBase64String(new byte[64]), 0, ["internal"], null, null);
 
-        var result = await _controller.Provision(
+        var act = () => _controller.Provision(
             new ProvisionRequest("test-slug", "Test", "admin", "owner@test.com", credential), CancellationToken.None);
 
-        var objectResult = result.Should().BeOfType<ObjectResult>().Subject;
-        objectResult.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
-        objectResult.Value.Should().BeOfType<ProblemDetails>().Which.Detail.Should().Be(UsernameRules.ReservedMessage);
+        // RefusalFilter answers an InputRefusedException as a 400 with its message (RefusalFilterPipelineTests).
+        (await act.Should().ThrowAsync<InputRefusedException>()).WithMessage(UsernameRules.ReservedMessage);
     }
 
     [Fact]

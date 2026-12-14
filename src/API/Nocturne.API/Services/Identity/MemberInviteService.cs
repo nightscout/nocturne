@@ -7,6 +7,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -115,27 +116,27 @@ public class MemberInviteService : IMemberInviteService
         string? baseUrl = null)
     {
         if (roleIds.Count == 0 && (directPermissions == null || directPermissions.Count == 0))
-            throw new ArgumentException("At least one role or direct permission is required.");
+            throw new InputRefusedException("At least one role or direct permission is required.");
 
         // The token is a bearer credential for tenant membership, so its lifetime is bounded
         // rather than taken from the caller.
         if (expiresInDays is < 1 or > MaxExpiresInDays)
-            throw new ArgumentException($"Expiry must be between 1 and {MaxExpiresInDays} days.");
+            throw new InputRefusedException($"Expiry must be between 1 and {MaxExpiresInDays} days.");
 
         var granter = granterPermissions as IReadOnlyCollection<string> ?? granterPermissions.ToList();
 
         var directViolation = Scope.ValidateGrant(directPermissions, granter);
         if (directViolation != null)
-            throw new ArgumentException(directViolation.Description);
+            throw new InputRefusedException(directViolation.Description);
 
         var roleGrant = await _tenantRoleService.ValidateRoleGrantAsync(tenantId, roleIds, granter);
         if (!roleGrant.Ok)
-            throw new ArgumentException(roleGrant.ErrorDescription);
+            throw new InputRefusedException(roleGrant.ErrorDescription);
 
         if (accessEndsAt is not null
             && await _members.FindRoleIdBySlugAsync(tenantId, RoleSeeds.Owner, CancellationToken.None) is { } ownerRole
             && roleIds.Contains(ownerRole))
-            throw new ArgumentException(AccessEndRequest.OwnerDetail);
+            throw new InputRefusedException(AccessEndRequest.OwnerDetail);
 
         // Generate token
         var token = _jwtService.GenerateRefreshToken();

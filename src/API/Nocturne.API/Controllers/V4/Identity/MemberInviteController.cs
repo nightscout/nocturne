@@ -106,27 +106,20 @@ public class MemberInviteController : ControllerBase
                 return this.BadRequestProblem(MemberScopeResolver.ExemptFromHistoryClampDetail);
         }
 
-        try
-        {
-            var result = await _memberInviteService.CreateInviteAsync(
-                _tenantAccessor.TenantId,
-                subjectId.Value,
-                ceiling.Scopes,
-                request.RoleIds,
-                accessEndsAt,
-                request.DirectPermissions,
-                request.Label,
-                request.ExpiresInDays,
-                request.MaxUses,
-                limitTo24Hours,
-                $"{Request.PublicScheme()}://{Request.Host}");
+        var result = await _memberInviteService.CreateInviteAsync(
+            _tenantAccessor.TenantId,
+            subjectId.Value,
+            ceiling.Scopes,
+            request.RoleIds,
+            accessEndsAt,
+            request.DirectPermissions,
+            request.Label,
+            request.ExpiresInDays,
+            request.MaxUses,
+            limitTo24Hours,
+            $"{Request.PublicScheme()}://{Request.Host}");
 
-            return StatusCode(StatusCodes.Status201Created, result);
-        }
-        catch (ArgumentException ex)
-        {
-            return this.BadRequestProblem(ex.Message);
-        }
+        return StatusCode(StatusCodes.Status201Created, result);
     }
 
     /// <inheritdoc cref="IMemberInviteService.GetInvitesForTenantAsync"/>

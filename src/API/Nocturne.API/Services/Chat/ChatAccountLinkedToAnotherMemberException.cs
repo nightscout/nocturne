@@ -1,3 +1,5 @@
+using Nocturne.Core.Models;
+
 namespace Nocturne.API.Services.Chat;
 
 /// <summary>
@@ -6,4 +8,4 @@ namespace Nocturne.API.Services.Chat;
 /// </summary>
 /// <seealso cref="ChatIdentityDirectoryService.CreateLinkAsync"/>
 public sealed class ChatAccountLinkedToAnotherMemberException()
-    : Exception("This chat account is already linked to another member of this tenant");
+    : ConflictRefusedException("This chat account is already linked to another member of this tenant");
