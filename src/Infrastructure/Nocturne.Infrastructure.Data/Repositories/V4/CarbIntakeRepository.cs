@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Constants;
@@ -5,6 +6,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
@@ -170,8 +172,51 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
         query = demo
             ? query.Where(e => e.DataSource == DataSources.DemoService)
             : query.Where(e => e.DataSource != DataSources.DemoService);
+        query = query.Where(e => e.SyncIdentifier == null || !e.SyncIdentifier.StartsWith(FoodLogCarbs.SyncIdentifierPrefix));
 
         var entities = await query.OrderByDescending(e => e.Timestamp).ToListAsync(ct);
         return entities.Select(CarbIntakeMapper.ToDomainModel).ToList();
+    }
+
+    /// <summary>The rows of <see cref="GetServedToLoopsAsync"/>, for the legacy reads that do not go through it.</summary>
+    public static readonly Expression<Func<CarbIntakeEntity, bool>> ServedToLoops = e =>
+        e.SyncIdentifier == null
+        || !e.SyncIdentifier.StartsWith(FoodLogCarbs.SyncIdentifierPrefix)
+        || e.SyncIdentifier.EndsWith(FoodLogCarbs.LiveSuffix);
+
+    public async Task<IReadOnlyList<HistoryRecord<CarbIntake>>> GetServedToLoopsAsync(
+        DateTime? from, DateTime? to, int limit, bool descending, bool includeDeleted, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var rows = includeDeleted ? ctx.CarbIntakes.IncludingDeleted() : ctx.CarbIntakes;
+        var entities = await PagedRead(
+            rows.AsNoTracking(), from, to, device: null, source: null, limit, offset: 0, descending,
+            extra: query => query.Where(ServedToLoops)).ToListAsync(ct);
+        return entities.Select(e => new HistoryRecord<CarbIntake>(CarbIntakeMapper.ToDomainModel(e), e.DeletedAt is not null)).ToList();
+    }
+
+    public async Task<IReadOnlyList<CarbIntake>> GetWrittenByAsync(
+        string dataSource, string syncIdentifierPrefix, int limit, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var entities = await ctx.CarbIntakes.AsNoTracking()
+            .Where(e => e.DataSource == dataSource && e.SyncIdentifier != null && e.SyncIdentifier.StartsWith(syncIdentifierPrefix))
+            .OrderBy(e => e.Timestamp).ThenBy(e => e.Id)
+            .Take(limit)
+            .ToListAsync(ct);
+        return entities.Select(CarbIntakeMapper.ToDomainModel).ToList();
+    }
+
+    public async Task<int> DeleteWrittenAsync(
+        string dataSource, IReadOnlyCollection<Guid> ids, WriteOrigin origin, CancellationToken ct = default)
+    {
+        if (ids.Count == 0) return 0;
+        Guid[] rows = [.. ids.Distinct()];
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await AuditedSoftDeleteAndBroadcastAsync(
+            ctx,
+            ctx.CarbIntakes.Where(e => e.DataSource == dataSource && rows.Contains(e.Id)),
+            $"data_source={dataSource};id={string.Join(",", rows)}",
+            DuplicateDelete.PromoteSurvivor, origin, ct);
     }
 }

@@ -375,7 +375,9 @@ internal static class DuplicateMatching
     /// The rank of a record of <paramref name="recordType"/> in its duplicate group; the lowest survives.
     /// Device events rank first by <see cref="DeviceEventPrecedence"/>. Within one precedence, and for
     /// every other type, a relay's copy (<see cref="DataSources.IsRelay"/>) ranks below any other: a
-    /// relay is a pipe, so the record belongs to the source it would otherwise hide.
+    /// relay is a pipe, so the record belongs to the source it would otherwise hide. A carb intake
+    /// Google Health wrote for a food log ranks there too: it is a log typed by hand, and a loop reads
+    /// only some of them (<see cref="FoodLogCarbs"/>), so the carbs a pump or loop recorded lead the group.
     /// </summary>
     /// <param name="recordType">The record's type.</param>
     /// <param name="criteria">The record's criteria, or null when it is not known.</param>
@@ -384,7 +386,7 @@ internal static class DuplicateMatching
         (recordType == RecordType.DeviceEvent && criteria is not null && TryKind(criteria, out var eventType)
             ? DeviceEventPrecedence.Rank(eventType, dataSource, criteria.Inferred)
             : DeviceEventPrecedence.PersonsEntry) * 2
-        + (DataSources.IsRelay(dataSource) ? 1 : 0);
+        + (DataSources.IsRelay(dataSource) || (recordType == RecordType.CarbIntake && dataSource == DataSources.GoogleHealthConnector) ? 1 : 0);
 
     private static bool TryKind(MatchCriteria criteria, out DeviceEventType kind) =>
         Enum.TryParse(criteria.EventType, ignoreCase: true, out kind);

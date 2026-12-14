@@ -652,6 +652,16 @@ public class DeduplicationReconcileTests : IDisposable
     }
 
     [Fact]
+    public void RankOf_PutsAFoodLogsCarbIntakeBehindThePumpsAndOnlyForCarbs()
+    {
+        DuplicateMatching.RankOf(RecordType.CarbIntake, null, DataSources.GoogleHealthConnector)
+            .Should().BeGreaterThan(DuplicateMatching.RankOf(RecordType.CarbIntake, null, DataSources.CareLinkConnector),
+                "a loop reads only some food logs, so the pump's carbs lead the group");
+        DuplicateMatching.RankOf(RecordType.Bolus, null, DataSources.GoogleHealthConnector)
+            .Should().Be(DuplicateMatching.RankOf(RecordType.Bolus, null, DataSources.CareLinkConnector));
+    }
+
+    [Fact]
     public void RankOf_PutsDeviceEventPrecedenceBeforeRelayness()
     {
         var recorded = new MatchCriteria { EventType = "ReservoirChange" };

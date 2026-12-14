@@ -20,6 +20,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.GoogleHealth.Configurations;
 using Nocturne.Connectors.GoogleHealth.Services;
+using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Health;
@@ -2351,8 +2352,8 @@ public class GoogleHealthTests : IDisposable
 
     private static GoogleHealthNutritionWriter Nutrition() => new(
         Mock.Of<IConnectorFoodEntryRepository>(), Mock.Of<IConnectorFoodEntryService>(), Mock.Of<IMealMatchingService>(),
-        Mock.Of<ICarbIntakeRepository>(), Mock.Of<ITreatmentFoodRepository>(), Mock.Of<ITenantOwnerResolver>(),
-        Mock.Of<ITenantAccessor>(), Mock.Of<IAuditContext>(), NullLogger<GoogleHealthNutritionWriter>.Instance);
+        Mock.Of<ICarbIntakeRepository>(r => r.GetWrittenByAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()) == Task.FromResult<IReadOnlyList<CarbIntake>>(Array.Empty<CarbIntake>())), Mock.Of<ITreatmentFoodRepository>(), Mock.Of<ITenantOwnerResolver>(),
+        Mock.Of<ITenantAccessor>(), Mock.Of<IAuditContext>(), TimeProvider.System, NullLogger<GoogleHealthNutritionWriter>.Instance);
 
     private static SleepSessionRepository SleepSessions(NocturneDbContext db) => new(db.AsFactory());
 }

@@ -15,6 +15,7 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Mappers.V4;
+using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
@@ -45,6 +46,11 @@ public class V4ToLegacyProjectionServiceTests
     public V4ToLegacyProjectionServiceTests()
     {
         // Empty defaults for the record types we don't exercise in these tests.
+        _carbIntakeRepo
+            .Setup(r => r.GetServedToLoopsAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
         _bgCheckRepo.As<IV4Repository<BGCheck>>()
             .Setup(r => r.GetAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
@@ -124,14 +130,10 @@ public class V4ToLegacyProjectionServiceTests
             .ReturnsAsync(boluses);
 
     private void SetupCarbs(IEnumerable<CarbIntake> carbs) =>
-        _carbIntakeRepo.As<IV4Repository<CarbIntake>>()
-            .Setup(r => r.GetAsync(
-                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
-                It.IsAny<string?>(), It.IsAny<string?>(),
-                It.IsAny<int>(), It.IsAny<int>(),
-                It.IsAny<bool>(),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(carbs);
+        _carbIntakeRepo
+            .Setup(r => r.GetServedToLoopsAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(carbs.Select(c => new HistoryRecord<CarbIntake>(c, false)).ToList());
 
     [Fact]
     public async Task GetProjectedTreatments_Ascending_ReadsEachTableFromItsOldestEnd_AndReturnsOldestFirst()
@@ -662,9 +664,9 @@ public class V4ToLegacyProjectionServiceTests
             .Setup(r => r.GetIncludingDeletedAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([new HistoryRecord<Bolus>(bolus, true)]);
-        _carbIntakeRepo.As<ILegacyKeyedRepository<CarbIntake>>()
-            .Setup(r => r.GetIncludingDeletedAsync(
-                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+        _carbIntakeRepo
+            .Setup(r => r.GetServedToLoopsAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([new HistoryRecord<CarbIntake>(carb, false)]);
 
         var result = (await _service.GetProjectedTreatmentsAsync(ProjectionWindowReads.Range(null, null, 10, includeDeleted: true))).ToList();
@@ -734,9 +736,9 @@ public class V4ToLegacyProjectionServiceTests
             .Setup(r => r.GetIncludingDeletedAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([new HistoryRecord<Bolus>(bolus, true)]);
-        _carbIntakeRepo.As<ILegacyKeyedRepository<CarbIntake>>()
-            .Setup(r => r.GetIncludingDeletedAsync(
-                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+        _carbIntakeRepo
+            .Setup(r => r.GetServedToLoopsAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([new HistoryRecord<CarbIntake>(carb, true)]);
     }
 
@@ -1545,6 +1547,53 @@ public class V4ToLegacyProjectionServiceTests
 
     private static readonly DateTime Window = new(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
 
+    /// <summary>A Google Health food log's carb intake, served to loops or held back (<see cref="FoodLogCarbs"/>).</summary>
+    private static CarbIntakeEntity FoodLogCarbIntake(DateTime at, bool live, Guid? correlationId = null)
+    {
+        var entity = CarbIntake(at, correlationId);
+        entity.DataSource = DataSources.GoogleHealthConnector;
+        entity.SyncIdentifier = live ? FoodLogCarbs.Live(Guid.CreateVersion7()) : FoodLogCarbs.Held(Guid.CreateVersion7());
+        return entity;
+    }
+
+    [Fact]
+    public async Task GetProjectedTreatmentsModifiedSince_LeavesOutAFoodLogsHeldCarbIntake()
+    {
+        var pump = CarbIntake(Cursor.AddMinutes(1), null);
+        var live = FoodLogCarbIntake(Cursor.AddMinutes(2), live: true);
+        var held = FoodLogCarbIntake(Cursor.AddMinutes(3), live: false);
+        await AddModifiedAsync((pump, Cursor.AddMinutes(1)), (live, Cursor.AddMinutes(2)), (held, Cursor.AddMinutes(3)));
+
+        var result = (await _service.GetProjectedTreatmentsModifiedSinceAsync(CursorMills, 100)).ToList();
+
+        result.Select(t => t.Id).Should().BeEquivalentTo([pump.Id.ToString(), live.Id.ToString()]);
+    }
+
+    [Fact]
+    public async Task GetProjectedTreatmentsAt_LeavesOutAFoodLogsHeldCarbIntake()
+    {
+        var live = FoodLogCarbIntake(Window, live: true);
+        _dbContext.CarbIntakes.AddRange(live, FoodLogCarbIntake(Window.AddMinutes(1), live: false));
+        await _dbContext.SaveChangesAsync();
+
+        var served = (await _service.GetProjectedTreatmentsAtAsync([Mills(Window), Mills(Window.AddMinutes(1))])).ToList();
+
+        served.Select(t => t.Id).Should().Equal(live.Id.ToString());
+    }
+
+    [Fact]
+    public async Task CountProjectedTreatments_AFoodLogsHeldCarbIntake_IsNotCountedAndLeavesItsBolusAlone()
+    {
+        var meal = Guid.CreateVersion7();
+        _dbContext.Boluses.Add(Bolus(Window, meal));
+        _dbContext.CarbIntakes.AddRange(
+            FoodLogCarbIntake(Window, live: false, meal),
+            FoodLogCarbIntake(Window.AddMinutes(5), live: true));
+        await _dbContext.SaveChangesAsync();
+
+        await AssertCountMatchesTheListAsync(2);
+    }
+
     private static BolusEntity Bolus(DateTime at, Guid? correlationId, double insulin = 2) => new()
     {
         Id = Guid.CreateVersion7(), TenantId = TenantId, Timestamp = at, CorrelationId = correlationId, Insulin = insulin,
@@ -1568,12 +1617,12 @@ public class V4ToLegacyProjectionServiceTests
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _dbContext.Boluses
                 .Where(b => b.Timestamp >= from && b.Timestamp <= to).AsEnumerable().Select(BolusMapper.ToDomainModel).ToList());
-        _carbIntakeRepo.As<IV4Repository<CarbIntake>>()
-            .Setup(r => r.GetAsync(
-                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => _dbContext.CarbIntakes
-                .Where(c => c.Timestamp >= from && c.Timestamp <= to).AsEnumerable().Select(CarbIntakeMapper.ToDomainModel).ToList());
+        _carbIntakeRepo
+            .Setup(r => r.GetServedToLoopsAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => _dbContext.CarbIntakes.Where(CarbIntakeRepository.ServedToLoops)
+                .Where(c => c.Timestamp >= from && c.Timestamp <= to).AsEnumerable()
+                .Select(c => new HistoryRecord<CarbIntake>(CarbIntakeMapper.ToDomainModel(c), false)).ToList());
         _bolusRepo.Setup(r => r.CountAsync(from, to, null, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _dbContext.Boluses.Count(b => b.Timestamp >= from && b.Timestamp <= to));
         _carbIntakeRepo.Setup(r => r.CountAsync(from, to, null, null, It.IsAny<CancellationToken>()))

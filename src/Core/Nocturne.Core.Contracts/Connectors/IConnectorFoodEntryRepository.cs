@@ -92,6 +92,13 @@ public interface IConnectorFoodEntryRepository
     Task<IReadOnlyList<ConnectorFoodEntry>> GetBySourceConsumedInAsync(
         string connectorSource, DateTimeOffset from, DateTimeOffset to, CancellationToken ct = default);
 
+    /// <summary>
+    /// The entries of <paramref name="connectorSource"/> stored under <paramref name="externalEntryIds"/>,
+    /// whatever their status.
+    /// </summary>
+    Task<IReadOnlyList<ConnectorFoodEntry>> GetBySourceExternalIdsAsync(
+        string connectorSource, IReadOnlyCollection<string> externalEntryIds, CancellationToken ct = default);
+
     /// <summary>The matched entries that are food lines of the carb intakes in <paramref name="carbIntakeIds"/>, oldest first.</summary>
     Task<IReadOnlyList<ConnectorFoodEntry>> GetMatchedToAsync(
         IReadOnlyCollection<Guid> carbIntakeIds, CancellationToken ct = default);

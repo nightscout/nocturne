@@ -540,6 +540,20 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<ConnectorFoodEntry>> GetBySourceExternalIdsAsync(
+        string connectorSource, IReadOnlyCollection<string> externalEntryIds, CancellationToken ct = default)
+    {
+        if (externalEntryIds.Count == 0) return [];
+        await using var db = await _contexts.CreateAsync(ct);
+        var entities = await db.ConnectorFoodEntries
+            .AsNoTracking()
+            .Include(e => e.Food)
+            .Where(e => e.ConnectorSource == connectorSource && externalEntryIds.Contains(e.ExternalEntryId))
+            .ToListAsync(ct);
+        return entities.Select(MapToDomain).ToList();
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<ConnectorFoodEntry>> GetMatchedToAsync(
         IReadOnlyCollection<Guid> carbIntakeIds, CancellationToken ct = default)
     {

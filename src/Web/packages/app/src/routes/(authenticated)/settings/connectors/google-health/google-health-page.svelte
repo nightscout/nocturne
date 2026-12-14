@@ -451,10 +451,16 @@
                 the Meals page.
               </p>
               <p class="text-sm text-muted-foreground">
-                When this is on, Nocturne records the meals of each meal type and day as one carb
-                entry. These carbs count toward carbs on board. Turn this on only if you record your
-                carbs only in Google Health. If you use a pump or a loop that also records your
-                carbs, the carbs count two times.
+                When this is on, Nocturne records each meal from Google Health as a carb entry at the
+                time that you ate it. These carbs count toward carbs on board in Nocturne. Turn this on
+                only if you record your carbs only in Google Health. If you use a pump or a loop that
+                also records your carbs, the carbs can count two times.
+              </p>
+              <p class="text-sm text-muted-foreground">
+                A loop that reads your treatments from Nocturne gets a meal only if Nocturne imports it
+                not more than 30 minutes after the time that you ate it. A loop does not get a meal that
+                you record later. If you change or delete a meal after a loop got it, Nocturne removes
+                that meal from what the loop reads. The loop does not get the changed meal.
               </p>
             </div>
           {/if}
