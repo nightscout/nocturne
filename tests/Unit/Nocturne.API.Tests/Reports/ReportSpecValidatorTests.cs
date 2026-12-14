@@ -15,7 +15,7 @@ public class ReportSpecValidatorTests
         new DailyProfileDataset(), new GlucoseDistributionByHourDataset(), new TreatmentsDataset(), new BasalDeliveryDataset(),
         new DeviceStatusDataset(), new GlucoseDistributionDataset(), new DailySummaryDataset(), new PeriodComparisonDataset(),
         new StateSpansDataset(), new EventOutcomesDataset(), new EventOutcomeSpreadDataset(), new EventOccurrenceDataset(),
-        new HeartRateDataset(), new StepsDataset(), new SleepDataset(),
+        new HeartRateDataset(), new StepsDataset(), new FluidIntakeDataset(), new FluidDaysDataset(), new SleepDataset(),
         new DeviceEventsDataset(), new SystemEventsDataset(), new TrackersDataset(), new SleepStagesDataset(), new SleepNightsDataset(),
         new SleepBiometricsDataset(), new LabHbA1cDataset(), new EHbA1cDataset(), new BodyWeightDataset(), new AlertExcursionsDataset(),
         new AlertInstancesDataset(), new DndWindowsDataset(), new SensorDetailDataset(), new MeterGlucoseDataset(),

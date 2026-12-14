@@ -23,6 +23,7 @@ function chartData(overrides: Partial<TransformedChartData> = {}): TransformedCh
     invalidGlucoseData: [],
     bolusMarkers: [],
     carbMarkers: [],
+    fluidMarkers: [],
     deviceEventMarkers: [],
     bgCheckMarkers: [],
     systemEventMarkers: [],

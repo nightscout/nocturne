@@ -9,6 +9,8 @@
   import { Input } from "#lib/components/ui/input/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
+  import { Label } from "#lib/components/ui/label/index.js";
+  import { Switch } from "#lib/components/ui/switch/index.js";
   import AppLogo from "#lib/components/ui/AppLogo.svelte";
   import ConfirmDialog from "#lib/components/ui/confirm-dialog/confirm-dialog.svelte";
   import {
@@ -51,7 +53,15 @@
   let status = $state<GoogleHealthStatus | null>(null);
   let importFrom = $state(""),
     historyDays = $state(7);
-  let selected = $state<string[]>(["steps", "heart-rate", "weight", "sleep"]),
+  let selected = $state<string[]>([
+      "steps",
+      "heart-rate",
+      "weight",
+      "sleep",
+      "nutrition-log",
+      "hydration-log",
+    ]),
+    nutritionAsCarbs = $state(false),
     busy = $state(true),
     inventoryBusy = $state(false),
     message = $state(""),
@@ -71,6 +81,7 @@
     historyDays,
     importFrom: importFrom ? `${importFrom}T00:00:00.000Z` : null,
     previewOnly,
+    nutritionAsCarbs,
   });
 
   async function run(
@@ -95,6 +106,7 @@
     selected = status.configured ? (status.selectedTypes ?? []) : selected;
     historyDays = status.historyDays ?? 7;
     importFrom = day(status.importFrom);
+    nutritionAsCarbs = status.nutritionAsCarbs ?? false;
   }
 
   async function loadPreview() {
@@ -422,6 +434,29 @@
               {/each}
             </div>
           {/if}
+          {#if selected.includes("nutrition-log")}
+            <div class="space-y-2 rounded-lg border p-4">
+              <div class="flex items-center justify-between gap-4">
+                <Label for="google-health-nutrition-as-carbs">Count meals as carbs</Label>
+                <Switch
+                  id="google-health-nutrition-as-carbs"
+                  checked={nutritionAsCarbs}
+                  disabled={busy || disconnecting || status.isSyncing}
+                  onCheckedChange={(checked: boolean) => (nutritionAsCarbs = checked)}
+                />
+              </div>
+              <p class="text-sm text-muted-foreground">
+                When this is off, each meal from Google Health shows on the Meals page. Nocturne
+                suggests a match to carbs that your pump or loop recorded at the same time.
+              </p>
+              <p class="text-sm text-muted-foreground">
+                When this is on, Nocturne records the meals of each meal type and day as one carb
+                entry. These carbs count toward carbs on board. Turn this on only if you record your
+                carbs only in Google Health. If you use a pump or a loop that also records your
+                carbs, the carbs count two times.
+              </p>
+            </div>
+          {/if}
           <div class="flex flex-wrap gap-2">
             <Button
               type="submit"
@@ -482,8 +517,8 @@
         })}
     >
       {#snippet description()}
-        Measurements imported through Google Health will be deleted from Nocturne. Data stored by
-        Google is unchanged.
+        Measurements, meals and fluid intake imported through Google Health will be deleted from
+        Nocturne. Data stored by Google is unchanged.
       {/snippet}
       {#snippet trigger(props)}
         <Button variant="destructive" disabled={busy || disconnecting} {...props}>

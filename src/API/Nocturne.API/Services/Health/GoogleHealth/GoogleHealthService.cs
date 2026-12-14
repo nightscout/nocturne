@@ -67,7 +67,8 @@ public sealed class GoogleHealthService(
         ImportFrom = string.IsNullOrWhiteSpace(configuration.ImportFrom)
             ? null
             : DateTimeOffset.Parse(configuration.ImportFrom, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
-        PreviewOnly = configuration.PreviewOnly
+        PreviewOnly = configuration.PreviewOnly,
+        NutritionAsCarbs = configuration.NutritionAsCarbs
     };
 
     private async Task SaveOptionsAsync(GoogleHealthOptions options, Guid subject, CancellationToken ct)
@@ -82,6 +83,9 @@ public sealed class GoogleHealthService(
         configuration["syncHeartRate"] = options.DataTypes.Contains("heart-rate", StringComparer.Ordinal);
         configuration["syncBodyWeight"] = options.DataTypes.Contains("weight", StringComparer.Ordinal);
         configuration["syncSleep"] = options.DataTypes.Contains("sleep", StringComparer.Ordinal);
+        configuration["syncFood"] = options.DataTypes.Contains("nutrition-log", StringComparer.Ordinal);
+        configuration["syncHydration"] = options.DataTypes.Contains("hydration-log", StringComparer.Ordinal);
+        configuration["nutritionAsCarbs"] = options.NutritionAsCarbs;
         using var document = JsonDocument.Parse(configuration.ToJsonString(Json));
         await connectorConfigurations.SaveConfigurationAsync(
             GoogleHealthConnectorService.ConnectorName, document, subject.ToString(), ct: ct);
@@ -150,6 +154,7 @@ public sealed class GoogleHealthService(
                 await IncludeCycleTrackingAsync(ct))),
             HistoryDays = settings.HistoryDays,
             ImportFrom = settings.ImportFrom,
+            NutritionAsCarbs = settings.NutritionAsCarbs,
             LastAttempt = AsOffset(stored.LastSyncAttempt),
             LastSync = AsOffset(stored.LastSuccessfulSync),
             BackfillSyncedThrough = AsOffset(backfillCursor),
@@ -183,7 +188,12 @@ public sealed class GoogleHealthService(
         var configuration = await StoredConfigurationOrNullAsync(ct);
         var prior = configuration is null ? null : Options(configuration);
         await ClearFlowAsync(ct);
+        // A change of nutrition form re-reads the history, which stores each log again in the new form.
+        var nutritionFormChanged = (prior?.NutritionAsCarbs ?? false) != options.NutritionAsCarbs;
+        if (nutritionFormChanged)
+            await writer.SwitchNutritionFormAsync(options.NutritionAsCarbs, ct);
         if (prior is not null && (options.ImportFrom != prior.ImportFrom || options.HistoryDays != prior.HistoryDays ||
+                                 nutritionFormChanged ||
                                  !options.DataTypes.Order(StringComparer.Ordinal).SequenceEqual(prior.DataTypes.Order(StringComparer.Ordinal))))
         {
             var forgotten = new Dictionary<string, DateTime?>
@@ -191,7 +201,8 @@ public sealed class GoogleHealthService(
                 [GoogleHealthState.BackfillCursor] = null,
                 [GoogleHealthState.BackfillFloor] = null
             };
-            if (!options.DataTypes.Order(StringComparer.Ordinal).SequenceEqual(prior.DataTypes.Order(StringComparer.Ordinal)))
+            if (nutritionFormChanged ||
+                !options.DataTypes.Order(StringComparer.Ordinal).SequenceEqual(prior.DataTypes.Order(StringComparer.Ordinal)))
                 forgotten[GoogleHealthState.LastSyncedTo] = null;
             await connectorState.SetResumeAsync(Source, forgotten, ct);
             await connectorState.SetVendorAsync(Source, GoogleHealthState.BackfillChunkDays, null, ct);
@@ -419,24 +430,31 @@ public sealed class GoogleHealthService(
     public string ConnectorName => GoogleHealthConnectorService.ConnectorName;
 
     async Task<IReadOnlyList<ConnectorRecordStats>> IConnectorDataPurge.DescribeAsync(
-        DateTime? since, DateTime last24Hours, CancellationToken ct) =>
-        await writer.DescribeSleepAsync(since, last24Hours, ct) is { } sleep
-            ? [new(nameof(SyncDataType.Sleep), sleep.Count, sleep.CountLast24Hours, sleep.Latest, sleep.Oldest)]
-            : [];
+        DateTime? since, DateTime last24Hours, CancellationToken ct)
+    {
+        var stats = new List<ConnectorRecordStats>();
+        if (await writer.DescribeSleepAsync(since, last24Hours, ct) is { } sleep)
+            stats.Add(new(nameof(SyncDataType.Sleep), sleep.Count, sleep.CountLast24Hours, sleep.Latest, sleep.Oldest));
+        if (await writer.DescribeNutritionAsync(since, last24Hours, ct) is { } food)
+            stats.Add(new(nameof(SyncDataType.Food), food.Count, food.CountLast24Hours, food.Latest, food.Oldest));
+        return stats;
+    }
 
     /// <remarks>
     /// The caller holds the tenant's sync gate (<see cref="GoogleHealthPurgeGuard"/>), so this does
-    /// not take it. Heart rate, steps and body weight carry the data source id and go with the
-    /// source purge; only sleep is left to this. The caller also clears the connector's state slots,
-    /// as for every connector.
+    /// not take it. Heart rate, steps, body weight, fluid intake and the carb intakes of nutrition carry
+    /// the data source id and go with the source purge; sleep and the food entries are left to this.
+    /// The caller also clears the connector's state slots, as for every connector.
     /// </remarks>
     async Task<IReadOnlyDictionary<string, long>> IConnectorDataPurge.PurgeAsync(
         bool allowReimport, IAuditContext auditContext, CancellationToken ct)
     {
+        var deleted = new Dictionary<string, long>();
         var sleep = await writer.DeleteSleepAsync(allowReimport, auditContext, ct);
-        return sleep > 0
-            ? new Dictionary<string, long> { [nameof(SyncDataType.Sleep)] = sleep }
-            : new Dictionary<string, long>();
+        if (sleep > 0) deleted[nameof(SyncDataType.Sleep)] = sleep;
+        var food = await writer.DeleteNutritionAsync(allowReimport, ct);
+        if (food > 0) deleted[nameof(SyncDataType.Food)] = food;
+        return deleted;
     }
 
     public async Task<GoogleHealthStatus> PreviewAsync(Guid subject, CancellationToken ct)
@@ -597,6 +615,8 @@ public sealed class GoogleHealthService(
         if (configuration.SyncHeartRate) types.Add("heart-rate");
         if (configuration.SyncBodyWeight) types.Add("weight");
         if (configuration.SyncSleep) types.Add("sleep");
+        if (configuration.SyncFood) types.Add("nutrition-log");
+        if (configuration.SyncHydration) types.Add("hydration-log");
         return types.ToArray();
     }
 }

@@ -427,6 +427,18 @@ public sealed class GoogleHealthConnectorService(
                         result.ItemsSynced[SyncDataType.Sleep] =
                             result.ItemsSynced.GetValueOrDefault(SyncDataType.Sleep) + unique.Length;
                     }
+                else if (type == "nutrition-log")
+                    await foreach (var page in google.ReadNutritionPagesAsync(accessToken, from, to, ct, PageRead))
+                    {
+                        var unique = page.DistinctBy(GoogleHealthClient.NutritionKey, StringComparer.Ordinal).ToArray();
+                        stage = "native_reconciliation_stage";
+                        await writer.StageReconciliationIdsAsync(
+                            reconciliationRun, type,
+                            unique.Select(GoogleHealthClient.NutritionKey).ToArray(), ct);
+                        stage = "native_write";
+                        await writer.WriteNutritionAsync(unique, config.NutritionAsCarbs, origin, ct);
+                        AddCount(result, type, unique.Length);
+                    }
                 else if (type == "heart-rate")
                 {
                     // Per-page staging enforces the reconciliation cap before the minute

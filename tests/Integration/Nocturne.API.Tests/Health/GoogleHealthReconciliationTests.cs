@@ -6,7 +6,12 @@ using Nocturne.Infrastructure.Data.Repositories.Health;
 using Nocturne.API.Services.Connectors;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.Identity;
+using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Health;
@@ -594,7 +599,12 @@ public sealed class GoogleHealthReconciliationTests(GoogleHealthPostgresFixture 
         tenant.SetupGet(a => a.TenantId).Returns(() => db.TenantId);
         return new(
             Mock.Of<IHeartRateService>(), Mock.Of<IStepCountService>(), Mock.Of<IBodyWeightService>(),
-            Mock.Of<ISleepService>(), Transactions(db),
+            Mock.Of<ISleepService>(), Mock.Of<IFluidIntakeService>(),
+            new GoogleHealthNutritionWriter(
+                Mock.Of<IConnectorFoodEntryRepository>(), Mock.Of<IConnectorFoodEntryService>(), Mock.Of<IMealMatchingService>(),
+                Mock.Of<ICarbIntakeRepository>(), Mock.Of<ITreatmentFoodRepository>(), Mock.Of<ITenantOwnerResolver>(),
+                tenant.Object, Mock.Of<IAuditContext>(), NullLogger<GoogleHealthNutritionWriter>.Instance),
+            Transactions(db),
             new SleepSessionRepository(db.AsFactory()), tenant.Object, TimeProvider.System,
             NullLogger<GoogleHealthReadingWriter>.Instance);
     }

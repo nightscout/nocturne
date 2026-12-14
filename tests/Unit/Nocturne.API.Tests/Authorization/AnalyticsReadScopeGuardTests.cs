@@ -296,6 +296,7 @@ public partial class AnalyticsReadScopeGuardTests
             Scope.HeartRateRead,
             Scope.StepCountRead,
             Scope.SleepRead,
+            Scope.FoodRead,
         });
     }
 

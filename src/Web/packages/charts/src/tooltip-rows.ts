@@ -23,6 +23,20 @@ export function bgCheckTooltipRow(
   };
 }
 
+/** The fluid intake record near `time`. */
+export function fluidTooltipRow(
+  chart: Pick<GlucoseChartContext, "view" | "labels">,
+  time: Date
+): TooltipRow | undefined {
+  const fluid = chart.view.finders.findNearbyFluid(time);
+  if (!fluid) return undefined;
+  return {
+    label: chart.labels.fluid,
+    value: chart.labels.fluidAmount(fluid.volumeMl.toFixed(0)),
+    color: "var(--chart-5)",
+  };
+}
+
 /**
  * The reading the sensor marked invalid, written as the glucose row is: `hovered` itself when it is
  * one, else the one near it.

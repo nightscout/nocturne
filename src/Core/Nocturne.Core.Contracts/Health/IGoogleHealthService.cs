@@ -1,4 +1,5 @@
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models.Health;
@@ -62,6 +63,27 @@ public interface IGoogleHealthReadingWriter
         int batchSize,
         WriteOrigin origin,
         CancellationToken ct);
+    /// <summary>
+    /// Stores one page of nutrition logs: as food entries offered as matches to recorded carbs, or with
+    /// <paramref name="asCarbs"/> as carb intakes, one per meal type and day, that count toward carbs on board.
+    /// </summary>
+    Task WriteNutritionAsync(
+        IReadOnlyCollection<GoogleHealthNutritionLog> logs,
+        bool asCarbs,
+        WriteOrigin origin,
+        CancellationToken ct);
+    /// <summary>
+    /// Puts the stored nutrition into the form <paramref name="asCarbs"/> names. Leaving carbs deletes
+    /// the carb intakes the connector wrote and returns their foods to unmatched entries.
+    /// </summary>
+    Task SwitchNutritionFormAsync(bool asCarbs, CancellationToken ct);
+    /// <summary>
+    /// Erases the tenant's Google Health food entries for a person's delete of the connector's data,
+    /// leaving a block per entry unless <paramref name="allowReimport"/>. Returns the number erased.
+    /// </summary>
+    Task<int> DeleteNutritionAsync(bool allowReimport, CancellationToken ct);
+    /// <summary>Counts the tenant's Google Health food entries; null when there are none.</summary>
+    Task<ConnectorFoodEntryStats?> DescribeNutritionAsync(DateTime? since, DateTime last24Hours, CancellationToken ct);
     /// <summary>
     /// Erases every Google Health record of the tenant, user tombstones included, for a disconnect: the
     /// account is gone, so nothing is kept to block or allow a re-import. A user-requested data delete

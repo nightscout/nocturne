@@ -13,7 +13,9 @@ namespace Nocturne.Connectors.GoogleHealth.Configurations;
     Manufacturer = null, Relay = false,
     SupportsHistoricalSync = true,
     SupportsManualSync = true,
-    SupportedDataTypes = [SyncDataType.Steps, SyncDataType.HeartRate, SyncDataType.BodyWeight, SyncDataType.Sleep],
+    SupportedDataTypes = [
+        SyncDataType.Steps, SyncDataType.HeartRate, SyncDataType.BodyWeight, SyncDataType.Sleep,
+        SyncDataType.Food, SyncDataType.Hydration],
     DefaultActiveThresholdMinutes = 30,
     DefaultStaleThresholdMinutes = 180,
     DocumentationUrl = UrlConstants.External.DocsGoogleHealth,
@@ -78,4 +80,12 @@ public sealed class GoogleHealthConnectorConfiguration : BaseConnectorConfigurat
 
     [ConnectorProperty(ConnectorPropertyKey.SyncSleep, DefaultValue = "true")]
     public bool SyncSleep { get; set; } = true;
+
+    /// <summary>Whether <c>hydration-log</c> is imported.</summary>
+    [ConnectorProperty(ConnectorPropertyKey.SyncHydration, DefaultValue = "true")]
+    public bool SyncHydration { get; set; } = true;
+
+    /// <inheritdoc cref="Nocturne.Core.Models.Health.GoogleHealthOptions.NutritionAsCarbs"/>
+    [ConnectorProperty(ConnectorPropertyKey.NutritionAsCarbs, DefaultValue = "false", Hidden = true)]
+    public bool NutritionAsCarbs { get; set; }
 }

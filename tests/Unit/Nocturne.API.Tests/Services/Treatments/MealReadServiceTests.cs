@@ -5,6 +5,7 @@ using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -52,7 +53,17 @@ public class MealReadServiceTests : IDisposable
             new CarbIntakeRepository(contexts, linker, audit, NullLogger<CarbIntakeRepository>.Instance),
             new BolusRepository(contexts, linker, audit, NullLogger<BolusRepository>.Instance),
             _foodServiceMock.Object,
+            ConnectorEntries(),
             new DemoReadScope(_demoModeMock.Object, new SettableTenantAccessor()));
+    }
+
+    private static IConnectorFoodEntryRepository ConnectorEntries()
+    {
+        var entries = new Mock<IConnectorFoodEntryRepository>();
+        entries
+            .Setup(r => r.GetMatchedToAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<ConnectorFoodEntry>());
+        return entries.Object;
     }
 
     public void Dispose()

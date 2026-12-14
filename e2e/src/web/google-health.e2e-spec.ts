@@ -33,7 +33,7 @@ test("Google OAuth callback, preview, paginated import, repeat sync and disconne
   test.setTimeout(120_000);
   const { tenant } = await connectGoogle(page, await seed());
   await expect(page.getByRole("checkbox", { name: "Import Steps", exact: true })).toBeEnabled();
-  expect(await googleReadings(tenant)).toEqual({ heart: [], steps: [], weight: [], sleep: [] });
+  expect(await googleReadings(tenant)).toEqual({ heart: [], steps: [], weight: [], sleep: [], fluid: [] });
   await page.getByRole("button", { name: "Save selection and import", exact: true }).click();
   const firstStatus = await waitForGoogleSync(tenant);
   const first = await googleReadings(tenant);
@@ -51,7 +51,7 @@ test("Google OAuth callback, preview, paginated import, repeat sync and disconne
   await page.getByRole("button", { name: "Sync now", exact: true }).click();
   await waitForGoogleSync(tenant, firstStatus.lastSync);
   const repeated = await googleReadings(tenant);
-  for (const key of ["heart", "steps", "weight"] as const) {
+  for (const key of ["heart", "steps", "weight", "fluid"] as const) {
     expect(first[key].every((row) => typeof row._id === "string" && row._id.length > 0)).toBe(true);
     expect(repeated[key].map((row) => row._id).sort()).toEqual(first[key].map((row) => row._id).sort());
   }

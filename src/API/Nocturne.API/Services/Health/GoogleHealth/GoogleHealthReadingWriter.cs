@@ -1,4 +1,5 @@
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
@@ -18,6 +19,8 @@ public sealed class GoogleHealthReadingWriter(
     IStepCountService stepCounts,
     IBodyWeightService bodyWeights,
     ISleepService sleep,
+    IFluidIntakeService fluidIntakes,
+    GoogleHealthNutritionWriter nutrition,
     IHealthRecordTransactions records,
     ISleepSessionRepository sleepSessions,
     ITenantAccessor tenant,
@@ -69,15 +72,24 @@ public sealed class GoogleHealthReadingWriter(
     public async Task CompleteReconciliationAsync(Guid runId, CancellationToken ct)
     {
         var run = GetRun(runId, tenant.TenantId);
+        // An empty provider result is not evidence that previously imported data was deleted.
+        if (run.Identifiers.TryGetValue("nutrition-log", out var foods) && foods.Count > 0)
+            await nutrition.ReconcileAsync(
+                new DateTimeOffset(run.FromTime, TimeSpan.Zero), new DateTimeOffset(run.ToTime, TimeSpan.Zero), foods, ct);
         await records.CommitAsync(async (repositories, token) =>
         {
             var deletedAt = time.GetUtcNow().UtcDateTime;
             foreach (var (type, identifiers) in run.Identifiers)
             {
-                // An empty provider result is not evidence that previously imported data was deleted.
                 if (identifiers.Count == 0) continue;
                 switch (type)
                 {
+                    case "hydration-log":
+                        await ReconcileRecordsAsync(
+                            limit => repositories.FluidIntakeRecords.GetSyncKeysAsync(Source, run.FromTime, run.ToTime, limit, token),
+                            identifiers, type,
+                            batch => repositories.FluidIntakeRecords.RetireAsync(Source, batch, deletedAt, token));
+                        break;
                     case "heart-rate":
                         await ReconcileRecordsAsync(
                             limit => repositories.HeartRateRecords.GetSyncKeysAsync(Source, run.FromTime, run.ToTime, limit, token),
@@ -189,6 +201,18 @@ public sealed class GoogleHealthReadingWriter(
         }).Chunk(batchSize))
             await bodyWeights.CreateBodyWeightsAsync(weightBatch, origin, ct);
 
+        foreach (var intakeBatch in Map(readings, "hydration-log", reading => new FluidIntake
+        {
+            Mills = reading.Mills,
+            UtcOffset = reading.UtcOffsetMinutes,
+            VolumeMl = reading.Value,
+            Device = "Google Health",
+            EnteredBy = "Google Health",
+            DataSource = Source,
+            SyncIdentifier = GoogleHealthClient.Key(reading)
+        }).Chunk(batchSize))
+            await fluidIntakes.CreateFluidIntakesAsync(intakeBatch, origin, ct);
+
         foreach (var session in sleepSessions)
         {
             try
@@ -229,15 +253,31 @@ public sealed class GoogleHealthReadingWriter(
         }
     }
 
-    public Task PurgeAsync(CancellationToken ct) =>
-        records.CommitAsync(async (repositories, token) =>
+    public async Task PurgeAsync(CancellationToken ct)
+    {
+        await nutrition.PurgeAsync(ct);
+        await records.CommitAsync(async (repositories, token) =>
         {
             // Purge releases account-independent sync keys, including prior user-deletion tombstones.
             await repositories.HeartRateRecords.PurgeSourceAsync(Source, token);
             await repositories.StepCountRecords.PurgeSourceAsync(Source, token);
             await repositories.BodyWeightRecords.PurgeSourceAsync(Source, token);
+            await repositories.FluidIntakeRecords.PurgeSourceAsync(Source, token);
             await repositories.SleepSessionRecords.PurgeSourceAppAsync(SleepSource.Google, SourceApp, token);
         }, ct);
+    }
+
+    public Task WriteNutritionAsync(
+        IReadOnlyCollection<GoogleHealthNutritionLog> logs, bool asCarbs, WriteOrigin origin, CancellationToken ct) =>
+        nutrition.WriteAsync(logs, asCarbs, origin, ct);
+
+    public Task SwitchNutritionFormAsync(bool asCarbs, CancellationToken ct) => nutrition.SwitchAsync(asCarbs, ct);
+
+    public Task<int> DeleteNutritionAsync(bool allowReimport, CancellationToken ct) =>
+        nutrition.DeleteAsync(allowReimport, ct);
+
+    public Task<ConnectorFoodEntryStats?> DescribeNutritionAsync(DateTime? since, DateTime last24Hours, CancellationToken ct) =>
+        nutrition.DescribeAsync(since, last24Hours, ct);
 
     public Task<SleepSessionStats?> DescribeSleepAsync(DateTime? since, DateTime last24Hours, CancellationToken ct) =>
         sleepSessions.DescribeSourceAppAsync(SleepSource.Google, SourceApp, since, last24Hours, ct);

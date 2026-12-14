@@ -120,6 +120,15 @@ function propertyLabels(): Record<ConnectorPropertyKeyName, PropertyLabels> {
       label: "Sync sleep",
       description: "Sync sleep sessions",
     },
+    SyncHydration: {
+      label: "Sync fluid intake",
+      description: "Sync the fluid you drink",
+    },
+    NutritionAsCarbs: {
+      label: "Count meals as carbs",
+      description:
+        "Record each meal as carbs that count toward carbs on board. Use this only if you record carbs only in this service. If a pump or loop also records your carbs, the carbs count two times.",
+    },
     Username: {
       label: "Username",
       description: "Account username for authentication",

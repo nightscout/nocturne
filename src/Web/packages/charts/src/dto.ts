@@ -158,6 +158,11 @@ export interface TrackerMarkerDto {
 	color?: ChartColor;
 }
 
+export interface FluidMarkerDto {
+	time?: number;
+	volumeMl?: number;
+}
+
 export interface DashboardChartDataDto {
 	iobSeries?: TimeSeriesPointDto[];
 	cobSeries?: TimeSeriesPointDto[];
@@ -188,4 +193,5 @@ export interface DashboardChartDataDto {
 	basalInjectionMarkers?: BasalInjectionMarkerDto[];
 	systemEventMarkers?: SystemEventMarkerDto[];
 	trackerMarkers?: TrackerMarkerDto[];
+	fluidMarkers?: FluidMarkerDto[];
 }

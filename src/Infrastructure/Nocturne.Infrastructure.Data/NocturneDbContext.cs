@@ -200,6 +200,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<StepCountEntity> StepCounts { get; set; }
 
+    public DbSet<FluidIntakeEntity> FluidIntakes { get; set; }
+
     public DbSet<HeartRateEntity> HeartRates { get; set; }
 
     public DbSet<BodyWeightEntity> BodyWeights { get; set; }

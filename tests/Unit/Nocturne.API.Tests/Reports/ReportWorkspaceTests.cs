@@ -166,7 +166,7 @@ public class ReportWorkspaceTests
     public void Every_cell_names_its_scopes_from_its_dataset_and_fields_and_a_signal_is_permitted_by_its_cells()
     {
         var full = Workspace(Scope.GlucoseRead, Scope.TreatmentsRead, Scope.DevicesRead, Scope.TherapyRead,
-            Scope.HeartRateRead, Scope.StepCountRead, Scope.SleepRead, Scope.AlertsRead);
+            Scope.HeartRateRead, Scope.StepCountRead, Scope.SleepRead, Scope.AlertsRead, Scope.FoodRead);
         var glucoseOnly = Workspace(Scope.GlucoseRead);
 
         full.Cells.Should().OnlyContain(c => c.Permitted);

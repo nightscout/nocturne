@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -20,10 +20,14 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.GoogleHealth.Configurations;
 using Nocturne.Connectors.GoogleHealth.Services;
+using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Health;
+using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Sleep;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Connectors;
@@ -101,13 +105,14 @@ public class GoogleHealthTests : IDisposable
                 db.StepCounts.Add(new StepCountEntity { Id = Guid.NewGuid(), Timestamp = timestamp, Metric = 42, DataSource = source, SyncIdentifier = identifier });
                 db.BodyWeights.Add(new BodyWeightEntity { Id = Guid.NewGuid(), Mills = new DateTimeOffset(timestamp).ToUnixTimeMilliseconds(), WeightKg = 70, DataSource = source, SyncIdentifier = identifier });
                 db.SleepSessions.Add(new SleepSessionEntity { Id = Guid.NewGuid(), StartTime = timestamp.AddHours(-8), EndTime = timestamp, Source = identifier == "other-source" ? "Manual" : "Google", SourceApp = "Google Health", OriginalId = identifier });
+                db.FluidIntakes.Add(new FluidIntakeEntity { Id = Guid.NewGuid(), Timestamp = timestamp, VolumeMl = 250, DataSource = source, SyncIdentifier = identifier });
             }
             await db.SaveChangesAsync();
         }
         db.TenantId = tenantId;
         var writer = new GoogleHealthReadingWriter(Mock.Of<IHeartRateService>(), Mock.Of<IStepCountService>(),
-            Mock.Of<IBodyWeightService>(), Mock.Of<ISleepService>(), Records(db), SleepSessions(db), TenantOf(db), TimeProvider.System, NullLogger<GoogleHealthReadingWriter>.Instance);
-        string[] types = ["heart-rate", "steps", "weight", "sleep"];
+            Mock.Of<IBodyWeightService>(), Mock.Of<ISleepService>(), Mock.Of<IFluidIntakeService>(), Nutrition(), Records(db), SleepSessions(db), TenantOf(db), TimeProvider.System, NullLogger<GoogleHealthReadingWriter>.Instance);
+        string[] types = ["heart-rate", "steps", "weight", "sleep", "hydration-log"];
         var emptyRun = await writer.BeginReconciliationAsync(types, from, from.AddDays(1), default);
         foreach (var type in types) await writer.StageReconciliationIdsAsync(emptyRun, type, ["", " "], default);
         await writer.CompleteReconciliationAsync(emptyRun, default);
@@ -115,6 +120,7 @@ public class GoogleHealthTests : IDisposable
         Assert.Equal(4, await db.StepCounts.CountAsync());
         Assert.Equal(4, await db.BodyWeights.CountAsync());
         Assert.Equal(4, await db.SleepSessions.CountAsync());
+        Assert.Equal(4, await db.FluidIntakes.CountAsync());
 
         var mixedRun = await writer.BeginReconciliationAsync(types, from, from.AddDays(1), default);
         await writer.StageReconciliationIdsAsync(mixedRun, "steps", ["retained"], default);
@@ -123,6 +129,7 @@ public class GoogleHealthTests : IDisposable
         Assert.Equal(4, await db.HeartRates.CountAsync());
         Assert.Equal(4, await db.BodyWeights.CountAsync());
         Assert.Equal(4, await db.SleepSessions.CountAsync());
+        Assert.Equal(4, await db.FluidIntakes.CountAsync());
 
         var run = await writer.BeginReconciliationAsync(types, from, from.AddDays(1), default);
         foreach (var type in types) await writer.StageReconciliationIdsAsync(run, type, ["retained", "retained"], default);
@@ -131,6 +138,7 @@ public class GoogleHealthTests : IDisposable
         Assert.Equal(3, await db.StepCounts.CountAsync());
         Assert.Equal(3, await db.BodyWeights.CountAsync());
         Assert.Equal(3, await db.SleepSessions.CountAsync());
+        Assert.Equal(3, await db.FluidIntakes.CountAsync());
         Assert.False(await db.StepCounts.IgnoreQueryFilters().Where(record => record.TenantId == tenantId && record.SyncIdentifier == "stale")
             .Select(record => EF.Property<bool>(record, NocturneDbContext.DeletedByUserProperty)).SingleAsync());
         db.TenantId = otherTenantId;
@@ -138,6 +146,7 @@ public class GoogleHealthTests : IDisposable
         Assert.Equal(4, await db.StepCounts.CountAsync());
         Assert.Equal(4, await db.BodyWeights.CountAsync());
         Assert.Equal(4, await db.SleepSessions.CountAsync());
+        Assert.Equal(4, await db.FluidIntakes.CountAsync());
     }
 
     [Fact]
@@ -164,6 +173,7 @@ public class GoogleHealthTests : IDisposable
                 new StepCountEntity { Id = Guid.NewGuid(), Timestamp = at, Metric = 42, DataSource = GoogleHealthReadingWriter.Source, SyncIdentifier = "gone", DeletedAt = deletedAt },
                 new BodyWeightEntity { Id = Guid.NewGuid(), Mills = new DateTimeOffset(at).ToUnixTimeMilliseconds(), WeightKg = 70, DataSource = GoogleHealthReadingWriter.Source, SyncIdentifier = "gone", DeletedAt = deletedAt },
                 new SleepSessionEntity { Id = Guid.NewGuid(), StartTime = at.AddHours(-8), EndTime = at, Source = "Google", SourceApp = "Google Health", OriginalId = "gone", DeletedAt = deletedAt },
+                new FluidIntakeEntity { Id = Guid.NewGuid(), Timestamp = at, VolumeMl = 250, DataSource = GoogleHealthReadingWriter.Source, SyncIdentifier = "gone", DeletedAt = deletedAt },
             };
             foreach (var row in rows) db.Entry(row).State = EntityState.Added;
             foreach (var row in rows) db.Entry(row).Property(NocturneDbContext.DeletedByUserProperty).CurrentValue = true;
@@ -171,7 +181,7 @@ public class GoogleHealthTests : IDisposable
         }
         db.TenantId = tenantId;
         var writer = new GoogleHealthReadingWriter(Mock.Of<IHeartRateService>(), Mock.Of<IStepCountService>(),
-            Mock.Of<IBodyWeightService>(), Mock.Of<ISleepService>(), Records(db), SleepSessions(db), TenantOf(db), TimeProvider.System, NullLogger<GoogleHealthReadingWriter>.Instance);
+            Mock.Of<IBodyWeightService>(), Mock.Of<ISleepService>(), Mock.Of<IFluidIntakeService>(), Nutrition(), Records(db), SleepSessions(db), TenantOf(db), TimeProvider.System, NullLogger<GoogleHealthReadingWriter>.Instance);
 
         await writer.PurgeAsync(default);
 
@@ -179,11 +189,13 @@ public class GoogleHealthTests : IDisposable
         Assert.Equal(0, await db.StepCounts.IncludingDeleted().CountAsync());
         Assert.Equal(0, await db.BodyWeights.IncludingDeleted().CountAsync());
         Assert.Equal(0, await db.SleepSessions.IncludingDeleted().CountAsync());
+        Assert.Equal(0, await db.FluidIntakes.IncludingDeleted().CountAsync());
         db.TenantId = otherTenantId;
         Assert.Equal(1, await db.HeartRates.IncludingDeleted().CountAsync());
         Assert.Equal(1, await db.StepCounts.IncludingDeleted().CountAsync());
         Assert.Equal(1, await db.BodyWeights.IncludingDeleted().CountAsync());
         Assert.Equal(1, await db.SleepSessions.IncludingDeleted().CountAsync());
+        Assert.Equal(1, await db.FluidIntakes.IncludingDeleted().CountAsync());
     }
 
     [Fact]
@@ -196,7 +208,7 @@ public class GoogleHealthTests : IDisposable
         var from = DateTimeOffset.UtcNow.AddDays(-1);
         db.TenantId = tenantId;
         var writer = new GoogleHealthReadingWriter(Mock.Of<IHeartRateService>(), Mock.Of<IStepCountService>(),
-            Mock.Of<IBodyWeightService>(), Mock.Of<ISleepService>(), Records(db), SleepSessions(db), TenantOf(db), TimeProvider.System, NullLogger<GoogleHealthReadingWriter>.Instance);
+            Mock.Of<IBodyWeightService>(), Mock.Of<ISleepService>(), Mock.Of<IFluidIntakeService>(), Nutrition(), Records(db), SleepSessions(db), TenantOf(db), TimeProvider.System, NullLogger<GoogleHealthReadingWriter>.Instance);
         var run = await writer.BeginReconciliationAsync(["steps"], from, from.AddDays(1), default);
         var identifiers = Enumerable.Range(0, 100_000).Select(index => "id-" + index).ToArray();
         await writer.StageReconciliationIdsAsync(run, "steps", identifiers, default);
@@ -256,7 +268,7 @@ public class GoogleHealthTests : IDisposable
         await db.SaveChangesAsync();
         db.TenantId = tenantId;
         var writer = new GoogleHealthReadingWriter(Mock.Of<IHeartRateService>(), Mock.Of<IStepCountService>(),
-            Mock.Of<IBodyWeightService>(), Mock.Of<ISleepService>(), Records(db), SleepSessions(db), TenantOf(db), new FakeTimeProvider(reconciledAt), NullLogger<GoogleHealthReadingWriter>.Instance);
+            Mock.Of<IBodyWeightService>(), Mock.Of<ISleepService>(), Mock.Of<IFluidIntakeService>(), Nutrition(), Records(db), SleepSessions(db), TenantOf(db), new FakeTimeProvider(reconciledAt), NullLogger<GoogleHealthReadingWriter>.Instance);
 
         var run = await writer.BeginReconciliationAsync(["sleep"], from, to, default);
         await writer.StageReconciliationIdsAsync(run, "sleep", ["retained"], default);
@@ -307,7 +319,7 @@ public class GoogleHealthTests : IDisposable
         sleepService.Setup(value => value.UpsertSessionAsync(It.IsAny<SleepSession>(), It.IsAny<CancellationToken>()))
             .Returns<SleepSession, CancellationToken>(repository.UpsertSessionAsync);
         var writer = new GoogleHealthReadingWriter(Mock.Of<IHeartRateService>(), Mock.Of<IStepCountService>(),
-            Mock.Of<IBodyWeightService>(), sleepService.Object, Records(db), SleepSessions(db), TenantOf(db), TimeProvider.System, NullLogger<GoogleHealthReadingWriter>.Instance);
+            Mock.Of<IBodyWeightService>(), sleepService.Object, Mock.Of<IFluidIntakeService>(), Nutrition(), Records(db), SleepSessions(db), TenantOf(db), TimeProvider.System, NullLogger<GoogleHealthReadingWriter>.Instance);
         var start = new DateTime(2026, 9, 1, 22, 0, 0, DateTimeKind.Utc);
         var otherSource = await repository.UpsertSessionAsync(new SleepSession
         {
@@ -766,7 +778,7 @@ public class GoogleHealthTests : IDisposable
         sleepService.Setup(value => value.UpsertSessionAsync(It.IsAny<SleepSession>(), It.IsAny<CancellationToken>()))
             .Returns<SleepSession, CancellationToken>(repository.UpsertSessionAsync);
         var writer = new GoogleHealthReadingWriter(Mock.Of<IHeartRateService>(), Mock.Of<IStepCountService>(),
-            Mock.Of<IBodyWeightService>(), sleepService.Object, Records(db), SleepSessions(db), TenantOf(db), TimeProvider.System, NullLogger<GoogleHealthReadingWriter>.Instance);
+            Mock.Of<IBodyWeightService>(), sleepService.Object, Mock.Of<IFluidIntakeService>(), Nutrition(), Records(db), SleepSessions(db), TenantOf(db), TimeProvider.System, NullLogger<GoogleHealthReadingWriter>.Instance);
         var start = new DateTime(2026, 9, 1, 22, 0, 0, DateTimeKind.Utc);
         await repository.UpsertSessionAsync(new SleepSession
         {
@@ -913,7 +925,7 @@ public class GoogleHealthTests : IDisposable
         var store = new TestConnectorStore();
         var handler = new StubHandler(request => request.RequestUri!.AbsolutePath switch
         {
-            "/token" => Json($$"""{"access_token":"access","refresh_token":"refresh","expires_in":3600,"token_type":"Bearer","scope":"openid {{GoogleHealthClient.MetricsScope}} {{GoogleHealthClient.ActivityScope}} {{GoogleHealthClient.SleepScope}}"}"""),
+            "/token" => Json($$"""{"access_token":"access","refresh_token":"refresh","expires_in":3600,"token_type":"Bearer","scope":"openid {{GoogleHealthClient.MetricsScope}} {{GoogleHealthClient.ActivityScope}} {{GoogleHealthClient.SleepScope}} {{GoogleHealthClient.NutritionScope}}"}"""),
             "/v1/userinfo" => Json("{\"sub\":\"account\"}"),
             _ => Json("{\"dataPoints\":[{}]}" )
         });
@@ -955,7 +967,7 @@ public class GoogleHealthTests : IDisposable
             if (request.RequestUri!.AbsolutePath == "/token")
             {
                 var token = ++tokenCalls == 1 ? "cached" : "refreshed";
-                return Json($$"""{"access_token":"{{token}}","refresh_token":"{{token}}-refresh","expires_in":3600,"token_type":"Bearer","scope":"openid {{GoogleHealthClient.MetricsScope}} {{GoogleHealthClient.ActivityScope}} {{GoogleHealthClient.SleepScope}}"}""");
+                return Json($$"""{"access_token":"{{token}}","refresh_token":"{{token}}-refresh","expires_in":3600,"token_type":"Bearer","scope":"openid {{GoogleHealthClient.MetricsScope}} {{GoogleHealthClient.ActivityScope}} {{GoogleHealthClient.SleepScope}} {{GoogleHealthClient.NutritionScope}}"}""");
             }
             if (request.RequestUri.AbsolutePath == "/v1/userinfo") return Json("{\"sub\":\"account\"}");
             if (request.Headers.Authorization?.Parameter == "cached")
@@ -996,7 +1008,7 @@ public class GoogleHealthTests : IDisposable
         var handler = new StubHandler(request =>
         {
             if (request.RequestUri!.AbsolutePath == "/token")
-                return Json($$"""{"access_token":"access-{{++tokenCalls}}","refresh_token":"refresh-{{tokenCalls}}","expires_in":3600,"token_type":"Bearer","scope":"openid {{GoogleHealthClient.MetricsScope}} {{GoogleHealthClient.ActivityScope}} {{GoogleHealthClient.SleepScope}}"}""");
+                return Json($$"""{"access_token":"access-{{++tokenCalls}}","refresh_token":"refresh-{{tokenCalls}}","expires_in":3600,"token_type":"Bearer","scope":"openid {{GoogleHealthClient.MetricsScope}} {{GoogleHealthClient.ActivityScope}} {{GoogleHealthClient.SleepScope}} {{GoogleHealthClient.NutritionScope}}"}""");
             if (request.RequestUri.AbsolutePath == "/v1/userinfo") return Json("{\"sub\":\"account\"}");
             inventoryCalls++;
             return new HttpResponseMessage(HttpStatusCode.Unauthorized);
@@ -1068,7 +1080,7 @@ public class GoogleHealthTests : IDisposable
             if (request.RequestUri!.AbsolutePath == "/token")
             {
                 tokenCalls++;
-                return Json($$"""{"access_token":"access","refresh_token":"refresh","expires_in":3600,"token_type":"Bearer","scope":"openid {{GoogleHealthClient.MetricsScope}} {{GoogleHealthClient.ActivityScope}} {{GoogleHealthClient.SleepScope}}"}""");
+                return Json($$"""{"access_token":"access","refresh_token":"refresh","expires_in":3600,"token_type":"Bearer","scope":"openid {{GoogleHealthClient.MetricsScope}} {{GoogleHealthClient.ActivityScope}} {{GoogleHealthClient.SleepScope}} {{GoogleHealthClient.NutritionScope}}"}""");
             }
             if (request.RequestUri.AbsolutePath == "/v1/userinfo") return Json("{\"sub\":\"account\"}");
             return new HttpResponseMessage(responseStatus);
@@ -1168,7 +1180,7 @@ public class GoogleHealthTests : IDisposable
         await db.SaveChangesAsync();
         var writer = new GoogleHealthReadingWriter(
             Mock.Of<IHeartRateService>(), Mock.Of<IStepCountService>(),
-            Mock.Of<IBodyWeightService>(), Mock.Of<ISleepService>(), Records(db), SleepSessions(db), TenantOf(db),
+            Mock.Of<IBodyWeightService>(), Mock.Of<ISleepService>(), Mock.Of<IFluidIntakeService>(), Nutrition(), Records(db), SleepSessions(db), TenantOf(db),
             TimeProvider.System, NullLogger<GoogleHealthReadingWriter>.Instance);
 
         var from = DateTimeOffset.UtcNow.AddDays(-1);
@@ -1198,7 +1210,7 @@ public class GoogleHealthTests : IDisposable
         sleep.Setup(service => service.UpsertSessionAsync(next, It.IsAny<CancellationToken>()))
             .ReturnsAsync(next);
         var writer = new GoogleHealthReadingWriter(Mock.Of<IHeartRateService>(), Mock.Of<IStepCountService>(),
-            Mock.Of<IBodyWeightService>(), sleep.Object, Records(db), SleepSessions(db), TenantOf(db), TimeProvider.System, NullLogger<GoogleHealthReadingWriter>.Instance);
+            Mock.Of<IBodyWeightService>(), sleep.Object, Mock.Of<IFluidIntakeService>(), Nutrition(), Records(db), SleepSessions(db), TenantOf(db), TimeProvider.System, NullLogger<GoogleHealthReadingWriter>.Instance);
 
         await writer.WriteAsync([], [deleted, next], 2, WriteOrigin.Live, default);
 
@@ -1221,7 +1233,7 @@ public class GoogleHealthTests : IDisposable
             .ReturnsAsync([]);
         var writer = new GoogleHealthReadingWriter(
             heartRates.Object, Mock.Of<IStepCountService>(), Mock.Of<IBodyWeightService>(),
-            Mock.Of<ISleepService>(), Records(db), SleepSessions(db), TenantOf(db), TimeProvider.System, NullLogger<GoogleHealthReadingWriter>.Instance);
+            Mock.Of<ISleepService>(), Mock.Of<IFluidIntakeService>(), Nutrition(), Records(db), SleepSessions(db), TenantOf(db), TimeProvider.System, NullLogger<GoogleHealthReadingWriter>.Instance);
         var readings = Enumerable.Range(0, 5).Select(index => new GoogleHealthReading
         {
             DataType = "heart-rate", Mills = index, Value = 60 + index
@@ -1248,7 +1260,7 @@ public class GoogleHealthTests : IDisposable
             .ReturnsAsync([]);
         var writer = new GoogleHealthReadingWriter(
             heartRates.Object, Mock.Of<IStepCountService>(), Mock.Of<IBodyWeightService>(),
-            Mock.Of<ISleepService>(), Records(db), SleepSessions(db), TenantOf(db), TimeProvider.System, NullLogger<GoogleHealthReadingWriter>.Instance);
+            Mock.Of<ISleepService>(), Mock.Of<IFluidIntakeService>(), Nutrition(), Records(db), SleepSessions(db), TenantOf(db), TimeProvider.System, NullLogger<GoogleHealthReadingWriter>.Instance);
         var readings = new[]
         {
             new GoogleHealthReading { DataType = "heart-rate", Mills = 1, Value = 60 },
@@ -1278,7 +1290,7 @@ public class GoogleHealthTests : IDisposable
         var bodyWeights = new Mock<IBodyWeightService>();
         var writer = new GoogleHealthReadingWriter(
             heartRates.Object, stepCounts.Object, bodyWeights.Object,
-            Mock.Of<ISleepService>(), Records(db), SleepSessions(db), TenantOf(db), TimeProvider.System, NullLogger<GoogleHealthReadingWriter>.Instance);
+            Mock.Of<ISleepService>(), Mock.Of<IFluidIntakeService>(), Nutrition(), Records(db), SleepSessions(db), TenantOf(db), TimeProvider.System, NullLogger<GoogleHealthReadingWriter>.Instance);
         var readings = new[]
         {
             new GoogleHealthReading { DataType = "heart-rate", Mills = 1, Value = 60 },
@@ -2336,6 +2348,11 @@ public class GoogleHealthTests : IDisposable
     }
 
     private static HealthRecordTransactions Records(NocturneDbContext db) => new(db.AsFactory(), TimeProvider.System);
+
+    private static GoogleHealthNutritionWriter Nutrition() => new(
+        Mock.Of<IConnectorFoodEntryRepository>(), Mock.Of<IConnectorFoodEntryService>(), Mock.Of<IMealMatchingService>(),
+        Mock.Of<ICarbIntakeRepository>(), Mock.Of<ITreatmentFoodRepository>(), Mock.Of<ITenantOwnerResolver>(),
+        Mock.Of<ITenantAccessor>(), Mock.Of<IAuditContext>(), NullLogger<GoogleHealthNutritionWriter>.Instance);
 
     private static SleepSessionRepository SleepSessions(NocturneDbContext db) => new(db.AsFactory());
 }

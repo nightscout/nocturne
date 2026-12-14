@@ -8,7 +8,7 @@ title: Google Health
 
 # Google Health
 
-Nocturne can import steps, heart rate, weight and sleep from Google Health. Each Nocturne
+Nocturne can import steps, heart rate, weight, sleep, meals and fluid intake from Google Health. Each Nocturne
 server connects through one Google OAuth client that its operator sets up once. The people
 using the server only select **Connect**.
 
@@ -27,6 +27,21 @@ Nocturne then syncs about every 15 minutes. It imports the last seven days first
 time in the background.
 
 Access is read-only: Nocturne never writes to Google Health.
+
+### Meals and fluid intake
+
+For each food that you record in Google Health, Nocturne suggests a match to carbs from your pump
+or loop at about the same time. These suggestions show on the **Meals** page. When you accept a
+match, the food shows with that meal, with its serving and all of its nutrients.
+
+If you record your carbs only in Google Health, enable **Count meals as carbs**. Nocturne then
+records the foods of each meal type and day as one carb entry, and these carbs count toward carbs
+on board. Do not enable it if a pump or a loop also records your carbs, because then the carbs
+count two times. With this setting, each meal shows on the **Meals** page with its foods. When you
+disable it again, Nocturne removes those carb entries.
+
+Fluid intake shows as dots on the glucose chart, and in reports as **Fluid intake**, with a total
+for each day.
 
 <Callout type="info" title="Google Health is not enabled on this server">
 

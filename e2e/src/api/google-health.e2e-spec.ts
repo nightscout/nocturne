@@ -17,7 +17,7 @@ describe("Google Health OAuth security and sleep deletion", () => {
     expect(rejected.status).toBe(400);
     expect(rejected.body.detail).toBe("expired_signin");
     expect((await tenant.api.ok<{ connected: boolean }>("GET", "/api/v4/google-health")).connected).toBe(false);
-    expect(await googleReadings(tenant)).toEqual({ heart: [], steps: [], weight: [], sleep: [] });
+    expect(await googleReadings(tenant)).toEqual({ heart: [], steps: [], weight: [], sleep: [], fluid: [] });
 
     const fresh = await tenant.api.ok<{ url: string }>("POST", "/api/v4/google-health/start");
     const freshCallback = await googleConsent(fresh.url, tenant.slug);
@@ -38,7 +38,7 @@ describe("Google Health OAuth security and sleep deletion", () => {
     expect(wrong.status).toBe(400);
     expect(wrong.body.detail).toBe("expired_signin");
     expect((await tenant.api.ok<{ connected: boolean }>("GET", "/api/v4/google-health")).connected).toBe(false);
-    expect(await googleReadings(tenant)).toEqual({ heart: [], steps: [], weight: [], sleep: [] });
+    expect(await googleReadings(tenant)).toEqual({ heart: [], steps: [], weight: [], sleep: [], fluid: [] });
     const other = await seedTenant();
     const stolen = await other.api.post<{ detail: string }>("/api/v4/google-health/complete", payload);
     expect(stolen.status).toBe(400);
@@ -69,7 +69,7 @@ describe("Google Health OAuth security and sleep deletion", () => {
     await waitForGoogleSync(tenant, firstStatus.lastSync);
     const repeated = await googleReadings(tenant);
     expect(repeated.sleep.map((row) => row.id)).toEqual([first.sleep[1]!.id]);
-    for (const key of ["heart", "steps", "weight"] as const) expect(repeated[key]).toHaveLength(2);
+    for (const key of ["heart", "steps", "weight", "fluid"] as const) expect(repeated[key]).toHaveLength(2);
     const stats = await (await fetch(`${env.mocksUrl}/googlehealth/__controls?account=${tenant.slug}`)).json() as { grants: string[] };
     expect(stats.grants).toContain("authorization_code");
     expect(stats.grants).toContain("refresh_token");

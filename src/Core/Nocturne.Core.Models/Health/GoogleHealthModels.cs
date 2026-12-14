@@ -33,6 +33,13 @@ public class GoogleHealthOptions
     [Range(1, 90)] public int HistoryDays { get; set; } = 7;
     public DateTimeOffset? ImportFrom { get; set; }
     public bool PreviewOnly { get; set; }
+
+    /// <summary>
+    /// Whether imported nutrition logs become carb entries that count toward carbs on board, one per
+    /// meal and day, for a person who logs carbs only in Google Health. Off, each log is a food entry
+    /// offered as a match to the carb entries a pump or loop recorded.
+    /// </summary>
+    public bool NutritionAsCarbs { get; set; }
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<GoogleHealthCategoryKind>))]
@@ -172,6 +179,8 @@ public class GoogleHealthStatus
     public GoogleHealthCategory[] Categories { get; set; } = [];
     public int HistoryDays { get; set; } = 7;
     public DateTimeOffset? ImportFrom { get; set; }
+    /// <summary><see cref="GoogleHealthOptions.NutritionAsCarbs"/> as saved.</summary>
+    public bool NutritionAsCarbs { get; set; }
     public DateTimeOffset? LastAttempt { get; set; }
     public DateTimeOffset? LastSync { get; set; }
     public DateTimeOffset? BackfillSyncedThrough { get; set; }
@@ -220,4 +229,42 @@ public class GoogleHealthReading
     public int? UtcOffsetMinutes { get; set; }
     public decimal Value { get; set; }
     public string Unit { get; set; } = "";
+}
+
+/// <summary>One food a person logged in Google Health (a <c>nutrition-log</c> data point).</summary>
+public class GoogleHealthNutritionLog
+{
+    /// <summary>The data point's resource name; null when Google sent none.</summary>
+    public string? OriginalId { get; set; }
+
+    public long StartMills { get; set; }
+    public long EndMills { get; set; }
+
+    /// <summary>The offset from UTC, in minutes, where the food was eaten; null when Google sent none.</summary>
+    public int? UtcOffsetMinutes { get; set; }
+
+    /// <summary>Google's meal type, as sent (<c>BREAKFAST</c>, <c>LUNCH</c>, ...); null when unspecified.</summary>
+    public string? MealType { get; set; }
+
+    /// <summary>The food's name (<c>foodDisplayName</c>).</summary>
+    public string FoodName { get; set; } = "";
+
+    /// <summary>The resource name of the identified food the log refers to; null for a food logged by name.</summary>
+    public string? FoodResource { get; set; }
+
+    public decimal? ServingAmount { get; set; }
+
+    /// <summary>The serving unit's display name, or its resource name when Google sent no display name.</summary>
+    public string? ServingUnit { get; set; }
+
+    public decimal? EnergyKcal { get; set; }
+    public decimal? CarbsGrams { get; set; }
+    public decimal? FatGrams { get; set; }
+    public decimal? ProteinGrams { get; set; }
+    public decimal? FiberGrams { get; set; }
+
+    /// <summary>
+    /// Every nutrient Google sent: its <c>nutrients</c> list in grams, and <c>energyFromFat</c> in kcal.
+    /// </summary>
+    public List<FoodNutrient> Nutrients { get; set; } = [];
 }

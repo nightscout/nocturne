@@ -125,6 +125,7 @@ export function mergeChartData(
       (p) => p.time,
       (p) => p.treatmentId
     ),
+    fluidMarkers: mergeByTime(initial.fluidMarkers, historical.fluidMarkers, (p) => p.time),
 
     // Merge markers and spans keyed by id in {#each} blocks — must dedup by id
     systemEventMarkers: mergeSpansById(initial.systemEventMarkers, historical.systemEventMarkers),
@@ -300,6 +301,7 @@ export function replaceWindow(
       (p) => p.time,
       (p) => p.treatmentId
     ),
+    fluidMarkers: swap(current.fluidMarkers, recent.fluidMarkers, (p) => p.time),
     systemEventMarkers: swap(
       current.systemEventMarkers,
       recent.systemEventMarkers,
