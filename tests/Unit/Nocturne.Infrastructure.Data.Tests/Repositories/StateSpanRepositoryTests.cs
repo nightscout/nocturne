@@ -2986,6 +2986,23 @@ public class StateSpanRepositoryTests : IDisposable
             _context.AsFactory(), _mockDedup.Object, _auditContext, _logger.Object, changes), changes);
     }
 
+    [Fact]
+    public async Task UpdateStateSpanAsync_MovingASpanOutOfDataExclusion_AnnouncesItsOldFormAmongTheDeleted()
+    {
+        var (repository, changes) = AnnouncingRepository();
+        await repository.UpsertStateSpanAsync(
+            Span(StateSpanCategory.DataExclusion, nameof(DataExclusionState.UserMarked), 8, "excl-move", endHour: 9),
+            WriteOrigin.Live);
+        changes.Announced.Clear();
+
+        await repository.UpdateStateSpanAsync(
+            "excl-move", Span(StateSpanCategory.Exercise, "Walking", 8, "excl-move", endHour: 9), WriteOrigin.Live);
+
+        var change = changes.Announced.Should().ContainSingle().Subject;
+        change.Updated.Cast<StateSpan>().Should().ContainSingle().Which.Category.Should().Be(StateSpanCategory.Exercise);
+        change.Deleted.Cast<StateSpan>().Should().ContainSingle().Which.Category.Should().Be(StateSpanCategory.DataExclusion);
+    }
+
     [Theory]
     [InlineData(WriteOrigin.Live)]
     [InlineData(WriteOrigin.Backfill)]

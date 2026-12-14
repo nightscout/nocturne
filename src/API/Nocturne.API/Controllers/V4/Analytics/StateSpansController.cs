@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Nocturne.API.Services.Caching;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
@@ -385,7 +384,6 @@ public class StateSpansController : ControllerBase
     public async Task<ActionResult<StateSpan>> UpdateStateSpan(
         string id,
         [FromBody] UpdateStateSpanRequest request,
-        [FromServices] DataExclusionCacheInvalidation? exclusions = null,
         CancellationToken cancellationToken = default)
     {
         if (request.Category == StateSpanCategory.Profile)
@@ -418,9 +416,6 @@ public class StateSpansController : ControllerBase
         };
 
         var result = await _stateSpanService.UpdateStateSpanAsync(id, updated, WriteOrigin.Live, cancellationToken);
-        // The service clears for an exclusion it writes; a span moved out of the category it cannot see.
-        if (existing.Category == StateSpanCategory.DataExclusion && updated.Category != existing.Category && exclusions is not null)
-            await exclusions.ClearForAsync([existing]);
         return Ok(result);
     }
 
