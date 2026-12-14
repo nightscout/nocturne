@@ -34,6 +34,7 @@ public sealed class GoogleHealthConnectorConfiguration : BaseConnectorConfigurat
         ConnectSource = ConnectSource.GoogleHealth;
         SyncIntervalMinutes = 15;
         SyncFood = false;
+        SyncHydration = false;
     }
 
     [ConnectorProperty(ConnectorPropertyKey.RefreshToken, Secret = true, Hidden = true)]
@@ -85,10 +86,6 @@ public sealed class GoogleHealthConnectorConfiguration : BaseConnectorConfigurat
 
     [ConnectorProperty(ConnectorPropertyKey.SyncSleep, DefaultValue = "true")]
     public bool SyncSleep { get; set; } = true;
-
-    /// <summary>Whether <c>hydration-log</c> is imported.</summary>
-    [ConnectorProperty(ConnectorPropertyKey.SyncHydration, DefaultValue = "false")]
-    public bool SyncHydration { get; set; }
 
     /// <inheritdoc cref="Nocturne.Core.Models.Health.GoogleHealthOptions.NutritionAsCarbs"/>
     [ConnectorProperty(ConnectorPropertyKey.NutritionAsCarbs, DefaultValue = "false", Hidden = true)]

@@ -92,6 +92,9 @@ public abstract class BaseConnectorConfiguration : IConnectorConfiguration
     [ConnectorProperty(ConnectorPropertyKey.SyncFood, DefaultValue = "true")]
     public bool SyncFood { get; set; } = true;
 
+    [ConnectorProperty(ConnectorPropertyKey.SyncHydration, DefaultValue = "true")]
+    public bool SyncHydration { get; set; } = true;
+
     /// <summary>
     ///     Override for active threshold (minutes). 0 = use connector default.
     /// </summary>
