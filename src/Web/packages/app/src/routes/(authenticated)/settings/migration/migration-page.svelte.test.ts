@@ -359,7 +359,20 @@ describe("settings/migration running job", () => {
     await expect.element(page.getByText("424 / 1,000 records")).toBeVisible();
   });
 
-  it("shows why the server refused to start the import", async () => {
+  it.each([
+    ["migration_url_invalid", "The Nightscout URL must start with http:// or https://."],
+    ["migration_url_missing", "Enter the Nightscout URL."],
+    ["migration_mongo_connection_missing", "Enter the MongoDB connection string."],
+    ["migration_mongo_database_missing", "Enter the MongoDB database name."],
+    ["migration_connector_not_saved", "Your Nightscout connection is not saved yet."],
+    [
+      "migration_connector_no_url",
+      "Your Nightscout connection has no URL. Enter it in the connection settings.",
+    ],
+    ["migration_already_running", "An import is already running. Wait for it to finish."],
+    [undefined, "Failed to start migration"],
+    ["not_a_known_code", "Failed to start migration"],
+  ])("shows one fixed sentence for a refused start (%s)", async (code, sentence) => {
     history = [];
 
     render(MigrationPage, {});
@@ -369,11 +382,33 @@ describe("settings/migration running job", () => {
       submit: () =>
         Promise.reject({
           status: 400,
-          body: { message: "The Nightscout address is not reachable" },
+          body: {
+            message: "Could not connect to mongodb://owner:hunter2@db.example/ns",
+            ...(code ? { code } : {}),
+          },
         }),
     });
 
-    await expect.element(page.getByText("The Nightscout address is not reachable")).toBeVisible();
+    await expect.element(page.getByText(sentence)).toBeVisible();
+    await expect.element(page.getByText(/hunter2/)).not.toBeInTheDocument();
+  });
+
+  it("shows the fallback, not the server's text, for a refused connection test", async () => {
+    history = [];
+    remote.testResult = undefined;
+
+    render(MigrationPage, {});
+    await expect.element(page.getByRole("tab", { name: /History/ })).toBeVisible();
+    await remote.testEnhance!({
+      submit: () =>
+        Promise.reject({
+          status: 400,
+          body: { message: "Could not connect to mongodb://owner:hunter2@db.example/ns" },
+        }),
+    });
+
+    await expect.element(page.getByText("Connection test failed")).toBeVisible();
+    await expect.element(page.getByText(/hunter2/)).not.toBeInTheDocument();
   });
 
   it.each([

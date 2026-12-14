@@ -35,12 +35,16 @@
   import { databaseArtwork } from "#lib/watercolour-icons.js";
   import { watchImport } from "#lib/migration/background-import.svelte.js";
   import * as migrationRemote from "#lib/api/generated/migrations.generated.remote.js";
-  import { describeSubmitError } from "#lib/forms/submit-error.js";
-  import { remoteErrorMessage } from "#lib/api/remote-error.js";
+  import {
+    CODED_READ_SURFACE,
+    CODED_WRITE_SURFACE,
+    describeRemoteError,
+  } from "#lib/forms/submit-error.js";
   import MigrationCompleteMoment from "./MigrationCompleteMoment.svelte";
   import NightscoutTransitionStatus from "./NightscoutTransitionStatus.svelte";
   import {
     connectionFailureText,
+    migrationProblemMessages,
     migrationRunNote,
     migrationRunNoteIsFault,
   } from "#lib/migration/migration-failure-copy.svelte.js";
@@ -149,7 +153,7 @@
       }
     } catch (err) {
       console.error("Failed to load migration data:", err);
-      error = remoteErrorMessage(err, "Failed to load migration data");
+      error = describeRemoteError(err, "Failed to load migration data", CODED_READ_SURFACE);
     } finally {
       loading = false;
     }
@@ -166,7 +170,7 @@
       sources = sourcesResult || [];
       history = historyResult || [];
     } catch (err) {
-      error = remoteErrorMessage(err, "Failed to load migration data");
+      error = describeRemoteError(err, "Failed to load migration data", CODED_READ_SURFACE);
     }
   }
 
@@ -208,7 +212,7 @@
           console.error("Failed to poll migration status:", err);
           activePoll = null;
           activeMigration = null;
-          error = remoteErrorMessage(err, "Failed to read migration status");
+          error = describeRemoteError(err, "Failed to read migration status", CODED_READ_SURFACE);
           return;
         }
       }
@@ -238,7 +242,7 @@
       }));
       await refreshLists();
     } catch (err) {
-      error = describeSubmitError(err, "Failed to cancel migration");
+      error = describeRemoteError(err, "Failed to cancel migration", CODED_WRITE_SURFACE);
     } finally {
       cancellingMigration = false;
     }
@@ -520,7 +524,12 @@
                   } catch (err) {
                     connectionTestResult = {
                       success: false,
-                      message: describeSubmitError(err, "Connection test failed"),
+                      message: describeRemoteError(
+                        err,
+                        "Connection test failed",
+                        CODED_WRITE_SURFACE,
+                        migrationProblemMessages()
+                      ),
                       source,
                     };
                     return;
@@ -583,7 +592,12 @@
                   try {
                     await submit();
                   } catch (err) {
-                    error = describeSubmitError(err, "Failed to start migration");
+                    error = describeRemoteError(
+                      err,
+                      "Failed to start migration",
+                      CODED_WRITE_SURFACE,
+                      migrationProblemMessages()
+                    );
                     return;
                   }
                   const jobInfo = startMigrationForm.result;

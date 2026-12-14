@@ -5,7 +5,7 @@
   import * as migrationRemote from "#lib/api/generated/migrations.generated.remote.js";
   import { MigrationJobState, MigrationPhase } from "#lib/api/index.js";
   import type { CollectionProgress } from "#lib/api/index.js";
-  import { remoteErrorMessage } from "#lib/api/remote-error.js";
+  import { CODED_READ_SURFACE, describeRemoteError } from "#lib/forms/submit-error.js";
   import {
     migrationRunNote,
     migrationRunNoteIsFault,
@@ -86,7 +86,7 @@
         try {
           resolvedJobId = findSessionJob(await fresh(migrationRemote.getHistory()));
         } catch (err) {
-          error = remoteErrorMessage(err, "Could not look for the import.");
+          error = describeRemoteError(err, "Could not look for the import.", CODED_READ_SURFACE);
           loading = false;
           onSettled?.();
           return;

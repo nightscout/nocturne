@@ -143,6 +143,39 @@ public class CompatibilityAnalysisDetailTests : IDisposable
         result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status404NotFound);
     }
 
+    [Fact]
+    public async Task The_discrepancy_read_says_a_comparison_failed_and_serve_no_text_of_it()
+    {
+        var controller = new DiscrepancyController(
+            CreateRepository(), Mock.Of<ILogger<DiscrepancyController>>());
+
+        var one = (await controller.GetDiscrepancyAnalysis(NewerAnalysisId)).Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<DiscrepancyAnalysisDto>().Subject;
+
+        one.HasError.Should().BeTrue();
+        one.ErrorMessage.Should().BeNull();
+        var json = System.Text.Json.JsonSerializer.Serialize(one);
+        json.Should().NotContain("hunter2");
+        json.Should().NotContainEquivalentOf("errorMessage");
+        System.Text.Json.JsonSerializer.Serialize(new DiscrepancyAnalysisDto { ErrorMessage = "posted" })
+            .Should().Contain("posted");
+    }
+
+    [Theory]
+    [InlineData(0, 0, DiscrepancyProblemCodes.CountInvalid)]
+    [InlineData(10, -1, DiscrepancyProblemCodes.SkipInvalid)]
+    public async Task A_refused_discrepancy_list_carries_its_problem_code(int count, int skip, string code)
+    {
+        var controller = new DiscrepancyController(
+            CreateRepository(), Mock.Of<ILogger<DiscrepancyController>>());
+
+        var result = await controller.GetDiscrepancyAnalyses(count: count, skip: skip);
+
+        var problem = result.Result.Should().BeOfType<ObjectResult>().Subject;
+        problem.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        problem.Value.Should().BeOfType<ProblemDetails>().Which.Extensions["code"].Should().Be(code);
+    }
+
     private async Task<AnalysisDetailDto> DetailAsync(Guid id)
     {
         var result = await CreateCompatibilityController().GetAnalysisDetail(id);

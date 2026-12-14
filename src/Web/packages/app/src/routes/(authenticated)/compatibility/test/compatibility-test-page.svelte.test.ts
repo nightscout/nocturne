@@ -3,10 +3,13 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { ForwardingFailure } from "#lib/api/index.js";
 
-const run = vi.hoisted(() => ({ result: {} as Record<string, unknown> }));
+const run = vi.hoisted(() => ({
+  result: {} as Record<string, unknown>,
+  error: undefined as unknown,
+}));
 
 vi.mock("./data.remote", () => ({
-  runCompatibilityTest: () => Promise.resolve(run.result),
+  runCompatibilityTest: () => (run.error ? Promise.reject(run.error) : Promise.resolve(run.result)),
 }));
 
 import CompatibilityTestPage from "./+page.svelte";
@@ -16,6 +19,7 @@ const answered = { nightscoutStatusCode: 200, nocturneStatusCode: 200 };
 describe("the compatibility test results", () => {
   beforeEach(() => {
     run.result = {};
+    run.error = undefined;
   });
 
   it.each([
@@ -93,6 +97,27 @@ describe("the compatibility test results", () => {
     await expect
       .element(page.getByText("The request to Nocturne failed. Try again."))
       .toBeVisible();
+    await expect.element(page.getByText(/hunter2/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["compatibility_url_missing", "No Nightscout URL is set. Enter the URL."],
+    ["compatibility_path_missing", "Enter the path to test."],
+    [undefined, "An error occurred"],
+    ["not_a_known_code", "An error occurred"],
+  ])("shows one fixed sentence for a refused request (%s)", async (code, sentence) => {
+    run.error = {
+      status: 400,
+      body: {
+        message: "Could not connect to mongodb://owner:hunter2@db.example/ns",
+        ...(code ? { code } : {}),
+      },
+    };
+
+    render(CompatibilityTestPage);
+    await page.getByRole("button", { name: "Run test" }).click();
+
+    await expect.element(page.getByText(sentence)).toBeVisible();
     await expect.element(page.getByText(/hunter2/)).not.toBeInTheDocument();
   });
 });

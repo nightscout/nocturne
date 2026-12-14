@@ -9,6 +9,7 @@ import {
   collectionFailureText,
   collectionSkipText,
   connectionFailureText,
+  migrationProblemMessages,
   migrationRunNote,
   migrationRunNoteIsFault,
 } from "./migration-failure-copy.svelte";
@@ -113,5 +114,26 @@ describe("migration failure copy", () => {
     [{}, false],
   ])("says whether %j is a fault", (run, expected) => {
     expect(migrationRunNoteIsFault(run)).toBe(expected);
+  });
+});
+
+describe("migration problem copy", () => {
+  it("words every code a refused start carries, with the sentence the connection test uses", () => {
+    const messages = migrationProblemMessages();
+
+    expect(messages).toEqual({
+      migration_url_invalid: connectionFailureText(MigrationConnectionFailure.NightscoutUrlInvalid),
+      migration_url_missing: connectionFailureText(MigrationConnectionFailure.NightscoutUrlMissing),
+      migration_mongo_connection_missing: connectionFailureText(
+        MigrationConnectionFailure.MongoConnectionStringMissing
+      ),
+      migration_mongo_database_missing: connectionFailureText(
+        MigrationConnectionFailure.MongoDatabaseNameMissing
+      ),
+      migration_connector_not_saved: "Your Nightscout connection is not saved yet.",
+      migration_connector_no_url:
+        "Your Nightscout connection has no URL. Enter it in the connection settings.",
+      migration_already_running: "An import is already running. Wait for it to finish.",
+    });
   });
 });

@@ -75,8 +75,15 @@ public class DiscrepancyAnalysisDto
 
     public bool NocturneMissing { get; set; }
 
-    /// <summary>Error message if the comparison itself failed</summary>
+    /// <summary>
+    /// The text of a failed comparison, which a forwarding instance posts to <c>ingest</c>. A read
+    /// never serves it: see <see cref="HasError"/>.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ErrorMessage { get; set; }
+
+    /// <summary>Whether the comparison itself failed. A read serves this in place of its text.</summary>
+    public bool HasError { get; set; }
 
     /// <summary>Individual discrepancies found during the comparison</summary>
     public List<DiscrepancyDetailDto> Discrepancies { get; set; } = new();

@@ -1,4 +1,5 @@
 import { ForwardingFailure } from "#lib/api/index.js";
+import type { ProblemCodeMessages } from "#lib/forms/submit-error.js";
 
 const forwardingMessages: Record<ForwardingFailure, string> = {
   [ForwardingFailure.Failed]:
@@ -24,6 +25,14 @@ export function forwardingFailureText(reason: ForwardingFailure | string | null 
     (reason ? forwardingMessageByName.get(reason) : undefined) ??
     forwardingMessages[ForwardingFailure.Failed]
   );
+}
+
+/** The sentence for each problem code a refused manual test carries. */
+export function compatibilityProblemMessages(): ProblemCodeMessages {
+  return {
+    compatibility_url_missing: forwardingMessages[ForwardingFailure.NotConfigured],
+    compatibility_path_missing: "Enter the path to test.",
+  };
 }
 
 export function nocturneRequestFailedText() {

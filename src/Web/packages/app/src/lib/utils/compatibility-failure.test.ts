@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ForwardingFailure } from "#lib/api/index.js";
 import {
   comparisonFailedText,
+  compatibilityProblemMessages,
   forwardingFailureText,
   nocturneRequestFailedText,
 } from "./compatibility-failure.svelte";
@@ -26,5 +27,14 @@ describe("compatibility failure copy", () => {
   it("has fixed lines for a failed Nocturne request and a failed comparison", () => {
     expect(nocturneRequestFailedText().length).toBeGreaterThan(10);
     expect(comparisonFailedText().length).toBeGreaterThan(10);
+  });
+});
+
+describe("compatibility problem copy", () => {
+  it("words each code a refused manual test carries", () => {
+    expect(compatibilityProblemMessages()).toEqual({
+      compatibility_url_missing: forwardingFailureText(ForwardingFailure.NotConfigured),
+      compatibility_path_missing: "Enter the path to test.",
+    });
   });
 });

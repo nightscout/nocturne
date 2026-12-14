@@ -256,12 +256,14 @@ public class CompatibilityController : ControllerBase
     {
         if (string.IsNullOrWhiteSpace(request.NightscoutUrl))
         {
-            return this.BadRequestProblem("NightscoutUrl is required");
+            return this.ProblemWithCode(
+                CompatibilityProblemCodes.UrlMissing, "NightscoutUrl is required", StatusCodes.Status400BadRequest);
         }
 
         if (string.IsNullOrWhiteSpace(request.QueryPath))
         {
-            return this.BadRequestProblem("QueryPath is required");
+            return this.ProblemWithCode(
+                CompatibilityProblemCodes.PathMissing, "QueryPath is required", StatusCodes.Status400BadRequest);
         }
 
         if (!NightscoutAddress.TryResolve(request.NightscoutUrl, out var address))
@@ -567,4 +569,11 @@ public class ManualTestResult
     /// nothing to compare.
     /// </summary>
     public bool Refused { get; set; }
+}
+
+/// <summary>The problem codes the manual test answers a refused request with, which the web app words itself.</summary>
+public static class CompatibilityProblemCodes
+{
+    public const string UrlMissing = "compatibility_url_missing";
+    public const string PathMissing = "compatibility_path_missing";
 }

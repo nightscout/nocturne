@@ -4,6 +4,7 @@ import {
   MigrationJobState,
   MigrationSkipCause,
 } from "#lib/api/index.js";
+import type { ProblemCodeMessages } from "#lib/forms/submit-error.js";
 
 const connectionMessages: Record<MigrationConnectionFailure, string> = {
   [MigrationConnectionFailure.Failed]:
@@ -78,6 +79,22 @@ export function collectionSkipText(cause: MigrationSkipCause | string | null | u
   return (
     (cause ? skipMessageByName.get(cause) : undefined) ?? skipMessages[MigrationSkipCause.Unknown]
   );
+}
+
+/** The sentence for each problem code a refused start of a migration carries. */
+export function migrationProblemMessages(): ProblemCodeMessages {
+  return {
+    migration_url_invalid: connectionMessages[MigrationConnectionFailure.NightscoutUrlInvalid],
+    migration_url_missing: connectionMessages[MigrationConnectionFailure.NightscoutUrlMissing],
+    migration_mongo_connection_missing:
+      connectionMessages[MigrationConnectionFailure.MongoConnectionStringMissing],
+    migration_mongo_database_missing:
+      connectionMessages[MigrationConnectionFailure.MongoDatabaseNameMissing],
+    migration_connector_not_saved: "Your Nightscout connection is not saved yet.",
+    migration_connector_no_url:
+      "Your Nightscout connection has no URL. Enter it in the connection settings.",
+    migration_already_running: "An import is already running. Wait for it to finish.",
+  };
 }
 
 type RunOutcome = {

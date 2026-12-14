@@ -188,6 +188,24 @@ public class CompatibilityManualTestTests
         logger.Text.Should().NotBeEmpty().And.OnlyContain(line => !line.Contains("synthetic-value"));
     }
 
+    [Theory]
+    [InlineData(null, "/api/v1/status", CompatibilityProblemCodes.UrlMissing)]
+    [InlineData("  ", "/api/v1/status", CompatibilityProblemCodes.UrlMissing)]
+    [InlineData("http://ns.example", null, CompatibilityProblemCodes.PathMissing)]
+    [InlineData("http://ns.example", " ", CompatibilityProblemCodes.PathMissing)]
+    public async Task A_request_missing_its_url_or_path_is_refused_with_a_code(string? url, string? path, string code)
+    {
+        var response = await Test(new ListLogger<CompatibilityController>(), new ManualTestRequest
+        {
+            NightscoutUrl = url!,
+            QueryPath = path!,
+        });
+
+        var problem = response.Result.Should().BeOfType<ObjectResult>().Subject;
+        problem.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        problem.Value.Should().BeOfType<ProblemDetails>().Which.Extensions["code"].Should().Be(code);
+    }
+
     [Fact]
     public async Task An_address_that_is_not_http_is_refused()
     {

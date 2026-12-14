@@ -1,8 +1,9 @@
 <script lang="ts">
   import { HttpMethod } from "#lib/constants/http-methods.js";
   import { runCompatibilityTest } from "./data.remote";
-  import { remoteErrorMessage } from "#lib/api/remote-error.js";
+  import { CODED_WRITE_SURFACE, describeRemoteError } from "#lib/forms/submit-error.js";
   import {
+    compatibilityProblemMessages,
     forwardingFailureText,
     nocturneRequestFailedText,
   } from "#lib/utils/compatibility-failure.svelte.js";
@@ -348,7 +349,12 @@
         requestBody: requestBody || undefined,
       });
     } catch (err) {
-      error = remoteErrorMessage(err, "An error occurred");
+      error = describeRemoteError(
+        err,
+        "An error occurred",
+        CODED_WRITE_SURFACE,
+        compatibilityProblemMessages()
+      );
     } finally {
       isLoading = false;
     }
