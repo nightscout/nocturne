@@ -12,11 +12,11 @@ const body = createRawSnippet(() => ({ render: () => "<p>Slide</p>" }));
 
 const storyIn = (chapter: string) => [{ kind: "slide", chapter, seconds: 5 }];
 
-const player = (language: (typeof supportedLocales)[number], chapter: string) =>
+const player = (language: (typeof supportedLocales)[number], slides: ReturnType<typeof storyIn>) =>
   renderInLanguage(language, {
     component: StoryPlayer,
     viewProps: {
-      slides: storyIn(chapter),
+      slides,
       year: 2026,
       dots: [],
       days: 365,
@@ -37,7 +37,11 @@ describe("the year in review under the production translation transform", () => 
   for (const language of supportedLocales) {
     describe(language, () => {
       it.each(CHAPTER_IDS)("renders the story at a slide in the %s chapter", async (chapter) => {
-        await expect(player(language, chapter)).resolves.toContain("2026");
+        await expect(player(language, storyIn(chapter))).resolves.toContain("2026");
+      });
+
+      it("renders the story with no slides", async () => {
+        await expect(player(language, [])).resolves.toContain("2026");
       });
 
       it("renders the notice in front of the story", async () => {
