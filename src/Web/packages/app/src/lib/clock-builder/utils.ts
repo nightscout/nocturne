@@ -155,12 +155,16 @@ export function isTextElement(type: string): boolean {
 }
 
 /**
- * Whether a tracker element shows nothing now: no running tracker it names, or none at or above its
- * visibility threshold. The builder marks such an element with a dashed outline.
+ * Whether a tracker element shows nothing now: no running tracker it names, or none whose show time
+ * at its visibility threshold has passed. The builder marks such an element with a dashed outline.
  */
-export function isTrackerHiddenNow(element: InternalElement, data: ClockFaceData | null): boolean {
+export function isTrackerHiddenNow(
+  element: InternalElement,
+  data: ClockFaceData | null,
+  now: number
+): boolean {
   if (element.type !== "tracker" && element.type !== "trackers") return false;
-  return visibleTrackers(element, data).length === 0;
+  return visibleTrackers(element, data, now).length === 0;
 }
 
 /** Check if show option is checked for tracker elements */

@@ -1,0 +1,59 @@
+import { render } from "vitest-browser-svelte";
+import { page } from "vitest/browser";
+import { describe, expect, it, vi } from "vitest";
+import { reactiveFields } from "#lib/test-stubs/reactive-fields.svelte.js";
+
+const NOW = Date.UTC(2026, 9, 25, 12, 0, 0);
+const HOUR = 3600_000;
+const store = reactiveFields({
+  now: NOW,
+  trackerDefinitions: [] as unknown[],
+  trackerInstances: [] as unknown[],
+});
+
+vi.mock("#lib/stores/realtime-store.svelte.js", () => ({
+  getRealtimeStore: () => store,
+  tryGetRealtimeStore: () => store,
+}));
+
+import WidgetContainerHarness from "./WidgetContainerHarness.test.svelte";
+import TrackersWidget from "./TrackersWidget.svelte";
+
+const definition = (id: string, name: string) => ({ id, name, category: "Sensor" });
+const instance = (id: string, definitionId: string, shownFrom: number | null) => ({
+  id,
+  definitionId,
+  startedAt: new Date(NOW - 10 * HOUR).toISOString(),
+  ageHours: 10,
+  shownFrom: shownFrom === null ? undefined : new Date(shownFrom).toISOString(),
+});
+
+function renderWidget() {
+  render(WidgetContainerHarness, { component: TrackersWidget, wide: false });
+}
+
+describe("TrackersWidget", () => {
+  it("lists a tracker only once its show time has passed", async () => {
+    store.now = NOW;
+    store.trackerDefinitions = [definition("a", "Sensor"), definition("b", "Site")];
+    store.trackerInstances = [instance("i-a", "a", NOW - HOUR), instance("i-b", "b", NOW + HOUR)];
+    renderWidget();
+
+    await expect.element(page.getByText("Sensor")).toBeVisible();
+    expect(page.getByText("Site").elements()).toHaveLength(0);
+
+    store.now = NOW + HOUR;
+
+    await expect.element(page.getByText("Site")).toBeVisible();
+  });
+
+  it("does not list a tracker the server never shows at its visibility", async () => {
+    store.now = NOW + 1000 * HOUR;
+    store.trackerDefinitions = [definition("a", "Sensor")];
+    store.trackerInstances = [instance("i-a", "a", null)];
+    renderWidget();
+
+    await expect.element(page.getByText("No active trackers")).toBeVisible();
+    expect(page.getByText("Sensor").elements()).toHaveLength(0);
+  });
+});

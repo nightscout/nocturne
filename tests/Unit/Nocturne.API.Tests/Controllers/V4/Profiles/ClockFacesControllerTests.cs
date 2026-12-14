@@ -117,6 +117,52 @@ public class ClockFacesControllerTests
             Times.Never);
     }
 
+    private static ClockFaceConfig WithThreshold(string type, string threshold) => new()
+    {
+        Rows = [new ClockRow { Elements = [new ClockElement { Type = type, VisibilityThreshold = threshold }] }],
+    };
+
+    [Fact]
+    public async Task Create_RejectsAnUnknownVisibilityThreshold()
+    {
+        var result = await CreateController().Create(new CreateClockFaceRequest
+        {
+            Name = "Bedside",
+            Config = WithThreshold("trackers", "critical"),
+        });
+
+        var problem = result.Result.Should().BeOfType<ObjectResult>().Subject;
+        problem.StatusCode.Should().Be(400);
+        ((ProblemDetails)problem.Value!).Detail.Should().StartWith("visibilityThreshold");
+    }
+
+    [Fact]
+    public async Task Update_RejectsAnUnknownVisibilityThreshold()
+    {
+        var result = await CreateController().Update(Guid.NewGuid(), new UpdateClockFaceRequest
+        {
+            Config = WithThreshold("trackers", "critical"),
+        });
+
+        result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(400);
+    }
+
+    [Fact]
+    public async Task Create_SavesAnElementWithAnEmptyVisibilityThreshold()
+    {
+        _clockFaceServiceMock
+            .Setup(s => s.CreateAsync(It.IsAny<string>(), It.IsAny<CreateClockFaceRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ClockFace { Id = Guid.NewGuid() });
+
+        var result = await CreateController().Create(new CreateClockFaceRequest
+        {
+            Name = "Bedside",
+            Config = WithThreshold("sg", ""),
+        });
+
+        result.Result.Should().BeOfType<CreatedAtActionResult>();
+    }
+
     [Fact]
     public async Task Create_RejectsAConfigWithNoSettings()
     {
