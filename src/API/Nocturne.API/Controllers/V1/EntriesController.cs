@@ -419,12 +419,14 @@ public class EntriesController : ControllerBase
 
             var validEntries = acceptedIndices.ConvertAll(i => entriesToCreate[i]);
 
-            // Process entries for sanitization and timestamp conversion
-            var processedEntries = _documentProcessingService.ProcessDocuments(validEntries);
-            var processedArray = processedEntries.ToArray();
+            // UpsertUploadAsync purifies what it stores; the timestamps are resolved here.
+            foreach (var entry in validEntries)
+            {
+                _documentProcessingService.ProcessTimestamp(entry);
+            }
 
             var upload = await _entryService.UpsertUploadAsync(
-                processedArray,
+                validEntries,
                 Request?.Headers.UserAgent.ToString(),
                 cancellationToken
             );

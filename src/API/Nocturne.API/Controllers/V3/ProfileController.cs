@@ -228,6 +228,8 @@ public class ProfileController : BaseV3Controller<Profile>
         // Process each profile (date parsing, validation, etc.)
         foreach (var profile in profiles)
         {
+            // The identifier and created_at fills read these before the service purifies the record.
+            _documentProcessingService.SanitizeNamed(profile, ["_id", "created_at", "defaultProfile"]);
             ProcessProfileForCreation(profile);
         }
 
@@ -301,6 +303,7 @@ public class ProfileController : BaseV3Controller<Profile>
                 ToV3Document(stored, stored.Id), id, replace: true) is { } refused)
             return refused;
 
+        _documentProcessingService.PurifyDocument(profile);
         ProcessProfileForCreation(profile);
 
         var updatedProfile = await _writeService.UpdateProfileAsync(
@@ -361,8 +364,6 @@ public class ProfileController : BaseV3Controller<Profile>
     /// <param name="profile">Profile to process</param>
     private void ProcessProfileForCreation(Profile profile)
     {
-        _documentProcessingService.PurifyDocument(profile);
-
         // Generate identifier if not present (legacy behavior)
         if (string.IsNullOrEmpty(profile.Id))
         {

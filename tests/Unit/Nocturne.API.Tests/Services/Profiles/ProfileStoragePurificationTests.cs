@@ -62,6 +62,9 @@ public class ProfileStoragePurificationTests
         return (service, written);
     }
 
+    /// <summary>The real writer over a decomposer that records what it is given, for a controller test to drive.</summary>
+    public static (IProfileWriteService Service, List<Profile> Written) Real() => Profiles();
+
     [Theory]
     [MemberData(nameof(Texts))]
     public async Task A_created_profile_is_stored_purified(string sent, string stored)

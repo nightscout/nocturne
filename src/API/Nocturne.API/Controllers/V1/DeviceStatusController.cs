@@ -161,7 +161,8 @@ public class DeviceStatusController : ControllerBase
             for (int i = 0; i < deviceStatusEntries.Count; i++)
             {
                 var deviceStatus = deviceStatusEntries[i];
-                _documentProcessingService.PurifyDocument(deviceStatus);
+                // The id fill reads the id before the service purifies the record.
+                _documentProcessingService.SanitizeNamed(deviceStatus, ["_id"]);
                 if (deviceStatus.Device == null)
                 {
                     deviceStatus.Device = string.Empty;

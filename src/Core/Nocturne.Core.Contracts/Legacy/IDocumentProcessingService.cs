@@ -35,7 +35,8 @@ public interface IDocumentProcessingService
     /// <summary>
     /// Sanitizes the strings of the members of <paramref name="document"/> that <paramref name="named"/>
     /// names by wire name: a change sanitizes only the fields it sets, as Nightscout purifies only the
-    /// body of an update.
+    /// body of an update. A create controller also sanitizes the members it reads before the record
+    /// service purifies the whole document, so it decides on the values that are stored.
     /// </summary>
     void SanitizeNamed(object document, IReadOnlyCollection<string> named);
 

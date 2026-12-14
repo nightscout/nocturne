@@ -184,7 +184,9 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
         // Process each device status record (date parsing, validation, etc.)
         foreach (var deviceStatus in deviceStatusRecords)
         {
-            _documentProcessingService.PurifyDocument(deviceStatus);
+            // The device check, the id and created_at fills and the dedup lookup read these before the
+            // service purifies the record; a markup-only device is a missing one.
+            _documentProcessingService.SanitizeNamed(deviceStatus, ["_id", "device", "created_at"]);
             // Nightscout V3 Strict Validation: device field is required
             if (string.IsNullOrWhiteSpace(deviceStatus.Device))
             {

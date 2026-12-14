@@ -57,6 +57,20 @@ public class DeviceStatusStoragePurificationTests
         return (service, written);
     }
 
+    /// <summary>The real service over a decomposer that records what it is given, for a controller test to drive.</summary>
+    public static (IDeviceStatusService Service, List<DeviceStatus> Written) Real() => DeviceStatuses();
+
+    [Theory]
+    [MemberData(nameof(Texts))]
+    public async Task A_created_device_status_is_stored_purified(string sent, string stored)
+    {
+        var (service, written) = DeviceStatuses();
+
+        await service.CreateDeviceStatusesAsync([new DeviceStatus { Id = "d1", Device = sent }], "source");
+
+        written.Should().ContainSingle().Which.Device.Should().Be(stored);
+    }
+
     [Theory]
     [MemberData(nameof(Texts))]
     public async Task A_migrated_device_status_is_stored_purified(string sent, string stored)

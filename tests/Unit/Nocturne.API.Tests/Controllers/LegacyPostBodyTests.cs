@@ -290,7 +290,7 @@ public class LegacyPostBodyTests
                 new EntryUploadResult(processed));
         var controller = WithContext(new LegacyV1.EntriesController(
             service.Object,
-            Passthrough(),
+            Mock.Of<IDocumentProcessingService>(),
             TimeProvider.System,
             NullLogger<LegacyV1.EntriesController>.Instance));
         return new Handler(
@@ -326,7 +326,7 @@ public class LegacyPostBodyTests
 
         var v3 = WithContext(new LegacyV3.DeviceStatusController(
             deviceStatuses.Object,
-            Mock.Of<IDocumentProcessingService>(),
+            new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
             NullLogger<LegacyV3.DeviceStatusController>.Instance));
         return new Handler(single, malformed, async body => await V3Pipeline.AnswerAsync(() => v3.CreateDeviceStatus(Json(body))), () => statuses.Count, () => statuses.All(s => s.Device == "openaps://phone"));
     }
@@ -363,15 +363,6 @@ public class LegacyPostBodyTests
             .Callback<IEnumerable<Profile>, CancellationToken>((p, _) => profiles.AddRange(p))
             .ReturnsAsync((IEnumerable<Profile> p, CancellationToken _) => [.. p]);
         return writer.Object;
-    }
-
-    private static IDocumentProcessingService Passthrough()
-    {
-        var processing = new Mock<IDocumentProcessingService>();
-        processing
-            .Setup(p => p.ProcessDocuments(It.IsAny<IEnumerable<Entry>>()))
-            .Returns((IEnumerable<Entry> entries) => entries);
-        return processing.Object;
     }
 
     private static JsonElement Json(string json) => JsonDocument.Parse(json).RootElement.Clone();
