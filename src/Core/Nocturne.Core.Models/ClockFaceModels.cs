@@ -659,7 +659,8 @@ public class ClockTrackerDto
 
     public TrackerCategory Category { get; set; }
 
-    public NotificationUrgency Urgency { get; set; }
+    /// <summary>The level the tracker has reached; null before its first step fires.</summary>
+    public NotificationUrgency? Urgency { get; set; }
 
     /// <summary>
     /// When the tracker starts showing, for each <see cref="ClockElement.VisibilityThreshold"/> a tracker

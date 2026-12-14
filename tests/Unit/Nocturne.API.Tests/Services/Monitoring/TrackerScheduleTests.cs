@@ -165,6 +165,17 @@ public class TrackerScheduleTests
         TrackerInstanceDto.From(instance, Start).ShownFrom.Should().Be(hours is { } h ? Start.AddHours(h) : null);
     }
 
+    [Fact]
+    public void UrgencyAt_IsNullBeforeTheFirstStepFires_AndTheHighestFiredAfter()
+    {
+        var instance = Run(TrackerMode.Duration, lifespanHours: 240,
+            (NotificationUrgency.Info, 24), (NotificationUrgency.Hazard, 48));
+
+        TrackerSchedule.UrgencyAt(instance, Start.AddHours(23)).Should().BeNull();
+        TrackerSchedule.UrgencyAt(instance, Start.AddHours(24)).Should().Be(NotificationUrgency.Info);
+        TrackerSchedule.UrgencyAt(instance, Start.AddHours(49)).Should().Be(NotificationUrgency.Hazard);
+    }
+
     private static TrackerInstance Run(
         TrackerMode mode, int? lifespanHours, params (NotificationUrgency Urgency, int Hours)[] thresholds) =>
         new()

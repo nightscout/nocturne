@@ -163,6 +163,21 @@ public class ClockFaceDataServiceTests
     }
 
     [Fact]
+    public async Task ATrackerThatHasReachedNoStep_CarriesNoUrgency()
+    {
+        var sensor = Guid.NewGuid();
+        var run = Running(sensor, "Sensor", TrackerCategory.Sensor, dashboardVisibility: DashboardVisibility.Always,
+            (NotificationUrgency.Warn, 48));
+        _trackers.Setup(t => t.GetActiveInstancesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([run]);
+
+        var data = await Service().ReadAsync(
+            Face(new ClockElement { Type = "trackers" }),
+            new HashSet<string> { Scope.AlertsRead }, CancellationToken.None);
+
+        data.Trackers.Should().ContainSingle().Which.Urgency.Should().BeNull();
+    }
+
+    [Fact]
     public async Task ATrackerNoElementEverShows_IsNotServed()
     {
         _trackers.Setup(t => t.GetActiveInstancesAsync(It.IsAny<CancellationToken>()))

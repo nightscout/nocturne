@@ -47,14 +47,12 @@ public static class TrackerSchedule
 
     /// <summary>
     /// The level a running <paramref name="instance"/> has reached at <paramref name="at"/>: the
-    /// highest urgency among the thresholds that fire at or before it, else
-    /// <see cref="NotificationUrgency.Info"/>.
+    /// highest urgency among the thresholds that fire at or before it, or null before the first fires.
     /// </summary>
-    public static NotificationUrgency UrgencyAt(TrackerInstance instance, DateTime at) =>
+    public static NotificationUrgency? UrgencyAt(TrackerInstance instance, DateTime at) =>
         instance.Definition.NotificationThresholds
             .Where(t => FiresAt(instance, t) is { } firesAt && firesAt <= at)
-            .Select(t => t.Urgency)
-            .DefaultIfEmpty(NotificationUrgency.Info)
+            .Select(t => (NotificationUrgency?)t.Urgency)
             .Max();
 
     /// <summary>
