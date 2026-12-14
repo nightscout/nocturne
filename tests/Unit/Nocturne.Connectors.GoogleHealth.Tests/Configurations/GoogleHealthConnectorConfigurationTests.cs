@@ -1,5 +1,6 @@
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.Extensions.Configuration;
 using Nocturne.Core.Models.Services;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Models;
@@ -27,6 +28,22 @@ public class GoogleHealthConnectorConfigurationTests
         });
         registration.SupportsHistoricalSync.Should().BeTrue();
         registration.HistoryReach.Should().Be(ConnectorHistoryReach.Whole);
+    }
+
+    [Theory]
+    [InlineData("Connectors:GoogleHealth:SyncIntervalMinutes")]
+    [InlineData("Parameters:Connectors:GoogleHealth:SyncIntervalMinutes")]
+    public void Meals_and_fluid_stay_off_when_a_configuration_section_names_none_of_them(string key)
+    {
+        var settings = new ConfigurationBuilder()
+            .AddInMemoryCollection([new KeyValuePair<string, string?>(key, "30")])
+            .Build();
+        var configuration = new GoogleHealthConnectorConfiguration();
+
+        settings.BindConnectorConfiguration(configuration, "GoogleHealth");
+
+        configuration.SyncIntervalMinutes.Should().Be(30);
+        (configuration.SyncFood, configuration.SyncHydration, configuration.SyncSteps).Should().Be((false, false, true));
     }
 
     [Fact]
