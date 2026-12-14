@@ -14,7 +14,7 @@ open, with no sign-in and no invite**. Because there is no sign-in, treat the li
 itself as the key: anyone who has it can see whatever you have chosen to share.
 
 It is **off until you turn it on**, and you turn it on under
-**Site settings > Sharing & Privacy**:
+**Site settings > Sharing & privacy**:
 
 <Screenshot
   id="sharing-public-link"
@@ -64,16 +64,16 @@ independently:
 
 | Category | What it shares |
 |----------|----------------|
-| Blood Glucose | Your glucose readings and the graph of them |
+| Blood glucose | Your glucose readings and the graph of them |
 | Treatments | Logged insulin doses, carbs and other entries |
-| Device Status | The state of your pump, CGM and closed loop, including insulin on board |
+| Device status | The state of your pump, CGM and closed loop, including insulin on board |
 | Alerts | An alarm that is firing now, with its name and severity. Your alert rules, quiet hours and alert history stay private |
-| Heart Rate | Heart rate collected from a watch or band |
-| Step Count | Step counts collected from a watch or phone |
-| Food & Meals | Your saved food items and the meals you have logged |
+| Heart rate | Heart rate collected from a watch or band |
+| Step count | Step counts collected from a watch or phone |
+| Food & meals | Your saved food items and the meals you have logged |
 | Reports | The report pages, such as the day-by-day and profile reports |
 
-When public access is first switched on, only **Blood Glucose** is shared. Every
+When public access is first switched on, only **Blood glucose** is shared. Every
 other category stays private until you deliberately switch it on, so a link you
 turn on and forget about never quietly widens.
 
@@ -84,7 +84,7 @@ so older data is never exposed.
 
   The daycare wants to keep your child's current glucose up on a tablet at the
   desk, and staff change shift through the day. Turn on public access, switch on
-  <em>Blood Glucose</em> and <em>Alerts</em>, and set the window to
+  <em>Blood glucose</em> and <em>Alerts</em>, and set the window to
   <em>Last 24 hours</em>. When an alarm fires, it shows on the tablet as well as
   on your own devices. Staff can press <strong>Seen</strong>, and the alarm on
   your phone then reads "Seen by Public link", though it keeps going on your

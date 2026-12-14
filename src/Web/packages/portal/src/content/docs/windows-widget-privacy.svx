@@ -67,8 +67,8 @@ You can disconnect at any time:
 
 - Choose **Sign out** in the widget's customize panel, which revokes the tokens and
   deletes them from Windows Credential Manager, or
-- Revoke the "Nocturne Windows Widget" authorization from your Nocturne account's
-  connected-apps settings at any time.
+- Revoke the "Nocturne Windows Widget" authorization in Nocturne, under
+  **Site settings > Connectors & apps**.
 
 Uninstalling the widget removes the application. Signing out first makes sure that the
 stored tokens are also revoked on the server.

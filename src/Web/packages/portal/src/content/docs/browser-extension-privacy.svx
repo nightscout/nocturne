@@ -74,8 +74,7 @@ You can disconnect at any time:
 
 - Select **Disconnect** on the extension's settings page. The extension cancels its tokens
   on your site and deletes the sign-in from the browser.
-- Remove the extension's access from your site, in the list of apps that are connected to
-  your account.
+- Remove the extension's access from your site, under **Site settings > Connectors & apps**.
 
 If you remove the extension, the browser deletes all the data that the extension keeps.
 Disconnect first to also cancel the tokens on your site.

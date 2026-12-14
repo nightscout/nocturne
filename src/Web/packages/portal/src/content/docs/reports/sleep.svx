@@ -47,8 +47,8 @@ full report for that night. A pale letter is a night with no data.
 ### Sleep Composition
 
 The chart shows the time in each sleep stage, night by night: **Deep**,
-**REM**, **Light** and **Awake**. **Asleep (unstaged)** is sleep that the source
-did not split into stages.
+**REM**, **Light** and **Awake**. **Unspecified** is sleep that the source did
+not split into stages.
 
 Next to the chart, the report shows your average share of **Deep** and **REM**
 sleep. A band shows the typical range, and a mark shows your own value. The
@@ -71,12 +71,12 @@ To look at more nights:
 
 1. At the top of the report, select the date range.
 2. Select **30 Days**.
-3. Select **Apply Filters**. The report loads again for 30 days.
-4. In **Weekly Breakdown**, find a week with low time in range or lows.
+3. Select **Apply filters**. The report loads again for 30 days.
+4. In **Weekly breakdown**, find a week with low time in range or lows.
 5. Select a night in that week to open its full report.
 
 If you have more than one sleep source, use the menu in the **Sleep
-Composition** card to show one source only.
+composition** card to show one source only.
 
 ## Good to know
 

@@ -56,12 +56,12 @@ use more data:
 
 1. At the top of the report, select the date range.
 2. Select **30 Days**.
-3. Select **Apply Filters**. The report works out each hour again from 30 days
+3. Select **Apply filters**. The report works out each hour again from 30 days
    of data.
 4. Look at **At a glance** again. Make sure the same hours stand out.
 
-To see the full daily curve, select **See the full daily curve in the Glucose
-Profile** at the bottom of the page.
+To see the full daily curve, select **See the full daily curve in the glucose
+profile** at the bottom of the page.
 
 ## Good to know
 

@@ -94,7 +94,7 @@ typical. To make sure that a pattern is real, look at a longer period:
 
 1. At the top of the report, select the date range.
 2. Select **30 Days**.
-3. Select **Apply Filters**. The whole report loads again for 30 days.
+3. Select **Apply filters**. The whole report loads again for 30 days.
 4. Compare the shape of the median line with the shape for 14 days.
 
 ## Good to know

@@ -22,7 +22,7 @@ rate through each day, with your glucose on the same row.
 |--------|---------------|
 | **Average** | Your average heart rate in the period, in beats per minute (bpm) |
 | **Resting estimate** | An estimate of your resting heart rate. Only one heart rate reading in ten is lower than this value. |
-| **Min / Max** | Your lowest and highest heart rate in the period |
+| **Min / max** | Your lowest and highest heart rate in the period |
 | **Readings** | The number of heart rate readings |
 
 ### Heart Rate Actogram
@@ -57,7 +57,7 @@ down arrow key to move one day. Hold Shift to move one week, or Alt to move 30
 days.
 
 To change the period, select the date range at the top of the report, select a
-period, and then select **Apply Filters**.
+period, and then select **Apply filters**.
 
 ## Good to know
 

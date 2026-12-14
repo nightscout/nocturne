@@ -31,9 +31,9 @@ shows a summary of the last 14 days at the top:
   laid on top of each other. Select **Full report** to open the
   [Glucose Profile (AGP)](/docs/reports/agp).
 
-Under the summary, the reports are in four groups: **The Big Picture**,
-**Patterns & Trends**, **Lifestyle Impact** and **Treatment Insights**. Select a
-report to open it. A report marked **Coming soon** is not available yet.
+Under the summary, the reports are in five groups: **The big picture**,
+**Patterns & trends**, **Lifestyle impact**, **Treatment insights** and **Loop
+analysis**. Select a report to open it. A report marked **Coming soon** is not available yet.
 
 The app shows glucose in mg/dL by default. If you chose mmol/L in your
 settings, the reports show mmol/L, and so do the targets and thresholds.
@@ -44,12 +44,13 @@ Most reports show a period that you choose. Each report opens on its own
 default period. For most reports this is the last 14 days.
 
 1. At the top of the report, select the date range (for example, **Last 14
-   days**). On a small screen, select **Filters**.
-2. Under **Quick Selection**, select a period: **Today**, **3 Days**, **7
+   days**). On a small screen, open the menu at the top right and select
+   **Filters**.
+2. Under **Quick selection**, select a period: **Today**, **3 Days**, **7
    Days**, **14 Days**, **30 Days** or **90 Days**.
 3. To choose other dates, select the first and the last day in the **Custom
-   Date Range** calendar.
-4. Select **Apply Filters**. The report loads again for the new period.
+   date range** calendar.
+4. Select **Apply filters**. The report loads again for the new period.
 
 The period you choose stays in place when you open another report. To go back
 to the default period of the report, open the date range and select **Reset**.
@@ -63,7 +64,8 @@ range: [Comparison](/docs/reports/comparison),
 
 ## Print a report
 
-Select **Print** at the top of a report, or press Ctrl+P (Cmd+P on a Mac). The
+Open the menu at the top right of a report and select **Print**, or press
+Ctrl+P (Cmd+P on a Mac). The
 app loads the complete report before it prints. The printed page shows the
 report name and the period.
 

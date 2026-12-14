@@ -40,7 +40,7 @@
 
     <div>
         <p class="text-muted-foreground mb-2">
-            <strong class="text-foreground">Test the API is responding:</strong>
+            <strong class="text-foreground">Test that the API is responding:</strong>
         </p>
         <CodeBlock code={curlCommand} />
         <p class="text-xs text-muted-foreground mt-1">

@@ -10,13 +10,13 @@ title: Google Health
 
 Nocturne can import steps, heart rate, weight and sleep from Google Health. Each Nocturne
 server connects through one Google OAuth client that its operator sets up once. The people
-using the server only select **Connect**.
+using the server only select **Connect Google Health**.
 
 ## Connecting your Google Health data
 
 1. In the Google Health app on your phone, make sure the data you want is there and linked to
    your Google account.
-2. In Nocturne, open **Site settings > Connectors & Apps** and choose **Google Health**.
+2. In Nocturne, open **Site settings > Connectors & apps** and choose **Google Health**.
 3. Select **Connect Google Health**, pick your Google account, and allow the data Nocturne asks
    to read.
 4. Back in Nocturne, select **Refresh inventory** to see what Google has, choose the data types to

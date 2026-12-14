@@ -20,17 +20,19 @@ figure.
 ### The change table
 
 Each row is one figure. The row shows its value in the first period, its value
-in the second period, a bar, and the change.
+in the second period, a bar, and the change. The rows are in groups: **Time in
+each range**, **Overview**, **Variability and risk**, **Insulin and carbs** and
+**Data quality**. The main figures are:
 
 | Figure | What it measures |
 |--------|------------------|
-| **Time in Range** | Time from 70 to 180 mg/dL |
+| **In range** | Time from 70 to 180 mg/dL |
 | **GMI** | Glucose management indicator: your HbA1c, estimated from your average glucose |
 | **Variability (CV)** | Coefficient of variation: how much your glucose goes up and down |
-| **Glycemic Risk Index** | One score for the risk of lows and highs, from 0 to 100 |
-| **Mean Glucose** | Your average glucose |
-| **Hyper Duration** and **Hyper Events** | Total hours above range, and the number of separate highs |
-| **Hypo Duration** and **Hypo Events** | Total hours below range, and the number of separate lows |
+| **Glycemic risk index** | One score for the risk of lows and highs, from 0 to 100 |
+| **Mean glucose** | Your average glucose |
+| **Time high per day** and **High episodes per day** | Minutes above range on an average day, and the number of highs of 15 minutes or more each day |
+| **Time low per day** and **Low episodes per day** | Minutes below range on an average day, and the number of lows of 15 minutes or more each day |
 
 The GMI is from <Cite id="bergenstal2018" />. The Glycemic Risk Index is from
 <Cite id="klonoff2023" />.
@@ -41,10 +43,12 @@ The bar shows the direction and the size of the change:
 - A bar to the left means the figure is lower in the second period.
 - A short line in the middle means no change.
 
-The bar does not say if a change is good or bad. A lower value is better for
-some figures, such as the Glycemic Risk Index. A higher value is better for
-others, such as time in range. A change in a percentage is shown in percentage
-points (pp).
+The color of the bar shows if the change is better or worse. A lower value is
+better for some figures, such as the glycemic risk index. A higher value is
+better for others, such as time in range. The bar is green for a better value
+and red for a worse value. For a figure where neither direction is better, such
+as mean glucose, the bar is not green or red. A change in a percentage is shown in
+percentage points (pp).
 
 ### Time in Range: stacked comparison
 
@@ -61,10 +65,10 @@ other periods:
 
 1. Select **Preset**.
 2. Select a pair of periods:
-   - **Last 7 vs Prior 7 days**
-   - **Last 14 vs Prior 14 days**
-   - **Last 30 vs Prior 30 days**
-   - **This Month vs Last Month**
+   - **Last 7 vs prior 7 days**
+   - **Last 14 vs prior 14 days**
+   - **Last 30 vs prior 30 days**
+   - **This month vs last month**
 3. The table loads again at once.
 
 To compare two periods that you choose:
@@ -82,8 +86,7 @@ page, it shows the same comparison.
 
 ## Good to know
 
-- **Hyper Duration**, **Hypo Duration** and the event counts are totals for
-  the whole period. Make sure that the two periods have the same number of
-  days before you compare them. The number of days shows next to each period
-  name.
-- If a period has no readings, its figures show **No data**.
+- The time high, the time low and the episodes are figures for each day, so
+  you can compare two periods of different lengths. The number of days shows
+  next to each period name.
+- If a period has no readings, its figures show **No data in this range**.

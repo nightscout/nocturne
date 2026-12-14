@@ -38,8 +38,8 @@ instances that already run.
 
 While the old version serves, the step waits at most 5 seconds for each table
 that it must change. If another session holds the table, for example a backup
-or a long report, the step tries again up to 5 times. Then it stops and its log
-names the table. Code `0` does not tell you that the step waited for no table.
+or a long report, the step tries again. After 5 attempts in total, it stops and
+its log names the table. Code `0` does not tell you that the step waited for no table.
 
 ## Run the step
 

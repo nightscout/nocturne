@@ -21,7 +21,8 @@ Your total daily dose (TDD) has two parts:
 
 - **Basal insulin**: the background insulin that covers the needs of your body
   between meals.
-- **Bolus insulin**: the insulin for meals and to correct high glucose.
+- **Bolus insulin**: the insulin for meals and to correct high glucose, and the
+  automatic boluses of a loop.
 
 The page says that a typical split is about 50/50. The split changes with diet,
 activity and your own needs.
@@ -45,7 +46,8 @@ is bolus insulin. Move the pointer over a bar to see the units for that day.
 
 The chart shows the average insulin at each hour of the day, split into basal
 and bolus. If your data has temp basals, the basal part is split into
-**Scheduled Basal** and **Temp Basal**.
+**Scheduled basal** and **Temp basal**. If your data has automatic boluses, the
+bolus part is split into **Manual bolus** and **Automatic bolus**.
 
 Under the chart, the units are added up for three parts of the day: **Morning
 (6am-12pm)**, **Afternoon (12pm-6pm)** and **Evening/Night**. Evening/Night is
@@ -53,14 +55,14 @@ Under the chart, the units are added up for three parts of the day: **Morning
 
 ### Bolus Breakdown
 
-This card shows the **Total Boluses**, and how many were **Meal Boluses** and
-**Correction Boluses**.
+This card shows the **Total boluses**, and how many were **Meal boluses** and
+**Correction boluses**.
 
 ### Clinical Reference
 
 This card compares your TDD with a typical range for type 1 diabetes: 0.4 to 1.0
 units for each kilogram of body weight. It also says what your insulin-to-carb
-ratio means: 1 unit of insulin for each number of grams of carbs.
+ratio means, in units of insulin and grams of carbs.
 
 ## How to use it
 
@@ -70,10 +72,10 @@ of the month:
 1. Look at the **Avg TDD**, **Basal** and **Bolus** figures for 30 days.
 2. At the top of the report, select the date range.
 3. Select **7 Days**.
-4. Select **Apply Filters**. The report loads again for 7 days.
+4. Select **Apply filters**. The report loads again for 7 days.
 5. Compare the figures with the figures for 30 days.
 
-To see how your basal rate changes through the day, select **Basal Analysis**
+To see how your basal rate changes through the day, select **Basal analysis**
 to open the [Basal Rate Analysis](/docs/reports/basal-analysis).
 
 ## Good to know

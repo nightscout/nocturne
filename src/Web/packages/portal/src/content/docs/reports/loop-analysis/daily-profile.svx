@@ -52,6 +52,6 @@ The charts are under the tiles. From top to bottom:
 <Screenshot id="loop-analysis-daily-glucose" />
 
 To list the days for a time, select the time or press Enter on it. Each day
-links to **Day in Review** at that time. A day that the range includes only
+links to **Day in review** at that time. A day that the range includes only
 partly, for example today, shows **Part of the day**.
 

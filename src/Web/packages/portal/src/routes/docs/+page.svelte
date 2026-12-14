@@ -30,9 +30,9 @@
             hosting: "self-host",
         },
         {
-            href: resolve("docs/configuration"),
+            href: resolve("/docs/configuration"),
             title: "Configuration guide",
-            desc: "Learn how to configure connectors, settings, and customize your instance.",
+            desc: "The environment variables of your instance: domain, database, secrets, telemetry, and chat bots.",
             hosting: "self-host",
         },
         {

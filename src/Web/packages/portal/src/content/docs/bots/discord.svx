@@ -86,7 +86,7 @@ Key**. Discord rejects the URL if verification fails.
 
 ## 5. Register the slash commands
 
-Slash commands (`/bg`, `/glucose`, `/connect`, `/disconnect`, `/status`) are registered with
+Slash commands (`/bg`, `/glucose`, `/alerts`, `/connect`, `/disconnect`, `/status`) are registered with
 Discord once, as a deploy step, not at app startup. Run:
 
 ```bash

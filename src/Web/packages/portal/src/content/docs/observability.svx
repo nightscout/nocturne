@@ -137,10 +137,10 @@ can scrape or receive.
 
 ## Verifying it works
 
-1. Set the endpoint and restart (Compose) or upgrade the release (Helm).
+1. Set the endpoint and recreate the containers (Compose) or upgrade the release (Helm).
 2. Generate some traffic by opening your instance and signing in.
 3. In your backend, look for services named `nocturne-api` and `nocturne-web`
    (or your overridden `OTEL_SERVICE_NAME`) and confirm traces and metrics are
    arriving.
-4. If nothing shows up, check the collector is reachable from the containers and
+4. If nothing shows up, check that the collector is reachable from the containers and
    that the protocol/port match (`grpc` -> 4317, `http/protobuf` -> 4318).

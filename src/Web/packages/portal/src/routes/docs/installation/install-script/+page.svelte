@@ -74,6 +74,7 @@
     </p>
 
     <h2 class="text-2xl font-bold mt-8 mb-4">Before you start</h2>
+    <p class="text-muted-foreground mb-2">You need:</p>
     <ul class="list-disc list-inside space-y-2 text-muted-foreground mb-4">
         <li>
             A Linux server where you can run commands as root. A VPS, a home server, or a

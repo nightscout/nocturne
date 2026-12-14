@@ -145,8 +145,7 @@ If the Low rule is switched off or deleted, this rule stops being checked.
 | **Rows** | Glucose below 80 (4.4), for at least 10 min. **And** Time of day 22:00 to 07:00 |
 
 A slightly higher low threshold at night only, when a low is less likely to be
-noticed. The time window uses your time zone. As above, keep the "for at least"
-row first.
+noticed. The time window uses your time zone.
 
 ## Site change reminder
 

@@ -24,15 +24,15 @@ Whichever provider you use, register this redirect (callback) URL with it:
 https://your-instance.com/api/auth/oidc/callback
 ```
 
-Replace `your-instance.com` with your actual Nocturne domain. This is the same URL for
-every provider. Only the credentials differ.
+Replace `your-instance.com` with the domain in your **BASE_DOMAIN** setting, not the subdomain
+of a tenant. This is the same URL for every provider. Only the credentials differ.
 
 ## Two ways to configure providers
 
 Nocturne reads providers from one of two places:
 
 1. **Admin UI (database-backed)**: add and edit providers at runtime from
-   **Platform > Administration > Identity Providers**. No restart needed. This is the default.
+   **Platform > Administration > Identity providers**. No restart needed. This is the default.
 2. **Operator config (`appsettings` / environment)**: declare providers in configuration.
    When one or more providers are configured this way, Nocturne **bypasses the database
    entirely and hides the management UI**. Use this for declarative, infrastructure-as-code
@@ -53,9 +53,9 @@ Nocturne reads providers from one of two places:
 1. Register the callback URL (above) with your provider and obtain a **client ID** and
    **client secret**.
 2. Sign in to your Nocturne instance as a platform admin.
-3. Go to **Platform > Administration** (`/settings/admin`), open the **Identity Providers**
-   tab, and select **Add Provider**.
-4. Fill in the fields (see the field reference below) and **Save**.
+3. Go to **Platform > Administration** (`/settings/admin`), open the **Identity providers**
+   tab, and select **Add provider**.
+4. Fill in the fields (see the field reference below) and select **Create provider**.
 
 The new sign-in button appears on your sign-in page immediately.
 
@@ -97,14 +97,15 @@ Oidc__Providers__0__ClientSecret=your-client-secret
 | Field | Required | Description |
 |-------|----------|-------------|
 | **Name** | Yes | Display name on the sign-in button (for example, *Okta*). |
+| **Type** | No | **OpenID Connect** (the default) for every provider on this page. **OAuth 2.0** is for a provider with no discovery document, such as [GitHub](/docs/authentication/github). |
 | **Issuer URL** | Yes | The provider's issuer. Nocturne appends `/.well-known/openid-configuration` to discover the rest. |
 | **Client ID** | Yes | OAuth2 client ID registered with the provider. |
-| **Client Secret** | Yes | OAuth2 client secret. Supply via secrets manager / env, never in `appsettings.json`. |
+| **Client secret** | Yes | OAuth2 client secret. Supply via secrets manager / env, never in `appsettings.json`. |
 | **Scopes** | No | Scopes to request. Defaults to `openid`, `profile`, `email`. |
-| **Default Roles** | No | Roles assigned to new users from this provider. Defaults to `readable`. |
+| **Default roles** | No | Roles assigned to new users from this provider. Defaults to `readable`. |
 | **Icon** | No | One of the known slugs `google`, `apple`, `microsoft`, `github`, or a URL to a logo. Anything else falls back to a generic icon. |
-| **Button Color** | No | CSS color for the button background. |
-| **Display Order** | No | Lower numbers appear first. Defaults to `0`. |
+| **Button color** | No | CSS color for the button background. |
+| **Display order** | No | Lower numbers appear first. Defaults to `0`. |
 | **Enabled** | No | Whether the provider is offered for sign-in. Defaults to `true`. |
 
 ## Common issuer URLs
@@ -132,7 +133,7 @@ Oidc__Providers__0__ClientSecret=your-client-secret
 A provider sign-in does not create an account. Nocturne creates an account only from an
 invite, a tenant-creation link, or setup. A person who signs in through a provider with no
 account is refused. When an account is created with a provider, Nocturne assigns the
-provider's **Default Roles** (`readable` unless you change it). Adjust this list to control
+provider's **Default roles** (`readable` unless you change it). Adjust this list to control
 what new users can do before an admin grants them more access.
 
 Providers configured through the admin UI also support **claim mappings**, pairs of

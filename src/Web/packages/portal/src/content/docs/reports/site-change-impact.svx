@@ -47,7 +47,7 @@ pattern. To include more of them:
 
 1. At the top of the report, select the date range.
 2. Select **90 Days**.
-3. Select **Apply Filters**. The report now uses all the site changes in 90
+3. Select **Apply filters**. The report now uses all the site changes in 90
    days.
 4. Look at the median line before and after the vertical line. Compare the
    shape with the shape for 30 days.
@@ -55,9 +55,9 @@ pattern. To include more of them:
 ## Good to know
 
 - The report needs at least 2 site changes in the period. With fewer, it shows
-  **Insufficient Data** and the number of site changes it found.
+  **Insufficient data** and the number of site changes it found.
 - The report also needs enough glucose readings around the site changes. If
-  there are too few, it shows **Insufficient Data**.
+  there are too few, it shows **Insufficient data**.
 - The report finds site changes from the device events in your data. If your
   pump or app does not record site changes, log them in the
   [Treatment Log](/docs/reports/treatments).

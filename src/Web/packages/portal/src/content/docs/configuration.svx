@@ -41,9 +41,9 @@ so it always matches the current images:
 
   The block above is the real <code>.env.example</code> from the release bundle.
   There is no separate hand-maintained list to drift out of date. A few optional
-  integrations (email alerts, extra OpenTelemetry tuning) read additional
-  variables that are documented in their own guides rather than shipped in the
-  example.
+  features (Loop remote commands, the support form, extra OpenTelemetry tuning)
+  read additional variables that are documented below or in their own guides
+  rather than shipped in the example.
 
 </Callout>
 
@@ -164,7 +164,7 @@ services:
 
 `NOCTURNE_API_IMAGE`, `NOCTURNE_WEB_IMAGE` and `GATEWAY_IMAGE` default to the
 `:latest` tag on GHCR, which always points at the most recent release
-(pre-releases never move it). Pin them to a version tag, for example `:0.2.7`,
+(pre-releases never move it). Pin them to a version tag, for example `:0.4.1`,
 to control exactly when your instance updates.
 
 Releases before the gateway image was added have no `nocturne-gateway` image.
@@ -175,7 +175,7 @@ unreleased work, not for an instance you rely on.
 
 ### The in-app support form
 
-The **Report a problem** form in Nocturne files your report as a **public**
+The report form on the **Support** page of Nocturne files your report as a **public**
 issue on GitHub. It works by default, with nothing to configure:
 
 - **Default (no GitHub token set):** your instance forwards the report to
@@ -195,7 +195,7 @@ issue on GitHub. It works by default, with nothing to configure:
 | `GitHub__Owner`, `GitHub__Repo` | The repository reports go to. Both default to `nightscout` / `nocturne`, so set them whenever you set the token. |
 | `GitHub__AssetsBranch` | The branch screenshots are committed to (default `support-assets`). It must already exist. Set it empty to skip screenshot uploads. |
 
-Everything you leave switched on under **Diagnostic Info** in the form is
+Everything you leave switched on under **Diagnostic info** in the form is
 published with the report, so check the preview before you send it.
 
 <Callout type="info" title="Accepting forwarded reports and contributions">
@@ -218,8 +218,8 @@ environment, and can change at any time without a restart:
 - **Data connectors**: Dexcom, LibreLinkUp, Glooko, Nightscout, and others are
   added and authenticated in the Nocturne UI, per tenant, after deployment. No
   Compose changes required.
-- **Display units (mg/dL or mmol/L) and time format**: per-user preferences in
-  account settings, not server-wide variables.
+- **Display units (mg/dL or mmol/L) and time format**: per-user preferences
+  under **My settings > Appearance**, not server-wide variables.
 - **Sharing and public links**: see [Sharing your data](/docs/sharing).
 - **Email alerts (Resend)**: configured from the admin UI, or optionally via
   environment variables. See [Email Alerts](/docs/alerts/email).

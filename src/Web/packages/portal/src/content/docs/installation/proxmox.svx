@@ -24,6 +24,8 @@ the Proxmox web interface.
 
 ## Before you start
 
+You need:
+
 - Proxmox VE 8.1 or newer, on a 64-bit Intel or AMD processor.
 - At least 2 GB of memory and 10 GB of disk space that the container can use. The
   defaults are 4 GB of memory and 20 GB of disk space.

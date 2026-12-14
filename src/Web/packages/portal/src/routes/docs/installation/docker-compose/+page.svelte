@@ -185,6 +185,7 @@
     </Callout>
 
     <h2 class="text-2xl font-bold mt-8 mb-4">Before you start</h2>
+    <p class="text-muted-foreground mb-2">You need:</p>
     <ul class="list-disc list-inside space-y-2 text-muted-foreground mb-8">
         <li>A Linux server, VPS, or Raspberry Pi with SSH access</li>
         <li>Docker Engine 24+ and Docker Compose 2.23.1+ installed</li>

@@ -23,8 +23,7 @@ includes Rockit.
 
 To open it, go to **Reports > Loop Analysis**. Anyone whose access includes
 reports can open it. This includes members, guest links and apps that you
-authorize. A public share link shows the pages, but it cannot show the figures,
-because the share does not get the time zone.
+authorize. A public share link does not show Loop Analysis.
 
 <Callout type="warning" title="Observations, not advice">
 
@@ -55,6 +54,8 @@ To change the range and the filters, open the **Filters** panel of the reports.
 The Loop Analysis filters are under the date range.
 
 <Screenshot id="loop-analysis-filter-bar" />
+
+The panel has these filters:
 
 - The date range: the days that the report uses. The maximum is 90 days. For a
   longer range, the report uses only the most recent 90 days, and it tells you
@@ -95,7 +96,6 @@ your data to do this. If it cannot get the time zone, each page shows
   owner of this data can correct the time zone in the profile settings.
 - **The time zone of this data did not load.** To try again, reload the report
   later.
-- **A shared link does not show the time zone of this data.**
 
 ## Net loop correction
 
@@ -145,6 +145,7 @@ temp keeps the origin that its uploader gives.
 ### Delivered basal
 
 The report calculates delivered basal from the temp basal records of the pump.
+It uses these rules:
 
 - **Two sources for one pump.** Two sources can record the same pump, for
   example a loop and a Tidepool copy of it. The records of the loop are used
