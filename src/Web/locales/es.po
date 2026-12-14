@@ -18170,8 +18170,9 @@ msgstr "Juggluco"
 msgid "GlucoTracker"
 msgstr "GlucoTracker"
 
-#~ msgid "Home Assistant"
-#~ msgstr ""
+#: ../portal/src/routes/docs/installation/+page.svelte
+msgid "Home Assistant"
+msgstr ""
 
 #~ msgid "SourceGraphic"
 #~ msgstr ""
@@ -40977,9 +40978,8 @@ msgstr "Todo está en <0/>. Las claves y contraseñas se encuentran allí, en <1
 msgid "The <0>Docker Compose guide</0> has the procedures for a lost <1/> file and for troubleshooting. Run its commands in <2/>."
 msgstr "La <0>guía de Docker Compose</0> explica cómo actuar si se pierde el archivo <1/> y cómo solucionar problemas. Ejecuta sus comandos en <2/>."
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
-msgid "You operate your own reverse proxy, or you want the PostgreSQL data in a host directory: use the <0>Docker Compose guide</0>."
-msgstr "Administras tu propio proxy inverso o quieres guardar los datos de PostgreSQL en un directorio del servidor: utiliza la <0>guía de Docker Compose</0>."
+#~ msgid "You operate your own reverse proxy, or you want the PostgreSQL data in a host directory: use the <0>Docker Compose guide</0>."
+#~ msgstr "Administras tu propio proxy inverso o quieres guardar los datos de PostgreSQL en un directorio del servidor: utiliza la <0>guía de Docker Compose</0>."
 
 #: ../portal/src/routes/docs/installation/install-script/+page.svelte
 msgid "You manage your server with Portainer: use the <0>Portainer guide</0>."
@@ -62718,3 +62718,39 @@ msgstr "Muestra tus datos del {0} al {1}."
 #: src/routes/(authenticated)/wrapped/+page.svelte
 msgid "A year in review needs at least seven days of glucose readings from {0} to {1}."
 msgstr "El resumen del año necesita al menos siete días de lecturas de glucosa entre el {0} y el {1}."
+
+#: ../portal/src/routes/docs/installation/+page.svelte
+msgid "Proxmox VE"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/+page.svelte
+msgid "One command in the shell of a Proxmox VE node makes a container and installs Nocturne in it. Run the command again to update or repair it."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/+page.svelte
+msgid "Install Nocturne as an app on Home Assistant OS. Home Assistant backups include its data."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+msgid "Use your own reverse proxy"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+msgid "If you already operate a reverse proxy, such as nginx, Traefik or Caddy, it can serve HTTPS for Nocturne. Add <0/> to the command in Step 2. The installer then does not start its own HTTPS server and does not wait for DNS. Nocturne answers on port 8080 of the server:"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+msgid "Port 8080 does not go through your proxy, so it listens only on <0/>, for a proxy on the same server. For a proxy on another computer, also add <1/> with the LAN address of the server. Do not forward port 8080 from the internet."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+msgid "Point your proxy at port 8080 of the server. <0>Bring your own reverse proxy</0> has the headers that your proxy must send, and configurations for nginx, Traefik and Caddy."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+msgid "You want the PostgreSQL data in a host directory: use the <0>Docker Compose guide</0>."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+msgid "You use a Proxmox VE server: the <0>Proxmox VE guide</0> makes a container and runs this same installer in it."
+msgstr ""
