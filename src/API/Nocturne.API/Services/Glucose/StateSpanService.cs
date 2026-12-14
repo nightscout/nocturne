@@ -1,4 +1,3 @@
-using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Health;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Glucose;
@@ -20,14 +19,9 @@ namespace Nocturne.API.Services.Glucose;
 /// <seealso cref="ActivityStateSpanMapper"/>
 /// <seealso cref="ActivityService"/>
 /// <seealso cref="StateSpanCategory"/>
-/// <remarks>
-/// Every write that touches a <see cref="StateSpanCategory.DataExclusion"/> span clears the cached statistics it
-/// changes (<see cref="DataExclusionCacheInvalidation"/>).
-/// </remarks>
 public class StateSpanService : IStateSpanService
 {
     private readonly IStateSpanRepository _repository;
-    private readonly DataExclusionCacheInvalidation? _exclusions;
     private readonly ILogger<StateSpanService> _logger;
 
     /// <summary>
@@ -35,14 +29,11 @@ public class StateSpanService : IStateSpanService
     /// </summary>
     /// <param name="repository">The state span repository for data access.</param>
     /// <param name="logger">The logger instance.</param>
-    /// <param name="exclusions">Clears the cached statistics a data exclusion write changes; none in a test without a cache.</param>
     public StateSpanService(
         IStateSpanRepository repository,
-        ILogger<StateSpanService> logger,
-        DataExclusionCacheInvalidation? exclusions = null)
+        ILogger<StateSpanService> logger)
     {
         _repository = repository;
-        _exclusions = exclusions;
         _logger = logger;
     }
 
@@ -118,9 +109,6 @@ public class StateSpanService : IStateSpanService
         return await _repository.GetStateSpanByIdAsync(id, cancellationToken);
     }
 
-    private Task ClearExclusionCachesAsync(IEnumerable<StateSpan?> spans) =>
-        _exclusions?.ClearForAsync(spans) ?? Task.CompletedTask;
-
     /// <inheritdoc />
     public async Task<StateSpan> UpsertStateSpanAsync(
         StateSpan stateSpan,
@@ -131,9 +119,7 @@ public class StateSpanService : IStateSpanService
             "Upserting state span with OriginalId: {OriginalId}, Category: {Category}",
             stateSpan.OriginalId, stateSpan.Category);
 
-        var upserted = await _repository.UpsertStateSpanAsync(stateSpan, origin, cancellationToken);
-        await ClearExclusionCachesAsync([upserted]);
-        return upserted;
+        return await _repository.UpsertStateSpanAsync(stateSpan, origin, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -145,9 +131,7 @@ public class StateSpanService : IStateSpanService
         if (stateSpans.Count == 0)
             return [];
 
-        var upserted = await _repository.BulkUpsertAsync(stateSpans, origin, cancellationToken);
-        await ClearExclusionCachesAsync(upserted.Select(u => u.Span));
-        return upserted;
+        return await _repository.BulkUpsertAsync(stateSpans, origin, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -156,9 +140,7 @@ public class StateSpanService : IStateSpanService
         WriteOrigin origin,
         CancellationToken cancellationToken = default)
     {
-        var updated = await _repository.UpdateStateSpansAsync(stateSpans, origin, cancellationToken);
-        await ClearExclusionCachesAsync(updated);
-        return updated;
+        return await _repository.UpdateStateSpansAsync(stateSpans, origin, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -168,9 +150,7 @@ public class StateSpanService : IStateSpanService
         WriteOrigin origin,
         CancellationToken cancellationToken = default)
     {
-        var rewritten = await _repository.RewriteFromUpstreamAsync(source, stateSpans, origin, cancellationToken);
-        await ClearExclusionCachesAsync(stateSpans);
-        return rewritten;
+        return await _repository.RewriteFromUpstreamAsync(source, stateSpans, origin, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -200,9 +180,7 @@ public class StateSpanService : IStateSpanService
     {
         _logger.LogDebug("Deleting state span with ID: {Id}", id);
 
-        var deleted = await _repository.DeleteStateSpanAsync(id, origin, cancellationToken);
-        await ClearExclusionCachesAsync(deleted);
-        return deleted;
+        return await _repository.DeleteStateSpanAsync(id, origin, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -217,9 +195,7 @@ public class StateSpanService : IStateSpanService
         WriteOrigin origin,
         CancellationToken cancellationToken = default)
     {
-        var restored = await _repository.RestoreAsync(id, origin, cancellationToken);
-        await ClearExclusionCachesAsync([restored]);
-        return restored;
+        return await _repository.RestoreAsync(id, origin, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -228,9 +204,7 @@ public class StateSpanService : IStateSpanService
         WriteOrigin origin,
         CancellationToken cancellationToken = default)
     {
-        var result = await _repository.BulkRestoreAsync(ids, origin, cancellationToken);
-        await ClearExclusionCachesAsync(result.Restored);
-        return result;
+        return await _repository.BulkRestoreAsync(ids, origin, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -244,14 +218,7 @@ public class StateSpanService : IStateSpanService
             "Updating state span with ID: {Id}, Category: {Category}",
             id, stateSpan.Category);
 
-        // The span as it was holds the time the move leaves. Read only for an exclusion: the device status fold
-        // updates spans of other categories on every upload. A caller moving a span out of the category clears it.
-        var before = stateSpan.Category == StateSpanCategory.DataExclusion
-            ? await _repository.GetStateSpanByIdAsync(id, cancellationToken)
-            : null;
-        var updated = await _repository.UpdateStateSpanAsync(id, stateSpan, origin, cancellationToken);
-        await ClearExclusionCachesAsync([before, updated]);
-        return updated;
+        return await _repository.UpdateStateSpanAsync(id, stateSpan, origin, cancellationToken);
     }
 
     /// <inheritdoc />

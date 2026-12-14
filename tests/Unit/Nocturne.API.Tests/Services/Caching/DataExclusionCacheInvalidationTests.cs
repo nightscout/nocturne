@@ -1,15 +1,10 @@
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Logging.Abstractions;
-using Nocturne.API.Controllers.V4.Analytics;
+using Microsoft.Extensions.DependencyInjection;
+using Nocturne.API.Extensions;
 using Nocturne.API.Services.Caching;
-using Nocturne.API.Services.Glucose;
-using Nocturne.API.Services.Realtime;
-using Nocturne.Core.Contracts.Glucose;
-using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4;
-using Nocturne.Core.Models.Authorization;
-using Nocturne.Core.Models.V4;
+using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Data.Repositories.V4;
 
 namespace Nocturne.API.Tests.Services.Caching;
 
@@ -26,10 +21,13 @@ public class DataExclusionCacheInvalidationTests
     private DataExclusionCacheInvalidation Invalidation() =>
         new(_cache.Object);
 
+    private Task ClearAsync(StateSpan[]? created = null, StateSpan[]? updated = null, StateSpan[]? deleted = null) =>
+        Invalidation().ClearForAsync(created ?? [], updated ?? [], deleted ?? []);
+
     [Fact]
-    public async Task An_exclusion_clears_the_statistics_and_the_ehba1c_years_its_time_feeds()
+    public async Task A_created_exclusion_clears_the_statistics_and_the_ehba1c_years_its_time_feeds()
     {
-        await Invalidation().ClearForAsync([Exclusion(new(2025, 6, 1), new(2025, 6, 2))]);
+        await ClearAsync(created: [Exclusion(new(2025, 6, 1), new(2025, 6, 2))]);
 
         _cleared.Should().BeEquivalentTo(TenantCacheFamily.Statistics, $"{TenantCacheFamily.EHbA1c}:2025");
     }
@@ -37,7 +35,7 @@ public class DataExclusionCacheInvalidationTests
     [Fact]
     public async Task A_span_over_several_years_clears_each_of_them()
     {
-        await Invalidation().ClearForAsync([Exclusion(new(2022, 3, 1), new(2025, 6, 1))]);
+        await ClearAsync(created: [Exclusion(new(2022, 3, 1), new(2025, 6, 1))]);
 
         _cleared.Should().Contain(Enumerable.Range(2022, 4).Select(y => $"{TenantCacheFamily.EHbA1c}:{y}"));
     }
@@ -45,7 +43,7 @@ public class DataExclusionCacheInvalidationTests
     [Fact]
     public async Task An_open_exclusion_clears_every_ehba1c_year()
     {
-        await Invalidation().ClearForAsync([Exclusion(new(2025, 6, 1), null)]);
+        await ClearAsync(created: [Exclusion(new(2025, 6, 1), null)]);
 
         _cleared.Should().BeEquivalentTo(TenantCacheFamily.Statistics, TenantCacheFamily.EHbA1c);
     }
@@ -53,117 +51,105 @@ public class DataExclusionCacheInvalidationTests
     [Fact]
     public async Task One_open_exclusion_among_closed_ones_clears_every_ehba1c_year()
     {
-        await Invalidation().ClearForAsync([Exclusion(new(2025, 6, 1), new(2025, 6, 2)), Exclusion(new(2025, 7, 1), null)]);
+        await ClearAsync(created: [Exclusion(new(2025, 6, 1), new(2025, 6, 2)), Exclusion(new(2025, 7, 1), null)]);
 
         _cleared.Should().BeEquivalentTo(TenantCacheFamily.Statistics, TenantCacheFamily.EHbA1c);
     }
 
     [Fact]
-    public async Task Every_batch_write_of_the_state_span_service_clears_for_its_exclusions()
+    public async Task An_updated_exclusion_clears_every_ehba1c_year_because_its_old_range_is_not_known()
     {
-        var repository = new Mock<IStateSpanRepository>();
-        var span = Exclusion(new(2025, 6, 1), new(2025, 6, 2));
-        repository.Setup(r => r.BulkUpsertAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new StateSpanUpsert(span, null)]);
-        repository.Setup(r => r.UpdateStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([span]);
-        repository.Setup(r => r.RewriteFromUpstreamAsync("up", It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(["x"]);
-        repository.Setup(r => r.BulkRestoreAsync(It.IsAny<IEnumerable<Guid>>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new BulkRestoreResult<StateSpan> { Restored = [span] });
-        var service = new StateSpanService(repository.Object, NullLogger<StateSpanService>.Instance, Invalidation());
+        await ClearAsync(updated: [Exclusion(new(2025, 6, 1), new(2025, 6, 2))]);
 
-        foreach (var write in new Func<Task>[]
-                 {
-                     () => service.UpsertStateSpansAsync([span], WriteOrigin.Live),
-                     () => service.UpdateStateSpansAsync([span], WriteOrigin.Live),
-                     () => service.RewriteFromUpstreamAsync("up", [span], WriteOrigin.Live),
-                     () => service.BulkRestoreStateSpansAsync([Guid.CreateVersion7()], WriteOrigin.Live),
-                 })
-        {
-            _cleared.Clear();
-            await write();
-            _cleared.Should().Contain(TenantCacheFamily.Statistics);
-        }
+        _cleared.Should().BeEquivalentTo(TenantCacheFamily.Statistics, TenantCacheFamily.EHbA1c);
     }
 
     [Fact]
-    public async Task A_delete_answers_whether_a_span_went()
+    public async Task An_updated_exclusion_clears_every_ehba1c_year_though_a_created_one_names_a_single_year()
     {
-        var repository = new Mock<IStateSpanRepository>();
-        repository.Setup(r => r.DeleteStateSpanAsync("x", It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([Exclusion(new(2025, 6, 1), new(2025, 6, 2))]);
-        repository.Setup(r => r.DeleteStateSpanAsync("gone", It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
-        var service = new StateSpanService(repository.Object, NullLogger<StateSpanService>.Instance, Invalidation());
+        await ClearAsync(
+            created: [Exclusion(new(2025, 6, 1), new(2025, 6, 2))],
+            updated: [Exclusion(new(2025, 7, 1), new(2025, 7, 2))]);
 
-        (await service.DeleteStateSpanAsync("x", WriteOrigin.Live)).Should().ContainSingle();
-        (await service.DeleteStateSpanAsync("gone", WriteOrigin.Live)).Should().BeEmpty();
+        _cleared.Should().BeEquivalentTo(TenantCacheFamily.Statistics, TenantCacheFamily.EHbA1c);
     }
 
     [Fact]
-    public async Task The_state_spans_endpoint_clears_for_a_span_moved_out_of_the_exclusions_only()
+    public async Task A_deleted_exclusion_clears_the_years_of_its_own_range()
     {
-        var service = new Mock<IStateSpanService>();
-        service.Setup(s => s.GetStateSpanByIdAsync("x", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => Exclusion(new(2024, 6, 1), new(2024, 6, 2)));
-        service.Setup(s => s.UpdateStateSpanAsync("x", It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string _, StateSpan span, WriteOrigin _, CancellationToken _) => span);
-        var httpContext = new DefaultHttpContext();
-        httpContext.Items["AuthContext"] = new AuthContext { IsAuthenticated = true };
-        httpContext.Items["GrantedScopes"] = (IReadOnlySet<string>)new HashSet<string>([Scope.FullAccess]);
-        var controller = new StateSpansController(service.Object)
-        {
-            ControllerContext = new ControllerContext { HttpContext = httpContext },
-        };
+        await ClearAsync(deleted: [Exclusion(new(2024, 6, 1), new(2024, 6, 2))]);
 
-        await controller.UpdateStateSpan("x", new UpdateStateSpanRequest { State = nameof(DataExclusionState.SensorError) }, Invalidation());
-        _cleared.Should().BeEmpty("the service clears for a span that stays an exclusion");
-
-        await controller.UpdateStateSpan("x", new UpdateStateSpanRequest { Category = StateSpanCategory.Exercise }, Invalidation());
-        _cleared.Should().Contain([TenantCacheFamily.Statistics, $"{TenantCacheFamily.EHbA1c}:2024"]);
+        _cleared.Should().BeEquivalentTo(TenantCacheFamily.Statistics, $"{TenantCacheFamily.EHbA1c}:2024");
     }
 
     [Fact]
     public async Task A_span_of_another_category_clears_nothing()
     {
-        await Invalidation().ClearForAsync([null, new StateSpan { Category = StateSpanCategory.PumpMode, StartTimestamp = new(2025, 6, 1) }]);
+        var pump = new StateSpan { Category = StateSpanCategory.PumpMode, StartTimestamp = new(2025, 6, 1) };
+
+        await ClearAsync(created: [pump], updated: [pump], deleted: [pump]);
 
         _cleared.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task The_state_span_service_clears_for_each_exclusion_write_and_reads_the_old_span_only_for_one()
+    [Theory]
+    [InlineData(WriteOrigin.Live)]
+    [InlineData(WriteOrigin.Backfill)]
+    public async Task A_state_span_change_of_any_origin_clears_before_any_announcement(WriteOrigin origin)
     {
-        var repository = new Mock<IStateSpanRepository>();
-        var before = Exclusion(new(2024, 6, 1), new(2024, 6, 2));
-        var after = Exclusion(new(2025, 6, 1), new(2025, 6, 2));
-        var pump = new StateSpan { Id = "p", Category = StateSpanCategory.PumpMode, StartTimestamp = new(2025, 6, 1) };
-        repository.Setup(r => r.GetStateSpanByIdAsync("x", It.IsAny<CancellationToken>())).ReturnsAsync(before);
-        repository.Setup(r => r.UpdateStateSpanAsync("x", after, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>())).ReturnsAsync(after);
-        repository.Setup(r => r.UpdateStateSpanAsync("p", pump, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>())).ReturnsAsync(pump);
-        repository.Setup(r => r.DeleteStateSpanAsync("x", It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>())).ReturnsAsync([before]);
-        repository.Setup(r => r.UpsertStateSpanAsync(after, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>())).ReturnsAsync(after);
-        repository.Setup(r => r.RestoreAsync(It.IsAny<Guid>(), WriteOrigin.Live, It.IsAny<CancellationToken>())).ReturnsAsync(after);
-        var service = new StateSpanService(repository.Object, NullLogger<StateSpanService>.Instance, Invalidation());
+        var order = new List<string>();
+        var announce = new Mock<IRecordChangeSubscriber>();
+        announce.SetupGet(s => s.Stage).Returns(RecordChangeStage.Announce);
+        announce.Setup(s => s.OnChangedAsync(It.IsAny<RecordsChanged>(), It.IsAny<CancellationToken>()))
+            .Callback(() => order.Add($"announce after {_cleared.Count} cleared"))
+            .Returns(Task.CompletedTask);
+        var publisher = new RecordChangePublisher(
+            [announce.Object, new DataExclusionRecordChangeSubscriber(Invalidation())]);
 
-        await service.UpdateStateSpanAsync("p", pump, WriteOrigin.Live);
-        repository.Verify(r => r.GetStateSpanByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        await publisher.PublishAsync(
+            RecordsChanged.Of<StateSpan>(origin, created: [Exclusion(new(2025, 6, 1), new(2025, 6, 2))]),
+            CancellationToken.None);
+
+        _cleared.Should().BeEquivalentTo(TenantCacheFamily.Statistics, $"{TenantCacheFamily.EHbA1c}:2025");
+        order.Should().Equal("announce after 2 cleared");
+    }
+
+    [Fact]
+    public async Task A_category_move_out_of_the_exclusions_clears_the_years_of_the_old_form_in_the_deleted()
+    {
+        var subscriber = new DataExclusionRecordChangeSubscriber(Invalidation());
+        var moved = new StateSpan { Id = "x", Category = StateSpanCategory.Exercise, StartTimestamp = new(2024, 6, 1) };
+
+        await subscriber.OnChangedAsync(
+            RecordsChanged.Of<StateSpan>(
+                WriteOrigin.Live, updated: [moved], deleted: [Exclusion(new(2024, 6, 1), new(2024, 6, 2))]),
+            CancellationToken.None);
+
+        _cleared.Should().BeEquivalentTo(TenantCacheFamily.Statistics, $"{TenantCacheFamily.EHbA1c}:2024");
+    }
+
+    [Fact]
+    public void The_domain_services_register_the_subscriber_beside_the_other_record_change_subscribers()
+    {
+        var services = new ServiceCollection().AddDomainServices();
+
+        services.Should().Contain(d =>
+            d.ServiceType == typeof(IRecordChangeSubscriber)
+            && d.ImplementationType == typeof(DataExclusionRecordChangeSubscriber)
+            && d.Lifetime == ServiceLifetime.Scoped);
+    }
+
+    [Fact]
+    public async Task A_change_of_another_record_type_clears_nothing()
+    {
+        var subscriber = new DataExclusionRecordChangeSubscriber(Invalidation());
+
+        await subscriber.OnChangedAsync(
+            new RecordsChanged([new RecordTypeChange(
+                typeof(Entry), WriteOrigin.Live, [Exclusion(new(2025, 6, 1), null)], [], [])]),
+            CancellationToken.None);
+
         _cleared.Should().BeEmpty();
-
-        await service.UpdateStateSpanAsync("x", after, WriteOrigin.Live);
-        _cleared.Should().Contain([$"{TenantCacheFamily.EHbA1c}:2024", $"{TenantCacheFamily.EHbA1c}:2025"], "a move clears the year it leaves");
-
-        foreach (var write in new Func<Task>[]
-                 {
-                     () => service.UpsertStateSpanAsync(after, WriteOrigin.Live),
-                     () => service.DeleteStateSpanAsync("x", WriteOrigin.Live),
-                     () => service.RestoreStateSpanAsync(Guid.CreateVersion7(), WriteOrigin.Live),
-                 })
-        {
-            _cleared.Clear();
-            await write();
-            _cleared.Should().Contain(TenantCacheFamily.Statistics);
-        }
     }
 
     private static StateSpan Exclusion(DateTime start, DateTime? end) => new()
