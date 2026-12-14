@@ -195,7 +195,8 @@ public static class BuiltInNotificationTemplates
             NamesSubject = false,
             DefaultUrgency = NotificationUrgency.Warn,
             Icon = "radio-tower",
-            Source = RelayEndingNoticeJob.Source
+            Source = RelayEndingNoticeJob.Source,
+            AlwaysInBell = AlwaysInBellReason.Safety
         });
 
         registry.Register(new NotificationTemplate
