@@ -41,13 +41,18 @@ internal sealed class FluidIntakeDataset : ReportDataset<FluidIntakeParameters>
         new("fluid", "Fluid", ReportFieldKind.Number, "mL", "The fluid recorded in the slot.", Color: ChartColor.Chart5, Aggregate: ReportAggregate.Sum),
     ];
 
-    private const string CoverageField = "fluidDaysPercent";
+    /// <summary>The coverage of <see cref="PerDayField"/>: a day with no fluid record is not in its mean.</summary>
+    internal const string CoverageField = "fluidDaysPercent";
+
+    internal const string PerDayField = "fluidPerDay";
 
     private static readonly IReadOnlyList<ReportField> TileFields =
     [
-        new("fluidPerDay", "Fluid per day", ReportFieldKind.Number, "mL",
-            "The mean of the fluid recorded on each local day of the range that has a fluid record.", Color: ChartColor.Chart5),
-        new(CoverageField, "Days with fluid", ReportFieldKind.Percent, "%", "The local days with a fluid record, as a percent of the range's length in days, at most 100."),
+        new(PerDayField, "Fluid per day", ReportFieldKind.Number, "mL",
+            "The mean of the fluid recorded on each local day of the range that has a fluid record.", Color: ChartColor.Chart5)
+            { FlagFact = new ReportFlagFact(ReportFlagFactKind.Period, ReportRangeFamily.None, CoverageField) },
+        new(CoverageField, "Days with fluid", ReportFieldKind.Percent, "%", "The local days with a fluid record, as a percent of the range's length in days, at most 100.")
+            { FlagFact = ReportFlagFact.Period },
     ];
 
     public override IReadOnlyList<ReportField> Fields { get; } = [.. SlotFields, .. TileFields];
@@ -114,7 +119,7 @@ internal sealed class FluidIntakeDataset : ReportDataset<FluidIntakeParameters>
         var byDay = records.GroupBy(r => LocalSlotBinning.LocalDay(ReportTime.Mills(r.Timestamp), zone)).ToList();
         double? perDay = byDay.Count == 0 ? null : ScaledRounding.Round(byDay.Sum(d => (double)d.Sum(r => r.VolumeMl)) / byDay.Count, 0);
         double? covered = byDay.Count == 0 ? null : HealthDays.Percent(byDay.Count, days);
-        var row = new Dictionary<string, object?> { ["fluidPerDay"] = perDay, [CoverageField] = covered };
+        var row = new Dictionary<string, object?> { [PerDayField] = perDay, [CoverageField] = covered };
 
         var window = ReportFacts.Window(request.From, request.To, request.Clock);
         var sentence = perDay is { } mean
@@ -125,7 +130,7 @@ internal sealed class FluidIntakeDataset : ReportDataset<FluidIntakeParameters>
             Rows = [row],
             Summary = $"Fluid from {window}.\n{sentence}" + (placed is null ? $"\n{HealthDays.UtcDaysLine}" : ""),
             Facts = perDay is { } value
-                ? [new ReportFact("Fluid per day", value.ToString("0", CultureInfo.InvariantCulture), "mL", $"{byDay.Count} days with fluid in {ReportFacts.Number(days)}", ["fluidPerDay"])]
+                ? [new ReportFact("Fluid per day", value.ToString("0", CultureInfo.InvariantCulture), "mL", $"{byDay.Count} days with fluid in {ReportFacts.Number(days)}", [PerDayField])]
                 : [],
             Sentence = sentence,
             Context = $"{window}. {ReportFacts.Plural(records.Count, "fluid record")}.",
