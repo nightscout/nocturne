@@ -21,7 +21,9 @@ public class GoogleHealthConnectorConfigurationTests
             SyncDataType.Steps,
             SyncDataType.HeartRate,
             SyncDataType.BodyWeight,
-            SyncDataType.Sleep
+            SyncDataType.Sleep,
+            SyncDataType.Food,
+            SyncDataType.Hydration
         });
         registration.SupportsHistoricalSync.Should().BeTrue();
         registration.HistoryReach.Should().Be(ConnectorHistoryReach.Whole);
@@ -118,6 +120,24 @@ public class GoogleHealthConnectorConfigurationTests
         configuration.PreviewOnly.Should().BeTrue();
         configuration.SyncSteps.Should().BeFalse();
         configuration.SyncHeartRate.Should().BeTrue();
+    }
+
+    [Fact]
+    public void A_stored_connection_without_food_or_fluid_keys_imports_neither()
+    {
+        using var stored = JsonDocument.Parse("""{"syncSteps":true,"syncHeartRate":true,"syncBodyWeight":true,"syncSleep":true}""");
+        var configuration = new GoogleHealthConnectorConfiguration();
+
+        ConnectorConfigurationBinder.ApplyJsonToConfig(stored, configuration);
+
+        configuration.IsDataTypeEnabled(SyncDataType.Food).Should().BeFalse();
+        configuration.IsDataTypeEnabled(SyncDataType.Hydration).Should().BeFalse();
+
+        using var chosen = JsonDocument.Parse("""{"syncFood":true,"syncHydration":true}""");
+        ConnectorConfigurationBinder.ApplyJsonToConfig(chosen, configuration);
+
+        configuration.IsDataTypeEnabled(SyncDataType.Food).Should().BeTrue();
+        configuration.IsDataTypeEnabled(SyncDataType.Hydration).Should().BeTrue();
     }
 
     [Fact]

@@ -319,11 +319,37 @@ describe("Google Health connector page", () => {
     await page.getByRole("button", { name: "Connect Google Health", exact: true }).click();
     await expect.poll(() => googleHealthMocks.start.mock.calls.length).toBe(1);
     expect(googleHealthMocks.save).toHaveBeenCalledWith({
-      dataTypes: ["steps", "heart-rate", "weight", "sleep"],
+      dataTypes: ["steps", "heart-rate", "weight", "sleep", "nutrition-log", "hydration-log"],
       historyDays: 7,
       importFrom: null,
       previewOnly: true,
+      nutritionAsCarbs: false,
     });
+  });
+
+  it("saves meals counted as carbs only when the person turns it on", async () => {
+    googleHealthMocks.status.mockResolvedValue(connected({ selectedTypes: ["nutrition-log"] }));
+    render(GoogleHealthPage);
+    const toggle = page.getByRole("switch", { name: "Count meals as carbs" });
+    await expect.element(toggle).toBeEnabled();
+    await expect.element(toggle).not.toBeChecked();
+    await toggle.click();
+    await page.getByRole("button", { name: "Save selection and import", exact: true }).click();
+    await expect.poll(() => googleHealthMocks.save.mock.calls.length).toBe(1);
+    expect(googleHealthMocks.save).toHaveBeenCalledWith(
+      expect.objectContaining({ dataTypes: ["nutrition-log"], nutritionAsCarbs: true })
+    );
+  });
+
+  it("offers meals counted as carbs only while meals are selected", async () => {
+    googleHealthMocks.status.mockResolvedValue(connected({ selectedTypes: ["steps"] }));
+    render(GoogleHealthPage);
+    await expect
+      .element(page.getByRole("button", { name: "Save selection and import", exact: true }))
+      .toBeEnabled();
+    await expect
+      .element(page.getByRole("switch", { name: "Count meals as carbs" }))
+      .not.toBeInTheDocument();
   });
 
   it("reconnects a saved connection without overwriting its settings", async () => {

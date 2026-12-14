@@ -253,6 +253,45 @@ public class GoogleHealthConnectorServiceTests
     }
 
     [Fact]
+    public async Task Sync_imports_meals_and_fluid_intake_under_the_nutrition_scope()
+    {
+        var eaten = DateTimeOffset.UtcNow.AddMinutes(-10);
+        var scopes = $"{GoogleHealthClient.MetricsScope} {GoogleHealthClient.NutritionScope}";
+        var fixture = new Fixture(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/token" => Json($$"""{"access_token":"access","expires_in":3600,"scope":"{{scopes}}"}"""),
+            var path when path.Contains("/nutrition-log/") => Json(
+                """{"dataPoints":[{"name":"users/me/dataTypes/nutrition-log/dataPoints/a","nutritionLog":{"interval":{"startTime":"TIME","startUtcOffset":"0s","endTime":"TIME"},"foodDisplayName":"Oatmeal","mealType":"BREAKFAST","totalCarbohydrate":{"grams":27}}}]}"""
+                    .Replace("TIME", eaten.ToString("O"))),
+            var path when path.Contains("/hydration-log/") => Json(
+                """{"dataPoints":[{"name":"users/me/dataTypes/hydration-log/dataPoints/b","hydrationLog":{"interval":{"startTime":"TIME","startUtcOffset":"0s","endTime":"TIME"},"amountConsumed":{"milliliters":250}}}]}"""
+                    .Replace("TIME", eaten.ToString("O"))),
+            _ => throw new InvalidOperationException($"Unexpected request: {request.RequestUri}")
+        });
+        fixture.SetSession("refresh", scopes);
+        var config = fixture.Configuration();
+        config.SyncBodyWeight = false;
+        config.SyncFood = true;
+        config.SyncHydration = true;
+        config.NutritionAsCarbs = true;
+
+        var result = await fixture.Service.SyncDataAsync(new SyncRequest(), config, CancellationToken.None);
+
+        Assert.True(result.Success);
+        Assert.Equal(1, result.ItemsSynced[SyncDataType.Food]);
+        Assert.Equal(1, result.ItemsSynced[SyncDataType.Hydration]);
+        fixture.Writer.Verify(value => value.WriteNutritionAsync(
+            It.Is<IReadOnlyCollection<GoogleHealthNutritionLog>>(logs =>
+                logs.Count == 1 && logs.Single().FoodName == "Oatmeal" && logs.Single().CarbsGrams == 27m),
+            true, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
+        fixture.Writer.Verify(value => value.WriteAsync(
+            It.Is<IReadOnlyCollection<GoogleHealthReading>>(items =>
+                items.Count == 1 && items.Single().DataType == "hydration-log" && items.Single().Value == 250m),
+            It.IsAny<IReadOnlyCollection<Nocturne.Core.Models.SleepSession>>(),
+            It.IsAny<int>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task Successful_sync_persists_its_own_resume_watermark()
     {
         var sampleTime = DateTimeOffset.UtcNow.AddMinutes(-10);

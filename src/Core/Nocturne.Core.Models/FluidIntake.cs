@@ -35,11 +35,9 @@ public class FluidIntake : ProcessableDocumentBase
     public decimal VolumeMl { get; set; }
 
     [JsonPropertyName("device")]
-    [Sanitizable]
     public string? Device { get; set; }
 
     [JsonPropertyName("enteredBy")]
-    [Sanitizable]
     public string? EnteredBy { get; set; }
 
     /// <summary>The connector or app the record came from, one of <c>DataSources</c>.</summary>

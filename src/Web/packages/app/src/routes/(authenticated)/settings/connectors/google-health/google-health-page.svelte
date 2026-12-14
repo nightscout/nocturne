@@ -446,8 +446,9 @@
                 />
               </div>
               <p class="text-sm text-muted-foreground">
-                When this is off, each meal from Google Health shows on the Meals page. Nocturne
-                suggests a match to carbs that your pump or loop recorded at the same time.
+                When this is off, Nocturne suggests each meal from Google Health as a match to carbs
+                that your pump or loop recorded at about the same time. These suggestions show on
+                the Meals page.
               </p>
               <p class="text-sm text-muted-foreground">
                 When this is on, Nocturne records the meals of each meal type and day as one carb

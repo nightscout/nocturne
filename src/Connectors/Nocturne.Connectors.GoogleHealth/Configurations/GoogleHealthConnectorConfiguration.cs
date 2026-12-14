@@ -25,10 +25,15 @@ namespace Nocturne.Connectors.GoogleHealth.Configurations;
     KeptOutPurgeClears = ConnectorStateSlots.None)]
 public sealed class GoogleHealthConnectorConfiguration : BaseConnectorConfiguration
 {
+    /// <remarks>
+    /// Meals and fluid intake are imported only once a person selects them: a connection stored before
+    /// they could be imported has no key for them, and must keep importing just the types it chose.
+    /// </remarks>
     public GoogleHealthConnectorConfiguration()
     {
         ConnectSource = ConnectSource.GoogleHealth;
         SyncIntervalMinutes = 15;
+        SyncFood = false;
     }
 
     [ConnectorProperty(ConnectorPropertyKey.RefreshToken, Secret = true, Hidden = true)]
@@ -82,8 +87,8 @@ public sealed class GoogleHealthConnectorConfiguration : BaseConnectorConfigurat
     public bool SyncSleep { get; set; } = true;
 
     /// <summary>Whether <c>hydration-log</c> is imported.</summary>
-    [ConnectorProperty(ConnectorPropertyKey.SyncHydration, DefaultValue = "true")]
-    public bool SyncHydration { get; set; } = true;
+    [ConnectorProperty(ConnectorPropertyKey.SyncHydration, DefaultValue = "false")]
+    public bool SyncHydration { get; set; }
 
     /// <inheritdoc cref="Nocturne.Core.Models.Health.GoogleHealthOptions.NutritionAsCarbs"/>
     [ConnectorProperty(ConnectorPropertyKey.NutritionAsCarbs, DefaultValue = "false", Hidden = true)]
