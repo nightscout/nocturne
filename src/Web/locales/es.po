@@ -56329,10 +56329,8 @@ msgstr "Tu resumen de {0} estará disponible del {1} al {2}."
 msgid "Not enough data for a year in review"
 msgstr "No hay datos suficientes para el resumen del año"
 
-#. 0: status.year
-#: src/routes/(authenticated)/wrapped/+page.svelte
-msgid "A year in review needs at least seven days of glucose readings from {0}."
-msgstr "El resumen del año necesita al menos siete días de lecturas de glucemia de {0}."
+#~ msgid "A year in review needs at least seven days of glucose readings from {0}."
+#~ msgstr "El resumen del año necesita al menos siete días de lecturas de glucemia de {0}."
 
 #: src/routes/(authenticated)/wrapped/+page.svelte
 msgid "A year in review needs at least seven days of glucose readings from the year it covers."
@@ -62712,4 +62710,14 @@ msgstr ""
 
 #: src/routes/(unauthenticated)/setup/StepSidebarHarness.test.svelte
 msgid "Anna"
+msgstr ""
+
+#. 0: dates.from; 1: dates.to
+#: src/routes/(authenticated)/wrapped/+page.svelte
+msgid "It shows your data from {0} to {1}."
+msgstr ""
+
+#. 0: dates.from; 1: dates.to
+#: src/routes/(authenticated)/wrapped/+page.svelte
+msgid "A year in review needs at least seven days of glucose readings from {0} to {1}."
 msgstr ""
