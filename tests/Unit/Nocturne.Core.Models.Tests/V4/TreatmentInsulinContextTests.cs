@@ -30,6 +30,10 @@ public class TreatmentInsulinContextTests
         });
     }
 
+    [Fact]
+    public void From_AnInsulinWithNoConcentrationGivesAContextWithNone() =>
+        TreatmentInsulinContext.From(new PatientInsulin { Name = "Fiasp" }).Concentration.Should().BeNull();
+
     [Theory]
     [InlineData("NovoRapid (Insulin Aspart)", 4.0, 75, "rapid-acting", true)]
     [InlineData("NovoLog®", 4.0, 75, "rapid-acting", true)]

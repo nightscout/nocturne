@@ -1164,7 +1164,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var label = icfgElement.TryGetProperty("insulinLabel", out var lp) ? lp.GetString() ?? "" : "";
             var endTimeMs = icfgElement.TryGetProperty("insulinEndTime", out var ep) ? ep.GetInt64() : 0L;
             var peakTimeMs = icfgElement.TryGetProperty("insulinPeakTime", out var pp) ? pp.GetInt64() : 0L;
-            var concentrationRatio = icfgElement.TryGetProperty("concentration", out var cp) ? cp.GetDouble() : 1.0;
+            double? concentrationRatio = icfgElement.TryGetProperty("concentration", out var cp) && cp.ValueKind == JsonValueKind.Number
+                ? cp.GetDouble()
+                : null;
 
             if (endTimeMs <= 0 || peakTimeMs <= 0)
                 return null;
@@ -1175,7 +1177,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 InsulinName = label,
                 Dia = ScaledRounding.Round(endTimeMs / 3_600_000.0, 1),
                 Peak = (int)(peakTimeMs / 60_000),
-                Concentration = (int)Math.Round(concentrationRatio * 100),
+                Concentration = concentrationRatio is { } ratio ? (int)Math.Round(ratio * 100) : null,
             };
         }
         catch (InvalidOperationException)
@@ -1441,7 +1443,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             metadata["insulinName"] = icfg.InsulinName;
             metadata["insulinDia"] = icfg.Dia.ToString("F1", CultureInfo.InvariantCulture);
             metadata["insulinPeak"] = icfg.Peak.ToString();
-            metadata["insulinConcentration"] = icfg.Concentration.ToString();
+            if (icfg.Concentration is { } concentration)
+                metadata["insulinConcentration"] = concentration.ToString();
         }
     }
 

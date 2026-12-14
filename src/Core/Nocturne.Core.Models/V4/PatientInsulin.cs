@@ -83,9 +83,9 @@ public class PatientInsulin
     public string Curve { get; set; } = "rapid-acting";
 
     /// <summary>
-    /// Insulin concentration in units per mL (e.g., 100, 200, 300, 500).
+    /// Insulin concentration in units per mL (e.g., 100, 200, 300, 500); null when nobody set it.
     /// </summary>
-    public int Concentration { get; set; } = 100;
+    public int? Concentration { get; set; }
 
     /// <summary>
     /// Delivery role: bolus only, basal only, or both.
