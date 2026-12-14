@@ -387,5 +387,36 @@ public class RelayConnectTests : IAsyncLifetime
         registration.Problem.Should().BeNull();
         _rig.Relay.Instances[instance].Should().Be(registration.Key!.Thumbprint);
         (await _rig.Status.GetAsync(CancellationToken.None)).Phase.Should().Be(RelayConnectionPhase.Connected);
+        _rig.Relay.Instances.Should().ContainSingle("a reconnect needs no room under the account's limit of one");
+        _rig.Relay.RefusedForInstanceLimit.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task DisconnectingAfterTheKeyRingLostTheKeyLeavesTheInstanceOnTheRelaySoANewConnectWaitsForRoom()
+    {
+        var instance = await _rig.ConnectAsync();
+        var lostKey = _rig.Relay.Instances[instance];
+        _rig.Store.LoseKeyRing();
+
+        (await _rig.Connector.DisconnectAsync(CancellationToken.None)).Should().Be(RelayDisconnectOutcome.NotConfirmed);
+        _rig.Relay.Instances.Should().ContainKey(instance).WhoseValue.Should().Be(lostKey,
+            "the lost key cannot sign the delete, so the relay still accepts it");
+
+        (await _rig.Connector.StartAsync(CancellationToken.None)).Should().Be(RelayStartRefusal.None);
+        JsonNode.Parse(_rig.Relay.Requests.Last(r => r.Path == RelayProtocol.DeviceAuthorizationPath).Body)!
+            ["instance_id"].Should().BeNull("the disconnect deleted the instance id");
+        _rig.Relay.Decisions.Enqueue(FakeRelay.Approve);
+        await _rig.Connector.PollAsync(_rig.Store.Current.Pending!, CancellationToken.None);
+
+        _rig.Relay.RefusedForInstanceLimit.Should().Be(1);
+        _rig.Store.Current.InstanceId.Should().BeNull();
+        _rig.Store.Current.Pending.Should().NotBeNull("the code waits until the account has room");
+
+        await _rig.Relay.RemoveInstanceAsync(instance);
+        _rig.Relay.Decisions.Enqueue(FakeRelay.Approve);
+        _rig.Time.Advance(TimeSpan.FromSeconds(FakeRelay.IntervalSeconds + 1));
+        await _rig.Connector.PollAsync(_rig.Store.Current.Pending!, CancellationToken.None);
+
+        _rig.Store.Current.InstanceId.Should().NotBeNull().And.NotBe(instance);
     }
 }

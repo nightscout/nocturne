@@ -433,7 +433,8 @@ public sealed class RelayWorkerTests : IAsyncLifetime
         var peer = await OpenAsync();
         _rig.Store.HeldElsewhere(_rig.Time.GetUtcNow() + RelayWorker.LeaseDuration);
 
-        await _rig.Worker.TickAsync(CancellationToken.None);
+        // Without the close frame the stop waits on the fake clock, which nothing advances.
+        await _rig.Worker.TickAsync(CancellationToken.None).WaitAsync(Wait);
 
         _rig.Worker.SessionTask.Should().BeNull();
         await peer.Closed.Task.WaitAsync(Wait);
@@ -445,7 +446,7 @@ public sealed class RelayWorkerTests : IAsyncLifetime
     {
         await _rig.ConnectAsync();
         var peer = await OpenAsync();
-        _rig.Store.FailLeaseRenewals(1);
+        _rig.Store.FailLeaseRenewals(int.MaxValue);
 
         await FluentActions.Awaiting(() => _rig.Worker.TickAsync(CancellationToken.None))
             .Should().ThrowAsync<InvalidOperationException>();
@@ -550,7 +551,7 @@ public sealed class RelayWorkerTests : IAsyncLifetime
         (await _rig.Status.GetAsync(CancellationToken.None)).Entitlement!.RelayDelivers.Should().BeTrue();
 
         _rig.Time.Advance(TimeSpan.FromHours(5));
-        await _rig.Worker.TickAsync(CancellationToken.None);
+        await _rig.Worker.TickAsync(CancellationToken.None).WaitAsync(Wait);
         _rig.Worker.SessionTask.Should().BeNull();
         var entitlement = (await _rig.Status.GetAsync(CancellationToken.None)).Entitlement!;
         entitlement.RelayDelivers.Should().BeFalse();

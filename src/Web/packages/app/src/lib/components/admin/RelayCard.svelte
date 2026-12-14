@@ -62,7 +62,7 @@
     [RelayProblem.InvalidResponse]:
       "The relay sent a response that this server could not verify. Connect again.",
     [RelayProblem.KeyUnreadable]:
-      "This server cannot read its relay key. Its Data Protection keys changed. Disconnect, then connect again to make a new key.",
+      "This server cannot read its relay key. Its Data Protection keys changed. Select Connect again: the server makes a new key for the same connection, and the relay stops accepting the old key. Select Disconnect only to stop using the relay on this server. Then also remove this server in your Nocturne account.",
   };
 
   const planText: Record<RelayEntitlementState, string> = {

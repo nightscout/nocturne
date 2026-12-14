@@ -234,7 +234,7 @@ public sealed class RelayWorker(
 
         _keyUnreadableLogged = true;
         logger.LogWarning(
-            "The Data Protection key ring cannot read this server's relay key, so nothing is sent to the relay. An admin can disconnect, then connect again to make a new key");
+            "The Data Protection key ring cannot read this server's relay key, so nothing is sent to the relay. An admin can connect again, which makes a new key for the same instance and makes the relay refuse the old one");
     }
 
     private bool InRestartGrace(DateTimeOffset now) => _restartedAt is { } at && now - at < RestartProofGrace;

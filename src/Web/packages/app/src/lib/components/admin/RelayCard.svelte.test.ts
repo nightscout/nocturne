@@ -142,6 +142,11 @@ describe("RelayCard", () => {
     render(RelayCard, p);
 
     await expect.element(page.getByText(/cannot read its relay key/)).toBeVisible();
+    await expect
+      .element(
+        page.getByText(/Select Connect again: the server makes a new key for the same connection/)
+      )
+      .toBeVisible();
     await page.getByRole("button", { name: "Disconnect" }).click();
     await page.getByRole("button", { name: "Connect again" }).click();
 

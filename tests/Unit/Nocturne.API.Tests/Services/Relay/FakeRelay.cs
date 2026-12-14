@@ -74,6 +74,16 @@ internal sealed class FakeRelay : IHttpClientFactory, IAsyncDisposable
     /// <summary>What an instance with no entry in <see cref="Plans"/> is told.</summary>
     public TokenShape DefaultPlan { get; set; } = new(RelayEntitlementState.Active);
 
+    /// <summary>
+    /// How many instances the one account behind every approval may hold (<c>DeviceFlow.ApproveAsync</c>,
+    /// one per account). A new connect past it is not approved: the account is told so, and the code
+    /// stays pending. A reconnect of an instance the account holds needs no room.
+    /// </summary>
+    public int InstanceLimit { get; set; } = 1;
+
+    /// <summary>How many approvals the instance limit refused.</summary>
+    public int RefusedForInstanceLimit { get; private set; }
+
     /// <summary>The account's decisions on the codes polled next, in turn. A code with none waits.</summary>
     public Queue<string> Decisions { get; } = new();
 
@@ -489,9 +499,16 @@ internal sealed class FakeRelay : IHttpClientFactory, IAsyncDisposable
             switch (decision)
             {
                 case Approve:
-                    code.Status = "approved";
                     if (code.InstanceId is { } id && !Instances.ContainsKey(id))
                         code.InstanceId = null;
+                    if (code.InstanceId is null
+                        && Instances.Count + _codes.Values.Count(c => c.Status == "approved" && c.InstanceId is null) >= InstanceLimit)
+                    {
+                        RefusedForInstanceLimit++;
+                        break;
+                    }
+
+                    code.Status = "approved";
                     break;
                 case RelayProtocol.Errors.AccessDenied:
                     code.Status = "denied";
