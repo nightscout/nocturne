@@ -55474,11 +55474,8 @@ msgstr "One night, from dusk to dawn. Stay up with us."
 msgid "Your story plays by itself."
 msgstr "Your story plays by itself."
 
-#: src/lib/components/wrapped/engine/StoryPlayer.svelte
-#: src/lib/components/wrapped/engine/StoryPlayer.svelte
-#: src/lib/components/wrapped/slides/WrappedNotice.svelte
-msgid "Cover"
-msgstr "Cover"
+#~ msgid "Cover"
+#~ msgstr "Cover"
 
 #. 0: current + 1; 1: entries.length; 2: label(entry)
 #: src/lib/components/wrapped/engine/StoryPlayer.svelte

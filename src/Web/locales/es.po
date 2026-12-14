@@ -56413,11 +56413,8 @@ msgstr "Una noche, del atardecer al amanecer. Quédate con nosotros."
 msgid "Your story plays by itself."
 msgstr "Tu historia se reproduce automáticamente."
 
-#: src/lib/components/wrapped/engine/StoryPlayer.svelte
-#: src/lib/components/wrapped/engine/StoryPlayer.svelte
-#: src/lib/components/wrapped/slides/WrappedNotice.svelte
-msgid "Cover"
-msgstr "Portada"
+#~ msgid "Cover"
+#~ msgstr "Portada"
 
 #. 0: current + 1; 1: entries.length; 2: label(entry)
 #: src/lib/components/wrapped/engine/StoryPlayer.svelte
