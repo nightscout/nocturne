@@ -44,7 +44,8 @@ public class RelayClient(IHttpClientFactory httpClients, IOptions<RelayOptions> 
     public Task<RelayResponse<RelayEntitlementResponse>> GetEntitlementAsync(RelayKey key, CancellationToken ct) =>
         SendAsync<RelayEntitlementResponse>(HttpMethod.Get, RelayProtocol.EntitlementPath, key, null, null, ct);
 
-    public Task<RelayResponse<object>> DisconnectAsync(RelayKey key, string entitlementToken, CancellationToken ct) =>
+    /// <summary>Proof only at the relay; <paramref name="entitlementToken"/> goes along when there is a current one.</summary>
+    public Task<RelayResponse<object>> DisconnectAsync(RelayKey key, string? entitlementToken, CancellationToken ct) =>
         SendAsync<object>(HttpMethod.Delete, RelayProtocol.InstancePath, key, entitlementToken, null, ct);
 
     /// <summary>The relay's entitlement signing keys (<see cref="RelayJose.ReadKeySet"/>).</summary>

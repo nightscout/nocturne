@@ -131,6 +131,51 @@ describe("RelayCard", () => {
     expect(toast.warning.mock.calls[0]?.[0]).toBe("Disconnected on this server only");
   });
 
+  it("offers both ways out when this server cannot read its relay key", async () => {
+    const p = props({
+      relayUrl: "https://relay.nocturne.run",
+      phase: RelayConnectionPhase.NotConnected,
+      instanceId: "inst-7",
+      problem: RelayProblem.KeyUnreadable,
+      hasPublicOrigin: true,
+    });
+    render(RelayCard, p);
+
+    await expect.element(page.getByText(/cannot read its relay key/)).toBeVisible();
+    await page.getByRole("button", { name: "Disconnect" }).click();
+    await page.getByRole("button", { name: "Connect again" }).click();
+
+    expect(p.onDisconnect).toHaveBeenCalledOnce();
+    expect(p.onConnect).toHaveBeenCalledOnce();
+  });
+
+  it("does not offer to connect a server with no public address", async () => {
+    render(RelayCard, props({ phase: RelayConnectionPhase.NotConnected, hasPublicOrigin: false }));
+
+    await expect.element(page.getByTestId("relay-no-public-origin")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Connect", exact: true })).toBeDisabled();
+  });
+
+  it("does not show a failed connect again as a fault of the connection in use", async () => {
+    render(RelayCard, props({ ...connected, problem: RelayProblem.AccessDenied }));
+
+    await expect.element(page.getByTestId("relay-earlier-connect")).toBeVisible();
+    await expect
+      .element(page.getByText(/was refused in your Nocturne account/))
+      .not.toBeInTheDocument();
+  });
+
+  it("names a missing public address when the server refuses to connect", async () => {
+    const p = props({ phase: RelayConnectionPhase.NotConnected });
+    p.onConnect.mockRejectedValue({ status: 409, body: { code: "relay_no_public_origin" } });
+    render(RelayCard, p);
+
+    await page.getByRole("button", { name: "Connect", exact: true }).click();
+
+    await expect.poll(() => toast.error.mock.calls.length).toBe(1);
+    expect(toast.error.mock.calls[0]?.[1]?.description).toMatch(/no public address/);
+  });
+
   it("names a rate limit when the relay asks to wait", async () => {
     const p = props({ phase: RelayConnectionPhase.NotConnected });
     p.onConnect.mockRejectedValue({ status: 429, body: { code: "relay_rate_limited" } });

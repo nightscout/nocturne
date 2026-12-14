@@ -1,3 +1,5 @@
+using System.Buffers.Text;
+using System.Text;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection;
@@ -27,6 +29,15 @@ public abstract class RelayRegistrationStoreContract
 
     private static RelayEntitlement Entitlement(string instanceId, RelayKey key, string token = "token-2") => new(
         token, instanceId, key.Thumbprint, RelayEntitlementState.Active, null, null, [], Now, Now.AddHours(6));
+
+    /// <summary>A token whose <c>iat</c> the store can read; its signature is not checked there.</summary>
+    private static RelayEntitlement IssuedAt(string instanceId, RelayKey key, DateTimeOffset issuedAt)
+    {
+        static string Part(string json) => Base64Url.EncodeToString(Encoding.UTF8.GetBytes(json));
+        var token = $$"""{{Part($$"""{"alg":"ES256","typ":"{{RelayProtocol.EntitlementType}}","kid":"k"}""")}}.{{Part($$"""{"sub":"{{instanceId}}","iat":{{issuedAt.ToUnixTimeSeconds()}}}""")}}.AA""";
+        return new RelayEntitlement(
+            token, instanceId, key.Thumbprint, RelayEntitlementState.Active, null, null, [], issuedAt, issuedAt.AddHours(6));
+    }
 
     private async Task<RelayKey> ConnectedAsync(string instanceId = "inst-1")
     {
@@ -126,6 +137,51 @@ public abstract class RelayRegistrationStoreContract
         var registration = await Store.ReadAsync(CancellationToken.None);
         registration.EntitlementToken.Should().Be("token-2");
         registration.EntitlementFetchedAt.Should().Be(Now.AddHours(1));
+    }
+
+    [Fact]
+    public async Task ATokenIssuedBeforeTheStoredOneIsNotStored()
+    {
+        var key = await ConnectedAsync();
+        var later = IssuedAt("inst-1", key, Now.AddHours(2));
+        var earlier = IssuedAt("inst-1", key, Now.AddHours(1));
+
+        (await Store.SaveEntitlementAsync(key.Thumbprint, later, Now.AddHours(2), CancellationToken.None)).Should().BeTrue();
+        (await Store.SaveEntitlementAsync(key.Thumbprint, earlier, Now.AddHours(3), CancellationToken.None)).Should().BeFalse();
+
+        var registration = await Store.ReadAsync(CancellationToken.None);
+        registration.EntitlementToken.Should().Be(later.Token);
+        registration.EntitlementFetchedAt.Should().Be(Now.AddHours(2));
+    }
+
+    [Fact]
+    public async Task AConnectApprovedWithATokenNotYetCheckedLeavesItToBeFetched()
+    {
+        var key = RelayKey.Generate();
+        await Store.BeginConnectAsync(Pending("device-1", key), CancellationToken.None);
+
+        (await Store.CompleteConnectAsync("device-1", "inst-1", null, Now, CancellationToken.None)).Should().BeTrue();
+
+        var registration = await Store.ReadAsync(CancellationToken.None);
+        registration.IsConnected.Should().BeTrue();
+        registration.Key!.Thumbprint.Should().Be(key.Thumbprint);
+        registration.EntitlementToken.Should().BeNull();
+        registration.EntitlementFetchedAt.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task TheSummaryNamesTheInstanceKeyAndToken()
+    {
+        (await Store.ReadSummaryAsync(CancellationToken.None)).IsConnected.Should().BeFalse();
+        var key = await ConnectedAsync();
+
+        var summary = await Store.ReadSummaryAsync(CancellationToken.None);
+
+        summary.IsConnected.Should().BeTrue();
+        summary.InstanceId.Should().Be("inst-1");
+        summary.KeyThumbprint.Should().Be(key.Thumbprint);
+        summary.EntitlementToken.Should().Be("token-1");
+        summary.EntitlementFetchedAt.Should().Be(Now);
     }
 
     [Fact]
@@ -237,6 +293,34 @@ public sealed class RelayRegistrationStorePostgresTests(RelayRegistrationStorePo
         Convert.ToHexString(stored).Should().NotContain(Convert.ToHexString(key.Pkcs8PrivateKey));
         Convert.ToHexString(pending).Should().NotContain(Convert.ToHexString(next.Pkcs8PrivateKey));
         (await Store.ReadAsync(CancellationToken.None)).Key!.Pkcs8PrivateKey.Should().Equal(key.Pkcs8PrivateKey);
+    }
+
+    [Fact]
+    public async Task AKeyTheKeyRingCannotReadIsReportedAndCanBeForgotten()
+    {
+        var key = RelayKey.Generate();
+        await Store.BeginConnectAsync(new RelayPendingConnectState(
+            key, "device-1", "WDJB-MJHT", "https://relay.test/device", null, Now.AddMinutes(15), 5, Now, null), CancellationToken.None);
+        await Store.CompleteConnectAsync("device-1", "inst-1", "token-1", Now, CancellationToken.None);
+        await Store.BeginConnectAsync(new RelayPendingConnectState(
+            RelayKey.Generate(), "device-2", "WDJB-MJHT", "https://relay.test/device", null, Now.AddMinutes(15), 5, Now, null), CancellationToken.None);
+
+        await using var otherRing = TestContexts.BuildProvider(database.Value.AppConnectionString, configure: services =>
+        {
+            services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
+            services.AddSingleton<IRelayRegistrationStore, RelayRegistrationStore>();
+        });
+        var store = otherRing.GetRequiredService<IRelayRegistrationStore>();
+
+        var registration = await store.ReadAsync(CancellationToken.None);
+        registration.Key.Should().BeNull();
+        registration.Problem.Should().Be(RelayProblem.KeyUnreadable);
+        registration.InstanceId.Should().Be("inst-1");
+        registration.Pending.Should().BeNull("its key cannot be read either, so the connect cannot finish");
+        (await store.ReadSummaryAsync(CancellationToken.None)).KeyThumbprint.Should().Be(key.Thumbprint);
+
+        await store.DeleteAsync(CancellationToken.None);
+        (await store.ReadAsync(CancellationToken.None)).Should().Be(RelayRegistration.None);
     }
 
     private async Task ExecuteAsync(string sql)

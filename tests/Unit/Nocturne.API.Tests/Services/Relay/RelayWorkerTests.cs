@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.WebSockets;
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Nocturne.API.Models.Relay;
@@ -8,8 +9,9 @@ using Xunit;
 namespace Nocturne.API.Tests.Services.Relay;
 
 /// <summary>
-/// The worker against a relay socket: the heartbeat and what the relay reports in it, tokens pushed
-/// down the socket, each close code, a key swapped by a reconnect, the lease, and refused handshakes.
+/// The worker against the relay's socket: the heartbeat and what the relay reports in it, tokens
+/// pushed down the socket, each close code and what the relay does to send it, a key swapped by a
+/// reconnect, the lease, refused or stuck handshakes, and an unreadable key.
 /// </summary>
 [Trait("Category", "Unit")]
 public sealed class RelayWorkerTests : IAsyncLifetime
@@ -30,23 +32,21 @@ public sealed class RelayWorkerTests : IAsyncLifetime
     public async Task TheSocketOpensWithTheTokenAndHeartbeatsAtTheRelaysInterval()
     {
         var instanceId = await _rig.ConnectAsync();
+        _rig.Relay.Transports = """{"discord":{"status":"error","reason":"gateway_down"},"telegram":{"status":"ok"}}""";
 
         var peer = await OpenAsync();
         peer.InstanceId.Should().Be(instanceId);
-        await peer.SendAsync($$"""{"type":"hello","instance_id":"{{instanceId}}","heartbeat_seconds":15}""");
 
         var (first, firstAfter) = await NextFrameAsync(peer);
         first["type"]!.GetValue<string>().Should().Be("ping");
-        firstAfter.Should().Be(RelayProtocol.DefaultHeartbeat, "the first wait began before the hello");
+        firstAfter.Should().Be(TimeSpan.FromSeconds(FakeRelay.HeartbeatSeconds));
+
+        await peer.SendAsync($$"""{"type":"hello","instance_id":"{{instanceId}}","heartbeat_seconds":15}""");
+        await NextFrameAsync(peer);
         var (ping, after) = await NextFrameAsync(peer);
         ping["type"]!.GetValue<string>().Should().Be("ping");
         after.TotalSeconds.Should().BeInRange(15, 16);
-        var id = ping["id"]!.GetValue<string>();
-        id.Should().NotBe(first["id"]!.GetValue<string>());
-
-        await peer.SendAsync($$$$"""
-            {"type":"pong","id":"{{{{id}}}}","transports":{"discord":{"status":"error","reason":"gateway_down"},"telegram":{"status":"ok"}}}
-            """);
+        ping["id"]!.GetValue<string>().Should().NotBe(first["id"]!.GetValue<string>());
         await Until(() => _rig.State.Snapshot().LastHeartbeatAt is not null);
 
         var socket = (await _rig.Status.GetAsync(CancellationToken.None)).Socket!;
@@ -61,8 +61,51 @@ public sealed class RelayWorkerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task TheHeartbeatKeepsTheSocketOpenPastTheRelaysIdleLimit()
+    {
+        await _rig.ConnectAsync();
+        var peer = await OpenAsync();
+
+        for (var second = 0; second < 150; second++)
+        {
+            _rig.Time.Advance(TimeSpan.FromSeconds(1));
+            await Task.Delay(5);
+        }
+
+        peer.ClosedByRelay.Should().BeNull();
+        _rig.Worker.SessionTask!.IsCompleted.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AHeartbeatTheRelayAsksForPastHalfItsIdleLimitIsCut()
+    {
+        var instanceId = await _rig.ConnectAsync();
+        var peer = await OpenAsync();
+        await NextFrameAsync(peer);
+
+        await peer.SendAsync($$"""{"type":"hello","instance_id":"{{instanceId}}","heartbeat_seconds":60}""");
+        await NextFrameAsync(peer);
+
+        (await NextFrameAsync(peer)).After.TotalSeconds.Should().BeInRange(
+            RelaySocketSession.MaxHeartbeatSeconds, RelaySocketSession.MaxHeartbeatSeconds + 1);
+    }
+
+    [Fact]
+    public async Task AHelloForAnotherInstanceIsLogged()
+    {
+        await _rig.ConnectAsync();
+        var peer = await OpenAsync();
+
+        await peer.SendAsync($$"""{"type":"hello","instance_id":"{{Guid.NewGuid()}}","heartbeat_seconds":20}""");
+        await NextFrameAsync(peer);
+
+        _rig.WorkerLog.Warnings.Should().ContainSingle(w => w.Contains("greeted the socket as instance"));
+    }
+
+    [Fact]
     public async Task APongForNoPingIsIgnored()
     {
+        _rig.Relay.AnswerPings = false;
         await _rig.ConnectAsync();
         var peer = await OpenAsync();
 
@@ -79,7 +122,7 @@ public sealed class RelayWorkerTests : IAsyncLifetime
     {
         var instanceId = await _rig.ConnectAsync();
         var peer = await OpenAsync();
-        _rig.Time.Advance(TimeSpan.FromMinutes(10));
+        _rig.Time.Advance(TimeSpan.FromSeconds(2));
         var graceUntil = _rig.Time.GetUtcNow().AddDays(14);
         var pushed = _rig.Relay.Mint(instanceId, _rig.Store.Current.Key!.Thumbprint,
             new FakeRelay.TokenShape(RelayEntitlementState.Grace, GraceUntil: graceUntil));
@@ -91,12 +134,32 @@ public sealed class RelayWorkerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ATokenIssuedEarlierNeverReplacesOneIssuedLaterWhicheverArrivesLast()
+    {
+        var instanceId = await _rig.ConnectAsync();
+        var peer = await OpenAsync();
+        var thumbprint = _rig.Store.Current.Key!.Thumbprint;
+        var beforeThePush = _rig.Store.Current;
+        var start = _rig.Time.GetUtcNow();
+        var fetched = _rig.Relay.Mint(instanceId, thumbprint, issuedAt: start.AddSeconds(5));
+        var ended = _rig.Relay.Mint(
+            instanceId, thumbprint, new FakeRelay.TokenShape(RelayEntitlementState.Ended), issuedAt: start.AddSeconds(10));
+        _rig.Time.Advance(TimeSpan.FromSeconds(10));
+
+        await peer.SendAsync($$"""{"type":"entitlement","entitlement":"{{ended}}"}""");
+        await Until(() => _rig.Store.Current.EntitlementToken == ended);
+        await _rig.Entitlements.AcceptPushedAsync(beforeThePush, fetched, CancellationToken.None);
+
+        _rig.Store.Current.EntitlementToken.Should().Be(ended, "the fetch was answered before the plan ended");
+    }
+
+    [Fact]
     public async Task APushedTokenThatDoesNotVerifyIsNotStored()
     {
         var instanceId = await _rig.ConnectAsync();
         var stored = _rig.Store.Current.EntitlementToken;
         var peer = await OpenAsync();
-        _rig.Time.Advance(TimeSpan.FromMinutes(10));
+        _rig.Time.Advance(TimeSpan.FromSeconds(2));
         using var stranger = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
         var forged = _rig.Relay.Mint(instanceId, _rig.Store.Current.Key!.Thumbprint, signWith: stranger);
 
@@ -107,12 +170,13 @@ public sealed class RelayWorkerTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ARefusedKeyStopsTheWorkerUntilAnAdminConnectsAgain()
+    public async Task AnInstanceRemovedAtTheRelayStopsTheWorkerUntilAnAdminConnectsAgain()
     {
-        await _rig.ConnectAsync();
-        var peer = await OpenAsync();
+        var instanceId = await _rig.ConnectAsync();
+        await OpenAsync();
 
-        await CloseAsync(peer, RelayProtocol.CloseCodes.KeyRefused);
+        await _rig.Relay.RemoveInstanceAsync(instanceId);
+        await ClosedAsync(RelayProtocol.CloseCodes.KeyRefused);
 
         _rig.Store.Current.Problem.Should().Be(RelayProblem.KeyRefused);
         _rig.Time.Advance(TimeSpan.FromMinutes(5));
@@ -122,13 +186,28 @@ public sealed class RelayWorkerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ARefusedKeyCloseForAKeyTheRelayStillHoldsIsCheckedAndReconnects()
+    {
+        await _rig.ConnectAsync();
+        var peer = await OpenAsync();
+        var fetches = EntitlementFetches();
+
+        await CloseAsync(peer, RelayProtocol.CloseCodes.KeyRefused);
+
+        EntitlementFetches().Should().Be(fetches + 1);
+        _rig.Store.Current.Problem.Should().BeNull("the relay still answers for the key");
+        await TimeUntilReconnectAsync();
+    }
+
+    [Fact]
     public async Task AnEndedPlanClosesTheSocketUntilATokenSaysOtherwise()
     {
         var instanceId = await _rig.ConnectAsync();
-        var peer = await OpenAsync();
+        await OpenAsync();
 
         _rig.Relay.Plans[instanceId] = new FakeRelay.TokenShape(RelayEntitlementState.Ended);
-        await CloseAsync(peer, RelayProtocol.CloseCodes.EntitlementEnded);
+        await _rig.Relay.PushPlanAsync(instanceId);
+        await ClosedAsync(RelayProtocol.CloseCodes.EntitlementEnded);
 
         for (var i = 0; i < 3; i++)
         {
@@ -150,6 +229,7 @@ public sealed class RelayWorkerTests : IAsyncLifetime
         await _rig.ConnectAsync();
         var peer = await OpenAsync();
 
+        // The relay closes even when the ended token it pushed first did not arrive.
         await CloseAsync(peer, RelayProtocol.CloseCodes.EntitlementEnded);
         await _rig.Worker.TickAsync(CancellationToken.None);
 
@@ -161,9 +241,10 @@ public sealed class RelayWorkerTests : IAsyncLifetime
     public async Task ARelayRestartReconnectsWithinSeconds()
     {
         await _rig.ConnectAsync();
-        var peer = await OpenAsync();
+        await OpenAsync();
 
-        await CloseAsync(peer, RelayProtocol.CloseCodes.Restarting);
+        await _rig.Relay.RestartAsync();
+        await ClosedAsync(RelayProtocol.CloseCodes.Restarting);
 
         _rig.Time.Advance(TimeSpan.FromSeconds(2));
         await _rig.Worker.TickAsync(CancellationToken.None);
@@ -191,15 +272,34 @@ public sealed class RelayWorkerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ASocketQuietPastTheRelaysIdleLimitIsClosedAndReopened()
+    {
+        _rig.Relay.IdleTimeout = TimeSpan.FromSeconds(10);
+        await _rig.ConnectAsync();
+        var peer = await OpenAsync();
+
+        while (!_rig.Worker.SessionTask!.IsCompleted)
+        {
+            _rig.Time.Advance(TimeSpan.FromSeconds(1));
+            await Task.Delay(5);
+        }
+
+        peer.ClosedByRelay.Should().Be(RelayProtocol.CloseCodes.Idle);
+        await ClosedAsync(RelayProtocol.CloseCodes.Idle);
+        await TimeUntilReconnectAsync();
+    }
+
+    [Fact]
     public async Task ASocketReplacedOverAndOverIsLoggedAsAnotherServerHoldingTheKey()
     {
-        await _rig.ConnectAsync();
+        var instanceId = await _rig.ConnectAsync();
 
         for (var i = 0; i < RelayWorker.ReplacedAlarm; i++)
         {
             _rig.WorkerLog.Errors.Should().BeEmpty();
-            var peer = await OpenAsync();
-            await CloseAsync(peer, RelayProtocol.CloseCodes.Replaced);
+            await OpenAsync();
+            await _rig.Relay.ReplaceSocketAsync(instanceId);
+            await ClosedAsync(RelayProtocol.CloseCodes.Replaced);
             await TimeUntilReconnectAsync();
         }
 
@@ -214,9 +314,10 @@ public sealed class RelayWorkerTests : IAsyncLifetime
         var oldPeer = await OpenAsync();
 
         (await _rig.Connector.StartAsync(CancellationToken.None)).Should().Be(RelayStartRefusal.None);
-        _rig.Relay.TokenAnswers.Enqueue(FakeRelay.Approve);
+        _rig.Relay.Decisions.Enqueue(FakeRelay.Approve);
         await _rig.Connector.PollAsync(_rig.Store.Current.Pending!, CancellationToken.None);
         await oldPeer.Closed.Task.WaitAsync(Wait);
+        oldPeer.ClosedByRelay.Should().Be(RelayProtocol.CloseCodes.Replaced);
 
         var newPeer = await OpenAsync();
         newPeer.InstanceId.Should().Be(instanceId);
@@ -233,7 +334,7 @@ public sealed class RelayWorkerTests : IAsyncLifetime
         _rig.Relay.Instances.Remove(oldId);
 
         (await _rig.Connector.StartAsync(CancellationToken.None)).Should().Be(RelayStartRefusal.None);
-        _rig.Relay.TokenAnswers.Enqueue(FakeRelay.Approve);
+        _rig.Relay.Decisions.Enqueue(FakeRelay.Approve);
         await _rig.Connector.PollAsync(_rig.Store.Current.Pending!, CancellationToken.None);
 
         var newId = _rig.Store.Current.InstanceId;
@@ -246,15 +347,15 @@ public sealed class RelayWorkerTests : IAsyncLifetime
     public async Task AfterARelayRestartARefusedProofIsRetriedWithBackoffNotReadAsARefusedKey()
     {
         await _rig.ConnectAsync();
-        var peer = await OpenAsync();
-        await CloseAsync(peer, RelayProtocol.CloseCodes.Restarting);
-        _rig.Relay.HandshakeRefusal = HttpStatusCode.Unauthorized;
-        _rig.Relay.HandshakeRefusalTimes = 3;
+        await OpenAsync();
         var fetches = EntitlementFetches();
+
+        await _rig.Relay.RestartAsync(clockAhead: TimeSpan.FromSeconds(20));
+        await ClosedAsync(RelayProtocol.CloseCodes.Restarting);
 
         var waited = await TimeUntilReconnectAsync();
 
-        waited.Should().BeLessThan(RelayWorker.RestartProofGrace);
+        waited.Should().BeGreaterThanOrEqualTo(TimeSpan.FromSeconds(20)).And.BeLessThan(RelayWorker.RestartProofGrace);
         EntitlementFetches().Should().Be(fetches, "inside the grace a refused proof is the relay's fresh start");
         _rig.Store.Current.Problem.Should().BeNull();
     }
@@ -275,18 +376,38 @@ public sealed class RelayWorkerTests : IAsyncLifetime
     public async Task ATokenFromARotatedSigningKeyIsAcceptedAfterOneKeySetFetch()
     {
         var instanceId = await _rig.ConnectAsync();
-        _rig.Relay.RotateSigningKey("relay-2027-01");
+        _rig.Relay.RotateSigningKey();
         _rig.Time.Advance(RelayProtocol.EntitlementRefresh);
-        var keySetFetches = _rig.Relay.Requests.Count(r => r.Path == RelayProtocol.JwksPath);
+        var keySetFetches = KeySetFetches();
 
         (await _rig.Entitlements.RefreshAsync(_rig.Store.Current, CancellationToken.None)).Outcome
             .Should().Be(RelayRefreshOutcome.Refreshed);
-        _rig.Relay.Requests.Count(r => r.Path == RelayProtocol.JwksPath).Should().Be(keySetFetches + 1);
+        KeySetFetches().Should().Be(keySetFetches + 1);
 
         _rig.Time.Advance(TimeSpan.FromMinutes(1));
         var fromPrevious = _rig.Relay.MintWithPreviousKey(instanceId, _rig.Store.Current.Key!.Thumbprint);
         (await _rig.Entitlements.AcceptPushedAsync(_rig.Store.Current, fromPrevious, CancellationToken.None))
             .Should().NotBeNull("the key set holds the previous key beside the current one");
+    }
+
+    [Fact]
+    public async Task TwoTokensFromTheSameNewSigningKeyAreBothAcceptedOnOneKeySetFetch()
+    {
+        var instanceId = await _rig.ConnectAsync();
+        var key = _rig.Store.Current.Key!;
+        _rig.Relay.RotateSigningKey();
+        _rig.Time.Advance(TimeSpan.FromMinutes(2));
+        var keySetFetches = KeySetFetches();
+        _rig.Relay.KeySetGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var first = _rig.Entitlements.AcceptAsync(_rig.Relay.MintFor(instanceId), instanceId, key, CancellationToken.None);
+        var second = _rig.Entitlements.AcceptAsync(_rig.Relay.MintFor(instanceId), instanceId, key, CancellationToken.None);
+        await Task.Delay(50);
+        _rig.Relay.KeySetGate.SetResult();
+
+        (await first.WaitAsync(Wait)).Should().NotBeNull();
+        (await second.WaitAsync(Wait)).Should().NotBeNull("the second caller finds the key the first one fetched");
+        KeySetFetches().Should().Be(keySetFetches + 1);
     }
 
     [Fact]
@@ -306,10 +427,63 @@ public sealed class RelayWorkerTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task AHandshakeRefusedWith401FetchesAFreshTokenAndRetriesOnce()
+    public async Task ALostLeaseEndsTheSocketWithACloseFrame()
     {
         await _rig.ConnectAsync();
-        _rig.Relay.HandshakeRefusal = HttpStatusCode.Unauthorized;
+        var peer = await OpenAsync();
+        _rig.Store.HeldElsewhere(_rig.Time.GetUtcNow() + RelayWorker.LeaseDuration);
+
+        await _rig.Worker.TickAsync(CancellationToken.None);
+
+        _rig.Worker.SessionTask.Should().BeNull();
+        await peer.Closed.Task.WaitAsync(Wait);
+        peer.ClosedByInstance.Should().Be(WebSocketCloseStatus.NormalClosure, "the relay sees this side let go, not a dropped connection");
+    }
+
+    [Fact]
+    public async Task ALeaseRenewalTheDatabaseFailsLeavesTheHeartbeatRunning()
+    {
+        await _rig.ConnectAsync();
+        var peer = await OpenAsync();
+        _rig.Store.FailLeaseRenewals(1);
+
+        await FluentActions.Awaiting(() => _rig.Worker.TickAsync(CancellationToken.None))
+            .Should().ThrowAsync<InvalidOperationException>();
+
+        (await NextFrameAsync(peer)).Frame["type"]!.GetValue<string>().Should().Be("ping");
+        (await NextFrameAsync(peer)).Frame["type"]!.GetValue<string>().Should().Be("ping");
+        _rig.Worker.SessionTask!.IsCompleted.Should().BeFalse();
+        peer.ClosedByRelay.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AHandshakeTheRelayNeverAnswersTimesOutAndBacksOff()
+    {
+        await _rig.ConnectAsync();
+        _rig.Relay.HangHandshake = true;
+
+        var tick = _rig.Worker.TickAsync(CancellationToken.None);
+        for (var waited = TimeSpan.Zero; waited < RelayWorker.ConnectTimeout && !tick.IsCompleted; waited += TimeSpan.FromSeconds(1))
+        {
+            await Task.Delay(5);
+            _rig.Time.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        await tick.WaitAsync(Wait);
+        _rig.Worker.SessionTask.Should().BeNull();
+        _rig.WorkerLog.Warnings.Should().Contain(w => w.Contains("did not open within"));
+
+        _rig.Relay.HangHandshake = false;
+        (await TimeUntilReconnectAsync()).Should().BeGreaterThan(TimeSpan.Zero);
+    }
+
+    [Fact]
+    public async Task AHandshakeForATokenTheRelayNoLongerVerifiesFetchesAFreshOneAndRetries()
+    {
+        await _rig.ConnectAsync();
+        _rig.Relay.RotateSigningKey();
+        _rig.Relay.RotateSigningKey();
+        _rig.Time.Advance(TimeSpan.FromMinutes(2));
         var fetches = EntitlementFetches();
 
         await _rig.Worker.TickAsync(CancellationToken.None);
@@ -320,10 +494,27 @@ public sealed class RelayWorkerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AFailedFetchAfterARefusedHandshakeDoesNotStopTheNextRefusalFetchingAgain()
+    {
+        await _rig.ConnectAsync();
+        _rig.Relay.RotateSigningKey();
+        _rig.Relay.RotateSigningKey();
+        _rig.Time.Advance(TimeSpan.FromMinutes(2));
+        _rig.Relay.Refusals.Enqueue((HttpStatusCode.ServiceUnavailable, "unavailable", null));
+        var fetches = EntitlementFetches();
+
+        await _rig.Worker.TickAsync(CancellationToken.None);
+        EntitlementFetches().Should().Be(fetches + 1);
+
+        (await TimeUntilReconnectAsync()).Should().BeLessThan(RelayWorker.MaxBackoff);
+        EntitlementFetches().Should().Be(fetches + 2);
+    }
+
+    [Fact]
     public async Task AHandshakeForAKeyTheRelayDroppedMarksTheKeyRefused()
     {
         var instanceId = await _rig.ConnectAsync();
-        _rig.Relay.Instances.Remove(instanceId);
+        await _rig.Relay.RemoveInstanceAsync(instanceId);
 
         await _rig.Worker.TickAsync(CancellationToken.None);
 
@@ -332,23 +523,23 @@ public sealed class RelayWorkerTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task AHandshakeRefusedWith403WaitsForATokenThatIsNotEnded()
+    public async Task AHandshakeTheRelayRateLimitsWaitsWithBackoff()
     {
-        var instanceId = await _rig.ConnectAsync();
-        _rig.Relay.HandshakeRefusal = HttpStatusCode.Forbidden;
-        _rig.Relay.Plans[instanceId] = new FakeRelay.TokenShape(RelayEntitlementState.Ended);
+        await _rig.ConnectAsync();
+        _rig.Relay.HandshakeRefusals.Enqueue(HttpStatusCode.TooManyRequests);
 
-        await _rig.Worker.TickAsync(CancellationToken.None);
-        _rig.Time.Advance(TimeSpan.FromMinutes(1));
         await _rig.Worker.TickAsync(CancellationToken.None);
 
         _rig.Relay.Sockets.Reader.TryRead(out _).Should().BeFalse();
-        (await _rig.Status.GetAsync(CancellationToken.None)).Entitlement!.State.Should().Be(RelayEntitlementState.Ended);
+        (await TimeUntilReconnectAsync()).Should().BeGreaterThan(TimeSpan.Zero);
+        _rig.Store.Current.Problem.Should().BeNull();
     }
 
     [Fact]
     public async Task AnUnreachableRelayKeepsTheLastTokenUntilItExpiresThenClosesTheSocket()
     {
+        // The clock jumps hours, past every heartbeat the relay would otherwise have seen.
+        _rig.Relay.IdleTimeout = null;
         await _rig.ConnectAsync();
         await OpenAsync();
         _rig.Relay.Unreachable = true;
@@ -369,6 +560,8 @@ public sealed class RelayWorkerTests : IAsyncLifetime
     [Fact]
     public async Task ARefreshTheRelayRateLimitsWaitsForItsRetryAfter()
     {
+        // The clock jumps an hour, past every heartbeat the relay would otherwise have seen.
+        _rig.Relay.IdleTimeout = null;
         await _rig.ConnectAsync();
         await OpenAsync();
         _rig.Time.Advance(RelayProtocol.EntitlementRefresh);
@@ -399,6 +592,25 @@ public sealed class RelayWorkerTests : IAsyncLifetime
         _rig.Relay.Instances.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task AKeyTheKeyRingCannotReadStopsTheSocketAndIsLoggedOnce()
+    {
+        await _rig.ConnectAsync();
+        await OpenAsync();
+        _rig.Store.LoseKeyRing();
+
+        for (var i = 0; i < 3; i++)
+        {
+            await _rig.Worker.TickAsync(CancellationToken.None);
+            _rig.Time.Advance(RelayWorker.TickInterval);
+        }
+
+        _rig.Worker.SessionTask.Should().BeNull();
+        _rig.Relay.Sockets.Reader.TryRead(out _).Should().BeFalse();
+        _rig.WorkerLog.Warnings.Should().ContainSingle(w => w.Contains("cannot read this server's relay key"));
+        _rig.WorkerLog.Errors.Should().BeEmpty();
+    }
+
     /// <summary>
     /// Advances the clock a second at a time until the instance sends a frame, and returns it with
     /// how far the clock moved.
@@ -420,17 +632,18 @@ public sealed class RelayWorkerTests : IAsyncLifetime
         return (await receive, after);
     }
 
-    /// <summary>Answers the next ping, so every frame the relay sent before it has been read.</summary>
+    /// <summary>Waits for the next ping and the relay's pong, so every frame the relay sent before it has been read.</summary>
     private async Task HeartbeatAsync(RelaySocketPeer peer)
     {
         var before = _rig.State.Snapshot().LastHeartbeatAt;
-        var (ping, _) = await NextFrameAsync(peer);
-        await peer.SendAsync($$$"""{"type":"pong","id":"{{{ping["id"]!.GetValue<string>()}}}","transports":{}}""");
+        await NextFrameAsync(peer);
         await Until(() => _rig.State.Snapshot().LastHeartbeatAt != before);
     }
 
     private int EntitlementFetches() =>
         _rig.Relay.Requests.Count(r => r.Method == "GET" && r.Path == RelayProtocol.EntitlementPath);
+
+    private int KeySetFetches() => _rig.Relay.Requests.Count(r => r.Path == RelayProtocol.JwksPath);
 
     /// <summary>Ticks until the socket opens and returns the relay's side of it.</summary>
     private async Task<RelaySocketPeer> OpenAsync()
@@ -449,9 +662,14 @@ public sealed class RelayWorkerTests : IAsyncLifetime
     /// <summary>Closes the socket from the relay with <paramref name="code"/> and lets the worker act on it.</summary>
     private async Task CloseAsync(RelaySocketPeer peer, int code)
     {
-        var session = _rig.Worker.SessionTask!;
         await peer.CloseAsync(code);
-        (await session.WaitAsync(Wait)).Should().Be(code);
+        await ClosedAsync(code);
+    }
+
+    /// <summary>Waits for the session to end with <paramref name="code"/> and lets the worker act on it.</summary>
+    private async Task ClosedAsync(int code)
+    {
+        (await _rig.Worker.SessionTask!.WaitAsync(Wait)).Should().Be(code);
         await _rig.Worker.TickAsync(CancellationToken.None);
     }
 
@@ -459,7 +677,7 @@ public sealed class RelayWorkerTests : IAsyncLifetime
     private async Task<TimeSpan> TimeUntilReconnectAsync()
     {
         var waited = TimeSpan.Zero;
-        while (waited <= RelayWorker.MaxBackoff)
+        while (waited <= RelayWorker.RestartProofGrace)
         {
             if (_rig.Relay.Sockets.Reader.TryPeek(out _))
                 return waited;
@@ -475,7 +693,7 @@ public sealed class RelayWorkerTests : IAsyncLifetime
             }
         }
 
-        throw new TimeoutException("The worker did not reconnect within the longest backoff.");
+        throw new TimeoutException("The worker did not reconnect.");
     }
 
     private static async Task Until(Func<bool> condition)

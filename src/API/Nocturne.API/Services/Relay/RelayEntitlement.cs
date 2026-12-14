@@ -62,6 +62,12 @@ public sealed record RelayEntitlement(
         [NotNullWhen(true)] out RelayEntitlement? entitlement) =>
         TryRead(token, null, expectedIssuer, instanceId, keyThumbprint, null, out entitlement, out _);
 
+    /// <summary>When a stored token was issued, read without any other check; null when it does not decode.</summary>
+    public static DateTimeOffset? IssuedAtOf(string? token) =>
+        RelayJose.TryRead<Claims>(token, RelayProtocol.EntitlementType, null, out _, out var claims)
+            ? DateTimeOffset.FromUnixTimeSeconds(claims.Iat)
+            : null;
+
     private static bool TryRead(
         string? token,
         IReadOnlyDictionary<string, RelayPublicJwk>? relayKeys,

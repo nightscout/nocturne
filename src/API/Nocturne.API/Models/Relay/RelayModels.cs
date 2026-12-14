@@ -60,6 +60,13 @@ public enum RelayProblem
     /// <summary>The relay answered with something this instance does not accept.</summary>
     [EnumMember(Value = "invalid_response"), JsonStringEnumMemberName("invalid_response")]
     InvalidResponse,
+
+    /// <summary>
+    /// The Data Protection key ring can no longer read the stored relay key (it was lost, revoked or
+    /// moved). Nothing is sent to the relay until an admin connects again, which makes a new key.
+    /// </summary>
+    [EnumMember(Value = "key_unreadable"), JsonStringEnumMemberName("key_unreadable")]
+    KeyUnreadable,
 }
 
 /// <summary>How far this instance can trust what it knows of its entitlement.</summary>
@@ -174,4 +181,10 @@ public sealed class RelayStatus
     public RelayEntitlementSummary? Entitlement { get; init; }
 
     public RelaySocketSummary? Socket { get; init; }
+
+    /// <summary>
+    /// Whether this server has a base domain. The relay registers a server by its public origin, so
+    /// without one a connect cannot start.
+    /// </summary>
+    public bool HasPublicOrigin { get; init; }
 }

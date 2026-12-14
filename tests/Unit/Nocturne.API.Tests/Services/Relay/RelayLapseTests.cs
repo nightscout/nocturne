@@ -38,7 +38,7 @@ public sealed class RelayLapseTests : IAsyncLifetime
     private readonly Mock<IInAppNotificationService> _notifications = new();
     private readonly Mock<ITenantMembershipRepository> _members = new();
     private readonly List<InAppNotification> _active = [];
-    private readonly List<(string UserId, string Version, Dictionary<string, object> Metadata)> _sent = [];
+    private readonly List<(string UserId, string Version, Dictionary<string, object> Metadata, NotificationUrgency? Urgency)> _sent = [];
     private readonly List<(Guid Id, NotificationArchiveReason Reason)> _archived = [];
     private readonly Dictionary<Guid, string[]> _owners = [];
     private readonly List<PlatformAdminMembership> _admins = [];
@@ -56,14 +56,14 @@ public sealed class RelayLapseTests : IAsyncLifetime
                 It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
                 It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
-            .Returns((string userId, string type, string _, NotificationCategory? _, NotificationUrgency? _,
+            .Returns((string userId, string type, string _, NotificationCategory? _, NotificationUrgency? urgency,
                 string? _, string? _, string? _, string? sourceId, List<NotificationActionDto>? _,
                 ResolutionConditions? _, Dictionary<string, object>? metadata, CancellationToken _) =>
             {
                 type.Should().Be(InAppNotificationType.SystemRelayEnding.ToWireString());
                 if (_failing.Contains(userId))
                     throw new InvalidOperationException("send failed");
-                _sent.Add((userId, sourceId!, metadata!));
+                _sent.Add((userId, sourceId!, metadata!, urgency));
                 _active.Add(new InAppNotification
                 {
                     Id = Guid.NewGuid(), UserId = userId, Type = type, Source = RelayEndingNoticeJob.Source, SourceId = sourceId,
@@ -150,7 +150,38 @@ public sealed class RelayLapseTests : IAsyncLifetime
 
         _sent.Select(s => s.UserId).Should().BeEquivalentTo(AllOwners().Append(admin.ToString()));
         _sent.Should().OnlyContain(s => s.Version == "past_due:" + paidThrough.ToUnixTimeSeconds());
-        _sent.Should().OnlyContain(s => (bool)s.Metadata["PaymentFailed"]);
+        _sent.Should().OnlyContain(s => (bool)s.Metadata["PaymentFailed"] && !(bool)s.Metadata["Ended"]);
+        _sent.Should().OnlyContain(s => s.Urgency == NotificationUrgency.Warn, "the relay still delivers");
+        _sent.Should().OnlyContain(s => (bool)s.Metadata["ServerAdmin"] == (s.UserId == admin.ToString()),
+            "only a server admin holds the plan, so only an admin is asked to pay");
+    }
+
+    [Fact]
+    public async Task APlanThatEndsWithNoWarningIsToldOnceAsStopped()
+    {
+        var paidThrough = Now.AddDays(-3);
+        await _rig.ConnectAsync(new FakeRelay.TokenShape(RelayEntitlementState.Ended, PaidThrough: paidThrough));
+
+        await Job().CheckAsync(CancellationToken.None);
+        await Job().CheckAsync(CancellationToken.None);
+
+        _sent.Select(s => s.UserId).Should().BeEquivalentTo(AllOwners());
+        _sent.Should().OnlyContain(s => s.Version == "ended:" + paidThrough.ToUnixTimeSeconds());
+        _sent.Should().OnlyContain(s => (bool)s.Metadata["Ended"] && !(bool)s.Metadata["PaymentFailed"]);
+        _sent.Should().OnlyContain(s => s.Urgency == NotificationUrgency.Urgent, "relayed alerts have stopped");
+    }
+
+    [Theory]
+    [InlineData(Caller.Owner, false)]
+    [InlineData(Caller.Admin, true)]
+    public async Task TheBannerSaysWhetherTheCallerHoldsThePlan(Caller caller, bool serverAdmin)
+    {
+        await _rig.ConnectAsync(new FakeRelay.TokenShape(RelayEntitlementState.PastDue, PaidThrough: Now.AddDays(-1)));
+
+        var notice = await NoticeFor(caller);
+
+        notice.Show.Should().BeTrue();
+        notice.ServerAdmin.Should().Be(serverAdmin);
     }
 
     [Fact]

@@ -21,20 +21,33 @@
         {#if notice.ended}
           <p class="font-medium">Nocturne Relay stopped</p>
           <p>
-            The relay plan is not paid. Alerts that go through the relay are not sent. Pay for the
-            plan in your Nocturne account, or send alerts through a different channel.
+            The relay plan is not paid. Alerts that go through the relay are not sent.
+            {#if notice.serverAdmin}
+              Pay for the plan in your Nocturne account, or send alerts through a different channel.
+            {:else}
+              Tell the admin of this server, or send alerts through a different channel.
+            {/if}
           </p>
         {:else if stopsOn}
           <p class="font-medium">Nocturne Relay stops on {stopsOn}</p>
           <p>
-            The relay plan is not paid. On {stopsOn}, alerts that go through the relay stop. Pay for
-            the plan in your Nocturne account before that date.
+            The relay plan is not paid. On {stopsOn}, alerts that go through the relay stop.
+            {#if notice.serverAdmin}
+              Pay for the plan in your Nocturne account before that date.
+            {:else}
+              Tell the admin of this server before that date.
+            {/if}
           </p>
         {:else}
           <p class="font-medium">A payment for Nocturne Relay failed</p>
           <p>
-            The relay continues to send alerts for now. Pay for the plan in your Nocturne account.
-            If the plan stays unpaid, alerts that go through the relay stop.
+            The relay continues to send alerts for now. If the plan stays unpaid, alerts that go
+            through the relay stop.
+            {#if notice.serverAdmin}
+              Pay for the plan in your Nocturne account.
+            {:else}
+              Tell the admin of this server.
+            {/if}
           </p>
         {/if}
       </div>

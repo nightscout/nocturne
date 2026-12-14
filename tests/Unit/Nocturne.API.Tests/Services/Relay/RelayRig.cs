@@ -21,20 +21,22 @@ internal sealed class RelayRig : IAsyncDisposable
         Client = new RelayClient(Relay, Options, Time);
         Entitlements = new RelayEntitlements(Store, Client, Options, Time, NullLogger<RelayEntitlements>.Instance);
         Wakeup = new RelayWakeup();
+        var baseDomain = Microsoft.Extensions.Options.Options.Create(BaseDomain);
         Connector = new RelayConnector(
-            Store, Client, Entitlements, Wakeup, Options,
-            Microsoft.Extensions.Options.Options.Create(new BaseDomainOptions { BaseDomain = "night.example" }),
-            Time, NullLogger<RelayConnector>.Instance);
+            Store, Client, Entitlements, Wakeup, Options, baseDomain, Time, NullLogger<RelayConnector>.Instance);
         State = new RelayConnectionState(Time);
         Worker = new RelayWorker(
             Store, Connector, Entitlements, Client, Relay.SocketConnector, State, Wakeup, Time, WorkerLog)
         {
             Jitter = () => 0.5,
         };
-        Status = new RelayStatusReader(Store, Entitlements, State, Options, Time);
+        Status = new RelayStatusReader(Store, Entitlements, State, Options, baseDomain, Time);
     }
 
     public ListLogger<RelayWorker> WorkerLog { get; } = new();
+
+    /// <summary>The server's base domain, which a test may change before it connects.</summary>
+    public BaseDomainOptions BaseDomain { get; } = new() { BaseDomain = "night.example" };
     public FakeTimeProvider Time { get; }
     public FakeRelay Relay { get; }
     public InMemoryRelayRegistrationStore Store { get; }
@@ -51,7 +53,7 @@ internal sealed class RelayRig : IAsyncDisposable
     public async Task<string> ConnectAsync(FakeRelay.TokenShape? plan = null)
     {
         (await Connector.StartAsync(CancellationToken.None)).Should().Be(RelayStartRefusal.None);
-        Relay.TokenAnswers.Enqueue(FakeRelay.Approve);
+        Relay.Decisions.Enqueue(FakeRelay.Approve);
         if (plan is not null)
             Relay.DefaultPlan = plan;
         await Connector.PollAsync(Store.Current.Pending!, CancellationToken.None);

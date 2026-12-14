@@ -126,16 +126,26 @@ public sealed class RelayConnectionState(TimeProvider time)
 /// <c>heartbeat_seconds</c>, the relay's per-transport status in each <c>pong</c>, and the
 /// entitlement tokens it pushes.
 /// </summary>
+/// <remarks>
+/// The heartbeat sends a ping and nothing else, so nothing slow (the database, a token check) can
+/// hold a ping past the relay's idle limit.
+/// </remarks>
 public sealed class RelaySocketSession(
     WebSocket socket,
     RelayConnectionState state,
     Func<string, CancellationToken, Task> onEntitlement,
-    Func<CancellationToken, Task<bool>> renewLease,
+    string instanceId,
     TimeProvider time,
     ILogger logger)
 {
     /// <summary>The longest frame read. The relay's frames in this lane are a few hundred bytes.</summary>
     private const int MaxFrameBytes = 64 * 1024;
+
+    /// <summary>
+    /// The longest heartbeat this side keeps, whatever the relay asks: half its 60-second idle limit,
+    /// so a ping never arrives on that boundary.
+    /// </summary>
+    internal const int MaxHeartbeatSeconds = 30;
 
     private readonly SemaphoreSlim _sendLock = new(1, 1);
     private readonly RelayFrameBudget _budget = new(time);
@@ -236,8 +246,10 @@ public sealed class RelaySocketSession(
         switch (message?.Type)
         {
             case RelayProtocol.Frames.Hello:
-                if (message.HeartbeatSeconds is > 0 and <= 60)
-                    _heartbeat = TimeSpan.FromSeconds(message.HeartbeatSeconds.Value);
+                if (message.HeartbeatSeconds is > 0 and var seconds)
+                    _heartbeat = TimeSpan.FromSeconds(Math.Min(seconds, MaxHeartbeatSeconds));
+                if (message.InstanceId != instanceId)
+                    logger.LogWarning("The relay greeted the socket as instance {Greeted}, not {InstanceId}", message.InstanceId, instanceId);
                 break;
 
             case RelayProtocol.Frames.Pong when message.Id is { } id:
@@ -267,13 +279,6 @@ public sealed class RelaySocketSession(
         while (!ct.IsCancellationRequested)
         {
             await Task.Delay(_heartbeat, time, ct);
-            if (!await renewLease(ct))
-            {
-                logger.LogWarning("Another process took the relay socket lease; closing this one's socket");
-                await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None);
-                return;
-            }
-
             var id = (++_nextPing).ToString(System.Globalization.CultureInfo.InvariantCulture);
             lock (_pingsInFlight)
             {
@@ -296,6 +301,25 @@ public sealed class RelaySocketSession(
             if (_budget.Take() is var wait && wait > TimeSpan.Zero)
                 await Task.Delay(wait, time, ct);
             await socket.SendAsync(bytes, WebSocketMessageType.Text, endOfMessage: true, ct);
+        }
+        finally
+        {
+            _sendLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Sends a close frame. The session ends when the relay answers it; a socket already closing is
+    /// left alone.
+    /// </summary>
+    public async Task CloseAsync()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await _sendLock.WaitAsync(timeout.Token);
+        try
+        {
+            if (socket.State == WebSocketState.Open)
+                await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, timeout.Token);
         }
         finally
         {

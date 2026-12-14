@@ -9,11 +9,11 @@ namespace Nocturne.API.Services.Relay;
 /// </summary>
 /// <remarks>
 /// Only the process that holds the socket lease does any of it, so replicas neither push each
-/// other's socket off the relay nor poll one code twice. What each close code means is in
-/// <see cref="RelayProtocol.CloseCodes"/>. The socket opens only with a current token whose state
-/// is not ended: after a close for an ended entitlement (4403) it waits for a token issued later
-/// that says otherwise, and after the relay refused the key (4401) it waits for an admin to connect
-/// again.
+/// other's socket off the relay nor poll one code twice. The tick renews the lease; the socket's
+/// heartbeat never waits on the database. What each close code means is in
+/// <see cref="RelayProtocol.CloseCodes"/>. The socket opens only with a current token whose state is
+/// not ended: after a close for an ended entitlement (4403) it waits for a token issued later that
+/// says otherwise, and after the relay refused the key (4401) it waits for an admin to connect again.
 /// </remarks>
 public sealed class RelayWorker(
     IRelayRegistrationStore store,
@@ -30,6 +30,15 @@ public sealed class RelayWorker(
     internal static readonly TimeSpan LeaseDuration = TimeSpan.FromSeconds(60);
     internal static readonly TimeSpan MaxBackoff = TimeSpan.FromSeconds(60);
     internal static readonly TimeSpan RefreshRetry = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// How long the socket handshake may take. Without it, a relay that accepts the connection and
+    /// never answers the upgrade would hold the tick, and with it the lease and every refresh.
+    /// </summary>
+    internal static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(20);
+
+    /// <summary>How long a socket being stopped waits for the relay to answer its close frame.</summary>
+    internal static readonly TimeSpan CloseWait = TimeSpan.FromSeconds(5);
 
     /// <summary>A session that lasted this long resets the backoff.</summary>
     internal static readonly TimeSpan StableSession = TimeSpan.FromSeconds(60);
@@ -56,14 +65,20 @@ public sealed class RelayWorker(
     private DateTimeOffset _nextRefreshAt = DateTimeOffset.MinValue;
     private int _refreshFailures;
 
-    /// <summary>Whether the handshake was already retried with a fresh token after a 401.</summary>
-    private bool _handshakeRetried;
+    /// <summary>
+    /// The token fetched after a handshake was refused with 401. A 401 for that token too goes to
+    /// backoff; a 401 for any other token (a refresh brought one since) fetches again.
+    /// </summary>
+    private string? _tokenAfterRefusal;
 
     /// <summary>The issue time of the token in force when the relay closed the socket as ended.</summary>
     private DateTimeOffset? _endedAsOf;
 
     /// <summary>When the relay last closed the socket for a restart.</summary>
     private DateTimeOffset? _restartedAt;
+
+    /// <summary>Whether the unreadable key was logged, so it is logged once rather than every tick.</summary>
+    private bool _keyUnreadableLogged;
 
     internal Func<double> Jitter { get; set; } = Random.Shared.NextDouble;
 
@@ -120,6 +135,7 @@ public sealed class RelayWorker(
         var now = time.GetUtcNow();
         if (!await store.TryHoldSocketAsync(_holder, now, now + LeaseDuration, ct))
         {
+            logger.LogDebug("Another process holds the relay socket lease");
             await StopSessionAsync();
             state.Held(false);
             return;
@@ -133,6 +149,7 @@ public sealed class RelayWorker(
             registration = await store.ReadAsync(ct);
         }
 
+        LogKeyUnreadableOnce(registration);
         if (registration is not { IsConnected: true, Key: { } key } || registration.Problem == RelayProblem.KeyRefused)
         {
             await StopSessionAsync();
@@ -204,6 +221,22 @@ public sealed class RelayWorker(
         await OpenSessionAsync(registration, key, entitlement, ct);
     }
 
+    private void LogKeyUnreadableOnce(RelayRegistration registration)
+    {
+        if (registration.Problem != RelayProblem.KeyUnreadable)
+        {
+            _keyUnreadableLogged = false;
+            return;
+        }
+
+        if (_keyUnreadableLogged)
+            return;
+
+        _keyUnreadableLogged = true;
+        logger.LogWarning(
+            "The Data Protection key ring cannot read this server's relay key, so nothing is sent to the relay. An admin can disconnect, then connect again to make a new key");
+    }
+
     private bool InRestartGrace(DateTimeOffset now) => _restartedAt is { } at && now - at < RestartProofGrace;
 
     private static bool NeedsRefresh(RelayRegistration registration, RelayEntitlement? entitlement, DateTimeOffset now) =>
@@ -216,28 +249,35 @@ public sealed class RelayWorker(
     {
         var (uri, headers) = client.SocketHandshake(key, entitlement.Token);
         System.Net.WebSockets.WebSocket socket;
+        using var connectTimeout = new CancellationTokenSource(ConnectTimeout, time);
+        using var connecting = CancellationTokenSource.CreateLinkedTokenSource(ct, connectTimeout.Token);
         try
         {
-            socket = await sockets.ConnectAsync(uri, headers, ct);
+            socket = await sockets.ConnectAsync(uri, headers, connecting.Token);
         }
         catch (RelayHandshakeRefusedException ex) when (ex.Status == System.Net.HttpStatusCode.Unauthorized)
         {
             // The handshake's body is not readable here, so a 401 may be invalid_token or unknown_key.
             // The entitlement fetch tells them apart: it marks a refused key, and otherwise brings a
-            // fresh token to retry with once.
+            // fresh token to retry with.
             logger.LogWarning("The relay refused the socket handshake with 401");
-            if (InRestartGrace(time.GetUtcNow()) || _handshakeRetried)
+            if (InRestartGrace(time.GetUtcNow()) || entitlement.Token == _tokenAfterRefusal)
             {
                 ScheduleReconnect(null);
                 return;
             }
 
-            _handshakeRetried = true;
             var (outcome, _) = await entitlements.RefreshAsync(registration, ct);
             if (outcome == RelayRefreshOutcome.Refreshed)
+            {
+                _tokenAfterRefusal = entitlements.Stored(await store.ReadAsync(ct))?.Token;
                 _nextConnectAt = time.GetUtcNow();
+            }
             else if (outcome == RelayRefreshOutcome.Failed)
+            {
                 ScheduleReconnect(null);
+            }
+
             return;
         }
         catch (RelayHandshakeRefusedException ex)
@@ -249,9 +289,12 @@ public sealed class RelayWorker(
             return;
         }
         catch (Exception ex) when (ex is System.Net.WebSockets.WebSocketException or HttpRequestException
-                                       or TaskCanceledException && !ct.IsCancellationRequested)
+                                       or OperationCanceledException && !ct.IsCancellationRequested)
         {
-            logger.LogWarning(ex, "Could not open the relay socket");
+            if (connectTimeout.IsCancellationRequested)
+                logger.LogWarning("The relay socket did not open within {Timeout}", ConnectTimeout);
+            else
+                logger.LogWarning(ex, "Could not open the relay socket");
             ScheduleReconnect(RelayProtocol.CloseCodes.Idle);
             return;
         }
@@ -261,15 +304,15 @@ public sealed class RelayWorker(
             socket,
             state,
             async (token, token2) => await OnEntitlementAsync(token, token2),
-            async c => await store.TryHoldSocketAsync(_holder, time.GetUtcNow(), time.GetUtcNow() + LeaseDuration, c),
+            registration.InstanceId!,
             time,
             logger);
 
-        _handshakeRetried = false;
+        _tokenAfterRefusal = null;
         _restartedAt = null;
         logger.LogInformation("Opened the relay socket");
         var task = RunSessionAsync(session, socket, cts.Token);
-        _session = new Session(task, cts, key.Thumbprint, entitlement, time.GetUtcNow());
+        _session = new Session(task, session, cts, key.Thumbprint, entitlement, time.GetUtcNow());
     }
 
     private async Task<int?> RunSessionAsync(RelaySocketSession session, System.Net.WebSockets.WebSocket socket, CancellationToken ct)
@@ -285,12 +328,12 @@ public sealed class RelayWorker(
         }
     }
 
-    private async Task OnEntitlementAsync(string token, CancellationToken ct)
-    {
-        var entitlement = await entitlements.AcceptPushedAsync(await store.ReadAsync(ct), token, ct);
-        if (entitlement is not null)
-            _nextRefreshAt = time.GetUtcNow() + RelayProtocol.EntitlementRefresh;
-    }
+    /// <summary>
+    /// Runs on the session's task, not the tick's, so it touches nothing of the worker's: the store
+    /// keeps whichever token was issued last, and the tick reads it from there.
+    /// </summary>
+    private async Task OnEntitlementAsync(string token, CancellationToken ct) =>
+        await entitlements.AcceptPushedAsync(await store.ReadAsync(ct), token, ct);
 
     /// <summary>Acts on the close of a session that ended since the last tick.</summary>
     private async Task SettleEndedSessionAsync(CancellationToken ct)
@@ -336,8 +379,16 @@ public sealed class RelayWorker(
         switch (code)
         {
             case RelayProtocol.CloseCodes.KeyRefused:
-                logger.LogWarning("The relay refused this instance's key; it reconnects only after an admin connects again");
-                await store.MarkKeyRefusedAsync(thumbprint, ct);
+                // One fetch confirms it before relay delivery stops until an admin acts: the
+                // entitlement endpoint marks the key refused only when the relay answers unknown_key.
+                var (outcome, _) = await entitlements.RefreshAsync(await store.ReadAsync(ct), ct);
+                if (outcome == RelayRefreshOutcome.KeyRefused)
+                {
+                    logger.LogWarning("The relay refused this instance's key; it reconnects only after an admin connects again");
+                    break;
+                }
+
+                ScheduleReconnect(code);
                 break;
 
             case RelayProtocol.CloseCodes.Restarting:
@@ -390,12 +441,30 @@ public sealed class RelayWorker(
         _nextConnectAt = time.GetUtcNow() + wait;
     }
 
+    /// <summary>
+    /// Ends the running session with a close frame, so the relay sees this side let go rather than a
+    /// dropped connection, and cuts it off if the relay does not answer within <see cref="CloseWait"/>.
+    /// </summary>
     private async Task StopSessionAsync()
     {
         if (_session is not { } running)
             return;
 
         _session = null;
+        try
+        {
+            await running.Socket.CloseAsync();
+            await running.Task.WaitAsync(CloseWait, time);
+        }
+        catch (TimeoutException)
+        {
+            logger.LogDebug("The relay did not answer the close of its socket");
+        }
+        catch (Exception ex) when (RelaySocketSession.IsTransportEnd(ex))
+        {
+            logger.LogDebug(ex, "The relay socket session ended with an error while stopping");
+        }
+
         await running.Cts.CancelAsync();
         try
         {
@@ -410,5 +479,10 @@ public sealed class RelayWorker(
     }
 
     private sealed record Session(
-        Task<int?> Task, CancellationTokenSource Cts, string Thumbprint, RelayEntitlement Entitlement, DateTimeOffset StartedAt);
+        Task<int?> Task,
+        RelaySocketSession Socket,
+        CancellationTokenSource Cts,
+        string Thumbprint,
+        RelayEntitlement Entitlement,
+        DateTimeOffset StartedAt);
 }

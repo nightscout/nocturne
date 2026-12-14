@@ -5,7 +5,10 @@ using Nocturne.API.Services.Relay;
 
 namespace Nocturne.API.Tests.Services.Relay;
 
-/// <summary>Connecting to the relay with a device code, reconnecting to rotate the key, and disconnecting.</summary>
+/// <summary>
+/// Connecting to the relay with a device code, reconnecting to rotate the key, disconnecting, and
+/// the way out when the key ring can no longer read the key.
+/// </summary>
 [Trait("Category", "Unit")]
 public class RelayConnectTests : IAsyncLifetime
 {
@@ -30,26 +33,68 @@ public class RelayConnectTests : IAsyncLifetime
 
         var status = await _rig.Status.GetAsync(CancellationToken.None);
         status.Phase.Should().Be(RelayConnectionPhase.Pending);
-        status.Pending!.UserCode.Should().Be("WDJB-MJHT");
-        status.Pending.VerificationUriComplete.Should().Contain("user_code=WDJB-MJHT");
+        status.HasPublicOrigin.Should().BeTrue();
+        status.Pending!.UserCode.Should().Be(FakeRelay.UserCode);
+        status.Pending.VerificationUriComplete.Should().Be($"{FakeRelay.VerificationUri}?code={FakeRelay.UserCode}");
         status.Pending.Reconnect.Should().BeFalse();
-        status.Pending.ExpiresAt.Should().Be(RelayRig.Start.AddSeconds(900));
+        status.Pending.ExpiresAt.Should().Be(RelayRig.Start + FakeRelay.CodeLifetime);
     }
 
     [Fact]
-    public async Task UntilTheCodeIsApprovedThePollWaitsTheIntervalAndSlowsDownWhenAsked()
+    public async Task WithoutABaseDomainNothingIsSentAndTheStatusSaysWhy()
+    {
+        _rig.BaseDomain.BaseDomain = "";
+
+        (await _rig.Connector.StartAsync(CancellationToken.None)).Should().Be(RelayStartRefusal.NoPublicOrigin);
+
+        _rig.Relay.Requests.Should().BeEmpty();
+        (await _rig.Status.GetAsync(CancellationToken.None)).HasPublicOrigin.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("10.0.0.5")]
+    [InlineData("[fd00::5]:8443")]
+    public async Task AnAddressBaseDomainRegistersTheApexAloneAndTheRelayTakesIt(string baseDomain)
+    {
+        _rig.BaseDomain.BaseDomain = baseDomain;
+
+        (await _rig.Connector.StartAsync(CancellationToken.None)).Should().Be(RelayStartRefusal.None);
+
+        var body = JsonNode.Parse(_rig.Relay.Requests.Single().Body)!.AsObject();
+        body["origins"]!.AsArray().Select(o => o!.GetValue<string>()).Should().Equal($"https://{baseDomain}");
+    }
+
+    [Fact]
+    public async Task APollSentBeforeTheIntervalIsToldToSlowDownAndWaitsFiveSecondsLonger()
     {
         await _rig.Connector.StartAsync(CancellationToken.None);
         var pending = _rig.Store.Current.Pending!;
-        pending.NextPollAt.Should().Be(RelayRig.Start.AddSeconds(5));
+        pending.NextPollAt.Should().Be(RelayRig.Start + TimeSpan.FromSeconds(FakeRelay.IntervalSeconds) + RelayConnector.PollMargin);
 
         await _rig.Connector.PollAsync(pending, CancellationToken.None);
-        _rig.Store.Current.Pending!.NextPollAt.Should().Be(RelayRig.Start.AddSeconds(5));
+        _rig.Store.Current.Pending!.IntervalSeconds.Should().Be(FakeRelay.IntervalSeconds, "the first poll comes after no other");
 
-        _rig.Relay.TokenAnswers.Enqueue(RelayProtocol.Errors.SlowDown);
+        _rig.Time.Advance(TimeSpan.FromSeconds(2));
         await _rig.Connector.PollAsync(_rig.Store.Current.Pending!, CancellationToken.None);
-        _rig.Store.Current.Pending!.IntervalSeconds.Should().Be(10, "RFC 8628 adds 5 seconds for every slow_down");
+
+        var slowed = _rig.Store.Current.Pending!;
+        slowed.IntervalSeconds.Should().Be(FakeRelay.IntervalSeconds + FakeRelay.SlowDownStepSeconds);
+        slowed.NextPollAt.Should().Be(_rig.Time.GetUtcNow() + TimeSpan.FromSeconds(slowed.IntervalSeconds) + RelayConnector.PollMargin);
         _rig.Store.Current.IsConnected.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task PollsAtTheScheduledTimesAreNeverToldToSlowDown()
+    {
+        await _rig.Connector.StartAsync(CancellationToken.None);
+
+        for (var i = 0; i < 5; i++)
+        {
+            _rig.Time.SetUtcNow(_rig.Store.Current.Pending!.NextPollAt);
+            await _rig.Connector.PollAsync(_rig.Store.Current.Pending!, CancellationToken.None);
+        }
+
+        _rig.Store.Current.Pending!.IntervalSeconds.Should().Be(FakeRelay.IntervalSeconds);
     }
 
     [Fact]
@@ -57,7 +102,7 @@ public class RelayConnectTests : IAsyncLifetime
     {
         await _rig.Connector.StartAsync(CancellationToken.None);
         var pendingKey = _rig.Store.Current.Pending!.Key;
-        _rig.Relay.TokenAnswers.Enqueue(FakeRelay.Approve);
+        _rig.Relay.Decisions.Enqueue(FakeRelay.Approve);
 
         await _rig.Connector.PollAsync(_rig.Store.Current.Pending!, CancellationToken.None);
 
@@ -76,11 +121,11 @@ public class RelayConnectTests : IAsyncLifetime
 
     [Theory]
     [InlineData(RelayProtocol.Errors.AccessDenied, RelayProblem.AccessDenied)]
-    [InlineData(RelayProtocol.Errors.ExpiredToken, RelayProblem.ExpiredToken)]
-    public async Task ARefusedOrExpiredCodeEndsTheConnectAndSaysWhy(string error, RelayProblem problem)
+    [InlineData(FakeRelay.Expire, RelayProblem.ExpiredToken)]
+    public async Task ARefusedOrExpiredCodeEndsTheConnectAndSaysWhy(string decision, RelayProblem problem)
     {
         await _rig.Connector.StartAsync(CancellationToken.None);
-        _rig.Relay.TokenAnswers.Enqueue(error);
+        _rig.Relay.Decisions.Enqueue(decision);
 
         await _rig.Connector.PollAsync(_rig.Store.Current.Pending!, CancellationToken.None);
 
@@ -93,7 +138,7 @@ public class RelayConnectTests : IAsyncLifetime
     public async Task ACodeNobodyApprovedInTimeEndsWithoutAskingTheRelayAgain()
     {
         await _rig.Connector.StartAsync(CancellationToken.None);
-        _rig.Time.Advance(TimeSpan.FromSeconds(900));
+        _rig.Time.Advance(FakeRelay.CodeLifetime);
         var polls = _rig.Relay.Requests.Count(r => r.Path == RelayProtocol.TokenPath);
 
         await _rig.Connector.PollAsync(_rig.Store.Current.Pending!, CancellationToken.None);
@@ -103,13 +148,48 @@ public class RelayConnectTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task AnApprovalWithATokenThisInstanceDoesNotAcceptConnectsNothing()
+    public async Task AnApprovalWhoseTokenCannotBeCheckedYetKeepsTheKeyTheRelaySwitchedTo()
+    {
+        var instance = await _rig.ConnectAsync();
+        _rig.Relay.KeySetUnavailable = true;
+        _rig.Relay.RotateSigningKey();
+
+        (await _rig.Connector.StartAsync(CancellationToken.None)).Should().Be(RelayStartRefusal.None);
+        var newKey = _rig.Store.Current.Pending!.Key;
+        _rig.Relay.Decisions.Enqueue(FakeRelay.Approve);
+        await _rig.Connector.PollAsync(_rig.Store.Current.Pending!, CancellationToken.None);
+
+        var registration = _rig.Store.Current;
+        registration.InstanceId.Should().Be(instance);
+        registration.Key!.Thumbprint.Should().Be(newKey.Thumbprint, "the relay already denied the old key");
+        registration.EntitlementToken.Should().BeNull("the token is fetched again once the relay's keys can be read");
+        (await _rig.Status.GetAsync(CancellationToken.None)).Entitlement!.Standing.Should().Be(RelayEntitlementStanding.None);
+
+        _rig.Relay.KeySetUnavailable = false;
+        _rig.Time.Advance(TimeSpan.FromMinutes(1));
+        (await _rig.Entitlements.RefreshAsync(_rig.Store.Current, CancellationToken.None)).Outcome
+            .Should().Be(RelayRefreshOutcome.Refreshed);
+        (await _rig.Status.GetAsync(CancellationToken.None)).Entitlement!.Standing.Should().Be(RelayEntitlementStanding.Current);
+    }
+
+    [Fact]
+    public async Task AFirstConnectWhoseTokenCannotBeCheckedYetIsStillConnected()
+    {
+        _rig.Relay.KeySetUnavailable = true;
+
+        await _rig.ConnectAsync();
+
+        _rig.Store.Current.EntitlementToken.Should().BeNull();
+        _rig.Store.Current.EntitlementFetchedAt.Should().BeNull();
+        _rig.Store.Current.Problem.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AnApprovalWithoutAnInstanceIdConnectsNothing()
     {
         await _rig.Connector.StartAsync(CancellationToken.None);
-        _rig.Relay.TokenAnswers.Enqueue(FakeRelay.Approve);
-        _rig.Relay.DefaultPlan = new FakeRelay.TokenShape(RelayEntitlementState.Active);
-        var options = _rig.Options.Value;
-        options.Issuer = "https://someone-else.test";
+        _rig.Relay.Decisions.Enqueue(FakeRelay.Approve);
+        _rig.Relay.MalformedApproval = true;
 
         await _rig.Connector.PollAsync(_rig.Store.Current.Pending!, CancellationToken.None);
 
@@ -130,7 +210,7 @@ public class RelayConnectTests : IAsyncLifetime
         _rig.Store.Current.Key!.Thumbprint.Should().Be(oldKey.Thumbprint, "the key in use stays until the new one is approved");
         (await _rig.Status.GetAsync(CancellationToken.None)).Pending!.Reconnect.Should().BeTrue();
 
-        _rig.Relay.TokenAnswers.Enqueue(FakeRelay.Approve);
+        _rig.Relay.Decisions.Enqueue(FakeRelay.Approve);
         await _rig.Connector.PollAsync(_rig.Store.Current.Pending!, CancellationToken.None);
 
         _rig.Store.Current.InstanceId.Should().Be(instance);
@@ -163,6 +243,8 @@ public class RelayConnectTests : IAsyncLifetime
 
         JsonNode.Parse(_rig.Relay.Requests.Last(r => r.Path == RelayProtocol.DeviceAuthorizationPath).Body)!
             .AsObject().ContainsKey("instance_id").Should().BeFalse("the relay removed that registration");
+        (await _rig.Status.GetAsync(CancellationToken.None)).Pending!.Reconnect.Should().BeFalse(
+            "a new registration does not keep the refused key until approval");
     }
 
     [Theory]
@@ -186,6 +268,20 @@ public class RelayConnectTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AVerificationLinkThatIsNotAWebAddressIsNotShown()
+    {
+        await _rig.Store.BeginConnectAsync(new RelayPendingConnectState(
+            RelayKey.Generate(), "device-1", FakeRelay.UserCode, "javascript:alert(1)", "data:text/html,hi",
+            RelayRig.Start.AddMinutes(15), 5, RelayRig.Start, null), CancellationToken.None);
+
+        var pending = (await _rig.Status.GetAsync(CancellationToken.None)).Pending!;
+
+        pending.VerificationUri.Should().BeEmpty();
+        pending.VerificationUriComplete.Should().BeNull();
+        pending.UserCode.Should().Be(FakeRelay.UserCode);
+    }
+
+    [Fact]
     public async Task ADisconnectTellsTheRelayWithTheTokenAndForgetsTheKey()
     {
         var instance = await _rig.ConnectAsync();
@@ -199,26 +295,37 @@ public class RelayConnectTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ADisconnectWithAnExpiredTokenFetchesAFreshOneFirst()
+    public async Task ADisconnectWithAnExpiredTokenSendsTheProofAloneAndIsConfirmed()
     {
         await _rig.ConnectAsync();
         _rig.Time.Advance(TimeSpan.FromHours(7));
 
         (await _rig.Connector.DisconnectAsync(CancellationToken.None)).Should().Be(RelayDisconnectOutcome.Confirmed);
 
-        _rig.Relay.Requests.Select(r => r.Path).Should().ContainInOrder(RelayProtocol.EntitlementPath, RelayProtocol.InstancePath);
+        _rig.Relay.Requests.Should().NotContain(r => r.Path == RelayProtocol.EntitlementPath);
+        _rig.Relay.Requests.Single(r => r.Method == "DELETE").Headers.Should().NotContainKey("Authorization");
     }
 
     [Fact]
-    public async Task ADisconnectRefusedForItsTokenRetriesOnceWithAFreshOne()
+    public async Task ADisconnectWithNoTokenStoredIsConfirmed()
     {
-        await _rig.ConnectAsync();
-        _rig.Time.Advance(TimeSpan.FromSeconds(1));
-        _rig.Relay.Refusals.Enqueue((HttpStatusCode.Unauthorized, RelayProtocol.Errors.InvalidToken, null));
+        _rig.Relay.KeySetUnavailable = true;
+        var instance = await _rig.ConnectAsync();
 
         (await _rig.Connector.DisconnectAsync(CancellationToken.None)).Should().Be(RelayDisconnectOutcome.Confirmed);
 
-        _rig.Relay.Requests.Count(r => r.Method == "DELETE").Should().Be(2);
+        _rig.Relay.Instances.Should().NotContainKey(instance);
+    }
+
+    [Fact]
+    public async Task ADisconnectTheRelayAnswersWithUnknownKeyIsNotConfirmed()
+    {
+        var instance = await _rig.ConnectAsync();
+        await _rig.Relay.RemoveInstanceAsync(instance);
+
+        (await _rig.Connector.DisconnectAsync(CancellationToken.None)).Should().Be(RelayDisconnectOutcome.NotConfirmed);
+
+        _rig.Store.Current.Should().Be(RelayRegistration.None);
     }
 
     [Fact]
@@ -241,5 +348,44 @@ public class RelayConnectTests : IAsyncLifetime
 
         _rig.Store.Current.Should().Be(RelayRegistration.None);
         _rig.Relay.Requests.Should().NotContain(r => r.Method == "DELETE");
+    }
+
+    [Fact]
+    public async Task AKeyTheKeyRingCannotReadIsShownAndDisconnectStillForgetsIt()
+    {
+        var instance = await _rig.ConnectAsync();
+        _rig.Store.LoseKeyRing();
+
+        var status = await _rig.Status.GetAsync(CancellationToken.None);
+        status.Phase.Should().Be(RelayConnectionPhase.NotConnected);
+        status.Problem.Should().Be(RelayProblem.KeyUnreadable);
+        status.InstanceId.Should().Be(instance);
+
+        (await _rig.Connector.DisconnectAsync(CancellationToken.None)).Should().Be(
+            RelayDisconnectOutcome.NotConfirmed, "a key that cannot be read cannot sign the request");
+
+        _rig.Relay.Requests.Should().NotContain(r => r.Method == "DELETE");
+        _rig.Store.Current.Should().Be(RelayRegistration.None);
+    }
+
+    [Fact]
+    public async Task ConnectingAgainAfterTheKeyRingLostTheKeySwapsANewKeyIntoTheSameRegistration()
+    {
+        var instance = await _rig.ConnectAsync();
+        _rig.Store.LoseKeyRing();
+
+        (await _rig.Connector.StartAsync(CancellationToken.None)).Should().Be(RelayStartRefusal.None);
+        JsonNode.Parse(_rig.Relay.Requests.Last(r => r.Path == RelayProtocol.DeviceAuthorizationPath).Body)!
+            ["instance_id"]!.GetValue<string>().Should().Be(instance, "the account approves the swap; the lost key is not needed");
+        (await _rig.Status.GetAsync(CancellationToken.None)).Pending!.Reconnect.Should().BeTrue();
+
+        _rig.Relay.Decisions.Enqueue(FakeRelay.Approve);
+        await _rig.Connector.PollAsync(_rig.Store.Current.Pending!, CancellationToken.None);
+
+        var registration = _rig.Store.Current;
+        registration.InstanceId.Should().Be(instance);
+        registration.Problem.Should().BeNull();
+        _rig.Relay.Instances[instance].Should().Be(registration.Key!.Thumbprint);
+        (await _rig.Status.GetAsync(CancellationToken.None)).Phase.Should().Be(RelayConnectionPhase.Connected);
     }
 }

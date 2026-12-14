@@ -1,14 +1,20 @@
 using Microsoft.Extensions.Options;
 using Nocturne.API.Models.Relay;
+using Nocturne.API.Multitenancy;
 
 namespace Nocturne.API.Services.Relay;
 
 /// <summary>The registration, the entitlement and the socket, as owners and admins are shown them.</summary>
+/// <remarks>
+/// It reads the registration with its keys (<see cref="IRelayRegistrationStore.ReadAsync"/>) because
+/// it shows whether the key still reads. Only admins read it, on the integrations page.
+/// </remarks>
 public class RelayStatusReader(
     IRelayRegistrationStore store,
     RelayEntitlements entitlements,
     RelayConnectionState connection,
     IOptions<RelayOptions> options,
+    IOptions<BaseDomainOptions> baseDomain,
     TimeProvider time)
 {
     public async Task<RelayStatus> GetAsync(CancellationToken ct)
@@ -33,8 +39,8 @@ public class RelayStatusReader(
                 ? new RelayPendingConnect
                 {
                     UserCode = pending.UserCode,
-                    VerificationUri = pending.VerificationUri,
-                    VerificationUriComplete = pending.VerificationUriComplete,
+                    VerificationUri = WebLink(pending.VerificationUri) ?? string.Empty,
+                    VerificationUriComplete = WebLink(pending.VerificationUriComplete),
                     ExpiresAt = pending.ExpiresAt,
                     Reconnect = pending.ReplacesInstanceId is not null,
                 }
@@ -42,8 +48,19 @@ public class RelayStatusReader(
             Problem = registration.Problem,
             Entitlement = registration.IsConnected ? Summarize(entitlements.Stored(registration), registration, now) : null,
             Socket = registration.IsConnected ? connection.Snapshot() : null,
+            HasPublicOrigin = RelayConnector.OriginsOf(baseDomain.Value) is not null,
         };
     }
+
+    /// <summary>
+    /// A link the admin is sent to from the relay's answer, only when it is a web address on the
+    /// relay's scheme; anything else is not shown.
+    /// </summary>
+    private string? WebLink(string? uri) =>
+        Uri.TryCreate(uri, UriKind.Absolute, out var parsed)
+        && (parsed.Scheme == Uri.UriSchemeHttps || parsed.Scheme == options.Value.BaseUri.Scheme)
+            ? uri
+            : null;
 
     /// <summary>The entitlement as this instance acts on it at <paramref name="now"/>.</summary>
     public static RelayEntitlementSummary Summarize(RelayEntitlement? entitlement, RelayRegistration registration, DateTimeOffset now) =>

@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -10,7 +11,8 @@ namespace Nocturne.API.Services.Relay;
 
 /// <summary>
 /// A connect that waits for approval. <see cref="ReplacesInstanceId"/> is the registration a
-/// reconnect swaps the key of, null for a first connect.
+/// reconnect swaps the key of (<see cref="RelayRegistration.ReconnectsInstanceId"/>), null for a
+/// first connect.
 /// </summary>
 public sealed record RelayPendingConnectState(
     RelayKey Key,
@@ -25,7 +27,8 @@ public sealed record RelayPendingConnectState(
 
 /// <summary>
 /// This instance's registration with the relay as stored, with its keys readable.
-/// <see cref="Key"/> is the key the relay holds, null until a connect is approved.
+/// <see cref="Key"/> is the key the relay holds: null until a connect is approved, and null with
+/// <see cref="RelayProblem.KeyUnreadable"/> when the key ring can no longer read it.
 /// </summary>
 public sealed record RelayRegistration(
     string? InstanceId,
@@ -39,12 +42,42 @@ public sealed record RelayRegistration(
     public static readonly RelayRegistration None = new(null, null, null, null, null, null, null);
 
     public bool IsConnected => InstanceId is not null && Key is not null;
+
+    /// <summary>
+    /// The registration a connect started now asks the relay to swap the key of. None once the relay
+    /// refused the key, since it removed that registration. An unreadable key keeps it: the account
+    /// that owns the registration approves the swap, which needs no proof from the old key.
+    /// </summary>
+    public string? ReconnectsInstanceId => Problem == RelayProblem.KeyRefused ? null : InstanceId;
+}
+
+/// <summary>
+/// The registration without its private keys: enough to read the stored entitlement token, for
+/// the reads that run on every page and every hour.
+/// </summary>
+public sealed record RelayRegistrationSummary(
+    string? InstanceId,
+    string? KeyThumbprint,
+    string? EntitlementToken,
+    DateTimeOffset? EntitlementFetchedAt,
+    RelayProblem? Problem)
+{
+    public static readonly RelayRegistrationSummary None = new(null, null, null, null, null);
+
+    public bool IsConnected => InstanceId is not null && KeyThumbprint is not null;
 }
 
 /// <summary>The stored registration (<c>relay_registration</c>). Replicas share it.</summary>
 public interface IRelayRegistrationStore
 {
+    /// <summary>
+    /// The registration with its keys. A key the key ring cannot read comes back null, with
+    /// <see cref="RelayProblem.KeyUnreadable"/>; a pending connect whose key it cannot read is left out.
+    /// </summary>
     Task<RelayRegistration> ReadAsync(CancellationToken ct);
+
+    /// <summary>The registration without reading its private keys.</summary>
+    Task<RelayRegistrationSummary> ReadSummaryAsync(CancellationToken ct);
 
     /// <summary>Records a connect that waits for approval, replacing any earlier one. The key in use stays until approval.</summary>
     Task BeginConnectAsync(RelayPendingConnectState pending, CancellationToken ct);
@@ -53,16 +86,20 @@ public interface IRelayRegistrationStore
     Task ReschedulePollAsync(string deviceCode, int intervalSeconds, DateTimeOffset nextPollAt, CancellationToken ct);
 
     /// <summary>
-    /// Swaps in the pending key of the connect with <paramref name="deviceCode"/>. False when that
-    /// connect is no longer pending, so nothing changed.
+    /// Swaps in the pending key of the connect with <paramref name="deviceCode"/>, with the first
+    /// entitlement token when one passed the checks. False when that connect is no longer pending, so
+    /// nothing changed.
     /// </summary>
-    Task<bool> CompleteConnectAsync(string deviceCode, string instanceId, string entitlementToken, DateTimeOffset now, CancellationToken ct);
+    Task<bool> CompleteConnectAsync(string deviceCode, string instanceId, string? entitlementToken, DateTimeOffset now, CancellationToken ct);
 
     /// <summary>Drops the connect with <paramref name="deviceCode"/>, recording <paramref name="problem"/> when given.</summary>
     Task EndConnectAsync(string deviceCode, RelayProblem? problem, CancellationToken ct);
 
-    /// <summary>Stores a valid entitlement token, unless the key or the registration changed since it was fetched.</summary>
-    Task SaveEntitlementAsync(string keyThumbprint, RelayEntitlement entitlement, DateTimeOffset now, CancellationToken ct);
+    /// <summary>
+    /// Stores a valid entitlement token, unless the key or the registration changed since it was
+    /// fetched, or the stored token was issued after it. True when it was stored.
+    /// </summary>
+    Task<bool> SaveEntitlementAsync(string keyThumbprint, RelayEntitlement entitlement, DateTimeOffset now, CancellationToken ct);
 
     /// <summary>Records that the relay refused the key with <paramref name="keyThumbprint"/>, unless it was swapped since.</summary>
     Task MarkKeyRefusedAsync(string keyThumbprint, CancellationToken ct);
@@ -82,7 +119,8 @@ public interface IRelayRegistrationStore
 /// <inheritdoc />
 /// <remarks>
 /// The private keys are Data Protection payloads under <see cref="Purpose"/>, for the reason
-/// <see cref="Peers.PeerSigningKeyStore"/> gives. No settings read returns them.
+/// <see cref="Peers.PeerSigningKeyStore"/> gives. No settings read returns them, and only
+/// <see cref="ReadAsync"/> unprotects them: every write compares the public key.
 /// </remarks>
 public sealed class RelayRegistrationStore(INocturneDbContextFactory contexts, IDataProtectionProvider dataProtection)
     : IRelayRegistrationStore
@@ -101,19 +139,24 @@ public sealed class RelayRegistrationStore(INocturneDbContextFactory contexts, I
         if (row is null)
             return RelayRegistration.None;
 
-        var key = row.ProtectedPrivateKey is { } active ? RelayKey.FromPrivateKey(_protector.Unprotect(active)) : null;
+        var problem = ParseProblem(row.LastError);
+        RelayKey? key = null;
+        if (row.ProtectedPrivateKey is { } active && (key = TryUnprotect(active)) is null)
+            problem = RelayProblem.KeyUnreadable;
+
         RelayPendingConnectState? pending = null;
         if (row is
             {
                 PendingProtectedPrivateKey: { } pendingKey, PendingDeviceCode: { } deviceCode, PendingUserCode: { } userCode,
                 PendingVerificationUri: { } uri, PendingExpiresAt: { } expiresAt, PendingIntervalSeconds: { } interval,
                 PendingNextPollAt: { } nextPoll,
-            })
+            }
+            && TryUnprotect(pendingKey) is { } readablePendingKey)
         {
             pending = new RelayPendingConnectState(
-                RelayKey.FromPrivateKey(_protector.Unprotect(pendingKey)), deviceCode, userCode, uri,
+                readablePendingKey, deviceCode, userCode, uri,
                 row.PendingVerificationUriComplete, Utc(expiresAt), interval, Utc(nextPoll),
-                key is null ? null : row.InstanceId);
+                row.LastError == ProblemCode(RelayProblem.KeyRefused) ? null : row.InstanceId);
         }
 
         return new RelayRegistration(
@@ -123,7 +166,24 @@ public sealed class RelayRegistrationStore(INocturneDbContextFactory contexts, I
             pending,
             row.EntitlementToken,
             row.EntitlementFetchedAt is { } fetchedAt ? Utc(fetchedAt) : null,
-            ParseProblem(row.LastError));
+            problem);
+    }
+
+    public async Task<RelayRegistrationSummary> ReadSummaryAsync(CancellationToken ct)
+    {
+        await using var db = await contexts.CreatePlatformAsync(ct);
+        var row = await db.RelayRegistrations.AsNoTracking()
+            .Where(r => r.Id == Id)
+            .Select(r => new { r.InstanceId, r.PublicJwk, r.EntitlementToken, r.EntitlementFetchedAt, r.LastError })
+            .SingleOrDefaultAsync(ct);
+        return row is null
+            ? RelayRegistrationSummary.None
+            : new RelayRegistrationSummary(
+                row.InstanceId,
+                ThumbprintOf(row.PublicJwk),
+                row.EntitlementToken,
+                row.EntitlementFetchedAt is { } fetchedAt ? Utc(fetchedAt) : null,
+                ParseProblem(row.LastError));
     }
 
     public async Task BeginConnectAsync(RelayPendingConnectState pending, CancellationToken ct)
@@ -160,9 +220,10 @@ public sealed class RelayRegistrationStore(INocturneDbContextFactory contexts, I
     }
 
     public async Task<bool> CompleteConnectAsync(
-        string deviceCode, string instanceId, string entitlementToken, DateTimeOffset now, CancellationToken ct)
+        string deviceCode, string instanceId, string? entitlementToken, DateTimeOffset now, CancellationToken ct)
     {
         await using var db = await contexts.CreatePlatformAsync(ct);
+        DateTime? fetchedAt = entitlementToken is null ? null : now.UtcDateTime;
         var updated = await db.RelayRegistrations
             .Where(r => r.Id == Id && r.PendingDeviceCode == deviceCode)
             .ExecuteUpdateAsync(s => s
@@ -171,7 +232,7 @@ public sealed class RelayRegistrationStore(INocturneDbContextFactory contexts, I
                 .SetProperty(r => r.ProtectedPrivateKey, r => r.PendingProtectedPrivateKey)
                 .SetProperty(r => r.ConnectedAt, now.UtcDateTime)
                 .SetProperty(r => r.EntitlementToken, entitlementToken)
-                .SetProperty(r => r.EntitlementFetchedAt, now.UtcDateTime)
+                .SetProperty(r => r.EntitlementFetchedAt, fetchedAt)
                 .SetProperty(r => r.LastError, (string?)null)
                 .SetProperty(r => r.PendingPublicJwk, (string?)null)
                 .SetProperty(r => r.PendingProtectedPrivateKey, (byte[]?)null)
@@ -205,33 +266,51 @@ public sealed class RelayRegistrationStore(INocturneDbContextFactory contexts, I
                 .SetProperty(r => r.PendingNextPollAt, (DateTime?)null), ct);
     }
 
-    public async Task SaveEntitlementAsync(string keyThumbprint, RelayEntitlement entitlement, DateTimeOffset now, CancellationToken ct)
+    public async Task<bool> SaveEntitlementAsync(string keyThumbprint, RelayEntitlement entitlement, DateTimeOffset now, CancellationToken ct)
     {
         await using var db = await contexts.CreatePlatformAsync(ct);
-        var row = await db.RelayRegistrations.SingleOrDefaultAsync(r => r.Id == Id, ct);
-        if (row?.ProtectedPrivateKey is null || row.InstanceId != entitlement.InstanceId)
-            return;
 
-        if (RelayKey.FromPrivateKey(_protector.Unprotect(row.ProtectedPrivateKey)).Thumbprint != keyThumbprint)
-            return;
+        // Compare and swap on the token read, so a token fetched before a newer one was pushed, or
+        // pushed before a newer one was fetched, never replaces it, whichever write lands last.
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            var row = await db.RelayRegistrations.AsNoTracking()
+                .Where(r => r.Id == Id)
+                .Select(r => new { r.InstanceId, r.PublicJwk, r.EntitlementToken })
+                .SingleOrDefaultAsync(ct);
+            if (row is null || row.InstanceId != entitlement.InstanceId || ThumbprintOf(row.PublicJwk) != keyThumbprint)
+                return false;
+            if (RelayEntitlement.IssuedAtOf(row.EntitlementToken) is { } storedAt && storedAt > entitlement.IssuedAt)
+                return false;
 
-        row.EntitlementToken = entitlement.Token;
-        row.EntitlementFetchedAt = now.UtcDateTime;
-        await db.SaveChangesAsync(ct);
+            var seen = row.EntitlementToken;
+            var publicJwk = row.PublicJwk;
+            var updated = await db.RelayRegistrations
+                .Where(r => r.Id == Id && r.PublicJwk == publicJwk && r.EntitlementToken == seen)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(r => r.EntitlementToken, entitlement.Token)
+                    .SetProperty(r => r.EntitlementFetchedAt, now.UtcDateTime), ct);
+            if (updated == 1)
+                return true;
+        }
+
+        return false;
     }
 
     public async Task MarkKeyRefusedAsync(string keyThumbprint, CancellationToken ct)
     {
         await using var db = await contexts.CreatePlatformAsync(ct);
-        var row = await db.RelayRegistrations.SingleOrDefaultAsync(r => r.Id == Id, ct);
-        if (row?.ProtectedPrivateKey is null
-            || RelayKey.FromPrivateKey(_protector.Unprotect(row.ProtectedPrivateKey)).Thumbprint != keyThumbprint)
-        {
+        var publicJwk = await db.RelayRegistrations.AsNoTracking()
+            .Where(r => r.Id == Id)
+            .Select(r => r.PublicJwk)
+            .SingleOrDefaultAsync(ct);
+        if (publicJwk is null || ThumbprintOf(publicJwk) != keyThumbprint)
             return;
-        }
 
-        row.LastError = ProblemCode(RelayProblem.KeyRefused);
-        await db.SaveChangesAsync(ct);
+        var refused = ProblemCode(RelayProblem.KeyRefused);
+        await db.RelayRegistrations
+            .Where(r => r.Id == Id && r.PublicJwk == publicJwk)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.LastError, refused), ct);
     }
 
     public async Task DeleteAsync(CancellationToken ct)
@@ -265,12 +344,44 @@ public sealed class RelayRegistrationStore(INocturneDbContextFactory contexts, I
 
     private static DateTimeOffset Utc(DateTime value) => new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
 
+    /// <summary>
+    /// The key in <paramref name="payload"/>, or null when the key ring no longer holds the key that
+    /// protected it: lost, revoked, or a database restored without its key ring.
+    /// </summary>
+    private RelayKey? TryUnprotect(byte[] payload)
+    {
+        try
+        {
+            return RelayKey.FromPrivateKey(_protector.Unprotect(payload));
+        }
+        catch (CryptographicException)
+        {
+            return null;
+        }
+    }
+
+    private static string? ThumbprintOf(string? publicJwk)
+    {
+        if (publicJwk is null)
+            return null;
+
+        try
+        {
+            return JsonSerializer.Deserialize<RelayPublicJwk>(publicJwk)?.Thumbprint();
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     internal static string ProblemCode(RelayProblem problem) => problem switch
     {
         RelayProblem.AccessDenied => RelayProtocol.Errors.AccessDenied,
         RelayProblem.ExpiredToken => RelayProtocol.Errors.ExpiredToken,
         RelayProblem.KeyRefused => "key_refused",
         RelayProblem.InvalidResponse => "invalid_response",
+        RelayProblem.KeyUnreadable => "key_unreadable",
         _ => throw new ArgumentOutOfRangeException(nameof(problem), problem, null),
     };
 

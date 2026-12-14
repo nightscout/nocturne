@@ -36,50 +36,59 @@ public class RelayEntitlements(
     /// <summary>The stored token of <paramref name="registration"/>, expired or not; null when it has none.</summary>
     public RelayEntitlement? Stored(RelayRegistration registration) =>
         registration is { InstanceId: { } instanceId, Key: { } key }
-        && RelayEntitlement.TryReadStored(registration.EntitlementToken, options.Value.ExpectedIssuer, instanceId, key.Thumbprint, out var entitlement)
+            ? Stored(registration.EntitlementToken, instanceId, key.Thumbprint)
+            : null;
+
+    /// <inheritdoc cref="Stored(RelayRegistration)"/>
+    public RelayEntitlement? Stored(RelayRegistrationSummary registration) =>
+        registration is { InstanceId: { } instanceId, KeyThumbprint: { } thumbprint }
+            ? Stored(registration.EntitlementToken, instanceId, thumbprint)
+            : null;
+
+    private RelayEntitlement? Stored(string? token, string instanceId, string thumbprint) =>
+        RelayEntitlement.TryReadStored(token, options.Value.ExpectedIssuer, instanceId, thumbprint, out var entitlement)
             ? entitlement
             : null;
 
-    /// <summary>The stored token as the instance acts on it now.</summary>
-    public async Task<RelayEntitlement?> CurrentAsync(CancellationToken ct) => Stored(await store.ReadAsync(ct));
-
     /// <summary>
     /// Checks <paramref name="token"/> for <paramref name="instanceId"/> and <paramref name="key"/>,
-    /// fetching the relay's keys again once when it names one this instance has not seen.
+    /// fetching the relay's keys again when it names one this instance has not seen.
     /// </summary>
+    /// <remarks>
+    /// The check runs again after the fetch whether or not this caller made it: a caller that waited
+    /// while another fetched the same new key, and was held back by <see cref="KeySetRefetch"/>,
+    /// still finds that key.
+    /// </remarks>
     public async Task<RelayEntitlement?> AcceptAsync(string? token, string instanceId, RelayKey key, CancellationToken ct)
     {
         var issuer = options.Value.ExpectedIssuer;
         if (RelayEntitlement.TryAccept(token, _keys, issuer, instanceId, key.Thumbprint, time.GetUtcNow(), out var entitlement, out var refusal))
             return entitlement;
 
-        if (refusal != RelayEntitlement.Refusal.UnknownSigningKey || !await RefetchKeysAsync(ct))
+        if (refusal == RelayEntitlement.Refusal.UnknownSigningKey)
         {
-            logger.LogWarning("Refused an entitlement token from the relay ({Refusal})", refusal);
-            return null;
+            await RefetchKeysAsync(ct);
+            if (RelayEntitlement.TryAccept(token, _keys, issuer, instanceId, key.Thumbprint, time.GetUtcNow(), out entitlement, out refusal))
+                return entitlement;
         }
-
-        if (RelayEntitlement.TryAccept(token, _keys, issuer, instanceId, key.Thumbprint, time.GetUtcNow(), out entitlement, out refusal))
-            return entitlement;
 
         logger.LogWarning("Refused an entitlement token from the relay ({Refusal})", refusal);
         return null;
     }
 
-    /// <summary>Checks a token the relay pushed and stores it when it is newer than the stored one.</summary>
+    /// <summary>
+    /// Checks a token the relay sent and stores it unless the stored one was issued later
+    /// (<see cref="IRelayRegistrationStore.SaveEntitlementAsync"/>). Returns the token when it passed
+    /// the checks, stored or not.
+    /// </summary>
     public async Task<RelayEntitlement?> AcceptPushedAsync(RelayRegistration registration, string? token, CancellationToken ct)
     {
         if (registration is not { InstanceId: { } instanceId, Key: { } key })
             return null;
 
         var entitlement = await AcceptAsync(token, instanceId, key, ct);
-        if (entitlement is null)
-            return null;
-
-        if (Stored(registration) is { } stored && stored.IssuedAt > entitlement.IssuedAt)
-            return stored;
-
-        await store.SaveEntitlementAsync(key.Thumbprint, entitlement, time.GetUtcNow(), ct);
+        if (entitlement is not null)
+            await store.SaveEntitlementAsync(key.Thumbprint, entitlement, time.GetUtcNow(), ct);
         return entitlement;
     }
 
@@ -120,22 +129,21 @@ public class RelayEntitlements(
             : (RelayRefreshOutcome.Refreshed, null);
     }
 
-    private async Task<bool> RefetchKeysAsync(CancellationToken ct)
+    /// <summary>Fetches the relay's keys, unless they were fetched less than <see cref="KeySetRefetch"/> ago.</summary>
+    private async Task RefetchKeysAsync(CancellationToken ct)
     {
         await _keyLock.WaitAsync(ct);
         try
         {
             if (time.GetUtcNow() - _keysFetchedAt < KeySetRefetch)
-                return false;
+                return;
 
             _keysFetchedAt = time.GetUtcNow();
             _keys = await client.GetKeySetAsync(ct);
-            return true;
         }
         catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or TaskCanceledException && !ct.IsCancellationRequested)
         {
             logger.LogWarning(ex, "Could not fetch the relay's signing keys");
-            return false;
         }
         finally
         {

@@ -45,6 +45,15 @@
   const approvalUrl = $derived(
     status?.pending?.verificationUriComplete ?? status?.pending?.verificationUri
   );
+  const keyUnreadable = $derived(status?.problem === RelayProblem.KeyUnreadable);
+  const canConnect = $derived(status?.hasPublicOrigin !== false);
+  /** A connect again that did not finish while the earlier connection still works. */
+  const earlierConnectFailed = $derived(
+    phase === RelayConnectionPhase.Connected &&
+      (status?.problem === RelayProblem.AccessDenied ||
+        status?.problem === RelayProblem.ExpiredToken ||
+        status?.problem === RelayProblem.InvalidResponse)
+  );
 
   const problemText: Record<RelayProblem, string> = {
     [RelayProblem.AccessDenied]: "The connection was refused in your Nocturne account.",
@@ -52,6 +61,8 @@
     [RelayProblem.KeyRefused]: "The relay does not accept the key of this server. Connect again.",
     [RelayProblem.InvalidResponse]:
       "The relay sent a response that this server could not verify. Connect again.",
+    [RelayProblem.KeyUnreadable]:
+      "This server cannot read its relay key. Its Data Protection keys changed. Disconnect, then connect again to make a new key.",
   };
 
   const planText: Record<RelayEntitlementState, string> = {
@@ -79,7 +90,9 @@
           description:
             errorCode(err) === "relay_rate_limited"
               ? "The relay asked this server to wait. Try again in a few minutes."
-              : "The relay did not start the connection. Try again later.",
+              : errorCode(err) === "relay_no_public_origin"
+                ? "This server has no public address. Set its base domain, then connect."
+                : "The relay did not start the connection. Try again later.",
         });
       }
     });
@@ -146,11 +159,21 @@
     {#if status === null}
       <p class="text-sm text-muted-foreground">Could not read the relay status.</p>
     {:else}
-      {#if status.problem && phase !== RelayConnectionPhase.Pending}
+      {#if earlierConnectFailed}
+        <p class="text-sm text-muted-foreground" data-testid="relay-earlier-connect">
+          The last connect did not finish. This server continues to use its current connection.
+        </p>
+      {:else if status.problem && phase !== RelayConnectionPhase.Pending}
         <Alert.Root variant="destructive">
           <TriangleAlert class="h-4 w-4" />
           <Alert.Description>{problemText[status.problem]}</Alert.Description>
         </Alert.Root>
+      {/if}
+
+      {#if !canConnect && phase !== RelayConnectionPhase.Pending}
+        <p class="text-sm text-muted-foreground" data-testid="relay-no-public-origin">
+          To connect, this server must have a public address. Set its base domain first.
+        </p>
       {/if}
 
       {#if phase === RelayConnectionPhase.NotConnected}
@@ -248,17 +271,19 @@
 
   {#if status !== null}
     <CardFooter class="flex justify-between">
-      {#if phase === RelayConnectionPhase.Connected || phase === RelayConnectionPhase.KeyRefused}
+      {#if phase === RelayConnectionPhase.Connected || phase === RelayConnectionPhase.KeyRefused || keyUnreadable}
         <Button variant="destructive" size="sm" onclick={disconnect} disabled={busy}>
           Disconnect
         </Button>
-        <Button variant="outline" onclick={connect} disabled={busy}>Connect again</Button>
+        <Button variant="outline" onclick={connect} disabled={busy || !canConnect}>
+          Connect again
+        </Button>
       {:else if phase === RelayConnectionPhase.Pending}
         <div></div>
         <Button variant="outline" onclick={cancel} disabled={busy}>Cancel</Button>
       {:else}
         <div></div>
-        <Button onclick={connect} disabled={busy}>Connect</Button>
+        <Button onclick={connect} disabled={busy || !canConnect}>Connect</Button>
       {/if}
     </CardFooter>
   {/if}

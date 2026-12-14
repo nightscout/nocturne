@@ -34,4 +34,16 @@ describe("RelayEndingBanner", () => {
     await expect.element(page.getByText("Nocturne Relay stopped")).toBeVisible();
     await expect.element(page.getByText(/send alerts through a different channel/)).toBeVisible();
   });
+
+  it("asks the admin of the server to pay, and an owner to tell them", async () => {
+    const admin = render(RelayEndingBanner, {
+      notice: { show: true, paymentFailed: true, serverAdmin: true },
+    });
+    await expect.element(page.getByText(/Pay for the plan in your Nocturne account/)).toBeVisible();
+    admin.unmount();
+
+    render(RelayEndingBanner, { notice: { show: true, paymentFailed: true, serverAdmin: false } });
+    await expect.element(page.getByText(/Tell the admin of this server/)).toBeVisible();
+    await expect.element(page.getByText(/Pay for the plan/)).not.toBeInTheDocument();
+  });
 });

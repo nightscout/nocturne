@@ -88,6 +88,8 @@
     const until = notification.metadata?.["GraceUntil"]?.toString();
     return until ? formatLongDate(until) : undefined;
   });
+  const relayEnded = $derived(notification.metadata?.["Ended"]?.toString() === "true");
+  const relayServerAdmin = $derived(notification.metadata?.["ServerAdmin"]?.toString() === "true");
 </script>
 
 <div class={cn("flex items-start gap-3 border-b p-3", urgencyClasses, isRead && "opacity-60")}>
@@ -142,13 +144,19 @@
       <p class="text-xs mt-0.5 opacity-75">See what changed in this version.</p>
     {:else if notification.type === InAppNotificationType.SystemRelayEnding}
       <p class="text-xs mt-0.5 opacity-75">
-        {#if relayStopsOn}
-          The relay plan is not paid. On {relayStopsOn}, alerts that go through Nocturne Relay stop.
+        {#if relayEnded}
+          The relay plan is not paid. Alerts that go through Nocturne Relay are not sent.
+        {:else if relayStopsOn}
+          The relay plan is not paid. Stop date for alerts that go through Nocturne Relay: {relayStopsOn}.
         {:else}
           A payment for the relay plan failed. If the plan stays unpaid, alerts that go through
           Nocturne Relay stop.
         {/if}
-        Pay for the plan in your Nocturne account.
+        {#if relayServerAdmin}
+          Pay for the plan in your Nocturne account.
+        {:else}
+          Tell the admin of this server.
+        {/if}
       </p>
     {:else if notification.type === InAppNotificationType.SystemInstanceKeyChanged || notification.type === InAppNotificationType.SystemInstanceKeyChangedPlatform}
       <div class="text-xs mt-0.5 opacity-75 space-y-0.5">

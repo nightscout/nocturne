@@ -23,6 +23,9 @@ public sealed record RelayPublicJwk
 
     [JsonPropertyName("y")]
     public string Y { get; init; } = string.Empty;
+
+    /// <summary>The RFC 7638 thumbprint the relay knows the key by.</summary>
+    public string Thumbprint() => PeerJws.Thumbprint(X, Y);
 }
 
 /// <summary>

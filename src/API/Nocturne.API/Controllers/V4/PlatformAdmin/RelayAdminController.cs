@@ -33,6 +33,7 @@ public class RelayAdminController(RelayStatusReader status, RelayConnector conne
     [HttpPost("connect")]
     [RemoteCommand(Invalidates = ["GetRelayStatus"])]
     [ProducesResponseType(typeof(RelayStatus), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status502BadGateway)]
     public async Task<IActionResult> ConnectRelay(CancellationToken ct) =>
@@ -43,6 +44,8 @@ public class RelayAdminController(RelayStatusReader status, RelayConnector conne
                 RelayProblemCodes.RateLimited, "The relay asked to wait before connecting again.", StatusCodes.Status429TooManyRequests),
             RelayStartRefusal.Unreachable => this.ProblemWithCode(
                 RelayProblemCodes.Unreachable, "The relay could not be reached.", StatusCodes.Status502BadGateway),
+            RelayStartRefusal.NoPublicOrigin => this.ProblemWithCode(
+                RelayProblemCodes.NoPublicOrigin, "This server has no base domain to register.", StatusCodes.Status409Conflict),
             _ => this.ProblemWithCode(
                 RelayProblemCodes.Refused, "The relay refused to start a connect.", StatusCodes.Status502BadGateway),
         };
@@ -83,4 +86,5 @@ public static class RelayProblemCodes
     public const string Unreachable = "relay_unreachable";
     public const string RateLimited = "relay_rate_limited";
     public const string Refused = "relay_refused";
+    public const string NoPublicOrigin = "relay_no_public_origin";
 }

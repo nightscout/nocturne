@@ -31,10 +31,11 @@ public class RelayNoticeController(
     [ProducesResponseType(typeof(RelayNoticeResponse), StatusCodes.Status200OK)]
     public async Task<ActionResult<RelayNoticeResponse>> GetRelayNotice(CancellationToken ct)
     {
-        if (!await CallerIsOwnerOrAdminAsync(ct))
+        var admin = HttpContext.GetAuthContext() is { IsPlatformAdmin: true };
+        if (!admin && !await CallerIsOwnerAsync(ct))
             return Ok(new RelayNoticeResponse());
 
-        var registration = await registrations.ReadAsync(ct);
+        var registration = await registrations.ReadSummaryAsync(ct);
         if (!registration.IsConnected || entitlements.Stored(registration) is not { } entitlement)
             return Ok(new RelayNoticeResponse());
 
@@ -46,14 +47,12 @@ public class RelayNoticeController(
             Ended = ended,
             PaymentFailed = !ended && entitlement.State == RelayEntitlementState.PastDue,
             GraceUntil = entitlement.GraceUntil,
+            ServerAdmin = admin,
         });
     }
 
-    private async Task<bool> CallerIsOwnerOrAdminAsync(CancellationToken ct)
+    private async Task<bool> CallerIsOwnerAsync(CancellationToken ct)
     {
-        if (HttpContext.GetAuthContext() is { IsPlatformAdmin: true })
-            return true;
-
         return OwnAccountCaller.SubjectId(HttpContext) is { } subjectId
             && tenant.TenantId != Guid.Empty
             && await members.FindMemberAsync(tenant.TenantId, subjectId, ct) is { IsOwner: true } member
@@ -74,4 +73,10 @@ public sealed class RelayNoticeResponse
 
     /// <summary>When the relay stops unless the plan is paid; null when the relay has not dated it.</summary>
     public DateTimeOffset? GraceUntil { get; init; }
+
+    /// <summary>
+    /// Whether the caller is a server admin, who holds the relay plan. A site owner who is not is
+    /// told to ask one rather than to pay.
+    /// </summary>
+    public bool ServerAdmin { get; init; }
 }

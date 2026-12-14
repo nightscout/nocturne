@@ -25,17 +25,12 @@ public sealed class RelayFrameBudgetTests
     public void FramesSentAsSoonAsTheyMayNeverTripTheRelaysFloodLimit()
     {
         var budget = new RelayFrameBudget(_time);
+        var relay = new RelayFloodLimit(_time);
 
-        // The relay's own bucket: 5 frames a second over a burst of 10.
-        var relayTokens = 10.0;
-        var last = _time.GetUtcNow();
         for (var i = 0; i < 200; i++)
         {
             _time.Advance(budget.Take());
-            var now = _time.GetUtcNow();
-            relayTokens = Math.Min(10, relayTokens + (now - last).TotalSeconds * 5) - 1;
-            last = now;
-            relayTokens.Should().BeGreaterThanOrEqualTo(0, $"frame {i} would close the socket with 1008");
+            relay.TryTake().Should().BeTrue($"frame {i} would close the socket with 1008");
         }
     }
 
