@@ -17,6 +17,7 @@ using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -297,6 +298,26 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
         (await InScopeAsync(s => s.GetRequiredService<ITreatmentService>().GetTreatmentsModifiedSinceAsync(0)))
             .Should().ContainSingle().Which.Should().Match<Treatment>(
                 t => t.Id == servedId && t.IsValid == false, "the client is sent the delete of the id it holds");
+    }
+
+    [Fact]
+    public async Task A_span_deleted_alone_while_another_of_its_group_stays_live_is_not_sent_as_the_groups_delete()
+    {
+        var (relay, device) = await SeedSpansAsync();
+        var servedId = relay.Id.ToString();
+
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            (await db.AuditedSoftDeleteAsync(
+                db.StateSpans.Where(s => s.Source == DataSources.DexcomConnector), auditContext: null, "test"))
+                .Should().Be(1);
+        }
+
+        (await ServedSpansAsync()).Should().ContainSingle().Which.Id.Should().Be(servedId, "the group is still served");
+        var history = await InScopeAsync(s => s.GetRequiredService<ITreatmentService>().GetTreatmentsModifiedSinceAsync(0));
+        history.Should().ContainSingle(t => t.Id == servedId).Which.IsValid.Should().NotBe(false,
+            "a delete under the group's id would take a live group from the client");
+        history.Should().ContainSingle(t => t.IsValid == false).Which.Id.Should().Be(device.Id.ToString());
     }
 
     /// <summary>

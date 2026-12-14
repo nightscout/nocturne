@@ -12,6 +12,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -3152,6 +3153,54 @@ public class StateSpanRepositoryTests : IDisposable
             "connector", [Span(StateSpanCategory.Override, "Custom", 8, "ov-same")], WriteOrigin.Live);
 
         changes.Announced.Should().BeEmpty();
+    }
+
+    private async Task SeedKeyedSuspensionsAsync(StateSpanRepository repository, int count)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            var snapshot = new PumpSnapshotEntity
+            {
+                Id = Guid.CreateVersion7(), Timestamp = BatchDay.AddMinutes(i), SysUpdatedAt = BatchDay.AddMinutes(i),
+            };
+            _context.PumpSnapshots.Add(snapshot);
+            await repository.UpsertStateSpanAsync(new StateSpan
+            {
+                Category = StateSpanCategory.PumpMode,
+                State = PumpModeState.Suspended.ToString(),
+                StartTimestamp = BatchDay.AddMinutes(i),
+                EndTimestamp = BatchDay.AddMinutes(i).AddSeconds(30),
+                Source = "pump",
+                // SQLite renders a Guid in upper case where the key is built in the query.
+                OriginalId = PumpSuspensionSpanKeys.StatusPrefix + snapshot.Id.ToString().ToUpperInvariant(),
+            }, WriteOrigin.Backfill);
+        }
+
+        await _context.SaveChangesAsync();
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public async Task ResetPumpModeSpansAsync_AnnouncesEverySpanUpToTheBroadcastCapAndNoneBeyondIt(int beyond, bool named)
+    {
+        var (repository, changes) = AnnouncingRepository();
+        var count = AuditedBulkDeleteExtensions.BroadcastMaterializationCap + beyond;
+        await SeedKeyedSuspensionsAsync(repository, count);
+        changes.Announced.Clear();
+
+        var deleted = await repository.ResetPumpModeSpansAsync(BatchDay, WriteOrigin.Live);
+
+        deleted.Should().Be(count);
+        if (!named)
+        {
+            changes.Announced.Should().BeEmpty();
+            return;
+        }
+
+        var change = changes.Announced.Should().ContainSingle().Subject;
+        change.Origin.Should().Be(WriteOrigin.Live);
+        change.Deleted.Should().HaveCount(count);
     }
 
     [Fact]

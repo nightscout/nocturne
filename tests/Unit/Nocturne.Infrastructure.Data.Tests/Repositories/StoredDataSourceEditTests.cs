@@ -3,6 +3,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories.Health;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -186,5 +187,18 @@ public class StoredDataSourceEditTests : IDisposable
         var purged = await HeartRates().PurgeSourceAsync(Stored);
 
         purged.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task AStateSpanEditedByAPerson_IsStillDeletedWithItsSource()
+    {
+        await StateSpans().UpsertStateSpanAsync(Span(Stored), WriteOrigin.Live);
+        var rowId = _context.StateSpans.Single().Id.ToString();
+        await StateSpans().UpdateStateSpanAsync(rowId, Span("manual"), WriteOrigin.Live);
+
+        var deleted = await _context.AuditedSoftDeleteAsync(
+            _context.StateSpans.Where(s => s.Source == Stored), auditContext: null, $"data_source={Stored}");
+
+        deleted.Should().Be(1);
     }
 }
