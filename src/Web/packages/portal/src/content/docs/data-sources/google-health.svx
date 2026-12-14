@@ -35,10 +35,18 @@ or loop at about the same time. These suggestions show on the **Meals** page. Wh
 match, the food shows with that meal, with its serving and all of its nutrients.
 
 If you record your carbs only in Google Health, enable **Count meals as carbs**. Nocturne then
-records the foods of each meal type and day as one carb entry, and these carbs count toward carbs
-on board. Do not enable it if a pump or a loop also records your carbs, because then the carbs
-count two times. With this setting, each meal shows on the **Meals** page with its foods. When you
-disable it again, Nocturne removes those carb entries.
+records each food that has carbs as one carb entry, and these carbs count toward carbs on board. Do
+not enable it if a pump or a loop also records your carbs, because then the carbs count two times.
+With this setting, each meal shows on the **Meals** page with its foods. When you disable it again,
+Nocturne removes those carb entries.
+
+A loop that reads Nocturne gets the carbs of a food only when Nocturne imports the food within 30
+minutes of the time that you ate it. Nocturne keeps the carbs of a food that you record later, or
+for a time in the future, out of what the loop reads. If you change or delete a food in Google
+Health after a loop got it, Nocturne removes it from what the loop reads.
+
+If Google Health holds a food or a drink in a form that Nocturne cannot read, the sync does not add
+it. A copy from an earlier sync stays.
 
 Fluid intake shows as dots on the glucose chart, and in reports as **Fluid intake**, with a total
 for each day.

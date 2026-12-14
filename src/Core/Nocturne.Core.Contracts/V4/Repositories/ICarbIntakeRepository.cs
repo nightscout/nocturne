@@ -142,6 +142,12 @@ public interface ICarbIntakeRepository
         WriteOrigin origin,
         CancellationToken ct = default
     );
+
+    /// <summary>
+    /// Records, for the caller's actor, that a removal they asked for deleted <paramref name="count"/>
+    /// intakes under <paramref name="scope"/>, when <see cref="DeleteWrittenAsync"/> ran system-attributed.
+    /// </summary>
+    Task RecordRemovalAsync(int count, string scope, CancellationToken ct = default);
 }
 
 /// <summary>A stored carb intake, and whether the caller's history clamp hides it.</summary>

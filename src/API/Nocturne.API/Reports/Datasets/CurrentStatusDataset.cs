@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Analytics;
+using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Repositories;
@@ -256,9 +257,10 @@ internal sealed record FluidNow(double? HoursSinceLatest, double Today, int Read
     public static async Task<FluidNow> ReadAsync(
         IFluidIntakeService fluid, TimeZoneInfo? zone, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var local = TimeZoneInfo.ConvertTime(now, zone ?? TimeZoneInfo.Utc);
-        var midnight = new DateTimeOffset(local.Date, local.Offset);
-        var today = (await fluid.GetFluidIntakesByDateRangeAsync(midnight.UtcDateTime, now.UtcDateTime, cancellationToken: cancellationToken))
+        var tz = zone ?? TimeZoneInfo.Utc;
+        var midnight = LocalSlotBinning.DayStartMills(DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, tz).DateTime), tz)
+            .ToUtcDateTime();
+        var today = (await fluid.GetFluidIntakesByDateRangeAsync(midnight, now.UtcDateTime, cancellationToken: cancellationToken))
             .Where(r => r.VolumeMl > 0).ToList();
         var recent = (await fluid.GetFluidIntakesAsync(LatestScan, 0, to: now.UtcDateTime, cancellationToken: cancellationToken)).ToList();
         var latest = recent.FirstOrDefault(r => r.VolumeMl > 0);

@@ -176,8 +176,8 @@ public class GoogleHealthStatus
     public bool Configured { get; set; }
     public bool Connected { get; set; }
     /// <summary>
-    /// Whether the connected grant lacks a scope Nocturne can import under, so a sign-in can give it
-    /// more access without a disconnect.
+    /// Whether the connected grant lacks a scope Nocturne can import under that no sign-in asked for,
+    /// so a sign-in can give it more access without a disconnect. A scope the person declined is not counted.
     /// </summary>
     public bool AccessMissing { get; set; }
     public bool IsDisconnecting { get; set; }

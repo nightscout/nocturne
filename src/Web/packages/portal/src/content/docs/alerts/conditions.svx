@@ -255,8 +255,9 @@ including counting "no carbs ever recorded" as a very long time.
 ### Time since last fluid
 
 Minutes since the last fluid intake with a volume. An entry of 0 mL is not a
-drink. It works like **Time since last bolus**, including counting "no fluid
-ever recorded" as a very long time.
+drink. It works like **Time since last bolus**, but with no fluid ever recorded
+the condition is unknown, so it does not fire: fluid comes only from a log you
+keep, and an empty log does not show that you did not drink.
 
 - **Settings:** a comparison and a number of minutes.
 - **Use it for:** a reminder to drink, together with **Time of day**.

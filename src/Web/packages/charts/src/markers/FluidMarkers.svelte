@@ -7,7 +7,8 @@
   const ctx = getGlucoseChartContext();
   const chartCtx = getChartContext();
 
-  const markers = $derived(ctx.view.fluidMarkers);
+  const visible = $derived(ctx.legend?.fluid ?? true);
+  const markers = $derived(visible ? ctx.view.fluidMarkers : []);
   const y = $derived(ctx.layout.glucose.bottom - 8);
 </script>
 

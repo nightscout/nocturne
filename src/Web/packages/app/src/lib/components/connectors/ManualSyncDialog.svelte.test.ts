@@ -172,6 +172,18 @@ describe("ManualSyncDialog", () => {
     await expect.element(page.getByRole("link", { name: "Rejected uploads" })).toBeVisible();
   });
 
+  it("says how many records the source holds in a form Nocturne could not read", async () => {
+    renderDialog({
+      dexcom: {
+        success: true,
+        itemsSynced: { Food: 12 },
+        itemsUnreadable: 1,
+      },
+    });
+
+    await expect.element(page.getByText(/1 record was not added because Nocturne could not read it/)).toBeVisible();
+  });
+
   it("mentions no skipped records when nothing was skipped", async () => {
     renderDialog({
       dexcom: {

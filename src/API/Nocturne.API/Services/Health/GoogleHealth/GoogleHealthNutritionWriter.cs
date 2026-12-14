@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Nocturne.API.Services.Audit;
+using Nocturne.API.Services.Treatments;
 using Nocturne.Connectors.GoogleHealth.Services;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
@@ -69,6 +70,14 @@ public sealed class GoogleHealthNutritionWriter(
     /// takes some minutes to hold it and one sync starts just before it does.
     /// </summary>
     internal static readonly TimeSpan RealTimeWithin = TimeSpan.FromMinutes(30);
+
+    /// <summary>
+    /// How far ahead of the server's clock a log's time may be and still count as eaten: the skew between
+    /// a phone's clock and the server's. A log dated further ahead is a meal planned, not eaten.
+    /// </summary>
+    internal static readonly TimeSpan ClockSkew = TimeSpan.FromMinutes(2);
+
+    private readonly FoodLogCarbHolds holds = new(carbIntakes, treatmentFoods, entries, auditContext);
 
     private const string Label = "Google Health";
     private const int CarbIntakePageSize = 500;
@@ -158,11 +167,18 @@ public sealed class GoogleHealthNutritionWriter(
     /// carb intakes this writer owns and returns their entries to pending, so nothing is counted twice.
     /// Entering carbs is done by the next sync of the history, which links each entry it reads.
     /// </summary>
+    /// <remarks>
+    /// The intakes are deleted as the system, so the deletes do not keep a later switch back to carbs from
+    /// writing them again (<see cref="CreateAsync"/>); one summary row then records the removal for the
+    /// person who switched.
+    /// </remarks>
     public async Task SwitchAsync(bool asCarbs, CancellationToken ct)
     {
         if (asCarbs) return;
-        using var system = SystemAuditScope.Push(auditContext);
-        await RemoveCarbIntakesAsync(releaseEntries: true, ct);
+        int removed;
+        using (SystemAuditScope.Push(auditContext))
+            removed = await RemoveCarbIntakesAsync(releaseEntries: true, ct);
+        await carbIntakes.RecordRemovalAsync(removed, $"data_source={Source};nutrition_as_carbs=off", ct);
     }
 
     /// <summary>
@@ -190,8 +206,10 @@ public sealed class GoogleHealthNutritionWriter(
     /// <paramref name="releaseEntries"/> their entries return to pending, and so does an entry still
     /// matched to a carb intake that is gone, which no intake counts.
     /// </summary>
-    private async Task RemoveCarbIntakesAsync(bool releaseEntries, CancellationToken ct)
+    /// <returns>How many intakes were removed.</returns>
+    private async Task<int> RemoveCarbIntakesAsync(bool releaseEntries, CancellationToken ct)
     {
+        var total = 0;
         while (true)
         {
             var page = await carbIntakes.GetWrittenByAsync(Source, FoodLogCarbs.SyncIdentifierPrefix, CarbIntakePageSize, ct);
@@ -199,13 +217,15 @@ public sealed class GoogleHealthNutritionWriter(
             var members = (await entries.GetMatchedToAsync([.. page.Select(intake => intake.Id)], ct))
                 .Where(entry => entry.ConnectorSource == Source)
                 .ToList();
-            if (await RemoveIntakesAsync(page, members, WriteOrigin.Live, ct) == 0) break;
+            var removed = await RemoveIntakesAsync(page, members, WriteOrigin.Live, ct);
+            if (removed == 0) break;
+            total += removed;
             if (releaseEntries)
                 await entries.SetResolutionAsync(
                     members.Select(entry => entry.Id).ToList(), ConnectorFoodEntryStatus.Pending, null, ct);
         }
 
-        if (!releaseEntries) return;
+        if (!releaseEntries) return total;
         var matched = (await entries.GetBySourceConsumedInAsync(Source, DateTimeOffset.MinValue, DateTimeOffset.MaxValue, ct))
             .Where(entry => entry.Status == ConnectorFoodEntryStatus.Matched)
             .ToList();
@@ -213,6 +233,7 @@ public sealed class GoogleHealthNutritionWriter(
         await entries.SetResolutionAsync(
             matched.Where(entry => LinkedIntake(entry, live) is null).Select(entry => entry.Id).ToList(),
             ConnectorFoodEntryStatus.Pending, null, ct);
+        return total;
     }
 
     /// <summary>Removes <paramref name="intakes"/> and the food lines this writer wrote on them for <paramref name="members"/>.</summary>
@@ -227,9 +248,10 @@ public sealed class GoogleHealthNutritionWriter(
     }
 
     /// <summary>
-    /// Writes the carb intake of an entry not linked to a live one, unless a person deleted it. A live
-    /// intake already stored under the entry's key, which an interrupted switch can leave, is linked and
-    /// updated as any other.
+    /// Writes the carb intake of an entry not linked to a live one, unless a person deleted it in either
+    /// form: a served intake a person deleted would otherwise come back held, under a key their delete never
+    /// held. A live intake already stored under the entry's key, which an interrupted switch can leave, is
+    /// linked and updated as any other.
     /// </summary>
     /// <returns>Whether the entry is now linked to an intake of its own.</returns>
     private async Task<bool> CreateAsync(
@@ -240,6 +262,16 @@ public sealed class GoogleHealthNutritionWriter(
             await entries.SetResolutionAsync([entry.Id], ConnectorFoodEntryStatus.Matched, kept.Id, ct);
             await UpdateAsync(kept, prior, entry, log, origin, ct);
             return true;
+        }
+
+        if (entry.Carbs <= 0)
+            return false;
+
+        if (await carbIntakes.IsRecreationBlockedAsync(Source, FoodLogCarbs.Live(entry.Id), ct) ||
+            await carbIntakes.IsRecreationBlockedAsync(Source, FoodLogCarbs.Held(entry.Id), ct))
+        {
+            logger.LogDebug("Skipping a Google Health food entry whose carb entry a person deleted");
+            return false;
         }
 
         CarbIntake created;
@@ -271,12 +303,15 @@ public sealed class GoogleHealthNutritionWriter(
     }
 
     /// <summary>
-    /// Whether a log's carbs reach a loop: its first import, live, within <see cref="RealTimeWithin"/> of the
-    /// time it was eaten. An entry stored before, in either form, was not imported as it was eaten.
+    /// Whether a log's carbs reach a loop: its first import, live, within <see cref="RealTimeWithin"/> after the
+    /// time it was eaten and not more than <see cref="ClockSkew"/> before it. An entry stored before, in either
+    /// form, was not imported as it was eaten.
     /// </summary>
-    private bool RealTime(ConnectorFoodEntry entry, ConnectorFoodEntry? prior, WriteOrigin origin) =>
-        origin == WriteOrigin.Live && prior is null &&
-        (time.GetUtcNow() - entry.ConsumedAt).Duration() <= RealTimeWithin;
+    private bool RealTime(ConnectorFoodEntry entry, ConnectorFoodEntry? prior, WriteOrigin origin)
+    {
+        var age = time.GetUtcNow() - entry.ConsumedAt;
+        return origin == WriteOrigin.Live && prior is null && age >= -ClockSkew && age <= RealTimeWithin;
+    }
 
     /// <summary>
     /// Writes onto <paramref name="intake"/> each field Google changed since <paramref name="prior"/>, the
@@ -310,13 +345,10 @@ public sealed class GoogleHealthNutritionWriter(
     {
         var held = new CarbIntake
         {
-            Id = Guid.CreateVersion7(),
             Timestamp = live.Timestamp,
             UtcOffset = live.UtcOffset,
             Device = live.Device,
             App = live.App,
-            DataSource = Source,
-            SyncIdentifier = FoodLogCarbs.Held(entry.Id),
             CorrelationId = live.CorrelationId,
             AdditionalProperties = live.AdditionalProperties,
             Carbs = live.Carbs,
@@ -327,27 +359,12 @@ public sealed class GoogleHealthNutritionWriter(
             FoodType = live.FoodType,
         };
         ApplyGoogleChanges(held, prior, entry, log);
-        var lines = await treatmentFoods.GetByCarbIntakeIdAsync(live.Id, ct);
-        await carbIntakes.DeleteWrittenAsync(Source, [live.Id], origin, ct);
-
-        CarbIntake stored;
-        try
-        {
-            stored = (await carbIntakes.UpsertAsync(held, origin, ct)).Record;
-        }
-        catch (RecreationBlockedException)
+        if (await holds.HoldAsync(live, held, origin, ct) is not { } stored)
         {
             logger.LogDebug("Skipping a Google Health food entry whose carb entry a person deleted");
             return;
         }
 
-        foreach (var line in lines)
-            await treatmentFoods.DeleteAsync(line.Id, ct);
-        foreach (var line in lines)
-            line.CarbIntakeId = stored.Id;
-        if (lines.Count > 0)
-            await treatmentFoods.CreateManyAsync(lines, ct);
-        await entries.SetResolutionAsync([entry.Id], ConnectorFoodEntryStatus.Matched, stored.Id, ct);
         if (LineChanged(prior, entry))
             await treatmentFoods.UpdateAsync(LineFor(entry, stored.Id), ct);
     }

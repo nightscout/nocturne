@@ -207,16 +207,19 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_resync_does_not_make_again_a_carb_entry_a_person_deleted()
+    public async Task A_resync_does_not_make_again_a_served_carb_entry_a_person_deleted()
     {
+        _time.Now = Morning.AddMinutes(15);
         var writer = Writer();
         await writer.WriteAsync(Day, asCarbs: true, WriteOrigin.Live, default);
         var juice = (await IntakesAsync())[1];
+        juice.SyncIdentifier.Should().EndWith(FoodLogCarbs.LiveSuffix);
         var row = await _db.CarbIntakes.SingleAsync(c => c.Id == juice.Id);
         row.DeletedAt = DateTime.UtcNow;
         _db.Entry(row).Property(NocturneDbContext.DeletedByUserProperty).CurrentValue = true;
         await _db.SaveChangesAsync();
         _db.ChangeTracker.Clear();
+        _time.Now = Morning.AddMinutes(30);
 
         await writer.WriteAsync(Day, asCarbs: true, WriteOrigin.Live, default);
 
@@ -284,6 +287,31 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
         var entries = await EntriesAsync();
         (await IntakesAsync()).Select(c => c.SyncIdentifier).Should().Equal(
             FoodLogCarbs.Live(entries[0].Id), FoodLogCarbs.Live(entries[1].Id), FoodLogCarbs.Held(entries[2].Id));
+    }
+
+    [Fact]
+    public async Task A_log_dated_more_than_the_clock_skew_ahead_is_held_and_one_just_ahead_is_served()
+    {
+        var writer = Writer();
+        _time.Now = Morning;
+
+        await writer.WriteAsync(
+            [Log("soon", Morning.AddMinutes(1), "SNACK", "Apple", 15), Log("later", Morning.AddMinutes(10), "SNACK", "Pear", 12)],
+            asCarbs: true, WriteOrigin.Live, default);
+
+        var entries = await EntriesAsync();
+        (await IntakesAsync()).Select(c => c.SyncIdentifier).Should().Equal(
+            FoodLogCarbs.Live(entries[0].Id), FoodLogCarbs.Held(entries[1].Id));
+    }
+
+    [Fact]
+    public async Task A_log_with_no_carbs_makes_no_carb_entry()
+    {
+        _time.Now = Morning.AddMinutes(5);
+
+        await Writer().WriteAsync([Log("tea", Morning, "SNACK", "Tea", 0), Day[0]], asCarbs: true, WriteOrigin.Live, default);
+
+        (await IntakesAsync()).Select(c => c.Carbs).Should().Equal(40);
     }
 
     [Fact]
@@ -411,6 +439,24 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
 
         await writer.WriteAsync(Day, asCarbs: true, WriteOrigin.Backfill, default);
         (await IntakesAsync()).Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task Leaving_carbs_records_one_removal_for_the_person_and_none_of_the_deletes_as_theirs()
+    {
+        var writer = Writer();
+        await writer.WriteAsync(Day, asCarbs: true, WriteOrigin.Backfill, default);
+
+        await writer.SwitchAsync(asCarbs: false, default);
+
+        var audit = await _db.MutationAuditLog.AsNoTracking().Where(a => a.EntityType == "CarbIntake").ToListAsync();
+        var summary = audit.Should().ContainSingle("the deletes are the system's, and only the switch is the person's").Subject;
+        summary.Action.Should().Be("bulk_delete");
+        summary.ActorSubjectId.Should().Be(_audit.SubjectId);
+        summary.ChangesJson.Should().Contain("3");
+        (await _db.CarbIntakes.IgnoreQueryFilters().AsNoTracking()
+                .Select(c => EF.Property<bool>(c, NocturneDbContext.DeletedByUserProperty)).ToListAsync())
+            .Should().OnlyContain(byUser => !byUser, "a switch back to carbs writes the entries again");
     }
 
     [Fact]

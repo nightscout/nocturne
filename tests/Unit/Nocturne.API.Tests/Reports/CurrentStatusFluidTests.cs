@@ -55,6 +55,19 @@ public class CurrentStatusFluidTests
     }
 
     [Fact]
+    public async Task On_a_day_the_clocks_go_forward_today_starts_at_midnight_under_the_offset_it_had_then()
+    {
+        var sydney = TimeZoneInfo.FindSystemTimeZoneById("Australia/Sydney");
+        var fluid = Fluid(latest: [], today: []);
+
+        await RunAsync(fluid, Food, sydney, at: new DateTimeOffset(2026, 10, 4, 12, 0, 0, TimeSpan.Zero));
+
+        // 23:00 on 4 October in Sydney (UTC+11 since 02:00): the day began at midnight UTC+10, 14:00 UTC on 3 October.
+        var midnight = new DateTime(2026, 10, 3, 14, 0, 0, DateTimeKind.Utc);
+        fluid.Verify(f => f.GetFluidIntakesByDateRangeAsync(midnight, It.IsAny<DateTime>(), null, 0, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task A_record_of_no_volume_is_not_a_drink()
     {
         var fluid = Fluid(
@@ -105,29 +118,30 @@ public class CurrentStatusFluidTests
     private static Mock<IFluidIntakeService> Fluid(IReadOnlyList<FluidIntake> latest, IReadOnlyList<FluidIntake> today)
     {
         var fluid = new Mock<IFluidIntakeService>();
-        fluid.Setup(f => f.GetFluidIntakesAsync(It.IsAny<int>(), 0, null, Now.UtcDateTime, It.IsAny<CancellationToken>()))
+        fluid.Setup(f => f.GetFluidIntakesAsync(It.IsAny<int>(), 0, null, It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(latest);
-        fluid.Setup(f => f.GetFluidIntakesByDateRangeAsync(It.IsAny<DateTime>(), Now.UtcDateTime, null, 0, It.IsAny<CancellationToken>()))
+        fluid.Setup(f => f.GetFluidIntakesByDateRangeAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), null, 0, It.IsAny<CancellationToken>()))
             .ReturnsAsync(today);
         return fluid;
     }
 
     private static async Task<ReportDatasetOutput> RunAsync(
-        Mock<IFluidIntakeService> fluid, IReadOnlySet<string> scopes, TimeZoneInfo? zone = null)
+        Mock<IFluidIntakeService> fluid, IReadOnlySet<string> scopes, TimeZoneInfo? zone = null, DateTimeOffset? at = null)
     {
+        var now = at ?? Now;
         var canonical = new Mock<ICanonicalGlucoseService>();
         canonical.Setup(c => c.GetLatestTrustedAsync(It.IsAny<CancellationToken>())).ReturnsAsync((SensorGlucose?)null);
         var services = new ServiceCollection()
             .AddSingleton(fluid.Object)
             .AddSingleton(canonical.Object)
             .AddSingleton(Mock.Of<ITrackerRepository>())
-            .AddSingleton<TimeProvider>(new FakeTimeProvider(Now))
+            .AddSingleton<TimeProvider>(new FakeTimeProvider(now))
             .BuildServiceProvider();
 
         return await new CurrentStatusDataset().RunAsync(
             new ReportDatasetRequest(
-                new CurrentStatusParameters(), ReportPanelKind.StatTiles, Now.AddHours(-24), Now, UseMmol: false, scopes,
-                services, new ReportReadLog(), Now: Now, Zone: zone ?? TimeZoneInfo.Utc),
+                new CurrentStatusParameters(), ReportPanelKind.StatTiles, now.AddHours(-24), now, UseMmol: false, scopes,
+                services, new ReportReadLog(), Now: now, Zone: zone ?? TimeZoneInfo.Utc),
             CancellationToken.None);
     }
 }

@@ -27,6 +27,15 @@ describe("legendForRules", () => {
     expect(legend).toMatchObject({ cob: true, carbs: true, iob: false, bolus: false });
   });
 
+  it("draws fluid intake only for a rule that reads time since last fluid", () => {
+    const fluid: ConditionNode = {
+      type: "time_since_last_fluid",
+      time_since_last_fluid: { operator: ">", minutes: 180 },
+    };
+    expect(legendForRules([fluid])).toMatchObject({ fluid: true, cob: false, carbs: false });
+    expect(legendForRules([below70]).fluid).toBe(false);
+  });
+
   it("takes the union across rules", () => {
     const legend = legendForRules([
       cob,

@@ -144,7 +144,10 @@ public sealed class GoogleHealthService(
         {
             Configured = true,
             Connected = session is not null,
-            AccessMissing = session is not null && GoogleHealthClient.SupportedScopes.Except(session.Scopes, StringComparer.Ordinal).Any(),
+            AccessMissing = session is not null && GoogleHealthClient.SupportedScopes
+                .Except(session.Scopes, StringComparer.Ordinal)
+                .Except(await AskedScopesAsync(ct), StringComparer.Ordinal)
+                .Any(),
             SelectedTypes = selected,
             Categories = GoogleHealthInventory.Categories(await InventoryAsync(ct), new(
                 session?.Scopes ?? [],
@@ -196,23 +199,46 @@ public sealed class GoogleHealthService(
         options.NutritionAsCarbs = asCarbs;
         var nutritionFormChanged = (prior?.NutritionAsCarbs ?? false) != asCarbs;
         if (nutritionFormChanged)
-            await writer.SwitchNutritionFormAsync(asCarbs, ct);
+        {
+            // A switch that fails part way has removed some carb entries of the form still saved. Reading
+            // the history again writes them back, as the deletes were the system's.
+            var switched = false;
+            try
+            {
+                await writer.SwitchNutritionFormAsync(asCarbs, ct);
+                switched = true;
+            }
+            finally
+            {
+                if (!switched)
+                    await ForgetReadHistoryAsync(sinceLastSync: true, CancellationToken.None);
+            }
+        }
         if (prior is not null && (options.ImportFrom != prior.ImportFrom || options.HistoryDays != prior.HistoryDays ||
                                  nutritionFormChanged ||
                                  !options.DataTypes.Order(StringComparer.Ordinal).SequenceEqual(prior.DataTypes.Order(StringComparer.Ordinal))))
-        {
-            var forgotten = new Dictionary<string, DateTime?>
-            {
-                [GoogleHealthState.BackfillCursor] = null,
-                [GoogleHealthState.BackfillFloor] = null
-            };
-            if (nutritionFormChanged ||
-                !options.DataTypes.Order(StringComparer.Ordinal).SequenceEqual(prior.DataTypes.Order(StringComparer.Ordinal)))
-                forgotten[GoogleHealthState.LastSyncedTo] = null;
-            await connectorState.SetResumeAsync(Source, forgotten, ct);
-            await connectorState.SetVendorAsync(Source, GoogleHealthState.BackfillChunkDays, null, ct);
-        }
+            await ForgetReadHistoryAsync(
+                sinceLastSync: nutritionFormChanged ||
+                    !options.DataTypes.Order(StringComparer.Ordinal).SequenceEqual(prior.DataTypes.Order(StringComparer.Ordinal)),
+                ct);
         await SaveOptionsAsync(options, subject, ct);
+    }
+
+    /// <summary>
+    /// Makes the next syncs read the history again; with <paramref name="sinceLastSync"/>, the days since
+    /// the last live sync too.
+    /// </summary>
+    private async Task ForgetReadHistoryAsync(bool sinceLastSync, CancellationToken ct)
+    {
+        var forgotten = new Dictionary<string, DateTime?>
+        {
+            [GoogleHealthState.BackfillCursor] = null,
+            [GoogleHealthState.BackfillFloor] = null
+        };
+        if (sinceLastSync)
+            forgotten[GoogleHealthState.LastSyncedTo] = null;
+        await connectorState.SetResumeAsync(Source, forgotten, ct);
+        await connectorState.SetVendorAsync(Source, GoogleHealthState.BackfillChunkDays, null, ct);
     }
 
     public async Task<GoogleHealthAuthorize> StartAsync(Guid subject, string? tenantSlug, CancellationToken ct)
@@ -306,8 +332,12 @@ public sealed class GoogleHealthService(
                     await DiscardUnstoredGrantAsync(token, account,
                         revoke: !adding || (account is not null && priorAccount is not null && account != priorAccount));
             }
+            await connectorState.SetVendorAsync(
+                Source, GoogleHealthState.AskedScopes, JsonSerializer.SerializeToNode(requestedScopes, Json), ct);
+            // The types the added access opened are read from the import start date; those read before
+            // are read again and kept as they are.
             if (adding && token.Scopes.Except(priorScopes, StringComparer.Ordinal).Any())
-                await ReadAgainForAddedAccessAsync(ct);
+                await ForgetReadHistoryAsync(sinceLastSync: true, ct);
             await ActivateAsync(token, subject, ct);
         }
         catch (Exception ex) when (ex is GoogleHealthException or HttpRequestException or JsonException or TaskCanceledException)
@@ -400,20 +430,6 @@ public sealed class GoogleHealthService(
         }
     }
 
-    /// <summary>
-    /// Starts the history and live position again after a sign-in added access, so the types it opened
-    /// are read from the import start date; the types read before are read again and kept as they are.
-    /// </summary>
-    private async Task ReadAgainForAddedAccessAsync(CancellationToken ct)
-    {
-        await connectorState.SetResumeAsync(Source, new Dictionary<string, DateTime?>
-        {
-            [GoogleHealthState.BackfillCursor] = null,
-            [GoogleHealthState.BackfillFloor] = null,
-            [GoogleHealthState.LastSyncedTo] = null
-        }, ct);
-        await connectorState.SetVendorAsync(Source, GoogleHealthState.BackfillChunkDays, null, ct);
-    }
 
     public async Task DisconnectAsync(Guid subject, CancellationToken ct)
     {
@@ -432,6 +448,7 @@ public sealed class GoogleHealthService(
         await ClearFlowAsync(CancellationToken.None);
         await sessions.ClearAsync(removeAccount: false, subject, revoke: false, CancellationToken.None);
         await ForgetInventoryAsync(CancellationToken.None);
+        await connectorState.SetVendorAsync(Source, GoogleHealthState.AskedScopes, null, CancellationToken.None);
         // Only a grant no other tenant holds is worth revoking in Google by hand. An undetermined
         // grant may be another tenant's, which that advice would cut off.
         var revokeFailed = !string.IsNullOrWhiteSpace(refreshToken) &&
@@ -615,6 +632,14 @@ public sealed class GoogleHealthService(
     /// <summary>A scan belongs to the session that ran it; a new or ended session has none.</summary>
     private Task ForgetInventoryAsync(CancellationToken ct) =>
         connectorState.SetVendorAsync(Source, GoogleHealthState.Inventory, null, ct);
+
+    /// <summary>The scopes the last sign-in asked for; one of them the grant lacks, the person declined.</summary>
+    private async Task<string[]> AskedScopesAsync(CancellationToken ct)
+    {
+        var asked = await connectorState.VendorAsync(Source, GoogleHealthState.AskedScopes, ct);
+        try { return asked?.Deserialize<string[]>(Json) ?? []; }
+        catch (JsonException) { return []; }
+    }
 
     private async Task<GoogleHealthInventoryItem[]?> InventoryAsync(CancellationToken ct)
     {

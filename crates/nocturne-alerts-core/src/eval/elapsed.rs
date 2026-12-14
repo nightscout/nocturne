@@ -270,9 +270,13 @@ pub(crate) fn clock_leaf(
         Payload::TimeSinceLastBolus(p) => {
             super::clock::time_since(p, ctx.last_bolus_at, ClockAnchor::LastBolusAt)
         }
-        Payload::TimeSinceLastFluid(p) => {
-            super::clock::time_since(p, ctx.last_fluid_at, ClockAnchor::LastFluidAt)
-        }
+        // Unlike carbs and boluses, which a loop records, fluid comes only from a
+        // log a person keeps: with no record at all the leaf does not know the
+        // person has not drunk, so it is unknown (engine-semantics.md §5.1).
+        Payload::TimeSinceLastFluid(p) => match ctx.last_fluid_at {
+            Some(_) => super::clock::time_since(p, ctx.last_fluid_at, ClockAnchor::LastFluidAt),
+            None => ClockLeaf::Unknown(ContextFact::Fluid, UnknownReason::Absent),
+        },
         Payload::Threshold(_)
         | Payload::RateOfChange(_)
         | Payload::Composite(_)

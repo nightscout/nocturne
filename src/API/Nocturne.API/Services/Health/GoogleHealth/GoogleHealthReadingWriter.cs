@@ -30,6 +30,16 @@ public sealed class GoogleHealthReadingWriter(
     public const string Source = DataSources.GoogleHealthConnector;
     private const string SourceApp = "Google Health";
     private const int MaxReconciliationIdentifiers = 100_000;
+
+    /// <summary>
+    /// How far back a window may start and still be the reread of the last days' logs each live sync makes,
+    /// which starts at UTC midnight two days back.
+    /// </summary>
+    private static readonly TimeSpan RecentLogsReach = TimeSpan.FromDays(3);
+
+    /// <summary>How long before now a window may end and still be a live sync's.</summary>
+    private static readonly TimeSpan RecentLogsEndSlack = TimeSpan.FromHours(1);
+
     private readonly Dictionary<Guid, ReconciliationRun> reconciliationRuns = [];
 
     public Task<Guid> BeginReconciliationAsync(
@@ -72,8 +82,8 @@ public sealed class GoogleHealthReadingWriter(
     public async Task CompleteReconciliationAsync(Guid runId, CancellationToken ct)
     {
         var run = GetRun(runId, tenant.TenantId);
-        // An empty provider result is not evidence that previously imported data was deleted.
-        if (run.Identifiers.TryGetValue("nutrition-log", out var foods) && foods.Count > 0)
+        var recentLogs = ReadsRecentLogs(run);
+        if (run.Identifiers.TryGetValue("nutrition-log", out var foods) && (foods.Count > 0 || recentLogs))
             await nutrition.ReconcileAsync(
                 new DateTimeOffset(run.FromTime, TimeSpan.Zero), new DateTimeOffset(run.ToTime, TimeSpan.Zero), foods, ct);
         await records.CommitAsync(async (repositories, token) =>
@@ -81,7 +91,7 @@ public sealed class GoogleHealthReadingWriter(
             var deletedAt = time.GetUtcNow().UtcDateTime;
             foreach (var (type, identifiers) in run.Identifiers)
             {
-                if (identifiers.Count == 0) continue;
+                if (identifiers.Count == 0 && !(recentLogs && type == "hydration-log")) continue;
                 switch (type)
                 {
                     case "hydration-log":
@@ -120,6 +130,19 @@ public sealed class GoogleHealthReadingWriter(
             }
         }, ct);
         reconciliationRuns.Remove(runId);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="run"/> reads the last days' food and fluid logs, so an empty read of them
+    /// withdraws every log stored there: a person who deleted the only log of those days in Google Health
+    /// must not have its carbs go on reaching a loop. An empty read of an older window is not taken as a
+    /// delete, since a read that comes back empty there is more likely a gap in what Google returns than
+    /// the person deleting a whole stretch of history.
+    /// </summary>
+    private bool ReadsRecentLogs(ReconciliationRun run)
+    {
+        var now = time.GetUtcNow().UtcDateTime;
+        return run.FromTime >= now - RecentLogsReach && run.ToTime >= now - RecentLogsEndSlack;
     }
 
     private static async Task ReconcileRecordsAsync(

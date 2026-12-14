@@ -156,11 +156,12 @@ public sealed class GoogleHealthClient(
 
     public async IAsyncEnumerable<IReadOnlyCollection<GoogleHealthNutritionLog>> ReadNutritionPagesAsync(
         string token, DateTimeOffset from, DateTimeOffset to, [EnumeratorCancellation] CancellationToken ct,
-        Func<int, Task>? onPageRead = null)
+        Func<int, Task>? onPageRead = null, UnreadableLogs? unreadable = null)
     {
         await foreach (var (page, points) in PagesAsync(token, "nutrition-log", from, to, "data_read", ct))
         {
-            var logs = ParseEach("nutrition-log", points, ParseNutrition)
+            var logs = ParseEach("nutrition-log", points, ParseNutrition,
+                    name => NutritionKey(new GoogleHealthNutritionLog { OriginalId = name }), unreadable)
                 .Where(log => log.StartMills >= from.ToUnixTimeMilliseconds() &&
                               log.StartMills < to.ToUnixTimeMilliseconds())
                 .ToArray();
@@ -171,11 +172,14 @@ public sealed class GoogleHealthClient(
 
     public async IAsyncEnumerable<IReadOnlyCollection<GoogleHealthReading>> ReadPagesAsync(
         string token, string type, DateTimeOffset from, DateTimeOffset to, [EnumeratorCancellation] CancellationToken ct,
-        Func<int, Task>? onPageRead = null)
+        Func<int, Task>? onPageRead = null, UnreadableLogs? unreadable = null)
     {
         await foreach (var (page, points) in PagesAsync(token, type, from, to, "data_read", ct))
         {
-            var readings = (IsLogSession(type) ? ParseEach(type, points, point => Parse(type, point)) : points.Select(point => Parse(type, point)))
+            var readings = (IsLogSession(type)
+                    ? ParseEach(type, points, point => Parse(type, point),
+                        name => Key(new GoogleHealthReading { DataType = type, OriginalId = name }), unreadable)
+                    : points.Select(point => Parse(type, point)))
                 .Where(reading => reading.Mills >= from.ToUnixTimeMilliseconds() &&
                                   reading.Mills < to.ToUnixTimeMilliseconds())
                 .ToArray();
@@ -186,9 +190,12 @@ public sealed class GoogleHealthClient(
 
     /// <summary>
     /// The points of a log page that parse. A person types each log, so one Google holds malformed is
-    /// skipped and counted rather than stopping every log after it; a measured type still fails whole.
+    /// skipped and counted in <paramref name="unreadable"/> rather than stopping every log after it; a
+    /// measured type still fails whole.
     /// </summary>
-    private List<T> ParseEach<T>(string type, JsonElement[] points, Func<JsonElement, T> parse)
+    /// <param name="keyOf">The key a log stored under the given resource name has.</param>
+    private List<T> ParseEach<T>(
+        string type, JsonElement[] points, Func<JsonElement, T> parse, Func<string, string> keyOf, UnreadableLogs? unreadable)
     {
         var parsed = new List<T>(points.Length);
         var skipped = 0;
@@ -201,6 +208,7 @@ public sealed class GoogleHealthClient(
             catch (GoogleHealthException ex) when (ex.Message == "invalid_google_data")
             {
                 skipped++;
+                unreadable?.Add(ResourceName(point) is { } name ? keyOf(name) : null);
             }
         }
         if (skipped > 0)

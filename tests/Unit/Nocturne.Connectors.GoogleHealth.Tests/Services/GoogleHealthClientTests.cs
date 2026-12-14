@@ -563,20 +563,26 @@ public class GoogleHealthClientTests
         var payload = type == "nutrition-log" ? "nutritionLog" : "hydrationLog";
         var amount = type == "nutrition-log" ? "\"totalCarbohydrate\":{\"grams\":20}" : "\"amountConsumed\":{\"milliliters\":200}";
         var bad = type == "nutrition-log" ? "\"totalCarbohydrate\":{\"grams\":-5}" : "\"amountConsumed\":{\"milliliters\":-5}";
-        string Point(string start, string body) =>
-            "{\"" + payload + "\":{\"interval\":{\"startTime\":\"" + start + "\"}," + body + "}}";
+        string Point(string start, string body, string name = "") =>
+            "{" + (name == "" ? "" : "\"name\":\"" + name + "\",") + "\"" + payload + "\":{\"interval\":{\"startTime\":\"" + start + "\"}," + body + "}}";
         using var http = new HttpClient(new StubHandler(_ => Json(
-            $$"""{"dataPoints":[{{Point("2026-09-05T08:00:00Z", amount)}},{{Point("2026-09-05T09:00:00Z", bad)}},{{Point("not a time", amount)}},{{Point("2026-09-05T10:00:00Z", amount)}}]}""")));
+            $$"""{"dataPoints":[{{Point("2026-09-05T08:00:00Z", amount)}},{{Point("2026-09-05T09:00:00Z", bad, "bad-1")}},{{Point("not a time", amount)}},{{Point("2026-09-05T10:00:00Z", amount)}}]}""")));
         var client = new GoogleHealthClient(http);
         var from = DateTimeOffset.Parse("2026-09-05T00:00:00Z");
 
         var count = 0;
+        var unreadable = new UnreadableLogs();
         if (type == "nutrition-log")
-            await foreach (var page in client.ReadNutritionPagesAsync("token", from, from.AddDays(1), default)) count += page.Count;
+            await foreach (var page in client.ReadNutritionPagesAsync("token", from, from.AddDays(1), default, unreadable: unreadable)) count += page.Count;
         else
-            count = (await ReadAllAsync(client.ReadPagesAsync("token", type, from, from.AddDays(1), default))).Count;
+            count = (await ReadAllAsync(client.ReadPagesAsync("token", type, from, from.AddDays(1), default, unreadable: unreadable))).Count;
 
         Assert.Equal(2, count);
+        Assert.Equal(2, unreadable.Count);
+        var storedKey = type == "nutrition-log"
+            ? GoogleHealthClient.NutritionKey(new GoogleHealthNutritionLog { OriginalId = "bad-1" })
+            : GoogleHealthClient.Key(new GoogleHealthReading { DataType = type, OriginalId = "bad-1" });
+        Assert.Equal([storedKey], unreadable.Keys);
     }
 
     [Fact]

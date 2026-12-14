@@ -662,6 +662,16 @@ public class DeduplicationReconcileTests : IDisposable
     }
 
     [Fact]
+    public void RankOf_PutsAFoodLogsCarbIntakeBehindARelaysCopyOfTheLoopsCarbs()
+    {
+        DuplicateMatching.RankOf(RecordType.CarbIntake, null, DataSources.GoogleHealthConnector)
+            .Should().BeGreaterThan(DuplicateMatching.RankOf(RecordType.CarbIntake, null, DataSources.NightscoutConnector),
+                "the loop's carbs lead the group even when a relay brought them");
+        DuplicateMatching.RankOf(RecordType.CarbIntake, null, DataSources.NightscoutConnector)
+            .Should().BeGreaterThan(DuplicateMatching.RankOf(RecordType.CarbIntake, null, DataSources.CareLinkConnector));
+    }
+
+    [Fact]
     public void RankOf_PutsDeviceEventPrecedenceBeforeRelayness()
     {
         var recorded = new MatchCriteria { EventType = "ReservoirChange" };

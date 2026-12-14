@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "name": "time-since-last-fluid-cold-start-and-boundary",
-  "description": "a missing fluid anchor reads as +infinity minutes: > and >= fire on cold start, <, <= and == never do; at exactly the bound >= and == hold and > does not",
+  "description": "a missing fluid anchor is unknown, since fluid is only what a person logs: no operator fires on cold start; at exactly the bound >= and == hold and > does not",
   "rules": [
     {
       "id": "00000000-0000-0000-0000-000000000001",

@@ -1258,12 +1258,13 @@ fn time_since_bolus_model(c: &Case) -> Verdict {
     time_since_model(c, "last_bolus_at")
 }
 
+/// No fluid record is unknown, not infinitely long ago: fluid is only what a person logs.
 fn time_since_fluid_model(c: &Case) -> Verdict {
-    time_since_model(c, "last_fluid_at")
+    ago(&c.ctx, "last_fluid_at").map_or_else(|| unknown("absent"), |at| measured(c, at))
 }
 
 family!(
-    time_since_last_fluid_measures_minutes_and_reads_no_drink_as_infinitely_long_ago,
+    time_since_last_fluid_measures_minutes_and_reads_no_drink_as_unknown,
     ConditionKind::TimeSinceLastFluid,
     near_bound(
         "last_fluid_at",
@@ -1275,8 +1276,7 @@ family!(
         "false:measured",
         "true:bound",
         "false:bound",
-        "true:never",
-        "false:never"
+        "unknown:absent"
     ]
 );
 

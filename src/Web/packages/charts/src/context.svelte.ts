@@ -20,6 +20,8 @@ export interface LegendState {
 	readonly activitySpans: boolean;
 	readonly pumpModes: boolean;
 	readonly expandedPumpModes: boolean;
+	/** Fluid intake dots; shown when absent. */
+	readonly fluid?: boolean;
 	toggle(key: string): void;
 }
 

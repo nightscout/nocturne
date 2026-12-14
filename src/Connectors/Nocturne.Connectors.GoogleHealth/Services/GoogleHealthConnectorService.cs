@@ -425,6 +425,7 @@ public sealed class GoogleHealthConnectorService(
                 await coordinator.ReportAsync(tenantId, GoogleHealthSyncPhase.Reading, type, index, active.Length, 0);
                 var progressAt = Clock.GetTimestamp();
                 var pagesRead = 0;
+                var unreadable = new UnreadableLogs();
                 async Task PageRead(int pages)
                 {
                     pagesRead = pages;
@@ -449,7 +450,7 @@ public sealed class GoogleHealthConnectorService(
                             result.ItemsSynced.GetValueOrDefault(SyncDataType.Sleep) + unique.Length;
                     }
                 else if (type == "nutrition-log")
-                    await foreach (var page in google.ReadNutritionPagesAsync(accessToken, typeFrom, to, ct, PageRead))
+                    await foreach (var page in google.ReadNutritionPagesAsync(accessToken, typeFrom, to, ct, PageRead, unreadable))
                     {
                         var unique = page.DistinctBy(GoogleHealthClient.NutritionKey, StringComparer.Ordinal).ToArray();
                         stage = "native_reconciliation_stage";
@@ -481,7 +482,7 @@ public sealed class GoogleHealthConnectorService(
                     AddCount(result, type, unique.Count);
                 }
                 else
-                    await foreach (var page in google.ReadPagesAsync(accessToken, type, typeFrom, to, ct, PageRead))
+                    await foreach (var page in google.ReadPagesAsync(accessToken, type, typeFrom, to, ct, PageRead, unreadable))
                     {
                         var unique = page.DistinctBy(GoogleHealthClient.Key, StringComparer.Ordinal).ToArray();
                         stage = "native_reconciliation_stage";
@@ -492,6 +493,12 @@ public sealed class GoogleHealthConnectorService(
                         await writer.WriteAsync(unique, [], config.BatchSize, origin, ct);
                         AddCount(result, type, unique.Length);
                     }
+                if (unreadable.Keys.Count > 0)
+                {
+                    stage = "native_reconciliation_stage";
+                    await writer.StageReconciliationIdsAsync(reconciliationRun, type, [.. unreadable.Keys], ct);
+                }
+                result.ItemsUnreadable += unreadable.Count;
                 await coordinator.ReportAsync(tenantId, GoogleHealthSyncPhase.Integrating, type, index, active.Length, pagesRead);
                 stage = "native_reconciliation_complete";
                 await writer.CompleteReconciliationAsync(reconciliationRun, ct);

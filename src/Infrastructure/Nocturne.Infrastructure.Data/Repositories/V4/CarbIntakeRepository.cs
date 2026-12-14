@@ -178,9 +178,24 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
         return entities.Select(CarbIntakeMapper.ToDomainModel).ToList();
     }
 
-    /// <summary>The rows of <see cref="GetServedToLoopsAsync"/>, for the legacy reads that do not go through it.</summary>
+    /// <summary>
+    /// A food log's intake kept from what loops read (<see cref="FoodLogCarbs.Held"/>): never served by v1 or v3,
+    /// nor as the identity or a copy of a duplicate group they serve.
+    /// </summary>
+    public static readonly Expression<Func<CarbIntakeEntity, bool>> HeldFromLoops = e =>
+        e.SyncIdentifier != null
+        && e.SyncIdentifier.StartsWith(FoodLogCarbs.SyncIdentifierPrefix)
+        && !e.SyncIdentifier.EndsWith(FoodLogCarbs.LiveSuffix);
+
+    /// <summary>
+    /// The rows of <see cref="GetServedToLoopsAsync"/>, for the legacy reads that do not go through it: every
+    /// row but a live held one. A deleted held row passes, so a history read delivers its tombstone: a client
+    /// that never held its id ignores it, and one that did, as a group's identity before the row was held,
+    /// needs it to drop that id.
+    /// </summary>
     public static readonly Expression<Func<CarbIntakeEntity, bool>> ServedToLoops = e =>
-        e.SyncIdentifier == null
+        e.DeletedAt != null
+        || e.SyncIdentifier == null
         || !e.SyncIdentifier.StartsWith(FoodLogCarbs.SyncIdentifierPrefix)
         || e.SyncIdentifier.EndsWith(FoodLogCarbs.LiveSuffix);
 
@@ -218,5 +233,11 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
             ctx.CarbIntakes.Where(e => e.DataSource == dataSource && rows.Contains(e.Id)),
             $"data_source={dataSource};id={string.Join(",", rows)}",
             DuplicateDelete.PromoteSurvivor, origin, ct);
+    }
+
+    public async Task RecordRemovalAsync(int count, string scope, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        await ctx.RecordBulkDeleteSummaryAsync<CarbIntakeEntity>(count, scope, AuditContext, ct);
     }
 }

@@ -175,6 +175,7 @@ builder.Services.AddScoped<IGoogleHealthService>(provider => provider.GetRequire
 builder.Services.AddScoped<IConnectorDataPurge>(provider => provider.GetRequiredService<GoogleHealthService>());
 builder.Services.AddGoogleHealthPlatform();
 builder.Services.AddScoped<GoogleHealthNutritionWriter>();
+builder.Services.AddScoped<Nocturne.API.Services.Treatments.FoodLogCarbHolds>();
 builder.Services.AddScoped<IGoogleHealthReadingWriter, GoogleHealthReadingWriter>();
 builder.Services.AddHostedService<GoogleHealthWorker>();
 builder.Services.AddScoped<OuraImportService>();

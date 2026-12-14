@@ -7,75 +7,123 @@
       "rules": [
         {
           "rule_id": "00000000-0000-0000-0000-000000000001",
-          "root": true,
+          "root": false,
+          "unknown": true,
+          "unknown_facts": [
+            {
+              "fact": "fluid",
+              "reason": "absent"
+            }
+          ],
           "leaves": [
             {
               "leaf_id": 0,
-              "value": true
+              "value": false,
+              "unknown": true
             }
           ],
-          "transition": "opened",
+          "transition": "none",
           "tracker": {
-            "state": "active",
-            "excursion": 1
-          }
+            "state": "idle",
+            "held_since": "2026-01-05T12:00:00Z"
+          },
+          "next_change_at": "2026-01-06T12:00:00Z"
         },
         {
           "rule_id": "00000000-0000-0000-0000-000000000002",
-          "root": true,
+          "root": false,
+          "unknown": true,
+          "unknown_facts": [
+            {
+              "fact": "fluid",
+              "reason": "absent"
+            }
+          ],
           "leaves": [
             {
               "leaf_id": 0,
-              "value": true
+              "value": false,
+              "unknown": true
             }
           ],
-          "transition": "opened",
+          "transition": "none",
           "tracker": {
-            "state": "active",
-            "excursion": 2
-          }
+            "state": "idle",
+            "held_since": "2026-01-05T12:00:00Z"
+          },
+          "next_change_at": "2026-01-06T12:00:00Z"
         },
         {
           "rule_id": "00000000-0000-0000-0000-000000000003",
           "root": false,
+          "unknown": true,
+          "unknown_facts": [
+            {
+              "fact": "fluid",
+              "reason": "absent"
+            }
+          ],
           "leaves": [
             {
               "leaf_id": 0,
-              "value": false
+              "value": false,
+              "unknown": true
             }
           ],
           "transition": "none",
           "tracker": {
-            "state": "idle"
-          }
+            "state": "idle",
+            "held_since": "2026-01-05T12:00:00Z"
+          },
+          "next_change_at": "2026-01-06T12:00:00Z"
         },
         {
           "rule_id": "00000000-0000-0000-0000-000000000004",
           "root": false,
+          "unknown": true,
+          "unknown_facts": [
+            {
+              "fact": "fluid",
+              "reason": "absent"
+            }
+          ],
           "leaves": [
             {
               "leaf_id": 0,
-              "value": false
+              "value": false,
+              "unknown": true
             }
           ],
           "transition": "none",
           "tracker": {
-            "state": "idle"
-          }
+            "state": "idle",
+            "held_since": "2026-01-05T12:00:00Z"
+          },
+          "next_change_at": "2026-01-06T12:00:00Z"
         },
         {
           "rule_id": "00000000-0000-0000-0000-000000000005",
           "root": false,
+          "unknown": true,
+          "unknown_facts": [
+            {
+              "fact": "fluid",
+              "reason": "absent"
+            }
+          ],
           "leaves": [
             {
               "leaf_id": 0,
-              "value": false
+              "value": false,
+              "unknown": true
             }
           ],
           "transition": "none",
           "tracker": {
-            "state": "idle"
-          }
+            "state": "idle",
+            "held_since": "2026-01-05T12:00:00Z"
+          },
+          "next_change_at": "2026-01-06T12:00:00Z"
         }
       ]
     },
@@ -91,11 +139,9 @@
               "value": false
             }
           ],
-          "transition": "hysteresis_started",
+          "transition": "none",
           "tracker": {
-            "state": "hysteresis",
-            "excursion": 1,
-            "hysteresis_started_at": "2026-01-05T12:05:00Z"
+            "state": "idle"
           },
           "next_change_at": "2026-01-05T12:05:00.000000100Z"
         },
@@ -108,10 +154,10 @@
               "value": true
             }
           ],
-          "transition": "continues",
+          "transition": "opened",
           "tracker": {
             "state": "active",
-            "excursion": 2
+            "excursion": 1
           }
         },
         {
@@ -140,7 +186,7 @@
           "transition": "opened",
           "tracker": {
             "state": "active",
-            "excursion": 3
+            "excursion": 2
           },
           "next_change_at": "2026-01-05T12:05:00.000000100Z"
         },
@@ -156,7 +202,7 @@
           "transition": "opened",
           "tracker": {
             "state": "active",
-            "excursion": 4
+            "excursion": 3
           },
           "next_change_at": "2026-01-05T12:05:00.000000100Z"
         }
@@ -174,8 +220,7 @@
               "value": false
             }
           ],
-          "transition": "closed",
-          "close_reason": "hysteresis",
+          "transition": "none",
           "tracker": {
             "state": "idle"
           },
@@ -193,7 +238,7 @@
           "transition": "hysteresis_started",
           "tracker": {
             "state": "hysteresis",
-            "excursion": 2,
+            "excursion": 1,
             "hysteresis_started_at": "2026-01-05T12:10:00Z"
           },
           "next_change_at": "2026-01-05T12:10:00.000000100Z"
@@ -210,7 +255,7 @@
           "transition": "opened",
           "tracker": {
             "state": "active",
-            "excursion": 5
+            "excursion": 4
           },
           "next_change_at": "2026-01-05T13:40:00Z"
         },
@@ -226,7 +271,7 @@
           "transition": "continues",
           "tracker": {
             "state": "active",
-            "excursion": 3
+            "excursion": 2
           },
           "next_change_at": "2026-01-05T13:40:00Z"
         },
@@ -242,7 +287,7 @@
           "transition": "hysteresis_started",
           "tracker": {
             "state": "hysteresis",
-            "excursion": 4,
+            "excursion": 3,
             "hysteresis_started_at": "2026-01-05T12:10:00Z"
           },
           "next_change_at": "2026-01-05T12:10:00.000000100Z"
@@ -264,7 +309,7 @@
           "transition": "opened",
           "tracker": {
             "state": "active",
-            "excursion": 6
+            "excursion": 5
           }
         },
         {
@@ -279,7 +324,7 @@
           "transition": "hysteresis_resumed",
           "tracker": {
             "state": "active",
-            "excursion": 2
+            "excursion": 1
           }
         },
         {
@@ -294,7 +339,7 @@
           "transition": "hysteresis_started",
           "tracker": {
             "state": "hysteresis",
-            "excursion": 5,
+            "excursion": 4,
             "hysteresis_started_at": "2026-01-05T12:15:00Z"
           },
           "next_change_at": "2026-01-05T12:15:00.000000100Z"
@@ -311,7 +356,7 @@
           "transition": "hysteresis_started",
           "tracker": {
             "state": "hysteresis",
-            "excursion": 3,
+            "excursion": 2,
             "hysteresis_started_at": "2026-01-05T12:15:00Z"
           },
           "next_change_at": "2026-01-05T12:15:00.000000100Z"

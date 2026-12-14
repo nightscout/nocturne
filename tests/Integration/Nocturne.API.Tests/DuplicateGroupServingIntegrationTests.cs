@@ -185,6 +185,46 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
         restoring.Updated.Should().ContainSingle().Which.Id.Should().Be(device.Id);
     }
 
+    [Fact]
+    public async Task A_held_food_log_never_names_the_carb_group_loops_read_and_its_delete_reaches_history()
+    {
+        var held = new CarbIntakeEntity
+        {
+            Timestamp = At,
+            Carbs = 40,
+            DataSource = DataSources.GoogleHealthConnector,
+            SyncIdentifier = FoodLogCarbs.Held(Guid.CreateVersion7()),
+        };
+        var pump = new CarbIntakeEntity
+        {
+            Timestamp = At.AddSeconds(30),
+            Carbs = 42,
+            DataSource = DataSources.CareLinkConnector,
+            LegacyId = "pump-carbs-1",
+        };
+        await SeedAsync<CarbIntakeEntity>([held, pump], (db, row) => db.CarbIntakes.Add(row));
+        await using (var link = Fixture.CreateDbContext(Fixture.TenantId))
+            await DuplicateGroups.LinkAsync(link, RecordType.CarbIntake, pump.Id, held.Id);
+
+        var history = await InScopeAsync(s => s.GetRequiredService<ITreatmentService>().GetTreatmentsModifiedSinceAsync(0));
+        var served = history.Where(t => t.Carbs is not null).Should().ContainSingle().Subject;
+        served.Id.Should().NotBe(held.Id.ToString(), "a loop never reads a held food log, so the group is never served under its id");
+        served.Carbs.Should().Be(42);
+
+        var cursor = await LastStampAsync(db => db.CarbIntakes.IgnoreQueryFilters().Select(c => c.SysUpdatedAt));
+        await InScopeAsync(async s =>
+        {
+            await s.GetRequiredService<ICarbIntakeRepository>().DeleteAsync(held.Id, WriteOrigin.Live);
+            return true;
+        });
+
+        var after = await InScopeAsync(s => s.GetRequiredService<ITreatmentService>().GetTreatmentsModifiedSinceAsync(cursor));
+        after.Should().Contain(t => t.Id == held.Id.ToString() && t.IsValid == false,
+            "the held row's tombstone reaches history, which a client that never held its id ignores");
+        after.Where(t => t.Carbs is not null && t.IsValid != false && t.Id != served.Id).Should().BeEmpty(
+            "the client goes on holding the pump's carbs once, under the id it was first sent");
+    }
+
     private static SensorGlucoseRepository Readings(IServiceProvider services, RecordedWrites writes)
     {
         IRecordChangePublisher changes = writes.Changes;

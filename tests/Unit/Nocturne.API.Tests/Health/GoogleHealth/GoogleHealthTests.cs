@@ -81,6 +81,47 @@ public class GoogleHealthTests : IDisposable
         Assert.Null(await coordinator.ProgressAsync(tenantId, default));
     }
 
+    /// <summary>
+    /// An empty read of a window in the trailing reread of food and fluid logs is a log deleted in Google;
+    /// an empty read of history keeps what was stored.
+    /// </summary>
+    [Fact]
+    public async Task An_empty_read_of_the_recent_logs_withdraws_them_and_one_of_history_keeps_them()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:;Foreign Keys=True");
+        await connection.OpenAsync();
+        await using var db = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>().UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        var tenantId = Guid.NewGuid();
+        db.Tenants.Add(new TenantEntity { Id = tenantId, Slug = "empty-read", DisplayName = "Synthetic", IsActive = true });
+        await db.SaveChangesAsync();
+        db.TenantId = tenantId;
+        var now = new DateTimeOffset(2026, 12, 15, 10, 0, 0, TimeSpan.Zero);
+        var recentFrom = new DateTimeOffset(now.UtcDateTime.Date.AddDays(-2), TimeSpan.Zero);
+        db.FluidIntakes.Add(new FluidIntakeEntity { Id = Guid.NewGuid(), Timestamp = now.UtcDateTime.AddHours(-3), VolumeMl = 250, DataSource = GoogleHealthReadingWriter.Source, SyncIdentifier = "recent" });
+        db.FluidIntakes.Add(new FluidIntakeEntity { Id = Guid.NewGuid(), Timestamp = now.UtcDateTime.AddDays(-40), VolumeMl = 250, DataSource = GoogleHealthReadingWriter.Source, SyncIdentifier = "history" });
+        await db.SaveChangesAsync();
+        var foods = new Mock<IConnectorFoodEntryRepository>();
+        foods.Setup(r => r.GetBySourceConsumedInAsync(It.IsAny<string>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<ConnectorFoodEntry>());
+        var nutrition = new GoogleHealthNutritionWriter(
+            foods.Object, Mock.Of<IConnectorFoodEntryService>(), Mock.Of<IMealMatchingService>(), Mock.Of<ICarbIntakeRepository>(),
+            Mock.Of<ITreatmentFoodRepository>(), Mock.Of<ITenantOwnerResolver>(), Mock.Of<ITenantAccessor>(), Mock.Of<IAuditContext>(),
+            new FakeTimeProvider(now), NullLogger<GoogleHealthNutritionWriter>.Instance);
+        var writer = new GoogleHealthReadingWriter(Mock.Of<IHeartRateService>(), Mock.Of<IStepCountService>(),
+            Mock.Of<IBodyWeightService>(), Mock.Of<ISleepService>(), Mock.Of<IFluidIntakeService>(), nutrition, Records(db), SleepSessions(db), TenantOf(db), new FakeTimeProvider(now), NullLogger<GoogleHealthReadingWriter>.Instance);
+        string[] types = ["nutrition-log", "hydration-log"];
+
+        var history = await writer.BeginReconciliationAsync(types, now.AddDays(-60), now.AddDays(-30), default);
+        await writer.CompleteReconciliationAsync(history, default);
+        var recent = await writer.BeginReconciliationAsync(types, recentFrom, now, default);
+        await writer.CompleteReconciliationAsync(recent, default);
+
+        Assert.Equal(["history"], await db.FluidIntakes.AsNoTracking().Select(f => f.SyncIdentifier).ToListAsync());
+        foods.Verify(r => r.GetBySourceConsumedInAsync(GoogleHealthReadingWriter.Source, recentFrom, now, It.IsAny<CancellationToken>()), Times.Once);
+        foods.Verify(r => r.GetBySourceConsumedInAsync(It.IsAny<string>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Fact]
     public async Task Writer_uses_existing_native_tables_and_preserves_empty_types_and_other_tenants()
     {
@@ -1633,6 +1674,8 @@ public class GoogleHealthTests : IDisposable
         });
         var service = Service(store, handler, Guid.NewGuid());
         await ConnectAsync(service);
+        // A grant made before Nocturne asked for meal access.
+        store.State.Vendor.Remove(GoogleHealthState.AskedScopes);
         Assert.True((await service.StatusAsync(default)).AccessMissing);
         store.State.Resume[GoogleHealthState.LastSyncedTo] = new DateTime(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc);
         store.State.Resume[GoogleHealthState.BackfillCursor] = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -1648,6 +1691,25 @@ public class GoogleHealthTests : IDisposable
     }
 
     [Fact]
+    public async Task Access_the_person_declined_at_sign_in_is_not_asked_for_again()
+    {
+        var store = new TestConnectorStore();
+        var handler = new StubHandler(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/token" => Json($$"""{"access_token":"access","refresh_token":"refresh","expires_in":3600,"token_type":"Bearer","scope":"openid {{GoogleHealthClient.MetricsScope}}"}"""),
+            "/v1/userinfo" => Json("""{"sub":"account-1"}"""),
+            _ => Json("{}")
+        });
+        var service = Service(store, handler, Guid.NewGuid());
+
+        await ConnectAsync(service);
+
+        var status = await service.StatusAsync(default);
+        Assert.True(status.Connected);
+        Assert.False(status.AccessMissing);
+    }
+
+    [Fact]
     public async Task A_save_that_does_not_name_the_carbs_choice_keeps_the_saved_one()
     {
         var store = new TestConnectorStore();
@@ -1658,6 +1720,27 @@ public class GoogleHealthTests : IDisposable
         await service.SaveAsync(new GoogleHealthOptions { DataTypes = ["nutrition-log"] }, subject, default);
 
         Assert.True((await service.StatusAsync(default)).NutritionAsCarbs);
+    }
+
+    [Fact]
+    public async Task A_carbs_switch_that_fails_part_way_keeps_the_saved_form_and_reads_the_history_again()
+    {
+        var store = new TestConnectorStore();
+        var writer = new Mock<IGoogleHealthReadingWriter>();
+        writer.Setup(w => w.SwitchNutritionFormAsync(false, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("the database went away"));
+        var service = Service(store, new StubHandler(_ => Json("{}")), Guid.NewGuid(), writer: writer.Object);
+        var subject = Guid.NewGuid();
+        await service.SaveAsync(new GoogleHealthOptions { DataTypes = ["nutrition-log"], NutritionAsCarbs = true }, subject, default);
+        store.State.Resume[GoogleHealthState.LastSyncedTo] = new DateTime(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc);
+        store.State.Resume[GoogleHealthState.BackfillCursor] = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.SaveAsync(
+            new GoogleHealthOptions { DataTypes = ["nutrition-log"], NutritionAsCarbs = false }, subject, default));
+
+        Assert.True((await service.StatusAsync(default)).NutritionAsCarbs);
+        Assert.False(store.State.Resume.ContainsKey(GoogleHealthState.LastSyncedTo));
+        Assert.False(store.State.Resume.ContainsKey(GoogleHealthState.BackfillCursor));
     }
 
     [Fact]
