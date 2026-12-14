@@ -4,6 +4,7 @@ import {
 	AlertRuleSeverity,
 	type AlertReplayResult,
 	type AlertRuleResponse,
+	type ChartThresholdsDto,
 	type DashboardChartData,
 	type FactSnapshotPoint,
 } from "@nocturne/api-client";
@@ -112,6 +113,16 @@ export function replayResult(
 	};
 }
 
+/**
+ * The cut-points and axis ceiling the chart-data endpoint sends with a series
+ * (`ChartThresholdsBuilder`, `ChartDataService`). The chart draws no glucose axis, and so no
+ * line, until it has a ceiling, and no endpoint answers here.
+ */
+function thresholdsFor(scenario: Scenario): ChartThresholdsDto {
+	const highest = Math.max(280, ...scenario.readings.map((r) => r.mgdl));
+	return { veryLow: 54, low: 70, high: 180, veryHigh: 250, glucoseYMax: Math.min(400, highest + 20) };
+}
+
 /** The scenario as the app's chart-data endpoint would return it, transformed as the app does. */
 export function chartData(scenario: Scenario): TransformedChartData {
 	const series = (of: (s: Scenario, t: number) => number) =>
@@ -133,6 +144,7 @@ export function chartData(scenario: Scenario): TransformedChartData {
 		maxIob: Math.max(1, ...iobSeries.map((p) => p.value)),
 		maxCob: Math.max(10, ...cobSeries.map((p) => p.value)),
 		maxBasalRate: 0,
+		thresholds: thresholdsFor(scenario),
 	};
 	return transformChartData(dto);
 }
