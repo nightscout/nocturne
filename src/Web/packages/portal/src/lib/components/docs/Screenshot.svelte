@@ -103,7 +103,7 @@
             variant="ghost"
             tabindex={-1}
             aria-hidden="true"
-            class="absolute inset-0 size-auto cursor-zoom-in"
+            class="absolute inset-0 size-auto cursor-zoom-in hover:bg-transparent dark:hover:bg-transparent"
             onclick={() => (inspecting = true)}
         />
     </div>

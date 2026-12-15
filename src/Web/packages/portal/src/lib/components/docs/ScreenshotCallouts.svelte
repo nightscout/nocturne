@@ -19,7 +19,7 @@
 
 {#each callouts as callout (callout.number)}
     <span
-        class="pointer-events-none absolute left-(--chip-left) top-(--chip-top) -translate-x-1/2 -translate-y-1/2 flex items-center gap-1.5
+        class="pointer-events-none absolute left-(--chip-left) top-(--chip-top) -translate-x-1/2 -translate-y-1/2 flex items-center gap-1.5 whitespace-nowrap
                rounded-full border border-border/60 bg-background/90 px-2 py-1
                text-xs font-medium shadow-sm backdrop-blur-sm"
         style:--chip-left="{callout.left}%"

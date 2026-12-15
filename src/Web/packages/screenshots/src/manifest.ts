@@ -524,6 +524,18 @@ export const definitions: ScreenshotDefinition[] = [
 		alt: 'The Add food form, expanded. The top row takes the name, the carbs, the portion those carbs are for, the unit that portion is measured in, and whether the food is low, medium or high GI. Underneath it, a second row adds fat, protein, energy in kilocalories, and a category and subcategory to group the food under.',
 	},
 	{
+		id: 'meals-list',
+		route: '/meals',
+		scenario: 'patient',
+		alt: 'The Meals page. A toolbar across the top holds the date range, a search box, a filter by food and an unattributed only filter. Under it the meals are grouped by day, newest first, with each row giving the time, the meal name, the carbs and the insulin given for it.',
+	},
+	{
+		id: 'connections-list',
+		route: '/settings/connectors',
+		scenario: 'patient',
+		alt: 'The Connectors and Apps page. Each app, API token and connector that sends data to this site is one row, with its name, its status and how many records it sent in the last 30 days.',
+	},
+	{
 		id: 'deduplication-card',
 		route: '/settings/data-quality',
 		scenario: 'patient',
@@ -540,6 +552,50 @@ export const definitions: ScreenshotDefinition[] = [
 		route: '/reports/agp',
 		scenario: 'patient',
 		alt: 'The Ambulatory Glucose Profile report. It stacks every day of the chosen date range onto one 24-hour graph, drawing a middle line with shaded bands around it, and lists the share of time spent in each glucose range beside it.',
+	},
+	// The report pages below are photographed as the screen a reader lands on. Their figures come
+	// from the seeded data, so every one of them moves a little on each capture.
+	{
+		id: 'report-readings',
+		route: '/reports/readings',
+		scenario: 'patient',
+		alt: 'The Readings report for the last 7 days. One long chart plots every glucose reading as a dot, with markers for boluses and carb entries and tracks for basal, insulin on board and carbs on board underneath. A smaller chart of the whole period sits under it for zooming in.',
+	},
+	{
+		id: 'report-treatments',
+		route: '/reports/treatments',
+		scenario: 'patient',
+		alt: 'The Treatment Log for the last 7 days. A strip across the top gives the number of records, the total bolus insulin and the total carbs. Tiles under it filter by type: insulin, carbs, BG checks, notes and device events. The table below lists each record with its time, type and amounts.',
+	},
+	{
+		id: 'report-week-to-week',
+		route: '/reports/week-to-week',
+		scenario: 'patient',
+		alt: 'The Week to Week report. Seven coloured lines, one for each day of the week, are drawn on one 24-hour chart of glucose, with arrows above it to move back or forward a week.',
+	},
+	{
+		id: 'report-year-overview',
+		route: '/reports/year-overview',
+		scenario: 'patient',
+		alt: 'The Year Overview report. A calendar of the year has one small square for each day, coloured by that day\'s average glucose, with a menu above it to colour the days by another figure and a colour scale beside the menu.',
+	},
+	{
+		id: 'report-site-change-impact',
+		route: '/reports/site-change-impact',
+		scenario: 'patient',
+		alt: 'The Site Change Impact report. A chart lays the glucose around every site change on top of each other, from 12 hours before the change to 24 hours after it, as a middle line with shaded bands. Figures under it compare the average glucose and the time in range before and after the change.',
+	},
+	{
+		id: 'report-sleep',
+		route: '/reports/sleep',
+		scenario: 'patient',
+		alt: 'The Sleep and Overnight report. Two strips of figures across the top give the average sleep, the nights tracked, the sleep score and heart rate variability, then the overnight time in range, the dawn rise and the overnight lows. Charts of each night\'s sleep and glucose follow.',
+	},
+	{
+		id: 'report-steps',
+		route: '/reports/steps',
+		scenario: 'patient',
+		alt: 'The Step Count report. Figures across the top give the total steps, the daily average and the length of the period. Under them, the actogram has one row for each day, with bars for the steps and a line of glucose readings on the same row.',
 	},
 	{
 		id: 'loop-analysis-filter-bar',

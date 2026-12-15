@@ -150,7 +150,32 @@ async function seedTenant(scenario: Scenario, runStart: Date): Promise<DevTenant
 			`seed-tenant returned no tenantId/url/loginLink/accessToken for scenario "${scenario}"`,
 		);
 	}
-	return { id, url, loginLink, accessToken };
+	const tenant = { id, url, loginLink, accessToken };
+	await dismissYearInReview(tenant, runStart);
+	return tenant;
+}
+
+/**
+ * The year in review announces itself in a dialog from December until it closes, which the coach
+ * mark kill switch does not reach; it would cover every capture of that season. Opening in January
+ * it is the year before's, so both years are marked as seen.
+ */
+async function dismissYearInReview(tenant: DevTenant, runStart: Date): Promise<void> {
+	const year = runStart.getFullYear();
+	for (const key of [`wrapped.announce.${year}`, `wrapped.announce.${year - 1}`]) {
+		const response = await fetch(`${API_URL}/api/v4/coach-marks/${key}`, {
+			method: 'PATCH',
+			headers: {
+				Authorization: `Bearer ${tenant.accessToken}`,
+				'X-Forwarded-Host': new URL(tenant.url).host,
+				'Content-Type': 'application/json',
+			},
+			body: JSON.stringify({ status: 'dismissed' }),
+		});
+		if (!response.ok) {
+			throw new Error(`dismissing ${key} failed: ${response.status} ${await response.text()}`);
+		}
+	}
 }
 
 /**
