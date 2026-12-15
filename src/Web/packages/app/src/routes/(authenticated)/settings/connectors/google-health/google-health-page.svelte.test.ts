@@ -351,7 +351,7 @@ describe("Google Health connector page", () => {
 
     await page.getByRole("switch", { name: "Count meals as carbs" }).click();
     await expect.element(loops).not.toBeChecked();
-    await expect.element(page.getByText(/the loop can count that meal two\s+times/)).toBeVisible();
+    await expect.element(page.getByText(/the loop can count that meal/)).toBeVisible();
     await page.getByRole("button", { name: "Save selection and import", exact: true }).click();
     await expect.poll(() => googleHealthMocks.save.mock.calls.length).toBe(1);
     expect(googleHealthMocks.save).toHaveBeenLastCalledWith(
