@@ -264,4 +264,22 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
         await ctx.SaveChangesAsync(ct);
         await ReportWrittenAsync();
     }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Stamped as a delete is (<see cref="HistoryHorizon.StampAsync"/>), so no history read before the
+    /// statement holds a cursor past it.
+    /// </remarks>
+    public async Task RaiseModifiedAtAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default)
+    {
+        if (ids.Count == 0)
+            return;
+
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        await ctx.ExecuteInTransactionAsync(
+            async token => await DuplicateGroupPrimaries.Touch(
+                ctx.TherapySettings, [.. ids], await HistoryHorizon.StampAsync(ctx, token), token),
+            ct);
+        await ReportWrittenAsync();
+    }
 }

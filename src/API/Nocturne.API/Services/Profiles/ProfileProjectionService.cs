@@ -213,11 +213,11 @@ public class ProfileProjectionService : IProfileProjectionService
     /// through, so one stamped past the horizon is found again by the read that resumes from it.
     /// </para>
     /// <para>
-    /// Two writes are not followed: a PUT moving a row to another time re-sends the documents joining
-    /// it at its new time, not those that joined it at its old one; and an upload of several rows
-    /// after the newest re-sends only the row just before the new newest, not the document that was
-    /// newest before the upload, whose default and stores change when a legacy document recording
-    /// another default lies between it and the IsDefault row.
+    /// A row moved to another time is found at its new one, and the documents that depended on it at
+    /// its old one are stamped by the move (<see cref="ProfileMoveStamper"/>). An upload of several
+    /// rows after the newest re-sends the document that was the newest before it when its default as
+    /// the newest differs from the one it reads now, through the dependents of the row written just
+    /// after it (<see cref="ProfileStoreTimeline.DependentsOf"/>).
     /// </para>
     /// </remarks>
     public async Task<ModifiedSincePage<Profile>> GetProfilesModifiedSinceAsync(

@@ -721,6 +721,135 @@ public class ProfileDocumentReadsIntegrationTests : ApiIntegrationTestBase
         DiaOf(LastWrittenAt(await SyncAsync(client, cursor, limit: 1), day), "Night").Should().Be(3);
     }
 
+    private static async Task<JsonNode> SettingsRowAsync(HttpClient client, string id) =>
+        JsonNode.Parse((await GetAsync(client, $"/api/v4/profile/settings/{id}")).GetRawText())!;
+
+    private static async Task PutAsync(HttpClient client, string id, JsonNode row) =>
+        (await client.PutAsJsonAsync($"/api/v4/profile/settings/{id}", row)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+    private static string Iso(DateTimeOffset at) => at.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+
+    [Fact]
+    public async Task V3History_AfterAPutMovesARowLater_ReSendsTheDocumentThatJoinedItAtItsOldTime()
+    {
+        var client = CreateAuthenticatedClient();
+        var now = DateTimeOffset.UtcNow;
+        var night = await CreateV4StoreAsync(client, "Night", now.AddHours(-4));
+        var day = now.AddHours(-3);
+        await CreateV4StoreAsync(client, "Day", day);
+        await CreateV4StoreAsync(client, "Exercise", now.AddHours(-2));
+        var cursor = await SyncedCursorAsync(client);
+        StoresOf(WrittenAt(await HistorySinceAsync(client, 0), day)).Should().BeEquivalentTo("Day", "Night");
+
+        var row = await SettingsRowAsync(client, night);
+        row["timestamp"] = Iso(now.AddHours(-2.5));
+        await PutAsync(client, night, row);
+
+        var history = await HistorySinceAsync(client, cursor);
+        var resent = WrittenAt(history, day);
+        StoresOf(resent).Should().BeEquivalentTo("Day");
+        resent.GetProperty("defaultProfile").GetString().Should().Be("Day");
+        SrvModifiedOf(resent).Should().BeGreaterThanOrEqualTo(SrvModifiedOf(WrittenAt(history, now.AddHours(-2.5))));
+    }
+
+    /// <summary>
+    /// Settings rows are not history-clamped, so a stamper using the request's own scope passes this too.
+    /// It pins the move for a clamped member against the day settings rows gain a clamp.
+    /// </summary>
+    [Fact]
+    public async Task ShouldSettingsRowsBeClamped_AClampedMembersMove_StillStampsADependentOlderThanADay_AndAnswersNothingAboutIt()
+    {
+        var owner = CreateAuthenticatedClient();
+        var now = DateTimeOffset.UtcNow;
+        var day = await CreateV4StoreAsync(owner, "Day", now.AddHours(-30));
+        var night = await CreateV4StoreAsync(owner, "Night", now.AddHours(-1));
+        var stampedBefore = (await SettingsRowAsync(owner, day))["modifiedAt"]!.GetValue<DateTime>();
+        using var clamped = await CreateHistoryClampedClientAsync();
+        var row = await SettingsRowAsync(clamped, night);
+        row["timestamp"] = Iso(now.AddHours(-40));
+
+        var moved = await clamped.PutAsJsonAsync($"/api/v4/profile/settings/{night}", row);
+        var kept = await clamped.PutAsJsonAsync($"/api/v4/profile/settings/{night}", row);
+
+        moved.StatusCode.Should().Be(HttpStatusCode.OK);
+        kept.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await SettingsRowAsync(owner, day))["modifiedAt"]!.GetValue<DateTime>().Should().BeAfter(stampedBefore);
+        moved.Headers.Select(h => h.Key).Should().BeEquivalentTo(kept.Headers.Select(h => h.Key));
+        moved.Content.Headers.Select(h => h.Key).Should().BeEquivalentTo(kept.Content.Headers.Select(h => h.Key));
+        var movedBody = JsonNode.Parse(await moved.Content.ReadAsStringAsync())!.AsObject();
+        var keptBody = JsonNode.Parse(await kept.Content.ReadAsStringAsync())!.AsObject();
+        movedBody.ToJsonString().Should().NotContain(day);
+        movedBody.Remove("modifiedAt");
+        keptBody.Remove("modifiedAt");
+        JsonNode.DeepEquals(movedBody, keptBody).Should().BeTrue("the move answers the row as a write that restamps nothing does");
+    }
+
+    [Fact]
+    public async Task APutThatKeepsTheTimestamp_RaisesNoOtherRowsStamp()
+    {
+        var client = CreateAuthenticatedClient();
+        var now = DateTimeOffset.UtcNow;
+        var night = await CreateV4StoreAsync(client, "Night", now.AddHours(-4));
+        var day = await CreateV4StoreAsync(client, "Day", now.AddHours(-3));
+        var exercise = await CreateV4StoreAsync(client, "Exercise", now.AddHours(-2));
+        var before = new[]
+        {
+            (await SettingsRowAsync(client, day))["modifiedAt"]!.GetValue<string>(),
+            (await SettingsRowAsync(client, exercise))["modifiedAt"]!.GetValue<string>(),
+        };
+
+        await SetDiaAsync(client, night, 6);
+
+        new[]
+        {
+            (await SettingsRowAsync(client, day))["modifiedAt"]!.GetValue<string>(),
+            (await SettingsRowAsync(client, exercise))["modifiedAt"]!.GetValue<string>(),
+        }.Should().Equal(before);
+    }
+
+    [Fact]
+    public async Task V3History_AfterSeveralRowsAreWrittenAfterTheNewest_ReSendsTheDocumentThatWasNewest()
+    {
+        var client = CreateAuthenticatedClient();
+        var now = DateTimeOffset.UtcNow;
+        // The document is posted first, so the row written after it through V4 takes the default from it.
+        await PostAsync(client, "/api/v1/profile", Document(OlderId, "Day", now.AddHours(-4), "Day"));
+        await CreateV4StoreAsync(client, "Night", now.AddHours(-5), isDefault: true);
+        var exercise = now.AddHours(-3);
+        await CreateV4StoreAsync(client, "Exercise", exercise);
+        var cursor = await SyncedCursorAsync(client);
+        var asNewest = WrittenAt(await HistorySinceAsync(client, 0), exercise);
+        StoresOf(asNewest).Should().BeEquivalentTo("Day", "Exercise", "Night");
+        asNewest.GetProperty("defaultProfile").GetString().Should().Be("Night");
+
+        await CreateV4StoreAsync(client, "A", now.AddHours(-2));
+        await CreateV4StoreAsync(client, "B", now.AddHours(-1));
+
+        var resent = WrittenAt(await HistorySinceAsync(client, cursor), exercise);
+        StoresOf(resent).Should().BeEquivalentTo("Day", "Exercise");
+        resent.GetProperty("defaultProfile").GetString().Should().Be("Day");
+        SrvModifiedOf(resent).Should().BeGreaterThan(cursor);
+    }
+
+    [Fact]
+    public async Task V3History_ForATenantWritingOnlyThroughV4_SeveralRowsWrittenAfterTheNewest_ReSendNoOlderDocument()
+    {
+        var client = CreateAuthenticatedClient();
+        var now = DateTimeOffset.UtcNow;
+        await CreateV4StoreAsync(client, "Night", now.AddHours(-5), isDefault: true);
+        await CreateV4StoreAsync(client, "Day", now.AddHours(-4));
+        await CreateV4StoreAsync(client, "Exercise", now.AddHours(-3));
+        var cursor = await SyncedCursorAsync(client);
+
+        var a = now.AddHours(-2);
+        var b = now.AddHours(-1);
+        await CreateV4StoreAsync(client, "A", a);
+        await CreateV4StoreAsync(client, "B", b);
+
+        (await HistorySinceAsync(client, cursor)).Select(p => p.GetProperty("mills").GetInt64())
+            .Should().BeEquivalentTo([a.ToUnixTimeMilliseconds(), b.ToUnixTimeMilliseconds()]);
+    }
+
     private async Task SeedTwelveDocumentsAndTwelveSwitchesAsync(HttpClient client)
     {
         var now = DateTimeOffset.UtcNow;

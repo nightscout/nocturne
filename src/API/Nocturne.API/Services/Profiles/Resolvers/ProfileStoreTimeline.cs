@@ -56,9 +56,14 @@ internal sealed class ProfileStoreTimeline
     /// the document that store is read from; <c>null</c> for a document, which carries all of its stores.
     /// </param>
     /// <param name="Chosen">Whether <paramref name="Default"/> is the tenant's chosen default rather than one read off the documents.</param>
+    /// <param name="DiffersAsNewest">
+    /// For a row written on its own through the V4 API, whether it reads a default a legacy document
+    /// before it recorded, other than the <see cref="TherapySettings.IsDefault"/> row's store it would
+    /// read as the newest, and with it other stores. Not read for a document.
+    /// </param>
     private sealed record Epoch(
         long StartMills, IReadOnlySet<string> Stores, string Default, string DocumentId,
-        IReadOnlyDictionary<string, string>? Sources, bool Chosen);
+        IReadOnlyDictionary<string, string>? Sources, bool Chosen, bool DiffersAsNewest);
 
     public static ProfileStoreTimeline From(IReadOnlyList<ProfileStoreRow> rows)
     {
@@ -81,6 +86,7 @@ internal sealed class ProfileStoreTimeline
         var holders = new Dictionary<string, string>(StringComparer.Ordinal);
         var stores = new HashSet<string>(StringComparer.Ordinal);
         string? previous = null;
+        var afterLegacy = false;
         for (var i = 0; i < documents.Count; i++)
         {
             var document = documents[i];
@@ -115,6 +121,11 @@ internal sealed class ProfileStoreTimeline
                     Inherit(heirs, documents[i - 1].Id, document.Id);
             }
 
+            // Without a legacy document before it, a row reading another default than the IsDefault
+            // row's comes before that row, so it was the newest only before that row was written, and
+            // that write re-sends it as a document reading its default off the row's.
+            afterLegacy |= fromDocument;
+
             if (!stores.Contains(defaultStore))
                 stores = new HashSet<string>(stores.Append(defaultStore), StringComparer.Ordinal);
 
@@ -124,7 +135,10 @@ internal sealed class ProfileStoreTimeline
                 sources = new Dictionary<string, string>(StringComparer.Ordinal);
                 foreach (var store in stores)
                 {
-                    if (names.Contains(store) || !holders.TryGetValue(store, out var source))
+                    if (names.Contains(store))
+                        continue;
+                    var source = holders.GetValueOrDefault(store);
+                    if (source is null)
                         continue;
                     sources[store] = source;
                     if (!joiners.TryGetValue(source, out var joining))
@@ -136,7 +150,10 @@ internal sealed class ProfileStoreTimeline
             foreach (var name in names)
                 holders[name] = document.Id;
 
-            epochs[i] = new Epoch(document.Start.ToMills(), stores, defaultStore, document.Id, sources, takesChosen);
+            var differsAsNewest = afterLegacy && chosen is not null
+                && !string.Equals(defaultStore, chosen, StringComparison.Ordinal);
+            epochs[i] = new Epoch(
+                document.Start.ToMills(), stores, defaultStore, document.Id, sources, takesChosen, differsAsNewest);
             positions[document.Id] = i;
             previous = defaultStore;
         }
@@ -213,17 +230,19 @@ internal sealed class ProfileStoreTimeline
     /// The rows written on their own through the V4 API whose served stores or default a write to a
     /// row of the document <paramref name="documentId"/> can change without writing them: those that
     /// join a store from it (<see cref="JoinersOf"/>); for a legacy document, every one after it up to
-    /// the next document, whose stores it replaces; for the newest, the one before it, which read the
-    /// newest's default and stores until it came; and every one whose default is read off its, through
-    /// any number of documents: the one after it that keeps its default, or, for the document holding
-    /// the <see cref="TherapySettings.IsDefault"/> row, the newest, so a move or delete of that flag
+    /// the next document, whose stores it replaces; the one before it, which may have been the newest
+    /// until it came, when it is the newest or that one reads another default as an older document
+    /// than as the newest; and every one whose default is read off its, through any number of
+    /// documents: the one after it that keeps its default, or, for the document holding the
+    /// <see cref="TherapySettings.IsDefault"/> row, the newest, so a move or delete of that flag
     /// reaches every document whose default it changes.
     /// </summary>
     /// <remarks>
-    /// The documents read off a written one are those of this timeline, so the newest of an upload of
-    /// several rows sees only the row just before it: a document that was the newest before that
-    /// upload, and whose default as the newest differed from the one it keeps now, is not among them.
-    /// That needs a legacy document recording another default between it and the IsDefault row.
+    /// The one before is taken for every written document, not only the newest, because an upload of
+    /// several rows after the newest pushes the document that was the newest several places back, and
+    /// a history page may hold only the first of those rows. An older document reads another default
+    /// than as the newest only when a legacy document before it recorded one other than the IsDefault
+    /// row's store, so in a tenant writing only through V4 the one before is taken for the newest alone.
     /// </remarks>
     public IEnumerable<string> DependentsOf(string documentId) =>
         _positions.TryGetValue(documentId, out var i) ? DependentsAt(i).Distinct(StringComparer.Ordinal) : [];
@@ -244,7 +263,8 @@ internal sealed class ProfileStoreTimeline
                 yield return _epochs[next].DocumentId;
         }
 
-        if (i > 0 && i == _epochs.Length - 1 && _epochs[i - 1].Sources is not null)
+        if (i > 0 && _epochs[i - 1].Sources is not null
+            && (i == _epochs.Length - 1 || _epochs[i - 1].DiffersAsNewest))
             yield return _epochs[i - 1].DocumentId;
 
         var seen = new HashSet<string>(StringComparer.Ordinal) { documentId };
