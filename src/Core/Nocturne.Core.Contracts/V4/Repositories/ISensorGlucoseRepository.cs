@@ -262,6 +262,8 @@ public interface ISensorGlucoseRepository
     /// <returns>Number of records deleted.</returns>
     Task<int> DeleteByTimeRangeAsync(DateTime? from, DateTime? to, WriteOrigin origin, CancellationToken ct = default);
 
+    Task<int> DeleteByClientIdOrTimestampAsync(string clientId, DateTime timestamp, WriteOrigin origin, CancellationToken ct = default);
+
     /// <summary>
     /// Every live reading attributed to <paramref name="patientDeviceId"/> in [<paramref name="from"/>,
     /// <paramref name="to"/>], oldest first, carrying only <see cref="V4RecordBase.Timestamp"/>,

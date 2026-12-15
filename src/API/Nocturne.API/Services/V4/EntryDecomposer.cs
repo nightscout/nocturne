@@ -524,6 +524,14 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
             return 0;
         }
 
+        if (findQuery.EntryIdOrDate() is { } match)
+        {
+            var sensor = await _sensorGlucoseRepository.DeleteByClientIdOrTimestampAsync(match.ClientId, match.Timestamp, origin, ct);
+            var meter = await _meterGlucoseRepository.DeleteByClientIdOrTimestampAsync(match.ClientId, match.Timestamp, origin, ct);
+            var calibration = await _calibrationRepository.DeleteByClientIdOrTimestampAsync(match.ClientId, match.Timestamp, origin, ct);
+            return (long)sensor + meter + calibration;
+        }
+
         // A find[type]=x equality narrows the sweep to that record type.
         var typeFilter = findQuery.GetEqualityValue("type");
         if (typeFilter is not null && !LegacyEntryTypes.All.Contains(typeFilter))

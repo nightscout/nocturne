@@ -69,4 +69,6 @@ public interface ICalibrationRepository : ILegacyKeyedRepository<Calibration>
     /// <param name="to">Inclusive end, or <c>null</c> for no upper bound.</param>
     /// <returns>Number of records deleted.</returns>
     Task<int> DeleteByTimeRangeAsync(DateTime? from, DateTime? to, WriteOrigin origin, CancellationToken ct = default);
+
+    Task<int> DeleteByClientIdOrTimestampAsync(string clientId, DateTime timestamp, WriteOrigin origin, CancellationToken ct = default);
 }

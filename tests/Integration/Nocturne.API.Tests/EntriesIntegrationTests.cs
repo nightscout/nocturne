@@ -298,6 +298,42 @@ public class EntriesIntegrationTests : ApiIntegrationTestBase
 
     #endregion
 
+    [Theory]
+    [InlineData("sgv")]
+    [InlineData("mbg")]
+    public async Task DeleteEntries_MatchesEitherTrioClientIdOrDateString(string type)
+    {
+        var client = CreateAuthenticatedClient();
+        var start = DateTimeOffset.UtcNow.AddHours(-2).ToUnixTimeMilliseconds();
+        var id = Guid.NewGuid().ToString().ToUpperInvariant();
+        var neighbor = Guid.NewGuid().ToString();
+
+        Dictionary<string, object> Reading(long date, string clientId) => new()
+        {
+            ["id"] = clientId, ["date"] = date, ["dateString"] = IsoTimestamp.FromUnixMilliseconds(date),
+            ["type"] = type, [type] = 110, ["device"] = "Trio",
+        };
+
+        var readings = new[] { Reading(start, id), Reading(start + 1, Guid.NewGuid().ToString()), Reading(start + 2, neighbor) };
+        (await client.PostAsJsonAsync("/api/v1/entries.json", readings)).IsSuccessStatusCode.Should().BeTrue();
+
+        var filter = $"find[$or][0][id][$eq]={id}&find[$or][1][dateString][$eq]={IsoTimestamp.FromUnixMilliseconds(start + 1)}";
+        async Task<int> DeleteAsync(string find)
+        {
+            var response = await client.DeleteAsync($"/api/v1/entries.json?{find}");
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("deletedCount").GetInt32();
+        }
+
+        (await DeleteAsync($"{filter}&find[device]=other")).Should().Be(0);
+        (await DeleteAsync(filter)).Should().Be(2);
+        (await DeleteAsync(filter)).Should().Be(0);
+
+        var remaining = await client.GetFromJsonAsync<JsonElement>(
+            $"/api/v1/entries.json?find[date][$gte]={start}&find[date][$lte]={start + 2}");
+        remaining.EnumerateArray().Single().GetProperty("id").GetString().Should().Be(neighbor);
+    }
+
     #region DELETE /api/v1/entries/{id}
 
     [Fact]

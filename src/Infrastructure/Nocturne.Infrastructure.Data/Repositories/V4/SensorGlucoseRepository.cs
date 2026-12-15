@@ -815,4 +815,14 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         return await AuditedSoftDeleteAndBroadcastAsync(
             ctx, query, $"timestamp={from:O}..{to:O}", DuplicateDelete.PromoteSurvivor, origin, ct);
     }
+
+    /// <inheritdoc />
+    public async Task<int> DeleteByClientIdOrTimestampAsync(
+        string clientId, DateTime timestamp, WriteOrigin origin, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var rows = ctx.SensorGlucose.MatchingEntry(clientId, timestamp);
+        return await AuditedSoftDeleteAndBroadcastAsync(
+            ctx, rows, $"client id or timestamp={timestamp:O}", DuplicateDelete.PromoteSurvivor, origin, ct);
+    }
 }
