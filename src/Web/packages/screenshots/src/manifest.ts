@@ -32,6 +32,25 @@ async function inviteAGuest({ fetch }: ArrangeContext): Promise<Record<string, s
 }
 
 /**
+ * Registers the example app of the Connecting your app guide, so the consent screen names it. The
+ * guide's PKCE challenge is RFC 7636's worked example; the screen only shows that one was sent.
+ */
+async function registerGuideApp({ fetch }: ArrangeContext): Promise<Record<string, string>> {
+	const registered = await fetch('/api/oauth/register', {
+		method: 'POST',
+		body: {
+			client_name: 'GlucoTracker',
+			software_id: 'com.example.glucotracker',
+			redirect_uris: ['com.example.glucotracker:/oauth/callback'],
+			scope: 'glucose.read treatments.read',
+		},
+	});
+	const clientId = stringField(registered, 'client_id');
+	if (!clientId) throw new Error('registering the example app returned no client_id');
+	return { clientId };
+}
+
+/**
  * Clicks `trigger` until `opened` appears. The settle check cannot tell a server-rendered page from a
  * hydrated one, and a click that lands before hydration is dropped without a trace. Only for a
  * trigger that opens and never closes: once `opened` shows, or `trigger` is gone, it stops clicking.
@@ -453,7 +472,7 @@ export const definitions: ScreenshotDefinition[] = [
 	},
 	{
 		id: 'connect-data-source',
-		route: '/setup/connect',
+		route: '/setup/connect-data',
 		scenario: 'first-run',
 		alt: 'The Connect a Data Source step of setup. Each service Nocturne can collect readings from, and each phone app that can send readings to it, is listed as a tile you pick from.',
 	},
@@ -598,13 +617,37 @@ export const definitions: ScreenshotDefinition[] = [
 		alt: 'The Step Count report. Figures across the top give the total steps, the daily average and the length of the period. Under them, the actogram has one row for each day, with bars for the steps and a line of glucose readings on the same row.',
 	},
 	{
+		id: 'custom-report-starters',
+		route: '/reports/custom/new',
+		scenario: 'patient',
+		// The whole list is several screens tall; the top of the page shows how it is laid out.
+		prepare: async (page) => {
+			await page.getByTestId('report-starters').waitFor();
+		},
+		alt: 'The New custom report page. Under the heading Start with a question, the questions are in groups, starting with Glucose and then Lows and highs. Each question has a line under it that tells what its chart shows, and an arrow to open it.',
+	},
+	{
+		id: 'custom-report-workspace',
+		route: '/reports/custom/new',
+		scenario: 'patient',
+		prepare: async (page) => {
+			await openWith(page.getByText('Is there a dawn rise?'), page.getByTestId('chart-preview'));
+		},
+		alt: 'A custom report started from the question Is there a dawn rise?. Above the chart, one sentence says what it shows. The chart draws glucose over a typical day as a middle line with shaded bands for the 10 to 90 and 25 to 75 percent ranges, over the target range. At the side, the list On this chart names its three signals, with Add a signal under them, then the settings for grouping the days.',
+		anchors: {
+			caption: '[data-testid="chart-caption"]',
+			signals: '[data-testid="signal-rail"]',
+		},
+	},
+	{
 		id: 'loop-analysis-filter-bar',
 		route: '/reports/loop-analysis/daily-profile?days=7',
 		scenario: 'patient',
 		// The Loop Analysis filters sit under the date range in the reports Filters panel, below
-		// the fold of its own scroll area.
+		// the fold of its own scroll area. The panel opens from the report actions menu.
 		prepare: async (page) => {
-			await page.getByRole('button', { name: 'Filters', exact: true }).click();
+			await page.getByRole('button', { name: 'Report actions' }).click();
+			await page.getByRole('menuitem', { name: 'Filters', exact: true }).click();
 			const filters = page.getByTestId('loop-analysis-filters');
 			await filters.waitFor();
 			await filters.scrollIntoViewIfNeeded();
@@ -812,6 +855,15 @@ export const definitions: ScreenshotDefinition[] = [
 			passkey: '[data-testid="passkey-sign-in"]',
 			'request-membership': '[data-testid="request-membership-link"]',
 		},
+	},
+	{
+		id: 'oauth-consent',
+		route:
+			'/oauth/consent?client_id={clientId}&redirect_uri=com.example.glucotracker%3A%2Foauth%2Fcallback&scope=glucose.read%20treatments.read&state=docs&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256',
+		scenario: 'patient',
+		arrange: registerGuideApp,
+		clip: '[data-testid="oauth-consent-card"]',
+		alt: 'The consent screen Nocturne shows when an app asks for access. GlucoTracker wants to access your Nocturne data. A warning says the app is not in the known app directory, a line gives the address that approving sends access to, and a list gives what the app asks to do: view glucose readings and view treatments. A note says the app cannot delete your data. A box offers to share only the last 24 hours of data, and Deny and Approve buttons are at the bottom.',
 	},
 	{
 		id: 'request-membership-dialog',
@@ -1026,9 +1078,11 @@ export const definitions: ScreenshotDefinition[] = [
 		route: '/trackers',
 		scenario: 'patient',
 		arrange: sensorTrackerWithThresholds,
+		// Three steps are taller than the editor's 90% of a desktop-high window.
+		viewport: 'desktop-tall',
 		prepare: (page) => centreInTrackerEditor(page, 'tracker-thresholds'),
 		clip: '[data-testid="tracker-thresholds"]',
-		alt: 'The Notification Thresholds list inside the tracker editor, with three steps: an Info notice a day before the sensor ends, a Warning two hours before, and an Urgent alert once it has run its full ten days. Each step has a level, a number of hours, a Channels button for choosing where it is delivered, and a message on the line below.',
+		alt: 'The Notification thresholds list inside the tracker editor, with three steps: an Info notice 1 day before the sensor ends, a Warning 2 hours before it ends, and an Urgent alert 10 days after it starts. Each step has a level, a time made of a number, a unit and before it ends or after it starts, a Channels button for choosing where it is delivered, and a message.',
 	},
 	{
 		id: 'tracker-complete-dialog',

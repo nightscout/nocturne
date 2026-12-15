@@ -34,6 +34,7 @@ const TIMEZONE = 'Australia/Sydney';
 const DEVICE_SCALE_FACTOR = 2;
 const VIEWPORTS: Record<Viewport, { width: number; height: number }> = {
 	desktop: { width: 1440, height: 900 },
+	'desktop-tall': { width: 1440, height: 1300 },
 	mobile: { width: 390, height: 844 },
 };
 
@@ -80,10 +81,21 @@ interface Box {
 
 interface DevTenant {
 	id: string;
+	slug: string;
 	url: string;
 	loginLink: string;
 	accessToken: string;
+	/** When `accessToken` was issued, in Unix milliseconds. */
+	issuedAt: number;
 }
+
+const OWNER_USERNAME = 'dev';
+
+/**
+ * Seeded access tokens live for 15 minutes and a full run takes longer, so a token this old is
+ * replaced before the next entry calls the API with it.
+ */
+const TOKEN_RENEW_AFTER_MS = 10 * 60 * 1000;
 
 /** Each remote call still outstanding on a page, with when it was sent. */
 const remoteCallsInFlight = new WeakMap<Page, Map<Request, number>>();
@@ -123,13 +135,14 @@ function validate(candidates: ScreenshotDefinition[]): string[] {
 
 async function seedTenant(scenario: Scenario, runStart: Date): Promise<DevTenant> {
 	const seed = SCENARIO_SEEDS[scenario];
+	const slug = `docs-${runStart.getTime()}-${scenario}`;
 	const response = await fetch(`${API_URL}/api/v4/dev-only/admin/seed-tenant`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({
-			slug: `docs-${runStart.getTime()}-${scenario}`,
+			slug,
 			displayName: 'Nocturne documentation',
-			ownerUsername: 'dev',
+			ownerUsername: OWNER_USERNAME,
 			...seed,
 		}),
 	});
@@ -150,9 +163,26 @@ async function seedTenant(scenario: Scenario, runStart: Date): Promise<DevTenant
 			`seed-tenant returned no tenantId/url/loginLink/accessToken for scenario "${scenario}"`,
 		);
 	}
-	const tenant = { id, url, loginLink, accessToken };
+	const tenant = { id, slug, url, loginLink, accessToken, issuedAt: Date.now() };
 	await settleOwner(tenant, runStart);
 	return tenant;
+}
+
+/** Signs the seeded owner in again through the dev-only login once its token nears expiry. */
+async function renewToken(tenant: DevTenant): Promise<void> {
+	if (Date.now() - tenant.issuedAt < TOKEN_RENEW_AFTER_MS) return;
+	const response = await fetch(`${API_URL}/api/v4/dev-only/auth/login`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ tenant: tenant.slug, username: OWNER_USERNAME }),
+	});
+	if (!response.ok) {
+		throw new Error(`renewing the token for ${tenant.slug} failed: ${response.status} ${await response.text()}`);
+	}
+	const accessToken = stringField(await response.json(), 'accessToken');
+	if (!accessToken) throw new Error(`dev login for ${tenant.slug} returned no accessToken`);
+	tenant.accessToken = accessToken;
+	tenant.issuedAt = Date.now();
 }
 
 /** Calls the API as the seeded owner, the way {@link arrangeContext} does for an entry. */
@@ -320,6 +350,23 @@ function unsettled(dark: boolean): string[] {
 	if ([...marks].some((mark) => mark.checkVisibility())) {
 		reasons.push('coach mark on screen');
 	}
+	// A watercolour artwork's canvas is blank until its still or first frame lands. Copying it onto
+	// a scratch canvas reads its pixels without taking a context of its own, which would lock it to
+	// one kind and break the player.
+	const sample = document.createElement('canvas');
+	sample.width = sample.height = 16;
+	const pen = sample.getContext('2d', { willReadFrequently: true });
+	const blank = [...document.querySelectorAll<HTMLCanvasElement>('.nwc-frame canvas')].filter((canvas) => {
+		const box = canvas.getBoundingClientRect();
+		const onScreen = box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth;
+		if (!pen || !onScreen || !canvas.checkVisibility() || canvas.width < 2) return false;
+		pen.clearRect(0, 0, 16, 16);
+		pen.drawImage(canvas, 0, 0, 16, 16);
+		const pixels = pen.getImageData(0, 0, 16, 16).data;
+		for (let alpha = 3; alpha < pixels.length; alpha += 4) if (pixels[alpha] > 0) return false;
+		return true;
+	}).length;
+	if (blank > 0) reasons.push(`${blank} artwork not painted`);
 	return reasons;
 }
 
@@ -545,7 +592,11 @@ async function captureTheme(
 	theme: Theme,
 	target: string,
 ): Promise<Capture> {
-	await page.goto(target, { waitUntil: 'domcontentloaded' });
+	const response = await page.goto(target, { waitUntil: 'domcontentloaded' });
+	// A moved route renders the app's error page, which settles like any other.
+	if (response && response.status() >= 400) {
+		throw new Error(`${definition.id}: ${definition.route} answered ${response.status()}`);
+	}
 	await settle(page, definition, theme);
 	if (definition.prepare) {
 		await prepare(page, definition);
@@ -666,6 +717,7 @@ async function main(): Promise<void> {
 			const session = definition.session ?? 'owner';
 			const viewport = definition.viewport ?? 'desktop';
 			const tenant = await tenantFor(scenario);
+			await renewToken(tenant);
 
 			const sessionFor = async (theme: Theme): Promise<BrowserContext> => {
 				const key = `${scenario}|${session}|${theme}|${viewport}`;
@@ -686,6 +738,9 @@ async function main(): Promise<void> {
 					session === 'isolated'
 						? await openSession(browser, tenant, session, theme, viewport, runStart)
 						: await sessionFor(theme);
+				// The seeded readings run on through the capture, so an alarm can start partway and
+				// its banner would cross every later shot. Acknowledging it is what a reader would do.
+				if (scenario === 'patient') await asOwner(tenant, 'POST', '/api/v4/alerts/acknowledge', {});
 				const page = await openPage(context);
 				try {
 					return await captureTheme(page, definition, theme, target);
