@@ -55,9 +55,10 @@ internal sealed class ProfileStoreTimeline
     /// For a row written on its own through the V4 API, each store it serves without holding it and
     /// the document that store is read from; <c>null</c> for a document, which carries all of its stores.
     /// </param>
+    /// <param name="Chosen">Whether <paramref name="Default"/> is the tenant's chosen default rather than one read off the documents.</param>
     private sealed record Epoch(
         long StartMills, IReadOnlySet<string> Stores, string Default, string DocumentId,
-        IReadOnlyDictionary<string, string>? Sources);
+        IReadOnlyDictionary<string, string>? Sources, bool Chosen);
 
     public static ProfileStoreTimeline From(IReadOnlyList<ProfileStoreRow> rows)
     {
@@ -135,7 +136,7 @@ internal sealed class ProfileStoreTimeline
             foreach (var name in names)
                 holders[name] = document.Id;
 
-            epochs[i] = new Epoch(document.Start.ToMills(), stores, defaultStore, document.Id, sources);
+            epochs[i] = new Epoch(document.Start.ToMills(), stores, defaultStore, document.Id, sources, takesChosen);
             positions[document.Id] = i;
             previous = defaultStore;
         }
@@ -174,6 +175,13 @@ internal sealed class ProfileStoreTimeline
     /// </summary>
     public string? DocumentDefaultOf(string documentId) =>
         _positions.TryGetValue(documentId, out var i) ? _epochs[i].Default : null;
+
+    /// <summary>
+    /// Whether the default of the document <paramref name="documentId"/> is the tenant's chosen default
+    /// (its <see cref="TherapySettings.IsDefault"/> row) and not one read off the documents.
+    /// </summary>
+    public bool DocumentDefaultIsChosen(string documentId) =>
+        _positions.TryGetValue(documentId, out var i) && _epochs[i].Chosen;
 
     /// <summary>Whether a row of the timeline belongs to the document <paramref name="documentId"/>.</summary>
     public bool Contains(string documentId) => _positions.ContainsKey(documentId);

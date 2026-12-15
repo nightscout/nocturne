@@ -652,9 +652,7 @@ public class ProfileProjectionService : IProfileProjectionService
         }
 
         var id = TherapySettings.DocumentIdOf(head);
-        var defaultProfile = timeline.DocumentDefaultOf(id) is { } inForce && store.ContainsKey(inForce)
-            ? inForce
-            : ProfileStoreTimeline.From(rows.Select(StoreRow).ToList()).DocumentDefaultOf(id)!;
+        var defaultProfile = ServedDefaultProfile(id, rows, store, timeline);
 
         var profile = new Profile
         {
@@ -688,6 +686,29 @@ public class ProfileProjectionService : IProfileProjectionService
 
         profile.SrvModified = Math.Max(profile.SrvModified ?? long.MinValue, remoteControl.ChangedAt.ToMills());
         return profile;
+    }
+
+    /// <summary>
+    /// The <c>defaultProfile</c> a document is served with: the one it was stored with when that names
+    /// no store it holds, as Nightscout serves a document as stored, unless the tenant has since chosen a
+    /// default. Otherwise the store in force. That store, read by the therapy resolvers, is a separate
+    /// choice (<see cref="ProfileStoreTimeline"/>) and never reads this value.
+    /// </summary>
+    private static string ServedDefaultProfile(
+        string id,
+        IReadOnlyList<TherapySettings> rows,
+        Dictionary<string, ProfileData> store,
+        ProfileStoreTimeline timeline)
+    {
+        var own = ProfileStoreTimeline.From(rows.Select(StoreRow).ToList());
+        var read = timeline.Contains(id) ? timeline : own;
+        var stored = rows.Where(r => r.LegacyId is not null).Select(r => r.DocumentDefaultProfile).FirstOrDefault(d => d is not null);
+        if (stored is not null && !store.ContainsKey(stored) && !read.DocumentDefaultIsChosen(id))
+            return stored;
+
+        return read.DocumentDefaultOf(id) is { } inForce && store.ContainsKey(inForce)
+            ? inForce
+            : own.DocumentDefaultOf(id)!;
     }
 
     private static ProfileStoreRow StoreRow(TherapySettings settings) =>
