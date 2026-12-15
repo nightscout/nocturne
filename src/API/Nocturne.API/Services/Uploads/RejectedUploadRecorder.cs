@@ -145,7 +145,7 @@ public sealed class RejectedUploadRecorder(
         JsonObject obj => new JsonObject(obj.Select(p => KeyValuePair.Create(p.Key, Shortened(p.Value?.DeepClone())))),
         JsonArray array => new JsonArray([.. array.Select(e => Shortened(e?.DeepClone()))]),
         JsonValue value when value.TryGetValue<string>(out var text) && text.Length > MaxStringLength =>
-            JsonValue.Create(ColumnText.Fit(text, MaxStringLength) + "…"),
+            JsonValue.Create(ColumnText.Cut(text, MaxStringLength, "…")),
         _ => node?.DeepClone(),
     };
 
