@@ -40,6 +40,22 @@ public class AppBuildsRunTests
             .Which.Run.Id.Should().Be(77);
     }
 
+    [Fact]
+    public async Task A_refusal_that_is_not_a_404_carries_its_code_too()
+    {
+        _links.Setup(l => l.GetAsync("aaps", It.IsAny<CancellationToken>())).ReturnsAsync(new AppBuildLink(
+            "aaps", FakeGitHub.InstallationId, "alice", false, null, [FakeGitHub.Repository],
+            Guid.NewGuid(), FakeGitHub.LinkerLogin, FakeGitHub.LinkerId, default, default));
+
+        var result = await Controller().GetAppBuildRun("aaps", "77", default);
+
+        var problem = result.Result.Should().BeOfType<ObjectResult>().Subject;
+        problem.StatusCode.Should().Be(409);
+        var details = problem.Value.Should().BeOfType<ProblemDetails>().Subject;
+        details.Detail.Should().Be(AppBuildException.RepositoryNotChosen);
+        details.Extensions[ProblemCodeExtensions.CodeExtension].Should().Be(AppBuildException.RepositoryNotChosen);
+    }
+
     [Theory]
     [InlineData("0")]
     [InlineData("-77")]
@@ -71,7 +87,7 @@ public class AppBuildsRunTests
         tenant.SetupGet(t => t.TenantId).Returns(Guid.NewGuid());
         var service = new AppBuildService(_links.Object, _github.CreateClient(),
             new AppBuildInstallState(new EphemeralDataProtectionProvider(), new MemoryCache(new MemoryCacheOptions()), _github.Time),
-            Options.Create(_github.Options), tenant.Object, NullLogger<AppBuildService>.Instance);
+            Options.Create(_github.Options), tenant.Object, _github.Time, NullLogger<AppBuildService>.Instance);
 
         var httpContext = new DefaultHttpContext();
         httpContext.Items["AuthContext"] = new AuthContext { IsAuthenticated = true, SubjectId = Guid.NewGuid() };

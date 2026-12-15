@@ -46,7 +46,7 @@ public class AppBuildsCallbackTests
         tenant.SetupGet(t => t.TenantId).Returns(Guid.NewGuid());
         var service = new AppBuildService(_links.Object, _github.CreateClient(),
             new AppBuildInstallState(new EphemeralDataProtectionProvider(), new MemoryCache(new MemoryCacheOptions()), _github.Time),
-            Options.Create(_github.Options), tenant.Object, NullLogger<AppBuildService>.Instance);
+            Options.Create(_github.Options), tenant.Object, _github.Time, NullLogger<AppBuildService>.Instance);
 
         var httpContext = new DefaultHttpContext();
         httpContext.Items["AuthContext"] = new AuthContext { IsAuthenticated = true, SubjectId = Guid.NewGuid() };

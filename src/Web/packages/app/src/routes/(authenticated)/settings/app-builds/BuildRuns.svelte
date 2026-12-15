@@ -8,7 +8,7 @@
   import { httpsHref } from "#lib/utils/url.js";
   import { describeError, runStateLabel } from "./app-builds-copy.svelte";
   import RunDetails from "./RunDetails.svelte";
-  import { pollIntervalMs } from "./run-progress.js";
+  import { pollDelayMs } from "./run-progress.js";
   import RunsPoller from "./RunsPoller.svelte";
 
   interface Props {
@@ -22,14 +22,6 @@
 
   const runsQuery = $derived(getAppBuildRuns(targetId));
   const runs = $derived(runsQuery.current ?? []);
-  const interval = $derived(
-    expectingRun
-      ? pollMs
-      : pollIntervalMs(
-          runs.map((run) => run.state),
-          pollMs
-        )
-  );
   // A read that fails leaves the query's last answer in place, so the list stays beside the error.
   const runsError = $derived(runsQuery.error ? describeError(runsQuery.error) : undefined);
 
@@ -43,11 +35,11 @@
   const isOpen = (runId: number | undefined, index: number) => toggled[runId ?? 0] ?? index === 0;
 </script>
 
-{#if interval !== undefined}
-  {#key interval}
-    <RunsPoller refresh={() => void runsQuery.refresh()} intervalMs={interval} />
-  {/key}
-{/if}
+<RunsPoller
+  refresh={() => runsQuery.refresh()}
+  failed={() => Boolean(runsQuery.error)}
+  delayMs={(failures, now) => pollDelayMs({ runs, expecting: expectingRun, pollMs, now, failures })}
+/>
 
 <div class="space-y-3">
   <h3 class="font-medium">Recent builds</h3>
@@ -120,7 +112,7 @@
           </div>
           {#if open && run.id !== undefined}
             <div id={detailsId}>
-              <RunDetails {targetId} runId={run.id} listedState={run.state} {pollMs} />
+              <RunDetails {targetId} runId={run.id} listed={run} {pollMs} />
             </div>
           {/if}
         </li>

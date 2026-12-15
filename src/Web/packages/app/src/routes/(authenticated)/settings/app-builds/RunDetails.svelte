@@ -2,12 +2,13 @@
   import Ban from "@lucide/svelte/icons/ban";
   import Check from "@lucide/svelte/icons/check";
   import Circle from "@lucide/svelte/icons/circle";
+  import CircleQuestionMark from "@lucide/svelte/icons/circle-question-mark";
   import Download from "@lucide/svelte/icons/download";
   import ExternalLink from "@lucide/svelte/icons/external-link";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import Minus from "@lucide/svelte/icons/minus";
   import X from "@lucide/svelte/icons/x";
-  import { AppBuildJobState, type AppBuildRunState } from "#lib/api/index.js";
+  import { AppBuildJobState, type AppBuildRun } from "#lib/api/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { getAppBuildRun } from "#lib/api/generated/appBuilds.generated.remote.js";
   import { formatDateTime, formatFileSize } from "#lib/utils/formatting.js";
@@ -15,6 +16,7 @@
   import { httpsHref } from "#lib/utils/url.js";
   import {
     describeRunError,
+    fileEarlierAttemptText,
     fileExpiredText,
     fileKeptText,
     jobStateLabel,
@@ -22,26 +24,22 @@
     noFilesText,
     noStepsText,
   } from "./app-builds-copy.svelte";
-  import { pollIntervalMs } from "./run-progress.js";
+  import { pollDelayMs } from "./run-progress.js";
   import RunsPoller from "./RunsPoller.svelte";
 
   interface Props {
     targetId: string;
     runId: number;
-    /** The run's state in the run list, which is read apart from these details. */
-    listedState: AppBuildRunState | undefined;
+    /** The run as the run list has it, which is read apart from these details. */
+    listed: AppBuildRun;
     pollMs: number;
   }
 
-  let { targetId, runId, listedState, pollMs }: Props = $props();
+  let { targetId, runId, listed, pollMs }: Props = $props();
 
   const detailsQuery = $derived(getAppBuildRun({ targetId, runId: String(runId) }));
   const details = $derived(detailsQuery.current);
-  const runState = $derived(details?.run?.state ?? listedState);
-
-  // Either read can be the older one. Polling until both say the run ended leaves the details with
-  // the run's last steps and its files, not with the answer from one interval before the end.
-  const interval = $derived(pollIntervalMs([listedState, details?.run?.state], pollMs));
+  const runState = $derived(details?.run?.state ?? listed.state);
   // A read that fails leaves the query's last answer in place, so the details stay beside the error.
   const detailsError = $derived(
     detailsQuery.error ? describeRunError(detailsQuery.error) : undefined
@@ -54,14 +52,19 @@
     [AppBuildJobState.Failed]: X,
     [AppBuildJobState.Cancelled]: Ban,
     [AppBuildJobState.Skipped]: Minus,
+    [AppBuildJobState.Unknown]: CircleQuestionMark,
   };
 </script>
 
-{#if interval !== undefined}
-  {#key interval}
-    <RunsPoller refresh={() => void detailsQuery.refresh()} intervalMs={interval} />
-  {/key}
-{/if}
+<!--
+  Either read can be the older one. Polling until both say the run ended leaves the details with
+  the run's last steps and its files, not with the answer from one interval before the end.
+-->
+<RunsPoller
+  refresh={() => detailsQuery.refresh()}
+  failed={() => Boolean(detailsQuery.error)}
+  delayMs={(failures, now) => pollDelayMs({ runs: [listed, details?.run], pollMs, now, failures })}
+/>
 
 <div class="space-y-4 border-t bg-muted/30 p-3">
   {#if detailsError}
@@ -86,7 +89,7 @@
       {#if jobs.length === 0}
         <p class="text-sm text-muted-foreground">{noStepsText(runState)}</p>
       {:else}
-        <ul class="space-y-3" aria-label="Steps of this build">
+        <ul class="space-y-3" aria-label="Parts of this build">
           {#each jobs as job (job.id)}
             {@const jobHref = httpsHref(job.htmlUrl)}
             {@const steps = job.steps ?? []}
@@ -173,6 +176,9 @@
                         artifact.expiresAt ? formatDateTime(artifact.expiresAt) : undefined
                       )}
                 </p>
+                {#if artifact.fromEarlierAttempt}
+                  <p class="text-xs">{fileEarlierAttemptText()}</p>
+                {/if}
               </div>
               {#if downloadHref}
                 <!-- eslint-disable svelte/no-navigation-without-resolve -- a GitHub page, not an app route -->

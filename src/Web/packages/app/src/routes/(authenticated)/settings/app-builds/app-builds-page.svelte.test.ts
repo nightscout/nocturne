@@ -725,7 +725,7 @@ describe("Recent builds", () => {
 
   const toggle = (title: string) =>
     browserPage.getByRole("button", { name: `Details ${title}`, exact: true });
-  const stepsList = () => browserPage.getByRole("list", { name: "Steps of this build" });
+  const partsList = () => browserPage.getByRole("list", { name: "Parts of this build" });
   const filesList = () => browserPage.getByRole("list", { name: "Files of this build" });
 
   /** A refusal as the generated wrapper forwards a problem that carries a code. */
@@ -735,19 +735,25 @@ describe("Recent builds", () => {
   });
 
   /**
-   * Runs `body` on fake timers, so a poll is counted by the clock and not by how long the browser
-   * took. Nothing in `body` can wait on a real timer: read the page with `elements()` after
-   * `flushSync()`.
+   * Runs `body` on fake timers and a fake clock, so a poll is counted by the clock and not by how
+   * long the browser took. Nothing in `body` can wait on a real timer: read the page with
+   * `elements()` after `flushSync()`.
    */
-  function onFakeTimers(body: () => void) {
+  async function onFakeTimers(body: () => Promise<void>) {
     vi.useFakeTimers({
-      toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+      toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],
     });
     try {
-      body();
+      await body();
     } finally {
       vi.useRealTimers();
     }
+  }
+
+  /** Moves the fake clock, with every read that falls due settled and its outcome rendered. */
+  async function pass(ms: number) {
+    await vi.advanceTimersByTimeAsync(ms);
+    flushSync();
   }
 
   /** Lists `runs`, and answers each run's details from `detailsOf`. */
@@ -783,9 +789,9 @@ describe("Recent builds", () => {
       { targetId: "aaps", runId: "9" },
     ]);
 
-    await expect.element(stepsList().getByText("AAPS / Check", { exact: true })).toBeVisible();
+    await expect.element(partsList().getByText("AAPS / Check", { exact: true })).toBeVisible();
     await expect
-      .element(stepsList().getByText("AAPS / Build AAPS 4.0.1", { exact: true }))
+      .element(partsList().getByText("AAPS / Build AAPS 4.0.1", { exact: true }))
       .toBeVisible();
     const steps = browserPage.getByRole("list", { name: "Steps of AAPS / Build AAPS 4.0.1" });
     await expect.poll(() => steps.getByRole("listitem").elements().length).toBe(3);
@@ -936,7 +942,7 @@ describe("Recent builds", () => {
     await expect
       .element(browserPage.getByRole("link", { name: "Open on GitHub" }))
       .toHaveAttribute("href", "https://github.com/octo/my-aaps/actions/runs/9");
-    await expect.element(stepsList()).not.toBeInTheDocument();
+    await expect.element(partsList()).not.toBeInTheDocument();
     missing.unmount();
 
     appBuildsMocks.run.mockReturnValue(remoteQueryError(refused(502, "github_unavailable")));
@@ -952,7 +958,7 @@ describe("Recent builds", () => {
 
     await expect
       .element(browserPage.getByRole("alert"))
-      .toHaveTextContent("No repository is connected. Connect a repository first.");
+      .toHaveTextContent(/^\s*The app build connection changed\. Reload the page\.\s*$/);
     unlinked.unmount();
 
     appBuildsMocks.run.mockReturnValue(remoteQueryError(refused(404, "Not found")));
@@ -979,7 +985,7 @@ describe("Recent builds", () => {
       .toHaveTextContent(
         "GitHub did not respond. Try again later. These are the last details that Nocturne got from GitHub."
       );
-    await expect.element(stepsList().getByText("AAPS / Check", { exact: true })).toBeVisible();
+    await expect.element(partsList().getByText("AAPS / Check", { exact: true })).toBeVisible();
     await expect
       .element(browserPage.getByRole("link", { name: "Download aaps-4.0.1.apk" }))
       .toBeVisible();
@@ -1030,7 +1036,7 @@ describe("Recent builds", () => {
       .toBeVisible();
   });
 
-  it("refreshes the open details while its run is in progress, until both reads say it ended", () => {
+  it("refreshes the open details while its run is in progress, until both reads say it ended", async () => {
     const source = reactiveFields({
       listed: run(9, AppBuildRunState.Running),
       detailed: run(9, AppBuildRunState.Running),
@@ -1040,71 +1046,191 @@ describe("Recent builds", () => {
     const refresh = vi.spyOn(resource, "refresh");
     appBuildsMocks.run.mockReturnValue(resource);
 
-    onFakeTimers(() => {
+    await onFakeTimers(async () => {
       render(BuildRuns, { targetId: "aaps", pollMs: 20 });
       flushSync();
       expect(filesList().elements()).toHaveLength(1);
 
-      vi.advanceTimersByTime(60);
+      await pass(60);
       expect(refresh).toHaveBeenCalledTimes(3);
 
       source.listed = run(9, AppBuildRunState.Succeeded);
       flushSync();
-      vi.advanceTimersByTime(40);
+      await pass(40);
       expect(refresh).toHaveBeenCalledTimes(5);
 
       source.detailed = run(9, AppBuildRunState.Succeeded);
       flushSync();
-      vi.advanceTimersByTime(60_000);
+      await pass(60_000);
       expect(refresh).toHaveBeenCalledTimes(5);
     });
   });
 
-  it("does not refresh the details of a run that ended", () => {
+  it("does not refresh the details of a run that ended", async () => {
     appBuildsMocks.runs.mockReturnValue(remoteQuery(() => [run(9, AppBuildRunState.Succeeded)]));
     const resource = remoteQuery(() => details(run(9, AppBuildRunState.Succeeded)));
     const refresh = vi.spyOn(resource, "refresh");
     appBuildsMocks.run.mockReturnValue(resource);
 
-    onFakeTimers(() => {
+    await onFakeTimers(async () => {
       render(BuildRuns, { targetId: "aaps", pollMs: 20 });
       flushSync();
       expect(filesList().elements()).toHaveLength(1);
 
-      vi.advanceTimersByTime(60_000);
+      await pass(60_000);
       expect(refresh).not.toHaveBeenCalled();
     });
   });
 
-  it("reads a run that waits to start less often than one that runs", () => {
-    const source = reactiveFields({ listed: run(9, AppBuildRunState.Queued) });
-    const list = remoteQuery(() => [source.listed]);
+  it("does not refresh a build that GitHub ended without saying how", async () => {
+    const ended = run(9, AppBuildRunState.Unknown);
+    const list = remoteQuery(() => [ended]);
     const listRefresh = vi.spyOn(list, "refresh");
     appBuildsMocks.runs.mockReturnValue(list);
     const resource = remoteQuery(
-      (): AppBuildRunDetails => ({ run: source.listed, jobs: [], artifacts: [] })
+      (): AppBuildRunDetails => ({ run: ended, jobs: [], artifacts: [] })
     );
     const detailsRefresh = vi.spyOn(resource, "refresh");
     appBuildsMocks.run.mockReturnValue(resource);
 
-    onFakeTimers(() => {
+    await onFakeTimers(async () => {
+      render(BuildRuns, { targetId: "aaps", pollMs: 20 });
+      flushSync();
+      expect(browserPage.getByText("Unknown", { exact: true }).elements()).toHaveLength(1);
+
+      await pass(60_000);
+      expect(listRefresh).not.toHaveBeenCalled();
+      expect(detailsRefresh).not.toHaveBeenCalled();
+    });
+  });
+
+  /** A list of one run and that run's details, both read from `source.listed`. */
+  function watchOne(source: { listed: AppBuildRun }) {
+    const list = remoteQuery(() => [source.listed]);
+    appBuildsMocks.runs.mockReturnValue(list);
+    const resource = remoteQuery(
+      (): AppBuildRunDetails => ({ run: source.listed, jobs: [], artifacts: [] })
+    );
+    appBuildsMocks.run.mockReturnValue(resource);
+    return {
+      listRefresh: vi.spyOn(list, "refresh"),
+      detailsRefresh: vi.spyOn(resource, "refresh"),
+    };
+  }
+
+  it("reads a run that waited long to start less often, and reads at once when it starts", async () => {
+    const source = reactiveFields({ listed: run(9, AppBuildRunState.Queued) });
+    const { listRefresh, detailsRefresh } = watchOne(source);
+
+    await onFakeTimers(async () => {
       render(BuildRuns, { targetId: "aaps", pollMs: 20 });
       flushSync();
       expect(browserPage.getByText("The build did not start yet.").elements()).toHaveLength(1);
 
-      vi.advanceTimersByTime(119);
+      await pass(119);
       expect(listRefresh).not.toHaveBeenCalled();
       expect(detailsRefresh).not.toHaveBeenCalled();
-      vi.advanceTimersByTime(1);
+      await pass(1);
       expect(listRefresh).toHaveBeenCalledTimes(1);
       expect(detailsRefresh).toHaveBeenCalledTimes(1);
 
+      // 100 ms after the last read, the run starts: a read at the fast rate is already overdue.
+      await pass(100);
       source.listed = run(9, AppBuildRunState.Running);
       flushSync();
-      vi.advanceTimersByTime(60);
-      expect(listRefresh).toHaveBeenCalledTimes(4);
-      expect(detailsRefresh).toHaveBeenCalledTimes(4);
+      await pass(0);
+      expect(listRefresh).toHaveBeenCalledTimes(2);
+      expect(detailsRefresh).toHaveBeenCalledTimes(2);
+
+      await pass(60);
+      expect(listRefresh).toHaveBeenCalledTimes(5);
+      expect(detailsRefresh).toHaveBeenCalledTimes(5);
     });
+  });
+
+  it("reads a run that started to wait a short time ago as often as one that runs, for five minutes", async () => {
+    await onFakeTimers(async () => {
+      const now = new Date().toISOString();
+      const source = reactiveFields({
+        listed: { ...run(9, AppBuildRunState.Queued), createdAt: now, updatedAt: now },
+      });
+      const { listRefresh, detailsRefresh } = watchOne(source);
+      render(BuildRuns, { targetId: "aaps", pollMs: 60_000 });
+      flushSync();
+
+      await pass(59_999);
+      expect(detailsRefresh).not.toHaveBeenCalled();
+      await pass(1);
+      expect(listRefresh).toHaveBeenCalledTimes(1);
+      expect(detailsRefresh).toHaveBeenCalledTimes(1);
+
+      await pass(240_000);
+      expect(listRefresh).toHaveBeenCalledTimes(5);
+      expect(detailsRefresh).toHaveBeenCalledTimes(5);
+
+      await pass(359_999);
+      expect(listRefresh).toHaveBeenCalledTimes(5);
+      expect(detailsRefresh).toHaveBeenCalledTimes(5);
+      await pass(1);
+      expect(listRefresh).toHaveBeenCalledTimes(6);
+      expect(detailsRefresh).toHaveBeenCalledTimes(6);
+    });
+  });
+
+  it("waits longer after each read that fails, to a limit, and reads at the usual rate after one that works", async () => {
+    const source = reactiveFields<{ error: unknown }>({ error: undefined });
+    appBuildsMocks.runs.mockReturnValue(remoteQuery(() => [run(9, AppBuildRunState.Running)]));
+    const resource = remoteQuery(() => details(run(9, AppBuildRunState.Running)), {
+      error: () => source.error,
+    });
+    const refresh = vi.spyOn(resource, "refresh");
+    appBuildsMocks.run.mockReturnValue(resource);
+
+    await onFakeTimers(async () => {
+      render(BuildRuns, { targetId: "aaps", pollMs: 20 });
+      flushSync();
+      source.error = refused(502, "github_unavailable");
+      flushSync();
+
+      // Reads at 20, then 40, 80, 160 and 320 ms apart, then at the limit of 600 ms.
+      await pass(140);
+      expect(refresh).toHaveBeenCalledTimes(3);
+      await pass(1160);
+      expect(refresh).toHaveBeenCalledTimes(6);
+      await pass(519);
+      expect(refresh).toHaveBeenCalledTimes(6);
+
+      source.error = undefined;
+      await pass(1);
+      expect(refresh).toHaveBeenCalledTimes(7);
+      await pass(60);
+      expect(refresh).toHaveBeenCalledTimes(10);
+    });
+  });
+
+  it("says beside a file that an earlier attempt of the build made it, and keeps its download", async () => {
+    showRuns([run(9, AppBuildRunState.Failed)], (of) => {
+      const finished = details(of);
+      return {
+        ...finished,
+        artifacts: [
+          { ...finished.artifacts![0], fromEarlierAttempt: true },
+          finished.artifacts![1],
+        ],
+      };
+    });
+    render(BuildRuns, { targetId: "aaps" });
+
+    const earlier = filesList().getByRole("listitem").filter({ hasText: "aaps-4.0.1.apk" });
+    await expect
+      .element(earlier)
+      .toHaveTextContent(
+        "An earlier attempt of this build made this file. The steps shown are from the last attempt."
+      );
+    await expect
+      .element(browserPage.getByRole("link", { name: "Download aaps-4.0.1.apk" }))
+      .toBeVisible();
+    expect(filesList().getByText("An earlier attempt").elements()).toHaveLength(1);
   });
 
   it("refreshes while a run is queued or running, and stops when none is", async () => {
@@ -1181,16 +1307,16 @@ describe("Recent builds", () => {
       for (let i = 0; i < 100 && !refreshArmed(); i++) await Promise.resolve();
       flushSync();
 
-      vi.advanceTimersByTime(10_000);
+      await vi.advanceTimersByTimeAsync(10_000);
       expect(refresh).toHaveBeenCalledTimes(1);
-      vi.advanceTimersByTime(100_000);
+      await vi.advanceTimersByTimeAsync(100_000);
       const beforeWindowEnds = refresh.mock.calls.length;
       expect(beforeWindowEnds).toBeGreaterThan(1);
 
-      vi.advanceTimersByTime(20_000);
+      await vi.advanceTimersByTimeAsync(20_000);
       flushSync();
       const atWindowEnd = refresh.mock.calls.length;
-      vi.advanceTimersByTime(60_000);
+      await vi.advanceTimersByTimeAsync(60_000);
       expect(refresh.mock.calls.length).toBe(atWindowEnd);
     } finally {
       vi.useRealTimers();

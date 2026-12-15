@@ -81,24 +81,37 @@ export function callbackErrorText(code: string): string {
 }
 
 /**
+ * The codes that say the page is out of date: it showed a control for a connection, an app or a
+ * feature that the server does not have now. Their own sentences tell the person to connect a
+ * repository, which this page does not offer while it shows one connected.
+ */
+const STALE_PAGE_CODES: readonly string[] = ["not_linked", "unknown_target", "not_configured"];
+
+/**
  * The API sends each code twice: as the problem's `code`, which the generated wrappers forward on
  * every 4xx, and as its detail, which they forward as the message on 400, 403, 409 and 5xx. A 429
  * can come from Nocturne's own limiter as well as from GitHub, so the house wording answers it.
  */
 const POLICY: RemoteErrorPolicy = {
-  missing: () => "Nocturne could not find the app build connection. Reload the page.",
+  missing: stalePageText,
   forbiddenReason: true,
   serverError: false,
   fault: () => "Nocturne could not complete the request. Try again.",
 };
 
+/** A 404 from this page's own control: reloading shows what the server has now. */
+function stalePageText(): string {
+  return "The app build connection changed. Reload the page.";
+}
+
 /** The sentence for a rejected remote call. Each one is recorded for the support form. */
 export function describeError(err: unknown): string {
   const status = errorStatus(err);
+  const code = errorCode(err);
   const known =
-    status === 429
+    status === 429 || (code !== undefined && STALE_PAGE_CODES.includes(code))
       ? undefined
-      : (errorText(errorCode(err)) ??
+      : (errorText(code) ??
         errorText(errorMessage(err)) ??
         (status === 403 ? errorText("forbidden") : undefined));
   if (known === undefined) {
@@ -115,7 +128,8 @@ export function describeError(err: unknown): string {
 
 /**
  * The sentence for a rejected read of one build. A 404 with no code this page knows does not say
- * what is missing: the build, the connection, or the route on an older server.
+ * what is missing: the build, the connection, or the route on an older server. One with a code is
+ * answered as {@link describeError} answers it.
  */
 export function describeRunError(err: unknown): string {
   if (errorStatus(err) !== 404 || errorText(errorCode(err)) !== undefined)
@@ -204,12 +218,13 @@ export function runStateLabel(state: AppBuildRunState | undefined): string {
       return "Failed";
     case AppBuildRunState.Cancelled:
       return "Canceled";
+    case AppBuildRunState.Unknown:
     default:
       return "Unknown";
   }
 }
 
-/** The state of a job or of a step in a build. */
+/** The state of a part of a build or of a step in it. */
 export function jobStateLabel(state: AppBuildJobState | undefined): string {
   switch (state) {
     case AppBuildJobState.Queued:
@@ -224,6 +239,7 @@ export function jobStateLabel(state: AppBuildJobState | undefined): string {
       return "Canceled";
     case AppBuildJobState.Skipped:
       return "Skipped";
+    case AppBuildJobState.Unknown:
     default:
       return "Unknown";
   }
@@ -259,6 +275,11 @@ export function fileKeptText(until: string | undefined): string {
   return until === undefined
     ? "GitHub keeps this file for a limited time."
     : `GitHub keeps this file until ${until}.`;
+}
+
+/** Beside a file that a build which ran more than once made before its last attempt. */
+export function fileEarlierAttemptText(): string {
+  return "An earlier attempt of this build made this file. The steps shown are from the last attempt.";
 }
 
 export function fileExpiredText(): string {

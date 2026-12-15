@@ -43,20 +43,35 @@ describe("app build error copy", () => {
     );
   });
 
-  it.each(["not_linked", "unknown_target", "not_configured", "run_not_found"])(
-    "answers a 404 that carries %s with the sentence for that code, on the list and on one build",
+  /** The two shapes SvelteKit hands a refusal over in: a thrown `HttpError`, and a query's `error`. */
+  const shapes = (status: number, body: { message: string; code?: string }) => [
+    { status, body },
+    { status, ...body },
+  ];
+
+  it.each(["not_linked", "unknown_target", "not_configured"])(
+    "answers a 404 that carries %s by telling the person to reload, not to connect a repository",
     (code) => {
-      const refusal = { status: 404, body: { message: "Not found", code } };
-      expect(describeError(refusal)).toBe(errorText(code));
-      expect(describeRunError(refusal)).toBe(errorText(code));
+      for (const refusal of shapes(404, { message: "Not found", code })) {
+        const sentence = describeError(refusal);
+        expect(sentence).toBe("The app build connection changed. Reload the page.");
+        expect(sentence).not.toBe(errorText(code));
+        expect(describeRunError(refusal)).toBe(sentence);
+      }
     }
   );
 
-  it("gives each 404 code its own sentence", () => {
-    const sentences = ["not_linked", "unknown_target", "not_configured", "run_not_found"].map(
-      errorText
-    );
-    expect(new Set(sentences).size).toBe(4);
+  it("answers a 404 that carries run_not_found as a build GitHub does not have, in both shapes", () => {
+    for (const refusal of shapes(404, { message: "Not found", code: "run_not_found" })) {
+      expect(describeError(refusal)).toBe(errorText("run_not_found"));
+      expect(describeRunError(refusal)).toBe(errorText("run_not_found"));
+    }
+  });
+
+  it("reads the code of a refusal that is not a 404, in both shapes", () => {
+    for (const refusal of shapes(409, { message: "Conflict", code: "repository_not_chosen" })) {
+      expect(describeError(refusal)).toBe(errorText("repository_not_chosen"));
+    }
   });
 
   it("answers a repository GitHub does not have the same way on the list and on one build", () => {
@@ -66,8 +81,11 @@ describe("app build error copy", () => {
   });
 
   it("answers a 404 on one build that carries no known code without naming what is missing", () => {
-    for (const body of [{ message: "Not found" }, { message: "Not found", code: "other_code" }]) {
-      const sentence = describeRunError({ status: 404, body });
+    for (const refusal of [
+      ...shapes(404, { message: "Not found" }),
+      ...shapes(404, { message: "Not found", code: "other_code" }),
+    ]) {
+      const sentence = describeRunError(refusal);
       expect(sentence).toBe("Nocturne could not get the details of this build. Reload the page.");
       expect(sentence).not.toBe(errorText("run_not_found"));
     }

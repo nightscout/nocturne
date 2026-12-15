@@ -183,6 +183,10 @@ public enum AppBuildRunState
 
     [EnumMember(Value = "cancelled"), JsonStringEnumMemberName("cancelled")]
     Cancelled,
+
+    /// <summary>GitHub says the run ended and does not say how.</summary>
+    [EnumMember(Value = "unknown"), JsonStringEnumMemberName("unknown")]
+    Unknown,
 }
 
 public sealed class AppBuildRun
@@ -217,7 +221,7 @@ public sealed class AppBuildRunDetails
     /// <summary>The jobs of the run's latest attempt.</summary>
     public IReadOnlyList<AppBuildRunJob> Jobs { get; init; } = [];
 
-    /// <summary>The newest file of each name, across the run's attempts.</summary>
+    /// <summary>One file for each name, across the run's attempts, while <see cref="Jobs"/> is the latest attempt only.</summary>
     public IReadOnlyList<AppBuildRunArtifact> Artifacts { get; init; } = [];
 }
 
@@ -242,6 +246,10 @@ public enum AppBuildJobState
 
     [EnumMember(Value = "skipped"), JsonStringEnumMemberName("skipped")]
     Skipped,
+
+    /// <summary>GitHub says it ended and does not say how.</summary>
+    [EnumMember(Value = "unknown"), JsonStringEnumMemberName("unknown")]
+    Unknown,
 }
 
 public sealed class AppBuildRunJob
@@ -250,10 +258,10 @@ public sealed class AppBuildRunJob
     public required string Name { get; init; }
     public AppBuildJobState State { get; init; }
 
-    /// <summary>Null for a job no runner took: one that waits, was skipped, or was canceled before it started.</summary>
+    /// <summary>Null for a job no runner took: one that waits, was skipped, or ended before it started.</summary>
     public DateTime? StartedAt { get; init; }
 
-    /// <summary>Null while the job runs, and for a job no runner took.</summary>
+    /// <summary>Set only with <see cref="StartedAt"/>, on a job that succeeded, failed or was canceled.</summary>
     public DateTime? CompletedAt { get; init; }
 
     /// <summary>The job's log page on github.com.</summary>
@@ -284,6 +292,12 @@ public sealed class AppBuildRunArtifact
 
     public DateTime? ExpiresAt { get; init; }
     public DateTime? CreatedAt { get; init; }
+
+    /// <summary>
+    /// The run was run again and this file was made before its latest attempt started, so the jobs
+    /// shown did not make it. False when GitHub gives no creation time to compare.
+    /// </summary>
+    public bool FromEarlierAttempt { get; init; }
 
     /// <summary>
     /// The artifact's page on github.com, which downloads it for a browser signed in to a GitHub

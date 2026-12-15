@@ -247,9 +247,10 @@ public partial class GitHubBuildAppClient(
             var batch = items(await ReadAsync<TPage>(response, ct));
             all.AddRange(batch);
             if (batch.Count < PageSize)
-                break;
+                return all;
         }
 
+        logger.LogWarning("GitHub {What} list was cut at {Count} items: the last of {MaxPages} pages was full", what, all.Count, MaxPages);
         return all;
     }
 
@@ -473,6 +474,8 @@ public sealed record GitHubTemplateRepository(string FullName);
 public sealed record GitHubSecretKey(string KeyId, string Key);
 
 /// <param name="Path">The run's workflow file from the repository root, such as <c>.github/workflows/build.yml</c>.</param>
+/// <param name="RunAttempt">From 1. Running a run again adds an attempt under the same run id.</param>
+/// <param name="RunStartedAt">When the latest attempt started.</param>
 public sealed record GitHubWorkflowRun(
     long Id,
     int RunNumber,
@@ -482,7 +485,9 @@ public sealed record GitHubWorkflowRun(
     DateTime CreatedAt,
     DateTime UpdatedAt,
     string HtmlUrl,
-    string? Path = null);
+    string? Path = null,
+    int? RunAttempt = null,
+    DateTime? RunStartedAt = null);
 
 /// <param name="StartedAt">Set from the job's creation, so a job no runner took carries one too.</param>
 /// <param name="Steps">Absent until a runner takes the job.</param>
