@@ -274,7 +274,7 @@ public class StoredStringPurificationTests(ITestOutputHelper output)
 
         await WithContext(controller).CreateProfile(Json("""{"_id":"<script>x</script>","defaultProfile":"Default","created_at":"2026-12-13T00:00:00.000Z","store":{"Default":{"timezone":"UTC","dia":5}}}"""));
 
-        created.Should().ContainSingle().Which.Id.Should().StartWith("profile-");
+        MongoObjectId.IsObjectId(created.Should().ContainSingle().Subject.Id).Should().BeTrue();
     }
 
     [Fact]

@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Controllers.V3;
 using Nocturne.Core.Contracts.Legacy;
+using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
@@ -41,10 +42,18 @@ public class ProfileCreateIdentityTests
         offset.Should().Be(await StoredIdAsync(Body));
     }
 
+    [Fact]
+    public async Task A_profile_without_created_at_is_identified_by_its_date()
+    {
+        var dated = await StoredIdAsync("""{"defaultProfile":"Default","date":1727654400000,"store":{}}""");
+
+        dated.Should().Be(await StoredIdAsync(Body));
+    }
+
     [Theory]
     [InlineData("""{"defaultProfile":"Default","created_at":"2024-09-30T00:00:01.000Z","store":{}}""")]
+    [InlineData("""{"defaultProfile":"Default","date":1727654401000,"store":{}}""")]
     [InlineData("""{"defaultProfile":"Night","created_at":"2024-09-30T00:00:00.000Z","store":{}}""")]
-    [InlineData("""{"created_at":"2024-09-30T00:00:00.000Z","store":{}}""")]
     public async Task Another_created_at_or_default_profile_gets_another_identifier(string body)
     {
         var id = await StoredIdAsync(body);
@@ -53,11 +62,12 @@ public class ProfileCreateIdentityTests
         id.Should().NotBe(await StoredIdAsync(Body));
     }
 
-    [Fact]
-    public async Task A_profile_without_created_at_gets_a_fresh_identifier_each_time()
+    [Theory]
+    [InlineData("""{"defaultProfile":"Default","store":{}}""")]
+    [InlineData("""{"defaultProfile":"Default","date":0,"store":{}}""")]
+    [InlineData("""{"defaultProfile":"Default","date":9223372036854775807,"store":{}}""")]
+    public async Task A_profile_naming_no_moment_gets_a_fresh_identifier_each_time(string body)
     {
-        const string body = """{"defaultProfile":"Default","store":{}}""";
-
         var first = await StoredIdAsync(body);
         var second = await StoredIdAsync(body);
 
@@ -97,8 +107,8 @@ public class ProfileCreateIdentityTests
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };
 
-        await controller.CreateFood(Json("""{"name":"Apple","carbs":12}"""));
-        await controller.CreateFood(Json("""{"name":"Apple","carbs":12}"""));
+        await controller.CreateFood(Json("""{"name":"Apple","carbs":12,"date":1727654400000}"""));
+        await controller.CreateFood(Json("""{"name":"Apple","carbs":12,"date":1727654400000}"""));
 
         written.Should().HaveCount(2);
         written.Should().OnlyContain(f => MongoObjectId.IsObjectId(f.Id));

@@ -573,8 +573,7 @@ public class FoodController : BaseV3Controller<Food>
         V3MissingAsync(_foods.GetFoodTombstonesAsync(id, ct), "Food not found", $"Food with ID '{id}' was not found");
 
     /// <summary>
-    /// Process food record for creation/update (date parsing, validation, etc.)
-    /// Follows the legacy API v3 behavior exactly
+    /// Fills what a v3 create or replace of a food may leave out, the id and the type.
     /// </summary>
     /// <param name="food">Food record to process</param>
     /// <returns>The 400 to answer when the record has no name; null otherwise</returns>
@@ -585,13 +584,11 @@ public class FoodController : BaseV3Controller<Food>
             food.Id = MongoObjectId.NewObjectId();
         }
 
-        // Validate food type (food or quickpick)
         if (string.IsNullOrEmpty(food.Type))
         {
-            food.Type = "food"; // Default to "food" type
+            food.Type = "food";
         }
 
-        // Ensure food name is present
         return string.IsNullOrEmpty(food.Name)
             ? CreateV3ErrorResponse(400, "Invalid request data", "Food name is required")
             : null;
