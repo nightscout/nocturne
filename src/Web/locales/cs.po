@@ -1285,8 +1285,6 @@ msgstr "<0/> Odstranit"
 #~ msgstr "Vlastní zvuky"
 
 #: src/lib/clock-builder/labels.svelte.ts
-#: src/lib/components/patient/InsulinFormFields.svelte
-#: src/lib/components/patient/InsulinFormFields.svelte
 #: src/lib/components/trackers/category-labels.svelte.ts
 #: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 #: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
@@ -3465,7 +3463,9 @@ msgstr "Bolus"
 #: src/lib/components/alerts/factText.svelte.ts
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 #: src/lib/components/food/FoodFields.svelte
+#: src/lib/components/meals/ConnectorEntryNutrients.svelte
 #: src/lib/components/meals/MealsTable.svelte
+#: src/lib/components/meals/nutrient-labels.svelte.ts
 #: src/lib/components/people/PersonEntries.svelte
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
@@ -4253,6 +4253,7 @@ msgstr "Souhrn"
 #: src/lib/components/wrapped/engine/chapter-titles.svelte.ts
 #: src/lib/navigation/app-navigation.svelte.ts
 #: src/routes/(authenticated)/meals/+page.svelte
+#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
 msgid "Meals"
 msgstr "Jídla"
 
@@ -4804,9 +4805,8 @@ msgstr "DIA {0} h · U-{1}"
 msgid "U-{0}"
 msgstr "U-{0}"
 
-#: src/lib/components/patient/InsulinFormFields.svelte
-msgid "Enter a custom insulin name"
-msgstr "Zadejte vlastní název inzulinu"
+#~ msgid "Enter a custom insulin name"
+#~ msgstr "Zadejte vlastní název inzulinu"
 
 #~ msgid "Brand / Name"
 #~ msgstr "Značka / Název"
@@ -5577,6 +5577,9 @@ msgstr "Sacharidy celkem:"
 #. 0: cob.toFixed(0)
 #. 0: bolusCalc.carbInput
 #. 0: carbs.toFixed(0)
+#. 0: amount(entry.carbs)
+#. 0: amount(entry.fat)
+#. 0: amount(entry.protein)
 #. 0: formatCarbDisplay(entry.grams)
 #. 0: Math.round(cob)
 #. 0: Math.round(therapy.cob ?? 0)
@@ -5595,6 +5598,9 @@ msgstr "Sacharidy celkem:"
 #: src/lib/components/dashboard/glucose-chart/dialogs/TreatmentInspectionDialog.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/TreatmentInspectionDialog.svelte
 #: src/lib/components/dashboard/widgets/TddWidget.svelte
+#: src/lib/components/meals/ConnectorEntryNutrients.svelte
+#: src/lib/components/meals/ConnectorEntryNutrients.svelte
+#: src/lib/components/meals/ConnectorEntryNutrients.svelte
 #: src/lib/components/people/PersonEntries.svelte
 #: src/lib/components/people/PersonRow.svelte
 #: src/lib/components/people/PersonStatusLine.svelte
@@ -8130,14 +8136,18 @@ msgstr "Skrýt"
 msgid "<0/> {0} fat, protein, category..."
 msgstr "<0/> {0}: tuky, bílkoviny, kategorie..."
 
-#~ msgid "Fat"
-#~ msgstr ""
+#: src/lib/components/meals/ConnectorEntryNutrients.svelte
+msgid "Fat"
+msgstr ""
 
-#~ msgid "Protein"
-#~ msgstr ""
+#: src/lib/components/meals/ConnectorEntryNutrients.svelte
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Protein"
+msgstr ""
 
-#~ msgid "Energy"
-#~ msgstr "Energie"
+#: src/lib/components/meals/ConnectorEntryNutrients.svelte
+msgid "Energy"
+msgstr "Energie"
 
 #~ msgid "kcal"
 #~ msgstr "kcal"
@@ -24332,9 +24342,8 @@ msgstr "Odstranit importovaná data z Google Health?"
 msgid "Delete imported data"
 msgstr "Odstranit importovaná data"
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
-msgid "Measurements imported through Google Health will be deleted from Nocturne. Data stored by Google is unchanged."
-msgstr "Měření importovaná prostřednictvím Google Health budou z Nocturne odstraněna. Data uložená u Googlu zůstanou beze změny."
+#~ msgid "Measurements imported through Google Health will be deleted from Nocturne. Data stored by Google is unchanged."
+#~ msgstr "Měření importovaná prostřednictvím Google Health budou z Nocturne odstraněna. Data uložená u Googlu zůstanou beze změny."
 
 #: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
 msgid "Delete imported Google Health data"
@@ -24483,13 +24492,11 @@ msgstr "Tělesný tuk"
 msgid "Height"
 msgstr "Výška"
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
-msgid "Nutrition log"
-msgstr "Záznam výživy"
+#~ msgid "Nutrition log"
+#~ msgstr "Záznam výživy"
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
-msgid "Hydration"
-msgstr "Hydratace"
+#~ msgid "Hydration"
+#~ msgstr "Hydratace"
 
 #: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/constants/scope-labels.svelte.ts
@@ -29994,10 +30001,8 @@ msgstr "Pokud se historický import zastaví nebo je potřeba jej opakovat, rese
 msgid "Google access is authorized, but nothing is imported until you confirm a selection. Review the data types below, select the ones you want, then save."
 msgstr "Přístup ke Googlu je autorizovaný, ale nic se neimportuje, dokud nepotvrdíte výběr. Projděte typy dat níže, vyberte požadované a uložte."
 
-#. 0: lookbackSentence(status.historyDays)
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
-msgid "A date requests a one-time import of older data shared with Google Health, back to that day. Choose an earlier date and save to request more history. The field clears once the requested history is complete. {0} Automatic sync does not re-import that period each time, and an empty field does not remove older records. Empty results are not errors. To pause imports, clear all selections and save. Data that was already imported is kept."
-msgstr "Zadáním data vyžádáte jednorázový import starších dat sdílených s Google Health až do vybraného dne. Pro načtení delší historie zvolte dřívější datum a uložte. Po dokončení požadovaného importu historie se pole vymaže. {0} Automatická synchronizace toto období neimportuje pokaždé znovu a prázdné pole neodstraňuje starší záznamy. Prázdné výsledky nejsou chybou. Chcete-li importy pozastavit, zrušte všechny výběry a uložte. Již importovaná data zůstanou zachována."
+#~ msgid "A date requests a one-time import of older data shared with Google Health, back to that day. Choose an earlier date and save to request more history. The field clears once the requested history is complete. {0} Automatic sync does not re-import that period each time, and an empty field does not remove older records. Empty results are not errors. To pause imports, clear all selections and save. Data that was already imported is kept."
+#~ msgstr "Zadáním data vyžádáte jednorázový import starších dat sdílených s Google Health až do vybraného dne. Pro načtení delší historie zvolte dřívější datum a uložte. Po dokončení požadovaného importu historie se pole vymaže. {0} Automatická synchronizace toto období neimportuje pokaždé znovu a prázdné pole neodstraňuje starší záznamy. Prázdné výsledky nejsou chybou. Chcete-li importy pozastavit, zrušte všechny výběry a uložte. Již importovaná data zůstanou zachována."
 
 #: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
 msgid "Draft save failed. Edits retry on next change"
@@ -55832,8 +55837,10 @@ msgstr ""
 msgid "Your signature dose was {0}."
 msgstr ""
 
+#. 0: milliliters
 #. 0: count
 #. 0: numberText(slide.teacup?.millilitres ?? 0, 1)
+#: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 #: src/lib/components/wrapped/share/card-text.svelte.ts
 #: src/lib/components/wrapped/slides/headlines.svelte.ts
 msgid "{0} mL"
@@ -62621,4 +62628,342 @@ msgstr ""
 
 #: src/lib/utils/data-source-display.svelte.ts
 msgid "Sensor session inference"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync fluid intake"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Sync the fluid you drink"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+#: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
+msgid "Count meals as carbs"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Record each meal as carbs that count toward carbs on board. Use this only if you record carbs only in this service. If a pump or loop also records your carbs, the carbs count two times."
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Send meals to my loop"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Let a loop or a follower app that reads treatments from Nocturne get a meal that Nocturne imports not more than 30 minutes after you ate it. If you also enter the carbs of a meal in your loop, the loop can count that meal two times."
+msgstr ""
+
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+#: src/lib/utils/data-type-labels.svelte.ts
+#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+msgid "Fluid intake"
+msgstr ""
+
+#: src/lib/utils/data-type-labels.svelte.ts
+msgid "# fluid intake record"
+msgid_plural "# fluid intake records"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/alerts/FluidNoDataNote.svelte
+msgid "<0/> There are no fluid records. This condition is not true until you record fluid."
+msgstr ""
+
+#: src/lib/components/alerts/factText.svelte.ts
+msgid "Time since last fluid"
+msgstr ""
+
+#: src/lib/components/alerts/factText.svelte.ts
+msgid "The minutes since the last fluid entry with a volume"
+msgstr ""
+
+#: src/lib/components/alerts/factText.svelte.ts
+#: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
+msgid "Fluid"
+msgstr ""
+
+#: src/lib/components/alerts/holdText.svelte.ts
+msgid "Fluid data"
+msgstr ""
+
+#. 0: opSymbol(p.operator); 1: minutesText(p.minutes ?? 0)
+#: src/lib/components/alerts/summarizeCondition.svelte.ts
+msgid "Time since last fluid {0} {1}"
+msgstr ""
+
+#. 0: amount(entry.energy)
+#: src/lib/components/meals/ConnectorEntryNutrients.svelte
+msgid "{0} kJ"
+msgstr ""
+
+#. 0: entries.length
+#: src/lib/components/meals/ConnectorEntryNutrients.svelte
+msgid "Logged foods ({0})"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Biotin"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Caffeine"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Calcium"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Chloride"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Cholesterol"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Chromium"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Copper"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Fiber"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Folic acid"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Iodine"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Iron"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Magnesium"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Manganese"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Molybdenum"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Monounsaturated fat"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Niacin"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Pantothenic acid"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Phosphorus"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Polyunsaturated fat"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Potassium"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Riboflavin"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Saturated fat"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Selenium"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Sodium"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Sugar"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Thiamin"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Trans fat"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Unsaturated fat"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Vitamin A"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Vitamin B12"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Vitamin B6"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Vitamin C"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Vitamin D"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Vitamin E"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Vitamin K"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Zinc"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Folate"
+msgstr ""
+
+#: src/lib/components/meals/nutrient-labels.svelte.ts
+msgid "Energy from fat"
+msgstr ""
+
+#: src/lib/components/patient/InsulinFormFields.svelte
+msgid "This is my own insulin, not a catalog one"
+msgstr ""
+
+#: src/lib/components/shared/SkippedRecordsNote.svelte
+msgid "# record was not added because Nocturne could not read it. A copy from an earlier sync stays."
+msgid_plural "# records were not added because Nocturne could not read them. Copies from earlier syncs stay."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
+msgid "<0/> Matched"
+msgstr ""
+
+#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
+msgid "<0/> Different"
+msgstr ""
+
+#: src/routes/(authenticated)/compatibility/test/+page.svelte
+msgid "<0/> Responses are identical"
+msgstr ""
+
+#: src/routes/(authenticated)/compatibility/test/+page.svelte
+msgid "<0/> Responses have differences (see diff below)"
+msgstr ""
+
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+msgid "fluid intake"
+msgstr ""
+
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+msgid "The fluid you drank, in milliliters."
+msgstr ""
+
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+msgid "Fluids"
+msgstr ""
+
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+msgid "water"
+msgstr ""
+
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+msgid "drink"
+msgstr ""
+
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+msgid "beverage"
+msgstr ""
+
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+msgid "hydration"
+msgstr ""
+
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+msgid "Fluid each day"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+msgid "Meals and nutrition"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+msgid "Fluid intake history"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
+msgid "Google Health does not give Nocturne access to all the data that Nocturne can import. To give access to more data, sign in to Google again. You do not have to disconnect."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
+#: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
+msgid "Give access to more data"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
+msgid "You did not give Nocturne access to some data when you signed in to Google. To give access now, sign in to Google again. You do not have to disconnect."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
+msgid "Send Google Health meals to my loop"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
+msgid "When this is off, a loop or a follower app that reads your treatments from Nocturne does not get Google Health meals. The carbs of these meals still count in Nocturne."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
+msgid "When this is on, the loop gets a meal only if Nocturne imports it not more than 30 minutes after you ate it. A loop does not get a meal that you record later. If you change or delete a meal after a loop got it, Nocturne removes that meal from what the loop reads. The loop does not get the changed meal."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
+msgid "If you also enter the carbs of a meal in your loop, the loop can count that meal two times. When you turn this off, Nocturne removes the meals that a loop got from what the loop reads."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
+msgid "When this is off, Nocturne suggests each Google Health meal as a match to carbs from your pump or loop at about the same time. These suggestions show on the Meals page."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
+msgid "When this is on, Nocturne records each meal from Google Health as a carb entry at the time that you ate it. These carbs count toward carbs on board in Nocturne. Turn this on only if you record your carbs only in Google Health. If you use a pump or a loop that also records your carbs, the carbs can count two times."
+msgstr ""
+
+#. 0: lookbackSentence(status.historyDays)
+#: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
+msgid "A date requests a one-time import of older data shared with Google Health, back to that day. Choose an earlier date and save to request more history. The field clears once the requested history is complete. {0} Automatic sync does not import that period again each time, and an empty field does not remove older records. Each automatic sync reads your meals and drinks from today and yesterday again. Thus, Nocturne gets the changes that you make to them in Google Health. Empty results are not errors. To pause imports, clear all selections and save. Data that was already imported is kept."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
+msgid "Measurements, meals and fluid intake imported through Google Health will be deleted from Nocturne. Data stored by Google is unchanged."
 msgstr ""
