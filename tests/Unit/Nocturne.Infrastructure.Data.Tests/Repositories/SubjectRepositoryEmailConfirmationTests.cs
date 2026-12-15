@@ -29,7 +29,7 @@ public class SubjectRepositoryEmailConfirmationTests : IDisposable
     public void Dispose() => _db.Dispose();
 
     private SubjectRepository Subjects() =>
-        new(new TestNocturneDbContextFactory(_db.CreateContext(_tenant)), AccountLinkRoutes.Off);
+        new(new TestNocturneDbContextFactory(_db.CreateContext(_tenant)), AccountLinkRoutes.Off, time: TimeProvider.System);
 
     private async Task<Guid> ConfirmedSubjectAsync(string email = "a@example.test")
     {
@@ -248,7 +248,7 @@ public class SubjectRepositoryEmailConfirmationTests : IDisposable
     {
         var id = await Subjects().CreateAsync(new NewSubject("Person", Email: "a@example.test"), CancellationToken.None);
         await using var unit = await OpenUnitAsync();
-        var inUnit = new SubjectRepository(unit, AccountLinkRoutes.Off);
+        var inUnit = new SubjectRepository(unit, AccountLinkRoutes.Off, time: TimeProvider.System);
         await inUnit.UpdateAsync(id, new SubjectEdit(Name: "Renamed"), CancellationToken.None);
 
         await inUnit.ConfirmEmailAsync(id, "a@example.test", First, CancellationToken.None);
@@ -267,7 +267,7 @@ public class SubjectRepositoryEmailConfirmationTests : IDisposable
     {
         var id = await Subjects().CreateAsync(new NewSubject("Person", Email: "a@example.test"), CancellationToken.None);
         await using var admin = await OpenUnitAsync();
-        await new SubjectRepository(admin, AccountLinkRoutes.Off).UpdateProfileAsync(
+        await new SubjectRepository(admin, AccountLinkRoutes.Off, time: TimeProvider.System).UpdateProfileAsync(
             id, new SubjectProfile("Person", "z@example.test", null), CancellationToken.None);
 
         (await Subjects().ConfirmEmailAsync(id, "a@example.test", First, CancellationToken.None))
@@ -298,7 +298,7 @@ public class SubjectRepositoryEmailConfirmationTests : IDisposable
     {
         var id = await Subjects().CreateAsync(new NewSubject("Person", Email: "a@example.test"), CancellationToken.None);
         await using var admin = await OpenUnitAsync();
-        await new SubjectRepository(admin, AccountLinkRoutes.Off).UpdateProfileAsync(
+        await new SubjectRepository(admin, AccountLinkRoutes.Off, time: TimeProvider.System).UpdateProfileAsync(
             id, new SubjectProfile("Person", "m@example.test", null), CancellationToken.None);
         if (!adminSavesLast)
             await admin.Context.SaveChangesAsync();
@@ -390,7 +390,7 @@ public class SubjectRepositoryEmailConfirmationTests : IDisposable
     private SubjectRepository SubjectsWith(BeforeStatement hook) => new(
         TestDbContextFactory.ForOptions(
             new DbContextOptionsBuilder<NocturneDbContext>(_db.Options).AddInterceptors(hook).Options, _tenant),
-        AccountLinkRoutes.Off);
+        AccountLinkRoutes.Off, time: TimeProvider.System);
 
     /// <summary>Commits the pair <paramref name="next"/> names for the n-th time it runs, through a context of its own.</summary>
     private Func<Task> Commits(Guid id, Func<int, (string Email, DateTime? ConfirmedAt)> next)
@@ -459,7 +459,7 @@ public class SubjectRepositoryEmailConfirmationTests : IDisposable
     {
         var id = await SubjectAsync("a@example.test", First);
         await using var unit = await OpenUnitAsync();
-        var inUnit = new SubjectRepository(unit, AccountLinkRoutes.Off);
+        var inUnit = new SubjectRepository(unit, AccountLinkRoutes.Off, time: TimeProvider.System);
         await inUnit.UpdateAsync(id, new SubjectEdit(Name: "Renamed"), CancellationToken.None);
 
         await inUnit.SetConfirmedEmailAsync(id, "b@example.test", Later, EmailReplacement.Any, CancellationToken.None);

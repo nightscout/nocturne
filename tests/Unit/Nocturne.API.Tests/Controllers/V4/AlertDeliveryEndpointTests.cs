@@ -36,7 +36,7 @@ public class AlertDeliveryEndpointTests
             _deliveryServiceMock.Object,
             Mock.Of<IAlertSnoozeService>(),
             _tenantAccessor,
-            _loggerMock.Object);
+            _loggerMock.Object, time: TimeProvider.System);
 
         controller.ControllerContext = new ControllerContext
         {
@@ -162,14 +162,14 @@ public class AlertDeliveryEndpointTests
             _deliveryServiceMock.Object,
             Mock.Of<IAlertSnoozeService>(),
             _tenantAccessor,
-            _loggerMock.Object).GetDeliveryPayload(delivery.Id, CancellationToken.None);
+            _loggerMock.Object, time: TimeProvider.System).GetDeliveryPayload(delivery.Id, CancellationToken.None);
         var missing = await new AlertsController(
             new TestNocturneDbContextFactory(ctx),
             _acknowledgementServiceMock.Object,
             _deliveryServiceMock.Object,
             Mock.Of<IAlertSnoozeService>(),
             _tenantAccessor,
-            _loggerMock.Object).GetDeliveryPayload(Guid.CreateVersion7(), CancellationToken.None);
+            _loggerMock.Object, time: TimeProvider.System).GetDeliveryPayload(Guid.CreateVersion7(), CancellationToken.None);
 
         found.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeEquivalentTo(payload);
         missing.Result.Should().BeOfType<NotFoundResult>();

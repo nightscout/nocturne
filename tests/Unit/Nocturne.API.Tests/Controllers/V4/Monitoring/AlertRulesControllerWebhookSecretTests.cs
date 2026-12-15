@@ -214,7 +214,7 @@ public class AlertRulesControllerWebhookSecretTests
         var controller = new AlertRulesController(
             new TestNocturneDbContextFactory(ctx),
             new TenantMembershipRepository(new TestNocturneDbContextFactory(ctx), AccountLinkRoutes.Off),
-            new SubjectRepository(new TestNocturneDbContextFactory(ctx), AccountLinkRoutes.Off),
+            new SubjectRepository(new TestNocturneDbContextFactory(ctx), AccountLinkRoutes.Off, time: TimeProvider.System),
             new AlertRepository(new TestNocturneDbContextFactory(ctx)),
             new AlertRuleRepository(new TestNocturneDbContextFactory(ctx), TimeProvider.System),
             SettableTenantAccessor.Resolved(ctx.TenantId),

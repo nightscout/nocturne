@@ -108,7 +108,7 @@ public class PasskeyControllerTests : IDisposable
             // The real service, not a mock: the enrolment probe's cross-tenant reach is the
             // property under test, and a mock would assert the mock.
             new TenantMemberService(new TenantMembershipRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System),
-            new SubjectRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off),
+            new SubjectRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             new TenantRepository(_db.ContextFactory.AsNocturneFactory()),
             new TenantMembershipRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off),
             _db.ContextFactory.AsNocturneFactory(),
@@ -967,7 +967,7 @@ public class PasskeyControllerTests : IDisposable
             _trustedDevices.Object, _recoveryCodeService.Object, _recoverySession,
             _subjectService.Object, new Mock<IAuthAuditService>().Object,
             _tenantAccessor, _tenantService.Object, new TenantMemberService(new TenantMembershipRepository(tenantContexts, AccountLinkRoutes.Off), TimeProvider.System),
-            new SubjectRepository(tenantContexts, AccountLinkRoutes.Off), new TenantRepository(tenantContexts), new TenantMembershipRepository(tenantContexts, AccountLinkRoutes.Off),
+            new SubjectRepository(tenantContexts, AccountLinkRoutes.Off, time: TimeProvider.System), new TenantRepository(tenantContexts), new TenantMembershipRepository(tenantContexts, AccountLinkRoutes.Off),
             tenantContexts, Options.Create(new OidcOptions()), new Mock<ILogger<PasskeyController>>().Object, TimeProvider.System)
         {
             ControllerContext = _controller.ControllerContext,
@@ -1007,7 +1007,7 @@ public class PasskeyControllerTests : IDisposable
             new RecoverySession(failingContexts.Object, _loginCodes, Mock.Of<ITenantMemberService>(), Options.Create(new OidcOptions()), NullLogger<RecoverySession>.Instance),
             _subjectService.Object, new Mock<IAuthAuditService>().Object,
             _tenantAccessor, _tenantService.Object, new TenantMemberService(new TenantMembershipRepository(failingContexts.Object, AccountLinkRoutes.Off), TimeProvider.System),
-            new SubjectRepository(failingContexts.Object, AccountLinkRoutes.Off), new TenantRepository(failingContexts.Object), new TenantMembershipRepository(failingContexts.Object, AccountLinkRoutes.Off),
+            new SubjectRepository(failingContexts.Object, AccountLinkRoutes.Off, time: TimeProvider.System), new TenantRepository(failingContexts.Object), new TenantMembershipRepository(failingContexts.Object, AccountLinkRoutes.Off),
             failingContexts.Object, Options.Create(new OidcOptions()), new Mock<ILogger<PasskeyController>>().Object, TimeProvider.System)
         {
             ControllerContext = _controller.ControllerContext,
@@ -1068,7 +1068,7 @@ public class PasskeyControllerTests : IDisposable
             _trustedDevices.Object, _recoveryCodeService.Object, recoverySession,
             _subjectService.Object, new Mock<IAuthAuditService>().Object,
             _tenantAccessor, _tenantService.Object, new TenantMemberService(new TenantMembershipRepository(tenantContexts, AccountLinkRoutes.Off), TimeProvider.System),
-            new SubjectRepository(tenantContexts, AccountLinkRoutes.Off), new TenantRepository(tenantContexts), new TenantMembershipRepository(tenantContexts, AccountLinkRoutes.Off),
+            new SubjectRepository(tenantContexts, AccountLinkRoutes.Off, time: TimeProvider.System), new TenantRepository(tenantContexts), new TenantMembershipRepository(tenantContexts, AccountLinkRoutes.Off),
             tenantContexts, Options.Create(new OidcOptions()), new Mock<ILogger<PasskeyController>>().Object, TimeProvider.System)
         {
             ControllerContext = _controller.ControllerContext,
@@ -1850,7 +1850,7 @@ public class PasskeyControllerTests : IDisposable
 
         var ok = Assert.IsType<OkObjectResult>(result.Result);
         Assert.IsType<PasskeyRegistrationResponse>(ok.Value).Success.Should().BeTrue();
-        (await new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off)
+        (await new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System)
                 .FindMemberByUsernameAsync(_tenantId, "invitee", activeOnly: true, DateTime.UtcNow, CancellationToken.None))
             .Should().NotBeNull().And.Subject.As<SubjectRecord>().Id.Should().Be(retry.Id);
     }
@@ -1924,7 +1924,7 @@ public class PasskeyControllerTests : IDisposable
         Assert.IsType<OkObjectResult>((await _controller.AccessRequestOptions(
             new AccessRequestOptionsRequest { DisplayName = "Sam Smith" })).Result);
         var abandoned = await _dbContext.Subjects.AsNoTracking().SingleAsync(s => s.Name == "Sam Smith");
-        (await new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off).ListPendingAccessRequestsAsync(CancellationToken.None))
+        (await new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System).ListPendingAccessRequestsAsync(CancellationToken.None))
             .Should().BeEmpty("a request that never registered a passkey is not one an owner can approve");
 
         Assert.IsType<OkObjectResult>((await _controller.AccessRequestOptions(
@@ -1940,7 +1940,7 @@ public class PasskeyControllerTests : IDisposable
         Assert.IsType<OkResult>(await CompleteAccessRequestAsync("Sam Smith"));
         (await MembershipRequests().GetPendingRequestsAsync(_tenantId)).Should().ContainSingle()
             .Which.SubjectId.Should().Be(retry.Id);
-        (await new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off).ListPendingAccessRequestsAsync(CancellationToken.None))
+        (await new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System).ListPendingAccessRequestsAsync(CancellationToken.None))
             .Select(s => s.Id).Should().Equal(retry.Id);
     }
 
@@ -2070,7 +2070,7 @@ public class PasskeyControllerTests : IDisposable
         (await MembershipRequests().GetPendingRequestsAsync(otherTenant)).Should().BeEmpty();
 
         var adminList = new AccessRequestController(
-            new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
+            new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             Mock.Of<ISubjectDeletion>(),
             new Mock<IAccessRequestService>().Object,
             _tenantAccessor,
@@ -2329,7 +2329,7 @@ public class PasskeyControllerTests : IDisposable
         return new MembershipRequestService(
             new TenantRepository(contexts),
             new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
-            new SubjectRepository(contexts, AccountLinkRoutes.Off),
+            new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             contexts,
             new TenantRoleService(new TenantMembershipRepository(contexts, AccountLinkRoutes.Off), TimeProvider.System, Moq.Mock.Of<Nocturne.Core.Contracts.Identity.IMemberInviteRepository>(), new Nocturne.Infrastructure.Data.Repositories.TeamRepository(contexts), contexts, new Nocturne.API.Services.Auth.GrantRevocationService(new Nocturne.API.Services.Auth.GuestSessionCacheService(new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions())), new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()))),
             _notifications.Object,

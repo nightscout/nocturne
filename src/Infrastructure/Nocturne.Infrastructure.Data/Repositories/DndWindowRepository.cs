@@ -46,10 +46,10 @@ public class DndWindowRepository : IDndWindowRepository
 
     /// <summary>A repository whose calls each open their own context and save what they write.</summary>
     public DndWindowRepository(
-        INocturneDbContextFactory contexts, TimeProvider? time = null, IRecordChangePublisher? changes = null)
+        INocturneDbContextFactory contexts, TimeProvider time, IRecordChangePublisher? changes = null)
     {
         _contexts = contexts;
-        _time = time ?? TimeProvider.System;
+        _time = time;
         _changes = changes;
     }
 
@@ -58,10 +58,10 @@ public class DndWindowRepository : IDndWindowRepository
     /// staged on the unit and the owner saves it, so <see cref="CreateAsync"/> cannot report
     /// <see cref="DndWindowCreateOutcome.IdInUse"/>: the insert fails when the owner saves.
     /// </summary>
-    public DndWindowRepository(DbUnitOfWork unit, TimeProvider? time = null)
+    public DndWindowRepository(DbUnitOfWork unit, TimeProvider time)
     {
         _unit = unit;
-        _time = time ?? TimeProvider.System;
+        _time = time;
     }
 
     private ValueTask<DbContextLease> OpenAsync(CancellationToken ct) => DbContextLease.OpenAsync(_unit, _contexts, ct);

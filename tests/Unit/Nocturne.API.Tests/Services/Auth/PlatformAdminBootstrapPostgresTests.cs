@@ -44,7 +44,7 @@ public class PlatformAdminBootstrapPostgresTests(PlatformAdminBootstrapPostgresT
 
         public IAccountLinkRoute Route => AccountLinkRoutes.Of(linkRoute);
 
-        public SubjectRepository Subjects => new(Contexts(Guid.Empty), Route);
+        public SubjectRepository Subjects => new(Contexts(Guid.Empty), Route, time: TimeProvider.System);
 
         public TenantMembershipRepository Members(Guid tenant) => new(Contexts(tenant), Route);
 

@@ -72,7 +72,7 @@ public class SubjectDeletionPostgresTests(SubjectDeletionPostgresTests.Database 
         await members.SeedRolesAsync(tenant, Ct);
         var ownerRole = (await members.FindRoleIdBySlugAsync(tenant, RoleSeeds.Owner, Ct))!.Value;
         var caretakerRole = (await members.FindRoleIdBySlugAsync(tenant, RoleSeeds.Caretaker, Ct))!.Value;
-        var owner = await new SubjectRepository(Contexts(tenant), AccountLinkRoutes.Off)
+        var owner = await new SubjectRepository(Contexts(tenant), AccountLinkRoutes.Off, time: TimeProvider.System)
             .CreateAsync(new NewSubject($"{slug}-owner"), Ct);
         (await members.AddMemberAsync(new NewTenantMember(tenant, owner, [ownerRole]) { How = MembershipJoinHow.Direct, By = null }, Ct))
             .Should().BeTrue();
@@ -81,7 +81,7 @@ public class SubjectDeletionPostgresTests(SubjectDeletionPostgresTests.Database 
 
     private async Task<Guid> SeedMakerAsync(string slug, params Site[] sites)
     {
-        var maker = await new SubjectRepository(Contexts(Guid.Empty), AccountLinkRoutes.Off)
+        var maker = await new SubjectRepository(Contexts(Guid.Empty), AccountLinkRoutes.Off, time: TimeProvider.System)
             .CreateAsync(new NewSubject($"{slug}-maker"), Ct);
         foreach (var site in sites)
         {
@@ -156,7 +156,8 @@ public class SubjectDeletionPostgresTests(SubjectDeletionPostgresTests.Database 
         var contexts = Contexts(site.Tenant);
         return new GuestLinkService(
             contexts, new OAuthGrantRepository(contexts), _sessions, new GrantRevocationService(_sessions, new MemoryCache(new MemoryCacheOptions())),
-            TimeProvider.System, NullLogger<GuestLinkService>.Instance);
+            TimeProvider.System,
+            NullLogger<GuestLinkService>.Instance);
     }
 
     private SubjectDeletion Deletion(
@@ -165,7 +166,7 @@ public class SubjectDeletionPostgresTests(SubjectDeletionPostgresTests.Database 
         var contexts = Contexts(Guid.Empty);
         return new SubjectDeletion(
             unit ?? contexts,
-            new SubjectRepository(contexts, AccountLinkRoutes.Off),
+            new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             AccountLinkRoutes.Off,
             new GrantRevocationService(_sessions, routes ?? new MemoryCache(new MemoryCacheOptions())),
             new AuthAuditService(

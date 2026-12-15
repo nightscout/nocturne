@@ -30,7 +30,7 @@ public class SyncTerminalPhaseTests
             : base(new HttpClient(),
                 new ConnectorServerResolver<UnregisteredConfig>(null, null, null),
                 NullLogger<UnregisteredConnectorService>.Instance,
-                new RecordingRetryDelayStrategy())
+                new RecordingRetryDelayStrategy(), timeProvider: TimeProvider.System)
         {
         }
 
@@ -56,7 +56,7 @@ public class SyncTerminalPhaseTests
                 new ConnectorServerResolver<TestConfig>(null, null, null),
                 NullLogger<TestConnectorService>.Instance,
                 new RecordingRetryDelayStrategy(),
-                timeProvider: timeProvider)
+                timeProvider: timeProvider ?? TimeProvider.System)
         {
             _syncBody = syncBody;
         }

@@ -473,7 +473,7 @@ public partial class TeamAccessEndPostgresTests
             contexts,
             new TenantRepository(contexts),
             new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
-            new SubjectRepository(contexts, AccountLinkRoutes.Off),
+            new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             new MemoryCache(new MemoryCacheOptions()),
             Options.Create(new OperatorConfiguration()),
             Mock.Of<IHttpClientFactory>(),

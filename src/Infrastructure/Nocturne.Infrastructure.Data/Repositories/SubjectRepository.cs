@@ -36,12 +36,11 @@ public class SubjectRepository : ISubjectRepository
     /// <summary>A repository whose calls each open their own context and save what they write.</summary>
     /// <param name="contexts">Opens the context of each call.</param>
     /// <param name="linkRoute">Decides who cannot sign in (<see cref="OrphanedSubjectFilter"/>).</param>
-    /// <param name="time">The clock; the system clock when null.</param>
-    public SubjectRepository(INocturneDbContextFactory contexts, IAccountLinkRoute linkRoute, TimeProvider? time = null)
+    public SubjectRepository(INocturneDbContextFactory contexts, IAccountLinkRoute linkRoute, TimeProvider time)
     {
         _contexts = contexts ?? throw new ArgumentNullException(nameof(contexts));
         _linkRoute = linkRoute ?? throw new ArgumentNullException(nameof(linkRoute));
-        _time = time ?? TimeProvider.System;
+        _time = time;
     }
 
     /// <summary>
@@ -52,12 +51,11 @@ public class SubjectRepository : ISubjectRepository
     /// </summary>
     /// <param name="unit">The caller's unit of work.</param>
     /// <param name="linkRoute">Decides who cannot sign in (<see cref="OrphanedSubjectFilter"/>).</param>
-    /// <param name="time">The clock; the system clock when null.</param>
-    public SubjectRepository(DbUnitOfWork unit, IAccountLinkRoute linkRoute, TimeProvider? time = null)
+    public SubjectRepository(DbUnitOfWork unit, IAccountLinkRoute linkRoute, TimeProvider time)
     {
         _unit = unit ?? throw new ArgumentNullException(nameof(unit));
         _linkRoute = linkRoute ?? throw new ArgumentNullException(nameof(linkRoute));
-        _time = time ?? TimeProvider.System;
+        _time = time;
     }
 
     private ValueTask<DbContextLease> OpenAsync(CancellationToken ct) => DbContextLease.OpenAsync(_unit, _contexts, ct);

@@ -40,10 +40,10 @@ public class MyFitnessPalConnectorService
         IRetryDelayStrategy retryDelayStrategy,
         MyFitnessPalAuthTokenProvider tokenProvider,
         [FromKeyedServices(ConnectorServiceKeys.Configuration)] IConnectorConfigurationService configService,
-        IConnectorPublisher? publisher = null,
-        TimeProvider? timeProvider = null
+        TimeProvider timeProvider,
+        IConnectorPublisher? publisher = null
     )
-        : base(httpClient, serverResolver, logger, retryDelayStrategy, tokenProvider, publisher, timeProvider)
+        : base(httpClient, serverResolver, logger, retryDelayStrategy, tokenProvider, timeProvider, publisher)
     {
         _configService = configService ?? throw new ArgumentNullException(nameof(configService));
         _mapper = new MyFitnessPalFoodEntryMapper(logger);

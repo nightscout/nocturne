@@ -35,7 +35,7 @@ public sealed class OidcProviderAdminForcedRemovalTests : IDisposable
     public OidcProviderAdminForcedRemovalTests()
     {
         var contexts = _db.ContextFactory.AsNocturneFactory();
-        var subjects = new SubjectRepository(contexts, AccountLinkRoutes.Off);
+        var subjects = new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System);
         _members = new TenantMembershipRepository(contexts, AccountLinkRoutes.Off);
         _setupState = new InstanceSetupState(new TenantRepository(contexts), subjects);
         var providers = new OidcProviderService(

@@ -32,10 +32,10 @@ public sealed class GoogleHealthConnectorService(
     IConnectorConfigurationLoader<GoogleHealthConnectorConfiguration> configurationLoader,
     ILogger<GoogleHealthConnectorService> logger,
     IRetryDelayStrategy retryDelayStrategy,
-    IConnectorPublisher? publisher = null,
-    TimeProvider? timeProvider = null)
+    TimeProvider timeProvider,
+    IConnectorPublisher? publisher = null)
     : BaseConnectorService<GoogleHealthConnectorConfiguration>(
-        httpClient, serverResolver, logger, retryDelayStrategy, publisher, timeProvider)
+        httpClient, serverResolver, logger, retryDelayStrategy, timeProvider, publisher)
 {
     public const string ConnectorName = "GoogleHealth";
 

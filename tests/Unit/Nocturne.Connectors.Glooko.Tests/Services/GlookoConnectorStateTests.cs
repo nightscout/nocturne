@@ -46,8 +46,8 @@ public class GlookoConnectorStateTests
             NullLogger<GlookoConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
             new StaticGlookoTokenProvider(refuses: signInRefused),
+            new FakeTimeProvider(Instant),
             publisher,
-            timeProvider: new FakeTimeProvider(Instant),
             endpointPause: TimeSpan.Zero);
 
     /// <summary>

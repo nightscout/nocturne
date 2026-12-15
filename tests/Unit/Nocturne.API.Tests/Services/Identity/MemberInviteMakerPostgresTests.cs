@@ -81,7 +81,7 @@ public class MemberInviteMakerPostgresTests(MemberInviteMakerPostgresTests.Datab
         await members.SeedRolesAsync(tenant, Ct);
         var caretaker = (await members.FindRoleIdBySlugAsync(tenant, RoleSeeds.Caretaker, Ct))!.Value;
         var owner = (await members.FindRoleIdBySlugAsync(tenant, RoleSeeds.Owner, Ct))!.Value;
-        var subjects = new SubjectRepository(contexts, AccountLinkRoutes.Off);
+        var subjects = new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System);
         var ownerSubject = await subjects.CreateAsync(new NewSubject($"{slug}-owner"), Ct);
         var maker = await subjects.CreateAsync(new NewSubject($"{slug}-maker"), Ct);
         var joiner = await subjects.CreateAsync(new NewSubject($"{slug}-joiner"), Ct);
@@ -102,7 +102,7 @@ public class MemberInviteMakerPostgresTests(MemberInviteMakerPostgresTests.Datab
     private static MemberInviteService InviteService(SuppliedContextFactory contexts, ITenantMembershipRepository? members = null) => new(
         members ?? new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
         new MemberInviteRepository(contexts),
-        new SubjectRepository(contexts, AccountLinkRoutes.Off),
+        new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
         contexts,
         Mock.Of<IJwtService>(),
         Mock.Of<ITenantRoleService>(),
@@ -115,7 +115,7 @@ public class MemberInviteMakerPostgresTests(MemberInviteMakerPostgresTests.Datab
         contexts,
         new TenantRepository(contexts),
         new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
-        new SubjectRepository(contexts, AccountLinkRoutes.Off),
+        new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
         new MemoryCache(new MemoryCacheOptions()),
         Options.Create(new OperatorConfiguration()),
         Mock.Of<IHttpClientFactory>(),
@@ -284,7 +284,7 @@ public class MemberInviteMakerPostgresTests(MemberInviteMakerPostgresTests.Datab
         var s = await SeedAsync("bystander");
         var (_, token) = await InviteByAsync(s, s.Owner);
         await TenantService(Contexts(s.Tenant)).AddMemberAsync(s.Tenant, s.Joiner, [s.CaretakerRole]);
-        var bystander = await new SubjectRepository(Contexts(s.Tenant), AccountLinkRoutes.Off).CreateAsync(new NewSubject("bystander-other"), Ct);
+        var bystander = await new SubjectRepository(Contexts(s.Tenant), AccountLinkRoutes.Off, time: TimeProvider.System).CreateAsync(new NewSubject("bystander-other"), Ct);
 
         (await TenantService(Contexts(s.Tenant, s.Owner)).RemoveMemberAsync(s.Tenant, s.Joiner)).Ok.Should().BeTrue();
 

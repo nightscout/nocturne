@@ -60,7 +60,7 @@ public class DataSourceServiceHealthRecordsTests : IDisposable
         new SourceOwnedDataRepository(context.AsFactory(), new TestAuditActor()),
         new SourceOwnedDataRepository(context.AsFactory(), new TestAuditActor()),
         new DemoDataPurgeRepository(context.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>()),
-        new ConnectorConfigurationRepository(context.AsFactory()),
+        new ConnectorConfigurationRepository(context.AsFactory(), time: TimeProvider.System),
         Mock.Of<ISensorGlucoseRepository>(),
         Mock.Of<IMeterGlucoseRepository>(),
         Mock.Of<ICalibrationRepository>(),

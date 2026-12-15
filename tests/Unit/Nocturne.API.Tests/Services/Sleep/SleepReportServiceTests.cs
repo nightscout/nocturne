@@ -40,7 +40,7 @@ public class SleepReportServiceTests
             _sessionRepo.Object,
             _glucoseRepo.Object,
             _patientRecord.Object,
-            new SubjectRepository(_db.AsFactory(), AccountLinkRoutes.Off),
+            new SubjectRepository(_db.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             _caller,
             TimeProvider.System,
             NullLogger<SleepReportService>.Instance);

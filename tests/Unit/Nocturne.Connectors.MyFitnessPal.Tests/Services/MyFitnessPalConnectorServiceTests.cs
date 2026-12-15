@@ -188,11 +188,11 @@ public class MyFitnessPalConnectorServiceTests
 
             var tokenProvider = new MyFitnessPalAuthTokenProvider(
                 new HttpClient(handler),
-                new ConnectorTokenCache(),
+                new ConnectorTokenCache(TimeProvider.System),
                 serverResolver,
                 tenantAccessor,
                 NullLogger<MyFitnessPalAuthTokenProvider>.Instance,
-                Mock.Of<IRetryDelayStrategy>());
+                Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System);
 
             var configService = ConfigService = new Mock<IConnectorConfigurationService>();
             configService
@@ -229,6 +229,7 @@ public class MyFitnessPalConnectorServiceTests
                 Mock.Of<IRetryDelayStrategy>(),
                 tokenProvider,
                 configService.Object,
+                TimeProvider.System,
                 publisher.Object);
         }
     }

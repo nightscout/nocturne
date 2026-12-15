@@ -999,7 +999,7 @@ public class PasskeyServiceTests
             provider,
             new PasskeyCredentialRepository(contexts),
             _spent,
-            new SubjectRepository(contexts, AccountLinkRoutes.Off),
+            new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             new TenantMemberService(new TenantMembershipRepository(contexts, AccountLinkRoutes.Off), TimeProvider.System),
             dataProtection ?? new EphemeralDataProtectionProvider(),
             Mock.Of<IHostEnvironment>(e => e.EnvironmentName == environmentName),
@@ -1942,7 +1942,7 @@ public class PasskeyServiceTests
         var environment = Mock.Of<IHostEnvironment>(e => e.EnvironmentName == environmentName);
         var contexts = _dbContext.AsFactory();
         return new PasskeyService(
-            new PasskeyCredentialRepository(contexts), _spent, new SubjectRepository(contexts, AccountLinkRoutes.Off), new TenantMemberService(new TenantMembershipRepository(contexts, AccountLinkRoutes.Off), TimeProvider.System),
+            new PasskeyCredentialRepository(contexts), _spent, new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System), new TenantMemberService(new TenantMembershipRepository(contexts, AccountLinkRoutes.Off), TimeProvider.System),
             dataProtectionProvider, RelyingParty(rpId), logger, environment, TimeProvider.System);
     }
 

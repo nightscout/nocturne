@@ -59,7 +59,7 @@ public class MemberInviteEnrolmentUsernamePostgresTests(MemberInviteEnrolmentUse
         await members.SeedRolesAsync(tenant, Ct);
         var owner = (await members.FindRoleIdBySlugAsync(tenant, RoleSeeds.Owner, Ct))!.Value;
         var caretaker = (await members.FindRoleIdBySlugAsync(tenant, RoleSeeds.Caretaker, Ct))!.Value;
-        var subjects = new SubjectRepository(contexts, AccountLinkRoutes.Off);
+        var subjects = new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System);
         var maker = await subjects.CreateAsync(new NewSubject($"{slug}-owner"), Ct);
         (await members.AddMemberAsync(
             new NewTenantMember(tenant, maker, [owner]) { How = MembershipJoinHow.Direct, By = null }, Ct)).Should().BeTrue();
@@ -81,7 +81,7 @@ public class MemberInviteEnrolmentUsernamePostgresTests(MemberInviteEnrolmentUse
     private static MemberInviteService InviteService(SuppliedContextFactory contexts, ITenantMembershipRepository members) => new(
         members,
         new MemberInviteRepository(contexts),
-        new SubjectRepository(contexts, AccountLinkRoutes.Off),
+        new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
         contexts,
         Mock.Of<IJwtService>(),
         Mock.Of<ITenantRoleService>(),
@@ -156,7 +156,7 @@ public class MemberInviteEnrolmentUsernamePostgresTests(MemberInviteEnrolmentUse
         var s = await SeedAsync("subject-holder");
         var contexts = Contexts(s.Tenant);
         var members = new TenantMembershipRepository(contexts, AccountLinkRoutes.Off);
-        var holder = await new SubjectRepository(contexts, AccountLinkRoutes.Off)
+        var holder = await new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System)
             .CreateAsync(new NewSubject("subject-holder", Username: "sam"), Ct);
         var caretaker = (await members.FindRoleIdBySlugAsync(s.Tenant, RoleSeeds.Caretaker, Ct))!.Value;
         (await members.AddMemberAsync(
@@ -184,7 +184,7 @@ public class MemberInviteEnrolmentUsernamePostgresTests(MemberInviteEnrolmentUse
         var s = await SeedAsync("except");
         var contexts = Contexts(s.Tenant);
         var members = new TenantMembershipRepository(contexts, AccountLinkRoutes.Off);
-        var subjects = new SubjectRepository(contexts, AccountLinkRoutes.Off);
+        var subjects = new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System);
         var caretaker = (await members.FindRoleIdBySlugAsync(s.Tenant, RoleSeeds.Caretaker, Ct))!.Value;
         var onSubject = await subjects.CreateAsync(new NewSubject("on-subject", Username: "sam"), Ct);
         var onMembership = await subjects.CreateAsync(new NewSubject("on-membership"), Ct);

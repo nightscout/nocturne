@@ -19,7 +19,7 @@ public class NightscoutTransitionWriteBackBreakerTests
     private static readonly Guid Tenant = Guid.NewGuid();
     private static readonly Guid OtherTenant = Guid.NewGuid();
 
-    private readonly NightscoutCircuitBreaker _breaker = new();
+    private readonly NightscoutCircuitBreaker _breaker = new(TimeProvider.System);
 
     private NightscoutTransitionController Controller()
     {

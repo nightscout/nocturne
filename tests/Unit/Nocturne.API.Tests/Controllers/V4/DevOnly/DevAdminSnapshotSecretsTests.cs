@@ -103,10 +103,11 @@ public sealed class DevAdminSnapshotSecretsTests : IDisposable
         new(
             context.AsFactory(),
             new TenantMembershipRepository(context.AsFactory(), AccountLinkRoutes.Off),
-            new SubjectRepository(context.AsFactory(), AccountLinkRoutes.Off),
+            new SubjectRepository(context.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             new PasskeyCredentialRepository(context.AsFactory()),
             _encryption,
             Mock.Of<ITenantService>(),
             new MemoryCache(new MemoryCacheOptions()),
-            TimeProvider.System, [], _logger.Object);
+            TimeProvider.System,
+            [], _logger.Object);
 }

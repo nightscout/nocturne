@@ -28,7 +28,7 @@ public static class SubjectDeletions
     {
         await using var unit = await DbUnitOfWork.OpenAsync(contexts, ct);
         return await unit.CommitAsync(
-            token => new SubjectRepository(unit, linkRoute).DeleteAsync(
+            token => new SubjectRepository(unit, linkRoute, TimeProvider.System).DeleteAsync(
                 subjectId, evenLastOwner, (_, _) => Task.CompletedTask, token),
             ct: ct);
     }

@@ -64,7 +64,7 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
     {
         var factory = _db.AsFactory();
         var entries = SqliteConsumedIn.Wrap(
-            new ConnectorFoodEntryRepository(factory, NullLogger<ConnectorFoodEntryRepository>.Instance), _db);
+            new ConnectorFoodEntryRepository(factory, NullLogger<ConnectorFoodEntryRepository>.Instance, time: TimeProvider.System), _db);
         var tenant = new Mock<ITenantAccessor>();
         tenant.SetupGet(a => a.TenantId).Returns(() => _db.TenantId);
         var owners = new Mock<ITenantOwnerResolver>();

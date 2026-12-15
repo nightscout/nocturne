@@ -88,7 +88,7 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
         var members = new TenantMembershipRepository(contexts, AccountLinkRoutes.Off);
         await members.SeedRolesAsync(tenant, CancellationToken.None);
         var caretaker = (await members.FindRoleIdBySlugAsync(tenant, RoleSeeds.Caretaker, CancellationToken.None))!.Value;
-        var guest = await new SubjectRepository(contexts, AccountLinkRoutes.Off)
+        var guest = await new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System)
             .CreateAsync(new NewSubject($"{slug}-guest"), CancellationToken.None);
         (await members.AddMemberAsync(new NewTenantMember(tenant, guest, [caretaker], AccessEndsAt: accessEndsAt) { How = MembershipJoinHow.Direct, By = null }, CancellationToken.None))
             .Should().BeTrue();
@@ -454,7 +454,7 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
                 rule, site.Tenant, "Urgent low", AlertConditionType.Threshold, "{}", AlertRuleSeverity.Critical, "{}", 0, false, null)),
         ];
         await new AlertChannelNotice(
-                new SubjectRepository(site.Contexts, AccountLinkRoutes.Off), owners.Object,
+                new SubjectRepository(site.Contexts, AccountLinkRoutes.Off, time: TimeProvider.System), owners.Object,
                 notifications.Object, tenantAccessor, new AlertChannelNoticeLog(site.Clock),
                 NullLogger<AlertChannelNotice>.Instance)
             .CheckAsync(
@@ -471,7 +471,7 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
         var contexts = new SuppliedContextFactory(() => Context(Guid.Empty));
         var deletion = new SubjectDeletion(
             contexts,
-            new SubjectRepository(contexts, AccountLinkRoutes.Off),
+            new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             AccountLinkRoutes.Off,
             new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
             Mock.Of<IAuthAuditService>(),

@@ -37,11 +37,11 @@ public class TandemConnectorService
         ILogger<TandemConnectorService> logger,
         IRetryDelayStrategy retryDelayStrategy,
         TandemAuthTokenProvider tokenProvider,
+        TimeProvider timeProvider,
         IConnectorPublisher? publisher = null,
-        TimeProvider? timeProvider = null,
         ITherapySettingsResolver? therapySettings = null,
         ITimezoneTimelineService? timezoneTimeline = null)
-        : base(httpClient, serverResolver, logger, retryDelayStrategy, tokenProvider, publisher, timeProvider)
+        : base(httpClient, serverResolver, logger, retryDelayStrategy, tokenProvider, timeProvider, publisher)
     {
         _therapySettings = therapySettings;
         _timezoneTimeline = timezoneTimeline;

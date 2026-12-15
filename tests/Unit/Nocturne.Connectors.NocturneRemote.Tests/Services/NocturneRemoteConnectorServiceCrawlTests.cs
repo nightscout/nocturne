@@ -363,6 +363,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
             Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
             NullLogger<NocturneRemoteConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
+            TimeProvider.System,
             publisher.Object);
         var config = NewConfig();
         var request = new SyncRequest { DataTypes = [SyncDataType.TempBasals, SyncDataType.BasalInjections] };
@@ -478,6 +479,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
             Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
             NullLogger<NocturneRemoteConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
+            TimeProvider.System,
             publisher.Object);
 
         var result = await service.SyncDataAsync(
@@ -525,6 +527,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
         Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
         NullLogger<NocturneRemoteConnectorService>.Instance,
         Mock.Of<IRetryDelayStrategy>(),
+        TimeProvider.System,
         new StoringConnectorPublisher())
     {
         public override List<SyncDataType> SupportedDataTypes => [.. base.SupportedDataTypes, SyncDataType.Calibrations];
@@ -2109,8 +2112,8 @@ public class NocturneRemoteConnectorServiceCrawlTests
                 Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
                 NullLogger<NocturneRemoteConnectorService>.Instance,
                 Mock.Of<IRetryDelayStrategy>(),
-                publisher.Object,
-                time);
+                time ?? TimeProvider.System,
+                publisher.Object);
         }
     }
 

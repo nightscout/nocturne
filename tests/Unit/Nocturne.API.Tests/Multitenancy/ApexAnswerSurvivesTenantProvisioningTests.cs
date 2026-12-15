@@ -35,7 +35,7 @@ public sealed class ApexAnswerSurvivesTenantProvisioningTests : TenantResolution
         Root.GetRequiredService<IDbContextFactory<NocturneDbContext>>().AsNocturneFactory(),
         new TenantRepository(Root.GetRequiredService<IDbContextFactory<NocturneDbContext>>().AsNocturneFactory()),
         new TenantMembershipRepository(Root.GetRequiredService<IDbContextFactory<NocturneDbContext>>().AsNocturneFactory(), AccountLinkRoutes.Off),
-        new SubjectRepository(Root.GetRequiredService<IDbContextFactory<NocturneDbContext>>().AsNocturneFactory(), AccountLinkRoutes.Off),
+        new SubjectRepository(Root.GetRequiredService<IDbContextFactory<NocturneDbContext>>().AsNocturneFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
         Root.GetRequiredService<IMemoryCache>(),
         Options.Create(new OperatorConfiguration()),
         Mock.Of<IHttpClientFactory>(),

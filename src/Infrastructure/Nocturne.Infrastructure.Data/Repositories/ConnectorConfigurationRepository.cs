@@ -30,10 +30,10 @@ public class ConnectorConfigurationRepository : IConnectorConfigurationRepositor
     private readonly TimeProvider _time;
 
     /// <summary>A repository whose calls each open their own context and save what they write.</summary>
-    public ConnectorConfigurationRepository(INocturneDbContextFactory contexts, TimeProvider? time = null)
+    public ConnectorConfigurationRepository(INocturneDbContextFactory contexts, TimeProvider time)
     {
         _contexts = contexts ?? throw new ArgumentNullException(nameof(contexts));
-        _time = time ?? TimeProvider.System;
+        _time = time;
     }
 
     /// <inheritdoc/>

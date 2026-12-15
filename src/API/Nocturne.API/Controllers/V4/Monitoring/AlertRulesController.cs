@@ -255,7 +255,7 @@ public class AlertRulesController : ControllerBase
             return badChannel;
 
         var leaves = RuleTrees.Leaves(request.ConditionType, trees.ConditionParams);
-        if (await RejectInvalidTrackerAgeAsync(new TrackerRepository(_contextFactory), leaves, ct) is { } badTracker)
+        if (await RejectInvalidTrackerAgeAsync(new TrackerRepository(_contextFactory, _time), leaves, ct) is { } badTracker)
             return badTracker;
 
         var conditionParamsJson = trees.ConditionParams;
@@ -332,7 +332,7 @@ public class AlertRulesController : ControllerBase
             return badChannel;
 
         var leaves = RuleTrees.Leaves(request.ConditionType, trees.ConditionParams);
-        if (await RejectInvalidTrackerAgeAsync(new TrackerRepository(unit), leaves, ct) is { } badTracker)
+        if (await RejectInvalidTrackerAgeAsync(new TrackerRepository(unit, _time), leaves, ct) is { } badTracker)
             return badTracker;
 
         var conditionParamsJson = trees.ConditionParams;

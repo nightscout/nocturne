@@ -123,7 +123,7 @@ public class AlertRulesControllerRearmPostgresTests(AlertRulesControllerRearmPos
         var controller = new AlertRulesController(
             new SuppliedContextFactory(() => Context(tenant, failure)),
             new TenantMembershipRepository(new SuppliedContextFactory(() => Context(tenant, failure)), AccountLinkRoutes.Off),
-            new SubjectRepository(new SuppliedContextFactory(() => Context(tenant, failure)), AccountLinkRoutes.Off),
+            new SubjectRepository(new SuppliedContextFactory(() => Context(tenant, failure)), AccountLinkRoutes.Off, time: TimeProvider.System),
             new AlertRepository(new SuppliedContextFactory(() => Context(tenant, failure))),
             new AlertRuleRepository(new SuppliedContextFactory(() => Context(tenant, failure)), TimeProvider.System),
             SettableTenantAccessor.Resolved(tenant),

@@ -70,7 +70,7 @@ public class TrackersControllerTenantAccessTests
                 Mock.Of<IPatientDeviceStamper>(),
                 NullLogger<TrackerDeviceEventWriter>.Instance),
             TimeProvider.System,
-            NullLogger<TrackerService>.Instance));
+            NullLogger<TrackerService>.Instance), timeProvider: TimeProvider.System);
         controller.ControllerContext = new ControllerContext { HttpContext = httpContext };
         return controller;
     }

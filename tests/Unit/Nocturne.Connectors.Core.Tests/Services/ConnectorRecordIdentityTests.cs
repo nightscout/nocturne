@@ -25,8 +25,8 @@ public class ConnectorRecordIdentityTests
             new ConnectorServerResolver<TestConfig>(null, null, null),
             NullLogger<TestConnectorService>.Instance,
             new RecordingRetryDelayStrategy(),
-            publisher,
-            clock)
+            clock,
+            publisher)
     {
         protected override string ConnectorSource => Source;
         public override string ServiceName => "Test";

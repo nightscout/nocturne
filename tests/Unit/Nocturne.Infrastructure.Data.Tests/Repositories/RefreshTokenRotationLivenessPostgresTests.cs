@@ -70,7 +70,7 @@ public class RefreshTokenRotationLivenessPostgresTests(RefreshTokenRotationLiven
     [Fact]
     public async Task A_session_reads_live_from_another_connection_between_the_revoke_and_the_successor()
     {
-        var subjectId = await new SubjectRepository(Contexts(), AccountLinkRoutes.Off)
+        var subjectId = await new SubjectRepository(Contexts(), AccountLinkRoutes.Off, time: TimeProvider.System)
             .CreateAsync(new NewSubject($"rotating-{Guid.NewGuid():N}"), CancellationToken.None);
         var sessionId = Guid.CreateVersion7().ToString();
         var presented = Token(subjectId, sessionId);

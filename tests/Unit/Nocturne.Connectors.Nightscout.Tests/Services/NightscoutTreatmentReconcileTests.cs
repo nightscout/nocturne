@@ -677,8 +677,8 @@ public class NightscoutTreatmentReconcileTests
                 registration.Object,
                 LookupMemory,
                 SettableTenantAccessor.Resolved(Tenant),
-                publisher.Object,
-                new FakeTimeProvider(At));
+                new FakeTimeProvider(At),
+                publisher.Object);
         }
     }
 }

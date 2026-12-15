@@ -107,9 +107,9 @@ internal sealed class RecordingGlookoConnectorService : GlookoConnectorService
             logger ?? NullLogger<GlookoConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
             tokenProvider,
+            clock ?? TimeProvider.System,
             publisher,
             mealMatchLinker: mealMatchLinker,
-            timeProvider: clock,
             endpointPause: endpointPause)
     {
         Published = publisher.Published;
@@ -216,12 +216,12 @@ internal sealed class StaticGlookoTokenProvider : GlookoAuthTokenProvider
     public StaticGlookoTokenProvider(TimeProvider? clock = null, bool refuses = false, string? region = null)
         : base(
             new HttpClient(),
-            new ConnectorTokenCache(clock),
+            new ConnectorTokenCache(clock ?? TimeProvider.System),
             new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null),
             ResolvedTenant.Accessor(),
             NullLogger<GlookoAuthTokenProvider>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
-            clock)
+            clock ?? TimeProvider.System)
     {
         _clock = clock ?? TimeProvider.System;
         _refuses = refuses;

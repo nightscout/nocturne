@@ -65,7 +65,7 @@ public sealed class TenantServiceMemberAuditTests : IDisposable
             factory,
             new TenantRepository(factory),
             new TenantMembershipRepository(factory, AccountLinkRoutes.Off),
-            new SubjectRepository(factory, AccountLinkRoutes.Off),
+            new SubjectRepository(factory, AccountLinkRoutes.Off, time: TimeProvider.System),
             new MemoryCache(new MemoryCacheOptions()),
             Options.Create(new OperatorConfiguration()),
             Mock.Of<IHttpClientFactory>(),

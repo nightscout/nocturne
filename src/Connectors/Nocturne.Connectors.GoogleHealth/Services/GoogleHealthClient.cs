@@ -32,10 +32,10 @@ public sealed class GoogleHealthException(
 
 public sealed class GoogleHealthClient(
     HttpClient http,
-    ILogger<GoogleHealthClient>? logger = null,
-    TimeProvider? timeProvider = null)
+    TimeProvider timeProvider,
+    ILogger<GoogleHealthClient>? logger = null)
 {
-    private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
+    private readonly TimeProvider clock = timeProvider;
 
     // A faulty provider can keep issuing unique cursors that bypass cycle detection.
     internal const int MaximumHistoryPages = 10_000;

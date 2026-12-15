@@ -49,7 +49,7 @@ public sealed class TenantServiceRemoveMemberTests : IDisposable
         _db.ContextFactory.AsNocturneFactory(_tenantId),
         new TenantRepository(_db.ContextFactory.AsNocturneFactory(_tenantId)),
         new TenantMembershipRepository(_db.ContextFactory.AsNocturneFactory(_tenantId), AccountLinkRoutes.Off),
-        new SubjectRepository(_db.ContextFactory.AsNocturneFactory(_tenantId), AccountLinkRoutes.Off),
+        new SubjectRepository(_db.ContextFactory.AsNocturneFactory(_tenantId), AccountLinkRoutes.Off, time: TimeProvider.System),
         new MemoryCache(new MemoryCacheOptions()),
         Options.Create(new OperatorConfiguration()),
         Mock.Of<IHttpClientFactory>(),

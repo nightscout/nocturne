@@ -98,7 +98,7 @@ public class AlertSetupServiceNarrowWritePostgresTests(AlertSetupServiceNarrowWr
             new TenantRepository(contexts),
             Mock.Of<ITenantGlucoseUnits>(u => u.ResolveAsync(It.IsAny<CancellationToken>()) == Task.FromResult("mg/dl")),
             new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
-            new SubjectRepository(contexts, AccountLinkRoutes.Off),
+            new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             new AlertRuleRepository(contexts, TimeProvider.System),
             classifier.Object,
             Mock.Of<ISecretEncryptionService>(),

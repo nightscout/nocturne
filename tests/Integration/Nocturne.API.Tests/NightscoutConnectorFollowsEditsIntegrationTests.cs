@@ -71,6 +71,7 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
             registration.Object,
             _lookups,
             SettableTenantAccessor.Resolved(),
+            TimeProvider.System,
             publisher.Object);
         return await connector.SyncDataAsync(request, _config, CancellationToken.None);
     }

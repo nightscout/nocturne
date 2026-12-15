@@ -31,17 +31,17 @@ public class SleepSessionRepository : ISleepSessionRepository
     private readonly IRecordChangePublisher? _changes;
 
     public SleepSessionRepository(
-        INocturneDbContextFactory contextFactory, TimeProvider? time = null, IRecordChangePublisher? changes = null)
+        INocturneDbContextFactory contextFactory, TimeProvider time, IRecordChangePublisher? changes = null)
     {
         _contextFactory = contextFactory;
-        _time = time ?? TimeProvider.System;
+        _time = time;
         _changes = changes;
     }
 
-    internal SleepSessionRepository(DbUnitOfWork unit, TimeProvider? time = null)
+    internal SleepSessionRepository(DbUnitOfWork unit, TimeProvider time)
     {
         _unit = unit ?? throw new ArgumentNullException(nameof(unit));
-        _time = time ?? TimeProvider.System;
+        _time = time;
     }
 
     private ValueTask<DbContextLease> OpenAsync(CancellationToken ct) =>

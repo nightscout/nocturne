@@ -27,7 +27,7 @@ public partial class TeamAccessEndPostgresTests
 
     private async Task IsGoneAsync(Guid subject)
     {
-        (await new SubjectRepository(Contexts(Guid.Empty), AccountLinkRoutes.Off).GetAsync(subject, Ct)).Should().BeNull();
+        (await new SubjectRepository(Contexts(Guid.Empty), AccountLinkRoutes.Off, time: TimeProvider.System).GetAsync(subject, Ct)).Should().BeNull();
         (await ReadAsync($"SELECT count(*)::text FROM tenant_members WHERE subject_id = '{subject}'")).Should().Equal("0");
         (await ReadAsync($"SELECT count(*)::text FROM team_members WHERE subject_id = '{subject}'")).Should().Equal("0");
     }

@@ -66,7 +66,7 @@ public class DataSourceServiceDiscoveryTests : IDisposable
         new SourceOwnedDataRepository(context.AsFactory(), new TestAuditActor()),
         new SourceOwnedDataRepository(context.AsFactory(), new TestAuditActor()),
         new DemoDataPurgeRepository(context.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>()),
-        new ConnectorConfigurationRepository(context.AsFactory()),
+        new ConnectorConfigurationRepository(context.AsFactory(), time: TimeProvider.System),
         _sensorGlucose.Object,
         _meterGlucose.Object,
         _calibrations.Object,

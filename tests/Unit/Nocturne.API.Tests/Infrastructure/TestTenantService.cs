@@ -23,7 +23,7 @@ public static class TestTenantService
         db.AsFactory(),
         new TenantRepository(db.AsFactory()),
         new TenantMembershipRepository(db.AsFactory(), AccountLinkRoutes.Off),
-        new SubjectRepository(db.AsFactory(), AccountLinkRoutes.Off),
+        new SubjectRepository(db.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
         new MemoryCache(new MemoryCacheOptions()),
         Options.Create(new OperatorConfiguration()),
         Mock.Of<IHttpClientFactory>(),

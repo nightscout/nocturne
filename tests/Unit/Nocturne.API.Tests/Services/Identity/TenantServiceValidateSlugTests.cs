@@ -25,7 +25,7 @@ public sealed class TenantServiceValidateSlugTests : IDisposable
         _db.ContextFactory.AsNocturneFactory(),
         new TenantRepository(_db.ContextFactory.AsNocturneFactory()),
         new TenantMembershipRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off),
-        new SubjectRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off),
+        new SubjectRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
         new MemoryCache(new MemoryCacheOptions()),
         Options.Create(new OperatorConfiguration()),
         Mock.Of<IHttpClientFactory>(),

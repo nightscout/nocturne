@@ -219,7 +219,7 @@ public class ConnectorAddressBackfillJobTests : IDisposable
     private Task<ConnectorConfigurationEntity> RowAsync(string connectorName) =>
         _dbContext.ConnectorConfigurations.AsNoTracking().SingleAsync(c => c.ConnectorName == connectorName);
 
-    private sealed class CountingRepository(INocturneDbContextFactory contexts) : ConnectorConfigurationRepository(contexts)
+    private sealed class CountingRepository(INocturneDbContextFactory contexts) : ConnectorConfigurationRepository(contexts, time: TimeProvider.System)
     {
         public int Seals { get; private set; }
 

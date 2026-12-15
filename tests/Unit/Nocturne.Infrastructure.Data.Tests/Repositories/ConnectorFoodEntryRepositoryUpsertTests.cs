@@ -34,7 +34,7 @@ public class ConnectorFoodEntryRepositoryUpsertTests : IDisposable
         _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId, "test", _failingSave);
         _context = _db.CreateContext();
         _repository = new ConnectorFoodEntryRepository(
-            _context.AsFactory(), NullLogger<ConnectorFoodEntryRepository>.Instance, _changes);
+            _context.AsFactory(), NullLogger<ConnectorFoodEntryRepository>.Instance, TimeProvider.System, _changes);
     }
 
     private IEnumerable<Type> WrittenTypes => _changes.Changes.Select(change => change.RecordType);

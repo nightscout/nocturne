@@ -162,8 +162,8 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
             NullLogger<TandemConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
             new SignedInTokens(),
-            publisher,
-            clock);
+            clock ?? TimeProvider.System,
+            publisher);
 
     /// <summary>Stores <paramref name="pumpLogs"/> as a sync that read no clock change did: every time in the zone.</summary>
     private Task SyncAsync(string pumpLogs, string pumper, DateOnly from, DateOnly to, TimeProvider? clock = null) =>
@@ -1271,11 +1271,11 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
 
     private sealed class SignedInTokens() : TandemAuthTokenProvider(
         new HttpClient(),
-        new ConnectorTokenCache(),
+        new ConnectorTokenCache(TimeProvider.System),
         new ConnectorServerResolver<TandemConnectorConfiguration>(null, null, null),
         ResolvedTenant.Accessor(),
         NullLogger<TandemAuthTokenProvider>.Instance,
-        Mock.Of<IRetryDelayStrategy>())
+        Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System)
     {
         protected override Task<(string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata)>
             AcquireTokenAsync(TandemConnectorConfiguration config, CancellationToken cancellationToken) =>

@@ -165,9 +165,9 @@ public class ReportSignalEdgeAgreementPostgresTests(ReportSignalEdgeAgreementPos
         var states = new StateSpanRepository(
             factory, Mock.Of<IDuplicateLinker>(), new SystemAuditContext(), NullLogger<StateSpanRepository>.Instance);
         await using var services = new ServiceCollection().AddSingleton(factory)
-            .AddSingleton<Nocturne.Core.Contracts.Alerts.IDndWindowRepository>(new DndWindowRepository(factory))
-            .AddSingleton<ISleepSessionRepository>(new SleepSessionRepository(factory))
-            .AddSingleton<ITrackerRepository>(new TrackerRepository(factory))
+            .AddSingleton<Nocturne.Core.Contracts.Alerts.IDndWindowRepository>(new DndWindowRepository(factory, time: TimeProvider.System))
+            .AddSingleton<ISleepSessionRepository>(new SleepSessionRepository(factory, time: TimeProvider.System))
+            .AddSingleton<ITrackerRepository>(new TrackerRepository(factory, timeProvider: TimeProvider.System))
             .AddSingleton<Nocturne.Core.Contracts.Glucose.IStateSpanService>(
                 new StateSpanService(states, NullLogger<StateSpanService>.Instance))
             .BuildServiceProvider();

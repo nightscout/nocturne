@@ -41,7 +41,7 @@ public partial class TeamAccessEndPostgresTests
         Contexts(site.Tenant, actor),
         new TenantRepository(Contexts(site.Tenant, actor)),
         new TenantMembershipRepository(Contexts(site.Tenant, actor), AccountLinkRoutes.Off),
-        new SubjectRepository(Contexts(site.Tenant, actor), AccountLinkRoutes.Off),
+        new SubjectRepository(Contexts(site.Tenant, actor), AccountLinkRoutes.Off, time: TimeProvider.System),
         new MemoryCache(new MemoryCacheOptions()),
         Options.Create(new OperatorConfiguration()),
         Mock.Of<IHttpClientFactory>(),
@@ -54,7 +54,7 @@ public partial class TeamAccessEndPostgresTests
     private MemberInviteService Invites(Site site, Guid actor) => new(
         new TenantMembershipRepository(Contexts(site.Tenant, actor), AccountLinkRoutes.Off),
         new MemberInviteRepository(Contexts(site.Tenant, actor)),
-        new SubjectRepository(Contexts(site.Tenant, actor), AccountLinkRoutes.Off),
+        new SubjectRepository(Contexts(site.Tenant, actor), AccountLinkRoutes.Off, time: TimeProvider.System),
         Contexts(site.Tenant, actor),
         Mock.Of<IJwtService>(),
         Mock.Of<ITenantRoleService>(),
@@ -66,7 +66,7 @@ public partial class TeamAccessEndPostgresTests
     private MembershipRequestService Requests(Site site, Guid actor) => new(
         new TenantRepository(Contexts(site.Tenant, actor)),
         new TenantMembershipRepository(Contexts(site.Tenant, actor), AccountLinkRoutes.Off),
-        new SubjectRepository(Contexts(site.Tenant, actor), AccountLinkRoutes.Off),
+        new SubjectRepository(Contexts(site.Tenant, actor), AccountLinkRoutes.Off, time: TimeProvider.System),
         Contexts(site.Tenant, actor),
         Mock.Of<ITenantRoleService>(r => r.ValidateRoleGrantAsync(
                 It.IsAny<Guid>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>())
