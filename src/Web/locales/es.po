@@ -2604,6 +2604,7 @@ msgstr "<0/> Descargando..."
 #~ msgid "<0/> Download Food Definitions"
 #~ msgstr "<0/> Descargar definiciones de alimentos"
 
+#: ../portal/src/lib/components/docs/ScreenshotInspector.svelte
 #: src/lib/components/clock-builder/ClockBuilderHeader.svelte
 #: src/lib/components/connectors/ConnectionDetailDialog.svelte
 #: src/lib/components/connectors/ConnectorDetailsDialog.svelte
@@ -15376,9 +15377,8 @@ msgstr "Comprueba que todos los contenedores estén en ejecución:"
 msgid "View the logs for any errors:"
 msgstr "Consulta los registros para detectar errores:"
 
-#: ../portal/src/lib/components/docs/VerificationSteps.svelte
-msgid "Test the API is responding:"
-msgstr "Comprueba que la API responde:"
+#~ msgid "Test the API is responding:"
+#~ msgstr "Comprueba que la API responde:"
 
 #~ msgid "Configure your data connectors (Dexcom, LibreLinkUp, Glooko, etc.) via the admin panel"
 #~ msgstr ""
@@ -18710,9 +18710,8 @@ msgstr "© {0} Nocturne. Código abierto bajo AGPL-3.0."
 #~ msgid "Step-by-step guides for deploying Nocturne with Docker Compose, Portainer, and more."
 #~ msgstr "Guías paso a paso para desplegar Nocturne con Docker Compose, Portainer y más."
 
-#: ../portal/src/routes/docs/+page.svelte
-msgid "Learn how to configure connectors, settings, and customize your instance."
-msgstr "Aprende a configurar conectores, ajustes y personalizar tu instancia."
+#~ msgid "Learn how to configure connectors, settings, and customize your instance."
+#~ msgstr "Aprende a configurar conectores, ajustes y personalizar tu instancia."
 
 #: ../portal/src/routes/docs/+page.svelte
 msgid "Interactive API documentation powered by Scalar. Explore endpoints, test requests, and integrate with Nocturne."
@@ -19202,9 +19201,8 @@ msgstr "Enlace a la página principal"
 msgid "Blurb (50 words max)"
 msgstr "Descripción breve (máximo 50 palabras)"
 
-#: ../portal/src/routes/docs/managed-service/+page.svelte
-msgid "Email address for core maintainer"
-msgstr "Dirección de correo del mantenedor principal"
+#~ msgid "Email address for core maintainer"
+#~ msgstr "Dirección de correo del mantenedor principal"
 
 #~ msgid "We welcome Nocturne-as-a-Service providers. To request a listing, please provide the following:"
 #~ msgstr "Aceptamos proveedores de Nocturne como servicio. Para solicitar aparecer en la lista, proporciona lo siguiente:"
@@ -19321,17 +19319,14 @@ msgstr "Descarga <0/> del repositorio de Nocturne en <1/>. <2><0>Ver bootstrap-r
 #~ msgid "Set three connection strings in Nocturne's environment: <0><0><0/> — use the <1/> role.</0> <1><0/> — use the <1/> role.</1> <2><0/> — a <1/> URL for the <2/> role (consumed by the SvelteKit bot state adapter).</2></0>"
 #~ msgstr ""
 
-#: ../portal/src/routes/docs/installation/byo-postgres/+page.svelte
-msgid "Start Nocturne. If either role is missing or misconfigured, the startup error will inline the exact SQL needed to fix it."
-msgstr "Inicia Nocturne. Si falta alguno de los roles o está mal configurado, el error de inicio mostrará directamente el SQL exacto necesario para corregirlo."
+#~ msgid "Start Nocturne. If either role is missing or misconfigured, the startup error will inline the exact SQL needed to fix it."
+#~ msgstr "Inicia Nocturne. Si falta alguno de los roles o está mal configurado, el error de inicio mostrará directamente el SQL exacto necesario para corregirlo."
 
-#: ../portal/src/routes/docs/installation/byo-postgres/+page.svelte
-msgid "The two roles only need to be created once per database. Re-running <0/> is idempotent."
-msgstr "Los dos roles solo deben crearse una vez por base de datos. Volver a ejecutar <0/> es idempotente."
+#~ msgid "The two roles only need to be created once per database. Re-running <0/> is idempotent."
+#~ msgstr "Los dos roles solo deben crearse una vez por base de datos. Volver a ejecutar <0/> es idempotente."
 
-#: ../portal/src/routes/docs/installation/byo-postgres/+page.svelte
-msgid "Neither role has <0/> or <1/>. Nocturne refuses to start if the runtime role can bypass Row Level Security."
-msgstr "Ningún rol tiene <0/> ni <1/>. Nocturne se niega a iniciar si el rol de ejecución puede omitir la seguridad a nivel de fila."
+#~ msgid "Neither role has <0/> or <1/>. Nocturne refuses to start if the runtime role can bypass Row Level Security."
+#~ msgstr "Ningún rol tiene <0/> ni <1/>. Nocturne se niega a iniciar si el rol de ejecución puede omitir la seguridad a nivel de fila."
 
 #~ msgid "On managed PostgreSQL services (RDS, Cloud SQL, Supabase, Neon), run the script as the database owner your provider gave you rather than the literal <0/> user."
 #~ msgstr "En servicios PostgreSQL gestionados (RDS, Cloud SQL, Supabase, Neon), ejecuta el script como el propietario de la base de datos que te haya proporcionado tu proveedor en lugar de usar literalmente el usuario <0/>."
@@ -20107,9 +20102,8 @@ msgstr "Carbohidratos"
 msgid "Average glucose"
 msgstr "Glucosa media"
 
-#: ../portal/src/lib/components/features/ReportsDemo.svelte
-msgid "Insulin Dosing Profile"
-msgstr "Perfil de administración de insulina"
+#~ msgid "Insulin Dosing Profile"
+#~ msgstr "Perfil de administración de insulina"
 
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
 msgid "standardised summary for your care team"
@@ -21124,9 +21118,8 @@ msgstr "<0/>: posee el esquema y ejecuta migraciones."
 msgid "<0/>: runtime connection for the .NET API. Cannot bypass RLS and has no DDL privileges."
 msgstr "<0/>: conexión de ejecución de la API .NET. No puede omitir RLS y no tiene privilegios DDL."
 
-#: ../portal/src/routes/docs/installation/byo-postgres/+page.svelte
-msgid "<0/>: used by the SvelteKit web app's bot framework to store chat-platform state. Owns only its own <1/> tables (not tenant-scoped, no PHI)."
-msgstr "<0/>: usado por el framework de bots de la aplicación web SvelteKit para guardar el estado de plataformas de chat. Solo posee sus propias tablas <1/> (no están limitadas por inquilino ni contienen PHI)."
+#~ msgid "<0/>: used by the SvelteKit web app's bot framework to store chat-platform state. Owns only its own <1/> tables (not tenant-scoped, no PHI)."
+#~ msgstr "<0/>: usado por el framework de bots de la aplicación web SvelteKit para guardar el estado de plataformas de chat. Solo posee sus propias tablas <1/> (no están limitadas por inquilino ni contienen PHI)."
 
 #: ../portal/src/routes/docs/installation/byo-postgres/+page.svelte
 msgid "Set three connection strings in Nocturne's environment: <0><0><0/> using the <1/> role.</0> <1><0/> using the <1/> role.</1> <2><0/>: a <1/> URL for the <2/> role (consumed by the SvelteKit bot state adapter).</2></0>"
@@ -33238,6 +33231,7 @@ msgstr "Administración de insulina"
 msgid "Site change impact"
 msgstr "Impacto del cambio del equipo de infusión"
 
+#: ../portal/src/lib/components/features/ReportsDemo.svelte
 #: src/lib/navigation/report-navigation.svelte.ts
 msgid "Insulin dosing profile"
 msgstr "Perfil de dosificación de insulina"
@@ -35151,9 +35145,8 @@ msgstr "Guía de configuración <0/>"
 msgid "Full range overview"
 msgstr "Vista general del intervalo completo"
 
-#: ../portal/src/lib/components/docs/PlatformAdminNote.svelte
-msgid "Administration is only visible to a <0>platform admin</0>. That is a separate permission from a tenant's <1>owner</1> role, so being the owner of your instance is not enough on its own. Opening <2/> without it sends you back to <3>Settings</3>. On a new install, the permission goes to the owner of the first tenant. It is granted when that owner finishes configuring their passkey or sign-in provider. <4/><5/> If you configured your instance on an earlier version, the grant only ran while the API was starting, so the owner never received it. Restart the Nocturne API container once and sign in again. That works as long as nobody currently holds the permission. If someone does, have them grant it to you from <6>Settings > Administration</6>."
-msgstr "La administración solo es visible para un <0>administrador de la plataforma</0>. Es un permiso distinto del rol de <1>propietario</1> de un espacio, por lo que ser propietario de tu instancia no basta por sí solo. Si abres <2/> sin ese permiso, volverás a <3>Ajustes</3>. En una instalación nueva, el permiso se concede al propietario del primer espacio. Se otorga cuando ese propietario termina de configurar su clave de acceso o proveedor de inicio de sesión. <4/><5/> Si configuraste tu instancia en una versión anterior, la concesión solo se ejecutaba mientras se iniciaba la API, por lo que el propietario nunca recibió el permiso. Reinicia una vez el contenedor de la API de Nocturne y vuelve a iniciar sesión. Esto funciona siempre que nadie tenga actualmente ese permiso. Si alguien lo tiene, pídele que te lo conceda desde <6>Ajustes > Administración</6>."
+#~ msgid "Administration is only visible to a <0>platform admin</0>. That is a separate permission from a tenant's <1>owner</1> role, so being the owner of your instance is not enough on its own. Opening <2/> without it sends you back to <3>Settings</3>. On a new install, the permission goes to the owner of the first tenant. It is granted when that owner finishes configuring their passkey or sign-in provider. <4/><5/> If you configured your instance on an earlier version, the grant only ran while the API was starting, so the owner never received it. Restart the Nocturne API container once and sign in again. That works as long as nobody currently holds the permission. If someone does, have them grant it to you from <6>Settings > Administration</6>."
+#~ msgstr "La administración solo es visible para un <0>administrador de la plataforma</0>. Es un permiso distinto del rol de <1>propietario</1> de un espacio, por lo que ser propietario de tu instancia no basta por sí solo. Si abres <2/> sin ese permiso, volverás a <3>Ajustes</3>. En una instalación nueva, el permiso se concede al propietario del primer espacio. Se otorga cuando ese propietario termina de configurar su clave de acceso o proveedor de inicio de sesión. <4/><5/> Si configuraste tu instancia en una versión anterior, la concesión solo se ejecutaba mientras se iniciaba la API, por lo que el propietario nunca recibió el permiso. Reinicia una vez el contenedor de la API de Nocturne y vuelve a iniciar sesión. Esto funciona siempre que nadie tenga actualmente ese permiso. Si alguien lo tiene, pídele que te lo conceda desde <6>Ajustes > Administración</6>."
 
 #: ../portal/src/lib/components/docs/SystemRequirements.svelte
 msgid "<0>CPU.</0> The API is the only component that does sustained work. One core is enough for a single site. The whole 76-site deployment above draws about 1.3 cores in total, so headroom here matters less than it looks."
@@ -36846,10 +36839,9 @@ msgstr "Pay As You Go es adecuado para la mayoría. Solo requiere un cambio en l
 msgid "On managed PostgreSQL services (RDS, Cloud SQL, Supabase, Neon), run the script as the database owner. Your provider gave you this user. Do not use the literal <0/> user."
 msgstr "En los servicios PostgreSQL gestionados (RDS, Cloud SQL, Supabase, Neon), ejecuta el script como propietario de la base de datos. Tu proveedor te habrá facilitado ese usuario. No utilices literalmente el usuario <0/>."
 
-#: ../portal/src/routes/docs/installation/byo-postgres/+page.svelte
 #, python-format
-msgid "At startup Nocturne sets <0/> on each of its tenant-scoped tables. A newly added tenant's rows then reach the query planner's statistics once they exceed about 1% of the table. The default is a tenth of the table. The value is a ceiling. Nocturne keeps a lower value that you set by hand on those tables. It replaces a higher or missing value on the next start."
-msgstr "Al iniciarse, Nocturne establece <0/> en cada una de sus tablas asociadas a inquilinos. Así, las filas de un inquilino nuevo se incorporan a las estadísticas del planificador de consultas cuando superan aproximadamente el 1 % de la tabla. El valor predeterminado es una décima parte de la tabla. Este valor es un límite máximo. Nocturne conserva cualquier valor inferior que hayas configurado manualmente en esas tablas y sustituye los valores superiores o ausentes al iniciarse."
+#~ msgid "At startup Nocturne sets <0/> on each of its tenant-scoped tables. A newly added tenant's rows then reach the query planner's statistics once they exceed about 1% of the table. The default is a tenth of the table. The value is a ceiling. Nocturne keeps a lower value that you set by hand on those tables. It replaces a higher or missing value on the next start."
+#~ msgstr "Al iniciarse, Nocturne establece <0/> en cada una de sus tablas asociadas a inquilinos. Así, las filas de un inquilino nuevo se incorporan a las estadísticas del planificador de consultas cuando superan aproximadamente el 1 % de la tabla. El valor predeterminado es una décima parte de la tabla. Este valor es un límite máximo. Nocturne conserva cualquier valor inferior que hayas configurado manualmente en esas tablas y sustituye los valores superiores o ausentes al iniciarse."
 
 #: ../portal/src/routes/docs/installation/+page.svelte
 #: ../portal/src/routes/docs/installation/byo-postgres/+page.svelte
@@ -38570,9 +38562,8 @@ msgstr "Watchtower solo notifica las actualizaciones. Instala esta actualizació
 msgid "Install this update manually."
 msgstr "Instala esta actualización manualmente."
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
-msgid "When a new release is available, each tenant owner gets a notification with the release notes. To show the time that Watchtower installs the release, set <0/> in your <1/> file to a value from the generator. Then run <2/>. This setting is optional. If you installed before this setting was added, download the new bundle first."
-msgstr "Cuando haya una nueva versión, cada propietario de un espacio recibirá una notificación con las notas de la versión. Para mostrar la hora a la que Watchtower instalará la versión, establece <0/> en tu archivo <1/> con un valor del generador. Después, ejecuta <2/>. Este ajuste es opcional. Si instalaste Nocturne antes de que se añadiera, no necesitas cambiarlo."
+#~ msgid "When a new release is available, each tenant owner gets a notification with the release notes. To show the time that Watchtower installs the release, set <0/> in your <1/> file to a value from the generator. Then run <2/>. This setting is optional. If you installed before this setting was added, download the new bundle first."
+#~ msgstr "Cuando haya una nueva versión, cada propietario de un espacio recibirá una notificación con las notas de la versión. Para mostrar la hora a la que Watchtower instalará la versión, establece <0/> en tu archivo <1/> con un valor del generador. Después, ejecuta <2/>. Este ajuste es opcional. Si instalaste Nocturne antes de que se añadiera, no necesitas cambiarlo."
 
 #: src/lib/forms/FormGuard.test-harness.svelte
 msgid "Name is too short"
@@ -40530,9 +40521,8 @@ msgstr "Un directorio del servidor"
 msgid "PostgreSQL keeps its data in a directory that you select on the Docker host."
 msgstr "PostgreSQL guarda sus datos en un directorio que eliges en el servidor Docker."
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
-msgid "A domain with a DNS <0>A</0> record for <1/> that points at your server. To run more than one tenant, add a wildcard <2>A</2> record for <3/> also, so each tenant subdomain resolves."
-msgstr "Un dominio con un registro DNS <0>A</0> para <1/> que apunte a tu servidor. Para ejecutar más de un inquilino, añade también un registro <2>A</2> comodín para <3/>, de modo que se resuelva cada subdominio de inquilino."
+#~ msgid "A domain with a DNS <0>A</0> record for <1/> that points at your server. To run more than one tenant, add a wildcard <2>A</2> record for <3/> also, so each tenant subdomain resolves."
+#~ msgstr "Un dominio con un registro DNS <0>A</0> para <1/> que apunte a tu servidor. Para ejecutar más de un inquilino, añade también un registro <2>A</2> comodín para <3/>, de modo que se resuelva cada subdominio de inquilino."
 
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
@@ -40568,9 +40558,8 @@ msgstr "Conserva todos los argumentos <0/> en ese orden en cada comando posterio
 msgid "The bring-your-own-proxy override disables the bundled Caddy and exposes the gateway on plain HTTP port 8080 for your proxy to forward to. Your proxy must forward the original <0/> along with <1/> and <2/>, or logins will fail with a 403. See <3>Bring your own reverse proxy</3> for worked nginx, Traefik, and Caddy configurations."
 msgstr "La configuración para utilizar tu propio proxy desactiva el Caddy incluido y expone la puerta de enlace mediante HTTP sin cifrar en el puerto 8080 para que tu proxy reenvíe las solicitudes. Tu proxy debe reenviar el encabezado <0/> original junto con <1/> y <2/>; de lo contrario, los inicios de sesión fallarán con un error 403. Consulta <3>Utilizar tu propio proxy inverso</3> para ver ejemplos de configuración de nginx, Traefik y Caddy."
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
-msgid "HTTPS is automatic. The bundled Caddy reverse proxy obtains and renews Let's Encrypt TLS certificates, with no API keys or certificate files to manage. The certificate for <0/> is issued on first start, and each tenant subdomain gets one on demand the first time it is visited."
-msgstr "HTTPS se configura automáticamente. El proxy inverso Caddy incluido obtiene y renueva los certificados TLS de Let’s Encrypt sin necesidad de gestionar claves de API ni archivos de certificados. El certificado de <0/> se emite en el primer arranque y cada subdominio de usuario obtiene el suyo cuando se visita por primera vez."
+#~ msgid "HTTPS is automatic. The bundled Caddy reverse proxy obtains and renews Let's Encrypt TLS certificates, with no API keys or certificate files to manage. The certificate for <0/> is issued on first start, and each tenant subdomain gets one on demand the first time it is visited."
+#~ msgstr "HTTPS se configura automáticamente. El proxy inverso Caddy incluido obtiene y renueva los certificados TLS de Let’s Encrypt sin necesidad de gestionar claves de API ni archivos de certificados. El certificado de <0/> se emite en el primer arranque y cada subdominio de usuario obtiene el suyo cuando se visita por primera vez."
 
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
 #: ../portal/src/routes/docs/installation/install-script/+page.svelte
@@ -40658,9 +40647,8 @@ msgstr "Editor de pilas"
 msgid "You paste the stack file and the keys file into Portainer."
 msgstr "Pega el archivo de la pila y el archivo de claves en Portainer."
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
-msgid "A domain with a DNS <0>A</0> record for <1/> that points at your server. To run more than one tenant, add a wildcard <2>A</2> record for <3/> also."
-msgstr "Un dominio con un registro DNS <0>A</0> para <1/> que apunte a tu servidor. Para utilizar más de un sitio, añade también un registro <2>A</2> comodín para <3/>."
+#~ msgid "A domain with a DNS <0>A</0> record for <1/> that points at your server. To run more than one tenant, add a wildcard <2>A</2> record for <3/> also."
+#~ msgstr "Un dominio con un registro DNS <0>A</0> para <1/> que apunte a tu servidor. Para utilizar más de un sitio, añade también un registro <2>A</2> comodín para <3/>."
 
 #: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "How to deploy in Portainer"
@@ -40670,9 +40658,8 @@ msgstr "Cómo desplegar en Portainer"
 msgid "Fill in the configuration form. Copy each value below into the field with the same name. <0/>"
 msgstr "Rellena el formulario de configuración. Copia cada valor que aparece a continuación en el campo que tenga el mismo nombre. <0/>"
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
-msgid "Leave the other fields as they are. If you do not need Discord, Telegram, Slack, or WhatsApp, leave their fields blank. You can configure them later."
-msgstr "Deja los demás campos como están. Si no necesitas Discord, Telegram, Slack o WhatsApp, deja sus campos vacíos. Podrás configurarlos más adelante."
+#~ msgid "Leave the other fields as they are. If you do not need Discord, Telegram, Slack, or WhatsApp, leave their fields blank. You can configure them later."
+#~ msgstr "Deja los demás campos como están. Si no necesitas Discord, Telegram, Slack o WhatsApp, deja sus campos vacíos. Podrás configurarlos más adelante."
 
 #: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "Add the template URL"
@@ -40710,9 +40697,8 @@ msgstr "Hay dos procedimientos. Selecciona uno. Esta página mostrará únicamen
 msgid "Step 3: Open your site"
 msgstr "Paso 3: Abrir tu sitio"
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
-msgid "Then open <0/>. The bundled Caddy proxy obtains Let's Encrypt TLS certificates automatically, with no certificate files to manage. Each tenant subdomain gets its own certificate on demand the first time it is visited."
-msgstr "Después, abre <0/>. El proxy Caddy incluido obtiene automáticamente los certificados TLS de Let’s Encrypt, sin necesidad de gestionar archivos de certificados. Cada subdominio de usuario obtiene su propio certificado cuando se visita por primera vez."
+#~ msgid "Then open <0/>. The bundled Caddy proxy obtains Let's Encrypt TLS certificates automatically, with no certificate files to manage. Each tenant subdomain gets its own certificate on demand the first time it is visited."
+#~ msgstr "Después, abre <0/>. El proxy Caddy incluido obtiene automáticamente los certificados TLS de Let’s Encrypt, sin necesidad de gestionar archivos de certificados. Cada subdominio de usuario obtiene su propio certificado cuando se visita por primera vez."
 
 #: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
 msgid "Open Cloud Shell"
@@ -63384,4 +63370,111 @@ msgstr ""
 
 #: ../portal/src/routes/docs/installation/install-script/+page.svelte
 msgid "If you lose <0/>, see <1>Lost the .env file</1>. To move Nocturne to new hardware, see <2>Move to another server</2>."
+msgstr ""
+
+#: ../portal/src/routes/docs/+page.svelte
+msgid "The environment variables of your instance: domain, database, secrets, telemetry, and chat bots."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/PlatformAdminNote.svelte
+msgid "Administration is only visible to a <0>platform admin</0>. That is a separate permission from a site's <1>owner</1> role, so being the owner of your site is not enough on its own. Opening <2/> without it sends you back to <3>Settings</3>. On a new install, the permission goes to the owner of the first site. It is granted when that owner finishes configuring their passkey or sign-in provider. <4/><5/> If you configured your instance on an earlier version, the grant only ran while the API was starting, so the owner never received it. Restart the Nocturne API container once and sign in again. That works as long as nobody currently holds the permission. If someone does, have them grant it to you from <6>Settings > Administration</6>."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/Screenshot.svelte
+#: ../portal/src/lib/components/docs/ScreenshotInspector.svelte
+msgid "<0/> Labels"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/Screenshot.svelte
+msgid "<0/> Enlarge"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/ScreenshotInspector.svelte
+msgid "Zoom out"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/ScreenshotInspector.svelte
+msgid "Zoom"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/ScreenshotInspector.svelte
+msgid "Zoom in"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/ScreenshotInspector.svelte
+msgid "Fit to screen"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/ScreenshotInspector.svelte
+msgid "Screenshot"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/ScreenshotInspector.svelte
+msgid "Scroll or pinch to zoom. Drag to move."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/ScreenshotInspector.svelte
+msgid "Actual size"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/VerificationSteps.svelte
+msgid "Test that the API is responding:"
+msgstr ""
+
+#: ../portal/src/routes/docs/managed-service/+page.svelte
+msgid "Email address of a core maintainer"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/byo-postgres/+page.svelte
+msgid "<0/>: used by the SvelteKit web app's bot framework to store chat-platform state. Owns only its own <1/> tables (not per site, no PHI)."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/byo-postgres/+page.svelte
+msgid "Start Nocturne. If a role is missing or misconfigured, the startup error will inline the exact SQL needed to fix it."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/byo-postgres/+page.svelte
+msgid "The three roles only need to be created once per database. Re-running <0/> is idempotent."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/byo-postgres/+page.svelte
+msgid "No role has <0/> or <1/>. Nocturne refuses to start if the runtime role can bypass Row Level Security."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/byo-postgres/+page.svelte
+msgid "At startup Nocturne sets <0/> on each of its per-site tables. The rows of a new site then reach the query planner's statistics once they exceed about 1% of the table. The default is a tenth of the table. The value is a ceiling. Nocturne keeps a lower value that you set by hand on those tables. It replaces a higher or missing value on the next start."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "You need:"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+msgid "A domain with a DNS <0>A</0> record for <1/> that points at your server. To run more than one site, add a wildcard <2>A</2> record for <3/> also, so each site's subdomain resolves."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+msgid "HTTPS is automatic. The bundled Caddy reverse proxy obtains and renews Let's Encrypt TLS certificates, with no API keys or certificate files to manage. The certificate for <0/> is issued on first start, and each site's subdomain gets one on demand the first time it is visited."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+msgid "When a new release is available, each site owner gets a notification with the release notes. To show the time that Watchtower installs the release, set <0/> in your <1/> file to a value from the generator. Then run <2/>. This setting is optional. If you installed before this setting was added, download the new bundle first."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+msgid "Read these notes after the installation:"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "A domain with a DNS <0>A</0> record for <1/> that points at your server. To run more than one site, add a wildcard <2>A</2> record for <3/> also."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Leave the other fields as they are. The form has no fields for Discord, Telegram, Slack or WhatsApp. You can configure them later."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Then open <0/>. The bundled Caddy proxy obtains Let's Encrypt TLS certificates automatically, with no certificate files to manage. Each site's subdomain gets its own certificate on demand the first time it is visited."
 msgstr ""
