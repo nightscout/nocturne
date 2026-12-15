@@ -452,7 +452,6 @@ msgstr "Poslední aktualizace: 21. února 2026"
 #: src/lib/components/status-pills/TrackerPill.svelte
 #: src/lib/utils/compatibility-match.svelte.ts
 #: src/lib/utils/data-source-display.svelte.ts
-#: src/lib/utils/uploader-labels.svelte.ts
 #: src/routes/(authenticated)/compatibility/[id]/+page.svelte
 #: src/routes/(authenticated)/compatibility/[id]/+page.svelte
 #: src/routes/(authenticated)/reports/battery/+page.svelte
@@ -3174,8 +3173,8 @@ msgstr "<0/> Zpět na zdroje dat"
 #~ msgid "Receiving Data"
 #~ msgstr "Přijímání dat"
 
-#. 0: app ? getUploaderName(app) \\: ""; 1: ds.entriesLast24h ?? 0
-#. 0: app ? getUploaderName(app) \\: ""; 1: ds.entriesLast24h ?? 0
+#. 0: app ? app.name \\: ""; 1: ds.entriesLast24h ?? 0
+#. 0: app ? app.name \\: ""; 1: ds.entriesLast24h ?? 0
 #: src/lib/components/connectors/UploaderSetupView.svelte
 #: src/lib/components/connectors/UploaderSetupView.svelte
 msgid "{0} is sending data. {1} entries in the last 24 hours."
@@ -3227,22 +3226,22 @@ msgstr "Tato aplikace nemůže mazat vaše data."
 #~ msgid "Scan to Connect"
 #~ msgstr "Naskenovat a připojit"
 
-#. 0: app ? getUploaderName(app) \\: ""
+#. 0: app ? app.name \\: ""
 #: src/lib/components/connectors/UploaderSetupView.svelte
 msgid "Scan this QR code with your phone's camera to open {0} and start the connection."
 msgstr "Naskenujte tento QR kód fotoaparátem telefonu, čímž otevřete {0} a zahájíte připojení."
 
-#. 0: app ? getUploaderName(app) \\: ''
+#. 0: app ? app.name \\: ''
 #: src/lib/components/connectors/UploaderSetupView.svelte
 msgid "QR code to connect {0}"
 msgstr "QR kód pro připojení {0}"
 
-#. 0: app ? getUploaderName(app) \\: ""
+#. 0: app ? app.name \\: ""
 #: src/lib/components/connectors/UploaderSetupView.svelte
 msgid "After scanning, {0} will show an 8-character code. Enter it here to approve the connection."
 msgstr "Po naskenování zobrazí {0} 8místný kód. Zadejte jej sem pro schválení připojení."
 
-#. 0: app ? getUploaderName(app) \\: "your app"
+#. 0: app ? app.name \\: "your app"
 #: src/lib/components/connectors/UploaderSetupView.svelte
 msgid "Enter these values in {0}'s Nightscout settings."
 msgstr "Zadejte tyto hodnoty do nastavení Nightscoutu v aplikaci {0}."
@@ -3256,7 +3255,7 @@ msgstr "<0/> Generování API klíče..."
 msgid "Copy this now. It cannot be shown again."
 msgstr "Zkopírujte si tento klíč nyní. Znovu jej již nelze zobrazit."
 
-#. 0: app ? getUploaderName(app) \\: "your app"
+#. 0: app ? app.name \\: "your app"
 #: src/lib/components/connectors/UploaderSetupView.svelte
 msgid "Configure {0} with the details above, then this page will update when data arrives."
 msgstr "Nakonfigurujte {0} pomocí výše uvedených údajů. Jakmile dorazí data, tato stránka se sama aktualizuje."
@@ -6816,7 +6815,6 @@ msgstr "Aktivita"
 #: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/status-pills/LoopPill.svelte
 #: src/lib/components/status-pills/LoopPill.svelte
-#: src/lib/utils/uploader-labels.svelte.ts
 msgid "Loop"
 msgstr "Loop"
 
@@ -11844,7 +11842,6 @@ msgid "Custom palette designed for Nocturne"
 msgstr "Vlastní barevná paleta navržená pro Nocturne"
 
 #: ../portal/src/lib/components/AuroraPool.svelte
-#: src/lib/utils/uploader-labels.svelte.ts
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "Trio"
 msgstr "Trio"
@@ -17830,17 +17827,14 @@ msgstr "Omnipod"
 #~ msgid "Sugarmate"
 #~ msgstr ""
 
-#: src/lib/utils/uploader-labels.svelte.ts
-msgid "Spike"
-msgstr ""
+#~ msgid "Spike"
+#~ msgstr ""
 
-#: src/lib/utils/uploader-labels.svelte.ts
-msgid "Juggluco"
-msgstr ""
+#~ msgid "Juggluco"
+#~ msgstr ""
 
-#: src/lib/utils/uploader-labels.svelte.ts
-msgid "GlucoTracker"
-msgstr ""
+#~ msgid "GlucoTracker"
+#~ msgstr ""
 
 #: ../portal/src/routes/docs/installation/+page.svelte
 msgid "Home Assistant"
@@ -33316,17 +33310,17 @@ msgstr "Podrobnosti připojení"
 msgid "API key"
 msgstr "API klíč"
 
-#. 0: app ? getUploaderName(app) \\: ""
+#. 0: app ? app.name \\: ""
 #: src/lib/components/connectors/UploaderSetupView.svelte
 msgid "Could not load setup details for {0}. Try again."
 msgstr "Podrobnosti nastavení pro {0} se nepodařilo načíst. Zkuste to znovu."
 
-#. 0: getUploaderName(selectedUploader)
+#. 0: selectedUploader.name
 #: src/lib/components/connectors/UploaderSetupDialog.svelte
 msgid "<0/> Configure {0}"
 msgstr "<0/> Nastavit {0}"
 
-#. 0: getUploaderName(selectedUploader)
+#. 0: selectedUploader.name
 #: src/lib/components/connectors/UploaderSetupDialog.svelte
 msgid "<0/> Visit {0} website"
 msgstr "<0/> Navštívit web {0}"
@@ -40521,7 +40515,7 @@ msgstr "Zkopírovat API token"
 msgid "<0/> Create API token"
 msgstr "<0/> Vytvořit API token"
 
-#. 0: getUploaderName(selectedUploader)
+#. 0: selectedUploader.name
 #: src/lib/components/connectors/UploaderSetupDialog.svelte
 msgid "Creates an API token for {0} with read and write access to health data."
 msgstr "Vytvoří API token pro {0} s přístupem ke čtení a zápisu zdravotních dat."
@@ -61221,29 +61215,25 @@ msgstr ""
 msgid "Automated insulin dosing for iOS"
 msgstr ""
 
-#: src/lib/utils/uploader-labels.svelte.ts
-msgid "AndroidAPS automated insulin dosing"
-msgstr ""
+#~ msgid "AndroidAPS automated insulin dosing"
+#~ msgstr ""
 
-#: src/lib/utils/uploader-labels.svelte.ts
-msgid "Rockit"
-msgstr ""
+#~ msgid "Rockit"
+#~ msgstr ""
 
 #: src/lib/utils/uploader-labels.svelte.ts
 msgid "Automated insulin dosing"
 msgstr ""
 
-#: src/lib/utils/uploader-labels.svelte.ts
-msgid "Nightscout Uploader"
-msgstr ""
+#~ msgid "Nightscout Uploader"
+#~ msgstr ""
 
 #: src/lib/utils/uploader-labels.svelte.ts
 msgid "Android uploader for Nightscout-compatible sites"
 msgstr ""
 
-#: src/lib/utils/uploader-labels.svelte.ts
-msgid "Prelude"
-msgstr ""
+#~ msgid "Prelude"
+#~ msgstr ""
 
 #: src/lib/utils/uploader-labels.svelte.ts
 msgid "CGM follower app for Android"
@@ -62975,4 +62965,8 @@ msgstr ""
 
 #: src/lib/api/ui-settings-messages.svelte.ts
 msgid "Nocturne could not load your settings. Refresh the page to try again."
+msgstr ""
+
+#: src/lib/utils/uploader-labels.svelte.ts
+msgid "Automated insulin dosing for Android"
 msgstr ""

@@ -452,7 +452,6 @@ msgstr "Zuletzt aktualisiert: 21. Februar 2026"
 #: src/lib/components/status-pills/TrackerPill.svelte
 #: src/lib/utils/compatibility-match.svelte.ts
 #: src/lib/utils/data-source-display.svelte.ts
-#: src/lib/utils/uploader-labels.svelte.ts
 #: src/routes/(authenticated)/compatibility/[id]/+page.svelte
 #: src/routes/(authenticated)/compatibility/[id]/+page.svelte
 #: src/routes/(authenticated)/reports/battery/+page.svelte
@@ -3174,8 +3173,8 @@ msgstr "<0/> Zurück zu den Datenquellen"
 #~ msgid "Receiving Data"
 #~ msgstr "Daten werden empfangen"
 
-#. 0: app ? getUploaderName(app) \\: ""; 1: ds.entriesLast24h ?? 0
-#. 0: app ? getUploaderName(app) \\: ""; 1: ds.entriesLast24h ?? 0
+#. 0: app ? app.name \\: ""; 1: ds.entriesLast24h ?? 0
+#. 0: app ? app.name \\: ""; 1: ds.entriesLast24h ?? 0
 #: src/lib/components/connectors/UploaderSetupView.svelte
 #: src/lib/components/connectors/UploaderSetupView.svelte
 msgid "{0} is sending data. {1} entries in the last 24 hours."
@@ -3227,22 +3226,22 @@ msgstr "Diese App kann deine Daten nicht löschen."
 #~ msgid "Scan to Connect"
 #~ msgstr "Zum Verbinden scannen"
 
-#. 0: app ? getUploaderName(app) \\: ""
+#. 0: app ? app.name \\: ""
 #: src/lib/components/connectors/UploaderSetupView.svelte
 msgid "Scan this QR code with your phone's camera to open {0} and start the connection."
 msgstr "Scanne diesen QR-Code mit der Kamera deines Telefons, um {0} zu öffnen und die Verbindung zu starten."
 
-#. 0: app ? getUploaderName(app) \\: ''
+#. 0: app ? app.name \\: ''
 #: src/lib/components/connectors/UploaderSetupView.svelte
 msgid "QR code to connect {0}"
 msgstr "QR-Code zum Verbinden von {0}"
 
-#. 0: app ? getUploaderName(app) \\: ""
+#. 0: app ? app.name \\: ""
 #: src/lib/components/connectors/UploaderSetupView.svelte
 msgid "After scanning, {0} will show an 8-character code. Enter it here to approve the connection."
 msgstr "Nach dem Scannen zeigt {0} einen 8 Zeichen langen Code an. Gib ihn hier ein, um die Verbindung zu genehmigen."
 
-#. 0: app ? getUploaderName(app) \\: "your app"
+#. 0: app ? app.name \\: "your app"
 #: src/lib/components/connectors/UploaderSetupView.svelte
 msgid "Enter these values in {0}'s Nightscout settings."
 msgstr "Gib diese Werte in den Nightscout-Einstellungen von {0} ein."
@@ -3256,7 +3255,7 @@ msgstr "<0/> API-Schlüssel wird generiert..."
 msgid "Copy this now. It cannot be shown again."
 msgstr "Kopiere dies jetzt. Es kann nicht erneut angezeigt werden."
 
-#. 0: app ? getUploaderName(app) \\: "your app"
+#. 0: app ? app.name \\: "your app"
 #: src/lib/components/connectors/UploaderSetupView.svelte
 msgid "Configure {0} with the details above, then this page will update when data arrives."
 msgstr "Konfiguriere {0} mit den obigen Details, dann wird diese Seite aktualisiert, sobald Daten eintreffen."
@@ -6816,7 +6815,6 @@ msgstr "Aktivität"
 #: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/status-pills/LoopPill.svelte
 #: src/lib/components/status-pills/LoopPill.svelte
-#: src/lib/utils/uploader-labels.svelte.ts
 msgid "Loop"
 msgstr "Loop"
 
@@ -11844,7 +11842,6 @@ msgid "Custom palette designed for Nocturne"
 msgstr "Benutzerdefinierte Farbpalette für Nocturne"
 
 #: ../portal/src/lib/components/AuroraPool.svelte
-#: src/lib/utils/uploader-labels.svelte.ts
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "Trio"
 msgstr "Trio"
@@ -17830,17 +17827,14 @@ msgstr "Omnipod"
 #~ msgid "Sugarmate"
 #~ msgstr ""
 
-#: src/lib/utils/uploader-labels.svelte.ts
-msgid "Spike"
-msgstr ""
+#~ msgid "Spike"
+#~ msgstr ""
 
-#: src/lib/utils/uploader-labels.svelte.ts
-msgid "Juggluco"
-msgstr ""
+#~ msgid "Juggluco"
+#~ msgstr ""
 
-#: src/lib/utils/uploader-labels.svelte.ts
-msgid "GlucoTracker"
-msgstr ""
+#~ msgid "GlucoTracker"
+#~ msgstr ""
 
 #: ../portal/src/routes/docs/installation/+page.svelte
 msgid "Home Assistant"
@@ -33281,17 +33275,17 @@ msgstr "Verbindungsdetails"
 msgid "API key"
 msgstr "API-Schlüssel"
 
-#. 0: app ? getUploaderName(app) \\: ""
+#. 0: app ? app.name \\: ""
 #: src/lib/components/connectors/UploaderSetupView.svelte
 msgid "Could not load setup details for {0}. Try again."
 msgstr "Einrichtungsdetails für {0} konnten nicht geladen werden. Versuche es erneut."
 
-#. 0: getUploaderName(selectedUploader)
+#. 0: selectedUploader.name
 #: src/lib/components/connectors/UploaderSetupDialog.svelte
 msgid "<0/> Configure {0}"
 msgstr "<0/> {0} konfigurieren"
 
-#. 0: getUploaderName(selectedUploader)
+#. 0: selectedUploader.name
 #: src/lib/components/connectors/UploaderSetupDialog.svelte
 msgid "<0/> Visit {0} website"
 msgstr "<0/> Website von {0} besuchen"
@@ -40486,7 +40480,7 @@ msgstr "API-Token kopieren"
 msgid "<0/> Create API token"
 msgstr "<0/> API-Token erstellen"
 
-#. 0: getUploaderName(selectedUploader)
+#. 0: selectedUploader.name
 #: src/lib/components/connectors/UploaderSetupDialog.svelte
 msgid "Creates an API token for {0} with read and write access to health data."
 msgstr "Erstellt ein API-Token für {0} mit Lese- und Schreibzugriff auf Gesundheitsdaten."
@@ -61176,29 +61170,25 @@ msgstr ""
 msgid "Automated insulin dosing for iOS"
 msgstr ""
 
-#: src/lib/utils/uploader-labels.svelte.ts
-msgid "AndroidAPS automated insulin dosing"
-msgstr ""
+#~ msgid "AndroidAPS automated insulin dosing"
+#~ msgstr ""
 
-#: src/lib/utils/uploader-labels.svelte.ts
-msgid "Rockit"
-msgstr ""
+#~ msgid "Rockit"
+#~ msgstr ""
 
 #: src/lib/utils/uploader-labels.svelte.ts
 msgid "Automated insulin dosing"
 msgstr ""
 
-#: src/lib/utils/uploader-labels.svelte.ts
-msgid "Nightscout Uploader"
-msgstr ""
+#~ msgid "Nightscout Uploader"
+#~ msgstr ""
 
 #: src/lib/utils/uploader-labels.svelte.ts
 msgid "Android uploader for Nightscout-compatible sites"
 msgstr ""
 
-#: src/lib/utils/uploader-labels.svelte.ts
-msgid "Prelude"
-msgstr ""
+#~ msgid "Prelude"
+#~ msgstr ""
 
 #: src/lib/utils/uploader-labels.svelte.ts
 msgid "CGM follower app for Android"
@@ -62930,4 +62920,8 @@ msgstr ""
 
 #: src/lib/api/ui-settings-messages.svelte.ts
 msgid "Nocturne could not load your settings. Refresh the page to try again."
+msgstr ""
+
+#: src/lib/utils/uploader-labels.svelte.ts
+msgid "Automated insulin dosing for Android"
 msgstr ""
