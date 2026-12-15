@@ -100,10 +100,10 @@
         <!-- The image itself opens the inspector for a pointer; the Enlarge button under it is the
              same action for a keyboard or a screen reader, which this one would only repeat. -->
         <Button
-            variant="ghost"
+            variant="overlay"
             tabindex={-1}
             aria-hidden="true"
-            class="absolute inset-0 size-auto cursor-zoom-in hover:bg-transparent dark:hover:bg-transparent"
+            class="absolute inset-0 size-auto cursor-zoom-in"
             onclick={() => (inspecting = true)}
         />
     </div>
