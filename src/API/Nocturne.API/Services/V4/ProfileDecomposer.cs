@@ -518,7 +518,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
             Units = profileData.Units ?? profile.Units,
             Dia = profileData.Dia ?? 0,
             CarbsHr = profileData.CarbsHr,
-            Delay = profileData.Delay,
+            Delay = profileData.Delay ?? 0,
             PerGIValues = profileData.PerGIValues,
             CarbsHrHigh = profileData.CarbsHrHigh,
             CarbsHrMedium = profileData.CarbsHrMedium,

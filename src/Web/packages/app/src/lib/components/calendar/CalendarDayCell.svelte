@@ -1,5 +1,6 @@
 <script lang="ts">
   import { cn } from "#lib/utils/index.js";
+  import type { AlertLevel } from "#lib/utils/severity-style.js";
   import * as Tooltip from "#lib/components/ui/tooltip/index.js";
   import * as Popover from "#lib/components/ui/popover/index.js";
   import { TrackerCategoryIcon } from "#lib/components/icons/index.js";
@@ -58,8 +59,8 @@
       instance: TrackerInstanceDto,
       defs: TrackerDefinitionDto[]
     ) => TrackerDefinitionDto | undefined;
-    getTrackerLevel: (instance: TrackerInstanceDto) => string;
-    getTrackerTone: (eventType: string, level: string) => string;
+    getTrackerLevel: (instance: TrackerInstanceDto) => AlertLevel;
+    getTrackerTone: (eventType: string, level: AlertLevel) => string;
     formatTrackerStartTime: (startedAt: string | undefined) => string | null;
     openCompletionDialog: (
       instance: TrackerInstanceDto,
@@ -180,8 +181,10 @@
               <!-- eslint-disable-next-line no-restricted-syntax -- tracker dot is a popover trigger inside a calendar cell -->
               <button
                 {...props}
-                class="tracker-icon size-3.5 @md:size-4 rounded-full flex items-center justify-center hover:scale-125 transition-transform"
-                data-tone={getTrackerTone(event.eventType, level)}
+                class="size-3.5 @md:size-4 rounded-full flex items-center justify-center hover:scale-125 transition-transform {getTrackerTone(
+                  event.eventType,
+                  level
+                )}"
                 title={event.instance.definitionName}
               >
                 <TrackerCategoryIcon {category} class="size-2.5 @md:size-3" />
@@ -332,26 +335,3 @@
     <!-- Empty cell (before/after month) -->
   {/if}
 </div>
-
-<style>
-  /* Tracker icon tone: the tracker's event type or notification urgency comes
-     in as data-tone and picks a colour from the theme's severity vars. */
-  .tracker-icon {
-    color: var(--muted-foreground);
-  }
-  .tracker-icon[data-tone="start"] {
-    color: var(--status-normal);
-  }
-  .tracker-icon[data-tone="info"] {
-    color: var(--severity-info);
-  }
-  .tracker-icon[data-tone="warn"] {
-    color: var(--severity-warn);
-  }
-  .tracker-icon[data-tone="hazard"] {
-    color: var(--severity-hazard);
-  }
-  .tracker-icon[data-tone="urgent"] {
-    color: var(--severity-urgent);
-  }
-</style>

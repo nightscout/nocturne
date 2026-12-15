@@ -3,6 +3,7 @@
 
 using System.IO.Compression;
 using System.Text;
+using System.Text.RegularExpressions;
 using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
 using Aspire.Hosting.Pipelines;
@@ -16,9 +17,10 @@ public static class InstallScriptPublisherExtensions
 {
     /// <summary>
     /// Registers a publish pipeline step that emits <c>install.sh</c>, the installer for any
-    /// Linux server, and <c>oracle-cloud-install.sh</c>, which holds that file whole and adds
-    /// the Oracle Cloud provisioning around it. Both come from the sources in the AppHost's
-    /// <c>install</c> directory; the secrets the installer generates come from the model.
+    /// Linux server, and the scripts that hold that file whole and add a platform around it:
+    /// <c>oracle-cloud-install.sh</c> and <c>proxmox-install.sh</c>. All come from the sources in
+    /// the AppHost's <c>install</c> directory; the secrets the installer generates come from the
+    /// model, and the rest of what they hold as <c>@@NAME@@</c> from <see cref="PublishedStack"/>.
     /// </summary>
     public static IDistributedApplicationBuilder AddInstallScriptPublisher(
         this IDistributedApplicationBuilder builder)
@@ -44,11 +46,16 @@ public static class InstallScriptPublisherExtensions
                     Path.Combine(outputPath, InstallScripts.OracleScriptName),
                     scripts.OracleCloud,
                     ctx.CancellationToken);
+                await File.WriteAllTextAsync(
+                    Path.Combine(outputPath, InstallScripts.ProxmoxScriptName),
+                    scripts.Proxmox,
+                    ctx.CancellationToken);
 
                 ctx.Logger.LogInformation(
-                    "[install-scripts] Wrote {Install} and {Oracle}",
+                    "[install-scripts] Wrote {Install}, {Oracle} and {Proxmox}",
                     InstallScripts.InstallScriptName,
-                    InstallScripts.OracleScriptName);
+                    InstallScripts.OracleScriptName,
+                    InstallScripts.ProxmoxScriptName);
             },
             dependsOn: "publish-compose",
             requiredBy: WellKnownPipelineSteps.Publish);
@@ -57,14 +64,16 @@ public static class InstallScriptPublisherExtensions
     }
 }
 
-internal sealed record RenderedInstallScripts(string Install, string OracleCloud);
+internal sealed record RenderedInstallScripts(string Install, string OracleCloud, string Proxmox);
 
-internal static class InstallScripts
+internal static partial class InstallScripts
 {
     public const string InstallScriptName = "install.sh";
     public const string OracleScriptName = "oracle-cloud-install.sh";
+    public const string ProxmoxScriptName = "proxmox-install.sh";
 
-    private const string SecretsPlaceholder = "@@GENERATED_SECRETS@@";
+    private const string SecretsName = "GENERATED_SECRETS";
+    private const string SecretsPlaceholder = "@@" + SecretsName + "@@";
     private const string EmbedDirective = "#@embed ";
     private const string HeredocDelimiter = "NOCTURNE_EMBED_EOF";
 
@@ -101,50 +110,347 @@ internal static class InstallScripts
             throw new InvalidOperationException(
                 "[install-scripts] The model has no secret parameter with publish metadata, so the installer would generate no keys.");
 
-        string Read(string name) => readSource(name).ReplaceLineEndings("\n");
+        var values = new Dictionary<string, string>(PublishedStack.Placeholders, StringComparer.Ordinal)
+        {
+            [SecretsName] = string.Join(' ', generatedSecrets),
+        };
+        string Source(string name) => readSource(name).ReplaceLineEndings("\n");
+        string Read(string name) => PublishedStack.Fill(Source(name), values, name);
 
-        var installSource = Read(InstallScriptName);
-        if (!installSource.Contains(SecretsPlaceholder, StringComparison.Ordinal))
+        if (!Source(InstallScriptName).Contains(SecretsPlaceholder, StringComparison.Ordinal))
             throw new InvalidOperationException(
                 $"[install-scripts] {InstallScriptName} does not contain {SecretsPlaceholder}.");
 
-        var install = WithNotice(
-            installSource.Replace(SecretsPlaceholder, string.Join(' ', generatedSecrets), StringComparison.Ordinal));
+        var install = WithNotice(Read(InstallScriptName));
 
-        var embedded = new StringBuilder();
-        var oracle = new StringBuilder();
-        foreach (var line in Read(OracleScriptName).Split('\n'))
-        {
-            if (!line.StartsWith(EmbedDirective, StringComparison.Ordinal))
-            {
-                oracle.Append(line).Append('\n');
-                continue;
-            }
+        var oracle = Embed(OracleScriptName, WithoutComments(install), Read, out var embedded);
 
-            var name = line[EmbedDirective.Length..].Trim();
-            var content = name == InstallScriptName ? install : Read(name);
-            if (content.Contains(HeredocDelimiter, StringComparison.Ordinal))
-                throw new InvalidOperationException(
-                    $"[install-scripts] {name} contains {HeredocDelimiter}, which would end the heredoc that embeds it.");
-
-            oracle.Append(content.TrimEnd('\n')).Append('\n');
-            embedded.Append(content);
-        }
-
-        // The trailing newline the split left after the last line.
-        oracle.Length--;
-
-        if (embedded.Length == 0)
-            throw new InvalidOperationException(
-                $"[install-scripts] {OracleScriptName} embeds nothing; it must embed {InstallScriptName}.");
-
-        var userData = EncodedGzipLength(embedded.ToString());
+        var userData = EncodedGzipLength(embedded);
         if (userData + OracleUserDataReserve > OracleUserDataLimit)
             throw new InvalidOperationException(
                 $"[install-scripts] The files {OracleScriptName} plants take {userData} bytes of Oracle's {OracleUserDataLimit}-byte user-data limit, which leaves under {OracleUserDataReserve} for the rest of its cloud-init.");
 
-        return new RenderedInstallScripts(install, WithNotice(oracle.ToString()));
+        var proxmox = Embed(ProxmoxScriptName, install, Read, out _);
+
+        return new RenderedInstallScripts(install, WithNotice(oracle), WithNotice(proxmox));
     }
+
+    /// <summary>
+    /// Replaces each <c>#@embed</c> line of the named source with the file it names, the rendered
+    /// installer for <see cref="InstallScriptName"/>. The source must embed the installer.
+    /// </summary>
+    private static string Embed(string scriptName, string install, Func<string, string> read, out string embedded)
+    {
+        var holdsInstaller = false;
+        var embeddedFiles = new StringBuilder();
+        var script = new StringBuilder();
+        foreach (var line in read(scriptName).Split('\n'))
+        {
+            if (!line.StartsWith(EmbedDirective, StringComparison.Ordinal))
+            {
+                script.Append(line).Append('\n');
+                continue;
+            }
+
+            var name = line[EmbedDirective.Length..].Trim();
+            holdsInstaller |= name == InstallScriptName;
+            var content = name == InstallScriptName ? install : read(name);
+            if (content.Contains(HeredocDelimiter, StringComparison.Ordinal))
+                throw new InvalidOperationException(
+                    $"[install-scripts] {name} contains {HeredocDelimiter}, which would end the heredoc that embeds it.");
+
+            script.Append(content.TrimEnd('\n')).Append('\n');
+            embeddedFiles.Append(content);
+        }
+
+        if (!holdsInstaller)
+            throw new InvalidOperationException(
+                $"[install-scripts] {scriptName} does not embed {InstallScriptName}.");
+
+        // The trailing newline the split left after the last line.
+        script.Length--;
+        embedded = embeddedFiles.ToString();
+        return script.ToString();
+    }
+
+    /// <summary>
+    /// The script without its comment lines, which Oracle's user-data limit has no room for. A
+    /// line is a comment only where bash would read it as one: outside every quote, substitution,
+    /// expansion and heredoc, and not after a line that a backslash continues. Keeps the shebang
+    /// and shellcheck directives. Refuses a script with a construct it does not follow, or whose
+    /// quotes or heredocs it cannot follow to their end, rather than guess.
+    /// </summary>
+    internal static string WithoutComments(string script)
+    {
+        var kept = new StringBuilder();
+        var state = new ShellLexer();
+        var lines = script.Split('\n');
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var line = lines[i];
+            if (state.AtTopLevel && i > 0)
+            {
+                var code = line.TrimStart();
+                if (code.StartsWith('#') && !code.StartsWith("# shellcheck ", StringComparison.Ordinal))
+                    continue;
+            }
+
+            try
+            {
+                state.Read(line);
+            }
+            catch (NotSupportedException e)
+            {
+                throw new InvalidOperationException(
+                    $"[install-scripts] {InstallScriptName} line {i + 1}: {e.Message} Write it another way, so that its comments can be removed safely.");
+            }
+            kept.Append(line).Append('\n');
+        }
+
+        if (state.OpenHeredoc is { } end)
+            throw new InvalidOperationException(
+                $"[install-scripts] {InstallScriptName} opens a heredoc that no {end} line closes.");
+        if (!state.AtTopLevel)
+            throw new InvalidOperationException(
+                $"[install-scripts] {InstallScriptName} opens a quote, substitution or expansion that it does not close.");
+
+        kept.Length--;
+        return kept.ToString();
+    }
+
+    private enum ShellContext { Substitution, Arithmetic, Parameter, Double, Single, AnsiC }
+
+    /// <summary>
+    /// What bash has open at the end of each line: the quotes, substitutions and expansions, the
+    /// heredocs whose bodies follow, and a backslash continuation. Throws
+    /// <see cref="NotSupportedException"/> at a construct whose end it cannot find for certain.
+    /// </summary>
+    private sealed class ShellLexer
+    {
+        private sealed class Frame(ShellContext kind)
+        {
+            public ShellContext Kind { get; } = kind;
+            public int Parentheses { get; set; }
+        }
+
+        private readonly List<Frame> _frames = [];
+        private readonly Queue<(string End, bool StripsTabs)> _heredocs = new();
+        private readonly List<(string End, bool StripsTabs)> _pendingHeredocs = [];
+        private bool _continued;
+
+        public bool AtTopLevel => _frames.Count == 0 && _heredocs.Count == 0 && !_continued;
+
+        public string? OpenHeredoc => _heredocs.Count > 0 ? _heredocs.Peek().End : null;
+
+        public void Read(string line)
+        {
+            if (_heredocs.TryPeek(out var heredoc))
+            {
+                if ((heredoc.StripsTabs ? line.TrimStart('\t') : line) == heredoc.End)
+                    _heredocs.Dequeue();
+                return;
+            }
+
+            _continued = false;
+            for (var i = 0; i < line.Length; i++)
+            {
+                var c = line[i];
+                var frame = _frames.Count > 0 ? _frames[^1] : null;
+                switch (frame?.Kind)
+                {
+                    case ShellContext.Single:
+                        if (c == '\'')
+                            Pop();
+                        break;
+                    case ShellContext.AnsiC:
+                        if (c == '\\')
+                            i++;
+                        else if (c == '\'')
+                            Pop();
+                        break;
+                    case ShellContext.Double:
+                        if (c == '\\')
+                            i++;
+                        else if (c == '"')
+                            Pop();
+                        else if (c == '$')
+                            i = OpenDollar(line, i, ansiC: false);
+                        else if (c == '`')
+                            throw Backtick();
+                        break;
+                    case ShellContext.Parameter:
+                        i = ReadParameter(line, i);
+                        break;
+                    case ShellContext.Arithmetic:
+                        i = ReadArithmetic(line, i, frame);
+                        break;
+                    default:
+                        // A comment runs to the end of the line, and a heredoc it follows still opens.
+                        i = c == '#' && StartsWord(line, i) ? line.Length : ReadCode(line, i, frame);
+                        break;
+                }
+            }
+
+            foreach (var opened in _pendingHeredocs)
+                _heredocs.Enqueue(opened);
+            _pendingHeredocs.Clear();
+        }
+
+        private int ReadCode(string line, int i, Frame? frame)
+        {
+            switch (line[i])
+            {
+                case '\\' when i == line.Length - 1:
+                    _continued = true;
+                    return i;
+                case '\\':
+                    return i + 1;
+                case '\'':
+                    Push(ShellContext.Single);
+                    return i;
+                case '"':
+                    Push(ShellContext.Double);
+                    return i;
+                case '`':
+                    throw Backtick();
+                case '$':
+                    return OpenDollar(line, i, ansiC: true);
+                case '(' when At(line, i + 1, '(') && StartsWord(line, i):
+                    Push(ShellContext.Arithmetic);
+                    return i + 1;
+                case '(':
+                    if (frame is not null)
+                        frame.Parentheses++;
+                    return i;
+                case ')' when frame is not null:
+                    // A case pattern's ")" has no "(", so a case inside a substitution would end it early.
+                    if (frame.Parentheses > 0)
+                        frame.Parentheses--;
+                    else
+                        Pop();
+                    return i;
+                case 'c' when frame is not null && StartsWord(line, i) && IsWord(line, i, "case"):
+                    throw new NotSupportedException("a case statement inside $( ) is a construct this lexer does not follow.");
+                case '<' when At(line, i + 1, '<') && At(line, i + 2, '<'):
+                    return i + 2;
+                case '<' when At(line, i + 1, '<'):
+                    var start = HeredocStart().Match(line, i);
+                    if (!start.Success)
+                        throw new NotSupportedException("a heredoc whose delimiter is not a plain name is a construct this lexer does not follow.");
+                    _pendingHeredocs.Add((start.Groups["end"].Value, start.Groups["tabs"].Success));
+                    return i + start.Length - 1;
+                default:
+                    return i;
+            }
+        }
+
+        private int ReadParameter(string line, int i)
+        {
+            switch (line[i])
+            {
+                case '\\':
+                    return i + 1;
+                case '}':
+                    Pop();
+                    return i;
+                case '"':
+                    Push(ShellContext.Double);
+                    return i;
+                case '\'' when _frames.Exists(f => f.Kind == ShellContext.Double):
+                    throw new NotSupportedException("a single quote inside a ${ } expansion within double quotes is a construct this lexer does not follow.");
+                case '\'':
+                    Push(ShellContext.Single);
+                    return i;
+                case '`':
+                    throw Backtick();
+                case '$':
+                    return OpenDollar(line, i, ansiC: true);
+                default:
+                    return i;
+            }
+        }
+
+        private int ReadArithmetic(string line, int i, Frame frame)
+        {
+            switch (line[i])
+            {
+                case '\\':
+                    return i + 1;
+                case '(':
+                    frame.Parentheses++;
+                    return i;
+                case ')' when frame.Parentheses > 0:
+                    frame.Parentheses--;
+                    return i;
+                case ')' when At(line, i + 1, ')'):
+                    Pop();
+                    return i + 1;
+                case ')':
+                    throw new NotSupportedException("an arithmetic expression that one ) closes is a construct this lexer does not follow.");
+                case '"':
+                    Push(ShellContext.Double);
+                    return i;
+                case '\'':
+                    Push(ShellContext.Single);
+                    return i;
+                case '`':
+                    throw Backtick();
+                case '$':
+                    return OpenDollar(line, i, ansiC: true);
+                default:
+                    return i;
+            }
+        }
+
+        /// <summary>
+        /// Opens what a <c>$</c> starts: <c>$((</c>, <c>$(</c>, <c>${</c>, and <c>$'</c> outside double
+        /// quotes. Inside <c>${ }</c>, even within double quotes, bash reads <c>$'</c> as a quote too.
+        /// </summary>
+        private int OpenDollar(string line, int i, bool ansiC)
+        {
+            if (ansiC && At(line, i + 1, '\''))
+            {
+                Push(ShellContext.AnsiC);
+                return i + 1;
+            }
+            if (At(line, i + 1, '(') && At(line, i + 2, '('))
+            {
+                Push(ShellContext.Arithmetic);
+                return i + 2;
+            }
+            if (At(line, i + 1, '('))
+            {
+                Push(ShellContext.Substitution);
+                return i + 1;
+            }
+            if (At(line, i + 1, '{'))
+            {
+                Push(ShellContext.Parameter);
+                return i + 1;
+            }
+            return i;
+        }
+
+        private void Push(ShellContext kind) => _frames.Add(new Frame(kind));
+
+        private void Pop() => _frames.RemoveAt(_frames.Count - 1);
+
+        /// <summary>Bash starts a word after a blank or an operator character, and only there reads a comment or a keyword.</summary>
+        private static bool StartsWord(string line, int i) => i == 0 || line[i - 1] is ' ' or '\t' or ';' or '&' or '|' or '(' or ')' or '<' or '>';
+
+        private static bool At(string line, int i, char c) => i < line.Length && line[i] == c;
+
+        private static bool IsWord(string line, int i, string word) =>
+            string.CompareOrdinal(line, i, word, 0, word.Length) == 0
+            && (i + word.Length == line.Length || char.IsWhiteSpace(line[i + word.Length]));
+
+        private static NotSupportedException Backtick() =>
+            new("a backtick command substitution is a construct this lexer does not follow. Use $( ) instead.");
+    }
+
+    // The delimiter forms bash reads as a plain name: bare, quoted, or behind a backslash, then the end of the word.
+    [GeneratedRegex(@"\G<<(?<tabs>-)?[ \t]*(?:'(?<end>[A-Za-z_][A-Za-z0-9_]*)'|""(?<end>[A-Za-z_][A-Za-z0-9_]*)""|\\?(?<end>[A-Za-z_][A-Za-z0-9_]*))(?=$|[ \t;&|)<>])")]
+    private static partial Regex HeredocStart();
 
     /// <summary>After the shebang, so the file still starts with it.</summary>
     private static string WithNotice(string script)

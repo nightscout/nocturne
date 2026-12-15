@@ -1,20 +1,13 @@
 using System.Net;
-using System.Reflection;
 using System.Net.Http.Json;
 using FluentAssertions;
-using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.ApplicationParts;
-using Microsoft.AspNetCore.Mvc.Controllers;
-using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Moq;
 using Nocturne.API.Multitenancy;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.API.Controllers.V4.Identity;
 using Nocturne.API.Services.Identity;
@@ -203,63 +196,21 @@ public class TenantSettingsControllerRequestValidationTests
                     new UnitsAndTimezoneDto(glucoseUnits, timezone));
         }
 
-        // Forbid() needs an authentication service to answer with.
-        var authentication = new Mock<IAuthenticationService>();
-        authentication.Setup(a => a.ForbidAsync(It.IsAny<HttpContext>(), It.IsAny<string?>(), It.IsAny<AuthenticationProperties?>()))
-            .Callback((HttpContext context, string? _, AuthenticationProperties? _) =>
-                context.Response.StatusCode = StatusCodes.Status403Forbidden)
-            .Returns(Task.CompletedTask);
-
         var accessor = SettableTenantAccessor.Resolved(tenantId);
 
-        return new HostBuilder()
-            .ConfigureWebHost(web =>
+        return ControllerPipelineHost.For(
+            new TenantSettingsController(
+                tenants.Object, accessor, records.Object, units.Object, Mock.Of<IPlatformPolicyRepository>(),
+                Microsoft.Extensions.Options.Options.Create(new BaseDomainOptions())),
+            services =>
             {
-                web.UseTestServer();
-                web.ConfigureServices(services =>
-                {
-                    services.AddSingleton(tenants.Object);
-                    services.AddSingleton(records.Object);
-                    services.AddSingleton<ITenantAccessor>(accessor);
-                    services.AddSingleton(units.Object);
-                    services.AddSingleton(Mock.Of<IPlatformPolicyRepository>());
-                    services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new BaseDomainOptions()));
-                    services.AddSingleton(authentication.Object);
-                    services.AddDbContextFactory<NocturneDbContext>(o => o.UseInMemoryDatabase(database));
-                    services.AddSingleton<INocturneDbContextFactory>(sp =>
-                        sp.GetRequiredService<IDbContextFactory<NocturneDbContext>>().AsNocturneFactory());
-                    services.AddTransient<ISubjectRepository, SubjectRepository>();
-                    services.AddSingleton(AccountLinkRoutes.Off);
-                    services.Configure<RouteOptions>(o => o.SuppressCheckForUnhandledSecurityMetadata = true);
-                    services.AddControllers().ConfigureApplicationPartManager(manager =>
-                    {
-                        manager.ApplicationParts.Clear();
-                        manager.ApplicationParts.Add(new AssemblyPart(typeof(TenantSettingsController).Assembly));
-                        manager.FeatureProviders.Add(new OnlyTenantSettingsController());
-                    });
-                });
-                web.Configure(app =>
-                {
-                    app.Use((context, next) =>
-                    {
-                        context.Items["GrantedScopes"] =
-                            (IReadOnlySet<string>)new HashSet<string>(scopes ?? [Scope.FullAccess]);
-                        context.Items["AuthContext"] = new AuthContext { IsAuthenticated = true, SubjectId = subjectId };
-                        return next(context);
-                    });
-                    app.UseRouting();
-                    app.UseEndpoints(endpoints => endpoints.MapControllers());
-                });
-            })
-            .Start();
-    }
-
-    private sealed class OnlyTenantSettingsController : IApplicationFeatureProvider<ControllerFeature>
-    {
-        public void PopulateFeature(IEnumerable<ApplicationPart> parts, ControllerFeature feature)
-        {
-            feature.Controllers.Clear();
-            feature.Controllers.Add(typeof(TenantSettingsController).GetTypeInfo());
-        }
+                services.AddDbContextFactory<NocturneDbContext>(o => o.UseInMemoryDatabase(database));
+                services.AddSingleton<INocturneDbContextFactory>(sp =>
+                    sp.GetRequiredService<IDbContextFactory<NocturneDbContext>>().AsNocturneFactory());
+                services.AddTransient<ISubjectRepository, SubjectRepository>();
+                services.AddSingleton(AccountLinkRoutes.Off);
+            },
+            scopes: new HashSet<string>(scopes ?? [Scope.FullAccess]),
+            subjectId: subjectId);
     }
 }

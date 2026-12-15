@@ -137,8 +137,7 @@ public class PlatformAccessController(
             "Platform-admin {SubjectId} was granted access to tenant {TenantId} ({Slug})",
             auth.SubjectId, target.Id, target.Slug);
 
-        return Redirect(
-            $"{Request.PublicScheme()}://{target.Slug}.{baseDomainOptions.Value.BaseDomain}/");
+        return Redirect($"{baseDomainOptions.Value.TenantOrigin(target.Slug)}/");
     }
 
     private string? GetUserAgent() => Request.Headers.UserAgent.FirstOrDefault();

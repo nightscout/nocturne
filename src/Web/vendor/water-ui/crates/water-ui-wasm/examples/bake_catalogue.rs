@@ -47,20 +47,17 @@ use std::time::Instant;
 
 use serde::Deserialize;
 use water_ui_core::application::{Exporter, Playback, ProgressCurve, Renderer};
-use water_ui_core::domain::{Palette, Seed};
+use water_ui_core::domain::Palette;
 use water_ui_infra::authoring::{
     ArtworkCatalogue, IconHints, IconNode, parse_icon_elements, parse_icon_hints, svg_icon_scene,
 };
 use water_ui_infra::export::{FrameSequence, PngExporter};
 use water_ui_infra::gpu::{GpuContext, GpuEngine};
 use water_ui_wasm::scene_tools::{
-    BakedManifest, DEFAULT_INTENSITY, DetailLevel, Surface, catalogue_ids, catalogue_scene,
-    stitch_vertical,
+    BakedManifest, DEFAULT_INTENSITY, DEFAULT_SEED, DetailLevel, Surface, catalogue_ids,
+    catalogue_scene, stitch_vertical,
 };
 
-/// Baked assets are keyed by artwork and palette only, so one seed serves
-/// every host; it matches the former showcase's default.
-const SEED: Seed = Seed(1610);
 const STRIP_FRAMES: u32 = 12;
 const STRIP_EDGE: u32 = 256;
 const DEFAULT_DURATION_MS: u32 = 600;
@@ -72,7 +69,6 @@ const FINAL_SMALL_LONG_EDGE: u32 = 128;
 #[serde(rename_all = "camelCase")]
 struct BakeManifest {
     version: u32,
-    seed: u64,
     intensity: f32,
     detail: String,
     duration_ms: u32,
@@ -109,7 +105,6 @@ struct ArtworkSpec {
 }
 
 struct BakeConfig {
-    seed: Seed,
     intensity: f32,
     detail: DetailLevel,
     duration_ms: u32,
@@ -225,7 +220,6 @@ fn curated(manifest_path: &Path) -> BakeConfig {
         })
         .collect();
     BakeConfig {
-        seed: Seed(manifest.seed),
         intensity: manifest.intensity,
         detail,
         duration_ms: manifest.duration_ms,
@@ -246,7 +240,6 @@ fn whole_catalogue() -> BakeConfig {
         })
         .collect();
     BakeConfig {
-        seed: SEED,
         intensity: DEFAULT_INTENSITY,
         detail: DetailLevel::Large,
         duration_ms: DEFAULT_DURATION_MS,
@@ -264,7 +257,6 @@ fn single_artwork(id: &str) -> BakeConfig {
         icon: None,
     }];
     BakeConfig {
-        seed: SEED,
         intensity: DEFAULT_INTENSITY,
         detail: DetailLevel::Large,
         duration_ms: DEFAULT_DURATION_MS,
@@ -318,7 +310,7 @@ fn main() {
                     let scene = svg_icon_scene(
                         &icon.name,
                         &icon.elements,
-                        config.seed,
+                        DEFAULT_SEED,
                         &palette,
                         config.intensity,
                         config.detail,
@@ -331,7 +323,7 @@ fn main() {
                 }
                 None => catalogue_scene(
                     &spec.id,
-                    config.seed,
+                    DEFAULT_SEED,
                     palette,
                     config.intensity,
                     config.detail,

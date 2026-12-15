@@ -6,6 +6,7 @@ using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Models.Configuration;
@@ -140,7 +141,8 @@ public class CompressionLowService : ICompressionLowService
             metadata["DemoSeed"] = true;
 
         var createdSpan = await _dataExclusions.MarkAsync(
-            DataExclusionState.CompressionLow, startMills, endMills, "compression-low-detection", metadata, cancellationToken);
+            DataExclusionState.CompressionLow, startMills, endMills, "compression-low-detection",
+            demoSeed ? WriteOrigin.Backfill : WriteOrigin.Live, metadata, cancellationToken);
 
         // Update suggestion
         suggestion.Status = CompressionLowStatus.Accepted;
@@ -194,6 +196,7 @@ public class CompressionLowService : ICompressionLowService
         {
             await _stateSpanService.DeleteStateSpanAsync(
                 suggestion.StateSpanId.Value.ToString(),
+                WriteOrigin.Live,
                 cancellationToken);
             _logger.LogInformation(
                 "Deleted StateSpan {StateSpanId} for suggestion {SuggestionId}",

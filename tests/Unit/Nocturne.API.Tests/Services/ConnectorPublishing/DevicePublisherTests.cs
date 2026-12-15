@@ -8,6 +8,7 @@ using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.DeviceStatuses;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -50,13 +51,13 @@ public class DevicePublisherTests
             _mockDeviceStatuses.Object,
             _mockDeviceEventRepository.Object,
             _mockPatientDeviceStamper.Object,
-            Mock.Of<IAuditContext>(),
+            new TestAuditActor(),
             _mockApsSnapshotRepository.Object,
             _mockPatientDeviceRepository.Object,
             _mockPumpSnapshotRepository.Object,
             _mockUploaderSnapshotRepository.Object,
             new PublishSkipTally(),
-            new SettableTenantAccessor(), NullLogger<DevicePublisher>.Instance
+            new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), NullLogger<DevicePublisher>.Instance
         );
     }
 

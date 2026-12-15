@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { page as pageState } from "$app/state";
 import {
   InAppNotificationType,
+  MissingTherapySetting,
   NotificationActionId,
   NotificationLabel,
   NotificationUrgency,
@@ -305,5 +306,85 @@ describe("NotificationItem served actions", () => {
 
     await expect.element(page.getByRole("button", { name: "Acknowledge" })).toBeVisible();
     expect(page.getByRole("button", { name: "Mute for me" }).elements()).toHaveLength(0);
+  });
+});
+
+describe("NotificationItem forecast notice", () => {
+  function forecastNotice(metadata?: Record<string, unknown>): InAppNotificationDto {
+    return {
+      id: "n2",
+      type: InAppNotificationType.AlertUnevaluable,
+      urgency: NotificationUrgency.Urgent,
+      title: "Low soon",
+      subtitle: NotificationLabel.AlertForecastOffSubtitle,
+      createdAt: new Date().toISOString(),
+      shownInBell: true,
+      raisedOnDevice: true,
+      metadata,
+    } as InAppNotificationDto;
+  }
+
+  it("names the missing setting and links to where it is set", async () => {
+    render(NotificationItem, {
+      notification: forecastNotice({ missingSetting: MissingTherapySetting.InsulinActionTime }),
+    });
+
+    await expect.element(page.getByText("This rule uses the glucose forecast.")).toBeVisible();
+    await expect
+      .element(page.getByTestId("forecast-off"))
+      .toHaveTextContent("Forecast off: no insulin action time set.");
+    await expect
+      .element(
+        page.getByRole("link", {
+          name: "Set a rapid-acting insulin and its action time in Devices.",
+        })
+      )
+      .toHaveAttribute("href", expect.stringMatching(/\/setup\/devices$/));
+  });
+
+  it("words a notice that names no setting it knows with the label's own text", async () => {
+    render(NotificationItem, { notification: forecastNotice({ missingSetting: "max_iob" }) });
+
+    await expect
+      .element(
+        page.getByText("there is no forecast because a therapy setting is not set", {
+          exact: false,
+        })
+      )
+      .toBeVisible();
+    expect(page.getByTestId("forecast-off").elements()).toHaveLength(0);
+  });
+});
+
+describe("NotificationItem urgency tint", () => {
+  function raised(urgency: NotificationUrgency): InAppNotificationDto {
+    return {
+      id: "n3",
+      type: InAppNotificationType.TeamRenamed,
+      urgency,
+      title: NotificationLabel.TeamRenamed,
+      shownInBell: true,
+      raisedOnDevice: false,
+      createdAt: new Date().toISOString(),
+      metadata: { oldName: "Clinic", newName: "Ward 4" },
+    } as InAppNotificationDto;
+  }
+
+  function rowOf(text: string) {
+    return page.getByText(text).element().closest("div.border-b");
+  }
+
+  it("draws an Info notification without the info tint", async () => {
+    render(NotificationItem, { notification: raised(NotificationUrgency.Info) });
+
+    const row = rowOf("The team Clinic is now named Ward 4.");
+    expect(row?.className).not.toContain("severity-info");
+  });
+
+  it("draws a Warn notification with the warn tint", async () => {
+    render(NotificationItem, { notification: raised(NotificationUrgency.Warn) });
+
+    const row = rowOf("The team Clinic is now named Ward 4.");
+    expect(row?.className).toContain("bg-severity-warn/10");
   });
 });

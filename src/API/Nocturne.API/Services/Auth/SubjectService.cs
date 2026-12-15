@@ -92,27 +92,19 @@ public class SubjectService : ISubjectService
             return MapToModel(existing);
         }
 
-        Guid subjectId;
-        try
-        {
-            subjectId = await _subjects.CreateAsync(
+        var (subjectId, winner) = await StoreOidcIdentityAsync(
+            oidcSubjectId,
+            issuer,
+            () => _subjects.CreateAsync(
                 new NewSubject(
                     Name: name ?? email ?? oidcSubjectId,
                     Email: verifiedEmail,
                     RoleNames: defaultRoles?.ToList(),
                     OidcIdentity: new NewOidcLink(providerId, oidcSubjectId, issuer, email, now),
                     EmailConfirmedAt: verifiedEmail is null ? null : now),
-                CancellationToken.None);
-        }
-        catch (DbUpdateException ex) when (ex.IsUniqueViolation())
-        {
-            var winner = await _subjects.FindByOidcIdentityAsync(oidcSubjectId, issuer, CancellationToken.None);
-            if (winner is null)
-                throw;
-
-            _logger.LogDebug(ex, "A concurrent sign-in created subject {SubjectId} for an OIDC identity", winner.Subject.Id);
+                CancellationToken.None));
+        if (winner is not null)
             return MapToModel(winner.Subject);
-        }
 
         _logger.LogInformation("Created new subject {SubjectId} for an OIDC identity", subjectId);
         return MapToModel((await _subjects.GetAsync(subjectId, CancellationToken.None))!);
@@ -319,22 +311,28 @@ public class SubjectService : ISubjectService
     {
         issuer = OidcIssuer.Stored(issuer);
         var existing = await _subjects.FindByOidcIdentityAsync(oidcSubjectId, issuer, CancellationToken.None);
-        if (existing != null)
+        if (existing is null)
         {
-            if (existing.Identity.SubjectId == subjectId)
+            var (identityId, winner) = await StoreOidcIdentityAsync(
+                oidcSubjectId,
+                issuer,
+                () => _subjects.AddOidcIdentityAsync(
+                    new NewSubjectOidcIdentity(subjectId, providerId, oidcSubjectId, issuer, email, _time.GetUtcNow().UtcDateTime),
+                    CancellationToken.None));
+            if (winner is null)
             {
-                await _subjects.TouchOidcIdentityAsync(existing.Identity.Id, _time.GetUtcNow().UtcDateTime, email, CancellationToken.None);
                 await ConfirmAssertedEmailAsync(subjectId, email, emailVerified);
-                return (OidcLinkOutcome.AlreadyLinkedToSelf, existing.Identity.Id);
+                return (OidcLinkOutcome.Created, identityId);
             }
-            return (OidcLinkOutcome.AlreadyLinkedToOther, null);
+            existing = winner;
         }
 
-        var identityId = await _subjects.AddOidcIdentityAsync(
-            new NewSubjectOidcIdentity(subjectId, providerId, oidcSubjectId, issuer, email, _time.GetUtcNow().UtcDateTime),
-            CancellationToken.None);
+        if (existing.Identity.SubjectId != subjectId)
+            return (OidcLinkOutcome.AlreadyLinkedToOther, null);
+
+        await _subjects.TouchOidcIdentityAsync(existing.Identity.Id, _time.GetUtcNow().UtcDateTime, email, CancellationToken.None);
         await ConfirmAssertedEmailAsync(subjectId, email, emailVerified);
-        return (OidcLinkOutcome.Created, identityId);
+        return (OidcLinkOutcome.AlreadyLinkedToSelf, existing.Identity.Id);
     }
 
     /// <inheritdoc />
@@ -343,17 +341,27 @@ public class SubjectService : ISubjectService
         bool emailVerified)
     {
         var existing = await _subjects.FindByOidcIdentityAsync(oidcSubjectId, issuer, CancellationToken.None);
-        if (existing != null)
-            return existing.Identity.SubjectId == subjectId ? null : OidcLinkOutcome.AlreadyLinkedToOther;
+        if (existing is null)
+        {
+            var (identityId, winner) = await StoreOidcIdentityAsync(
+                oidcSubjectId,
+                issuer,
+                () => _subjects.AddSetupOwnerOidcIdentityAsync(
+                    tenantId,
+                    new NewSubjectOidcIdentity(subjectId, providerId, oidcSubjectId, issuer, email, _time.GetUtcNow().UtcDateTime),
+                    CancellationToken.None));
+            if (winner is null)
+            {
+                if (identityId is null)
+                    return null;
 
-        if (await _subjects.AddSetupOwnerOidcIdentityAsync(
-                tenantId,
-                new NewSubjectOidcIdentity(subjectId, providerId, oidcSubjectId, issuer, email, _time.GetUtcNow().UtcDateTime),
-                CancellationToken.None) is null)
-            return null;
+                await ConfirmAssertedEmailAsync(subjectId, email, emailVerified);
+                return OidcLinkOutcome.Created;
+            }
+            existing = winner;
+        }
 
-        await ConfirmAssertedEmailAsync(subjectId, email, emailVerified);
-        return OidcLinkOutcome.Created;
+        return existing.Identity.SubjectId == subjectId ? null : OidcLinkOutcome.AlreadyLinkedToOther;
     }
 
     /// <inheritdoc />
@@ -389,6 +397,33 @@ public class SubjectService : ISubjectService
             actor: new AuthAuditActor(subjectId, null));
         await ConfirmAssertedEmailAsync(subjectId, email, emailVerified);
         return identityId;
+    }
+
+    /// <summary>
+    /// Runs <paramref name="store"/>, which inserts the identity <paramref name="oidcSubjectId"/> at
+    /// <paramref name="issuer"/> after a read found none. A unique violation means a concurrent write
+    /// stored that identity first: the identity is read again and its holder is the winner, with
+    /// <c>default</c> for what the store would have returned.
+    /// </summary>
+    /// <exception cref="DbUpdateException">
+    /// The store failed for any other reason, or the violation names no stored identity.
+    /// </exception>
+    private async Task<(T Stored, OidcIdentityMatch? Winner)> StoreOidcIdentityAsync<T>(
+        string oidcSubjectId, string issuer, Func<Task<T>> store)
+    {
+        try
+        {
+            return (await store(), null);
+        }
+        catch (DbUpdateException ex) when (ex.IsUniqueViolation())
+        {
+            var winner = await _subjects.FindByOidcIdentityAsync(oidcSubjectId, issuer, CancellationToken.None);
+            if (winner is null)
+                throw;
+
+            _logger.LogDebug(ex, "A concurrent write stored an OIDC identity for subject {SubjectId} first", winner.Subject.Id);
+            return (default!, winner);
+        }
     }
 
     /// <summary>

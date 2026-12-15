@@ -2,7 +2,6 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models.V4;
@@ -48,7 +47,7 @@ public class CrossSourceIngestDedupTests : IDisposable
         _dedup = DeduplicationModules.Linker(dedupContext.AsFactory());
 
         var factory = new TestNocturneDbContextFactory(_context);
-        var audit = new Mock<IAuditContext>().Object;
+        var audit = new TestAuditActor();
         _boluses = new BolusRepository(factory, _dedup, audit, NullLogger<BolusRepository>.Instance);
         _carbs = new CarbIntakeRepository(factory, _dedup, audit, NullLogger<CarbIntakeRepository>.Instance);
         _glucose = new SensorGlucoseRepository(factory, _dedup, audit, NullLogger<SensorGlucoseRepository>.Instance);

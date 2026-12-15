@@ -11,7 +11,9 @@ public enum FoodWriteMode
     Native,
 
     /// <summary>
-    /// Legacy Nightscout rules: text is stored as sent and every created document in the batch is kept.
+    /// Legacy Nightscout rules: a create purifies every string of each document, as 15.0.9's storage purifier
+    /// does, and keeps every created document in the batch. An update stores the food as given: its caller
+    /// purifies what it sets, the whole document for a replace and only the named members for a change.
     /// </summary>
     Legacy,
 }

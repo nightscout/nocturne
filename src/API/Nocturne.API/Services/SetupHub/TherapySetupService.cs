@@ -75,7 +75,7 @@ public partial class TherapySetupService(
     {
         var review = await GetReviewAsync(ct);
         if (review.Source is not (TherapySource.Synced or TherapySource.Imported))
-            throw new InvalidOperationException("There is no synced or imported profile to confirm.");
+            throw new SetupConflictException("There is no synced or imported profile to confirm.");
         if (review.Confirmed)
             return review;
 
@@ -105,14 +105,14 @@ public partial class TherapySetupService(
         var sensitivityValues = Filled(sensitivity, "insulin sensitivity");
         var targetValues = FilledTargets(targetRange);
         if (carbsHr is <= 0)
-            throw new ArgumentException("Carbs absorbed per hour needs a value above zero.");
+            throw new SetupInputException("Carbs absorbed per hour needs a value above zero.");
         var noSchedule = basalValues is null && carbRatioValues is null && sensitivityValues is null
             && targetValues is null;
         if (noSchedule && carbsHr is null)
-            throw new ArgumentException("Enter at least one schedule or the carbs absorbed per hour.");
+            throw new SetupInputException("Enter at least one schedule or the carbs absorbed per hour.");
 
         if ((await GetReviewAsync(ct)).Source != TherapySource.None)
-            throw new InvalidOperationException("A therapy profile already exists.");
+            throw new SetupConflictException("A therapy profile already exists.");
 
         if (carbsHr is not null)
             await patientRecords.SetCarbAbsorptionRateAsync(carbsHr, ct);
@@ -181,7 +181,7 @@ public partial class TherapySetupService(
             return null;
         CheckTimes(entries.Select(e => e.Time).ToList(), schedule);
         if (entries.Any(e => e.Value is not (> 0 and < double.PositiveInfinity)))
-            throw new ArgumentException($"Every time block of the {schedule} needs a value above zero.");
+            throw new SetupInputException($"Every time block of the {schedule} needs a value above zero.");
 
         return entries.OrderBy(e => e.Time, StringComparer.Ordinal)
             .Select(e => new TimeValue { Time = e.Time, Value = e.Value!.Value })
@@ -194,9 +194,9 @@ public partial class TherapySetupService(
             return null;
         CheckTimes(entries.Select(e => e.Time).ToList(), "target range");
         if (entries.Any(e => e.Low is not (> 0 and < double.PositiveInfinity) || e.High is not (> 0 and < double.PositiveInfinity)))
-            throw new ArgumentException("Every time block of the target range needs a low and a high above zero.");
+            throw new SetupInputException("Every time block of the target range needs a low and a high above zero.");
         if (entries.Any(e => e.Low > e.High))
-            throw new ArgumentException("Each low target must not be above its high target.");
+            throw new SetupInputException("Each low target must not be above its high target.");
 
         var ordered = entries.OrderBy(e => e.Time, StringComparer.Ordinal).ToList();
         return (ordered.Select(e => new TimeValue { Time = e.Time, Value = e.Low!.Value }).ToList(),
@@ -206,10 +206,10 @@ public partial class TherapySetupService(
     private static void CheckTimes(List<string> times, string schedule)
     {
         if (times.Any(t => !TimeOfDay().IsMatch(t)))
-            throw new ArgumentException($"Every time block of the {schedule} needs a start time.");
+            throw new SetupInputException($"Every time block of the {schedule} needs a start time.");
         if (times.Distinct().Count() != times.Count)
-            throw new ArgumentException($"The {schedule} has two time blocks starting at the same time.");
+            throw new SetupInputException($"The {schedule} has two time blocks starting at the same time.");
         if (!times.Contains("00:00"))
-            throw new ArgumentException($"The {schedule} needs a time block starting at midnight (00:00).");
+            throw new SetupInputException($"The {schedule} needs a time block starting at midnight (00:00).");
     }
 }

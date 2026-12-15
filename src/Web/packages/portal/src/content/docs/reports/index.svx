@@ -5,6 +5,7 @@ title: Reports
 <script>
   import Callout from '@nocturne/cms/components/Callout.svelte';
   import Video from '#lib/components/docs/Video.svelte';
+  import Cite from '#lib/components/docs/Cite.svelte';
 </script>
 
 # Reports
@@ -21,9 +22,9 @@ To open the reports, select **Reports** in the app navigation. The reports page
 shows a summary of the last 14 days at the top:
 
 - **Time in range**: a bar that shows how much of your time was in each glucose
-  range. The consensus target is at least 70% of time in range, 70-180 mg/dL. If
-  you set a personal target range, the caption under the bar also shows your
-  time in that range.
+  range. The consensus target is at least 70% of time in range, 70-180 mg/dL.
+  It is from <Cite id="battelino2019" />. If you set a personal target range,
+  the caption under the bar also shows your time in that range.
 - **Average glucose**, **eHbA1c**, **Coefficient of variation** and **Time below
   range** for the same period.
 - **Typical day**: your glucose over 24 hours, with all the days of the period

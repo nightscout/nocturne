@@ -32,5 +32,5 @@ public class NightscoutProfileWriteBackSink(
     protected override string Endpoint => "/api/v1/profile";
 
     protected override bool ShouldSkip(Profile item)
-        => item.DataSource == DataSources.NightscoutConnector;
+        => DataSources.IsNightscoutConnector(item.DataSource);
 }

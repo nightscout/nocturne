@@ -266,6 +266,9 @@ public static class DataSources
         CsvImport,
         TidepoolImport);
 
+    /// <summary>Whether a record with <paramref name="dataSource"/> was pulled from an upstream Nightscout site by the Nightscout connector. Compared with case, unlike <see cref="IsRelay"/>.</summary>
+    public static bool IsNightscoutConnector(string? dataSource) => dataSource == NightscoutConnector;
+
     /// <summary>Whether <paramref name="dataSource"/> is a relay connector (<see cref="RelayConnectors"/>).</summary>
     public static bool IsRelay(string? dataSource) => dataSource is not null && RelayConnectors.Contains(dataSource);
 }

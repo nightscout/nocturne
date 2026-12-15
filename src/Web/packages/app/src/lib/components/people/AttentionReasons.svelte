@@ -3,11 +3,8 @@
   import { getFlagRuleFacts } from "#lib/api/generated/flagRules.generated.remote.js";
   import { TenantOverviewAttentionKind, type TenantOverviewItem } from "@nocturne/api-client";
   import { Badge, type BadgeSize } from "#lib/components/ui/badge/index.js";
-  import {
-    VALUE_TONE,
-    alertLevel,
-    alertLevelPrefix,
-  } from "#lib/components/status-pills/tracker-pill-style.svelte.js";
+  import { alertLevelPrefix } from "#lib/components/status-pills/tracker-pill-style.svelte.js";
+  import { alertLevel, SEVERITY_STYLES } from "#lib/utils/severity-style.js";
   import CircleDashed from "@lucide/svelte/icons/circle-dashed";
   import Flag from "@lucide/svelte/icons/flag";
   import History from "@lucide/svelte/icons/history";
@@ -91,7 +88,7 @@
       <li
         class="flex min-w-0 items-center gap-1 {textClass} font-medium {noReading
           ? 'text-muted-foreground'
-          : VALUE_TONE[level]}"
+          : SEVERITY_STYLES[level].text}"
       >
         {#if noReading}
           <History class="shrink-0 {iconClass}" aria-hidden="true" />

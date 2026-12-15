@@ -1,0 +1,294 @@
+#!/usr/bin/with-contenv bashio
+# shellcheck shell=bash
+# Brings /data and the settings of every service to what the options describe, before any
+# service starts. A wrong option stops the app here, with the reason in its log. Safe to run
+# at every start: it never changes a secret or a database that exists.
+set -euo pipefail
+
+readonly GENERATED=/usr/share/nocturne
+readonly RUN=/run/nocturne
+readonly SECRETS=/data/secrets.env
+readonly PGDATA=/data/postgres
+# The secrets the database was made with, which only a restore can bring back.
+readonly DATABASE_SECRETS=/data/database-secrets
+readonly PG_MAJOR=17
+readonly PG_BIN="/usr/lib/postgresql/$PG_MAJOR/bin"
+readonly PG_SOCKET=/run/postgresql
+
+fail() {
+  bashio::log.fatal "$*"
+  bashio::exit.nok
+}
+
+readonly OPTIONS=/data/options.json
+
+# The Supervisor writes the validated options, defaults included, to this file before every
+# start. Reading it rather than asking the Supervisor API lets the image run outside Home
+# Assistant for testing.
+option() {
+  jq -r --arg k "$1" '.[$k] // empty | tostring' "$OPTIONS"
+}
+
+# ── Options ──────────────────────────────────────────────────────────────────
+
+read_options() {
+  [[ -r $OPTIONS ]] || fail "$OPTIONS is missing. Home Assistant writes it before the app starts."
+  BASE_DOMAIN=$(option domain)
+  BASE_DOMAIN="${BASE_DOMAIN,,}"
+  [[ "$BASE_DOMAIN" =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$ ]] \
+    || fail "Set the domain option to the domain Nocturne answers on, such as nocturne.example.com."
+
+  NOCTURNE_HTTPS=$(option https)
+  case "$NOCTURNE_HTTPS" in
+    lets_encrypt | certificate_files | reverse_proxy) ;;
+    *) fail "The https option must be lets_encrypt, certificate_files or reverse_proxy." ;;
+  esac
+  if [[ "$NOCTURNE_HTTPS" == lets_encrypt && "$BASE_DOMAIN" =~ \.(local|lan|home|internal|home\.arpa)$ ]]; then
+    fail "$BASE_DOMAIN is known only on your network, and Let's Encrypt issues certificates only for names on the internet. Use a public domain (a free one from duckdns.org works), or choose certificate_files or reverse_proxy."
+  fi
+
+  ALLOWED_FRAME_ANCESTORS=$(option allowed_frame_ancestors)
+  local origin
+  for origin in $ALLOWED_FRAME_ANCESTORS; do
+    [[ "$origin" =~ ^https?://[^/[:space:]]+$ ]] \
+      || fail "allowed_frame_ancestors holds \"$origin\". Enter addresses such as https://ha.example.com:8123, with no path, separated by spaces."
+  done
+
+  TRUSTED_PROXIES=$(option trusted_proxies)
+  if [[ -z "$TRUSTED_PROXIES" ]]; then
+    if [[ "$NOCTURNE_HTTPS" == reverse_proxy ]]; then
+      TRUSTED_PROXIES=private_ranges
+    else
+      TRUSTED_PROXIES=127.0.0.1/32
+    fi
+  fi
+  local range
+  for range in $TRUSTED_PROXIES; do
+    [[ "$range" == private_ranges || "$range" =~ ^[0-9a-fA-F.:]+(/[0-9]{1,3})?$ ]] \
+      || fail "trusted_proxies holds \"$range\". Enter address ranges such as 173.245.48.0/20, separated by spaces."
+  done
+
+  NOCTURNE_CERTFILE="/ssl/$(option certfile)"
+  NOCTURNE_KEYFILE="/ssl/$(option keyfile)"
+  export BASE_DOMAIN ALLOWED_FRAME_ANCESTORS NOCTURNE_HTTPS TRUSTED_PROXIES NOCTURNE_CERTFILE NOCTURNE_KEYFILE
+}
+
+# A name the certificate does not cover still gets an answer, which a browser refuses.
+check_certificate() {
+  [[ -r "$NOCTURNE_CERTFILE" ]] || fail "There is no certificate at $NOCTURNE_CERTFILE. Set certfile to a file in /ssl, or choose another https option."
+  [[ -r "$NOCTURNE_KEYFILE" ]] || fail "There is no private key at $NOCTURNE_KEYFILE. Set keyfile to a file in /ssl, or choose another https option."
+  openssl x509 -in "$NOCTURNE_CERTFILE" -noout >/dev/null 2>&1 || fail "$NOCTURNE_CERTFILE is not a PEM certificate."
+
+  covers() { grep -q ' does match' < <(openssl x509 -in "$NOCTURNE_CERTFILE" -noout -checkhost "$1" 2>/dev/null); }
+  covers "$BASE_DOMAIN" || fail "The certificate in $NOCTURNE_CERTFILE does not include $BASE_DOMAIN."
+  if ! covers "site.$BASE_DOMAIN"; then
+    bashio::log.warning "The certificate does not include *.$BASE_DOMAIN, so only one site works, at $BASE_DOMAIN itself."
+  elif ! covers "link.share.$BASE_DOMAIN"; then
+    bashio::log.warning "The certificate does not include *.share.$BASE_DOMAIN, so share links show a certificate error."
+  fi
+  if ! openssl x509 -in "$NOCTURNE_CERTFILE" -noout -checkend 0 >/dev/null 2>&1; then
+    bashio::log.warning "The certificate in $NOCTURNE_CERTFILE has expired."
+  fi
+}
+
+# The Supervisor applies the ports; the app can only say when they cannot work.
+check_ports() {
+  [[ -n "${SUPERVISOR_TOKEN:-}" ]] || return 0
+  local https_port
+  https_port=$(bashio::app.port "443/tcp" 2>/dev/null || true)
+  case "$NOCTURNE_HTTPS" in
+    reverse_proxy)
+      if bashio::var.has_value "$https_port" || bashio::var.has_value "$(bashio::app.port "80/tcp" 2>/dev/null || true)"; then
+        bashio::log.warning "reverse_proxy does not use ports 80 and 443, which this app still holds on the host. Clear them in the Network section so that another app can use them."
+      fi
+      ;;
+    *)
+      bashio::var.has_value "$https_port" \
+        || fail "$NOCTURNE_HTTPS needs port 443. Set a host port for 443/tcp in the Network section of this app."
+      if [[ "$NOCTURNE_HTTPS" == lets_encrypt ]] && ! bashio::var.has_value "$(bashio::app.port "80/tcp" 2>/dev/null || true)"; then
+        bashio::log.warning "Port 80 has no host port. Let's Encrypt then needs port 443 to be reachable from the internet as 443."
+      fi
+      ;;
+  esac
+}
+
+# ── Secrets ──────────────────────────────────────────────────────────────────
+# Only a blank is ever filled. Postgres keeps the passwords it was created with, and
+# Nocturne cannot read the secrets it stored without the instance key it used.
+
+load_secrets() {
+  if [[ -f "$PGDATA/PG_VERSION" ]]; then
+    # New Postgres passwords for a database that exists would lock Nocturne out of it, and a new
+    # instance key would silently replace the one the owner saved. A secret a later release adds
+    # is still generated.
+    local lost=() secret made_with="$DATABASE_SECRETS"
+    [[ -f "$made_with" ]] || made_with="$GENERATED/secrets"
+    while IFS= read -r secret; do
+      [[ "$secret" =~ ^(POSTGRES_.+|INSTANCE_KEY)$ ]] || continue
+      [[ -n "$(sed -n "s/^$secret=//p" "$SECRETS" 2>/dev/null)" ]] || lost+=("$secret")
+    done < "$made_with"
+    (( ${#lost[@]} == 0 )) \
+      || fail "The database exists but $SECRETS does not hold ${lost[*]}, which it was made with. Restore this app from a backup that has both."
+    # A database made before the record existed holds what this image names.
+    [[ -f "$DATABASE_SECRETS" ]] || grep -E '^(POSTGRES_.+|INSTANCE_KEY)$' "$made_with" > "$DATABASE_SECRETS"
+  fi
+  touch "$SECRETS"
+  chmod 600 "$SECRETS"
+
+  local name value
+  while IFS= read -r name; do
+    [[ -n "$name" ]] || continue
+    value=$(sed -n "s/^$name=//p" "$SECRETS" | tail -n 1)
+    if [[ -z "$value" ]]; then
+      value=$(openssl rand -hex 24)
+      printf '%s=%s\n' "$name" "$value" >> "$SECRETS"
+      bashio::log.info "Generated $name"
+    fi
+    printf -v "$name" '%s' "$value"
+    export "${name?}"
+  done < "$GENERATED/secrets"
+}
+
+# ── Settings of each service ─────────────────────────────────────────────────
+
+# Fills each ${NAME} of the template from the variable of that name. The publish step
+# decided every name, so anything left is a fault of the image.
+render_env() {
+  local template="$1" target="$2" owner="$3" line name
+  local names=()
+  mapfile -t names < "$GENERATED/variables"
+  for name in "${names[@]}"; do
+    [[ -v "$name" ]] || fail "The image fills \${$name}, which the init script did not set."
+  done
+
+  : > "$target.new"
+  chmod 600 "$target.new"
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ -z "$line" || "$line" == \#* ]] && continue
+    for name in "${names[@]}"; do
+      line="${line//"\${$name}"/"${!name}"}"
+    done
+    # shellcheck disable=SC2016 # a literal ${ left by a placeholder nobody filled
+    [[ "$line" != *'${'* ]] || fail "$template holds a setting the init script cannot fill: ${line%%=*}"
+    printf '%s\n' "$line" >> "$target.new"
+  done < "$template"
+  chown "$owner:" "$target.new"
+  mv "$target.new" "$target"
+}
+
+render_settings() {
+  install -d -m 755 "$RUN"
+  render_env "$GENERATED/api.env" "$RUN/api.env" nocturne
+  render_env "$GENERATED/web.env" "$RUN/web.env" nocturne
+  render_env "$GENERATED/postgres.env" "$RUN/postgres.env" postgres
+
+  local name
+  : > "$RUN/caddy.env"
+  for name in BASE_DOMAIN NOCTURNE_HTTPS TRUSTED_PROXIES NOCTURNE_CERTFILE NOCTURNE_KEYFILE; do
+    printf '%s=%s\n' "$name" "${!name}" >> "$RUN/caddy.env"
+  done
+
+  install -d -m 700 /data/caddy
+  local settings=()
+  mapfile -t settings < "$RUN/caddy.env"
+  env "${settings[@]}" XDG_DATA_HOME=/data/caddy XDG_CONFIG_HOME=/data/caddy \
+    caddy validate --config /etc/nocturne/Caddyfile --adapter caddyfile >/dev/null 2>"$RUN/caddy-validate.log" \
+    || fail "The web server refused its settings: $(tail -n 5 "$RUN/caddy-validate.log")"
+}
+
+# ── Postgres ─────────────────────────────────────────────────────────────────
+
+as_postgres() {
+  local settings=()
+  mapfile -t settings < "$RUN/postgres.env"
+  s6-setuidgid postgres env "${settings[@]}" PGHOST="$PG_SOCKET" "$@"
+}
+
+# Builds the cluster beside its final place and renames it there, so a start interrupted
+# halfway leaves nothing that looks like a database.
+ensure_postgres() {
+  install -d -o postgres -g postgres -m 775 "$PG_SOCKET"
+  if [[ -f "$PGDATA/PG_VERSION" ]]; then
+    local have
+    have=$(cat "$PGDATA/PG_VERSION")
+    [[ "$have" == "$PG_MAJOR" ]] \
+      || fail "The database was made by PostgreSQL $have and this version of the app runs $PG_MAJOR. Install the version of the app that matches it, or restore a backup."
+    # A restore can bring the files back under another owner.
+    [[ "$(stat -c %U "$PGDATA")" == postgres ]] || chown -R postgres:postgres "$PGDATA"
+    return 0
+  fi
+
+  if [[ -d "$PGDATA" ]]; then
+    rmdir "$PGDATA" 2>/dev/null \
+      || fail "$PGDATA holds files but no database. Restore this app from a backup, or remove that folder to start with an empty database."
+  fi
+
+  bashio::log.info "Creating the database"
+  local staging="$PGDATA.new"
+  rm -rf "$staging"
+  install -d -o postgres -g postgres -m 700 "$staging"
+
+  # The same steps as the postgres image's entrypoint: initdb, a server on the socket only,
+  # the database, then the init script the compose bundle gives that image.
+  # shellcheck disable=SC2016
+  as_postgres bash -c '
+    set -euo pipefail
+    export PATH="$1:$PATH" PGPASSWORD="$POSTGRES_PASSWORD"
+    # POSTGRES_INITDB_ARGS holds separate initdb flags.
+    # shellcheck disable=SC2086
+    initdb -D "$2" --username="$POSTGRES_USER" --pwfile=<(printf "%s\n" "$POSTGRES_PASSWORD") \
+      --encoding=UTF8 --locale=en_US.UTF-8 \
+      $POSTGRES_INITDB_ARGS >/dev/null
+    pg_ctl -D "$2" -w -o "-c listen_addresses= -c unix_socket_directories=$PGHOST" start >/dev/null
+    createdb --username="$POSTGRES_USER" "$POSTGRES_DB"
+    bash "$3" >/dev/null
+    pg_ctl -D "$2" -w -m fast stop >/dev/null
+  ' _ "$PG_BIN" "$staging" "$GENERATED/postgres-init.sh" \
+    || fail "Could not create the database. The lines above say why."
+
+  grep -E '^(POSTGRES_.+|INSTANCE_KEY)$' "$GENERATED/secrets" > "$DATABASE_SECRETS"
+  mv "$staging" "$PGDATA"
+}
+
+# ── The instance key ─────────────────────────────────────────────────────────
+# Kept where a Home Assistant administrator can read it rather than printed in the log,
+# which people paste into bug reports.
+
+publish_instance_key() {
+  local file=/config/instance-key.txt
+  [[ -d /config ]] || return 0
+  if [[ ! -f "$file" ]] || [[ "$(tr -d '[:space:]' < "$file")" != "$INSTANCE_KEY" ]]; then
+    (umask 077; printf '%s\n' "$INSTANCE_KEY" > "$file")
+  fi
+}
+
+summary() {
+  local folder="addon_configs/<this app>"
+  if [[ -n "${SUPERVISOR_TOKEN:-}" ]]; then
+    folder="addon_configs/$(bashio::app.slug 2>/dev/null || echo '<this app>')"
+  fi
+  bashio::log.info "Nocturne answers on https://$BASE_DOMAIN once it has started."
+  case "$NOCTURNE_HTTPS" in
+    lets_encrypt)
+      bashio::log.info "Forward ports 80 and 443 of your router to Home Assistant, and point $BASE_DOMAIN and *.$BASE_DOMAIN at your public address."
+      ;;
+    certificate_files)
+      bashio::log.info "HTTPS uses $NOCTURNE_CERTFILE. Restart this app after the certificate is renewed."
+      ;;
+    reverse_proxy)
+      bashio::log.info "Point your reverse proxy at http://$(hostname):8080 from another app, or at the host port of 8080/tcp from another machine, for $BASE_DOMAIN, *.$BASE_DOMAIN and *.share.$BASE_DOMAIN. It must keep the Host header and set X-Forwarded-Proto and X-Forwarded-Host."
+      ;;
+  esac
+  bashio::log.info "Your instance key, the master credential of this installation, is in $folder/instance-key.txt. Save it in a password manager."
+}
+
+read_options
+case "$NOCTURNE_HTTPS" in
+  certificate_files) check_certificate ;;
+esac
+check_ports
+load_secrets
+render_settings
+ensure_postgres
+publish_instance_key
+summary

@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Controllers.V4.PlatformAdmin;
+using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 
 namespace Nocturne.API.Tests.Controllers.Admin;
@@ -48,6 +49,25 @@ public class TenantControllerProvisionTests
         var objectResult = result.Should().BeOfType<ObjectResult>().Subject;
         objectResult.StatusCode.Should().Be(StatusCodes.Status201Created);
         objectResult.Value.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task Provision_WithAnOwnerUsernameTheRulesRefuse_Returns400WithTheReason()
+    {
+        _tenantService
+            .Setup(s => s.ProvisionWithOwnerAsync(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<ProvisionCredentialData?>(), It.IsAny<ProvisionOidcIdentityData?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ProvisionRefusedException(UsernameRules.ReservedMessage));
+        var credential = new ProvisionCredentialData(
+            Convert.ToBase64String(new byte[32]), Convert.ToBase64String(new byte[64]), 0, ["internal"], null, null);
+
+        var result = await _controller.Provision(
+            new ProvisionRequest("test-slug", "Test", "admin", "owner@test.com", credential), CancellationToken.None);
+
+        var objectResult = result.Should().BeOfType<ObjectResult>().Subject;
+        objectResult.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        objectResult.Value.Should().BeOfType<ProblemDetails>().Which.Detail.Should().Be(UsernameRules.ReservedMessage);
     }
 
     [Fact]

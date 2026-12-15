@@ -6,6 +6,7 @@ using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -274,7 +275,7 @@ public class RefoldOverlappingPumpSuspensionsJobIntegrationTests : PumpModeRefol
                     StartTimestamp = start,
                     EndTimestamp = end,
                     OriginalId = key,
-                });
+                }, WriteOrigin.Live);
             }
         }
 

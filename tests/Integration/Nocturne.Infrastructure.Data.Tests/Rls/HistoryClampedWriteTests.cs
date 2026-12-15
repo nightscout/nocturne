@@ -120,7 +120,8 @@ public class HistoryClampedWriteTests(RlsCompletenessFixture fx) : IAsyncLifetim
                 var next = await tx.StartInstanceAsync(definition, "member", startedAt: startedAt, cancellationToken: token);
                 (await tx.GetInstanceByIdAsync(running, token)).Should().BeNull("the clamp is back once the write returns");
                 return next;
-            });
+            },
+            standsWithoutCheck: _ => false);
 
         (await repository.GetActiveInstancesForDefinitionAsync(definition)).Should().ContainSingle()
             .Which.Id.Should().Be(started.Id);

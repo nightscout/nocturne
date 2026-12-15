@@ -7,6 +7,17 @@ import { convertRateFromDisplayUnits } from "#lib/utils/formatting.js";
 
 vi.mock("#lib/api/generated/alertRules.generated.remote.js", () => ({
   getSettingOptions: () => ({ current: undefined, error: undefined }),
+  classifyForecastUse: () => Promise.resolve({ forecastUse: "none" }),
+}));
+
+const forecast = vi.hoisted(() => ({ missingSetting: null as string | null }));
+
+vi.mock("#lib/api/predictions.remote.js", () => ({
+  getPredictionStatus: () => ({
+    get current() {
+      return { available: true, source: "OrefWasm", missingSetting: forecast.missingSetting };
+    },
+  }),
 }));
 
 import { parseRule } from "../types";
@@ -121,5 +132,27 @@ describe("SettingsStep glucose input", () => {
     });
     await expect.element(input).toHaveValue(4);
     await expect.element(input).toHaveAttribute("step", "0.1");
+  });
+});
+
+describe("SettingsStep with the forecast off", () => {
+  afterEach(() => {
+    forecast.missingSetting = null;
+  });
+
+  it("names the setting the forecast lacks under the urgent-low-soon levels", async () => {
+    forecast.missingSetting = "insulin_action_time";
+    renderStep(draftFor("urgent_low_soon"));
+
+    await expect
+      .element(page.getByTestId("forecast-off"))
+      .toHaveTextContent("Forecast off: no insulin action time set.");
+  });
+
+  it("shows no note while the forecast runs", async () => {
+    renderStep(draftFor("urgent_low_soon"));
+
+    await expect.element(page.getByRole("spinbutton", { name: "In the next" })).toBeVisible();
+    expect(page.getByTestId("forecast-off").elements()).toHaveLength(0);
   });
 });

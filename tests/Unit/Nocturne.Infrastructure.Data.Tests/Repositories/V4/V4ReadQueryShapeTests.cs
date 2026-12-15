@@ -36,7 +36,7 @@ public class V4ReadQueryShapeTests
     private readonly NocturneDbContext _context;
     private readonly INocturneDbContextFactory _factory;
     private readonly IDuplicateLinker _linker = new Mock<IDuplicateLinker>().Object;
-    private readonly IAuditContext _audit = new Mock<IAuditContext>().Object;
+    private readonly IAuditContext _audit = new TestAuditActor();
 
     public V4ReadQueryShapeTests()
     {

@@ -8,6 +8,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Infrastructure;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -221,7 +222,7 @@ public class ClientIdRekeyTests : IDisposable
     private TreatmentPublisher NewPublisher()
     {
         var ctxFactory = new TestNocturneDbContextFactory(_context);
-        var audit = Mock.Of<IAuditContext>();
+        var audit = new TestAuditActor();
         var dedup = Mock.Of<IDuplicateLinker>();
         var bolus = new BolusRepository(ctxFactory, dedup, audit, NullLogger<BolusRepository>.Instance);
         var carbs = new CarbIntakeRepository(ctxFactory, dedup, audit, NullLogger<CarbIntakeRepository>.Instance);
@@ -244,6 +245,6 @@ public class ClientIdRekeyTests : IDisposable
             bolus, carbs, bgChecks, calculations, Mock.Of<ITempBasalRepository>(),
             Mock.Of<IBasalInjectionRepository>(), notes, deviceEvents,
             Mock.Of<IPatientInsulinRepository>(), Mock.Of<IBasalRateResolver>(),
-            Mock.Of<IPatientDeviceStamper>(), audit, new PublishSkipTally(), new SettableTenantAccessor(), NullLogger<TreatmentPublisher>.Instance);
+            Mock.Of<IPatientDeviceStamper>(), audit, new PublishSkipTally(), new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), NullLogger<TreatmentPublisher>.Instance);
     }
 }

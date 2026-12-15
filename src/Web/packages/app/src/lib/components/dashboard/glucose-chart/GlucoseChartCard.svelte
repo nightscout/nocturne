@@ -34,7 +34,8 @@
   import ZoomIndicator from "./ZoomIndicator.svelte";
   import { createChartDataEngine } from "./engine/chart-data-engine.svelte";
   import { createPointInspection, syncInspectionDialogs } from "./engine/point-inspection.svelte";
-  import type { PredictionData } from "#lib/api/predictions.remote.js";
+  import { getPredictionStatus, type PredictionData } from "#lib/api/predictions.remote.js";
+  import ForecastOffNote from "#lib/components/shared/ForecastOffNote.svelte";
   import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
   import { openDayInReview } from "./day-in-review";
   import { glucoseChartLabels } from "./chart-labels.svelte";
@@ -232,6 +233,16 @@
     showPredictions && engine.predictionAvailability !== "unavailable"
   );
 
+  // The engine reads the same status on mount, so this shares its request. A forecast the caller
+  // draws (the APS one) is not the server forecast the status speaks for.
+  const forecastOff = $derived(
+    effectiveShowPredictions &&
+      externalPredictionData === undefined &&
+      engine.predictionAvailability === "available"
+      ? (getPredictionStatus({}).current?.missingSetting ?? null)
+      : null
+  );
+
   let predictionModeValue = $state(predictionDisplayMode.current);
 
   function handlePredictionModeChange(value: PredictionDisplayMode) {
@@ -315,11 +326,15 @@
             ? 'min-h-8 basis-full @lg:basis-auto'
             : ''}"
         >
-          <PredictionSettings
-            showPredictions={effectiveShowPredictions}
-            predictionMode={predictionModeValue}
-            onPredictionModeChange={handlePredictionModeChange}
-          />
+          {#if forecastOff}
+            <ForecastOffNote setting={forecastOff} class="text-xs text-muted-foreground" />
+          {:else}
+            <PredictionSettings
+              showPredictions={effectiveShowPredictions}
+              predictionMode={predictionModeValue}
+              onPredictionModeChange={handlePredictionModeChange}
+            />
+          {/if}
         </div>
       </div>
     </CardHeader>

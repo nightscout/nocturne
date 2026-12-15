@@ -33,10 +33,10 @@ public class V4RepositoryBaseReadTests : IDisposable
         _context = _db.CreateContext();
         var factory = new TestNocturneDbContextFactory(_context);
         _bgChecks = new BGCheckRepository(
-            factory, new Mock<IDuplicateLinker>().Object, new Mock<IAuditContext>().Object,
+            factory, new Mock<IDuplicateLinker>().Object, new TestAuditActor(),
             NullLogger<BGCheckRepository>.Instance);
         _injections = new BasalInjectionRepository(
-            factory, new Mock<IAuditContext>().Object, NullLogger<BasalInjectionRepository>.Instance);
+            factory, new TestAuditActor(), NullLogger<BasalInjectionRepository>.Instance);
     }
 
     public void Dispose()

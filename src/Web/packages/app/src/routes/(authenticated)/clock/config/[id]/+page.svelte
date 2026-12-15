@@ -111,7 +111,8 @@
   );
 
   // The editor draws the face with the reading it would show now, from the realtime store.
-  const glucose = clockGlucoseSourceOf(getRealtimeStore(), currentGlucoseStatus);
+  const realtimeStore = getRealtimeStore();
+  const glucose = clockGlucoseSourceOf(realtimeStore, currentGlucoseStatus);
   setClockGlucoseSource(glucose);
 
   // Tracker definitions
@@ -483,7 +484,7 @@
 
 {#snippet editElement(rowIndex: number, elementIndex: number, content: Snippet)}
   {@const element = config.rows[rowIndex].elements[elementIndex]}
-  {@const hiddenNow = isTrackerHiddenNow(element, previewData)}
+  {@const hiddenNow = isTrackerHiddenNow(element, previewData, realtimeStore.now)}
   <div class="relative">
     <!-- eslint-disable-next-line no-restricted-syntax -- draggable element on the clock canvas -->
     <button

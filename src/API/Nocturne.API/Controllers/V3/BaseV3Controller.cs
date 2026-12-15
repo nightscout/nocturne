@@ -637,6 +637,8 @@ public abstract class BaseV3Controller<T> : ControllerBase
     protected Task<JsonElement> SentBodyAsync(CancellationToken cancellationToken) =>
         Request.ReadBufferedJsonAsync(cancellationToken);
 
+    private static readonly string[] ReadOnlyFlags = ["isReadOnly", "readOnly", "readonly"];
+
     private static readonly string[] ImmutableFields =
     [
         "identifier", "date", "utcOffset", "eventType", "device", "app",
@@ -673,7 +675,7 @@ public abstract class BaseV3Controller<T> : ControllerBase
     /// </summary>
     private void Purify(V3Collection collection, JsonObject sent)
     {
-        if (collection is not (V3Collection.Treatments or V3Collection.Entries))
+        if (collection is not (V3Collection.Treatments or V3Collection.Entries or V3Collection.DeviceStatus))
             return;
 
         var text = new JsonObject();
@@ -687,7 +689,7 @@ public abstract class BaseV3Controller<T> : ControllerBase
             return;
 
         var before = ToServedDocument(probe);
-        _documentProcessingService.SanitizeNamed((IProcessableDocument)probe, [.. text.Select(field => field.Key)]);
+        _documentProcessingService.SanitizeNamed(probe, [.. text.Select(field => field.Key)]);
         var after = ToServedDocument(probe);
         foreach (var (field, _) in text)
         {
@@ -711,9 +713,10 @@ public abstract class BaseV3Controller<T> : ControllerBase
     private static readonly string[] ImmutableTextFields = ["eventType", "device", "app", "subject", "modifiedBy"];
 
     /// <summary>
-    /// The answer to an update that is not written: Nightscout 15.0.9's refusal of one whose
-    /// <paramref name="body"/> changes a field the client may not modify (<c>lib/api3/generic/update/validate.js</c>),
-    /// or a success for one that <see cref="LeavesTempBasal"/>. Null when the update is to be written.
+    /// The answer to an update that is not written: Nightscout 15.0.9's refusal of one to a read-only
+    /// <paramref name="stored"/> document (422) or whose <paramref name="body"/> changes a field the client may not
+    /// modify (<c>lib/api3/generic/update/validate.js</c>), or a success for one that <see cref="LeavesTempBasal"/>.
+    /// Null when the update is to be written.
     /// </summary>
     /// <remarks>
     /// A value is unchanged when it equals the one <paramref name="stored"/> serves. A document that lacks
@@ -721,7 +724,8 @@ public abstract class BaseV3Controller<T> : ControllerBase
     /// <c>isValid</c> takes <c>true</c>. An <c>identifier</c> equal to the <paramref name="id"/> the request
     /// resolved is unchanged too, since Nocturne resolves several ids to the one document. The body is
     /// purified first (<see cref="Purify"/>), and a <paramref name="replace"/> is read as Nightscout reads a
-    /// PUT: <see cref="ParseDate"/>, and the <c>identifier</c> the route names in place of the body's.
+    /// PUT: <see cref="ParseDate"/>, and the <c>identifier</c> the route names in place of the body's, so a
+    /// create that matched a stored document by its fields is not refused for another document's <c>identifier</c>.
     /// <see cref="IsUnchecked"/> names the fields it does not check, and an update that passes is still not
     /// written when it <see cref="LeavesTempBasal"/>.
     /// </remarks>
@@ -730,11 +734,15 @@ public abstract class BaseV3Controller<T> : ControllerBase
     /// <param name="stored">The stored document as a v3 read serves it.</param>
     /// <param name="id">The id the request named.</param>
     /// <param name="replace">True for a PUT, false for a PATCH.</param>
+    /// <param name="deduplication">True for the update of a create that matched <paramref name="stored"/>, read as a PUT: it writes nothing, so a <see cref="LeavesTempBasal"/> update is left to the caller's <see cref="V3Deduplicated"/>.</param>
     protected ActionResult? UnwrittenUpdateAnswer(
-        V3Collection collection, JsonElement body, JsonObject stored, string id, bool replace)
+        V3Collection collection, JsonElement body, JsonObject stored, string id, bool replace, bool deduplication = false)
     {
         if (body.ValueKind != JsonValueKind.Object)
             return null;
+
+        if (ReadOnlyFlags.Any(flag => stored[flag] is JsonValue { } value && value.TryGetValue(out bool set) && set))
+            return CreateV3ErrorResponse(422, "Trying to modify read-only document");
 
         var sent = JsonObject.Create(body)!;
         Purify(collection, sent);
@@ -757,7 +765,7 @@ public abstract class BaseV3Controller<T> : ControllerBase
                 return ImmutableFieldRefusal(field);
         }
 
-        if (collection == V3Collection.Treatments && LeavesTempBasal(sent, kept))
+        if (!deduplication && collection == V3Collection.Treatments && LeavesTempBasal(sent, kept))
             return replace ? V3Replaced() : V3Patched();
 
         return null;

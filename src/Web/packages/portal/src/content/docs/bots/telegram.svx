@@ -67,7 +67,7 @@ configured so Telegram includes it on every call:
 
 ```bash
 curl "https://api.telegram.org/bot<YOUR_BOT_TOKEN>/setWebhook" \
-  -d "url=https://your-instance.com/api/v4/webhooks/telegram" \
+  -d "url=https://nocturne.example.com/api/v4/webhooks/telegram" \
   -d "secret_token=<YOUR_SECRET_TOKEN>"
 ```
 

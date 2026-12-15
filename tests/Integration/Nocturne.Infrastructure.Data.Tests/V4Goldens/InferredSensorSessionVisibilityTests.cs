@@ -1,6 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -297,7 +296,7 @@ public class InferredSensorSessionVisibilityTests
         var tenant = Guid.NewGuid();
         using var scope = await _fx.BeginTenantScopeAsync(tenant);
         var reports = new SensorStateReportRepository(
-            scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>(), Mock.Of<IAuditContext>(),
+            scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>(), new TestAuditActor(),
             NullLogger<SensorStateReportRepository>.Instance);
         SensorStateReport Report(DateTime at, SensorState? state) => new()
         {

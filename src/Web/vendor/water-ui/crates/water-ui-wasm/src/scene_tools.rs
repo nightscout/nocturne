@@ -8,7 +8,7 @@ use water_ui_core::domain::{
     SimResolution,
 };
 use water_ui_infra::authoring::ArtworkCatalogue;
-pub use water_ui_infra::authoring::DetailLevel;
+pub use water_ui_infra::authoring::{DEFAULT_SEED, DetailLevel};
 use water_ui_infra::authoring::{parse_icon_elements, parse_icon_hints, svg_icon_scene};
 use water_ui_infra::document::{PaletteDoc, scene_to_json};
 

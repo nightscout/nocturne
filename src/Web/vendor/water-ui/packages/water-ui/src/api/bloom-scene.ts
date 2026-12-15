@@ -65,10 +65,10 @@ const easeOut = (t: number) => 1 - (1 - t) ** 2.2;
  * axis; radii are in units of the canvas's short side.
  */
 export function bloomScene(
-  module: Pick<WasmModule, 'catalogueScene'>,
+  module: Pick<WasmModule, 'catalogueScene' | 'defaultSeed'>,
   width: number,
   height: number,
-  { seed = 0, slope = 0, dpr = 1, colour }: BloomSceneOptions,
+  { seed = module.defaultSeed(), slope = 0, dpr = 1, colour }: BloomSceneOptions,
 ): string {
   const pxW = Math.max(1, Math.round(width * dpr));
   const pxH = Math.max(1, Math.round(height * dpr));

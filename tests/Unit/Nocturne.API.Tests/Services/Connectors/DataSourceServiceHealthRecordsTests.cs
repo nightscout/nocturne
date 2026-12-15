@@ -57,15 +57,15 @@ public class DataSourceServiceHealthRecordsTests : IDisposable
     private NocturneDbContext NewContext() => _db.CreateContext(TenantId);
 
     private DataSourceService CreateService(NocturneDbContext context, params IConnectorDataPurge[] dataPurges) => new(
-        new SourceOwnedDataRepository(context.AsFactory(), Mock.Of<IAuditContext>()),
-        new SourceOwnedDataRepository(context.AsFactory(), Mock.Of<IAuditContext>()),
+        new SourceOwnedDataRepository(context.AsFactory(), new TestAuditActor()),
+        new SourceOwnedDataRepository(context.AsFactory(), new TestAuditActor()),
         new DemoDataPurgeRepository(context.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>()),
         new ConnectorConfigurationRepository(context.AsFactory()),
         Mock.Of<ISensorGlucoseRepository>(),
         Mock.Of<IMeterGlucoseRepository>(),
         Mock.Of<ICalibrationRepository>(),
         Mock.Of<IRemoteControlRegistrationPurge>(),
-        Mock.Of<IAuditContext>(),
+        new TestAuditActor(),
         Mock.Of<IConnectorConfigurationService>(),
         Nocturne.API.Tests.Infrastructure.ProfileActivationTestDeps.Writer(context),
         [],

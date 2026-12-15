@@ -134,14 +134,14 @@ public class SensorGlucoseDataExclusionPlanTests(RlsCompletenessFixture fx)
         new(
             new TestNocturneDbContextFactory(ctx),
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<SensorGlucoseRepository>.Instance);
 
     private static StateSpanRepository SpanRepository(NocturneDbContext ctx) =>
         new(
             new TestNocturneDbContextFactory(ctx),
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<StateSpanRepository>.Instance);
 
     private static DateTime Minute(DateTime at) =>

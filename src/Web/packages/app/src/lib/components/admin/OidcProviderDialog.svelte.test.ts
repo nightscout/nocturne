@@ -65,6 +65,39 @@ describe("OidcProviderDialog", () => {
     await expect.element(page.getByText("Add identity provider")).toBeVisible();
   });
 
+  it("shows a failed save beside the Save button, in view and announced", async () => {
+    const onSave = vi.fn(async () => {
+      throw new Error("refused");
+    });
+    render(OidcProviderDialog, default_props({ open: true, onSave }));
+
+    await page.getByRole("button", { name: "Create provider" }).click();
+
+    const alert = page.getByRole("alert");
+    await expect.element(alert).toBeVisible();
+    await expect.element(alert).toBeInViewport();
+    await expect.element(page.getByRole("button", { name: "Create provider" })).toBeInViewport();
+  });
+
+  it("tells a refusal of a provider that comes from configuration where to change it", async () => {
+    const onSave = vi.fn(async () => {
+      throw {
+        status: 409,
+        body: {
+          message: "Identity providers come from configuration, so they are changed there.",
+          code: "oidc_provider_config_managed",
+        },
+      };
+    });
+    render(OidcProviderDialog, default_props({ open: true, onSave }));
+
+    await page.getByRole("button", { name: "Create provider" }).click();
+
+    await expect
+      .element(page.getByText("Identity providers come from configuration. Change them there."))
+      .toBeVisible();
+  });
+
   it("renders Add Identity Provider title when open with no editingProvider", async () => {
     render(OidcProviderDialog, default_props({ open: true }));
 

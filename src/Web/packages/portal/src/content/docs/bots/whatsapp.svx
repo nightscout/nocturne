@@ -91,7 +91,7 @@ Nocturne and restart the Nocturne web service.
 3. Set the **Callback URL** to the WhatsApp webhook of your instance:
 
    ```
-   https://your-instance.com/api/v4/webhooks/whatsapp
+   https://nocturne.example.com/api/v4/webhooks/whatsapp
    ```
 
 4. Set the **Verify Token** to the same value that you entered in Nocturne.

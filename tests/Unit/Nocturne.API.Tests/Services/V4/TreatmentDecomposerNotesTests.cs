@@ -33,7 +33,7 @@ public class TreatmentDecomposerNotesTests : IDisposable
             .ReturnsAsync((Guid?)null);
 
         _decomposer = TreatmentDecomposerDoubles.Stored(
-            _context.AsFactory(), Mock.Of<IDuplicateLinker>(), Mock.Of<IAuditContext>(),
+            _context.AsFactory(), Mock.Of<IDuplicateLinker>(), new TestAuditActor(),
             tempBasal: tempBasalRepoMock.Object,
             stateSpans: stateSpanServiceMock.Object,
             foods: treatmentFoodServiceMock.Object,

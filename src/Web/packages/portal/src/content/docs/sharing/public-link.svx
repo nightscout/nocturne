@@ -25,7 +25,7 @@ It is **off until you turn it on**, and you turn it on under
 />
 
 The address pictured belongs to a local test instance. Yours will end in your own
-domain, in the shape `https://<random>.share.<your domain>`.
+domain, in the shape `https://<random>.share.nocturne.example.com`.
 
 ## Seeing the link again
 
@@ -35,7 +35,7 @@ doing if anyone can see your screen. Each time you show it, Nocturne records tha
 in your audit log.
 
 The address is a long random code on its own web address, along the lines of
-`k7m2p9x4q1.share.example.com`. That random part is the whole of the security:
+`k7m2p9x4q1.share.nocturne.example.com`. That random part is the whole of the security:
 there is no list of shares to browse and nothing to guess your way to. Because
 anyone holding it gets in, treat it like a password: a password manager is a good
 place to keep it.

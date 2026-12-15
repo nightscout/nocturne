@@ -222,6 +222,27 @@ public class SubjectServiceOidcIdentityTests : IDisposable
 
     [Fact]
     [Trait("Category", "Unit")]
+    public async Task AttachSetupOwnerOidcIdentityAsync_WithAVerifiedEmail_ConfirmsItOnTheSubject()
+    {
+        var subjectId = Guid.CreateVersion7();
+        var tenantId = Guid.CreateVersion7();
+        var subjects = new Mock<ISubjectRepository>();
+        subjects.Setup(s => s.AddSetupOwnerOidcIdentityAsync(tenantId, It.IsAny<NewSubjectOidcIdentity>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Guid.CreateVersion7());
+        var service = new SubjectService(
+            subjects.Object, _audit.Object, Mock.Of<IRecoveryCodeService>(), NullLogger<SubjectService>.Instance,
+            _time, Mock.Of<IEmailConfirmedNotifier>());
+
+        var outcome = await service.AttachSetupOwnerOidcIdentityAsync(
+            tenantId, subjectId, Guid.CreateVersion7(), "ext-sub-1", "https://issuer.example", "owner@example.test", emailVerified: true);
+
+        outcome.Should().Be(OidcLinkOutcome.Created);
+        subjects.Verify(s => s.SetConfirmedEmailAsync(
+            subjectId, "owner@example.test", It.IsAny<DateTime>(), EmailReplacement.None, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
     public async Task AttachSetupOwnerOidcIdentityAsync_WhenTheRecordNamesAnotherSubject_LinksNothing()
     {
         var subjectId = await SeedSubjectAsync("alice");

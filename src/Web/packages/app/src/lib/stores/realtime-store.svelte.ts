@@ -51,7 +51,8 @@ export interface DeviceStatus extends PillsDeviceStatus {
   _id?: string;
   uploader?: Record<string, unknown>;
 }
-import { AlarmUrgency, NotificationUrgency, TrackerRealtimeAction } from "#lib/api/index.js";
+import { AlarmUrgency, TrackerRealtimeAction } from "#lib/api/index.js";
+import { loudLevel } from "#lib/utils/severity-style.js";
 import { reachedStep } from "#lib/components/trackers/schedule.js";
 import { mergeEntryRecords, type EntryRecord } from "#lib/constants/entry-categories.js";
 import { toast } from "svelte-sonner";
@@ -85,15 +86,6 @@ import { NightscoutEventType } from "#lib/constants/nightscout-event-types.js";
 import { toIsoString } from "#lib/utils/api-date.js";
 import { singleFlightWithRerun } from "#lib/utils/single-flight.js";
 import { resolveChartThresholds, type ChartThresholds } from "@nocturne/charts/core";
-
-/** The tracker levels loud enough for the notifications list; Info stays on the pill. */
-const TRACKER_NOTIFICATION_LEVELS: Partial<
-  Record<NotificationUrgency, "warn" | "hazard" | "urgent">
-> = {
-  [NotificationUrgency.Warn]: "warn",
-  [NotificationUrgency.Hazard]: "hazard",
-  [NotificationUrgency.Urgent]: "urgent",
-};
 
 /**
  * Normalize a V4 SensorGlucose DTO (REST shape: `id` + `mgdl`, no `_id`/`sgv`) into the Entry shape
@@ -447,8 +439,8 @@ export class RealtimeStore {
     return this.trackerInstances
       .map((instance) => {
         const step = reachedStep(instance, this.now);
-        const level = step?.urgency ? TRACKER_NOTIFICATION_LEVELS[step.urgency] : undefined;
-        if (!step || !level) return null;
+        const level = loudLevel(step?.urgency);
+        if (!step || level === "none" || level === "info") return null;
 
         const age = instance.startedAt
           ? (this.now - (toDate(instance.startedAt)?.getTime() ?? this.now)) / (1000 * 60 * 60)

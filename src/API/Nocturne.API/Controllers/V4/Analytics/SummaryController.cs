@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
@@ -37,6 +38,9 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 [ErrorEnvelope]
 public class SummaryController : ControllerBase
 {
+    public const int MinHours = 0;
+    public const int MaxHours = 7 * 24;
+
     private readonly IWidgetSummaryService _widgetSummaryService;
     private readonly ILogger<SummaryController> _logger;
 
@@ -67,7 +71,7 @@ public class SummaryController : ControllerBase
     [ProducesResponseType(typeof(V4SummaryResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<V4SummaryResponse>> GetSummary(
-        [FromQuery] int hours = 0,
+        [FromQuery, Range(MinHours, MaxHours)] int hours = 0,
         [FromQuery] bool includePredictions = false
     )
     {

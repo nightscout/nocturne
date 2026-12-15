@@ -9,11 +9,11 @@ public class ConnectorErrorCategoryTests
 {
     [Fact]
     public void AHealthyConnectorWithNoMessageHasNone() =>
-        ConnectorErrorCategory.Classify(isHealthy: true, null).Should().Be(ConnectorErrorCategory.None);
+        ConnectorErrorCategory.Classify(isHealthy: true, null, null).Should().Be(ConnectorErrorCategory.None);
 
     [Fact]
     public void AnUnhealthyConnectorWithNoMessageIsUnknown() =>
-        ConnectorErrorCategory.Classify(isHealthy: false, "  ").Should().Be(ConnectorErrorCategory.Unknown);
+        ConnectorErrorCategory.Classify(isHealthy: false, null, "  ").Should().Be(ConnectorErrorCategory.Unknown);
 
     [Theory]
     [InlineData("HttpRequestException: Response status code does not indicate success: 429 (Too Many Requests).", "rate_limited")]
@@ -51,10 +51,70 @@ public class ConnectorErrorCategoryTests
     [InlineData("Sync failed", "unknown")]
     [InlineData("Chunk 3/500 failed (2026-11-01 to 2026-11-02)", "unknown")]
     public void MapsAMessageToItsCategory(string message, string expected) =>
-        ConnectorErrorCategory.Classify(isHealthy: false, message).Should().Be(expected);
+        ConnectorErrorCategory.Classify(isHealthy: false, null, message).Should().Be(expected);
 
     [Fact]
     public void AMessageLeftOnAHealthyConnectorIsStillClassified() =>
-        ConnectorErrorCategory.Classify(isHealthy: true, "SocketException: Connection reset by peer")
+        ConnectorErrorCategory.Classify(isHealthy: true, null, "SocketException: Connection reset by peer")
             .Should().Be(ConnectorErrorCategory.Network);
+
+    [Fact]
+    public void EveryReasonMapsToACategoryOnPurpose()
+    {
+        foreach (var reason in Enum.GetValues<ConnectorSyncReason>())
+        {
+            var act = () => ConnectorErrorCategory.OfReason(reason);
+            act.Should().NotThrow($"{reason} needs a category in ConnectorErrorCategory.OfReason");
+        }
+    }
+
+    [Theory]
+    [InlineData(ConnectorSyncReason.Failed, "unknown")]
+    [InlineData(ConnectorSyncReason.SignInFailed, "auth")]
+    [InlineData(ConnectorSyncReason.GoogleHealthReconnectRequired, "auth")]
+    [InlineData(ConnectorSyncReason.GoogleHealthRateLimited, "rate_limited")]
+    [InlineData(ConnectorSyncReason.TimedOut, "network")]
+    [InlineData(ConnectorSyncReason.NotSetUp, "config")]
+    [InlineData(ConnectorSyncReason.FetchFailed, "upstream")]
+    [InlineData(ConnectorSyncReason.Stalled, "config")]
+    public void AStoredReasonDecidesTheCategory(ConnectorSyncReason reason, string expected) =>
+        ConnectorErrorCategory.Classify(isHealthy: false, reason, null).Should().Be(expected);
+
+    [Theory]
+    [InlineData(ConnectorSyncReason.FetchFailed, "HttpRequestException: Response status code does not indicate success: 401 (Unauthorized).", "auth")]
+    [InlineData(ConnectorSyncReason.Failed, "HTTP 429 Too Many Requests", "rate_limited")]
+    [InlineData(ConnectorSyncReason.Failed, "SocketException: Connection refused", "network")]
+    [InlineData(ConnectorSyncReason.Failed, "Chunk 3/500 failed", "unknown")]
+    public void AReasonThatNamesNoCauseReadsTheMessage(ConnectorSyncReason reason, string message, string expected) =>
+        ConnectorErrorCategory.Classify(isHealthy: false, reason, message).Should().Be(expected);
+
+    [Theory]
+    [InlineData(ConnectorSyncReason.TimedOut, "HTTP 401 (Unauthorized)", "network")]
+    [InlineData(ConnectorSyncReason.SignInFailed, "SocketException: Connection refused", "auth")]
+    [InlineData(ConnectorSyncReason.NotSetUp, "HTTP 429 Too Many Requests", "config")]
+    public void ASpecificReasonIgnoresContradictingText(ConnectorSyncReason reason, string message, string expected) =>
+        ConnectorErrorCategory.Classify(isHealthy: false, reason, message).Should().Be(expected);
+
+    [Theory]
+    [InlineData(ConnectorSyncReason.Failed, null, "unknown")]
+    [InlineData(ConnectorSyncReason.Failed, "  ", "unknown")]
+    [InlineData(ConnectorSyncReason.FetchFailed, null, "upstream")]
+    [InlineData(ConnectorSyncReason.FetchFailed, "  ", "upstream")]
+    [InlineData(ConnectorSyncReason.FetchFailed, "The vendor sent a page this build cannot read.", "upstream")]
+    [InlineData(ConnectorSyncReason.Failed, "The vendor sent a page this build cannot read.", "unknown")]
+    public void AReasonThatNamesNoCauseWithNoTextOrUnmatchedTextGivesItsOwnCategory(
+        ConnectorSyncReason reason, string? message, string expected) =>
+        ConnectorErrorCategory.Classify(isHealthy: false, reason, message).Should().Be(expected);
+
+    [Fact]
+    public void AStoredReasonIsClassifiedOnAHealthyConnector() =>
+        ConnectorErrorCategory.Classify(isHealthy: true, ConnectorSyncReason.SignInFailed, null)
+            .Should().Be(ConnectorErrorCategory.Auth);
+
+    [Fact]
+    public void AnUndefinedReasonIsRefused()
+    {
+        var act = () => ConnectorErrorCategory.OfReason((ConnectorSyncReason)9999);
+        act.Should().Throw<ArgumentOutOfRangeException>();
+    }
 }

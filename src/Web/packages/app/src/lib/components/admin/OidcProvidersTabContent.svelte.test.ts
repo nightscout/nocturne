@@ -25,6 +25,7 @@ const NO_PROVIDERS: OidcProviderResponse[] = [];
 
 function default_props(overrides: Record<string, unknown> = {}) {
   return {
+    notice: null,
     providers: NO_PROVIDERS,
     configManaged: false,
     loading: false,
@@ -182,5 +183,49 @@ describe("OidcProvidersTabContent", () => {
     await expect.element(page.getByText("GitHub", { exact: true })).toBeVisible();
     await expect.element(page.getByText("https://accounts.google.com")).toBeVisible();
     await expect.element(page.getByText("https://github.com")).toBeVisible();
+  });
+
+  it("keeps the provider and its buttons beside a failure notice", async () => {
+    const providers = [make_provider({ name: "Google" })];
+
+    render(
+      OidcProvidersTabContent,
+      default_props({
+        providers,
+        notice: { text: "Failed to delete provider.", failed: true },
+      })
+    );
+
+    await expect.element(page.getByText("Failed to delete provider.")).toBeVisible();
+    await expect.element(page.getByText("Google", { exact: true })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Disable" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Edit" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Delete" })).toBeVisible();
+  });
+
+  it("keeps the provider and its buttons beside the notice of a declined change", async () => {
+    const providers = [make_provider({ name: "Google" })];
+
+    render(
+      OidcProvidersTabContent,
+      default_props({
+        providers,
+        notice: { text: "Nocturne did not change the provider.", failed: false },
+      })
+    );
+
+    await expect.element(page.getByText("Nocturne did not change the provider.")).toBeVisible();
+    await expect.element(page.getByText("Google", { exact: true })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Delete" })).toBeVisible();
+  });
+
+  it("shows a load failure in place of the list, not as a notice", async () => {
+    render(
+      OidcProvidersTabContent,
+      default_props({ providers: [make_provider()], error: "Failed to load providers" })
+    );
+
+    await expect.element(page.getByText("Failed to load providers")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Delete" })).not.toBeInTheDocument();
   });
 });

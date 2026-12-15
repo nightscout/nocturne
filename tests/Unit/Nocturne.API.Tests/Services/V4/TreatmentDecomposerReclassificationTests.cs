@@ -47,8 +47,8 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         _factory = new TestNocturneDbContextFactory(_context);
 
         _stateSpans
-            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((StateSpan span, CancellationToken _) =>
+            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((StateSpan span, WriteOrigin _, CancellationToken _) =>
             {
                 StoreSpan(span);
                 return span;

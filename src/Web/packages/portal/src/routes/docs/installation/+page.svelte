@@ -37,6 +37,20 @@
       desc: "No server yet? One command in the browser makes a free one and runs the install script on it. No SSH or Docker knowledge needed.",
     },
     {
+      id: "proxmox",
+      href: resolve("/docs/[...slug]", { slug: "installation/proxmox" }),
+      logo: "/logos/proxmox.svg",
+      title: "Proxmox VE",
+      desc: "One command in the shell of a Proxmox VE node makes a container and installs Nocturne in it. Run the command again to update or repair it.",
+    },
+    {
+      id: "home-assistant",
+      href: resolve("/docs/[...slug]", { slug: "installation/home-assistant" }),
+      logo: "/logos/home-assistant.png",
+      title: "Home Assistant",
+      desc: "Install Nocturne as an app on Home Assistant OS. Home Assistant backups include its data.",
+    },
+    {
       id: "byo-postgres",
       href: resolve("/docs/installation/byo-postgres"),
       logo: "/logos/postgresql.svg",
@@ -96,6 +110,18 @@
   <p class="text-sm text-muted-foreground mt-4 mb-0">
     Guides for GCP, Azure, Heroku, and other cloud platforms are coming soon.
   </p>
+
+  <h2 class="text-2xl font-bold mt-12 mb-4">After the installation</h2>
+  <ul class="list-disc list-inside space-y-2 text-muted-foreground mb-4">
+    <li>
+      <a href={resolve("/docs/installation/lost-env-file")} class="text-primary hover:underline">Lost the .env file</a>:
+      make new keys and passwords, and set them in your database.
+    </li>
+    <li>
+      <a href={resolve("/docs/installation/move-server")} class="text-primary hover:underline">Move to another server</a>:
+      move Nocturne to new hardware with all of its data.
+    </li>
+  </ul>
 
   <h2 class="text-2xl font-bold mt-12 mb-4">Platform notes</h2>
 

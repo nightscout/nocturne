@@ -1,13 +1,12 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Nocturne.API.Services.Caching;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
-using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
@@ -51,12 +50,10 @@ public class StateSpansController : ControllerBase
     // such as a guest-link session, which is what this closes.
 
     private readonly IStateSpanService _stateSpanService;
-    private readonly ISignalRBroadcastService _broadcast;
 
-    public StateSpansController(IStateSpanService stateSpanService, ISignalRBroadcastService broadcast)
+    public StateSpansController(IStateSpanService stateSpanService)
     {
         _stateSpanService = stateSpanService;
-        _broadcast = broadcast;
     }
 
     /// <summary>
@@ -368,8 +365,7 @@ public class StateSpansController : ControllerBase
             OriginalId = request.OriginalId,
         };
 
-        var created = await _stateSpanService.UpsertStateSpanAsync(stateSpan, cancellationToken);
-        await _broadcast.StateSpanCreatedAsync(created);
+        var created = await _stateSpanService.UpsertStateSpanAsync(stateSpan, WriteOrigin.Live, cancellationToken);
         return CreatedAtAction(nameof(GetStateSpan), new { id = created.Id }, created);
     }
 
@@ -388,7 +384,6 @@ public class StateSpansController : ControllerBase
     public async Task<ActionResult<StateSpan>> UpdateStateSpan(
         string id,
         [FromBody] UpdateStateSpanRequest request,
-        [FromServices] DataExclusionCacheInvalidation? exclusions = null,
         CancellationToken cancellationToken = default)
     {
         if (request.Category == StateSpanCategory.Profile)
@@ -420,12 +415,7 @@ public class StateSpansController : ControllerBase
             OriginalId = existing.OriginalId,
         };
 
-        var result = await _stateSpanService.UpdateStateSpanAsync(id, updated, cancellationToken);
-        if (result is not null)
-            await _broadcast.StateSpanUpdatedAsync(existing, result);
-        // The service clears for an exclusion it writes; a span moved out of the category it cannot see.
-        if (existing.Category == StateSpanCategory.DataExclusion && updated.Category != existing.Category && exclusions is not null)
-            await exclusions.ClearForAsync([existing]);
+        var result = await _stateSpanService.UpdateStateSpanAsync(id, updated, WriteOrigin.Live, cancellationToken);
         return Ok(result);
     }
 
@@ -452,10 +442,9 @@ public class StateSpansController : ControllerBase
         if (missingScope is not null)
             return this.ForbiddenForScope(missingScope);
 
-        var deleted = await _stateSpanService.DeleteStateSpanAsync(id, cancellationToken);
+        var deleted = await _stateSpanService.DeleteStateSpanAsync(id, WriteOrigin.Live, cancellationToken);
         if (deleted.Count == 0)
             return NotFound();
-        await _broadcast.StateSpanDeletedAsync(existing);
         return NoContent();
     }
 
@@ -492,8 +481,7 @@ public class StateSpansController : ControllerBase
 
         try
         {
-            var restored = await _stateSpanService.RestoreStateSpanAsync(rowId, cancellationToken);
-            await _broadcast.StateSpanCreatedAsync(restored);
+            var restored = await _stateSpanService.RestoreStateSpanAsync(rowId, WriteOrigin.Live, cancellationToken);
             return Ok(restored);
         }
         catch (KeyNotFoundException)
@@ -531,9 +519,7 @@ public class StateSpansController : ControllerBase
         if (missingScope is not null)
             return this.ForbiddenForScope(missingScope);
 
-        var result = await _stateSpanService.BulkRestoreStateSpansAsync(deleted.Keys, cancellationToken);
-        foreach (var restored in result.Restored)
-            await _broadcast.StateSpanCreatedAsync(restored);
+        var result = await _stateSpanService.BulkRestoreStateSpansAsync(deleted.Keys, WriteOrigin.Live, cancellationToken);
         return Ok(new StateSpanBulkRestoreResult
         {
             Restored = result.Restored,

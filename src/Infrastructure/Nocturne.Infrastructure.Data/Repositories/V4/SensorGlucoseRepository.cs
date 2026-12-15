@@ -608,9 +608,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
     /// <remarks>
     /// A range of <c>ix_sensor_glucose_tenant_timestamp</c>, which unlike the partial list indexes
     /// keeps the duplicate copies, filtered by stream and data source. The own group is read first and
-    /// left out as values: as a subquery PostgreSQL joins the links to themselves, and on tables not yet
-    /// analysed (as after a seed or a large import) plans that join as a nested loop over every link the
-    /// tenant holds for every link it holds, which runs past the statement timeout.
+    /// left out as values (<see cref="DuplicateGroupPrimaries.GroupLinksAsync(NocturneDbContext, IReadOnlyCollection{RecordType}, Guid[], CancellationToken)"/>).
     /// </remarks>
     private static async Task<IQueryable<SensorGlucoseEntity>> StreamReadingsOfAsync(
         NocturneDbContext ctx, SensorGlucose reading, DateTime since, bool includeReading, CancellationToken ct)

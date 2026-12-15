@@ -10,6 +10,7 @@ namespace Nocturne.Connectors.GoogleHealth.Configurations;
     GoogleHealthConnectorService.ConnectorName, ServiceNames.GoogleHealthConnector, "GOOGLE_HEALTH",
     nameof(ConnectSource.GoogleHealth), DataSources.GoogleHealthConnector, "google-health",
     ConnectorCategory.Sync, "Import health and fitness data from Google Health", "Google Health",
+    Manufacturer = null, Relay = false,
     SupportsHistoricalSync = true,
     SupportsManualSync = true,
     SupportedDataTypes = [SyncDataType.Steps, SyncDataType.HeartRate, SyncDataType.BodyWeight, SyncDataType.Sleep],

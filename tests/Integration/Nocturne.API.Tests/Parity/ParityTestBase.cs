@@ -461,6 +461,36 @@ public abstract class ParityTestBase : IAsyncLifetime
         await AssertResponseParityAsync(nsResponse, nocResponse, $"GET {path}/{{id}}", options, test, cancellationToken);
     }
 
+    /// <summary>
+    /// Creates <paramref name="stored"/> in a v3 collection on both systems, then writes to it on both with
+    /// <paramref name="write"/> (given each system's own identifier for it) and asserts that the answers are
+    /// equivalent: a PUT to its identifier, or a POST that matches it.
+    /// </summary>
+    protected async Task AssertWriteToStoredParityAsync<TStored, TWrite>(
+        string collection,
+        TStored stored,
+        bool put,
+        Func<string, TWrite> write,
+        ComparisonOptions? options = null,
+        CancellationToken cancellationToken = default,
+        [CallerMemberName] string test = "")
+    {
+        var path = $"/api/v3/{collection}";
+        var nsClient = GetNightscoutClientForPath(path);
+        var nsIdentifier = await IdentifierOfAsync(await nsClient.PostAsJsonAsync(path, stored, cancellationToken), cancellationToken);
+        var nocIdentifier = await IdentifierOfAsync(await NocturneClient.PostAsJsonAsync(path, stored, cancellationToken), cancellationToken);
+
+        var nsResponse = put
+            ? await nsClient.PutAsJsonAsync($"{path}/{nsIdentifier}", write(nsIdentifier), cancellationToken)
+            : await nsClient.PostAsJsonAsync(path, write(nsIdentifier), cancellationToken);
+        var nocResponse = put
+            ? await NocturneClient.PutAsJsonAsync($"{path}/{nocIdentifier}", write(nocIdentifier), cancellationToken)
+            : await NocturneClient.PostAsJsonAsync(path, write(nocIdentifier), cancellationToken);
+
+        await AssertResponseParityAsync(
+            nsResponse, nocResponse, $"{(put ? "PUT" : "POST")} {path} of a stored document", options, test, cancellationToken);
+    }
+
     private static async Task<string> IdentifierOfAsync(HttpResponseMessage created, CancellationToken cancellationToken)
     {
         var body = await created.Content.ReadAsStringAsync(cancellationToken);

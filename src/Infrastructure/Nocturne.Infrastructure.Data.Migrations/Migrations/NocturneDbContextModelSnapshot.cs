@@ -10887,7 +10887,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
-                    b.Property<int>("Concentration")
+                    b.Property<int?>("Concentration")
                         .HasColumnType("integer")
                         .HasColumnName("concentration");
 

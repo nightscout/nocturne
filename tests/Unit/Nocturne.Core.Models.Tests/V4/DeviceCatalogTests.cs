@@ -161,4 +161,40 @@ public class DeviceCatalogTests
     {
         DeviceCatalog.GetById(id)!.Pump!.IsPatch.Should().Be(isPatch);
     }
+
+    [Theory]
+    [InlineData("eversense-365", "Eversense 365", 365)]
+    [InlineData("eversense-e3", "Eversense E3", 180)]
+    public void EversenseSensors_CarryTheirLabelledLifeAndARechargeableTransmitterYear(string id, string name, int days)
+    {
+        var entry = DeviceCatalog.GetById(id)!;
+        entry.Name.Should().Be(name);
+        entry.Manufacturer.Should().Be("Senseonics");
+        entry.Cgm!.SensorDurationDays.Should().Be(days);
+        entry.Cgm.WarmupMinutes.Should().Be(24 * 60);
+        entry.Cgm.UpdateIntervalMinutes.Should().Be(5);
+        entry.Cgm.HasSeparateTransmitter.Should().BeTrue();
+        entry.Cgm.TransmitterDurationDays.Should().Be(365);
+    }
+
+    [Fact]
+    public void Twiist_IsATubedPumpWithAnInfusionSetAndACartridgeChangedEvery72Hours()
+    {
+        var entry = DeviceCatalog.GetById("twiist")!;
+        entry.Name.Should().Be("twiist");
+        entry.Manufacturer.Should().Be("Sequel");
+        entry.Category.Should().Be(DeviceCategory.InsulinPump);
+        entry.Pump!.IsPatch.Should().BeFalse();
+        entry.Pump.Components.Select(c => (c.Kind, c.LifespanHours)).Should().BeEquivalentTo(
+            [(PumpComponentKind.InfusionSet, (int?)72), (PumpComponentKind.Reservoir, (int?)72)]);
+    }
+
+    [Fact]
+    public void OnlyTheEversenseSensors_AreImplanted()
+    {
+        DeviceCatalog.GetByCategory(DeviceCategory.CGM)
+            .Where(e => e.Cgm?.IsImplanted == true)
+            .Select(e => e.Id)
+            .Should().BeEquivalentTo(["eversense-365", "eversense-e3"]);
+    }
 }

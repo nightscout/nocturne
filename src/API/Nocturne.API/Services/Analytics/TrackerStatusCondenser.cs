@@ -7,19 +7,22 @@ namespace Nocturne.API.Services.Analytics;
 /// <summary>
 /// Condenses active tracker instances into the <see cref="V4TrackerStatus"/> list the widget summary
 /// and the cross-tenant overview serve. An instance whose definition is not loaded, or whose
-/// dashboard visibility hides it at its current urgency, is left out.
+/// dashboard visibility has not yet shown it (<see cref="TrackerSchedule.ShownFrom"/>), is left out.
 /// </summary>
 public static class TrackerStatusCondenser
 {
-    /// <summary>A running tracker as the overview condenses it, with what the dashboard filter and the flag facts read.</summary>
+    /// <summary>A running tracker as the overview condenses it, with the run itself and what the flag facts read.</summary>
+    /// <param name="Status">The condensed status.</param>
+    /// <param name="Instance">The run the status condenses.</param>
     /// <param name="HoursLeft">
     /// Hours to <see cref="TrackerInstance.ExpectedEndAt"/>, negative once past it; null for a tracker with no end.
     /// </param>
-    public sealed record TrackerStatusNow(V4TrackerStatus Status, DashboardVisibility Visibility, double? HoursLeft);
+    public sealed record TrackerStatusNow(V4TrackerStatus Status, TrackerInstance Instance, double? HoursLeft);
 
     public static List<V4TrackerStatus> Condense(IEnumerable<TrackerInstance> instances, DateTime nowUtc) =>
         [.. instances.Select(i => StatusOf(i, nowUtc)).OfType<TrackerStatusNow>()
-            .Where(s => ShouldShow(s.Visibility, s.Status.Urgency)).Select(s => s.Status)];
+            .Where(s => TrackerSchedule.ShowsAt(s.Instance, s.Instance.Definition.DashboardVisibility, nowUtc))
+            .Select(s => s.Status)];
 
     /// <summary>Every running tracker of <paramref name="instances"/> at <paramref name="nowUtc"/>, whatever the dashboard shows.</summary>
     public static List<TrackerStatusNow> All(IEnumerable<TrackerInstance> instances, DateTime nowUtc) =>
@@ -65,20 +68,6 @@ public static class TrackerStatusCondenser
         }
 
         var hoursLeft = instance.ExpectedEndAt is { } end ? Math.Round((end - nowUtc).TotalHours * 10) / 10 : (double?)null;
-        return new TrackerStatusNow(status, definition.DashboardVisibility, hoursLeft);
-    }
-
-    private static bool ShouldShow(DashboardVisibility visibility, NotificationUrgency currentUrgency)
-    {
-        return visibility switch
-        {
-            DashboardVisibility.Off => false,
-            DashboardVisibility.Always => true,
-            DashboardVisibility.Info => currentUrgency >= NotificationUrgency.Info,
-            DashboardVisibility.Warn => currentUrgency >= NotificationUrgency.Warn,
-            DashboardVisibility.Hazard => currentUrgency >= NotificationUrgency.Hazard,
-            DashboardVisibility.Urgent => currentUrgency >= NotificationUrgency.Urgent,
-            _ => true,
-        };
+        return new TrackerStatusNow(status, instance, hoursLeft);
     }
 }

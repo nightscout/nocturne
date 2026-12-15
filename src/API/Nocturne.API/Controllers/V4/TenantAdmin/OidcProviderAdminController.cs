@@ -56,8 +56,11 @@ public class OidcProviderAdminController : ControllerBase
     [HttpPost]
     [RemoteCommand(Invalidates = ["GetAll"])]
     [ProducesResponseType(typeof(OidcProviderResponse), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Create([FromBody] CreateOidcProviderRequest request)
     {
+        if (RefuseWhileConfigManaged() is { } refusal) return refusal;
+
         var provider = new OidcProvider
         {
             Id = Guid.CreateVersion7(),
@@ -106,6 +109,8 @@ public class OidcProviderAdminController : ControllerBase
     public async Task<IActionResult> Update(
         Guid id, [FromBody] UpdateOidcProviderRequest request, [FromQuery] bool force = false)
     {
+        if (RefuseWhileConfigManaged() is { } refusal) return refusal;
+
         var existing = await _providerService.GetProviderByIdAsync(id);
         if (existing is null) return NotFound();
 
@@ -141,6 +146,8 @@ public class OidcProviderAdminController : ControllerBase
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Delete(Guid id, [FromQuery] bool force = false)
     {
+        if (RefuseWhileConfigManaged() is { } refusal) return refusal;
+
         if (!force)
         {
             var conflict = await CheckWouldLockOutUsersAsync(id, disable: false);
@@ -156,8 +163,11 @@ public class OidcProviderAdminController : ControllerBase
     [RemoteCommand(Invalidates = ["GetAll", "GetById"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Enable(Guid id)
     {
+        if (RefuseWhileConfigManaged() is { } refusal) return refusal;
+
         var enabled = await _providerService.EnableProviderAsync(id);
         return enabled ? NoContent() : NotFound();
     }
@@ -170,6 +180,8 @@ public class OidcProviderAdminController : ControllerBase
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Disable(Guid id, [FromQuery] bool force = false)
     {
+        if (RefuseWhileConfigManaged() is { } refusal) return refusal;
+
         if (!force)
         {
             var conflict = await CheckWouldLockOutUsersAsync(id, disable: true);
@@ -259,6 +271,23 @@ public class OidcProviderAdminController : ControllerBase
 
         return Ok(result);
     }
+
+    /// <summary>The problem code of the refusal of a write while the providers come from configuration.</summary>
+    public const string ConfigManagedCode = "oidc_provider_config_managed";
+
+    /// <summary>
+    /// Refuses with 409 while <see cref="IOidcProviderService.IsConfigManaged"/>: the next start's sync
+    /// owns those rows, and a write would be overwritten or, for an update, store the configured secret.
+    /// Returns <see langword="null"/> otherwise.
+    /// </summary>
+    private ObjectResult? RefuseWhileConfigManaged() =>
+        _providerService.IsConfigManaged
+            ? this.ProblemWithCode(
+                ConfigManagedCode,
+                "Identity providers come from configuration, so they are changed there.",
+                StatusCodes.Status409Conflict,
+                "Conflict")
+            : null;
 
     /// <summary>
     /// Refuses with 409 when deleting or disabling the provider would leave any account unable to

@@ -43,7 +43,7 @@ public class ConnectorBackgroundServiceTests
     /// Minimal IConnectorConfiguration implementation for testing. The registration attribute is what
     /// names the connector in logs, health rows and the job name.
     /// </summary>
-    [ConnectorRegistration("TestConnector", "test-connector", "TESTCONNECTOR", "TestConnector")]
+    [ConnectorRegistration("TestConnector", "test-connector", "TESTCONNECTOR", "TestConnector", Manufacturer = null, Relay = false)]
     private class TestConnectorConfig : BaseConnectorConfiguration;
 
     /// <summary>

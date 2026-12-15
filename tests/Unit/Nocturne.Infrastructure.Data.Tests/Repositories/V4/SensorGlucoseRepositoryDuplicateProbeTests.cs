@@ -39,7 +39,7 @@ public class SensorGlucoseRepositoryDuplicateProbeTests : IDisposable
         _repo = new SensorGlucoseRepository(
             new TestNocturneDbContextFactory(_context),
             dedup.Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<SensorGlucoseRepository>.Instance);
     }
 

@@ -65,7 +65,7 @@ public class SleepSessionAnnouncementTests : IDisposable
             "purge" => await repository.PurgeSourceAppAsync(SleepSource.Google, app),
             "retire" => await repository.RetireAsync(SleepSource.Google, app, [_session], End),
             "delete" => await repository.DeleteSourceAppAsync(
-                SleepSource.Google, app, new Mock<IAuditContext>().Object, "data_source=google-health-connector"),
+                SleepSource.Google, app, new TestAuditActor(), "data_source=google-health-connector"),
             _ => throw new ArgumentOutOfRangeException(nameof(write)),
         };
 

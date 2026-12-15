@@ -117,8 +117,7 @@ public record SetUrgentLowRecipientRequest
 
 /// <param name="ChannelType">The channel the delivery went to.</param>
 /// <param name="Status">The delivery row's status: <c>pending</c>, <c>delivered</c> or <c>failed</c>.</param>
-/// <param name="LastError">The delivery row's last error, if it recorded one.</param>
-public record AlertSetupDelivery(ChannelType ChannelType, string Status, string? LastError);
+public record AlertSetupDelivery(ChannelType ChannelType, string Status);
 
 /// <summary>A test alert sent from the Alerts item, and how far each of its deliveries got.</summary>
 public record AlertSetupTest(Guid InstanceId, string RuleName, IReadOnlyList<AlertSetupDelivery> Deliveries);

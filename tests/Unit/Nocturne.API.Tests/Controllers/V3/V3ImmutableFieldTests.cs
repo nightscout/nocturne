@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -12,6 +13,7 @@ using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4;
 
 namespace Nocturne.API.Tests.Controllers.V3;
 
@@ -50,6 +52,18 @@ public class V3ImmutableFieldTests
 
     private static JsonElement Json(string json) => JsonDocument.Parse(json).RootElement.Clone();
 
+    private static void ShouldRefuseReadOnly(IActionResult result)
+    {
+        var refused = result.Should().BeOfType<ObjectResult>().Subject;
+        refused.StatusCode.Should().Be(422);
+        JsonSerializer.Serialize(refused.Value)
+            .Should().Be("""{"status":422,"message":"Trying to modify read-only document"}""");
+    }
+
+    private static void ShouldDeduplicate(IActionResult result) =>
+        result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<V3CreateResponse>()
+            .Which.IsDeduplication.Should().BeTrue();
+
     private static void ShouldRefuse(IActionResult result, string field)
     {
         var refused = result.Should().BeOfType<ObjectResult>().Subject;
@@ -62,8 +76,10 @@ public class V3ImmutableFieldTests
 
     private readonly Mock<ITreatmentService> _treatments = new();
 
-    private static Treatment TheStoredTreatment(string? app = null, long mills = At, string eventType = "Correction Bolus") => new()
+    private static Treatment TheStoredTreatment(
+        string? app = null, long mills = At, string eventType = "Correction Bolus", bool readOnly = false) => new()
     {
+        IsReadOnly = readOnly ? true : null,
         Id = Id,
         EventType = eventType,
         Insulin = 1,
@@ -367,9 +383,15 @@ public class V3ImmutableFieldTests
 
     private readonly Mock<IEntryService> _entries = new();
 
-    private EntriesController Entries(string? body = null, string device = "G7", IDocumentProcessingService? processing = null)
+    private EntriesController Entries(
+        string? body = null, string device = "G7", IDocumentProcessingService? processing = null, bool readOnly = false)
     {
-        var stored = new Entry { Id = Id, Type = "sgv", Sgv = 120, Mills = At, UtcOffset = 0, Device = device };
+        var stored = new Entry
+        {
+            Id = Id, Type = "sgv", Sgv = 120, Mills = At, UtcOffset = 0, Device = device,
+            IsReadOnly = readOnly ? true : null,
+        };
+        _entries.Setup(s => s.CheckForDuplicateEntryAsync(device, "sgv", At, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
         _entries.Setup(s => s.GetEntryByIdAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
         _entries.Setup(s => s.PatchEntryAsync(Id, It.IsAny<JsonElement>(), It.IsAny<CancellationToken>())).ReturnsAsync(stored);
         _entries.Setup(s => s.UpdateEntryAsync(Id, It.IsAny<Entry>(), It.IsAny<CancellationToken>())).ReturnsAsync(stored);
@@ -462,14 +484,34 @@ public class V3ImmutableFieldTests
 
     private readonly Mock<IDeviceStatusService> _deviceStatuses = new();
 
-    private DeviceStatusController DeviceStatuses()
+    private DeviceStatusController DeviceStatuses(bool readOnly = false, string? body = null, string device = "", IDocumentProcessingService? processing = null)
     {
-        var stored = new DeviceStatus { Id = Id, Mills = At, CreatedAt = AtInBrisbane, UtcOffset = 600 };
+        var stored = new DeviceStatus
+        {
+            Id = Id,
+            Mills = At,
+            CreatedAt = AtInBrisbane,
+            UtcOffset = 600,
+            Device = device,
+            ExtensionData = readOnly ? new() { ["isReadOnly"] = JsonDocument.Parse("true").RootElement.Clone() } : null,
+        };
         _deviceStatuses.Setup(s => s.GetDeviceStatusByIdAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
         _deviceStatuses.Setup(s => s.ReplaceDeviceStatusAsync(Id, It.IsAny<DeviceStatus>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(stored);
         return WithRequest(new DeviceStatusController(
-            _deviceStatuses.Object, Mock.Of<IDocumentProcessingService>(), NullLogger<DeviceStatusController>.Instance));
+            _deviceStatuses.Object, processing ?? new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance), NullLogger<DeviceStatusController>.Instance), body);
+    }
+
+    [Fact]
+    public async Task A_device_status_put_is_compared_to_the_stored_device_after_it_is_purified()
+    {
+        var processing = new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance);
+        var sent = $$"""{"app":"AAPS","device":"<script>x</script>openaps://phone","date":{{At}},"utcOffset":600}""";
+
+        var result = await DeviceStatuses(body: sent, device: "openaps://phone", processing: processing)
+            .UpdateDeviceStatus(Id, Json(sent));
+
+        result.Should().BeOfType<OkObjectResult>();
     }
 
     [Fact]
@@ -550,9 +592,13 @@ public class V3ImmutableFieldTests
 
     private readonly Mock<IProfileWriteService> _profileWrites = new();
 
-    private ProfileController Profiles(string body, bool dated = true)
+    private ProfileController Profiles(string body, bool dated = true, bool readOnly = false)
     {
-        var stored = new Profile { Id = Id, CreatedAt = dated ? AtInBrisbane : null, DefaultProfile = "Default" };
+        var stored = new Profile
+        {
+            Id = Id, CreatedAt = dated ? AtInBrisbane : null, DefaultProfile = "Default",
+            ExtensionData = readOnly ? new() { ["isReadOnly"] = JsonDocument.Parse("true").RootElement.Clone() } : null,
+        };
         var projection = new Mock<IProfileProjectionService>();
         projection.Setup(p => p.GetProfileByIdAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
         _profileWrites.Setup(w => w.UpdateProfileAsync(Id, It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
@@ -706,6 +752,237 @@ public class V3ImmutableFieldTests
 
     #endregion
 
+    #region Read-only documents and a create that matches a stored document
+
+    [Theory]
+    [InlineData("isReadOnly")]
+    [InlineData("readOnly")]
+    [InlineData("readonly")]
+    public async Task A_patch_of_a_document_flagged_read_only_by_any_spelling_is_refused_with_422(string flag)
+    {
+        var stored = TheStoredTreatment();
+        stored.AdditionalProperties = new() { [flag] = true };
+
+        var result = await Treatments(stored).PatchTreatment(Id, Json("""{"notes":"x"}"""));
+
+        ShouldRefuseReadOnly(result);
+        TreatmentPatched(Times.Never());
+    }
+
+    [Fact]
+    public async Task A_patch_of_a_document_flagged_readOnly_false_is_applied()
+    {
+        var stored = TheStoredTreatment();
+        stored.AdditionalProperties = new() { ["readOnly"] = false };
+
+        var result = await Treatments(stored).PatchTreatment(Id, Json("""{"notes":"x"}"""));
+
+        result.Should().BeOfType<OkObjectResult>();
+    }
+
+    [Fact]
+    public async Task A_read_only_treatment_is_refused_a_put_and_a_patch_whatever_they_change()
+    {
+        var put = await Treatments(TheStoredTreatment(readOnly: true), $$"""{"eventType":"Correction Bolus","date":{{At}},"utcOffset":600}""")
+            .UpdateTreatment(Id, new Treatment { EventType = "Correction Bolus" });
+        var patch = await Treatments(TheStoredTreatment(readOnly: true)).PatchTreatment(Id, Json("""{"utcOffset":0}"""));
+
+        ShouldRefuseReadOnly(put);
+        ShouldRefuseReadOnly(patch);
+        TreatmentReplaced(Times.Never());
+        TreatmentPatched(Times.Never());
+    }
+
+    [Fact]
+    public async Task A_read_only_entry_is_refused_a_put_and_a_patch()
+    {
+        var put = await Entries($$"""{"type":"sgv","sgv":125,"date":{{At}},"utcOffset":0}""", readOnly: true)
+            .UpdateEntry(Id, new Entry { Type = "sgv", Sgv = 125 });
+        var patch = await Entries(readOnly: true).PatchEntry(Id, Json("""{"sgv":125}"""));
+
+        ShouldRefuseReadOnly(put);
+        ShouldRefuseReadOnly(patch);
+        _entries.Verify(s => s.UpdateEntryAsync(Id, It.IsAny<Entry>(), It.IsAny<CancellationToken>()), Times.Never);
+        _entries.Verify(s => s.PatchEntryAsync(Id, It.IsAny<JsonElement>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_read_only_device_status_is_refused_a_put()
+    {
+        var result = await DeviceStatuses(readOnly: true).UpdateDeviceStatus(
+            Id, Json($$"""{"app":"AAPS","date":{{At}},"utcOffset":600}"""));
+
+        ShouldRefuseReadOnly(result);
+        _deviceStatuses.Verify(
+            s => s.ReplaceDeviceStatusAsync(Id, It.IsAny<DeviceStatus>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_read_only_profile_is_refused_a_put()
+    {
+        var body = $$"""{"defaultProfile":"Default","date":{{At}},"utcOffset":600}""";
+
+        var result = await Profiles(body, readOnly: true).UpdateProfile(Id, new Profile { DefaultProfile = "Default" });
+
+        ShouldRefuseReadOnly(result);
+        _profileWrites.Verify(w => w.UpdateProfileAsync(Id, It.IsAny<Profile>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_read_only_document_is_refused_before_a_changed_immutable_field_is()
+    {
+        var result = await Treatments(TheStoredTreatment(readOnly: true)).PatchTreatment(Id, Json("""{"utcOffset":0}"""));
+
+        ShouldRefuseReadOnly(result);
+    }
+
+    private void TreatmentCreated(Times times) =>
+        _treatments.Verify(
+            s => s.CreateTreatmentsAsync(
+                It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), times);
+
+    private static string TreatmentPost(string? field = null, object? value = null)
+    {
+        var body = new JsonObject
+        {
+            ["identifier"] = Id, ["eventType"] = "Correction Bolus", ["insulin"] = 1, ["date"] = At, ["utcOffset"] = 600,
+            ["app"] = "AAPS",
+        };
+        if (field is not null)
+            body[field] = JsonSerializer.SerializeToNode(value);
+        return body.ToJsonString();
+    }
+
+    private Task<ActionResult> PostTreatment(Treatment? stored, string body, string eventType = "Correction Bolus") =>
+        Treatments(stored, body).CreateTreatment(new Treatment { Id = Id, EventType = eventType, Insulin = 1 });
+
+    [Fact]
+    public async Task A_treatment_post_resending_the_stored_document_is_a_deduplication_that_writes_nothing()
+    {
+        var result = await PostTreatment(TheStoredTreatment(app: "AAPS"), TreatmentPost());
+
+        ShouldDeduplicate(result);
+        TreatmentCreated(Times.Never());
+    }
+
+    [Theory]
+    [InlineData("utcOffset", 0)]
+    [InlineData("app", "xDrip")]
+    [InlineData("srvCreated", 1)]
+    [InlineData("subject", "someone")]
+    [InlineData("date", At + 60_000)]
+    public async Task A_treatment_post_that_matches_a_stored_document_and_changes_an_immutable_field_is_refused(
+        string field, object value)
+    {
+        var result = await PostTreatment(TheStoredTreatment(app: "AAPS"), TreatmentPost(field, value));
+
+        ShouldRefuse(result, field);
+        TreatmentCreated(Times.Never());
+    }
+
+    [Fact]
+    public async Task A_treatment_post_to_a_read_only_stored_document_is_refused_with_422()
+    {
+        var result = await PostTreatment(TheStoredTreatment(app: "AAPS", readOnly: true), TreatmentPost());
+
+        ShouldRefuseReadOnly(result);
+        TreatmentCreated(Times.Never());
+    }
+
+    [Fact]
+    public async Task A_treatment_post_naming_another_identifier_is_read_as_the_stored_documents_own_and_deduplicated()
+    {
+        var result = await PostTreatment(TheStoredTreatment(app: "AAPS"), TreatmentPost("identifier", "5f0c00000000000000000002"));
+
+        ShouldDeduplicate(result);
+    }
+
+    [Fact]
+    public async Task A_treatment_post_of_another_event_type_for_a_stored_temp_basal_is_a_deduplication_not_a_refusal()
+    {
+        var result = await PostTreatment(
+            TheStoredTreatment(app: "AAPS", eventType: "Temp Basal"), TreatmentPost("eventType", "Meal Bolus"), "Meal Bolus");
+
+        ShouldDeduplicate(result);
+        TreatmentCreated(Times.Never());
+    }
+
+    [Fact]
+    public async Task A_treatment_post_of_another_event_type_for_another_stored_treatment_is_refused()
+    {
+        var result = await PostTreatment(TheStoredTreatment(app: "AAPS"), TreatmentPost("eventType", "Meal Bolus"), "Meal Bolus");
+
+        ShouldRefuse(result, "eventType");
+    }
+
+    private static string EntryPost(int utcOffset = 0) =>
+        $$"""{"type":"sgv","sgv":120,"date":{{At}},"utcOffset":{{utcOffset}},"device":"G7"}""";
+
+    [Fact]
+    public async Task An_entry_post_resending_the_stored_document_is_a_deduplication()
+    {
+        var result = await Entries(EntryPost()).CreateEntry(new Entry { Type = "sgv", Sgv = 120, Mills = At, Device = "G7" });
+
+        ShouldDeduplicate(result);
+        _entries.Verify(s => s.CreateEntriesAsync(It.IsAny<IEnumerable<Entry>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task An_entry_post_matching_a_stored_entry_and_changing_its_utc_offset_is_refused()
+    {
+        var result = await Entries(EntryPost(utcOffset: 600)).CreateEntry(new Entry { Type = "sgv", Sgv = 120, Mills = At, Device = "G7" });
+
+        ShouldRefuse(result, "utcOffset");
+    }
+
+    [Fact]
+    public async Task An_entry_post_to_a_read_only_stored_entry_is_refused_with_422()
+    {
+        var result = await Entries(EntryPost(), readOnly: true)
+            .CreateEntry(new Entry { Type = "sgv", Sgv = 120, Mills = At, Device = "G7" });
+
+        ShouldRefuseReadOnly(result);
+    }
+
+    private static string DeviceStatusPost(long date = At) =>
+        $$"""{"_id":"{{Id}}","app":"AAPS","device":"openaps://phone","date":{{date}},"utcOffset":600}""";
+
+    [Fact]
+    public async Task A_device_status_post_resending_the_stored_document_is_a_deduplication()
+    {
+        var json = Json(DeviceStatusPost());
+
+        var result = await DeviceStatuses().CreateDeviceStatus(json);
+
+        ShouldDeduplicate(result);
+    }
+
+    [Fact]
+    public async Task A_device_status_post_matching_a_stored_document_and_changing_its_date_is_refused()
+    {
+        var result = await DeviceStatuses().CreateDeviceStatus(Json(DeviceStatusPost(At + 1)));
+
+        ShouldRefuse(result, "date");
+    }
+
+    [Fact]
+    public async Task A_device_status_post_of_a_one_element_array_matching_a_stored_document_and_changing_its_date_is_refused()
+    {
+        var result = await DeviceStatuses().CreateDeviceStatus(Json($"[{DeviceStatusPost(At + 1)}]"));
+
+        ShouldRefuse(result, "date");
+    }
+
+    [Fact]
+    public async Task A_device_status_post_to_a_read_only_stored_document_is_refused_with_422()
+    {
+        var result = await DeviceStatuses(readOnly: true).CreateDeviceStatus(Json(DeviceStatusPost()));
+
+        ShouldRefuseReadOnly(result);
+    }
+
+    #endregion
+
     #region A PUT of an id nothing is stored under
 
     [Fact]
@@ -762,7 +1039,7 @@ public class V3ImmutableFieldTests
         _deviceStatuses.Setup(s => s.ReplaceDeviceStatusAsync(Id, It.IsAny<DeviceStatus>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DeviceStatus { Id = Id });
         var controller = WithRequest(new DeviceStatusController(
-            _deviceStatuses.Object, Mock.Of<IDocumentProcessingService>(), NullLogger<DeviceStatusController>.Instance));
+            _deviceStatuses.Object, new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance), NullLogger<DeviceStatusController>.Instance));
 
         var result = await controller.UpdateDeviceStatus(
             Id, Json($$"""{"app":"AAPS","date":{{At}}{{(invalid ? ",\"isValid\":false" : "")}}}"""));

@@ -13,6 +13,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Reports;
@@ -149,7 +150,7 @@ public class FlagRuleCatalogueTests
             new ReportSpecValidator(ReportSpecValidatorTests.Registry, time),
             new FlagFactReads(Mock.Of<IServiceScopeFactory>(), time, NullLogger<FlagFactReads>.Instance, 1),
             Mock.Of<IServiceProvider>(),
-            Mock.Of<IAuditContext>(),
+            new TestAuditActor(),
             new HttpContextAccessor(),
             time);
     }

@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using FluentAssertions;
 using Nocturne.Connectors.GoogleHealth.Services;
 using Nocturne.Core.Models.Connectors;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.Connectors.GoogleHealth.Tests.Services;
@@ -112,23 +113,9 @@ public partial class GoogleHealthErrorCodeReasonTests
     private static string SourcePath(string file) =>
         Path.Combine(SourceRoot(), "Connectors", "Nocturne.Connectors.GoogleHealth", "Services", file);
 
-    private static IEnumerable<string> SourceFiles()
-    {
-        var separator = Path.DirectorySeparatorChar;
-        return Directory.EnumerateFiles(SourceRoot(), "*.cs", SearchOption.AllDirectories)
-            .Where(file => !file.Contains($"{separator}obj{separator}") && !file.Contains($"{separator}bin{separator}"));
-    }
+    private static IEnumerable<string> SourceFiles() => RepoTree.EnumerateFiles(SourceRoot(), "*.cs");
 
-    private static string SourceRoot()
-    {
-        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-        {
-            var path = Path.Combine(dir.FullName, "src");
-            if (Directory.Exists(Path.Combine(path, "Connectors", "Nocturne.Connectors.GoogleHealth"))) return path;
-        }
-
-        throw new DirectoryNotFoundException("the src directory");
-    }
+    private static string SourceRoot() => Path.Combine(RepoTree.Root, "src");
 
     [GeneratedRegex("\"([a-z]+(?:_[a-z0-9]+)+)\"")]
     private static partial Regex SnakeCase();
