@@ -2,7 +2,9 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Operations;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Nocturne.API.Tests.Infrastructure;
 using Microsoft.AspNetCore.Mvc;
@@ -132,35 +134,99 @@ public class V3ErrorDescriptionTests
     [Trait("Category", "Guard")]
     public void NoV3ErrorAnswersAnExceptionMessageAsItsDescription()
     {
-        ExceptionMessageDescriptions(RepoSources.Under("src/API/Nocturne.API/Controllers/V3")).Should().BeEmpty(
-            "an exception message can come from anywhere below the controller");
+        var compilation = RepoCompilation.Under("src");
+        var scans = RepoSources.Src
+            .Where(file => file.Text.Contains(Method, StringComparison.Ordinal))
+            .Select(file => ExceptionMessageDescriptions(compilation, file.Tree))
+            .ToList();
+
+        scans.SelectMany(scan => scan.Unbound).Should().BeEmpty($"a {Method} the scan cannot bind may answer an exception message");
+        scans.SelectMany(scan => scan.Found).Should().BeEmpty("an exception message can come from anywhere below the controller");
     }
 
     [Fact]
+    [Trait("Category", "Guard")]
     public void ADescriptionTakenFromAnExceptionMessageIsReported()
     {
-        var sources = new[]
-        {
-            new SourceFile(
-                "src/API/Nocturne.API/Controllers/V3/A.cs",
-                "class A { void M() { "
-                + "CreateV3ErrorResponse(400, \"kept\", \"literal\"); "
-                + "CreateV3ErrorResponse(400, \"dropped\"); "
-                + "CreateV3ErrorResponse(400, \"leaks\", ex.Message); "
-                + "CreateV3ErrorResponse(400, \"leaks\", description: e.Message); "
-                + "TreatmentRefused(ex.Message); } }"),
-        };
+        var scan = ScanSnippet(
+            "class A : Nocturne.API.Controllers.V3.BaseV3Controller<int> { void M(Exception ex, Exception? e, Result r) { "
+            + "CreateV3ErrorResponse(400, \"kept\", \"literal\"); "
+            + "CreateV3ErrorResponse(400, \"dropped\"); "
+            + "CreateV3ErrorResponse(400, \"leaks\", ex.Message); "
+            + "CreateV3ErrorResponse(400, \"leaks\", description: e!.Message); "
+            + "CreateV3ErrorResponse(400, \"kept\", r.Message); } }");
 
-        ExceptionMessageDescriptions(sources).Should().HaveCount(2);
+        scan.Unbound.Should().BeEmpty();
+        scan.Found.Should().HaveCount(2, "a Message of a type that is not an exception is no exception message");
     }
 
-    private static List<string> ExceptionMessageDescriptions(IEnumerable<SourceFile> sources) =>
-        sources
-            .SelectMany(file => file.Tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
-                .Where(call => call.Expression is IdentifierNameSyntax { Identifier.ValueText: "CreateV3ErrorResponse" })
-                .Select(call => call.ArgumentList.Arguments.FirstOrDefault(a => a.NameColon?.Name.Identifier.ValueText == "description")
-                                ?? (call.ArgumentList.Arguments.ElementAtOrDefault(2) is { NameColon: null } third ? third : null))
-                .Where(argument => argument?.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Message" })
-                .Select(argument => $"{file.Path}:{argument!.GetLocation().GetLineSpan().StartLinePosition.Line + 1}"))
-            .ToList();
+    [Theory]
+    [Trait("Category", "Guard")]
+    [InlineData("class A : Nocturne.API.Controllers.V3.BaseV3Controller<int> { void M(Exception ex) { this.CreateV3ErrorResponse(400, \"leaks\", ex.Message); } }")]
+    [InlineData("class A : Nocturne.API.Controllers.V3.BaseV3Controller<int> { void M(Exception? ex) { base.CreateV3ErrorResponse(400, \"leaks\", ex?.Message); } }")]
+    [InlineData("class A : Nocturne.API.Controllers.V3.BaseV3Controller<int> { void M(InvalidOperationException ex) { CreateV3ErrorResponse(description: (ex.Message), message: \"leaks\", statusCode: 400); } }")]
+    [InlineData("class A : Nocturne.API.Controllers.V3.BaseV3Controller<int> { void M(Exception ex) { CreateV3ErrorResponse(400, \"leaks\", ex.InnerException!.Message); } }")]
+    public void The_guard_sees_a_call_the_name_match_missed(string source) =>
+        ScanSnippet(source).Found.Should().ContainSingle();
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void A_call_the_scan_cannot_bind_is_reported() =>
+        ScanSnippet("class A { void M(Exception ex) { CreateV3ErrorResponse(400, \"x\", ex.Message); } }").Unbound.Should().ContainSingle();
+
+    private const string Method = "CreateV3ErrorResponse";
+
+    private const string Support = """
+        class Result { public string Message { get; set; } = ""; }
+
+        namespace Nocturne.API.Controllers.V3
+        {
+            public abstract class BaseV3Controller<T>
+            {
+                protected object CreateV3ErrorResponse(int statusCode, string message, string? description = null) => message;
+            }
+        }
+        """;
+
+    private sealed record Scan(List<string> Found, List<string> Unbound);
+
+    private static Scan ScanSnippet(string source)
+    {
+        var compilation = RepoCompilation.OfSnippet(source, Support);
+        return ExceptionMessageDescriptions(compilation, RepoCompilation.SnippetTree(compilation));
+    }
+
+    /// <summary>
+    /// The calls of <c>BaseV3Controller.CreateV3ErrorResponse</c>, however they are reached, whose
+    /// <c>description</c> is <see cref="Exception.Message"/> read off any exception.
+    /// </summary>
+    private static Scan ExceptionMessageDescriptions(CSharpCompilation compilation, SyntaxTree tree)
+    {
+        var model = compilation.GetSemanticModel(tree);
+        var scan = new Scan([], []);
+
+        foreach (var call in tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
+        {
+            if (call.Expression is not (SimpleNameSyntax { Identifier.ValueText: Method } or MemberAccessExpressionSyntax { Name.Identifier.ValueText: Method }))
+                continue;
+
+            var line = $"{tree.FilePath}:{call.GetLocation().GetLineSpan().StartLinePosition.Line + 1}";
+            if (model.GetOperation(call) is not IInvocationOperation invocation)
+                scan.Unbound.Add(line);
+            else if (invocation.TargetMethod.IsMember("Nocturne.API.Controllers.V3.BaseV3Controller<T>", Method)
+                     && invocation.Arguments.FirstOrDefault(argument => argument.Parameter?.Name == "description") is { } description
+                     && IsExceptionMessage(description.Value))
+                scan.Found.Add(line);
+        }
+
+        return scan;
+    }
+
+    private static bool IsExceptionMessage(IOperation value) => value switch
+    {
+        IConversionOperation conversion => IsExceptionMessage(conversion.Operand),
+        IConditionalAccessOperation access => IsExceptionMessage(access.WhenNotNull),
+        IPropertyReferenceOperation property => property.Property.IsMember("System.Exception", "Message"),
+        _ => false,
+    };
 }
