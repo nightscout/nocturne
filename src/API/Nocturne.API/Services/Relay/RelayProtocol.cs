@@ -35,6 +35,10 @@ public sealed class RelayOptions
     /// </summary>
     internal static void PinOutsideDevelopment(RelayOptions options, IHostEnvironment environment, ILogger logger)
     {
+        if (string.IsNullOrWhiteSpace(options.BaseUrl))
+            options.BaseUrl = NocturneRelayUrl;
+        if (string.IsNullOrWhiteSpace(options.Issuer))
+            options.Issuer = null;
         if (environment.IsDevelopment())
             return;
 

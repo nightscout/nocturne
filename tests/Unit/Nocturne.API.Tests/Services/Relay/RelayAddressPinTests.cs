@@ -42,6 +42,17 @@ public sealed class RelayAddressPinTests
         _logger.Warnings.Should().ContainSingle();
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData(" ")]
+    public void AnEmptyAddressInDevelopment_IsNocturneRelay(string? configured)
+    {
+        var options = Resolve("Development", new() { ["Relay:BaseUrl"] = configured, ["Relay:Issuer"] = configured });
+
+        options.BaseUrl.Should().Be("https://relay.nocturne.run");
+        options.ExpectedIssuer.Should().Be("https://relay.nocturne.run");
+    }
+
     [Fact]
     public void AnOverrideInDevelopment_IsUsed()
     {
@@ -54,6 +65,7 @@ public sealed class RelayAddressPinTests
 
     [Theory]
     [InlineData(null)]
+    [InlineData("")]
     [InlineData("https://relay.nocturne.run/")]
     [InlineData("HTTPS://RELAY.NOCTURNE.RUN")]
     public void NocturneRelaysOwnAddress_GivesNoWarning(string? configured)
