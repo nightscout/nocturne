@@ -87,4 +87,19 @@ public class LogTextQuoteTests
     {
         LogText.Quote("").Should().BeEmpty();
     }
+
+    [Fact]
+    public void AListIsQuotedAsOneValue_SoItsLengthIsHeldHoweverManyValuesItHolds()
+    {
+        var quoted = LogText.QuoteList(Enumerable.Repeat("scope\nname", 100));
+
+        quoted.Should().HaveLength(LogText.MaxQuotedLength);
+        quoted.Should().StartWith("scope name, scope name").And.EndWith("...").And.NotContain("\n");
+    }
+
+    [Fact]
+    public void AShortListIsJoinedWithCommas()
+    {
+        LogText.QuoteList(["a", "b"]).Should().Be("a, b");
+    }
 }
