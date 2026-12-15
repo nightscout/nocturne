@@ -258,12 +258,12 @@ public class MigrationJobService : IMigrationJobService
 
     private StartMigrationRequest? ReadRequest(MigrationRunEntity run)
     {
-        if (string.IsNullOrEmpty(run.RequestEncrypted) || !_secrets.CanDecrypt(run.RequestEncrypted))
+        if (string.IsNullOrEmpty(run.RequestEncrypted) || !_secrets.TryDecrypt(run.RequestEncrypted, out var request))
             return null;
 
         try
         {
-            return System.Text.Json.JsonSerializer.Deserialize<StartMigrationRequest>(_secrets.Decrypt(run.RequestEncrypted));
+            return System.Text.Json.JsonSerializer.Deserialize<StartMigrationRequest>(request);
         }
         catch (System.Text.Json.JsonException)
         {

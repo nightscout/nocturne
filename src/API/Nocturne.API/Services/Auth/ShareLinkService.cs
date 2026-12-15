@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Nocturne.Core.Contracts.Auth;
@@ -323,7 +324,7 @@ public sealed class ShareLinkService : IShareLinkService
         {
             return _secrets.Encrypt(token);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is SecretEncryptionNotConfiguredException or CryptographicException)
         {
             _logger.LogWarning(ex, "Could not keep a recoverable copy of the share token; the owner will have to rotate to see the link");
             return null;
@@ -340,15 +341,11 @@ public sealed class ShareLinkService : IShareLinkService
         if (tenant.ShareTokenHash == null || tenant.ShareTokenEncrypted == null || !_secrets.IsConfigured)
             return null;
 
-        try
-        {
-            return _secrets.Decrypt(tenant.ShareTokenEncrypted);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Stored share token did not decrypt for tenant {TenantId}", tenant.Id);
-            return null;
-        }
+        if (_secrets.TryDecrypt(tenant.ShareTokenEncrypted, out var token))
+            return token;
+
+        _logger.LogWarning("Stored share token did not decrypt for tenant {TenantId}", tenant.Id);
+        return null;
     }
 
     /// <summary>

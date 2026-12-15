@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
@@ -76,7 +77,8 @@ public sealed class ShareLinkServiceTests : IDisposable
     }
 
     /// <summary>A service over <paramref name="db"/> with the given encryption available to it.</summary>
-    private ShareLinkService CreateService(NocturneDbContext db, ISecretEncryptionService secrets)
+    private ShareLinkService CreateService(
+        NocturneDbContext db, ISecretEncryptionService secrets, ILogger<ShareLinkService>? logger = null)
     {
         var factory = new Mock<IDbContextFactory<NocturneDbContext>>();
         factory.Setup(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>()))
@@ -92,7 +94,7 @@ public sealed class ShareLinkServiceTests : IDisposable
             new PublicAccessCacheService(
                 new MemoryCache(new MemoryCacheOptions()), new TenantMembershipRepository(factory.Object.AsNocturneFactory(), AccountLinkRoutes.Off), NullLogger<PublicAccessCacheService>.Instance),
             secrets,
-            NullLogger<ShareLinkService>.Instance,
+            logger ?? NullLogger<ShareLinkService>.Instance,
             Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.run" }), AccountLinkRoutes.Off);
     }
 
@@ -200,6 +202,46 @@ public sealed class ShareLinkServiceTests : IDisposable
         dto.Url.Should().BeNull();
         dto.CanReveal.Should().BeFalse("only the attempt can tell this case from a healthy one");
         dto.Enabled.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Reveal_warns_once_for_a_stored_copy_that_no_longer_decrypts()
+    {
+        var logger = new Mock<ILogger<ShareLinkService>>();
+        var service = CreateService(_db, Encryption(), logger.Object);
+        await service.RotateAsync(TenantId);
+        _db.ChangeTracker.Clear();
+        var stored = await _db.Tenants.FirstAsync(t => t.Id == TenantId);
+        stored.ShareTokenEncrypted = Convert.ToBase64String(new byte[48]);
+        await _db.SaveChangesAsync();
+
+        await service.RevealAsync(TenantId);
+
+        logger.Verify(l => l.Log(
+            LogLevel.Warning, It.IsAny<EventId>(),
+            It.Is<It.IsAnyType>((state, _) => state.ToString()!.Contains("Stored share token did not decrypt")),
+            null, It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(typeof(SecretEncryptionNotConfiguredException))]
+    [InlineData(typeof(System.Security.Cryptography.CryptographicException))]
+    public async Task Rotate_still_mints_a_link_and_warns_when_the_copy_cannot_be_encrypted(Type failure)
+    {
+        var secrets = new Mock<ISecretEncryptionService>();
+        secrets.SetupGet(s => s.IsConfigured).Returns(true);
+        secrets.Setup(s => s.Encrypt(It.IsAny<string>())).Throws((Exception)Activator.CreateInstance(failure)!);
+        var logger = new Mock<ILogger<ShareLinkService>>();
+        var service = CreateService(_db, secrets.Object, logger.Object);
+
+        var dto = await service.RotateAsync(TenantId);
+
+        dto.Url.Should().NotBeNull();
+        (await _db.Tenants.AsNoTracking().FirstAsync(t => t.Id == TenantId)).ShareTokenEncrypted.Should().BeNull();
+        logger.Verify(l => l.Log(
+            LogLevel.Warning, It.IsAny<EventId>(),
+            It.Is<It.IsAnyType>((state, _) => state.ToString()!.Contains("Could not keep a recoverable copy")),
+            It.IsAny<Exception>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
     }
 
     [Fact]

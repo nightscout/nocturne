@@ -97,7 +97,7 @@ public class InstanceKeyCheck(INocturneDbContextFactory contexts, ISecretEncrypt
     }
 
     private bool Reads(string? ciphertext) =>
-        !string.IsNullOrEmpty(ciphertext) && encryption.CanDecrypt(ciphertext) && encryption.Decrypt(ciphertext) == KnownValue;
+        !string.IsNullOrEmpty(ciphertext) && encryption.TryDecrypt(ciphertext, out var plaintext) && plaintext == KnownValue;
 
     private static Task<InstanceKeyCheckEntity> ReadAsync(
         Infrastructure.Data.NocturneDbContext db, CancellationToken cancellationToken) =>

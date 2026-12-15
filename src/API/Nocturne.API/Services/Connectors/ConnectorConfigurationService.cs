@@ -1,7 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
 using Nocturne.API.Hubs;
-using Nocturne.API.Services.Platform.InstanceKey;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
@@ -386,10 +385,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             return new Dictionary<string, string>();
         }
 
-        var encryptedSecrets = JsonSerializer.Deserialize<Dictionary<string, string>>(
-            entity.SecretsJson, _jsonOptions) ?? new Dictionary<string, string>();
-
-        return _encryptionService.DecryptSecrets(encryptedSecrets);
+        return _encryptionService.DecryptSecrets(SecretMap.Parse(entity.SecretsJson));
     }
 
     /// <inheritdoc />
@@ -421,14 +417,12 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         return Task.FromResult<IReadOnlyDictionary<string, Type>?>(configType is null ? null : ConnectorConfigurationBinder.BoundKeyTypes(configType));
     }
 
-    private static string[] StoredSecretNames(string? secretsJson)
-    {
-        if (string.IsNullOrEmpty(secretsJson))
-            return [];
-
-        var stored = JsonSerializer.Deserialize<Dictionary<string, string>>(secretsJson, _jsonOptions);
-        return stored?.Where(secret => !string.IsNullOrEmpty(secret.Value)).Select(secret => secret.Key).ToArray() ?? [];
-    }
+    private static string[] StoredSecretNames(string? secretsJson) =>
+        SecretMap
+            .Parse(secretsJson)
+            .Where(secret => !string.IsNullOrEmpty(secret.Value))
+            .Select(secret => secret.Key)
+            .ToArray();
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<ConnectorStatusInfo>> GetAllConnectorStatusAsync(CancellationToken ct = default)
