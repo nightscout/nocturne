@@ -103,9 +103,10 @@ export function rehypeReaderSite() {
       const children = node.children ?? [];
       for (let i = 0; i < children.length; i++) {
         const child = children[i];
-        if (child.type === 'text' && HAS_PLACEHOLDER.test(child.value ?? '')) {
+        const value = child.value ?? '';
+        if (child.type === 'text' && HAS_PLACEHOLDER.test(value)) {
           // Text is escaped on output, so the expression goes in a raw node beside it.
-          const parts = child.value.split(PLACEHOLDER);
+          const parts = value.split(PLACEHOLDER);
           const replaced = parts.flatMap((part, index) => [
             ...(index > 0 ? [{ type: 'raw', value: inMarkup(`${SITE}.shown`) }] : []),
             ...(part ? [{ type: 'text', value: part }] : []),
@@ -113,10 +114,9 @@ export function rehypeReaderSite() {
           children.splice(i, 1, ...replaced);
           i += replaced.length - 1;
           used = true;
-        } else if (child.type === 'raw' && !/^\s*<(script|style)\b/.test(child.value ?? '')
-          && (HAS_PLACEHOLDER.test(child.value ?? '') || HAS_PATTERN_PLACEHOLDER.test(child.value ?? ''))) {
-          const raw = child.value ?? '';
-          child.value = swap(raw, raw.includes('{@html `') ? inTemplate : inMarkup);
+        } else if (child.type === 'raw' && !/^\s*<(script|style)\b/.test(value)
+          && (HAS_PLACEHOLDER.test(value) || HAS_PATTERN_PLACEHOLDER.test(value))) {
+          child.value = swap(value, value.includes('{@html `') ? inTemplate : inMarkup);
           used = true;
         } else {
           visit(child);
