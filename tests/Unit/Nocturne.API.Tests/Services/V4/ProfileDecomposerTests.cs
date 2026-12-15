@@ -477,6 +477,30 @@ public class ProfileDecomposerTests
         repos.SetDefaultCalls.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task DecomposeBatchAsync_ForAnOlderDocumentWhoseDefaultNamesNoStore_KeepsTheStoredFlagWithoutKnowingWhenItWasChosen()
+    {
+        var repos = new Repositories(storedSettings:
+        [
+            new TherapySettings
+            {
+                LegacyId = "older:Weekend", ProfileName = "Weekend", IsDefault = true,
+                Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(1700000000000).UtcDateTime,
+            },
+            new TherapySettings
+            {
+                LegacyId = "newer:Night", ProfileName = "Night",
+                Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(1700000600000).UtcDateTime,
+            },
+        ]);
+
+        await repos.Decomposer.DecomposeBatchAsync([
+            BuildProfile(id: "older", stores: ["Default", "Weekend"], mills: 1700000000000, defaultProfile: "Missing")], WriteOrigin.Live);
+
+        WrittenDefaults(repos).Select(t => t.LegacyId).Should().Equal(["older:Weekend"]);
+        repos.SetDefaultCalls.Should().BeEmpty();
+    }
+
     /// <summary>
     /// Migration <c>RepairRawMmolProfiles</c> converts the schedules written before the decomposer
     /// converted mmol stores; the write path must not store them raw again (#2355).

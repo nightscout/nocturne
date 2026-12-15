@@ -26,6 +26,32 @@ public class ProfileStoreTimelineTests
         new(id, false, store, At(at), isDefault);
 
     [Fact]
+    public void ADocumentRecordingADefaultItDoesNotHold_StillReadsItsOwnStoreForTherapy()
+    {
+        var timeline = ProfileStoreTimeline.From(
+        [
+            Document("doc", 0, "Alpha", documentDefault: "Missing"),
+            Document("doc", 0, "Beta", documentDefault: "Missing"),
+        ]);
+
+        timeline.DefaultAt(T0).Should().Be("Alpha");
+        timeline.DocumentDefaultIsChosen("doc").Should().BeFalse();
+    }
+
+    [Fact]
+    public void ANewestDocumentTakingTheTenantsChosenDefault_ReportsItAsChosen()
+    {
+        var timeline = ProfileStoreTimeline.From(
+        [
+            Document("doc", 0, "Alpha", documentDefault: "Missing"),
+            Document("doc", 0, "Beta", isDefault: true, documentDefault: "Missing"),
+        ]);
+
+        timeline.DefaultAt(T0).Should().Be("Beta");
+        timeline.DocumentDefaultIsChosen("doc").Should().BeTrue();
+    }
+
+    [Fact]
     public void WithNoDocument_DefaultIsReadAndASwitchReadsTheStoreItNames()
     {
         var timeline = ProfileStoreTimeline.From([]);
