@@ -8,6 +8,7 @@
     import type { Manifest, Theme } from "@nocturne/screenshots";
     import ScreenshotCallouts, { type ScreenshotCallout } from "./ScreenshotCallouts.svelte";
     import ScreenshotInspector from "./ScreenshotInspector.svelte";
+    import ScreenshotLegend from "./ScreenshotLegend.svelte";
     import { trueSize } from "./screenshot-view.js";
 
     interface Props {
@@ -49,8 +50,12 @@
             return {
                 label,
                 number: index + 1,
-                left: ((box.x + box.width / 2) / frame.width) * 100,
-                top: ((box.y + box.height / 2) / frame.height) * 100,
+                anchor: {
+                    x: (box.x / frame.width) * 100,
+                    y: (box.y / frame.height) * 100,
+                    width: (box.width / frame.width) * 100,
+                    height: (box.height / frame.height) * 100,
+                },
             };
         }),
     );
@@ -76,6 +81,7 @@
 
     let inspecting = $state(false);
     let showCallouts = $state(true);
+    let legend = $state(false);
 </script>
 
 <!-- The cap sits on an inner box: the docs layout caps each child of the article, and the more
@@ -97,7 +103,7 @@
             {/each}
 
             {#if showCallouts}
-                <ScreenshotCallouts callouts={chips} />
+                <ScreenshotCallouts callouts={chips} detailSources={images.map((image) => image.src)} bind:legend />
             {/if}
 
             <!-- The image itself opens the inspector for a pointer; the Enlarge button under it is the
@@ -110,6 +116,10 @@
                 onclick={() => (inspecting = true)}
             />
         </div>
+
+        {#if showCallouts && legend}
+            <ScreenshotLegend callouts={chips} class="mt-2" />
+        {/if}
 
         <div class="mt-1.5 flex justify-end gap-1 text-muted-foreground">
             {#if chips.length > 0}
