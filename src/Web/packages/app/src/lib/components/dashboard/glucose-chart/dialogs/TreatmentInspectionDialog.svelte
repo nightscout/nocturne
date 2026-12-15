@@ -14,7 +14,7 @@
     formatLocale,
     time,
   } from "#lib/utils/formatting.js";
-  import { getDataSourceDisplayName } from "#lib/utils/data-source-display.js";
+  import { getDataSourceDisplayName } from "#lib/utils/data-source-display.svelte.js";
   import { entrySummary } from "#lib/utils/entry-summary.svelte.js";
   import type { BolusCalculation } from "#lib/api/index.js";
   import type { MealPeriod } from "@nocturne/charts/core";

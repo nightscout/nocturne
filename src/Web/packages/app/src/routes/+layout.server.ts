@@ -1,6 +1,6 @@
 import type { LayoutServerLoad } from "./$types";
 import { PUBLIC_DEFAULT_LANGUAGE } from "$app/env/public";
-import type { UserDisplayPreferences } from "#lib/api/index.js";
+import type { DataSourceLabel, UserDisplayPreferences } from "#lib/api/index.js";
 import { resolvePermissions } from "#lib/server/resolve-permissions.js";
 import {
   displayPreferenceLayers,
@@ -34,6 +34,26 @@ async function resolveTenantPresentation(
 }
 
 /**
+ * How each data source id is named, for every page that shows a source's name. Read here so the
+ * names reach the server markup and the first client render, and once per full page load. A viewer
+ * with no session who is not on a share (the sign-in pages) and a host with no tenant have no
+ * source to name; a refused or failed call leaves the names to the title-case fallback instead of
+ * failing the page.
+ */
+async function resolveDataSourceLabels(
+  locals: App.Locals,
+  tenantless: boolean
+): Promise<DataSourceLabel[]> {
+  if (tenantless || (!locals.isAuthenticated && !locals.isShareHost)) return [];
+
+  try {
+    return await locals.apiClient.dataSourceLabels.getDataSourceLabels();
+  } catch {
+    return [];
+  }
+}
+
+/**
  * Root layout server load function. Provides session data to all routes. Auth gating is handled by
  * route group layouts. Setup/recovery mode detection is in hooks.server.ts.
  */
@@ -60,9 +80,10 @@ export const load: LayoutServerLoad = async ({ locals, request, cookies, depends
 
   // Together with the scopes because on a share host both are API round-trips and neither
   // reads the other.
-  const [tenantPresentation, permissions] = await Promise.all([
+  const [tenantPresentation, permissions, dataSourceLabels] = await Promise.all([
     resolveTenantPresentation(locals),
     resolvePermissions(locals),
+    resolveDataSourceLabels(locals, tenantless),
   ]);
   locals.tenantPresentation = tenantPresentation;
   const sources = displayPreferenceSources(locals, cookies, tenantPresentation);
@@ -93,6 +114,7 @@ export const load: LayoutServerLoad = async ({ locals, request, cookies, depends
     isHandedOffSession: locals.isHandedOffSession ?? false,
     tenantSlug,
     tenantless,
+    dataSourceLabels,
     baseDomain,
     dashboardSlugs,
     // Read here rather than from document.cookie so the login form renders its "Last used" badge
@@ -126,6 +148,7 @@ function anonymousLayoutData() {
     isHandedOffSession: false,
     tenantSlug: null,
     tenantless: false,
+    dataSourceLabels: [],
     baseDomain: process.env.BASE_DOMAIN ?? null,
     dashboardSlugs: [],
     lastSignIn: null,

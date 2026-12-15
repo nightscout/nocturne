@@ -608,7 +608,7 @@ public class DataSourceService : IDataSourceService
         }
         else if (lowerDevice.Contains("xdrip"))
         {
-            info.Name = "xDrip+";
+            info.Name = DataSourceNames.Brands[DataSources.XDrip];
             info.SourceType = "xdrip";
             info.Category = "cgm";
             info.Icon = "xdrip";
@@ -632,7 +632,7 @@ public class DataSourceService : IDataSourceService
         }
         else if (lowerDevice.Contains("spike"))
         {
-            info.Name = "Spike";
+            info.Name = DataSourceNames.Brands[DataSources.Spike];
             info.SourceType = "spike";
             info.Category = "cgm";
             info.Icon = "spike";
@@ -640,7 +640,7 @@ public class DataSourceService : IDataSourceService
         }
         else if (lowerDevice.Contains("loop") && !lowerDevice.Contains("openaps"))
         {
-            info.Name = "Loop";
+            info.Name = DataSourceNames.Brands[DataSources.Loop];
             info.SourceType = "loop";
             info.Category = "aid-system";
             info.Icon = "loop";
@@ -652,7 +652,7 @@ public class DataSourceService : IDataSourceService
         }
         else if (lowerDevice.Contains("openaps") || lowerDevice.Contains("oref"))
         {
-            info.Name = "OpenAPS";
+            info.Name = DataSourceNames.Brands[DataSources.OpenAps];
             info.SourceType = "openaps";
             info.Category = "aid-system";
             info.Icon = "openaps";
@@ -660,7 +660,7 @@ public class DataSourceService : IDataSourceService
         }
         else if (lowerDevice.Contains("trio"))
         {
-            info.Name = "Trio";
+            info.Name = DataSourceNames.Brands[DataSources.Trio];
             info.SourceType = "trio";
             info.Category = "aid-system";
             info.Icon = "trio";
@@ -668,7 +668,7 @@ public class DataSourceService : IDataSourceService
         }
         else if (lowerDevice.Contains("iaps"))
         {
-            info.Name = "iAPS";
+            info.Name = DataSourceNames.Brands[DataSources.IAps];
             info.SourceType = "iaps";
             info.Category = "aid-system";
             info.Icon = "iaps";
@@ -676,7 +676,7 @@ public class DataSourceService : IDataSourceService
         }
         else if (lowerDevice.Contains("rockit"))
         {
-            info.Name = "Rockit";
+            info.Name = DataSourceNames.Brands[DataSources.Rockit];
             info.SourceType = "rockit";
             info.Category = "aid-system";
             info.Icon = "device";
@@ -780,7 +780,7 @@ public class DataSourceService : IDataSourceService
 
     internal static void DescribeAsAndroidAps(DataSourceInfo info)
     {
-        info.Name = "AndroidAPS";
+        info.Name = DataSourceNames.Brands[DataSources.AndroidAps];
         info.SourceType = "aaps";
         info.Category = "aid-system";
         info.Icon = "aaps";

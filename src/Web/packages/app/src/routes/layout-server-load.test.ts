@@ -37,6 +37,8 @@ interface Situation {
   ownerAppearance?: UserDisplayPreferences | Error;
   /** A signed-in member's own saved preferences. */
   memberPreferences?: UserDisplayPreferences;
+  /** The data source names the API serves; a thrown value stands for a refused call. */
+  dataSourceLabels?: { id: string; brandName: string }[] | Error;
   /** What the viewer's own `nocturne-prefs` cookie holds. It spans every tenant on the base domain. */
   prefsCookie?: UserDisplayPreferences;
   /** The units this device chose on the requested host, the only units cookie that host is sent. */
@@ -51,6 +53,7 @@ type LoadedData = {
   serverPreferences: UserDisplayPreferences | null;
   tenantPreferences: UserDisplayPreferences | null;
   hasAccount: boolean;
+  dataSourceLabels: { id: string; brandName: string }[];
 };
 
 function runLoad(situation: Situation) {
@@ -61,6 +64,11 @@ function runLoad(situation: Situation) {
   const getTenantAppearance = vi.fn(async () => {
     if (situation.ownerAppearance instanceof Error) throw situation.ownerAppearance;
     return situation.ownerAppearance ?? {};
+  });
+
+  const getDataSourceLabels = vi.fn(async () => {
+    if (situation.dataSourceLabels instanceof Error) throw situation.dataSourceLabels;
+    return situation.dataSourceLabels ?? [];
   });
 
   const locals = {
@@ -82,6 +90,7 @@ function runLoad(situation: Situation) {
       status: { getStatus: async () => ({ tenantSlug: null }) },
       myPermissions: { getMyPermissions },
       tenantAppearance: { getTenantAppearance },
+      dataSourceLabels: { getDataSourceLabels },
     },
   };
 
@@ -105,7 +114,7 @@ function runLoad(situation: Situation) {
   };
 
   const data = load(event as unknown as LoadEvent) as unknown as Promise<LoadedData>;
-  return { data, getMyPermissions, getTenantAppearance, depends };
+  return { data, getMyPermissions, getTenantAppearance, getDataSourceLabels, depends };
 }
 
 async function permissions(situation: Situation): Promise<string[]> {
@@ -373,6 +382,46 @@ describe("root layout load", () => {
 
     await expect(data).resolves.toMatchObject({ serverPreferences: null });
     expect(getTenantAppearance).not.toHaveBeenCalled();
+  });
+
+  describe("the data source names", () => {
+    const labels = [{ id: "xdrip", brandName: "xDrip+" }];
+
+    it.each([
+      [
+        "a signed-in member",
+        { host: TENANT_HOST, memberPreferences: {}, dataSourceLabels: labels },
+      ],
+      [
+        "a share viewer",
+        { host: SHARE_HOST, isShareHost: true, resolved: [], dataSourceLabels: labels },
+      ],
+    ] as [string, Situation][])("serves them to %s, in one request", async (_, situation) => {
+      const { data, getDataSourceLabels } = runLoad(situation);
+
+      await expect(data).resolves.toMatchObject({ dataSourceLabels: labels });
+      expect(getDataSourceLabels).toHaveBeenCalledTimes(1);
+    });
+
+    it("asks for none on behalf of a visitor with no session who is not on a share", async () => {
+      const { data, getDataSourceLabels } = runLoad({
+        host: TENANT_HOST,
+        dataSourceLabels: labels,
+      });
+
+      await expect(data).resolves.toMatchObject({ dataSourceLabels: [] });
+      expect(getDataSourceLabels).not.toHaveBeenCalled();
+    });
+
+    it("leaves the page standing when the call is refused", async () => {
+      const { data } = runLoad({
+        host: TENANT_HOST,
+        memberPreferences: {},
+        dataSourceLabels: new Error("500"),
+      });
+
+      await expect(data).resolves.toMatchObject({ dataSourceLabels: [] });
+    });
   });
 
   it.each([

@@ -63,6 +63,11 @@ public class ControllerAuthorizationCoverageTests
             // already display.
             ["Nocturne.API.Controllers.V4.Identity.TenantAppearanceController"] = "presentation-only, share and guest only; fallback rejects an empty trie",
 
+            // The names of the data sources, a registry compiled into the build with no tenant rows. A
+            // share's chart dialogs name the sources, and the share subject is unauthenticated, so
+            // [Authorize] would 401 every public share.
+            ["Nocturne.API.Controllers.V4.Platform.DataSourceLabelsController"] = "static registry of data source names, no tenant rows; fallback rejects an empty trie",
+
             // ── V3 status and lastModified ──────────────────────────────────────────────────
             // A share host reaches these with its public scopes and no authenticated user, so
             // [Authorize] would 401 every share. The fallback answers anonymous and bad-token

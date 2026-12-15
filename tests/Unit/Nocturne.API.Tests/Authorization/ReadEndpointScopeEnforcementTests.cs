@@ -158,6 +158,7 @@ public class ReadEndpointScopeEnforcementTests
             ["TrackersController.GetTriggerEventTypes"] = V4Reason.StaticReference,
             ["TrackersController.GetEndEventTypes"] = V4Reason.StaticReference,
             ["TrackersController.GetDeviceEventTypes"] = V4Reason.StaticReference,
+            ["DataSourceLabelsController.GetDataSourceLabels"] = V4Reason.StaticReference,
             ["ServicesController.GetUploaderApps"] = V4Reason.StaticReference,
             ["ServicesController.GetUploaderSetup"] = V4Reason.StaticReference,
             ["ServicesController.GetApiInfo"] = V4Reason.StaticReference,
