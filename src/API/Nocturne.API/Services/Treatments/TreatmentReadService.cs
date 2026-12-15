@@ -227,16 +227,15 @@ internal class TreatmentReadService : ITreatmentStore
         }
         catch (Exception ex) when (stored is not null)
         {
-            _logger.LogError(ex, "Failed to store a batch of {Count} treatments", treatments.Count);
             RecordInvalidated();
             try
             {
                 await ReportCommittedAsync(treatments, decomposition, stored);
             }
-            catch (Exception reportFailure)
+            catch (Exception reportFailure) when (!StoreFailure.Is(reportFailure))
             {
-                _logger.LogError(
-                    reportFailure, "Could not report what a failed batch of {Count} treatments committed", treatments.Count);
+                throw new AggregateException(
+                    "A failed batch of treatments could not report what it committed.", ex, reportFailure);
             }
 
             throw;
@@ -254,7 +253,6 @@ internal class TreatmentReadService : ITreatmentStore
         catch (Exception ex) when (Stops(ex, ct))
         {
             var failedAt = accepted.First(i => LegacyTreatmentStore.NeedsRead(decomposition.Of(i)));
-            _logger.LogError(ex, "Failed to read back treatment {Id}; ending the batch", treatments[failedAt].Id);
             _logger.LogSkippedDeleted(nameof(Treatment), decomposition.SkippedDeleted);
             accepted = [.. accepted.TakeWhile(i => i < failedAt)];
             created = await _store.ToCreatedAsync([.. accepted.Select(i => (treatments[i], decomposition.Of(i)))], ct);
@@ -307,7 +305,6 @@ internal class TreatmentReadService : ITreatmentStore
 
         TreatmentBatchFailedException Stopped(Exception ex, TreatmentDecomposition committed)
         {
-            _logger.LogError(ex, "Failed to store a batch of {Count} treatments", treatments.Count);
             RecordInvalidated();
             var written = new List<Treatment>();
             int? failedIndex = null;

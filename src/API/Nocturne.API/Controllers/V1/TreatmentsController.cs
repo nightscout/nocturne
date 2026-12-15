@@ -213,6 +213,7 @@ public class TreatmentsController : ControllerBase
         }
         catch (TreatmentBatchFailedException ex)
         {
+            _logger.LogError(ex, "Failed to store a batch of treatments");
             // cgm-remote-monitor answers a failed insert with sendJSONStatus(res, 500, 'Mongo Error', err).
             return StatusCode(500, new { status = 500, message = "Mongo Error", description = ex.Message });
         }

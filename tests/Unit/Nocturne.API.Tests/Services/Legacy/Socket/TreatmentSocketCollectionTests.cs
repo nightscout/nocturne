@@ -52,7 +52,8 @@ public class TreatmentSocketCollectionTests
 
         _collection = new TreatmentSocketCollection(
             _treatments.Object,
-            new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance));
+            new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
+            NullLogger<TreatmentSocketCollection>.Instance);
     }
 
     private Task<IReadOnlyList<LegacySocketStored>> Add(string json) =>
