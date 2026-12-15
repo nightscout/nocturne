@@ -135,6 +135,13 @@ public class AlertDeliveryEntity : ITenantScoped
     [MaxLength(ColumnLengths.AlertDelivery.FallbackReason)]
     public string? FallbackReason { get; set; }
 
+    /// <summary>
+    /// On a fallback, when it was handed to its channel; null on one the alert sweep has to send. A
+    /// chat fallback stays pending after it until the bot reports.
+    /// </summary>
+    [Column("dispatched_at")]
+    public DateTime? DispatchedAt { get; set; }
+
     // Navigation
 
     /// <summary>

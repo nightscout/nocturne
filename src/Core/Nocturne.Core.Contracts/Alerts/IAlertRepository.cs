@@ -293,8 +293,9 @@ public interface IAlertRepository
 
     /// <summary>
     /// The fallback deliveries created between <paramref name="since"/> and
-    /// <paramref name="createdBefore"/> still <c>pending</c> and never sent again: written by a
-    /// process that stopped before it sent them, or sent to a bot that did not report.
+    /// <paramref name="createdBefore"/> still <c>pending</c> and never handed to their channel: written
+    /// by a process that stopped before it sent them. One handed to a bot that has not reported yet is
+    /// not among them.
     /// </summary>
     Task<IReadOnlyList<Guid>> GetUnsentFallbacksAsync(DateTime createdBefore, DateTime since, CancellationToken ct);
 

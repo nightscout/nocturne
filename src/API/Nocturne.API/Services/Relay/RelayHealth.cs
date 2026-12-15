@@ -91,6 +91,12 @@ public sealed record RelayHealth(
     /// <summary>Whether channels on the relay deliver.</summary>
     public bool Delivers => Hold == RelayHold.None;
 
+    /// <summary>
+    /// Whether channels on the relay deliver only because the <see cref="SendsFailingHold"/> ran out:
+    /// the next send tries the relay again, and none has arrived through it since the failures.
+    /// </summary>
+    public bool RetryingAfterFailedSends { get; init; }
+
     /// <summary>Whether a channel of <paramref name="channelType"/> sends through the relay.</summary>
     public bool IsRelayed(ChannelType channelType) =>
         ChannelDestinations.PlatformOf(channelType) is { } platform && IsRelayedPlatform(platform);
@@ -152,7 +158,12 @@ public sealed record RelayHealth(
         if (!registration.IsConnected)
             return NotConnected with { RelayPlatforms = registration.RelayPlatforms ?? new HashSet<string>() };
 
-        return JudgeConnected(registration, entitlement, now) with { RelayPlatforms = registration.RelayPlatforms };
+        var health = JudgeConnected(registration, entitlement, now);
+        return health with
+        {
+            RelayPlatforms = registration.RelayPlatforms,
+            RetryingAfterFailedSends = health.Delivers && registration.Socket?.SendFailures >= FailedSendsDown,
+        };
     }
 
     private static RelayHealth JudgeConnected(

@@ -669,10 +669,28 @@ internal sealed class AlertDeliveryService(
         logger.LogWarning(
             "Alert instance {InstanceId} falls back from Nocturne Relay to {Count} channels: {Reason}",
             payload.InstanceId, rows.Count, reason);
+        var handedOver = await HandOverAsync([.. rows.Select(r => r.Row.Id)], ct);
         var states = await StatesAsync([.. rows.Select(r => r.Channel)], ct);
-        foreach (var (row, channel) in rows)
+        foreach (var (row, channel) in rows.Where(r => handedOver.Contains(r.Row.Id)))
             await DispatchIsolatedAsync(row, channel, states, payload, DispatchKind.Send, ct);
         return true;
+    }
+
+    /// <summary>
+    /// Records that fallback rows go to their channels now, so the alert sweep does not send them
+    /// again while a bot has yet to report; returns the ids this call claimed.
+    /// </summary>
+    private async Task<HashSet<Guid>> HandOverAsync(IReadOnlyCollection<Guid> deliveryIds, CancellationToken ct)
+    {
+        await using var db = await contextFactory.CreateAsync(ct);
+        var rows = await db.AlertDeliveries
+            .Where(d => deliveryIds.Contains(d.Id) && d.DispatchedAt == null && d.Status == "pending")
+            .ToListAsync(ct);
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        foreach (var row in rows)
+            row.DispatchedAt = now;
+        await db.SaveChangesAsync(ct);
+        return [.. rows.Select(r => r.Id)];
     }
 
     /// <summary>
@@ -751,17 +769,15 @@ internal sealed class AlertDeliveryService(
 
     public async Task DispatchFallbackAsync(Guid deliveryId, CancellationToken ct)
     {
-        AlertDeliveryEntity row;
+        AlertDeliveryEntity? row;
         await using (var db = await contextFactory.CreateAsync(ct))
         {
-            var found = await db.AlertDeliveries
-                .FirstOrDefaultAsync(d => d.Id == deliveryId && d.FallbackForDeliveryId != null && d.Status == "pending", ct);
-            if (found is null)
-                return;
-            found.RetryCount++;
-            await db.SaveChangesAsync(ct);
-            row = found;
+            row = await db.AlertDeliveries.AsNoTracking()
+                .FirstOrDefaultAsync(d => d.Id == deliveryId && d.FallbackForDeliveryId != null, ct);
         }
+
+        if (row is null || !(await HandOverAsync([deliveryId], ct)).Contains(deliveryId))
+            return;
 
         var payload = JsonSerializer.Deserialize<AlertPayload>(row.Payload)
             ?? throw new InvalidOperationException($"Delivery {deliveryId} has no payload");

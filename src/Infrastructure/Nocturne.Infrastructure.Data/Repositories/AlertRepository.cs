@@ -773,7 +773,7 @@ public class AlertRepository : IAlertRepository
 
         return await context.AlertDeliveries
             .AsNoTracking()
-            .Where(d => d.FallbackForDeliveryId != null && d.Status == "pending" && d.RetryCount == 0
+            .Where(d => d.FallbackForDeliveryId != null && d.Status == "pending" && d.DispatchedAt == null
                         && d.CreatedAt <= createdBefore && d.CreatedAt >= since)
             .OrderBy(d => d.CreatedAt)
             .Select(d => d.Id)

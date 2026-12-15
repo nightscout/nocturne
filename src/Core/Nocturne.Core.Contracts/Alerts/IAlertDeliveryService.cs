@@ -140,8 +140,9 @@ public interface IAlertDeliveryService
     Task<bool> FallBackAsync(Guid deliveryId, string reason, bool onlyWhilePending, CancellationToken ct);
 
     /// <summary>
-    /// Sends a fallback delivery that is still <c>pending</c>: one whose process stopped after it was
-    /// written and before it was sent.
+    /// Sends a fallback delivery that is still <c>pending</c> and was never handed to its channel: one
+    /// whose process stopped after it was written and before it was sent. Sends it once, however many
+    /// callers ask.
     /// </summary>
     Task DispatchFallbackAsync(Guid deliveryId, CancellationToken ct);
 }

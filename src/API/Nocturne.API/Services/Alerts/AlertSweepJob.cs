@@ -794,7 +794,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
     /// </summary>
     internal static readonly TimeSpan RelayBackstopWindow = TimeSpan.FromHours(1);
 
-    /// <summary>How long a fallback delivery may stay <c>pending</c> before the sweep sends it again, once.</summary>
+    /// <summary>How long a fallback delivery may wait unsent before the sweep sends it.</summary>
     internal static readonly TimeSpan UnsentFallbackAfter = TimeSpan.FromSeconds(60);
 
     /// <summary>
@@ -802,7 +802,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
     /// each send through Nocturne Relay still pending past <see cref="RelayDeliveryWatch.Bound"/> for
     /// an urgent or a low alert or past <see cref="ChatBotProvider.ReportBound"/> for any other, and
     /// from each that failed owing a fallback, whose alert has not fallen back since. Then sends each
-    /// fallback delivery still pending after <see cref="UnsentFallbackAfter"/>. The timer and the
+    /// fallback delivery not handed to its channel after <see cref="UnsentFallbackAfter"/>. The timer and the
     /// failure report of the process that sent it have usually done both already.
     /// </summary>
     private static async Task FallBackFromSilentRelaySendsAsync(Sweep sweep, CancellationToken ct)

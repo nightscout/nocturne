@@ -17,8 +17,8 @@ namespace Nocturne.API.Services.Relay;
 public interface IRelayOutageNotices
 {
     /// <summary>
-    /// Clears a recorded outage and archives its message, without a "restored" one. Called before
-    /// the registration that records the outage is deleted.
+    /// Clears a recorded outage and archives every outage message, without a "restored" one. Called
+    /// after the registration is deleted, so that no check can begin an outage again.
     /// </summary>
     Task ClearAsync(CancellationToken ct);
 }
@@ -34,7 +34,9 @@ public interface IRelayOutageNotices
 /// so of all replicas only the one that records its start, and the one that clears it, sends. A
 /// relay that is not reachable counts as an outage only after <see cref="NoticeAfter"/>, so that a
 /// restart or a short drop does not send a pair of messages; a registration that is disconnected
-/// clears the outage and removes its message without a "restored" one.
+/// clears the outage and removes its message without a "restored" one. An outage that began on
+/// failed sends ends only when a send arrives or the socket opens again, not when the hold runs out
+/// (<see cref="RelayHealth.RetryingAfterFailedSends"/>).
 /// </remarks>
 public class RelayOutageNoticeJob(
     IServiceProvider serviceProvider,
@@ -59,6 +61,13 @@ public class RelayOutageNoticeJob(
 
     public JobEnrolment Enrolment => JobEnrolment.Platform;
 
+    /// <summary>
+    /// Whether this process's last check saw the server connected. Its first check after a disconnect
+    /// archives every outage message, which also removes one that a check on this process sent while
+    /// another process disconnected.
+    /// </summary>
+    private bool _sawConnected;
+
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
         await CheckAsync(ct);
@@ -71,10 +80,14 @@ public class RelayOutageNoticeJob(
         var current = await health.CurrentAsync(ct);
         if (current.State == RelayHealthState.NotConnected)
         {
-            if (await registrations.TryEndOutageAsync(ct) is { } ended)
-                await NotifyAsync(OutageEvent.Cleared, ended, current, ct);
+            var ended = await registrations.TryEndOutageAsync(ct);
+            if (ended is not null || _sawConnected)
+                await NotifyAsync(OutageEvent.Cleared, ended ?? now, current, ct);
+            _sawConnected = false;
             return;
         }
+
+        _sawConnected = true;
 
         if (!current.Delivers)
         {
@@ -83,19 +96,22 @@ public class RelayOutageNoticeJob(
             if (held && current.AnyRelayed && await registrations.TryBeginOutageAsync(now, ct))
                 await NotifyAsync(OutageEvent.Down, since, current, ct);
         }
-        else if (await registrations.TryEndOutageAsync(ct) is { } since)
+        else if (!current.RetryingAfterFailedSends && await registrations.TryEndOutageAsync(ct) is { } since)
         {
             await NotifyAsync(OutageEvent.Restored, since, current, ct);
         }
     }
 
-    /// <remarks>A failure is logged and does not stop the disconnect: the message then stays until archived.</remarks>
+    /// <remarks>
+    /// A failure is logged and does not stop the disconnect: the first check of each process after it
+    /// archives the messages again.
+    /// </remarks>
     public async Task ClearAsync(CancellationToken ct)
     {
         try
         {
-            if (await registrations.TryEndOutageAsync(ct) is { } since)
-                await NotifyAsync(OutageEvent.Cleared, since, RelayHealth.NotConnected, ct);
+            var since = await registrations.TryEndOutageAsync(ct);
+            await NotifyAsync(OutageEvent.Cleared, since ?? time.GetUtcNow(), RelayHealth.NotConnected, ct);
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
@@ -134,7 +150,16 @@ public class RelayOutageNoticeJob(
         IServiceProvider services, Guid tenantId, OutageEvent outage, DateTimeOffset since, RelayHealth current, CancellationToken ct)
     {
         var notifications = services.GetRequiredService<IInAppNotificationService>();
-        var repository = services.GetRequiredService<IInAppNotificationRepository>();
+        if (outage != OutageEvent.Down)
+        {
+            var repository = services.GetRequiredService<IInAppNotificationRepository>();
+            foreach (var down in (await repository.GetEveryonesActiveBySourceAsync(Source, ct))
+                         .Where(n => n.Type == InAppNotificationType.SystemRelayOutage.ToWireString()))
+                await notifications.ArchiveNotificationAsync(down.Id, NotificationArchiveReason.Superseded, down.UserId, ct);
+            if (outage == OutageEvent.Cleared)
+                return;
+        }
+
         var rules = await services.GetRequiredService<IAlertRepository>().GetRulesAsync(ct);
         var owners = await services.GetRequiredService<Core.Contracts.Identity.ITenantOwnerResolver>()
             .GetOwnerSubjectIdsAsync(tenantId, ct);
@@ -150,16 +175,6 @@ public class RelayOutageNoticeJob(
             .Concat(relayedRecipients)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
-
-        if (outage != OutageEvent.Down)
-        {
-            foreach (var userId in recipients)
-            foreach (var down in (await repository.GetActiveBySourceAsync(userId, Source, ct))
-                         .Where(n => n.Type == InAppNotificationType.SystemRelayOutage.ToWireString()))
-                await notifications.ArchiveNotificationAsync(down.Id, NotificationArchiveReason.Superseded, userId, ct);
-            if (outage == OutageEvent.Cleared)
-                return;
-        }
 
         if (!rules.Any(r => r.IsEnabled && r.Channels.Any(c => current.IsRelayed(c.ChannelType))))
             return;

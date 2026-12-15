@@ -177,6 +177,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(512)")
                         .HasColumnName("destination");
 
+                    b.Property<DateTime?>("DispatchedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("dispatched_at");
+
                     b.Property<Guid?>("FallbackForDeliveryId")
                         .HasColumnType("uuid")
                         .HasColumnName("fallback_for_delivery_id");

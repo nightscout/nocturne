@@ -419,7 +419,28 @@ public class AlertDeliveryServiceRelayFallbackTests
 
         var row = (await DeliveriesAsync()).Single(d => d.Id == unsent.Id);
         row.Status.Should().Be("delivered");
-        row.RetryCount.Should().Be(1);
+        row.DispatchedAt.Should().NotBeNull();
+        VerifyOwnerTold(Times.Once());
+    }
+
+    [Fact]
+    public async Task A_chat_fallback_waiting_for_its_bot_report_is_not_sent_again_by_the_sweep()
+    {
+        _relay.Health = TestRelayGate.NotReachableSince(DateTimeOffset.UtcNow.AddMinutes(-3));
+        var (instance, excursion) = await SeedAsync(fallbackChannels: """[{"channelType":"telegram_group","destination":"-100123"}]""");
+        var service = Service();
+
+        await service.DispatchAsync(instance, [Discord()], Payload(instance, excursion), CancellationToken.None);
+
+        var telegram = (await DeliveriesAsync()).Single(d => d.ChannelType == ChannelType.TelegramGroup);
+        telegram.Status.Should().Be("pending");
+        telegram.DispatchedAt.Should().NotBeNull();
+        (await new AlertRepository(_factory.AsNocturneFactory())
+                .GetUnsentFallbacksAsync(DateTime.UtcNow.AddSeconds(61), DateTime.UtcNow.AddHours(-1), CancellationToken.None))
+            .Should().BeEmpty();
+
+        await service.DispatchFallbackAsync(telegram.Id, CancellationToken.None);
+
         VerifyOwnerTold(Times.Once());
     }
 

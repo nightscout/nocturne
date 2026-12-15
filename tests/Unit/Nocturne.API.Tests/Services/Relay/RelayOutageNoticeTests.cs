@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Moq;
 using Nocturne.API.Models.Relay;
 using Nocturne.API.Services.Alerts;
@@ -75,6 +76,9 @@ public sealed class RelayOutageNoticeTests : IAsyncLifetime
         repository
             .Setup(r => r.GetActiveBySourceAsync(It.IsAny<string>(), RelayOutageNoticeJob.Source, It.IsAny<CancellationToken>()))
             .ReturnsAsync((string userId, string _, CancellationToken _) => _active.Where(n => n.UserId == userId).ToList());
+        repository
+            .Setup(r => r.GetEveryonesActiveBySourceAsync(RelayOutageNoticeJob.Source, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => _active.ToList());
 
         var owners = new Mock<ITenantOwnerResolver>();
         owners.Setup(o => o.GetOwnerSubjectIdsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
@@ -277,6 +281,92 @@ public sealed class RelayOutageNoticeTests : IAsyncLifetime
 
         _sent.Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task TheHoldOnFailedSendsRunningOutDoesNotSayTheRelayIsBack()
+    {
+        var holder = Guid.NewGuid();
+        var opened = Now;
+        await _rig.ConnectAsync(new FakeRelay.TokenShape(RelayEntitlementState.Active, PaidThrough: Now.AddDays(30)));
+        await _rig.Store.RecordRelayPlatformsAsync(["discord"], CancellationToken.None);
+        await HoldSocketAsync(holder, opened);
+        for (var i = 0; i < RelayHealth.FailedSendsDown; i++)
+            await _rig.Store.RecordSendAsync(false, Now, CancellationToken.None);
+        await Job().CheckAsync(CancellationToken.None);
+        _sent.Should().OnlyContain(s => s.Title == NotificationLabel.RelayDown.ToWireString()).And.NotBeEmpty();
+
+        _rig.Time.Advance(RelayHealth.SendsFailingHold + TimeSpan.FromSeconds(1));
+        await HoldSocketAsync(holder, opened);
+        await Job().CheckAsync(CancellationToken.None);
+        await _rig.Store.RecordSendAsync(false, Now, CancellationToken.None);
+        await Job().CheckAsync(CancellationToken.None);
+
+        _sent.Should().OnlyContain(s => s.Title == NotificationLabel.RelayDown.ToWireString());
+        _sent.Should().HaveCount(_owners.Length);
+        _archived.Should().BeEmpty();
+
+        await _rig.Store.RecordSendAsync(true, Now, CancellationToken.None);
+        await Job().CheckAsync(CancellationToken.None);
+
+        _sent.Where(s => s.Title == NotificationLabel.RelayRestored.ToWireString()).Select(s => s.UserId)
+            .Should().BeEquivalentTo(_owners);
+    }
+
+    [Fact]
+    public async Task ADisconnectDuringAnOutageLeavesNoOutageMessage()
+    {
+        await ConnectAndLoseTheSocketAsync();
+        await Job().CheckAsync(CancellationToken.None);
+        _active.Should().NotBeEmpty();
+        var connector = new RelayConnector(
+            _rig.Store, _rig.Client, _rig.Entitlements, _rig.Wakeup, Job(), _rig.Options,
+            Options.Create(_rig.BaseDomain), _rig.Time, NullLogger<RelayConnector>.Instance);
+
+        await connector.DisconnectAsync(CancellationToken.None);
+        await Job().CheckAsync(CancellationToken.None);
+
+        _active.Should().BeEmpty();
+        _sent.Should().OnlyContain(s => s.Title == NotificationLabel.RelayDown.ToWireString());
+    }
+
+    [Fact]
+    public async Task AnOutageMessageLeftByADisconnectIsArchivedByTheNextCheckOfTheProcessThatSentIt()
+    {
+        var replica = Job();
+        await ConnectAndLoseTheSocketAsync();
+        await replica.CheckAsync(CancellationToken.None);
+        _active.Should().NotBeEmpty();
+
+        await _rig.Store.DeleteAsync(CancellationToken.None);
+        _rig.Time.Advance(RelayOutageNoticeJob.CheckInterval);
+        await replica.CheckAsync(CancellationToken.None);
+
+        _active.Should().BeEmpty();
+        _sent.Should().OnlyContain(s => s.Title == NotificationLabel.RelayDown.ToWireString());
+    }
+
+    [Fact]
+    public async Task TheRestoredMessageArchivesTheOutageOfSomeoneNoLongerTold()
+    {
+        await ConnectAndLoseTheSocketAsync();
+        await Job().CheckAsync(CancellationToken.None);
+        var formerOwner = _owners[1];
+        var theirs = _active.Single(n => n.UserId == formerOwner).Id;
+        var owners = _provider.GetRequiredService<ITenantOwnerResolver>();
+        Mock.Get(owners).Setup(o => o.GetOwnerSubjectIdsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([_owners[0]]);
+        _fallback.Setup(f => f.ChannelsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => [new AlertRuleChannelSnapshot(Guid.Empty, Guid.Empty, ChannelType.InApp, _owners[0], null, 0)]);
+
+        await OpenSocketAsync();
+        await Job().CheckAsync(CancellationToken.None);
+
+        _archived.Should().Contain(theirs);
+    }
+
+    private Task HoldSocketAsync(Guid holder, DateTimeOffset opened) =>
+        _rig.Store.TryHoldSocketAsync(
+            holder, Now, Now + RelayWorker.LeaseDuration, new RelaySocketReport(true, opened, Now, []), CancellationToken.None);
 
     /// <summary>A new job per run, as each replica has its own health cache.</summary>
     private RelayOutageNoticeJob Job() => new(
