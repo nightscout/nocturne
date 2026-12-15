@@ -1,5 +1,5 @@
 ---
-title: Glucose Distribution
+title: Glucose distribution
 ---
 
 <script>
@@ -7,9 +7,9 @@ title: Glucose Distribution
   import Cite from '#lib/components/docs/Cite.svelte';
 </script>
 
-# Glucose Distribution
+# Glucose distribution
 
-The Glucose Distribution report answers the question "how much time do I spend
+The Glucose distribution report answers the question "how much time do I spend
 in each glucose range?". It also shows how that changes with the hour of the
 day.
 
@@ -22,7 +22,7 @@ day.
 The strip at the top shows the **Mean**, **Median** and **Std dev** (standard
 deviation) of your glucose, and the number of **Readings** in the period.
 
-### Distribution Chart
+### Distribution chart
 
 The ring shows how your time divides across the glucose ranges. The number in
 the middle is your time in range, 70 to 180 mg/dL. The key under the ring names
@@ -40,13 +40,13 @@ each part.
 **Distribution statistics** gives the same values as a table, with one decimal
 place.
 
-### Hourly Distribution
+### Hourly distribution
 
 Each column is one hour of the day. The column is split by range, so you can
 see which hours spend more time high or low. The key names each range, with its
 glucose values.
 
-### GMI, Glycemic Variability and Fluctuation
+### GMI, glycemic variability and fluctuation
 
 - **GMI** (glucose management indicator) estimates your HbA1c from your
   average glucose. It is from <Cite id="bergenstal2018" />. If the GMI is not

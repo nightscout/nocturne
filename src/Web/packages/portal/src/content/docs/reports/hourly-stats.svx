@@ -1,5 +1,5 @@
 ---
-title: Hourly Patterns
+title: Hourly patterns
 ---
 
 <script>
@@ -7,9 +7,9 @@ title: Hourly Patterns
   import Video from '#lib/components/docs/Video.svelte';
 </script>
 
-# Hourly Patterns
+# Hourly patterns
 
-The Hourly Patterns report answers the question "which hours of the day go
+The Hourly patterns report answers the question "which hours of the day go
 well, and which are harder?". It lays every day of the period over one 24-hour
 clock and compares the hours.
 

@@ -104,7 +104,7 @@
         <li>Docker Engine 24+ and Docker Compose 2.23.1+</li>
         <li>
             A domain with a DNS <strong>A</strong> record for <Domain /> that points at your
-            server. To run more than one tenant, add a wildcard <strong>A</strong> record for
+            server. To run more than one site, add a wildcard <strong>A</strong> record for
             <Domain prefix="*." /> also.
         </li>
         <li>Ports <strong>80</strong> and <strong>443</strong> open to the internet for automatic TLS certificates.</li>
@@ -196,7 +196,7 @@
     </p>
     <p class="text-muted-foreground mb-8">
         Then open <SiteLink />. The bundled Caddy proxy obtains Let's Encrypt TLS certificates
-        automatically, with no certificate files to manage. Each tenant subdomain gets its own
+        automatically, with no certificate files to manage. Each site's subdomain gets its own
         certificate on demand the first time it is visited.
     </p>
 
@@ -262,10 +262,12 @@
                 domain.
             </li>
             <li>
-                <strong class="text-foreground">Sign-in providers.</strong> The callback URL of each
-                OpenID Connect provider is
+                <strong class="text-foreground">Sign-in providers.</strong> Each OpenID Connect
+                provider has three redirect URIs on the domain, for example
                 <Domain prefix="https://" suffix="/api/auth/oidc/callback" />.
-                On a new domain, register the new URL with each provider.
+                On a new domain, register the three new
+                <a href={resolve("/docs/[...slug]", { slug: "authentication/oidc" })} class="text-primary hover:underline">redirect URIs</a>
+                with each provider.
             </li>
             <li>
                 <strong class="text-foreground">Share links.</strong> A public share link has the
@@ -273,8 +275,8 @@
                 old domain.
             </li>
             <li>
-                <strong class="text-foreground">Tenants.</strong> Nocturne finds a tenant from the
-                first label of the host name. A tenant answers at
+                <strong class="text-foreground">Sites.</strong> Nocturne finds a site from the
+                first label of the host name. A site answers at
                 <Domain prefix="<slug>." />.
             </li>
         </ul>

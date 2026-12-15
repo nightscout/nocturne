@@ -25,8 +25,16 @@ creating an OAuth App on GitHub and registering it in Nocturne.
 | **Homepage URL** | `https://your-instance.com` |
 | **Authorization callback URL** | `https://your-instance.com/api/auth/oidc/callback` |
 
+Then select **Add callback URL** two times and add the other two
+[redirect URIs](/docs/authentication/oidc#the-redirect-uris):
+
+```
+https://your-instance.com/api/auth/oidc/link/callback
+https://your-instance.com/api/v4/setup/oidc/callback
+```
+
 Replace `your-instance.com` with the domain in your **BASE_DOMAIN** setting. Use that domain
-itself, not the subdomain of a tenant.
+itself, not the subdomain of a site.
 
 4. Select **Register application**
 
@@ -98,4 +106,7 @@ https://github.your-company.com
 Also change the four endpoints to your server. GitHub Enterprise Server serves the API under
 `/api/v3`, so the userinfo endpoint is `https://github.your-company.com/api/v3/user`.
 
-The callback URL must still point to your Nocturne instance.
+The callback URLs must still point to your Nocturne instance. GitHub Enterprise Server 3.23 and
+earlier lets an OAuth App have only one callback URL, and accepts a redirect URI below it. On
+those versions, use `https://your-instance.com/api` as the callback URL. It covers all three
+redirect URIs.

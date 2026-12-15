@@ -31,7 +31,7 @@ does, and then it stops:
 Each part changes only what is not yet done. If a run completed, the next run
 finds nothing to do and changes nothing.
 
-The command exits with code `0` when all parts completed for all tenants. It
+The command exits with code `0` when all parts completed for all sites. It
 exits with a different code when a part failed or did not complete. Read its
 log for the cause, then run the step again. A failed step does not stop the
 instances that already run.
@@ -70,14 +70,14 @@ continues to serve.
 With `Verify`, a start does all the other parts of the step again. Usually it
 finds nothing to do. If the step stopped before it converted all rows, the
 start converts them. If a row conversion fails, the API does not start. Its
-log gives the cause and the IDs of the tenants whose rows it could not convert.
+log gives the cause and the IDs of the sites whose rows it could not convert.
 
 - If the cause was temporary, for example a lock or a lost connection, run
   `migrate` again, then start the API.
-- If the conversion fails again for the same tenants, correct the rows of those
-  tenants. Or start the API with `Apply`: it then serves, and it tries the
+- If the conversion fails again for the same sites, correct the rows of those
+  sites. Or start the API with `Apply`: it then serves, and it tries the
   conversion again at each start. Until the conversion completes, the alert rules
-  of those tenants are not evaluated.
+  of those sites are not evaluated.
 
 With `Verify`, a start does not mark the background jobs of other instances as
 interrupted, because the old version can still run them. Thus if all your

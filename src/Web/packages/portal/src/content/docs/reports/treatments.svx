@@ -1,10 +1,10 @@
 ---
-title: Treatment Log
+title: Treatment log
 ---
 
-# Treatment Log
+# Treatment log
 
-The Treatment Log answers the question "what did I record in this period?". It
+The Treatment log answers the question "what did I record in this period?". It
 lists every insulin dose, carb entry, BG check, note and device event. You can
 search the list, add records, correct them and delete them.
 

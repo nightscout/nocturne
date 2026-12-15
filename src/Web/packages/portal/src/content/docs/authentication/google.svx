@@ -46,14 +46,18 @@ If you do not already have a Google Cloud project:
 2. Select **Create Credentials > OAuth client ID**
 3. Select **Web application** as the application type
 4. Name it `Nocturne`
-5. Under **Authorized redirect URIs**, add:
+5. Under **Authorized redirect URIs**, add these three
+   [redirect URIs](/docs/authentication/oidc#the-redirect-uris). Google accepts only a URI
+   that matches one of them exactly.
 
 ```
 https://your-instance.com/api/auth/oidc/callback
+https://your-instance.com/api/auth/oidc/link/callback
+https://your-instance.com/api/v4/setup/oidc/callback
 ```
 
 Replace `your-instance.com` with the domain in your **BASE_DOMAIN** setting (for example,
-`nocturne.example.com`). Use that domain itself, not the subdomain of a tenant.
+`nocturne.example.com`). Use that domain itself, not the subdomain of a site.
 
 6. Select **Create**
 7. Copy the **Client ID** and **Client secret**. You will need both in the next step
@@ -89,10 +93,10 @@ The Google sign-in button will appear on your sign-in page immediately.
 
 A Google sign-in does not create a Nocturne account. See [New accounts and roles](/docs/authentication/oidc#new-accounts-and-roles).
 
-<Callout type="tip" title="Multiple tenants">
+<Callout type="tip" title="Multiple sites">
 
-  OIDC providers are platform-wide: all tenants on the same Nocturne instance
-  share the same provider configuration. You only need to register one callback URL
-  in Google Cloud Console regardless of how many tenants you run.
+  OIDC providers are platform-wide: all sites on the same Nocturne instance
+  share the same provider configuration. You register the same three redirect URIs
+  in Google Cloud Console however many sites you run.
 
 </Callout>

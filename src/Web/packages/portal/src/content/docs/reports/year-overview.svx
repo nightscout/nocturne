@@ -1,14 +1,14 @@
 ---
-title: Year Overview
+title: Year overview
 ---
 
 <script>
   import Cite from '#lib/components/docs/Cite.svelte';
 </script>
 
-# Year Overview
+# Year overview
 
-The Year Overview answers the question "how did my whole year go?". It shows
+The Year overview answers the question "how did my whole year go?". It shows
 every day of every year that has data as one calendar, with each day colored
 by a figure that you choose.
 
@@ -39,9 +39,9 @@ Move the pointer over a day to see its details: the average glucose, the
 insulin (**Bolus**, **Basal** and **TDD**), the **Carbs**, and the number of
 records of each type.
 
-### Glycemic Risk Index, month by month
+### Glycemia Risk Index, month by month
 
-Under each calendar, a chart shows your Glycemic Risk Index (GRI) for each
+Under each calendar, a chart shows your Glycemia Risk Index (GRI) for each
 month. The GRI puts the risk of lows and highs into one score, from 0 to 100.
 A lower score means less risk. The GRI is from <Cite id="klonoff2023" />. The
 chart has five zones:
@@ -72,9 +72,9 @@ To change what the colors show:
 
 To look closer at part of the year:
 
-- Select a day to open it in [Day in Review](/docs/reports/day-in-review).
+- Select a day to open it in [Day in review](/docs/reports/day-in-review).
 - Select a week number under the calendar to open that week in
-  [Week to Week](/docs/reports/week-to-week).
+  [Week to week](/docs/reports/week-to-week).
 - Select a month name to open that month in the calendar.
 
 To filter the data:

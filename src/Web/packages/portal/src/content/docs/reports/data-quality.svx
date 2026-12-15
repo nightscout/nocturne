@@ -1,14 +1,14 @@
 ---
-title: Data Quality
+title: Data quality
 ---
 
 <script>
   import Video from '#lib/components/docs/Video.svelte';
 </script>
 
-# Data Quality
+# Data quality
 
-The Data Quality report answers the question "which readings may come from the
+The Data quality report answers the question "which readings may come from the
 sensor, and not from my glucose?". It finds possible compression lows and
 other sensor problems, and lets you review them.
 
@@ -30,7 +30,7 @@ The strip at the top counts the possible compression lows by status:
 If some are pending, a card says how many wait for review. Select **Review
 now** to review them.
 
-### Data Quality Categories
+### Data quality categories
 
 Select a category to open its own page:
 

@@ -14,7 +14,7 @@ correction of the loop, the insulin above your schedule since the event, and
 insulin and carbs on board. You can compare a maximum of three kinds of event
 (cohorts).
 
-The [Loop Analysis overview](/docs/reports/loop-analysis) tells you about the
+The [Loop analysis overview](/docs/reports/loop-analysis) tells you about the
 filters, net loop correction and how to read the charts. They are the same on
 all the pages.
 

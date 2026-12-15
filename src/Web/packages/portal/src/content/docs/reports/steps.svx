@@ -1,10 +1,10 @@
 ---
-title: Step Count
+title: Step count
 ---
 
-# Step Count
+# Step count
 
-The Step Count report answers the question "how active am I, and what does my
+The Step count report answers the question "how active am I, and what does my
 glucose do at the same time?". It shows your steps through each day, with your
 glucose on the same row.
 
@@ -15,7 +15,7 @@ glucose on the same row.
 The strip at the top shows the **Total steps** in the period, the **Daily
 average**, and the length of the **Period** in days.
 
-### Step Count Actogram
+### Step count actogram
 
 The actogram has one row for each day. The newest day is at the top.
 

@@ -35,7 +35,7 @@ Each card shows:
   80%**, between **30% - 80%**, and **Below 30%**.
 - The number of warnings and critical events, if there were any.
 
-### Recent Charge Cycles
+### Recent charge cycles
 
 The list shows the last 10 charge cycles. Each one shows the device, when it
 charged and from which level to which level, and how long the battery lasted

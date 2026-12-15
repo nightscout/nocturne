@@ -1,5 +1,5 @@
 ---
-title: Insulin Dosing Profile
+title: Insulin dosing profile
 ---
 
 <script>
@@ -8,9 +8,9 @@ title: Insulin Dosing Profile
   import Cite from '#lib/components/docs/Cite.svelte';
 </script>
 
-# Insulin Dosing Profile
+# Insulin dosing profile
 
-The Insulin Dosing Profile (IDP) answers the question "how do my insulin and my
+The Insulin dosing profile (IDP) answers the question "how do my insulin and my
 glucose look together?". It puts your insulin use, your glucose and your pump
 settings on one page, ready for a clinic visit.
 
@@ -24,7 +24,7 @@ The strip at the top shows your **Avg total daily dose**, your **Average**
 glucose, your **eHbA1c** and your **CV**. The CV target on the page is 36% or
 less. It is from <Cite id="battelino2019" />.
 
-### Insulin Summary
+### Insulin summary
 
 - A bar that splits your daily insulin into basal and bolus, in units per day
   and as a percentage.
@@ -34,12 +34,12 @@ less. It is from <Cite id="battelino2019" />.
 - **Boluses/Day**, **Avg bolus size**, **Meal boluses/day** and **Correction
   boluses/day**.
 
-### Glucose Metrics
+### Glucose metrics
 
 A bar shows how your time divides across five ranges: very low, low, in range
 (70-180 mg/dL), high and very high.
 
-### AID System Use
+### AID system use
 
 This card shows the devices and how much you used your automated insulin
 delivery (AID) system:
@@ -50,9 +50,9 @@ delivery (AID) system:
 - **Target**: the target range from your profile.
 - **Site changes**: the number of site changes in the period.
 
-### Glycemic Risk Index
+### Glycemia Risk Index
 
-The Glycemic Risk Index (GRI) puts the risk of lows and highs into one score,
+The Glycemia Risk Index (GRI) puts the risk of lows and highs into one score,
 from 0 to 100. A lower score means less risk. The GRI is from
 <Cite id="klonoff2023" />.
 
@@ -61,7 +61,7 @@ of the risk that comes from lows. The vertical axis is the part that comes from
 highs. The shaded zones run from A (0-20) to E (81-100). The panel next to the
 chart shows your score and its zone.
 
-### Glucose Pattern
+### Glucose pattern
 
 This card has three charts, one under the other:
 

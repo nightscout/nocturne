@@ -1,5 +1,5 @@
 ---
-title: Executive Summary
+title: Executive summary
 ---
 
 <script>
@@ -7,9 +7,9 @@ title: Executive Summary
   import Cite from '#lib/components/docs/Cite.svelte';
 </script>
 
-# Executive Summary
+# Executive summary
 
-The Executive Summary answers the question "how did I do in this period?". It
+The Executive summary answers the question "how did I do in this period?". It
 puts your most important numbers on one page, each with its target.
 
 <Video id="executive-summary" />
@@ -31,7 +31,7 @@ from <Cite id="battelino2019" />:
 | **CV** | Coefficient of variation: how much your glucose goes up and down | 36% or less |
 | **Average** | Your average glucose | None |
 
-### Time in Range
+### Time in range
 
 The bar shows how your time divides across five ranges: very low, low, in
 range, high and very high. Move the pointer over the bar to see the percentage
@@ -56,12 +56,12 @@ day: how long you were in range, low and high.
 - **High glucose events** splits your time above 180 mg/dL into
   180-250 mg/dL and above 250 mg/dL.
 
-### What Your Data is Telling Us
+### What your data is telling us
 
 This card shows up to three findings from your data, such as strengths or
 areas to look at. Some findings have a short clinical note that you can expand.
 
-### Glucose Statistics and Data Quality
+### Glucose statistics and data quality
 
 - **Glucose statistics** gives the average, median, lowest and highest glucose.
   Under **Glucose distribution**, it gives the 10th, 25th, 75th and 90th
@@ -83,7 +83,7 @@ To see the summary for a longer period:
 
 Use the buttons at the bottom of the page to open the
 [AGP](/docs/reports/agp), the [Readings](/docs/reports/readings) or the
-[Treatment Log](/docs/reports/treatments). To prepare for a clinic visit,
+[Treatment log](/docs/reports/treatments). To prepare for a clinic visit,
 select **Print**.
 
 ## Good to know

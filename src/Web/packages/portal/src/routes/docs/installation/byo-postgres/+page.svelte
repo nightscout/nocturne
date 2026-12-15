@@ -43,7 +43,7 @@
                 <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">nocturne_web</code>:
                 used by the SvelteKit web app's bot framework to store chat-platform state. Owns
                 only its own <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">chat_state_*</code>
-                tables (not tenant-scoped, no PHI).
+                tables (not per site, no PHI).
             </li>
         </ul>
     </div>
@@ -115,7 +115,7 @@
         <li>
             At startup Nocturne sets
             <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">autovacuum_analyze_scale_factor = 0.01</code>
-            on each of its tenant-scoped tables. A newly added tenant's rows then reach the query planner's statistics once they exceed about 1% of the table. The default is a tenth of the table. The value is a ceiling. Nocturne keeps a lower value that you set by hand on those tables. It replaces a higher or missing value on the next start.
+            on each of its per-site tables. The rows of a new site then reach the query planner's statistics once they exceed about 1% of the table. The default is a tenth of the table. The value is a ceiling. Nocturne keeps a lower value that you set by hand on those tables. It replaces a higher or missing value on the next start.
         </li>
     </ul>
 

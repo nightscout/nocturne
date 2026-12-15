@@ -1,5 +1,5 @@
 ---
-title: Day in Review
+title: Day in review
 ---
 
 <script>
@@ -7,9 +7,9 @@ title: Day in Review
   import Cite from '#lib/components/docs/Cite.svelte';
 </script>
 
-# Day in Review
+# Day in review
 
-Day in Review answers the question "what happened on this day?". It shows one
+Day in review answers the question "what happened on this day?". It shows one
 day in detail: glucose, insulin, carbs, and each decision of your automated
 insulin delivery (AID) system, if you use one.
 
@@ -30,7 +30,7 @@ insulin delivery (AID) system, if you use one.
   Select a bolus in the ring to open it. Under the ring are the **Total carbs**,
   the number of **Manual boluses** and the number of **Automatic boluses**.
 
-### Blood Glucose
+### Blood glucose
 
 The chart shows the whole day, from midnight to midnight, with your treatments.
 It is the same chart as in the [Readings](/docs/reports/readings) report.
@@ -50,7 +50,7 @@ to:
   not. An enacted decision also shows the **Temp basal** rate it set, and any
   **Auto-bolus**.
 
-### Treatments Timeline
+### Treatments timeline
 
 The table lists every treatment of the day, with its **Time**, **Type**,
 **Carbs** and **Insulin**. Select a column name to sort by that column. Use
@@ -61,7 +61,7 @@ The app shows glucose values in mmol/L if you chose mmol/L.
 ## How to use it
 
 The report opens on today. To open another day, you can also select a day in
-the [Year Overview](/docs/reports/year-overview), or a time in the tooltip of a
+the [Year overview](/docs/reports/year-overview), or a time in the tooltip of a
 glucose chart.
 
 To step through the decisions of your AID system:

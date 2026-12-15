@@ -191,8 +191,8 @@
         <li>Docker Engine 24+ and Docker Compose 2.23.1+ installed</li>
         <li>
             A domain with a DNS <strong>A</strong> record for <Domain /> that points at your
-            server. To run more than one tenant, add a wildcard <strong>A</strong> record for
-            <Domain prefix="*." /> also, so each tenant subdomain resolves.
+            server. To run more than one site, add a wildcard <strong>A</strong> record for
+            <Domain prefix="*." /> also, so each site's subdomain resolves.
         </li>
         {#if !ownProxy}
             <li>Ports <strong>80</strong> and <strong>443</strong> open to the internet. The bundled proxy uses them to obtain and serve TLS certificates.</li>
@@ -354,7 +354,7 @@
         <p class="text-muted-foreground mb-8">
             HTTPS is automatic. The bundled Caddy reverse proxy obtains and renews Let's Encrypt
             TLS certificates, with no API keys or certificate files to manage. The certificate
-            for <Domain /> is issued on first start, and each tenant subdomain gets one on demand
+            for <Domain /> is issued on first start, and each site's subdomain gets one on demand
             the first time it is visited.
         </p>
     {/if}
@@ -373,7 +373,7 @@
         </p>
         <CodeBlock code={updateCommand} class="mb-4" />
         <p class="text-muted-foreground mb-4">
-            When a new release is available, each tenant owner gets a notification with the release notes.
+            When a new release is available, each site owner gets a notification with the release notes.
             To show the time that Watchtower installs the release, set
             <code class={CODE}>WATCHTOWER_API_TOKEN</code> in your
             <code class={CODE}>.env</code> file to a value from the generator. Then run
@@ -487,10 +487,12 @@
                 domain.
             </li>
             <li>
-                <strong class="text-foreground">Sign-in providers.</strong> The callback URL of each
-                OpenID Connect provider is
+                <strong class="text-foreground">Sign-in providers.</strong> Each OpenID Connect
+                provider has three redirect URIs on the domain, for example
                 <Domain prefix="https://" suffix="/api/auth/oidc/callback" />.
-                On a new domain, register the new URL with each provider.
+                On a new domain, register the three new
+                <a href={resolve("/docs/[...slug]", { slug: "authentication/oidc" })} class="text-primary hover:underline">redirect URIs</a>
+                with each provider.
             </li>
             <li>
                 <strong class="text-foreground">Share links.</strong> A public share link has the
@@ -498,8 +500,8 @@
                 old domain.
             </li>
             <li>
-                <strong class="text-foreground">Tenants.</strong> Nocturne finds a tenant from the
-                first label of the host name. A tenant answers at
+                <strong class="text-foreground">Sites.</strong> Nocturne finds a site from the
+                first label of the host name. A site answers at
                 <Domain prefix="<slug>." />.
             </li>
         </ul>

@@ -34,7 +34,7 @@ each range**, **Overview**, **Variability and risk**, **Insulin and carbs** and
 | **Time high per day** and **High episodes per day** | Minutes above range on an average day, and the number of highs of 15 minutes or more each day |
 | **Time low per day** and **Low episodes per day** | Minutes below range on an average day, and the number of lows of 15 minutes or more each day |
 
-The GMI is from <Cite id="bergenstal2018" />. The Glycemic Risk Index is from
+The GMI is from <Cite id="bergenstal2018" />. The Glycemia Risk Index is from
 <Cite id="klonoff2023" />.
 
 The bar shows the direction and the size of the change:
@@ -50,7 +50,7 @@ and red for a worse value. For a figure where neither direction is better, such
 as mean glucose, the bar is not green or red. A change in a percentage is shown in
 percentage points (pp).
 
-### Time in Range: stacked comparison
+### Time in range: stacked comparison
 
 Two bars show how the time in each period divides across five ranges: very
 low, low, in range, high and very high. Move the pointer over a bar to see each

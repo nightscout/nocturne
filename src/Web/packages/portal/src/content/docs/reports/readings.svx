@@ -43,4 +43,4 @@ The report opens on the last 7 days. To look closer at a few days:
    after it.
 
 To see a single day in full detail, open
-[Day in Review](/docs/reports/day-in-review).
+[Day in review](/docs/reports/day-in-review).

@@ -15,7 +15,7 @@ occurred, the number for each week, and the time of day or the cause that
 occurred most. It also shows the ten most recent events. Select an event to open
 it in Day in review.
 
-The [Loop Analysis overview](/docs/reports/loop-analysis) tells you about the
+The [Loop analysis overview](/docs/reports/loop-analysis) tells you about the
 filters and the range. They are the same on all the pages.
 
 <Screenshot id="loop-analysis-recurring-events" />

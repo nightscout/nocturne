@@ -1,14 +1,14 @@
 ---
-title: Heart Rate
+title: Heart rate
 ---
 
 <script>
   import Video from '#lib/components/docs/Video.svelte';
 </script>
 
-# Heart Rate
+# Heart rate
 
-The Heart Rate report answers the question "what does my heart rate do through
+The Heart rate report answers the question "what does my heart rate do through
 the day, and what does my glucose do at the same time?". It shows your heart
 rate through each day, with your glucose on the same row.
 
@@ -25,7 +25,7 @@ rate through each day, with your glucose on the same row.
 | **Min / max** | Your lowest and highest heart rate in the period |
 | **Readings** | The number of heart rate readings |
 
-### Heart Rate Actogram
+### Heart rate actogram
 
 The actogram has one row for each day. The newest day is at the top.
 

@@ -64,25 +64,24 @@ for them.
 
 ## DNS and certificates
 
-Nocturne is multi-tenant: the apex domain serves the marketing and sign-in pages,
-every tenant gets its own subdomain of `BASE_DOMAIN`, and public share links sit
-one label deeper again, at `{token}.share.example.com`. Your proxy has to
-terminate all three.
+One Nocturne server hosts many sites. The apex domain serves the marketing and sign-in pages.
+Every site gets its own subdomain of `BASE_DOMAIN`. Public share links sit one label deeper
+again, at `{token}.share.example.com`. Your proxy has to terminate all three.
 
 - `BASE_DOMAIN` in `.env` must be a hostname of **at least two labels**, and not
   an IP address. It does *not* have to be a registrable root domain:
-  `nocturne.example.com` is fine, and tenants are then
-  `tenant.nocturne.example.com`. An IP address is what to avoid: WebAuthn refuses
-  an IP as a relying-party ID, so passkey sign-in stops working, and tenant
+  `nocturne.example.com` is fine, and sites are then
+  `mysite.nocturne.example.com`. An IP address is what to avoid: WebAuthn refuses
+  an IP as a relying-party ID, so passkey sign-in stops working, and site
   subdomains have nowhere to live.
 - DNS needs an **A** record for the apex and a wildcard **A** record for
   `*.example.com`. A DNS wildcard answers at any depth, so that one record
   already covers `{token}.share.example.com`, unless you have also created a
   real `share.example.com` record, which stops the wildcard applying below it.
 - The certificate is the part that does *not* stretch. An X.509 wildcard matches
-  exactly one label, so `*.example.com` covers tenants and nothing deeper: you
+  exactly one label, so `*.example.com` covers sites and nothing deeper: you
   need **both** `*.example.com` and `*.share.example.com` as SANs, or share links
-  fail the handshake while tenants work. Wildcards require a **DNS-01**
+  fail the handshake while sites work. Wildcards require a **DNS-01**
   challenge, because HTTP-01 and TLS-ALPN-01 cannot issue them.
 
 <Callout type="tip" title="Wildcards are not the only option">
@@ -106,7 +105,7 @@ three:
 
 | Header | Value | Why |
 |--------|-------|-----|
-| `Host` | The original request host | Selects the tenant. Most proxies default to the *upstream* address instead, which is the single most common misconfiguration. |
+| `Host` | The original request host | Selects the site. Most proxies default to the *upstream* address instead, which is the single most common misconfiguration. |
 | `X-Forwarded-Proto` | `https` | Without it the app believes the browser is on plain HTTP and rejects requests as cross-site. |
 | `X-Forwarded-Host` | The original request host | Used ahead of `Host` when reconstructing the origin. |
 
@@ -207,7 +206,7 @@ needing a backslash escape.
 
 `HostRegexp` takes a standard Go regular expression on Traefik v3. Traefik v2's
 named-group form is not an *error* on v3: the router loads and reports no
-error, it just silently matches nothing, so every tenant subdomain 404s while the
+error, it just silently matches nothing, so every site subdomain 404s while the
 apex keeps working:
 
 ```yaml
@@ -247,10 +246,10 @@ example.com, *.example.com, *.share.example.com {
 That is the wildcard route, and it needs a DNS provider token. The bundled Caddy
 takes the other one: it issues a certificate per hostname on first request, with
 no wildcard and no DNS credentials, and asks the API whether a hostname is a real
-tenant before doing so.
+site before doing so.
 
 Reproducing that in your own Caddy has one constraint. The `ask` endpoint answers
-200 or 404 for a given hostname, which makes it an anonymous tenant-slug oracle,
+200 or 404 for a given hostname, which makes it an anonymous site-name oracle,
 so the web container deliberately refuses it on the `/api` path the gateway
 serves. Caddy must therefore reach the API container directly rather than through
 the gateway on port 8080, which in practice means running Caddy as a service on
@@ -328,8 +327,8 @@ left unread. Declare all of them, or none.
 | The page shows **HTTPS Required** | You reached the site over plain HTTP on something other than `localhost`. Passkey registration needs a secure context, so finish the TLS setup before running first-run setup. |
 | **SSL error** connecting to port 8080 | Something is speaking TLS to the gateway. It serves plain HTTP only. |
 | **502 Bad Gateway** | Check your proxy's error log. It names the cause. See below. |
-| Tenant subdomains 404 or fail TLS while the apex works | No wildcard DNS record, or a certificate that does not cover `*.example.com`. |
-| Tenant subdomains work but **share links** fail TLS | The certificate covers `*.example.com` only, which matches one label. Add `*.share.example.com` as a second SAN. The DNS wildcard already answers at that depth. |
+| Site subdomains 404 or fail TLS while the apex works | No wildcard DNS record, or a certificate that does not cover `*.example.com`. |
+| Site subdomains work but **share links** fail TLS | The certificate covers `*.example.com` only, which matches one label. Add `*.share.example.com` as a second SAN. The DNS wildcard already answers at that depth. |
 
 For a 502, nginx's `/var/log/nginx/error.log` is decisive:
 

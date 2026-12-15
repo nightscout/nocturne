@@ -16,16 +16,19 @@ userinfo endpoints automatically. [Google](/docs/authentication/google) and
 [GitHub](/docs/authentication/github) have their own step-by-step guides. This page covers
 everything else: Okta, Auth0, Keycloak, Authentik, Microsoft Entra ID, Zitadel, and so on.
 
-## The callback URL
+## The redirect URIs
 
-Whichever provider you use, register this redirect (callback) URL with it:
+Whichever provider you use, register these three redirect (callback) URIs with it:
 
-```
-https://your-instance.com/api/auth/oidc/callback
-```
+| Redirect URI | Nocturne uses it when |
+|--------------|-----------------------|
+| `https://your-instance.com/api/auth/oidc/callback` | A person signs in with the provider. |
+| `https://your-instance.com/api/auth/oidc/link/callback` | A signed-in person links the provider to their account, or adds it during account recovery. |
+| `https://your-instance.com/api/v4/setup/oidc/callback` | The first owner of a site signs in with the provider during first-run setup. |
 
 Replace `your-instance.com` with the domain in your **BASE_DOMAIN** setting, not the subdomain
-of a tenant. This is the same URL for every provider. Only the credentials differ.
+of a site. The URIs are the same for every provider. Only the credentials differ. A provider
+refuses to send the person back to a URI that it does not have, so register all three.
 
 ## Two ways to configure providers
 
@@ -50,7 +53,7 @@ Nocturne reads providers from one of two places:
 
 <PlatformAdminNote />
 
-1. Register the callback URL (above) with your provider and obtain a **client ID** and
+1. Register the [redirect URIs](#the-redirect-uris) with your provider and obtain a **client ID** and
    **client secret**.
 2. Sign in to your Nocturne instance as a platform admin.
 3. Go to **Platform > Administration** (`/settings/admin`), open the **Identity providers**
@@ -131,7 +134,7 @@ Oidc__Providers__0__ClientSecret=your-client-secret
 ## New accounts and roles
 
 A provider sign-in does not create an account. Nocturne creates an account only from an
-invite, a tenant-creation link, or setup. A person who signs in through a provider with no
+invite, a site creation link, or setup. A person who signs in through a provider with no
 account is refused. When an account is created with a provider, Nocturne assigns the
 provider's **Default roles** (`readable` unless you change it). Adjust this list to control
 what new users can do before an admin grants them more access.

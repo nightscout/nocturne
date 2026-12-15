@@ -1,10 +1,10 @@
 ---
-title: Week to Week
+title: Week to week
 ---
 
-# Week to Week
+# Week to week
 
-The Week to Week report answers the question "how does each day of the week
+The Week to week report answers the question "how does each day of the week
 compare?". It draws each day of the week as its own line, on one 24-hour axis.
 
 ## What it shows
@@ -32,7 +32,7 @@ The report opens on the last 7 days. To compare this week with the week before:
 4. To move forward one week, select the right arrow.
 5. To go back to the current week, select **Reset**.
 
-You can also open a week from the [Year Overview](/docs/reports/year-overview):
+You can also open a week from the [Year overview](/docs/reports/year-overview):
 select a week number under the calendar.
 
 ## Good to know

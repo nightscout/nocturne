@@ -12,7 +12,7 @@ Your loop predicts your glucose, and it makes its decisions from these
 predictions. This page compares the predictions with the readings that followed
 them, at 30, 60, 90 and 120 minutes ahead.
 
-The [Loop Analysis overview](/docs/reports/loop-analysis) tells you about the
+The [Loop analysis overview](/docs/reports/loop-analysis) tells you about the
 filters, net loop correction and how to read the charts. They are the same on
 all the pages.
 

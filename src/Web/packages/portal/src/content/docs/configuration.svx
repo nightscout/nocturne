@@ -17,7 +17,7 @@ Nocturne has two layers of configuration:
   before the first start. The install script writes them to `/opt/nocturne/.env`
   for you. With Docker Compose you write the `.env` file, and with Portainer you
   fill in the guided form. This page covers them.
-- **The running app** handles everything per-tenant and per-user: data
+- **The running app** handles everything per site and per user: data
   connectors, display preferences, sharing, alerts, and sign-in providers. These
   are managed in the Nocturne UI after the instance is up, with no restart. They
   have their own guides, linked under **Beyond environment variables** at the
@@ -51,9 +51,9 @@ so it always matches the current images:
 
 These have no default and must be set before the first start:
 
-- **`BASE_DOMAIN`**: the hostname every tenant subdomain hangs off (for example,
+- **`BASE_DOMAIN`**: the hostname that every site's subdomain hangs off (for example,
   `example.com`, or `nocturne.example.com` if Nocturne itself lives under a
-  subdomain). At least two labels, and not an IP address. Each tenant gets a
+  subdomain). At least two labels, and not an IP address. Each site gets a
   subdomain generated from this.
 - **`INSTANCE_KEY`**: minimum 32 characters. Used for JWT signing and
   service-to-service authentication. Treat it like a password and keep it stable.
@@ -216,7 +216,7 @@ The rest of Nocturne's configuration lives in the running app, not the
 environment, and can change at any time without a restart:
 
 - **Data connectors**: Dexcom, LibreLinkUp, Glooko, Nightscout, and others are
-  added and authenticated in the Nocturne UI, per tenant, after deployment. No
+  added and authenticated in the Nocturne UI, per site, after deployment. No
   Compose changes required.
 - **Display units (mg/dL or mmol/L) and time format**: per-user preferences
   under **My settings > Appearance**, not server-wide variables.

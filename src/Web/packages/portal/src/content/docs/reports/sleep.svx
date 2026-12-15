@@ -1,14 +1,14 @@
 ---
-title: Sleep & Overnight
+title: Sleep & overnight
 ---
 
 <script>
   import Cite from '#lib/components/docs/Cite.svelte';
 </script>
 
-# Sleep & Overnight
+# Sleep & overnight
 
-The Sleep & Overnight report answers the question "how do I sleep, and what
+The Sleep & overnight report answers the question "how do I sleep, and what
 does my glucose do while I sleep?". It shows your sleep night by night, with
 your overnight glucose.
 
@@ -38,13 +38,13 @@ CGM data for the nights:
 
 Some captions compare the last 7 nights with the 7 nights before.
 
-### Weekly Breakdown
+### Weekly breakdown
 
 Each row is one week. The row shows how many nights you tracked, with the
 figures for that week. Each letter is one night. Select a letter to open the
 full report for that night. A pale letter is a night with no data.
 
-### Sleep Composition
+### Sleep composition
 
 The chart shows the time in each sleep stage, night by night: **Deep**,
 **REM**, **Light** and **Awake**. **Unspecified** is sleep that the source did
@@ -55,7 +55,7 @@ sleep. A band shows the typical range, and a mark shows your own value. The
 caption under the band says which group of people the typical range is for.
 The typical ranges are from <Cite id="ohayon2004" />.
 
-### Sleep Actogram
+### Sleep actogram
 
 The actogram has one row for each day. The newest day is at the top. The
 colored blocks show your sleep stages. The line and dots show your glucose.

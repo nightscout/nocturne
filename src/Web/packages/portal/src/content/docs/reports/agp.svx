@@ -1,5 +1,5 @@
 ---
-title: Glucose Profile (AGP)
+title: Glucose profile (AGP)
 ---
 
 <script>
@@ -7,7 +7,7 @@ title: Glucose Profile (AGP)
   import Cite from '#lib/components/docs/Cite.svelte';
 </script>
 
-# Glucose Profile (AGP)
+# Glucose profile (AGP)
 
 The Ambulatory Glucose Profile (AGP) answers the question "what does a typical
 day look like?". It lays all the days of the period on top of each other, so
@@ -83,7 +83,7 @@ are wide, your days are different from each other at that time.
 
 One small chart for each day, from midnight to midnight. A day with no
 readings shows **No data**. Select a day to open it in
-[Day in Review](/docs/reports/day-in-review).
+[Day in review](/docs/reports/day-in-review).
 
 The app shows glucose values in mmol/L if you chose mmol/L.
 

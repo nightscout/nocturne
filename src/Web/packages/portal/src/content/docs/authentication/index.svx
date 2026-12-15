@@ -68,9 +68,9 @@ guide:
 
 <Callout type="tip" title="Providers are platform-wide">
 
-  OIDC providers are configured once for the whole instance. Every tenant shares the
-  same set. You only register one callback URL with the provider regardless of how many
-  tenants you run.
+  OIDC providers are configured once for the whole instance. Every site shares the
+  same set. You register the same [redirect URIs](/docs/authentication/oidc#the-redirect-uris)
+  with the provider however many sites you run.
 
 </Callout>
 
