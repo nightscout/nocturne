@@ -106,7 +106,7 @@ https://github.your-company.com
 Also change the four endpoints to your server. GitHub Enterprise Server serves the API under
 `/api/v3`, so the userinfo endpoint is `https://github.your-company.com/api/v3/user`.
 
-The callback URLs must still point to your Nocturne instance. GitHub Enterprise Server 3.23 and
-earlier lets an OAuth App have only one callback URL, and accepts a redirect URI below it. On
+The callback URLs must still point to your Nocturne instance. GitHub Enterprise Server versions
+before 3.23 let an OAuth App have only one callback URL, and accept a redirect URI below it. On
 those versions, use `https://your-instance.com/api` as the callback URL. It covers all three
 redirect URIs.

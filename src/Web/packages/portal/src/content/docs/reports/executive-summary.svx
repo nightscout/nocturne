@@ -41,7 +41,7 @@ that is the tight range, 70 to 140 mg/dL.
 **Time breakdown (per day avg)** turns the percentages into time on an average
 day: how long you were in range, low and high.
 
-### eHbA1c and Glucose Stability
+### eHbA1c and Glucose stability
 
 - **eHbA1c** estimates what your lab HbA1c would be, from your average glucose.
   Your care team sets your own target. **Clinical details** shows the formula.
