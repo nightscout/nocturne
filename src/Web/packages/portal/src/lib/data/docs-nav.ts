@@ -197,6 +197,11 @@ export const DOCS_NAV_SECTIONS: DocsNavSection[] = [
         items: [{ href: "/docs/sdks", label: "Official SDKs" }],
     },
     {
+        id: "ai-skills",
+        title: "AI agents",
+        items: [{ href: "/docs/ai-skills", label: "Agent skills" }],
+    },
+    {
         id: "api-reference",
         title: "API reference",
         items: [{ href: "/scalar", label: "Interactive API docs" }],

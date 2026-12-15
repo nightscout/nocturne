@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - 'src/Web/packages/portal/**'
+      # The agent skills the site publishes at /.well-known/agent-skills/.
+      - 'skills/**'
       - 'src/Web/packages/ui/**'
       - 'src/Web/packages/cms/**'
       - 'src/Web/packages/screenshots/**'
@@ -157,6 +159,9 @@ jobs:
         uses: actions/upload-pages-artifact@v5
         with:
           path: src/Web/packages/portal/build
+          # The agent skills index is at /.well-known/agent-skills/, which the action leaves out
+          # by default with every other dot folder.
+          include-hidden-files: true
 
   deploy:
     environment:
