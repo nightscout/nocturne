@@ -111,7 +111,7 @@
         container-type: inline-size;
     }
 
-    .docs-page--hero > :global(.docs-hero) {
+    .docs-page--hero > :global([data-docs-hero]) {
         width: min(100%, 10rem);
         margin: 0 auto 1.5rem;
     }
@@ -129,7 +129,7 @@
             grid-column: 1;
         }
 
-        .docs-page--hero > :global(.docs-hero) {
+        .docs-page--hero > :global([data-docs-hero]) {
             grid-row: 1;
             grid-column: 2;
             width: 100%;
