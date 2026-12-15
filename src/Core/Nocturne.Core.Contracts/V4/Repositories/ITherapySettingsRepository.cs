@@ -99,6 +99,12 @@ public interface ITherapySettingsRepository : IProfileScopedRepository<TherapySe
     /// </summary>
     /// <param name="id">The therapy settings row to flag, or <c>null</c> for none.</param>
     Task SetDefaultAsync(Guid? id, CancellationToken ct = default);
+
+    /// <summary>
+    /// Raises the modified stamp of the live rows <paramref name="ids"/> names to now and changes
+    /// nothing else, for rows a write changed what they serve without writing them.
+    /// </summary>
+    Task RaiseModifiedAtAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
 }
 
 /// <summary>One store of a stored profile document, as <see cref="ITherapySettingsRepository.GetStoreIndexAsync"/> lists it.</summary>
