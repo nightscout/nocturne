@@ -262,9 +262,14 @@ export function noStepsText(state: AppBuildRunState | undefined): string {
 /** What stands in the place of a build's files while it has none. */
 export function noFilesText(state: AppBuildRunState | undefined): string {
   if (isInProgress(state)) return "No files yet. The files show here when the build is complete.";
-  return state === AppBuildRunState.Succeeded
-    ? "This build made no files."
-    : "This build made no files. Start a new build.";
+  switch (state) {
+    case AppBuildRunState.Succeeded:
+      return "This build made no files.";
+    case AppBuildRunState.Unknown:
+      return "GitHub has no files for this build.";
+    default:
+      return "This build made no files. Start a new build.";
+  }
 }
 
 /**
@@ -277,9 +282,12 @@ export function fileKeptText(until: string | undefined): string {
     : `GitHub keeps this file until ${until}.`;
 }
 
-/** Beside a file that a build which ran more than once made before its last attempt. */
+/**
+ * Beside a file made before the build's last run on GitHub. It says nothing of the steps shown: a
+ * step that was not run again is still shown, and can be the one that made the file.
+ */
 export function fileEarlierAttemptText(): string {
-  return "An earlier attempt of this build made this file. The steps shown are from the last attempt.";
+  return "This file was made before the build was run again on GitHub.";
 }
 
 export function fileExpiredText(): string {

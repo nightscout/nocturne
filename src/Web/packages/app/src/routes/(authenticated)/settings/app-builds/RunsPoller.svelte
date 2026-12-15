@@ -44,10 +44,11 @@
       timer = setTimeout(() => void read(), Math.max(0, lastRead + delay - Date.now()));
     };
 
-    // A hidden tab shows nobody anything: no reads while hidden, and one on return.
+    // A hidden tab shows nobody anything: no reads while hidden. On return the read that fell due
+    // meanwhile runs at once, and one not yet due keeps its time, so the wait after failed reads holds.
     function onVisibilityChange() {
       clearTimeout(timer);
-      if (!document.hidden) void read();
+      if (!document.hidden) arm();
     }
 
     if (!document.hidden) arm();

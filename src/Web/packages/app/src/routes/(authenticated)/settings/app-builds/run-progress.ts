@@ -35,9 +35,10 @@ const lastChange = (run: Pick<AppBuildRun, "createdAt" | "updatedAt">) =>
 /**
  * How long to wait before the next read, or undefined when there is nothing to watch. A run that
  * runs, a run that started to wait less than {@link NEW_RUN_MS} ago and an expected run are read
- * every `pollMs`; a run that waited longer, every {@link SLOW_FACTOR} of that. Each read in a row
- * that failed doubles the wait, to {@link MAX_FACTOR} at most, because the last good answer then
- * says nothing about now.
+ * every `pollMs`. A run that waited longer is read every {@link SLOW_FACTOR} of that, and so is one
+ * GitHub ended without saying how, because GitHub can say how later. Each read in a row that failed
+ * doubles the wait, to {@link MAX_FACTOR} at most, because the last good answer then says nothing
+ * about now.
  */
 export function pollDelayMs({
   runs,
@@ -47,7 +48,8 @@ export function pollDelayMs({
   failures,
 }: PollInput): number | undefined {
   const watched = runs.filter((run) => run !== undefined && isInProgress(run.state));
-  if (watched.length === 0 && !expecting) return undefined;
+  const unsettled = runs.some((run) => run?.state === AppBuildRunState.Unknown);
+  if (watched.length === 0 && !unsettled && !expecting) return undefined;
 
   const fast =
     expecting ||

@@ -37,6 +37,8 @@
 
   let { targetId, runId, listed, pollMs }: Props = $props();
 
+  const stepsHeadingId = $props.id();
+
   const detailsQuery = $derived(getAppBuildRun({ targetId, runId: String(runId) }));
   const details = $derived(detailsQuery.current);
   const runState = $derived(details?.run?.state ?? listed.state);
@@ -85,11 +87,11 @@
     {@const jobs = details.jobs ?? []}
     {@const artifacts = details.artifacts ?? []}
     <section class="space-y-2">
-      <h4 class="text-sm font-medium">Steps</h4>
+      <h4 id={stepsHeadingId} class="text-sm font-medium">Steps</h4>
       {#if jobs.length === 0}
         <p class="text-sm text-muted-foreground">{noStepsText(runState)}</p>
       {:else}
-        <ul class="space-y-3" aria-label="Parts of this build">
+        <ul class="space-y-3" aria-labelledby={stepsHeadingId}>
           {#each jobs as job (job.id)}
             {@const jobHref = httpsHref(job.htmlUrl)}
             {@const steps = job.steps ?? []}

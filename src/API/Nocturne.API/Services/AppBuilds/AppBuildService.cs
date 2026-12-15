@@ -38,9 +38,9 @@ public sealed class AppBuildService(
     private const int RunCount = 10;
 
     /// <summary>
-    /// How long after a run's last change GitHub's <c>completed</c> with no conclusion still reads as
-    /// running. GitHub writes the conclusion moments after the status; one still missing after this
-    /// long is not coming, and the state is <c>Unknown</c>.
+    /// How long after a run's last change, or a job's end, GitHub's <c>completed</c> with no conclusion
+    /// still reads as running. GitHub writes the conclusion moments after the status; one still missing
+    /// after this long reads as <c>Unknown</c>.
     /// </summary>
     internal static readonly TimeSpan ConclusionGrace = TimeSpan.FromMinutes(2);
 
@@ -185,7 +185,7 @@ public sealed class AppBuildService(
         var (link, target) = await RequireLinkAsync(targetId, ct);
         var repository = link.RepositoryFullName ?? throw new AppBuildException(AppBuildException.RepositoryNotChosen);
         var runs = await github.ListWorkflowRunsAsync(link.InstallationId, repository, target.WorkflowFile, RunCount, ct);
-        return runs.Select(run => ToRun(run, IsSettling(run))).ToList();
+        return runs.Select(ToRun).ToList();
     }
 
     /// <summary>
@@ -196,7 +196,8 @@ public sealed class AppBuildService(
     /// <remarks>
     /// GitHub answers 404 for a run it does not have and for a repository it does not have. A second
     /// read tells them apart, so a repository that is gone is reported as <see cref="ListRunsAsync"/>
-    /// reports it. When that read fails another way, what GitHub said of the run stands.
+    /// reports it. When that read fails another way, its failure is the answer: nothing then says
+    /// which of the two is missing.
     /// </remarks>
     public async Task<AppBuildRunDetails> GetRunAsync(string targetId, long runId, CancellationToken ct)
     {
@@ -212,15 +213,7 @@ public sealed class AppBuildService(
         }
         catch (AppBuildException ex) when (ex.Code == AppBuildException.RunNotFound)
         {
-            try
-            {
-                await github.GetRepositoryAsync(link.InstallationId, repository, ct);
-            }
-            catch (AppBuildException unverified) when (unverified.Code != AppBuildException.RepositoryNotFound)
-            {
-                // Not known to be gone.
-            }
-
+            await github.GetRepositoryAsync(link.InstallationId, repository, ct);
             throw;
         }
 
@@ -230,11 +223,11 @@ public sealed class AppBuildService(
         var jobs = github.ListRunJobsAsync(link.InstallationId, repository, runId, ct);
         var artifacts = github.ListRunArtifactsAsync(link.InstallationId, repository, runId, ct);
         await Task.WhenAll(jobs, artifacts);
-        var settling = IsSettling(run);
+        var attemptStarted = run.RunAttempt > 1 ? run.RunStartedAt?.ToUniversalTime() : null;
         return new AppBuildRunDetails
         {
-            Run = ToRun(run, settling),
-            Jobs = (await jobs).Select(job => ToJob(job, settling)).ToList(),
+            Run = ToRun(run),
+            Jobs = (await jobs).Select(job => ToJob(job, run)).ToList(),
             Artifacts = BestByName(await artifacts).Select(artifact => new AppBuildRunArtifact
             {
                 Id = artifact.Id,
@@ -243,7 +236,7 @@ public sealed class AppBuildService(
                 Expired = artifact.Expired,
                 ExpiresAt = artifact.ExpiresAt,
                 CreatedAt = artifact.CreatedAt,
-                FromEarlierAttempt = run.RunAttempt > 1 && artifact.CreatedAt < run.RunStartedAt,
+                FromEarlierAttempt = artifact.CreatedAt?.ToUniversalTime() < attemptStarted,
                 DownloadUrl = artifact.Expired ? null : $"https://github.com/{repository}/actions/runs/{runId}/artifacts/{artifact.Id}",
             }).ToList(),
         };
@@ -308,7 +301,7 @@ public sealed class AppBuildService(
     /// The state of a run, a job or a step from GitHub's <c>status</c> and <c>conclusion</c>. A workflow
     /// skips a job or a step by its own conditions, which is not a cancellation.
     /// </summary>
-    /// <param name="settling">Whether the run changed within <see cref="ConclusionGrace"/>.</param>
+    /// <param name="settling">Whether it ended within <see cref="ConclusionGrace"/>.</param>
     internal static AppBuildJobState JobState(string? status, string? conclusion, bool settling) => status switch
     {
         "completed" => conclusion switch
@@ -327,8 +320,8 @@ public sealed class AppBuildService(
         _ => AppBuildJobState.Queued,
     };
 
-    private bool IsSettling(GitHubWorkflowRun run) =>
-        time.GetUtcNow().UtcDateTime - run.UpdatedAt.ToUniversalTime() < ConclusionGrace;
+    private bool IsSettling(DateTime ended) =>
+        time.GetUtcNow().UtcDateTime - ended.ToUniversalTime() < ConclusionGrace;
 
     /// <summary>
     /// One artifact for each name. GitHub lists the artifacts of every attempt of a run, so a run that
@@ -345,12 +338,12 @@ public sealed class AppBuildService(
                 .ThenByDescending(artifact => artifact.Id)
                 .First());
 
-    private static AppBuildRun ToRun(GitHubWorkflowRun run, bool settling) => new()
+    private AppBuildRun ToRun(GitHubWorkflowRun run) => new()
     {
         Id = run.Id,
         RunNumber = run.RunNumber,
         Title = run.DisplayTitle,
-        State = RunState(run.Status, run.Conclusion, settling),
+        State = RunState(run.Status, run.Conclusion, IsSettling(run.UpdatedAt)),
         Status = run.Status,
         Conclusion = run.Conclusion,
         CreatedAt = run.CreatedAt,
@@ -358,8 +351,10 @@ public sealed class AppBuildService(
         HtmlUrl = run.HtmlUrl,
     };
 
-    private static AppBuildRunJob ToJob(GitHubWorkflowJob job, bool settling)
+    private AppBuildRunJob ToJob(GitHubWorkflowJob job, GitHubWorkflowRun run)
     {
+        // The run's last change says nothing of a job that ended early in a long run.
+        var settling = IsSettling(job.CompletedAt ?? run.UpdatedAt);
         var state = JobState(job.Status, job.Conclusion, settling);
         var steps = (job.Steps ?? [])
             .OrderBy(step => step.Number)

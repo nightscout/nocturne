@@ -29,11 +29,20 @@ describe("build run polling", () => {
       AppBuildRunState.Succeeded,
       AppBuildRunState.Failed,
       AppBuildRunState.Cancelled,
-      AppBuildRunState.Unknown,
     ]) {
       expect(delay([run(state, 0, 0)])).toBeUndefined();
       expect(delay([run(state, 0, 0)], 3)).toBeUndefined();
     }
+  });
+
+  it("reads a run GitHub ended without saying how at the slow rate, however new", () => {
+    expect(delay([run(AppBuildRunState.Unknown, 0, 0)])).toBe(POLL * SLOW_FACTOR);
+    expect(delay([run(AppBuildRunState.Unknown)])).toBe(POLL * SLOW_FACTOR);
+    expect(delay([run(AppBuildRunState.Unknown), run(AppBuildRunState.Succeeded)])).toBe(
+      POLL * SLOW_FACTOR
+    );
+    expect(delay([run(AppBuildRunState.Unknown), run(AppBuildRunState.Running)])).toBe(POLL);
+    expect(delay([run(AppBuildRunState.Unknown)], 9)).toBe(POLL * MAX_FACTOR);
   });
 
   it("reads a run that runs at the usual rate, however old", () => {

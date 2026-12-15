@@ -25,8 +25,11 @@ internal sealed class FakeGitHub : HttpMessageHandler
 
     public List<Recorded> Requests { get; } = [];
 
-    /// <summary>Starts at the real time: <see cref="AppBuildInstallState"/>'s protector checks its expiry against the system clock.</summary>
-    public FakeTimeProvider Time { get; } = new(DateTimeOffset.UtcNow);
+    /// <summary>
+    /// Starts an hour after the runs the helpers here describe. <see cref="AppBuildInstallState"/> cannot
+    /// take it: its protector checks its expiry against the system clock.
+    /// </summary>
+    public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 12, 1, 9, 21, 0, TimeSpan.Zero));
 
     public RSA Key { get; } = RSA.Create(2048);
 

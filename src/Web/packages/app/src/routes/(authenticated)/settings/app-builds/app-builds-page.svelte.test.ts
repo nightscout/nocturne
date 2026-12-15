@@ -725,7 +725,7 @@ describe("Recent builds", () => {
 
   const toggle = (title: string) =>
     browserPage.getByRole("button", { name: `Details ${title}`, exact: true });
-  const partsList = () => browserPage.getByRole("list", { name: "Parts of this build" });
+  const stepsList = () => browserPage.getByRole("list", { name: "Steps", exact: true });
   const filesList = () => browserPage.getByRole("list", { name: "Files of this build" });
 
   /** A refusal as the generated wrapper forwards a problem that carries a code. */
@@ -789,9 +789,9 @@ describe("Recent builds", () => {
       { targetId: "aaps", runId: "9" },
     ]);
 
-    await expect.element(partsList().getByText("AAPS / Check", { exact: true })).toBeVisible();
+    await expect.element(stepsList().getByText("AAPS / Check", { exact: true })).toBeVisible();
     await expect
-      .element(partsList().getByText("AAPS / Build AAPS 4.0.1", { exact: true }))
+      .element(stepsList().getByText("AAPS / Build AAPS 4.0.1", { exact: true }))
       .toBeVisible();
     const steps = browserPage.getByRole("list", { name: "Steps of AAPS / Build AAPS 4.0.1" });
     await expect.poll(() => steps.getByRole("listitem").elements().length).toBe(3);
@@ -942,7 +942,7 @@ describe("Recent builds", () => {
     await expect
       .element(browserPage.getByRole("link", { name: "Open on GitHub" }))
       .toHaveAttribute("href", "https://github.com/octo/my-aaps/actions/runs/9");
-    await expect.element(partsList()).not.toBeInTheDocument();
+    await expect.element(stepsList()).not.toBeInTheDocument();
     missing.unmount();
 
     appBuildsMocks.run.mockReturnValue(remoteQueryError(refused(502, "github_unavailable")));
@@ -985,7 +985,7 @@ describe("Recent builds", () => {
       .toHaveTextContent(
         "GitHub did not respond. Try again later. These are the last details that Nocturne got from GitHub."
       );
-    await expect.element(partsList().getByText("AAPS / Check", { exact: true })).toBeVisible();
+    await expect.element(stepsList().getByText("AAPS / Check", { exact: true })).toBeVisible();
     await expect
       .element(browserPage.getByRole("link", { name: "Download aaps-4.0.1.apk" }))
       .toBeVisible();
@@ -1082,7 +1082,7 @@ describe("Recent builds", () => {
     });
   });
 
-  it("does not refresh a build that GitHub ended without saying how", async () => {
+  it("reads a build that GitHub ended without saying how at the slow rate, and promises no files", async () => {
     const ended = run(9, AppBuildRunState.Unknown);
     const list = remoteQuery(() => [ended]);
     const listRefresh = vi.spyOn(list, "refresh");
@@ -1097,10 +1097,130 @@ describe("Recent builds", () => {
       render(BuildRuns, { targetId: "aaps", pollMs: 20 });
       flushSync();
       expect(browserPage.getByText("Unknown", { exact: true }).elements()).toHaveLength(1);
+      expect(browserPage.getByText("GitHub has no files for this build.").elements()).toHaveLength(
+        1
+      );
+      expect(browserPage.getByText(/Start a new build/).elements()).toHaveLength(0);
 
-      await pass(60_000);
+      await pass(119);
       expect(listRefresh).not.toHaveBeenCalled();
       expect(detailsRefresh).not.toHaveBeenCalled();
+      await pass(1);
+      expect(listRefresh).toHaveBeenCalledTimes(1);
+      expect(detailsRefresh).toHaveBeenCalledTimes(1);
+      await pass(120);
+      expect(detailsRefresh).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  /** Hides or shows the tab, as the browser tells the page. */
+  function setTabHidden(hidden: boolean) {
+    vi.spyOn(document, "hidden", "get").mockReturnValue(hidden);
+    document.dispatchEvent(new Event("visibilitychange"));
+  }
+
+  /** A run in the list that ended, with details that say it runs: only the details are read. */
+  function watchDetails(live: { error?: () => unknown } = {}) {
+    appBuildsMocks.runs.mockReturnValue(remoteQuery(() => [run(9, AppBuildRunState.Succeeded)]));
+    const resource = remoteQuery(() => details(run(9, AppBuildRunState.Running)), live);
+    appBuildsMocks.run.mockReturnValue(resource);
+    return vi.spyOn(resource, "refresh");
+  }
+
+  it("does not read while the tab is hidden, and reads once when it shows again", async () => {
+    const refresh = watchDetails();
+
+    await onFakeTimers(async () => {
+      try {
+        render(BuildRuns, { targetId: "aaps", pollMs: 20 });
+        flushSync();
+        await pass(20);
+        expect(refresh).toHaveBeenCalledTimes(1);
+
+        setTabHidden(true);
+        await pass(10_000);
+        expect(refresh).toHaveBeenCalledTimes(1);
+
+        setTabHidden(false);
+        await pass(0);
+        expect(refresh).toHaveBeenCalledTimes(2);
+        await pass(19);
+        expect(refresh).toHaveBeenCalledTimes(2);
+        await pass(1);
+        expect(refresh).toHaveBeenCalledTimes(3);
+      } finally {
+        vi.restoreAllMocks();
+      }
+    });
+  });
+
+  it("keeps the wait after failed reads when the tab shows again", async () => {
+    const source = reactiveFields<{ error: unknown }>({ error: undefined });
+    const refresh = watchDetails({ error: () => source.error });
+
+    await onFakeTimers(async () => {
+      try {
+        render(BuildRuns, { targetId: "aaps", pollMs: 20 });
+        flushSync();
+        source.error = refused(502, "github_unavailable");
+        flushSync();
+        // Failed reads at 20 and 60 ms: the next is due 80 ms later, at 140 ms.
+        await pass(60);
+        expect(refresh).toHaveBeenCalledTimes(2);
+
+        setTabHidden(true);
+        setTabHidden(false);
+        await pass(79);
+        expect(refresh).toHaveBeenCalledTimes(2);
+        await pass(1);
+        expect(refresh).toHaveBeenCalledTimes(3);
+      } finally {
+        vi.restoreAllMocks();
+      }
+    });
+  });
+
+  it("counts a refresh that rejects as a failed read, and waits longer after it", async () => {
+    const source = reactiveFields<{ error: unknown }>({ error: undefined });
+    const refresh = watchDetails({ error: () => source.error });
+    refresh.mockImplementation(() => {
+      source.error = refused(502, "github_unavailable");
+      return Promise.reject(new Error("network"));
+    });
+
+    await onFakeTimers(async () => {
+      render(BuildRuns, { targetId: "aaps", pollMs: 20 });
+      flushSync();
+
+      await pass(20);
+      expect(refresh).toHaveBeenCalledTimes(1);
+      await pass(39);
+      expect(refresh).toHaveBeenCalledTimes(1);
+      await pass(1);
+      expect(refresh).toHaveBeenCalledTimes(2);
+      await pass(80);
+      expect(refresh).toHaveBeenCalledTimes(3);
+      expect(filesList().elements()).toHaveLength(1);
+    });
+  });
+
+  it("leaves no timer when the page goes away during a read", async () => {
+    const refresh = watchDetails();
+    let answer!: () => void;
+    refresh.mockImplementation(() => new Promise<void>((resolve) => (answer = resolve)));
+
+    await onFakeTimers(async () => {
+      const screen = render(BuildRuns, { targetId: "aaps", pollMs: 20 });
+      flushSync();
+      await pass(20);
+      expect(refresh).toHaveBeenCalledTimes(1);
+
+      screen.unmount();
+      answer();
+      await pass(0);
+      expect(vi.getTimerCount()).toBe(0);
+      await pass(60_000);
+      expect(refresh).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -1208,7 +1328,7 @@ describe("Recent builds", () => {
     });
   });
 
-  it("says beside a file that an earlier attempt of the build made it, and keeps its download", async () => {
+  it("says beside a file that it was made before the build was run again, and keeps its download", async () => {
     showRuns([run(9, AppBuildRunState.Failed)], (of) => {
       const finished = details(of);
       return {
@@ -1224,13 +1344,12 @@ describe("Recent builds", () => {
     const earlier = filesList().getByRole("listitem").filter({ hasText: "aaps-4.0.1.apk" });
     await expect
       .element(earlier)
-      .toHaveTextContent(
-        "An earlier attempt of this build made this file. The steps shown are from the last attempt."
-      );
+      .toHaveTextContent("This file was made before the build was run again on GitHub.");
     await expect
       .element(browserPage.getByRole("link", { name: "Download aaps-4.0.1.apk" }))
       .toBeVisible();
-    expect(filesList().getByText("An earlier attempt").elements()).toHaveLength(1);
+    expect(filesList().getByText("This file was made before").elements()).toHaveLength(1);
+    expect(browserPage.getByText(/attempt/i).elements()).toHaveLength(0);
   });
 
   it("refreshes while a run is queued or running, and stops when none is", async () => {

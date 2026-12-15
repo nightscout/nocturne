@@ -294,8 +294,9 @@ public sealed class AppBuildRunArtifact
     public DateTime? CreatedAt { get; init; }
 
     /// <summary>
-    /// The run was run again and this file was made before its latest attempt started, so the jobs
-    /// shown did not make it. False when GitHub gives no creation time to compare.
+    /// The run was run again and this file was made before its latest attempt started. A job that was
+    /// not run again is still listed, so the jobs shown can include the one that made it. False when
+    /// GitHub gives no time to compare.
     /// </summary>
     public bool FromEarlierAttempt { get; init; }
 

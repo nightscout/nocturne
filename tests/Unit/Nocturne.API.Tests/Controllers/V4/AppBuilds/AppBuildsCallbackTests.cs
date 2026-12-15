@@ -45,7 +45,7 @@ public class AppBuildsCallbackTests
         var tenant = new Mock<ITenantAccessor>();
         tenant.SetupGet(t => t.TenantId).Returns(Guid.NewGuid());
         var service = new AppBuildService(_links.Object, _github.CreateClient(),
-            new AppBuildInstallState(new EphemeralDataProtectionProvider(), new MemoryCache(new MemoryCacheOptions()), _github.Time),
+            new AppBuildInstallState(new EphemeralDataProtectionProvider(), new MemoryCache(new MemoryCacheOptions()), TimeProvider.System),
             Options.Create(_github.Options), tenant.Object, _github.Time, NullLogger<AppBuildService>.Instance);
 
         var httpContext = new DefaultHttpContext();
