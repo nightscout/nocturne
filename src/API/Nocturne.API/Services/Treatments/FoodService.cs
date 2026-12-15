@@ -11,6 +11,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Infrastructure.Data.Mappers;
 
 namespace Nocturne.API.Services.Treatments;
 
@@ -235,7 +236,9 @@ public class FoodService : IFoodService
         List<Food> processed, bool announce, CancellationToken cancellationToken)
     {
         var ids = processed.Where(f => f.IsValid == false && !string.IsNullOrEmpty(f.Id)).Select(f => f.Id!).ToList();
-        var stored = await _food.GetStoredIdsAsync(ids, cancellationToken);
+        var stored = new Dictionary<string, bool>(StringComparer.Ordinal);
+        foreach (var (id, isDeleted) in await _food.GetStoredIdsAsync(ids, cancellationToken))
+            stored[StoredKey(id)] = isDeleted;
 
         var indexed = processed.Select((food, index) => (Food: food, Index: index)).ToList();
         var sorted = await InvalidUploads<(Food Food, int Index)>.SortAsync(indexed, indexed, new(
@@ -243,16 +246,17 @@ public class FoodService : IFoodService
             f => f.Index,
             f => f.Food.IsValid,
             (f, valid) => f.Food.IsValid = valid,
-            f => stored.TryGetValue(f.Food.Id!, out var deleted) && !deleted,
+            f => stored.TryGetValue(StoredKey(f.Food.Id!), out var deleted) && !deleted,
             _ => true,
             (unstored, _) => Task.FromResult<IReadOnlySet<string>>(
-                unstored.Where(id => stored.GetValueOrDefault(id)).ToHashSet(StringComparer.Ordinal))), cancellationToken);
+                unstored.Where(id => stored.GetValueOrDefault(StoredKey(id))).ToHashSet(StringComparer.Ordinal)),
+            Key: StoredKey), cancellationToken);
 
         var served = new Dictionary<Food, Food>(ReferenceEqualityComparer.Instance);
         var invalidated = new HashSet<Food>(ReferenceEqualityComparer.Instance);
         using (SystemAuditScope.Push(_auditContext, keepWriter: true))
         {
-            foreach (var (food, _) in sorted.Invalidating.DistinctBy(f => f.Food.Id, StringComparer.Ordinal))
+            foreach (var (food, _) in sorted.Invalidating.DistinctBy(f => StoredKey(f.Food.Id!), StringComparer.Ordinal))
             {
                 var deleted = announce
                     ? await DeleteFoodAsync(food.Id!, cancellationToken)
@@ -284,6 +288,8 @@ public class FoodService : IFoodService
             Invalidated = [.. processed.Where(invalidated.Contains)],
         };
     }
+
+    private static string StoredKey(string id) => RecordIdKey.ParseIdToGuid(id).ToString();
 
     private async Task<List<Food>> PersistCreatedAsync(List<Food> processedList, CancellationToken cancellationToken)
     {

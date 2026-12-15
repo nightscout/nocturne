@@ -192,6 +192,68 @@ public class UploadedInvalidFoodAndProfileIntegrationTests : ApiIntegrationTestB
         (await LiveAsync(client, collection)).V1.Should().BeEquivalentTo([id, other]);
     }
 
+    private static async Task UploadBatchAsync(HttpClient client, params JsonObject[] documents)
+    {
+        var response = await client.PostAsJsonAsync("/api/v1/food", new JsonArray([.. documents.Select(d => (JsonNode?)d.DeepClone())]));
+        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Two_invalid_foods_whose_ids_are_one_key_store_one_deleted_food()
+    {
+        var client = CreateAuthenticatedClient();
+        var id = Guid.NewGuid();
+
+        await UploadBatchAsync(client,
+            Document("food", id.ToString("D").ToUpperInvariant(), isValid: false, value: 12),
+            Document("food", id.ToString("N"), isValid: false, value: 15));
+
+        (await LiveAsync(client, "food")).Should().BeEquivalentTo(Live.None);
+        var deleted = (await HistoryAsync(client, "food")).Should().ContainSingle().Subject!;
+        IsDeleted(deleted).Should().BeTrue();
+        ValueOf("food", deleted).Should().Be(15);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_food_batch_holds_one_validity_across_the_spellings_of_an_id(bool earlierValid)
+    {
+        var client = CreateAuthenticatedClient();
+        var id = Guid.NewGuid();
+
+        await UploadBatchAsync(client,
+            Document("food", id.ToString("D").ToUpperInvariant(), isValid: earlierValid ? null : false, value: 12),
+            Document("food", id.ToString("N"), isValid: earlierValid ? false : null, value: 15));
+
+        var live = await LiveAsync(client, "food");
+        if (earlierValid)
+        {
+            live.Should().BeEquivalentTo(Live.None);
+            (await HistoryAsync(client, "food")).Should().ContainSingle().Which.Should().Match<JsonNode>(d => IsDeleted(d));
+        }
+        else
+        {
+            live.V1.Should().ContainSingle();
+            (await HistoryAsync(client, "food")).Should().ContainSingle().Which.Should().Match<JsonNode>(d => !IsDeleted(d));
+        }
+    }
+
+    [Fact]
+    public async Task An_invalid_food_deletes_the_live_food_its_key_names_whichever_spelling_is_last()
+    {
+        var client = CreateAuthenticatedClient();
+        var id = Guid.NewGuid();
+        await UploadAsync(client, "food", Document("food", id.ToString("D")), v3: false);
+
+        await UploadBatchAsync(client,
+            Document("food", id.ToString("D").ToUpperInvariant()),
+            Document("food", id.ToString("N"), isValid: false));
+
+        (await LiveAsync(client, "food")).Should().BeEquivalentTo(Live.None);
+        (await HistoryAsync(client, "food")).Should().ContainSingle().Which.Should().Match<JsonNode>(d => IsDeleted(d));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
