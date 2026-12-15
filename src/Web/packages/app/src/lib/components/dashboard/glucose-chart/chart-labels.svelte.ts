@@ -1,5 +1,5 @@
 import type { ChartLabels } from "@nocturne/charts";
-import { PREDICTIONS_UNAVAILABLE } from "#lib/api/predictions-messages.js";
+import { predictionsUnavailable } from "#lib/api/predictions-messages.svelte.js";
 import { mealPeriodLabel } from "./meal-period-labels.svelte";
 
 /**
@@ -46,7 +46,7 @@ export function glucoseChartLabels(): ChartLabels {
     reservoir: "Reservoir",
     battery: "Battery",
     loadingPredictions: "Loading predictions...",
-    predictionsUnavailable: PREDICTIONS_UNAVAILABLE,
+    predictionsUnavailable: predictionsUnavailable(),
     unitsPerHour: "U/h",
     insulinUnits: "U",
     // @wc-include

@@ -3,7 +3,7 @@ import { describe, it, expect, vi } from "vitest";
 import Harness from "./ChartTextLabelHarness.test.svelte";
 import GlucoseResponseChart from "#lib/components/dashboard/glucose-chart/dialogs/GlucoseResponseChart.svelte";
 import type { PredictionData } from "#lib/api/predictions.remote.js";
-import { PREDICTIONS_UNAVAILABLE } from "#lib/api/predictions-messages.js";
+import { predictionsUnavailable } from "#lib/api/predictions-messages.svelte.js";
 
 /**
  * layerchart's <Text> renders its `value` prop and ignores snippet children, so every label written
@@ -64,7 +64,7 @@ describe("prediction overlay labels", () => {
 
     // A thrown Error carries no server-written reason, so the boundary falls
     // back to the shared sentence rather than the exception text.
-    await textsIn(container, PREDICTIONS_UNAVAILABLE);
+    await textsIn(container, predictionsUnavailable());
   });
 });
 
