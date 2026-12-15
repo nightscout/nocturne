@@ -41,7 +41,7 @@ const response = await fetch(
     body: JSON.stringify({
       client_name: "GlucoTracker",
       software_id: "com.example.glucotracker",
-      redirect_uris: ["glucotracker://oauth/callback"],
+      redirect_uris: ["com.example.glucotracker:/oauth/callback"],
       scope: "glucose.read treatments.read",
     }),
   }
@@ -51,12 +51,14 @@ const registration = await response.json();
 // {
 //   "client_id": "a1b2c3d4-...",
 //   "client_name": "GlucoTracker",
-//   "redirect_uris": ["glucotracker://oauth/callback"],
+//   "redirect_uris": ["com.example.glucotracker:/oauth/callback"],
 //   "grant_types": ["authorization_code", "refresh_token"],
 //   "token_endpoint_auth_method": "none",
 //   "software_id": "com.example.glucotracker"
 // }
 ```
+
+A custom scheme must be a reverse domain name that your app owns, as in `com.example.glucotracker`.
 
 Every registration creates a new client, even for the same `software_id`, so each install of
 your app has its own `client_id` and the user can revoke it on its own. Store the `client_id`
@@ -118,7 +120,7 @@ sessionStorage.setItem("pkce_code_verifier", codeVerifier);
 
 const params = new URLSearchParams({
   client_id: registration.client_id,
-  redirect_uri: "glucotracker://oauth/callback",
+  redirect_uri: "com.example.glucotracker:/oauth/callback",
   response_type: "code",
   scope: "glucose.read treatments.read",
   code_challenge: codeChallenge,
@@ -137,13 +139,13 @@ The user will see a consent screen showing your app name and the requested scope
 If they approve, Nocturne redirects back to your `redirect_uri` with an authorization code:
 
 ```
-glucotracker://oauth/callback?code=abc123&state=...
+com.example.glucotracker:/oauth/callback?code=abc123&state=...
 ```
 
 If they deny, you will receive an error instead:
 
 ```
-glucotracker://oauth/callback?error=access_denied&state=...
+com.example.glucotracker:/oauth/callback?error=access_denied&state=...
 ```
 
 ## 3. Exchange the code for tokens
@@ -163,7 +165,7 @@ const tokenResponse = await fetch(
     body: new URLSearchParams({
       grant_type: "authorization_code",
       code,
-      redirect_uri: "glucotracker://oauth/callback",
+      redirect_uri: "com.example.glucotracker:/oauth/callback",
       client_id: registration.client_id,
       code_verifier: codeVerifier,
     }),
