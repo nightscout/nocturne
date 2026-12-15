@@ -1,6 +1,4 @@
 <script lang="ts">
-    import { ArtworkHero } from "water-ui";
-    import { DOCS_HERO } from "#lib/data/docs-artwork.js";
     import { resolve } from "$app/paths";
     import SystemRequirements from "#lib/components/docs/SystemRequirements.svelte";
     import VerificationSteps from "#lib/components/docs/VerificationSteps.svelte";
@@ -18,8 +16,6 @@
     import envExample from "#lib/release/docker-compose/default.env.example?raw";
     import dockerCompose from "#lib/release/docker-compose/docker-compose.yaml?raw";
     import bindDataCompose from "#lib/release/docker-compose/docker-compose.bind-data.yaml?raw";
-
-    const hero = DOCS_HERO["installation/docker-compose"];
 
     const guide = createInstallGuide({ id: "docker-compose", envTemplate: envExample });
     const ownProxy = $derived(guide.choice("proxy", "bundled") === "own");
@@ -120,14 +116,6 @@
 </script>
 
 <div class="max-w-3xl">
-    <ArtworkHero
-        artwork={hero.artwork}
-        palette={hero.palette}
-        motion="auto"
-        autoplay="once"
-        size={400}
-        wrap={hero.wrap ?? true}
-    />
     <h1 class="text-4xl font-bold tracking-tight mb-4">Docker Compose</h1>
     <p class="text-lg text-muted-foreground mb-8">
         Deploy Nocturne on any server with Docker Compose from the command line.

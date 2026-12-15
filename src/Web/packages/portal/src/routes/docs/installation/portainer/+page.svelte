@@ -1,5 +1,4 @@
 <script lang="ts">
-    import { ArtworkHero } from "water-ui";
     import { resolve } from "$app/paths";
     import NextSteps from "#lib/components/docs/NextSteps.svelte";
     import SupportNocturne from "#lib/components/docs/SupportNocturne.svelte";
@@ -13,11 +12,8 @@
     import KeyFields from "#lib/components/docs/install/KeyFields.svelte";
     import CopyKeysFile from "#lib/components/docs/install/CopyKeysFile.svelte";
     import { createInstallGuide } from "#lib/components/docs/install/guide.svelte.js";
-    import { DOCS_HERO } from "#lib/data/docs-artwork.js";
     import envExample from "#lib/release/portainer/default.env.example?raw";
     import stackFile from "#lib/release/portainer/docker-compose.yaml?raw";
-
-    const hero = DOCS_HERO["installation/portainer"];
 
     const templateUrl = "https://raw.githubusercontent.com/nightscout/nocturne/main/deploy/portainer/templates.json";
 
@@ -59,14 +55,6 @@
 </script>
 
 <div class="max-w-3xl">
-    <ArtworkHero
-        artwork={hero.artwork}
-        palette={hero.palette}
-        motion="auto"
-        autoplay="once"
-        size={400}
-        wrap={hero.wrap ?? true}
-    />
     <div class="flex items-center gap-4 mb-4">
         <img
             src="/logos/portainer.jpg"

@@ -1,7 +1,5 @@
 <script lang="ts">
-    import { ArtworkHero } from "water-ui";
     import { resolve } from "$app/paths";
-    import { DOCS_HERO } from "#lib/data/docs-artwork.js";
     import Callout from "@nocturne/cms/components/Callout.svelte";
     import CodeBlock from "#lib/components/docs/CodeBlock.svelte";
     import SupportNocturne from "#lib/components/docs/SupportNocturne.svelte";
@@ -13,7 +11,6 @@
     import ApiCheck from "#lib/components/docs/site/ApiCheck.svelte";
     import { createInstallGuide } from "#lib/components/docs/install/guide.svelte.js";
 
-    const hero = DOCS_HERO["installation/move-server"];
 
     const guide = createInstallGuide({ id: "move-server" });
     const install = $derived(guide.choice("install", "install-script"));
@@ -175,16 +172,6 @@
 </script>
 
 <div class="max-w-3xl">
-    {#if hero}
-        <ArtworkHero
-            artwork={hero.artwork}
-            palette={hero.palette}
-            motion="auto"
-            autoplay="once"
-            size={400}
-            wrap={hero.wrap ?? true}
-        />
-    {/if}
     <h1 class="text-4xl font-bold tracking-tight mb-4">Move to another server</h1>
     <p class="text-lg text-muted-foreground mb-8">
         Move Nocturne to new hardware with all of its data. You copy the stopped PostgreSQL data to
