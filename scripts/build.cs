@@ -13,10 +13,11 @@
 // Environment variables (optional):
 //   REGISTRY          Container registry       (default: ghcr.io)
 //   IMAGE_REPOSITORY  Image repository         (default: detected from git remote)
-//   CONTAINER_RID       .NET RID for API image     (default: host arch — linux-x64 or linux-arm64)
+//   CONTAINER_RID       .NET RID for API, Gateway  (default: host arch — linux-x64 or linux-arm64)
 //   CONTAINER_PLATFORM  Docker platform for Web    (default: host arch — linux/amd64 or linux/arm64)
 //   SKIP_API          Skip API container build (default: false)
 //   SKIP_WEB          Skip Web container build (default: false)
+//   SKIP_GATEWAY      Skip Gateway container build (default: false)
 
 #:project Shared/Shared.csproj
 
@@ -29,6 +30,7 @@ var registry = Environment.GetEnvironmentVariable("REGISTRY") ?? "ghcr.io";
 var imageRepository = Environment.GetEnvironmentVariable("IMAGE_REPOSITORY");
 var skipApi = Environment.GetEnvironmentVariable("SKIP_API") == "true";
 var skipWeb = Environment.GetEnvironmentVariable("SKIP_WEB") == "true";
+var skipGateway = Environment.GetEnvironmentVariable("SKIP_GATEWAY") == "true";
 var hostIsArm64 = System.Runtime.InteropServices.RuntimeInformation.OSArchitecture == System.Runtime.InteropServices.Architecture.Arm64;
 var containerRid = Environment.GetEnvironmentVariable("CONTAINER_RID") ?? (hostIsArm64 ? "linux-arm64" : "linux-x64");
 var containerPlatform = Environment.GetEnvironmentVariable("CONTAINER_PLATFORM") ?? (hostIsArm64 ? "linux/arm64" : "linux/amd64");
@@ -158,10 +160,38 @@ else
     Console.WriteLine("==> Skipping Web container (SKIP_WEB=true)");
 }
 
+// Step 6: Build Gateway container
+if (!skipGateway)
+{
+    Console.WriteLine("==> Building Gateway container");
+    List<string> gatewayArgs =
+    [
+        "publish",
+        "src/Gateway/Nocturne.Gateway/Nocturne.Gateway.csproj",
+        "-c", "Release",
+        "-r", containerRid,
+        "-p:PublishProfile=DefaultContainer",
+        $"-p:ContainerRepository={imageRepository}/nocturne-gateway",
+        $"-p:ContainerImageTag={version}",
+    ];
+
+    if (push)
+        gatewayArgs.Add($"-p:ContainerRegistry={registry}");
+
+    // See the gateway step in .github/workflows/docker-publish.yml.
+    Run("dotnet", [.. gatewayArgs], env: new() { ["SOURCE_DATE_EPOCH"] = "0" });
+    Console.WriteLine($"    Tagged: {imageRepository}/nocturne-gateway:{version}");
+}
+else
+{
+    Console.WriteLine("==> Skipping Gateway container (SKIP_GATEWAY=true)");
+}
+
 Console.WriteLine();
 Console.WriteLine("==> Build complete!");
 Console.WriteLine($"    nocturne-api:{version}");
 Console.WriteLine($"    nocturne-web:{version}");
+Console.WriteLine($"    nocturne-gateway:{version}");
 
 return 0;
 
