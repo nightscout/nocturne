@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using Nocturne.API.Helpers;
 using Nocturne.Core.Models;
 
 namespace Nocturne.API.Reports;
@@ -74,7 +75,7 @@ internal sealed partial class ReportSpecValidator(IReportDatasetRegistry registr
         var name = nameElement.GetString()!;
         if (registry.Find(name) is not { } dataset)
         {
-            error($"{at}.dataset.name", $"'{Shorten(name)}' is not a dataset. Send one of: {names}.");
+            error($"{at}.dataset.name", $"'{LogText.Quote(name)}' is not a dataset. Send one of: {names}.");
             return null;
         }
 
@@ -292,12 +293,9 @@ internal sealed partial class ReportSpecValidator(IReportDatasetRegistry registr
         foreach (var property in element.EnumerateObject())
         {
             if (!known.Contains(property.Name, StringComparer.Ordinal))
-                error($"{at}.{Shorten(property.Name)}", $"Not a known key. Keys here: {string.Join(", ", known)}.");
+                error($"{at}.{LogText.Quote(property.Name)}", $"Not a known key. Keys here: {string.Join(", ", known)}.");
         }
     }
-
-    /// <summary>A value as it was sent, cut short enough to quote back.</summary>
-    private static string Shorten(string text) => text.Length <= 40 ? text : text[..40] + "...";
 
     private static string NextFreeId(HashSet<string> taken, int index)
     {

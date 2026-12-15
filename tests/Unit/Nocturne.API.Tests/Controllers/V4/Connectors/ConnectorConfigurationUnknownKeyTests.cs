@@ -109,6 +109,36 @@ public class ConnectorConfigurationUnknownKeyTests : IDisposable
     }
 
     [Fact]
+    public async Task Save_QuotesALongUnknownKeyAndALongEnumValueCutToTheBound()
+    {
+        var key = new string('k', 500);
+        var server = new string('s', 500);
+
+        var result = await SaveAsync($$"""{"username":"u","server":"{{server}}","{{key}}":1}""");
+
+        var problem = result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest)
+            .Should().BeOfType<ValidationProblemDetails>().Subject;
+        var cutKey = new string('k', 61) + "...";
+        problem.Errors.Keys.Should().Contain(cutKey);
+        problem.Errors[cutKey].Should().Equal($"Unknown field '{cutKey}'");
+        problem.Errors["server"].Should().ContainSingle().Which.Should().Contain($"'{new string('s', 61)}...'");
+        JsonSerializer.Serialize(problem).Should().NotContain(new string('k', 62)).And.NotContain(new string('s', 62));
+    }
+
+    [Fact]
+    public async Task Save_QuotesALongEnumValueCutToTheBound()
+    {
+        var sent = new string('g', 500);
+
+        var result = await SaveAsync($$"""{"username":"u","glucoseProcessing":"{{sent}}"}""");
+
+        var problem = result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest)
+            .Should().BeOfType<ValidationProblemDetails>().Subject;
+        problem.Errors["glucoseProcessing"].Should().Equal(
+            $"Field 'glucoseProcessing' value '{new string('g', 61)}...' is not one of: Smoothed, Unsmoothed");
+    }
+
+    [Fact]
     public async Task Save_NamesEveryUnknownKey()
     {
         var result = await SaveAsync("""{"username":"u","isActive":false,"serverr":"US"}""");

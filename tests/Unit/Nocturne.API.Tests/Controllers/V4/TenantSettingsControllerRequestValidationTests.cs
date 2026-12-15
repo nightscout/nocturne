@@ -98,6 +98,43 @@ public class TenantSettingsControllerRequestValidationTests
     };
 
     [Fact]
+    public async Task AnUnknownTimezone_IsQuotedInTheRefusal()
+    {
+        using var host = BuildHost();
+
+        var response = await host.GetTestClient().PutAsJsonAsync(
+            UnitsRoute, new { glucoseUnits = "mmol", timezone = "Middle/Earth" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("'Middle/Earth' is not a known timezone.");
+    }
+
+    [Fact]
+    public async Task AnUnknownTimezoneWithALineBreak_IsQuotedOnOneLine()
+    {
+        using var host = BuildHost();
+
+        var response = await host.GetTestClient().PutAsJsonAsync(
+            UnitsRoute, new { glucoseUnits = "mmol", timezone = "Middle\nEarth" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("'Middle Earth' is not a known timezone.");
+    }
+
+    [Fact]
+    public async Task ALongTimezone_IsRefusedForItsLength()
+    {
+        using var host = BuildHost();
+        var timezone = new string('a', 500);
+
+        var response = await host.GetTestClient().PutAsJsonAsync(
+            UnitsRoute, new { glucoseUnits = "mmol", timezone });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).Should().NotContain(new string('a', 65));
+    }
+
+    [Fact]
     public async Task StoresTheIanaIdForATimezoneGivenInAnotherForm()
     {
         var units = new Mock<IUnitsAndTimezoneService>();

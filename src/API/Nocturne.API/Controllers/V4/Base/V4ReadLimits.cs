@@ -1,3 +1,4 @@
+using Nocturne.API.Helpers;
 using Nocturne.Core.Constants;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Extensions;
@@ -141,7 +142,7 @@ public static class V4ReadLimits
         descending = sort == "timestamp_desc";
         return sort is "timestamp_desc" or "timestamp_asc"
             ? null
-            : controller.BadRequestProblem($"Invalid sort value '{sort}'. Must be 'timestamp_asc' or 'timestamp_desc'.");
+            : controller.BadRequestProblem($"Invalid sort value '{LogText.Quote(sort)}'. Must be 'timestamp_asc' or 'timestamp_desc'.");
     }
 
     /// <summary>
