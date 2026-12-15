@@ -56,7 +56,7 @@ public class ProfileStoragePurificationTests
             .Setup(p => p.GetProfilesByIdAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<string, Profile>());
         var service = new ProfileWriteService(
-            decomposer.Object, projection.Object, Mock.Of<ITherapySettingsRepository>(),
+            decomposer.Object, projection.Object, Mock.Of<ITherapySettingsRepository>(), Mock.Of<IProfileMoveStamper>(),
             Mock.Of<IRecordChangePublisher>(), Mock.Of<IDataEventSink<Profile>>(), Processing,
             NullLogger<ProfileWriteService>.Instance);
         return (service, written);

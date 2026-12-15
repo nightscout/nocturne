@@ -32,6 +32,9 @@ public class ProfileWriteServicePublishTests
 
     public ProfileWriteServicePublishTests()
     {
+        _therapySettings
+            .Setup(t => t.GetDocumentRowsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
         _projection
             .Setup(p => p.GetProfileByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string id, CancellationToken _) => _stored.GetValueOrDefault(id));
@@ -52,10 +55,11 @@ public class ProfileWriteServicePublishTests
             .ReturnsAsync(new InvalidatingDecomposition<Profile>());
     }
 
-    private ProfileWriteService Service() => new(
+    private ProfileWriteService Service(IProfileMoveStamper? moves = null) => new(
         _decomposer.Object,
         _projection.Object,
         _therapySettings.Object,
+        moves ?? Mock.Of<IProfileMoveStamper>(),
         _changes,
         Mock.Of<IDataEventSink<Profile>>(),
         Mock.Of<IDocumentProcessingService>(),
@@ -158,6 +162,69 @@ public class ProfileWriteServicePublishTests
         _changes.Batches.Should().BeEmpty();
     }
 
+    private static TherapySettings Row(DateTime at) => new() { Timestamp = at, ProfileName = "Default" };
+
+    [Fact]
+    public async Task AnUpdate_StampsTheDependentsOfTheNewestStoredRowAroundTheWrite()
+    {
+        var older = Row(new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        var newest = Row(new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc));
+        var written = Row(new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc));
+        var rowsRead = 0;
+        _therapySettings
+            .Setup(t => t.GetDocumentRowsAsync(Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => ++rowsRead == 1 ? [older, newest] : [newest, written]);
+        var move = ProfileMove.None;
+        var moves = new Mock<IProfileMoveStamper>();
+        moves
+            .Setup(m => m.BeforeWriteAsync(newest, new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(move);
+        _decomposer
+            .Setup(d => d.ReplaceDocumentAsync(It.IsAny<Profile>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        Store();
+        var document = Document();
+        document.StartDate = "2026-05-01T00:00:00.000Z";
+
+        await Service(moves.Object).UpdateProfileAsync(Id, document);
+
+        moves.Verify(m => m.AfterWriteAsync(move, written, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task AnUpdateOfADocumentWithNoStoredRows_StampsNothing()
+    {
+        Store();
+        var moves = new Mock<IProfileMoveStamper>(MockBehavior.Strict);
+        _decomposer
+            .Setup(d => d.ReplaceDocumentAsync(It.IsAny<Profile>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
+        await Service(moves.Object).UpdateProfileAsync(Id, Document());
+
+        moves.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task AnUpdateThatWritesNothing_RaisesNoStamp()
+    {
+        Store();
+        _therapySettings
+            .Setup(t => t.GetDocumentRowsAsync(Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Row(new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc))]);
+        var moves = new Mock<IProfileMoveStamper>();
+        moves
+            .Setup(m => m.BeforeWriteAsync(It.IsAny<TherapySettings>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ProfileMove.None);
+        _decomposer
+            .Setup(d => d.ReplaceDocumentAsync(It.IsAny<Profile>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+
+        await Service(moves.Object).UpdateProfileAsync(Id, Document());
+
+        moves.Verify(m => m.AfterWriteAsync(It.IsAny<ProfileMove>(), It.IsAny<TherapySettings>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     [Fact]
     public async Task ADelete_PublishesTheDocumentReadBeforeTheDelete()
     {
@@ -225,7 +292,7 @@ public class ProfileWriteServicePublishTests
             .Setup(p => p.GetProfileByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new NpgsqlException("connection refused"));
         var service = new ProfileWriteService(
-            _decomposer.Object, _projection.Object, _therapySettings.Object, _changes, events.Object,
+            _decomposer.Object, _projection.Object, _therapySettings.Object, Mock.Of<IProfileMoveStamper>(), _changes, events.Object,
             Mock.Of<IDocumentProcessingService>(), NullLogger<ProfileWriteService>.Instance);
 
         var written = await service.CreateProfilesAsync([Document()]);

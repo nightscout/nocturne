@@ -55,6 +55,7 @@ public class ProfileWriteServiceWriteBackEchoTests
                 It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>())
                 == Task.FromResult<IReadOnlyDictionary<string, Profile>>(new Dictionary<string, Profile>())),
             Mock.Of<ITherapySettingsRepository>(),
+            Mock.Of<IProfileMoveStamper>(),
             new RecordingDocumentChanges<Profile>(),
             sink,
             Mock.Of<IDocumentProcessingService>(),
