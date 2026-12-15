@@ -247,7 +247,7 @@ builder.Services.AddConnectorInfrastructure(builder.Configuration);
 builder.Services.AddMigrationServices();
 builder.Services.AddCustomReports();
 builder.Services.AddPeers(builder.Configuration);
-builder.Services.AddRelay(builder.Configuration);
+builder.Services.AddRelay(builder.Configuration, builder.Environment);
 
 
 // Configure JWT authentication - derive signing key from instance key

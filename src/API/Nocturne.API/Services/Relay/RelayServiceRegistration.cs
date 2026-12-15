@@ -5,9 +5,13 @@ namespace Nocturne.API.Services.Relay;
 
 public static class RelayServiceRegistration
 {
-    public static IServiceCollection AddRelay(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddRelay(
+        this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
     {
-        services.Configure<RelayOptions>(configuration.GetSection(RelayOptions.SectionName));
+        services.AddOptions<RelayOptions>()
+            .Bind(configuration.GetSection(RelayOptions.SectionName))
+            .PostConfigure<ILogger<RelayOptions>>((options, logger) =>
+                RelayOptions.PinOutsideDevelopment(options, environment, logger));
         services.TryAddSingleton(TimeProvider.System);
 
         services.AddSingleton<IRelayRegistrationStore, RelayRegistrationStore>();
@@ -22,8 +26,9 @@ public static class RelayServiceRegistration
         services.AddHostedService(provider => provider.GetRequiredService<RelayWorker>());
         services.AddScheduledJob<RelayEndingNoticeJob>();
 
-        // The relay is the operator's configured address, not one a user typed, so it needs no
-        // address pin. Redirects are off: a proof is bound to the URL it was made for.
+        // The relay is Nocturne Relay's own address, which no member and, outside Development, no
+        // operator can set, so it needs no address pin. Redirects are off: a proof is bound to the
+        // URL it was made for.
         services.AddHttpClient(RelayClient.HttpClientName, client => client.Timeout = RelayClient.Timeout)
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
             {

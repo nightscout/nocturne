@@ -8,9 +8,16 @@ public sealed class RelayOptions
 {
     public const string SectionName = "Relay";
 
-    public string BaseUrl { get; set; } = "https://relay.nocturne.run";
+    /// <summary>Nocturne Relay. nocturne.run runs it, and there is no other relay.</summary>
+    public const string NocturneRelayUrl = "https://relay.nocturne.run";
 
-    /// <summary>The <c>iss</c> entitlement tokens must carry. Defaults to <see cref="BaseUrl"/>.</summary>
+    /// <summary>Set only in Development; see <see cref="PinOutsideDevelopment"/>.</summary>
+    public string BaseUrl { get; set; } = NocturneRelayUrl;
+
+    /// <summary>
+    /// The <c>iss</c> entitlement tokens must carry. Defaults to <see cref="BaseUrl"/>. Set only in
+    /// Development; see <see cref="PinOutsideDevelopment"/>.
+    /// </summary>
     public string? Issuer { get; set; }
 
     /// <summary>The name the relay shows for this instance. Defaults to the base domain.</summary>
@@ -19,6 +26,32 @@ public sealed class RelayOptions
     public Uri BaseUri => new(BaseUrl.TrimEnd('/') + "/");
 
     public string ExpectedIssuer => (Issuer ?? BaseUrl).TrimEnd('/');
+
+    /// <summary>
+    /// Outside Development, puts back Nocturne Relay's address and issuer over a configured override,
+    /// and logs a warning. The relay receives this instance's alerts and its keys sign the plan
+    /// tokens, so another address is a mistake or a server that is not Nocturne Relay. Tests that
+    /// point at a fake relay build the options directly or run as Development.
+    /// </summary>
+    internal static void PinOutsideDevelopment(RelayOptions options, IHostEnvironment environment, ILogger logger)
+    {
+        if (environment.IsDevelopment())
+            return;
+
+        var overridden = !IsNocturneRelay(options.BaseUrl) || (options.Issuer is { } issuer && !IsNocturneRelay(issuer));
+        if (overridden)
+        {
+            logger.LogWarning(
+                "Relay:BaseUrl {BaseUrl} and Relay:Issuer {Issuer} are ignored outside Development. This server uses Nocturne Relay at {RelayUrl}",
+                options.BaseUrl, options.Issuer, NocturneRelayUrl);
+        }
+
+        options.BaseUrl = NocturneRelayUrl;
+        options.Issuer = null;
+    }
+
+    private static bool IsNocturneRelay(string url) =>
+        string.Equals(url.TrimEnd('/'), NocturneRelayUrl, StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>

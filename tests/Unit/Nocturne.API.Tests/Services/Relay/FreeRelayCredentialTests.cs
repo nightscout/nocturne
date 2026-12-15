@@ -3,8 +3,10 @@ using System.Text;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Moq;
 using Nocturne.API.Services;
 using Nocturne.API.Services.Relay;
 using Nocturne.Core.Models.Content;
@@ -38,7 +40,7 @@ public sealed class FreeRelayCredentialTests : IAsyncLifetime
         services.ConfigureHttpClientDefaults(builder => builder.AddHttpMessageHandler(() => new Recorder(_requests)));
         services.AddRelay(new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["Relay:BaseUrl"] = FakeRelay.BaseUrl })
-            .Build());
+            .Build(), Mock.Of<IHostEnvironment>(host => host.EnvironmentName == Environments.Development));
         services.AddSingleton<IRelayRegistrationStore>(_rig.Store);
         _provider = services.BuildServiceProvider();
         _clients = _provider.GetRequiredService<IHttpClientFactory>();
