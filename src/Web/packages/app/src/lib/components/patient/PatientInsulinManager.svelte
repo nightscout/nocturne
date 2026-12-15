@@ -72,6 +72,7 @@
   let inlineCurve = $state("");
   let inlineConcentration = $state<number | null>(null);
   let inlineRole = $state<string | InsulinRole>(InsulinRole.Bolus);
+  let inlineIsOwnInsulin = $state(false);
 
   let inlineFormulations = $derived(formulationsForCategory(inlineCategory));
 
@@ -111,6 +112,7 @@
     inlineCurve = "";
     inlineConcentration = null;
     inlineRole = InsulinRole.Bolus;
+    inlineIsOwnInsulin = false;
     showInlineForm = false;
     inlineSubmission.clear();
   }
@@ -134,6 +136,7 @@
   let insulinConcentration = $state<number | null>(null);
   let insulinRole = $state<string | InsulinRole>(InsulinRole.Bolus);
   let insulinIsPrimary = $state(false);
+  let insulinIsOwnInsulin = $state(false);
 
   let dialogFormulations = $derived(formulationsForCategory(insulinCategory));
 
@@ -190,6 +193,7 @@
       insulinConcentration = insulin.concentration ?? null;
       insulinRole = insulin.role ?? InsulinRole.Bolus;
       insulinIsPrimary = insulin.isPrimary ?? false;
+      insulinIsOwnInsulin = insulin.isOwnInsulin ?? false;
     } else {
       editing = null;
       insulinCategory = InsulinCategory.RapidActing;
@@ -205,6 +209,7 @@
       insulinConcentration = null;
       insulinRole = InsulinRole.Bolus;
       insulinIsPrimary = false;
+      insulinIsOwnInsulin = false;
     }
     dialogSubmission.clear();
     dialogOpen = true;
@@ -286,6 +291,8 @@
             bind:dia={inlineDia}
             bind:peak={inlinePeak}
             bind:concentration={inlineConcentration}
+            bind:isOwnInsulin={inlineIsOwnInsulin}
+            isNew
             formulations={inlineFormulations}
             catalog={insulinList.catalog}
             showExtendedFields={false}
@@ -454,6 +461,8 @@
             bind:dia={insulinDia}
             bind:peak={insulinPeak}
             bind:concentration={insulinConcentration}
+            bind:isOwnInsulin={insulinIsOwnInsulin}
+            isNew={!editing}
             bind:startDate={insulinStartDate}
             bind:endDate={insulinEndDate}
             bind:isCurrent={insulinIsCurrent}

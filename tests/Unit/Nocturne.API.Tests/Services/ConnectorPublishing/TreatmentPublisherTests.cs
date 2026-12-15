@@ -1407,9 +1407,9 @@ public class TreatmentPublisherTests
     }
 
     [Fact]
-    public async Task PublishBolusesAsync_ACustomInsulinIsNotReusedForTheFormulationItsNameHolds()
+    public async Task PublishBolusesAsync_AnOwnInsulinIsNotReusedForTheFormulationItsNameHolds()
     {
-        var diluted = Insulin("Fiasp (diluted U10)", formulationId: "custom", dia: 2.0, peak: 40);
+        var diluted = Insulin("Fiasp (diluted U10)", own: true, dia: 2.0, peak: 40);
 
         var bolus = await PublishGlookoBolusAsync("Fiasp®", diluted);
 
@@ -1420,6 +1420,29 @@ public class TreatmentPublisherTests
                 It.Is<PatientInsulin>(i => i.FormulationId == "fiasp"),
                 It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    [Fact]
+    public async Task PublishBolusesAsync_AnInsulinWithNoFormulationAndNoFlagIsReusedByItsName()
+    {
+        var created = Insulin("Fiasp (diluted U10)", dia: 2.0, peak: 40);
+
+        var bolus = await PublishGlookoBolusAsync("Fiasp (diluted U10)", created);
+
+        bolus.InsulinContext!.PatientInsulinId.Should().Be(created.Id);
+        VerifyNoInsulinCreated();
+    }
+
+    [Fact]
+    public async Task PublishBolusesAsync_AContextNamingAnOwnInsulinByIdKeepsItAndCreatesNone()
+    {
+        var own = Insulin("Fiasp (diluted U10)", own: true, dia: 2.0, peak: 40);
+
+        var bolus = await PublishBolusAsync(
+            new TreatmentInsulinContext { PatientInsulinId = own.Id, InsulinName = "Fiasp", Dia = 3.5, Peak = 55 }, own);
+
+        bolus.InsulinContext!.PatientInsulinId.Should().Be(own.Id);
+        VerifyNoInsulinCreated();
     }
 
     private static DateTime At(int day) => new(2026, 1, day, 0, 0, 0, DateTimeKind.Utc);
@@ -1433,11 +1456,13 @@ public class TreatmentPublisherTests
         double dia = 4.5,
         int peak = 80,
         DateTime? created = null,
-        Guid? id = null) => new()
+        Guid? id = null,
+        bool own = false) => new()
         {
             Id = id ?? Guid.NewGuid(),
             Name = name,
             FormulationId = formulationId,
+            IsOwnInsulin = own,
             Role = role,
             IsCurrent = current,
             IsPrimary = primary,

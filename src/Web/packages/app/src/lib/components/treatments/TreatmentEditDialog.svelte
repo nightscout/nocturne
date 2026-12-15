@@ -181,6 +181,7 @@
   let addPeak = $state<number | null>(null);
   let addCurve = $state("");
   let addConcentration = $state<number | null>(null);
+  let addIsOwnInsulin = $state(false);
 
   let addFormulations = $derived(
     addCategory ? catalog.filter((f) => f.category === addCategory) : []
@@ -221,6 +222,7 @@
     addPeak = null;
     addCurve = "";
     addConcentration = null;
+    addIsOwnInsulin = false;
   }
 
   const addInsulinForm = patientRemote.createInsulin;
@@ -606,6 +608,8 @@
             bind:dia={addDia}
             bind:peak={addPeak}
             bind:concentration={addConcentration}
+            bind:isOwnInsulin={addIsOwnInsulin}
+            isNew
             formulations={addFormulations}
             {catalog}
             onCategoryChange={onAddCategoryChange}
