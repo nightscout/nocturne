@@ -185,6 +185,11 @@ public sealed class AppBuildService(
     /// the browser. GitHub answers for it only under the linked repository's path, and a run of any
     /// workflow but the target's is refused as not found before its jobs or artifacts are read.
     /// </summary>
+    /// <remarks>
+    /// GitHub answers 404 for a run it does not have and for a repository it does not have. A second
+    /// read tells them apart, so a repository that is gone is reported as <see cref="ListRunsAsync"/>
+    /// reports it.
+    /// </remarks>
     public async Task<AppBuildRunDetails> GetRunAsync(string targetId, long runId, CancellationToken ct)
     {
         var (link, target) = await RequireLinkAsync(targetId, ct);
@@ -192,17 +197,28 @@ public sealed class AppBuildService(
         if (runId <= 0)
             throw new AppBuildException(AppBuildException.RunNotFound);
 
-        var run = await github.GetWorkflowRunAsync(link.InstallationId, repository, runId, ct);
+        GitHubWorkflowRun run;
+        try
+        {
+            run = await github.GetWorkflowRunAsync(link.InstallationId, repository, runId, ct);
+        }
+        catch (AppBuildException ex) when (ex.Code == AppBuildException.RunNotFound)
+        {
+            await github.GetRepositoryAsync(link.InstallationId, repository, ct);
+            throw;
+        }
+
         if (run.Id != runId || !string.Equals(run.Path, WorkflowPath(target), StringComparison.Ordinal))
             throw new AppBuildException(AppBuildException.RunNotFound);
 
-        var jobs = await github.ListRunJobsAsync(link.InstallationId, repository, runId, ct);
-        var artifacts = await github.ListRunArtifactsAsync(link.InstallationId, repository, runId, ct);
+        var jobs = github.ListRunJobsAsync(link.InstallationId, repository, runId, ct);
+        var artifacts = github.ListRunArtifactsAsync(link.InstallationId, repository, runId, ct);
+        await Task.WhenAll(jobs, artifacts);
         return new AppBuildRunDetails
         {
             Run = ToRun(run),
-            Jobs = jobs.Select(ToJob).ToList(),
-            Artifacts = artifacts.Select(artifact => new AppBuildRunArtifact
+            Jobs = (await jobs).Select(ToJob).ToList(),
+            Artifacts = NewestByName(await artifacts).Select(artifact => new AppBuildRunArtifact
             {
                 Id = artifact.Id,
                 Name = artifact.Name ?? string.Empty,
@@ -258,34 +274,46 @@ public sealed class AppBuildService(
         return resolved;
     }
 
-    internal static AppBuildRunState RunState(string? status, string? conclusion) => status switch
+    /// <summary>A run has no skipped state: one that ended without running anything reads as cancelled.</summary>
+    internal static AppBuildRunState RunState(string? status, string? conclusion) => JobState(status, conclusion) switch
     {
-        "completed" => conclusion switch
-        {
-            "success" => AppBuildRunState.Succeeded,
-            "cancelled" or "skipped" => AppBuildRunState.Cancelled,
-            _ => AppBuildRunState.Failed,
-        },
-        "in_progress" => AppBuildRunState.Running,
+        AppBuildJobState.Succeeded => AppBuildRunState.Succeeded,
+        AppBuildJobState.Failed => AppBuildRunState.Failed,
+        AppBuildJobState.Skipped or AppBuildJobState.Cancelled => AppBuildRunState.Cancelled,
+        AppBuildJobState.Running => AppBuildRunState.Running,
         _ => AppBuildRunState.Queued,
     };
 
     /// <summary>
-    /// As <see cref="RunState"/>, except that <c>skipped</c> stays skipped: a workflow skips a job or a
-    /// step by its own conditions, which is not a cancellation.
+    /// The state of a run, a job or a step from GitHub's <c>status</c> and <c>conclusion</c>. A workflow
+    /// skips a job or a step by its own conditions, which is not a cancellation.
     /// </summary>
     internal static AppBuildJobState JobState(string? status, string? conclusion) => status switch
     {
         "completed" => conclusion switch
         {
             "success" => AppBuildJobState.Succeeded,
-            "skipped" => AppBuildJobState.Skipped,
-            "cancelled" => AppBuildJobState.Cancelled,
+            // neutral: it ended with no verdict, so nothing failed.
+            "skipped" or "neutral" => AppBuildJobState.Skipped,
+            // stale: GitHub gave up on it before it finished.
+            "cancelled" or "stale" => AppBuildJobState.Cancelled,
+            // GitHub can say completed before it says how. Reading that as running makes the page read again.
+            null => AppBuildJobState.Running,
+            // failure, timed_out, startup_failure, and action_required, which ended without the build.
             _ => AppBuildJobState.Failed,
         },
         "in_progress" => AppBuildJobState.Running,
+        // queued, waiting, requested, pending.
         _ => AppBuildJobState.Queued,
     };
+
+    /// <summary>
+    /// GitHub lists the artifacts of every attempt of a run, so a run that was run again repeats each
+    /// name. Artifact ids are not in time order, so the newest is the one created last.
+    /// </summary>
+    private static IEnumerable<GitHubArtifact> NewestByName(IEnumerable<GitHubArtifact> artifacts) =>
+        artifacts.GroupBy(artifact => artifact.Name, StringComparer.Ordinal)
+            .Select(sameName => sameName.MaxBy(artifact => artifact.CreatedAt)!);
 
     private static AppBuildRun ToRun(GitHubWorkflowRun run) => new()
     {
@@ -303,24 +331,29 @@ public sealed class AppBuildService(
     private static AppBuildRunJob ToJob(GitHubWorkflowJob job)
     {
         var state = JobState(job.Status, job.Conclusion);
+        var steps = (job.Steps ?? [])
+            .OrderBy(step => step.Number)
+            .Select(step => new AppBuildRunStep
+            {
+                Number = step.Number,
+                Name = step.Name ?? string.Empty,
+                State = JobState(step.Status, step.Conclusion),
+            })
+            .ToList();
+
+        // GitHub stamps started_at when it creates the job and completed_at when it skips or cancels
+        // it, so both are set on a job no runner took. Such a cancelled job has no steps.
+        var ran = state is not (AppBuildJobState.Queued or AppBuildJobState.Skipped)
+            && !(state == AppBuildJobState.Cancelled && steps.Count == 0);
         return new AppBuildRunJob
         {
             Id = job.Id,
             Name = job.Name ?? string.Empty,
             State = state,
-            // GitHub stamps started_at when it creates the job, before a runner takes it.
-            StartedAt = state == AppBuildJobState.Queued ? null : job.StartedAt,
-            CompletedAt = job.CompletedAt,
+            StartedAt = ran ? job.StartedAt : null,
+            CompletedAt = ran ? job.CompletedAt : null,
             HtmlUrl = job.HtmlUrl,
-            Steps = (job.Steps ?? [])
-                .OrderBy(step => step.Number)
-                .Select(step => new AppBuildRunStep
-                {
-                    Number = step.Number,
-                    Name = step.Name ?? string.Empty,
-                    State = JobState(step.Status, step.Conclusion),
-                })
-                .ToList(),
+            Steps = steps,
         };
     }
 

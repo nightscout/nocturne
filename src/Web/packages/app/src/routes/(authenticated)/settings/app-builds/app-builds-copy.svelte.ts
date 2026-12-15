@@ -6,12 +6,14 @@ import {
 } from "#lib/api/index.js";
 import {
   describeRemoteError,
+  errorCode,
   errorMessage,
   errorStatus,
   type RemoteErrorPolicy,
 } from "#lib/forms/submit-error.js";
 import { recordApiFailure } from "#lib/support/api-failure-log.js";
 import type { ImportProblem, NewPasswordProblem } from "#lib/app-builds/keystore.js";
+import { isInProgress } from "./run-progress.js";
 
 // Every string here is behind a function: wuchale turns a translated string in a `.svelte.ts`
 // module into derived state, which a module cannot export.
@@ -79,9 +81,9 @@ export function callbackErrorText(code: string): string {
 }
 
 /**
- * The generated wrappers forward the code on 400, 403, 409 and 5xx, and only the status on 404 and
- * 429. A 429 can come from Nocturne's own limiter as well as from GitHub, so the house wording
- * answers it.
+ * The API sends each code twice: as the problem's `code`, which the generated wrappers forward on
+ * every 4xx, and as its detail, which they forward as the message on 400, 403, 409 and 5xx. A 429
+ * can come from Nocturne's own limiter as well as from GitHub, so the house wording answers it.
  */
 const POLICY: RemoteErrorPolicy = {
   missing: () => "Nocturne could not find the app build connection. Reload the page.",
@@ -96,7 +98,9 @@ export function describeError(err: unknown): string {
   const known =
     status === 429
       ? undefined
-      : (errorText(errorMessage(err)) ?? (status === 403 ? errorText("forbidden") : undefined));
+      : (errorText(errorCode(err)) ??
+        errorText(errorMessage(err)) ??
+        (status === 403 ? errorText("forbidden") : undefined));
   if (known === undefined) {
     // Only the status goes on: this API's bodies are codes, so an unknown one is not a sentence.
     return describeRemoteError(
@@ -110,12 +114,13 @@ export function describeError(err: unknown): string {
 }
 
 /**
- * The sentence for a rejected read of one build. The generated wrapper forwards a 404 without its
- * code, and for this read the build is what is missing.
+ * The sentence for a rejected read of one build. A 404 with no code this page knows does not say
+ * what is missing: the build, the connection, or the route on an older server.
  */
 export function describeRunError(err: unknown): string {
-  if (errorStatus(err) !== 404) return describeError(err);
-  const text = errorText("run_not_found")!;
+  if (errorStatus(err) !== 404 || errorText(errorCode(err)) !== undefined)
+    return describeError(err);
+  const text = "Nocturne could not get the details of this build. Reload the page.";
   recordApiFailure(404, text);
   return text;
 }
@@ -190,7 +195,7 @@ export function problemText(
 export function runStateLabel(state: AppBuildRunState | undefined): string {
   switch (state) {
     case AppBuildRunState.Queued:
-      return "Queued";
+      return "Waiting";
     case AppBuildRunState.Running:
       return "Running";
     case AppBuildRunState.Succeeded:
@@ -208,7 +213,7 @@ export function runStateLabel(state: AppBuildRunState | undefined): string {
 export function jobStateLabel(state: AppBuildJobState | undefined): string {
   switch (state) {
     case AppBuildJobState.Queued:
-      return "Queued";
+      return "Waiting";
     case AppBuildJobState.Running:
       return "Running";
     case AppBuildJobState.Succeeded:
@@ -233,22 +238,17 @@ export function jobTimesText(started: string, completed: string | undefined): st
 
 /** What stands in the place of a build's steps while GitHub has none to show. */
 export function noStepsText(state: AppBuildRunState | undefined): string {
-  return state === AppBuildRunState.Queued || state === AppBuildRunState.Running
+  return isInProgress(state)
     ? "The build did not start yet."
     : "GitHub has no steps for this build.";
 }
 
 /** What stands in the place of a build's files while it has none. */
 export function noFilesText(state: AppBuildRunState | undefined): string {
-  switch (state) {
-    case AppBuildRunState.Queued:
-    case AppBuildRunState.Running:
-      return "No files yet. The files show here when the build is complete.";
-    case AppBuildRunState.Succeeded:
-      return "This build made no files.";
-    default:
-      return "This build made no files. Start a new build.";
-  }
+  if (isInProgress(state)) return "No files yet. The files show here when the build is complete.";
+  return state === AppBuildRunState.Succeeded
+    ? "This build made no files."
+    : "This build made no files. Start a new build.";
 }
 
 /**

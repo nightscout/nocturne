@@ -21,7 +21,7 @@ internal sealed class FakeGitHub : HttpMessageHandler
     public const string LinkerLogin = "alice";
     public const long LinkerId = 1001;
 
-    private readonly List<(HttpMethod Method, string PathAndQuery, Func<HttpRequestMessage, HttpResponseMessage> Respond)> _routes = [];
+    private readonly List<(HttpMethod Method, string PathAndQuery, Func<HttpRequestMessage, Task<HttpResponseMessage>> Respond)> _routes = [];
 
     public List<Recorded> Requests { get; } = [];
 
@@ -54,7 +54,11 @@ internal sealed class FakeGitHub : HttpMessageHandler
     }
 
     /// <summary>Replaces any route for the same method and path.</summary>
-    public FakeGitHub On(HttpMethod method, string pathAndQuery, Func<HttpRequestMessage, HttpResponseMessage> respond)
+    public FakeGitHub On(HttpMethod method, string pathAndQuery, Func<HttpRequestMessage, HttpResponseMessage> respond) =>
+        OnAsync(method, pathAndQuery, request => Task.FromResult(respond(request)));
+
+    /// <summary>As <see cref="On"/>, for an answer that waits on something the test controls.</summary>
+    public FakeGitHub OnAsync(HttpMethod method, string pathAndQuery, Func<HttpRequestMessage, Task<HttpResponseMessage>> respond)
     {
         _routes.RemoveAll(route => route.Method == method && route.PathAndQuery == pathAndQuery);
         _routes.Add((method, pathAndQuery, respond));
@@ -136,13 +140,31 @@ internal sealed class FakeGitHub : HttpMessageHandler
             html_url = $"https://github.com/{Repository}/actions/runs/{runId}",
         }));
 
-    public FakeGitHub OnRunJobs(long runId, params object[] jobs) =>
-        On(HttpMethod.Get, $"/repos/{Repository}/actions/runs/{runId}/jobs?per_page=100",
-            _ => Json(HttpStatusCode.OK, new { total_count = jobs.Length, jobs }));
+    /// <summary>The first page of the run's jobs.</summary>
+    public FakeGitHub OnRunJobs(long runId, params object[] jobs) => OnRunJobsPage(runId, 1, jobs);
 
-    public FakeGitHub OnRunArtifacts(long runId, params object[] artifacts) =>
-        On(HttpMethod.Get, $"/repos/{Repository}/actions/runs/{runId}/artifacts?per_page=100",
-            _ => Json(HttpStatusCode.OK, new { total_count = artifacts.Length, artifacts }));
+    public FakeGitHub OnRunJobsPage(long runId, int page, params object[] jobs) =>
+        On(HttpMethod.Get, RunJobsPath(runId, page), _ => Json(HttpStatusCode.OK, new { total_count = jobs.Length, jobs }));
+
+    /// <summary>The first page of the run's artifacts.</summary>
+    public FakeGitHub OnRunArtifacts(long runId, params object[] artifacts) => OnRunArtifactsPage(runId, 1, artifacts);
+
+    public FakeGitHub OnRunArtifactsPage(long runId, int page, params object[] artifacts) =>
+        On(HttpMethod.Get, RunArtifactsPath(runId, page), _ => Json(HttpStatusCode.OK, new { total_count = artifacts.Length, artifacts }));
+
+    public static string RunJobsPath(long runId, int page = 1) =>
+        $"/repos/{Repository}/actions/runs/{runId}/jobs?per_page=100&page={page}";
+
+    public static string RunArtifactsPath(long runId, int page = 1) =>
+        $"/repos/{Repository}/actions/runs/{runId}/artifacts?per_page=100&page={page}";
+
+    /// <summary>GitHub's 404, which it sends for a thing it does not have and for one the token cannot see.</summary>
+    public static HttpResponseMessage NotFound() => Json(HttpStatusCode.NotFound, new
+    {
+        message = "Not Found",
+        documentation_url = "https://docs.github.com/rest",
+        status = "404",
+    });
 
     public static HttpResponseMessage Json(HttpStatusCode status, object body) => new(status)
     {
@@ -156,7 +178,7 @@ internal sealed class FakeGitHub : HttpMessageHandler
 
         var key = request.RequestUri!.Host == "api.github.com" ? request.RequestUri.PathAndQuery : request.RequestUri.ToString();
         var route = _routes.FirstOrDefault(r => r.Method == request.Method && r.PathAndQuery == key);
-        return route.Respond is null ? new HttpResponseMessage((HttpStatusCode)599) : route.Respond(request);
+        return route.Respond is null ? new HttpResponseMessage((HttpStatusCode)599) : await route.Respond(request);
     }
 
     public sealed record Recorded(HttpMethod Method, Uri Uri, string? Authorization, string? Body)

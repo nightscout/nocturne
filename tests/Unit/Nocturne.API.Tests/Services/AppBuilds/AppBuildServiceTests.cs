@@ -415,24 +415,45 @@ public class AppBuildServiceTests
     [InlineData("completed", "success", AppBuildRunState.Succeeded)]
     [InlineData("completed", "failure", AppBuildRunState.Failed)]
     [InlineData("completed", "timed_out", AppBuildRunState.Failed)]
+    [InlineData("completed", "startup_failure", AppBuildRunState.Failed)]
+    [InlineData("completed", "action_required", AppBuildRunState.Failed)]
+    [InlineData("completed", "a_conclusion_GitHub_adds_later", AppBuildRunState.Failed)]
     [InlineData("completed", "cancelled", AppBuildRunState.Cancelled)]
+    [InlineData("completed", "stale", AppBuildRunState.Cancelled)]
+    [InlineData("completed", "skipped", AppBuildRunState.Cancelled)]
+    [InlineData("completed", "neutral", AppBuildRunState.Cancelled)]
+    [InlineData("completed", null, AppBuildRunState.Running)]
     [InlineData("in_progress", null, AppBuildRunState.Running)]
     [InlineData("queued", null, AppBuildRunState.Queued)]
     [InlineData("waiting", null, AppBuildRunState.Queued)]
-    public void A_run_state_is_derived_from_GitHubs_status_and_conclusion(string status, string? conclusion, AppBuildRunState expected) =>
+    [InlineData("requested", null, AppBuildRunState.Queued)]
+    [InlineData("pending", null, AppBuildRunState.Queued)]
+    [InlineData("action_required", null, AppBuildRunState.Queued)]
+    [InlineData(null, null, AppBuildRunState.Queued)]
+    public void A_run_state_is_derived_from_GitHubs_status_and_conclusion(string? status, string? conclusion, AppBuildRunState expected) =>
         AppBuildService.RunState(status, conclusion).Should().Be(expected);
 
     [Theory]
     [InlineData("completed", "success", AppBuildJobState.Succeeded)]
     [InlineData("completed", "failure", AppBuildJobState.Failed)]
     [InlineData("completed", "timed_out", AppBuildJobState.Failed)]
+    [InlineData("completed", "startup_failure", AppBuildJobState.Failed)]
+    [InlineData("completed", "action_required", AppBuildJobState.Failed)]
+    [InlineData("completed", "a_conclusion_GitHub_adds_later", AppBuildJobState.Failed)]
     [InlineData("completed", "cancelled", AppBuildJobState.Cancelled)]
+    [InlineData("completed", "stale", AppBuildJobState.Cancelled)]
     [InlineData("completed", "skipped", AppBuildJobState.Skipped)]
+    [InlineData("completed", "neutral", AppBuildJobState.Skipped)]
+    [InlineData("completed", null, AppBuildJobState.Running)]
     [InlineData("in_progress", null, AppBuildJobState.Running)]
     [InlineData("queued", null, AppBuildJobState.Queued)]
+    [InlineData("waiting", null, AppBuildJobState.Queued)]
+    [InlineData("requested", null, AppBuildJobState.Queued)]
     [InlineData("pending", null, AppBuildJobState.Queued)]
+    [InlineData("action_required", null, AppBuildJobState.Queued)]
+    [InlineData(null, null, AppBuildJobState.Queued)]
     public void A_job_or_step_state_is_derived_from_GitHubs_status_and_conclusion_and_skipped_stays_skipped(
-        string status, string? conclusion, AppBuildJobState expected) =>
+        string? status, string? conclusion, AppBuildJobState expected) =>
         AppBuildService.JobState(status, conclusion).Should().Be(expected);
 
     [Fact]
@@ -517,14 +538,16 @@ public class AppBuildServiceTests
             },
         }, options => options.WithStrictOrdering());
 
-        _github.Requests.Where(r => !r.Path.EndsWith("/access_tokens", StringComparison.Ordinal)).Select(r => (r.Method, r.Path))
-            .Should().Equal(
-                [
-                    (HttpMethod.Get, "/repos/alice/my-aaps/actions/runs/77"),
-                    (HttpMethod.Get, "/repos/alice/my-aaps/actions/runs/77/jobs?per_page=100"),
-                    (HttpMethod.Get, "/repos/alice/my-aaps/actions/runs/77/artifacts?per_page=100"),
-                ],
-                "Nocturne reads the listing only: it never asks GitHub for an artifact's bytes or its signed download address");
+        var requests = _github.Requests.Where(r => !r.Path.EndsWith("/access_tokens", StringComparison.Ordinal))
+            .Select(r => (r.Method, r.Path)).ToList();
+        requests[0].Should().Be((HttpMethod.Get, "/repos/alice/my-aaps/actions/runs/77"), "the run's workflow is checked before anything else of it is read");
+        requests.Skip(1).Should().BeEquivalentTo(
+            new[]
+            {
+                (HttpMethod.Get, FakeGitHub.RunJobsPath(77)),
+                (HttpMethod.Get, FakeGitHub.RunArtifactsPath(77)),
+            },
+            "Nocturne reads the listing only: it never asks GitHub for an artifact's bytes or its signed download address");
     }
 
     [Fact]
@@ -540,19 +563,118 @@ public class AppBuildServiceTests
         details.Artifacts.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task A_queued_job_has_no_start_time_though_GitHub_stamps_one_when_it_creates_the_job()
+    [Theory]
+    [InlineData("queued", null, AppBuildJobState.Queued)]
+    [InlineData("waiting", null, AppBuildJobState.Queued)]
+    [InlineData("completed", "skipped", AppBuildJobState.Skipped)]
+    [InlineData("completed", "neutral", AppBuildJobState.Skipped)]
+    [InlineData("completed", "cancelled", AppBuildJobState.Cancelled)]
+    public async Task A_job_no_runner_took_has_no_times_though_GitHub_stamps_them(
+        string status, string? conclusion, AppBuildJobState expected)
     {
         Linked();
         _github.OnRun(77, status: "in_progress", conclusion: null)
-            .OnRunJobs(77, new { id = 500L, name = "AAPS / Check", status = "queued", conclusion = (string?)null, started_at = "2026-12-01T08:00:10Z", completed_at = (string?)null })
+            .OnRunJobs(77, new
+            {
+                id = 500L, name = "AAPS / Check", status, conclusion,
+                started_at = "2026-12-01T08:00:10Z",
+                completed_at = status == "completed" ? "2026-12-01T08:00:10Z" : null,
+                steps = Array.Empty<object>(),
+            })
             .OnRunArtifacts(77);
 
         var job = (await CreateService().GetRunAsync("aaps", 77, default)).Jobs.Single();
 
-        job.State.Should().Be(AppBuildJobState.Queued);
+        job.State.Should().Be(expected);
         job.StartedAt.Should().BeNull();
-        job.Steps.Should().BeEmpty();
+        job.CompletedAt.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("in_progress", null, AppBuildJobState.Running)]
+    [InlineData("completed", "success", AppBuildJobState.Succeeded)]
+    [InlineData("completed", "failure", AppBuildJobState.Failed)]
+    [InlineData("completed", "cancelled", AppBuildJobState.Cancelled)]
+    public async Task A_job_a_runner_took_keeps_its_times(string status, string? conclusion, AppBuildJobState expected)
+    {
+        Linked();
+        _github.OnRun(77, status: "in_progress", conclusion: null)
+            .OnRunJobs(77, new
+            {
+                id = 500L, name = "AAPS / Check", status, conclusion,
+                started_at = "2026-12-01T08:00:10Z",
+                completed_at = status == "completed" ? "2026-12-01T08:00:40Z" : null,
+                steps = Steps(),
+            })
+            .OnRunArtifacts(77);
+
+        var job = (await CreateService().GetRunAsync("aaps", 77, default)).Jobs.Single();
+
+        job.State.Should().Be(expected);
+        job.StartedAt.Should().Be(new DateTime(2026, 12, 1, 8, 0, 10, DateTimeKind.Utc));
+        job.CompletedAt.Should().Be(status == "completed" ? new DateTime(2026, 12, 1, 8, 0, 40, DateTimeKind.Utc) : null);
+    }
+
+    private static object[] Steps() => [new { name = "Set up job", status = "completed", conclusion = "success", number = 1 }];
+
+    [Fact]
+    public async Task A_file_uploaded_by_more_than_one_attempt_is_listed_once_as_the_one_created_last()
+    {
+        Linked();
+        _github.OnRun(77).OnRunJobs(77).OnRunArtifacts(77,
+            new { id = 9005L, name = "aaps-4.0.1.apk", size_in_bytes = 100L, expired = false, created_at = "2026-12-01T08:19:00Z", expires_at = "2026-12-15T08:19:00Z" },
+            new { id = 9001L, name = "aaps-wear-4.0.1.apk", size_in_bytes = 50L, expired = false, created_at = "2026-12-01T08:19:30Z", expires_at = "2026-12-15T08:19:30Z" },
+            new { id = 9003L, name = "aaps-4.0.1.apk", size_in_bytes = 200L, expired = false, created_at = "2026-12-02T10:00:00Z", expires_at = "2026-12-16T10:00:00Z" },
+            new { id = 9004L, name = "aaps-4.0.1.apk", size_in_bytes = 300L, expired = true, created_at = "2026-11-30T10:00:00Z", expires_at = "2026-12-14T10:00:00Z" });
+
+        var artifacts = (await CreateService().GetRunAsync("aaps", 77, default)).Artifacts;
+
+        artifacts.Select(artifact => (artifact.Id, artifact.Name, artifact.SizeInBytes)).Should().Equal(
+            (9003, "aaps-4.0.1.apk", 200),
+            (9001, "aaps-wear-4.0.1.apk", 50));
+        artifacts[0].DownloadUrl.Should().Be("https://github.com/alice/my-aaps/actions/runs/77/artifacts/9003");
+    }
+
+    [Fact]
+    public async Task The_jobs_and_the_artifacts_of_a_run_are_read_at_the_same_time()
+    {
+        Linked();
+        var jobsAsked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var artifactsAsked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var patience = TimeSpan.FromSeconds(10);
+        _github.OnRun(77)
+            .OnAsync(HttpMethod.Get, FakeGitHub.RunJobsPath(77), async _ =>
+            {
+                jobsAsked.SetResult();
+                await artifactsAsked.Task.WaitAsync(patience);
+                return FakeGitHub.Json(HttpStatusCode.OK, new { total_count = 0, jobs = Array.Empty<object>() });
+            })
+            .OnAsync(HttpMethod.Get, FakeGitHub.RunArtifactsPath(77), async _ =>
+            {
+                artifactsAsked.SetResult();
+                await jobsAsked.Task.WaitAsync(patience);
+                return FakeGitHub.Json(HttpStatusCode.OK, new { total_count = 0, artifacts = Array.Empty<object>() });
+            });
+
+        var details = await CreateService().GetRunAsync("aaps", 77, default);
+
+        details.Jobs.Should().BeEmpty();
+        details.Artifacts.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_run_GitHub_answers_with_another_id_is_refused_as_not_found_before_its_jobs_or_artifacts_are_read()
+    {
+        Linked();
+        _github.On(HttpMethod.Get, $"/repos/{FakeGitHub.Repository}/actions/runs/77", _ => FakeGitHub.Json(HttpStatusCode.OK, new
+        {
+            id = 78L, run_number = 1, status = "completed", conclusion = "success", path = ".github/workflows/build.yml",
+            created_at = "2026-12-01T08:00:00Z", updated_at = "2026-12-01T08:21:00Z", html_url = "https://github.com/alice/my-aaps/actions/runs/78",
+        })).OnRunJobs(77).OnRunArtifacts(77).OnRunJobs(78).OnRunArtifacts(78);
+
+        await FluentActions.Awaiting(() => CreateService().GetRunAsync("aaps", 77, default))
+            .Should().ThrowAsync<AppBuildException>().WithMessage(AppBuildException.RunNotFound);
+        _github.Requests.Should().NotContain(r => r.Path.Contains("/jobs", StringComparison.Ordinal) || r.Path.Contains("/artifacts", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -587,13 +709,33 @@ public class AppBuildServiceTests
     public async Task A_run_GitHub_does_not_find_in_the_linked_repository_is_refused_as_not_found()
     {
         Linked();
-        _github.On(HttpMethod.Get, $"/repos/{FakeGitHub.Repository}/actions/runs/78", _ => new HttpResponseMessage(HttpStatusCode.NotFound));
+        _github.OnRepository().On(HttpMethod.Get, $"/repos/{FakeGitHub.Repository}/actions/runs/78", _ => FakeGitHub.NotFound());
 
         var refusal = await FluentActions.Awaiting(() => CreateService().GetRunAsync("aaps", 78, default))
             .Should().ThrowAsync<AppBuildException>().WithMessage(AppBuildException.RunNotFound);
         refusal.Which.StatusCode.Should().Be(404);
-        _github.Requests.Where(r => !r.Path.EndsWith("/access_tokens", StringComparison.Ordinal))
-            .Should().ContainSingle().Which.Path.Should().Be("/repos/alice/my-aaps/actions/runs/78", "the run is looked up only under the linked repository");
+        _github.Requests.Where(r => !r.Path.EndsWith("/access_tokens", StringComparison.Ordinal)).Select(r => r.Path)
+            .Should().Equal(["/repos/alice/my-aaps/actions/runs/78", "/repos/alice/my-aaps"],
+                "the run is looked up only under the linked repository, and nothing of the run is read after the 404");
+    }
+
+    [Fact]
+    public async Task A_run_read_from_a_repository_GitHub_does_not_find_is_refused_as_the_run_list_refuses_it()
+    {
+        Linked();
+        _github
+            .On(HttpMethod.Get, $"/repos/{FakeGitHub.Repository}/actions/runs/78", _ => FakeGitHub.NotFound())
+            .On(HttpMethod.Get, $"/repos/{FakeGitHub.Repository}", _ => FakeGitHub.NotFound())
+            .On(HttpMethod.Get, $"/repos/{FakeGitHub.Repository}/actions/workflows/build.yml/runs?per_page=10", _ => FakeGitHub.NotFound());
+        var service = CreateService();
+
+        var listRefusal = (await FluentActions.Awaiting(() => service.ListRunsAsync("aaps", default))
+            .Should().ThrowAsync<AppBuildException>()).Which;
+        var runRefusal = (await FluentActions.Awaiting(() => service.GetRunAsync("aaps", 78, default))
+            .Should().ThrowAsync<AppBuildException>()).Which;
+
+        runRefusal.Code.Should().Be(AppBuildException.RepositoryNotFound);
+        (runRefusal.Code, runRefusal.StatusCode).Should().Be((listRefusal.Code, listRefusal.StatusCode));
     }
 
     [Theory]

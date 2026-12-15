@@ -43,10 +43,34 @@ describe("app build error copy", () => {
     );
   });
 
-  it("answers a 404 on one build as a build GitHub does not have, and any other refusal as usual", () => {
-    expect(describeRunError({ status: 404, body: { message: "Not found" } })).toBe(
-      errorText("run_not_found")
+  it.each(["not_linked", "unknown_target", "not_configured", "run_not_found"])(
+    "answers a 404 that carries %s with the sentence for that code, on the list and on one build",
+    (code) => {
+      const refusal = { status: 404, body: { message: "Not found", code } };
+      expect(describeError(refusal)).toBe(errorText(code));
+      expect(describeRunError(refusal)).toBe(errorText(code));
+    }
+  );
+
+  it("gives each 404 code its own sentence", () => {
+    const sentences = ["not_linked", "unknown_target", "not_configured", "run_not_found"].map(
+      errorText
     );
+    expect(new Set(sentences).size).toBe(4);
+  });
+
+  it("answers a repository GitHub does not have the same way on the list and on one build", () => {
+    const refusal = { status: 409, body: { message: "repository_not_found" } };
+    expect(describeRunError(refusal)).toBe(errorText("repository_not_found"));
+    expect(describeRunError(refusal)).toBe(describeError(refusal));
+  });
+
+  it("answers a 404 on one build that carries no known code without naming what is missing", () => {
+    for (const body of [{ message: "Not found" }, { message: "Not found", code: "other_code" }]) {
+      const sentence = describeRunError({ status: 404, body });
+      expect(sentence).toBe("Nocturne could not get the details of this build. Reload the page.");
+      expect(sentence).not.toBe(errorText("run_not_found"));
+    }
     expect(describeRunError({ status: 502, body: { message: "github_unavailable" } })).toBe(
       errorText("github_unavailable")
     );

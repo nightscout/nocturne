@@ -182,8 +182,8 @@ public class GitHubBuildAppClientTests
         _github.Requests.Where(r => !r.Path.EndsWith("/access_tokens", StringComparison.Ordinal)).Select(r => (r.Method, r.Path))
             .Should().Equal(
                 (HttpMethod.Get, "/repos/alice/my-aaps/actions/runs/77"),
-                (HttpMethod.Get, "/repos/alice/my-aaps/actions/runs/77/jobs?per_page=100"),
-                (HttpMethod.Get, "/repos/alice/my-aaps/actions/runs/77/artifacts?per_page=100"));
+                (HttpMethod.Get, "/repos/alice/my-aaps/actions/runs/77/jobs?per_page=100&page=1"),
+                (HttpMethod.Get, "/repos/alice/my-aaps/actions/runs/77/artifacts?per_page=100&page=1"));
         _github.Requests.Where(r => !r.Path.EndsWith("/access_tokens", StringComparison.Ordinal))
             .Should().OnlyContain(r => r.Authorization == "Bearer ghs_installation");
     }
@@ -204,20 +204,53 @@ public class GitHubBuildAppClientTests
     }
 
     [Fact]
-    public async Task A_run_GitHub_does_not_find_in_the_repository_is_run_not_found()
+    public async Task Each_read_of_a_run_answers_GitHubs_404_as_run_not_found_and_asks_only_for_its_own_path()
     {
         var client = _github.CreateClient();
-        foreach (var suffix in new[] { "", "/jobs?per_page=100", "/artifacts?per_page=100" })
-            _github.On(HttpMethod.Get, $"/repos/{FakeGitHub.Repository}/actions/runs/77{suffix}", _ => new HttpResponseMessage(HttpStatusCode.NotFound));
-
-        var reads = new Func<Task>[]
+        var reads = new (string Path, Func<Task> Read)[]
         {
-            () => client.GetWorkflowRunAsync(FakeGitHub.InstallationId, FakeGitHub.Repository, 77, default),
-            () => client.ListRunJobsAsync(FakeGitHub.InstallationId, FakeGitHub.Repository, 77, default),
-            () => client.ListRunArtifactsAsync(FakeGitHub.InstallationId, FakeGitHub.Repository, 77, default),
+            ($"/repos/{FakeGitHub.Repository}/actions/runs/77",
+                () => client.GetWorkflowRunAsync(FakeGitHub.InstallationId, FakeGitHub.Repository, 77, default)),
+            (FakeGitHub.RunJobsPath(77),
+                () => client.ListRunJobsAsync(FakeGitHub.InstallationId, FakeGitHub.Repository, 77, default)),
+            (FakeGitHub.RunArtifactsPath(77),
+                () => client.ListRunArtifactsAsync(FakeGitHub.InstallationId, FakeGitHub.Repository, 77, default)),
         };
-        foreach (var read in reads)
-            await read.Should().ThrowAsync<AppBuildException>().WithMessage(AppBuildException.RunNotFound);
+
+        foreach (var (path, read) in reads)
+        {
+            // Without this route the fake answers 599, which reads as github_unavailable.
+            await read.Should().ThrowAsync<AppBuildException>().WithMessage(AppBuildException.GitHubUnavailable);
+
+            _github.On(HttpMethod.Get, path, _ => FakeGitHub.NotFound());
+            _github.Requests.Clear();
+
+            var refusal = (await read.Should().ThrowAsync<AppBuildException>()).Which;
+            refusal.Code.Should().Be(AppBuildException.RunNotFound);
+            refusal.StatusCode.Should().Be(404);
+            _github.Requests.Should().ContainSingle().Which.Should().BeEquivalentTo(
+                new { Method = HttpMethod.Get, Path = path, Authorization = "Bearer ghs_installation" },
+                "a 404 is not asked again, and nothing else is asked in its place");
+        }
+    }
+
+    [Fact]
+    public async Task The_jobs_and_the_artifacts_of_a_run_are_read_past_the_first_page()
+    {
+        var client = _github.CreateClient();
+        object Job(int id) => new { id = (long)id, name = $"Job {id}", status = "completed", conclusion = "success" };
+        object Artifact(int id) => new { id = (long)id, name = $"file-{id}.apk", size_in_bytes = 1L, expired = false };
+        _github
+            .OnRunJobsPage(77, 1, Enumerable.Range(1, 100).Select(Job).ToArray())
+            .OnRunJobsPage(77, 2, Job(101))
+            .OnRunArtifactsPage(77, 1, Enumerable.Range(1, 100).Select(Artifact).ToArray())
+            .OnRunArtifactsPage(77, 2, Artifact(101), Artifact(102));
+
+        var jobs = await client.ListRunJobsAsync(FakeGitHub.InstallationId, FakeGitHub.Repository, 77, default);
+        var artifacts = await client.ListRunArtifactsAsync(FakeGitHub.InstallationId, FakeGitHub.Repository, 77, default);
+
+        jobs.Select(job => job.Id).Should().Equal(Enumerable.Range(1, 101).Select(id => (long)id));
+        artifacts.Select(artifact => artifact.Id).Should().Equal(Enumerable.Range(1, 102).Select(id => (long)id));
     }
 
     [Fact]

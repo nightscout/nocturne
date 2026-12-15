@@ -217,6 +217,7 @@ public sealed class AppBuildRunDetails
     /// <summary>The jobs of the run's latest attempt.</summary>
     public IReadOnlyList<AppBuildRunJob> Jobs { get; init; } = [];
 
+    /// <summary>The newest file of each name, across the run's attempts.</summary>
     public IReadOnlyList<AppBuildRunArtifact> Artifacts { get; init; } = [];
 }
 
@@ -249,9 +250,10 @@ public sealed class AppBuildRunJob
     public required string Name { get; init; }
     public AppBuildJobState State { get; init; }
 
-    /// <summary>Null until a runner takes the job.</summary>
+    /// <summary>Null for a job no runner took: one that waits, was skipped, or was canceled before it started.</summary>
     public DateTime? StartedAt { get; init; }
 
+    /// <summary>Null while the job runs, and for a job no runner took.</summary>
     public DateTime? CompletedAt { get; init; }
 
     /// <summary>The job's log page on github.com.</summary>

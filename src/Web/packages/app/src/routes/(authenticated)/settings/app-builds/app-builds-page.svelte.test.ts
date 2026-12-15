@@ -725,8 +725,30 @@ describe("Recent builds", () => {
 
   const toggle = (title: string) =>
     browserPage.getByRole("button", { name: `Details ${title}`, exact: true });
-  const jobsList = () => browserPage.getByRole("list", { name: "Jobs of this build" });
+  const stepsList = () => browserPage.getByRole("list", { name: "Steps of this build" });
   const filesList = () => browserPage.getByRole("list", { name: "Files of this build" });
+
+  /** A refusal as the generated wrapper forwards a problem that carries a code. */
+  const coded = (status: number, code: string) => ({
+    status,
+    body: { message: "Not found", code },
+  });
+
+  /**
+   * Runs `body` on fake timers, so a poll is counted by the clock and not by how long the browser
+   * took. Nothing in `body` can wait on a real timer: read the page with `elements()` after
+   * `flushSync()`.
+   */
+  function onFakeTimers(body: () => void) {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+    });
+    try {
+      body();
+    } finally {
+      vi.useRealTimers();
+    }
+  }
 
   /** Lists `runs`, and answers each run's details from `detailsOf`. */
   function showRuns(
@@ -736,6 +758,13 @@ describe("Recent builds", () => {
     appBuildsMocks.runs.mockReturnValue(remoteQuery(() => runs));
     appBuildsMocks.run.mockImplementation(({ runId }) =>
       remoteQuery(() => detailsOf(runs.find((r) => String(r.id) === runId)!))
+    );
+  }
+
+  /** Answers the details of any run as a finished run of that id. */
+  function showRunDetails() {
+    appBuildsMocks.run.mockImplementation(({ runId }) =>
+      remoteQuery(() => details(run(Number(runId), AppBuildRunState.Succeeded)))
     );
   }
 
@@ -754,8 +783,10 @@ describe("Recent builds", () => {
       { targetId: "aaps", runId: "9" },
     ]);
 
-    await expect.element(jobsList().getByText("AAPS / Check")).toBeVisible();
-    await expect.element(jobsList().getByText("AAPS / Build AAPS 4.0.1")).toBeVisible();
+    await expect.element(stepsList().getByText("AAPS / Check", { exact: true })).toBeVisible();
+    await expect
+      .element(stepsList().getByText("AAPS / Build AAPS 4.0.1", { exact: true }))
+      .toBeVisible();
     const steps = browserPage.getByRole("list", { name: "Steps of AAPS / Build AAPS 4.0.1" });
     await expect.poll(() => steps.getByRole("listitem").elements().length).toBe(3);
     await expect.element(steps.getByText("Build APKs")).toBeVisible();
@@ -766,8 +797,22 @@ describe("Recent builds", () => {
       .element(steps.getByRole("listitem").filter({ hasText: "Build APKs" }))
       .not.toHaveClass(/text-muted-foreground/);
     await expect
-      .element(browserPage.getByRole("link", { name: "Open the log on GitHub" }).first())
+      .element(
+        browserPage.getByRole("link", {
+          name: "Open the log of AAPS / Check on GitHub",
+          exact: true,
+        })
+      )
       .toHaveAttribute("href", "https://github.com/octo/my-aaps/actions/runs/9/job/500");
+    await expect
+      .element(
+        browserPage.getByRole("link", {
+          name: "Open the log of AAPS / Build AAPS 4.0.1 on GitHub",
+          exact: true,
+        })
+      )
+      .toHaveAttribute("href", "https://github.com/octo/my-aaps/actions/runs/9/job/501");
+    expect(browserPage.getByText(/\bjobs?\b/i).elements()).toHaveLength(0);
     await expect
       .element(browserPage.getByRole("link", { name: "Open on GitHub" }).first())
       .toHaveAttribute("href", "https://github.com/octo/my-aaps/actions/runs/9");
@@ -814,7 +859,7 @@ describe("Recent builds", () => {
     await expect
       .element(
         browserPage.getByText(
-          "A download opens GitHub. You must be signed in to GitHub in this browser"
+          "Each Download link goes to GitHub. To download a file, you must be signed in to GitHub"
         )
       )
       .toBeVisible();
@@ -864,7 +909,9 @@ describe("Recent builds", () => {
         browserPage.getByText("No files yet. The files show here when the build is complete.")
       )
       .toBeVisible();
-    await expect.element(browserPage.getByText("A download opens GitHub")).not.toBeInTheDocument();
+    await expect
+      .element(browserPage.getByText("Each Download link goes to GitHub"))
+      .not.toBeInTheDocument();
     screen.unmount();
 
     showRuns([run(9, AppBuildRunState.Succeeded)], (of) => ({ ...details(of), artifacts: [] }));
@@ -877,25 +924,101 @@ describe("Recent builds", () => {
     appBuildsMocks.runs.mockReturnValue(
       remoteQuery(() => [run(9, AppBuildRunState.Succeeded, "AAPS 4.0.1 fullRelease")])
     );
-    appBuildsMocks.run.mockReturnValue(remoteQueryError(refused(404, "Not Found")));
+    appBuildsMocks.run.mockReturnValue(remoteQueryError(coded(404, "run_not_found")));
     const missing = render(BuildRuns, { targetId: "aaps" });
 
     await expect
       .element(browserPage.getByRole("alert"))
-      .toHaveTextContent("Nocturne could not find this build on GitHub. Reload the page.");
+      .toHaveTextContent(
+        /^\s*Nocturne could not find this build on GitHub\. Reload the page\.\s*$/
+      );
     await expect.element(toggle("AAPS 4.0.1 fullRelease")).toBeVisible();
     await expect
       .element(browserPage.getByRole("link", { name: "Open on GitHub" }))
       .toHaveAttribute("href", "https://github.com/octo/my-aaps/actions/runs/9");
-    await expect.element(jobsList()).not.toBeInTheDocument();
+    await expect.element(stepsList()).not.toBeInTheDocument();
     missing.unmount();
 
     appBuildsMocks.run.mockReturnValue(remoteQueryError(refused(502, "github_unavailable")));
-    render(BuildRuns, { targetId: "aaps" });
+    const unavailable = render(BuildRuns, { targetId: "aaps" });
 
     await expect
       .element(browserPage.getByRole("alert"))
       .toHaveTextContent("GitHub did not respond. Try again later.");
+    unavailable.unmount();
+
+    appBuildsMocks.run.mockReturnValue(remoteQueryError(coded(404, "not_linked")));
+    const unlinked = render(BuildRuns, { targetId: "aaps" });
+
+    await expect
+      .element(browserPage.getByRole("alert"))
+      .toHaveTextContent("No repository is connected. Connect a repository first.");
+    unlinked.unmount();
+
+    appBuildsMocks.run.mockReturnValue(remoteQueryError(refused(404, "Not found")));
+    render(BuildRuns, { targetId: "aaps" });
+
+    await expect
+      .element(browserPage.getByRole("alert"))
+      .toHaveTextContent("Nocturne could not get the details of this build. Reload the page.");
+  });
+
+  it("keeps the steps and the files it has when a later read of the details fails", async () => {
+    const source = reactiveFields<{ error: unknown }>({ error: undefined });
+    appBuildsMocks.runs.mockReturnValue(remoteQuery(() => [run(9, AppBuildRunState.Running)]));
+    appBuildsMocks.run.mockReturnValue(
+      remoteQuery(() => details(run(9, AppBuildRunState.Running)), { error: () => source.error })
+    );
+    render(BuildRuns, { targetId: "aaps", pollMs: 60_000 });
+    await expect.element(filesList()).toBeVisible();
+
+    source.error = refused(502, "github_unavailable");
+
+    await expect
+      .element(browserPage.getByRole("alert"))
+      .toHaveTextContent(
+        "GitHub did not respond. Try again later. These are the last details that Nocturne got from GitHub."
+      );
+    await expect.element(stepsList().getByText("AAPS / Check", { exact: true })).toBeVisible();
+    await expect
+      .element(browserPage.getByRole("link", { name: "Download aaps-4.0.1.apk" }))
+      .toBeVisible();
+
+    source.error = undefined;
+
+    await expect.element(browserPage.getByRole("alert")).not.toBeInTheDocument();
+    await expect.element(filesList()).toBeVisible();
+  });
+
+  it("keeps the builds it has when a later read of the list fails", async () => {
+    const source = reactiveFields<{ error: unknown }>({ error: undefined });
+    appBuildsMocks.runs.mockReturnValue(
+      remoteQuery(() => [run(9, AppBuildRunState.Succeeded, "AAPS 4.0.1 fullRelease")], {
+        error: () => source.error,
+      })
+    );
+    showRunDetails();
+    render(BuildRuns, { targetId: "aaps" });
+    await expect.element(filesList()).toBeVisible();
+
+    source.error = { status: 429, body: { message: "Too many requests" } };
+
+    await expect
+      .element(browserPage.getByRole("alert"))
+      .toHaveTextContent("This is the last list that Nocturne got from GitHub.");
+    await expect.element(toggle("AAPS 4.0.1 fullRelease")).toBeVisible();
+    await expect.element(filesList()).toBeVisible();
+    await expect.element(browserPage.getByText("No builds yet.")).not.toBeInTheDocument();
+  });
+
+  it("says only what failed when the first read of the list fails", async () => {
+    appBuildsMocks.runs.mockReturnValue(remoteQueryError(refused(502, "github_unavailable")));
+    render(BuildRuns, { targetId: "aaps" });
+
+    await expect
+      .element(browserPage.getByRole("alert"))
+      .toHaveTextContent(/^\s*GitHub did not respond\. Try again later\.\s*$/);
+    await expect.element(browserPage.getByText("No builds yet.")).not.toBeInTheDocument();
   });
 
   it("says the details are on their way while GitHub has not answered", async () => {
@@ -907,7 +1030,7 @@ describe("Recent builds", () => {
       .toBeVisible();
   });
 
-  it("refreshes the open details while its run is in progress, until both reads say it ended", async () => {
+  it("refreshes the open details while its run is in progress, until both reads say it ended", () => {
     const source = reactiveFields({
       listed: run(9, AppBuildRunState.Running),
       detailed: run(9, AppBuildRunState.Running),
@@ -916,34 +1039,72 @@ describe("Recent builds", () => {
     const resource = remoteQuery(() => details(source.detailed));
     const refresh = vi.spyOn(resource, "refresh");
     appBuildsMocks.run.mockReturnValue(resource);
-    render(BuildRuns, { targetId: "aaps", pollMs: 20 });
 
-    await expect.poll(() => refresh.mock.calls.length).toBeGreaterThanOrEqual(3);
+    onFakeTimers(() => {
+      render(BuildRuns, { targetId: "aaps", pollMs: 20 });
+      flushSync();
+      expect(filesList().elements()).toHaveLength(1);
 
-    source.listed = run(9, AppBuildRunState.Succeeded);
-    await expect.element(browserPage.getByText("Succeeded").first()).toBeVisible();
-    const afterList = refresh.mock.calls.length;
-    await expect.poll(() => refresh.mock.calls.length).toBeGreaterThan(afterList + 1);
+      vi.advanceTimersByTime(60);
+      expect(refresh).toHaveBeenCalledTimes(3);
 
-    source.detailed = run(9, AppBuildRunState.Succeeded);
-    await new Promise((resolve) => setTimeout(resolve, 60));
-    const settled = refresh.mock.calls.length;
-    await new Promise((resolve) => setTimeout(resolve, 150));
+      source.listed = run(9, AppBuildRunState.Succeeded);
+      flushSync();
+      vi.advanceTimersByTime(40);
+      expect(refresh).toHaveBeenCalledTimes(5);
 
-    expect(refresh.mock.calls.length).toBe(settled);
+      source.detailed = run(9, AppBuildRunState.Succeeded);
+      flushSync();
+      vi.advanceTimersByTime(60_000);
+      expect(refresh).toHaveBeenCalledTimes(5);
+    });
   });
 
-  it("does not refresh the details of a run that ended", async () => {
+  it("does not refresh the details of a run that ended", () => {
     appBuildsMocks.runs.mockReturnValue(remoteQuery(() => [run(9, AppBuildRunState.Succeeded)]));
     const resource = remoteQuery(() => details(run(9, AppBuildRunState.Succeeded)));
     const refresh = vi.spyOn(resource, "refresh");
     appBuildsMocks.run.mockReturnValue(resource);
-    render(BuildRuns, { targetId: "aaps", pollMs: 20 });
 
-    await expect.element(filesList()).toBeVisible();
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    onFakeTimers(() => {
+      render(BuildRuns, { targetId: "aaps", pollMs: 20 });
+      flushSync();
+      expect(filesList().elements()).toHaveLength(1);
 
-    expect(refresh).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(60_000);
+      expect(refresh).not.toHaveBeenCalled();
+    });
+  });
+
+  it("reads a run that waits to start less often than one that runs", () => {
+    const source = reactiveFields({ listed: run(9, AppBuildRunState.Queued) });
+    const list = remoteQuery(() => [source.listed]);
+    const listRefresh = vi.spyOn(list, "refresh");
+    appBuildsMocks.runs.mockReturnValue(list);
+    const resource = remoteQuery(
+      (): AppBuildRunDetails => ({ run: source.listed, jobs: [], artifacts: [] })
+    );
+    const detailsRefresh = vi.spyOn(resource, "refresh");
+    appBuildsMocks.run.mockReturnValue(resource);
+
+    onFakeTimers(() => {
+      render(BuildRuns, { targetId: "aaps", pollMs: 20 });
+      flushSync();
+      expect(browserPage.getByText("The build did not start yet.").elements()).toHaveLength(1);
+
+      vi.advanceTimersByTime(119);
+      expect(listRefresh).not.toHaveBeenCalled();
+      expect(detailsRefresh).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(listRefresh).toHaveBeenCalledTimes(1);
+      expect(detailsRefresh).toHaveBeenCalledTimes(1);
+
+      source.listed = run(9, AppBuildRunState.Running);
+      flushSync();
+      vi.advanceTimersByTime(60);
+      expect(listRefresh).toHaveBeenCalledTimes(4);
+      expect(detailsRefresh).toHaveBeenCalledTimes(4);
+    });
   });
 
   it("refreshes while a run is queued or running, and stops when none is", async () => {

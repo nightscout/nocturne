@@ -7,7 +7,7 @@
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import Minus from "@lucide/svelte/icons/minus";
   import X from "@lucide/svelte/icons/x";
-  import { AppBuildJobState, AppBuildRunState } from "#lib/api/index.js";
+  import { AppBuildJobState, type AppBuildRunState } from "#lib/api/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { getAppBuildRun } from "#lib/api/generated/appBuilds.generated.remote.js";
   import { formatDateTime, formatFileSize } from "#lib/utils/formatting.js";
@@ -22,6 +22,7 @@
     noFilesText,
     noStepsText,
   } from "./app-builds-copy.svelte";
+  import { pollIntervalMs } from "./run-progress.js";
   import RunsPoller from "./RunsPoller.svelte";
 
   interface Props {
@@ -38,12 +39,13 @@
   const details = $derived(detailsQuery.current);
   const runState = $derived(details?.run?.state ?? listedState);
 
-  const active = (state: AppBuildRunState | undefined) =>
-    state === AppBuildRunState.Queued || state === AppBuildRunState.Running;
-
   // Either read can be the older one. Polling until both say the run ended leaves the details with
   // the run's last steps and its files, not with the answer from one interval before the end.
-  const inProgress = $derived(active(listedState) || active(details?.run?.state));
+  const interval = $derived(pollIntervalMs([listedState, details?.run?.state], pollMs));
+  // A read that fails leaves the query's last answer in place, so the details stay beside the error.
+  const detailsError = $derived(
+    detailsQuery.error ? describeRunError(detailsQuery.error) : undefined
+  );
 
   const stepIcons = {
     [AppBuildJobState.Queued]: Circle,
@@ -55,19 +57,27 @@
   };
 </script>
 
-{#if inProgress}
-  <RunsPoller refresh={() => void detailsQuery.refresh()} intervalMs={pollMs} />
+{#if interval !== undefined}
+  {#key interval}
+    <RunsPoller refresh={() => void detailsQuery.refresh()} intervalMs={interval} />
+  {/key}
 {/if}
 
 <div class="space-y-4 border-t bg-muted/30 p-3">
-  {#if detailsQuery.error}
+  {#if detailsError}
     <p role="alert" class="text-sm text-destructive">
-      {describeRunError(detailsQuery.error)}
+      {detailsError}
+      {#if details}
+        These are the last details that Nocturne got from GitHub.
+      {/if}
     </p>
-  {:else if !details}
-    <p role="status" class="text-sm text-muted-foreground">
-      Nocturne is getting the build details from GitHub.
-    </p>
+  {/if}
+  {#if !details}
+    {#if !detailsError}
+      <p role="status" class="text-sm text-muted-foreground">
+        Nocturne is getting the build details from GitHub.
+      </p>
+    {/if}
   {:else}
     {@const jobs = details.jobs ?? []}
     {@const artifacts = details.artifacts ?? []}
@@ -76,7 +86,7 @@
       {#if jobs.length === 0}
         <p class="text-sm text-muted-foreground">{noStepsText(runState)}</p>
       {:else}
-        <ul class="space-y-3" aria-label="Jobs of this build">
+        <ul class="space-y-3" aria-label="Steps of this build">
           {#each jobs as job (job.id)}
             {@const jobHref = httpsHref(job.htmlUrl)}
             {@const steps = job.steps ?? []}
@@ -94,7 +104,7 @@
                       rel="noreferrer"
                     >
                       <ExternalLink class="h-3 w-3" />
-                      Open the log on GitHub
+                      Open the log <span class="sr-only">of {job.name}</span> on GitHub
                     </a>
                     <!-- eslint-enable svelte/no-navigation-without-resolve -->
                   {/if}
@@ -146,8 +156,8 @@
         <p class="text-sm text-muted-foreground">{noFilesText(runState)}</p>
       {:else}
         <p class="text-sm text-muted-foreground">
-          A download opens GitHub. You must be signed in to GitHub in this browser, with an account
-          that can see the repository.
+          Each Download link goes to GitHub. To download a file, you must be signed in to GitHub in
+          this browser, with an account that can see the repository.
         </p>
         <ul class="divide-y rounded-lg border bg-background" aria-label="Files of this build">
           {#each artifacts as artifact (artifact.id)}

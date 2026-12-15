@@ -5,6 +5,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Controllers.V4.AppBuilds;
+using Nocturne.API.Extensions;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.AppBuilds;
 using Nocturne.API.Tests.Services.AppBuilds;
@@ -57,7 +58,10 @@ public class AppBuildsRunTests
 
         var problem = result.Result.Should().BeOfType<ObjectResult>().Subject;
         problem.StatusCode.Should().Be(404);
-        problem.Value.Should().BeOfType<ProblemDetails>().Which.Detail.Should().Be(AppBuildException.RunNotFound);
+        var details = problem.Value.Should().BeOfType<ProblemDetails>().Subject;
+        details.Detail.Should().Be(AppBuildException.RunNotFound);
+        details.Extensions[ProblemCodeExtensions.CodeExtension].Should().Be(AppBuildException.RunNotFound,
+            "the web app's generated wrapper forwards a 404's code, not its detail");
         _github.Requests.Should().BeEmpty();
     }
 

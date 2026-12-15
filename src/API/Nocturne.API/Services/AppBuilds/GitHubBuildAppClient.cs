@@ -191,25 +191,25 @@ public partial class GitHubBuildAppClient(
         GetAsync<GitHubWorkflowRun>(installationId, $"/repos/{Escape(fullName)}/actions/runs/{runId}",
             "workflow run", AppBuildException.RunNotFound, ct);
 
-    /// <summary>The jobs of the run's latest attempt, up to one page.</summary>
+    /// <summary>The jobs of the run's latest attempt.</summary>
     public async Task<IReadOnlyList<GitHubWorkflowJob>> ListRunJobsAsync(long installationId, string fullName, long runId, CancellationToken ct)
     {
-        var listing = await GetAsync<WorkflowJobsResponse>(installationId,
-            $"/repos/{Escape(fullName)}/actions/runs/{runId}/jobs?per_page={PageSize}",
-            "workflow run jobs", AppBuildException.RunNotFound, ct);
-        return listing.Jobs;
+        using var client = GitHubApi.CreateClient(httpClientFactory, await GetInstallationTokenAsync(installationId, ct));
+        return await ReadPagesAsync<WorkflowJobsResponse, GitHubWorkflowJob>(client, installationId,
+            $"/repos/{Escape(fullName)}/actions/runs/{runId}/jobs", "workflow run jobs", AppBuildException.RunNotFound,
+            page => page.Jobs, ct);
     }
 
     /// <summary>
-    /// What the run uploaded, up to one page. Only the listing is read: an artifact's bytes and GitHub's
+    /// What every attempt of the run uploaded. Only the listing is read: an artifact's bytes and GitHub's
     /// signed download address for them are never requested.
     /// </summary>
     public async Task<IReadOnlyList<GitHubArtifact>> ListRunArtifactsAsync(long installationId, string fullName, long runId, CancellationToken ct)
     {
-        var listing = await GetAsync<ArtifactsResponse>(installationId,
-            $"/repos/{Escape(fullName)}/actions/runs/{runId}/artifacts?per_page={PageSize}",
-            "workflow run artifacts", AppBuildException.RunNotFound, ct);
-        return listing.Artifacts;
+        using var client = GitHubApi.CreateClient(httpClientFactory, await GetInstallationTokenAsync(installationId, ct));
+        return await ReadPagesAsync<ArtifactsResponse, GitHubArtifact>(client, installationId,
+            $"/repos/{Escape(fullName)}/actions/runs/{runId}/artifacts", "workflow run artifacts", AppBuildException.RunNotFound,
+            page => page.Artifacts, ct);
     }
 
     private async Task<T> GetAsync<T>(long installationId, string path, string what, string notFoundCode, CancellationToken ct)
@@ -484,7 +484,7 @@ public sealed record GitHubWorkflowRun(
     string HtmlUrl,
     string? Path = null);
 
-/// <param name="StartedAt">Set from the job's creation, so a queued job carries one too.</param>
+/// <param name="StartedAt">Set from the job's creation, so a job no runner took carries one too.</param>
 /// <param name="Steps">Absent until a runner takes the job.</param>
 public sealed record GitHubWorkflowJob(
     long Id,

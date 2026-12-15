@@ -1,7 +1,6 @@
 <script lang="ts">
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import ExternalLink from "@lucide/svelte/icons/external-link";
-  import { AppBuildRunState } from "#lib/api/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { getAppBuildRuns } from "#lib/api/generated/appBuilds.generated.remote.js";
@@ -9,6 +8,7 @@
   import { httpsHref } from "#lib/utils/url.js";
   import { describeError, runStateLabel } from "./app-builds-copy.svelte";
   import RunDetails from "./RunDetails.svelte";
+  import { pollIntervalMs } from "./run-progress.js";
   import RunsPoller from "./RunsPoller.svelte";
 
   interface Props {
@@ -22,11 +22,16 @@
 
   const runsQuery = $derived(getAppBuildRuns(targetId));
   const runs = $derived(runsQuery.current ?? []);
-  const inProgress = $derived(
-    runs.some(
-      (run) => run.state === AppBuildRunState.Queued || run.state === AppBuildRunState.Running
-    )
+  const interval = $derived(
+    expectingRun
+      ? pollMs
+      : pollIntervalMs(
+          runs.map((run) => run.state),
+          pollMs
+        )
   );
+  // A read that fails leaves the query's last answer in place, so the list stays beside the error.
+  const runsError = $derived(runsQuery.error ? describeError(runsQuery.error) : undefined);
 
   const uid = $props.id();
 
@@ -38,8 +43,10 @@
   const isOpen = (runId: number | undefined, index: number) => toggled[runId ?? 0] ?? index === 0;
 </script>
 
-{#if inProgress || expectingRun}
-  <RunsPoller refresh={() => void runsQuery.refresh()} intervalMs={pollMs} />
+{#if interval !== undefined}
+  {#key interval}
+    <RunsPoller refresh={() => void runsQuery.refresh()} intervalMs={interval} />
+  {/key}
 {/if}
 
 <div class="space-y-3">
@@ -48,12 +55,18 @@
     Select Details on a build to see its steps and its files. When a build succeeds, download the
     APK file from the files of the build.
   </p>
-  {#if runsQuery.error}
+  {#if runsError}
     <p role="alert" class="text-sm text-destructive">
-      {describeError(runsQuery.error)}
+      {runsError}
+      {#if runs.length > 0}
+        This is the last list that Nocturne got from GitHub.
+      {/if}
     </p>
-  {:else if runs.length === 0}
-    <p class="text-sm text-muted-foreground">No builds yet.</p>
+  {/if}
+  {#if runs.length === 0}
+    {#if !runsError}
+      <p class="text-sm text-muted-foreground">No builds yet.</p>
+    {/if}
   {:else}
     <ul class="divide-y overflow-hidden rounded-lg border" aria-label="Recent builds">
       {#each runs as run, index (run.id)}

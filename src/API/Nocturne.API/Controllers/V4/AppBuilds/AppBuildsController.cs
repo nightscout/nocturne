@@ -160,7 +160,7 @@ public class AppBuildsController(AppBuildService service, IOptions<BaseDomainOpt
         }
         catch (AppBuildException ex)
         {
-            return Problem(statusCode: ex.StatusCode, detail: ex.Code);
+            return this.ProblemWithCode(ex.Code, ex.Code, ex.StatusCode);
         }
     }
 }
