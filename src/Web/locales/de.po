@@ -38105,6 +38105,7 @@ msgid "Could not save the tenant. Try again."
 msgstr "Tenant konnte nicht gespeichert werden. Versuche es erneut."
 
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
+#: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 msgid "Could not find the tenant that you are viewing."
 msgstr "Der angezeigte Tenant wurde nicht gefunden."
 

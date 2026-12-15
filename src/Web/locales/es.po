@@ -38985,6 +38985,7 @@ msgid "Could not save the tenant. Try again."
 msgstr "No se ha podido guardar el espacio. Inténtalo de nuevo."
 
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
+#: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 msgid "Could not find the tenant that you are viewing."
 msgstr "No se ha encontrado el espacio que estás consultando."
 

@@ -38108,6 +38108,7 @@ msgid "Could not save the tenant. Try again."
 msgstr ""
 
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
+#: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 msgid "Could not find the tenant that you are viewing."
 msgstr ""
 

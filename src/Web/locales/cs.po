@@ -38140,6 +38140,7 @@ msgid "Could not save the tenant. Try again."
 msgstr "Tenant se nepodařilo uložit. Zkuste to znovu."
 
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
+#: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 msgid "Could not find the tenant that you are viewing."
 msgstr "Zobrazovaný tenant se nepodařilo najít."
 
