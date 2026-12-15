@@ -24,7 +24,7 @@ import {
   type LoopAnalysisPage,
 } from "#lib/components/reports/loop-analysis/loop-analysis-pages.svelte.js";
 import { resetWatercolour } from "#lib/test-stubs/watercolour-deferral.svelte.js";
-import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { contextQuery, pendingQuery, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import Harness from "./LoopAnalysisTourHarness.test.svelte";
 
 vi.mock("#lib/stores/realtime-store.svelte.js", async (importOriginal) =>
@@ -33,7 +33,7 @@ vi.mock("#lib/stores/realtime-store.svelte.js", async (importOriginal) =>
 
 // The exercise picker reads its list only when opened; these tests never open it.
 vi.mock("#lib/api/generated/exerciseAdjustments.generated.remote.js", () => ({
-  getExerciseAdjustments: () => ({ current: undefined, error: undefined, loading: true }),
+  getExerciseAdjustments: () => pendingQuery(),
   saveExerciseAdjustments: async () => ({}),
 }));
 
@@ -74,13 +74,8 @@ vi.mock("#lib/hooks/date-params.svelte.js", async (importOriginal) => ({
 
 vi.mock("#lib/hooks/resource-context.svelte.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("#lib/hooks/resource-context.svelte.js")>()),
-  contextResource: <T>(create: () => { current: T | undefined }) => ({
-    get current() {
-      return create().current;
-    },
-    stale: false,
-    error: null,
-  }),
+  contextResource: <T>(create: () => { current: T | undefined }) =>
+    contextQuery(() => create().current),
 }));
 
 const PAGES: Record<LoopAnalysisPage, () => Promise<{ default: Component }>> = {

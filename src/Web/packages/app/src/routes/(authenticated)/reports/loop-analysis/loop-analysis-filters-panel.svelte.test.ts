@@ -2,7 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
-import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { contextQuery, pendingQuery, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import {
   ALL_SCOPES,
   profileResponse,
@@ -11,7 +11,7 @@ import Harness from "./FiltersPanelHarness.test.svelte";
 
 // The exercise picker reads its list only when opened; these tests never open it.
 vi.mock("#lib/api/generated/exerciseAdjustments.generated.remote.js", () => ({
-  getExerciseAdjustments: () => ({ current: undefined, error: undefined, loading: true }),
+  getExerciseAdjustments: () => pendingQuery(),
   saveExerciseAdjustments: async () => ({}),
 }));
 
@@ -51,13 +51,8 @@ vi.mock("#lib/api/generated/loopAnalysis.generated.remote.js", () => ({
 }));
 
 vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
-  contextResource: <T>(create: () => { current: T | undefined }) => ({
-    get current() {
-      return create().current;
-    },
-    stale: false,
-    error: null,
-  }),
+  contextResource: <T>(create: () => { current: T | undefined }) =>
+    contextQuery(() => create().current),
 }));
 
 function back() {

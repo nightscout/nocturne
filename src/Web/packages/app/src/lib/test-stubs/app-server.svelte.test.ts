@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { flushSync } from "svelte";
 import { command, form, getRequestEvent, query } from "$app/server";
 import { z } from "zod";
-import { deferredQuery, pendingQuery, remoteQuery } from "./remote-resource";
+import { contextQuery, deferredQuery, pendingQuery, remoteQuery } from "./remote-resource";
 
 /**
  * Only `*.svelte.test.ts` runs under vitest.browser.config.ts, which is where the `$app/server`
@@ -372,5 +372,32 @@ describe("deferredQuery", () => {
     });
 
     stop();
+  });
+});
+
+describe("contextQuery", () => {
+  it("re-reads its source, as remoteQuery does, and carries the report's date", () => {
+    let value = 1;
+    const date = { from: new Date(2026, 2, 1), to: new Date(2026, 2, 14), dayCount: 14 };
+    const resource = contextQuery(() => value, { date });
+
+    expect(resource.current).toBe(1);
+    expect(resource.loading).toBe(false);
+    expect(resource.error).toBeUndefined();
+    expect(resource.date).toBe(date);
+
+    value = 2;
+    expect(resource.current).toBe(2);
+  });
+
+  it("is not stale unless told, and reads stale on every access", () => {
+    expect(contextQuery(() => 1).stale).toBe(false);
+
+    let stale = false;
+    const resource = contextQuery(() => 1, { stale: () => stale });
+    expect(resource.stale).toBe(false);
+
+    stale = true;
+    expect(resource.stale).toBe(true);
   });
 });

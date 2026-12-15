@@ -17,7 +17,7 @@ import {
   releaseWatercolour,
   resetWatercolour,
 } from "#lib/test-stubs/watercolour-deferral.svelte.js";
-import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { contextQuery, pendingQuery, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import {
   ALL_SCOPES,
   profileResponse,
@@ -35,7 +35,7 @@ vi.mock("#lib/stores/realtime-store.svelte.js", async (importOriginal) =>
 
 // The exercise picker reads its list only when opened; these tests never open it.
 vi.mock("#lib/api/generated/exerciseAdjustments.generated.remote.js", () => ({
-  getExerciseAdjustments: () => ({ current: undefined, error: undefined, loading: true }),
+  getExerciseAdjustments: () => pendingQuery(),
   saveExerciseAdjustments: async () => ({}),
 }));
 
@@ -123,15 +123,7 @@ vi.mock("#lib/hooks/resource-context.svelte.js", async (importOriginal) => ({
     options?: { errorTitle?: string }
   ) => {
     calls.created.push(options?.errorTitle ?? "");
-    return {
-      get current() {
-        return create().current;
-      },
-      get stale() {
-        return stale;
-      },
-      error: null,
-    };
+    return contextQuery(() => create().current, { stale: () => stale });
   },
 }));
 
