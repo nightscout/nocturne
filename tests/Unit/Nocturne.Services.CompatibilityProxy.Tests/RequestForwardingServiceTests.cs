@@ -581,6 +581,22 @@ public class RequestForwardingServiceTests
     }
 
     [Fact]
+    public async Task ForwardToNightscoutAsync_ListsItsOwnCorrelationIdBeforeTheCallers()
+    {
+        _correlationServiceMock.Setup(c => c.GetCurrentCorrelationId()).Returns("cid-1");
+        var handler = new ScriptedHandler(Ok);
+
+        await ConfiguredService(handler).ForwardToNightscoutAsync(new ClonedRequest
+        {
+            Method = "GET",
+            Path = "/api/v1/status",
+            Headers = { ["X-Correlation-ID"] = ["caller-cid"] },
+        });
+
+        Assert.Equal(["cid-1", "caller-cid"], handler.Request!.Headers.GetValues("X-Correlation-ID"));
+    }
+
+    [Fact]
     public async Task ForwardToNightscoutAsync_SendsNoCorrelationHeaderWithoutAnId()
     {
         var handler = new ScriptedHandler(Ok);
