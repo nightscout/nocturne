@@ -40,6 +40,8 @@ takes effect until you press **Save**.
   ]}
 />
 
+This card has these settings:
+
 - **Name** is what the alert says when it reaches you, so make it something
   you will understand half asleep: "Low overnight", not "Rule 3".
 - **Description** is optional. Use it to note why the rule exists.
@@ -55,8 +57,8 @@ takes effect until you press **Save**.
 | **Info** | Sent once and then marked as acknowledged straight away. It will not keep nagging. Use it for reminders, such as an old pump site. |
 
 - **Also alert during Do Not Disturb** lets a Warning or Info rule reach you even
-  while Do not disturb is on. Critical rules always get through, so the box
-  makes no difference to them.
+  while Do not disturb is on. Critical rules always get through, so the editor
+  does not show the box for them.
 
 ## Condition
 
@@ -76,7 +78,7 @@ Each row starts with a word saying how it joins the rows above it: **IF** for
 the first row, then **AND** or **OR** depending on the choice at the top. Then
 comes the thing being checked, with its settings.
 
-Press the add button under the rows to add a condition. Conditions are grouped
+Press **Add condition** under the rows to add a condition. Conditions are grouped
 by what they watch: glucose, insulin, carbs, your devices, what your pump or
 loop is doing, time, and other alerts.
 
@@ -121,7 +123,7 @@ recorded in alert history. It does not notify anyone.
 
 | Channel | Where the alert goes |
 |---------|----------------------|
-| **In-app** | The Nocturne notification center of the member chosen as the channel's recipient. A new channel goes to you unless you pick someone else on the site. |
+| **In-app** | The Nocturne notification center of the member chosen as the channel's recipient. A new channel goes to you unless you pick someone else on the site. The [browser extension](/docs/browser-extension) also shows these alerts as browser notifications. |
 | **Discord**, **Slack**, **Telegram**, **WhatsApp** | A direct message to a linked account, or a post in a channel or group the Nocturne bot has joined. See [Chat bots](/docs/bots). |
 | **Email** | An email to an address you choose. Needs email set up first. See [Email alerts](/docs/alerts/email). |
 | **Webhook** | A message sent to a web address you control, for connecting other systems. |
@@ -143,7 +145,7 @@ If Nocturne can evaluate the condition but not the auto-resolve conditions or
 the smart snooze conditions, the rule still fires. But the auto-resolve does
 not close the alert, and the smart snooze does not extend. Nocturne sends a
 different notice for this, through the rule's channels. This notice has the
-**Info** severity, and Do Not Disturb stops it, also for a critical rule. It
+**Info** severity, and Do not disturb stops it, also for a critical rule. It
 sends it again only when the broken auto-resolve or smart snooze conditions
 change.
 
@@ -163,7 +165,7 @@ you what the message is:
 | `held` | The rule has waited 24 hours for missing data. As for `unevaluable`, and `HeldFacts` lists each missing data source as `Fact` and `Reason`. |
 | `held_closed` | As `held`, for a rule with an open alert, which Nocturne closes because its data stayed missing for 24 hours. |
 
-The other fields are the same for both kinds: `RuleName`, `Severity`,
+The other fields are the same for every kind: `RuleName`, `Severity`,
 `AlertType`, `ExcursionId`, `InstanceId`, `TenantId`, `SubjectName` and
 `ActiveExcursionCount`. A receiver that does not know a value of `Kind` must
 not show the message as a glucose alert.
@@ -189,7 +191,7 @@ alert is active, the time starts when you save. A snooze stops the alert from
 repeating until the snooze ends. An acknowledgement stops the repeats of that
 alert for all persons, and a new alert starts again at level 0.
 
-Do Not Disturb holds a repeat until it ends, and the level does not increase
+Do not disturb holds a repeat until it ends, and the level does not increase
 while nothing is sent. A mute is for one person. It stops the alert only on the
 channels of that person. The other channels get each repeat, and the level
 increases.
@@ -208,7 +210,7 @@ member who added it can end. If no channel at or below the level of an alert
 sends, Nocturne sends the alert to the lowest level with a channel that sends.
 The alert keeps its level. If no channel at level 0 sends, Nocturne also sends
 a notice through the rule's channels. This notice has the **Info** severity,
-and Do Not Disturb stops it, also for a critical rule. When a channel at level
+and Do not disturb stops it, also for a critical rule. When a channel at level
 0 sends again, the notice closes.
 
 ## Auto-resolve
@@ -353,7 +355,7 @@ condition's actions menu and select **Add a clear margin**. A condition can have
 a margin when it compares a value with a number, or with a target or the current
 glucose (see [Compare with a target or the latest glucose](#compare-with-a-target-or-the-latest-glucose)). These are glucose, rate of
 change, predicted glucose, insulin on board, carbs on board and reservoir. Pump
-battery, uploader battery, transmitter, temp basal, sensitivity, eventual glucose,
+battery, phone battery, transmitter, temp basal, sensitivity, eventual glucose,
 carbs needed, glucose change and lowest or highest glucose can also have one.
 Conditions about time, such as signal loss or site age, cannot have one. A reading
 count cannot have one, because it compares a number of readings, not a value.

@@ -145,13 +145,14 @@
     </Callout>
 
     <h2 class="text-2xl font-bold mt-8 mb-4">Before you start</h2>
+    <p class="text-muted-foreground mb-2">You need:</p>
     <ul class="list-disc list-inside space-y-2 text-muted-foreground mb-8">
         <li>A Linux server, VPS, or Raspberry Pi with SSH access</li>
         <li>Docker Engine 24+ and Docker Compose 2.23.1+ installed</li>
         <li>
             A domain with a DNS <strong>A</strong> record for <Domain /> that points at your
-            server. To run more than one tenant, add a wildcard <strong>A</strong> record for
-            <Domain prefix="*." /> also, so each tenant subdomain resolves.
+            server. To run more than one site, add a wildcard <strong>A</strong> record for
+            <Domain prefix="*." /> also, so each site's subdomain resolves.
         </li>
         {#if !ownProxy}
             <li>Ports <strong>80</strong> and <strong>443</strong> open to the internet. The bundled proxy uses them to obtain and serve TLS certificates.</li>
@@ -313,7 +314,7 @@
         <p class="text-muted-foreground mb-8">
             HTTPS is automatic. The bundled Caddy reverse proxy obtains and renews Let's Encrypt
             TLS certificates, with no API keys or certificate files to manage. The certificate
-            for <Domain /> is issued on first start, and each tenant subdomain gets one on demand
+            for <Domain /> is issued on first start, and each site's subdomain gets one on demand
             the first time it is visited.
         </p>
     {/if}
@@ -332,7 +333,7 @@
         </p>
         <CodeBlock code={updateCommand} class="mb-4" />
         <p class="text-muted-foreground mb-4">
-            When a new release is available, each tenant owner gets a notification with the release notes.
+            When a new release is available, each site owner gets a notification with the release notes.
             To show the time that Watchtower installs the release, set
             <code class={CODE}>WATCHTOWER_API_TOKEN</code> in your
             <code class={CODE}>.env</code> file to a value from the generator. Then run

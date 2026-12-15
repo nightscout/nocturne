@@ -80,12 +80,13 @@
     </p>
 
     <h2 class="text-2xl font-bold mt-8 mb-4">Before you start</h2>
+    <p class="text-muted-foreground mb-2">You need:</p>
     <ul class="list-disc list-inside space-y-2 text-muted-foreground mb-8">
         <li>A running Portainer instance (Community or Business Edition)</li>
         <li>Docker Engine 24+ and Docker Compose 2.23.1+</li>
         <li>
             A domain with a DNS <strong>A</strong> record for <Domain /> that points at your
-            server. To run more than one tenant, add a wildcard <strong>A</strong> record for
+            server. To run more than one site, add a wildcard <strong>A</strong> record for
             <Domain prefix="*." /> also.
         </li>
         <li>Ports <strong>80</strong> and <strong>443</strong> open to the internet for automatic TLS certificates.</li>
@@ -132,8 +133,8 @@
                 <KeyFields fields={TEMPLATE_FIELDS} keysStep="keys" />
             </li>
             <li>
-                Leave the other fields as they are. If you do not need Discord, Telegram, Slack,
-                or WhatsApp, leave their fields blank. You can configure them later.
+                Leave the other fields as they are. The form has no fields for Discord, Telegram,
+                Slack or WhatsApp. You can configure them later.
             </li>
             <li>
                 Select <strong class="text-foreground">Deploy the stack</strong>.
@@ -177,7 +178,7 @@
     </p>
     <p class="text-muted-foreground mb-8">
         Then open <SiteLink />. The bundled Caddy proxy obtains Let's Encrypt TLS certificates
-        automatically, with no certificate files to manage. Each tenant subdomain gets its own
+        automatically, with no certificate files to manage. Each site's subdomain gets its own
         certificate on demand the first time it is visited.
     </p>
 

@@ -27,8 +27,8 @@ passkey is how you sign in after the owner approves the request:
 
 <Screenshot id="request-membership-dialog" />
 
-A useful note is short and says who you are in terms the owner will recognize: the name
-they know you by, and your connection to them. The owner sees the note next to your request
+A useful message is short and says who you are in terms the owner will recognize: the name
+they know you by, and your connection to them. The owner sees the message next to your request
 when they decide, so a blank one is harder to say yes to.
 
 When the request is sent, the dialog says so. You cannot sign in until the owner approves the
@@ -44,9 +44,10 @@ Use a browser or device that supports passkeys.
 
 ## What the owner sees
 
-The owner can switch requests on and off on **Site settings > Sharing & Privacy**. A request
-sent from the sign-in page appears on that same page, under **Membership requests**, and the
-owner gets a notification. They see the name, the note, and when it was sent, and approve it
+The owner can switch requests on and off with the **Membership requests** switch on
+**Site settings > Sharing & privacy**. A request sent from the sign-in page appears on that same
+page, under **Pending requests**, and the owner gets a notification. They see the name, the
+message, and when it was sent, and approve it
 with a role or deny it. When they approve it, your account becomes active and your passkey
 signs you in. When they deny it, your account stays inactive.
 
@@ -72,7 +73,7 @@ For how to set, change, or remove an end date, see
 <Callout type="tip" title="Approve deliberately">
 
   A request tells you what someone says about themselves, and nothing more. If a request is
-  unexpected, or the note does not match anyone you know, deny it. Someone who genuinely
+  unexpected, or the message does not match anyone you know, deny it. Someone who genuinely
   needs access can ask again, or you can send them an invite directly.
 
 </Callout>

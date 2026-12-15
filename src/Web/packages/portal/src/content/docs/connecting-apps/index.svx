@@ -174,7 +174,7 @@ const tokens = await tokenResponse.json();
 // {
 //   "access_token": "eyJhbGciOiJIUzI1NiIs...",
 //   "token_type": "Bearer",
-//   "expires_in": 3600,
+//   "expires_in": 900,
 //   "refresh_token": "dGhpcyBpcyBhIHJlZnJl...",
 //   "scope": "glucose.read treatments.read"
 // }
@@ -212,7 +212,7 @@ const { data, pagination } = await response.json();
 //     {
 //       "id": "01966c3a-...",
 //       "timestamp": "2026-06-25T12:30:00Z",
-//       "mills": 1713100800000,
+//       "mills": 1782390600000,
 //       "mgdl": 142,
 //       "mmol": 7.88,
 //       "direction": "Flat",
@@ -292,6 +292,6 @@ A `readwrite` scope always implies `read`. You do not need to request both.
 
   <code>health.read</code> and <code>health.readwrite</code> are convenience aliases.
   When you request one, the consent screen shows the individual scopes it expands to:
-  glucose, treatments, devices, therapy, heart rate, step count, and food.
+  glucose, treatments, devices, therapy, heart rate, step count, sleep, and food.
 
 </Callout>

@@ -45,8 +45,8 @@ every setting on one page.
 | **Category** | What kind of thing it is. This sets the icon and the reasons you can pick when you complete it. **Pod** is for a patch pump's pod, which is the site and the insulin in one. **Reservoir** and **Pod** add a [low insulin alert](#reservoir-trackers). |
 | **Replaced with this part** | Pump hardware only. What is new each time the tracker restarts: the infusion site, the insulin, the pump battery, or a combination. See [what a tracker replaces](#what-a-tracker-replaces). |
 | **Description** | Optional. For your own reference. |
-| **Tracker Mode** | **Duration** counts up from when you start it. Use it for anything you wear or use up. **Event** counts down to a date and time you set. Use it for appointments, refills and other booked things. |
-| **Expected Lifespan** | Duration trackers only. How long this thing is meant to last. Type `10d` for ten days, or `10x24` for ten lots of 24 hours. |
+| **Tracker mode** | **Duration** counts up from when you start it. Use it for anything you wear or use up. **Event** counts down to a date and time you set. Use it for appointments, refills and other booked things. |
+| **Expected lifespan** | Duration trackers only. How long this thing is meant to last. Type `10d` for ten days, or `10x24` for ten lots of 24 hours. |
 
 The lifespan draws the progress line on the dashboard pill and the "time
 remaining" figure. It is also the "end" that a
@@ -108,7 +108,7 @@ A threshold is one reminder step. Each has:
   reminder is, and how it looks on the dashboard.
 - **Time**: when it fires, as a number of hours or days. For a duration
   tracker, choose **after it starts** or **before it ends**. "1 day before it
-  ends" on a ten-day sensor fires on day nine. For an event tracker, choose
+  ends" on a ten-day sensor fires nine days after the start. For an event tracker, choose
   **before the date** or **after the date**.
 - **Message**: the message the notification carries. Leave it blank and
   Nocturne makes one, such as "24h before end".
@@ -120,8 +120,8 @@ above: a notice the day before it ends, a warning shortly before, and an urgent
 alert once it is overdue.
 
 A before-the-end step needs a lifespan, and must be shorter than it. Change the
-lifespan later and every before-the-end step moves with it. A step that was at
-the end of the lifespan, or after it, moves by the same amount.
+lifespan later and every before-the-end step moves with it. An after-the-start
+step that was at the end of the lifespan, or after it, moves by the same amount.
 
 ### Where the notification goes
 
@@ -150,7 +150,7 @@ ends any reminder it has raised.
 
 ## On the dashboard
 
-**Dashboard Visibility** decides when the tracker shows as a pill on the home
+**Dashboard visibility** decides when the tracker shows as a pill on the home
 screen:
 
 - **Always show**: whenever it is running.
@@ -173,7 +173,7 @@ A [public share link](/docs/sharing/public-link) and a
 
 ## Writing events for Nightscout apps
 
-Under **Event Integration**, a tracker can create a treatment when you start it,
+Under **Event integration**, a tracker can create a treatment when you start it,
 when you complete it, or both. Pick an event type such as `Sensor Start`,
 `Site Change` or `Insulin Change`. Leave it on **None** to create nothing.
 
@@ -196,7 +196,7 @@ you after three days and warn when it is getting low, whichever comes first.
 
 Nocturne estimates the insulin left from the most recent exact level it has,
 minus the insulin delivered since. That level comes from your pump or loop, if
-it reports one, or from **Record Level** on the tracker. Insulin delivered
+it reports one, or from **Record level** on the tracker. Insulin delivered
 means boluses and basal. Some pumps only report a rough level, such as "50+".
 Nocturne treats that as "at least 50", so it will not raise a low alert from
 it. A level more than 14 days old is ignored. If Nocturne has no recent level
@@ -206,7 +206,7 @@ at all, the low reservoir alert stays quiet rather than guessing.
 
   The estimate can drift. Priming, a leak, a missed upload, or insulin given
   outside the pump are all invisible to it. Your pump's own reading is the one
-  to trust. Recording a level after you refill (**Record Level** > **Fresh
+  to trust. Recording a level after you refill (**Record level** > **Fresh
   fill**) gives the estimate a fresh starting point.
 
 </Callout>
@@ -214,7 +214,7 @@ at all, the low reservoir alert stays quiet rather than guessing.
 ## Presets
 
 A preset is a saved way of starting a tracker, with notes filled in. Make them
-on the **Presets** tab with **New Preset**. Give it a name, pick the tracker,
+on the **Presets** tab with **New preset**. Give it a name, pick the tracker,
 and optionally write the start notes for it to use.
 
 Presets suit anything you rotate. For example, "Sensor, left arm" and "Sensor,
@@ -230,4 +230,4 @@ unanswered, the tracker's rule is kept but switched off. That way the rule built
 on it visibly stops, instead of quietly never firing again.
 
 To stop using a tracker but keep its history, complete it, set its dashboard
-visibility to **Off**, and do not start it again.
+visibility to **Never show**, and do not start it again.

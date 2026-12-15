@@ -276,6 +276,7 @@
     </p>
 
     <h2 class="text-2xl font-bold mt-8 mb-4">Afterwards</h2>
+    <p class="text-muted-foreground mb-2">Read these notes after the installation:</p>
     <ul class="list-disc list-inside space-y-2 text-muted-foreground mb-8">
         <li>
             The script ends by printing your <strong>instance key</strong>. It is the master

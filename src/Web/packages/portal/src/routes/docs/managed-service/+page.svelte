@@ -110,7 +110,7 @@
         <li>AGPL code repository link (if not commercially licensed)</li>
         <li>Link to homepage</li>
         <li>Blurb (50 words max)</li>
-        <li>Email address for core maintainer</li>
+        <li>Email address of a core maintainer</li>
       </ul>
       <p class="mt-3">
         Submit your request by opening an issue on the <a

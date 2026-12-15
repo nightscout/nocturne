@@ -29,8 +29,7 @@ Each question has a line that tells you what its chart shows. Select
 - Select a question to start from it. The report opens with a chart that
   answers the question. You can change everything in it.
 - Select **Blank report** to start with one empty chart.
-- Under **Ready-made reports**, select a report to open it in the form. See
-  [The form](#the-form).
+- Under **Ready-made reports**, select a report to open it.
 
 ## Build a chart
 
@@ -49,19 +48,27 @@ part of the caption to go to its setting.
 ### Signals
 
 A signal is one kind of data, such as glucose, insulin on board, carbs or heart
-rate. The list at the side of the chart shows the signals in families:
-**Glucose**, **Insulin**, **Food**, **Devices**, **Settings**, **Body** and
-**Context**.
+rate. The list at the side of the chart, **On this chart**, shows the signals on
+the chart. To remove a signal, select the remove button next to it.
 
+To put a signal on the chart, select **Add a signal**. The list of all the
+signals opens:
+
+- Type a name in the search field to find a signal.
 - Select a signal to put it on the chart. Select it again to remove it.
-- **In other views** lists the signals that another lens can show. Select one to
-  change to that lens and put the signal on the chart.
-- **Not in your access** lists the signals that your access does not include.
+- **Starred** and **Recently used** come first. Then the signals are in
+  sections, such as **Glucose**, **Insulin**, **Food**, **Loop and automation**
+  and **Sleep**.
+- If the lens cannot show a signal, select the signal. You can then switch to a
+  lens that can show it, or select **Add as a new chart**.
+- **No data in this range** lists the signals that have no data in the range.
+  **Not in your access** lists the signals that your access does not include.
   Each one shows the data that it needs.
 
-Each signal on the chart has a chip above the chart. Select a chip to change how
+Each signal on the chart has a chip under the chart. Select a chip to change how
 the signal is drawn, for example as a line, an area or bars. You can also smooth
-the signal, add a trend line, or give the signal a lane of its own.
+the signal or add a trend line. Under **More**, you can give the signal a lane of
+its own.
 
 ### Lenses
 
@@ -147,17 +154,9 @@ To change a saved report, open it and select **Edit**.
 
 - A report that you made with a question opens in the same builder, with its
   signals, lens and groups.
-- A report that was not made in this builder, or that was changed outside it,
-  opens in the form. A line at the top tells you so.
-
-## The form
-
-The form shows each setting of a report: its panels, tracks and layers, and the
-data each one reads.
-
-To move a report from the builder to the form, open **All settings** at the
-bottom of the report and select **Change in the form**. After you save a report
-from the form, it opens only in the form.
+- A report that was not made in this builder, such as a ready-made report,
+  also opens in the builder. Each chart lists its signals, and you can add a
+  signal or change its other settings.
 
 ## Good to know
 

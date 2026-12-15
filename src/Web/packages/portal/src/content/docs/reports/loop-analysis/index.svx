@@ -1,5 +1,5 @@
 ---
-title: Loop Analysis
+title: Loop analysis
 ---
 
 <script>
@@ -7,10 +7,10 @@ title: Loop Analysis
   import Screenshot from '#lib/components/docs/Screenshot.svelte';
 </script>
 
-# Loop Analysis
+# Loop analysis
 
 An automated insulin delivery system (Loop, AAPS, Trio, iAPS or OpenAPS) makes
-small changes to your insulin all day. **Loop Analysis** shows these changes,
+small changes to your insulin all day. **Loop analysis** shows these changes,
 when they occurred, and what occurred after them. Use it to find answers to
 questions such as these:
 
@@ -21,14 +21,13 @@ questions such as these:
 Rockit uses the OpenAPS algorithm (oref). Where these pages name OpenAPS, this
 includes Rockit.
 
-To open it, go to **Reports > Loop Analysis**. Anyone whose access includes
+To open it, go to **Reports > Loop analysis**. Anyone whose access includes
 reports can open it. This includes members, guest links and apps that you
-authorize. A public share link shows the pages, but it cannot show the figures,
-because the share does not get the time zone.
+authorize. A public share link does not show Loop analysis.
 
 <Callout type="warning" title="Observations, not advice">
 
-  All of Loop Analysis is an observation of your own data. Each figure shows the
+  All of Loop analysis is an observation of your own data. Each figure shows the
   number of days or events that it uses. No figure is an instruction. Speak to
   your diabetes care team before you change a setting.
 
@@ -36,7 +35,7 @@ because the share does not get the time zone.
 
 ## The six pages
 
-Loop Analysis has six pages. The page switcher under the report header links
+Loop analysis has six pages. The page switcher under the report header links
 the pages. When you go to a different page, the range and the filters stay the
 same.
 
@@ -52,9 +51,11 @@ same.
 ## The Filters panel
 
 To change the range and the filters, open the **Filters** panel of the reports.
-The Loop Analysis filters are under the date range.
+The Loop analysis filters are under the date range.
 
 <Screenshot id="loop-analysis-filter-bar" />
+
+The panel has these filters:
 
 - The date range: the days that the report uses. The maximum is 90 days. For a
   longer range, the report uses only the most recent 90 days, and it tells you
@@ -85,7 +86,7 @@ the comparison also stops at the same time of day on its last day.
 
 ### Time zone
 
-Loop Analysis aligns days by the local time of day. It needs the time zone of
+Loop analysis aligns days by the local time of day. It needs the time zone of
 your data to do this. If it cannot get the time zone, each page shows
 **This report needs a time zone** and the cause:
 
@@ -95,7 +96,6 @@ your data to do this. If it cannot get the time zone, each page shows
   owner of this data can correct the time zone in the profile settings.
 - **The time zone of this data did not load.** To try again, reload the report
   later.
-- **A shared link does not show the time zone of this data.**
 
 ## Net loop correction
 
@@ -145,6 +145,7 @@ temp keeps the origin that its uploader gives.
 ### Delivered basal
 
 The report calculates delivered basal from the temp basal records of the pump.
+It uses these rules:
 
 - **Two sources for one pump.** Two sources can record the same pump, for
   example a loop and a Tidepool copy of it. The records of the loop are used
@@ -159,7 +160,7 @@ The report calculates delivered basal from the temp basal records of the pump.
 
 ## Read the charts
 
-Most charts in Loop Analysis show a shaded band, not a single line.
+Most charts in Loop analysis show a shaded band, not a single line.
 
 - The **line** in the middle is the median. Half of your days (or readings) were
   above it and half were below it.
@@ -197,7 +198,7 @@ events do not show. The report tells you this.
 
 ## How it is different from the Nightscout Loopalyzer
 
-Loop Analysis replaces the Loopalyzer report of Nightscout. It corrects the
+Loop analysis replaces the Loopalyzer report of Nightscout. It corrects the
 problems that made Loopalyzer difficult to trust:
 
 - **Zeros count.** Loopalyzer did not use zeros in its averages. So the loop

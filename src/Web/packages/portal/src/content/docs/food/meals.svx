@@ -40,7 +40,7 @@ for that time of day: Breakfast, Lunch, Snack, Dinner, Late Night.
 
 Expanding a row shows the attribution lines and the controls to change them. The
 toolbar gives you a date range, sorting on any column, a search box, a filter by
-food, and an **unattributed only** filter, which is the one you want when you sit down
+food, and an **Unattributed only** filter, which is the one you want when you sit down
 to catch up on a week of unlabeled carbs.
 
 From an expanded row you can add a food, edit a line, unlink a line, and add or

@@ -43,7 +43,7 @@
                 <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">nocturne_web</code>:
                 used by the SvelteKit web app's bot framework to store chat-platform state. Owns
                 only its own <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">chat_state_*</code>
-                tables (not tenant-scoped, no PHI).
+                tables (not per site, no PHI).
             </li>
         </ul>
     </div>
@@ -90,7 +90,7 @@
             </ul>
         </li>
         <li data-install-step="5">
-            Start Nocturne. If either role is missing or misconfigured, the startup error will
+            Start Nocturne. If a role is missing or misconfigured, the startup error will
             inline the exact SQL needed to fix it.
         </li>
     </ol>
@@ -98,12 +98,12 @@
     <h2 class="text-2xl font-bold mt-10 mb-4">Notes</h2>
     <ul class="list-disc pl-6 space-y-2 text-muted-foreground">
         <li>
-            The two roles only need to be created once per database. Re-running
+            The three roles only need to be created once per database. Re-running
             <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">bootstrap-roles.sql</code> is
             idempotent.
         </li>
         <li>
-            Neither role has <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">SUPERUSER</code>
+            No role has <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">SUPERUSER</code>
             or <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">BYPASSRLS</code>. Nocturne
             refuses to start if the runtime role can bypass Row Level Security.
         </li>
@@ -115,7 +115,7 @@
         <li>
             At startup Nocturne sets
             <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">autovacuum_analyze_scale_factor = 0.01</code>
-            on each of its tenant-scoped tables. A newly added tenant's rows then reach the query planner's statistics once they exceed about 1% of the table. The default is a tenth of the table. The value is a ceiling. Nocturne keeps a lower value that you set by hand on those tables. It replaces a higher or missing value on the next start.
+            on each of its per-site tables. The rows of a new site then reach the query planner's statistics once they exceed about 1% of the table. The default is a tenth of the table. The value is a ceiling. Nocturne keeps a lower value that you set by hand on those tables. It replaces a higher or missing value on the next start.
         </li>
     </ul>
 

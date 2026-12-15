@@ -9,7 +9,7 @@ title: Labels and status
 
 # Labels and status
 
-**Site settings > Connectors & Apps** lists each app, API token and connector as one connection.
+**Site settings > Connectors & apps** lists each app, API token and connector as one connection.
 Open a connection to see what it sent.
 
 <Screenshot id="connections-list" />
@@ -26,7 +26,7 @@ Records that no connection is known to have sent are listed under **Other source
 ## Status
 
 Nocturne counts the records that a connection sent in the last 30 days. A connection that sent
-nothing in that time shows **No records**. Its older records stay in Nocturne.
+nothing in that time shows **No records in the last 30 days**. Its older records stay in Nocturne.
 
 These statuses are for a connection that sends records.
 
