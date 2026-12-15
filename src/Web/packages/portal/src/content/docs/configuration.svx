@@ -52,7 +52,7 @@ so it always matches the current images:
 These have no default and must be set before the first start:
 
 - **`BASE_DOMAIN`**: the hostname every tenant subdomain hangs off (for example,
-  `example.com`, or `nocturne.example.com` if Nocturne itself lives under a
+  `example.com`, or `health.example.com` if Nocturne itself lives under a
   subdomain). At least two labels, and not an IP address. Each tenant gets a
   subdomain generated from this.
 - **`INSTANCE_KEY`**: minimum 32 characters. Used for JWT signing and

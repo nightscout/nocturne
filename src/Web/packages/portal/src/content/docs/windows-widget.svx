@@ -56,7 +56,7 @@ The widget appears showing **Setup Required** until you connect it to your serve
 The widget signs in with a short code. There are no tokens or passwords to copy.
 
 1. Press the right mouse button on the widget and choose **Customize**.
-2. Enter your **Nocturne server URL** (for example `https://your-nocturne-server.com`) and select **Connect**.
+2. Enter your **Nocturne server URL** (for example `https://nocturne.example.com`) and select **Connect**.
 3. The widget shows a short code and a link. Select **Open in Browser**, sign in to
    Nocturne if needed, and approve the request.
 4. Once approved, the widget switches to showing your glucose automatically.

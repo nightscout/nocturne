@@ -5,6 +5,7 @@ import { mdsvex } from 'mdsvex';
 import rehypeSlug from 'rehype-slug';
 import { remarkVars } from '@nocturne/cms/remark/vars';
 import { rehypeInstallSteps } from './src/lib/markdown/rehype-install-steps.js';
+import { rehypeReaderSite } from './src/lib/markdown/rehype-reader-site.js';
 import tailwindcss from '@tailwindcss/vite';
 import { wuchale } from 'wuchale/vite';
 import { privateDevCatalogue, WUCHALE_CONFIG_PATH } from '../app/wuchale.dev.js';
@@ -167,7 +168,7 @@ export default defineConfig({
     sveltekit({
       preprocess: [
         vitePreprocess(),
-        mdsvex({ extensions: ['.svx'], remarkPlugins: [remarkVars], rehypePlugins: [rehypeSlug, rehypeInstallSteps] }),
+        mdsvex({ extensions: ['.svx'], remarkPlugins: [remarkVars], rehypePlugins: [rehypeSlug, rehypeInstallSteps, rehypeReaderSite] }),
       ],
       extensions: ['.svelte', '.svx'],
       compilerOptions: { experimental: { async: true } },
