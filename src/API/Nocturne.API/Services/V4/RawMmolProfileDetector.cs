@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
 using Npgsql;
 
@@ -56,8 +57,7 @@ public sealed class RawMmolProfileDetector(INocturneDbContextFactory contexts) :
     private static string Owner(string alias, string units) => $"""
         EXISTS (
             SELECT 1 FROM therapy_settings ts
-            WHERE ts.tenant_id = t.id
-              AND ts.deleted_at IS NULL
+            WHERE LIVE_ROWS(ts)
               AND {units}
               AND {SameStore("ts", alias)})
         """;
@@ -71,35 +71,32 @@ public sealed class RawMmolProfileDetector(INocturneDbContextFactory contexts) :
         ({AnyRaw($"{si}.entries_json", RawIsf)}
          AND NOT ({MgdlOwner(si)} AND NOT {MmolOwner(si)})
          AND NOT (EXISTS (SELECT 1 FROM target_range_schedules x
-                          WHERE x.tenant_id = t.id AND x.deleted_at IS NULL AND {SameStore("x", si)})
+                          WHERE LIVE_ROWS(x) AND {SameStore("x", si)})
                   AND NOT EXISTS (SELECT 1 FROM target_range_schedules x
-                                  WHERE x.tenant_id = t.id AND x.deleted_at IS NULL AND {SameStore("x", si)}
+                                  WHERE LIVE_ROWS(x) AND {SameStore("x", si)}
                                     AND (x.timestamp IS DISTINCT FROM {si}.timestamp
                                          OR x.sys_updated_at > {si}.sys_updated_at + interval '1 minute'
                                          OR {AnyRaw("x.entries_json", AnyRawTarget)}))))
         """;
 
-    private static readonly string DetectSql = $"""
-        WITH t AS (SELECT @tenant AS id)
+    private static readonly string DetectSql = LiveRows.Expand($"""
         SELECT 'TargetRange' AS "Kind", tr.id AS "Id", tr.profile_name AS "ProfileName", tr.timestamp AS "Timestamp",
                tr.legacy_id AS "LegacyId", tr.correlation_id AS "CorrelationId", false AS "CanDismiss",
                COALESCE(tr.entries_json, '[]'::jsonb)::text AS "EntriesJson"
-        FROM target_range_schedules tr CROSS JOIN t
-        WHERE tr.tenant_id = t.id
-          AND tr.deleted_at IS NULL
+        FROM target_range_schedules tr
+        WHERE LIVE_ROWS(tr)
           AND NOT ({MgdlOwner("tr")} AND NOT {MmolOwner("tr")})
           AND {AnyRaw("tr.entries_json", AnyRawTarget)}
         UNION ALL
         SELECT 'Sensitivity', si.id, si.profile_name, si.timestamp, si.legacy_id, si.correlation_id,
                {Owner("si", "true")},
                COALESCE(si.entries_json, '[]'::jsonb)::text
-        FROM sensitivity_schedules si CROSS JOIN t
-        WHERE si.tenant_id = t.id
-          AND si.deleted_at IS NULL
+        FROM sensitivity_schedules si
+        WHERE LIVE_ROWS(si)
           AND ({MaybeRawIsf("si")} OR ({MmolOwner("si")} AND {AnyRaw("si.entries_json", IsfUnder9)}))
           AND NOT {Owner("si", $"ts.additional_properties->>'{IsfIsMgdlKey}' = 'true'")}
         ORDER BY "Kind" DESC, "ProfileName", "Timestamp", "Id"
-        """;
+        """, "@tenant", "ts", "x", "tr", "si");
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<RawMmolSchedule>> DetectAsync(CancellationToken ct = default)
