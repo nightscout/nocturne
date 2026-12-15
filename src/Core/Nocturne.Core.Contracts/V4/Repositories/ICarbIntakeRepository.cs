@@ -131,6 +131,17 @@ public interface ICarbIntakeRepository
     );
 
     /// <summary>
+    /// As <see cref="GetWrittenByAsync(string, string, int, CancellationToken)"/>, for the intakes whose sync
+    /// identifier also ends with <paramref name="syncIdentifierSuffix"/>.
+    /// </summary>
+    Task<IReadOnlyList<CarbIntake>> GetWrittenByAsync(
+        string dataSource,
+        string syncIdentifierPrefix,
+        string syncIdentifierSuffix,
+        int limit,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// Deletes the live intakes of <paramref name="dataSource"/> among <paramref name="ids"/>, for the writer
     /// that stored them, and broadcasts their delete. Another source's intake is never deleted: a copy
     /// deduplication linked to a deleted intake is promoted in its place.

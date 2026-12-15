@@ -111,5 +111,6 @@ public enum ConnectorPropertyKey
     SyncSleep,
     SyncHydration,
     NutritionAsCarbs,
+    NutritionToLoops,
 
 }

@@ -274,6 +274,7 @@ public class GoogleHealthConnectorServiceTests
         config.SyncFood = true;
         config.SyncHydration = true;
         config.NutritionAsCarbs = true;
+        config.NutritionToLoops = true;
 
         var result = await fixture.Service.SyncDataAsync(new SyncRequest(), config, CancellationToken.None);
 
@@ -283,7 +284,7 @@ public class GoogleHealthConnectorServiceTests
         fixture.Writer.Verify(value => value.WriteNutritionAsync(
             It.Is<IReadOnlyCollection<GoogleHealthNutritionLog>>(logs =>
                 logs.Count == 1 && logs.Single().FoodName == "Oatmeal" && logs.Single().CarbsGrams == 27m),
-            true, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
+            true, true, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
         fixture.Writer.Verify(value => value.WriteAsync(
             It.Is<IReadOnlyCollection<GoogleHealthReading>>(items =>
                 items.Count == 1 && items.Single().DataType == "hydration-log" && items.Single().Value == 250m),

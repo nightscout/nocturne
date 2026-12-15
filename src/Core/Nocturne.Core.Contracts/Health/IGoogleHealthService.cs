@@ -65,11 +65,13 @@ public interface IGoogleHealthReadingWriter
         CancellationToken ct);
     /// <summary>
     /// Stores one page of nutrition logs: as food entries offered as matches to recorded carbs, or with
-    /// <paramref name="asCarbs"/> as carb intakes, one per meal type and day, that count toward carbs on board.
+    /// <paramref name="asCarbs"/> as carb intakes, one per log, that count toward carbs on board. Only with
+    /// <paramref name="toLoops"/> do loops read the carbs of a log imported as it was eaten.
     /// </summary>
     Task WriteNutritionAsync(
         IReadOnlyCollection<GoogleHealthNutritionLog> logs,
         bool asCarbs,
+        bool toLoops,
         WriteOrigin origin,
         CancellationToken ct);
     /// <summary>
@@ -77,6 +79,11 @@ public interface IGoogleHealthReadingWriter
     /// the carb intakes the connector wrote and returns their foods to unmatched entries.
     /// </summary>
     Task SwitchNutritionFormAsync(bool asCarbs, CancellationToken ct);
+    /// <summary>
+    /// Takes every carb intake the connector wrote out of what loops read: each served one is deleted, which a
+    /// loop that read it takes as a removal, and a held copy goes on counting in Nocturne.
+    /// </summary>
+    Task HoldServedNutritionAsync(CancellationToken ct);
     /// <summary>
     /// Erases the tenant's Google Health food entries for a person's delete of the connector's data,
     /// leaving a block per entry unless <paramref name="allowReimport"/>. Returns the number erased.

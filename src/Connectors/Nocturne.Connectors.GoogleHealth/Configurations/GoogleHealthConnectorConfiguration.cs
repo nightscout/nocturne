@@ -90,4 +90,8 @@ public sealed class GoogleHealthConnectorConfiguration : BaseConnectorConfigurat
     /// <inheritdoc cref="Nocturne.Core.Models.Health.GoogleHealthOptions.NutritionAsCarbs"/>
     [ConnectorProperty(ConnectorPropertyKey.NutritionAsCarbs, DefaultValue = "false", Hidden = true)]
     public bool NutritionAsCarbs { get; set; }
+
+    /// <inheritdoc cref="Nocturne.Core.Models.Health.GoogleHealthOptions.NutritionToLoops"/>
+    [ConnectorProperty(ConnectorPropertyKey.NutritionToLoops, DefaultValue = "false", Hidden = true)]
+    public bool NutritionToLoops { get; set; }
 }

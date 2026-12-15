@@ -62,6 +62,7 @@
       "hydration-log",
     ]),
     nutritionAsCarbs = $state(false),
+    nutritionToLoops = $state(false),
     busy = $state(true),
     inventoryBusy = $state(false),
     message = $state(""),
@@ -82,6 +83,7 @@
     importFrom: importFrom ? `${importFrom}T00:00:00.000Z` : null,
     previewOnly,
     nutritionAsCarbs: selected.includes("nutrition-log") && nutritionAsCarbs,
+    nutritionToLoops: selected.includes("nutrition-log") && nutritionAsCarbs && nutritionToLoops,
   });
 
   async function run(
@@ -107,6 +109,7 @@
     historyDays = status.historyDays ?? 7;
     importFrom = day(status.importFrom);
     nutritionAsCarbs = status.nutritionAsCarbs ?? false;
+    nutritionToLoops = status.nutritionToLoops ?? false;
   }
 
   async function loadPreview() {
@@ -469,12 +472,37 @@
                 this on only if you record your carbs only in Google Health. If you use a pump or a
                 loop that also records your carbs, the carbs can count two times.
               </p>
-              <p class="text-sm text-muted-foreground">
-                A loop can read your treatments from Nocturne. The loop gets a meal only if Nocturne
-                imports it not more than 30 minutes after you ate it. A loop does not get a meal
-                that you record later. If you change or delete a meal after a loop got it, Nocturne
-                removes that meal from what the loop reads. The loop does not get the changed meal.
-              </p>
+              {#if nutritionAsCarbs}
+                <div class="space-y-2 border-t pt-3">
+                  <div class="flex items-center justify-between gap-4">
+                    <Label for="google-health-nutrition-to-loops"
+                      >Send Google Health meals to my loop</Label
+                    >
+                    <Switch
+                      id="google-health-nutrition-to-loops"
+                      checked={nutritionToLoops}
+                      disabled={busy || disconnecting || status.isSyncing}
+                      onCheckedChange={(checked: boolean) => (nutritionToLoops = checked)}
+                    />
+                  </div>
+                  <p class="text-sm text-muted-foreground">
+                    When this is off, a loop or a follower app that reads your treatments from
+                    Nocturne does not get Google Health meals. The carbs of these meals still count
+                    in Nocturne.
+                  </p>
+                  <p class="text-sm text-muted-foreground">
+                    When this is on, the loop gets a meal only if Nocturne imports it not more than
+                    30 minutes after you ate it. A loop does not get a meal that you record later.
+                    If you change or delete a meal after a loop got it, Nocturne removes that meal
+                    from what the loop reads. The loop does not get the changed meal.
+                  </p>
+                  <p class="text-sm text-muted-foreground">
+                    If you also enter the carbs of a meal in your loop, the loop can count that meal
+                    two times. When you turn this off, Nocturne removes the meals that a loop got
+                    from what the loop reads.
+                  </p>
+                </div>
+              {/if}
             </div>
           {/if}
           <div class="flex flex-wrap gap-2">

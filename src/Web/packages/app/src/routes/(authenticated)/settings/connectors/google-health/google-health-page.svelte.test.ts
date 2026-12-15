@@ -324,6 +324,7 @@ describe("Google Health connector page", () => {
       importFrom: null,
       previewOnly: true,
       nutritionAsCarbs: false,
+      nutritionToLoops: false,
     });
   });
 
@@ -339,6 +340,50 @@ describe("Google Health connector page", () => {
     expect(googleHealthMocks.save).toHaveBeenCalledWith(
       expect.objectContaining({ dataTypes: ["nutrition-log"], nutritionAsCarbs: true })
     );
+  });
+
+  it("offers sending meals to the loop only with meals counted as carbs, and saves it off by default", async () => {
+    googleHealthMocks.status.mockResolvedValue(connected({ selectedTypes: ["nutrition-log"] }));
+    render(GoogleHealthPage);
+    const loops = page.getByRole("switch", { name: "Send Google Health meals to my loop" });
+    await expect.element(page.getByRole("switch", { name: "Count meals as carbs" })).toBeEnabled();
+    await expect.element(loops).not.toBeInTheDocument();
+
+    await page.getByRole("switch", { name: "Count meals as carbs" }).click();
+    await expect.element(loops).not.toBeChecked();
+    await expect.element(page.getByText(/the loop can count that meal two\s+times/)).toBeVisible();
+    await page.getByRole("button", { name: "Save selection and import", exact: true }).click();
+    await expect.poll(() => googleHealthMocks.save.mock.calls.length).toBe(1);
+    expect(googleHealthMocks.save).toHaveBeenLastCalledWith(
+      expect.objectContaining({ nutritionAsCarbs: true, nutritionToLoops: false })
+    );
+  });
+
+  it("saves meals sent to the loop only when the person turns it on", async () => {
+    googleHealthMocks.status.mockResolvedValue(
+      connected({ selectedTypes: ["nutrition-log"], nutritionAsCarbs: true })
+    );
+    render(GoogleHealthPage);
+    await page.getByRole("switch", { name: "Send Google Health meals to my loop" }).click();
+    await page.getByRole("button", { name: "Save selection and import", exact: true }).click();
+    await expect.poll(() => googleHealthMocks.save.mock.calls.length).toBe(1);
+    expect(googleHealthMocks.save).toHaveBeenCalledWith(
+      expect.objectContaining({ nutritionAsCarbs: true, nutritionToLoops: true })
+    );
+  });
+
+  it("shows the saved choice to send meals to the loop", async () => {
+    googleHealthMocks.status.mockResolvedValue(
+      connected({
+        selectedTypes: ["nutrition-log"],
+        nutritionAsCarbs: true,
+        nutritionToLoops: true,
+      })
+    );
+    render(GoogleHealthPage);
+    await expect
+      .element(page.getByRole("switch", { name: "Send Google Health meals to my loop" }))
+      .toBeChecked();
   });
 
   it("offers meals counted as carbs only while meals are selected", async () => {

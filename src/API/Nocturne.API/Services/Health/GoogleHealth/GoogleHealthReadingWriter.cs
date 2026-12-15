@@ -291,10 +291,12 @@ public sealed class GoogleHealthReadingWriter(
     }
 
     public Task WriteNutritionAsync(
-        IReadOnlyCollection<GoogleHealthNutritionLog> logs, bool asCarbs, WriteOrigin origin, CancellationToken ct) =>
-        nutrition.WriteAsync(logs, asCarbs, origin, ct);
+        IReadOnlyCollection<GoogleHealthNutritionLog> logs, bool asCarbs, bool toLoops, WriteOrigin origin, CancellationToken ct) =>
+        nutrition.WriteAsync(logs, asCarbs, toLoops, origin, ct);
 
     public Task SwitchNutritionFormAsync(bool asCarbs, CancellationToken ct) => nutrition.SwitchAsync(asCarbs, ct);
+
+    public Task HoldServedNutritionAsync(CancellationToken ct) => nutrition.HoldServedAsync(ct);
 
     public Task<int> DeleteNutritionAsync(bool allowReimport, CancellationToken ct) =>
         nutrition.DeleteAsync(allowReimport, ct);

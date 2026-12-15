@@ -44,7 +44,9 @@ namespace Nocturne.API.Services.Health.GoogleHealth;
 /// </para>
 /// <para>
 /// A loop reads only the intakes of logs that reached Nocturne as they were eaten, within
-/// <see cref="RealTimeWithin"/> of their time on their first import (<see cref="FoodLogCarbs"/>). Once such an
+/// <see cref="RealTimeWithin"/> of their time on their first import (<see cref="FoodLogCarbs"/>), and only while
+/// <see cref="GoogleHealthOptions.NutritionToLoops"/> is on: a loop that also records the meal's carbs would
+/// otherwise count them twice, as the two rarely match closely enough to be linked as one. Once such an
 /// intake no longer holds what Google first sent, because the log changed in Google or a person edited the
 /// intake, it is deleted, which a loop that read it takes as a removal, and a held intake carries on in its
 /// place. A log deleted in Google deletes its intake, so no loop keeps carbs Google no longer has.
@@ -82,9 +84,13 @@ public sealed class GoogleHealthNutritionWriter(
     private const string Label = "Google Health";
     private const int CarbIntakePageSize = 500;
 
-    /// <summary>Stores one page of logs in the form <paramref name="asCarbs"/> names.</summary>
+    /// <summary>
+    /// Stores one page of logs in the form <paramref name="asCarbs"/> names; with <paramref name="toLoops"/>, a log
+    /// imported as it was eaten reaches loops.
+    /// </summary>
     public async Task WriteAsync(
-        IReadOnlyCollection<GoogleHealthNutritionLog> logs, bool asCarbs, WriteOrigin origin, CancellationToken ct)
+        IReadOnlyCollection<GoogleHealthNutritionLog> logs, bool asCarbs, bool toLoops, WriteOrigin origin,
+        CancellationToken ct)
     {
         if (logs.Count == 0) return;
         var byKey = logs
@@ -117,7 +123,7 @@ public sealed class GoogleHealthNutritionWriter(
                 continue;
             }
 
-            if (await CreateAsync(entry, prior, log, origin, ct) && entry.Status == ConnectorFoodEntryStatus.Pending)
+            if (await CreateAsync(entry, prior, log, toLoops, origin, ct) && entry.Status == ConnectorFoodEntryStatus.Pending)
                 withdrawn.Add(entry.Id);
         }
 
@@ -179,6 +185,34 @@ public sealed class GoogleHealthNutritionWriter(
         using (SystemAuditScope.Push(auditContext))
             removed = await RemoveCarbIntakesAsync(releaseEntries: true, ct);
         await carbIntakes.RecordRemovalAsync(removed, $"data_source={Source};nutrition_as_carbs=off", ct);
+    }
+
+    /// <summary>
+    /// Replaces every intake loops read with a held copy (<see cref="FoodLogCarbHolds"/>), for a person who
+    /// stopped sending Google Health meals to their loop: the served rows are deleted, which a loop that read
+    /// them takes as a removal, and the copies go on counting in Nocturne. One summary row records it for the
+    /// person.
+    /// </summary>
+    /// <returns>How many intakes were held.</returns>
+    public async Task<int> HoldServedAsync(CancellationToken ct)
+    {
+        var total = 0;
+        var seen = new HashSet<Guid>();
+        while (true)
+        {
+            var page = await carbIntakes.GetWrittenByAsync(
+                Source, FoodLogCarbs.SyncIdentifierPrefix, FoodLogCarbs.LiveSuffix, CarbIntakePageSize, ct);
+            // A row the hold could not delete comes back on the next page; stop rather than read it again.
+            if (!page.Any(intake => seen.Add(intake.Id))) break;
+            foreach (var served in page)
+            {
+                await holds.HoldAsync(served, FoodLogCarbHolds.CopyOf(served), WriteOrigin.Live, ct);
+                total++;
+            }
+        }
+
+        await carbIntakes.RecordRemovalAsync(total, $"data_source={Source};nutrition_to_loops=off", ct);
+        return total;
     }
 
     /// <summary>
@@ -255,7 +289,8 @@ public sealed class GoogleHealthNutritionWriter(
     /// </summary>
     /// <returns>Whether the entry is now linked to an intake of its own.</returns>
     private async Task<bool> CreateAsync(
-        ConnectorFoodEntry entry, ConnectorFoodEntry? prior, GoogleHealthNutritionLog log, WriteOrigin origin, CancellationToken ct)
+        ConnectorFoodEntry entry, ConnectorFoodEntry? prior, GoogleHealthNutritionLog log, bool toLoops, WriteOrigin origin,
+        CancellationToken ct)
     {
         if ((await carbIntakes.GetWrittenByAsync(Source, FoodLogCarbs.KeyOf(entry.Id), 1, ct)).FirstOrDefault() is { } kept)
         {
@@ -287,7 +322,7 @@ public sealed class GoogleHealthNutritionWriter(
                 Device = Label,
                 App = Label,
                 DataSource = Source,
-                SyncIdentifier = RealTime(entry, prior, origin) ? FoodLogCarbs.Live(entry.Id) : FoodLogCarbs.Held(entry.Id),
+                SyncIdentifier = toLoops && RealTime(entry, prior, origin) ? FoodLogCarbs.Live(entry.Id) : FoodLogCarbs.Held(entry.Id),
             }, origin, ct)).Record;
         }
         catch (RecreationBlockedException)
@@ -343,21 +378,7 @@ public sealed class GoogleHealthNutritionWriter(
         CarbIntake live, ConnectorFoodEntry? prior, ConnectorFoodEntry entry, GoogleHealthNutritionLog log,
         WriteOrigin origin, CancellationToken ct)
     {
-        var held = new CarbIntake
-        {
-            Timestamp = live.Timestamp,
-            UtcOffset = live.UtcOffset,
-            Device = live.Device,
-            App = live.App,
-            CorrelationId = live.CorrelationId,
-            AdditionalProperties = live.AdditionalProperties,
-            Carbs = live.Carbs,
-            CarbTime = live.CarbTime,
-            AbsorptionTime = live.AbsorptionTime,
-            FatGrams = live.FatGrams,
-            ProteinGrams = live.ProteinGrams,
-            FoodType = live.FoodType,
-        };
+        var held = FoodLogCarbHolds.CopyOf(live);
         ApplyGoogleChanges(held, prior, entry, log);
         if (await holds.HoldAsync(live, held, origin, ct) is not { } stored)
         {

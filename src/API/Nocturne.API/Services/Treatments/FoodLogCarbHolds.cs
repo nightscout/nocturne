@@ -39,6 +39,23 @@ public sealed class FoodLogCarbHolds(
         stored.ProteinGrams != edited.ProteinGrams ||
         stored.Timestamp != edited.Timestamp;
 
+    /// <summary>The fields of <paramref name="intake"/> a held copy carries on; its id and key are set by <see cref="HoldAsync"/>.</summary>
+    public static CarbIntake CopyOf(CarbIntake intake) => new()
+    {
+        Timestamp = intake.Timestamp,
+        UtcOffset = intake.UtcOffset,
+        Device = intake.Device,
+        App = intake.App,
+        CorrelationId = intake.CorrelationId,
+        AdditionalProperties = intake.AdditionalProperties,
+        Carbs = intake.Carbs,
+        CarbTime = intake.CarbTime,
+        AbsorptionTime = intake.AbsorptionTime,
+        FatGrams = intake.FatGrams,
+        ProteinGrams = intake.ProteinGrams,
+        FoodType = intake.FoodType,
+    };
+
     /// <summary>
     /// Deletes <paramref name="served"/> and stores <paramref name="held"/>, which holds its new content, in
     /// its place under the held key, with the served row's food lines and matched food entries. The delete is

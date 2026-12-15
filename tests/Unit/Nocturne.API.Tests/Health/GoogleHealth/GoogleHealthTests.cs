@@ -1723,6 +1723,43 @@ public class GoogleHealthTests : IDisposable
     }
 
     [Fact]
+    public async Task Meals_reach_the_loop_only_when_the_person_turns_it_on_and_turning_it_off_holds_what_was_served()
+    {
+        var store = new TestConnectorStore();
+        var writer = new Mock<IGoogleHealthReadingWriter>();
+        var service = Service(store, new StubHandler(_ => Json("{}")), Guid.NewGuid(), writer: writer.Object);
+        var subject = Guid.NewGuid();
+
+        await service.SaveAsync(new GoogleHealthOptions { DataTypes = ["nutrition-log"], NutritionAsCarbs = true }, subject, default);
+        Assert.False((await service.StatusAsync(default)).NutritionToLoops);
+
+        await service.SaveAsync(new GoogleHealthOptions { DataTypes = ["nutrition-log"], NutritionToLoops = true }, subject, default);
+        Assert.True((await service.StatusAsync(default)).NutritionToLoops);
+        writer.Verify(w => w.HoldServedNutritionAsync(It.IsAny<CancellationToken>()), Times.Never);
+
+        await service.SaveAsync(new GoogleHealthOptions { DataTypes = ["nutrition-log"], NutritionToLoops = false }, subject, default);
+
+        Assert.False((await service.StatusAsync(default)).NutritionToLoops);
+        Assert.True((await service.StatusAsync(default)).NutritionAsCarbs);
+        writer.Verify(w => w.HoldServedNutritionAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Meals_never_reach_the_loop_without_counting_meals_as_carbs()
+    {
+        var store = new TestConnectorStore();
+        var service = Service(store, new StubHandler(_ => Json("{}")), Guid.NewGuid());
+        var subject = Guid.NewGuid();
+        await service.SaveAsync(new GoogleHealthOptions { DataTypes = ["nutrition-log"], NutritionAsCarbs = true, NutritionToLoops = true }, subject, default);
+
+        await service.SaveAsync(new GoogleHealthOptions { DataTypes = ["nutrition-log"], NutritionAsCarbs = false }, subject, default);
+        Assert.False((await service.StatusAsync(default)).NutritionToLoops);
+
+        await service.SaveAsync(new GoogleHealthOptions { DataTypes = ["nutrition-log"], NutritionToLoops = true }, subject, default);
+        Assert.False((await service.StatusAsync(default)).NutritionToLoops);
+    }
+
+    [Fact]
     public async Task A_carbs_switch_that_fails_part_way_keeps_the_saved_form_and_reads_the_history_again()
     {
         var store = new TestConnectorStore();

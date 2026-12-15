@@ -38,6 +38,7 @@ export const connectorPropertyMeta = {
   SyncSleep: { category: "Sync" },
   SyncHydration: { category: "Sync" },
   NutritionAsCarbs: { category: "Sync" },
+  NutritionToLoops: { category: "Sync" },
 
   // Common credentials
   Username: { category: "Credentials" },

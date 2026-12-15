@@ -133,8 +133,8 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
     {
         var writer = Writer();
 
-        await writer.WriteAsync(Day, asCarbs: false, WriteOrigin.Backfill, default);
-        await writer.WriteAsync(Day, asCarbs: false, WriteOrigin.Backfill, default);
+        await writer.WriteAsync(Day, asCarbs: false, toLoops: false, WriteOrigin.Backfill, default);
+        await writer.WriteAsync(Day, asCarbs: false, toLoops: false, WriteOrigin.Backfill, default);
 
         var entries = await EntriesAsync();
         entries.Should().HaveCount(3).And.OnlyContain(e => e.Status == ConnectorFoodEntryStatus.Pending);
@@ -154,8 +154,8 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
     {
         var writer = Writer();
 
-        await writer.WriteAsync(Day, asCarbs: true, WriteOrigin.Backfill, default);
-        await writer.WriteAsync(Day, asCarbs: true, WriteOrigin.Backfill, default);
+        await writer.WriteAsync(Day, asCarbs: true, toLoops: true, WriteOrigin.Backfill, default);
+        await writer.WriteAsync(Day, asCarbs: true, toLoops: true, WriteOrigin.Backfill, default);
 
         var intakes = await IntakesAsync();
         var entries = await EntriesAsync();
@@ -174,9 +174,9 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
     public async Task Two_snacks_hours_apart_are_two_carb_entries_and_a_later_snack_never_moves_an_earlier_one()
     {
         var writer = Writer();
-        await writer.WriteAsync([Log("s1", Morning.AddHours(3), "SNACK", "Apple", 15)], asCarbs: true, WriteOrigin.Live, default);
+        await writer.WriteAsync([Log("s1", Morning.AddHours(3), "SNACK", "Apple", 15)], asCarbs: true, toLoops: true, WriteOrigin.Live, default);
 
-        await writer.WriteAsync([Log("s2", Morning.AddHours(13), "SNACK", "Biscuits", 30)], asCarbs: true, WriteOrigin.Live, default);
+        await writer.WriteAsync([Log("s2", Morning.AddHours(13), "SNACK", "Biscuits", 30)], asCarbs: true, toLoops: true, WriteOrigin.Live, default);
 
         (await IntakesAsync()).Select(c => (c.Carbs, c.Timestamp)).Should().Equal(
             (15d, Morning.AddHours(3).UtcDateTime), (30d, Morning.AddHours(13).UtcDateTime));
@@ -186,7 +186,7 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
     public async Task A_resync_keeps_what_a_person_set_on_the_carb_entry_and_the_food_lines_they_added()
     {
         var writer = Writer();
-        await writer.WriteAsync(Day, asCarbs: true, WriteOrigin.Live, default);
+        await writer.WriteAsync(Day, asCarbs: true, toLoops: true, WriteOrigin.Live, default);
         var porridge = (await IntakesAsync())[0];
         var bolus = Guid.CreateVersion7();
         await PersonEditsAsync(porridge.Id, bolus, carbs: 35);
@@ -197,7 +197,7 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
         _db.TreatmentFoods.Add(added);
         await _db.SaveChangesAsync();
 
-        await writer.WriteAsync(Day, asCarbs: true, WriteOrigin.Live, default);
+        await writer.WriteAsync(Day, asCarbs: true, toLoops: true, WriteOrigin.Live, default);
 
         var kept = await _db.CarbIntakes.AsNoTracking().SingleAsync(c => c.Id == porridge.Id);
         (kept.CorrelationId, kept.AbsorptionTime, kept.Carbs).Should().Be((bolus, 180, 35d));
@@ -211,7 +211,7 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
     {
         _time.Now = Morning.AddMinutes(15);
         var writer = Writer();
-        await writer.WriteAsync(Day, asCarbs: true, WriteOrigin.Live, default);
+        await writer.WriteAsync(Day, asCarbs: true, toLoops: true, WriteOrigin.Live, default);
         var juice = (await IntakesAsync())[1];
         juice.SyncIdentifier.Should().EndWith(FoodLogCarbs.LiveSuffix);
         var row = await _db.CarbIntakes.SingleAsync(c => c.Id == juice.Id);
@@ -221,7 +221,7 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
         _db.ChangeTracker.Clear();
         _time.Now = Morning.AddMinutes(30);
 
-        await writer.WriteAsync(Day, asCarbs: true, WriteOrigin.Live, default);
+        await writer.WriteAsync(Day, asCarbs: true, toLoops: true, WriteOrigin.Live, default);
 
         (await IntakesAsync()).Select(c => c.Carbs).Should().Equal(40d, 35d);
     }
@@ -230,11 +230,11 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
     public async Task A_meal_type_changed_in_Google_renames_the_meal_and_keeps_one_carb_entry()
     {
         var writer = Writer();
-        await writer.WriteAsync(Day, asCarbs: true, WriteOrigin.Live, default);
+        await writer.WriteAsync(Day, asCarbs: true, toLoops: true, WriteOrigin.Live, default);
         var juice = (await IntakesAsync())[1];
         GoogleHealthNutritionLog[] moved = [Day[0], Log("b", Morning.AddMinutes(10), "SNACK", "Juice", 20), Day[2]];
 
-        await writer.WriteAsync(moved, asCarbs: true, WriteOrigin.Live, default);
+        await writer.WriteAsync(moved, asCarbs: true, toLoops: true, WriteOrigin.Live, default);
 
         var entries = await EntriesAsync();
         entries.Select(e => e.MealName).Should().Equal("Breakfast", "Snack", "Lunch");
@@ -253,7 +253,7 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
             Log("y", afterChange, "SNACK", "Milk", 12),
         ];
 
-        await Writer().WriteAsync(night, asCarbs: true, WriteOrigin.Backfill, default);
+        await Writer().WriteAsync(night, asCarbs: true, toLoops: true, WriteOrigin.Backfill, default);
 
         (await IntakesAsync()).Select(c => (c.Timestamp, c.UtcOffset)).Should().Equal(
             (beforeChange.UtcDateTime, 660), (afterChange.UtcDateTime, 600));
@@ -263,13 +263,13 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
     public async Task An_edit_in_Google_replaces_the_carbs_it_changed_and_keeps_the_bolus_a_person_attributed()
     {
         var writer = Writer();
-        await writer.WriteAsync(Day, asCarbs: true, WriteOrigin.Live, default);
+        await writer.WriteAsync(Day, asCarbs: true, toLoops: true, WriteOrigin.Live, default);
         var porridge = (await IntakesAsync())[0];
         var bolus = Guid.CreateVersion7();
         await PersonEditsAsync(porridge.Id, bolus, carbs: 35);
         GoogleHealthNutritionLog[] edited = [Log("a", Morning.AddMinutes(5), "BREAKFAST", "Porridge", 50), .. Day[1..]];
 
-        await writer.WriteAsync(edited, asCarbs: true, WriteOrigin.Live, default);
+        await writer.WriteAsync(edited, asCarbs: true, toLoops: true, WriteOrigin.Live, default);
 
         var kept = await _db.CarbIntakes.AsNoTracking().SingleAsync(c => c.Id == porridge.Id);
         (kept.CorrelationId, kept.AbsorptionTime, kept.Carbs, kept.Timestamp).Should().Be((bolus, 180, 50d, Morning.AddMinutes(5).UtcDateTime));
@@ -282,7 +282,7 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
         var writer = Writer();
         _time.Now = Morning.AddMinutes(25);
 
-        await writer.WriteAsync(Day, asCarbs: true, WriteOrigin.Live, default);
+        await writer.WriteAsync(Day, asCarbs: true, toLoops: true, WriteOrigin.Live, default);
 
         var entries = await EntriesAsync();
         (await IntakesAsync()).Select(c => c.SyncIdentifier).Should().Equal(
@@ -297,7 +297,7 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
 
         await writer.WriteAsync(
             [Log("soon", Morning.AddMinutes(1), "SNACK", "Apple", 15), Log("later", Morning.AddMinutes(10), "SNACK", "Pear", 12)],
-            asCarbs: true, WriteOrigin.Live, default);
+            asCarbs: true, toLoops: true, WriteOrigin.Live, default);
 
         var entries = await EntriesAsync();
         (await IntakesAsync()).Select(c => c.SyncIdentifier).Should().Equal(
@@ -309,20 +309,60 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
     {
         _time.Now = Morning.AddMinutes(5);
 
-        await Writer().WriteAsync([Log("tea", Morning, "SNACK", "Tea", 0), Day[0]], asCarbs: true, WriteOrigin.Live, default);
+        await Writer().WriteAsync([Log("tea", Morning, "SNACK", "Tea", 0), Day[0]], asCarbs: true, toLoops: true, WriteOrigin.Live, default);
 
         (await IntakesAsync()).Select(c => c.Carbs).Should().Equal(40);
+    }
+
+    [Fact]
+    public async Task A_log_imported_as_it_was_eaten_is_held_while_meals_are_not_sent_to_the_loop()
+    {
+        _time.Now = Morning.AddMinutes(5);
+
+        await Writer().WriteAsync(Day[..1], asCarbs: true, toLoops: false, WriteOrigin.Live, default);
+
+        var entry = (await EntriesAsync()).Single();
+        (await IntakesAsync()).Select(c => (c.SyncIdentifier, c.Carbs)).Should().Equal((FoodLogCarbs.Held(entry.Id), 40d));
+    }
+
+    [Fact]
+    public async Task Stopping_meals_to_the_loop_deletes_each_served_entry_for_loops_and_keeps_its_carbs_held()
+    {
+        var writer = Writer();
+        _time.Now = Morning.AddMinutes(15);
+        await writer.WriteAsync(Day[..2], asCarbs: true, toLoops: true, WriteOrigin.Live, default);
+        var served = await IntakesAsync();
+        served.Should().OnlyContain(c => c.SyncIdentifier!.EndsWith(FoodLogCarbs.LiveSuffix));
+        _db.ChangeTracker.Clear();
+
+        (await writer.HoldServedAsync(default)).Should().Be(2);
+
+        var gone = await _db.CarbIntakes.IgnoreQueryFilters().AsNoTracking()
+            .Where(c => served.Select(s => s.Id).Contains(c.Id)).ToListAsync();
+        gone.Should().HaveCount(2).And.OnlyContain(c => c.DeletedAt != null, "a loop that read them takes the deletes as removals");
+        var entries = await EntriesAsync();
+        var held = await IntakesAsync();
+        held.Select(c => (c.SyncIdentifier, c.Carbs)).Should().Equal(
+            (FoodLogCarbs.Held(entries[0].Id), 40d), (FoodLogCarbs.Held(entries[1].Id), 20d));
+        entries.Select(e => e.MatchedCarbIntakeId).Should().Equal(held.Select(c => (Guid?)c.Id));
+        (await _db.MutationAuditLog.AsNoTracking().Where(a => a.ActorSubjectId == _audit.SubjectId).ToListAsync())
+            .Should().ContainSingle(a => a.Action == "bulk_delete", "the person who stopped sending meals is named once");
+
+        _time.Now = Morning.AddMinutes(20);
+        await writer.WriteAsync(Day[..2], asCarbs: true, toLoops: false, WriteOrigin.Live, default);
+
+        (await IntakesAsync()).Select(c => c.Id).Should().Equal(held.Select(c => c.Id), "a resync keeps them held");
     }
 
     [Fact]
     public async Task A_log_read_again_after_its_first_import_never_becomes_served()
     {
         var writer = Writer();
-        await writer.WriteAsync(Day, asCarbs: false, WriteOrigin.Live, default);
+        await writer.WriteAsync(Day, asCarbs: false, toLoops: false, WriteOrigin.Live, default);
         await writer.SwitchAsync(asCarbs: true, default);
         _time.Now = Morning.AddMinutes(5);
 
-        await writer.WriteAsync(Day, asCarbs: true, WriteOrigin.Live, default);
+        await writer.WriteAsync(Day, asCarbs: true, toLoops: true, WriteOrigin.Live, default);
 
         (await IntakesAsync()).Should().OnlyContain(c => c.SyncIdentifier!.EndsWith(FoodLogCarbs.HeldSuffix));
     }
@@ -332,13 +372,13 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
     {
         var writer = Writer();
         _time.Now = Morning.AddMinutes(5);
-        await writer.WriteAsync(Day[..1], asCarbs: true, WriteOrigin.Live, default);
+        await writer.WriteAsync(Day[..1], asCarbs: true, toLoops: true, WriteOrigin.Live, default);
         var served = (await IntakesAsync()).Single();
         var bolus = Guid.CreateVersion7();
         await _db.CarbIntakes.Where(c => c.Id == served.Id).ExecuteUpdateAsync(set => set.SetProperty(c => c.CorrelationId, bolus));
         _time.Now = Morning.AddHours(1);
 
-        await writer.WriteAsync([Log("a", Morning, "BREAKFAST", "Porridge", 55)], asCarbs: true, WriteOrigin.Live, default);
+        await writer.WriteAsync([Log("a", Morning, "BREAKFAST", "Porridge", 55)], asCarbs: true, toLoops: true, WriteOrigin.Live, default);
 
         (await _db.CarbIntakes.IgnoreQueryFilters().AsNoTracking().SingleAsync(c => c.Id == served.Id)).DeletedAt.Should().NotBeNull();
         var held = (await IntakesAsync()).Single();
@@ -353,11 +393,11 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
     {
         var writer = Writer();
         _time.Now = Morning.AddMinutes(5);
-        await writer.WriteAsync(Day[..1], asCarbs: true, WriteOrigin.Live, default);
+        await writer.WriteAsync(Day[..1], asCarbs: true, toLoops: true, WriteOrigin.Live, default);
         var served = (await IntakesAsync()).Single();
         await _db.CarbIntakes.Where(c => c.Id == served.Id).ExecuteUpdateAsync(set => set.SetProperty(c => c.Carbs, 30d));
 
-        await writer.WriteAsync(Day[..1], asCarbs: true, WriteOrigin.Live, default);
+        await writer.WriteAsync(Day[..1], asCarbs: true, toLoops: true, WriteOrigin.Live, default);
 
         var held = (await IntakesAsync()).Single();
         (held.Id == served.Id, held.SyncIdentifier!.EndsWith(FoodLogCarbs.HeldSuffix), held.Carbs).Should().Be((false, true, 30d));
@@ -368,7 +408,7 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
     {
         var writer = Writer();
         _time.Now = Morning.AddMinutes(5);
-        await writer.WriteAsync(Day[..1], asCarbs: true, WriteOrigin.Live, default);
+        await writer.WriteAsync(Day[..1], asCarbs: true, toLoops: true, WriteOrigin.Live, default);
         var served = (await IntakesAsync()).Single();
 
         await writer.ReconcileAsync(Morning.AddHours(-1), Morning.AddDays(1), new HashSet<string>(StringComparer.Ordinal), default);
@@ -381,7 +421,7 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
     public async Task A_log_deleted_in_Google_is_withdrawn_and_its_carb_entry_removed()
     {
         var writer = Writer();
-        await writer.WriteAsync(Day, asCarbs: true, WriteOrigin.Backfill, default);
+        await writer.WriteAsync(Day, asCarbs: true, toLoops: true, WriteOrigin.Backfill, default);
         var present = new HashSet<string>(
             Day.Where(l => l.OriginalId != "b").Select(GoogleHealthClient.NutritionKey),
             StringComparer.Ordinal);
@@ -397,7 +437,7 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
     public async Task A_dismissed_log_deleted_in_Google_stays_dismissed()
     {
         var writer = Writer();
-        await writer.WriteAsync(Day, asCarbs: false, WriteOrigin.Backfill, default);
+        await writer.WriteAsync(Day, asCarbs: false, toLoops: false, WriteOrigin.Backfill, default);
         var juice = (await EntriesAsync())[1];
         await _db.ConnectorFoodEntries.Where(e => e.Id == juice.Id)
             .ExecuteUpdateAsync(set => set.SetProperty(e => e.Status, ConnectorFoodEntryStatus.Standalone));
@@ -412,7 +452,7 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
     public async Task A_carb_entry_of_a_food_log_is_never_offered_as_the_meal_of_another_food_log()
     {
         var writer = Writer();
-        await writer.WriteAsync(Day, asCarbs: true, WriteOrigin.Backfill, default);
+        await writer.WriteAsync(Day, asCarbs: true, toLoops: true, WriteOrigin.Backfill, default);
         var pump = new CarbIntakeEntity
         {
             Id = Guid.CreateVersion7(), TenantId = _db.TenantId, Timestamp = Morning.UtcDateTime, Carbs = 40, DataSource = "loop",
@@ -429,7 +469,7 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
     public async Task Leaving_carbs_deletes_the_carb_entries_and_returns_the_logs_to_pending()
     {
         var writer = Writer();
-        await writer.WriteAsync(Day, asCarbs: true, WriteOrigin.Backfill, default);
+        await writer.WriteAsync(Day, asCarbs: true, toLoops: true, WriteOrigin.Backfill, default);
 
         await writer.SwitchAsync(asCarbs: false, default);
 
@@ -437,7 +477,7 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
         (await _db.TreatmentFoods.AsNoTracking().CountAsync()).Should().Be(0);
         (await EntriesAsync()).Should().HaveCount(3).And.OnlyContain(e => e.Status == ConnectorFoodEntryStatus.Pending && e.MatchedCarbIntakeId == null);
 
-        await writer.WriteAsync(Day, asCarbs: true, WriteOrigin.Backfill, default);
+        await writer.WriteAsync(Day, asCarbs: true, toLoops: true, WriteOrigin.Backfill, default);
         (await IntakesAsync()).Should().HaveCount(3);
     }
 
@@ -445,7 +485,7 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
     public async Task Leaving_carbs_records_one_removal_for_the_person_and_none_of_the_deletes_as_theirs()
     {
         var writer = Writer();
-        await writer.WriteAsync(Day, asCarbs: true, WriteOrigin.Backfill, default);
+        await writer.WriteAsync(Day, asCarbs: true, toLoops: true, WriteOrigin.Backfill, default);
 
         await writer.SwitchAsync(asCarbs: false, default);
 
@@ -463,7 +503,7 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
     public async Task Leaving_carbs_returns_a_log_to_pending_whose_carb_entry_a_person_deleted()
     {
         var writer = Writer();
-        await writer.WriteAsync(Day, asCarbs: true, WriteOrigin.Backfill, default);
+        await writer.WriteAsync(Day, asCarbs: true, toLoops: true, WriteOrigin.Backfill, default);
         var juice = (await IntakesAsync())[1];
         await _db.CarbIntakes.Where(c => c.Id == juice.Id)
             .ExecuteUpdateAsync(set => set.SetProperty(c => c.DeletedAt, DateTime.UtcNow));
@@ -477,7 +517,7 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
     public async Task Purge_removes_every_entry_and_carb_entry_it_stored()
     {
         var writer = Writer();
-        await writer.WriteAsync(Day, asCarbs: true, WriteOrigin.Backfill, default);
+        await writer.WriteAsync(Day, asCarbs: true, toLoops: true, WriteOrigin.Backfill, default);
 
         await writer.PurgeAsync(default);
 
@@ -489,14 +529,14 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
     public async Task A_delete_that_keeps_data_out_is_not_imported_again()
     {
         var writer = Writer();
-        await writer.WriteAsync(Day, asCarbs: false, WriteOrigin.Backfill, default);
+        await writer.WriteAsync(Day, asCarbs: false, toLoops: false, WriteOrigin.Backfill, default);
 
         (await writer.DeleteAsync(allowReimport: false, default)).Should().Be(3);
-        await writer.WriteAsync(Day, asCarbs: false, WriteOrigin.Backfill, default);
+        await writer.WriteAsync(Day, asCarbs: false, toLoops: false, WriteOrigin.Backfill, default);
         (await EntriesAsync()).Should().BeEmpty();
 
         await writer.DeleteAsync(allowReimport: true, default);
-        await writer.WriteAsync(Day, asCarbs: false, WriteOrigin.Backfill, default);
+        await writer.WriteAsync(Day, asCarbs: false, toLoops: false, WriteOrigin.Backfill, default);
         (await EntriesAsync()).Should().HaveCount(3);
     }
 }

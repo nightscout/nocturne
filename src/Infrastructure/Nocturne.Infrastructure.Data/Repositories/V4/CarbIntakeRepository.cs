@@ -210,12 +210,19 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
         return entities.Select(e => new HistoryRecord<CarbIntake>(CarbIntakeMapper.ToDomainModel(e), e.DeletedAt is not null)).ToList();
     }
 
+    public Task<IReadOnlyList<CarbIntake>> GetWrittenByAsync(
+        string dataSource, string syncIdentifierPrefix, int limit, CancellationToken ct = default) =>
+        GetWrittenByAsync(dataSource, syncIdentifierPrefix, "", limit, ct);
+
     public async Task<IReadOnlyList<CarbIntake>> GetWrittenByAsync(
-        string dataSource, string syncIdentifierPrefix, int limit, CancellationToken ct = default)
+        string dataSource, string syncIdentifierPrefix, string syncIdentifierSuffix, int limit, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var entities = await ctx.CarbIntakes.AsNoTracking()
-            .Where(e => e.DataSource == dataSource && e.SyncIdentifier != null && e.SyncIdentifier.StartsWith(syncIdentifierPrefix))
+        var rows = ctx.CarbIntakes.AsNoTracking()
+            .Where(e => e.DataSource == dataSource && e.SyncIdentifier != null && e.SyncIdentifier.StartsWith(syncIdentifierPrefix));
+        if (syncIdentifierSuffix.Length > 0)
+            rows = rows.Where(e => e.SyncIdentifier!.EndsWith(syncIdentifierSuffix));
+        var entities = await rows
             .OrderBy(e => e.Timestamp).ThenBy(e => e.Id)
             .Take(limit)
             .ToListAsync(ct);

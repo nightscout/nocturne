@@ -7,7 +7,10 @@
 </script>
 
 {#if latest !== undefined && latest.length === 0}
-  <p class="flex w-full items-center gap-1.5 text-xs text-muted-foreground" data-testid="fluid-no-data">
+  <p
+    class="flex w-full items-center gap-1.5 text-xs text-muted-foreground"
+    data-testid="fluid-no-data"
+  >
     <Info class="size-3.5 shrink-0" />
     There are no fluid records. This condition is not true until you record fluid.
   </p>

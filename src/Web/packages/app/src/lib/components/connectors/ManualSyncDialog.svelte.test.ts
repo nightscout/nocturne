@@ -181,7 +181,9 @@ describe("ManualSyncDialog", () => {
       },
     });
 
-    await expect.element(page.getByText(/1 record was not added because Nocturne could not read it/)).toBeVisible();
+    await expect
+      .element(page.getByText(/1 record was not added because Nocturne could not read it/))
+      .toBeVisible();
   });
 
   it("mentions no skipped records when nothing was skipped", async () => {

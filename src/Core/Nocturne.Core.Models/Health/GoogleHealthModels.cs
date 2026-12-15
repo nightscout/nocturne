@@ -41,6 +41,14 @@ public class GoogleHealthOptions
     /// does not name it never removes or creates carb entries.
     /// </summary>
     public bool? NutritionAsCarbs { get; set; }
+
+    /// <summary>
+    /// Whether a loop or follower reading the legacy treatments API gets the carbs of a log imported as it
+    /// was eaten, with <see cref="NutritionAsCarbs"/>. Off, every such carb entry is held from them and counts
+    /// only in Nocturne; turning it off deletes, for them, the entries they already got. Null keeps the saved
+    /// choice; it is always off without <see cref="NutritionAsCarbs"/>.
+    /// </summary>
+    public bool? NutritionToLoops { get; set; }
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<GoogleHealthCategoryKind>))]
@@ -187,6 +195,8 @@ public class GoogleHealthStatus
     public DateTimeOffset? ImportFrom { get; set; }
     /// <summary><see cref="GoogleHealthOptions.NutritionAsCarbs"/> as saved.</summary>
     public bool NutritionAsCarbs { get; set; }
+    /// <summary><see cref="GoogleHealthOptions.NutritionToLoops"/> as saved.</summary>
+    public bool NutritionToLoops { get; set; }
     public DateTimeOffset? LastAttempt { get; set; }
     public DateTimeOffset? LastSync { get; set; }
     public DateTimeOffset? BackfillSyncedThrough { get; set; }

@@ -129,6 +129,11 @@ function propertyLabels(): Record<ConnectorPropertyKeyName, PropertyLabels> {
       description:
         "Record each meal as carbs that count toward carbs on board. Use this only if you record carbs only in this service. If a pump or loop also records your carbs, the carbs count two times.",
     },
+    NutritionToLoops: {
+      label: "Send meals to my loop",
+      description:
+        "Let a loop or a follower app that reads treatments from Nocturne get a meal that Nocturne imports not more than 30 minutes after you ate it. If you also enter the carbs of a meal in your loop, the loop can count that meal two times.",
+    },
     Username: {
       label: "Username",
       description: "Account username for authentication",

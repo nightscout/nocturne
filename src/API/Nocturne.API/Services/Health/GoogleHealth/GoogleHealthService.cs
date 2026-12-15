@@ -68,7 +68,8 @@ public sealed class GoogleHealthService(
             ? null
             : DateTimeOffset.Parse(configuration.ImportFrom, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
         PreviewOnly = configuration.PreviewOnly,
-        NutritionAsCarbs = configuration.NutritionAsCarbs
+        NutritionAsCarbs = configuration.NutritionAsCarbs,
+        NutritionToLoops = configuration.NutritionToLoops
     };
 
     private async Task SaveOptionsAsync(GoogleHealthOptions options, Guid subject, CancellationToken ct)
@@ -86,6 +87,7 @@ public sealed class GoogleHealthService(
         configuration["syncFood"] = options.DataTypes.Contains("nutrition-log", StringComparer.Ordinal);
         configuration["syncHydration"] = options.DataTypes.Contains("hydration-log", StringComparer.Ordinal);
         configuration["nutritionAsCarbs"] = options.NutritionAsCarbs ?? false;
+        configuration["nutritionToLoops"] = options.NutritionToLoops ?? false;
         using var document = JsonDocument.Parse(configuration.ToJsonString(Json));
         await connectorConfigurations.SaveConfigurationAsync(
             GoogleHealthConnectorService.ConnectorName, document, subject.ToString(), ct: ct);
@@ -159,6 +161,7 @@ public sealed class GoogleHealthService(
             HistoryDays = settings.HistoryDays,
             ImportFrom = settings.ImportFrom,
             NutritionAsCarbs = settings.NutritionAsCarbs ?? false,
+            NutritionToLoops = settings.NutritionToLoops ?? false,
             LastAttempt = AsOffset(stored.LastSyncAttempt),
             LastSync = AsOffset(stored.LastSuccessfulSync),
             BackfillSyncedThrough = AsOffset(backfillCursor),
@@ -198,6 +201,13 @@ public sealed class GoogleHealthService(
         var asCarbs = options.NutritionAsCarbs ?? prior?.NutritionAsCarbs ?? false;
         options.NutritionAsCarbs = asCarbs;
         var nutritionFormChanged = (prior?.NutritionAsCarbs ?? false) != asCarbs;
+        var toLoops = asCarbs && (options.NutritionToLoops ?? prior?.NutritionToLoops ?? false);
+        options.NutritionToLoops = toLoops;
+        // Leaving carbs deletes every carb entry anyway. Otherwise the served entries are held first, for the
+        // same reason as the switch: a save that then fails leaves loops reading them, with the choice that
+        // serves them still saved, and saving again holds the rest.
+        if (asCarbs && !nutritionFormChanged && (prior?.NutritionToLoops ?? false) && !toLoops)
+            await writer.HoldServedNutritionAsync(ct);
         if (nutritionFormChanged)
         {
             // A switch that fails part way has removed some carb entries of the form still saved. Reading

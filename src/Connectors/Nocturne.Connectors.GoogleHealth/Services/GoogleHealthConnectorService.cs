@@ -458,7 +458,7 @@ public sealed class GoogleHealthConnectorService(
                             reconciliationRun, type,
                             unique.Select(GoogleHealthClient.NutritionKey).ToArray(), ct);
                         stage = "native_write";
-                        await writer.WriteNutritionAsync(unique, config.NutritionAsCarbs, origin, ct);
+                        await writer.WriteNutritionAsync(unique, config.NutritionAsCarbs, config.NutritionToLoops, origin, ct);
                         AddCount(result, type, unique.Length);
                     }
                 else if (type == "heart-rate")
