@@ -22,6 +22,17 @@ export const MIN_ZOOM = 0.1;
 export const MAX_ZOOM = 4;
 export const ZOOM_STEP = 1.25;
 
+/**
+ * Which way each arrow key moves the screenshot, in pan steps. Kept out of the component: the
+ * translation catalog extracts string literals from it, and a translated key name never matches.
+ */
+export const ARROW_PAN: Readonly<Record<string, Point>> = {
+    ArrowLeft: { x: 1, y: 0 },
+    ArrowRight: { x: -1, y: 0 },
+    ArrowUp: { x: 0, y: 1 },
+    ArrowDown: { x: 0, y: -1 },
+};
+
 /** Space kept clear around a screenshot that fits the stage, in CSS pixels. */
 const FIT_MARGIN = 32;
 

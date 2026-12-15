@@ -10,6 +10,7 @@
     import Tag from "@lucide/svelte/icons/tag";
     import ScreenshotCallouts, { type ScreenshotCallout } from "./ScreenshotCallouts.svelte";
     import {
+        ARROW_PAN,
         fitZoom,
         MAX_ZOOM,
         MIN_ZOOM,
@@ -139,7 +140,12 @@
 
     function onkeydown(event: KeyboardEvent) {
         if (event.altKey || event.ctrlKey || event.metaKey) return;
-        const pan = (x: number, y: number) => (view = panBy(view, { x, y }, size, stage));
+        const arrow = ARROW_PAN[event.key];
+        if (arrow) {
+            view = panBy(view, { x: arrow.x * PAN_STEP, y: arrow.y * PAN_STEP }, size, stage);
+            event.preventDefault();
+            return;
+        }
         switch (event.key) {
             case "+":
             case "=":
@@ -153,18 +159,6 @@
                 break;
             case "1":
                 zoomTo(1);
-                break;
-            case "ArrowLeft":
-                pan(PAN_STEP, 0);
-                break;
-            case "ArrowRight":
-                pan(-PAN_STEP, 0);
-                break;
-            case "ArrowUp":
-                pan(0, PAN_STEP);
-                break;
-            case "ArrowDown":
-                pan(0, -PAN_STEP);
                 break;
             default:
                 return;
