@@ -451,6 +451,7 @@ msgstr "Last updated: February 21, 2026"
 #: src/lib/components/reports/sleep/single-night/Hypnogram.svelte
 #: src/lib/components/status-pills/TrackerPill.svelte
 #: src/lib/utils/compatibility-match.svelte.ts
+#: src/lib/utils/data-source-display.svelte.ts
 #: src/lib/utils/uploader-labels.svelte.ts
 #: src/routes/(authenticated)/compatibility/[id]/+page.svelte
 #: src/routes/(authenticated)/compatibility/[id]/+page.svelte
@@ -1984,6 +1985,7 @@ msgstr "Preview"
 #: src/lib/components/people/attention-phrases.svelte.ts
 #: src/lib/components/status-pills/TrackerPill.svelte
 #: src/lib/components/trackers/TrackerStartDialog.svelte
+#: src/lib/utils/data-source-display.svelte.ts
 msgid "Tracker"
 msgstr "Tracker"
 
@@ -2171,6 +2173,7 @@ msgstr "Font"
 
 #: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
+#: src/lib/utils/data-source-display.svelte.ts
 msgid "System"
 msgstr "System"
 
@@ -4434,6 +4437,7 @@ msgstr "Notifications unavailable"
 
 #: ../portal/src/lib/components/SiteHeader.svelte
 #: src/lib/components/dashboard/glucose-chart/GlucoseChartCard.svelte
+#: src/lib/utils/data-source-display.svelte.ts
 msgid "Demo"
 msgstr "Demo"
 
@@ -32866,6 +32870,7 @@ msgid "API - Device status"
 msgstr "API - Device status"
 
 #: src/lib/components/admin/RoleDialog.svelte
+#: src/lib/utils/data-source-display.svelte.ts
 msgid "Careportal"
 msgstr "Careportal"
 
@@ -61228,6 +61233,7 @@ msgid "Shareable reports"
 msgstr "Shareable reports"
 
 #: src/lib/components/tools/packing/packing-labels.svelte.ts
+#: src/lib/utils/data-source-display.svelte.ts
 msgid "Testing"
 msgstr "Testing"
 
@@ -62539,3 +62545,35 @@ msgstr "Leave the other fields as they are. The form has no fields for Discord, 
 #: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "Then open <0/>. The bundled Caddy proxy obtains Let's Encrypt TLS certificates automatically, with no certificate files to manage. Each site's subdomain gets its own certificate on demand the first time it is visited."
 msgstr "Then open <0/>. The bundled Caddy proxy obtains Let's Encrypt TLS certificates automatically, with no certificate files to manage. Each site's subdomain gets its own certificate on demand the first time it is visited."
+
+#: src/lib/utils/data-source-display.svelte.ts
+msgid "Manual entry"
+msgstr "Manual entry"
+
+#: src/lib/utils/data-source-display.svelte.ts
+msgid "API client"
+msgstr "API client"
+
+#: src/lib/utils/data-source-display.svelte.ts
+msgid "MongoDB import"
+msgstr "MongoDB import"
+
+#: src/lib/utils/data-source-display.svelte.ts
+msgid "Nightscout import"
+msgstr "Nightscout import"
+
+#: src/lib/utils/data-source-display.svelte.ts
+msgid "CSV import"
+msgstr "CSV import"
+
+#: src/lib/utils/data-source-display.svelte.ts
+msgid "Tidepool import"
+msgstr "Tidepool import"
+
+#: src/lib/utils/data-source-display.svelte.ts
+msgid "WebSocket"
+msgstr "WebSocket"
+
+#: src/lib/utils/data-source-display.svelte.ts
+msgid "Sensor session inference"
+msgstr "Sensor session inference"

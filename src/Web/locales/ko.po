@@ -451,6 +451,7 @@ msgstr ""
 #: src/lib/components/reports/sleep/single-night/Hypnogram.svelte
 #: src/lib/components/status-pills/TrackerPill.svelte
 #: src/lib/utils/compatibility-match.svelte.ts
+#: src/lib/utils/data-source-display.svelte.ts
 #: src/lib/utils/uploader-labels.svelte.ts
 #: src/routes/(authenticated)/compatibility/[id]/+page.svelte
 #: src/routes/(authenticated)/compatibility/[id]/+page.svelte
@@ -1984,6 +1985,7 @@ msgstr ""
 #: src/lib/components/people/attention-phrases.svelte.ts
 #: src/lib/components/status-pills/TrackerPill.svelte
 #: src/lib/components/trackers/TrackerStartDialog.svelte
+#: src/lib/utils/data-source-display.svelte.ts
 msgid "Tracker"
 msgstr ""
 
@@ -2171,6 +2173,7 @@ msgstr ""
 
 #: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
+#: src/lib/utils/data-source-display.svelte.ts
 msgid "System"
 msgstr ""
 
@@ -4434,6 +4437,7 @@ msgstr ""
 
 #: ../portal/src/lib/components/SiteHeader.svelte
 #: src/lib/components/dashboard/glucose-chart/GlucoseChartCard.svelte
+#: src/lib/utils/data-source-display.svelte.ts
 msgid "Demo"
 msgstr ""
 
@@ -32866,6 +32870,7 @@ msgid "API - Device status"
 msgstr ""
 
 #: src/lib/components/admin/RoleDialog.svelte
+#: src/lib/utils/data-source-display.svelte.ts
 msgid "Careportal"
 msgstr ""
 
@@ -61228,6 +61233,7 @@ msgid "Shareable reports"
 msgstr ""
 
 #: src/lib/components/tools/packing/packing-labels.svelte.ts
+#: src/lib/utils/data-source-display.svelte.ts
 msgid "Testing"
 msgstr ""
 
@@ -62538,4 +62544,36 @@ msgstr ""
 
 #: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "Then open <0/>. The bundled Caddy proxy obtains Let's Encrypt TLS certificates automatically, with no certificate files to manage. Each site's subdomain gets its own certificate on demand the first time it is visited."
+msgstr ""
+
+#: src/lib/utils/data-source-display.svelte.ts
+msgid "Manual entry"
+msgstr ""
+
+#: src/lib/utils/data-source-display.svelte.ts
+msgid "API client"
+msgstr ""
+
+#: src/lib/utils/data-source-display.svelte.ts
+msgid "MongoDB import"
+msgstr ""
+
+#: src/lib/utils/data-source-display.svelte.ts
+msgid "Nightscout import"
+msgstr ""
+
+#: src/lib/utils/data-source-display.svelte.ts
+msgid "CSV import"
+msgstr ""
+
+#: src/lib/utils/data-source-display.svelte.ts
+msgid "Tidepool import"
+msgstr ""
+
+#: src/lib/utils/data-source-display.svelte.ts
+msgid "WebSocket"
+msgstr ""
+
+#: src/lib/utils/data-source-display.svelte.ts
+msgid "Sensor session inference"
 msgstr ""

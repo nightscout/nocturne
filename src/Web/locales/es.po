@@ -457,6 +457,7 @@ msgstr "Última actualización: 21 de febrero de 2026"
 #: src/lib/components/reports/sleep/single-night/Hypnogram.svelte
 #: src/lib/components/status-pills/TrackerPill.svelte
 #: src/lib/utils/compatibility-match.svelte.ts
+#: src/lib/utils/data-source-display.svelte.ts
 #: src/lib/utils/uploader-labels.svelte.ts
 #: src/routes/(authenticated)/compatibility/[id]/+page.svelte
 #: src/routes/(authenticated)/compatibility/[id]/+page.svelte
@@ -2007,6 +2008,7 @@ msgstr "Vista previa"
 #: src/lib/components/people/attention-phrases.svelte.ts
 #: src/lib/components/status-pills/TrackerPill.svelte
 #: src/lib/components/trackers/TrackerStartDialog.svelte
+#: src/lib/utils/data-source-display.svelte.ts
 msgid "Tracker"
 msgstr "Seguimiento"
 
@@ -2203,6 +2205,7 @@ msgstr "Fuente"
 
 #: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
+#: src/lib/utils/data-source-display.svelte.ts
 msgid "System"
 msgstr "Sistema"
 
@@ -4503,6 +4506,7 @@ msgstr "Notificaciones no disponibles"
 
 #: ../portal/src/lib/components/SiteHeader.svelte
 #: src/lib/components/dashboard/glucose-chart/GlucoseChartCard.svelte
+#: src/lib/utils/data-source-display.svelte.ts
 msgid "Demo"
 msgstr "Demostración"
 
@@ -33640,6 +33644,7 @@ msgid "API - Device status"
 msgstr "API - Estado del dispositivo"
 
 #: src/lib/components/admin/RoleDialog.svelte
+#: src/lib/utils/data-source-display.svelte.ts
 msgid "Careportal"
 msgstr "Portal de cuidados"
 
@@ -62167,6 +62172,7 @@ msgid "Shareable reports"
 msgstr "Informes que se pueden compartir"
 
 #: src/lib/components/tools/packing/packing-labels.svelte.ts
+#: src/lib/utils/data-source-display.svelte.ts
 msgid "Testing"
 msgstr "Medición"
 
@@ -63477,4 +63483,36 @@ msgstr ""
 
 #: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "Then open <0/>. The bundled Caddy proxy obtains Let's Encrypt TLS certificates automatically, with no certificate files to manage. Each site's subdomain gets its own certificate on demand the first time it is visited."
+msgstr ""
+
+#: src/lib/utils/data-source-display.svelte.ts
+msgid "Manual entry"
+msgstr ""
+
+#: src/lib/utils/data-source-display.svelte.ts
+msgid "API client"
+msgstr ""
+
+#: src/lib/utils/data-source-display.svelte.ts
+msgid "MongoDB import"
+msgstr ""
+
+#: src/lib/utils/data-source-display.svelte.ts
+msgid "Nightscout import"
+msgstr ""
+
+#: src/lib/utils/data-source-display.svelte.ts
+msgid "CSV import"
+msgstr ""
+
+#: src/lib/utils/data-source-display.svelte.ts
+msgid "Tidepool import"
+msgstr ""
+
+#: src/lib/utils/data-source-display.svelte.ts
+msgid "WebSocket"
+msgstr ""
+
+#: src/lib/utils/data-source-display.svelte.ts
+msgid "Sensor session inference"
 msgstr ""
