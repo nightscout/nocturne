@@ -9,7 +9,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
-namespace Nocturne.API.Services.Treatments;
+namespace Nocturne.API.Services.V4;
 
 /// <summary>
 /// Takes a served food-log carb intake (<see cref="FoodLogCarbs.Live"/>) out of what loops read once it no

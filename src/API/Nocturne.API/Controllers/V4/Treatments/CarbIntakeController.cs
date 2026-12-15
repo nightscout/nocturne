@@ -4,7 +4,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Services.Caching;
-using Nocturne.API.Services.Treatments;
+using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
@@ -86,7 +86,7 @@ public class CarbIntakeController(
             return null;
 
         if (await foodLogHolds.HoldAsync(existing, model, WriteOrigin.Live, ct) is not { } held)
-            return NotFound(null);
+            return Problem(statusCode: StatusCodes.Status404NotFound, title: "Carb entry not found");
 
         TenantCacheWriteFootprint.Of(HttpContext)?.AddRange([existing.Timestamp, held.Timestamp]);
         await EnrichCommittedAsync([held], ct);

@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Nocturne.API.Services.Audit;
-using Nocturne.API.Services.Treatments;
+using Nocturne.API.Services.V4;
 using Nocturne.Connectors.GoogleHealth.Services;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
