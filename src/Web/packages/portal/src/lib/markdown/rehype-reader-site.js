@@ -19,6 +19,9 @@
 
 const PLACEHOLDER = 'nocturne.example.com';
 const PATTERN_PLACEHOLDER = 'nocturne[.]example[.]com';
+// Tests for where a placeholder is written. Both only find text to swap, never check a URL.
+const HAS_PLACEHOLDER = /nocturne\.example\.com/;
+const HAS_PATTERN_PLACEHOLDER = /nocturne\[\.\]example\[\.\]com/;
 const SITE_URL = `https://${PLACEHOLDER}`;
 const SITE = '__docsSite';
 const IMPORT = `import { docsSite as ${SITE} } from '#lib/components/docs/site/site.svelte.js';`;
@@ -100,7 +103,7 @@ export function rehypeReaderSite() {
       const children = node.children ?? [];
       for (let i = 0; i < children.length; i++) {
         const child = children[i];
-        if (child.type === 'text' && child.value?.includes(PLACEHOLDER)) {
+        if (child.type === 'text' && HAS_PLACEHOLDER.test(child.value ?? '')) {
           // Text is escaped on output, so the expression goes in a raw node beside it.
           const parts = child.value.split(PLACEHOLDER);
           const replaced = parts.flatMap((part, index) => [
@@ -111,8 +114,9 @@ export function rehypeReaderSite() {
           i += replaced.length - 1;
           used = true;
         } else if (child.type === 'raw' && !/^\s*<(script|style)\b/.test(child.value ?? '')
-          && (child.value?.includes(PLACEHOLDER) || child.value?.includes(PATTERN_PLACEHOLDER))) {
-          child.value = swap(child.value, child.value.includes('{@html `') ? inTemplate : inMarkup);
+          && (HAS_PLACEHOLDER.test(child.value ?? '') || HAS_PATTERN_PLACEHOLDER.test(child.value ?? ''))) {
+          const raw = child.value ?? '';
+          child.value = swap(raw, raw.includes('{@html `') ? inTemplate : inMarkup);
           used = true;
         } else {
           visit(child);
