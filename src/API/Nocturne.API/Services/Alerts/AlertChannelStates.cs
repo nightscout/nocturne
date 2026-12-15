@@ -63,6 +63,13 @@ public sealed class AlertChannelStates
 
         public static async Task<RelayChannels> LoadAsync(IRelayChannelGate gate, CancellationToken ct) =>
             new(await gate.HealthAsync(ct));
+
+        /// <summary>The relay's health, read only when a channel among <paramref name="channels"/> is a chat platform's.</summary>
+        public static async Task<RelayChannels> LoadAsync(
+            IRelayChannelGate gate, IEnumerable<AlertRuleChannelSnapshot> channels, CancellationToken ct) =>
+            channels.Any(c => ChannelDestinations.PlatformOf(c.ChannelType) is not null)
+                ? await LoadAsync(gate, ct)
+                : new(null);
     }
 
     /// <summary>
@@ -79,7 +86,7 @@ public sealed class AlertChannelStates
         CancellationToken ct)
     {
         var list = channels as IReadOnlyCollection<AlertRuleChannelSnapshot> ?? channels.ToList();
-        var relayChannels = await RelayChannels.LoadAsync(relay, ct);
+        var relayChannels = await RelayChannels.LoadAsync(relay, list, ct);
         var modes = list.Select(c => ChannelDestinations.ModeOf(c.ChannelType)).ToHashSet();
         var linked = modes.Contains(ChannelDestinationMode.LinkedIdentity);
         if (!linked && !modes.Contains(ChannelDestinationMode.Member))

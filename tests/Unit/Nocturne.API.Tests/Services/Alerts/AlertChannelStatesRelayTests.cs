@@ -64,7 +64,7 @@ public class AlertChannelStatesRelayTests
         states.Of(discord).Should().Match<AlertChannelVerdict>(v =>
             v.State == AlertChannelState.RelayUnavailable
             && v.Relayed
-            && v.Reason == "Not sent: Nocturne Relay is not reachable since 2026-12-14 08:55 UTC");
+            && v.Reason == "Not sent: Nocturne Relay stopped at 2026-12-14 08:55 UTC");
         states.Of(webhook).Should().Match<AlertChannelVerdict>(v => v.IsActive && !v.Relayed);
     }
 

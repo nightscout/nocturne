@@ -123,10 +123,13 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
     [Fact]
     public async Task ASaveWithAChannelOffTheRelayBesideOneOnIt_IsSaved()
     {
-        var (service, _) = await CreateAsync(relay: TestRelayGate.Carrying(ChannelType.TelegramDm), scope: RuleScopeClass.Low);
+        var (service, tenant) = await CreateAsync(relay: TestRelayGate.Carrying(ChannelType.TelegramDm), scope: RuleScopeClass.Low);
+        Guid patient;
+        await using (var db = Context(tenant))
+            patient = await TestDatabaseSeeder.SeedMemberAsync(db, tenant, name: "Patient");
         var request = Request([.. Telegram, new() { ChannelType = ChannelType.InApp }]);
 
-        var saved = await service.SaveAsync(Caller, null, request, CancellationToken.None);
+        var saved = await service.SaveAsync(patient, null, request, CancellationToken.None);
 
         saved.Saved.Should().BeTrue();
         saved.RelayRequirement.Should().Be(RelayChannelRequirement.NonRelayFirst);
