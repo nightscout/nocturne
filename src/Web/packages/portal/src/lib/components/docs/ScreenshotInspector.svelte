@@ -1,5 +1,4 @@
 <script lang="ts">
-    import { untrack } from "svelte";
     import { SvelteMap } from "svelte/reactivity";
     import * as Dialog from "@nocturne/ui/ui/dialog";
     import { Button } from "@nocturne/ui/ui/button";
@@ -51,29 +50,29 @@
     /** How far one arrow key press moves the screenshot, in CSS pixels. */
     const PAN_STEP = 80;
 
-    let stageWidth = $state(0);
-    let stageHeight = $state(0);
+    let stage = $state<Size>({ width: 0, height: 0 });
     let stageElement = $state<HTMLElement | null>(null);
     let view = $state<View>({ zoom: 1, x: 0, y: 0 });
-    let placed = false;
 
-    const stage = $derived({ width: stageWidth, height: stageHeight });
     const fit = $derived(fitZoom(size, stage));
 
-    // Opens fitted to the stage, which can be measured only once the dialog has laid it out.
-    $effect(() => {
-        if (!open) {
-            placed = false;
-            return;
-        }
-        if (stageWidth === 0 || stageHeight === 0) return;
-        if (!placed) {
-            placed = true;
-            view = { zoom: fitZoom(size, stage), x: 0, y: 0 };
-            return;
-        }
-        view = clampPan(untrack(() => view), size, stage);
-    });
+    // Mounts with the dialog, so each opening fits the screenshot to the stage as it is now; a
+    // resize while open only keeps it on the stage.
+    function measureStage(element: HTMLElement) {
+        let placed = false;
+        const observer = new ResizeObserver(() => {
+            stage = { width: element.clientWidth, height: element.clientHeight };
+            if (stage.width === 0 || stage.height === 0) return;
+            if (placed) {
+                view = clampPan(view, size, stage);
+            } else {
+                placed = true;
+                view = { zoom: fitZoom(size, stage), x: 0, y: 0 };
+            }
+        });
+        observer.observe(element);
+        return () => observer.disconnect();
+    }
 
     function zoomTo(zoom: number, focus: Point = { x: 0, y: 0 }) {
         view = zoomAt(view, zoom, focus, size, stage);
@@ -232,8 +231,6 @@
 
         <div
             bind:this={stageElement}
-            bind:clientWidth={stageWidth}
-            bind:clientHeight={stageHeight}
             class="relative flex-1 cursor-grab touch-none select-none overflow-hidden active:cursor-grabbing"
             role="presentation"
             {onpointerdown}
@@ -241,6 +238,7 @@
             {onpointerup}
             onpointercancel={onpointerup}
             {ondblclick}
+            {@attach measureStage}
             {@attach wheelZoom}
         >
             <div

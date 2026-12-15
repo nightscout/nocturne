@@ -78,47 +78,51 @@
     let showCallouts = $state(true);
 </script>
 
-<figure class="not-prose mx-auto my-6 max-w-(--true-width) {className}" style:--true-width="{size.width}px">
-    <div class="relative rounded-lg border border-border/60 bg-muted/30">
-        {#each themes as theme (theme)}
-            {@const variant = entry.variants[theme]}
-            <img
-                src={syncedAsset(`screenshots/${variant.file}`)}
-                alt={entry.alt}
-                width={variant.width / entry.scale}
-                height={variant.height / entry.scale}
-                loading="lazy"
-                decoding="async"
-                class="h-auto w-full rounded-lg {themeClass[theme]}"
+<!-- The cap sits on an inner box: the docs layout caps each child of the article, and the more
+     specific rule there would beat one set on the figure. -->
+<figure class="not-prose my-6 {className}">
+    <div class="mx-auto max-w-(--true-width)" style:--true-width="{size.width}px">
+        <div class="relative rounded-lg bg-muted/30 ring-1 ring-border/60">
+            {#each themes as theme (theme)}
+                {@const variant = entry.variants[theme]}
+                <img
+                    src={syncedAsset(`screenshots/${variant.file}`)}
+                    alt={entry.alt}
+                    width={variant.width / entry.scale}
+                    height={variant.height / entry.scale}
+                    loading="lazy"
+                    decoding="async"
+                    class="h-auto w-full rounded-lg {themeClass[theme]}"
+                />
+            {/each}
+
+            {#if showCallouts}
+                <ScreenshotCallouts callouts={chips} />
+            {/if}
+
+            <!-- The image itself opens the inspector for a pointer; the Enlarge button under it is the
+                 same action for a keyboard or a screen reader, which this one would only repeat. -->
+            <Button
+                variant="overlay"
+                tabindex={-1}
+                aria-hidden="true"
+                class="absolute inset-0 size-auto cursor-zoom-in"
+                onclick={() => (inspecting = true)}
             />
-        {/each}
+        </div>
 
-        {#if showCallouts}
-            <ScreenshotCallouts callouts={chips} />
-        {/if}
-
-        <!-- The image itself opens the inspector for a pointer; the Enlarge button under it is the
-             same action for a keyboard or a screen reader, which this one would only repeat. -->
-        <Button
-            variant="overlay"
-            tabindex={-1}
-            aria-hidden="true"
-            class="absolute inset-0 size-auto cursor-zoom-in"
-            onclick={() => (inspecting = true)}
-        />
-    </div>
-
-    <div class="mt-1.5 flex justify-end gap-1 text-muted-foreground">
-        {#if chips.length > 0}
-            <Toggle size="xs" bind:pressed={showCallouts}>
-                <Tag aria-hidden="true" />
-                Labels
-            </Toggle>
-        {/if}
-        <Button variant="ghost" size="xs" aria-haspopup="dialog" onclick={() => (inspecting = true)}>
-            <Maximize2 aria-hidden="true" />
-            Enlarge
-        </Button>
+        <div class="mt-1.5 flex justify-end gap-1 text-muted-foreground">
+            {#if chips.length > 0}
+                <Toggle size="xs" bind:pressed={showCallouts}>
+                    <Tag aria-hidden="true" />
+                    Labels
+                </Toggle>
+            {/if}
+            <Button variant="ghost" size="xs" aria-haspopup="dialog" onclick={() => (inspecting = true)}>
+                <Maximize2 aria-hidden="true" />
+                Enlarge
+            </Button>
+        </div>
     </div>
 </figure>
 
