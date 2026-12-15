@@ -4,7 +4,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Connectors;
-using Nocturne.API.Services.Platform.InstanceKey;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Core.Contracts.Connectors;

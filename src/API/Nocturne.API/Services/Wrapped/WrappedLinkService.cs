@@ -467,7 +467,7 @@ public sealed class WrappedLinkService(
 
     /// <summary>The token behind <paramref name="encrypted"/>, or null when there is none or it no longer decrypts.</summary>
     private string? Decrypt(string? encrypted) =>
-        encrypted is not null && secrets.CanDecrypt(encrypted) ? secrets.Decrypt(encrypted) : null;
+        encrypted is not null && secrets.TryDecrypt(encrypted, out var token) ? token : null;
 
     private sealed record LinkKey(Guid Subject, int Year, string Kind, string? SlideKind);
 

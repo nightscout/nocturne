@@ -1,8 +1,7 @@
 using System.Text.Json;
-using Nocturne.API.Services.Platform.InstanceKey;
 using Nocturne.API.Tests.TestDoubles;
 
-namespace Nocturne.API.Tests.Services.Platform.InstanceKey;
+namespace Nocturne.API.Tests.Contracts.Auth;
 
 [Trait("Category", "Unit")]
 public class SecretMapTests

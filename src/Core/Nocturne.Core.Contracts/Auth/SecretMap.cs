@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Nocturne.API.Services.Platform.InstanceKey;
+namespace Nocturne.Core.Contracts.Auth;
 
 /// <summary>
 /// A JSON object of ciphertexts by key, the shape connector secrets, connector addresses and

@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Services.Alerts.Webhooks;
@@ -6,6 +7,7 @@ using Nocturne.API.Tests.Services.Alerts.Webhooks;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Infrastructure.Shared.Services;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Alerts.Providers;
@@ -54,6 +56,23 @@ public class WebhookProviderTests
 
         await send.Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("*could not be decrypted*");
+        handler.CapturedBody.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task SendAsync_fails_the_delivery_with_the_not_configured_error_when_no_instance_key_is_set()
+    {
+        var handler = new WebhookTestHarness.CapturingWebhookHandler();
+        var provider = new WebhookProvider(
+            WebhookTestHarness.Sender(handler),
+            new SecretEncryptionService(new ConfigurationBuilder().Build(), NullLogger<SecretEncryptionService>.Instance),
+            NullLogger<WebhookProvider>.Instance);
+
+        var send = () => provider.SendAsync(
+            WebhookTestHarness.Url, "stored-ciphertext", Payload(), CancellationToken.None);
+
+        await send.Should().ThrowAsync<SecretEncryptionNotConfiguredException>()
+            .WithMessage("Secret encryption is not configured. Ensure instance key is set.");
         handler.CapturedBody.Should().BeNull();
     }
 
