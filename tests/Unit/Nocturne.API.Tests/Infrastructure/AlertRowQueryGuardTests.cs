@@ -2,6 +2,8 @@ using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
 
 namespace Nocturne.API.Tests.Infrastructure;
@@ -13,17 +15,16 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// <see cref="AlertExcursionQueries"/>, writes, or is listed here with the reason it may see a notice.
 /// </summary>
 /// <remarks>
-/// A query is a chain that starts at <c>AlertExcursions</c> or <c>AlertInstances</c> on a context, or
-/// at <c>Set&lt;AlertExcursionEntity&gt;()</c> or <c>Set&lt;AlertInstanceEntity&gt;()</c>. A table read
+/// A query is a chain that starts at the <c>AlertExcursions</c> or <c>AlertInstances</c> set of a
+/// <c>NocturneDbContext</c>, whatever the receiver is called, or at <c>DbContext.Set</c> of
+/// <c>AlertExcursionEntity</c> or <c>AlertInstanceEntity</c>, however the entity is spelt. A table read
 /// with no method on it (handed to a <c>Join</c>, kept in a local, returned, cast) counts as an
 /// unfiltered query, as does a string literal that reads or writes either table in SQL
-/// (<c>FROM</c>, <c>JOIN</c>, <c>UPDATE</c> or <c>INTO</c> before the name). The guard reads syntax only,
-/// so it cannot see: a table reached by navigation from another entity
-/// (<c>AlertDeliveries.AlertInstance</c>, <c>AlertExcursionMutes.AlertExcursion</c>), whose query must
-/// filter through the predicate's sub-queries as <c>HomeAssistantHub</c>'s catch-up does; SQL whose
-/// table name is built from pieces or comes from outside the literal; and a receiver it takes for a
-/// type, a capitalised name that does not end in <c>Context</c> (<c>ReportDataSources.AlertExcursions</c>,
-/// a source of records, not the table).
+/// (<c>FROM</c>, <c>JOIN</c>, <c>UPDATE</c> or <c>INTO</c> before the name). The guard cannot see: a
+/// table reached by navigation from another entity (<c>AlertDeliveries.AlertInstance</c>,
+/// <c>AlertExcursionMutes.AlertExcursion</c>), whose query must filter through the predicate's
+/// sub-queries as <c>HomeAssistantHub</c>'s catch-up does; and SQL whose table name is built from
+/// pieces or comes from outside the literal.
 /// </remarks>
 [Trait("Category", "Unit")]
 [Trait("Category", "Guard")]
@@ -39,9 +40,19 @@ public class AlertRowQueryGuardTests
         nameof(AlertExcursionQueries.OfStandingNotices),
     ];
 
+    private static readonly string PredicateType = typeof(AlertExcursionQueries).FullName!;
+
+    private static readonly string ContextType = typeof(NocturneDbContext).FullName!;
+
+    private const string Usings = "using Microsoft.EntityFrameworkCore; using Nocturne.Infrastructure.Data; using Nocturne.Infrastructure.Data.Entities; using Nocturne.Infrastructure.Data.Entities.V4; using Nocturne.Infrastructure.Data.Extensions;\n";
+
+    private const string Support = "using Nocturne.Infrastructure.Data; public static class ReportDataSources { public const string AlertExcursions = \"x\"; } public class Lease { public NocturneDbContext Context = null!; }";
+
+    private const string Members = "NocturneDbContext db = null!; NocturneDbContext context = null!; NocturneDbContext Db => db; Lease lease = null!; IQueryable<AlertExcursionEntity> q = null!; DateTime now; ";
+
     private static readonly HashSet<string> Writes = ["Add", "AddRange", "Attach", "Remove", "RemoveRange", "Update"];
 
-    private static readonly HashSet<string> Entities = ["AlertExcursionEntity", "AlertInstanceEntity"];
+    private static readonly HashSet<string> Entities = [typeof(AlertExcursionEntity).FullName!, typeof(AlertInstanceEntity).FullName!];
 
     private static readonly Regex Sql = new(
         @"\b(?:FROM|JOIN|UPDATE|INTO)\s+(?:""?public""?\.)?""?(?:alert_excursions|alert_instances)\b",
@@ -105,32 +116,70 @@ public class AlertRowQueryGuardTests
     }
 
     [Theory]
-    [InlineData("class C { void M() { db.AlertExcursions.Where(e => e.EndedAt == null).ToList(); } }", "f.cs:C.M")]
-    [InlineData("class C { void M() { db.AlertInstances.AsNoTracking().OfCondition().ToList(); } }", null)]
-    [InlineData("class C { void M() { db.AlertExcursions.StandingNotices().Any(); } }", null)]
-    [InlineData("class C { void M() { db.AlertExcursions.Add(e); } }", null)]
-    [InlineData("class C { string[] S = [ReportDataSources.AlertExcursions]; }", null)]
-    [InlineData("class C { void M() => q.Join(context.AlertExcursions, a => a, b => b, (a, b) => a); }", "f.cs:C.M")]
-    [InlineData("class C { void M() => q.Join(context.AlertExcursions.OfCondition(), a => a, b => b, (a, b) => a); }", null)]
-    [InlineData("class C { void M() => q.Join(context.AlertExcursions.AsNoTracking(), a => a, b => b, (a, b) => a); }", "f.cs:C.M")]
-    [InlineData("class C { void M() { var rows = db.AlertExcursions; rows.Where(e => e.EndedAt == null).ToList(); } }", "f.cs:C.M")]
-    [InlineData("class C { IQueryable<AlertInstanceEntity> Rows => lease.Context.AlertInstances; }", "f.cs:C.Rows")]
-    [InlineData("class C { void M() { var rows = (IQueryable<AlertExcursionEntity>)db.AlertExcursions; } }", "f.cs:C.M")]
-    [InlineData("class C { void M() { db.Set<AlertExcursionEntity>().Where(e => e.EndedAt == null).ToList(); } }", "f.cs:C.M")]
-    [InlineData("class C { void M() { var rows = db.Set<AlertInstanceEntity>(); } }", "f.cs:C.M")]
-    [InlineData("class C { void M() { db.Set<AlertInstanceEntity>().OfCondition().ToList(); } }", null)]
-    [InlineData("class C { void M() { db.Set<AlertExcursionEntity>().Add(e); } }", null)]
-    [InlineData("class C { void M() { db.Set<TreatmentEntity>().ToList(); } }", null)]
-    [InlineData("class C { void M() => db.Database.SqlQueryRaw<Guid>(\"SELECT id FROM alert_excursions WHERE ended_at IS NULL\"); }", "f.cs:C.M")]
-    [InlineData("class C { void M() => db.Database.ExecuteSql($\"UPDATE alert_instances SET resolved_at = {now}\"); }", "f.cs:C.M")]
-    [InlineData("class C { string N = \"alert_excursions\"; }", null)]
-    public void FindsAnUnfilteredQuery(string source, string? expected) =>
-        Unfiltered("f.cs", CSharpSyntaxTree.ParseText(source)).SingleOrDefault().Should().Be(expected);
+    [InlineData("void M() { db.AlertExcursions.Where(e => e.EndedAt == null).ToList(); }", "f.cs:C.M")]
+    [InlineData("void M() { db.AlertInstances.AsNoTracking().OfCondition().ToList(); }", null)]
+    [InlineData("void M() { db.AlertExcursions.StandingNotices().Any(); }", null)]
+    [InlineData("void M() { AlertExcursionQueries.OfCondition(db.AlertExcursions).ToList(); }", null)]
+    [InlineData("void M() { db.AlertExcursions.Add(null!); }", null)]
+    [InlineData("string[] S = [ReportDataSources.AlertExcursions];", null)]
+    [InlineData("void M() => q.Join(context.AlertExcursions, a => a, b => b, (a, b) => a);", "f.cs:C.M")]
+    [InlineData("void M() => q.Join(context.AlertExcursions.OfCondition(), a => a, b => b, (a, b) => a);", null)]
+    [InlineData("void M() => q.Join(context.AlertExcursions.AsNoTracking(), a => a, b => b, (a, b) => a);", "f.cs:C.M")]
+    [InlineData("void M() { var rows = db.AlertExcursions; rows.Where(e => e.EndedAt == null).ToList(); }", "f.cs:C.M")]
+    [InlineData("IQueryable<AlertInstanceEntity> Rows => lease.Context.AlertInstances;", "f.cs:C.Rows")]
+    [InlineData("void M() { var rows = (IQueryable<AlertExcursionEntity>)db.AlertExcursions; }", "f.cs:C.M")]
+    [InlineData("void M() { Db.AlertExcursions.Where(e => e.EndedAt == null).ToList(); }", "f.cs:C.M")]
+    [InlineData("void M() { db.Set<AlertExcursionEntity>().Where(e => e.EndedAt == null).ToList(); }", "f.cs:C.M")]
+    [InlineData("void M() { var rows = db.Set<AlertInstanceEntity>(); }", "f.cs:C.M")]
+    [InlineData("void M() { var rows = db.Set<Nocturne.Infrastructure.Data.Entities.AlertInstanceEntity>(); }", "f.cs:C.M")]
+    [InlineData("using Row = Nocturne.Infrastructure.Data.Entities.AlertInstanceEntity;\nclass C { NocturneDbContext db = null!; void M() { var rows = db.Set<Row>(); } }", "f.cs:C.M")]
+    [InlineData("void M() { db.Set<AlertInstanceEntity>().OfCondition().ToList(); }", null)]
+    [InlineData("void M() { db.Set<AlertExcursionEntity>().Add(null!); }", null)]
+    [InlineData("void M() { db.Set<NoteEntity>().ToList(); }", null)]
+    [InlineData("void M() => db.Database.SqlQueryRaw<Guid>(\"SELECT id FROM alert_excursions WHERE ended_at IS NULL\");", "f.cs:C.M")]
+    [InlineData("void M() => db.Database.ExecuteSql($\"UPDATE alert_instances SET resolved_at = {now}\");", "f.cs:C.M")]
+    [InlineData("string N = \"alert_excursions\";", null)]
+    public void FindsAnUnfilteredQuery(string source, string? expected)
+    {
+        var compilation = RepoCompilation.OfSnippet(Usings + (source.StartsWith("using", StringComparison.Ordinal) ? source : $"class C {{ {Members}{source} }}"), Support);
+        var scan = Unfiltered(compilation, "f.cs", RepoCompilation.SnippetTree(compilation));
 
-    private static IEnumerable<string> Unfiltered() =>
-        RepoSources.Src
-            .Where(source => !source.Path.Contains("/Migrations/", StringComparison.Ordinal))
-            .SelectMany(source => Unfiltered(source.Path, source.Tree));
+        scan.Unbound.Should().BeEmpty();
+        scan.Members.SingleOrDefault().Should().Be(expected);
+    }
+
+    private static readonly Lazy<(List<string> Members, List<string> Unbound)> Scan = new(() =>
+    {
+        var compilation = RepoCompilation.Under("src");
+        var members = new List<string>();
+        var unbound = new List<string>();
+
+        foreach (var source in RepoSources.Src.Where(source => !source.Path.Contains("/Migrations/", StringComparison.Ordinal)))
+        {
+            var scan = Unfiltered(compilation, source.Path, source.Tree);
+            members.AddRange(scan.Members);
+            unbound.AddRange(scan.Unbound);
+        }
+
+        return (members, unbound);
+    });
+
+    private static IEnumerable<string> Unfiltered()
+    {
+        Scan.Value.Unbound.Should().BeEmpty("an alert table name the scan cannot bind proves nothing about what it queries");
+
+        return Scan.Value.Members;
+    }
+
+    private static List<string> UnfilteredIn(string source)
+    {
+        var compilation = RepoCompilation.OfSnippet(Usings + source, Support);
+        var scan = Unfiltered(compilation, "f.cs", RepoCompilation.SnippetTree(compilation));
+
+        scan.Unbound.Should().BeEmpty();
+
+        return scan.Members;
+    }
 
     /// <summary>
     /// The reviewer's alias: the clock face's read kept in a local before it is filtered, with no
@@ -142,6 +191,8 @@ public class AlertRowQueryGuardTests
         const string source = """
             class ClockFaceAlertsController
             {
+                NocturneDbContext db = null!; DateTime now; CancellationToken ct;
+
                 async Task GetAlerts()
                 {
                     var rows = db.AlertExcursions;
@@ -152,7 +203,7 @@ public class AlertRowQueryGuardTests
             }
             """;
 
-        Unfiltered("f.cs", CSharpSyntaxTree.ParseText(source)).Should().Equal("f.cs:ClockFaceAlertsController.GetAlerts");
+        UnfilteredIn(source).Should().Equal("f.cs:ClockFaceAlertsController.GetAlerts");
     }
 
     /// <summary>The reviewer's <c>Set&lt;T&gt;</c>: the tenant overview read through the generic set.</summary>
@@ -162,30 +213,42 @@ public class AlertRowQueryGuardTests
         const string source = """
             class TenantOverviewService
             {
+                NocturneDbContext db = null!; DateTime now; CancellationToken ct;
+
                 async Task OverviewAsync()
                 {
                     var active = await db.Set<AlertExcursionEntity>().AsNoTracking()
-                        .Include(e => e.AlertRule)
                         .Where(e => e.EndedAt == null || e.EndedAt > now)
                         .ToListAsync(ct);
                 }
             }
             """;
 
-        Unfiltered("f.cs", CSharpSyntaxTree.ParseText(source)).Should().Equal("f.cs:TenantOverviewService.OverviewAsync");
+        UnfilteredIn(source).Should().Equal("f.cs:TenantOverviewService.OverviewAsync");
     }
 
-    private static IEnumerable<string> Unfiltered(string path, SyntaxTree tree)
+    private static (List<string> Members, List<string> Unbound) Unfiltered(CSharpCompilation compilation, string path, SyntaxTree tree)
     {
+        var model = compilation.GetSemanticModel(tree);
         var root = tree.GetRoot();
-        var tables = root.DescendantNodes().OfType<MemberAccessExpressionSyntax>()
-            .Where(access => Tables.Contains(access.Name.Identifier.ValueText) && !TypeReceiver(access.Expression))
-            .Cast<ExpressionSyntax>()
-            .Concat(root.DescendantNodes().OfType<InvocationExpressionSyntax>().Where(GenericSet));
+        var unbound = new List<string>();
+        var tables = new List<ExpressionSyntax>();
+
+        foreach (var name in root.DescendantNodes().OfType<SimpleNameSyntax>().Where(name => Tables.Contains(name.Identifier.ValueText)))
+        {
+            if (model.BoundLoosely(name) is not { } symbol)
+                unbound.Add($"{path}:{Member(name)}");
+            else if (symbol.IsMember(ContextType, name.Identifier.ValueText))
+                tables.Add(name.Operand());
+        }
+
+        tables.AddRange(root.DescendantNodes().OfType<InvocationExpressionSyntax>().Where(call => GenericSet(model, call)));
+
         var queries = tables
-            .Where(table => Chain(table) is var calls
-                            && (calls.Count == 0 || !Writes.Contains(calls[0]))
-                            && !calls.Any(Predicates.Contains));
+            .Where(table => Chain(model, table) is var calls
+                            && (calls.Count == 0 || !IsWrite(calls[0]))
+                            && !calls.Any(IsPredicate)
+                            && !IsPredicateArgument(model, table));
         var sql = root.DescendantTokens()
             .Where(token => token.IsKind(SyntaxKind.StringLiteralToken)
                             || token.IsKind(SyntaxKind.InterpolatedStringTextToken)
@@ -194,40 +257,41 @@ public class AlertRowQueryGuardTests
             .Where(token => Sql.IsMatch(token.ValueText))
             .Select(token => token.Parent!);
 
-        return queries.Cast<SyntaxNode>().Concat(sql)
+        var members = queries.Cast<SyntaxNode>().Concat(sql)
             .Select(node => $"{path}:{Member(node)}")
-            .Distinct();
+            .Distinct()
+            .ToList();
+
+        return (members, unbound);
     }
 
-    /// <summary><c>Set&lt;AlertExcursionEntity&gt;()</c> or <c>Set&lt;AlertInstanceEntity&gt;()</c>, on a receiver or bare.</summary>
-    private static bool GenericSet(InvocationExpressionSyntax call)
-    {
-        var name = call.Expression switch
-        {
-            MemberAccessExpressionSyntax { Name: GenericNameSyntax generic } => generic,
-            GenericNameSyntax generic => generic,
-            _ => null,
-        };
-        return name is { Identifier.ValueText: "Set", TypeArgumentList.Arguments: [var entity] }
-               && Entities.Contains(entity.ToString().Split('.')[^1]);
-    }
+    /// <summary><c>DbContext.Set&lt;T&gt;()</c> of either alert row type, on a receiver or bare.</summary>
+    private static bool GenericSet(SemanticModel model, InvocationExpressionSyntax call) =>
+        model.BoundLoosely(call) is IMethodSymbol { Name: "Set", TypeArguments: [var entity] } method
+        && method.IsMember("Microsoft.EntityFrameworkCore.DbContext", "Set")
+        && Entities.Contains(entity.ToDisplayString());
 
-    /// <summary>A receiver the guard takes for a type: a capitalised name that does not end in <c>Context</c>.</summary>
-    private static bool TypeReceiver(ExpressionSyntax receiver) =>
-        receiver is IdentifierNameSyntax { Identifier.ValueText: var name }
-        && char.IsUpper(name[0])
-        && !name.EndsWith("Context", StringComparison.Ordinal);
+    private static bool IsWrite(IMethodSymbol? call) =>
+        call is { ContainingType.OriginalDefinition.Name: "DbSet" } && Writes.Contains(call.Name);
+
+    private static bool IsPredicate(IMethodSymbol? call) =>
+        call is not null && Predicates.Contains(call.Name) && call.ContainingType.ToDisplayString() == PredicateType;
+
+    /// <summary>The table handed to a predicate as its source, in the static form of the call.</summary>
+    private static bool IsPredicateArgument(SemanticModel model, ExpressionSyntax table) =>
+        table.Parent is ArgumentSyntax { Parent: ArgumentListSyntax { Parent: InvocationExpressionSyntax call } }
+        && IsPredicate(model.BoundLoosely(call) as IMethodSymbol);
 
     /// <summary>The methods called on the table in the query it starts.</summary>
-    private static List<string> Chain(SyntaxNode table)
+    private static List<IMethodSymbol?> Chain(SemanticModel model, SyntaxNode table)
     {
-        var calls = new List<string>();
+        var calls = new List<IMethodSymbol?>();
         var node = table;
         while (node.Parent is MemberAccessExpressionSyntax access && access.Expression == node)
         {
             if (access.Parent is InvocationExpressionSyntax call && call.Expression == access)
             {
-                calls.Add(access.Name.Identifier.ValueText);
+                calls.Add(model.BoundLoosely(call) as IMethodSymbol);
                 node = call;
             }
             else
