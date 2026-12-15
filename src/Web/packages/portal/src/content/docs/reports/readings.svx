@@ -2,11 +2,17 @@
 title: Readings
 ---
 
+<script>
+  import Screenshot from '#lib/components/docs/Screenshot.svelte';
+</script>
+
 # Readings
 
 The Readings report (also called **Day-by-Day View**) answers the question
 "what happened, reading by reading?". It shows every glucose reading in the
 period on one chart, with your insulin and carbs.
+
+<Screenshot id="report-readings" />
 
 ## What it shows
 

@@ -2,11 +2,17 @@
 title: Step Count
 ---
 
+<script>
+  import Screenshot from '#lib/components/docs/Screenshot.svelte';
+</script>
+
 # Step Count
 
 The Step Count report answers the question "how active am I, and what does my
 glucose do at the same time?". It shows your steps through each day, with your
 glucose on the same row.
+
+<Screenshot id="report-steps" />
 
 ## What it shows
 

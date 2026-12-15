@@ -4,6 +4,7 @@ title: Year Overview
 
 <script>
   import Cite from '#lib/components/docs/Cite.svelte';
+  import Screenshot from '#lib/components/docs/Screenshot.svelte';
 </script>
 
 # Year Overview
@@ -11,6 +12,8 @@ title: Year Overview
 The Year Overview answers the question "how did my whole year go?". It shows
 every day of every year that has data as one calendar, with each day colored
 by a figure that you choose.
+
+<Screenshot id="report-year-overview" />
 
 ## What it shows
 

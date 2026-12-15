@@ -99,7 +99,7 @@
       </Card.Header>
     </Card.Root>
   {:else}
-    <Card.Root class="w-full max-w-md">
+    <Card.Root class="w-full max-w-md" data-testid="oauth-consent-card">
       <Card.Header class="space-y-1 text-center">
         {#if clientInfo.logoUri}
           <div

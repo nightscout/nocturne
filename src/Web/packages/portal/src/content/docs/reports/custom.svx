@@ -4,6 +4,7 @@ title: Custom reports
 
 <script>
   import Callout from '@nocturne/cms/components/Callout.svelte';
+  import Screenshot from '#lib/components/docs/Screenshot.svelte';
 </script>
 
 # Custom reports
@@ -23,6 +24,8 @@ The new report page starts with a list of questions under four headings:
 Each question has a line that tells you what its chart shows. Select
 **More questions** under a heading to see all its questions.
 
+<Screenshot id="custom-report-starters" />
+
 - Select a question to start from it. The report opens with a chart that
   answers the question. You can change everything in it.
 - Select **Blank report** to start with one empty chart.
@@ -34,6 +37,14 @@ Each question has a line that tells you what its chart shows. Select
 A chart has four parts: the signals, the lens, the groups and the options.
 Above the chart, one sentence (the caption) says what the chart shows. Select a
 part of the caption to go to its setting.
+
+<Screenshot
+  id="custom-report-workspace"
+  callouts={[
+    { anchor: 'caption', label: 'Caption' },
+    { anchor: 'signals', label: 'Signals' },
+  ]}
+/>
 
 ### Signals
 
