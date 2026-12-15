@@ -787,11 +787,5 @@ public class ResponseComparisonService : IResponseComparisonService
         || fieldPath.Contains("date", StringComparison.OrdinalIgnoreCase)
         || fieldPath.EndsWith("_at", StringComparison.OrdinalIgnoreCase);
 
-    private string TruncateForLogging(string text, int maxLength = 200)
-    {
-        if (text.Length <= maxLength)
-            return text;
-
-        return text.Substring(0, maxLength) + "...";
-    }
+    private static string TruncateForLogging(string text) => ColumnText.Cut(text, 200);
 }
