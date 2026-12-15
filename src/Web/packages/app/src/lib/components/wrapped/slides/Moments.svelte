@@ -4,7 +4,14 @@
   import { countUp } from "../engine/count-up.js";
   import { plot, type Build } from "../engine/dot-field.svelte.js";
   import type { SlideEntry } from "../engine/story.js";
-  import { SWARM, calendar, level, monthSwarm, trace } from "../formations/formations.js";
+  import {
+    SWARM,
+    calendar,
+    level,
+    monthSwarm,
+    trace,
+    windowMonths,
+  } from "../formations/formations.js";
   import { plural } from "#lib/utils/plural.js";
   import SlideBody from "./SlideBody.svelte";
   import IsoCalendar from "./IsoCalendar.svelte";
@@ -219,7 +226,7 @@
         class="letters letters-12 text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise"
         style:--d="1500ms"
       >
-        {#each Array.from({ length: 12 }, (_, i) => i + 1) as m (m)}
+        {#each windowMonths(view.days).map((w) => w.month) as m (m)}
           <span
             class:best={m === month.month}
             data-card-labels={m === month.month ? "accent" : undefined}

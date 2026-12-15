@@ -82,6 +82,15 @@ public class ClockFaceConfig
     }
 
     /// <summary>
+    /// <see cref="Validate"/>, then the check only a save makes: a visibility threshold that names no
+    /// level. A face already stored with one still reads, as Always, so a read of a stored layout
+    /// calls <see cref="Validate"/> alone.
+    /// </summary>
+    public string? ValidateForSave() =>
+        Validate()
+        ?? Rows.SelectMany(r => r.Elements).Select(e => e.CheckVisibilityThreshold()).FirstOrDefault(error => error is not null);
+
+    /// <summary>
     /// The layout every new face starts from: glucose and trend arrow, then delta, then reading
     /// age. It takes the creator's units and time format, which the face then keeps whoever
     /// views it; a preference the creator never set, or one outside the allowed set, leaves the
@@ -166,6 +175,15 @@ public class ClockElement
     } ?? (Type == "chart" ? ChartConfig?.Validate() : null);
 
     /// <summary>
+    /// A "field: message" description of a visibility threshold that names no <see cref="DashboardVisibility"/>,
+    /// or null. A stored face may hold one, which reads as Always; only a save refuses it.
+    /// </summary>
+    internal string? CheckVisibilityThreshold() =>
+        DashboardVisibilities.TryRead(VisibilityThreshold, out _)
+            ? null
+            : $"visibilityThreshold: must be one of {string.Join(", ", Enum.GetNames<DashboardVisibility>())}";
+
+    /// <summary>
     /// Element type: sg, delta, arrow, age, time, sparkline, forecast, iob, cob, basal, tracker, trackers, summary, text, chart
     /// </summary>
     [JsonPropertyName("type")]
@@ -226,7 +244,8 @@ public class ClockElement
     public List<string>? Categories { get; set; }
 
     /// <summary>
-    /// Visibility threshold: always, info, warn, hazard, urgent (for tracker/trackers element)
+    /// Visibility threshold, a <see cref="DashboardVisibility"/> name in any letter case (for tracker/trackers
+    /// element); empty reads as Always, and a stored name that is none of them reads as Always too.
     /// </summary>
     [JsonPropertyName("visibilityThreshold")]
     public string? VisibilityThreshold { get; set; }
@@ -586,7 +605,8 @@ public class ClockFaceData
 
     /// <summary>
     /// The running trackers the face's tracker elements can show: every one for a face with an
-    /// all-trackers element, else those of the definitions its single-tracker elements name.
+    /// all-trackers element, else those of the definitions its single-tracker elements name, and only
+    /// those that some element's threshold shows at some time (<see cref="ClockTrackerDto.ShownFrom"/>).
     /// </summary>
     public List<ClockTrackerDto> Trackers { get; set; } = [];
 }
@@ -639,7 +659,16 @@ public class ClockTrackerDto
 
     public TrackerCategory Category { get; set; }
 
-    public NotificationUrgency Urgency { get; set; }
+    /// <summary>The level the tracker has reached; null before its first step fires.</summary>
+    public NotificationUrgency? Urgency { get; set; }
+
+    /// <summary>
+    /// When the tracker starts showing, for each <see cref="ClockElement.VisibilityThreshold"/> a tracker
+    /// element selecting it has, keyed by that element's value as written ("" when it has none). A
+    /// threshold the tracker never reaches has no entry. Computed by the server's tracker schedule, so a
+    /// client only compares the time with its clock.
+    /// </summary>
+    public Dictionary<string, DateTime> ShownFrom { get; set; } = [];
 
     /// <summary>Hours until the tracker's expected end, negative once past it; null for one with no end.</summary>
     public double? HoursLeft { get; set; }

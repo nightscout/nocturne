@@ -376,8 +376,8 @@ public class SoftDeleteHistoryStampTests : IDisposable
             new SystemAuditContext(), NullLogger<StateSpanRepository>.Instance);
 
         var deleted = activity
-            ? await repository.DeleteActivityStateSpanAsync(primary.Id.ToString())
-            : await repository.DeleteStateSpanAsync(primary.Id.ToString());
+            ? await repository.DeleteActivityStateSpanAsync(primary.Id.ToString(), WriteOrigin.Live)
+            : await repository.DeleteStateSpanAsync(primary.Id.ToString(), WriteOrigin.Live);
 
         deleted.Select(s => s.Id).Should().Equal(primary.Id.ToString(), copy.Id.ToString());
         await using var verify = _db.CreateContext();

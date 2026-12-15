@@ -1,0 +1,39 @@
+configuration:
+  domain:
+    name: Domain
+    description: >-
+      The domain Nocturne answers on, such as nocturne.example.com. Every site you create gets a
+      subdomain of it. Do not enter an IP address or the address of Home Assistant.
+  https:
+    name: HTTPS
+    description: >-
+      lets_encrypt: Nocturne gets its certificates. Forward ports 80 and 443 of your router to
+      Home Assistant and point the domain and its subdomains at your public address.
+      certificate_files: Nocturne uses the certificate files in /ssl, such as the ones the
+      Let's Encrypt or DuckDNS app makes. They must include the domain.
+      reverse_proxy: your own reverse proxy, such as the NGINX or Cloudflared app, answers HTTPS
+      and forwards to port @@PROXY_PORT@@ of this app.
+  certfile:
+    name: Certificate file
+    description: The certificate in /ssl, for certificate_files.
+  keyfile:
+    name: Private key file
+    description: The private key in /ssl, for certificate_files.
+  allowed_frame_ancestors:
+    name: Show in a dashboard
+    description: >-
+      The address of Home Assistant, such as https://ha.example.com:8123, to show the signed-in
+      Nocturne in a dashboard webpage card. Separate more than one address with spaces.
+  trusted_proxies:
+    name: Trusted proxies
+    description: >-
+      The address ranges, separated by spaces, of a proxy or CDN whose client address headers
+      Nocturne believes. Empty means private network addresses for reverse_proxy, and no proxy
+      for the other two.
+network:
+  80/tcp: HTTP, for Let's Encrypt and the redirect to HTTPS. Not used by reverse_proxy.
+  443/tcp: HTTPS. Not used by reverse_proxy.
+  443/udp: HTTPS over HTTP/3. Not used by reverse_proxy.
+  @@PROXY_PORT@@/tcp: >-
+    Plain HTTP for reverse_proxy. Another app reaches it without a host port; set one only for a
+    proxy on another machine, and never forward it from the internet.

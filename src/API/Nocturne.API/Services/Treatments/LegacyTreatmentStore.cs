@@ -718,7 +718,7 @@ internal sealed class LegacyTreatmentStore(
         if (!spanIdSwept && spanId != treatmentId)
             await _decomposer.DeleteByLegacyIdAsync(spanId, WriteOrigin.Live, ct);
 
-        var deleted = await _stateSpans.DeleteStateSpanAsync(id, ct);
+        var deleted = await _stateSpans.DeleteStateSpanAsync(id, WriteOrigin.Live, ct);
         if (deleted.Count == 0)
             return null;
 
@@ -739,7 +739,7 @@ internal sealed class LegacyTreatmentStore(
         IReadOnlyList<StoredRecord> records, CancellationToken ct)
     {
         var candidates = records
-            .Where(r => r.Record.LegacyId is { Length: > 0 } && r.Record.DataSource != DataSources.NightscoutConnector)
+            .Where(r => r.Record.LegacyId is { Length: > 0 } && !DataSources.IsNightscoutConnector(r.Record.DataSource))
             .ToList();
         var sent = await _sentRecords.GetSentRowsAsync([.. candidates.Select(r => r.Record.Id)], ct);
         return candidates

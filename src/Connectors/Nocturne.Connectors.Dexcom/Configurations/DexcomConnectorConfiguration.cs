@@ -18,6 +18,7 @@ namespace Nocturne.Connectors.Dexcom.Configurations;
     ConnectorCategory.Cgm,
     "Connect to Dexcom Share or Clarity",
     "Dexcom",
+    Manufacturer = "dexcom", Relay = false,
     SupportsHistoricalSync = true,
     // Share serves only the last day of readings.
     HistoryReachUnit = HistoryReachUnit.Days,

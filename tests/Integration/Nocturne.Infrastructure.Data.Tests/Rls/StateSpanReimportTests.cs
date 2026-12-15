@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Infrastructure;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
@@ -42,7 +43,7 @@ public class StateSpanReimportTests : IAsyncLifetime
     {
         var swept = await SeedDeletedAsync("swept-1", deletedByUser: false);
 
-        var written = await WithRepositoryAsync(r => r.BulkUpsertAsync([Span("swept-1")]));
+        var written = await WithRepositoryAsync(r => r.BulkUpsertAsync([Span("swept-1")], WriteOrigin.Live));
 
         written.Should().ContainSingle().Which.Outcome.Should().Be(UpsertOutcome.Created);
         var rows = await RowsAsync("swept-1");
@@ -55,7 +56,7 @@ public class StateSpanReimportTests : IAsyncLifetime
     {
         var tombstone = await SeedDeletedAsync("user-deleted-1", deletedByUser: true);
 
-        var written = await WithRepositoryAsync(r => r.BulkUpsertAsync([Span("user-deleted-1")]));
+        var written = await WithRepositoryAsync(r => r.BulkUpsertAsync([Span("user-deleted-1")], WriteOrigin.Live));
 
         written.Should().ContainSingle().Which.Outcome.Should().BeNull();
         (await RowsAsync("user-deleted-1")).Should().ContainSingle()
@@ -65,9 +66,9 @@ public class StateSpanReimportTests : IAsyncLifetime
     [Fact]
     public async Task A_live_id_is_updated_in_place()
     {
-        await WithRepositoryAsync(r => r.BulkUpsertAsync([Span("live-1")]));
+        await WithRepositoryAsync(r => r.BulkUpsertAsync([Span("live-1")], WriteOrigin.Live));
 
-        var written = await WithRepositoryAsync(r => r.BulkUpsertAsync([Span("live-1", Origin.AddHours(2))]));
+        var written = await WithRepositoryAsync(r => r.BulkUpsertAsync([Span("live-1", Origin.AddHours(2))], WriteOrigin.Live));
 
         written.Should().ContainSingle().Which.Outcome.Should().Be(UpsertOutcome.Updated);
         (await RowsAsync("live-1")).Should().ContainSingle().Which.EndTimestamp.Should().Be(Origin.AddHours(2));

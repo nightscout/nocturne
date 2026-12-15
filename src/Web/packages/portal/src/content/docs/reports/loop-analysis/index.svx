@@ -170,8 +170,7 @@ Most charts in Loop Analysis show a shaded band, not a single line.
 The report measures two types of figure differently:
 
 - For **glucose**, the report puts all the readings from all the days into each
-  five-minute period. The AGP report does the same, so the bands agree with AGP.
-  For glucose, n counts readings.
+  five-minute period. For glucose, n counts readings.
 - **Rates** (basal, net loop correction, insulin on board and carbs on board)
   are calculated for each day first. Then the report compares the days. For
   rates, n counts days. A day counts in a period only when data covers half of the

@@ -3,6 +3,7 @@ using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.Monitoring;
 
@@ -270,9 +271,24 @@ public sealed class TrackerService(
     }
 
     /// <summary>
+    /// Whether a running run is the Event start named by <paramref name="startTreatmentId"/>, the start time
+    /// <see cref="TrackerSuccession.StartAsync"/> hands it and <paramref name="scheduledAt"/>, which it
+    /// compares at the precision the store keeps (<see cref="NocturneDbContext.AtStoredPrecision"/>).
+    /// </summary>
+    internal static Func<IReadOnlyList<TrackerInstance>, DateTime, bool> IsSameEventStart(
+        string? startTreatmentId, DateTime? scheduledAt)
+    {
+        var booked = scheduledAt is { } at ? NocturneDbContext.AtStoredPrecision(at) : (DateTime?)null;
+        return (running, startedAt) => running.Any(i =>
+            i.StartTreatmentId == startTreatmentId && i.StartedAt == startedAt && i.ScheduledAt == booked);
+    }
+
+    /// <summary>
     /// A manual start replaces the running instance, as a device-event start does; see
     /// <see cref="TrackerSuccession"/>. A started run records the definition's start event
-    /// (<see cref="TrackerDeviceEventWriter"/>).
+    /// (<see cref="TrackerDeviceEventWriter"/>). A start of an Event definition is the same start as a
+    /// running run with the same start treatment, start time and scheduled time, and starts nothing
+    /// again; two starts that differ in any of the three both start.
     /// </summary>
     private async Task<TrackerSuccessionResult> StartSuccessorAsync(
         TrackerDefinition definition,
@@ -302,6 +318,7 @@ public sealed class TrackerService(
                 token
             ),
             ct,
+            alreadyStarted: definition.Mode == TrackerMode.Event ? IsSameEventStart(startTreatmentId, scheduledAt) : null,
             afterCommit: started => deviceEvents.WriteAsync(
                 definition.StartEventType,
                 started.StartedAt,

@@ -739,6 +739,48 @@ public partial class TenantOverviewServiceTests
         item.Trackers.Should().ContainSingle().Which.Name.Should().Be("site");
     }
 
+    [Fact]
+    public async Task GetOverview_aTrackerBeforeItsFirstStep_hasNoUrgencyAndBuildsNoTrackerDue()
+    {
+        var subjectId = Guid.NewGuid();
+        var options = NewOptions();
+        SeedMembership(options, subjectId, "with", [Scope.GlucoseRead, Scope.AlertsRead]);
+        var fakes = new Fakes();
+        fakes.Default = new TenantData
+        {
+            Trackers = [EventTracker("early", hoursUntil: 30, NotificationUrgency.Urgent)],
+        };
+
+        var item = (await NewService(options, fakes: fakes)
+            .GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty)).Tenants.Single();
+
+        item.Trackers.Should().ContainSingle().Which.Urgency.Should().BeNull();
+        item.Attention.Should().NotContain(r => r.Kind == TenantOverviewAttentionKind.TrackerDue);
+    }
+
+    [Fact]
+    public async Task GetOverview_trackers_followTheScheduleRuleForTheirVisibility()
+    {
+        var subjectId = Guid.NewGuid();
+        var options = NewOptions();
+        SeedMembership(options, subjectId, "with", [Scope.GlucoseRead, Scope.AlertsRead]);
+        var fakes = new Fakes();
+        fakes.Default = new TenantData
+        {
+            Trackers =
+            [
+                EventTracker("not-yet", hoursUntil: 30, NotificationUrgency.Warn, DashboardVisibility.Warn),
+                EventTracker("reached", hoursUntil: 20, NotificationUrgency.Warn, DashboardVisibility.Warn),
+                EventTracker("hidden", hoursUntil: 20, NotificationUrgency.Warn, DashboardVisibility.Off),
+            ],
+        };
+
+        var item = (await NewService(options, fakes: fakes)
+            .GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty)).Tenants.Single();
+
+        item.Trackers!.Select(t => t.Name).Should().Equal("reached");
+    }
+
     // ---- attention ----
 
     [Theory]
@@ -960,7 +1002,9 @@ public partial class TenantOverviewServiceTests
             InsulinInWindow = insulin,
         };
 
-    private static TrackerInstance EventTracker(string name, double hoursUntil, NotificationUrgency urgency) =>
+    private static TrackerInstance EventTracker(
+        string name, double hoursUntil, NotificationUrgency urgency,
+        DashboardVisibility visibility = DashboardVisibility.Always) =>
         new()
         {
             Id = Guid.NewGuid(),
@@ -968,7 +1012,7 @@ public partial class TenantOverviewServiceTests
                 Guid.NewGuid(),
                 name,
                 mode: TrackerMode.Event,
-                dashboardVisibility: DashboardVisibility.Always,
+                dashboardVisibility: visibility,
                 notificationThresholds: [new TrackerNotificationThreshold(Guid.NewGuid(), urgency, -24, null, 0)]),
             ScheduledAt = DateTime.UtcNow.AddHours(hoursUntil),
         };

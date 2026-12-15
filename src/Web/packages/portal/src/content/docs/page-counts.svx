@@ -84,7 +84,7 @@ nothing and the API counts nothing.
 Ask the API as a platform administrator, or with the instance key:
 
 ```bash
-curl "https://example.com/api/v4/admin/telemetry/page-counts?from=2026-11-01&to=2026-11-27" \
+curl "https://nocturne.example.com/api/v4/admin/telemetry/page-counts?from=2026-11-01&to=2026-11-27" \
   -H "X-Instance-Key: $(printf '%s' "$INSTANCE_KEY" | sha256sum | cut -d' ' -f1)" \
   -H "X-Instance-Service: page-counts"
 ```
@@ -106,7 +106,7 @@ views, get the list of every page the app counts, and remove the pages that are
 in the counts:
 
 ```bash
-curl "https://example.com/api/v4/admin/telemetry/page-routes" \
+curl "https://nocturne.example.com/api/v4/admin/telemetry/page-routes" \
   -H "X-Instance-Key: $(printf '%s' "$INSTANCE_KEY" | sha256sum | cut -d' ' -f1)" \
   -H "X-Instance-Service: page-counts"
 ```

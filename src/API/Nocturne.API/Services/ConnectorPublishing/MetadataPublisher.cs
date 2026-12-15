@@ -7,6 +7,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Identity;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Sleep;
@@ -64,8 +65,9 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         ProfileActivationWriter profileActivationWriter,
         IAuditContext auditContext,
         PublishSkipTally skips,
+        IDocumentProcessingService processing,
         ILogger<MetadataPublisher> logger)
-        : base(auditContext, skips, tenantAccessor, logger)
+        : base(auditContext, skips, tenantAccessor, processing, logger)
     {
         _profileActivations = profileActivations ?? throw new ArgumentNullException(nameof(profileActivations));
         _profileActivationWriter = profileActivationWriter ?? throw new ArgumentNullException(nameof(profileActivationWriter));
@@ -163,6 +165,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         WriteOrigin origin, CancellationToken cancellationToken = default)
     {
         var entryList = entries.ToList();
+        Purify(entryList);
         try
         {
             var subject = await ResolveNotificationSubjectAsync(source, cancellationToken);
@@ -313,6 +316,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     {
         var spans = stateSpans.ToList();
         var profileSpans = spans.Where(s => s.Category == StateSpanCategory.Profile).ToList();
+        Purify(spans.Where(s => s.Category != StateSpanCategory.Profile));
         if (profileSpans.Count > 0
             && !await PublishProfileActivationsAsync(
                 profileSpans.Select(ConnectorProfileActivations.FromSpan), source, origin, cancellationToken))
@@ -333,7 +337,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
                 }
 
                 span.Source = source;
-                await _stateSpanService.UpsertStateSpanAsync(span, cancellationToken);
+                await _stateSpanService.UpsertStateSpanAsync(span, origin, cancellationToken);
             }
             return true;
         }
@@ -354,6 +358,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         WriteOrigin origin, CancellationToken cancellationToken = default)
     {
         var activationList = activations.OrderBy(a => a.StartTimestamp).ToList();
+        Purify(activationList);
         try
         {
             foreach (var activation in activationList)
@@ -392,6 +397,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         WriteOrigin origin, CancellationToken cancellationToken = default)
     {
         var systemEventList = systemEvents.ToList();
+        Purify(systemEventList);
         try
         {
             await _systemEventRepository.BulkUpsertAsync(systemEventList, cancellationToken);
@@ -487,6 +493,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         CancellationToken cancellationToken = default)
     {
         var list = records.ToList();
+        Purify(list);
         try
         {
             if (list.Count == 0) return true;

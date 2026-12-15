@@ -43,6 +43,7 @@ const values: ClockFaceData = {
       name: "Site",
       category: TrackerCategory.Cannula,
       urgency: NotificationUrgency.Info,
+      shownFrom: { "": "2020-01-01T00:00:00Z" },
       hoursLeft: 52,
     },
     {
@@ -50,6 +51,7 @@ const values: ClockFaceData = {
       name: "Sensor",
       category: TrackerCategory.Sensor,
       urgency: NotificationUrgency.Warn,
+      shownFrom: { "": "2020-01-01T00:00:00Z", warn: "2020-01-01T00:00:00Z" },
       hoursLeft: -3,
     },
   ],
@@ -534,6 +536,42 @@ describe("ClockFaceRenderer time", () => {
     await vi.advanceTimersByTimeAsync(1_000);
     await tick();
     expect(rowsText(container)).toBe("10:00");
+  });
+
+  it("shows a tracker the moment the clock passes its show time", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    vi.setSystemTime(new Date("2026-11-30T10:00:00Z"));
+    const trackerFace: ClockFaceConfig = {
+      rows: [{ elements: [{ type: "tracker", size: 14, definitionId: SITE, show: ["name"] }] }],
+    };
+    const soon: ClockFaceDataSource = {
+      data: {
+        trackers: [
+          {
+            definitionId: SITE,
+            name: "Site",
+            category: TrackerCategory.Cannula,
+            shownFrom: { "": "2026-11-30T10:00:02Z" },
+          },
+        ],
+      },
+      chart: null,
+      predictions: null,
+    };
+    const { container } = render(Harness, {
+      config: trackerFace,
+      glucose: reading,
+      faceData: soon,
+    });
+    expect(rowsText(container)).not.toContain("Site");
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    await tick();
+    expect(rowsText(container)).not.toContain("Site");
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    await tick();
+    expect(rowsText(container)).toContain("Site");
   });
 
   it("holds no timer once it is gone", async () => {

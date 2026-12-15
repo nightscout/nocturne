@@ -548,9 +548,12 @@ internal sealed class LegacyStateSpanTable(
     )
     {
         var rows = range.IncludeDeleted ? Served(context.StateSpans.IncludingDeleted().AsNoTracking()) : Rows(context);
-        var spans = await ReadVisibleAsync(
+        var spans = await DuplicateGroupServing.ReadShownPageAsync(
             context,
             rows.InWindow(s => s.StartTimestamp, range.From, range.To),
+            Rows(context),
+            keepDeleted: false,
+            new ShownPage(s => s.StartTimestamp, range.Descending, range.Limit),
             (shown, token) => InStartOrder(shown, range.Descending).Take(range.Limit).ToListAsync(token),
             ct);
 
@@ -593,11 +596,12 @@ internal sealed class LegacyStateSpanTable(
         using var horizon = HistoryHorizon.Share();
         await HistoryHorizon.GetAsync(context, logger, ct);
         var from = HistoryPage.From(cursorMills);
-        var spans = await DuplicateGroupServing.ReadShownOnceAsync(
+        var spans = await DuplicateGroupServing.ReadShownPageAsync(
             context,
             Served(context.StateSpans.IncludingDeleted().AsNoTracking()).Where(s => s.SysUpdatedAt >= from),
             Rows(context),
             keepDeleted: true,
+            new ShownPage(s => s.SysUpdatedAt, Descending: false, limit, HistoryPage.Through),
             (shown, token) => HistoryPage.GetAsync(context, shown, s => s.SysUpdatedAt, s => s.Id, cursorMills, limit, logger, RecordType, token),
             ct);
 

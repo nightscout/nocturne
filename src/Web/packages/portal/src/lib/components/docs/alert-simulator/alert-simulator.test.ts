@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { resolveChartThresholds } from '@nocturne/charts/core';
 import type { ConditionNode } from './wire';
 import { SCENARIOS, carbsOnBoard, insulinOnBoard, ticksFor, type Scenario } from './fixtures';
 import { PRESETS, presetRule } from './presets';
@@ -171,6 +172,20 @@ describe('replay in the shape the app reads', () => {
 		expect(data.maxCob).toBe(30);
 		expect(data.maxIob).toBe(3);
 		expect(data.minIob).toBe(0);
+	});
+
+	it('gives the chart a glucose axis ceiling above every reading, or it draws no line', () => {
+		for (const s of Object.values(SCENARIOS)) {
+			const { glucoseYMax } = resolveChartThresholds(chartData(s).thresholds);
+			expect(glucoseYMax, s.id).not.toBeNull();
+			expect(glucoseYMax, s.id).toBeGreaterThan(Math.max(...s.readings.map((r) => r.mgdl)));
+		}
+	});
+
+	it('takes the cut-points and the ceiling the chart API would send', () => {
+		const high = scenario([[0, 100], [5, 380]]);
+		expect(chartData(scenario([[0, 100]])).thresholds).toMatchObject({ veryLow: 54, low: 70, high: 180, veryHigh: 250, glucoseYMax: 300 });
+		expect(chartData(high).thresholds.glucoseYMax).toBe(400);
 	});
 });
 

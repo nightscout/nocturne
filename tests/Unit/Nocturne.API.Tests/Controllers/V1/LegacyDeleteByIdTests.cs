@@ -324,7 +324,7 @@ public class LegacyDeleteByIdTests
 
     private static DeviceStatusController NewDeviceStatusController(
         IDeviceStatusService service, string queryString, string scope) =>
-        new(service, TimeProvider.System, NullLogger<DeviceStatusController>.Instance)
+        new(service, Mock.Of<IDocumentProcessingService>(), TimeProvider.System, NullLogger<DeviceStatusController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = NewHttpContext(queryString, scope) },
         };

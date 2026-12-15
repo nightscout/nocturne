@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -62,6 +63,7 @@ internal sealed class SpanState
     /// <param name="service">Performs the update and the upsert.</param>
     /// <param name="result">Receives each written span as created, updated or unchanged, and the count of those skipped.</param>
     /// <param name="owners">The owner of each span by instance; a written span is added under its source span's owner.</param>
+    /// <param name="origin">Whether the write is live or a backfill import.</param>
     /// <param name="ct">Cancels the operation.</param>
     /// <param name="refuse">
     /// Given, a span the store refuses is passed here and writes nothing, as
@@ -69,15 +71,16 @@ internal sealed class SpanState
     /// </param>
     public async Task WriteAsync(
         IStateSpanService service, DecompositionResult result, Dictionary<StateSpan, Guid> owners,
+        WriteOrigin origin,
         CancellationToken ct, Action<StateSpan, DbUpdateException>? refuse = null)
     {
         if (Changed.Count > 0)
             await WriteEachRefusedAloneAsync(
-                Changed, spans => service.UpdateStateSpansAsync(spans, ct), FoldUpdated, refuse);
+                Changed, spans => service.UpdateStateSpansAsync(spans, origin, ct), FoldUpdated, refuse);
 
         if (Opened.Count > 0)
             await WriteEachRefusedAloneAsync(
-                Opened, spans => service.UpsertStateSpansAsync(spans, ct), FoldUpserted, refuse);
+                Opened, spans => service.UpsertStateSpansAsync(spans, origin, ct), FoldUpserted, refuse);
 
         void FoldUpdated(IReadOnlyList<StateSpan> spans, IReadOnlyList<StateSpan?> updated)
         {

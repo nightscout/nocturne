@@ -396,7 +396,7 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
 
     /// <inheritdoc />
     /// <remarks>
-    /// Reads the survivors of the matching events (<see cref="DuplicateGroupPrimaries.ReadSurvivorsAsync"/>), so
+    /// Reads the newest survivor of the matching events (<see cref="DuplicateGroupPrimaries.ReadNewestSurvivorAsync"/>), so
     /// a change whose survivor is of another kind, an inferred reservoir change a person recorded as an
     /// insulin change say, is still found. The bound applies to the survivor as well as to the copies it
     /// was found by, since a survivor may be dated after the copy that matched.
@@ -410,14 +410,9 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
         if (asOf is { } cutoff)
             query = query.Where(e => e.Timestamp <= cutoff);
 
-        var entity = await DuplicateGroupPrimaries.ReadSurvivorsAsync(
+        var entity = await DuplicateGroupPrimaries.ReadNewestSurvivorAsync(
             ctx, RecordType.DeviceEvent, query,
-            (survivors, token) =>
-            {
-                if (asOf is { } survivorCutoff)
-                    survivors = survivors.Where(e => e.Timestamp <= survivorCutoff);
-                return survivors.AsNoTracking().OrderByDescending(e => e.Timestamp).FirstOrDefaultAsync(token);
-            },
+            survivors => asOf is { } survivorCutoff ? survivors.Where(e => e.Timestamp <= survivorCutoff) : survivors,
             ct);
 
         return entity is null ? null : DeviceEventMapper.ToDomainModel(entity);
@@ -442,10 +437,7 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
         if (patientDeviceId.HasValue)
             query = query.Where(e => e.PatientDeviceId == patientDeviceId.Value);
 
-        var entity = await DuplicateGroupPrimaries.ReadSurvivorsAsync(
-            ctx, RecordType.DeviceEvent, query,
-            (survivors, token) => survivors.AsNoTracking().OrderByDescending(e => e.Timestamp).FirstOrDefaultAsync(token),
-            ct);
+        var entity = await DuplicateGroupPrimaries.ReadNewestSurvivorAsync(ctx, RecordType.DeviceEvent, query, survivors => survivors, ct);
 
         return entity is null ? null : DeviceEventMapper.ToDomainModel(entity);
     }

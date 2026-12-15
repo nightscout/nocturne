@@ -1,3 +1,4 @@
+using System.Data.Common;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -8,9 +9,12 @@ using Nocturne.API.Services.Monitoring;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.SetupHub;
 using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.SetupHub;
@@ -40,7 +44,36 @@ public class TrackerLostCommitPostgresTests(TrackerLostCommitPostgresTests.Datab
 
     public sealed class Database() : MigratedDatabase("tracker_lost_commit");
 
+    private sealed class BlindCommitCheck : DbCommandInterceptor
+    {
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("pg_xact_status", StringComparison.Ordinal))
+            {
+                command.CommandText = "SELECT false AS \"Value\"";
+                command.Parameters.Clear();
+            }
+
+            return ValueTask.FromResult(result);
+        }
+    }
+
     private readonly Mock<ISignalRBroadcastService> _broadcast = new();
+    private readonly Mock<IDeviceEventRepository> _deviceEvents = new();
+
+    private Task WriteStartEventAsync(TrackerInstance started) =>
+        new TrackerDeviceEventWriter(
+                _deviceEvents.Object, Mock.Of<IPatientDeviceStamper>(), NullLogger<TrackerDeviceEventWriter>.Instance)
+            .WriteAsync(TreatmentTypes.SensorStart, started.StartedAt, null, $"{started.Id}:start", CancellationToken.None);
+
+    private void StartEventsWritten(Guid instance, Times times) =>
+        _deviceEvents.Verify(
+            d => d.CreateAsync(
+                It.Is<DeviceEvent>(e => e.SyncIdentifier == $"{instance}:start"),
+                It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
+            times);
 
     private NocturneDbContext Context(Guid tenant, params IInterceptor[] interceptors) =>
         TestContexts.Context(
@@ -59,7 +92,8 @@ public class TrackerLostCommitPostgresTests(TrackerLostCommitPostgresTests.Datab
     }
 
     private async Task<TrackerDefinition> SeedDefinitionAsync(
-        Guid tenant, string endEventTypes = "[]", Action<TrackerDefinitionEntity, NocturneDbContext>? withRows = null)
+        Guid tenant, string endEventTypes = "[]", Action<TrackerDefinitionEntity, NocturneDbContext>? withRows = null,
+        TrackerMode mode = TrackerMode.Duration)
     {
         var definition = new TrackerDefinitionEntity
         {
@@ -67,9 +101,10 @@ public class TrackerLostCommitPostgresTests(TrackerLostCommitPostgresTests.Datab
             TenantId = tenant,
             CreatedBy = OwnerId,
             Name = "Sensor",
-            Mode = TrackerMode.Duration,
+            Mode = mode,
             LifespanHours = 240,
             EndEventTypes = endEventTypes,
+            StartEventType = TreatmentTypes.SensorStart,
         };
         await using var seed = Context(tenant);
         seed.TrackerDefinitions.Add(definition);
@@ -119,7 +154,25 @@ public class TrackerLostCommitPostgresTests(TrackerLostCommitPostgresTests.Datab
             completeTreatmentId: "change",
             (tx, ct) => tx.StartInstanceAsync(
                 definition.Id, OwnerId, startTreatmentId: "change", startedAt: at ?? Now, cancellationToken: ct),
-            CancellationToken.None);
+            CancellationToken.None,
+            afterCommit: WriteStartEventAsync);
+
+    private Task<TrackerSuccessionResult> StartEventAsync(
+        TrackerRepository repository, TrackerDefinition definition, DateTime at, DateTime scheduledAt) =>
+        TrackerSuccession.StartAsync(
+            repository,
+            _broadcast.Object,
+            TimeProvider.System,
+            NullLogger.Instance,
+            definition,
+            at,
+            completionNotes: null,
+            completeTreatmentId: null,
+            (tx, ct) => tx.StartInstanceAsync(
+                definition.Id, OwnerId, startedAt: at, scheduledAt: scheduledAt, cancellationToken: ct),
+            CancellationToken.None,
+            alreadyStarted: TrackerService.IsSameEventStart(startTreatmentId: null, scheduledAt),
+            afterCommit: WriteStartEventAsync);
 
     private async Task<int> RunCountAsync(Guid tenant, Guid definitionId)
     {
@@ -260,6 +313,104 @@ public class TrackerLostCommitPostgresTests(TrackerLostCommitPostgresTests.Datab
         fault.Fired.Should().BeTrue();
         created.Should().Be(1);
         (await DefinitionCountAsync(tenant)).Should().Be(0, "the delete stands");
+    }
+
+    [Fact]
+    public async Task An_event_start_that_committed_is_reported_as_started_when_the_commit_check_cannot_see_it()
+    {
+        var tenant = await SeedTenantAsync();
+        var definition = await SeedDefinitionAsync(tenant, mode: TrackerMode.Event);
+        var fault = new FirstTransactionFault(TransactionFault.AfterCommit);
+
+        var result = await StartEventAsync(
+            Repository(tenant, fault, new BlindCommitCheck()), definition, Now.AddTicks(7), Now.AddDays(3).AddTicks(7));
+
+        fault.Fired.Should().BeTrue();
+        result.Outcome.Should().Be(TrackerSuccessionOutcome.StartedEarlier);
+        result.Started.Should().NotBeNull();
+        var started = result.Started!;
+        (await RunCountAsync(tenant, definition.Id)).Should().Be(1);
+        (await StoredRunAsync(tenant, started.Id)).DefinitionId.Should().Be(definition.Id);
+        StartEventsWritten(started.Id, Times.Once());
+        BroadcastsOf(TrackerRealtimeAction.Create, started.Id, Times.Once());
+    }
+
+    [Fact]
+    public async Task A_duration_start_that_committed_is_reported_as_started_when_the_commit_check_cannot_see_it()
+    {
+        var tenant = await SeedTenantAsync();
+        var definition = await SeedDefinitionAsync(tenant);
+        var fault = new FirstTransactionFault(TransactionFault.AfterCommit);
+
+        var result = await StartAsync(Repository(tenant, fault, new BlindCommitCheck()), definition);
+
+        fault.Fired.Should().BeTrue();
+        result.Outcome.Should().Be(TrackerSuccessionOutcome.StartedEarlier);
+        result.Started.Should().NotBeNull();
+        var started = result.Started!;
+        (await RunCountAsync(tenant, definition.Id)).Should().Be(1);
+        StartEventsWritten(started.Id, Times.Once());
+        BroadcastsOf(TrackerRealtimeAction.Create, started.Id, Times.Once());
+    }
+
+    [Fact]
+    public async Task A_duration_start_that_replaced_a_run_and_committed_reports_the_run_it_completed()
+    {
+        var tenant = await SeedTenantAsync();
+        var replacedId = Guid.Empty;
+        var definition = await SeedDefinitionAsync(tenant, withRows: (d, db) =>
+        {
+            var run = Run(tenant, d.Id);
+            replacedId = run.Id;
+            db.TrackerInstances.Add(run);
+        });
+        var fault = new FirstTransactionFault(TransactionFault.AfterCommit);
+
+        var result = await StartAsync(Repository(tenant, fault, new BlindCommitCheck()), definition);
+
+        result.Outcome.Should().Be(TrackerSuccessionOutcome.StartedEarlier);
+        result.Completed.Should().ContainSingle().Which.Id.Should().Be(replacedId);
+        BroadcastsOf(TrackerRealtimeAction.Complete, replacedId, Times.Once());
+        BroadcastsOf(TrackerRealtimeAction.Create, result.Started!.Id, Times.Once());
+    }
+
+    [Fact]
+    public async Task A_start_a_newer_run_blocks_reports_no_started_run()
+    {
+        var tenant = await SeedTenantAsync();
+        var definition = await SeedDefinitionAsync(tenant, withRows: (d, db) =>
+        {
+            var newer = Run(tenant, d.Id);
+            newer.StartedAt = Now.AddHours(1);
+            db.TrackerInstances.Add(newer);
+        });
+
+        var result = await StartAsync(Repository(tenant), definition);
+
+        result.Outcome.Should().Be(TrackerSuccessionOutcome.NewerRunning);
+        result.Started.Should().BeNull();
+        (await RunCountAsync(tenant, definition.Id)).Should().Be(1);
+        _deviceEvents.Verify(
+            d => d.CreateAsync(It.IsAny<DeviceEvent>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        _broadcast.Verify(
+            b => b.BroadcastTrackerUpdateAsync(TrackerRealtimeAction.Create, It.IsAny<TrackerInstanceDto>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Two_distinct_event_starts_of_one_definition_both_start()
+    {
+        var tenant = await SeedTenantAsync();
+        var definition = await SeedDefinitionAsync(tenant, mode: TrackerMode.Event);
+        var repository = Repository(tenant);
+
+        var first = await StartEventAsync(repository, definition, Now, Now.AddDays(3));
+        var sameTimeOtherBooking = await StartEventAsync(repository, definition, Now, Now.AddDays(4));
+        var laterStart = await StartEventAsync(repository, definition, Now.AddMinutes(1), Now.AddDays(3));
+
+        new[] { first, sameTimeOtherBooking, laterStart }
+            .Should().OnlyContain(r => r.Outcome == TrackerSuccessionOutcome.Started);
+        (await RunCountAsync(tenant, definition.Id)).Should().Be(3);
     }
 
     [Fact]

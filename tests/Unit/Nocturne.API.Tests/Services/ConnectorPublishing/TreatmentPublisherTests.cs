@@ -11,6 +11,7 @@ using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Models;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -84,7 +85,7 @@ public class TreatmentPublisherTests
             Mock.Of<IPatientDeviceStamper>(),
             auditContext,
             new PublishSkipTally(),
-            new SettableTenantAccessor(), NullLogger<TreatmentPublisher>.Instance
+            new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), NullLogger<TreatmentPublisher>.Instance
         );
     }
 

@@ -219,6 +219,20 @@ public class ClockFaceDataControllerTests
     }
 
     [Fact]
+    public async Task APreviewOfAStoredUnknownThreshold_ReadsItAsAlwaysAndStillServesData()
+    {
+        string[] scopes = [Scope.GlucoseRead, Scope.AlertsRead, Scope.SharingManage];
+        var controller = Controller();
+        Editor(controller, scopes, scopes);
+        _trackers.Setup(t => t.GetActiveInstancesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+
+        var result = await controller.PreviewClockFaceData(
+            Layout(new ClockElement { Type = "trackers", VisibilityThreshold = "critical" }));
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<ClockFaceData>();
+    }
+
+    [Fact]
     public async Task ACallerWithNoAccount_PreviewsNoTrackers()
     {
         string[] scopes = [Scope.GlucoseRead, Scope.AlertsRead, Scope.SharingManage];

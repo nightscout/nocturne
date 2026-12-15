@@ -105,7 +105,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
                 await _uploaderRepo.DeleteAsync(uploader.Id, origin, ct);
             await _extrasRepo.DeleteByCorrelationIdAsync(group.CorrelationId, ct);
             await _sensorStateRepo.DeleteByCorrelationIdAsync(group.CorrelationId, origin, ct);
-            await RetractOverrideAsync(group, ct);
+            await RetractOverrideAsync(group, origin, ct);
         }
 
         BatchStatus status = new(ds, group.LegacyId, group.CorrelationId, ResolveTimestamp(ds));
@@ -401,7 +401,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     /// Withdraws the group's override observation. A span the status opened starts at its device's
     /// next status instead, or is deleted when there is none. A span it ended stays ended.
     /// </summary>
-    private async Task<int> RetractOverrideAsync(StoredGroup group, CancellationToken ct)
+    private async Task<int> RetractOverrideAsync(StoredGroup group, WriteOrigin origin, CancellationToken ct)
     {
         var device = group.Aps?.Device ?? group.Pump?.Device ?? group.Uploader?.Device;
         var opened = (await _stateSpanService.GetStateSpansAsync(
@@ -419,9 +419,9 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
             if (await FirstApsBetweenAsync(device, group.Timestamp, span.EndTimestamp, group.LegacyId, ct) is { } next)
             {
                 StartAt(span, next.Timestamp, StoredKey(next));
-                await _stateSpanService.UpdateStateSpanAsync(span.Id!, span, ct);
+                await _stateSpanService.UpdateStateSpanAsync(span.Id!, span, origin, ct);
             }
-            else if ((await _stateSpanService.DeleteStateSpanAsync(span.Id!, ct)).Count > 0)
+            else if ((await _stateSpanService.DeleteStateSpanAsync(span.Id!, origin, ct)).Count > 0)
             {
                 deleted++;
             }
@@ -610,7 +610,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
                 Table(_pumpRepo, WireForms.UuidPrefix),
                 Table(_uploaderRepo, WireForms.UuidPrefix),
             ],
-            _ => source == DataSources.NightscoutConnector,
+            _ => DataSources.IsNightscoutConnector(source),
             ct);
 
     /// <summary>
@@ -661,7 +661,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
 
         await FoldOverridesAsync(batch, spans, result, result.SpanOwners, ct);
         await FoldPumpModesAsync(result.StoredRecords.OfType<V4Models.PumpSnapshot>(), spans, result.SpanOwners, ct);
-        await spans.WriteAsync(_stateSpanService, result, result.SpanOwners, ct);
+        await spans.WriteAsync(_stateSpanService, result, result.SpanOwners, origin, ct);
         return result;
     }
 
@@ -692,7 +692,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
 
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpModesAsync(
-        IReadOnlyCollection<Guid> snapshotIds, CancellationToken ct = default)
+        IReadOnlyCollection<Guid> snapshotIds, WriteOrigin origin,
+        CancellationToken ct = default)
     {
         var pumps = await _pumpRepo.GetByIdsAsync(snapshotIds, ct);
         if (pumps.Count == 0)
@@ -701,7 +702,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         var result = new DeviceStatusDecomposition();
         var spans = new SpanState(await PumpModeSpansAroundAsync(pumps, ct));
         await FoldPumpModesAsync(pumps, spans, result.SpanOwners, ct, storedBy: pumps.Max(p => p.CreatedAt));
-        await spans.WriteAsync(_stateSpanService, result, result.SpanOwners, ct);
+        await spans.WriteAsync(_stateSpanService, result, result.SpanOwners, origin, ct);
         return spans.OpenedArrivals();
     }
 
@@ -1764,7 +1765,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         deleted += await DeleteUnkeyedAsync(_uploaderRepo, group.Uploader, group.LegacyId, origin, ct);
         deleted += await _extrasRepo.DeleteByCorrelationIdAsync(group.CorrelationId, ct);
         deleted += await _sensorStateRepo.DeleteByCorrelationIdAsync(group.CorrelationId, origin, ct);
-        deleted += await RetractOverrideAsync(group, ct);
+        deleted += await RetractOverrideAsync(group, origin, ct);
 
         if (deleted > 0)
             Logger.LogDebug("Deleted {Count} v4 records for device status {StoredId}", deleted, storedId);

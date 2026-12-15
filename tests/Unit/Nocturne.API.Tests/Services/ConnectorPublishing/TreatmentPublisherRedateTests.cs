@@ -4,6 +4,7 @@ using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
@@ -38,7 +39,7 @@ public class TreatmentPublisherRedateTests
             _calculations.Object, _tempBasals.Object, Mock.Of<IBasalInjectionRepository>(), Mock.Of<INoteRepository>(),
             Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientInsulinRepository>(), _basalRates.Object,
             Mock.Of<IPatientDeviceStamper>(), new TestAuditActor(), new PublishSkipTally(), new SettableTenantAccessor(),
-            NullLogger<TreatmentPublisher>.Instance);
+            Mock.Of<IDocumentProcessingService>(), NullLogger<TreatmentPublisher>.Instance);
     }
 
     private static BolusCalculation Calculation(string? legacyId, DateTime at, string source = Source) =>

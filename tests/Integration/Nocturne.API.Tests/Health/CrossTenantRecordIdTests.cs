@@ -127,7 +127,7 @@ public sealed class CrossTenantRecordIdTests(CrossTenantRecordIdFixture fixture)
             [
                 TemporaryTarget($"{id}:older", state, timestamp),
                 TemporaryTarget(id, state, timestamp.AddHours(1)),
-            ]);
+            ], WriteOrigin.Live);
 
         foreach (var (tenant, state) in new[] { (tenantA, "a"), (tenantB, "b") })
         {

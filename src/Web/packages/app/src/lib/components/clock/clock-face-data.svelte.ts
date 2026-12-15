@@ -10,7 +10,7 @@ import {
   type ClockTrackerDto,
 } from "@nocturne/api-client";
 import { ClockChartConfigSchema } from "@nocturne/api-client/schemas";
-import { readDashboardVisibility, shownAtVisibility } from "#lib/utils/dashboard-visibility.js";
+import { hasShown } from "#lib/components/trackers/schedule.js";
 import { scopeLabels } from "#lib/constants/scope-labels.svelte.js";
 import type { PredictionData, TransformedChartData } from "@nocturne/charts/core";
 
@@ -68,13 +68,14 @@ export function inRangeLabel(percent: number): string {
 
 /**
  * The trackers a tracker element shows: the one it names, or every one in its categories (all of
- * them when it names none), at or above its visibility threshold.
+ * them when it names none), once the time the server resolved for the element's threshold has
+ * passed.
  */
 export function visibleTrackers(
   element: ClockElement,
-  data: ClockFaceData | null
+  data: ClockFaceData | null,
+  now: number
 ): ClockTrackerDto[] {
-  const visibility = readDashboardVisibility(element.visibilityThreshold);
   const categories = element.categories ?? [];
   return (data?.trackers ?? []).filter((tracker) => {
     if (element.type === "tracker" && tracker.definitionId !== element.definitionId) return false;
@@ -84,7 +85,7 @@ export function visibleTrackers(
       !categories.includes(tracker.category ?? "")
     )
       return false;
-    return shownAtVisibility(tracker.urgency, visibility);
+    return hasShown(tracker.shownFrom?.[element.visibilityThreshold ?? ""], now);
   });
 }
 
@@ -128,6 +129,7 @@ export function dataShapeOf(config: ClockFaceConfig): ClockFaceConfig {
             hours: e.hours ?? undefined,
             minutesAhead: e.minutesAhead ?? undefined,
             definitionId: e.definitionId || undefined,
+            visibilityThreshold: e.visibilityThreshold || undefined,
           })),
       },
     ],

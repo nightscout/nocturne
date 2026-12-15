@@ -902,7 +902,7 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
             EndTimestamp = Now.AddMinutes(20),
             Source = "other",
             OriginalId = "other-suspension",
-        });
+        }, WriteOrigin.Live);
         await DecomposeAsync(PumpEvent("resume-other", "Pump Resume", Now.AddMinutes(20)));
         _clock.SetUtcNow(new DateTimeOffset(Now.AddMinutes(30)));
 
@@ -1043,7 +1043,7 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
             EndTimestamp = Now.AddMinutes(60),
             Source = "other",
             OriginalId = "automatic",
-        });
+        }, WriteOrigin.Live);
         _clock.SetUtcNow(new DateTimeOffset(Now.AddMinutes(60)));
 
         await DecomposeAsync(
@@ -1073,7 +1073,7 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
             StartTimestamp = Now.AddMinutes(20),
             Source = "other",
             OriginalId = "other-suspension",
-        });
+        }, WriteOrigin.Live);
         _clock.SetUtcNow(new DateTimeOffset(Now.AddMinutes(60)));
 
         await DecomposeAsync(PumpEvent("suspend-late", "Pump Suspend", Now.AddMinutes(5)));
@@ -1270,7 +1270,7 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
             EndTimestamp = end,
             Source = "other",
             OriginalId = "other-suspension",
-        });
+        }, WriteOrigin.Live);
     }
 
     /// <summary>
@@ -1382,7 +1382,7 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
                 EndTimestamp = Now.AddMinutes(15 + (10 * i)),
                 Source = "other",
                 OriginalId = $"mode-{i}",
-            });
+            }, WriteOrigin.Live);
         }
         var ended = await _spans.UpsertStateSpanAsync(new StateSpan
         {
@@ -1392,11 +1392,11 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
             EndTimestamp = byHand ? null : Now.AddMinutes(160),
             Source = "other",
             OriginalId = "other-suspension",
-        });
+        }, WriteOrigin.Live);
         if (byHand)
         {
             ended.EndTimestamp = Now.AddMinutes(160);
-            (await _spans.UpdateStateSpanAsync(ended.Id!, ended)).Should().NotBeNull();
+            (await _spans.UpdateStateSpanAsync(ended.Id!, ended, WriteOrigin.Live)).Should().NotBeNull();
         }
         _clock.SetUtcNow(new DateTimeOffset(Now.AddHours(3)));
         await DecomposeAsync(PumpEvent("resume", "Pump Resume", Now.AddHours(3)));
@@ -1451,7 +1451,7 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
             StartTimestamp = Now.AddMinutes(30),
             Source = "other",
             OriginalId = "other-suspension",
-        });
+        }, WriteOrigin.Live);
         _clock.SetUtcNow(new DateTimeOffset(Now.AddHours(3)));
 
         var result = await DecomposeAsync(PumpEvent("suspend", "Pump Suspend", Now));
@@ -1513,7 +1513,7 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
                 EndTimestamp = Now.AddMinutes(15 + (10 * i)),
                 Source = "other",
                 OriginalId = $"mode-{i}",
-            });
+            }, WriteOrigin.Live);
         }
         await _spans.UpsertStateSpanAsync(new StateSpan
         {
@@ -1522,7 +1522,7 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
             StartTimestamp = Now.AddMinutes(150),
             Source = "other",
             OriginalId = "other-suspension",
-        });
+        }, WriteOrigin.Live);
         _clock.SetUtcNow(new DateTimeOffset(Now.AddHours(3)));
         await DecomposeAsync(PumpEvent("resume", "Pump Resume", Now.AddHours(3)));
         _clock.SetUtcNow(new DateTimeOffset(Now.AddHours(4)));
@@ -1547,7 +1547,7 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
         _clock.SetUtcNow(new DateTimeOffset(Now.AddHours(1)));
         await DecomposeAsync(PumpEvent("deleted", "Pump Suspend", Now.AddHours(1)));
         var deleted = (await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode)).Single();
-        await _spans.DeleteStateSpanAsync(deleted.Id!);
+        await _spans.DeleteStateSpanAsync(deleted.Id!, WriteOrigin.Live);
         _clock.SetUtcNow(new DateTimeOffset(Now.AddHours(2)));
 
         var result = await DecomposeAsync(PumpEvent("suspend", "Pump Suspend", Now));
@@ -1579,7 +1579,7 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
                 EndTimestamp = Now.AddMinutes(15 + (10 * i)),
                 Source = "other",
                 OriginalId = $"mode-{i}",
-            });
+            }, WriteOrigin.Live);
         }
         _clock.SetUtcNow(new DateTimeOffset(Now.AddHours(3)));
         await decomposer.DecomposeBatchAsync(
@@ -1725,7 +1725,7 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
             StartTimestamp = at,
             EndTimestamp = at,
             OriginalId = "pump-suspended-tx:between",
-        });
+        }, WriteOrigin.Live);
     }
 
     private static Treatment PumpEvent(string id, string eventType, DateTime at) =>

@@ -53,11 +53,13 @@ public partial class DeviceSetupService(
         ("dexcomg7", "dexcom-g7"), ("g7", "dexcom-g7"),
         ("dexcomg6", "dexcom-g6"), ("g6", "dexcom-g6"),
         ("libre3plus", "libre-3-plus"), ("libre3", "libre-3"), ("libre2plus", "libre-2-plus"), ("libre2", "libre-2"),
+        ("eversense365", "eversense-365"), ("eversensee3", "eversense-e3"),
         ("guardian4", "medtronic-guardian-4"), ("guardian3", "medtronic-guardian-3"),
         ("omnipod5", "omnipod-5"), ("dash", "omnipod-dash"),
         ("mobi", "tandem-mobi"), ("tslim", "tandem-tslim-x2"),
         ("780g", "medtronic-780g"), ("770g", "medtronic-770g"),
         ("ypso", "ypsopump"),
+        ("twiist", "twiist"),
         ("danai", "dana-i"), ("danars", "dana-rs"),
     ];
 
@@ -71,6 +73,8 @@ public partial class DeviceSetupService(
         ("tandem", "Tandem"),
         ("ypso", "Ypsomed"), ("mylife", "Ypsomed"),
         ("dana", "SOOIL"), ("sooil", "SOOIL"),
+        ("senseonics", "Senseonics"), ("eversense", "Senseonics"),
+        ("sequel", "Sequel"),
     ];
 
     private static readonly DeviceCategory[] SlotCategories = [DeviceCategory.CGM, DeviceCategory.InsulinPump];

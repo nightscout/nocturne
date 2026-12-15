@@ -30,3 +30,11 @@ export function reachedStep(
 export function reachedUrgency(scheduled: Scheduled, now: number): NotificationUrgency | null {
   return reachedStep(scheduled, now)?.urgency ?? null;
 }
+
+/**
+ * Whether a server-resolved show time (`shownFrom`) has passed at `now`; a tracker with no show
+ * time never shows. The server decides the time, so this only compares it with the clock.
+ */
+export function hasShown(shownFrom: string | null | undefined, now: number): boolean {
+  return !!shownFrom && Date.parse(shownFrom) <= now;
+}

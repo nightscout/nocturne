@@ -252,7 +252,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         return echoes;
     }
 
-    private static bool PulledFromNightscout(Entry entry) => entry.DataSource == DataSources.NightscoutConnector;
+    private static bool PulledFromNightscout(Entry entry) => DataSources.IsNightscoutConnector(entry.DataSource);
 
     private async Task AttributeAsync<TRecord>(
         List<TRecord> records, IReadOnlyList<DeviceCategory> categories, CancellationToken ct)

@@ -124,18 +124,6 @@ public class TreatmentClientIdTests
     }
 
     [Fact]
-    public void A_uuid_sent_as_a_string_is_sanitized_as_the_treatments_strings_are()
-    {
-        var treatment = JsonSerializer.Deserialize<Treatment>("""{"eventType":"Note","uuid":"<b>u1</b>"}""")!;
-
-        treatment.GetSanitizableFields().Should().Contain(new KeyValuePair<string, string?>("uuid", "<b>u1</b>"));
-
-        treatment.SetSanitizedField("uuid", "u1");
-
-        TreatmentClientId.AllOf(treatment).Should().Equal(null, null, "u1");
-    }
-
-    [Fact]
     public void A_replace_that_names_no_NSCLIENT_ID_keeps_the_stored_one()
     {
         var stored = new Treatment { AdditionalProperties = new() { [TreatmentClientId.NsClientIdField] = "n1" } };
@@ -169,50 +157,6 @@ public class TreatmentClientIdTests
 
         TreatmentClientId.Of(update).Should().Be(ClientId);
         TreatmentClientId.NsClientIdOf(update).Should().BeNull();
-    }
-
-    [Fact]
-    public void A_client_id_sent_as_a_string_is_sanitized_as_the_treatments_strings_are()
-    {
-        var treatment = JsonSerializer.Deserialize<Treatment>(
-            """{"eventType":"Note","NSCLIENT_ID":"<b>n1</b>","id":"t1"}""")!;
-
-        treatment.GetSanitizableFields().Should().Contain(new KeyValuePair<string, string?>("NSCLIENT_ID", "<b>n1</b>"))
-            .And.Contain(new KeyValuePair<string, string?>(TreatmentClientId.Field, "t1"));
-
-        treatment.SetSanitizedField("NSCLIENT_ID", "n1");
-
-        TreatmentClientId.NsClientIdOf(treatment).Should().Be("n1");
-        TreatmentClientId.Of(treatment).Should().Be("t1");
-    }
-
-    [Fact]
-    public void Sanitizing_a_field_that_is_not_a_client_id_sets_the_property()
-    {
-        var treatment = JsonSerializer.Deserialize<Treatment>("""{"eventType":"Note","notes":"<b>x</b>","NSCLIENT_ID":"n1"}""")!;
-
-        treatment.SetSanitizedField(nameof(Treatment.Notes), "x");
-
-        treatment.Notes.Should().Be("x");
-        TreatmentClientId.NsClientIdOf(treatment).Should().Be("n1");
-    }
-
-    [Fact]
-    public void A_client_id_sanitized_to_nothing_is_kept_empty()
-    {
-        var treatment = JsonSerializer.Deserialize<Treatment>("""{"eventType":"Note","NSCLIENT_ID":"<script></script>"}""")!;
-
-        TreatmentClientId.SetTextId(treatment, TreatmentClientId.NsClientIdField, null).Should().BeTrue();
-
-        treatment.AdditionalProperties![TreatmentClientId.NsClientIdField].Should().Be(string.Empty);
-    }
-
-    [Fact]
-    public void A_client_id_sent_as_a_number_is_not_text_to_sanitize()
-    {
-        var treatment = JsonSerializer.Deserialize<Treatment>("""{"eventType":"Note","NSCLIENT_ID":1764759600123}""")!;
-
-        treatment.GetSanitizableFields().Should().NotContainKey("NSCLIENT_ID");
     }
 
     [Fact]

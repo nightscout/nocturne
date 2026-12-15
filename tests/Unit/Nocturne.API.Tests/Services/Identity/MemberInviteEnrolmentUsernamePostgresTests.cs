@@ -1,8 +1,6 @@
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
-using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
 using Nocturne.Connectors.Core.Utilities;
@@ -87,7 +85,6 @@ public class MemberInviteEnrolmentUsernamePostgresTests(MemberInviteEnrolmentUse
         contexts,
         Mock.Of<IJwtService>(),
         Mock.Of<ITenantRoleService>(),
-        Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.example" }),
         new FakeTimeProvider(Now),
         NullLogger<MemberInviteService>.Instance,
         AccountLinkRoutes.Off,

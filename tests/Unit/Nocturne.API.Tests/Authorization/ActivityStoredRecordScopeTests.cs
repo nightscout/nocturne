@@ -14,6 +14,7 @@ using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Sleep;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Services;
@@ -118,7 +119,7 @@ public class ActivityStoredRecordScopeTests
     {
         Grant(Scope.TreatmentsReadWrite, Scope.HeartRateReadWrite);
         StoreStateSpanAndHeartRate(ClientId);
-        _stateSpans.Setup(s => s.DeleteActivityAsync(ClientId, It.IsAny<CancellationToken>()))
+        _stateSpans.Setup(s => s.DeleteActivityAsync(ClientId, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([ClientId]);
         _heartRates.Setup(s => s.DeleteHeartRateAsync(ClientId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
@@ -126,7 +127,7 @@ public class ActivityStoredRecordScopeTests
         var result = await V4Controller().DeleteActivity(ClientId);
 
         result.Should().BeOfType<NoContentResult>();
-        _stateSpans.Verify(s => s.DeleteActivityAsync(ClientId, It.IsAny<CancellationToken>()), Times.Once);
+        _stateSpans.Verify(s => s.DeleteActivityAsync(ClientId, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
         _heartRates.Verify(s => s.DeleteHeartRateAsync(ClientId, It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -183,16 +184,16 @@ public class ActivityStoredRecordScopeTests
             s => s.UpdateSessionAsync(It.IsAny<Guid>(), It.IsAny<SleepSession>(), It.IsAny<CancellationToken>()),
             Times.Never);
         _stateSpans.Verify(
-            s => s.UpdateActivityAsync(It.IsAny<string>(), It.IsAny<Activity>(), It.IsAny<CancellationToken>()),
+            s => s.UpdateActivityAsync(It.IsAny<string>(), It.IsAny<Activity>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never);
         _stateSpans.Verify(
-            s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<CancellationToken>()),
+            s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
     private void VerifyNothingDeleted()
     {
-        _stateSpans.Verify(s => s.DeleteActivityAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _stateSpans.Verify(s => s.DeleteActivityAsync(It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
         _sleep.Verify(s => s.DeleteSessionAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
         _heartRates.Verify(s => s.DeleteHeartRateAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         _stepCounts.Verify(s => s.DeleteStepCountAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);

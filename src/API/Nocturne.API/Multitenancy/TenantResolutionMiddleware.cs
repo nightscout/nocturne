@@ -88,6 +88,8 @@ public class TenantResolutionMiddleware
         // Answers for the tenant: tenantless only so a fresh apex reports setup_required instead
         // of a 404, and served as the sole tenant so a configured install is not sent to /setup.
         new TenantlessPath("/api/v4/status", SoleTenantAtApex: true),
+        // Names no tenant, so it answers on every host. See StatusProbeCorsPolicy.
+        new TenantlessPath(StatusProbeCorsPolicy.Path, HttpMethods.Get),
         "/api/v4/me/tenants/validate-slug",
         // Cross-tenant caregiver overview: aggregates across the subject's tenants,
         // so it must be reachable from the apex in multi-tenant deployments. The

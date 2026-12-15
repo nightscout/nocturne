@@ -8,13 +8,13 @@ namespace Nocturne.Connectors.Core.Tests.Utilities;
 
 public class ConnectorLegacyIdsTests
 {
-    [ConnectorRegistration("Declared", "declared", "DECLARED", "Declared", "declared-connector", LegacyIdPrefix = "declared")]
+    [ConnectorRegistration("Declared", "declared", "DECLARED", "Declared", "declared-connector", LegacyIdPrefix = "declared", Manufacturer = null, Relay = false)]
     private sealed class DeclaredConfig : BaseConnectorConfiguration;
 
-    [ConnectorRegistration("Sourced", "sourced", "SOURCED", "Sourced", "sourced-connector")]
+    [ConnectorRegistration("Sourced", "sourced", "SOURCED", "Sourced", "sourced-connector", Manufacturer = null, Relay = false)]
     private sealed class SourcedConfig : BaseConnectorConfiguration;
 
-    [ConnectorRegistration("Unsourced", "unsourced", "UNSOURCED", "Unsourced")]
+    [ConnectorRegistration("Unsourced", "unsourced", "UNSOURCED", "Unsourced", Manufacturer = null, Relay = false)]
     private sealed class UnsourcedConfig : BaseConnectorConfiguration;
 
     [Fact]
