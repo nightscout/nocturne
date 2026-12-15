@@ -36,7 +36,7 @@ public class MealMatchActionHandler(
     ILogger<MealMatchActionHandler> logger
 ) : INotificationActionHandler
 {
-    public string NotificationType => InAppNotificationType.MealMatchingSuggestedMatch.ToWireString();
+    public InAppNotificationType NotificationType => InAppNotificationType.MealMatchingSuggestedMatch;
 
     public string? RequiredScope(string actionId) => actionId.ParseNotificationActionId() switch
     {

@@ -32,14 +32,12 @@ public readonly record struct NotificationActionResult(
 }
 
 /// <summary>
-/// Handles notification-specific actions. Registered per notification type string.
+/// Handles notification-specific actions. Registered per notification type.
 /// </summary>
 public interface INotificationActionHandler
 {
-    /// <summary>
-    /// The notification type string this handler is responsible for (e.g., "SuggestedMealMatch")
-    /// </summary>
-    string NotificationType { get; }
+    /// <summary>The notification type this handler is responsible for.</summary>
+    InAppNotificationType NotificationType { get; }
 
     /// <summary>
     /// The scope a caller needs, beyond the gate on the action endpoint, for this handler to run

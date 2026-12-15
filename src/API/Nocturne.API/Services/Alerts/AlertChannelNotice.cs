@@ -101,7 +101,7 @@ internal sealed class AlertChannelNotice(
                 existing ??= await ExistingSubjectsAsync(notSending.Values, ct);
                 var (title, subtitle) = Labels(verdict.State);
                 if (await notifications.CreateNotificationUnlessActiveAsync(
-                        owner, InAppNotificationType.AlertChannelNotSending.ToWireString(), title.ToWireString(), sourceId,
+                        owner, InAppNotificationType.AlertChannelNotSending, title.ToWireString(), sourceId,
                         category: NotificationCategory.Alert,
                         source: NotificationSource,
                         subtitle: subtitle.ToWireString(),
@@ -114,7 +114,7 @@ internal sealed class AlertChannelNotice(
 
             foreach (var sourceId in standing.Where(s => !notSending.ContainsKey(s)))
                 await notifications.ArchiveBySourceAsync(
-                    owner, InAppNotificationType.AlertChannelNotSending.ToWireString(), sourceId, NotificationArchiveReason.ConditionMet, ct);
+                    owner, InAppNotificationType.AlertChannelNotSending, sourceId, NotificationArchiveReason.ConditionMet, ct);
         }
 
         log.Record(tenantId, keys);

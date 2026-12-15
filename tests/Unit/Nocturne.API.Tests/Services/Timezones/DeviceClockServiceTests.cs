@@ -189,7 +189,7 @@ public class DeviceClockServiceTests : IDisposable
 
         _notifications.Verify(
             n => n.CreateNotificationAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(),
                 It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(),
                 It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
@@ -211,7 +211,7 @@ public class DeviceClockServiceTests : IDisposable
 
         _notifications.Verify(
             n => n.CreateNotificationAsync(
-                OwnerId, "connector.deviceClockDeviation", "device_clock_deviation",
+                OwnerId, InAppNotificationType.ConnectorDeviceClockDeviation, "device_clock_deviation",
                 It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(),
                 It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
@@ -232,7 +232,7 @@ public class DeviceClockServiceTests : IDisposable
 
         _notifications.Verify(
             n => n.CreateNotificationAsync(
-                OwnerId, "connector.deviceClockDeviation", It.IsAny<string>(),
+                OwnerId, InAppNotificationType.ConnectorDeviceClockDeviation, It.IsAny<string>(),
                 It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(),
                 It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
@@ -245,7 +245,7 @@ public class DeviceClockServiceTests : IDisposable
     {
         await SeedHomeZoneAsync();
         _notifications.SetupSequence(n => n.CreateNotificationAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(),
                 It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(),
                 It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),

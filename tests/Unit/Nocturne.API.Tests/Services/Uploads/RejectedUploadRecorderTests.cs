@@ -181,7 +181,7 @@ public class RejectedUploadRecorderTests
     {
         var defect = new InvalidOperationException("a second operation was started on this context");
         _notifications.Setup(n => n.ArchiveBySourceAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<NotificationArchiveReason>(),
+                It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(), It.IsAny<NotificationArchiveReason>(),
                 It.IsAny<CancellationToken>()))
             .ThrowsAsync(defect);
 
@@ -195,7 +195,7 @@ public class RejectedUploadRecorderTests
     public async Task A_notification_that_cannot_be_written_does_not_fail_the_record(Exception failure)
     {
         _notifications.Setup(n => n.CreateNotificationAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<NotificationCategory?>(),
+                It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(), It.IsAny<NotificationCategory?>(),
                 It.IsAny<NotificationUrgency?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(), It.IsAny<Dictionary<string, object>?>(),
                 It.IsAny<CancellationToken>()))
@@ -218,7 +218,7 @@ public class RejectedUploadRecorderTests
         (await _recorder.ClearAsync(ids)).Should().Be(1);
 
         _notifications.Verify(n => n.ArchiveBySourceAsync(
-            "owner", InAppNotificationType.DataRejectedUploads.ToWireString(), It.IsAny<string>(), NotificationArchiveReason.Completed, It.IsAny<CancellationToken>()),
+            "owner", InAppNotificationType.DataRejectedUploads, It.IsAny<string>(), NotificationArchiveReason.Completed, It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -226,7 +226,7 @@ public class RejectedUploadRecorderTests
 
     private void VerifyNotified(Times times) =>
         _notifications.Verify(n => n.CreateNotificationAsync(
-            "owner", InAppNotificationType.DataRejectedUploads.ToWireString(), "rejected_uploads", It.IsAny<NotificationCategory?>(),
+            "owner", InAppNotificationType.DataRejectedUploads, "rejected_uploads", It.IsAny<NotificationCategory?>(),
             It.IsAny<NotificationUrgency?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
             It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(), It.IsAny<Dictionary<string, object>?>(),
             It.IsAny<CancellationToken>()),

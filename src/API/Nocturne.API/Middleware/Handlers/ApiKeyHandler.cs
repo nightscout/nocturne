@@ -160,7 +160,7 @@ public class ApiKeyHandler : IAuthHandler
 
             await notificationService.CreateNotificationAsync(
                 userId: recipient,
-                type: InAppNotificationType.ApiKeyRotation.ToWireString(),
+                type: InAppNotificationType.ApiKeyRotation,
                 title: "Rotate your API key",
                 category: NotificationCategory.ActionRequired,
                 urgency: NotificationUrgency.Info,

@@ -51,7 +51,7 @@ public class MembershipRequestServiceTests : IDisposable
 
         _notificationService
             .Setup(n => n.CreateNotificationAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(),
                 It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(),
                 It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<string?>(), It.IsAny<List<NotificationActionDto>?>(),
@@ -60,7 +60,7 @@ public class MembershipRequestServiceTests : IDisposable
             .ReturnsAsync(new InAppNotificationDto());
         _notificationService
             .Setup(n => n.CreateNotificationUnlessActiveAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(), It.IsAny<string>(),
                 It.IsAny<NotificationCategory?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
@@ -194,7 +194,7 @@ public class MembershipRequestServiceTests : IDisposable
         var request = await _dbContext.MembershipRequests.AsNoTracking().SingleAsync();
         _notificationService.Verify(n => n.CreateNotificationUnlessActiveAsync(
             _adminSubjectId.ToString(),
-            "membership.requested",
+            InAppNotificationType.MembershipRequested,
             It.Is<string>(s => s.Contains("Requester User")),
             request.Id.ToString(),
             It.IsAny<NotificationCategory?>(), It.IsAny<string?>(),
@@ -276,7 +276,7 @@ public class MembershipRequestServiceTests : IDisposable
     private IReadOnlyList<string> NotifiedSubjectIds() =>
         _notificationService.Invocations
             .Where(i => i.Method.Name == nameof(IInAppNotificationService.CreateNotificationUnlessActiveAsync)
-                && (string)i.Arguments[1]! == "membership.requested")
+                && (InAppNotificationType)i.Arguments[1]! == InAppNotificationType.MembershipRequested)
             .Select(i => (string)i.Arguments[0]!)
             .ToList();
 
@@ -437,7 +437,7 @@ public class MembershipRequestServiceTests : IDisposable
     private IReadOnlyList<IInvocation> ApprovalNotifications() =>
         _notificationService.Invocations
             .Where(i => i.Method.Name == nameof(IInAppNotificationService.CreateNotificationAsync)
-                && (string)i.Arguments[1]! == "membership.approved")
+                && (InAppNotificationType)i.Arguments[1]! == InAppNotificationType.MembershipApproved)
             .ToList();
 
     [Fact]
@@ -532,7 +532,7 @@ public class MembershipRequestServiceTests : IDisposable
         request.DecidedAt.Should().NotBeNull();
         _notificationService.Invocations
             .Where(i => i.Method.Name == nameof(IInAppNotificationService.CreateNotificationAsync)
-                && (string)i.Arguments[1]! == "membership.denied")
+                && (InAppNotificationType)i.Arguments[1]! == InAppNotificationType.MembershipDenied)
             .Should().ContainSingle()
             .Which.Arguments[2].Should().Be(NotificationLabel.MembershipDenied.ToWireString());
     }

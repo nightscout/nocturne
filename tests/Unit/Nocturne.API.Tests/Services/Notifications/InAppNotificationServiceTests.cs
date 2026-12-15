@@ -47,9 +47,9 @@ public class InAppNotificationServiceTests
     private const string Source = "meal_matching";
 
     [Theory]
-    [InlineData("membership.requested")]
-    [InlineData("alerts.channelNotSending")]
-    public async Task CreateNotificationAsync_ForATypeThatNamesAPerson_IsRefusedBeforeAnySideEffect(string type)
+    [InlineData(InAppNotificationType.MembershipRequested)]
+    [InlineData(InAppNotificationType.AlertChannelNotSending)]
+    public async Task CreateNotificationAsync_ForATypeThatNamesAPerson_IsRefusedBeforeAnySideEffect(InAppNotificationType type)
     {
         var act = () => _service.CreateNotificationAsync(
             "user-1", type, "title", NotificationCategory.Alert, source: Source, cancellationToken: CancellationToken.None);
@@ -59,6 +59,40 @@ public class InAppNotificationServiceTests
         thrown.Message.Should().NotContain("UnlessActive").And.NotContain("Async");
         _repository.VerifyNoOtherCalls();
         _broadcast.VerifyNoOtherCalls();
+    }
+
+    public static TheoryData<InAppNotificationType> EveryType => [.. Enum.GetValues<InAppNotificationType>()];
+
+    [Theory]
+    [MemberData(nameof(EveryType))]
+    public async Task ANoticeIsStoredAndServedUnderItsWireName(InAppNotificationType type)
+    {
+        InAppNotification? stored = null;
+        _repository
+            .Setup(r => r.CreateAsync(It.IsAny<InAppNotification>(), It.IsAny<CancellationToken>()))
+            .Callback((InAppNotification n, CancellationToken _) => stored = n)
+            .ReturnsAsync((InAppNotification n, CancellationToken _) => n);
+        _repository
+            .Setup(r => r.CreateUnlessActiveAsync(It.IsAny<InAppNotification>(), It.IsAny<CancellationToken>()))
+            .Callback((InAppNotification n, CancellationToken _) => stored = n)
+            .ReturnsAsync((InAppNotification n, CancellationToken _) => n);
+        InAppNotificationDto? served = null;
+        _broadcast
+            .Setup(b => b.BroadcastNotificationCreatedAsync(It.IsAny<string>(), It.IsAny<InAppNotificationDto>()))
+            .Callback((string _, InAppNotificationDto dto) => served = dto)
+            .Returns(Task.CompletedTask);
+
+        if (NotificationSubjectNaming.Pointers.ContainsKey(type.ToWireString()))
+            await _service.CreateNotificationUnlessActiveAsync("user-1", type, "title", "source-1", NotificationCategory.Informational);
+        else
+            await _service.CreateNotificationAsync("user-1", type, "title", NotificationCategory.Informational);
+
+        var wire = EnumWireNames<InAppNotificationType>.Of(type);
+        stored!.Type.Should().Be(wire);
+        served!.Type.Should().Be(wire);
+        _repository.Verify(
+            r => r.FindBySourceAsync(It.IsAny<string>(), It.Is<string>(t => t != wire), It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 
     private static InAppNotification Notification(
@@ -115,7 +149,7 @@ public class InAppNotificationServiceTests
     private Task<InAppNotificationDto> CreateFromSourceAsync(string title) =>
         _service.CreateNotificationAsync(
             "user-1",
-            "meal_matching.suggested_match",
+            InAppNotificationType.MealMatchingSuggestedMatch,
             title,
             category: NotificationCategory.ActionRequired,
             source: Source);
@@ -370,7 +404,7 @@ public class InAppNotificationServiceTests
             Times.Once);
     }
 
-    private const string HandledType = "handled.type";
+    private const InAppNotificationType HandledType = InAppNotificationType.DataRejectedUploads;
 
     private static readonly AlertAcknowledgementAuthority Writer =
         new(Guid.NewGuid(), new HashSet<string> { Scope.AlertsReadWrite });
@@ -441,7 +475,7 @@ public class InAppNotificationServiceTests
     public async Task ExecuteActionAsync_WhenTheHandlerDeclinesABuiltInAction_ArchivesForIt(
         string actionId, NotificationArchiveReason expected)
     {
-        var entity = Owned(HandledType);
+        var entity = Owned(HandledType.ToWireString());
         var handler = HandlerReturning(NotificationActionResult.NotHandled);
 
         var result = await ServiceWith(handler.Object).ExecuteActionAsync(entity.Id, actionId, "user-1", Writer);
@@ -458,7 +492,7 @@ public class InAppNotificationServiceTests
     [Fact]
     public async Task ExecuteActionAsync_WhenTheHandlerHandlesDismiss_RunsItAndArchivesOnceWithItsReason()
     {
-        var entity = Owned(HandledType);
+        var entity = Owned(HandledType.ToWireString());
         var handler = HandlerReturning(new NotificationActionResult(true, NotificationArchiveReason.ConditionMet));
 
         var result = await ServiceWith(handler.Object).ExecuteActionAsync(entity.Id, "dismiss", "user-1", Writer);
@@ -475,7 +509,7 @@ public class InAppNotificationServiceTests
     [Fact]
     public async Task ExecuteActionAsync_WhenTheHandlerHandlesDismissWithoutArchiving_LeavesTheNotification()
     {
-        var entity = Owned(HandledType);
+        var entity = Owned(HandledType.ToWireString());
         var handler = HandlerReturning(NotificationActionResult.HandledNoArchive);
 
         var result = await ServiceWith(handler.Object).ExecuteActionAsync(entity.Id, "dismiss", "user-1", Writer);
@@ -490,7 +524,7 @@ public class InAppNotificationServiceTests
     [Fact]
     public async Task ExecuteActionAsync_WhenTheHandlerDeclinesAnotherAction_FailsWithoutArchiving()
     {
-        var entity = Owned(HandledType);
+        var entity = Owned(HandledType.ToWireString());
         var handler = HandlerReturning(NotificationActionResult.NotHandled);
 
         var result = await ServiceWith(handler.Object).ExecuteActionAsync(entity.Id, "accept", "user-1", Writer);
@@ -505,7 +539,7 @@ public class InAppNotificationServiceTests
     [Fact]
     public async Task ExecuteActionAsync_WhenTheNotificationBelongsToAnotherUser_RunsNoHandler()
     {
-        var entity = Owned(HandledType);
+        var entity = Owned(HandledType.ToWireString());
         var handler = HandlerReturning(NotificationActionResult.Dismissed);
 
         var result = await ServiceWith(handler.Object).ExecuteActionAsync(entity.Id, "dismiss", "someone-else", Writer);

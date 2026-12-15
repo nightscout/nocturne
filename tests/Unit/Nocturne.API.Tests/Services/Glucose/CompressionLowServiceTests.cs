@@ -139,7 +139,7 @@ public class CompressionLowServiceTests
     private void VerifyArchivedUnder(string userId) =>
         _notificationService.Verify(n => n.ArchiveBySourceAsync(
             userId,
-            InAppNotificationType.GlucoseCompressionLowReview.ToWireString(),
+            InAppNotificationType.GlucoseCompressionLowReview,
             "2026-04-17",
             NotificationArchiveReason.Completed,
             It.IsAny<CancellationToken>()), Times.Once);
@@ -216,7 +216,7 @@ public class CompressionLowServiceTests
 
         _notificationService.Verify(n => n.ArchiveBySourceAsync(
             It.IsAny<string>(),
-            It.IsAny<string>(),
+            It.IsAny<InAppNotificationType>(),
             It.IsAny<string>(),
             It.IsAny<NotificationArchiveReason>(),
             It.IsAny<CancellationToken>()), Times.Never);
@@ -430,7 +430,7 @@ public class CompressionLowServiceTests
         _notificationService
             .Setup(n => n.ArchiveBySourceAsync(
                 It.IsAny<string>(),
-                It.IsAny<string>(),
+                It.IsAny<InAppNotificationType>(),
                 It.IsAny<string>(),
                 It.IsAny<NotificationArchiveReason>(),
                 It.IsAny<CancellationToken>()))
@@ -457,7 +457,7 @@ public class CompressionLowServiceTests
         _notificationService
             .Setup(n => n.ArchiveBySourceAsync(
                 It.IsAny<string>(),
-                It.IsAny<string>(),
+                It.IsAny<InAppNotificationType>(),
                 It.IsAny<string>(),
                 It.IsAny<NotificationArchiveReason>(),
                 It.IsAny<CancellationToken>()))
@@ -481,7 +481,7 @@ public class CompressionLowServiceTests
         suggestion.Status.Should().Be(CompressionLowStatus.Dismissed);
         _notificationService.Verify(n => n.ArchiveBySourceAsync(
             It.IsAny<string>(),
-            It.IsAny<string>(),
+            It.IsAny<InAppNotificationType>(),
             It.IsAny<string>(),
             It.IsAny<NotificationArchiveReason>(),
             It.IsAny<CancellationToken>()), Times.Never);

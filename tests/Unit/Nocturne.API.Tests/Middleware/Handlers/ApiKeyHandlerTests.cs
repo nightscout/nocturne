@@ -302,7 +302,7 @@ public class ApiKeyHandlerTests : IDisposable
 
         Assert.False(_requestServices!.ScopeFactoryRequested);
         mockNotificationService.Verify(s => s.CreateNotificationAsync(
-            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(),
             It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(),
             It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
             It.IsAny<string?>(), It.IsAny<List<NotificationActionDto>?>(),
@@ -578,19 +578,19 @@ public class ApiKeyHandlerTests : IDisposable
         var mockNotificationService = new Mock<IInAppNotificationService>();
         mockNotificationService
             .Setup(s => s.CreateNotificationAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(),
                 It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(),
                 It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<string?>(), It.IsAny<List<NotificationActionDto>?>(),
                 It.IsAny<ResolutionConditions?>(), It.IsAny<Dictionary<string, object>?>(),
                 It.IsAny<CancellationToken>()))
-            .Callback<string, string, string, NotificationCategory?, NotificationUrgency?, string?, string?, string?,
+            .Callback<string, InAppNotificationType, string, NotificationCategory?, NotificationUrgency?, string?, string?, string?,
                 string?, List<NotificationActionDto>?, ResolutionConditions?, Dictionary<string, object>?, CancellationToken>(
                 (_, type, title, category, urgency, _, _, subtitle, _, _, _, _, _) =>
                 {
                     created = new InAppNotificationDto
                     {
-                        Type = type, Title = title, Subtitle = subtitle, Category = category!.Value, Urgency = urgency!.Value,
+                        Type = type.ToWireString(), Title = title, Subtitle = subtitle, Category = category!.Value, Urgency = urgency!.Value,
                     };
                     nudged.TrySetResult();
                 })
@@ -607,7 +607,7 @@ public class ApiKeyHandlerTests : IDisposable
         Assert.True(_requestServices!.ScopeFactoryRequested);
         mockNotificationService.Verify(s => s.CreateNotificationAsync(
             _subjectId.ToString(),
-            "api-key-rotation",
+            InAppNotificationType.ApiKeyRotation,
             "Rotate your API key",
             NotificationCategory.ActionRequired,
             NotificationUrgency.Info,
@@ -621,7 +621,7 @@ public class ApiKeyHandlerTests : IDisposable
             It.IsAny<CancellationToken>()), Times.Once);
         Assert.Equal(_testTenantId, _nudgeTenantId);
 
-        var template = new NotificationTemplateRegistry().AddBuiltInTemplates().GetTemplate(created!.Type);
+        var template = new NotificationTemplateRegistry().AddBuiltInTemplates().GetStoredTemplate(created!.Type);
         Assert.True(template!.MirroredToDevices);
         Assert.True(DeviceNotificationMirror.Qualifies(created, template.MirroredToDevices));
     }
@@ -650,7 +650,7 @@ public class ApiKeyHandlerTests : IDisposable
         await Task.Delay(200);
 
         mockNotificationService.Verify(s => s.CreateNotificationAsync(
-            ownerId.ToString(), "api-key-rotation", It.IsAny<string>(),
+            ownerId.ToString(), InAppNotificationType.ApiKeyRotation, It.IsAny<string>(),
             It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(),
             It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
             It.IsAny<string?>(), It.IsAny<List<NotificationActionDto>?>(),
@@ -685,7 +685,7 @@ public class ApiKeyHandlerTests : IDisposable
 
         Assert.False(_requestServices!.ScopeFactoryRequested);
         mockNotificationService.Verify(s => s.CreateNotificationAsync(
-            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(),
             It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(),
             It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
             It.IsAny<string?>(), It.IsAny<List<NotificationActionDto>?>(),

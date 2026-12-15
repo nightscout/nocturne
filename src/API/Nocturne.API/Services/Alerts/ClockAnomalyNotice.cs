@@ -238,13 +238,13 @@ internal sealed class ClockAnomalyNotice(
             {
                 if (!Covers(fact, stored))
                 {
-                    await notifications.ReplaceMetadataBySourceAsync(owner, InAppNotificationType.AlertsDeviceClockAhead.ToWireString(), sourceOf.GetValueOrDefault(fact, fact), metadata, ct);
+                    await notifications.ReplaceMetadataBySourceAsync(owner, InAppNotificationType.AlertsDeviceClockAhead, sourceOf.GetValueOrDefault(fact, fact), metadata, ct);
                     standing[fact] = aheadUntil;
                 }
                 continue;
             }
             if (await notifications.CreateNotificationUnlessActiveAsync(
-                    owner, InAppNotificationType.AlertsDeviceClockAhead.ToWireString(), NotificationLabel.DeviceClockAhead.ToWireString(), fact,
+                    owner, InAppNotificationType.AlertsDeviceClockAhead, NotificationLabel.DeviceClockAhead.ToWireString(), fact,
                     category: NotificationCategory.Alert,
                     source: NotificationSource,
                     subtitle: NotificationLabel.DeviceClockAheadSubtitle.ToWireString(),
@@ -258,7 +258,7 @@ internal sealed class ClockAnomalyNotice(
 
         foreach (var (fact, _) in standing.Where(f => Clears(f.Key, f.Value)).ToList())
         {
-            await notifications.ArchiveBySourceAsync(owner, InAppNotificationType.AlertsDeviceClockAhead.ToWireString(), sourceOf.GetValueOrDefault(fact, fact), NotificationArchiveReason.ConditionMet, ct);
+            await notifications.ArchiveBySourceAsync(owner, InAppNotificationType.AlertsDeviceClockAhead, sourceOf.GetValueOrDefault(fact, fact), NotificationArchiveReason.ConditionMet, ct);
             standing.Remove(fact);
         }
 
