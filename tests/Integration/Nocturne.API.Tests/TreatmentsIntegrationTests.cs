@@ -110,6 +110,32 @@ public class TreatmentsIntegrationTests : ApiIntegrationTestBase
         Log("POST without auth correctly returned Unauthorized");
     }
 
+    [Theory]
+    [InlineData("Announcement", 30d)]
+    [InlineData("Announcement", 7.5)]
+    [InlineData("Note", 30d)]
+    [InlineData("Announcement", null)]
+    public async Task Announcement_KeepsTheUploadedDuration(string eventType, double? duration)
+    {
+        var client = CreateAuthenticatedClient();
+        var at = DistinctTime();
+        var alarm = new Dictionary<string, object>
+        {
+            ["eventType"] = eventType, ["enteredBy"] = "Trio", ["notes"] = "Pump alarm", ["created_at"] = at,
+        };
+        if (eventType == "Note")
+            alarm["isAnnouncement"] = true;
+        if (duration.HasValue)
+            alarm["duration"] = duration.Value;
+        (await client.PostAsJsonAsync("/api/v1/treatments.json", new[] { alarm }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var v1 = await client.GetFromJsonAsync<JsonElement>($"/api/v1/treatments.json?find[created_at][$eq]={at}");
+        var v3 = V3Result(await client.GetFromJsonAsync<JsonElement>($"/api/v3/treatments?created_at$eq={at}"));
+        foreach (var rows in new[] { v1, v3 })
+            rows.EnumerateArray().Single().GetProperty("duration").GetDouble().Should().Be(duration ?? 0);
+    }
+
     #endregion
 
     #region GET /api/v1/treatments
