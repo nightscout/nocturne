@@ -294,6 +294,11 @@ export function summarizeCondition(
       if (!p) return "";
       return `Time since last bolus ${opSymbol(p.operator)} ${minutesText(p.minutes ?? 0)}`;
     }
+    case "time_since_last_fluid": {
+      const p = node.time_since_last_fluid;
+      if (!p) return "";
+      return `Time since last fluid ${opSymbol(p.operator)} ${minutesText(p.minutes ?? 0)}`;
+    }
     case "sensor_state": {
       const p = node.sensor_state;
       if (!p || !p.states || p.states.length === 0) return "";

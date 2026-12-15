@@ -24,6 +24,7 @@ export const FACT_NAMES: Record<string, string> = {
   aps_determination: "Loop result",
   target_range: "Target range",
   glucose_series: "Recent glucose readings",
+  fluid: "Fluid data",
 };
 
 export const REASONS: Record<string, string> = {

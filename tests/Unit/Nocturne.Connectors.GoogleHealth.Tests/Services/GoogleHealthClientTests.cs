@@ -468,6 +468,195 @@ public class GoogleHealthClientTests
         Assert.Equal(included ? 1 : 0, sessions.Count);
     }
 
+    [Fact]
+    public void Nutrition_log_keeps_every_nutrient_with_its_unit()
+    {
+        using var document = JsonDocument.Parse("""
+            {"name":"users/me/dataTypes/nutrition-log/dataPoints/a1","nutritionLog":{
+              "interval":{"startTime":"2026-09-01T07:30:00Z","startUtcOffset":"36000s","endTime":"2026-09-01T07:45:00Z"},
+              "foodDisplayName":"Porridge","food":"users/me/foods/f1","mealType":"BREAKFAST",
+              "serving":{"foodMeasurementUnit":"CUP","foodMeasurementUnitDisplayName":"cup","amount":1.5},
+              "energy":{"kcal":320},"energyFromFat":{"kcal":54},
+              "totalCarbohydrate":{"grams":54.2},"totalFat":{"grams":6},
+              "nutrients":[
+                {"nutrient":"PROTEIN","quantity":{"grams":11.5}},
+                {"nutrient":"DIETARY_FIBER","quantity":{"grams":8.1}},
+                {"nutrient":"SODIUM","quantity":{"grams":0.12}},
+                {"nutrient":"NUTRIENT_UNSPECIFIED","quantity":{"grams":3}}
+              ]}}
+            """);
+
+        var log = GoogleHealthClient.ParseNutrition(document.RootElement);
+
+        Assert.Equal("users/me/dataTypes/nutrition-log/dataPoints/a1", log.OriginalId);
+        Assert.Equal(DateTimeOffset.Parse("2026-09-01T07:30:00Z").ToUnixTimeMilliseconds(), log.StartMills);
+        Assert.Equal(600, log.UtcOffsetMinutes);
+        Assert.Equal("BREAKFAST", log.MealType);
+        Assert.Equal("Porridge", log.FoodName);
+        Assert.Equal("users/me/foods/f1", log.FoodResource);
+        Assert.Equal(1.5m, log.ServingAmount);
+        Assert.Equal("cup", log.ServingUnit);
+        Assert.Equal(320m, log.EnergyKcal);
+        Assert.Equal(54.2m, log.CarbsGrams);
+        Assert.Equal(6m, log.FatGrams);
+        Assert.Equal(11.5m, log.ProteinGrams);
+        Assert.Equal(8.1m, log.FiberGrams);
+        Assert.Equal(
+            [("PROTEIN", 11.5m, "g"), ("DIETARY_FIBER", 8.1m, "g"), ("SODIUM", 0.12m, "g"), ("ENERGY_FROM_FAT", 54m, "kcal")],
+            log.Nutrients.Select(n => (n.Nutrient, n.Amount, n.Unit)));
+    }
+
+    [Fact]
+    public void Nutrition_log_without_total_carbohydrate_reads_the_carbohydrate_nutrient()
+    {
+        using var document = JsonDocument.Parse("""
+            {"nutritionLog":{"interval":{"startTime":"2026-09-01T12:00:00Z"},"mealType":"MEAL_TYPE_UNSPECIFIED",
+              "nutrients":[{"nutrient":"CARBOHYDRATES","quantity":{"grams":30}}]}}
+            """);
+
+        var log = GoogleHealthClient.ParseNutrition(document.RootElement);
+
+        Assert.Equal(30m, log.CarbsGrams);
+        Assert.Null(log.MealType);
+        Assert.Null(log.OriginalId);
+        Assert.Equal(log.StartMills, log.EndMills);
+    }
+
+    [Theory]
+    [InlineData("\"totalCarbohydrate\":{\"grams\":-1}")]
+    [InlineData("\"totalCarbohydrate\":{\"grams\":100001}")]
+    [InlineData("\"nutrients\":[{\"nutrient\":\"CARBOHYDRATES\",\"quantity\":{\"grams\":\"many\"}}]")]
+    public void Nutrition_log_with_impossible_carbs_is_refused(string field)
+    {
+        using var document = JsonDocument.Parse(
+            "{\"nutritionLog\":{" + field + ",\"interval\":{\"startTime\":\"2026-09-01T12:00:00Z\"}}}");
+
+        var error = Assert.Throws<GoogleHealthException>(() => GoogleHealthClient.ParseNutrition(document.RootElement));
+
+        Assert.Equal("invalid_google_data", error.Message);
+        Assert.Equal("nutrition-log", error.DataType);
+    }
+
+    [Fact]
+    public void Nutrition_log_keeps_its_carbs_and_leaves_out_an_impossible_part()
+    {
+        using var document = JsonDocument.Parse("""
+            {"nutritionLog":{"interval":{"startTime":"2026-09-01T12:00:00Z"},"foodDisplayName":"Rice",
+              "totalCarbohydrate":{"grams":45},"totalFat":{"grams":-3},"energy":{"kcal":"lots"},
+              "serving":{"foodMeasurementUnit":"GRAM","amount":-2},
+              "nutrients":[{"nutrient":"SUGAR","quantity":{"grams":"many"}},{"nutrient":7,"quantity":{"grams":1}},
+                           {"nutrient":"PROTEIN","quantity":{"grams":4}}]}}
+            """);
+
+        var log = GoogleHealthClient.ParseNutrition(document.RootElement);
+
+        Assert.Equal((45m, (decimal?)null, (decimal?)null, (decimal?)null, "GRAM"),
+            (log.CarbsGrams!.Value, log.FatGrams, log.EnergyKcal, log.ServingAmount, log.ServingUnit));
+        Assert.Equal([("PROTEIN", 4m)], log.Nutrients.Select(n => (n.Nutrient, n.Amount)));
+    }
+
+    [Theory]
+    [InlineData("nutrition-log")]
+    [InlineData("hydration-log")]
+    public async Task A_malformed_log_is_skipped_and_the_logs_beside_it_are_read(string type)
+    {
+        var payload = type == "nutrition-log" ? "nutritionLog" : "hydrationLog";
+        var amount = type == "nutrition-log" ? "\"totalCarbohydrate\":{\"grams\":20}" : "\"amountConsumed\":{\"milliliters\":200}";
+        var bad = type == "nutrition-log" ? "\"totalCarbohydrate\":{\"grams\":-5}" : "\"amountConsumed\":{\"milliliters\":-5}";
+        string Point(string start, string body, string name = "") =>
+            "{" + (name == "" ? "" : "\"name\":\"" + name + "\",") + "\"" + payload + "\":{\"interval\":{\"startTime\":\"" + start + "\"}," + body + "}}";
+        using var http = new HttpClient(new StubHandler(_ => Json(
+            $$"""{"dataPoints":[{{Point("2026-09-05T08:00:00Z", amount)}},{{Point("2026-09-05T09:00:00Z", bad, "bad-1")}},{{Point("not a time", amount)}},{{Point("2026-09-05T10:00:00Z", amount)}}]}""")));
+        var client = new GoogleHealthClient(http);
+        var from = DateTimeOffset.Parse("2026-09-05T00:00:00Z");
+
+        var count = 0;
+        var unreadable = new UnreadableLogs();
+        if (type == "nutrition-log")
+            await foreach (var page in client.ReadNutritionPagesAsync("token", from, from.AddDays(1), default, unreadable: unreadable)) count += page.Count;
+        else
+            count = (await ReadAllAsync(client.ReadPagesAsync("token", type, from, from.AddDays(1), default, unreadable: unreadable))).Count;
+
+        Assert.Equal(2, count);
+        Assert.Equal(2, unreadable.Count);
+        var storedKey = type == "nutrition-log"
+            ? GoogleHealthClient.NutritionKey(new GoogleHealthNutritionLog { OriginalId = "bad-1" })
+            : GoogleHealthClient.Key(new GoogleHealthReading { DataType = type, OriginalId = "bad-1" });
+        Assert.Equal([storedKey], unreadable.Keys);
+    }
+
+    [Fact]
+    public void Nutrition_key_is_the_resource_name_and_else_the_time_and_food()
+    {
+        var named = new GoogleHealthNutritionLog { OriginalId = "users/me/dataTypes/nutrition-log/dataPoints/a1", StartMills = 1, FoodName = "A" };
+        var renamed = new GoogleHealthNutritionLog { OriginalId = named.OriginalId, StartMills = 2, FoodName = "B" };
+        var anonymous = new GoogleHealthNutritionLog { StartMills = 1, EndMills = 1, FoodName = "A" };
+        var other = new GoogleHealthNutritionLog { StartMills = 1, EndMills = 1, FoodName = "B" };
+
+        Assert.Equal(GoogleHealthClient.NutritionKey(named), GoogleHealthClient.NutritionKey(renamed));
+        Assert.NotEqual(GoogleHealthClient.NutritionKey(anonymous), GoogleHealthClient.NutritionKey(other));
+        Assert.NotEqual(GoogleHealthClient.NutritionKey(named), GoogleHealthClient.NutritionKey(anonymous));
+    }
+
+    [Fact]
+    public void Hydration_log_is_a_reading_in_milliliters_at_the_start_of_its_interval()
+    {
+        using var document = JsonDocument.Parse("""
+            {"name":"h1","hydrationLog":{
+              "interval":{"startTime":"2026-09-01T10:00:00Z","startUtcOffset":"-18000s","endTime":"2026-09-01T10:00:00Z"},
+              "amountConsumed":{"milliliters":250,"userProvidedUnit":"CUP"}}}
+            """);
+
+        var reading = GoogleHealthClient.Parse("hydration-log", document.RootElement);
+
+        Assert.Equal(250m, reading.Value);
+        Assert.Equal("mL", reading.Unit);
+        Assert.Equal(-300, reading.UtcOffsetMinutes);
+        Assert.Equal(DateTimeOffset.Parse("2026-09-01T10:00:00Z").ToUnixTimeMilliseconds(), reading.Mills);
+    }
+
+    [Theory]
+    [InlineData("{\"milliliters\":-1}")]
+    [InlineData("{}")]
+    public void Hydration_log_without_a_volume_is_refused(string amount)
+    {
+        using var document = JsonDocument.Parse(
+            "{\"hydrationLog\":{\"interval\":{\"startTime\":\"2026-09-01T10:00:00Z\"},\"amountConsumed\":" + amount + "}}");
+
+        var error = Assert.Throws<GoogleHealthException>(() => GoogleHealthClient.Parse("hydration-log", document.RootElement));
+
+        Assert.Equal("invalid_google_data", error.Message);
+    }
+
+    [Theory]
+    [InlineData("nutrition-log")]
+    [InlineData("hydration-log")]
+    public async Task Log_reads_filter_on_local_start_time_and_keep_only_the_window(string type)
+    {
+        string? filter = null;
+        var payload = type == "nutrition-log" ? "nutritionLog" : "hydrationLog";
+        var amount = type == "nutrition-log" ? "\"foodDisplayName\":\"Tea\"" : "\"amountConsumed\":{\"milliliters\":200}";
+        string Point(string start) =>
+            "{\"" + payload + "\":{\"interval\":{\"startTime\":\"" + start + "\"}," + amount + "}}";
+        using var http = new HttpClient(new StubHandler(request =>
+        {
+            filter = Uri.UnescapeDataString(request.RequestUri!.Query);
+            return Json($$"""{"dataPoints":[{{Point("2026-09-04T23:59:59Z")}},{{Point("2026-09-05T08:00:00Z")}},{{Point("2026-09-06T00:00:00Z")}}]}""");
+        }));
+        var client = new GoogleHealthClient(http);
+        var from = DateTimeOffset.Parse("2026-09-05T00:00:00Z");
+
+        var count = 0;
+        if (type == "nutrition-log")
+            await foreach (var page in client.ReadNutritionPagesAsync("token", from, from.AddDays(1), default)) count += page.Count;
+        else
+            count = (await ReadAllAsync(client.ReadPagesAsync("token", type, from, from.AddDays(1), default))).Count;
+
+        Assert.Equal(1, count);
+        Assert.Contains($"{type.Replace('-', '_')}.interval.civil_start_time >= \"2026-09-04T10:00:00\"", filter);
+        Assert.Contains($"{type.Replace('-', '_')}.interval.civil_start_time < \"2026-09-06T14:00:00\"", filter);
+    }
+
     private static HttpResponseMessage Json(string text) => new(HttpStatusCode.OK)
     {
         Content = new StringContent(text, Encoding.UTF8, "application/json")

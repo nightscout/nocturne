@@ -58,6 +58,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     private readonly IBolusRepository _bolusRepository;
     private readonly ITempBasalRepository _tempBasalRepository;
     private readonly ICarbIntakeRepository _carbIntakeRepository;
+    private readonly FoodLogCarbHolds _foodLogHolds;
     private readonly IBGCheckRepository _bgCheckRepository;
     private readonly INoteRepository _noteRepository;
     private readonly IDeviceEventRepository _deviceEventRepository;
@@ -90,6 +91,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         IProfileActivationRepository profileActivationRepository,
         ProfileActivationWriter profileActivationWriter,
         ITreatmentFoodService treatmentFoodService,
+        FoodLogCarbHolds foodLogHolds,
         IDeviceService deviceService,
         IPatientDeviceStamper patientDeviceStamper,
         IActiveProfileResolver activeProfileResolver,
@@ -117,6 +119,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         _profileActivationRepository = profileActivationRepository;
         _profileActivationWriter = profileActivationWriter;
         _treatmentFoodService = treatmentFoodService;
+        _foodLogHolds = foodLogHolds;
         _deviceService = deviceService;
         _patientDeviceStamper = patientDeviceStamper;
         _activeProfileResolver = activeProfileResolver;
@@ -1667,6 +1670,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var calculations = await UpsertTableAsync(_bolusCalculationRepository, models.BolusCalculations, result, TreatmentOf, origin, ct);
             LinkCalculations(models, calculations);
             await UpsertTableAsync(_bolusRepository, models.Boluses, result, TreatmentOf, origin, ct);
+            await HoldEditedFoodLogsAsync(models.CarbIntakes, stored.CarbIntakes, result, TreatmentOf, origin, ct);
             var carbs = await UpsertTableAsync(_carbIntakeRepository, models.CarbIntakes, result, TreatmentOf, origin, ct);
             await UpsertTableAsync(_bgCheckRepository, models.BGChecks, result, TreatmentOf, origin, ct);
             await UpsertTableAsync(_noteRepository, models.Notes, result, TreatmentOf, origin, ct);
@@ -2699,6 +2703,35 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         {
             if (treatmentOf(record) is { } index)
                 result.Reject(index, refusal);
+        }
+    }
+
+    /// <summary>
+    /// Takes out of <paramref name="carbs"/> each one that updates a served food log (<see cref="FoodLogCarbHolds.IsServed"/>)
+    /// and edits it (<see cref="FoodLogCarbHolds.EditsTheEntry"/>), and holds that food log with the edit in place of
+    /// updating it. One that edits nothing still updates the row, under its key. A legacy treatment carries neither the
+    /// key nor fat and protein, so each keeps the stored row's.
+    /// </summary>
+    private async Task HoldEditedFoodLogsAsync(
+        List<V4Models.CarbIntake> carbs, IReadOnlyList<V4Models.CarbIntake> storedRows, TreatmentDecomposition result,
+        Func<V4Models.IV4Record, int?> treatmentOf, WriteOrigin origin, CancellationToken ct)
+    {
+        foreach (var record in carbs.ToList())
+        {
+            if (OfRejected(record, treatmentOf, result)
+                || StoredUnder(storedRows, record.LegacyId) is not { } served
+                || !FoodLogCarbHolds.IsServed(served))
+                continue;
+
+            record.SyncIdentifier = served.SyncIdentifier;
+            record.FatGrams = served.FatGrams;
+            record.ProteinGrams = served.ProteinGrams;
+            if (!FoodLogCarbHolds.EditsTheEntry(served, record))
+                continue;
+
+            carbs.Remove(record);
+            if (await _foodLogHolds.HoldAsync(served, record, origin, ct) is { } held)
+                result.UpdatedRecords.Add(held);
         }
     }
 

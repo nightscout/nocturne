@@ -1045,6 +1045,7 @@ public static class ServiceRegistrationExtensions
         });
         services.AddScoped<IHeartRateService, HeartRateService>();
         services.AddScoped<IBodyWeightService, BodyWeightService>();
+        services.AddScoped<IFluidIntakeService, FluidIntakeService>();
         services.AddScoped<IStepCountService, StepCountService>();
 
         services.AddScoped<ILegacyFallbackService, LegacyFallbackService>();

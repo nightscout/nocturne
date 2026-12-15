@@ -157,6 +157,9 @@ public class DashboardChartData
 
     /// <summary>Step count series for background chart bubble overlay.</summary>
     public List<StepBubbleDto> StepSeries { get; set; } = new();
+
+    /// <summary>Each fluid intake record in the window, as a marker.</summary>
+    public List<FluidMarkerDto> FluidMarkers { get; set; } = new();
 }
 
 /// <summary>
@@ -435,6 +438,14 @@ public class HeartRatePointDto
 {
     public long Time { get; set; }
     public int Bpm { get; set; }
+}
+
+/// <summary>One fluid intake record on the chart.</summary>
+public class FluidMarkerDto
+{
+    public long Time { get; set; }
+    public decimal VolumeMl { get; set; }
+    public string? DataSource { get; set; }
 }
 
 /// <summary>

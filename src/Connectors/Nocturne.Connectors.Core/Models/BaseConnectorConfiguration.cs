@@ -89,8 +89,16 @@ public abstract class BaseConnectorConfiguration : IConnectorConfiguration
     [ConnectorProperty(ConnectorPropertyKey.SyncActivity, DefaultValue = "true")]
     public bool SyncActivity { get; set; } = true;
 
-    [ConnectorProperty(ConnectorPropertyKey.SyncFood, DefaultValue = "true")]
+    /// <remarks>
+    /// No attribute default: binding a configuration section would apply it over a connector's own,
+    /// and a connector that starts with meals off must keep them off until a person selects them.
+    /// </remarks>
+    [ConnectorProperty(ConnectorPropertyKey.SyncFood)]
     public bool SyncFood { get; set; } = true;
+
+    /// <remarks>No attribute default, as <see cref="SyncFood"/>.</remarks>
+    [ConnectorProperty(ConnectorPropertyKey.SyncHydration)]
+    public bool SyncHydration { get; set; } = true;
 
     /// <summary>
     ///     Override for active threshold (minutes). 0 = use connector default.

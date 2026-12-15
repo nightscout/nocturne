@@ -10661,6 +10661,455 @@
    "defaultSeriesCount": null
   },
   {
+   "name": "fluid_days",
+   "label": "Fluid each day",
+   "description": "",
+   "requiredScope": "food.read",
+   "permitted": true,
+   "parameters": {},
+   "fields": [
+    {
+     "name": "day",
+     "label": "Day",
+     "kind": "day",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "fluid",
+     "label": "Fluid",
+     "kind": "number",
+     "unit": "mL",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "sum",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "drinks",
+     "label": "Records",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "sum",
+     "marker": null,
+     "setting": false
+    }
+   ],
+   "xKinds": [
+    "day"
+   ],
+   "panelKinds": [
+    {
+     "name": "table",
+     "columns": [
+      "day",
+      "fluid",
+      "drinks"
+     ],
+     "onRequest": []
+    }
+   ],
+   "marks": [
+    {
+     "name": "bars",
+     "defaultBindings": {
+      "x": "day",
+      "y": [
+       "fluid"
+      ],
+      "edges": null,
+      "series": null,
+      "fit": null,
+      "stacked": false,
+      "orientation": "vertical",
+      "start": null,
+      "end": null,
+      "category": null
+     },
+     "bindings": [
+      {
+       "key": "x",
+       "label": "Categories or axis",
+       "input": "field",
+       "fields": [
+        "day"
+       ],
+       "counts": [],
+       "required": true,
+       "choices": []
+      },
+      {
+       "key": "y",
+       "label": "Bars",
+       "input": "fields",
+       "fields": [
+        "fluid",
+        "drinks"
+       ],
+       "counts": [],
+       "required": true,
+       "choices": []
+      },
+      {
+       "key": "stacked",
+       "label": "Stack the bars",
+       "input": "boolean",
+       "fields": [],
+       "counts": [],
+       "required": false,
+       "choices": []
+      },
+      {
+       "key": "orientation",
+       "label": "Bar direction",
+       "input": "choice",
+       "fields": [],
+       "counts": [],
+       "required": false,
+       "choices": [
+        {
+         "value": "vertical",
+         "label": "Vertical"
+        },
+        {
+         "value": "horizontal",
+         "label": "Horizontal"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "name": "line",
+     "defaultBindings": {
+      "x": "day",
+      "y": [
+       "fluid"
+      ],
+      "edges": null,
+      "series": null,
+      "fit": null,
+      "stacked": null,
+      "orientation": null,
+      "start": null,
+      "end": null,
+      "category": null
+     },
+     "bindings": [
+      {
+       "key": "x",
+       "label": "Horizontal axis",
+       "input": "field",
+       "fields": [
+        "day"
+       ],
+       "counts": [],
+       "required": true,
+       "choices": []
+      },
+      {
+       "key": "y",
+       "label": "Lines",
+       "input": "fields",
+       "fields": [
+        "fluid",
+        "drinks"
+       ],
+       "counts": [],
+       "required": true,
+       "choices": []
+      },
+      {
+       "key": "series",
+       "label": "One line for each",
+       "input": "field",
+       "fields": [],
+       "counts": [],
+       "required": false,
+       "choices": []
+      }
+     ]
+    },
+    {
+     "name": "points",
+     "defaultBindings": {
+      "x": "day",
+      "y": [
+       "fluid"
+      ],
+      "edges": null,
+      "series": null,
+      "fit": null,
+      "stacked": null,
+      "orientation": null,
+      "start": null,
+      "end": null,
+      "category": null
+     },
+     "bindings": [
+      {
+       "key": "x",
+       "label": "Horizontal axis",
+       "input": "field",
+       "fields": [
+        "day"
+       ],
+       "counts": [],
+       "required": true,
+       "choices": []
+      },
+      {
+       "key": "y",
+       "label": "Points",
+       "input": "fields",
+       "fields": [
+        "fluid",
+        "drinks"
+       ],
+       "counts": [],
+       "required": true,
+       "choices": []
+      },
+      {
+       "key": "fit",
+       "label": "Line through the points",
+       "input": "field",
+       "fields": [
+        "fluid",
+        "drinks"
+       ],
+       "counts": [],
+       "required": false,
+       "choices": []
+      }
+     ]
+    }
+   ],
+   "defaultRangeHours": 720,
+   "maxRangeHours": 2160,
+   "rangeLimit": "This data covers at most 90 days.",
+   "maxReadsPerReport": 16,
+   "seriesField": null,
+   "seriesParameter": null,
+   "defaultSeriesCount": null
+  },
+  {
+   "name": "fluid_intake",
+   "label": "Fluid intake",
+   "description": "",
+   "requiredScope": "food.read",
+   "permitted": true,
+   "parameters": {},
+   "fields": [
+    {
+     "name": "time",
+     "label": "Time",
+     "kind": "time",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "fluid",
+     "label": "Fluid",
+     "kind": "number",
+     "unit": "mL",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "sum",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "fluidPerDay",
+     "label": "Fluid per day",
+     "kind": "number",
+     "unit": "mL",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "fluidDaysPercent",
+     "label": "Days with fluid",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    }
+   ],
+   "xKinds": [
+    "time"
+   ],
+   "panelKinds": [
+    {
+     "name": "stat_tiles",
+     "columns": [
+      "fluidPerDay",
+      "fluidDaysPercent"
+     ],
+     "onRequest": []
+    },
+    {
+     "name": "table",
+     "columns": [
+      "time",
+      "fluid"
+     ],
+     "onRequest": []
+    }
+   ],
+   "marks": [
+    {
+     "name": "bars",
+     "defaultBindings": {
+      "x": "time",
+      "y": [
+       "fluid"
+      ],
+      "edges": null,
+      "series": null,
+      "fit": null,
+      "stacked": false,
+      "orientation": "vertical",
+      "start": null,
+      "end": null,
+      "category": null
+     },
+     "bindings": [
+      {
+       "key": "x",
+       "label": "Categories or axis",
+       "input": "field",
+       "fields": [
+        "time"
+       ],
+       "counts": [],
+       "required": true,
+       "choices": []
+      },
+      {
+       "key": "y",
+       "label": "Bars",
+       "input": "fields",
+       "fields": [
+        "fluid"
+       ],
+       "counts": [],
+       "required": true,
+       "choices": []
+      },
+      {
+       "key": "stacked",
+       "label": "Stack the bars",
+       "input": "boolean",
+       "fields": [],
+       "counts": [],
+       "required": false,
+       "choices": []
+      },
+      {
+       "key": "orientation",
+       "label": "Bar direction",
+       "input": "choice",
+       "fields": [],
+       "counts": [],
+       "required": false,
+       "choices": [
+        {
+         "value": "vertical",
+         "label": "Vertical"
+        },
+        {
+         "value": "horizontal",
+         "label": "Horizontal"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "name": "line",
+     "defaultBindings": {
+      "x": "time",
+      "y": [
+       "fluid"
+      ],
+      "edges": null,
+      "series": null,
+      "fit": null,
+      "stacked": null,
+      "orientation": null,
+      "start": null,
+      "end": null,
+      "category": null
+     },
+     "bindings": [
+      {
+       "key": "x",
+       "label": "Horizontal axis",
+       "input": "field",
+       "fields": [
+        "time"
+       ],
+       "counts": [],
+       "required": true,
+       "choices": []
+      },
+      {
+       "key": "y",
+       "label": "Lines",
+       "input": "fields",
+       "fields": [
+        "fluid"
+       ],
+       "counts": [],
+       "required": true,
+       "choices": []
+      },
+      {
+       "key": "series",
+       "label": "One line for each",
+       "input": "field",
+       "fields": [],
+       "counts": [],
+       "required": false,
+       "choices": []
+      }
+     ]
+    }
+   ],
+   "defaultRangeHours": 168,
+   "maxRangeHours": 2160,
+   "rangeLimit": "This data covers at most 90 days.",
+   "maxReadsPerReport": 16,
+   "seriesField": null,
+   "seriesParameter": null,
+   "defaultSeriesCount": null
+  },
+  {
    "name": "system_events",
    "label": "Device alarms",
    "description": "",
@@ -11398,7 +11847,8 @@
    {
     "id": "food",
     "groups": [
-     "carbs"
+     "carbs",
+     "fluids"
     ]
    },
    {
@@ -11854,6 +12304,26 @@
     "searchKeys": [
      "meal",
      "food"
+    ]
+   },
+   {
+    "id": "fluid",
+    "family": "Food",
+    "lane": null,
+    "color": "chart-5",
+    "permitted": true,
+    "section": "food",
+    "group": "fluids",
+    "unit": "mL",
+    "lenses": [
+     "timeline",
+     "daily"
+    ],
+    "maxRangeHours": 2160,
+    "searchKeys": [
+     "water",
+     "drink",
+     "hydration"
     ]
    },
    {
@@ -13706,6 +14176,147 @@
     "spanKind": null,
     "scopes": [
      "stepcount.read"
+    ],
+    "permitted": true,
+    "maxRangeHours": 2160
+   },
+   {
+    "lens": "timeline",
+    "signal": "fluid",
+    "dataset": "fluid_intake",
+    "parameters": null,
+    "field": "fluid",
+    "unit": "mL",
+    "marks": [
+     {
+      "mark": "bars",
+      "word": "bars",
+      "bindings": {
+       "x": "time",
+       "y": [
+        "fluid"
+       ],
+       "edges": null,
+       "series": null,
+       "fit": null,
+       "stacked": null,
+       "orientation": null,
+       "start": null,
+       "end": null,
+       "category": null
+      }
+     },
+     {
+      "mark": "line",
+      "word": "line",
+      "bindings": {
+       "x": "time",
+       "y": [
+        "fluid"
+       ],
+       "edges": null,
+       "series": null,
+       "fit": null,
+       "stacked": null,
+       "orientation": null,
+       "start": null,
+       "end": null,
+       "category": null
+      }
+     }
+    ],
+    "fromStartField": null,
+    "fromStartMarks": null,
+    "smooth": [],
+    "trend": false,
+    "combine": false,
+    "weekdays": false,
+    "happened": false,
+    "leaveOut": false,
+    "spanKind": null,
+    "scopes": [
+     "food.read"
+    ],
+    "permitted": true,
+    "maxRangeHours": 2160
+   },
+   {
+    "lens": "daily",
+    "signal": "fluid",
+    "dataset": "fluid_days",
+    "parameters": null,
+    "field": "fluid",
+    "unit": "mL",
+    "marks": [
+     {
+      "mark": "bars",
+      "word": "bars",
+      "bindings": {
+       "x": "day",
+       "y": [
+        "fluid"
+       ],
+       "edges": null,
+       "series": null,
+       "fit": null,
+       "stacked": null,
+       "orientation": null,
+       "start": null,
+       "end": null,
+       "category": null
+      }
+     },
+     {
+      "mark": "line",
+      "word": "line",
+      "bindings": {
+       "x": "day",
+       "y": [
+        "fluid"
+       ],
+       "edges": null,
+       "series": null,
+       "fit": null,
+       "stacked": null,
+       "orientation": null,
+       "start": null,
+       "end": null,
+       "category": null
+      }
+     },
+     {
+      "mark": "points",
+      "word": "points",
+      "bindings": {
+       "x": "day",
+       "y": [
+        "fluid"
+       ],
+       "edges": null,
+       "series": null,
+       "fit": null,
+       "stacked": null,
+       "orientation": null,
+       "start": null,
+       "end": null,
+       "category": null
+      }
+     }
+    ],
+    "fromStartField": null,
+    "fromStartMarks": null,
+    "smooth": [
+     4320,
+     10080
+    ],
+    "trend": true,
+    "combine": false,
+    "weekdays": false,
+    "happened": false,
+    "leaveOut": false,
+    "spanKind": null,
+    "scopes": [
+     "food.read"
     ],
     "permitted": true,
     "maxRangeHours": 2160
@@ -18439,6 +19050,7 @@
     "aid_use",
     "system_events",
     "steps",
+    "fluid_intake",
     "sleep",
     "meter_glucose",
     "alert_instances",

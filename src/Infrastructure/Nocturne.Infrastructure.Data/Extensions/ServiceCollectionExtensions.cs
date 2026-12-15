@@ -335,6 +335,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IActivityRecordRepository, ActivityRecordRepository>();
         services.AddScoped<IHeartRateRepository, HeartRateRepository>();
         services.AddScoped<IObservedHealthSeriesRepository<StepCount>, StepCountRepository>();
+        services.AddScoped<IObservedHealthSeriesRepository<FluidIntake>, FluidIntakeRepository>();
         services.AddScoped<IBodyWeightRepository, BodyWeightRepository>();
         services.AddScoped<IHealthSeriesRepository<BodyWeight>>(sp => sp.GetRequiredService<IBodyWeightRepository>());
         services.AddScoped<IHealthRecordTransactions, HealthRecordTransactions>();

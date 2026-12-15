@@ -45,6 +45,7 @@ internal sealed class DashboardChartDataAssembler : IChartDataAssembler
             TrackerMarkers = context.TrackerMarkers,
             HeartRateSeries = context.HeartRateSeries,
             StepSeries = context.StepSeries,
+            FluidMarkers = context.FluidMarkers,
         };
     }
 }

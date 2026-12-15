@@ -260,6 +260,10 @@ public record SensorContext
     [ReplayFact("time_since_last_bolus_minutes", Scope.TreatmentsRead, decimals: 0, conversion: ReplayFactConversion.MinutesSinceNow)]
     public DateTime? LastBolusAt { get; init; }
 
+    /// <summary>Timestamp of the latest fluid intake with a volume, or null when none observed.</summary>
+    [ReplayFact("time_since_last_fluid_minutes", Scope.FoodRead, decimals: 0, conversion: ReplayFactConversion.MinutesSinceNow)]
+    public DateTime? LastFluidAt { get; init; }
+
     /// <summary>
     /// IANA timezone id for the tenant (e.g. <c>"Pacific/Auckland"</c>), resolved from the
     /// active TherapySettings record. Null when the profile has no timezone configured —
@@ -712,6 +716,10 @@ public record TimeSinceLastCarbCondition(AlertComparisonOperator Operator, int M
 /// <see cref="TimeSinceLastCarbCondition"/>.</summary>
 public record TimeSinceLastBolusCondition(AlertComparisonOperator Operator, int Minutes);
 
+/// <summary>Time-since-last-fluid-intake comparison, in minutes. Same cold-start semantics as
+/// <see cref="TimeSinceLastCarbCondition"/>.</summary>
+public record TimeSinceLastFluidCondition(AlertComparisonOperator Operator, int Minutes);
+
 /// <summary>Day-of-week condition. True when the current local day (in the tenant's timezone)
 /// falls into <see cref="Days"/>.</summary>
 public record DayOfWeekCondition(List<AlertWeekday> Days);
@@ -832,7 +840,8 @@ public record ConditionNode(
     [property: JsonPropertyName("carbs_required")] CarbsRequiredCondition? CarbsRequired = null,
     [property: JsonPropertyName("glucose_change")] GlucoseChangeCondition? GlucoseChange = null,
     [property: JsonPropertyName("glucose_count")] GlucoseCountCondition? GlucoseCount = null,
-    [property: JsonPropertyName("glucose_extreme")] GlucoseExtremeCondition? GlucoseExtreme = null
+    [property: JsonPropertyName("glucose_extreme")] GlucoseExtremeCondition? GlucoseExtreme = null,
+    [property: JsonPropertyName("time_since_last_fluid")] TimeSinceLastFluidCondition? TimeSinceLastFluid = null
 );
 
 /// <summary>

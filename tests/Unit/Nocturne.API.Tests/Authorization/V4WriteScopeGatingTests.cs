@@ -534,6 +534,7 @@ public class V4WriteScopeGatingTests
             // categories are their own dedicated tables.
             ["SleepController"] = Scope.SleepReadWrite,
             ["HeartRateController"] = Scope.HeartRateReadWrite,
+            ["FluidIntakeController"] = Scope.FoodReadWrite,
             ["StepCountController"] = Scope.StepCountReadWrite,
             ["TempBasalController"] = Scope.TreatmentsReadWrite,
 

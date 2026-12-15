@@ -149,7 +149,8 @@ internal sealed class GoalCatalogue(IReportDatasetRegistry registry, ReportSpecV
     /// ADRR to 60, past where each is read as high risk. Time low runs to 2 hours a day and time high to 12, low episodes
     /// to 3 a day and high episodes to 5, manual boluses to 10 a day. Days with data run to the longest window a goal
     /// reads (<see cref="GoalLimits.MaxDays"/>), readings per day to a sensor that reads every 5 minutes. Device alarms per day run to 10 and warnings to 20; steps per day to 20,000 and overnight sleep to 12 hours.
-    /// Meter checks run to 12 a day, Nocturne alerts to 20, compression lows to 2, and mean heart rate to 120 bpm.
+    /// Meter checks run to 12 a day, Nocturne alerts to 20, compression lows to 2, mean heart rate to 120 bpm, and fluid per
+    /// day to 5,000 mL.
     /// </summary>
     internal static readonly IReadOnlyDictionary<(string Dataset, string Field), double> ScaleMaxes =
         new Dictionary<(string, string), double>
@@ -193,6 +194,8 @@ internal sealed class GoalCatalogue(IReportDatasetRegistry registry, ReportSpecV
             [(SystemEventsParameters.Name, "warningsPerDay")] = 20,
             [(StepsParameters.Name, "stepsPerDay")] = 20_000,
             [(StepsParameters.Name, StepsDataset.CoverageField)] = 100,
+            [(FluidIntakeParameters.Name, FluidIntakeDataset.PerDayField)] = 5000,
+            [(FluidIntakeParameters.Name, FluidIntakeDataset.CoverageField)] = 100,
             [(SleepParameters.Name, "overnightSleep")] = 12,
             [(SleepParameters.Name, SleepDataset.CoverageField)] = 100,
             [(MeterGlucoseParameters.Name, "checksPerDay")] = 12,
@@ -253,6 +256,8 @@ internal sealed class GoalCatalogue(IReportDatasetRegistry registry, ReportSpecV
             [(SystemEventsParameters.Name, "warningsPerDay")] = ("alerts", "deviceAlarms"),
             [(StepsParameters.Name, "stepsPerDay")] = ("activityBody", "movement"),
             [(StepsParameters.Name, StepsDataset.CoverageField)] = ("dataQuality", "coverage"),
+            [(FluidIntakeParameters.Name, FluidIntakeDataset.PerDayField)] = ("food", "fluids"),
+            [(FluidIntakeParameters.Name, FluidIntakeDataset.CoverageField)] = ("dataQuality", "coverage"),
             [(SleepParameters.Name, "overnightSleep")] = ("sleep", "sessions"),
             [(SleepParameters.Name, SleepDataset.CoverageField)] = ("dataQuality", "coverage"),
             [(MeterGlucoseParameters.Name, "checksPerDay")] = ("glucose", "meter"),

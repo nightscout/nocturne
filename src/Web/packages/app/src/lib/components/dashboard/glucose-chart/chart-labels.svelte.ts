@@ -33,6 +33,7 @@ export function glucoseChartLabels(): ChartLabels {
     lastPumpSync: "Last pump sync",
     notReportedByPump: "Not reported by pump",
     fingerstickBg: "Fingerstick BG",
+    fluid: "Fluid",
     sensorError: "Sensor error",
     excludedFromStatistics: "Not used in statistics",
     inRange: "In range",
@@ -52,6 +53,8 @@ export function glucoseChartLabels(): ChartLabels {
     insulinAmount: (units) => `${units}U`,
     // @wc-include
     carbAmount: (grams) => `${grams}g`,
+    // @wc-include
+    fluidAmount: (milliliters) => `${milliliters} mL`,
     // @wc-include
     basalRate: (rate) => `${rate}U/h`,
     basalInjection: (units, insulinName) =>

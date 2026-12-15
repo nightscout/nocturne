@@ -232,6 +232,7 @@ public class ReportSignalAvailabilityPostgresTests(ReportSignalAvailabilityPostg
     internal static ReportSourceRepositories Repositories(INocturneDbContextFactory factory) => new(
         new HeartRateRepository(factory, TimeProvider.System),
         new StepCountRepository(factory, TimeProvider.System),
+        new FluidIntakeRepository(factory, TimeProvider.System),
         new BodyWeightRepository(factory, TimeProvider.System),
         new SleepSessionRepository(factory),
         new DndWindowRepository(factory),

@@ -73,7 +73,7 @@ public class ContextFactWritesTests
             .Should().BeEquivalentTo(
                 [ContextFactWrites.Glucose, ContextFactWrites.Aps, ContextFactWrites.Uploader, ContextFactWrites.Transmitter,
                  ContextFactWrites.SensorState, ContextFactWrites.ApsDetermination, ContextFactWrites.DeviceAges,
-                 ContextFactWrites.GlucoseSeries]);
+                 ContextFactWrites.GlucoseSeries, ContextFactWrites.Fluid]);
 
     [Fact]
     public void EveryWriteAnnouncesForEveryFactButInsulinAndTheActiveAlerts() =>
@@ -153,6 +153,7 @@ public class ContextFactWritesTests
     [InlineData(typeof(TrackerDefinition), ContextFactWrites.Trackers)]
     [InlineData(typeof(TrackerInstance), ContextFactWrites.Trackers)]
     [InlineData(typeof(SleepSession), ContextFactWrites.Sleep)]
+    [InlineData(typeof(FluidIntake), ContextFactWrites.Fluid)]
     [InlineData(typeof(AlertExcursion), ContextFactWrites.ActiveAlerts)]
     [InlineData(typeof(DndWindowRecord), ContextFactWrites.DoNotDisturb)]
     [InlineData(typeof(TenantAlertSettingsSnapshot), ContextFactWrites.DoNotDisturb)]

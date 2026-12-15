@@ -107,6 +107,12 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
             .OrderBy(p => p.Time)
             .ToList();
 
+        var fluidMarkers = context.FluidIntakeList
+            .Where(f => f.VolumeMl > 0)
+            .Select(f => new FluidMarkerDto { Time = f.Mills, VolumeMl = f.VolumeMl, DataSource = f.DataSource })
+            .OrderBy(p => p.Time)
+            .ToList();
+
         return context with
         {
             GlucoseData = glucoseData,
@@ -131,6 +137,7 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
             TrackerMarkers = trackerMarkers,
             HeartRateSeries = heartRateSeries,
             StepSeries = stepSeries,
+            FluidMarkers = fluidMarkers,
         };
     }
 

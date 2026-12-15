@@ -1,7 +1,7 @@
 import type { LegendState } from "@nocturne/charts";
 import type { ConditionNode } from "./types";
 
-type Series = "iob" | "cob" | "basal" | "bolus" | "carbs";
+type Series = "iob" | "cob" | "basal" | "bolus" | "carbs" | "fluid";
 
 /**
  * The chart series a leaf reads. Carbs and boluses are drawn inside the IOB/COB track, so a leaf
@@ -12,6 +12,7 @@ const SERIES_BY_LEAF: Partial<Record<string, readonly Series[]>> = {
   time_since_last_bolus: ["iob", "bolus"],
   cob: ["cob", "carbs"],
   time_since_last_carb: ["cob", "carbs"],
+  time_since_last_fluid: ["fluid"],
   temp_basal: ["basal"],
   pump_suspended: ["basal"],
   pump_state: ["basal"],
@@ -47,6 +48,7 @@ export function legendForRules(trees: Iterable<ConditionNode>): LegendState {
     bolus: shown.has("bolus"),
     carbs: shown.has("carbs"),
     pumpModes: shown.has("basal"),
+    fluid: shown.has("fluid"),
     deviceEvents: false,
     alarms: false,
     scheduledTrackers: false,

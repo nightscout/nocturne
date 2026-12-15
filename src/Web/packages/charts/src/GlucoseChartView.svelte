@@ -21,6 +21,7 @@
   import TrackerMarkers from "./markers/TrackerMarkers.svelte";
   import BasalInjectionMarkers from "./markers/BasalInjectionMarkers.svelte";
   import BgCheckMarkers from "./markers/BgCheckMarkers.svelte";
+  import FluidMarkers from "./markers/FluidMarkers.svelte";
   import { createLegendState } from "./legend-state.svelte.js";
   import { BasalDeliveryOrigin, LineColorMode, PredictionDisplayMode } from "./enums.js";
   import type { ChartInspector, LegendState } from "./context.svelte.js";
@@ -190,6 +191,7 @@
         <TrackerMarkers />
         <BasalInjectionMarkers />
         <BgCheckMarkers />
+        <FluidMarkers />
         <ChartHighlight />
         {/if}
       {/snippet}

@@ -12,7 +12,7 @@
   } from "./format.js";
   import { getGlucoseChartContext } from "./context.svelte.js";
   import { hasReading } from "./marker-hover.js";
-  import { bgCheckTooltipRow, invalidReadingTooltipRow } from "./tooltip-rows.js";
+  import { bgCheckTooltipRow, fluidTooltipRow, invalidReadingTooltipRow } from "./tooltip-rows.js";
   import { isBasalAdjusted } from "./view/basal-presentation.js";
   import type { GlucosePoint } from "./view/chart-data-view.svelte.js";
 
@@ -100,6 +100,7 @@
     {@const nearbyBolus = findNearbyBolus(data.time)}
     {@const nearbyCarbs = findNearbyCarbs(data.time)}
     {@const bgCheckRow = bgCheckTooltipRow(ctx, data.time)}
+    {@const fluidRow = fluidTooltipRow(ctx, data.time)}
     {@const invalidRow = invalidReadingTooltipRow(ctx, data)}
     {@const hoveredInvalid = ctx.view.finders.isInvalidReading(data)}
     {@const nearbyDeviceEvent = findNearbyDeviceEvent(data.time)}
@@ -140,6 +141,14 @@
           label={bgCheckRow.label}
           value={bgCheckRow.value}
           color={bgCheckRow.color}
+          class="font-medium"
+        />
+      {/if}
+      {#if fluidRow}
+        <Tooltip.Item
+          label={fluidRow.label}
+          value={fluidRow.value}
+          color={fluidRow.color}
           class="font-medium"
         />
       {/if}

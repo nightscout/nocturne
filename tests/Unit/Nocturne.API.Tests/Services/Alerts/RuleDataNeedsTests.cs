@@ -28,6 +28,14 @@ public class RuleDataNeedsTests
         result.Should().BeEquivalentTo(DataNeedsSet.None with { NeedsSensorState = true });
     }
 
+    [NativeFact]
+    public void Time_since_last_fluid_needs_only_the_fluid_records()
+    {
+        var rule = MakeRule(AlertConditionType.TimeSinceLastFluid, """{"schema_version":2,"operator":">","minutes":120}""");
+
+        RuleDataNeeds.Walk([rule]).Should().BeEquivalentTo(DataNeedsSet.None with { NeedsFluid = true });
+    }
+
     /// <summary>
     /// A target is read as the bucket reads its entry, at the tenant's local time; the newest reading
     /// as a threshold reads it, through the sensor's state.

@@ -196,6 +196,7 @@ public sealed record ScenarioContext
     [JsonPropertyName("target_low")] public decimal? TargetLow { get; init; }
     [JsonPropertyName("target_high")] public decimal? TargetHigh { get; init; }
     [JsonPropertyName("last_carb_at")] public DateTime? LastCarbAt { get; init; }
+    [JsonPropertyName("last_fluid_at")] public DateTime? LastFluidAt { get; init; }
     [JsonPropertyName("last_bolus_at")] public DateTime? LastBolusAt { get; init; }
     [JsonPropertyName("tenant_time_zone_id")] public string? TenantTimeZoneId { get; init; }
     [JsonPropertyName("active_pump_modes")] public List<ScenarioPumpMode>? ActivePumpModes { get; init; }
