@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
 using Nocturne.Core.Constants;
@@ -271,9 +272,8 @@ public enum UploaderCategory
 }
 
 /// <summary>
-/// Uploader application that can push data to Nocturne.
-/// Display strings (name, description, setup instructions) live on the frontend,
-/// keyed by <see cref="Id"/>.
+/// Uploader application that can push data to Nocturne. Its description and setup instructions live
+/// on the frontend, keyed by <see cref="Id"/>.
 /// </summary>
 public class UploaderApp
 {
@@ -282,6 +282,11 @@ public class UploaderApp
     /// </summary>
     [JsonPropertyName("id")]
     public string Id { get; set; } = string.Empty;
+
+    /// <summary>The app's brand name: its <see cref="DataSourceNames.Brands"/> entry under <see cref="Id"/>.</summary>
+    [Required]
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = string.Empty;
 
     [JsonPropertyName("platform")]
     public UploaderPlatform Platform { get; set; }

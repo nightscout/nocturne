@@ -39,8 +39,8 @@ import { words } from "#lib/test-utils/words.js";
 
 const live = reactiveFields({ sources: [] as unknown[] });
 
-const XDRIP: UploaderApp = { id: "xdrip", platform: UploaderPlatform.Android };
-const AAPS: UploaderApp = { id: "aaps", platform: UploaderPlatform.Android };
+const XDRIP: UploaderApp = { id: "xdrip", name: "xDrip+", platform: UploaderPlatform.Android };
+const AAPS: UploaderApp = { id: "aaps", name: "AndroidAPS", platform: UploaderPlatform.Android };
 
 const OAUTH_SETUP = { connectUrl: "https://demo.example/connect/xdrip" };
 const MANUAL_SETUP = { baseUrl: "https://demo.example" };
@@ -117,12 +117,12 @@ describe("UploaderSetupView", () => {
 
       await expect.element(page.getByText("Connection details")).toBeVisible();
       await expect
-        .element(page.getByText("Enter these values in AAPS's Nightscout settings."))
+        .element(page.getByText("Enter these values in AndroidAPS's Nightscout settings."))
         .toBeVisible();
       await expect.element(page.getByText("https://demo.example")).toBeVisible();
       await expect.element(page.getByText("Generating API key...")).toBeVisible();
       expect(mocks.createGrant).toHaveBeenCalledWith(
-        expect.objectContaining({ label: "AAPS", scopes: ["health.readwrite"] })
+        expect.objectContaining({ label: "AndroidAPS", scopes: ["health.readwrite"] })
       );
     });
 
@@ -141,7 +141,7 @@ describe("UploaderSetupView", () => {
 
     await expect.element(page.getByText("Failed to load setup instructions")).toBeVisible();
     await expect
-      .element(page.getByText("Could not load setup details for AAPS. Try again."))
+      .element(page.getByText("Could not load setup details for AndroidAPS. Try again."))
       .toBeVisible();
   });
 });
