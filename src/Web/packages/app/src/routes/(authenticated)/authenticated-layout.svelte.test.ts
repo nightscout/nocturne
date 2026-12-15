@@ -67,6 +67,7 @@ type LayoutData = ComponentProps<typeof AuthenticatedLayoutHarness>["data"];
 function layoutData(overrides: Partial<LayoutData> = {}): LayoutData {
   return {
     tenantless: true,
+    dataSourceLabels: [],
     isAuthenticated: true,
     hasAccount: true,
     isShareHost: false,

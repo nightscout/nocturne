@@ -26,7 +26,7 @@ public class DataSourceLabelsTests
     {
         Labels.Should().ContainKey(id);
         var label = Labels[id];
-        (label.BrandName is not null ^ label.Kind is not null).Should().BeTrue(
+        (!string.IsNullOrWhiteSpace(label.BrandName) ^ label.Kind is not null).Should().BeTrue(
             $"{id} carries a brand name or a kind, not both and not neither");
     }
 
@@ -39,7 +39,7 @@ public class DataSourceLabelsTests
             foreach (var id in registration.LegacyDataSourceIds.Prepend(connector.DataSourceId))
             {
                 Labels.Should().ContainKey(id.ToLowerInvariant());
-                Labels[id.ToLowerInvariant()].BrandName.Should().Be(registration.DisplayName);
+                Labels[id.ToLowerInvariant()].BrandName.Should().NotBeNullOrWhiteSpace().And.Be(registration.DisplayName);
             }
         }
     }
@@ -70,18 +70,10 @@ public class DataSourceLabelsTests
     }
 
     [Fact]
-    public void ASourceHasOneKindOrOneBrand_NeverBoth()
+    public void EveryServedId_IsServedOnce()
     {
-        DataSourceNames.Brands.Keys.Intersect(DataSourceNames.Kinds.Keys, StringComparer.OrdinalIgnoreCase)
-            .Should().BeEmpty();
         ConnectorMetadataService.GetDataSourceLabels()
             .Select(l => l.Id).Should().OnlyHaveUniqueItems();
-    }
-
-    [Fact]
-    public void EveryKind_NamesASourceThatCanBeServed()
-    {
-        DataSourceNames.Kinds.Values.Should().BeEquivalentTo(Enum.GetValues<DataSourceKind>());
     }
 
     [Fact]

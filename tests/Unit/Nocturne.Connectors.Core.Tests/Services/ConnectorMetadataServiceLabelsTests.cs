@@ -13,6 +13,9 @@ public class ConnectorMetadataServiceLabelsTests
     [ConnectorRegistration("LabelTest", "label-test", "LABEL_TEST", "LabelTest", "label-test-connector", displayName: "Label Test", Manufacturer = null, Relay = false, LegacyDataSourceIds = ["Label-Test-Old"])]
     public class LabelConfig : BaseConnectorConfiguration;
 
+    [ConnectorRegistration("BlankNameTest", "blank-name-test", "BLANK_NAME_TEST", "BlankNameTest", "blank-name-test-connector", displayName: "  ", Manufacturer = null, Relay = false, LegacyDataSourceIds = ["blank-name-test-old"])]
+    public class BlankNameConfig : BaseConnectorConfiguration;
+
     private static Dictionary<string, Nocturne.Core.Models.Services.DataSourceLabel> Labels =>
         ConnectorMetadataService.GetDataSourceLabels().ToDictionary(l => l.Id);
 
@@ -29,6 +32,13 @@ public class ConnectorMetadataServiceLabelsTests
     public void TheLegacyIdOfAConnector_IsNotServedAsTheMixedCaseItWasDeclaredIn()
     {
         Labels.Should().NotContainKey("Label-Test-Old");
+    }
+
+    [Fact]
+    public void AConnectorWithABlankDisplayName_IsNotServedWithAnEmptyBrand()
+    {
+        Labels.Should().NotContainKeys("blank-name-test-connector", "blank-name-test-old");
+        Labels.Values.Where(l => l.BrandName is not null).Should().OnlyContain(l => !string.IsNullOrWhiteSpace(l.BrandName));
     }
 
     [Fact]

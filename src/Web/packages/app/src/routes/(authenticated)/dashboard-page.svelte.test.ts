@@ -58,6 +58,7 @@ function mainSection(id: WidgetId, enabled: boolean): WidgetConfig {
 // the chart area renders its chart rather than the first-reading check.
 const pageData: HarnessProps["data"] = {
   tenantless: false,
+  dataSourceLabels: [],
   isAuthenticated: true,
   hasAccount: true,
   isShareHost: false,

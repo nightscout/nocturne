@@ -1,7 +1,7 @@
 import { DataSourceKind, type DataSourceLabel } from "@nocturne/api-client";
-import { getDataSourceLabels } from "#lib/api/generated/services.generated.remote.js";
+import { page } from "$app/state";
 
-/** How a source with no brand name reads. Built per call, as `dataTypeLabels` is. */
+/** How a source with no brand name reads. Built per call so each label follows the active locale. */
 function kindLabels(): Record<DataSourceKind, string> {
   return {
     [DataSourceKind.ManualEntry]: "Manual entry",
@@ -46,10 +46,10 @@ export function dataSourceDisplayName(
 }
 
 /**
- * The name of a data source id, from the catalogue the backend serves. The query is memoized, so
- * every caller on a page shares one request. Read it in a `$derived` or a template, where the
- * result is tracked.
+ * The name of a data source id, from the catalogue the root layout load serves, so it holds on the
+ * server render and the first client render. Read it in a `$derived` or a template, where the page
+ * data is tracked.
  */
 export function getDataSourceDisplayName(source: string | null | undefined): string | null {
-  return dataSourceDisplayName(source, getDataSourceLabels().current);
+  return dataSourceDisplayName(source, page.data.dataSourceLabels);
 }

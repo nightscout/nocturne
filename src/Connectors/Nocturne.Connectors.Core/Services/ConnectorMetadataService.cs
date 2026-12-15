@@ -105,7 +105,7 @@ public static class ConnectorMetadataService
     ///     <see cref="ConnectorRegistrationAttribute.DataSourceId"/> and every
     ///     <see cref="ConnectorRegistrationAttribute.LegacyDataSourceIds"/>, the app brands of
     ///     <see cref="DataSourceNames.Brands"/>, and the kinds of <see cref="DataSourceNames.Kinds"/>.
-    ///     Ids are lower case.
+    ///     Ids are lower case. A connector whose display name is blank is left out, so no id is served with an empty brand.
     /// </summary>
     public static IReadOnlyList<DataSourceLabel> GetDataSourceLabels()
     {
@@ -114,6 +114,9 @@ public static class ConnectorMetadataService
         var labels = new Dictionary<string, DataSourceLabel>(StringComparer.OrdinalIgnoreCase);
         foreach (var info in ConnectorsByDataSourceId.Values)
         {
+            if (string.IsNullOrWhiteSpace(info.DisplayName))
+                continue;
+
             var legacyIds = RegistrationsByConnectorId[info.ConnectorId].LegacyDataSourceIds;
             foreach (string id in (string[])[info.DataSourceId, .. legacyIds])
                 labels[id] = new DataSourceLabel { Id = id.ToLowerInvariant(), BrandName = info.DisplayName };

@@ -1,11 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { DataSourceKind, type DataSourceLabel } from "@nocturne/api-client";
 
-const query = vi.hoisted(() => ({ current: undefined as unknown }));
+const pageState = vi.hoisted(() => ({ data: {} as { dataSourceLabels?: unknown } }));
 
-vi.mock("#lib/api/generated/services.generated.remote.js", () => ({
-  getDataSourceLabels: () => query,
-}));
+vi.mock("$app/state", () => ({ page: pageState }));
 
 const { dataSourceDisplayName, dataSourceKindLabel, getDataSourceDisplayName } =
   await import("./data-source-display.svelte");
@@ -65,11 +63,16 @@ describe("dataSourceDisplayName", () => {
 });
 
 describe("getDataSourceDisplayName", () => {
-  it("reads the served catalogue once it has loaded", () => {
-    query.current = undefined;
+  it("reads the catalogue the root layout load served", () => {
+    pageState.data = { dataSourceLabels: [] };
     expect(getDataSourceDisplayName("xdrip")).toBe("Xdrip");
 
-    query.current = served;
+    pageState.data = { dataSourceLabels: served };
     expect(getDataSourceDisplayName("xdrip")).toBe("xDrip+");
+  });
+
+  it("title-cases when the page carries no catalogue", () => {
+    pageState.data = {};
+    expect(getDataSourceDisplayName("xdrip")).toBe("Xdrip");
   });
 });
