@@ -30,7 +30,7 @@ const { getUiSettings } = await import("./ui-settings.remote");
  * A reading surface forwards a server-written body verbatim, so this has to be a whole sentence
  * with a remedy rather than a placeholder.
  */
-const FIXED = "We couldn't load your settings. Refresh the page to try again.";
+const FIXED = "Nocturne could not load your settings. Refresh the page to try again.";
 
 const apiException = (message: string, status: number, body: string) =>
   new ApiException(message, status, body, {}, null);

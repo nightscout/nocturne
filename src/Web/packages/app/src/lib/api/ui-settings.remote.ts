@@ -2,7 +2,7 @@
 import { getRequestEvent, query } from "$app/server";
 import { error } from "@sveltejs/kit";
 import { errorStatus } from "#lib/forms/submit-error.js";
-import { SETTINGS_LOAD_FAILED } from "./ui-settings-messages";
+import { settingsLoadFailed } from "./ui-settings-messages.svelte";
 
 export const getUiSettings = query(async () => {
   const { locals } = getRequestEvent();
@@ -13,6 +13,6 @@ export const getUiSettings = query(async () => {
     if (errorStatus(err) === 401) locals.answerUnauthorizedQuery();
 
     console.error("Error loading UI settings:", err);
-    throw error(500, SETTINGS_LOAD_FAILED);
+    throw error(500, settingsLoadFailed());
   }
 });

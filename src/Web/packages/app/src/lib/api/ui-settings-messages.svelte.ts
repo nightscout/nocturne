@@ -5,5 +5,6 @@
  * transport failure is suppressed as client-written and the caller's `remoteErrorMessage` fallback
  * stands in. The card has to read the same whichever happened, so both paths spell it once here.
  */
-export const SETTINGS_LOAD_FAILED =
-  "We couldn't load your settings. Refresh the page to try again.";
+export function settingsLoadFailed(): string {
+  return "Nocturne could not load your settings. Refresh the page to try again.";
+}
