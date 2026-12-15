@@ -290,7 +290,7 @@ public class FoodService : IFoodService
         var createdFoods = await _food.CreateFoodAsync(processedList, WriteOrigin.Live, cancellationToken);
         var resultList = createdFoods.ToList();
 
-        await _events.OnCreatedAsync(resultList, cancellationToken);
+        await _events.OnCreatedAsync([.. resultList.GroupBy(f => f.Id, StringComparer.Ordinal).Select(g => g.Last())], cancellationToken);
 
         // Stryker disable once Statement,String : a debug trace line, not behaviour
         _logger.LogDebug("Successfully created {Count} food records", resultList.Count);
