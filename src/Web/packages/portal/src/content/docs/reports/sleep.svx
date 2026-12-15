@@ -4,6 +4,7 @@ title: Sleep & overnight
 
 <script>
   import Cite from '#lib/components/docs/Cite.svelte';
+  import Screenshot from '#lib/components/docs/Screenshot.svelte';
 </script>
 
 # Sleep & overnight
@@ -11,6 +12,8 @@ title: Sleep & overnight
 The Sleep & overnight report answers the question "how do I sleep, and what
 does my glucose do while I sleep?". It shows your sleep night by night, with
 your overnight glucose.
+
+<Screenshot id="report-sleep" />
 
 ## What it shows
 

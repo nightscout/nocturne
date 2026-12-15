@@ -4,6 +4,7 @@ title: Site change impact
 
 <script>
   import Callout from '@nocturne/cms/components/Callout.svelte';
+  import Screenshot from '#lib/components/docs/Screenshot.svelte';
 </script>
 
 # Site change impact
@@ -11,6 +12,8 @@ title: Site change impact
 The Site change impact report answers the question "what does my glucose do
 around an infusion site change?". It lays all your site changes on top of each
 other, so a pattern that repeats becomes clear.
+
+<Screenshot id="report-site-change-impact" />
 
 ## What it shows
 

@@ -2,11 +2,17 @@
 title: Treatment log
 ---
 
-# Treatment log
+<script>
+  import Screenshot from '#lib/components/docs/Screenshot.svelte';
+</script>
+
+# Treatment Log
 
 The Treatment log answers the question "what did I record in this period?". It
 lists every insulin dose, carb entry, BG check, note and device event. You can
 search the list, add records, correct them and delete them.
+
+<Screenshot id="report-treatments" />
 
 ## What it shows
 

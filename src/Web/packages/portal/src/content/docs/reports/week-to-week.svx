@@ -2,10 +2,16 @@
 title: Week to week
 ---
 
-# Week to week
+<script>
+  import Screenshot from '#lib/components/docs/Screenshot.svelte';
+</script>
+
+# Week to Week
 
 The Week to week report answers the question "how does each day of the week
 compare?". It draws each day of the week as its own line, on one 24-hour axis.
+
+<Screenshot id="report-week-to-week" />
 
 ## What it shows
 

@@ -4,12 +4,15 @@ title: Labels and status
 
 <script>
   import Callout from '@nocturne/cms/components/Callout.svelte';
+  import Screenshot from '#lib/components/docs/Screenshot.svelte';
 </script>
 
 # Labels and status
 
 **Site settings > Connectors & apps** lists each app, API token and connector as one connection.
 Open a connection to see what it sent.
+
+<Screenshot id="connections-list" />
 
 ## Labels
 

@@ -4,6 +4,7 @@ using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.Infrastructure.Data.Repositories;
@@ -51,19 +52,31 @@ public class TenantAlertSettingsRepository : ITenantAlertSettingsRepository
     /// <inheritdoc/>
     public virtual async Task<TenantAlertSettingsSnapshot> GetOrCreateAsync(CancellationToken ct)
     {
-        await using var db = await _contexts.CreateAsync(ct);
-
-        var entity = await db.TenantAlertSettings.FirstOrDefaultAsync(ct);
-        if (entity is null)
+        await using (var db = await _contexts.CreateAsync(ct))
         {
+            var entity = await db.TenantAlertSettings.FirstOrDefaultAsync(ct);
+            if (entity is not null)
+            {
+                return new TenantAlertSettingsSnapshot(
+                    entity.DndScheduleEnabled, entity.DndScheduleStart, entity.DndScheduleEnd);
+            }
+
             entity = new TenantAlertSettingsEntity { TenantId = db.TenantId };
             db.TenantAlertSettings.Add(entity);
-            await db.SaveChangesAsync(ct);
-            await _changes.PublishWrittenAsync([typeof(TenantAlertSettingsSnapshot)]);
+            try
+            {
+                await db.SaveChangesAsync(ct);
+                await _changes.PublishWrittenAsync([typeof(TenantAlertSettingsSnapshot)]);
+                return new TenantAlertSettingsSnapshot(
+                    entity.DndScheduleEnabled, entity.DndScheduleStart, entity.DndScheduleEnd);
+            }
+            catch (DbUpdateException ex) when (ex.IsUniqueViolation())
+            {
+                // A concurrent first read created the row; the one it created is read below.
+            }
         }
 
-        return new TenantAlertSettingsSnapshot(
-            entity.DndScheduleEnabled, entity.DndScheduleStart, entity.DndScheduleEnd);
+        return await GetAsync(ct);
     }
 
     /// <inheritdoc/>
