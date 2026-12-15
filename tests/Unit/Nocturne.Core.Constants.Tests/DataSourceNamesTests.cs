@@ -32,4 +32,10 @@ public class DataSourceNamesTests
     {
         DataSourceNames.Brands[id].Should().Be(brand);
     }
+
+    [Fact]
+    public void TheBrands_AreExactlyTheEightApps()
+    {
+        DataSourceNames.Brands.Should().HaveCount(8);
+    }
 }

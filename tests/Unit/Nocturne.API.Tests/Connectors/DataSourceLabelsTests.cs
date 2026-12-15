@@ -54,22 +54,6 @@ public class DataSourceLabelsTests
     }
 
     [Fact]
-    public void TheAppBrands_AreTheOnesTheWebShowedBeforeTheyMovedToTheBackend()
-    {
-        DataSourceNames.Brands.Should().BeEquivalentTo(new Dictionary<string, string>
-        {
-            [DataSources.XDrip] = "xDrip+",
-            [DataSources.Spike] = "Spike",
-            [DataSources.Loop] = "Loop",
-            [DataSources.OpenAps] = "OpenAPS",
-            [DataSources.AndroidAps] = "AndroidAPS",
-            [DataSources.IAps] = "iAPS",
-            [DataSources.Trio] = "Trio",
-            [DataSources.Rockit] = "Rockit",
-        });
-    }
-
-    [Fact]
     public void EveryServedId_IsServedOnce()
     {
         ConnectorMetadataService.GetDataSourceLabels()
