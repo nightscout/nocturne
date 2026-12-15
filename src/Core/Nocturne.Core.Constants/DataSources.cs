@@ -121,6 +121,16 @@ public static class DataSources
     public const string Omnipod = "omnipod";
 
     /// <summary>
+    /// Data from the Nightscout Android uploader (nightscout/android-uploader).
+    /// </summary>
+    public const string NightscoutUploader = "nightscout-uploader";
+
+    /// <summary>
+    /// Data from the Prelude Android app.
+    /// </summary>
+    public const string Prelude = "prelude";
+
+    /// <summary>
     /// Data fetched from MyFitnessPal via the MyFitnessPal connector.
     /// </summary>
     public const string MyFitnessPalConnector = "myfitnesspal-connector";

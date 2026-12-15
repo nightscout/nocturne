@@ -214,7 +214,7 @@ beforeEach(() => {
   mocks.statuses.mockReturnValue([]);
   mocks.overview.mockReturnValue({
     current: {
-      uploaderApps: [{ id: "xdrip", icon: "xdrip" }],
+      uploaderApps: [{ id: "xdrip", name: "xDrip+", icon: "xdrip" }],
       availableConnectors: [
         { id: "dexcom", name: "Dexcom", isConfigured: true },
         {

@@ -32,14 +32,16 @@ public class DataSourceNamesTests
     [InlineData("juggluco", "Juggluco")]
     [InlineData("glucotracker", "GlucoTracker")]
     [InlineData("omnipod", "Omnipod")]
+    [InlineData("nightscout-uploader", "Nightscout Uploader")]
+    [InlineData("prelude", "Prelude")]
     public void ABrand_IsFoundWithoutCase(string id, string brand)
     {
         DataSourceNames.Brands[id].Should().Be(brand);
     }
 
     [Fact]
-    public void TheBrands_AreExactlyTheElevenAppsAndOmnipod()
+    public void TheBrands_AreExactlyTheThirteenAppsAndOmnipod()
     {
-        DataSourceNames.Brands.Should().HaveCount(12);
+        DataSourceNames.Brands.Should().HaveCount(14);
     }
 }

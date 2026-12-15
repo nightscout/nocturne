@@ -10,7 +10,10 @@ namespace Nocturne.Core.Constants;
 /// <seealso cref="DataSources"/>
 public static class DataSourceNames
 {
-    /// <summary>The brand names of the uploader and AID apps, and the devices, that no connector registers.</summary>
+    /// <summary>
+    /// The brand names of the uploader and AID apps, and the devices, that no connector registers. Every
+    /// app on the uploader setup list is named here, under its id.
+    /// </summary>
     public static readonly FrozenDictionary<string, string> Brands = new Dictionary<string, string>(
         StringComparer.OrdinalIgnoreCase
     )
@@ -27,6 +30,8 @@ public static class DataSourceNames
         [DataSources.Juggluco] = "Juggluco",
         [DataSources.GlucoTracker] = "GlucoTracker",
         [DataSources.Omnipod] = "Omnipod",
+        [DataSources.NightscoutUploader] = "Nightscout Uploader",
+        [DataSources.Prelude] = "Prelude",
     }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The kinds of the sources that have no brand.</summary>

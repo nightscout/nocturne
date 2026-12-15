@@ -454,106 +454,48 @@ public class DataSourceService : IDataSourceService
     }
 
     /// <inheritdoc />
-    public List<UploaderApp> GetUploaderApps()
+    public List<UploaderApp> GetUploaderApps() => UploaderApps();
+
+    /// <summary>The uploader setup list, each app named by its <see cref="DataSourceNames.Brands"/> entry.</summary>
+    internal static List<UploaderApp> UploaderApps() =>
+    [
+        Uploader(DataSources.XDrip, UploaderPlatform.Android, UploaderCategory.Cgm, "xdrip",
+            "https://github.com/NightscoutFoundation/xDrip"),
+        Uploader(DataSources.Spike, UploaderPlatform.iOS, UploaderCategory.Cgm, "spike", "https://spike-app.com"),
+        Uploader(DataSources.Loop, UploaderPlatform.iOS, UploaderCategory.AidSystem, "loop",
+            "https://loopkit.github.io/loopdocs/"),
+        Uploader(DataSources.AndroidAps, UploaderPlatform.Android, UploaderCategory.AidSystem, "aaps",
+            "https://wiki.aaps.app"),
+        Uploader(DataSources.Trio, UploaderPlatform.iOS, UploaderCategory.AidSystem, "trio", "https://triodocs.org"),
+        Uploader(DataSources.IAps, UploaderPlatform.iOS, UploaderCategory.AidSystem, "iaps",
+            "https://iaps.readthedocs.io"),
+        Uploader(DataSources.Rockit, UploaderPlatform.Mobile, UploaderCategory.AidSystem, "device"),
+        Uploader(DataSources.NightscoutUploader, UploaderPlatform.Android, UploaderCategory.Uploader, "nightscout",
+            "https://github.com/nightscout/android-uploader"),
+        Uploader(DataSources.XDrip4iOS, UploaderPlatform.iOS, UploaderCategory.Cgm, "xdrip4ios",
+            "https://github.com/JohanDegraworksve/xdripswift"),
+        Uploader(DataSources.Juggluco, UploaderPlatform.Android, UploaderCategory.Cgm, "juggluco",
+            "https://juggluco.nl"),
+        Uploader(DataSources.GlucoTracker, UploaderPlatform.Android, UploaderCategory.Cgm, "glucotracker",
+            "https://glucotracker.app"),
+        Uploader(DataSources.Prelude, UploaderPlatform.Android, UploaderCategory.Uploader, "prelude"),
+    ];
+
+    private static UploaderApp Uploader(
+        string id,
+        UploaderPlatform platform,
+        UploaderCategory category,
+        string icon,
+        string? url = null
+    ) => new()
     {
-        return new List<UploaderApp>
-        {
-            new()
-            {
-                Id = "xdrip",
-                Platform = UploaderPlatform.Android,
-                Category = UploaderCategory.Cgm,
-                Icon = "xdrip",
-                Url = "https://github.com/NightscoutFoundation/xDrip",
-            },
-            new()
-            {
-                Id = "spike",
-                Platform = UploaderPlatform.iOS,
-                Category = UploaderCategory.Cgm,
-                Icon = "spike",
-                Url = "https://spike-app.com",
-            },
-            new()
-            {
-                Id = "loop",
-                Platform = UploaderPlatform.iOS,
-                Category = UploaderCategory.AidSystem,
-                Icon = "loop",
-                Url = "https://loopkit.github.io/loopdocs/",
-            },
-            new()
-            {
-                Id = "aaps",
-                Platform = UploaderPlatform.Android,
-                Category = UploaderCategory.AidSystem,
-                Icon = "aaps",
-                Url = "https://wiki.aaps.app",
-            },
-            new()
-            {
-                Id = "trio",
-                Platform = UploaderPlatform.iOS,
-                Category = UploaderCategory.AidSystem,
-                Icon = "trio",
-                Url = "https://triodocs.org",
-            },
-            new()
-            {
-                Id = "iaps",
-                Platform = UploaderPlatform.iOS,
-                Category = UploaderCategory.AidSystem,
-                Icon = "iaps",
-                Url = "https://iaps.readthedocs.io",
-            },
-            new()
-            {
-                Id = "rockit",
-                Platform = UploaderPlatform.Mobile,
-                Category = UploaderCategory.AidSystem,
-                Icon = "device",
-            },
-            new()
-            {
-                Id = "nightscout-uploader",
-                Platform = UploaderPlatform.Android,
-                Category = UploaderCategory.Uploader,
-                Icon = "nightscout",
-                Url = "https://github.com/nightscout/android-uploader",
-            },
-            new()
-            {
-                Id = "xdrip4ios",
-                Platform = UploaderPlatform.iOS,
-                Category = UploaderCategory.Cgm,
-                Icon = "xdrip4ios",
-                Url = "https://github.com/JohanDegraworksve/xdripswift",
-            },
-            new()
-            {
-                Id = "juggluco",
-                Platform = UploaderPlatform.Android,
-                Category = UploaderCategory.Cgm,
-                Icon = "juggluco",
-                Url = "https://juggluco.nl",
-            },
-            new()
-            {
-                Id = "glucotracker",
-                Platform = UploaderPlatform.Android,
-                Category = UploaderCategory.Cgm,
-                Icon = "glucotracker",
-                Url = "https://glucotracker.app",
-            },
-            new()
-            {
-                Id = "prelude",
-                Platform = UploaderPlatform.Android,
-                Category = UploaderCategory.Uploader,
-                Icon = "prelude",
-            },
-        };
-    }
+        Id = id,
+        Name = DataSourceNames.Brands.GetValueOrDefault(id, string.Empty),
+        Platform = platform,
+        Category = category,
+        Icon = icon,
+        Url = url,
+    };
 
     /// <inheritdoc />
     public async Task<ServicesOverview> GetServicesOverviewAsync(
