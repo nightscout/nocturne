@@ -31,7 +31,7 @@ internal sealed class AlertActionHandler(
     ILogger<AlertActionHandler> logger
 ) : INotificationActionHandler
 {
-    public string NotificationType => InAppNotificationType.AlertFiring.ToWireString();
+    public InAppNotificationType NotificationType => InAppNotificationType.AlertFiring;
 
     public string? RequiredScope(string actionId) => null;
 

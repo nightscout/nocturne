@@ -8,51 +8,26 @@ namespace Nocturne.API.Tests.Infrastructure;
 
 /// <summary>
 /// Deleting an account removes the notices <see cref="NotificationSubjectNaming"/> declares as naming
-/// the person. A notice type outside the registry, or a template that does not say whether it names a
-/// person, would leave a name in someone else's inbox with nothing to catch it. Every type created
-/// under <c>src</c> has a template, and every template's <see cref="NotificationTemplate.NamesSubject"/>
-/// agrees with the catalogue. Every registered type has a producer: its wire string as a string literal, or
-/// its enum member, in code under <c>src</c> other than the enum, the registry and the catalogue; a comment
-/// never counts.
+/// the person. A notice type without a template, or a template that does not say whether it names a
+/// person, would leave a name in someone else's inbox with nothing to catch it. Every
+/// <see cref="InAppNotificationType"/> has a template, and every template's
+/// <see cref="NotificationTemplate.NamesSubject"/> agrees with the catalogue. Every registered type has a
+/// producer: its wire string as a string literal, or its enum member, in code under <c>src</c> other than
+/// the enum, the registry and the catalogue; a comment never counts.
 /// </summary>
 /// <remarks>
-/// The scan reads the bound sources. A creation is a call the model binds to a create method of
-/// <c>IInAppNotificationService</c>. It follows the type argument through a constant (however it is
-/// spelt), an enum member's wire string, the returns of a method declared under <c>src</c> and the
-/// parameter of a private method to its callers in its type. A producer is a string literal or a name
-/// the model binds to a member of the notice enum. A type it cannot read is reported, unless the member
-/// is listed as taking its type from the caller or as passing it through a path the scan cannot
-/// follow, in which case the listed constants are checked instead and a new type passed that way is
-/// not seen.
+/// The creation APIs take the enum, so the compiler holds every created type to a member. The scan
+/// reads the bound sources for what it cannot see: a member nothing raises. A producer is a string
+/// literal or a name the model binds to a member of the notice enum.
 /// </remarks>
 [Trait("Category", "Unit")]
 [Trait("Category", "Guard")]
 public class NotificationTypeGuardTests
 {
-    private static readonly HashSet<string> CreateMethods =
-        ["CreateNotificationAsync", "CreateNotificationUnlessActiveAsync"];
-
-    private const string NoticeService = "Nocturne.Core.Contracts.Notifications.IInAppNotificationService";
-
     private const string NoticeEnum = "Nocturne.Core.Models.InAppNotificationType";
 
     private static readonly Lazy<NoticeScan> SrcScan = new(
         () => new NoticeScan(RepoCompilation.Under("src"), [.. RepoSources.Src.Select(file => file.Tree)], NoticeEnum));
-
-    private static readonly HashSet<string> CallerSupplied =
-    [
-        "src/API/Nocturne.API/Controllers/V4/Monitoring/NotificationsController.cs: NotificationsController.CreateNotification",
-    ];
-
-    private static readonly Dictionary<string, string[]> PassedThroughATuple = new()
-    {
-        ["src/API/Nocturne.API/Services/Platform/Releases/ReleaseNoticeJob.cs: ReleaseNoticeJob.NotifyOwnerAsync"] =
-            ["InAppNotificationType.SystemUpdateAvailable", "InAppNotificationType.SystemReleaseInstalled"],
-        ["src/API/Nocturne.API/Services/Platform/InstanceKey/InstanceKeyChangeService.cs: InstanceKeyChangeService.NotifyAsync"] =
-            ["InAppNotificationType.SystemInstanceKeyChanged", "InAppNotificationType.SystemInstanceKeyChangedPlatform"],
-        ["src/API/Nocturne.API/Services/Notifications/External/ExternalNotificationService.cs: ExternalNotificationService.CreateAsync"] =
-            ["InAppNotificationType.ExternalOperator", "InAppNotificationType.ExternalApp"],
-    };
 
     private static readonly IReadOnlyList<NotificationTemplate> Templates =
         [.. new NotificationTemplateRegistry().AddBuiltInTemplates().Templates];
@@ -120,36 +95,22 @@ public class NotificationTypeGuardTests
     };
 
     [Fact]
-    public void EveryCreationAndProducerBinds()
+    public void EveryProducerBinds()
     {
-        SrcScan.Value.Unbound.Should().BeEmpty("a call or a name the scan cannot bind may be a notice's");
+        SrcScan.Value.Unbound.Should().BeEmpty("a name the scan cannot bind may be a notice's");
     }
 
     [Fact]
-    public void EveryCreatedNoticeTypeCanBeRead()
+    public void EveryNoticeTypeHasATemplate()
     {
-        Unreadable(SrcScan.Value, CallerSupplied, PassedThroughATuple).Should().BeEmpty(
-            "the guard cannot tell whether a type it cannot read has a template");
-    }
-
-    [Fact]
-    public void EveryCreatedNoticeTypeHasATemplate()
-    {
-        Unregistered(SrcScan.Value, Templates.Select(t => t.Type), PassedThroughATuple).Should().BeEmpty(
+        Enum.GetValues<InAppNotificationType>().Except(Templates.Select(t => t.Type)).Should().BeEmpty(
             "register the type in BuiltInNotificationTemplates and say whether it names a person");
-    }
-
-    [Fact]
-    public void EveryListedMemberStillHasAnUnreadableType()
-    {
-        Stale(SrcScan.Value, CallerSupplied.Concat(PassedThroughATuple.Keys)).Should().BeEmpty(
-            "a stale entry would silently cover a future creation in that member");
     }
 
     [Fact]
     public void EveryTemplateNamingAPersonIsDeclaredAndEveryDeclaredTypeHasOne()
     {
-        Templates.Where(t => t.NamesSubject).Select(t => t.Type).Should().BeEquivalentTo(
+        Templates.Where(t => t.NamesSubject).Select(t => t.Type.ToWireString()).Should().BeEquivalentTo(
             NotificationSubjectNaming.Pointers.Keys,
             "the template's statement and the catalogue the deletion reads are one fact");
     }
@@ -166,8 +127,8 @@ public class NotificationTypeGuardTests
     {
         var scan = ScanOf(
             (EnumFile, "enum T { [EnumMember(Value = \"dead.type\")] Dead, [EnumMember(Value = \"member.type\")] Member, [EnumMember(Value = \"wire.type\")] Wire }"),
-            (RegistryFile, "class R { string Type = T.Dead.ToWireString(); string Other = \"wire.type\"; }"),
-            (FilePath, "class A { void M(IInAppNotificationService n) { n.CreateNotificationAsync(\"u\", T.Member.ToWireString(), \"t\"); var t = \"wire.type\"; } }"));
+            (RegistryFile, "class R { T Type = T.Dead; string Other = \"wire.type\"; }"),
+            (FilePath, "class A { object M() { var t = \"wire.type\"; return T.Member; } }"));
 
         scan.Unbound.Should().BeEmpty();
         WithoutProducer(["dead.type", "member.type", "wire.type"], scan).Should().Equal("dead.type");
@@ -194,7 +155,7 @@ public class NotificationTypeGuardTests
     {
         var scan = ScanOf(
             (EnumFile, "enum T { [EnumMember(Value = \"x.type\")] X, [EnumMember(Value = \"x.platform\")] XPlatform }"),
-            (FilePath, "class A { object M() => T.XPlatform.ToWireString(); }"));
+            (FilePath, "class A { object M() => T.XPlatform; }"));
 
         WithoutProducer(["x.type", "x.platform"], scan).Should().Equal("x.type");
     }
@@ -310,145 +271,14 @@ public class NotificationTypeGuardTests
     public void RegisteringATypeTwiceIsRefused()
     {
         var registry = new NotificationTemplateRegistry();
-        var template = new NotificationTemplate { Type = "x.type", Category = NotificationCategory.Informational, NamesSubject = false };
+        var template = new NotificationTemplate { Type = InAppNotificationType.TeamRenamed, Category = NotificationCategory.Informational, NamesSubject = false };
         registry.Register(template);
 
         var again = () => registry.Register(
-            new NotificationTemplate { Type = "x.type", Category = NotificationCategory.Informational, NamesSubject = true });
+            new NotificationTemplate { Type = InAppNotificationType.TeamRenamed, Category = NotificationCategory.Informational, NamesSubject = true });
 
         again.Should().Throw<InvalidOperationException>();
-        registry.GetTemplate("x.type").Should().BeSameAs(template);
-    }
-
-    [Fact]
-    public void AnUnregisteredLiteralConstantAndMethodResultAreReported()
-    {
-        var scan = Sources(
-            "class A { const string Kept = \"kept.type\"; const string Lost = \"lost.type\"; "
-            + "void M(IInAppNotificationService n) { "
-            + "n.CreateNotificationAsync(\"u\", \"literal.type\", \"t\"); "
-            + "n.CreateNotificationAsync(userId: \"u\", type: Kept, title: \"t\"); "
-            + "n.CreateNotificationUnlessActiveAsync(\"u\", Lost, \"t\", \"s\"); "
-            + "n.CreateNotificationAsync(\"u\", Pick(1), \"t\"); } "
-            + "static string Pick(int i) => i > 0 ? \"first.type\" : Kept; }");
-
-        scan.Unbound.Should().BeEmpty();
-        Unregistered(scan, ["kept.type"], new()).Should().Equal(
-            "literal.type", "lost.type", "first.type");
-    }
-
-    [Fact]
-    public void AnEnumMembersWireStringIsReadAndReportedUnlessRegistered()
-    {
-        var scan = Sources(
-            "enum T { [EnumMember(Value = \"kept.type\")] Kept, [EnumMember(Value = \"lost.type\")] Lost } "
-            + "class A { void M(IInAppNotificationService n) { "
-            + "n.CreateNotificationAsync(\"u\", T.Kept.ToWireString(), \"t\"); "
-            + "n.CreateNotificationAsync(\"u\", T.Lost.ToWireString(), \"t\"); } }");
-
-        Unregistered(scan, ["kept.type"], new()).Should().Equal("lost.type");
-        Unreadable(scan, [], new()).Should().BeEmpty();
-    }
-
-    [Fact]
-    public void ATypeSpeltThroughAnAliasAStaticImportOrAFullNameIsRead()
-    {
-        var scan = Sources(
-            "using K = N.Kinds;\nusing static N.Kinds;\n"
-            + "namespace N { static class Kinds { public const string Aliased = \"aliased.type\"; public const string Imported = \"imported.type\"; "
-            + "public const string Full = \"full.type\"; public const string Wire = \"wire.type\"; } "
-            + "enum T { [EnumMember(Value = \"enum.type\")] Member } }\n"
-            + "class A { void M(IInAppNotificationService n) { "
-            + "n.CreateNotificationAsync(\"u\", K.Aliased, \"t\"); "
-            + "n.CreateNotificationAsync(\"u\", Imported, \"t\"); "
-            + "n.CreateNotificationAsync(\"u\", global::N.Kinds.Full, \"t\"); "
-            + "n.CreateNotificationAsync(\"u\", global::N.T.Member.ToWireString(), \"t\"); } }");
-
-        scan.Unbound.Should().BeEmpty();
-        Unreadable(scan, [], new()).Should().BeEmpty();
-        Unregistered(scan, [], new()).Should().Equal("aliased.type", "imported.type", "full.type", "enum.type");
-    }
-
-    [Fact]
-    public void AParameterThatShadowsAConstantIsNotReadAsTheConstant()
-    {
-        var scan = Sources(
-            "class A { const string Kind = \"kept.type\"; "
-            + "public void M(IInAppNotificationService n, string Kind) { n.CreateNotificationAsync(\"u\", Kind, \"t\"); } }");
-
-        Unreadable(scan, [], new()).Should().Equal($"{FilePath}: A.M");
-    }
-
-    [Fact]
-    public void APrivateMethodsParameterIsFollowedToItsCallersInTheFile()
-    {
-        var scan = Sources(
-            "class A { const string Seen = \"seen.type\"; "
-            + "void M(IInAppNotificationService n) { Tell(n, Seen); this.Tell(n, \"other.type\"); } "
-            + "private void Tell(IInAppNotificationService n, string type) { n.CreateNotificationAsync(\"u\", type, \"t\"); } }");
-
-        Unregistered(scan, ["seen.type"], new()).Should().Equal("other.type");
-    }
-
-    [Fact]
-    public void ANonPrivateMethodsParameterIsReportedUnreadableForItsCallersMayBeElsewhere()
-    {
-        var scan = Sources(
-            "class A { void M(IInAppNotificationService n) { Tell(n, \"seen.type\"); } "
-            + "public void Tell(IInAppNotificationService n, string type) { n.CreateNotificationAsync(\"u\", type, \"t\"); } }");
-
-        Unreadable(scan, [], new()).Should().Equal($"{FilePath}: A.Tell");
-    }
-
-    [Fact]
-    public void ATypeTheScanCannotReadIsReportedUnlessListed()
-    {
-        var scan = Sources(
-            "class Req { public string Type = \"\"; } "
-            + "class A { void M(IInAppNotificationService n, Req r) { n.CreateNotificationAsync(\"u\", r.Type, \"t\"); } }");
-
-        Unreadable(scan, [], new()).Should().Equal($"{FilePath}: A.M");
-        Unreadable(scan, [$"{FilePath}: A.M"], new()).Should().BeEmpty();
-    }
-
-    [Fact]
-    public void AListedMemberHasItsListedConstantsChecked()
-    {
-        var scan = Sources(
-            "class Req { public string Type = \"\"; } "
-            + "class A { const string Seen = \"seen.type\"; const string Missed = \"missed.type\"; "
-            + "void M(IInAppNotificationService n, Req r) { n.CreateNotificationAsync(\"u\", r.Type, \"t\"); } }");
-        var listed = new Dictionary<string, string[]> { [$"{FilePath}: A.M"] = ["A.Seen", "A.Missed"] };
-
-        Unregistered(scan, ["seen.type"], listed).Should().Equal("missed.type");
-    }
-
-    [Fact]
-    public void AListedMemberWithNothingUnreadableIsStale()
-    {
-        var scan = Sources(
-            "class A { void M(IInAppNotificationService n) { n.CreateNotificationAsync(\"u\", \"x.type\", \"t\"); } }");
-
-        Stale(scan, [$"{FilePath}: A.M", $"{FilePath}: A.Gone"]).Should().Equal($"{FilePath}: A.M", $"{FilePath}: A.Gone");
-    }
-
-    [Fact]
-    public void AHelperOfTheSameNameThatIsNotCalledOnAServiceIsNotACreation()
-    {
-        var scan = Sources(
-            "class A { void M() { CreateNotificationAsync(1, 2); } "
-            + "void CreateNotificationAsync(int night, int count) { } }");
-
-        scan.Unbound.Should().BeEmpty();
-        Unregistered(scan, [], new()).Should().BeEmpty();
-        Unreadable(scan, [], new()).Should().BeEmpty();
-    }
-
-    [Fact]
-    public void ACreationTheScanCannotBindIsReported()
-    {
-        Sources("class A { void M(Missing n) { n.CreateNotificationAsync(\"u\", \"x.type\", \"t\"); } }")
-            .Unbound.Should().NotBeEmpty();
+        registry.GetTemplate(InAppNotificationType.TeamRenamed).Should().BeSameAs(template);
     }
 
     private const string EnumFile = "src/Core/Nocturne.Core.Models/InAppNotificationType.cs";
@@ -466,7 +296,7 @@ public class NotificationTypeGuardTests
             .ToList();
     }
 
-    private static string[] RegisteredTypes() => [.. Templates.Select(t => t.Type)];
+    private static string[] RegisteredTypes() => [.. Templates.Select(t => t.Type.ToWireString())];
 
     private static List<string> NotKnown(IEnumerable<string> registered, IEnumerable<string> known) =>
         registered.Except(known).ToList();
@@ -499,13 +329,7 @@ public class NotificationTypeGuardTests
 
     private const string FilePath = "src/API/A.cs";
 
-    private const string Support = """
-        global using System.Runtime.Serialization;
-        global using Nocturne.Core.Contracts.Notifications;
-        static class WireStrings { public static string ToWireString(this System.Enum value) => ""; }
-        """;
-
-    private static NoticeScan Sources(string code) => ScanOf((FilePath, code));
+    private const string Support = "global using System.Runtime.Serialization;";
 
     private static NoticeScan ScanOf(params (string Path, string Source)[] files) => ScanOf("T", files);
 
@@ -516,37 +340,8 @@ public class NotificationTypeGuardTests
         return new NoticeScan(compilation, [.. compilation.SyntaxTrees.TakeLast(files.Length)], noticeEnum);
     }
 
-    private static List<string> Unreadable(
-        NoticeScan scan, IEnumerable<string> callerSupplied, Dictionary<string, string[]> passedThrough) =>
-        scan.Creations
-            .Where(c => c.Types.Contains(null)
-                        && !callerSupplied.Contains(c.Site)
-                        && !passedThrough.ContainsKey(c.Site))
-            .Select(c => c.Site)
-            .Distinct()
-            .ToList();
-
-    private static List<string> Unregistered(
-        NoticeScan scan, IEnumerable<string> registered, Dictionary<string, string[]> passedThrough) =>
-        scan.Creations
-            .SelectMany(c => c.Types.Where(t => t is not null).Select(t => t!)
-                .Concat(passedThrough.GetValueOrDefault(c.Site, []).Select(scan.Constant)))
-            .Except(registered)
-            .Distinct()
-            .ToList();
-
-    private static List<string> Stale(NoticeScan scan, IEnumerable<string> listed)
-    {
-        var unreadable = scan.Creations.Where(c => c.Types.Contains(null)).Select(c => c.Site).ToHashSet();
-        return listed.Where(site => !unreadable.Contains(site)).ToList();
-    }
-
-    private sealed record Creation(string Site, IReadOnlyList<string?> Types);
-
     private sealed class NoticeScan
     {
-        private const int MaxDepth = 6;
-
         private readonly CSharpCompilation _compilation;
         private readonly string _noticeEnum;
 
@@ -562,15 +357,12 @@ public class NotificationTypeGuardTests
 
             foreach (var tree in trees)
             {
+                if (excluded.Contains(tree.FilePath))
+                    continue;
                 var text = tree.GetText().ToString();
-                if (CreateMethods.Any(method => text.Contains(method, StringComparison.Ordinal)))
-                    ReadCreations(tree);
-                if (!excluded.Contains(tree.FilePath))
-                    ReadProducers(tree, notices, memberNames.Any(name => text.Contains(name, StringComparison.Ordinal)) ? memberNames : []);
+                ReadProducers(tree, notices, memberNames.Any(name => text.Contains(name, StringComparison.Ordinal)) ? memberNames : []);
             }
         }
-
-        public List<Creation> Creations { get; } = [];
 
         public List<string> Unbound { get; } = [];
 
@@ -583,44 +375,6 @@ public class NotificationTypeGuardTests
             (_compilation.GetTypeByMetadataName(_noticeEnum)?.GetMembers().OfType<IFieldSymbol>() ?? [])
                 .Where(field => WireOf(field) is not null)
                 .ToDictionary(field => WireOf(field)!, field => field.Name);
-
-        /// <summary>The value of a listed <c>Type.Member</c>: a string constant, or an enum member's wire string.</summary>
-        public string Constant(string reference)
-        {
-            var parts = reference.Split('.');
-            var fields = _compilation.GetSymbolsWithName(parts[0], SymbolFilter.Type)
-                .OfType<INamedTypeSymbol>()
-                .SelectMany(type => type.GetMembers(parts[1]).OfType<IFieldSymbol>())
-                .ToList();
-
-            return fields is [{ ConstantValue: string value }] ? value
-                : fields is [{ ContainingType.TypeKind: TypeKind.Enum } member] && WireOf(member) is { } wire ? wire
-                : throw new InvalidOperationException($"{reference} is not a string constant or an enum member with a wire value under src.");
-        }
-
-        private void ReadCreations(SyntaxTree tree)
-        {
-            var model = _compilation.GetSemanticModel(tree);
-            foreach (var call in tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
-            {
-                if (!CreateMethods.Contains(CalledName(call) ?? ""))
-                    continue;
-
-                if (model.Bound(call) is not IMethodSymbol method)
-                {
-                    Unbound.Add($"{tree.FilePath}:{call.GetLocation().GetLineSpan().StartLinePosition.Line + 1}: {call.Expression}");
-                    continue;
-                }
-
-                if (!IsNoticeCreation(method))
-                    continue;
-
-                var type = method.Parameters.FirstOrDefault(parameter => parameter.Name == "type") is { } parameter
-                    ? ArgumentFor(call.ArgumentList, method, parameter)
-                    : null;
-                Creations.Add(new Creation($"{tree.FilePath}: {EnclosingMember.Of(call)}", type is null ? [null] : [.. Read(model, type, 0)]));
-            }
-        }
 
         private void ReadProducers(SyntaxTree tree, INamedTypeSymbol? notices, IReadOnlySet<string> memberNames)
         {
@@ -638,103 +392,6 @@ public class NotificationTypeGuardTests
                         Unbound.Add($"{tree.FilePath}:{name.GetLocation().GetLineSpan().StartLinePosition.Line + 1}: {name}");
                 }
             }
-        }
-
-        private static bool IsNoticeCreation(IMethodSymbol method) =>
-            CreateMethods.Contains(method.Name)
-            && method.ContainingType.AllInterfaces.Prepend(method.ContainingType)
-                .Any(type => type.OriginalDefinition.ToDisplayString() == NoticeService);
-
-        private IEnumerable<string?> Read(SemanticModel model, ExpressionSyntax expression, int depth)
-        {
-            if (depth > MaxDepth)
-                return [null];
-
-            if (model.GetConstantValue(expression) is { HasValue: true, Value: string constant })
-                return [constant];
-
-            return expression switch
-            {
-                ParenthesizedExpressionSyntax parenthesized => Read(model, parenthesized.Expression, depth),
-                ConditionalExpressionSyntax conditional => Read(model, conditional.WhenTrue, depth).Concat(Read(model, conditional.WhenFalse, depth)),
-                SwitchExpressionSyntax switched => switched.Arms.SelectMany(arm => Read(model, arm.Expression, depth)),
-                InvocationExpressionSyntax call => ReadCall(model, call, depth),
-                _ when model.Bound(expression) is IParameterSymbol parameter => ReadParameter(parameter, depth),
-                _ => [null],
-            };
-        }
-
-        /// <summary>An enum member's wire string, or the returns of a method declared in the compilation.</summary>
-        private IEnumerable<string?> ReadCall(SemanticModel model, InvocationExpressionSyntax call, int depth)
-        {
-            if (model.Bound(call) is not IMethodSymbol method)
-                return [null];
-
-            if ((method.ReducedFrom ?? method).Name == "ToWireString")
-            {
-                var receiver = method.ReducedFrom is not null
-                    ? (call.Expression as MemberAccessExpressionSyntax)?.Expression
-                    : call.ArgumentList.Arguments.FirstOrDefault()?.Expression;
-                return [receiver is not null && model.Bound(receiver) is IFieldSymbol { ContainingType.TypeKind: TypeKind.Enum } member ? WireOf(member) : null];
-            }
-
-            var declarations = (method.ReducedFrom ?? method).OriginalDefinition.DeclaringSyntaxReferences.Select(reference => reference.GetSyntax()).ToList();
-            if (declarations.Count == 0)
-                return [null];
-
-            return declarations.SelectMany(declaration =>
-            {
-                var declared = _compilation.GetSemanticModel(declaration.SyntaxTree);
-                return declaration switch
-                {
-                    BaseMethodDeclarationSyntax { ExpressionBody: { } body } => Read(declared, body.Expression, depth + 1),
-                    LocalFunctionStatementSyntax { ExpressionBody: { } body } => Read(declared, body.Expression, depth + 1),
-                    BaseMethodDeclarationSyntax { Body: { } block } => Returns(declared, block, depth),
-                    LocalFunctionStatementSyntax { Body: { } block } => Returns(declared, block, depth),
-                    _ => [null],
-                };
-            });
-        }
-
-        private IEnumerable<string?> Returns(SemanticModel model, BlockSyntax block, int depth) =>
-            block.DescendantNodes().OfType<ReturnStatementSyntax>()
-                .SelectMany(statement => statement.Expression is { } returned ? Read(model, returned, depth + 1) : [null]);
-
-        /// <summary>The arguments the callers of a private method pass it: they are all in its type's declarations.</summary>
-        private IEnumerable<string?> ReadParameter(IParameterSymbol parameter, int depth)
-        {
-            if (parameter.ContainingSymbol is not IMethodSymbol { DeclaredAccessibility: Accessibility.Private, MethodKind: MethodKind.Ordinary } method)
-                return [null];
-
-            var callers = method.ContainingType.DeclaringSyntaxReferences
-                .Select(reference => reference.SyntaxTree)
-                .Distinct()
-                .SelectMany(tree => tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
-                    .Where(call => CalledName(call) == method.Name)
-                    .Select(call => (Model: _compilation.GetSemanticModel(tree), Call: call)))
-                .Where(caller => SymbolEqualityComparer.Default.Equals(caller.Model.Bound(caller.Call)?.OriginalDefinition, method.OriginalDefinition))
-                .ToList();
-
-            return callers.Count == 0
-                ? [null]
-                : callers.SelectMany(caller => ArgumentFor(caller.Call.ArgumentList, method, parameter) is { } argument
-                    ? Read(caller.Model, argument, depth + 1)
-                    : [null]);
-        }
-
-        private static string? CalledName(InvocationExpressionSyntax call) => call.Expression switch
-        {
-            SimpleNameSyntax name => name.Identifier.ValueText,
-            MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText,
-            MemberBindingExpressionSyntax binding => binding.Name.Identifier.ValueText,
-            _ => null,
-        };
-
-        private static ExpressionSyntax? ArgumentFor(ArgumentListSyntax arguments, IMethodSymbol method, IParameterSymbol parameter)
-        {
-            var index = method.Parameters.IndexOf(parameter);
-            return arguments.Arguments.FirstOrDefault(argument => argument.NameColon?.Name.Identifier.ValueText == parameter.Name)?.Expression
-                   ?? (arguments.Arguments.ElementAtOrDefault(index) is { NameColon: null } positional ? positional.Expression : null);
         }
 
         private static string? WireOf(IFieldSymbol member) =>

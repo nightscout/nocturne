@@ -57,18 +57,18 @@ public sealed class ExternalNotificationServiceTests : IDisposable
 
         _notifications
             .Setup(n => n.CreateNotificationAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(),
                 It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(), It.IsAny<string?>(),
                 It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
                 It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
-            .Returns((string userId, string type, string title, NotificationCategory? category, NotificationUrgency? urgency,
+            .Returns((string userId, InAppNotificationType type, string title, NotificationCategory? category, NotificationUrgency? urgency,
                 string? icon, string? source, string? subtitle, string? sourceId, List<NotificationActionDto>? actions,
                 ResolutionConditions? conditions, Dictionary<string, object>? metadata, CancellationToken _) =>
             {
                 var dto = new InAppNotificationDto
                 {
-                    Id = Guid.NewGuid(), Type = type, Title = title, Subtitle = subtitle,
+                    Id = Guid.NewGuid(), Type = type.ToWireString(), Title = title, Subtitle = subtitle,
                     Category = category!.Value, Urgency = urgency!.Value, Source = source, SourceId = sourceId,
                     Actions = actions ?? [], Metadata = metadata,
                 };
@@ -413,7 +413,7 @@ public sealed class ExternalNotificationServiceTests : IDisposable
     {
         _notifications
             .SetupSequence(n => n.CreateNotificationAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(),
                 It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(), It.IsAny<string?>(),
                 It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
@@ -448,7 +448,7 @@ public sealed class ExternalNotificationServiceTests : IDisposable
     private static bool MirroredToDevices(InAppNotificationDto notice) =>
         DeviceNotificationMirror.Qualifies(
             notice,
-            new NotificationTemplateRegistry().AddBuiltInTemplates().GetTemplate(notice.Type)!.MirroredToDevices);
+            new NotificationTemplateRegistry().AddBuiltInTemplates().GetStoredTemplate(notice.Type)!.MirroredToDevices);
 
     private static TestRequest Request(string key, ExternalNotificationAudience? audience, bool link = false) =>
         new()

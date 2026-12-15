@@ -76,7 +76,8 @@ public class NotificationsController : ControllerBase
     }
 
     /// <summary>
-    /// Create a notification programmatically (for integrations and services)
+    /// Create a notification programmatically (for integrations and services). A type that is not an
+    /// <see cref="InAppNotificationType"/> wire name is refused.
     /// </summary>
     [HttpPost]
     [Authorize]
@@ -95,11 +96,16 @@ public class NotificationsController : ControllerBase
             return Unauthorized();
         }
 
+        if (EnumWireNames<InAppNotificationType>.Parse(request.Type) is not { } type)
+        {
+            return this.BadRequestProblem($"'{request.Type}' is not a notification type.");
+        }
+
         try
         {
             var notification = await _notificationService.CreateNotificationAsync(
                 userId,
-                request.Type,
+                type,
                 request.Title,
                 category: request.Category,
                 urgency: request.Urgency,

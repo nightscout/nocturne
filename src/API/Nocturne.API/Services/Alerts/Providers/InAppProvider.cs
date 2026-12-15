@@ -25,25 +25,25 @@ internal sealed class InAppProvider(
     ILogger<InAppProvider> logger)
 {
     /// <summary>Every notification type an excursion or a notice can create.</summary>
-    public static readonly IReadOnlyList<string> AllNotificationTypes =
+    public static readonly IReadOnlyList<InAppNotificationType> AllNotificationTypes =
     [
-        InAppNotificationType.AlertFiring.ToWireString(),
-        InAppNotificationType.AlertUnevaluable.ToWireString(),
-        InAppNotificationType.AlertHeld.ToWireString(),
+        InAppNotificationType.AlertFiring,
+        InAppNotificationType.AlertUnevaluable,
+        InAppNotificationType.AlertHeld,
     ];
 
     /// <summary>The type of the notifications the excursion, or notice, of <paramref name="rule"/> created.</summary>
-    public static string NotificationTypeFor(ExcursionRuleSnapshot rule) =>
-        rule.IsUnevaluableNotice ? InAppNotificationType.AlertUnevaluable.ToWireString()
-        : rule.IsHeldNotice ? InAppNotificationType.AlertHeld.ToWireString()
-        : InAppNotificationType.AlertFiring.ToWireString();
+    public static InAppNotificationType NotificationTypeFor(ExcursionRuleSnapshot rule) =>
+        rule.IsUnevaluableNotice ? InAppNotificationType.AlertUnevaluable
+        : rule.IsHeldNotice ? InAppNotificationType.AlertHeld
+        : InAppNotificationType.AlertFiring;
 
-    private static string NotificationTypeFor(AlertPayloadKind kind) => kind switch
+    private static InAppNotificationType NotificationTypeFor(AlertPayloadKind kind) => kind switch
     {
         AlertPayloadKind.Unevaluable or AlertPayloadKind.PartlyUnevaluable or AlertPayloadKind.RepeatUnevaluable
-            or AlertPayloadKind.NoLevelZeroChannel or AlertPayloadKind.ForecastOff => InAppNotificationType.AlertUnevaluable.ToWireString(),
-        AlertPayloadKind.Held or AlertPayloadKind.HeldClosed => InAppNotificationType.AlertHeld.ToWireString(),
-        _ => InAppNotificationType.AlertFiring.ToWireString(),
+            or AlertPayloadKind.NoLevelZeroChannel or AlertPayloadKind.ForecastOff => InAppNotificationType.AlertUnevaluable,
+        AlertPayloadKind.Held or AlertPayloadKind.HeldClosed => InAppNotificationType.AlertHeld,
+        _ => InAppNotificationType.AlertFiring,
     };
 
     private static string? NoticeSubtitle(AlertPayloadKind kind) => kind switch

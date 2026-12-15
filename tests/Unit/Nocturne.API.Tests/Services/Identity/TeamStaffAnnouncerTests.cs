@@ -253,7 +253,7 @@ public class TeamStaffAnnouncerTests
     {
         var templates = new NotificationTemplateRegistry().AddBuiltInTemplates();
 
-        var sources = new[] { InAppNotificationType.TeamStaffWaiting.ToWireString(), InAppNotificationType.TeamStaffJoined.ToWireString(), InAppNotificationType.TeamRenamed.ToWireString() }
+        var sources = new[] { InAppNotificationType.TeamStaffWaiting, InAppNotificationType.TeamStaffJoined, InAppNotificationType.TeamRenamed }
             .Select(type => templates.GetTemplate(type)!.Source)
             .ToList();
 
@@ -276,7 +276,7 @@ public class TeamStaffAnnouncerTests
             Urgency = NotificationUrgency.Info,
         }, typeMirrored: true).Should().BeFalse("a label key reads as nothing on a device, which has no translations");
         DeviceNotificationMirror.IsLabelKey(title).Should().BeTrue();
-        new NotificationTemplateRegistry().AddBuiltInTemplates().GetTemplate(type)!.Category.Should().Be(NotificationCategory.Informational);
+        new NotificationTemplateRegistry().AddBuiltInTemplates().GetTemplate(notificationType)!.Category.Should().Be(NotificationCategory.Informational);
     }
 
     [Theory]

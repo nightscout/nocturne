@@ -1449,7 +1449,7 @@ public class PasskeyControllerTests : IDisposable
             .Where(i => i.Method.Name == nameof(IInAppNotificationService.CreateNotificationUnlessActiveAsync))
             .ToList();
         created.Select(i => (string)i.Arguments[0]!).Should().Equal(owner.ToString());
-        created.Select(i => (string)i.Arguments[1]!).Should().Equal("membership.requested");
+        created.Select(i => (InAppNotificationType)i.Arguments[1]!).Should().Equal(InAppNotificationType.MembershipRequested);
     }
 
     [Fact]
@@ -1519,7 +1519,7 @@ public class PasskeyControllerTests : IDisposable
         StubRegistrationChallengeMintedFor(requestorId, PasskeyRegistrationFlow.AccessRequest);
         _notifications
             .Setup(n => n.CreateNotificationUnlessActiveAsync(
-                owner.ToString(), "membership.requested", It.IsAny<string>(), It.IsAny<string>(),
+                owner.ToString(), InAppNotificationType.MembershipRequested, It.IsAny<string>(), It.IsAny<string>(),
                 It.IsAny<NotificationCategory?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new DbUpdateException("the notification insert failed"));
@@ -1543,10 +1543,10 @@ public class PasskeyControllerTests : IDisposable
         _controller.HttpContext.RequestAborted = disconnect.Token;
         _notifications
             .Setup(n => n.CreateNotificationUnlessActiveAsync(
-                owner.ToString(), "membership.requested", It.IsAny<string>(), It.IsAny<string>(),
+                owner.ToString(), InAppNotificationType.MembershipRequested, It.IsAny<string>(), It.IsAny<string>(),
                 It.IsAny<NotificationCategory?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
-            .Returns((string _, string _, string _, string _, NotificationCategory? _, string? _,
+            .Returns((string _, InAppNotificationType _, string _, string _, NotificationCategory? _, string? _,
                 string? _, Dictionary<string, object>? _, CancellationToken token) =>
             {
                 disconnect.Cancel();

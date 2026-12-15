@@ -122,7 +122,7 @@ internal sealed class NotificationActionHarness
 
         public NotificationActionResult Result { get; set; } = NotificationActionResult.Completed;
 
-        public string NotificationType => declared.NotificationType;
+        public InAppNotificationType NotificationType => declared.NotificationType;
 
         public string? RequiredScope(string actionId) => declared.RequiredScope(actionId);
 

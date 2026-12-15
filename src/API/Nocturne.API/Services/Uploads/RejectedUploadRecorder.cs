@@ -74,7 +74,7 @@ public sealed class RejectedUploadRecorder(
         var left = (await store.GetAsync(1, 0, ct)).Pagination.Total;
         if (left == 0 && await owners.GetOwnerSubjectIdAsync(tenant.TenantId, ct) is { } owner)
             await notifications.ArchiveBySourceAsync(
-                owner, InAppNotificationType.DataRejectedUploads.ToWireString(), NotificationSource, NotificationArchiveReason.Completed, ct);
+                owner, InAppNotificationType.DataRejectedUploads, NotificationSource, NotificationArchiveReason.Completed, ct);
         return cleared;
     }
 
@@ -169,10 +169,10 @@ public sealed class RejectedUploadRecorder(
                 return;
 
             await notifications.ArchiveBySourceAsync(
-                owner, InAppNotificationType.DataRejectedUploads.ToWireString(), NotificationSource, NotificationArchiveReason.Superseded, CancellationToken.None);
+                owner, InAppNotificationType.DataRejectedUploads, NotificationSource, NotificationArchiveReason.Superseded, CancellationToken.None);
             await notifications.CreateNotificationAsync(
                 userId: owner,
-                type: InAppNotificationType.DataRejectedUploads.ToWireString(),
+                type: InAppNotificationType.DataRejectedUploads,
                 title: NotificationLabel.RejectedUploads.ToWireString(),
                 category: NotificationCategory.Informational,
                 source: NotificationSource,
