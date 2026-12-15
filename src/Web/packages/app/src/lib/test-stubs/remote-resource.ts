@@ -24,6 +24,7 @@
  */
 import { createSubscriber } from "svelte/reactivity";
 import type { StandardSchema } from "#lib/api/kit-form-key.js";
+import type { DateInfo } from "#lib/hooks/resource-context.svelte.js";
 
 export interface RemoteQueryStub<T> extends PromiseLike<T> {
   readonly current: T | undefined;
@@ -264,6 +265,30 @@ export function deferredQuery<T>(): {
       void resource.then(() => resource.changed());
     },
   };
+}
+
+export interface ContextQueryStub<T> extends RemoteQueryStub<T> {
+  readonly stale: boolean;
+  readonly date: Partial<DateInfo> | undefined;
+}
+
+/**
+ * What `contextResource` hands a report page, for a test standing in for it: a `remoteQuery` over
+ * `read`, with the report range's `date` and a `stale` flag, false unless `stale` answers otherwise
+ * on the access.
+ */
+export function contextQuery<T>(
+  read: () => T,
+  {
+    date,
+    stale,
+    ...live
+  }: LiveQueryState & { date?: Partial<DateInfo>; stale?: () => boolean } = {}
+): ContextQueryStub<T> {
+  return Object.defineProperties(remoteQuery(read, live), {
+    date: { value: date },
+    stale: { get: () => stale?.() ?? false },
+  }) as ContextQueryStub<T>;
 }
 
 export function remoteCommand<T>(fn: (arg?: unknown) => T | Promise<T>): RemoteCommandStub<T> {

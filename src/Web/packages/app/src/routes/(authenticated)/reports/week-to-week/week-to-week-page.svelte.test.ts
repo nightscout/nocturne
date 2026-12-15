@@ -2,6 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TimeZoneUnavailableReason } from "#lib/api/index.js";
+import { contextQuery } from "#lib/test-stubs/remote-resource.js";
 
 const weekday = vi.hoisted(() => ({ current: undefined as unknown }));
 
@@ -25,13 +26,7 @@ vi.mock("#lib/hooks/date-params.svelte.js", () => ({
   }),
 }));
 vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
-  contextResource: () => ({
-    get current() {
-      return weekday.current;
-    },
-    loading: false,
-    error: null,
-  }),
+  contextResource: () => contextQuery(() => weekday.current),
 }));
 
 import WeekToWeekPage from "./+page.svelte";
