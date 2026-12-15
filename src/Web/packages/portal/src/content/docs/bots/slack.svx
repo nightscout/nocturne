@@ -62,7 +62,7 @@ Slack sends events, slash commands, and interactive actions to a single Request 
 to:
 
 ```
-https://your-instance.com/api/v4/webhooks/slack
+https://nocturne.example.com/api/v4/webhooks/slack
 ```
 
 in each of these places that applies:

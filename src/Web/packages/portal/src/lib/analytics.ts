@@ -56,6 +56,8 @@ export const INSTALL_PLATFORM_IDS = [
   'home-assistant',
   'byo-postgres',
   'reverse-proxy',
+  'lost-env-file',
+  'move-server',
 ] as const;
 
 /**
