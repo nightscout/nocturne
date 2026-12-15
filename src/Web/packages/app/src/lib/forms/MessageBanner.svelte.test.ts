@@ -45,4 +45,16 @@ describe("MessageBanner", () => {
     await expect.element(page.getByRole("alert")).toHaveTextContent("Could not remove the device.");
     expect(page.getByRole("status").elements()).toHaveLength(0);
   });
+
+  it("announces a neutral message as a status, without the success paint", async () => {
+    render(MessageBanner, {
+      message: { kind: "neutral", text: "Nocturne did not change the provider." },
+    });
+
+    const banner = page.getByRole("status");
+    await expect.element(banner).toHaveTextContent("Nocturne did not change the provider.");
+    expect(banner.element().getAttribute("data-testid")).not.toBe("success-banner");
+    expect(banner.element().querySelector("canvas")).toBeNull();
+    expect(page.getByRole("alert").elements()).toHaveLength(0);
+  });
 });
