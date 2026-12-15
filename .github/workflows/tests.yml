@@ -85,6 +85,8 @@ jobs:
               - 'src/Web/**'
               - 'src/API/**'
               - 'src/Core/Nocturne.Core.Models/Authorization/KnownOAuthClients.cs'
+              # The agent skills, which the portal's tests check against the specification.
+              - 'skills/**'
               - '.vale.ini'
               - '.vale/**'
             e2e:

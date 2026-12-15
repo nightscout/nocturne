@@ -76,7 +76,7 @@
         </li>
     </ul>
 
-    <InstallGuideBar steps={STEPS} placeholder="yourname.duckdns.org" />
+    <InstallGuideBar steps={STEPS} />
 
     {#if !guide.host || duckDns}
     <h2 id="duckdns" class="text-2xl font-bold mt-8 mb-4 scroll-mt-36">
@@ -88,7 +88,7 @@
             The installer uses the token in
             <a href="#step-2" class="text-primary hover:underline">Step 2</a>.
         {:else}
-            Then enter your domain in the bar at the top of the page. If you already own a
+            Then enter your domain in the docs menu. If you already own a
             domain, enter that domain instead and ignore this section.
         {/if}
     </p>
@@ -163,7 +163,7 @@
         </p>
     {:else}
         <p class="text-muted-foreground mb-4">
-            Enter your domain in the bar at the top of the page, such as
+            Enter your domain in the docs menu, such as
             <code class="text-xs bg-muted/50 px-1.5 py-0.5 rounded">yourname.duckdns.org</code>.
             The command below then contains it. Nocturne will answer on that name. Every site
             you create gets a subdomain under it, so pick something you are happy to keep.

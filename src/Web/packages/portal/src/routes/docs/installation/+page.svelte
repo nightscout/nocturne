@@ -99,6 +99,18 @@
     Guides for GCP, Azure, Heroku, and other cloud platforms are coming soon.
   </p>
 
+  <h2 class="text-2xl font-bold mt-12 mb-4">After the installation</h2>
+  <ul class="list-disc list-inside space-y-2 text-muted-foreground mb-4">
+    <li>
+      <a href={resolve("/docs/installation/lost-env-file")} class="text-primary hover:underline">Lost the .env file</a>:
+      make new keys and passwords, and set them in your database.
+    </li>
+    <li>
+      <a href={resolve("/docs/installation/move-server")} class="text-primary hover:underline">Move to another server</a>:
+      move Nocturne to new hardware with all of its data.
+    </li>
+  </ul>
+
   <h2 class="text-2xl font-bold mt-12 mb-4">Platform notes</h2>
 
   <h3 class="text-xl font-semibold mt-6 mb-3">Linux (Ubuntu/Debian)</h3>

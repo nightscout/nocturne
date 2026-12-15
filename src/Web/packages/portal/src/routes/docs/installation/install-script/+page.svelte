@@ -80,7 +80,7 @@
     </ul>
     <SystemRequirements />
 
-    <InstallGuideBar steps={STEPS} placeholder="yourname.duckdns.org" />
+    <InstallGuideBar steps={STEPS} />
 
     {#if !guide.host || duckDns}
         <h2 id="duckdns" class="text-2xl font-bold mt-8 mb-4 scroll-mt-36">
@@ -92,7 +92,7 @@
                 The installer uses the token in
                 <a href="#step-2" class="text-primary hover:underline">Step 2</a>.
             {:else}
-                Then enter your domain in the bar at the top of the page. If you already own a
+                Then enter your domain in the docs menu. If you already own a
                 domain, enter that domain instead and ignore this section.
             {/if}
         </p>
@@ -131,7 +131,7 @@
         </p>
     {:else}
         <p class="text-muted-foreground mb-4">
-            Enter your domain in the bar at the top of the page. The commands below then
+            Enter your domain in the docs menu. The commands below then
             contain it. Then connect to your server and run the two commands.
         </p>
     {/if}
@@ -215,23 +215,13 @@
         <CodeBlock code={logsCommand} class="mb-4" />
         <p class="text-muted-foreground mb-4">
             The <a href={resolve("/docs/installation/docker-compose")} class="text-primary hover:underline">Docker Compose guide</a>
-            has the procedures for a lost <code class={CODE}>.env</code> file and for
-            troubleshooting. Run its commands in <code class={CODE}>/opt/nocturne</code>.
+            has the troubleshooting steps. Run its commands in <code class={CODE}>/opt/nocturne</code>.
         </p>
         <p class="text-muted-foreground mb-4">
-            The guide also has the procedure to move Nocturne to another server. Before you use it,
-            run <code class={CODE}>sudo systemctl disable nocturne</code> on the old server.
-            Without this, the old server starts the stack again when it restarts.
-        </p>
-        <p class="text-muted-foreground mb-4">
-            The install script made <code class={CODE}>/opt/nocturne</code> and its
-            <code class={CODE}>.env</code> file as root. Put <code class={CODE}>sudo</code> before each
-            <code class={CODE}>docker</code> command in the move procedure, and use
-            <code class={CODE}>sudo</code> to remove the archive. To copy <code class={CODE}>.env</code>, first make a copy that you can read:
-            <code class={CODE}>sudo install -m 600 -o "$(id -un)" .env ~/nocturne.env</code>. Send
-            <code class={CODE}>~/nocturne.env</code>, and on the new server, name it
-            <code class={CODE}>.env</code>. Then remove <code class={CODE}>~/nocturne.env</code> on
-            both servers.
+            If you lose <code class={CODE}>.env</code>, see
+            <a href={resolve("/docs/installation/lost-env-file")} class="text-primary hover:underline">Lost the .env file</a>.
+            To move Nocturne to new hardware, see
+            <a href={resolve("/docs/installation/move-server")} class="text-primary hover:underline">Move to another server</a>.
         </p>
     </details>
     <details class="mb-3">

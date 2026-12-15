@@ -340,6 +340,9 @@ public class LegacyModulePortGuardTests
     [InlineData("class C { object M() => new TreatmentService(null); }", "C.M(TreatmentService)")]
     [InlineData("class C { ILogger<DeviceStatusDecomposer> L; }", "C.L(DeviceStatusDecomposer)")]
     [InlineData("using Service = Nocturne.API.Services.DeviceStatuses.DeviceStatusService; class C { }", "(file)(DeviceStatusService)")]
+    [InlineData("using static Nocturne.API.Services.Treatments.TreatmentDecomposer;\nclass C { }", "(file)(TreatmentDecomposer)")]
+    [InlineData("global using Nocturne.API.Services.Entries.EntryDecomposer;\nclass C { }", "(file)(EntryDecomposer)")]
+    [InlineData("class C { object M() => global::Nocturne.API.Services.Entries.EntryService.CarrySgvAndMgdl; }", "C.M(EntryService)")]
     [InlineData("class C { readonly Mock<ITreatmentService> _t = new(); string S = \"EntryService\"; } // TreatmentDecomposer", "")]
     [Trait("Category", "Guard")]
     public void DetectsANamedModuleType(string source, string expected) =>

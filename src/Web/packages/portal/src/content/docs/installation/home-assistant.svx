@@ -123,7 +123,7 @@ account. Save it in a password manager.
 
 ## Step 4: Create your first site
 
-Open `https://nocturne.example.com` in a browser, with your domain. The setup page
+Open [https://nocturne.example.com](https://nocturne.example.com) in a browser. The setup page
 opens. Name your first site and create the owner account, with a passkey or a
 sign-in provider. If you use a passkey, register a second device as soon as you can,
 because there is no password to fall back on.

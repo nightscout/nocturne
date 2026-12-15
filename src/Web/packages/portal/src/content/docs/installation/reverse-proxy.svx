@@ -12,6 +12,7 @@ installSteps:
 
 <script>
   import Callout from '@nocturne/cms/components/Callout.svelte';
+  import SiteNote from '#lib/components/docs/site/SiteNote.svelte';
 </script>
 
 # Bring your own reverse proxy
@@ -71,8 +72,8 @@ terminate all three.
 
 - `BASE_DOMAIN` in `.env` must be a hostname of **at least two labels**, and not
   an IP address. It does *not* have to be a registrable root domain:
-  `nocturne.example.com` is fine, and tenants are then
-  `tenant.nocturne.example.com`. An IP address is what to avoid: WebAuthn refuses
+  `health.example.com` is fine, and tenants are then
+  `tenant.health.example.com`. An IP address is what to avoid: WebAuthn refuses
   an IP as a relying-party ID, so passkey sign-in stops working, and tenant
   subdomains have nowhere to live.
 - DNS needs an **A** record for the apex and a wildcard **A** record for
@@ -122,6 +123,8 @@ three:
 
 ## nginx
 
+<SiteNote />
+
 ```nginx
 # Required for SignalR / WebSocket upgrades.
 map $http_upgrade $connection_upgrade {
@@ -131,7 +134,7 @@ map $http_upgrade $connection_upgrade {
 
 server {
     listen 80;
-    server_name example.com *.example.com;
+    server_name nocturne.example.com *.nocturne.example.com;
     return 301 https://$host$request_uri;
 }
 
@@ -141,11 +144,11 @@ server {
     # Ubuntu 24.04 all ship one -- this directive does not exist and nginx
     # refuses to start; use `listen 443 ssl http2;` above instead and drop it.
     http2 on;
-    server_name example.com *.example.com;
+    server_name nocturne.example.com *.nocturne.example.com;
 
     # Wildcard certificates, issued via DNS-01.
-    ssl_certificate     /etc/letsencrypt/live/example.com/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/example.com/privkey.pem;
+    ssl_certificate     /etc/letsencrypt/live/nocturne.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/nocturne.example.com/privkey.pem;
 
     # Large response headers overflow nginx's 4k default and surface as 502.
     proxy_buffer_size           16k;
@@ -194,11 +197,11 @@ a plain router works. Labels on the `gateway` service:
 ```yaml
 labels:
   traefik.enable: "true"
-  traefik.http.routers.nocturne.rule: "Host(`example.com`) || HostRegexp(`^.+[.]example[.]com$`)"
+  traefik.http.routers.nocturne.rule: "Host(`nocturne.example.com`) || HostRegexp(`^.+[.]nocturne[.]example[.]com$`)"
   traefik.http.routers.nocturne.entrypoints: "websecure"
   traefik.http.routers.nocturne.tls.certresolver: "dns"
-  traefik.http.routers.nocturne.tls.domains[0].main: "example.com"
-  traefik.http.routers.nocturne.tls.domains[0].sans: "*.example.com,*.share.example.com"
+  traefik.http.routers.nocturne.tls.domains[0].main: "nocturne.example.com"
+  traefik.http.routers.nocturne.tls.domains[0].sans: "*.nocturne.example.com,*.share.nocturne.example.com"
   traefik.http.services.nocturne.loadbalancer.server.port: "5000"
 ```
 
@@ -212,7 +215,7 @@ apex keeps working:
 
 ```yaml
 # Traefik v2 syntax. On v3 this matches the apex and nothing else.
-traefik.http.routers.nocturne.rule: "Host(`example.com`) || HostRegexp(`{sub:.+}.example.com`)"
+traefik.http.routers.nocturne.rule: "Host(`nocturne.example.com`) || HostRegexp(`{sub:.+}.nocturne.example.com`)"
 ```
 
 Use that older form only on Traefik v2. If you are on v3 and want to keep it, add
@@ -236,7 +239,7 @@ you. A Caddy site-address wildcard matches one label, like an X.509 wildcard and
 unlike DNS, so the share hosts have to be named separately:
 
 ```caddyfile
-example.com, *.example.com, *.share.example.com {
+nocturne.example.com, *.nocturne.example.com, *.share.nocturne.example.com {
     tls {
         dns <your-provider> {env.PROVIDER_API_TOKEN}
     }
@@ -263,11 +266,11 @@ the bundle's compose network:
     }
 }
 
-example.com {
+nocturne.example.com {
     reverse_proxy gateway:5000
 }
 
-*.example.com {
+*.nocturne.example.com {
     tls {
         on_demand
     }
