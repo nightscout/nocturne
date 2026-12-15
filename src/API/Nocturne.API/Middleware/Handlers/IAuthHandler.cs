@@ -9,14 +9,8 @@ namespace Nocturne.API.Middleware.Handlers;
 public interface IAuthHandler
 {
     /// <summary>
-    /// Handler priority. Lower values execute first.
-    /// Recommended priorities:
-    /// - Session Cookie: 50
-    /// - Instance Key: 55
-    /// - Direct Grant Token: 150
-    /// - Session bearer JWT: 200
-    /// - Access Token: 300
-    /// - API Secret: 400
+    /// Handler priority. Lower values execute first. <see cref="AuthenticationMiddleware"/> sorts the
+    /// handlers by it, and handlers of equal priority run in registration order.
     /// </summary>
     int Priority { get; }
 
