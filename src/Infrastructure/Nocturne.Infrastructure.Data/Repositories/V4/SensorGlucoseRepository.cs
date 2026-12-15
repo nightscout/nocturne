@@ -571,12 +571,12 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
     }
 
     /// <inheritdoc />
-    /// <remarks>Read as <see cref="StreamReadingsOf"/> selects.</remarks>
+    /// <remarks>Read as <see cref="StreamReadingsOfAsync"/> selects.</remarks>
     public async Task<SensorGlucose?> GetStreamPredecessorAsync(
         SensorGlucose reading, DateTime since, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var entity = await StreamReadingsOf(ctx, reading, since, includeReading: false)
+        var entity = await (await StreamReadingsOfAsync(ctx, reading, since, includeReading: false, ct))
             .OrderByDescending(e => e.Timestamp)
             .ThenByDescending(e => e.Id)
             .FirstOrDefaultAsync(ct);
@@ -585,32 +585,18 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
 
     /// <inheritdoc />
     /// <remarks>
-    /// Read as <see cref="StreamReadingsOf"/> selects, each non-primary copy with its group's primary
-    /// as <see cref="GetHiddenAsync"/> finds it.
+    /// Read as <see cref="StreamReadingsOfAsync"/> selects, each non-primary copy with its group's primary
+    /// (<see cref="WithPrimariesAsync"/>).
     /// </remarks>
     public async Task<IReadOnlyList<(SensorGlucose Reading, Guid? DuplicateOf)>> GetStreamSeriesAsync(
         SensorGlucose newest, DateTime since, CancellationToken ct = default)
     {
-        var key = RecordTypeKeys.Key(RecordType.SensorGlucose);
-
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var rows = await StreamReadingsOf(ctx, newest, since, includeReading: true)
+        var rows = await (await StreamReadingsOfAsync(ctx, newest, since, includeReading: true, ct))
             .OrderBy(e => e.Timestamp)
             .ThenBy(e => e.Id)
-            .Select(e => new
-            {
-                Entity = e,
-                DuplicateOf = e.IsDuplicate
-                    ? ctx.LinkedRecords
-                        .Where(p => p.RecordType == key && p.IsPrimary
-                            && ctx.LinkedRecords.Any(l =>
-                                l.RecordType == key && l.RecordId == e.Id && l.CanonicalId == p.CanonicalId))
-                        .Select(p => (Guid?)p.RecordId)
-                        .FirstOrDefault()
-                    : null,
-            })
             .ToListAsync(ct);
-        return rows.Select(r => (SensorGlucoseMapper.ToDomainModel(r.Entity), r.DuplicateOf)).ToList();
+        return await WithPrimariesAsync(ctx, rows, ct);
     }
 
     /// <summary>
@@ -621,13 +607,12 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
     /// </summary>
     /// <remarks>
     /// A range of <c>ix_sensor_glucose_tenant_timestamp</c>, which unlike the partial list indexes
-    /// keeps the duplicate copies, filtered by stream and data source; the own-group test probes
-    /// <c>ix_linked_records_tenant_type_id</c>.
+    /// keeps the duplicate copies, filtered by stream and data source. The own group is read first and
+    /// left out as values (<see cref="DuplicateGroupPrimaries.GroupLinksAsync(NocturneDbContext, IReadOnlyCollection{RecordType}, Guid[], CancellationToken)"/>).
     /// </remarks>
-    private static IQueryable<SensorGlucoseEntity> StreamReadingsOf(
-        NocturneDbContext ctx, SensorGlucose reading, DateTime since, bool includeReading)
+    private static async Task<IQueryable<SensorGlucoseEntity>> StreamReadingsOfAsync(
+        NocturneDbContext ctx, SensorGlucose reading, DateTime since, bool includeReading, CancellationToken ct)
     {
-        var key = RecordTypeKeys.Key(RecordType.SensorGlucose);
         var at = reading.Timestamp;
         var id = reading.Id;
 
@@ -645,14 +630,35 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
             query = query.Where(e => e.PatientDeviceId == null && (e.Device ?? "") == device);
         }
 
-        var ownGroup = ctx.LinkedRecords
-            .Where(l => l.RecordType == key && l.RecordId == id)
-            .Select(l => l.CanonicalId);
-        return includeReading
-            ? query.Where(e => e.Id == id || !ctx.LinkedRecords.Any(l =>
-                l.RecordType == key && l.RecordId == e.Id && ownGroup.Contains(l.CanonicalId)))
-            : query.Where(e => e.Id != id && !ctx.LinkedRecords.Any(l =>
-                l.RecordType == key && l.RecordId == e.Id && ownGroup.Contains(l.CanonicalId)));
+        var leftOut = (await DuplicateGroupPrimaries.GroupLinksAsync(ctx, RecordType.SensorGlucose, [id], ct))
+            .Select(link => link.RecordId)
+            .Where(member => member != id)
+            .ToList();
+        if (!includeReading)
+            leftOut.Add(id);
+        return query.Where(e => !leftOut.Contains(e.Id));
+    }
+
+    /// <summary>
+    /// <paramref name="rows"/>, each non-primary copy with the primary of its duplicate group, which is
+    /// null when the group has none.
+    /// </summary>
+    /// <remarks>The groups are read apart from the rows, as <see cref="StreamReadingsOfAsync"/> reads them.</remarks>
+    private static async Task<IReadOnlyList<(SensorGlucose Reading, Guid? DuplicateOf)>> WithPrimariesAsync(
+        NocturneDbContext ctx, List<SensorGlucoseEntity> rows, CancellationToken ct)
+    {
+        var links = await DuplicateGroupPrimaries.GroupLinksAsync(
+            ctx, RecordType.SensorGlucose, [.. rows.Where(e => e.IsDuplicate).Select(e => e.Id)], ct);
+        var groupOf = links.DistinctBy(link => link.RecordId).ToDictionary(link => link.RecordId, link => link.CanonicalId);
+        var primaryOf = links.Where(link => link.IsPrimary)
+            .DistinctBy(link => link.CanonicalId)
+            .ToDictionary(link => link.CanonicalId, link => link.RecordId);
+
+        Guid? DuplicateOf(SensorGlucoseEntity e) =>
+            e.IsDuplicate && groupOf.TryGetValue(e.Id, out var group) && primaryOf.TryGetValue(group, out var primary)
+                ? primary
+                : null;
+        return rows.Select(e => (SensorGlucoseMapper.ToDomainModel(e), DuplicateOf(e))).ToList();
     }
 
     /// <inheritdoc />
@@ -682,8 +688,6 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         DateTime from, DateTime to, int limit, DateTime? afterTimestamp, Guid? afterId,
         CancellationToken ct = default)
     {
-        var key = RecordTypeKeys.Key(RecordType.SensorGlucose);
-
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var query = ctx.SensorGlucose.AsNoTracking()
             .Where(e => e.Timestamp >= from && e.Timestamp <= to && (e.IsDuplicate || e.IsSecondaryStream));
@@ -694,20 +698,8 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
             .OrderBy(e => e.Timestamp)
             .ThenBy(e => e.Id)
             .Take(limit)
-            .Select(e => new
-            {
-                Entity = e,
-                DuplicateOf = e.IsDuplicate
-                    ? ctx.LinkedRecords
-                        .Where(p => p.RecordType == key && p.IsPrimary
-                            && ctx.LinkedRecords.Any(l =>
-                                l.RecordType == key && l.RecordId == e.Id && l.CanonicalId == p.CanonicalId))
-                        .Select(p => (Guid?)p.RecordId)
-                        .FirstOrDefault()
-                    : null,
-            })
             .ToListAsync(ct);
-        return rows.Select(r => (SensorGlucoseMapper.ToDomainModel(r.Entity), r.DuplicateOf)).ToList();
+        return await WithPrimariesAsync(ctx, rows, ct);
     }
 
     /// <inheritdoc />

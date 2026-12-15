@@ -375,4 +375,40 @@ public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgre
         notifications.Should().OnlyContain(n => kindsByName.ContainsKey(n.Title));
         notifications.Should().OnlyContain(n => n.Urgency == SampleDataSeeder.AlarmUrgencyOf(kindsByName[n.Title]));
     }
+
+    [Fact]
+    public async Task Seeded_alarm_history_holds_silence_inside_each_excursion_and_acknowledges_each_notified_alarm_after_its_notification()
+    {
+        var tenant = await InsertTenantAsync();
+
+        await SeedAsync(tenant);
+
+        await using var db = Context(tenant);
+        var excursions = await db.AlertExcursions.ToListAsync();
+        var rules = await db.AlertRules.ToDictionaryAsync(r => r.Id, r => r.StarterKind);
+        var notifications = await db.InAppNotifications.OrderByDescending(n => n.CreatedAt).ToListAsync();
+        var kindsByName = Enum.GetValues<StarterAlertKind>().ToDictionary(k => StarterAlertRules.Of(k).Name);
+
+        excursions.Should().OnlyContain(e =>
+            e.SilencedAt == null || (e.SilencedAt >= e.StartedAt && e.SilencedAt <= e.EndedAt));
+
+        notifications.Should().HaveCountLessThanOrEqualTo(SampleDataSeeder.MaxAlarmNotifications);
+        foreach (var excursion in excursions.Where(e => e.AcknowledgedAt != null))
+        {
+            var kind = rules[excursion.AlertRuleId];
+            var notification = notifications.SingleOrDefault(n =>
+                kindsByName[n.Title] == kind && n.CreatedAt >= excursion.StartedAt && n.CreatedAt <= excursion.EndedAt);
+            if (notification is null)
+                continue;
+            excursion.AcknowledgedAt.Should().BeAfter(notification.CreatedAt);
+            notification.ReadAt.Should().Be(excursion.AcknowledgedAt);
+        }
+        foreach (var notification in notifications)
+        {
+            var excursion = excursions.Single(e =>
+                rules[e.AlertRuleId] == kindsByName[notification.Title]
+                && notification.CreatedAt >= e.StartedAt && notification.CreatedAt <= e.EndedAt);
+            (excursion.SilencedAt == excursion.StartedAt).Should().BeFalse("an episode that opened silent and stayed silent is never notified");
+        }
+    }
 }

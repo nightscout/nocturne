@@ -15,7 +15,7 @@
       schema={{ type: "object", properties, secrets: [] }}
       bind:configuration
       storedConfiguration={{}}
-      onSave={async () => {}}
+      onSave={async () => true}
     />
   </div>
 </SettingsLayout>

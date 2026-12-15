@@ -126,6 +126,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         LastSyncAttempt = entity.LastSyncAttempt,
         LastSuccessfulSync = entity.LastSuccessfulSync,
         LastErrorMessage = entity.LastErrorMessage,
+        LastErrorReason = entity.LastErrorReason,
         LastErrorAt = entity.LastErrorAt,
         IsHealthy = entity.IsHealthy
     };
@@ -353,7 +354,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         }
 
         // A site's secret, not the saver's: see ISubjectRepository.FindDeviceSubjectAsync.
-        var grantId = await _grants.AdoptLegacyCredentialAsync(
+        var grantId = await _grants.AdoptMadeCredentialAsync(
             new AdoptedLegacyCredential(
                 await _subjects.EnsureDeviceSubjectAsync(ct),
                 "Nightscout (migrated)",
@@ -896,6 +897,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             LastSyncAttempt = config.LastSyncAttempt,
             LastSuccessfulSync = config.LastSuccessfulSync,
             LastErrorMessage = config.LastErrorMessage,
+            LastErrorReason = config.LastErrorReason,
             LastErrorAt = config.LastErrorAt,
             IsHealthy = config.IsHealthy
         };
@@ -904,7 +906,8 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
     /// <inheritdoc />
     /// <remarks>
     /// To clear error fields, pass special values:
-    /// - Pass string.Empty for lastErrorMessage to clear the error message
+    /// - Pass string.Empty for lastErrorMessage to clear the error message, and the reason when none is passed
+    /// - A healthy write that passes neither a message nor a reason clears the reason
     /// - Pass DateTime.MinValue for lastErrorAt to clear the error timestamp
     /// </remarks>
     public async Task UpdateHealthStateAsync(
@@ -912,6 +915,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         DateTime? lastSyncAttempt = null,
         DateTime? lastSuccessfulSync = null,
         string? lastErrorMessage = null,
+        ConnectorSyncReason? lastErrorReason = null,
         DateTime? lastErrorAt = null,
         bool? isHealthy = null,
         CancellationToken ct = default
@@ -924,6 +928,9 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
                 LastSuccessfulSync: lastSuccessfulSync,
                 LastErrorMessage: lastErrorMessage,
                 ClearLastErrorMessage: lastErrorMessage == string.Empty,
+                LastErrorReason: lastErrorReason,
+                ClearLastErrorReason: lastErrorReason is null
+                    && (lastErrorMessage == string.Empty || (isHealthy == true && lastErrorMessage is null)),
                 LastErrorAt: lastErrorAt,
                 ClearLastErrorAt: lastErrorAt == DateTime.MinValue,
                 IsHealthy: isHealthy),

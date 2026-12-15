@@ -63,6 +63,31 @@ public class TandemProfileAndUserModeTests
     }
 
     [Fact]
+    public void ProfileMapper_sends_every_pump_profile_in_the_one_document()
+    {
+        TandemPumpProfile Pump(string name, int idp) => new()
+        {
+            Name = name,
+            Idp = idp,
+            InsulinDuration = 300,
+            TDependentSegs = [new TandemPumpProfileSegment { StartTime = 0, BasalRate = 1000, Isf = 50, CarbRatio = 10000, TargetBg = 110 }],
+        };
+        var settings = new TandemPumpSettings
+        {
+            Profiles = new TandemPumpProfiles
+            {
+                ActiveIdp = 2,
+                Profile = [Pump("Weekday", 1), Pump("Weekend", 2), Pump("Sick", 3)],
+            },
+        };
+
+        var profile = new TandemProfileMapper(NullLogger.Instance).Map(settings, TandemTestClock.Now);
+
+        profile!.Store.Keys.Should().BeEquivalentTo("Weekday", "Weekend", "Sick");
+        profile.DefaultProfile.Should().Be("Weekend");
+    }
+
+    [Fact]
     public void UserModeMapper_ignores_sleep_mode_events()
     {
         // Control-IQ Sleep-mode events no longer produce a span: StateSpanCategory.Sleep was

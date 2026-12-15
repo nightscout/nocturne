@@ -9,6 +9,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models.Configuration;
+using Nocturne.Core.Models.Connectors;
 using Xunit;
 
 namespace Nocturne.Connectors.Core.Tests.Services;
@@ -51,7 +52,7 @@ public class ConnectorConfigurationLoaderTests
 
         config.Enabled.Should().BeFalse(
             "a connector with no per-tenant config row must not run, even though the defaults set Enabled = true");
-        config.NotSyncingReason.Should().Be(BaseConnectorConfiguration.NotConfiguredMessage);
+        config.NotSyncingReason.Should().Be(ConnectorSyncReason.NotSetUp);
         configService.Verify(
             s => s.GetSecretsAsync(ConnectorName, It.IsAny<CancellationToken>()), Times.Never,
             "the secrets live on the row that does not exist");
@@ -139,7 +140,8 @@ public class ConnectorConfigurationLoaderTests
 
         var config = await CreateRequiredSecretLoader(configService).LoadForTenantAsync(CancellationToken.None);
 
-        config.NotSyncingReason.Should().Be("Not syncing: ApiSecret is required but not configured.");
+        config.NotSyncingReason.Should().Be(ConnectorSyncReason.NotSetUp);
+        config.NotSyncingDetail.Should().Be("Not syncing: ApiSecret is required but not configured.");
     }
 
     [Theory]
@@ -168,12 +170,13 @@ public class ConnectorConfigurationLoaderTests
         var config = await CreateLoader(configService).LoadForTenantAsync(CancellationToken.None);
 
         config.Enabled.Should().BeFalse("the defaults a failed load seeds are not the tenant's settings");
-        config.NotSyncingReason.Should().Be(BaseConnectorConfiguration.UnreadableConfigurationMessage);
+        config.NotSyncingReason.Should().Be(ConnectorSyncReason.UnreadableSettings);
         configService.Verify(s => s.UpdateHealthStateAsync(
                 ConnectorName,
                 It.IsAny<DateTime?>(),
                 It.IsAny<DateTime?>(),
-                BaseConnectorConfiguration.UnreadableConfigurationMessage,
+                It.IsAny<string>(),
+                ConnectorSyncReason.UnreadableSettings,
                 It.IsAny<DateTime?>(),
                 false,
                 It.IsAny<CancellationToken>()),
@@ -194,7 +197,7 @@ public class ConnectorConfigurationLoaderTests
 
         var config = await CreateLoader(configService).LoadForTenantAsync(CancellationToken.None);
 
-        config.NotSyncingReason.Should().Be(BaseConnectorConfiguration.UnreadableConfigurationMessage);
+        config.NotSyncingReason.Should().Be(ConnectorSyncReason.UnreadableSettings);
     }
 
     public static TheoryData<Exception> Defects => new()
@@ -301,7 +304,7 @@ public class ConnectorConfigurationLoaderTests
 
         var config = await CreateAddressLoader(configService).LoadForTenantAsync(CancellationToken.None);
 
-        config.NotSyncingReason.Should().Be(BaseConnectorConfiguration.UnreadableAddressMessage);
+        config.NotSyncingReason.Should().Be(ConnectorSyncReason.UnreadableAddress);
     }
 
     [Fact]
@@ -311,12 +314,12 @@ public class ConnectorConfigurationLoaderTests
         configService
             .Setup(s => s.UpdateHealthStateAsync(
                 ConnectorName, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(),
-                It.IsAny<DateTime?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<ConnectorSyncReason?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new OperationCanceledException("statement timeout"));
 
         var config = await CreateAddressLoader(configService).LoadForTenantAsync(CancellationToken.None);
 
-        config.NotSyncingReason.Should().Be(BaseConnectorConfiguration.UnreadableAddressMessage);
+        config.NotSyncingReason.Should().Be(ConnectorSyncReason.UnreadableAddress);
     }
 
     [Theory]
@@ -354,7 +357,7 @@ public class ConnectorConfigurationLoaderTests
     private static System.Linq.Expressions.Expression<Func<IConnectorConfigurationService, Task>> HealthWrite() =>
         s => s.UpdateHealthStateAsync(
             ConnectorName, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(),
-            It.IsAny<DateTime?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>());
+            It.IsAny<ConnectorSyncReason?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>());
 
     [Fact]
     public async Task LoadForTenantAsync_KeepsConnectorEnabled_WhenRequiredSecretProvided()
@@ -407,6 +410,7 @@ public class ConnectorConfigurationLoaderTests
                 It.IsAny<DateTime?>(),
                 It.IsAny<DateTime?>(),
                 It.Is<string>(m => m.Contains("ApiSecret") && m.Contains("required")),
+                ConnectorSyncReason.NotSetUp,
                 It.IsAny<DateTime?>(),
                 false,
                 It.IsAny<CancellationToken>()),
@@ -446,6 +450,7 @@ public class ConnectorConfigurationLoaderTests
                 It.IsAny<DateTime?>(),
                 It.IsAny<DateTime?>(),
                 It.IsAny<string>(),
+                It.IsAny<ConnectorSyncReason?>(),
                 now.UtcDateTime,
                 false,
                 It.IsAny<CancellationToken>()),
@@ -474,14 +479,15 @@ public class ConnectorConfigurationLoaderTests
             .ReturnsAsync(new ConnectorHealthStateDto
             {
                 IsHealthy = false,
-                LastErrorMessage = "Not syncing: ApiSecret is required but not configured."
+                LastErrorMessage = "Not syncing: ApiSecret is required but not configured.",
+                LastErrorReason = ConnectorSyncReason.NotSetUp
             });
 
         await CreateRequiredSecretLoader(configService).LoadForTenantAsync(CancellationToken.None);
 
         configService.Verify(s => s.UpdateHealthStateAsync(
                 It.IsAny<string>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string>(),
-                It.IsAny<DateTime?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>()),
+                It.IsAny<ConnectorSyncReason?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -515,6 +521,7 @@ public class ConnectorConfigurationLoaderTests
                 It.IsAny<DateTime?>(),
                 It.IsAny<DateTime?>(),
                 "Not syncing: Username, ApiSecret are required but not configured.",
+                ConnectorSyncReason.NotSetUp,
                 It.IsAny<DateTime?>(),
                 false,
                 It.IsAny<CancellationToken>()),
@@ -532,7 +539,7 @@ public class ConnectorConfigurationLoaderTests
         config.UnreadableAddresses.Should().BeEmpty();
         configService.Verify(s => s.UpdateHealthStateAsync(
                 It.IsAny<string>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string>(),
-                It.IsAny<DateTime?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>()),
+                It.IsAny<ConnectorSyncReason?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -558,12 +565,13 @@ public class ConnectorConfigurationLoaderTests
 
         config.Enabled.Should().BeFalse();
         config.UnreadableAddresses.Should().Equal("url");
-        config.NotSyncingReason.Should().Be(BaseConnectorConfiguration.UnreadableAddressMessage);
+        config.NotSyncingReason.Should().Be(ConnectorSyncReason.UnreadableAddress);
         configService.Verify(s => s.UpdateHealthStateAsync(
                 ConnectorName,
                 It.IsAny<DateTime?>(),
                 It.IsAny<DateTime?>(),
-                BaseConnectorConfiguration.UnreadableAddressMessage,
+                It.IsAny<string>(),
+                ConnectorSyncReason.UnreadableAddress,
                 It.IsAny<DateTime?>(),
                 false,
                 It.IsAny<CancellationToken>()),
@@ -581,7 +589,7 @@ public class ConnectorConfigurationLoaderTests
         config.Enabled.Should().BeFalse();
         configService.Verify(s => s.UpdateHealthStateAsync(
                 It.IsAny<string>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string>(),
-                It.IsAny<DateTime?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>()),
+                It.IsAny<ConnectorSyncReason?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 

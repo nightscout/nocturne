@@ -7,6 +7,7 @@ using Nocturne.API.Services.Compatibility;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Controllers.V4.TenantAdmin;
@@ -26,6 +27,7 @@ public class NightscoutTransitionController : ControllerBase
 {
     private readonly NightscoutConnectorConfiguration? _nightscoutConfig;
     private readonly NightscoutCircuitBreaker? _circuitBreaker;
+    private readonly ITenantAccessor _tenant;
     private readonly IConnectorConfigurationService _connectorConfigService;
     private readonly CompatibilityProxyConfiguration _proxyConfiguration;
     private readonly IDiscrepancyPersistenceService? _persistenceService;
@@ -37,6 +39,7 @@ public class NightscoutTransitionController : ControllerBase
     /// <param name="connectorConfigService">Service for querying connector health state.</param>
     /// <param name="proxyConfiguration">Compatibility proxy configuration options.</param>
     /// <param name="logger">Logger instance.</param>
+    /// <param name="tenant">The tenant whose write-back health is reported.</param>
     /// <param name="nightscoutConfig">Optional Nightscout connector configuration (null when connector is not registered).</param>
     /// <param name="circuitBreaker">Optional circuit breaker for Nightscout write-back health (null when not registered).</param>
     /// <param name="persistenceService">Optional service for compatibility metrics (null when proxy is disabled).</param>
@@ -44,6 +47,7 @@ public class NightscoutTransitionController : ControllerBase
         IConnectorConfigurationService connectorConfigService,
         IOptions<CompatibilityProxyConfiguration> proxyConfiguration,
         ILogger<NightscoutTransitionController> logger,
+        ITenantAccessor tenant,
         NightscoutConnectorConfiguration? nightscoutConfig = null,
         NightscoutCircuitBreaker? circuitBreaker = null,
         IDiscrepancyPersistenceService? persistenceService = null
@@ -52,6 +56,7 @@ public class NightscoutTransitionController : ControllerBase
         _connectorConfigService = connectorConfigService;
         _proxyConfiguration = proxyConfiguration.Value;
         _logger = logger;
+        _tenant = tenant;
         _nightscoutConfig = nightscoutConfig;
         _circuitBreaker = circuitBreaker;
         _persistenceService = persistenceService;
@@ -121,7 +126,7 @@ public class NightscoutTransitionController : ControllerBase
         if (_circuitBreaker is null)
             return info;
 
-        info.CircuitBreakerOpen = _circuitBreaker.IsOpen;
+        info.CircuitBreakerOpen = _circuitBreaker.IsOpen(_tenant.TenantId, NightscoutBreakerTraffic.WriteBack);
 
         // Request counts from structured logs are not yet available;
         // placeholders until Aspire structured log queries are wired up.
@@ -191,7 +196,7 @@ public class NightscoutTransitionController : ControllerBase
         }
 
         // Check circuit breaker health
-        if (_circuitBreaker is { IsOpen: true })
+        if (_circuitBreaker?.IsOpen(_tenant.TenantId, NightscoutBreakerTraffic.WriteBack) == true)
         {
             recommendation.Status = "not-ready";
             recommendation.Blockers.Add("Write-back connection unhealthy");

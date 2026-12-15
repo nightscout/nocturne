@@ -16,6 +16,7 @@ namespace Nocturne.Connectors.MyLife.Configurations;
     ConnectorCategory.Pump,
     "Connect to MyLife for pump data",
     "MyLife",
+    Manufacturer = "ypsomed", Relay = false,
     SupportsHistoricalSync = true,
     HistoryReachUnit = HistoryReachUnit.Months,
     HistoryReachAmount = ConnectorRunLimits.DefaultInitialSyncMonths,

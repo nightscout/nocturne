@@ -153,6 +153,10 @@ internal static class JsonMergePatch
         where T : class =>
         Apply(target, patch, adjust, unset, options, fromClient: false);
 
+    /// <summary>The wire names of the fields <paramref name="patch"/> sets or removes; none when it is not an object.</summary>
+    public static string[] NamesOf(JsonElement patch) =>
+        patch.ValueKind == JsonValueKind.Object ? [.. patch.EnumerateObject().Select(field => field.Name)] : [];
+
     /// <summary>
     /// <see cref="ApplyInPlace{T}"/> for a patch a client sent.
     /// </summary>

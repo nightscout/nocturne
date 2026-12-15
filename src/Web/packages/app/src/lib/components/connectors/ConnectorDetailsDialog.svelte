@@ -6,6 +6,7 @@
 </script>
 
 <script lang="ts">
+  import { syncReasonText } from "#lib/connectors/connector-sync-reason.svelte.js";
   import { ConnectorState, ConnectorReachability } from "#lib/constants/connector-states.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -163,7 +164,7 @@
           {:else}
             <Badge variant="destructive">
               <AlertCircle class="h-3 w-3 mr-1" />
-              {selectedConnector.stateMessage ?? selectedConnector.state ?? "Error"}
+              {syncReasonText(selectedConnector.stateReason)}
             </Badge>
           {/if}
         </div>

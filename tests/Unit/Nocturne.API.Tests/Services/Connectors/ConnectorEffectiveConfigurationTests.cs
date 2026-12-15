@@ -52,7 +52,7 @@ public class ConnectorEffectiveConfigurationTests : IDisposable
             new OAuthGrantRepository(_dbContext.AsFactory()),
             Mock.Of<ISecretEncryptionService>(),
             Mock.Of<ISignalRBroadcastService>(),
-            Mock.Of<IAuditContext>(),
+            new TestAuditActor(),
             configuration,
             Mock.Of<IHostEnvironment>(),
             Enumerable.Empty<IConnectorCacheInvalidator>(),

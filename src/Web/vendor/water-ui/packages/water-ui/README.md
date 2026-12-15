@@ -179,8 +179,13 @@ only a generated scene with neither renders one live frame; `EngineHost.warm()`
 does nothing under it. Under `animated`, `mode: 'auto'` draws the still in
 place of live while the engine host is not ready (no device yet, or one being
 built), so no artwork waits on or starts the boot, which stalls frame
-presentation for most of a second; players created once it is ready run live,
-and one already showing its still keeps it. A source with no still, and an
+presentation for most of a second; players created once it is ready run live.
+One already showing its still keeps it if it releases after finishing; one its
+host drives (no `releaseAfterFinish`) goes live once the host is ready, with no
+visible change: a live instance on the still's seed and detail settles to the
+finished frame on a hidden canvas, which replaces the still once that frame is
+presented, and `ready` fires again. A driven player with its own `seed` or
+`intensity` has no still to match, so it goes live at once. A source with no still, and an
 explicit `mode: 'live'`, go live as before; `stillUntilReady: false` opts a
 player out. No player resolves its mode, decodes an asset or takes a live
 slot until its canvas is within 200 px of the viewport. The
@@ -219,8 +224,9 @@ as WebP: as AVIF they came out 10 % and 75 % larger. The loader asks for the
 AVIF final where `createImageBitmap` decodes a probe AVIF (`imageFormat()`,
 once per page), else the WebP. The full catalogue is too large to check in (17 artworks x
 6 palettes x 2 surfaces is ~100 MB), so the bundle ships a **curated subset**:
-each artwork in one default palette x both surfaces, baked at seed 1610,
-intensity 0.7 and `large` detail by
+each artwork in one default palette x both surfaces, baked at the engine's
+`DEFAULT_SEED` (the seed of every live artwork without its own), intensity 0.7
+and `large` detail by
 `crates/water-ui-wasm/examples/bake_catalogue.rs` driven by
 `scripts/bake-manifest.json`:
 

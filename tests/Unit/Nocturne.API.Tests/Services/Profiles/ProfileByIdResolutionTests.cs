@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Moq;
 using Nocturne.API.Services.Profiles;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -37,7 +38,8 @@ public class ProfileByIdResolutionTests
             Mock.Of<ICarbRatioScheduleRepository>(),
             Mock.Of<ISensitivityScheduleRepository>(),
             Mock.Of<ITargetRangeScheduleRepository>(),
-            Mock.Of<IRemoteControlRegistrationRepository>());
+            Mock.Of<IRemoteControlRegistrationRepository>(),
+            Mock.Of<ITenantAccessor>());
     }
 
     private static TherapySettings Row(string? legacyId) => new()

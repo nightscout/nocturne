@@ -11,7 +11,7 @@ public interface ITherapySetupService
     /// Records that the synced or imported profile under review matches the owner's app. The
     /// confirmation holds for that profile only; a newer one is reviewed afresh.
     /// </summary>
-    /// <exception cref="InvalidOperationException">There is no synced or imported profile to confirm.</exception>
+    /// <exception cref="SetupConflictException">There is no synced or imported profile to confirm.</exception>
     Task<TherapyReview> ConfirmAsync(CancellationToken ct);
 
     /// <summary>
@@ -21,8 +21,8 @@ public interface ITherapySetupService
     /// (<see cref="V4.Repositories.IPatientRecordRepository.SetCarbAbsorptionRateAsync"/>), never the profile;
     /// null leaves it unset. With no schedule entered, only that rate is written.
     /// </summary>
-    /// <exception cref="InvalidOperationException">A therapy profile already exists.</exception>
-    /// <exception cref="ArgumentException">The entry is incomplete or malformed; the message says how.</exception>
+    /// <exception cref="SetupConflictException">A therapy profile already exists.</exception>
+    /// <exception cref="SetupInputException">The entry is incomplete or malformed; the message says how.</exception>
     Task<TherapyReview> EnterAsync(
         string glucoseUnits,
         IReadOnlyList<TherapyEntryInput> basal,

@@ -171,8 +171,9 @@ public class MembershipRequestService : IMembershipRequestService
         DecideMembershipRequestResult? refusal = null;
         IReadOnlyList<OAuthGrantRecord> revoked = [];
         var activated = false;
-        await using (var unit = await DbUnitOfWork.OpenForTenantAsync(_contexts, tenantId, ct))
+        var failed = await AccessRequestUsername.RetryAsync<DecideMembershipRequestResult?>(async () =>
         {
+            await using var unit = await DbUnitOfWork.OpenForTenantAsync(_contexts, tenantId, ct);
             var members = new TenantMembershipRepository(unit, _linkRoute);
             var subjects = new SubjectRepository(unit, _linkRoute, _time);
             try
@@ -180,13 +181,16 @@ public class MembershipRequestService : IMembershipRequestService
                 await unit.CommitAsync(async token =>
                 {
                     activated = false;
+                    string? username = null;
                     await TenantMembershipRepository.LockOwnerChangeAsync(unit, tenantId, request.SubjectId, token);
                     switch (await subjects.GetAsync(request.SubjectId, token))
                     {
                         case null:
                             throw new RefusedCommitException<DecideMembershipRequestResult>(RequesterGone);
-                        case { ApprovalStatus: nameof(ApprovalStatus.Pending), IsActive: false }:
-                            await subjects.UpdateAsync(request.SubjectId, SubjectEdit.AccessApproved, token);
+                        case { ApprovalStatus: nameof(ApprovalStatus.Pending), IsActive: false } pending:
+                            username = await AccessRequestUsername.ChooseAsync(members, tenantId, pending, token);
+                            await subjects.UpdateAsync(
+                                request.SubjectId, SubjectEdit.AccessApproved with { Username = username }, token);
                             activated = true;
                             break;
                         case { IsActive: false }:
@@ -203,8 +207,9 @@ public class MembershipRequestService : IMembershipRequestService
 
                     if (!await members.AddDirectMemberAsync(
                             new NewTenantMember(
-                                tenantId, request.SubjectId, roleIds, LimitTo24Hours: limitTo24Hours, AccessEndsAt: accessEndsAt)
-                                { How = MembershipJoinHow.Request, By = decidedBySubjectId },
+                                tenantId, request.SubjectId, roleIds, Username: username, LimitTo24Hours: limitTo24Hours,
+                                AccessEndsAt: accessEndsAt)
+                            { How = MembershipJoinHow.Request, By = decidedBySubjectId },
                             _time.GetUtcNow().UtcDateTime,
                             token))
                         throw new RefusedCommitException<DecideMembershipRequestResult>(AlreadyAMember);
@@ -228,11 +233,16 @@ public class MembershipRequestService : IMembershipRequestService
             {
                 return RequesterGone;
             }
-            catch (DbUpdateException ex) when (ex.IsUniqueViolation())
+            catch (DbUpdateException ex) when (ex.IsUniqueViolation() && !ex.IsMemberUsernameViolation())
             {
                 return AlreadyAMember;
             }
-        }
+
+            return null;
+        });
+
+        if (failed is not null)
+            return failed;
 
         if (refusal is not null)
             return refusal;
@@ -250,7 +260,7 @@ public class MembershipRequestService : IMembershipRequestService
         await _notificationService.CreateNotificationAsync(
             request.SubjectId.ToString(),
             InAppNotificationType.MembershipApproved.ToWireString(),
-            "Your membership request has been approved",
+            NotificationLabel.MembershipApproved.ToWireString(),
             sourceId: requestId.ToString(),
             cancellationToken: ct);
 
@@ -309,7 +319,7 @@ public class MembershipRequestService : IMembershipRequestService
         await _notificationService.CreateNotificationAsync(
             request.SubjectId.ToString(),
             InAppNotificationType.MembershipDenied.ToWireString(),
-            "Your membership request has been denied",
+            NotificationLabel.MembershipDenied.ToWireString(),
             sourceId: requestId.ToString(),
             cancellationToken: ct);
 

@@ -9,6 +9,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Services;
 using Nocturne.Infrastructure.Outbound;
 using Nocturne.Tests.Shared.Connectors;
@@ -183,6 +184,8 @@ public class BaseConnectorServiceTests
         probe.Track(new OutboundRefusedException("not sent", isFinal: true)).Should().BeTrue();
 
         probe.Refused()!.Errors.Should().ContainSingle().Which.Should().Be("not sent");
+        probe.Refused()!.Success.Should().BeFalse();
+        probe.Refused()!.Reason.Should().Be(ConnectorSyncReason.RequestRefused);
         Messages(logger).Should().ContainSingle().Which.Should().Contain("A lookup was not sent");
     }
 
@@ -327,7 +330,7 @@ public class BaseConnectorServiceTests
 
     [ConnectorRegistration(
         "Declared", "declared", "DECLARED", "Declared", "declared-source",
-        HistoryReachUnit = HistoryReachUnit.Days, HistoryReachAmount = 3)]
+        HistoryReachUnit = HistoryReachUnit.Days, HistoryReachAmount = 3, Manufacturer = null, Relay = false)]
     public class DeclaredReachConfig : BaseConnectorConfiguration;
 
     private sealed class DeclaredReachProbe(TimeProvider clock)
@@ -365,7 +368,7 @@ public class BaseConnectorServiceTests
     /// <summary>A configuration whose setting reads the source's whole history in place of the declared reach.</summary>
     [ConnectorRegistration(
         "Setting", "setting", "SETTING", "Setting", "setting-source",
-        HistoryReachUnit = HistoryReachUnit.Days, HistoryReachAmount = 3)]
+        HistoryReachUnit = HistoryReachUnit.Days, HistoryReachAmount = 3, Manufacturer = null, Relay = false)]
     public class SettingReachConfig : BaseConnectorConfiguration
     {
         public bool ReadsWholeHistory { get; set; }

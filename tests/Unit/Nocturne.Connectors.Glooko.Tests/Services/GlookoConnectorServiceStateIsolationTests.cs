@@ -99,14 +99,11 @@ public class GlookoConnectorServiceStateIsolationTests
     }
 
     /// <summary>
-    /// Keeps per-sync state off the service type itself. Deliberately narrow — it enforces only that
+    /// Keeps per-sync state off the service type itself. Deliberately narrow: it enforces only that
     /// <see cref="GlookoConnectorService"/> declares no mutable field of its own, instance or static.
     /// It does not (and cannot cheaply) prove a readonly field holds nothing mutable, and
-    /// <c>DeclaredOnly</c> excludes <c>BaseConnectorService</c>, which does declare mutable per-run
-    /// fields (<c>_glucosePublishOrigin</c>, <c>_treatmentPublishOrigin</c>, <c>_devicePublishOrigin</c>)
-    /// whose own comment says they are safe *because* the connector is resolved fresh per run. That
-    /// base-class reliance on the registration lifetime is out of this issue's scope and is not
-    /// covered here.
+    /// <c>DeclaredOnly</c> excludes <c>BaseConnectorService</c>, whose per-run state is reset at the
+    /// start of each run.
     /// </summary>
     [Fact]
     public void GlookoConnectorService_DeclaresNoMutableFields()

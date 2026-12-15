@@ -70,13 +70,7 @@ internal sealed class DeviceTrackerProvisioner(
                     }
                     return made;
                 },
-                async (tx, attempt, token) =>
-                {
-                    foreach (var tracker in attempt)
-                        if (!await ConsumableTrackerWriter.LandedAsync(tx, tracker, token))
-                            return false;
-                    return true;
-                },
+                standsWithoutCheck: made => made.Count == 0,
                 ct);
         }
         catch (Exception ex) when (StoreFailure.Is(ex))

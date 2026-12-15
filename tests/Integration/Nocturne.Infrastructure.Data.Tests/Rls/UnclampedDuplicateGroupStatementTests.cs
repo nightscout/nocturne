@@ -1,5 +1,4 @@
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Core.Models.V4;
@@ -76,7 +75,7 @@ public class UnclampedDuplicateGroupStatementTests : IAsyncLifetime
         await using var store = await OpenAsync();
 
         await store.Context.AuditedSoftDeleteWithEntitiesAsync(
-            store.Context.Notes.Where(n => n.Id == recent), new Mock<IAuditContext>().Object, "test",
+            store.Context.Notes.Where(n => n.Id == recent), new TestAuditActor(), "test",
             duplicates: DuplicateDelete.EveryCopy);
 
         store.Recorder.All.Should().HaveCount(
@@ -112,10 +111,7 @@ public class UnclampedDuplicateGroupStatementTests : IAsyncLifetime
         await conn.PinTenantAsync(_tenant);
 
         var recorder = new StatementRecorder();
-        var context = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(conn)
-            .AddInterceptors(recorder)
-            .Options) { TenantId = _tenant };
+        var context = TestContexts.ContextOver(conn, _tenant, recorder);
         return new Store(conn, context, recorder);
     }
 

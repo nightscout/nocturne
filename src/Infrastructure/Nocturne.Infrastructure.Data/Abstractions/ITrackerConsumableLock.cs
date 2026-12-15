@@ -14,12 +14,16 @@ public interface ITrackerConsumableLock
     /// commit with it.
     /// </summary>
     /// <remarks>
-    /// <paramref name="work"/> can run more than once when the store retries a transient failure.
-    /// <paramref name="verifySucceeded"/> judges, after a commit that reported failure, whether the
-    /// result the attempt returned landed anyway.
+    /// <paramref name="work"/> can run more than once when the store retries a transient failure. It
+    /// must re-check under the lock what it read, and a commit that reported failure is judged by the
+    /// transaction (<see cref="DbUnitOfWork.CommitJudgedByCommitAsync{T}"/>).
     /// </remarks>
+    /// <param name="standsWithoutCheck">
+    /// Whether the result is one a replay would return again, such as an attempt that found nothing to
+    /// create, so it stands without asking whether the commit landed.
+    /// </param>
     Task<T> ExecuteAsync<T>(
         Func<ITrackerRepository, DbUnitOfWork, CancellationToken, Task<T>> work,
-        Func<ITrackerRepository, T, CancellationToken, Task<bool>>? verifySucceeded = null,
+        Func<T, bool> standsWithoutCheck,
         CancellationToken cancellationToken = default);
 }

@@ -86,6 +86,7 @@ using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Infrastructure.Outbound;
 using Nocturne.Infrastructure.Shared.Services;
@@ -712,7 +713,12 @@ public static class ServiceRegistrationExtensions
                         "JWT signing key could not be derived: instance key is not configured.");
             }
         });
-        services.Configure<OidcOptions>(configuration.GetSection(OidcOptions.SectionName));
+        services.AddOptions<OidcOptions>()
+            .Bind(configuration.GetSection(OidcOptions.SectionName))
+            .Validate(
+                options => options.Providers.Select(provider => OidcIssuer.Stored(provider.IssuerUrl)).Distinct().Count() == options.Providers.Count,
+                "Two or more Oidc:Providers entries have the same issuer. Issuers that are different only by a trailing slash or by spaces are the same issuer.")
+            .ValidateOnStart();
         services.Configure<PlatformOptions>(configuration.GetSection(PlatformOptions.SectionName));
         // Auth services
         services.AddScoped<IAuthAuditService, AuthAuditService>();
@@ -739,6 +745,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ISessionService, SessionService>();
         services.AddScoped<SignInCompletion>();
         services.AddScoped<IRoleService, RoleService>();
+        services.AddSingleton<ConfiguredOidcProviderIds>();
         services.AddScoped<IOidcProviderService, OidcProviderService>();
         services.AddScoped<IOidcAuthService, OidcAuthService>();
         services.AddScoped<PlatformAdminBootstrapService>();
@@ -927,6 +934,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ILegacyReadCacheInvalidation, LegacyReadCacheInvalidation>();
         services.AddScoped<IRecordChangeSubscriber, LegacyReadCacheSubscriber>();
         services.AddScoped<IRecordChangeSubscriber, GlucoseFirstArrivalsInvalidation>();
+        services.AddScoped<IRecordChangeSubscriber, DataExclusionRecordChangeSubscriber>();
 
         services.AddScoped<IV4ToLegacyProjectionService, V4ToLegacyProjectionService>();
 
@@ -1221,6 +1229,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ISyncProgressReporter, SignalRSyncProgressReporter>();
 
         services.AddScoped<IRecordChangeSubscriber, SignalRRecordChangeSubscriber>();
+        services.AddScoped<IRecordChangeSubscriber, StateSpanRecordChangeSubscriber>();
         services.AddScoped<IRecordChangeSubscriber, LegacyStorageRecordChangeSubscriber>();
         services.AddScoped<IGlucoseReadingBroadcaster, HomeAssistantGlucoseBroadcaster>();
 

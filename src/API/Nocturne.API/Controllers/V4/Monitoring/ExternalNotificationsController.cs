@@ -27,6 +27,10 @@ namespace Nocturne.API.Controllers.V4.Monitoring;
 /// URIs. An app may send 5 new keys to a tenant in a day; a repeat of a key it sent does not count.
 /// </para>
 /// <para>
+/// An app's notice is information only: it stays in the notification tray, with no banner, push or
+/// sound. An <c>urgency</c> other than <c>info</c> is refused with 400 <c>urgency_not_allowed</c>.
+/// </para>
+/// <para>
 /// The operator's counterpart is <see cref="PlatformAdmin.TenantNotificationsController"/>, and
 /// both send through <see cref="IExternalNotificationService"/>.
 /// </para>

@@ -7,6 +7,7 @@ using Nocturne.API.Services.BackgroundServices;
 using Nocturne.API.Services.Jobs;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Data.Services.Deduplication;
@@ -87,7 +88,7 @@ public sealed class AlertFactEvaluationPostgresTests(AlertFactEvaluationDatabase
                 State = nameof(PumpModeState.Suspended),
                 StartTimestamp = _stack.WholeSecondsAgo(TimeSpan.FromMinutes(1)),
                 Source = "test-pump",
-            });
+            }, WriteOrigin.Live);
         _stack.PassTheDebounce();
 
         (await _stack.NextPassAsync(tenant.TenantId)).Rules.Select(r => r.Id).Should().Equal(rule);

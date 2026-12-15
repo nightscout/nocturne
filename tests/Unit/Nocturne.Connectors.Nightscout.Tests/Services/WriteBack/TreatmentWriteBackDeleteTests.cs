@@ -370,7 +370,7 @@ public class TreatmentWriteBackDeleteTests
             await delete.Should().NotThrowAsync();
         }
 
-        _breaker.IsOpen.Should().BeFalse();
+        _breaker.IsOpen(Guid.Empty, NightscoutBreakerTraffic.WriteBack).Should().BeFalse();
         upstream.RequestCount.Should().Be(5);
     }
 
@@ -386,7 +386,7 @@ public class TreatmentWriteBackDeleteTests
         for (var i = 0; i < 5; i++)
             await sink.DeleteUpstreamAsync(Meal(), [Key]);
 
-        _breaker.IsOpen.Should().BeTrue();
+        _breaker.IsOpen(Guid.Empty, NightscoutBreakerTraffic.WriteBack).Should().BeTrue();
     }
 
     [Fact]
@@ -401,8 +401,21 @@ public class TreatmentWriteBackDeleteTests
             await delete.Should().NotThrowAsync();
         }
 
-        _breaker.IsOpen.Should().BeTrue();
+        _breaker.IsOpen(Guid.Empty, NightscoutBreakerTraffic.WriteBack).Should().BeTrue();
         await sink.DeleteUpstreamAsync(Meal(), [Key]);
         upstream.RequestCount.Should().Be(5);
+    }
+
+    [Fact]
+    public async Task A_delete_upstream_accepts_resets_the_failure_count()
+    {
+        var sink = Sink(new RecordingHttpMessageHandler());
+        for (var i = 0; i < 4; i++)
+            _breaker.RecordFailure(Guid.Empty, NightscoutBreakerTraffic.WriteBack);
+
+        await sink.DeleteUpstreamAsync(Meal(), [Key]);
+        _breaker.RecordFailure(Guid.Empty, NightscoutBreakerTraffic.WriteBack);
+
+        _breaker.IsOpen(Guid.Empty, NightscoutBreakerTraffic.WriteBack).Should().BeFalse();
     }
 }

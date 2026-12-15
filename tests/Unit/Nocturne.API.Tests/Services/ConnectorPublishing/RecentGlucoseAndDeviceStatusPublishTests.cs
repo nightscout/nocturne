@@ -15,6 +15,7 @@ using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -317,14 +318,14 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
         IApsSnapshotRepository aps,
         IPumpSnapshotRepository pump,
         IUploaderSnapshotRepository uploader) =>
-        new(deviceStatuses, Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientDeviceStamper>(), Mock.Of<IAuditContext>(),
+        new(deviceStatuses, Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientDeviceStamper>(), new TestAuditActor(),
             aps, Mock.Of<IPatientDeviceRepository>(), pump, uploader, new PublishSkipTally(),
-            new SettableTenantAccessor(), NullLogger<DevicePublisher>.Instance);
+            new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), NullLogger<DevicePublisher>.Instance);
 
     private GlucosePublisher RealGlucosePublisher()
     {
         var ctxFactory = new TestNocturneDbContextFactory(_context);
-        var audit = Mock.Of<IAuditContext>();
+        var audit = new TestAuditActor();
         var sensorGlucose = new SensorGlucoseRepository(
             ctxFactory, Mock.Of<IDuplicateLinker>(), audit, NullLogger<SensorGlucoseRepository>.Instance);
         var meterGlucose = new MeterGlucoseRepository(ctxFactory, audit, NullLogger<MeterGlucoseRepository>.Instance);
@@ -334,6 +335,6 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
 
         return new GlucosePublisher(
             entryService, new DecomposedEntryKeys(ctxFactory), sensorGlucose, meterGlucose, calibration, Mock.Of<IPatientDeviceStamper>(),
-            audit, new PublishSkipTally(), new SettableTenantAccessor(), NullLogger<GlucosePublisher>.Instance);
+            audit, new PublishSkipTally(), new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), NullLogger<GlucosePublisher>.Instance);
     }
 }

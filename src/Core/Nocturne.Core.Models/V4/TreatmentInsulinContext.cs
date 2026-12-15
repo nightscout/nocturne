@@ -39,9 +39,10 @@ public record TreatmentInsulinContext
     public string? Curve { get; init; }
 
     /// <summary>
-    /// Insulin concentration in units per mL at delivery time (e.g., 100, 200).
+    /// Insulin concentration in units per mL at delivery time (e.g., 100, 200),
+    /// or null when the source named none.
     /// </summary>
-    public int Concentration { get; init; } = 100;
+    public int? Concentration { get; init; }
 
     /// <summary>
     /// Whether the action time is not one a source reported: it is not set, or it is the default of the

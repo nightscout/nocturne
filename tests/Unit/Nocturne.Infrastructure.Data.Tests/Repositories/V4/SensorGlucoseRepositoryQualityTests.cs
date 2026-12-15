@@ -34,7 +34,7 @@ public class SensorGlucoseRepositoryQualityTests : IDisposable
         _repo = new SensorGlucoseRepository(
             new TestNocturneDbContextFactory(_context),
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<SensorGlucoseRepository>.Instance,
             entrySink: _entrySink.Object);
     }

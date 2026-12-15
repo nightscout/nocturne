@@ -33,9 +33,7 @@ public interface IMemberInviteService
     /// <param name="maxUses">Optional cap on the number of acceptances.</param>
     /// <param name="limitTo24Hours">Whether the resulting membership is clamped to 24 hours of data.</param>
     /// <param name="baseUrl">
-    /// Origin the invite URL is built on. The join page is served per tenant, so this must be the
-    /// tenant's own host — the configured instance base URL is the apex, which serves a different
-    /// site in multi-tenant deployments.
+    /// Origin the invite URL is built on: the site origin the API's <c>PublicSiteOriginExtensions.PublicSiteOrigin</c> names for the request.
     /// </param>
     /// <exception cref="ArgumentException">
     /// Thrown when no roles or permissions are supplied, a role does not belong to the tenant, or
@@ -47,12 +45,12 @@ public interface IMemberInviteService
         IEnumerable<string> granterPermissions,
         List<Guid> roleIds,
         DateTime? accessEndsAt,
+        string baseUrl,
         List<string>? directPermissions = null,
         string? label = null,
         int expiresInDays = 7,
         int? maxUses = null,
-        bool limitTo24Hours = false,
-        string? baseUrl = null);
+        bool limitTo24Hours = false);
 
     /// <summary>
     /// Retrieves invite details by token, or null when no invite of <paramref name="tenantId"/>
@@ -75,6 +73,22 @@ public interface IMemberInviteService
     /// <c>invalid_token</c>.
     /// </param>
     Task<AcceptMemberInviteResult> AcceptInviteAsync(string token, Guid acceptingSubjectId, Guid tenantId);
+
+    /// <summary>
+    /// Accepts an invite for a subject that was created to enrol under <paramref name="username"/>, and
+    /// stores the username on the membership it makes, so the tenant's unique username index decides
+    /// between two enrolments that chose the same one.
+    /// </summary>
+    /// <param name="token">The opaque token from the invite URL.</param>
+    /// <param name="acceptingSubjectId">The subject joining the tenant.</param>
+    /// <param name="tenantId">As for <see cref="AcceptInviteAsync"/>.</param>
+    /// <param name="username">The normalized username the enrolment chose.</param>
+    /// <returns>
+    /// As <see cref="AcceptInviteAsync"/>, or the <see cref="AcceptMemberInviteResult.UsernameTakenCode"/>
+    /// refusal, with nothing stored, when a member of the tenant already holds the username.
+    /// </returns>
+    Task<AcceptMemberInviteResult> AcceptEnrolmentAsync(
+        string token, Guid acceptingSubjectId, Guid tenantId, string username);
 
     /// <summary>Returns all invites for the specified tenant, including usage history.</summary>
     Task<List<MemberInviteInfo>> GetInvitesForTenantAsync(Guid tenantId);
@@ -208,4 +222,8 @@ public record AcceptMemberInviteResult(
     bool Success,
     string? ErrorCode = null,
     string? ErrorDescription = null,
-    Guid? MembershipId = null);
+    Guid? MembershipId = null)
+{
+    /// <summary>The <see cref="ErrorCode"/> of an enrolment whose username a member of the tenant holds.</summary>
+    public const string UsernameTakenCode = "username_taken";
+}

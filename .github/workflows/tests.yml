@@ -85,6 +85,8 @@ jobs:
               - 'src/Web/**'
               - 'src/API/**'
               - 'src/Core/Nocturne.Core.Models/Authorization/KnownOAuthClients.cs'
+              # The agent skills, which the portal's tests check against the specification.
+              - 'skills/**'
               - '.vale.ini'
               - '.vale/**'
             e2e:
@@ -951,6 +953,12 @@ jobs:
         env:
           E2E_BUILDX_CACHE: type=gha,scope=e2e-web
         run: node scripts/stack.ts build
+      # The gateway image is not part of the e2e stack; this proves it still builds.
+      - name: Build the gateway image
+        run: >-
+          dotnet publish src/Gateway/Nocturne.Gateway -c Release -r linux-x64
+          -p:PublishProfile=DefaultContainer
+          -p:ContainerArchiveOutputPath="$RUNNER_TEMP/gateway.tar.gz"
       - name: Save the images
         run: |
           set -euo pipefail
@@ -1308,6 +1316,18 @@ jobs:
           git diff --stat -- deploy docs/diagrams
           echo "::error::The compose bundle is out of date. Run 'dotnet run scripts/publish-release.cs' and commit deploy/ and docs/diagrams/."
           exit 1
+      - name: Shellcheck the installers and the Home Assistant app's scripts
+        run: |
+          set -euo pipefail
+          shellcheck -x \
+            deploy/install/install.sh \
+            deploy/proxmox/proxmox-install.sh \
+            deploy/home-assistant/nocturne/rootfs/etc/s6-overlay/scripts/* \
+            deploy/home-assistant/nocturne/rootfs/etc/s6-overlay/s6-rc.d/*/run
+      - name: Lint the Home Assistant app
+        uses: frenck/action-addon-linter@v2
+        with:
+          path: deploy/home-assistant/nocturne
       - name: Postgres keeps its data volume
         run: |
           set -euo pipefail
@@ -1341,6 +1361,8 @@ jobs:
           path: src/Web/packages
       - name: Filter spec to SDK endpoints (V4 + OAuth)
         run: node sdk/filter-v4-spec.js src/Web/packages/api-client/src/openapi.json sdk/openapi-v4.json
+      - name: Name integer enum members in Java style
+        run: node sdk/name-integer-enum-members.js sdk/openapi-v4.json java
       - name: Generate Java SDK
         uses: docker://openapitools/openapi-generator-cli:v7.21.0
         with:
@@ -1374,7 +1396,9 @@ jobs:
   # Generates the Rust SDK from the filtered spec of the API build and type-checks it, as the
   # publish-rust job of sdk-publish.yml builds it. The stock Rust templates fail to compile some
   # valid shapes (sdk/rust/templates/README.md), so a new endpoint can break only this SDK. The
-  # spec is generated, not tracked, so any .NET change may alter it.
+  # spec is generated, not tracked, so any .NET change may alter it. The job also names the
+  # integer enum members for the targets only a release generates, so a new member name that one
+  # of them cannot take fails here rather than on the release tag.
   sdk-rust:
     needs: [changes, build]
     if: needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.sdk == 'true'
@@ -1391,6 +1415,14 @@ jobs:
           path: src/Web/packages
       - name: Filter spec to SDK endpoints (V4 + OAuth)
         run: node sdk/filter-v4-spec.js src/Web/packages/api-client/src/openapi.json sdk/openapi-v4.json
+      - name: Check every SDK target can name the integer enum members
+        run: |
+          for target in swift java python typescript; do
+            cp sdk/openapi-v4.json "$RUNNER_TEMP/$target.json"
+            node sdk/name-integer-enum-members.js "$RUNNER_TEMP/$target.json" "$target"
+          done
+      - name: Name integer enum members in Rust style
+        run: node sdk/name-integer-enum-members.js sdk/openapi-v4.json rust
       - name: Generate Rust SDK
         uses: docker://openapitools/openapi-generator-cli:v7.21.0
         with:

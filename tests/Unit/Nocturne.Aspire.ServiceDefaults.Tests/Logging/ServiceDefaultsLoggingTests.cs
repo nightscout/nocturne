@@ -83,14 +83,15 @@ public class ServiceDefaultsLoggingTests
     }
 
     [Fact]
-    public void Production_WithoutOtlp_LogsThroughTheConsoleLoggerBesideOpenTelemetry()
+    public void Production_WithoutOtlp_LogsOnlyThroughTheRedactingConsoleLogger()
     {
         using var host = BuildHost(Environments.Production);
 
         host.Services.GetServices<ILoggerProvider>()
             .Select(p => p.GetType().Name)
             .Should()
-            .BeEquivalentTo("OpenTelemetryLoggerProvider", "RequestPathRedactingLoggerProvider");
+            .BeEquivalentTo("RequestPathRedactingLoggerProvider");
+        host.Services.GetServices<ILoggerProvider>().Should().NotContain(p => p is OpenTelemetryLoggerProvider);
     }
 
     private static string CaptureConsole(
@@ -239,18 +240,59 @@ public class ServiceDefaultsLoggingTests
         public override void OnEnd(LogRecord data) => Seen.Add(data.Attributes?.ToList());
     }
 
-    [Fact]
-    public void LogProcessor_KeepsTheAttributesOfARecordWithoutACredential()
+    private sealed class RecordShapeCapture : BaseProcessor<LogRecord>
+    {
+        public List<(string? Message, List<string> Scopes)> Seen { get; } = [];
+
+        public override void OnEnd(LogRecord data)
+        {
+            var scopes = new List<string>();
+            data.ForEachScope((scope, list) => list.Add(scope.Scope?.ToString() ?? ""), scopes);
+            Seen.Add((data.FormattedMessage, scopes));
+        }
+    }
+
+    [Theory]
+    [InlineData("Production", OtlpEndpoint)]
+    [InlineData("Development", "")]
+    public void OpenTelemetryRecords_CarryTheFormattedMessageAndTheScopes(string environment, string otlpEndpoint)
+    {
+        var capture = new RecordShapeCapture();
+
+        CaptureConsole(
+            environment,
+            logger =>
+            {
+                using var scope = logger.BeginScope("scope-marker-{Id}", 7);
+                logger.LogWarning("first {Value}", "alpha");
+            },
+            otlpEndpoint: otlpEndpoint,
+            configure: b => b.Logging.AddOpenTelemetry(o => o.AddProcessor(capture))
+        );
+
+        var record = capture.Seen.Should().ContainSingle().Subject;
+        record.Message.Should().Be("first alpha");
+        record.Scopes.Should().ContainSingle().Which.Should().Be("scope-marker-7");
+    }
+
+    [Theory]
+    [InlineData("Production", OtlpEndpoint)]
+    [InlineData("Development", "")]
+    public void LogProcessor_RedactsTheAttributesOfARecordWithACredentialAndKeepsTheRest(
+        string environment,
+        string otlpEndpoint
+    )
     {
         var capture = new AttributeCapture();
 
         CaptureConsole(
-            Environments.Production,
+            environment,
             logger =>
             {
                 logger.LogWarning("Plain {Path} kept", "/api/v4/entries");
                 logger.LogWarning("Request {Path} failed", "/secret/hunter2");
             },
+            otlpEndpoint: otlpEndpoint,
             redactSecrets: true,
             configure: b => b.Logging.AddOpenTelemetry(o => o.AddProcessor(capture))
         );
@@ -326,7 +368,7 @@ public class ServiceDefaultsLoggingTests
         );
 
         output.Should().Contain("Plain /api/v4/entries kept");
-        formatted.Should().Be(2, "the console formatter formats once and the OpenTelemetry record once, with none for redaction");
+        formatted.Should().Be(1, "the console formatter formats once, with none for redaction and no OpenTelemetry record");
     }
 
     private sealed class PlainState : IReadOnlyList<KeyValuePair<string, object?>>
@@ -372,6 +414,7 @@ public class ServiceDefaultsLoggingTests
 
     [Theory]
     [InlineData("Production", "", true)]
+    [InlineData("Development", "", true)]
     [InlineData("Development", OtlpEndpoint, true)]
     [InlineData("Production", OtlpEndpoint, false)]
     public void Console_IsWrittenUnlessOtlpIsConfiguredOutsideDevelopment(

@@ -18,6 +18,7 @@
     TenantRoleDto,
   } from "#lib/api/index.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import { providerErrorCodes } from "./provider-action.svelte";
 
   const OIDC_SCOPES = "openid profile email";
 
@@ -132,7 +133,7 @@
     }
   }
 
-  // Quick-fill the OAuth2 fields for GitHub. Pure data — the backend treats this like any OAuth2 provider.
+  // Quick-fill the OAuth2 fields for GitHub. Pure data; the backend treats this like any OAuth2 provider.
   function applyGithubPreset() {
     providerType = OidcProviderType.OAuth2;
     providerIssuerUrl = GITHUB_PRESET.issuerUrl;
@@ -167,6 +168,12 @@
       testingProvider = false;
     }
   }
+
+  let saveArea = $state<HTMLElement | null>(null);
+
+  $effect(() => {
+    if (providerDialogError) saveArea?.scrollIntoView({ block: "nearest" });
+  });
 
   async function handleSave() {
     providerSaving = true;
@@ -204,7 +211,11 @@
           "Nocturne did not save the provider. Your changes are still in this form.";
       }
     } catch (err: unknown) {
-      providerDialogError = describeSubmitError(err, "Failed to save provider.");
+      providerDialogError = describeSubmitError(
+        err,
+        "Failed to save provider.",
+        providerErrorCodes()
+      );
     } finally {
       providerSaving = false;
     }
@@ -261,13 +272,6 @@
     </Dialog.Header>
 
     <div class="space-y-4 py-2">
-      {#if providerDialogError}
-        <Alert.Root variant="destructive">
-          <AlertTriangle class="h-4 w-4" />
-          <Alert.Description>{providerDialogError}</Alert.Description>
-        </Alert.Root>
-      {/if}
-
       <div class="space-y-2">
         <Label for="provider-name">Name</Label>
         <Input id="provider-name" bind:value={providerName} placeholder="My provider" />
@@ -446,14 +450,23 @@
       {/if}
     </div>
 
-    <Dialog.Footer>
-      <Button variant="outline" onclick={handleCancel}>Cancel</Button>
-      <Button onclick={handleSave} disabled={providerSaving}>
-        {#if providerSaving}
-          <Loader2 class="h-4 w-4 animate-spin" />
-        {/if}
-        {editingProvider ? "Save changes" : "Create provider"}
-      </Button>
-    </Dialog.Footer>
+    <div class="space-y-4" bind:this={saveArea}>
+      {#if providerDialogError}
+        <Alert.Root variant="destructive">
+          <AlertTriangle class="h-4 w-4" />
+          <Alert.Description>{providerDialogError}</Alert.Description>
+        </Alert.Root>
+      {/if}
+
+      <Dialog.Footer>
+        <Button variant="outline" onclick={handleCancel}>Cancel</Button>
+        <Button onclick={handleSave} disabled={providerSaving}>
+          {#if providerSaving}
+            <Loader2 class="h-4 w-4 animate-spin" />
+          {/if}
+          {editingProvider ? "Save changes" : "Create provider"}
+        </Button>
+      </Dialog.Footer>
+    </div>
   </Dialog.Content>
 </Dialog.Root>

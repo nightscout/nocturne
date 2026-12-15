@@ -25,7 +25,7 @@ public class ExcursionTrackerTests
 
     public ExcursionTrackerTests()
     {
-        // CallBase runs the interface's default ExecuteInTransactionAsync, which runs its work.
+        // CallBase runs the interface's default transaction methods, which run their work.
         _mockRepo = new Mock<IAlertTrackerRepository> { CallBase = true };
         _timeProvider = new FakeTimeProvider(new DateTimeOffset(2026, 3, 22, 12, 0, 0, TimeSpan.Zero));
 

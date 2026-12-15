@@ -21,7 +21,11 @@ export interface MountOptions extends ArtworkOptions {
   surface?: Surface;
   assetBaseUrl?: string;
   blendTicks?: boolean;
-  /** Fires once a backend is drawing; the returned cleanup runs with the player's disposal. */
+  /**
+   * Fires once a backend is drawing, and again when a still-first player goes
+   * live after the previous call's cleanup; the last cleanup runs with the
+   * player's disposal.
+   */
   onReady?: PlayerReadyCallback;
   /** Fires on every player state change, including settling on `none`, where `onReady` never fires. */
   onStateChange?: PlayerStateCallback;
@@ -273,6 +277,7 @@ export function mountPlayer(frame: HTMLElement, canvas: HTMLCanvasElement, optio
     });
     if (onReady) {
       created.on('ready', () => {
+        unready?.();
         unready = onReady(created) ?? undefined;
       });
     }

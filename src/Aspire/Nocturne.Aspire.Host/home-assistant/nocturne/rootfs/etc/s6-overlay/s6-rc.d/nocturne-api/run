@@ -1,0 +1,14 @@
+#!/usr/bin/with-contenv bash
+# shellcheck shell=bash
+# The API migrates the database as it starts, so it waits for Postgres to take connections.
+# env -i keeps the Supervisor's token and the rest of the container's environment out of it.
+set -euo pipefail
+/etc/s6-overlay/scripts/wait-postgres
+settings=()
+mapfile -t settings < /run/nocturne/api.env
+if [[ -s /usr/share/nocturne/build.env ]]; then
+  mapfile -t -O "${#settings[@]}" settings < /usr/share/nocturne/build.env
+fi
+cd /opt/nocturne/api
+exec s6-setuidgid nocturne env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/var/lib/nocturne LANG=C.UTF-8 \
+  TZ="${TZ:-UTC}" DOTNET_ROOT=/usr/share/dotnet "${settings[@]}" /usr/share/dotnet/dotnet Nocturne.API.dll

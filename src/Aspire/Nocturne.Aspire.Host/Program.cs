@@ -150,9 +150,7 @@ class Program
 
             var postgres = builder
                 .AddPostgres(ServiceNames.PostgreSql + "-server")
-                // Aspire's default moves with its releases (18.x from 13.5); a major
-                // Postgres upgrade cannot reuse an existing data volume.
-                .WithImageTag("17.6")
+                .WithImageTag(PublishedStack.PostgresImageTag)
                 // max_connections: API pool 100 (PostgreSqlConfiguration.MaxPoolSize) + web pool 10 (@chat-adapter/state-pg's pg.Pool default)
                 // + migrator 5 + superuser_reserved_connections 3 + 12 for operators and sibling tools = 130.
                 // The stock 100 lets the API pool alone take every slot.
@@ -415,11 +413,11 @@ class Program
                 .WithEnvironment("DOTNET_GCConserveMemory", "5")
                 .PublishAsDockerComposeService((_, service) =>
                     service.StopGracePeriod = ApplicationConstants.Shutdown.ContainerStopGracePeriod)
-                .WithRemoteImageName("ghcr.io/nightscout/nocturne/nocturne-api")
+                .WithRemoteImageName($"{PublishedStack.ImageRepository}/nocturne-api")
                 .WithRemoteImageTag("latest")
                 .WithPublishImageMetadata(
                     imageLabel: "API image",
-                    imageDefault: "ghcr.io/nightscout/nocturne/nocturne-api:latest");
+                    imageDefault: $"{PublishedStack.ImageRepository}/nocturne-api:latest");
         }
 
         var apiEnvironment = (IResourceBuilder<IResourceWithEnvironment>)api;
@@ -622,11 +620,11 @@ class Program
                 .WithHttpEndpoint(env: "PORT")
                 .WaitFor(api)
                 .PublishAsDockerComposeService((_, _) => { })
-                .WithRemoteImageName("ghcr.io/nightscout/nocturne/nocturne-web")
+                .WithRemoteImageName($"{PublishedStack.ImageRepository}/nocturne-web")
                 .WithRemoteImageTag("latest")
                 .WithPublishImageMetadata(
                     imageLabel: "Web image",
-                    imageDefault: "ghcr.io/nightscout/nocturne/nocturne-web:latest");
+                    imageDefault: $"{PublishedStack.ImageRepository}/nocturne-web:latest");
 
             ConfigureWebEnvironment(dockerWeb);
 
@@ -678,6 +676,22 @@ class Program
 #pragma warning disable ASPIRECERTIFICATES001
         var gateway = builder.AddYarp("gateway");
 
+        // Publish mode runs Nocturne's own gateway image (see GatewayHost in src/Gateway); run mode
+        // keeps the prebuilt one, which needs no build. The compose image carries a default so an
+        // .env written before this variable existed still resolves.
+        if (builder.ExecutionContext.IsPublishMode)
+        {
+            const string gatewayImageDefault = "ghcr.io/nightscout/nocturne/nocturne-gateway:latest";
+            var gatewayImage = builder
+                .AddParameter("gateway-image", gatewayImageDefault)
+                .WithPublishMetadata("Gateway image", defaultValue: gatewayImageDefault);
+            gateway.PublishAsDockerComposeService((resource, service) =>
+            {
+                var placeholder = gatewayImage.Resource.AsEnvironmentPlaceholder(resource);
+                service.Image = placeholder.Replace("}", $":-{gatewayImageDefault}}}");
+            });
+        }
+
         // The gateway is the externally-published edge only in run mode (dev TLS)
         // or when no bundled Caddy is present. With Caddy enabled in publish mode
         // it stays internal — Caddy is the sole host-published service and reaches
@@ -724,9 +738,9 @@ class Program
         else if (!enableCaddy)
         {
             // Publish mode with a bring-your-own reverse proxy: expose plain
-            // HTTP on 8080 for an external proxy (nginx/Traefik/Caddy) to
-            // terminate TLS in front of the gateway.
-            gateway.WithHostPort(8080);
+            // HTTP for an external proxy (nginx/Traefik/Caddy) to terminate TLS in
+            // front of the gateway.
+            gateway.WithHostPort(PublishedStack.ProxyPort);
         }
         // else: the bundled Caddy service (added below) is the TLS-terminating
         // edge and the only host-published service. The gateway stays internal
@@ -761,7 +775,7 @@ class Program
         // With X-Forwarded Off, YARP's default Host rewrite (to the destination
         // service name) discards the only copy of the public host when nothing
         // is in front of the gateway — e.g. the byo-proxy bundle accessed
-        // directly on :8080 before a proxy is set up — leaving the API and the
+        // directly on the proxy port before a proxy is set up — leaving the API and the
         // web app to resolve tenants and reconstruct origins against
         // cluster-internal hostnames. Caddy and compliant byo proxies pass the
         // original Host through, so the preserved value always matches
@@ -847,7 +861,7 @@ class Program
             var caddyfilePath = Path.Join(builder.AppHostDirectory, "caddy", "Caddyfile");
 
             builder
-                .AddContainer("caddy", "caddy", "2")
+                .AddContainer("caddy", PublishedStack.CaddyImage, PublishedStack.CaddyTag)
                 .WithBindMount(caddyfilePath, "/etc/caddy/Caddyfile", isReadOnly: true)
                 // Persist issued certificates and the ACME account across
                 // restarts so we re-use certs instead of re-issuing (and risking
@@ -1022,6 +1036,7 @@ class Program
             builder.AddByoProxyComposePublisher();
             builder.AddPostgresDataComposePublisher();
             builder.AddInstallScriptPublisher();
+            builder.AddHomeAssistantAppPublisher();
         }
 
         var app = builder.Build();

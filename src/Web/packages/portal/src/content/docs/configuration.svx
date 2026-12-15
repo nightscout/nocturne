@@ -52,7 +52,7 @@ so it always matches the current images:
 These have no default and must be set before the first start:
 
 - **`BASE_DOMAIN`**: the hostname every tenant subdomain hangs off (for example,
-  `example.com`, or `nocturne.example.com` if Nocturne itself lives under a
+  `example.com`, or `health.example.com` if Nocturne itself lives under a
   subdomain). At least two labels, and not an IP address. Each tenant gets a
   subdomain generated from this.
 - **`INSTANCE_KEY`**: minimum 32 characters. Used for JWT signing and
@@ -162,10 +162,13 @@ services:
 
 ### Image pinning
 
-`NOCTURNE_API_IMAGE` and `NOCTURNE_WEB_IMAGE` default to the `:latest` tag on
-GHCR, which always points at the most recent release (pre-releases never move
-it). Pin them to a version tag, for example `:0.2.7`, to control exactly when
-your instance updates.
+`NOCTURNE_API_IMAGE`, `NOCTURNE_WEB_IMAGE` and `GATEWAY_IMAGE` default to the
+`:latest` tag on GHCR, which always points at the most recent release
+(pre-releases never move it). Pin them to a version tag, for example `:0.2.7`,
+to control exactly when your instance updates.
+
+Releases before the gateway image was added have no `nocturne-gateway` image.
+Do not pin `GATEWAY_IMAGE` to a tag from one of those releases.
 
 The `:develop` tag follows every change merged to `main`. It is for trying
 unreleased work, not for an instance you rely on.

@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using FluentAssertions;
 using Nocturne.Core.Constants;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -65,6 +66,31 @@ public class ShippedBundleTests
             .Where(line => line.StartsWith("Strict-Transport-Security", StringComparison.Ordinal));
 
         hsts.Should().ContainSingle().Which.Should().Be("Strict-Transport-Security \"max-age=31536000\"");
+    }
+
+    public static TheoryData<string, string> BundlesWithTheirEnvExample => new()
+    {
+        { Path.Combine("deploy", "docker-compose", "docker-compose.yaml"), Path.Combine("deploy", "docker-compose", ".env.example") },
+        { Path.Combine("deploy", "portainer", "docker-compose.yaml"), Path.Combine("deploy", "portainer", ".env.example") },
+    };
+
+    [Theory]
+    [MemberData(nameof(BundlesWithTheirEnvExample))]
+    public void EveryVariableTheBundleReadsIsSetByTheEnvExampleOrHasADefault(string bundle, string envExample)
+    {
+        var set = File.ReadLines(Path.Combine(RepoTree.Root, envExample))
+            .Where(line => !line.TrimStart().StartsWith('#') && line.Contains('='))
+            .Select(line => line[..line.IndexOf('=')])
+            .ToHashSet();
+
+        var unset = Regex.Matches(File.ReadAllText(Path.Combine(RepoTree.Root, bundle)), @"(?<!\$)\$\{([A-Za-z_][A-Za-z0-9_]*)(:?[-?+][^}]*)?\}")
+            .Where(m => !m.Groups[2].Success && !set.Contains(m.Groups[1].Value))
+            .Select(m => m.Groups[1].Value)
+            .Distinct()
+            .Order();
+
+        unset.Should().BeEmpty(
+            "Compose prints a warning for each variable it reads that is neither set nor given a default, on every command");
     }
 
     private static YamlMappingNode ShippedService(string bundle, string name)

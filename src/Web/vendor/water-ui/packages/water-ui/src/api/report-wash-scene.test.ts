@@ -15,7 +15,9 @@ const module = {
       ],
     },
   }),
+  defaultSeed: () => ENGINE_DEFAULT_SEED,
 };
+const ENGINE_DEFAULT_SEED = 4242;
 
 type Brush = { path: [number, number][]; radius: [number, number] };
 type Dab = { center: [number, number]; radius: number };
@@ -30,6 +32,14 @@ const brushes = (scene: WashDocument) =>
 
 const wash = (width: number, height: number, seed: number) =>
   JSON.parse(reportWashScene(module, width, height, { seed })) as WashDocument;
+
+describe('reportWashScene seed', () => {
+  it('paints a wash without a seed on the engine default seed', () => {
+    const unseeded = reportWashScene(module, 1100, 56, { dpr: 2 });
+    expect(unseeded).toBe(reportWashScene(module, 1100, 56, { seed: ENGINE_DEFAULT_SEED, dpr: 2 }));
+    expect(unseeded).not.toBe(reportWashScene(module, 1100, 56, { seed: 0, dpr: 2 }));
+  });
+});
 
 describe('reportWashCrop', () => {
   it('shows the whole painting for a strip the grid can carry', () => {

@@ -160,6 +160,10 @@ public class ConnectorConfigurationRepository : IConnectorConfigurationRepositor
             entity.LastErrorMessage = null;
         else if (update.LastErrorMessage is { } message)
             entity.LastErrorMessage = FitErrorMessage(message);
+        if (update.ClearLastErrorReason)
+            entity.LastErrorReason = null;
+        else if (update.LastErrorReason is { } reason)
+            entity.LastErrorReason = reason;
         if (update.ClearLastErrorAt)
             entity.LastErrorAt = null;
         else if (update.LastErrorAt is { } errorAt)
@@ -489,6 +493,7 @@ public class ConnectorConfigurationRepository : IConnectorConfigurationRepositor
         entity.LastSyncAttempt,
         entity.LastSuccessfulSync,
         entity.LastErrorMessage,
+        entity.LastErrorReason,
         entity.LastErrorAt,
         entity.IsHealthy,
         entity.VendorStateJson,

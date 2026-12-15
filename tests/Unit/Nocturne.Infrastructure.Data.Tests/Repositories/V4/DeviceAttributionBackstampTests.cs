@@ -41,7 +41,7 @@ public class DeviceAttributionBackstampTests : IDisposable
         _context = _db.CreateContext();
         var factory = new TestNocturneDbContextFactory(_context);
         var dedup = new Mock<IDuplicateLinker>().Object;
-        var audit = new Mock<IAuditContext>().Object;
+        var audit = new TestAuditActor();
 
         _boluses = new BolusRepository(factory, dedup, audit, NullLogger<BolusRepository>.Instance);
         _tempBasals = new TempBasalRepository(factory, dedup, audit, NullLogger<TempBasalRepository>.Instance);

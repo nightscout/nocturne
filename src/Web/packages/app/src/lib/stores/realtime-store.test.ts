@@ -1074,6 +1074,10 @@ describe("RealtimeStore optimistic notification removal", () => {
     api.emptyList.mockResolvedValue([]);
   });
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   function emit(
     store: TestStore,
     event: "notificationUpdated" | "notificationArchived",
@@ -1269,6 +1273,47 @@ describe("RealtimeStore optimistic notification removal", () => {
     removal.restore();
 
     expect(store.inAppNotifications.find((n) => n.id === "a")?.actions).toEqual(served);
+    store.destroy();
+  });
+
+  it("reads the list at most twice for a burst of created notifications in one tick", async () => {
+    const store = makeStore();
+    const served = [{ actionId: "dismiss", label: "dismiss" }];
+    api.emptyList.mockClear();
+    api.emptyList.mockImplementation(async () => {
+      const listed = store.inAppNotifications.flatMap((n) => (n.id ? [n.id] : []));
+      return listed.map((id) => ({ ...notification(id), actions: served }));
+    });
+
+    for (const id of ["a", "b", "c", "d", "e"]) {
+      store.websocketClient.eventHandlers.notificationCreated?.(notification(id));
+    }
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(api.emptyList.mock.calls.length).toBe(2);
+    expect(store.inAppNotifications.map((n) => n.actions)).toEqual(Array(5).fill(served));
+    store.destroy();
+  });
+
+  it("still runs the queued re-read when a read fails", async () => {
+    const store = makeStore();
+    let expire!: () => void;
+    const first = new Promise<never>((_resolve, reject) => {
+      expire = () => reject(new DOMException("timed out", "TimeoutError"));
+    });
+    api.emptyList.mockClear();
+    api.emptyList.mockReturnValueOnce(first).mockResolvedValue([]);
+
+    store.websocketClient.eventHandlers.notificationCreated?.(notification("a"));
+    await vi.waitFor(() => expect(api.emptyList).toHaveBeenCalledTimes(1));
+    store.websocketClient.eventHandlers.notificationCreated?.(notification("b"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(api.emptyList).toHaveBeenCalledTimes(1);
+
+    expire();
+
+    await vi.waitFor(() => expect(api.emptyList).toHaveBeenCalledTimes(2));
+    expect(store.inAppNotifications.map((n) => n.id)).toEqual(["b", "a"]);
     store.destroy();
   });
 

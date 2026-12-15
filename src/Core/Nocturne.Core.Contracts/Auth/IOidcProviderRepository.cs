@@ -19,7 +19,7 @@ public interface IOidcProviderRepository
     /// <summary>The provider with <paramref name="providerId"/>; null when there is none.</summary>
     Task<OidcProviderRecord?> GetAsync(Guid providerId, CancellationToken ct);
 
-    /// <summary>The provider at <paramref name="issuerUrl"/>, with or without a trailing slash on either side; null when there is none.</summary>
+    /// <summary>The provider whose stored issuer is <paramref name="issuerUrl"/> in its stored form: a trailing slash or padding on the input is ignored, one on a stored value is not; null when there is none.</summary>
     Task<OidcProviderRecord?> FindByIssuerAsync(string issuerUrl, CancellationToken ct);
 
     /// <summary>Stores a provider and returns its id.</summary>
@@ -38,13 +38,18 @@ public interface IOidcProviderRepository
     Task<bool> CacheDiscoveryDocumentAsync(Guid providerId, string documentJson, DateTime cachedAt, CancellationToken ct);
 
     /// <summary>
-    /// Makes the stored providers match <paramref name="configured"/>, each of which names its id:
-    /// an existing row takes the configured values, a missing one is added, and an enabled row not
-    /// among them is disabled, in one save. Stored secrets, claim mappings and discovery documents
-    /// are left as they are. An existing row whose values are unchanged is recorded as updated at
+    /// Makes the stored providers match <paramref name="configured"/>, each of which names the id a
+    /// new row takes. Every configured provider is matched to its row by that id first; one with no
+    /// such row then takes a row with its stored issuer (both sides in stored form) that no other
+    /// provider kept, preferring a row whose issuer is already in stored form. The row it finds
+    /// keeps its own id and its linked identities, and takes the configured values and its issuer
+    /// in stored form. A provider with no row is added, and an enabled row not among them is
+    /// disabled, in one save. Stored secrets, claim mappings and discovery documents are left as
+    /// they are. An existing row whose values are unchanged is recorded as updated at
     /// <paramref name="now"/>.
     /// </summary>
-    Task SyncConfiguredAsync(IReadOnlyList<NewOidcProvider> configured, DateTime now, CancellationToken ct);
+    /// <returns>The id of the row of each configured provider, by its issuer in stored form: the ids to serve.</returns>
+    Task<IReadOnlyDictionary<string, Guid>> SyncConfiguredAsync(IReadOnlyList<NewOidcProvider> configured, DateTime now, CancellationToken ct);
 
     /// <summary>When any provider was last updated; null when there is none.</summary>
     Task<DateTime?> LastModifiedAsync(CancellationToken ct);

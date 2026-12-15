@@ -35,8 +35,8 @@ function renderCell(
     unitLabel: "mg/dL",
     handleDayClick: noop,
     getDefinition: () => undefined,
-    getTrackerLevel: () => "none",
-    getTrackerTone: () => "none",
+    getTrackerLevel: () => "none" as const,
+    getTrackerTone: () => "text-muted-foreground",
     formatTrackerStartTime: () => null,
     openCompletionDialog: noop,
   });

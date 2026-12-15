@@ -97,7 +97,7 @@ describe("DeduplicationDialog polling the job", () => {
     DeduplicationJobState.Failed,
     DeduplicationJobState.Cancelled,
   ])("stops reading the status once the job is %s", async (state) => {
-    mocks.status.mockResolvedValue({ state, result: { errorMessage: "It stopped." } });
+    mocks.status.mockResolvedValue({ state, result: { success: false } });
     await startJob();
 
     await vi.advanceTimersByTimeAsync(2_000);
@@ -105,6 +105,19 @@ describe("DeduplicationDialog polling the job", () => {
     await vi.advanceTimersByTimeAsync(60_000);
 
     expect(polls()).toBe(1);
+  });
+
+  it("shows one fixed sentence for a failed run and never text the server wrote", async () => {
+    mocks.status.mockResolvedValue({
+      state: DeduplicationJobState.Failed,
+      result: { success: false, errorMessage: "ERROR: deadlock detected (SqlState 40P01)" },
+    });
+    await startJob();
+
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    await expect.element(page.getByText("The deduplication job failed. Try again.")).toBeVisible();
+    expect(document.body.textContent).not.toContain("deadlock");
   });
 
   it("keeps following a canceled run until it ends canceled", async () => {
@@ -147,11 +160,11 @@ describe("DeduplicationDialog polling the job", () => {
   it("does not read the finished job's status while a second job is still being started", async () => {
     mocks.status.mockResolvedValueOnce({
       state: DeduplicationJobState.Failed,
-      result: { errorMessage: "No." },
+      result: { success: false },
     });
     await startJob();
     await vi.advanceTimersByTimeAsync(2_000);
-    await expect.element(page.getByText("No.")).toBeVisible();
+    await expect.element(page.getByText("The deduplication job failed. Try again.")).toBeVisible();
     mocks.status.mockClear();
     let accept: (job: { jobId: string }) => void = () => {};
     mocks.start.mockReturnValue(new Promise((resolve) => (accept = resolve)));

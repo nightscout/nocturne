@@ -7,6 +7,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Reports.Datasets;
 
@@ -132,8 +133,8 @@ internal sealed class ReportRunCache
     public async Task<IReadOnlyList<SensorGlucose>> GlucoseAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
     {
         var services = ReaderOf(request);
-        var from = AtDatabasePrecision(request.From.UtcDateTime);
-        var to = AtDatabasePrecision(request.To.UtcDateTime);
+        var from = NocturneDbContext.AtStoredPrecision(request.From.UtcDateTime);
+        var to = NocturneDbContext.AtStoredPrecision(request.To.UtcDateTime);
         if (_glucose.Find(r => r.From <= from && to <= r.To) is { } held)
             return held.Slice(from, to);
 
@@ -189,13 +190,6 @@ internal sealed class ReportRunCache
         }
     }
 
-    /// <summary>
-    /// <paramref name="at"/> as the database compares it: a timestamp is stored to the microsecond, and a bound is
-    /// sent truncated to it.
-    /// </summary>
-    private static DateTime AtDatabasePrecision(DateTime at) =>
-        new(at.Ticks - at.Ticks % TimeSpan.TicksPerMicrosecond, at.Kind);
-
     /// <summary>One read of the readings: its inclusive bounds and its rows in observation order.</summary>
     private sealed record GlucoseRead(DateTime From, DateTime To, SensorGlucose[] Rows)
     {
@@ -235,8 +229,8 @@ internal sealed class ReportRunCache
     /// </remarks>
     public async Task<InsulinDeliveryRecords> InsulinAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
     {
-        var from = AtDatabasePrecision(request.From.UtcDateTime);
-        var to = AtDatabasePrecision(request.To.UtcDateTime);
+        var from = NocturneDbContext.AtStoredPrecision(request.From.UtcDateTime);
+        var to = NocturneDbContext.AtStoredPrecision(request.To.UtcDateTime);
         var services = ReaderOf(request);
         if (_insulin.Find(r => r.From <= from && to <= r.To) is { } held)
             return held.Slice(from, to);
@@ -293,8 +287,8 @@ internal sealed class ReportRunCache
     public async Task<ProfileBasalSchedule> BasalScheduleAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
     {
         var services = ReaderOf(request);
-        var from = AtDatabasePrecision(request.From.UtcDateTime);
-        var to = AtDatabasePrecision(request.To.UtcDateTime);
+        var from = NocturneDbContext.AtStoredPrecision(request.From.UtcDateTime);
+        var to = NocturneDbContext.AtStoredPrecision(request.To.UtcDateTime);
         if (_basalSchedules.Find(r => r.From <= from && to <= r.To) is { } held)
             return held.Schedule;
 

@@ -705,7 +705,8 @@ internal sealed class LegacyTreatmentStore(
     /// span, which is served as part of the span and would otherwise outlive it. A delete naming a live
     /// member of a duplicate group the span stands for (<paramref name="spanId"/>) takes the Note written
     /// under that member's treatment id too, unless <paramref name="spanIdSwept"/>: the caller already
-    /// deleted every record under it.
+    /// deleted every record under it. The Note beside each copy the delete took goes with it, whichever
+    /// id the client named.
     /// </summary>
     private async Task<TreatmentDeletion?> DeleteSpanAsync(
         Treatment served, string spanId, bool spanIdSwept, CancellationToken ct)
@@ -717,7 +718,12 @@ internal sealed class LegacyTreatmentStore(
         if (!spanIdSwept && spanId != treatmentId)
             await _decomposer.DeleteByLegacyIdAsync(spanId, WriteOrigin.Live, ct);
 
-        return await _stateSpans.DeleteStateSpanAsync(id, ct) ? new TreatmentDeletion(served) : null;
+        var deleted = await _stateSpans.DeleteStateSpanAsync(id, WriteOrigin.Live, ct);
+        if (deleted.Count == 0)
+            return null;
+
+        await _decomposer.DeleteNotesServedWithSpansAsync(deleted, ct);
+        return new TreatmentDeletion(served);
     }
 
     /// <summary>
@@ -733,7 +739,7 @@ internal sealed class LegacyTreatmentStore(
         IReadOnlyList<StoredRecord> records, CancellationToken ct)
     {
         var candidates = records
-            .Where(r => r.Record.LegacyId is { Length: > 0 } && r.Record.DataSource != DataSources.NightscoutConnector)
+            .Where(r => r.Record.LegacyId is { Length: > 0 } && !DataSources.IsNightscoutConnector(r.Record.DataSource))
             .ToList();
         var sent = await _sentRecords.GetSentRowsAsync([.. candidates.Select(r => r.Record.Id)], ct);
         return candidates

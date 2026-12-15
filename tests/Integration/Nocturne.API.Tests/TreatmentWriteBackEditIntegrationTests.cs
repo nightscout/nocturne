@@ -721,9 +721,6 @@ public class TreatmentWriteBackEditIntegrationTests(ApiIntegrationTestFixture fi
         await using (var link = Fixture.CreateDbContext(Fixture.TenantId))
         {
             await DuplicateGroups.LinkAsync(link, RecordType.Bolus, device.Id, relay.Id);
-            foreach (var row in new[] { relay, device })
-                await link.LinkedRecords.Where(l => l.RecordId == row.Id)
-                    .ExecuteUpdateAsync(s => s.SetProperty(l => l.DataSource, row.DataSource));
         }
 
         return (slot, upstreamId, upstream, MongoObjectId.FromGuid((relayFirst ? relay : device).Id));

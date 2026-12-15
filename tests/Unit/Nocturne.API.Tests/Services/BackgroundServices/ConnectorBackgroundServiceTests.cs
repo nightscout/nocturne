@@ -18,6 +18,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Tests.Shared.Logging;
@@ -42,7 +43,7 @@ public class ConnectorBackgroundServiceTests
     /// Minimal IConnectorConfiguration implementation for testing. The registration attribute is what
     /// names the connector in logs, health rows and the job name.
     /// </summary>
-    [ConnectorRegistration("TestConnector", "test-connector", "TESTCONNECTOR", "TestConnector")]
+    [ConnectorRegistration("TestConnector", "test-connector", "TESTCONNECTOR", "TestConnector", Manufacturer = null, Relay = false)]
     private class TestConnectorConfig : BaseConnectorConfiguration;
 
     /// <summary>
@@ -192,7 +193,7 @@ public class ConnectorBackgroundServiceTests
             .ReturnsAsync(new Dictionary<string, string>());
         mock.Setup(x => x.UpdateHealthStateAsync(
                 It.IsAny<string>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
-                It.IsAny<string?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(),
+                It.IsAny<string?>(), It.IsAny<ConnectorSyncReason?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(),
                 It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
         return mock;
@@ -208,12 +209,13 @@ public class ConnectorBackgroundServiceTests
     }
 
     private static void VerifyHealth(
-        Mock<IConnectorConfigurationService> mock, string? message, bool healthy, string because = "")
+        Mock<IConnectorConfigurationService> mock, string? message, bool healthy, string because = "",
+        ConnectorSyncReason? reason = null)
     {
         mock.Verify(
             x => x.UpdateHealthStateAsync(
                 "TestConnector", It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
-                message, It.IsAny<DateTime?>(), healthy, It.IsAny<CancellationToken>()),
+                message, reason, It.IsAny<DateTime?>(), healthy, It.IsAny<CancellationToken>()),
             Times.Once,
             because);
     }
@@ -223,11 +225,12 @@ public class ConnectorBackgroundServiceTests
     /// stopping token is already cancelled by the time a timeout is recorded.
     /// </summary>
     private static void VerifyUnhealthyWrite(
-        Mock<IConnectorConfigurationService> mock, string message, CancellationToken token = default)
+        Mock<IConnectorConfigurationService> mock, string message, ConnectorSyncReason reason,
+        CancellationToken token = default)
     {
         mock.Verify(
             x => x.UpdateHealthStateAsync(
-                "TestConnector", null, null, message,
+                "TestConnector", null, null, message, reason,
                 It.Is<DateTime?>(at => at.HasValue && at.Value != DateTime.MinValue), false, token),
             Times.Once);
     }
@@ -276,7 +279,8 @@ public class ConnectorBackgroundServiceTests
         await RunAsync(sut, BuildServiceProvider(db, configServiceMock, Enabled()), tenant);
 
         VerifyHealth(configServiceMock, "Connection refused; Timeout after 30s", healthy: false,
-            "the specific error messages from SyncResult.Errors reach the health state");
+            "the specific error messages from SyncResult.Errors reach the health state",
+            ConnectorSyncReason.Failed);
     }
 
     /// <summary>
@@ -305,7 +309,25 @@ public class ConnectorBackgroundServiceTests
         await RunAsync(sut, BuildServiceProvider(db, configServiceMock, Enabled()), tenant);
 
         VerifyHealth(configServiceMock, "StateSpans publish failed; statespans publish failed", healthy: false,
-            "identical chunk errors collapse to one entry, but a case difference is a different error");
+            "identical chunk errors collapse to one entry, but a case difference is a different error",
+            ConnectorSyncReason.Failed);
+    }
+
+    [Theory]
+    [InlineData(ConnectorSyncReason.FetchFailed)]
+    [InlineData(ConnectorSyncReason.PublishFailed)]
+    [InlineData(ConnectorSyncReason.RequestRefused)]
+    public async Task FailedSync_StoresTheReasonTheRunReported(ConnectorSyncReason reason)
+    {
+        var (tenant, db) = Tenant();
+        using var _ = db;
+        var configServiceMock = BuildEnabledConfigMock();
+        var sut = new TestConnectorBackgroundService(
+            new SyncResult { Success = false, Reason = reason, Errors = ["detail"] }, NullLogger.Instance);
+
+        await RunAsync(sut, BuildServiceProvider(db, configServiceMock, Enabled()), tenant);
+
+        VerifyHealth(configServiceMock, "detail", healthy: false, reason: reason);
     }
 
     [Fact]
@@ -320,7 +342,7 @@ public class ConnectorBackgroundServiceTests
 
         await RunAsync(sut, BuildServiceProvider(db, configServiceMock, Enabled()), tenant);
 
-        VerifyHealth(configServiceMock, "Custom failure message", healthy: false);
+        VerifyHealth(configServiceMock, "Custom failure message", healthy: false, reason: ConnectorSyncReason.Failed);
     }
 
     [Fact]
@@ -335,7 +357,7 @@ public class ConnectorBackgroundServiceTests
 
         await RunAsync(sut, BuildServiceProvider(db, configServiceMock, Enabled()), tenant);
 
-        VerifyHealth(configServiceMock, "Sync failed", healthy: false);
+        VerifyHealth(configServiceMock, "Sync failed", healthy: false, reason: ConnectorSyncReason.Failed);
     }
 
     /// <summary>
@@ -491,7 +513,9 @@ public class ConnectorBackgroundServiceTests
 
         await RunAsync(sut, BuildServiceProvider(db, configServiceMock, Enabled(), tokenCache: tokenCache), tenant);
 
-        VerifyHealth(configServiceMock, refusal, healthy: false, "a run that never signed in is not a healthy sync");
+        VerifyHealth(
+            configServiceMock, refusal, healthy: false, "a run that never signed in is not a healthy sync",
+            ConnectorSyncReason.SignInFailed);
     }
 
     /// <summary>
@@ -515,7 +539,9 @@ public class ConnectorBackgroundServiceTests
         await RunAsync(sut, root, tenantIds[0], slug: "tenant-a");
         await RunAsync(sut, root, tenantIds[1], slug: "tenant-b");
 
-        VerifyHealth(configServiceMock, failure, healthy: false, "the tenant whose sign-in failed");
+        VerifyHealth(
+            configServiceMock, failure, healthy: false, "the tenant whose sign-in failed",
+            ConnectorSyncReason.SignInFailed);
         VerifyHealth(configServiceMock, string.Empty, healthy: true, "the other tenant, whose sign-in was never in question");
     }
 
@@ -689,7 +715,8 @@ public class ConnectorBackgroundServiceTests
         budget.InFlight.Should().Be(0);
 
         thrown.Which.Message.Should().Be("The TestConnector sync exceeded 00:03:00.");
-        VerifyUnhealthyWrite(configServiceMock, "The TestConnector sync exceeded 00:03:00.", shutdown.Token);
+        VerifyUnhealthyWrite(
+            configServiceMock, "The TestConnector sync exceeded 00:03:00.", ConnectorSyncReason.TimedOut, shutdown.Token);
     }
 
     /// <summary>
@@ -719,7 +746,7 @@ public class ConnectorBackgroundServiceTests
         HealthWrites(configServiceMock).Should().Be(1);
         configServiceMock.Verify(
             x => x.UpdateHealthStateAsync(
-                "TestConnector", It.Is<DateTime?>(at => at.HasValue), null, null, null, null, It.IsAny<CancellationToken>()),
+                "TestConnector", It.Is<DateTime?>(at => at.HasValue), null, null, null, null, null, It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -745,7 +772,8 @@ public class ConnectorBackgroundServiceTests
         logger.Messages.Should().NotContain(m => m.Contains("exceeded"));
         VerifyUnhealthyWrite(
             configServiceMock,
-            "OperationCanceledException: The request was canceled due to the configured HttpClient.Timeout.");
+            "OperationCanceledException: The request was canceled due to the configured HttpClient.Timeout.",
+            ConnectorSyncReason.Failed);
     }
 
     [Fact]
@@ -765,7 +793,8 @@ public class ConnectorBackgroundServiceTests
         (await run.Should().ThrowAsync<HttpRequestException>()).Which.Should().BeSameAs(failure);
         VerifyUnhealthyWrite(
             configServiceMock,
-            "HttpRequestException: Response status code does not indicate success: 401 (Unauthorized).");
+            "HttpRequestException: Response status code does not indicate success: 401 (Unauthorized).",
+            ConnectorSyncReason.Failed);
     }
 
     /// <summary>A configuration that cannot be read fails the run, which the ledger retries after its backoff.</summary>

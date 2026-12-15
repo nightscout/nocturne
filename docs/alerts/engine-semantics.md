@@ -1732,6 +1732,27 @@ is told again; every query over `alert_excursions` excludes it through `AlertExc
 sweep also evaluates every enabled rule whose hold has lasted `HOLD_BOUND` and is not yet reported,
 so a rule that reads nothing on the wall clock reaches the bound with no reading.
 
+**A forecast the host refuses.** The host's server-side forecast refuses to run while a therapy
+setting it needs is not set (a `MissingTherapySetting`, such as the insulin action time or the
+sensitivity), so a `predicted` leaf goes unknown as for any absent forecast and the rule holds. The
+host does not wait for the bound to say why: the alert sweep asks which setting is missing
+(`IPredictionService.MissingSettingAsync`, the forecast's own rule) for every tenant with an enabled
+rule whose body, auto-resolve tree or snooze conditions read `predicted`, and sends each such rule a
+notice of payload kind `forecast_off` naming the setting (`MissingSetting`, by its wire name) on the
+notice row of §1.4, versioned by the setting. A rule whose body cannot be true while the forecast is
+unknown, whatever its other leaves read under the three-valued logic of §2.4, cannot fire. Its notice
+goes at the rule's severity behind the Do Not Disturb gate as `unevaluable` does. Any other goes at
+`info` and never through Do Not Disturb, as `partly_unevaluable` does, since its other leaves still
+decide it. The rule editor shows the same split, from the same reading of the tree (`POST
+/api/v4/alert-rules/forecast-use`). The sweep resolves the notice once the setting is set, the missing
+setting changes (and sends the new one), the rule no longer reads `predicted`, the forecast service is
+no longer registered, or the rule is no longer enabled. Too few readings, or any refusal that is not a
+setting, sends nothing. While that notice stands, a hold whose only held fact is `predictions` is not
+sent the held notice, which would name the same cause again; the hold, and the close of an open alert
+at the bound, go on as for any hold. Once the notice is taken back, a hold that goes on is sent the
+held notice as any other is. A public share is not told the setting: the therapy settings are in no
+share category, so every one reads as not set there.
+
 **A rule the host cannot read.** A stored rule whose condition type, severity or scope class names
 no member is not evaluated at all, so no evaluation, auto-resolve or hysteresis close (§6.1) moves
 its open excursion, and the host keeps it alarming. Its hold is counted from its unevaluable notice
@@ -2042,10 +2063,24 @@ the rows still hold the clock, the count, the send and the snooze the decision r
 one sends, and an acknowledgement that lands after the read leaves nothing recorded or sent. The send comes after the write, and the sweep finishes a run that dies after
 it as an owed opening, delivering at the stored level with the stored cause, even if the rule's steps
 were edited since. The owed delivery rule holds per level: a rerun sends what the latest send left
-without an answer among the channels at its level. A rerun picks the level it sends at again, as delivery does, and settles the
-pending row of each channel above that level as failed, without a provider call, with the reason
-`Level n became reachable again` for the level n it sends at. A lapse and a release record their level and cause
-in their own writes the same way.
+without an answer among the channels at its level. A rerun picks the level it sends at again, as
+delivery does, and settles as failed, without a provider call, every pending row it does not send.
+The reason is `The channel was muted` when any channel of the row is muted for the excursion (by the
+same test the send uses to skip a muted channel). Failing that, it is `The channel was removed from
+the rule` when a channel of the row is owed and another row answers it, which is an extra row of a
+duplicate channel that a rule save dropped. Otherwise it is `Level n became reachable again` for the
+level n it sends at, which covers the row of a channel above that level and a row whose place
+another row of the same type and destination already answered. The pending row of a channel that is
+no longer among the rule's channels is settled with the reason `The channel was removed from the
+rule`. A rule save replaces every channel with a new id, so a channel is known across saves by its
+type and destination: the row of a replaced channel is a row of every channel that now holds its
+type and destination. A delivered or failed one means none of them is owed in the rerun, and a
+pending one is reused by the first of them in sort order while the others are not owed, since
+channels of one type and destination reach the same place. A row that matches no channel of the rule
+is settled as removed. An unmute does not revive a settled row: a later re-notification writes a
+fresh row when the channel is owed. A row already delivered, failed or expired is left alone, and a
+report of the send that lands first keeps its outcome. A lapse and a release record their level and
+cause in their own writes the same way.
 
 Do Not Disturb, a rule disabled or unreadable, and building the payload gate the send. For a repeat
 they are checked before the write, so a repeat they stop is not recorded: nothing is owed for a send

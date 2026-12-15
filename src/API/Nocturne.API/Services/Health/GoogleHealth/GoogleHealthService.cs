@@ -17,8 +17,9 @@ using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
-using Nocturne.Core.Models.V4;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Health;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Repositories;
 
 namespace Nocturne.API.Services.Health.GoogleHealth;
@@ -119,19 +120,21 @@ public sealed class GoogleHealthService(
             .Where(type => GoogleHealthClient.SupportedTypes.Contains(type, StringComparer.Ordinal))
             .Distinct(StringComparer.Ordinal)
             .ToArray();
-        var storedError = GoogleHealthErrorCode.Decode(stored.LastErrorMessage);
+        var storedReason = stored.LastErrorReason
+            ?? (stored.IsHealthy ? null : ConnectorSyncReason.Failed);
         var resume = await connectorState.ResumeAsync(Source, ct);
         var backfillCursor = resume.TryGetValue(GoogleHealthState.BackfillCursor, out var cursor) ? cursor : (DateTime?)null;
         var missingScopes = selected
             .Where(type => session is not null &&
                 !session.Scopes.Contains(GoogleHealthClient.ScopeFor(type), StringComparer.Ordinal))
             .ToArray();
-        var errorCode = clientChanged
-            ? "client_changed"
+        var errorReason = clientChanged
+            ? ConnectorSyncReason.GoogleHealthClientChanged
             : selected.Length != settings.DataTypes.Length
-                ? "unsupported_type"
-                : missingScopes.Length > 0 ? "partial_consent" : storedError.Code;
-        var errorDataTypes = missingScopes.Length > 0 ? missingScopes : storedError.DataTypes;
+                ? ConnectorSyncReason.GoogleHealthUnsupportedType
+                : missingScopes.Length > 0 ? ConnectorSyncReason.GoogleHealthPartialConsent : storedReason;
+        var errorCode = errorReason is { } reason ? GoogleHealthErrorCode.CodeOf(reason) : null;
+        var errorDataTypes = missingScopes.Length > 0 ? missingScopes : GoogleHealthErrorCode.DataTypes(stored.LastErrorMessage);
 
         return await WithProgressAsync(new GoogleHealthStatus
         {
@@ -154,6 +157,7 @@ public sealed class GoogleHealthService(
                 backfillCursor,
                 resume.TryGetValue(GoogleHealthState.BackfillFloor, out var floor) ? floor : null),
             ErrorCode = errorCode,
+            ErrorReason = errorReason,
             ErrorDataTypes = errorDataTypes,
             PreviewRequired = settings.PreviewOnly
         });
@@ -289,8 +293,9 @@ public sealed class GoogleHealthService(
             LogFailure(ex, error);
             await connectorConfigurations.UpdateHealthStateAsync(
                 GoogleHealthConnectorService.ConnectorName,
-                lastErrorMessage: GoogleHealthErrorCode.Encode(
+                lastErrorMessage: GoogleHealthErrorCode.Detail(
                     error.Message, error.DataType is null ? null : [error.DataType]),
+                lastErrorReason: GoogleHealthErrorCode.ReasonOf(error.Message) ?? ConnectorSyncReason.Failed,
                 lastErrorAt: time.GetUtcNow().UtcDateTime,
                 isHealthy: false,
                 ct: CancellationToken.None);
@@ -322,7 +327,8 @@ public sealed class GoogleHealthService(
             logger.LogWarning(ex, "Google Health could not finish activating the stored grant of tenant {TenantId}", TenantId);
             await connectorConfigurations.UpdateHealthStateAsync(
                 GoogleHealthConnectorService.ConnectorName,
-                lastErrorMessage: GoogleHealthErrorCode.Encode("activation_failed"),
+                lastErrorMessage: GoogleHealthErrorCode.Detail("activation_failed"),
+                lastErrorReason: ConnectorSyncReason.GoogleHealthActivationFailed,
                 lastErrorAt: time.GetUtcNow().UtcDateTime,
                 isHealthy: false,
                 ct: CancellationToken.None);
@@ -390,7 +396,8 @@ public sealed class GoogleHealthService(
             await sessions.RevokeAsync(refreshToken, account, CancellationToken.None) == GoogleHealthRevocation.Failed;
         await connectorConfigurations.UpdateHealthStateAsync(
             GoogleHealthConnectorService.ConnectorName,
-            lastErrorMessage: revokeFailed ? "revoke_in_google" : string.Empty,
+            lastErrorMessage: revokeFailed ? GoogleHealthErrorCode.Detail("revoke_in_google") : string.Empty,
+            lastErrorReason: revokeFailed ? ConnectorSyncReason.GoogleHealthRevokeInGoogle : null,
             lastErrorAt: revokeFailed ? time.GetUtcNow().UtcDateTime : DateTime.MinValue,
             isHealthy: !revokeFailed,
             ct: CancellationToken.None);
@@ -473,7 +480,8 @@ public sealed class GoogleHealthService(
         {
             await sessions.ClearAsync(removeAccount: false, subject, revoke: ex.Message == "client_changed", ct);
             await connectorConfigurations.UpdateHealthStateAsync(GoogleHealthConnectorService.ConnectorName,
-                lastErrorMessage: GoogleHealthErrorCode.Encode(ex.Message, ex.DataType is null ? null : [ex.DataType]),
+                lastErrorMessage: GoogleHealthErrorCode.Detail(ex.Message, ex.DataType is null ? null : [ex.DataType]),
+                lastErrorReason: GoogleHealthErrorCode.ReasonOf(ex.Message) ?? ConnectorSyncReason.Failed,
                 lastErrorAt: time.GetUtcNow().UtcDateTime, isHealthy: false, ct: ct);
             throw;
         }

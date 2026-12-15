@@ -6,6 +6,7 @@ using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Tests.Services.Glucose;
 using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Tests.Controllers.V4.Analytics;
@@ -14,11 +15,12 @@ public class PredictionControllerProfileSnapshotTests
 {
     private readonly Mock<IProfileSnapshotService> _snapshots = new();
 
-    private PredictionController Controller(IPredictionService? predictions = null) =>
+    private PredictionController Controller(IPredictionService? predictions = null, bool share = false) =>
         new(
             NullLogger<PredictionController>.Instance,
             new ConfigurationBuilder().Build(),
             _snapshots.Object,
+            Mock.Of<ICategoryReadContext>(c => c.IsShare == share),
             predictions)
         {
             ProblemDetailsFactory = new EchoingProblemDetailsFactory(),
@@ -66,6 +68,89 @@ public class PredictionControllerProfileSnapshotTests
         var problem = response.Result.ShouldBeProblem(StatusCodes.Status404NotFound, code: code);
         problem.Title.Should().Be("Not Found");
         problem.Detail.Should().Contain(named);
+        problem.Extensions["missingSetting"].Should().Be(EnumWireNames<MissingTherapySetting>.Of(missing));
+    }
+
+    [Fact]
+    public async Task ASourceWithNoForecast_AnswersNotFoundWithAFixedDetailNotTheExceptionText()
+    {
+        var predictions = new Mock<IPredictionService>();
+        predictions
+            .Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new NoForecastToGiveException("oref could not calculate IOB, so there is no forecast"));
+
+        var response = await Controller(predictions.Object).GetPredictions();
+
+        var problem = response.Result.ShouldBeProblem(StatusCodes.Status404NotFound);
+        problem.Title.Should().Be("Not Found");
+        problem.Detail.Should().Be("The prediction source has no forecast to give.");
+    }
+
+    [Fact]
+    public async Task TheStatus_NamesTheSettingWhoseAbsenceTurnsTheForecastOff()
+    {
+        var predictions = new Mock<IPredictionService>();
+        predictions.Setup(p => p.MissingSettingAsync(It.IsAny<CancellationToken>())).ReturnsAsync(MissingTherapySetting.Sensitivity);
+
+        var response = await Controller(predictions.Object).GetStatus();
+
+        var status = response.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<PredictionStatusResponse>().Subject;
+        status.Available.Should().BeTrue();
+        status.MissingSetting.Should().Be(MissingTherapySetting.Sensitivity);
+    }
+
+    [Fact]
+    public async Task AShare_IsNotToldWhichSettingTurnsTheForecastOff()
+    {
+        var predictions = new Mock<IPredictionService>();
+        predictions.Setup(p => p.MissingSettingAsync(It.IsAny<CancellationToken>())).ReturnsAsync(MissingTherapySetting.InsulinActionTime);
+        predictions
+            .Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new NoForecastException(MissingTherapySetting.InsulinActionTime, "no forecast"));
+
+        var status = await Controller(predictions.Object, share: true).GetStatus();
+        var forecast = await Controller(predictions.Object, share: true).GetPredictions();
+
+        status.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<PredictionStatusResponse>()
+            .Which.MissingSetting.Should().BeNull();
+        predictions.Verify(p => p.MissingSettingAsync(It.IsAny<CancellationToken>()), Times.Never);
+        forecast.Result.ShouldBeProblem(StatusCodes.Status404NotFound).Extensions.Should().NotContainKey("missingSetting");
+    }
+
+    [Fact]
+    public async Task TheStatus_NamesNoSetting_WhenNoneIsMissing()
+    {
+        var predictions = new Mock<IPredictionService>();
+        predictions.Setup(p => p.MissingSettingAsync(It.IsAny<CancellationToken>())).ReturnsAsync((MissingTherapySetting?)null);
+
+        var response = await Controller(predictions.Object).GetStatus();
+
+        response.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<PredictionStatusResponse>()
+            .Which.MissingSetting.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task TheStatus_NamesNoSetting_WhenPredictionIsNotSetUp()
+    {
+        var response = await Controller().GetStatus();
+
+        var status = response.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<PredictionStatusResponse>().Subject;
+        status.Available.Should().BeFalse();
+        status.MissingSetting.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task TheStatus_NamesNoSetting_WhenTheSettingsCannotBeRead()
+    {
+        var predictions = new Mock<IPredictionService>();
+        predictions.Setup(p => p.MissingSettingAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new Npgsql.NpgsqlException("connection refused"));
+
+        var response = await Controller(predictions.Object).GetStatus();
+
+        var status = response.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<PredictionStatusResponse>().Subject;
+        status.Available.Should().BeTrue();
+        status.MissingSetting.Should().BeNull();
     }
 
     [Fact]

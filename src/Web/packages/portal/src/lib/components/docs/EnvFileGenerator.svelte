@@ -6,6 +6,13 @@
     import Callout from "@nocturne/cms/components/Callout.svelte";
     import { getInstallGuide } from "./install/guide.svelte.js";
 
+    interface Props {
+        /** The file replaces a lost one, and the page then sets its passwords in the database. */
+        replacesLostFile?: boolean;
+    }
+
+    let { replacesLostFile = false }: Props = $props();
+
     // The file comes from the page's install guide, which was given the release's .env.example.
     const guide = getInstallGuide();
 </script>
@@ -15,8 +22,7 @@
         {#if !guide.domainValid}
             <div class="flex flex-wrap items-center gap-3 rounded-lg border border-border/60 bg-muted/50 p-3">
                 <p class="m-0 flex-1 basis-64 text-sm text-muted-foreground">
-                    The file contains your domain. Enter your domain in the bar at the top of the
-                    page first.
+                    The file contains your domain. Enter your domain in the docs menu first.
                 </p>
                 <Button variant="outline" size="sm" onclick={() => guide.focusDomain()}>
                     Enter your domain
@@ -55,10 +61,17 @@
                 original value again. A person who has this file and a database backup can
                 read those secrets.
             </p>
-            <p>
-                This page makes new values each time it loads. Do not make a new file for an
-                installation that already runs. The database keeps the passwords from its first start.
-            </p>
+            {#if replacesLostFile}
+                <p>
+                    This page makes new values each time it loads. Use one file for all of the
+                    steps on this page. The steps set its passwords in your database.
+                </p>
+            {:else}
+                <p>
+                    This page makes new values each time it loads. Do not make a new file for an
+                    installation that already runs. The database keeps the passwords from its first start.
+                </p>
+            {/if}
         </Callout>
 
         <div class="flex items-start gap-2">

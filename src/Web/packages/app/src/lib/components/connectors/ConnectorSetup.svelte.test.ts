@@ -1,7 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { page as pageState } from "$app/state";
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 /** When each query answers: the mocks read this, so a test can make one arrive after the others. */
 const loads = $state({
@@ -412,6 +412,52 @@ describe("ConnectorSetup", () => {
       renderManaged();
 
       await expectReadOnly();
+    });
+  });
+
+  describe("status messages", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("keeps a newer message for its full time when an earlier message's timer runs out", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      render(ConnectorSetup, {
+        props: { connectorId: "nightscout", showToggle: true, primaryAction: "save-only" },
+      });
+
+      await page.getByRole("textbox").first().fill("https://new.example");
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect.element(page.getByText("Configuration saved")).toBeVisible();
+
+      await vi.advanceTimersByTimeAsync(4000);
+      await page.getByRole("switch").click();
+      await expect.element(page.getByText("Connector enabled")).toBeVisible();
+
+      await vi.advanceTimersByTimeAsync(1500);
+      await expect.element(page.getByText("Connector enabled")).toBeVisible();
+
+      await vi.advanceTimersByTimeAsync(3600);
+      await expect.element(page.getByText("Connector enabled")).not.toBeInTheDocument();
+    });
+
+    it("keeps a failed save's message past an earlier message's timer", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      render(ConnectorSetup, {
+        props: { connectorId: "nightscout", showToggle: true, primaryAction: "save-only" },
+      });
+
+      await page.getByRole("switch").click();
+      await expect.element(page.getByText("Connector enabled")).toBeVisible();
+
+      await vi.advanceTimersByTimeAsync(2000);
+      calls.refusal = { status: 500, body: { message: "Internal Error" } };
+      await page.getByRole("textbox").first().fill("https://new.example");
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect.element(page.getByText("Failed to save configuration")).toBeVisible();
+
+      await vi.advanceTimersByTimeAsync(4000);
+      await expect.element(page.getByText("Failed to save configuration")).toBeVisible();
     });
   });
 

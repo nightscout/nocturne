@@ -30,10 +30,7 @@ public class SourceDeleteParameterTests(RlsCompletenessFixture fx)
         await conn.PinTenantAsync(tenant);
 
         var recorder = new ParameterRecorder();
-        await using var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(conn)
-            .AddInterceptors(recorder)
-            .Options) { TenantId = tenant };
+        await using var ctx = TestContexts.ContextOver(conn, tenant, recorder);
         (await ctx.LinkedRecords.CountAsync(l => l.IsPrimary && l.DataSource == "source-a")).Should().Be(Groups);
         recorder.Statements.Clear();
 

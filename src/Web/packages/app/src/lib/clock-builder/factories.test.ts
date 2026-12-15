@@ -23,7 +23,7 @@ describe("createDefaultElement", () => {
   it("gives a tracker element the fields it needs to show", () => {
     expect(createDefaultElement("tracker")).toMatchObject({
       show: ["name", "remaining"],
-      visibilityThreshold: "always",
+      visibilityThreshold: "Always",
     });
   });
 });

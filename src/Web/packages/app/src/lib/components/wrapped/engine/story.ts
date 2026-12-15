@@ -1,5 +1,5 @@
 import { CHAPTERS } from "./chapters.js";
-import { isChapterId, type ChapterId } from "./chapter-ids.js";
+import { COVER_CHAPTER, isChapterId, type ChapterId } from "./chapter-ids.js";
 
 /** Seconds a chapter card stays; the API's composer counts the same. */
 export const CHAPTER_CARD_SECONDS = 3.2;
@@ -64,7 +64,7 @@ export function progressGroups(entries: readonly StoryEntry<unknown>[]): number[
   const groups: number[][] = [];
   let previous: ChapterId | undefined;
   entries.forEach((entry, index) => {
-    if (entry.chapter === "Cover") return;
+    if (entry.chapter === COVER_CHAPTER) return;
     if (entry.chapter !== previous) groups.push([]);
     previous = entry.chapter;
     groups[groups.length - 1]!.push(index);

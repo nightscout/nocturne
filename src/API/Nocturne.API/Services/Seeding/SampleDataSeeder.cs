@@ -118,7 +118,7 @@ internal sealed class SampleDataSeeder
     private const int MaxAlarmEpisodes = 40;
 
     /// <summary>Most recent alarm episodes to mirror as in-app notifications.</summary>
-    private const int MaxAlarmNotifications = 6;
+    internal const int MaxAlarmNotifications = 6;
 
     /// <summary>The names the demo gave its rules before they carried a starter kind, which a re-seed finds them by.</summary>
     private static readonly IReadOnlyDictionary<StarterAlertKind, IReadOnlyList<string>> PreStarterNames =
@@ -749,33 +749,7 @@ internal sealed class SampleDataSeeder
             if (!rulesByKind.TryGetValue(episode.Kind, out var ruleId))
                 continue;
 
-            var rng = DayScenarios.RngFor(episode.StartUtc.Date, $"ack:{episode.Kind}");
-            var acknowledged = rng.NextDouble() < 0.7;
-            var acknowledgedAt = acknowledged
-                ? episode.StartUtc.AddMinutes(rng.Next(2, 12))
-                : (DateTime?)null;
-
-            var excursion = new AlertExcursionEntity
-            {
-                Id = Guid.CreateVersion7(),
-                TenantId = tenantId,
-                AlertRuleId = ruleId,
-                StartedAt = episode.StartUtc,
-                EndedAt = episode.EndUtc,
-                AcknowledgedAt = acknowledgedAt,
-                AcknowledgedBy = acknowledged ? "demo" : null,
-            };
-            excursion.Instances.Add(new AlertInstanceEntity
-            {
-                Id = Guid.CreateVersion7(),
-                TenantId = tenantId,
-                AlertExcursionId = excursion.Id,
-                Status = "resolved",
-                TriggeredAt = episode.StartUtc,
-                ResolvedAt = episode.EndUtc,
-                // The engine's wire reason for a threshold clearing naturally.
-                ResolutionReason = "hysteresis",
-            });
+            var excursion = ExcursionOf(episode, tenantId, ruleId);
             db.AlertExcursions.Add(excursion);
             excursionsCreated++;
         }
@@ -784,6 +758,56 @@ internal sealed class SampleDataSeeder
 
         return (rulesCreated, excursionsCreated);
     }
+
+    internal static AlertExcursionEntity ExcursionOf(DemoAlertSeeds.GlucoseEpisode episode, Guid tenantId, Guid ruleId)
+    {
+        var acknowledgedAt = episode.AcknowledgedAtUtc;
+        var excursion = new AlertExcursionEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = tenantId,
+            AlertRuleId = ruleId,
+            StartedAt = episode.StartUtc,
+            EndedAt = episode.EndUtc,
+            AcknowledgedAt = acknowledgedAt,
+            AcknowledgedBy = acknowledgedAt is null ? null : "demo",
+            SilencedAt = episode.SilencedAtClose,
+        };
+        excursion.Instances.Add(new AlertInstanceEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = tenantId,
+            AlertExcursionId = excursion.Id,
+            Status = "resolved",
+            TriggeredAt = episode.StartUtc,
+            ResolvedAt = episode.EndUtc,
+            // The engine's wire reason for a threshold clearing naturally.
+            ResolutionReason = "hysteresis",
+        });
+        return excursion;
+    }
+
+    internal static IReadOnlyList<InAppNotification> AlarmNotificationsOf(
+        IReadOnlyList<DemoAlertSeeds.GlucoseEpisode> episodes, string userId) =>
+        episodes
+            .Where(e => e.NotifiedAtUtc.HasValue)
+            .OrderByDescending(e => e.NotifiedAtUtc)
+            .Take(MaxAlarmNotifications)
+            .Select(episode => new InAppNotification
+            {
+                Id = Guid.CreateVersion7(),
+                UserId = userId,
+                Type = InAppNotificationType.AlertFiring.ToWireString(),
+                Category = NotificationCategory.Alert,
+                Urgency = AlarmUrgencyOf(episode.Kind),
+                Icon = "bell",
+                Source = SeededNotificationSource,
+                Title = StarterAlertRules.Of(episode.Kind).Name,
+                Subtitle = $"Resolved after {(episode.EndUtc - episode.StartUtc).TotalMinutes:0} minutes",
+                CreatedAt = episode.NotifiedAtUtc!.Value,
+                ReadAt = episode.AcknowledgedAtUtc,
+            })
+            .ToList();
 
     internal static FoodEntity BuildFood(DemoLifestyleSeeds.FoodSeed seed, Guid tenantId, int position) => new()
     {
@@ -956,6 +980,7 @@ internal sealed class SampleDataSeeder
                 Source = dataSource,
                 Metadata = seed.Metadata?.ToDictionary(pair => pair.Key, pair => pair.Value),
             }).ToList(),
+            WriteOrigin.Backfill,
             ct);
 
         return spans.Count;
@@ -1311,27 +1336,7 @@ internal sealed class SampleDataSeeder
             return 0;
 
         var userId = owner.ToString();
-        var seeded = new List<InAppNotification>();
-        foreach (var episode in episodes.OrderByDescending(e => e.StartUtc).Take(MaxAlarmNotifications))
-        {
-            var rng = DayScenarios.RngFor(episode.StartUtc.Date, $"ack:{episode.Kind}");
-            var acknowledged = rng.NextDouble() < 0.7;
-
-            seeded.Add(new InAppNotification
-            {
-                Id = Guid.CreateVersion7(),
-                UserId = userId,
-                Type = InAppNotificationType.AlertFiring.ToWireString(),
-                Category = NotificationCategory.Alert,
-                Urgency = AlarmUrgencyOf(episode.Kind),
-                Icon = "bell",
-                Source = SeededNotificationSource,
-                Title = StarterAlertRules.Of(episode.Kind).Name,
-                Subtitle = $"Resolved after {(episode.EndUtc - episode.StartUtc).TotalMinutes:0} minutes",
-                CreatedAt = episode.StartUtc,
-                ReadAt = acknowledged ? episode.StartUtc.AddMinutes(rng.Next(2, 12)) : null,
-            });
-        }
+        var seeded = AlarmNotificationsOf(episodes, userId);
 
         await _notifications.ReplaceBySourceAsync(userId, SeededNotificationSource, seeded, ct);
         return seeded.Count;

@@ -302,7 +302,7 @@ public class ConnectorPollingRegistrationTests
             .OfType<string>()
             .Distinct()];
 
-    [ConnectorRegistration("PollingTest", "polling-test", "POLLINGTEST", "PollingTest")]
+    [ConnectorRegistration("PollingTest", "polling-test", "POLLINGTEST", "PollingTest", Manufacturer = null, Relay = false)]
     private sealed class PollingTestConfiguration : BaseConnectorConfiguration;
 
     private sealed class RecordingConnectorService : IConnectorService<PollingTestConfiguration>

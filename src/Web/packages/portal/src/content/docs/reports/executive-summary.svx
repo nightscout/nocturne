@@ -4,6 +4,7 @@ title: Executive Summary
 
 <script>
   import Video from '#lib/components/docs/Video.svelte';
+  import Cite from '#lib/components/docs/Cite.svelte';
 </script>
 
 # Executive Summary
@@ -18,7 +19,8 @@ puts your most important numbers on one page, each with its target.
 ### The key figures
 
 The strip at the top shows six figures for the period, with the target under
-each one:
+each one. Where one exists, the target is the international consensus target
+from <Cite id="battelino2019" />:
 
 | Figure | What it measures | Target on the page |
 |--------|------------------|--------------------|
@@ -26,7 +28,7 @@ each one:
 | **Below range** | Time below 70 mg/dL | Less than 4% |
 | **Above range** | Time above 180 mg/dL | Less than 25% |
 | **eHbA1c** | Your estimated HbA1c, from your average glucose | Below the target under the figure |
-| **CV** | Coefficient of variation: how much your glucose goes up and down | 33% or less |
+| **CV** | Coefficient of variation: how much your glucose goes up and down | 36% or less |
 | **Average** | Your average glucose | None |
 
 ### Time in Range
@@ -49,7 +51,8 @@ day: how long you were in range, low and high.
 ### Low and high events
 
 - **Low glucose events** splits your time below 70 mg/dL into below
-  54 mg/dL and 54-70 mg/dL. **Low episodes** gives the number of separate lows.
+  54 mg/dL and 54-70 mg/dL. **Low episodes** gives the number of separate
+  lows. The count follows <Cite id="battelino2023" />.
 - **High glucose events** splits your time above 180 mg/dL into
   180-250 mg/dL and above 250 mg/dL.
 
@@ -64,8 +67,9 @@ areas to look at. Some findings have a short clinical note that you can expand.
   Under **Glucose Distribution**, it gives the 10th, 25th, 75th and 90th
   percentiles.
 - **Data Quality** shows **CGM Active Time**: the part of the period that your
-  CGM sent readings. The target is at least 70% over 14 days. The figures on the
-  page are most reliable at 90% or more.
+  CGM sent readings. The target is at least 70% over 14 days, from
+  <Cite id="battelino2019" />. The figures on the page are most reliable at
+  90% or more.
 
 The app shows glucose values in mmol/L if you chose mmol/L.
 

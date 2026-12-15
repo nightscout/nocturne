@@ -25,13 +25,23 @@ public class TreatmentsRefusedEditTests
 
     private readonly Mock<ITreatmentService> _treatments = new();
 
-    private TreatmentsController CreateController()
+    private TreatmentsController CreateController(string? body = null)
     {
         var documents = new Mock<IDocumentProcessingService>();
         documents.Setup(d => d.ProcessTreatment(It.IsAny<Treatment>())).Returns((Treatment t) => t);
+        _treatments
+            .Setup(s => s.GetTreatmentByIdAsync("abc", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Treatment { Id = "abc", EventType = "Note", Notes = "short" });
+        var context = new DefaultHttpContext();
+        if (body is not null)
+        {
+            context.Request.ContentType = "application/json";
+            context.Request.Body = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(body));
+        }
+
         return new TreatmentsController(documents.Object, _treatments.Object, NullLogger<TreatmentsController>.Instance)
         {
-            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+            ControllerContext = new ControllerContext { HttpContext = context },
         };
     }
 
@@ -65,7 +75,8 @@ public class TreatmentsRefusedEditTests
             .Setup(s => s.UpdateTreatmentAsync("abc", It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new TreatmentRefusedException(Reason, new InvalidOperationException()));
 
-        var result = await CreateController().UpdateTreatment("abc", new Treatment { EventType = "Note", Notes = "long" });
+        var result = await CreateController("""{"eventType":"Note","notes":"long"}""")
+            .UpdateTreatment("abc", new Treatment { EventType = "Note", Notes = "long" });
 
         ShouldBeRefusedWithTheReason(result);
     }

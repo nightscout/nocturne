@@ -372,7 +372,7 @@
                 {#if delivery.status === "delivered"}
                   Nocturne sent it.
                 {:else if delivery.status === "failed"}
-                  Nocturne could not send it{delivery.lastError ? ` (${delivery.lastError})` : ""}.
+                  Nocturne could not send it.
                 {:else}
                   still sending.
                 {/if}

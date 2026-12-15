@@ -339,6 +339,36 @@ public class EntriesParityTests : ParityTestBase
         await AssertPutParityAsync("/api/v3/entries/nonexistent123456789012", entry);
     }
 
+    private static object StoredEntry(bool readOnly = false, int utcOffset = 0, int sgv = 120) => new
+    {
+        type = "sgv",
+        sgv,
+        direction = "Flat",
+        device = "test-device",
+        app = "test-app",
+        date = TestTimeProvider.GetTestTime().ToUnixTimeMilliseconds(),
+        utcOffset,
+        isReadOnly = readOnly ? true : (bool?)null,
+    };
+
+    [Fact]
+    public async Task Update_ReadOnlyStored_ReturnsSameShape()
+    {
+        await AssertWriteToStoredParityAsync("entries", StoredEntry(readOnly: true), put: true, _ => StoredEntry(readOnly: true, sgv: 130));
+    }
+
+    [Fact]
+    public async Task Create_MatchingAReadOnlyStoredDocument_ReturnsSameShape()
+    {
+        await AssertWriteToStoredParityAsync("entries", StoredEntry(readOnly: true), put: false, _ => StoredEntry(readOnly: true));
+    }
+
+    [Fact]
+    public async Task Create_MatchingAStoredDocumentAndChangingAnImmutableField_ReturnsSameShape()
+    {
+        await AssertWriteToStoredParityAsync("entries", StoredEntry(), put: false, _ => StoredEntry(utcOffset: 60));
+    }
+
     #endregion
 
     #region DELETE - DELETE /api/v3/entries/{id}

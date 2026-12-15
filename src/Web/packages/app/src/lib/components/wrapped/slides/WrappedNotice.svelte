@@ -8,6 +8,7 @@
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import Sky from "../engine/Sky.svelte";
+  import { COVER_CHAPTER } from "../engine/chapter-ids.js";
 
   interface Props {
     title: string;
@@ -22,7 +23,7 @@
 </script>
 
 <div class="notice dark">
-  <Sky chapter="Cover" />
+  <Sky chapter={COVER_CHAPTER} />
   <main class="panel" aria-busy={busy}>
     {#if busy}
       <LoaderCircle class="spin" size={28} aria-hidden="true" />

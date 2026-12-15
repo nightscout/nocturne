@@ -4,6 +4,7 @@ title: Day in Review
 
 <script>
   import Video from '#lib/components/docs/Video.svelte';
+  import Cite from '#lib/components/docs/Cite.svelte';
 </script>
 
 # Day in Review
@@ -24,6 +25,7 @@ insulin delivery (AID) system, if you use one.
 - **The figures** under the bar give the **Mean**, **Median**, **Std Dev**,
   **CV**, **Range** (lowest to highest), **GMI** and the number of
   **Readings** for the day.
+  The GMI is from <Cite id="bergenstal2018" />.
 - **The insulin ring** shows the day's insulin, split into bolus and basal.
   Select a bolus in the ring to open it. Under the ring are the **Total Carbs**,
   the number of **Manual boluses** and the number of **Automatic boluses**.

@@ -217,3 +217,56 @@ describe("ElementInspector: chart settings", () => {
     expect(labels).toEqual(["Tracker markers", "Bolus markers", "Alarms"]);
   });
 });
+
+function showTracker(visibilityThreshold: string | undefined) {
+  render(ElementInspector, {
+    element: { _id: "tracker-1", type: "tracker", visibilityThreshold },
+    trackerDefinitions: [],
+    parts: [],
+    options: served,
+    onClose: () => {},
+    onRemove: () => {},
+    onUpdateElement: () => {},
+    onUpdateStyle: () => {},
+    onUpdateCustomStyle: () => {},
+    onRemoveCustomStyle: () => {},
+  });
+}
+
+describe("ElementInspector: visibility threshold", () => {
+  it("offers every level the server defines, Off included", async () => {
+    showTracker("Always");
+
+    await page.getByText("Always show").click();
+    const options = page
+      .getByRole("option")
+      .elements()
+      .map((e) => e.textContent?.trim());
+    expect(options).toEqual([
+      "Never show",
+      "Always show",
+      "Info or higher",
+      "Warning or higher",
+      "Hazard or higher",
+      "Urgent only",
+    ]);
+  });
+
+  it("shows a stored lower-case level as that level", async () => {
+    showTracker("warn");
+
+    await expect.element(page.getByText("Warning or higher")).toBeVisible();
+  });
+
+  it("shows a stored level in any letter case as that level", async () => {
+    showTracker("HAZARD");
+
+    await expect.element(page.getByText("Hazard or higher")).toBeVisible();
+  });
+
+  it.each(["", "sometimes"])("shows %j as Always", async (stored) => {
+    showTracker(stored);
+
+    await expect.element(page.getByText("Always show")).toBeVisible();
+  });
+});

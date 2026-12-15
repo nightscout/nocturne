@@ -97,7 +97,7 @@ public class NightscoutTreatmentWriteBackSink(
     protected override JsonSerializerOptions SerializerOptions => UpstreamIdentityJson.Options;
 
     protected override bool ShouldSkip(Treatment item)
-        => item.DataSource == DataSources.NightscoutConnector;
+        => DataSources.IsNightscoutConnector(item.DataSource);
 
     /// <summary>
     /// An edit of a record whose duplicate group holds a copy this connector pulled goes under that copy's

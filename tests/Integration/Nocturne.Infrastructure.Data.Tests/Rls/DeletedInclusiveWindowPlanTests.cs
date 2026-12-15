@@ -60,10 +60,7 @@ public class DeletedInclusiveWindowPlanTests(RlsCompletenessFixture fx)
         await conn.PinTenantAsync(tenant);
 
         var capture = new QueryPlans.LastReaderCapture();
-        await using var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(conn)
-            .AddInterceptors(capture)
-            .Options) { TenantId = tenant };
+        await using var ctx = TestContexts.ContextOver(conn, tenant, capture);
 
         var statuses = await new DeviceStatusGroupRepository(
                 new TestNocturneDbContextFactory(ctx), NullLogger<DeviceStatusGroupRepository>.Instance)
@@ -93,13 +90,13 @@ public class DeletedInclusiveWindowPlanTests(RlsCompletenessFixture fx)
             "'Active', 'User', 'Default', 100, 0, false, ",
             "ix_profile_activations_tenant_start_timestamp",
             factory => read(new ProfileActivationRepository(
-                factory, new Mock<IAuditContext>().Object, NullLogger<ProfileActivationRepository>.Instance)),
+                factory, new TestAuditActor(), NullLogger<ProfileActivationRepository>.Instance)),
             "gen_random_uuid(), @tid, now() - {0} - make_interval(mins => g), {1}'l-' || g, CASE WHEN g % 25 = 0 THEN now() END, now(), now()");
 
     private static async Task<List<bool>> DeletedFlagsOfWindowAsync(string table, TestNocturneDbContextFactory factory)
     {
         var linker = new Mock<IDuplicateLinker>().Object;
-        var audit = new Mock<IAuditContext>().Object;
+        var audit = new TestAuditActor();
         return table switch
         {
             "bg_checks" => [.. (await new BGCheckRepository(factory, linker, audit, NullLogger<BGCheckRepository>.Instance)
@@ -135,10 +132,7 @@ public class DeletedInclusiveWindowPlanTests(RlsCompletenessFixture fx)
         await conn.PinTenantAsync(tenant);
 
         var capture = new QueryPlans.LastReaderCapture();
-        await using var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(conn)
-            .AddInterceptors(capture)
-            .Options) { TenantId = tenant };
+        await using var ctx = TestContexts.ContextOver(conn, tenant, capture);
 
         await read(new TestNocturneDbContextFactory(ctx));
 

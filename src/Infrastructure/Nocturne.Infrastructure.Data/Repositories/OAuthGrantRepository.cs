@@ -362,7 +362,17 @@ public class OAuthGrantRepository : IOAuthGrantRepository
     public virtual async Task<Guid> CreateAsync(NewOAuthGrant grant, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
-        var db = lease.Context;
+        return await InsertAsync(lease.Context, grant, ct);
+    }
+
+    /// <inheritdoc/>
+    public virtual Task<Guid> CreateMadeAsync(NewOAuthGrant grant, CancellationToken ct) =>
+        InsertMadeAsync(
+            grant.CreatedBySubjectId, grant.ExpiresAt,
+            (db, end, token) => InsertAsync(db, grant with { ExpiresAt = end }, token), ct);
+
+    private async Task<Guid> InsertAsync(NocturneDbContext db, NewOAuthGrant grant, CancellationToken ct)
+    {
         var entity = new OAuthGrantEntity
         {
             Id = Guid.CreateVersion7(),
@@ -387,7 +397,55 @@ public class OAuthGrantRepository : IOAuthGrantRepository
     public virtual async Task<Guid> AdoptLegacyCredentialAsync(AdoptedLegacyCredential credential, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
+        return await AdoptAsync(lease.Context, credential, ct);
+    }
+
+    /// <inheritdoc/>
+    public virtual Task<Guid> AdoptMadeCredentialAsync(AdoptedLegacyCredential credential, CancellationToken ct) =>
+        InsertMadeAsync(
+            credential.CreatedBySubjectId, credential.ExpiresAt,
+            (db, end, token) => AdoptAsync(db, credential with { ExpiresAt = end }, token), ct);
+
+    /// <summary>
+    /// Runs <paramref name="insert"/> with the end it stamps re-read under the maker's lock
+    /// (<see cref="MemberCreations.LockMakerAsync(DbUnitOfWork, CredentialMaker, CancellationToken)"/>), or with
+    /// <paramref name="expiresAt"/> when there is no maker. On its own context it commits, and a commit that
+    /// reports failure is judged by whether the grant landed.
+    /// </summary>
+    private async Task<Guid> InsertMadeAsync(
+        Guid? makerSubjectId, DateTime? expiresAt,
+        Func<NocturneDbContext, DateTime?, CancellationToken, Task<Guid>> insert, CancellationToken ct)
+    {
+        await using var lease = await OpenAsync(ct);
         var db = lease.Context;
+        async Task<Guid> Work(CancellationToken token)
+        {
+            var end = makerSubjectId is { } maker
+                ? (await MemberCreations.LockMakerAsync(db, new CredentialMaker(maker, expiresAt), token)).AccessEndsAt
+                : expiresAt;
+            return await insert(db, end, token);
+        }
+
+        return _unit is null
+            ? await db.ExecuteInTransactionAsync(Work, (id, token) => LandedAsync(db, id, token), ct: ct)
+            : await Work(ct);
+    }
+
+    /// <summary>
+    /// Whether grant <paramref name="grantId"/> is stored: the <c>verifySucceeded</c> of a unit whose work inserts it,
+    /// so a commit that landed but reported failure is not replayed into a second grant for the same credential.
+    /// </summary>
+    public async Task<bool> LandedAsync(Guid grantId, CancellationToken ct)
+    {
+        await using var lease = await OpenAsync(ct);
+        return await LandedAsync(lease.Context, grantId, ct);
+    }
+
+    private static Task<bool> LandedAsync(NocturneDbContext db, Guid grantId, CancellationToken ct) =>
+        db.OAuthGrants.AsNoTracking().AnyAsync(g => g.Id == grantId, ct);
+
+    private async Task<Guid> AdoptAsync(NocturneDbContext db, AdoptedLegacyCredential credential, CancellationToken ct)
+    {
         var entity = OAuthGrantEntity.AdoptedLegacyCredential(
             credential.SubjectId,
             credential.Label,
@@ -422,8 +480,7 @@ public class OAuthGrantRepository : IOAuthGrantRepository
         var db = OwnUnit("Serialising consents holds a lock to the commit of the caller's unit of work.").Context;
         await db.LockForTransactionAsync(ConsentLockClass, $"{db.TenantId}|{subjectId}|{clientEntityId}", ct);
         var tenantId = db.TenantId;
-        await db.LockSubjectRowSharedAsync(subjectId, ct);
-        await db.LockMembershipAsync(tenantId, subjectId, ct);
+        await MemberCreations.LockMemberAsync(db, tenantId, subjectId, ct);
         return await db.TenantMembers.AnyAsync(m => m.TenantId == tenantId && m.SubjectId == subjectId, ct);
     }
 

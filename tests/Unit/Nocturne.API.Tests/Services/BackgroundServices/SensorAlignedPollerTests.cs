@@ -21,14 +21,14 @@ public class SensorAlignedPollerTests
     private static readonly TimeSpan Cadence = TimeSpan.FromSeconds(300);
 
     [ConnectorRegistration("SensorTest", "sensor-test", "SENSORTEST", "SensorTest", Source,
-        SensorReadingIntervalSeconds = 300)]
+        SensorReadingIntervalSeconds = 300, Manufacturer = null, Relay = false)]
     private sealed class SensorConfig : BaseConnectorConfiguration;
 
-    [ConnectorRegistration("PlainTest", "plain-test", "PLAINTEST", "PlainTest", "plain-test-source")]
+    [ConnectorRegistration("PlainTest", "plain-test", "PLAINTEST", "PlainTest", "plain-test-source", Manufacturer = null, Relay = false)]
     private sealed class PlainConfig : BaseConnectorConfiguration;
 
     [ConnectorRegistration("SourcelessTest", "sourceless-test", "SOURCELESSTEST", "SourcelessTest",
-        SensorReadingIntervalSeconds = 300)]
+        SensorReadingIntervalSeconds = 300, Manufacturer = null, Relay = false)]
     private sealed class SourcelessConfig : BaseConnectorConfiguration;
 
     private sealed class ExposedPoller<TConfig>()

@@ -350,7 +350,7 @@ public class ExcursionTrackerSeamTests
 
 /// <summary>
 /// In-memory <see cref="IAlertTrackerRepository"/> that records each write and whether it ran
-/// inside <see cref="ExecuteInTransactionAsync{T}"/>.
+/// inside a transaction.
 /// </summary>
 internal sealed class RecordingTrackerRepository(params AlertRule[] rules) : IAlertTrackerRepository
 {
@@ -416,9 +416,14 @@ internal sealed class RecordingTrackerRepository(params AlertRule[] rules) : IAl
         return Task.CompletedTask;
     }
 
+    public Task<T> ExecuteInTransactionJudgedByCommitAsync<T>(
+        Func<IAlertTrackerRepository, CancellationToken, Task<T>> work,
+        Func<T, bool> standsWithoutCheck,
+        CancellationToken ct = default) =>
+        ExecuteInTransactionAsync(work, ct);
+
     public async Task<T> ExecuteInTransactionAsync<T>(
         Func<IAlertTrackerRepository, CancellationToken, Task<T>> work,
-        Func<IAlertTrackerRepository, T, CancellationToken, Task<bool>>? verifySucceeded = null,
         CancellationToken ct = default)
     {
         Transactions++;

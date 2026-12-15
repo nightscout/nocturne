@@ -27,7 +27,7 @@ namespace Nocturne.API.Services.Profiles.Resolvers;
 internal sealed class ProfileStoreTimeline
 {
     /// <summary>The store read when there is no profile document at all.</summary>
-    private const string ImplicitDefault = "Default";
+    internal const string ImplicitDefault = "Default";
 
     private static readonly IReadOnlyDictionary<string, string> NoSources = new Dictionary<string, string>();
 

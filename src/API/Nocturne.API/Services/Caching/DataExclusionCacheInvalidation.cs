@@ -10,27 +10,37 @@ namespace Nocturne.API.Services.Caching;
 /// another category changes no cached statistic and clears nothing.
 /// </summary>
 /// <remarks>
-/// Uncancellable, as <see cref="LegacyReadCacheInvalidation"/> is: the write has committed. A span still open feeds every
-/// year from its start on, so it clears the whole eHbA1c family.
+/// Uncancellable, as <see cref="LegacyReadCacheInvalidation"/> is: the write has committed. A created or deleted span clears
+/// the eHbA1c years its own range covers; a span still open feeds every year from its start on, so it clears the whole
+/// eHbA1c family. An updated span clears the whole family too, because a committed change carries no before-form of a span
+/// moved within its category, so the years its old range covered cannot be named. A span moved out of the category is
+/// among the deleted, in its old form.
 /// </remarks>
 public sealed class DataExclusionCacheInvalidation(ITenantCache cache)
 {
     /// <summary>Under a year, so the eHbA1c years of consecutive steps meet and a long span clears every year it covers.</summary>
     private static readonly TimeSpan Step = TimeSpan.FromDays(300);
 
-    /// <param name="spans">The spans as written, and as they were before an update or a delete; nulls are skipped.</param>
-    public async Task ClearForAsync(IEnumerable<StateSpan?> spans)
+    /// <param name="created">The spans a write created.</param>
+    /// <param name="updated">The spans a write changed.</param>
+    /// <param name="deleted">The spans a write deleted, or left in the category's old form.</param>
+    public async Task ClearForAsync(
+        IEnumerable<StateSpan> created, IEnumerable<StateSpan> updated, IEnumerable<StateSpan> deleted)
     {
-        var exclusions = spans.OfType<StateSpan>().Where(s => s.Category == StateSpanCategory.DataExclusion).ToList();
-        if (exclusions.Count == 0)
+        var updatedExclusions = ExclusionsOf(updated);
+        var ranged = ExclusionsOf(created).Concat(ExclusionsOf(deleted)).ToList();
+        if (updatedExclusions.Count == 0 && ranged.Count == 0)
             return;
 
-        var families = exclusions.Any(s => s.EndTimestamp is null)
+        var families = updatedExclusions.Count > 0 || ranged.Any(s => s.EndTimestamp is null)
             ? DataOverviewService.EHbA1cCacheFamilies([])
-            : DataOverviewService.EHbA1cCacheFamilies([.. exclusions.SelectMany(Times)]);
+            : DataOverviewService.EHbA1cCacheFamilies([.. ranged.SelectMany(Times)]);
         foreach (var family in families.Prepend(TenantCacheFamily.Statistics))
             await cache.RemoveFamilyAsync(family, CancellationToken.None);
     }
+
+    private static List<StateSpan> ExclusionsOf(IEnumerable<StateSpan> spans) =>
+        [.. spans.Where(s => s.Category == StateSpanCategory.DataExclusion)];
 
     private static IEnumerable<DateTime> Times(StateSpan span)
     {

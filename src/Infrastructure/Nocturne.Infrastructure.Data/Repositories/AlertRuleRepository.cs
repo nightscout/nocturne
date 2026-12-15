@@ -200,7 +200,8 @@ public class AlertRuleRepository : IAlertRuleRepository
             .ToList();
         var retained = Retained.Of(
             entity.Channels,
-            channels.Select(Retained.KeyOf).Concat(keptRows.Select(c => (c.ChannelType, c.Destination))));
+            channels.Select(c => ChannelDestinations.Key(c.ChannelType, c.Destination))
+                .Concat(keptRows.Select(c => ChannelDestinations.Key(c.ChannelType, c.Destination))));
         foreach (var replaced in entity.Channels.Except(keptRows).ToList())
         {
             entity.Channels.Remove(replaced);
@@ -230,7 +231,8 @@ public class AlertRuleRepository : IAlertRuleRepository
 
         var retained = Retained.Of(
             entity.Channels,
-            entity.Channels.Select(c => (c.ChannelType, c.Destination)).Append(Retained.KeyOf(channel)));
+            entity.Channels.Select(c => ChannelDestinations.Key(c.ChannelType, c.Destination))
+                .Append(ChannelDestinations.Key(channel.ChannelType, channel.Destination)));
         entity.Channels.Add(NewChannel(entity, channel, entity.Channels.Count, retained, Now));
         await SaveAsync(db, ct);
         return true;
@@ -587,7 +589,7 @@ public class AlertRuleRepository : IAlertRuleRepository
         Retained retained,
         DateTime now)
     {
-        var key = (channel.ChannelType, channel.Destination);
+        var key = ChannelDestinations.Key(channel.ChannelType, channel.Destination);
         var stamps = retained.Stamps.GetValueOrDefault(key);
         return new AlertRuleChannelEntity
         {
@@ -628,8 +630,6 @@ public class AlertRuleRepository : IAlertRuleRepository
             IEnumerable<AlertRuleChannelEntity> stored, IEnumerable<(ChannelType, string)> incoming) =>
             new(RetainedSecrets(stored), RetainedStamps(stored, incoming));
 
-        public static (ChannelType, string) KeyOf(AlertRuleChannelWrite channel) =>
-            (channel.ChannelType, channel.Destination);
     }
 
     private sealed record StoredStamps(Guid? AddedBySubjectId, DateTime? StopsAt, Guid? RecipientSubjectId);
@@ -645,7 +645,7 @@ public class AlertRuleRepository : IAlertRuleRepository
     {
         var single = incoming.GroupBy(k => k).Where(g => g.Count() == 1).Select(g => g.Key).ToHashSet();
         return stored
-            .GroupBy(c => (c.ChannelType, c.Destination))
+            .GroupBy(c => ChannelDestinations.Key(c.ChannelType, c.Destination))
             .Where(g => g.Count() == 1 && single.Contains(g.Key))
             .ToDictionary(
                 g => g.Key,
@@ -666,7 +666,7 @@ public class AlertRuleRepository : IAlertRuleRepository
     private static IReadOnlyDictionary<(ChannelType, string), string> RetainedSecrets(
         IEnumerable<AlertRuleChannelEntity> channels) => channels
             .Where(c => c.Secret is not null)
-            .GroupBy(c => (c.ChannelType, c.Destination))
+            .GroupBy(c => ChannelDestinations.Key(c.ChannelType, c.Destination))
             .Select(g => (g.Key, Secrets: g.Select(c => c.Secret!).Distinct(StringComparer.Ordinal).ToArray()))
             .Where(g => g.Secrets.Length == 1)
             .ToDictionary(g => g.Key, g => g.Secrets[0]);

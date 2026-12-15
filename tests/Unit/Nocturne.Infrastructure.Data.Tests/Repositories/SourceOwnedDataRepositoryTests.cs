@@ -1,7 +1,6 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Moq;
-using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
@@ -48,7 +47,7 @@ public class SourceOwnedDataRepositoryTests : IDisposable
     public void Dispose() => _db.Dispose();
 
     private SourceOwnedDataRepository Repository() =>
-        new(new TestNocturneDbContextFactory(_db.CreateContext(_tenant)), new UserAuditContext(), _changes.Object);
+        new(new TestNocturneDbContextFactory(_db.CreateContext(_tenant)), User(), _changes.Object);
 
     private NocturneDbContext Context() => _db.CreateContext(_tenant);
 
@@ -337,15 +336,5 @@ public class SourceOwnedDataRepositoryTests : IDisposable
         _reports.Should().BeEmpty();
     }
 
-    private sealed class UserAuditContext : IAuditContext
-    {
-        public Guid? SubjectId => Guid.Empty;
-        public string? SubjectName => "tester";
-        public string? AuthType => "SessionCookie";
-        public string? IpAddress => "127.0.0.1";
-        public Guid? TokenId => null;
-        public string? TraceId => null;
-        public string? Endpoint => "DELETE /api/v4/data-sources";
-        public bool IsSystem => false;
-    }
+    private static TestAuditActor User() => new() { SubjectName = "tester" };
 }

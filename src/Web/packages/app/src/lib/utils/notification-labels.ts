@@ -31,6 +31,8 @@ const LABEL_MAP: Record<NotificationLabel, string> = {
     "This rule has waited 24 hours for usable data, so it cannot send alerts until usable data comes back. Open the rule to see the cause.",
   [NotificationLabel.AlertHeldClosedSubtitle]:
     "This alert had no usable data for 24 hours, so Nocturne closes the alert. The rule cannot send alerts until usable data comes back.",
+  [NotificationLabel.AlertForecastOffSubtitle]:
+    "This rule uses the glucose forecast, but there is no forecast because a therapy setting is not set. Open the rule to see which setting.",
   [NotificationLabel.AlertChannelStopped]: "An alert channel stopped",
   [NotificationLabel.AlertChannelStoppedSubtitle]: "An alert channel stopped.",
   [NotificationLabel.AlertChannelNoRecipient]: "An alert channel has no recipient",
@@ -65,6 +67,10 @@ const LABEL_MAP: Record<NotificationLabel, string> = {
   [NotificationLabel.Dismiss]: "Dismiss",
   [NotificationLabel.Acknowledge]: "Acknowledge",
   [NotificationLabel.MuteForMe]: "Mute for me",
+  [NotificationLabel.Accept]: "Accept",
+  [NotificationLabel.ManageKeys]: "Manage keys",
+  [NotificationLabel.MembershipApproved]: "Your membership request has been approved",
+  [NotificationLabel.MembershipDenied]: "Your membership request has been denied",
   [NotificationLabel.DeclaredZoneChangedSubtitle]:
     "Your connected account now reports a different timezone, so a matching entry was added to your timezone timeline. You can review or edit it in settings.",
 };

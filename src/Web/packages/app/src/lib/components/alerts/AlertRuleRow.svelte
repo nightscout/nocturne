@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { unnamedLabel } from "./alert-labels.svelte";
   import type { AlertRuleResponse, AlertRuleSettingOptionsResponse } from "@nocturne/api-client";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
@@ -110,7 +111,7 @@
   <div class="min-w-0 flex-1">
     <div class="flex items-center gap-2">
       <Button variant="link" size="inline" class="min-w-0" onclick={onEdit}>
-        <span class="truncate">{rule.name ?? "(unnamed)"}</span>
+        <span class="truncate">{rule.name ?? unnamedLabel()}</span>
       </Button>
       {#if !rule.isEnabled}
         <Badge variant="secondary" size="sm">Disabled</Badge>

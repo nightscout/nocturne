@@ -19,7 +19,7 @@ namespace Nocturne.Connectors.Core.Tests.Services;
 /// </summary>
 public class SyncTerminalPhaseTests
 {
-    [ConnectorRegistration("Probe", "probe", "PROBE", "Probe")]
+    [ConnectorRegistration("Probe", "probe", "PROBE", "Probe", Manufacturer = null, Relay = false)]
     private sealed class TestConfig : BaseConnectorConfiguration;
 
     private sealed class UnregisteredConfig : BaseConnectorConfiguration;

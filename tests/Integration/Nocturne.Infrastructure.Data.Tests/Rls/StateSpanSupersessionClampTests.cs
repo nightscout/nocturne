@@ -10,6 +10,7 @@ using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.Infrastructure.Data.Tests.Rls;
 
@@ -172,7 +173,7 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
             Legacy(supersessor, "tt-supersessor", now.AddDays(-3), now.AddDays(-2.5), null));
 
         await using (var scope = _provider.CreateAsyncScope())
-            await ClampedRepository(scope).BulkUpsertAsync([Sent("tt-older", now.AddDays(-5), null)]);
+            await ClampedRepository(scope).BulkUpsertAsync([Sent("tt-older", now.AddDays(-5), null)], WriteOrigin.Live);
 
         var row = await ReadAsync(older);
         row.EndTimestamp.Should().BeCloseTo(now.AddDays(-3), TimeSpan.FromMilliseconds(1));
@@ -198,7 +199,7 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
             [
                 Sent("tt-supersessor", now.AddDays(-2.5), now.AddDays(-2)),
                 Sent("tt-older", now.AddDays(-5), null),
-            ]);
+            ], WriteOrigin.Live);
 
         var row = await ReadAsync(older);
         row.EndTimestamp.Should().BeCloseTo(now.AddDays(-2.5), TimeSpan.FromMilliseconds(1));
@@ -214,7 +215,7 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
         await SeedAsync(Legacy(successor, "tt-successor", now.AddDays(-3), now.AddDays(-2.5), null));
 
         await using (var scope = _provider.CreateAsyncScope())
-            await ClampedRepository(scope).BulkUpsertAsync([Sent("tt-backfill", now.AddDays(-5), null)]);
+            await ClampedRepository(scope).BulkUpsertAsync([Sent("tt-backfill", now.AddDays(-5), null)], WriteOrigin.Live);
 
         await using var read = await _provider.GetRequiredService<INocturneDbContextFactory>().CreateForTenantAsync(_tenant);
         var row = await read.StateSpans.AsNoTracking().SingleAsync(s => s.LegacyId == "tt-backfill");
@@ -232,7 +233,7 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
         var (_, hidden) = await SeedSuspensionEndedADayAgoAsync();
 
         await using (var scope = _provider.CreateAsyncScope())
-            await ClampedRepository(scope).BulkUpsertAsync([Resent(hidden)]);
+            await ClampedRepository(scope).BulkUpsertAsync([Resent(hidden)], WriteOrigin.Live);
 
         (await ReadAsync(hidden.Id)).EndTimestamp.Should().BeCloseTo(hidden.EndTimestamp!.Value, TimeSpan.FromMilliseconds(1));
     }
@@ -247,7 +248,7 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
         var (shown, _) = await SeedSuspensionEndedADayAgoAsync();
 
         await using (var scope = _provider.CreateAsyncScope())
-            await ClampedRepository(scope).BulkUpsertAsync([Resent(shown)]);
+            await ClampedRepository(scope).BulkUpsertAsync([Resent(shown)], WriteOrigin.Live);
 
         (await ReadAsync(shown.Id)).EndTimestamp.Should().BeNull();
     }
@@ -265,7 +266,7 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
         resumed.EndTimestamp = resumedAt;
 
         await using (var scope = _provider.CreateAsyncScope())
-            await ClampedRepository(scope).BulkUpsertAsync([resumed, Resent(hidden)]);
+            await ClampedRepository(scope).BulkUpsertAsync([resumed, Resent(hidden)], WriteOrigin.Live);
 
         (await ReadAsync(hidden.Id)).EndTimestamp.Should().BeCloseTo(resumedAt, TimeSpan.FromMilliseconds(1));
     }
@@ -352,7 +353,7 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
     private async Task DeleteAsClampedMemberAsync(Guid id)
     {
         await using var scope = _provider.CreateAsyncScope();
-        (await ClampedRepository(scope).DeleteStateSpanAsync(id.ToString())).Should().NotBeEmpty();
+        (await ClampedRepository(scope).DeleteStateSpanAsync(id.ToString(), WriteOrigin.Live)).Should().NotBeEmpty();
     }
 
     private StateSpanRepository ClampedRepository(AsyncServiceScope scope)
@@ -362,7 +363,7 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
         return new StateSpanRepository(
             scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>(),
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<StateSpanRepository>.Instance);
     }
 

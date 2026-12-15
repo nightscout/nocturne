@@ -6,6 +6,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.Infrastructure.Data.Tests.V4Goldens;
 
@@ -227,7 +228,7 @@ public class UnchangedResendGoldenTests(V4GoldenFixture fx)
         using var scope = await fx.BeginTenantScopeAsync(tenant);
         var repo = scope.ServiceProvider.GetRequiredService<IBolusRepository>();
         await repo.BulkUpsertAsync([Bolus()], WriteOrigin.Live);
-        scope.ServiceProvider.GetRequiredService<TestAuditContext>().AttributeToUser(Guid.NewGuid());
+        scope.ServiceProvider.GetRequiredService<TestAuditActor>().AttributeToUser(Guid.NewGuid());
         await repo.DeleteByLegacyIdAsync("b-1", WriteOrigin.Live);
         ClearCaptures();
 

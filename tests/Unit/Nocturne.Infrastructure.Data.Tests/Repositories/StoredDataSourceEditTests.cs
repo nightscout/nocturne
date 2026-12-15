@@ -3,6 +3,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories.Health;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -45,14 +46,14 @@ public class StoredDataSourceEditTests : IDisposable
     private StepCountRepository StepCounts() => new(_factory, TimeProvider.System);
 
     private MeterGlucoseRepository Meters() =>
-        new(_factory, new Mock<IAuditContext>().Object, NullLogger<MeterGlucoseRepository>.Instance);
+        new(_factory, new TestAuditActor(), NullLogger<MeterGlucoseRepository>.Instance);
 
     private BolusRepository Boluses() =>
-        new(_factory, new Mock<IDuplicateLinker>().Object, new Mock<IAuditContext>().Object,
+        new(_factory, new Mock<IDuplicateLinker>().Object, new TestAuditActor(),
             NullLogger<BolusRepository>.Instance);
 
     private StateSpanRepository StateSpans() =>
-        new(_factory, new Mock<IDuplicateLinker>().Object, new Mock<IAuditContext>().Object,
+        new(_factory, new Mock<IDuplicateLinker>().Object, new TestAuditActor(),
             new Mock<ILogger<StateSpanRepository>>().Object);
 
     private static StateSpan Span(string? source) => new()
@@ -102,12 +103,12 @@ public class StoredDataSourceEditTests : IDisposable
     [InlineData(null)]
     public async Task EditingAStateSpan_KeepsItsStoredSource(string? sent)
     {
-        await StateSpans().UpsertStateSpanAsync(Span(Stored));
+        await StateSpans().UpsertStateSpanAsync(Span(Stored), WriteOrigin.Live);
         var rowId = _context.StateSpans.Single().Id.ToString();
 
         var edited = Span(sent);
         edited.State = "Cycling";
-        var updated = await StateSpans().UpdateStateSpanAsync(rowId, edited);
+        var updated = await StateSpans().UpdateStateSpanAsync(rowId, edited, WriteOrigin.Live);
 
         updated!.State.Should().Be("Cycling");
         updated.Source.Should().Be(Stored);
@@ -191,11 +192,12 @@ public class StoredDataSourceEditTests : IDisposable
     [Fact]
     public async Task AStateSpanEditedByAPerson_IsStillDeletedWithItsSource()
     {
-        await StateSpans().UpsertStateSpanAsync(Span(Stored));
+        await StateSpans().UpsertStateSpanAsync(Span(Stored), WriteOrigin.Live);
         var rowId = _context.StateSpans.Single().Id.ToString();
-        await StateSpans().UpdateStateSpanAsync(rowId, Span("manual"));
+        await StateSpans().UpdateStateSpanAsync(rowId, Span("manual"), WriteOrigin.Live);
 
-        var deleted = await StateSpans().DeleteBySourceAsync(Stored);
+        var deleted = await _context.AuditedSoftDeleteAsync(
+            _context.StateSpans.Where(s => s.Source == Stored), auditContext: null, $"data_source={Stored}");
 
         deleted.Should().Be(1);
     }

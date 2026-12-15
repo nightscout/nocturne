@@ -101,6 +101,37 @@ public sealed class TenantServiceProvisionOwnerTests : IDisposable
         (await db.Tenants.SingleAsync(t => t.Slug == "alpha")).Id.Should().Be(result.TenantId);
     }
 
+    [Theory]
+    [InlineData("ab", UsernameRules.FormatMessage)]
+    [InlineData("alpha owner", UsernameRules.FormatMessage)]
+    [InlineData("-alpha", UsernameRules.FormatMessage)]
+    [InlineData(" Admin ", UsernameRules.ReservedMessage)]
+    public async Task An_owner_username_the_username_rules_refuse_is_refused_with_their_reason_and_creates_nothing(
+        string ownerUsername, string reason)
+    {
+        var owner = Guid.CreateVersion7();
+
+        var act = () => Provisioner().ProvisionWithOwnerAsync(
+            "alpha", "Alpha", ownerUsername, "owner@example.com", Passkey(owner), oidcIdentity: null);
+
+        (await act.Should().ThrowAsync<ProvisionRefusedException>()).WithMessage(reason);
+        await using var db = _db.CreateContext();
+        (await db.Tenants.AnyAsync(t => t.Slug == "alpha")).Should().BeFalse();
+        (await db.Subjects.AnyAsync(s => s.Id == owner)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task The_owner_username_is_stored_trimmed_and_lower_cased()
+    {
+        var owner = Guid.CreateVersion7();
+
+        await Provisioner().ProvisionWithOwnerAsync(
+            "alpha", "Alpha", "  Alpha-Owner  ", "owner@example.com", Passkey(owner), oidcIdentity: null);
+
+        await using var db = _db.CreateContext();
+        (await db.Subjects.SingleAsync(s => s.Id == owner)).Username.Should().Be("alpha-owner");
+    }
+
     [Fact]
     public async Task A_credential_naming_an_existing_subject_is_refused_and_creates_nothing()
     {

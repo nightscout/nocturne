@@ -4,7 +4,7 @@
   import { countUp } from "../engine/count-up.js";
   import { plot } from "../engine/dot-field.svelte.js";
   import type { SlideEntry } from "../engine/story.js";
-  import { monthStarts, perDot, ringRadius, trace } from "../formations/formations.js";
+  import { perDot, ringRadius, trace, windowMonths } from "../formations/formations.js";
   import { tower, towerTop, walkTrail, zoneYear } from "../formations/more-formations.js";
   import {
     BOLUS_SIZES,
@@ -69,7 +69,9 @@
   })();
 
   const quarterStarts = $derived(
-    [0, 3, 6, 9].map((m) => ({ label: monthText(m + 1, "short"), at: monthStarts(view.year)[m]! }))
+    windowMonths(view.days)
+      .filter((_, i) => i % 3 === 0)
+      .map((m) => ({ label: monthText(m.month, "short"), at: m.at }))
   );
 </script>
 

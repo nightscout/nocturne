@@ -1,3 +1,4 @@
+import { ConnectorSyncReason } from "#lib/api/index.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect } from "vitest";
@@ -74,13 +75,29 @@ describe("FirstReadingEmptyState", () => {
       connectors: [
         connector({
           lastSyncAttempt: new Date().toISOString(),
-          stateMessage: "Authentication failed",
+          stateReason: ConnectorSyncReason.SignInFailed,
         }),
       ],
     });
 
     await expect
       .element(page.getByTestId("connector-outcome"))
-      .toHaveTextContent("Authentication failed");
+      .toHaveTextContent("Sign-in to the connector failed. Check the connector settings.");
+  });
+
+  it("shows the generic failed line for a failed row that has no stored reason", async () => {
+    render(FirstReadingEmptyState, {
+      connectors: [
+        connector({
+          lastSyncAttempt: new Date().toISOString(),
+          isHealthy: false,
+        }),
+      ],
+    });
+
+    await expect
+      .element(page.getByTestId("connector-outcome"))
+      .toHaveTextContent("The last sync failed. Try again, or check the connector settings.");
+    await expect.element(page.getByTestId("connector-synced-empty")).not.toBeInTheDocument();
   });
 });

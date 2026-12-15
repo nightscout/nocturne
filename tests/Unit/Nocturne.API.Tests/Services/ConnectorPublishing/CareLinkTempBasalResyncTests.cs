@@ -7,6 +7,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
@@ -58,7 +59,7 @@ public class CareLinkTempBasalResyncTests : IDisposable
             audit,
             new PublishSkipTally(),
             new SettableTenantAccessor(),
-            NullLogger<TreatmentPublisher>.Instance);
+            Mock.Of<IDocumentProcessingService>(), NullLogger<TreatmentPublisher>.Instance);
     }
 
     public void Dispose()

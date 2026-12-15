@@ -13,6 +13,7 @@ using Nocturne.Connectors.Glooko.Utilities;
 using Nocturne.Core.Contracts.Timezones;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Timezones;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Outbound;
@@ -621,7 +622,8 @@ public class GlookoConnectorService
                     "[{ConnectorSource}] Chunk {Chunk}/{Total} ({From:yyyy-MM-dd} to {To:yyyy-MM-dd}) failed, stopping sync",
                     ConnectorSource, i + 1, chunks.Count, chunkFrom, chunkTo);
                 result.Success = false;
-                result.Message = FetchFailedMessage;
+                result.Reason = ConnectorSyncReason.FetchFailed;
+                result.Message = "A chunk failed to fetch";
                 result.Errors.Add($"Chunk {i + 1}/{chunks.Count} failed ({chunkFrom:yyyy-MM-dd} to {chunkTo:yyyy-MM-dd})");
                 return;
             }
@@ -646,10 +648,15 @@ public class GlookoConnectorService
                 }
                 else
                 {
-                    await PublishRecordTypeAsync(result, activeTypes,
-                        context.ProfileMapper.TransformDeviceSettingsToProfiles(deviceSettings),
-                        context.Config, cancellationToken,
-                        "from device settings");
+                    var (ownerKnown, bareKeyOwner) = await ProfileBareKeyOwnerAsync(
+                        context.ProfileMapper.FirstMappedPump(deviceSettings), cancellationToken);
+                    if (!ownerKnown)
+                        RecordFetchFailure(result, SyncDataType.Profiles, activeTypes);
+                    else
+                        await PublishRecordTypeAsync(result, activeTypes,
+                            context.ProfileMapper.TransformDeviceSettingsToProfiles(deviceSettings, bareKeyOwner),
+                            context.Config, cancellationToken,
+                            "from device settings");
 
                     await PublishRecordTypeAsync(result, activeTypes,
                         context.ProfileMapper.TransformDeviceSettingsToProfileActivations(deviceSettings),
@@ -1625,16 +1632,48 @@ public class GlookoConnectorService
                 incremental,
                 batchStart);
 
-            var profile = context.SettingsProfileMapper.TransformSettingsToProfile(settings);
-            var profileLanded = profile is null;
-            if (profile != null
-                && await PublishByRouteAsync(new List<Profile> { profile }, config, cancellationToken))
+            var (ownerKnown, bareKeyOwner) = await ProfileBareKeyOwnerAsync(
+                context.SettingsProfileMapper.MappedPump(settings), cancellationToken);
+            var profileLanded = false;
+            if (!ownerKnown)
+                RecordFetchFailure(result, SyncDataType.Profiles, activeTypes);
+            else
             {
-                result.ItemsSynced[SyncDataType.Profiles] = 1;
-                _logger.LogInformation("[{ConnectorSource}] Published profile from SSV2 pump settings", ConnectorSource);
-                profileLanded = true;
+                var profile = context.SettingsProfileMapper.TransformSettingsToProfile(settings, bareKeyOwner);
+                profileLanded = profile is null;
+                if (profile != null
+                    && await PublishByRouteAsync(new List<Profile> { profile }, config, cancellationToken))
+                {
+                    result.ItemsSynced[SyncDataType.Profiles] = 1;
+                    _logger.LogInformation("[{ConnectorSource}] Published profile from SSV2 pump settings", ConnectorSource);
+                    profileLanded = true;
+                }
             }
             await CommitSsv2CursorsAsync(context, profileLanded, GlookoConstants.Ssv2PumpSettingsPath);
+        }
+    }
+
+    /// <summary>
+    ///     The pump whose profile documents keep the bare id (<see cref="GlookoProfileIds"/>): the recorded
+    ///     owner, else <paramref name="pump"/>, recorded before anything is published. No owner when the run
+    ///     maps no pump. <c>Known</c> is false when the store cannot say, and then the run publishes no
+    ///     profile, since a guessed owner would key one pump's documents over another's.
+    /// </summary>
+    private async Task<(bool Known, string? Owner)> ProfileBareKeyOwnerAsync(string? pump, CancellationToken cancellationToken)
+    {
+        if (pump is null)
+            return (true, null);
+
+        try
+        {
+            return (true, await BareKeyOwnerAsync(pump, remember: true, cancellationToken));
+        }
+        catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, cancellationToken))
+        {
+            _logger.LogWarning(ex,
+                "[{ConnectorSource}] Could not read which pump owns the profile ids; publishing no profiles this run",
+                ConnectorSource);
+            return (false, null);
         }
     }
 

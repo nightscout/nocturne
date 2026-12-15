@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isStringEnumMember } from "#lib/utils/type-guards.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import * as Select from "#lib/components/ui/select/index.js";
   import * as ToggleGroup from "#lib/components/ui/toggle-group/index.js";
@@ -31,6 +32,7 @@
     windowExtremeLabel,
   } from "./alert-labels.svelte";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
+  import ForecastOffWarning from "./ForecastOffWarning.svelte";
   import { untrack } from "svelte";
   import DurationInput from "./DurationInput.svelte";
   import { getDefinitions } from "#lib/api/generated/trackers.generated.remote.js";
@@ -40,7 +42,6 @@
     type ComparisonOperator,
     type RulePurpose,
     type StalenessOperator,
-    isStringEnumMember,
     marginedPayload,
     marginPayload,
     TREND_BUCKETS,
@@ -226,10 +227,6 @@
     AlertWeekday.Saturday,
     AlertWeekday.Sunday,
   ];
-
-  function isWeekday(value: string): value is AlertWeekday {
-    return Object.values(AlertWeekday).some((day) => day === value);
-  }
 
   function parseNumber(value: string, fallback: number): number {
     const n = Number(value);
@@ -489,6 +486,7 @@
       </span>
     {/if}
     {@render targetNote(predicted)}
+    <ForecastOffWarning inline />
   {:else if node.type === "eventual_glucose" && node.eventual_glucose}
     {@const eventual = node.eventual_glucose}
     <Select.Root
@@ -988,7 +986,8 @@
       spacing={1}
       value={[...selectedDays]}
       onValueChange={(v: string[]) => {
-        if (node.day_of_week) node.day_of_week.days = v.filter(isWeekday);
+        if (node.day_of_week)
+          node.day_of_week.days = v.filter((d) => isStringEnumMember(AlertWeekday, d));
       }}
       class="flex-wrap"
     >

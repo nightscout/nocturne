@@ -2,6 +2,7 @@ using System.Text.Json;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Services;
 
 namespace Nocturne.Core.Contracts.Connectors;
@@ -92,6 +93,9 @@ public class ConnectorConfigurationResponse
     /// The error message from the most recent failure.
     /// </summary>
     public string? LastErrorMessage { get; set; }
+
+    /// <summary>Why the most recent sync failed, which the web app words.</summary>
+    public ConnectorSyncReason? LastErrorReason { get; set; }
 
     public DateTime? LastErrorAt { get; set; }
 
@@ -277,7 +281,8 @@ public interface IConnectorConfigurationService
     /// <param name="connectorName">The connector name</param>
     /// <param name="lastSyncAttempt">When the connector last attempted to sync</param>
     /// <param name="lastSuccessfulSync">When the connector last successfully completed a sync</param>
-    /// <param name="lastErrorMessage">The error message from the most recent failure</param>
+    /// <param name="lastErrorMessage">The detail of the most recent failure, for logs</param>
+    /// <param name="lastErrorReason">Why the most recent failure happened; cleared with an empty <paramref name="lastErrorMessage"/></param>
     /// <param name="lastErrorAt">When the error occurred</param>
     /// <param name="isHealthy">Current health status</param>
     /// <param name="ct">Cancels the operation</param>
@@ -286,6 +291,7 @@ public interface IConnectorConfigurationService
         DateTime? lastSyncAttempt = null,
         DateTime? lastSuccessfulSync = null,
         string? lastErrorMessage = null,
+        ConnectorSyncReason? lastErrorReason = null,
         DateTime? lastErrorAt = null,
         bool? isHealthy = null,
         CancellationToken ct = default

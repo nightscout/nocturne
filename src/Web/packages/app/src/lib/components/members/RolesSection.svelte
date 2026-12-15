@@ -1,5 +1,6 @@
 <script lang="ts">
-  import SuccessBanner from "#lib/forms/SuccessBanner.svelte";
+  import { createMessageState } from "#lib/hooks/message-state.svelte.js";
+  import MessageBanner from "#lib/forms/MessageBanner.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
@@ -74,13 +75,8 @@
 
   // Messages
   let dialogError = $state<string | null>(null);
-  let successMessage = $state<{ text: string; wash: boolean } | null>(null);
 
-  function clearMessages() {
-    setTimeout(() => {
-      successMessage = null;
-    }, 3000);
-  }
+  const message = createMessageState({ clearAfterMs: 3000 });
 
   function resetCreateForm() {
     createName = "";
@@ -144,9 +140,8 @@
         description: createDescription.trim() || undefined,
         permissions: createPermissions,
       });
-      successMessage = { text: "Role created successfully.", wash: true };
+      message.success("Role created successfully.", { wash: true });
       resetCreateForm();
-      clearMessages();
     } catch (err) {
       dialogError = describeSubmitError(err, "Failed to create role. Try again.", roleProblems);
     } finally {
@@ -166,9 +161,8 @@
           permissions: editPermissions,
         },
       });
-      successMessage = { text: "Role updated successfully.", wash: true };
+      message.success("Role updated successfully.", { wash: true });
       isEditOpen = false;
-      clearMessages();
     } catch (err) {
       dialogError = describeSubmitError(err, "Failed to update role. Try again.", roleProblems);
     } finally {
@@ -181,9 +175,8 @@
     dialogError = null;
     try {
       await deleteRole(deleteId);
-      successMessage = { text: "Role deleted successfully.", wash: false };
+      message.success("Role deleted successfully.", { wash: false });
       isDeleteOpen = false;
-      clearMessages();
     } catch (err) {
       dialogError = describeSubmitError(err, "Failed to delete role. Try again.", roleProblems);
     } finally {
@@ -204,9 +197,7 @@
     </Button>
   </div>
 
-  {#if successMessage}
-    <SuccessBanner wash={successMessage.wash}>{successMessage.text}</SuccessBanner>
-  {/if}
+  <MessageBanner message={message.current} />
 
   <div class="space-y-2.5">
     {#each roles as role (role.id)}

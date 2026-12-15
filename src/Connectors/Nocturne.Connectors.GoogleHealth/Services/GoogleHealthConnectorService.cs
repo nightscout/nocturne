@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
@@ -13,6 +14,7 @@ using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Health;
 using Nocturne.Infrastructure.Outbound;
 
@@ -246,9 +248,7 @@ public sealed class GoogleHealthConnectorService(
                     config, session.AccessToken!, active, window.From, window.To, tenantId, result, WriteOrigin.Backfill, cancellationToken);
                 if (coversConfiguredTypes)
                     await PersistWatermarkAsync(window.To, cancellationToken);
-                return Complete(result, missingConsent.Length == 0
-                    ? string.Empty
-                    : GoogleHealthErrorCode.Encode("partial_consent", missingConsent));
+                return Complete(result, missingConsent);
             }
 
             var liveFrom = await LiveFromAsync(now, cancellationToken);
@@ -299,9 +299,7 @@ public sealed class GoogleHealthConnectorService(
                 if (justCompletedBackfill && !string.IsNullOrWhiteSpace(config.ImportFrom))
                     await ConsumeImportFromAsync(cancellationToken);
             }
-            return Complete(result, missingConsent.Length == 0
-                ? string.Empty
-                : GoogleHealthErrorCode.Encode("partial_consent", missingConsent));
+            return Complete(result, missingConsent);
         }
         catch (OperationCanceledException ex) when (!CallerCancellation.IsTimeout(ex, cancellationToken))
         {
@@ -318,9 +316,7 @@ public sealed class GoogleHealthConnectorService(
             if (error.RequiresReconnect)
                 await sessions.ClearAsync(removeAccount: false, subject: null,
                     revoke: error.Message == "client_changed", cancellationToken);
-            return Fail(result, GoogleHealthErrorCode.Encode(
-                error.Message,
-                error.DataType is null ? null : [error.DataType]));
+            return Fail(result, error.Message, error.DataType is null ? null : [error.DataType]);
         }
         catch (Exception ex) when (!ConnectorFaults.IsFinalRefusal(ex))
         {
@@ -584,18 +580,24 @@ public sealed class GoogleHealthConnectorService(
             : throw new GoogleHealthException("unsupported_type")] =
             result.ItemsSynced.GetValueOrDefault(dataType) + count;
 
-    private static SyncResult Complete(SyncResult result, string message = "")
+    private static SyncResult Complete(SyncResult result, IReadOnlyCollection<string>? missingConsent = null)
     {
         result.Success = true;
-        result.Message = message;
+        if (missingConsent is { Count: > 0 })
+        {
+            result.Message = GoogleHealthErrorCode.Detail("partial_consent", missingConsent);
+            result.Reason = ConnectorSyncReason.GoogleHealthPartialConsent;
+        }
         return result;
     }
 
-    private static SyncResult Fail(SyncResult result, string code)
+    private static SyncResult Fail(SyncResult result, string code, IEnumerable<string>? dataTypes = null)
     {
+        var detail = GoogleHealthErrorCode.Detail(code, dataTypes);
         result.Success = false;
-        result.Message = code;
-        result.Errors.Add(code);
+        result.Message = detail;
+        result.Reason = GoogleHealthErrorCode.ReasonOf(code) ?? ConnectorSyncReason.Failed;
+        result.Errors.Add(detail);
         return result;
     }
 
@@ -614,9 +616,37 @@ public static class GoogleHealthServiceKeys
     public const string Writer = "GoogleHealthConnectorWriter";
 }
 
+/// <summary>
+/// The Google Health import codes (<c>GoogleHealthException.Message</c>) as
+/// <see cref="ConnectorSyncReason"/> members, and the data types a failure names.
+/// </summary>
 public static class GoogleHealthErrorCode
 {
-    public static string Encode(string code, IEnumerable<string>? dataTypes = null)
+    private const string Prefix = "GoogleHealth";
+
+    /// <returns>The member named for <paramref name="code"/>, or null when the enum has none.</returns>
+    public static ConnectorSyncReason? ReasonOf(string? code)
+    {
+        if (string.IsNullOrWhiteSpace(code))
+            return null;
+
+        var name = Prefix + string.Concat(code.Split('_', StringSplitOptions.RemoveEmptyEntries).Select(word => char.ToUpperInvariant(word[0]) + word[1..]));
+        return Enum.GetNames<ConnectorSyncReason>().Contains(name)
+            ? Enum.Parse<ConnectorSyncReason>(name)
+            : null;
+    }
+
+    /// <returns>The snake case code of <paramref name="reason"/>: the member's name, less the Google Health prefix.</returns>
+    public static string CodeOf(ConnectorSyncReason reason)
+    {
+        var name = reason.ToString();
+        if (name.StartsWith(Prefix, StringComparison.Ordinal))
+            name = name[Prefix.Length..];
+        return Regex.Replace(name, "(?<!^)([A-Z])", "_$1").ToLowerInvariant();
+    }
+
+    /// <summary>The detail a failure stores beside its reason: the code, then the data types it names.</summary>
+    public static string Detail(string code, IEnumerable<string>? dataTypes = null)
     {
         var types = dataTypes?
             .Where(type => GoogleHealthClient.SupportedTypes.Contains(type, StringComparer.Ordinal))
@@ -625,19 +655,20 @@ public static class GoogleHealthErrorCode
         return types.Length == 0 ? code : $"{code}:{string.Join(',', types)}";
     }
 
-    public static (string? Code, string[] DataTypes) Decode(string? value)
+    /// <returns>The supported data types <see cref="Detail"/> named.</returns>
+    public static string[] DataTypes(string? detail)
     {
-        if (string.IsNullOrWhiteSpace(value)) return (null, []);
-        // ConnectorSyncService uses the same tenant-wide slot for scheduled and admin-triggered
-        // work. This is an expected overlap, not a user-visible Google failure.
-        if (value.Contains("already running", StringComparison.OrdinalIgnoreCase))
-            return (null, []);
-        var separator = value.IndexOf(':');
-        if (separator < 0) return (value, []);
-        return (value[..separator], value[(separator + 1)..]
+        if (detail is null)
+            return [];
+
+        var separator = detail.IndexOf(':');
+        if (separator < 0)
+            return [];
+
+        return detail[(separator + 1)..]
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Where(type => GoogleHealthClient.SupportedTypes.Contains(type, StringComparer.Ordinal))
             .Distinct(StringComparer.Ordinal)
-            .ToArray());
+            .ToArray();
     }
 }

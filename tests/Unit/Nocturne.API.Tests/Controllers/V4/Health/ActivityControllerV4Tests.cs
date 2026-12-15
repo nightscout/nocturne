@@ -161,7 +161,7 @@ public class ActivityControllerV4Tests
         result.Result.Should().BeOfType<ScopeForbiddenResult>()
             .Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
         _service.Verify(
-            x => x.UpdateActivityAsync(It.IsAny<string>(), It.IsAny<Activity>(), It.IsAny<CancellationToken>()),
+            x => x.UpdateActivityAsync(It.IsAny<string>(), It.IsAny<Activity>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -204,7 +204,27 @@ public class ActivityControllerV4Tests
 
         result.Should().BeOfType<ScopeForbiddenResult>()
             .Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
-        _service.Verify(x => x.DeleteActivityAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _service.Verify(x => x.DeleteActivityAsync(It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task UpdateActivity_WithTheScope_WritesAsALiveWrite()
+    {
+        const string id = "exercise-1";
+        GrantScopes(Scope.TreatmentsReadWrite);
+        _service.Setup(x => x.GetStoredActivitiesAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new Activity { Id = id, Type = "exercise" }]);
+        _decomposer.Setup(d => d.RequiredWriteScope(It.IsAny<Activity>())).Returns(Scope.TreatmentsReadWrite);
+        _service.Setup(x => x.UpdateActivityAsync(id, It.IsAny<Activity>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, Activity a, WriteOrigin _, CancellationToken _) => a);
+
+        var result = await _controller.UpdateActivity(
+            id,
+            new UpsertActivityRequest { Type = "exercise", Mills = 1700000000000 },
+            CancellationToken.None);
+
+        result.Result.Should().BeOfType<OkObjectResult>();
+        _service.Verify(x => x.UpdateActivityAsync(id, It.IsAny<Activity>(), WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -215,11 +235,11 @@ public class ActivityControllerV4Tests
         _service.Setup(x => x.GetStoredActivitiesAsync(id, It.IsAny<CancellationToken>()))
             .ReturnsAsync([new Activity { Id = id, Type = "sleep" }]);
         _decomposer.Setup(d => d.RequiredWriteScope(It.IsAny<Activity>())).Returns(Scope.SleepReadWrite);
-        _service.Setup(x => x.DeleteActivityAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _service.Setup(x => x.DeleteActivityAsync(id, WriteOrigin.Live, It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
         var result = await _controller.DeleteActivity(id, CancellationToken.None);
 
         result.Should().BeOfType<NoContentResult>();
-        _service.Verify(x => x.DeleteActivityAsync(id, It.IsAny<CancellationToken>()), Times.Once);
+        _service.Verify(x => x.DeleteActivityAsync(id, WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
     }
 }

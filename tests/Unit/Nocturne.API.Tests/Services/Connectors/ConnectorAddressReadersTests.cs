@@ -58,7 +58,7 @@ public class ConnectorAddressReadersTests : IDisposable
             new OAuthGrantRepository(_dbContext.AsFactory()),
             new MarkingSecrets(),
             Mock.Of<ISignalRBroadcastService>(),
-            Mock.Of<IAuditContext>(),
+            new TestAuditActor(),
             new ConfigurationBuilder().Build(),
             Mock.Of<IHostEnvironment>(),
             [],

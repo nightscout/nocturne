@@ -10,6 +10,7 @@ import {
   ConnectionDirection,
   ConnectionKind,
   ConnectionStatus,
+  ConnectorSyncReason,
   SyncPhase,
   GoogleHealthConnectionState,
   OAuthClientIdentity,
@@ -129,7 +130,7 @@ const dexcom: Connection = {
   name: "Dexcom",
   icon: "dexcom",
   connectorId: "dexcom",
-  errorMessage: "The Dexcom password was refused.",
+  errorReason: ConnectorSyncReason.SignInFailed,
   lastSyncAt: minutesAgo(90),
   recordCounts: { Glucose: 12 },
   streams: [
@@ -306,7 +307,9 @@ describe("connections list", () => {
     await expect.element(dexcomRow).toHaveTextContent("Nocturne fetches");
     await expect.element(dexcomRow).toHaveTextContent("Error");
     await expect.element(dexcomRow).toHaveTextContent("Last sync");
-    await expect.element(dexcomRow).toHaveTextContent("The Dexcom password was refused.");
+    await expect
+      .element(dexcomRow)
+      .toHaveTextContent("Sign-in to the connector failed. Check the connector settings.");
   });
 
   it("keeps a stopped and a waiting connection in the main list, with their status", async () => {
@@ -641,7 +644,7 @@ describe("connection detail", () => {
       id: "connector:libre",
       name: "Libre",
       connectorId: "libre",
-      errorMessage: undefined,
+      errorReason: undefined,
     };
     loaded({ connections: [dexcom, libre] });
     mocks.statuses.mockReturnValue([
@@ -799,6 +802,25 @@ describe("sync from the connector details", () => {
       .toBeVisible();
   });
 
+  it("translates the reason of a result the server returned", async () => {
+    mocks.triggerSync.mockResolvedValueOnce({
+      success: false,
+      reason: ConnectorSyncReason.SignInFailed,
+      message: "raw vendor text",
+    });
+    await syncRange();
+
+    await expect
+      .element(
+        browserPage
+          .getByRole("dialog")
+          .getByText("Sign-in to the connector failed. Check the connector settings.")
+      )
+      .toBeVisible();
+    expect(browserPage.getByText("raw vendor text").elements()).toHaveLength(0);
+    expect(browserPage.getByText(FALLBACK).elements()).toHaveLength(0);
+  });
+
   it("keeps a server fault behind the page's own wording", async () => {
     mocks.triggerSync.mockImplementationOnce(async () => error(500, "npgsql: connection reset"));
     await syncRange();
@@ -848,7 +870,7 @@ describe("sync from the connector details", () => {
       id: "connector:libre",
       name: "Libre",
       connectorId: "libre",
-      errorMessage: undefined,
+      errorReason: undefined,
     };
     loaded({ connections: [dexcom, libre] });
     mocks.statuses.mockReturnValue([

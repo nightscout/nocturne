@@ -26,10 +26,7 @@ public class PumpSnapshotIobPointsTests(RlsCompletenessFixture fx)
             await migrator.SeedTenantAsync(tenant, $"pip-{tenant:N}", "pump-iob-points");
         await using var conn = await fx.OpenAppConnectionAsync();
         await conn.PinTenantAsync(tenant);
-        await using var context = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>().UseNpgsql(conn).Options)
-        {
-            TenantId = tenant,
-        };
+        await using var context = TestContexts.ContextOver(conn, tenant);
         var status = Guid.NewGuid();
         context.PumpSnapshots.AddRange(
             new PumpSnapshotEntity { Id = Guid.CreateVersion7(), Timestamp = Start.AddMinutes(1), Iob = 1.5, BolusIob = 0.4, Device = "pump://a", CorrelationId = status },

@@ -244,21 +244,21 @@ public class SelectOption
 [JsonConverter(typeof(JsonStringEnumConverter<UploaderPlatform>))]
 public enum UploaderPlatform
 {
-    [JsonStringEnumMemberName("android")] Android,
-    [JsonStringEnumMemberName("ios")] iOS,
-    [JsonStringEnumMemberName("desktop")] Desktop,
-    [JsonStringEnumMemberName("web")] Web,
+    [EnumMember(Value = "android"), JsonStringEnumMemberName("android")] Android,
+    [EnumMember(Value = "ios"), JsonStringEnumMemberName("ios")] iOS,
+    [EnumMember(Value = "desktop"), JsonStringEnumMemberName("desktop")] Desktop,
+    [EnumMember(Value = "web"), JsonStringEnumMemberName("web")] Web,
 
     /// <summary>One app with a build for Android and one for iOS.</summary>
-    [JsonStringEnumMemberName("mobile")] Mobile,
+    [EnumMember(Value = "mobile"), JsonStringEnumMemberName("mobile")] Mobile,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<UploaderCategory>))]
 public enum UploaderCategory
 {
-    [JsonStringEnumMemberName("cgm")] Cgm,
-    [JsonStringEnumMemberName("aid-system")] AidSystem,
-    [JsonStringEnumMemberName("uploader")] Uploader,
+    [EnumMember(Value = "cgm"), JsonStringEnumMemberName("cgm")] Cgm,
+    [EnumMember(Value = "aid-system"), JsonStringEnumMemberName("aid-system")] AidSystem,
+    [EnumMember(Value = "uploader"), JsonStringEnumMemberName("uploader")] Uploader,
 }
 
 /// <summary>

@@ -74,6 +74,14 @@ public static class TempBasalUploadedFields
         return record;
     }
 
+    /// <summary>
+    /// Takes the duration of <paramref name="tempBasal"/> as Nocturne's own, as <see cref="Treatment.DisownDuration"/>
+    /// does for a treatment: a connector's copy of another server's record serves whole, not with the
+    /// fraction its uploader sent.
+    /// </summary>
+    public static void DisownDuration(TempBasal tempBasal) =>
+        tempBasal.AdditionalProperties?.Remove(StateSpanMetadataExtensions.UploadedDurationKey);
+
     /// <summary>The <c>duration</c> in minutes the uploader sent, when the record kept it.</summary>
     public static double? UploadedDuration(IReadOnlyDictionary<string, object?>? record) =>
         KeptField.Double(record, StateSpanMetadataExtensions.UploadedDurationKey);

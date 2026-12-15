@@ -30,4 +30,27 @@ public class DbUpdateExceptionExtensionsTests
         new DbUpdateException("failed", new TimeoutException()).IsDataError().Should().BeFalse();
         new DbUpdateException("failed").IsDataError().Should().BeFalse();
     }
+
+    private static DbUpdateException Refused(string sqlState, string? constraint) =>
+        new("refused", new PostgresException(
+            "refused", "ERROR", "ERROR", sqlState, null, null, 0, 0, null, null, null, "tenant_members", null, null,
+            constraint, null, null, null));
+
+    [Theory]
+    [InlineData("23505", "ix_tenant_members_tenant_username", true)]
+    [InlineData("23505", "ix_tenant_members_tenant_subject", false)]
+    [InlineData("23505", null, false)]
+    [InlineData("23503", "ix_tenant_members_tenant_username", false)]
+    public void Only_a_violation_of_the_username_index_is_a_member_username_violation(
+        string sqlState, string? constraint, bool expected)
+    {
+        Refused(sqlState, constraint).IsMemberUsernameViolation().Should().Be(expected);
+    }
+
+    [Fact]
+    public void A_failure_that_is_not_the_database_refusing_a_row_is_not_a_member_username_violation()
+    {
+        new DbUpdateException("failed", new TimeoutException()).IsMemberUsernameViolation().Should().BeFalse();
+        new DbUpdateException("failed").IsMemberUsernameViolation().Should().BeFalse();
+    }
 }

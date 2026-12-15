@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { syncReasonText } from "#lib/connectors/connector-sync-reason.svelte.js";
   import {
     ConnectionDirection,
     ConnectionKind,
@@ -317,12 +318,12 @@
       </Dialog.Header>
 
       <div class="-mx-6 min-h-0 flex-1 space-y-6 overflow-y-auto px-6">
-        {#if (connection.status === ConnectionStatus.Error && connection.errorMessage) || connection.clientUri}
+        {#if connection.status === ConnectionStatus.Error || connection.clientUri}
           <div class="space-y-2">
-            {#if connection.status === ConnectionStatus.Error && connection.errorMessage}
+            {#if connection.status === ConnectionStatus.Error}
               <p class="flex items-start gap-2 text-sm text-destructive">
                 <CircleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                {connection.errorMessage}
+                {syncReasonText(connection.errorReason)}
               </p>
             {/if}
             {#if connection.clientUri}
