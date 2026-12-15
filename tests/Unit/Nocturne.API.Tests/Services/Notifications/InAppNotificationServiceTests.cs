@@ -39,7 +39,7 @@ public class InAppNotificationServiceTests
             _broadcast.Object,
             Mock.Of<INotificationTemplateRegistry>(),
             _bell.Object,
-            Array.Empty<INotificationActionHandler>(),
+            new NotificationActionHandlerTable([]),
             Mock.Of<ILogger<InAppNotificationService>>()
         );
     }
@@ -381,7 +381,7 @@ public class InAppNotificationServiceTests
             _broadcast.Object,
             Mock.Of<INotificationTemplateRegistry>(),
             _bell.Object,
-            handler is null ? Array.Empty<INotificationActionHandler>() : [handler],
+            new NotificationActionHandlerTable(handler is null ? [] : [handler]),
             Mock.Of<ILogger<InAppNotificationService>>());
 
     private Mock<INotificationActionHandler> HandlerReturning(NotificationActionResult result)
@@ -390,7 +390,8 @@ public class InAppNotificationServiceTests
         handler.SetupGet(h => h.NotificationType).Returns(HandledType);
         handler
             .Setup(h => h.HandleAsync(
-                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(),
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<AlertAcknowledgementAuthority>(), It.IsAny<string?>(),
                 It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(result);
         return handler;
@@ -448,7 +449,7 @@ public class InAppNotificationServiceTests
         result.Handled.Should().BeTrue();
         handler.Verify(
             h => h.HandleAsync(
-                entity.Id, actionId, "user-1", It.IsAny<string?>(),
+                entity.Id, actionId, "user-1", Writer, It.IsAny<string?>(),
                 It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()),
             Times.Once);
         VerifyArchivedOnce(entity.Id, expected);
@@ -465,7 +466,7 @@ public class InAppNotificationServiceTests
         result.Handled.Should().BeTrue();
         handler.Verify(
             h => h.HandleAsync(
-                entity.Id, "dismiss", "user-1", It.IsAny<string?>(),
+                entity.Id, "dismiss", "user-1", Writer, It.IsAny<string?>(),
                 It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()),
             Times.Once);
         VerifyArchivedOnce(entity.Id, NotificationArchiveReason.ConditionMet);
@@ -512,7 +513,8 @@ public class InAppNotificationServiceTests
         result.Should().Be(NotificationActionResult.NotHandled);
         handler.Verify(
             h => h.HandleAsync(
-                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(),
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<AlertAcknowledgementAuthority>(), It.IsAny<string?>(),
                 It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
