@@ -266,9 +266,33 @@ public static class DataSources
         CsvImport,
         TidepoolImport);
 
+    /// <summary>
+    /// The connectors whose glucose readings are the person's CGM relayed through another system, while
+    /// their other records are their own. A glucose copy from one of them ranks below the CGM's own copy
+    /// (<see cref="IsGlucoseRelay"/>); the rest of their records are first-party.
+    /// </summary>
+    public static readonly FrozenSet<string> GlucoseOnlyRelayConnectors = FrozenSet.Create(
+        StringComparer.OrdinalIgnoreCase,
+        TwiistConnector);
+
+    /// <summary>
+    /// The sources whose copy of a glucose reading ranks below the CGM's own:
+    /// <see cref="RelayConnectors"/> and <see cref="GlucoseOnlyRelayConnectors"/>.
+    /// </summary>
+    public static readonly FrozenSet<string> GlucoseRelayConnectors = FrozenSet.Create(
+        StringComparer.OrdinalIgnoreCase,
+        [.. RelayConnectors, .. GlucoseOnlyRelayConnectors]);
+
     /// <summary>Whether a record with <paramref name="dataSource"/> was pulled from an upstream Nightscout site by the Nightscout connector. Compared with case, unlike <see cref="IsRelay"/>.</summary>
     public static bool IsNightscoutConnector(string? dataSource) => dataSource == NightscoutConnector;
 
     /// <summary>Whether <paramref name="dataSource"/> is a relay connector (<see cref="RelayConnectors"/>).</summary>
     public static bool IsRelay(string? dataSource) => dataSource is not null && RelayConnectors.Contains(dataSource);
+
+    /// <summary>
+    /// Whether a glucose reading from <paramref name="dataSource"/> is a copy of one the CGM's own source
+    /// holds (<see cref="GlucoseRelayConnectors"/>).
+    /// </summary>
+    public static bool IsGlucoseRelay(string? dataSource) =>
+        dataSource is not null && GlucoseRelayConnectors.Contains(dataSource);
 }
