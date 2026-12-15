@@ -1,4 +1,7 @@
 using System.Text.RegularExpressions;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Nocturne.API.Tests.Infrastructure;
 
@@ -18,13 +21,13 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// most two parentheses deep, so it does not see a status passed by position, held in a variable, computed in the
 /// argument (a conditional or a <c>switch</c>), or set in a <c>ProblemWithCode</c> call, nor a call whose string
 /// literal holds an unbalanced parenthesis.
-/// The exception text scan reads an exception variable, a catch variable or a parameter typed <c>...Exception</c>
-/// (or <c>...Exception?</c>), by its name in the same file. It takes <c>.Message</c>, <c>.StackTrace</c>, <c>.ToString(</c>, the
-/// variable in an interpolation hole, and the variable beside a <c>+</c>, each through any chain of <c>.InnerException</c>
-/// and <c>.GetBaseException()</c>; those two alone are not text, so <c>when (ex.InnerException is X)</c> passes. It does not see
-/// a message copied into another variable first, one read through another property chain, <c>string.Format</c> given the
-/// exception, or the exception passed on as a value. A name is matched across the whole file, so a lambda parameter that
-/// shares a name with a catch variable, as in <c>e.ToString()</c>, is refused too: rename one of them.
+/// The exception text scan binds the controllers, validators and extensions, so it reads an exception however it
+/// is held and spelt: <c>Message</c> or <c>StackTrace</c> of any <c>System.Exception</c> (plain or conditional access),
+/// <c>ToString()</c> of one, and an expression typed as one in an interpolation hole or beside a <c>+</c>. An
+/// <c>InnerException</c> or <c>GetBaseException()</c> alone is not text, so <c>when (ex.InnerException is X)</c> passes. It does
+/// not see a message copied into another variable first, one read through another property chain, <c>string.Format</c>
+/// given the exception, or the exception passed on as a value. It fails on a <c>Message</c>, <c>StackTrace</c> or
+/// <c>ToString</c> it cannot bind.
 /// </remarks>
 [Trait("Category", "Unit")]
 [Trait("Category", "Guard")]
@@ -72,8 +75,6 @@ public class V4ErrorBodyGuardTests
         ($"{Folder}/SetupController.cs", "Problem(detail: \"Passkey registration failed during setup\"", "its title is Registration Failed"),
     ];
 
-    private static readonly Regex ExceptionVariable = new(@"\b\w*Exception\??\s+(?<name>\w+)\b");
-
     private const string NotConverted = "not yet converted";
 
     private const string Auth = "auth: separate PR";
@@ -118,8 +119,10 @@ public class V4ErrorBodyGuardTests
     [Fact]
     public void NoV4ControllerPutsAnExceptionMessageIntoAResponse()
     {
-        var sites = ExceptionTextUses();
+        var scan = ExceptionTextUses();
+        var sites = scan.Sites;
 
+        scan.Unbound.Should().BeEmpty("a Message, StackTrace or ToString the scan cannot bind proves nothing about the exception it may read");
         sites.Where(site => !ExceptionTextSites.Any(allowed => Excuses(allowed.Path, allowed.Line, site)))
             .Select(site => $"{site.Path}: {site.Call}")
             .Should().BeEmpty("an exception's message is written for the developer: answer with a fixed detail, or a typed refusal whose text is written for people");
@@ -131,7 +134,7 @@ public class V4ErrorBodyGuardTests
     [Theory]
     [InlineData("catch (ArgumentException ex)\n{\n    return this.BadRequestProblem(ex.Message);\n}")]
     [InlineData("catch (InvalidOperationException e) { return Problem(detail: e.Message, statusCode: 409); }")]
-    [InlineData("private ObjectResult Refused(StepLimitException ex) => this.BadRequestProblem(ex.Message);")]
+    [InlineData("private object Refused(StepLimitException ex) => this.BadRequestProblem(ex.Message);")]
     [InlineData("catch (Exception ex) { return Problem(detail: $\"failed: {ex.Message}\"); }")]
     [InlineData("catch (Exception ex) { return this.BadRequestProblem(ex?.Message); }")]
     [InlineData("catch (Exception ex) { return this.BadRequestProblem(ex.InnerException?.Message); }")]
@@ -145,9 +148,14 @@ public class V4ErrorBodyGuardTests
     [InlineData("catch (Exception ex) { return this.BadRequestProblem(ex + \" failed\"); }")]
     [InlineData("catch (Exception ex) { return this.BadRequestProblem(ex.StackTrace); }")]
     [InlineData("catch (Exception ex) { return this.BadRequestProblem($\"failed: {ex.InnerException}\"); }")]
-    [InlineData("private ObjectResult Refused(StepLimitException? ex) => this.BadRequestProblem(ex?.Message);")]
+    [InlineData("private object Refused(StepLimitException? ex) => this.BadRequestProblem(ex?.Message);")]
+    [InlineData("catch (Exception ex) { var inner = ex.InnerException; return this.BadRequestProblem(inner?.Message); }")]
+    [InlineData("catch (Exception ex) { return this.BadRequestProblem((ex as Exception)?.Message); }")]
+    [InlineData("catch (Exception ex) { Func<Exception, string?> read = e => e.Message; return this.BadRequestProblem(read(ex)); }")]
+    [InlineData("catch (Exception ex) { return this.BadRequestProblem(Describe(ex).Message); }")]
+    [InlineData("catch (Exception ex) { return this.BadRequestProblem(ex.InnerException?.InnerException?.StackTrace); }")]
     public void TheGuardSeesAnExceptionsTextInAResponse(string source) =>
-        ExceptionTextIn("X.cs", source).Should().ContainSingle();
+        Expect(source, sites: 1);
 
     [Theory]
     [InlineData("catch (ArgumentException ex) { _logger.LogWarning(ex, \"no\"); return this.BadRequestProblem(\"Fixed.\"); }")]
@@ -157,84 +165,172 @@ public class V4ErrorBodyGuardTests
     [InlineData("catch (ArgumentException ex) { return this.BadRequestProblem($\"Bad {exact}.\"); }")]
     [InlineData("catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: \"23505\" }) { return this.BadRequestProblem(\"Taken.\"); }")]
     [InlineData("catch (Exception ex) when (ex.GetBaseException() is TimeoutException) { return this.BadRequestProblem(\"Slow.\"); }")]
-    [InlineData("catch (Exception ex) { return this.BadRequestProblem(\"Bad \" + ex.ParamName); }")]
+    [InlineData("catch (ArgumentException ex) { return this.BadRequestProblem(\"Bad \" + ex.ParamName); }")]
+    [InlineData("var failure = errors[0]; return this.BadRequestProblem(failure.Message);")]
     public void TheGuardPassesAResponseThatCarriesNoExceptionText(string source) =>
-        ExceptionTextIn("X.cs", source).Should().BeEmpty();
+        Expect(source, sites: 0);
 
     [Fact]
-    public void NoSetupServiceWrapsAnExceptionsTextInARefusal() =>
-        SetupRefusalsReadingAnException().Should().BeEmpty(
+    public void TheGuardFailsOnAMessageItCannotBind() =>
+        ExceptionTextIn(SnippetOf("catch (Missing ex) { return this.BadRequestProblem(ex.Message); }")).Unbound.Should().NotBeEmpty();
+
+    [Fact]
+    public void NoSetupServiceWrapsAnExceptionsTextInARefusal()
+    {
+        var scan = SetupRefusalsReadingAnException();
+
+        scan.Unbound.Should().BeEmpty("a refusal the scan cannot bind proves nothing about what it reads");
+        scan.Sites.Should().BeEmpty(
             "the setup filter answers a refusal's text as it is, so it has to be written for people and not read from a deeper exception");
+    }
 
     [Theory]
     [InlineData("catch (ArgumentException ex) { throw new SetupInputException(ex.Message); }")]
     [InlineData("catch (InvalidOperationException e) { throw new SetupConflictException(e.InnerException?.Message ?? \"x\"); }")]
     [InlineData("catch (Exception ex) { throw new SetupInputException($\"Failed: {ex}\"); }")]
     [InlineData("catch (Exception ex) { throw new SetupInputException(\n    Describe(ex.Message)); }")]
+    [InlineData("catch (Exception ex) { SetupInputException refusal = new(ex.Message); throw refusal; }")]
+    [InlineData("catch (Exception ex) { throw new SetupConflictException(ex?.InnerException?.Message ?? \"x\"); }")]
     public void TheGuardSeesARefusalThatReadsAnException(string source) =>
-        SetupRefusalsReading("X.cs", source).Should().ContainSingle();
+        ExpectRefusals(source, refusals: 1);
 
     [Theory]
     [InlineData("catch (ArgumentException ex) { _logger.LogWarning(ex, \"no\"); throw new SetupInputException(\"Fixed.\"); }")]
     [InlineData("throw new SetupConflictException($\"{key} is done.\");")]
     [InlineData("catch (ArgumentException ex) { throw new SetupInputException(badChannel); }")]
     public void TheGuardPassesARefusalThatReadsNoException(string source) =>
-        SetupRefusalsReading("X.cs", source).Should().BeEmpty();
+        ExpectRefusals(source, refusals: 0);
 
-    /// <summary>
-    /// A source scan of the two refusal types in <c>Services/SetupHub</c> only: it does not see a refusal built by a target-typed
-    /// <c>new(...)</c> in a helper, an argument nested deeper than two parentheses (the call then does not match at all), or a
-    /// refusal thrown from outside that folder.
-    /// </summary>
     private const string SetupServices = "src/API/Nocturne.API/Services/SetupHub";
 
-    private static readonly Regex SetupRefusal = new(
-        @"\bnew\s+Setup(?:Input|Conflict)Exception\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)");
+    private static readonly HashSet<string> SetupRefusals =
+        ["Nocturne.Core.Contracts.SetupHub.SetupInputException", "Nocturne.Core.Contracts.SetupHub.SetupConflictException"];
 
-    private static List<string> SetupRefusalsReadingAnException() =>
-        RepoSources.Under(SetupServices)
-            .SelectMany(file => SetupRefusalsReading(file.Path, file.Text))
-            .ToList();
+    private const string Support = """
+        global using Nocturne.Core.Contracts.SetupHub;
+        class Failure { public string Message = ""; }
+        class StepLimitException : Exception { }
+        class DbUpdateException : Exception { }
+        class PostgresException : Exception { public string SqlState = ""; }
+        static class Problems { public static object BadRequestProblem(this object controller, string? detail) => controller; }
+        class Base
+        {
+            protected ILogger _logger = null!;
+            protected object Problem(string? detail = null, int? statusCode = null) => this;
+            protected T Describe<T>(T value) => value;
+        }
+        """;
 
-    private static List<string> SetupRefusalsReading(string path, string source)
+    private sealed record Scan(IReadOnlyList<(string Path, string Call)> Sites, IReadOnlyList<string> Unbound);
+
+    private static Scan ExceptionTextUses() =>
+        Merge(V4Trees().Select(tree => ExceptionTextIn(RepoCompilation.Api, tree)));
+
+    private static Scan SetupRefusalsReadingAnException() =>
+        Merge(RepoCompilation.Api.SyntaxTrees
+            .Where(tree => tree.FilePath.StartsWith(SetupServices + "/", StringComparison.Ordinal))
+            .Select(tree => SetupRefusalsReading(RepoCompilation.Api, tree)));
+
+    private static Scan Merge(IEnumerable<Scan> scans)
     {
-        var names = ExceptionNames(source);
-        return SetupRefusal.Matches(source)
-            .Select(match => match.Value)
-            .Where(call => names.Any(name => ReadsException(call, name)))
-            .Select(call => $"{path}: {string.Join(' ', call.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))}")
-            .ToList();
+        var all = scans.ToList();
+        return new Scan([.. all.SelectMany(scan => scan.Sites)], [.. all.SelectMany(scan => scan.Unbound)]);
     }
 
-    private static List<(string Path, string Call)> ExceptionTextUses() =>
-        V4Sources()
-            .SelectMany(file => ExceptionTextIn(file.Path, file.Source))
-            .ToList();
+    private static IEnumerable<SyntaxTree> V4Trees() => V4Files().Select(file => file.Tree);
 
-    private static List<(string Path, string Call)> ExceptionTextIn(string path, string source)
+    private static (CSharpCompilation Compilation, SyntaxTree Tree) SnippetOf(string source)
     {
-        var names = ExceptionNames(source);
-        return source.Split('\n')
-            .Select(line => string.Join(' ', line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)))
-            .Where(line => names.Any(name => ReadsException(line, name)))
-            .Select(line => (path, line))
-            .ToList();
+        var members = source.StartsWith("private", StringComparison.Ordinal)
+            ? source
+            : $"object M(List<Failure> errors, string exact, string key, string badChannel, string section) {{ {(source.StartsWith("catch", StringComparison.Ordinal) ? "try { } " : "")}{source} return null!; }}";
+        var compilation = RepoCompilation.OfSnippet($"class C : Base {{ {members} }}", Support);
+        return (compilation, RepoCompilation.SnippetTree(compilation));
     }
 
-    private static List<string> ExceptionNames(string source) =>
-        ExceptionVariable.Matches(source).Select(match => match.Groups["name"].Value).Distinct().ToList();
+    private static Scan ExceptionTextIn((CSharpCompilation Compilation, SyntaxTree Tree) snippet) =>
+        ExceptionTextIn(snippet.Compilation, snippet.Tree);
 
-    private static bool ReadsException(string text, string name)
+    private static void Expect(string source, int sites)
     {
-        var variable = Regex.Escape(name);
-        const string link = @"(?:\s*[?!]?\s*\.\s*(?:InnerException\b|GetBaseException\(\s*\)))*";
-        return Regex.IsMatch(
-            text,
-            $@"\b{variable}{link}\s*[?!]?\s*\.\s*(?:Message\b|StackTrace\b|ToString\()"
-            + $@"|\{{\s*{variable}{link}\s*[,:}}]"
-            + $@"|\+\s*{variable}{link}\s*(?:[;,)+]|$)"
-            + $@"|\b{variable}\s*\+\s*\$?""");
+        var scan = ExceptionTextIn(SnippetOf(source));
+
+        scan.Unbound.Should().BeEmpty();
+        scan.Sites.Should().HaveCount(sites);
     }
+
+    private static void ExpectRefusals(string source, int refusals)
+    {
+        var (compilation, tree) = SnippetOf(source);
+        var scan = SetupRefusalsReading(compilation, tree);
+
+        scan.Unbound.Should().BeEmpty();
+        scan.Sites.Should().HaveCount(refusals);
+    }
+
+    private static Scan ExceptionTextIn(CSharpCompilation compilation, SyntaxTree tree)
+    {
+        var (reads, unbound) = ExceptionTextReads(compilation, tree);
+        var lines = reads
+            .Select(read => tree.GetLineSpan(read.Span).StartLinePosition.Line)
+            .Distinct()
+            .Select(line => (tree.FilePath, Collapse(tree.GetText().Lines[line].ToString())))
+            .ToList();
+        return new Scan(lines, unbound);
+    }
+
+    private static Scan SetupRefusalsReading(CSharpCompilation compilation, SyntaxTree tree)
+    {
+        var model = compilation.GetSemanticModel(tree);
+        var (reads, unbound) = ExceptionTextReads(compilation, tree);
+        var creations = tree.GetRoot().DescendantNodes().OfType<BaseObjectCreationExpressionSyntax>().ToList();
+
+        unbound.AddRange(creations.Where(creation => model.GetTypeInfo(creation).Type is null or { TypeKind: TypeKind.Error })
+            .Select(creation => Collapse(creation.ToString())));
+
+        var refusals = creations
+            .Where(creation => model.GetTypeInfo(creation).Type is { } type && SetupRefusals.Contains(type.ToDisplayString()))
+            .Where(creation => creation.ArgumentList is { } arguments && reads.Any(read => arguments.Span.Contains(read.Span)))
+            .Select(creation => (tree.FilePath, Collapse(creation.ToString())))
+            .ToList();
+        return new Scan(refusals, unbound);
+    }
+
+    private static (List<SyntaxNode> Reads, List<string> Unbound) ExceptionTextReads(CSharpCompilation compilation, SyntaxTree tree)
+    {
+        var model = compilation.GetSemanticModel(tree);
+        var reads = new List<SyntaxNode>();
+        var unbound = new List<string>();
+
+        bool IsException(SyntaxNode node) => model.GetTypeInfo(node).Type.IsOrDerivesFrom("System.Exception");
+
+        foreach (var node in tree.GetRoot().DescendantNodes())
+        {
+            switch (node)
+            {
+                case IdentifierNameSyntax { Identifier.ValueText: "Message" or "StackTrace" or "ToString" } name:
+                    var symbol = model.Bound(name);
+                    if (symbol is null)
+                        unbound.Add($"{tree.FilePath}:{name.GetLocation().GetLineSpan().StartLinePosition.Line + 1} {Collapse(name.Parent?.ToString() ?? name.ToString())}");
+                    else if (symbol.IsMember("System.Exception", name.Identifier.ValueText))
+                        reads.Add(name);
+                    break;
+                case InterpolationSyntax hole when IsException(hole.Expression):
+                    reads.Add(hole);
+                    break;
+                case BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.AddExpression)
+                    && model.GetTypeInfo(binary).Type?.SpecialType == SpecialType.System_String
+                    && (IsException(binary.Left) || IsException(binary.Right)):
+                    reads.Add(binary);
+                    break;
+            }
+        }
+
+        return (reads, unbound);
+    }
+
+    private static string Collapse(string text) =>
+        string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     private static bool Excuses(string allowedPath, string allowedLine, (string Path, string Call) site) =>
         allowedPath == site.Path && site.Call.StartsWith(allowedLine, StringComparison.Ordinal);
@@ -383,9 +479,12 @@ public class V4ErrorBodyGuardTests
     private static bool Excuses((string Path, string Call, string Reason) allowed, (string Path, string Call) site) =>
         allowed.Path == site.Path && site.Call.StartsWith(allowed.Call, StringComparison.Ordinal);
 
+    private static IEnumerable<SourceFile> V4Files() =>
+        RepoSources.Under(Folder).Concat(RepoSources.Under(Validators)).Concat(RepoSources.Under(Extensions));
+
     private static List<(string Path, string Source)> V4Sources()
     {
-        return RepoSources.Under(Folder).Concat(RepoSources.Under(Validators)).Concat(RepoSources.Under(Extensions))
+        return V4Files()
             .Select(file => (file.Path, string.Join('\n', file.Text.Split('\n')
                 .Where(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal)))))
             .ToList();
