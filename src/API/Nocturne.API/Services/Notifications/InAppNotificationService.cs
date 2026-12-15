@@ -21,7 +21,7 @@ public class InAppNotificationService : IInAppNotificationService
     private readonly ISignalRBroadcastService _broadcastService;
     private readonly INotificationTemplateRegistry _templateRegistry;
     private readonly INotificationBell _bell;
-    private readonly Dictionary<string, INotificationActionHandler> _actionHandlers;
+    private readonly NotificationActionHandlerTable _actionHandlers;
     private readonly ILogger<InAppNotificationService> _logger;
 
     /// <summary>
@@ -45,7 +45,7 @@ public class InAppNotificationService : IInAppNotificationService
         ISignalRBroadcastService broadcastService,
         INotificationTemplateRegistry templateRegistry,
         INotificationBell bell,
-        IEnumerable<INotificationActionHandler> actionHandlers,
+        NotificationActionHandlerTable actionHandlers,
         ILogger<InAppNotificationService> logger
     )
     {
@@ -53,7 +53,7 @@ public class InAppNotificationService : IInAppNotificationService
         _broadcastService = broadcastService;
         _templateRegistry = templateRegistry;
         _bell = bell;
-        _actionHandlers = actionHandlers.ToDictionary(h => h.NotificationType, h => h);
+        _actionHandlers = actionHandlers;
         _logger = logger;
     }
 
@@ -374,7 +374,7 @@ public class InAppNotificationService : IInAppNotificationService
             return NotificationActionResult.NotHandled;
         }
 
-        var handler = _actionHandlers.GetValueOrDefault(notification.Type);
+        var handler = _actionHandlers.For(notification.Type);
         var admission = NotificationActionAccess.Admit(caller, notification.Type, actionId, handler);
         switch (admission.Grant)
         {
@@ -407,6 +407,7 @@ public class InAppNotificationService : IInAppNotificationService
                 notificationId,
                 actionId,
                 userId,
+                caller,
                 notification.SourceId,
                 notification.Metadata,
                 cancellationToken

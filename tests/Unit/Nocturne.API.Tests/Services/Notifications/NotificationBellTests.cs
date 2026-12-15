@@ -86,7 +86,7 @@ public class NotificationBellTests
     {
         var repository = new Mock<IInAppNotificationRepository>();
         var service = new InAppNotificationService(
-            repository.Object, _broadcast.Object, Templates, _bell, [], NullLogger<InAppNotificationService>.Instance);
+            repository.Object, _broadcast.Object, Templates, _bell, new NotificationActionHandlerTable([]), NullLogger<InAppNotificationService>.Instance);
         var user = Member.ToString();
         await _bell.SetShownInBellAsync(Member, InAppNotificationType.MealMatchingSuggestedMatch, false);
         await _mutes.SetMutedAsync(Member, InAppNotificationType.AlertsDeviceClockAhead.ToWireString(), true);
@@ -196,7 +196,7 @@ public class NotificationBellTests
         repository.Setup(r => r.CreateAsync(It.IsAny<InAppNotification>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((InAppNotification n, CancellationToken _) => n);
         var service = new InAppNotificationService(
-            repository.Object, _broadcast.Object, Templates, bell, [], NullLogger<InAppNotificationService>.Instance);
+            repository.Object, _broadcast.Object, Templates, bell, new NotificationActionHandlerTable([]), NullLogger<InAppNotificationService>.Instance);
         var user = Member.ToString();
 
         await service.CreateNotificationAsync(user, InAppNotificationType.AlertHeld.ToWireString(), "held");
@@ -229,7 +229,7 @@ public class NotificationBellTests
     public async Task TheListReadAndEveryPushCarryTheRecipientsSwitch()
     {
         var service = new InAppNotificationService(
-            _notifications.Object, _broadcast.Object, Templates, _bell, [], NullLogger<InAppNotificationService>.Instance);
+            _notifications.Object, _broadcast.Object, Templates, _bell, new NotificationActionHandlerTable([]), NullLogger<InAppNotificationService>.Instance);
         var user = Member.ToString();
         var muted = Stored(user, InAppNotificationType.MealMatchingSuggestedMatch);
         var shown = Stored(user, InAppNotificationType.MembershipApproved);
@@ -274,7 +274,7 @@ public class NotificationBellTests
     public async Task ANoticeReachesNativeDevicesExactlyWhenItsTemplateMirrorsIt(string type, bool mirrored)
     {
         var service = new InAppNotificationService(
-            _notifications.Object, _broadcast.Object, Templates, _bell, [], NullLogger<InAppNotificationService>.Instance);
+            _notifications.Object, _broadcast.Object, Templates, _bell, new NotificationActionHandlerTable([]), NullLogger<InAppNotificationService>.Instance);
         var user = Member.ToString();
         _notifications.Setup(r => r.GetActiveBySourceAsync(user, It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         _notifications.Setup(r => r.CreateAsync(It.IsAny<InAppNotification>(), It.IsAny<CancellationToken>()))

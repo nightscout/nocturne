@@ -1,5 +1,6 @@
 using System.Globalization;
 using Nocturne.API.Services.Treatments;
+using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Treatments;
@@ -48,6 +49,7 @@ public class MealMatchActionHandler(
         Guid notificationId,
         string actionId,
         string userId,
+        AlertAcknowledgementAuthority caller,
         string? sourceId,
         Dictionary<string, object>? metadata,
         CancellationToken cancellationToken = default)

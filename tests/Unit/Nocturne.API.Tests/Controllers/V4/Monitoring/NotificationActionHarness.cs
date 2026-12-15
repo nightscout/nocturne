@@ -47,7 +47,6 @@ internal sealed class NotificationActionHarness
         Alert = new RecordingHandler(new AlertActionHandler(
             Acknowledgements.Object,
             Mock.Of<ITenantAccessor>(),
-            Mock.Of<IHttpContextAccessor>(),
             NullLogger<AlertActionHandler>.Instance));
 
         var dispatcher = new InAppNotificationService(
@@ -55,7 +54,7 @@ internal sealed class NotificationActionHarness
             Mock.Of<ISignalRBroadcastService>(),
             Mock.Of<INotificationTemplateRegistry>(),
             Mock.Of<INotificationBell>(),
-            Handlers,
+            new NotificationActionHandlerTable(Handlers),
             NullLogger<InAppNotificationService>.Instance);
         Service
             .Setup(s => s.ExecuteActionAsync(
@@ -96,7 +95,7 @@ internal sealed class NotificationActionHarness
 
         return new NotificationsController(
             Service.Object,
-            new NotificationActionAccess(Handlers, Acknowledgements.Object, Mock.Of<ITenantAccessor>()),
+            new NotificationActionAccess(new NotificationActionHandlerTable(Handlers), Acknowledgements.Object, Mock.Of<ITenantAccessor>()),
             Mock.Of<INotificationBell>(),
             Mock.Of<ILogger<NotificationsController>>())
         {
@@ -131,6 +130,7 @@ internal sealed class NotificationActionHarness
             Guid notificationId,
             string actionId,
             string userId,
+            AlertAcknowledgementAuthority caller,
             string? sourceId,
             Dictionary<string, object>? metadata,
             CancellationToken cancellationToken = default)
