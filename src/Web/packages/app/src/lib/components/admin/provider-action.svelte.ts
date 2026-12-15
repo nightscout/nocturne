@@ -1,10 +1,5 @@
 import { describeSubmitError } from "#lib/forms/submit-error.js";
-
-/** What a provider action tells the person beside the list: a failure, or a change not made. */
-export interface ProviderActionNotice {
-  text: string;
-  failed: boolean;
-}
+import type { MessageState } from "#lib/hooks/message-state.svelte.js";
 
 /** The sentences for the problem codes the provider admin endpoints answer with. */
 export const providerErrorCodes = () => ({
@@ -12,19 +7,26 @@ export const providerErrorCodes = () => ({
 });
 
 /**
- * Runs a provider action and answers what to show beside the provider list, or null when the change
- * went through.
+ * Runs a provider action and puts what to show beside the provider list in `message`: an error for
+ * a failure, a neutral message for a change the person declined, nothing when the change went
+ * through.
  *
  * @param run Resolves false when the person declined to go on, as `withLockoutOverride` does.
+ * @returns Whether the change went through.
  */
-export async function providerActionNotice(
+export async function runProviderAction(
+  message: MessageState,
   run: () => Promise<boolean>,
   failure: string
-): Promise<ProviderActionNotice | null> {
+): Promise<boolean> {
   try {
-    if (await run()) return null;
-    return { text: "Nocturne did not change the provider.", failed: false };
+    if (await run()) {
+      message.clear();
+      return true;
+    }
+    message.neutral("Nocturne did not change the provider.");
   } catch (err: unknown) {
-    return { text: describeSubmitError(err, failure, providerErrorCodes()), failed: true };
+    message.error(describeSubmitError(err, failure, providerErrorCodes()));
   }
+  return false;
 }

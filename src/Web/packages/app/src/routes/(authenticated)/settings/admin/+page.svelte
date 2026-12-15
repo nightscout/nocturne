@@ -19,10 +19,7 @@
   import JobsTabContent from "#lib/components/admin/JobsTabContent.svelte";
   import OidcProviderDialog from "#lib/components/admin/OidcProviderDialog.svelte";
   import { withLockoutOverride } from "#lib/components/admin/lockout-override.js";
-  import {
-    providerActionNotice,
-    type ProviderActionNotice,
-  } from "#lib/components/admin/provider-action.svelte.js";
+  import { runProviderAction } from "#lib/components/admin/provider-action.svelte.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import type {
     TenantRoleDto,
@@ -32,6 +29,7 @@
     JobLedgerListing,
   } from "#lib/api/index.js";
   import { fresh } from "#lib/api/fresh-query.js";
+  import { createMessageState } from "#lib/hooks/message-state.svelte.js";
 
   // State
   const requestedTab = page.url.searchParams.get("tab");
@@ -51,7 +49,7 @@
   let oidcConfigManaged = $state(false);
   let oidcLoading = $state(false);
   let oidcError = $state<string | null>(null);
-  let oidcNotice = $state<ProviderActionNotice | null>(null);
+  const oidcMessage = createMessageState({ clearAfterMs: 3000 });
 
   // Provider dialog
   let isProviderDialogOpen = $state(false);
@@ -77,7 +75,7 @@
       ]);
       oidcConfigManaged = managed?.isConfigManaged ?? false;
       oidcProviders = providers ?? [];
-      oidcNotice = null;
+      oidcMessage.clear();
       // The Identity Providers tab is hidden when config-managed; fall back to Integrations.
       if (oidcConfigManaged && activeTab === "identity-providers") {
         activeTab = "integrations";
@@ -113,7 +111,7 @@
     const id = p.id;
     if (!id) return;
     if (!confirm(`Delete provider "${p.name}"?`)) return;
-    await runProviderAction(
+    await providerAction(
       () => withLockoutOverride(p.name, (force) => oidcRemote.remove({ id, force })),
       "Failed to delete provider."
     );
@@ -122,7 +120,7 @@
   async function toggleProvider(p: OidcProviderResponse) {
     const id = p.id;
     if (!id) return;
-    await runProviderAction(async () => {
+    await providerAction(async () => {
       if (!p.isEnabled) {
         await oidcRemote.enable(id);
         return true;
@@ -131,9 +129,8 @@
     }, "Failed to change whether this provider is enabled.");
   }
 
-  async function runProviderAction(run: () => Promise<boolean>, failure: string) {
-    oidcNotice = await providerActionNotice(run, failure);
-    if (oidcNotice === null) await loadOidcData();
+  async function providerAction(run: () => Promise<boolean>, failure: string) {
+    if (await runProviderAction(oidcMessage, run, failure)) await loadOidcData();
   }
 
   let jobs = $state<JobLedgerListing | null>(null);
@@ -259,7 +256,7 @@
       </Tabs.List>
 
       <OidcProvidersTabContent
-        notice={oidcNotice}
+        message={oidcMessage.current}
         providers={oidcProviders}
         configManaged={oidcConfigManaged}
         loading={oidcLoading}
