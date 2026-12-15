@@ -171,10 +171,8 @@ describe("selecting a person", () => {
 
     await expect.element(panel().getByRole("heading", { name: "Goals" })).toBeVisible();
     await expect
-      .element(panel().getByTestId("person-goal-statement"))
-      .toHaveTextContent(
-        "54%. 16 points below the goal. Down 12 points from the previous 14 days."
-      );
+      .element(panel().getByTestId("goal-standing"))
+      .toHaveTextContent(/^Not met, 16 points below · Down 12 points$/);
     await expect.element(panel().getByTestId("goal-pin")).toHaveAttribute("data-head", "hollow");
     expect(reads.goals.length).toBeGreaterThan(0);
     expect(reads.goals).toEqual(reads.goals.map(() => true));

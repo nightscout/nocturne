@@ -23,8 +23,12 @@ export const DOCS_HERO: Record<string, DocsHero> = {
   'installation/docker-compose': { artwork: 'overlapping-shapes', palette: 'dusk' },
   'installation/portainer': { artwork: 'suitcase', palette: 'dusk' },
   'installation/oracle-cloud': { artwork: 'chat-bubble', palette: 'water' },
+  'installation/proxmox': { artwork: 'overlapping-shapes', palette: 'slate' },
+  'installation/home-assistant': { artwork: 'apartment', palette: 'moss' },
   'installation/byo-postgres': { artwork: 'key', palette: 'ember', wrap: false },
   'installation/reverse-proxy': { artwork: 'shield', palette: 'water' },
+  'installation/lost-env-file': { artwork: 'key', palette: 'moonlight' },
+  'installation/move-server': { artwork: 'suitcase', palette: 'water' },
 
   // Authentication
   authentication: { artwork: 'people-group', palette: 'dusk' },
@@ -65,6 +69,7 @@ export const DOCS_HERO: Record<string, DocsHero> = {
   observability: { artwork: 'distant-mountains', palette: 'slate' },
   'page-counts': { artwork: 'shield', palette: 'slate' },
   sdks: { artwork: 'magnifying-glass', palette: 'water' },
+  'ai-skills': { artwork: 'linked-rings', palette: 'moonlight' },
   'windows-widget': { artwork: 'phone', palette: 'slate' },
   'windows-widget-privacy': { artwork: 'shield', palette: 'water' },
   'browser-extension': { artwork: 'alarm-bell', palette: 'dusk' },

@@ -19,8 +19,8 @@ if grep -rlE 'not defined in the|Unexpected value' "$models"; then
   failed=1
 fi
 
-# Positive checks, so a reworded stock message cannot hide a regression. String enums fall back to
-# UNKNOWN_DEFAULT_OPEN_API and integer enums to NUMBER_unknown_default_open_api.
+# Positive checks, so a reworded stock message cannot hide a regression. Every enum falls back to
+# UNKNOWN_DEFAULT_OPEN_API (sdk/name-integer-enum-members.js names it in integer enums).
 enums="$(grep -rlE 'static [A-Za-z]+ fromValue\(' "$models" || true)"
 if [ -z "$enums" ]; then
   echo "No enums found under $models." >&2

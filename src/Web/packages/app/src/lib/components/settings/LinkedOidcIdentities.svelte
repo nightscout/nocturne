@@ -1,5 +1,6 @@
 <script lang="ts">
-  import SuccessBanner from "#lib/forms/SuccessBanner.svelte";
+  import { createMessageState } from "#lib/hooks/message-state.svelte.js";
+  import MessageBanner from "#lib/forms/MessageBanner.svelte";
   import * as Card from "#lib/components/ui/card/index.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -10,7 +11,6 @@
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import Clock from "@lucide/svelte/icons/clock";
-  import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import { EmptyState } from "#lib/components/shared/index.js";
   import { fingerprintArtwork } from "#lib/watercolour-icons.js";
   import { formatMediumDateTime } from "#lib/utils/formatting.js";
@@ -39,9 +39,6 @@
   const identities = $derived(linkedQuery.current?.identities ?? []);
   const isLoading = $derived(linkedQuery.loading);
 
-  let errorMessage = $state<string | null>(null);
-  let successMessage = $state<string | null>(null);
-
   let showRemoveDialog = $state(false);
   let removeTarget = $state<{
     id?: string;
@@ -62,12 +59,7 @@
     (providersQuery.current?.providers ?? []).filter((p) => p.id && !linkedProviderIds.has(p.id))
   );
 
-  function clearMessagesSoon() {
-    setTimeout(() => {
-      errorMessage = null;
-      successMessage = null;
-    }, 5000);
-  }
+  const message = createMessageState({ clearAfterMs: 5000 });
 
   function confirmRemove(identity: { id?: string; providerName?: string; email?: string | null }) {
     removeTarget = identity;
@@ -81,22 +73,20 @@
   async function handleRemove() {
     if (!removeTarget?.id) return;
     isRemoving = removeTarget.id;
-    errorMessage = null;
+    message.clear();
     showRemoveDialog = false;
 
     try {
       await unlinkIdentity(removeTarget.id);
       await invalidateAll();
-      successMessage = "Sign-in method removed.";
-      clearMessagesSoon();
+      message.success("Sign-in method removed.", { wash: false });
     } catch (err) {
       confirmIdentity.askAfterRefusal(err);
       if (errorStatus(err) === 409 || errorBodyCode(err) === "last_factor") {
-        errorMessage = "Cannot remove your only sign-in method. Add another first.";
+        message.error("Cannot remove your only sign-in method. Add another first.");
       } else {
-        errorMessage = describeSubmitError(err, "Failed to remove sign-in method.");
+        message.error(describeSubmitError(err, "Failed to remove sign-in method."));
       }
-      clearMessagesSoon();
     } finally {
       isRemoving = null;
       removeTarget = null;
@@ -142,18 +132,7 @@
     </div>
   </Card.Header>
   <Card.Content class="space-y-3">
-    {#if errorMessage}
-      <div
-        class="flex items-start gap-3 rounded-md border border-destructive/20 bg-destructive/5 p-3"
-      >
-        <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
-        <p class="text-sm text-destructive">{errorMessage}</p>
-      </div>
-    {/if}
-
-    {#if successMessage}
-      <SuccessBanner wash={false}>{successMessage}</SuccessBanner>
-    {/if}
+    <MessageBanner message={message.current} />
 
     {#if isLoading}
       <div class="flex items-center justify-center py-8">

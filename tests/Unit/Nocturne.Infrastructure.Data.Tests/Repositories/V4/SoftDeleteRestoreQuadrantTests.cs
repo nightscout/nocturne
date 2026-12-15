@@ -48,7 +48,7 @@ public class SoftDeleteRestoreQuadrantTests : IDisposable
         _contextB = _db.CreateContext(TenantB);
 
         var dedup = new Mock<IDuplicateLinker>().Object;
-        var audit = new Mock<IAuditContext>().Object;
+        var audit = new TestAuditActor();
 
         _tempBasalsA = new TempBasalRepository(
             new TestNocturneDbContextFactory(_contextA), dedup, audit, NullLogger<TempBasalRepository>.Instance);

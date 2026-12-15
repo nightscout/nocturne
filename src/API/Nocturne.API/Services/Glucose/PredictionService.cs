@@ -70,7 +70,7 @@ public class PredictionService : IPredictionService
 
         if (orefVersion is null)
         {
-            throw new InvalidOperationException("The oref library is not available");
+            throw new NoForecastToGiveException("The oref library is not available");
         }
 
         // Fetch recent glucose readings (last 10 entries at-or-before the anchor for delta
@@ -82,7 +82,7 @@ public class PredictionService : IPredictionService
 
         if (!glucoseEntries.Any())
         {
-            throw new InvalidOperationException("No glucose readings available for predictions");
+            throw new NoForecastToGiveException("No glucose readings available for predictions");
         }
 
         // Convert to oref glucose readings
@@ -99,7 +99,7 @@ public class PredictionService : IPredictionService
 
         if (!orefGlucose.Any())
         {
-            throw new InvalidOperationException("No valid glucose readings available");
+            throw new NoForecastToGiveException("No valid glucose readings available");
         }
 
         // Calculate glucose status (delta, avgdelta)
@@ -108,7 +108,7 @@ public class PredictionService : IPredictionService
             glucoseStatus?.Glucose ?? 0, glucoseStatus?.Delta ?? 0, glucoseStatus != null);
         if (glucoseStatus == null)
         {
-            throw new InvalidOperationException("The glucose status could not be calculated");
+            throw new NoForecastToGiveException("The glucose status could not be calculated");
         }
 
         // Fetch treatments in the 24h window ending at the anchor. 24h matches what
@@ -140,7 +140,7 @@ public class PredictionService : IPredictionService
             .ToList();
 
         var iobData = CalculateIob(profile, orefTreatments, now)
-            ?? throw new InvalidOperationException("oref could not calculate IOB, so there is no forecast");
+            ?? throw new NoForecastToGiveException("oref could not calculate IOB, so there is no forecast");
 
         double? cob = hasCarbRatio ? CalculateCob(profile, orefGlucose, orefTreatments, now)?.Cob ?? 0 : null;
 
@@ -183,6 +183,27 @@ public class PredictionService : IPredictionService
         };
     }
 
+    /// <inheritdoc />
+    public async Task<MissingTherapySetting?> MissingSettingAsync(CancellationToken cancellationToken = default) =>
+        (await ReadForecastSettingsAsync(null, _time.GetUtcNow().ToUnixTimeMilliseconds(), cancellationToken)).Missing;
+
+    /// <summary>The settings every forecast needs, in force at <paramref name="nowMills"/>.</summary>
+    private readonly record struct ForecastSettings(double Dia, double Sensitivity, MissingTherapySetting? Missing);
+
+    /// <summary>
+    /// The insulin action time and sensitivity in force at <paramref name="nowMills"/>, or the first
+    /// of them that is not set. The one rule for which settings refuse a forecast, for
+    /// <see cref="GetProfileAsync"/> and <see cref="MissingSettingAsync"/> alike.
+    /// </summary>
+    private async Task<ForecastSettings> ReadForecastSettingsAsync(string? profileId, long nowMills, CancellationToken ct)
+    {
+        if (await _therapySettings.GetDIAAsync(nowMills, profileId, ct) is not { } dia)
+            return new ForecastSettings(0, 0, MissingTherapySetting.InsulinActionTime);
+        if (await _sensitivity.FindSensitivityAsync(nowMills, profileId, ct) is not { } sensitivity)
+            return new ForecastSettings(dia, 0, MissingTherapySetting.Sensitivity);
+        return new ForecastSettings(dia, sensitivity, null);
+    }
+
     /// <summary>
     /// Build an oref profile from V4 resolvers, anchored at <paramref name="nowMills"/> so
     /// schedule-driven settings (basal, sensitivity, carb ratio, target) reflect the
@@ -191,8 +212,8 @@ public class PredictionService : IPredictionService
     /// schedule is in force the current basal is 0, so a zero temp withholds nothing and the zero-temp
     /// curve follows the IOB curve. With no insulin action time or no sensitivity set there is no
     /// forecast, so it throws <see cref="NoForecastException"/>. With no carb ratio the profile carries
-    /// none. A store failure reading the profile throws <see cref="InvalidOperationException"/>, the
-    /// service's "no forecast" refusal.
+    /// none. A store failure reading the profile throws a plain <see cref="InvalidOperationException"/>,
+    /// which is a defect and not a "no forecast" refusal: the controller does not answer it as a 404.
     /// </summary>
     private async Task<(OrefModels.OrefProfile Profile, bool HasScheduledBasal)> GetProfileAsync(
         string? profileId, long nowMills, CancellationToken cancellationToken)
@@ -201,18 +222,18 @@ public class PredictionService : IPredictionService
         var bolusInsulin = await ResolveBolusInsulinAsync();
         var peak = bolusInsulin is { Peak: > 0 } ? bolusInsulin.Peak : (int?)null;
         var curve = bolusInsulin?.Curve;
-        var dia = await _therapySettings.GetDIAAsync(nowMills, profileId, cancellationToken)
-            ?? throw new NoForecastException(
-                MissingTherapySetting.InsulinActionTime, "No insulin action time is set, so there is no forecast.");
         var carbRatio = await _carbRatio.GetCarbRatioAsync(nowMills, profileId, cancellationToken);
         double? basal = null;
 
         try
         {
+            var (dia, sens) = await ReadForecastSettingsAsync(profileId, nowMills, cancellationToken) switch
+            {
+                { Missing: { } missing } => throw new NoForecastException(
+                    missing, $"No forecast: {EnumWireNames<MissingTherapySetting>.Of(missing)} is not set."),
+                var read => (read.Dia, read.Sensitivity),
+            };
             basal = await _basalRate.GetBasalRateAsync(nowMills, profileId, cancellationToken);
-            var sens = await _sensitivity.FindSensitivityAsync(nowMills, profileId, cancellationToken)
-                ?? throw new NoForecastException(
-                    MissingTherapySetting.Sensitivity, "No insulin sensitivity is set, so there is no forecast.");
 
             var hasTherapySettings = await _therapySettings.HasDataAsync(cancellationToken);
             var minBg = hasTherapySettings

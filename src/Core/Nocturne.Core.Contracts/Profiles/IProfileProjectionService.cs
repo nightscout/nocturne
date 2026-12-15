@@ -21,6 +21,13 @@ public interface IProfileProjectionService
     Task<Profile?> GetCurrentProfileAsync(CancellationToken ct = default);
 
     /// <summary>
+    /// The profile document a tenant with schedules and no stored document is served: assembled from the
+    /// schedules, under one id derived from the tenant, with nothing a schedule does not hold. Nothing is stored.
+    /// </summary>
+    /// <returns>The document, or <c>null</c> when any document is stored or there is no schedule.</returns>
+    Task<Profile?> GetProjectedProfileAsync(CancellationToken ct = default);
+
+    /// <summary>
     /// The whole profile document <paramref name="id"/> resolves to through <see cref="ResolveDocumentIdAsync"/>.
     /// </summary>
     /// <param name="id">Legacy MongoDB ObjectId or GUID identifier.</param>

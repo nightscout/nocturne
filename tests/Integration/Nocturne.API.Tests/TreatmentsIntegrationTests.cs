@@ -828,8 +828,6 @@ public class TreatmentsIntegrationTests : ApiIntegrationTestBase
             if (identifier is not null)
             {
                 body["identifier"] = identifier;
-                body["srvCreated"] = mills;
-                body["srvModified"] = mills + 5_000;
             }
             return body;
         }
@@ -855,10 +853,26 @@ public class TreatmentsIntegrationTests : ApiIntegrationTestBase
         });
         phantom.StatusCode.Should().Be(HttpStatusCode.OK, await phantom.Content.ReadAsStringAsync());
 
-        V3Result(await client.GetFromJsonAsync<JsonElement>($"/api/v3/treatments/{created}"))
-            .GetProperty("eventType").GetString().Should().Be("Temp Basal");
+        var note = await client.PatchAsJsonAsync($"/api/v3/treatments/{created}", new Dictionary<string, object>
+        {
+            ["eventType"] = "Note",
+            ["notes"] = "x",
+            ["identifier"] = created,
+        });
+        note.StatusCode.Should().Be(HttpStatusCode.OK, await note.Content.ReadAsStringAsync());
+
+        var replacedAsNote = TempBasal(60_000, created);
+        replacedAsNote["eventType"] = "Note";
+        replacedAsNote["notes"] = "x";
+        var put = await client.PutAsJsonAsync($"/api/v3/treatments/{created}", replacedAsNote);
+        put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
+
+        var served = V3Result(await client.GetFromJsonAsync<JsonElement>($"/api/v3/treatments/{created}"));
+        served.GetProperty("eventType").GetString().Should().Be("Temp Basal");
+        served.TryGetProperty("notes", out var notes).Should().BeFalse("no edit naming another event type is written: {0}", notes);
         var stored = (await TreatmentsAtAsync(createdAt)).Should().ContainSingle().Which;
         stored.EventType.Should().Be("Temp Basal");
+        stored.Notes.Should().BeNull();
         stored.Duration.Should().BeApproximately(4_250 / 60_000.0, 1e-6, "both PATCHes cut the temp basal to 4.25 s");
     }
 

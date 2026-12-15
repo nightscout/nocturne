@@ -74,7 +74,7 @@ public class ConnectorConfigurationDelegatedChangeTests : IDisposable
             new OAuthGrantRepository(_dbContext.AsFactory()),
             _encryption,
             Mock.Of<ISignalRBroadcastService>(),
-            Mock.Of<IAuditContext>(),
+            new TestAuditActor(),
             new ConfigurationBuilder().Build(),
             Mock.Of<IHostEnvironment>(),
             [_invalidator.Object],

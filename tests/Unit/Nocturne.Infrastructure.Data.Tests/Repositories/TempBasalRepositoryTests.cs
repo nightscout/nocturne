@@ -35,7 +35,7 @@ public class TempBasalRepositoryTests : IDisposable
         _repository = new TempBasalRepository(
             new TestNocturneDbContextFactory(_context),
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<TempBasalRepository>.Instance);
     }
 

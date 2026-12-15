@@ -1,5 +1,6 @@
 <script lang="ts">
-  import SuccessBanner from "#lib/forms/SuccessBanner.svelte";
+  import { createMessageState } from "#lib/hooks/message-state.svelte.js";
+  import MessageBanner from "#lib/forms/MessageBanner.svelte";
   import { page } from "$app/state";
   import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
@@ -14,7 +15,6 @@
   import * as Card from "#lib/components/ui/card/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import Users from "@lucide/svelte/icons/users";
-  import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import Link from "@lucide/svelte/icons/link";
   import ShieldAlert from "@lucide/svelte/icons/shield-alert";
   import Globe from "@lucide/svelte/icons/globe";
@@ -140,8 +140,6 @@
   // --- UI state ---
 
   let showCreateInvite = $state(false);
-  let errorMessage = $state<string | null>(null);
-  let successMessage = $state<{ text: string; wash: boolean } | null>(null);
 
   // --- Member edit state ---
   let expandedMember = $state<string | null>(null);
@@ -154,12 +152,7 @@
   // public access card above, not as removable/editable cards.
   const visibleMembers = $derived(allMembers.filter((m) => !m.isSystemSubject));
 
-  function clearMessages() {
-    setTimeout(() => {
-      successMessage = null;
-      errorMessage = null;
-    }, 3000);
-  }
+  const message = createMessageState({ clearAfterMs: 3000 });
 
   function toggleExpandMember(memberId: string) {
     memberSaveError = null;
@@ -195,9 +188,8 @@
       if (typeof accessEndsAt === "string") {
         await setMemberAccessEnd({ id: memberId, request: { accessEndsAt } });
       }
-      successMessage = { text: "Member updated successfully.", wash: true };
+      message.success("Member updated successfully.", { wash: true });
       expandedMember = null;
-      clearMessages();
     } catch (e) {
       memberSaveError = describeSubmitError(
         e,
@@ -211,49 +203,43 @@
 
   async function handleStopTeamAccess(teamId: string) {
     stoppingTeamId = teamId;
-    errorMessage = null;
+    message.clear();
     try {
       await stopTeamAccess(teamId);
-      successMessage = { text: "Access of the team stopped.", wash: false };
-      clearMessages();
+      message.success("Access of the team stopped.", { wash: false });
     } catch (err) {
-      errorMessage = describeRemoteError(err, "Failed to stop the access of the team. Try again.", {
-        missing: () => "This team no longer has access.",
-        forbiddenReason: true,
-        serverError: false,
-      });
+      message.error(
+        describeRemoteError(err, "Failed to stop the access of the team. Try again.", {
+          missing: () => "This team no longer has access.",
+          forbiddenReason: true,
+          serverError: false,
+        })
+      );
       if (errorStatus(err) === 404) void teamAccessQuery?.refresh();
-      clearMessages();
     } finally {
       stoppingTeamId = null;
     }
   }
 
   async function handleApproveRequest(requestId: string, roleIds: string[], accessEndsAt?: string) {
-    errorMessage = null;
+    message.clear();
     try {
       await approveRequest({ id: requestId, request: { roleIds, accessEndsAt } });
-      successMessage = { text: "Membership request approved.", wash: true };
-      clearMessages();
+      message.success("Membership request approved.", { wash: true });
     } catch (err) {
-      errorMessage = describeSubmitError(
-        err,
-        "Failed to approve request. Try again.",
-        memberProblemMessages
+      message.error(
+        describeSubmitError(err, "Failed to approve request. Try again.", memberProblemMessages)
       );
-      clearMessages();
     }
   }
 
   async function handleDenyRequest(requestId: string) {
-    errorMessage = null;
+    message.clear();
     try {
       await denyRequest(requestId);
-      successMessage = { text: "Membership request denied.", wash: false };
-      clearMessages();
+      message.success("Membership request denied.", { wash: false });
     } catch (err) {
-      errorMessage = describeSubmitError(err, "Failed to deny request. Try again.");
-      clearMessages();
+      message.error(describeSubmitError(err, "Failed to deny request. Try again."));
     }
   }
 </script>
@@ -300,18 +286,7 @@
     </div>
   </div>
 
-  {#if errorMessage}
-    <div
-      class="flex items-start gap-3 rounded-md border border-destructive/20 bg-destructive/5 p-3"
-    >
-      <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
-      <p class="text-sm text-destructive">{errorMessage}</p>
-    </div>
-  {/if}
-
-  {#if successMessage}
-    <SuccessBanner wash={successMessage.wash}>{successMessage.text}</SuccessBanner>
-  {/if}
+  <MessageBanner message={message.current} />
 
   <PublicAccessCard signInRequired={handedOff} />
 
@@ -368,18 +343,18 @@
                 onSave={(changes) => saveMemberChanges(member.id!, changes)}
                 onRemove={async () => {
                   if (!member.subjectId) return;
-                  errorMessage = null;
+                  message.clear();
                   try {
                     await removeMember(member.subjectId);
-                    successMessage = { text: "Member removed successfully.", wash: false };
-                    clearMessages();
+                    message.success("Member removed successfully.", { wash: false });
                   } catch (e) {
-                    errorMessage = describeSubmitError(
-                      e,
-                      "Failed to remove member. Try again.",
-                      memberProblemMessages
+                    message.error(
+                      describeSubmitError(
+                        e,
+                        "Failed to remove member. Try again.",
+                        memberProblemMessages
+                      )
                     );
-                    clearMessages();
                   }
                 }}
               />
@@ -418,14 +393,12 @@
           isRevoking={isRevokingInvite !== null}
           onRevoke={async (inviteId) => {
             isRevokingInvite = inviteId;
-            errorMessage = null;
+            message.clear();
             try {
               await revokeInvite(inviteId);
-              successMessage = { text: "Invite revoked successfully.", wash: false };
-              clearMessages();
+              message.success("Invite revoked successfully.", { wash: false });
             } catch (err) {
-              errorMessage = describeSubmitError(err, "Failed to revoke invite. Try again.");
-              clearMessages();
+              message.error(describeSubmitError(err, "Failed to revoke invite. Try again."));
             } finally {
               isRevokingInvite = null;
             }
@@ -451,16 +424,14 @@
       onStop={handleStopTeamAccess}
       onStale={() => void teamAccessQuery?.refresh()}
       onSuccess={(text) => {
-        successMessage = { text, wash: false };
-        clearMessages();
+        message.success(text, { wash: false });
       }}
     />
     <TeamStaffBlocksSection
       blocks={staffBlocksQuery?.current ?? []}
       canDecide={canEditMemberRoles && callerIsOwner}
       onSuccess={(text) => {
-        successMessage = { text, wash: false };
-        clearMessages();
+        message.success(text, { wash: false });
       }}
     />
   {/if}

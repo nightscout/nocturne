@@ -3,6 +3,7 @@ title: Sign in with any OIDC provider
 ---
 
 <script>
+  import SiteNote from '#lib/components/docs/site/SiteNote.svelte';
   import Callout from '@nocturne/cms/components/Callout.svelte';
   import PlatformAdminNote from '#lib/components/docs/PlatformAdminNote.svelte';
 </script>
@@ -22,11 +23,12 @@ everything else: Okta, Auth0, Keycloak, Authentik, Microsoft Entra ID, Zitadel, 
 Whichever provider you use, register this redirect (callback) URL with it:
 
 ```
-https://your-instance.com/api/auth/oidc/callback
+https://nocturne.example.com/api/auth/oidc/callback
 ```
 
-Replace `your-instance.com` with your actual Nocturne domain. This is the same URL for
-every provider. Only the credentials differ.
+This is the same URL for every provider. Only the credentials differ.
+
+<SiteNote />
 
 ## Two ways to configure providers
 

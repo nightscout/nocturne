@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using Moq;
 using Nocturne.API.Controllers.V1;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Contracts.Repositories;
 using Xunit;
@@ -30,6 +31,7 @@ public class FoodControllerTests
         _controller = new FoodController(
             _mockFoodRepository.Object,
             FoodServices.Over(_mockFoodRepository.Object),
+            Mock.Of<IDocumentProcessingService>(),
             _mockLogger.Object
         );
 

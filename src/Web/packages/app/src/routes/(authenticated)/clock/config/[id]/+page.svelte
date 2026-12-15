@@ -18,6 +18,7 @@
     getRealtimeStore,
     setClockGlucoseSource,
   } from "#lib/stores/realtime-store.svelte.js";
+  import { currentGlucoseStatus } from "#lib/stores/current-glucose-status.svelte.js";
   import { getDefinitions } from "#lib/api/generated/trackers.generated.remote.js";
   import { getByIdForEdit as getClockFaceById } from "#lib/api/clockfaces.remote.js";
   import {
@@ -44,7 +45,7 @@
   import ClockFaceRenderer from "#lib/components/clock/ClockFaceRenderer.svelte";
   import ClockScreenSetupDialog from "#lib/components/clock/ClockScreenSetupDialog.svelte";
   import UnsavedGuard from "#lib/components/shared/UnsavedGuard.svelte";
-  import type { ClockElement, TrackerDefinitionDto } from "#lib/api/index.js";
+  import type { ClockElement, ClockSettings, TrackerDefinitionDto } from "#lib/api/index.js";
   import { createCopyFeedback } from "#lib/hooks/copy-feedback.svelte.js";
 
   // Clock builder imports
@@ -82,6 +83,9 @@
   let manualLink = $state<string | null>(null);
   /** The name and layout as last loaded or saved, to tell the edits not yet saved. */
   let savedState = $state<string | null>(null);
+  const savedSettings = $derived<ClockSettings | undefined>(
+    savedState === null ? undefined : JSON.parse(savedState).config.settings
+  );
   let previewOpen = $state(false);
   let setupOpen = $state(false);
   const modifierKey = useModifierKey();
@@ -107,7 +111,8 @@
   );
 
   // The editor draws the face with the reading it would show now, from the realtime store.
-  const glucose = clockGlucoseSourceOf(getRealtimeStore());
+  const realtimeStore = getRealtimeStore();
+  const glucose = clockGlucoseSourceOf(realtimeStore, currentGlucoseStatus);
   setClockGlucoseSource(glucose);
 
   // Tracker definitions
@@ -479,7 +484,7 @@
 
 {#snippet editElement(rowIndex: number, elementIndex: number, content: Snippet)}
   {@const element = config.rows[rowIndex].elements[elementIndex]}
-  {@const hiddenNow = isTrackerHiddenNow(element, previewData)}
+  {@const hiddenNow = isTrackerHiddenNow(element, previewData, realtimeStore.now)}
   <div class="relative">
     <!-- eslint-disable-next-line no-restricted-syntax -- draggable element on the clock canvas -->
     <button
@@ -642,6 +647,7 @@
         onSettingsChange={(settings) => (config.settings = settings)}
         onReset={resetToDefault}
         {parts}
+        {savedSettings}
       />
     </ClockBuilderHeader>
 

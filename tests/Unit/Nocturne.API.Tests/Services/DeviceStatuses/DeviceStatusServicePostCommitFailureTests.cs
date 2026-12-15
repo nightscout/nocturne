@@ -7,6 +7,7 @@ using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -118,6 +119,7 @@ public sealed class DeviceStatusServicePostCommitFailureTests : IDisposable
             decomposer,
             Mock.Of<IRecordChangePublisher>(),
             _events.Object,
+            Mock.Of<IDocumentProcessingService>(),
             NullLogger<DeviceStatusService>.Instance);
 
     private static DeviceStatus Uploaded(string id, int battery) => new()

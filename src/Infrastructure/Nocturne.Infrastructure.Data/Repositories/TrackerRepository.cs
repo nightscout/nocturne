@@ -587,43 +587,19 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
     /// <remarks>
     /// Runs as a <see cref="DbUnitOfWork"/>: this repository's own when it was constructed over one,
     /// else a new unit, taking the definition's lock (<see cref="AdvisoryLockExtensions"/>) before
-    /// the work and handing it a repository over the unit. Opening the connection sets the tenant
+    /// the work and handing it a repository over the unit, and commits it with
+    /// <see cref="DbUnitOfWork.CommitJudgedByCommitAsync{T}"/>. Opening the connection sets the tenant
     /// GUCs (TenantConnectionInterceptor), so every statement in the transaction runs under the
     /// context's tenant.
     /// </remarks>
-    public virtual async Task<T> ExecuteUnderDefinitionLockAsync<T>(
+    public virtual Task<T> ExecuteUnderDefinitionLockAsync<T>(
         Guid definitionId,
         Func<ITrackerRepository, CancellationToken, Task<T>> work,
-        Func<ITrackerRepository, T, CancellationToken, Task<bool>>? verifySucceeded = null,
+        Func<T, bool> standsWithoutCheck,
         CancellationToken cancellationToken = default
-    )
-    {
-        if (_unit is not null)
-            return await CommitUnderLockAsync(_unit, this, definitionId, work, verifySucceeded, cancellationToken);
-
-        await using var unit = await DbUnitOfWork.OpenAsync(_contexts!, cancellationToken);
-        var result = await CommitUnderLockAsync(
-            unit, new TrackerRepository(unit, _time), definitionId, work, verifySucceeded, cancellationToken);
-        await unit.AnnounceAsync(_changes);
-        return result;
-    }
-
-    private static Task<T> CommitUnderLockAsync<T>(
-        DbUnitOfWork unit,
-        ITrackerRepository bound,
-        Guid definitionId,
-        Func<ITrackerRepository, CancellationToken, Task<T>> work,
-        Func<ITrackerRepository, T, CancellationToken, Task<bool>>? verifySucceeded,
-        CancellationToken cancellationToken) =>
-        unit.CommitAsync(
-            async ct =>
-            {
-                await unit.Context.LockForTransactionAsync(SuccessionLockClass, definitionId, ct);
-                return await work(bound, ct);
-            },
-            verifySucceeded is null ? null : (result, ct) => verifySucceeded(bound, result, ct),
-            ct: cancellationToken
-        );
+    ) =>
+        CommitUnderLockAsync(
+            SuccessionLockClass, _ => definitionId, (bound, _, ct) => work(bound, ct), standsWithoutCheck, cancellationToken);
 
     private const int ConsumableLockClass = 0x4E54_434E;
 
@@ -632,36 +608,47 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
     /// The lock is keyed on the context's tenant, taken as <see cref="ExecuteUnderDefinitionLockAsync{T}"/>
     /// takes the definition's.
     /// </remarks>
-    public virtual async Task<T> ExecuteAsync<T>(
+    public virtual Task<T> ExecuteAsync<T>(
         Func<ITrackerRepository, DbUnitOfWork, CancellationToken, Task<T>> work,
-        Func<ITrackerRepository, T, CancellationToken, Task<bool>>? verifySucceeded = null,
+        Func<T, bool> standsWithoutCheck,
         CancellationToken cancellationToken = default
-    )
+    ) =>
+        CommitUnderLockAsync(
+            ConsumableLockClass, unit => unit.Context.TenantId, work, standsWithoutCheck, cancellationToken);
+
+    private async Task<T> CommitUnderLockAsync<T>(
+        int lockClass,
+        Func<DbUnitOfWork, Guid> lockKey,
+        Func<ITrackerRepository, DbUnitOfWork, CancellationToken, Task<T>> work,
+        Func<T, bool> standsWithoutCheck,
+        CancellationToken cancellationToken)
     {
         if (_unit is not null)
-            return await CommitUnderConsumableLockAsync(_unit, this, work, verifySucceeded, cancellationToken);
+            return await CommitUnderLockAsync(_unit, this, lockClass, lockKey, work, standsWithoutCheck, cancellationToken);
 
         await using var unit = await DbUnitOfWork.OpenAsync(_contexts!, cancellationToken);
-        var result = await CommitUnderConsumableLockAsync(
-            unit, new TrackerRepository(unit, _time), work, verifySucceeded, cancellationToken);
+        var result = await CommitUnderLockAsync(
+            unit, new TrackerRepository(unit, _time), lockClass, lockKey, work, standsWithoutCheck, cancellationToken);
         await unit.AnnounceAsync(_changes);
         return result;
     }
 
-    private static Task<T> CommitUnderConsumableLockAsync<T>(
+    private static Task<T> CommitUnderLockAsync<T>(
         DbUnitOfWork unit,
         ITrackerRepository bound,
+        int lockClass,
+        Func<DbUnitOfWork, Guid> lockKey,
         Func<ITrackerRepository, DbUnitOfWork, CancellationToken, Task<T>> work,
-        Func<ITrackerRepository, T, CancellationToken, Task<bool>>? verifySucceeded,
+        Func<T, bool> standsWithoutCheck,
         CancellationToken cancellationToken) =>
-        unit.CommitAsync(
+        unit.CommitJudgedByCommitAsync(
             async ct =>
             {
-                await unit.Context.LockForTransactionAsync(ConsumableLockClass, unit.Context.TenantId, ct);
+                await unit.Context.LockForTransactionAsync(lockClass, lockKey(unit), ct);
                 return await work(bound, unit, ct);
             },
-            verifySucceeded is null ? null : (result, ct) => verifySucceeded(bound, result, ct),
-            ct: cancellationToken
+            standsWithoutCheck,
+            cancellationToken
         );
 
     /// <inheritdoc />

@@ -109,7 +109,7 @@ function pendingGoals() {
 
 /** The captions in the figure strip, the report's first definition list, as they read now. */
 const stripNotes = () =>
-  [...(document.querySelector("dl")?.querySelectorAll("p") ?? [])].map(
+  [...(document.querySelector("dl")?.querySelectorAll("[data-testid=figure-note]") ?? [])].map(
     (p) => p.textContent?.trim() ?? ""
   );
 
@@ -196,6 +196,18 @@ describe.each([{ name: "executive summary", report: ExecutiveSummary as Componen
       await expect.element(pins).toHaveAttribute("data-head", "dashed");
       await expect.element(page.getByTestId("goal-pin-mark")).toBeInTheDocument();
       await expect.element(page.getByTestId("goal-pin-fill")).toBeInTheDocument();
+    });
+
+    it("opens the goal on the Goals page from its note and pin", async () => {
+      withGoals(makeGoal({ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", value: 60, scaleMax: 100 }));
+      render(Report);
+
+      const link = page.getByTestId("figure-goal-link");
+      await expect
+        .element(link)
+        .toHaveAttribute("href", "/goals?goal=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+      await expect.element(link).toHaveTextContent("Goal: at least 60%, last 14 days");
+      await expect.element(link.getByTestId("goal-pin")).toBeInTheDocument();
     });
 
     it("pins no goal under a figure with none in force", async () => {
@@ -354,7 +366,7 @@ describe.each([{ name: "executive summary", report: ExecutiveSummary as Componen
       await cdp().send("Emulation.setEmulatedMedia", { media: "print" });
 
       await showsNote("Goal: at least 60%, last 14 days");
-      const printed = [...document.querySelectorAll("dl p")].find(
+      const printed = [...document.querySelectorAll("dl [data-testid=figure-note]")].find(
         (p) => p.textContent?.trim() === "Goal: at least 60%, last 14 days"
       );
       await expect.element(page.elementLocator(printed!)).toBeVisible();

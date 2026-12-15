@@ -81,10 +81,12 @@ public interface IActivityService
     /// </summary>
     /// <remarks>Broadcasts a storage-update event via SignalR after persistence.</remarks>
     /// <param name="activity">Updated <see cref="Activity"/> data.</param>
+    /// <param name="origin">Whether the write is live or a backfill import.</param>
     /// <returns>The updated <see cref="Activity"/> if successful; <c>null</c> if not found.</returns>
     Task<Activity?> UpdateActivityAsync(
         string id,
         Activity activity,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default
     );
 
@@ -94,7 +96,7 @@ public interface IActivityService
     /// </summary>
     /// <remarks>Broadcasts a storage-delete event via SignalR after persistence.</remarks>
     /// <returns><c>true</c> if deleted successfully; <c>false</c> if not found.</returns>
-    Task<bool> DeleteActivityAsync(string id, CancellationToken cancellationToken = default);
+    Task<bool> DeleteActivityAsync(string id, WriteOrigin origin, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Announces activities deleted under <paramref name="ids"/>: a storage-delete event per id over

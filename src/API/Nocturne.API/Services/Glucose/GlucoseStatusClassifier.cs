@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Nocturne.API.Services.Alerts.Conditions;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -22,8 +23,9 @@ public interface IGlucoseStatusClassifier
 
     /// <summary>
     /// Resolves the thresholds from the tenant's enabled alert rules. Rules other than threshold
-    /// rules are ignored. A caller that cannot read <c>alert_rules</c>, such as a public share,
-    /// classifies against <see cref="Defaults"/> and does not call this.
+    /// rules are ignored. A caller that cannot read <c>alert_rules</c> classifies against
+    /// <see cref="Defaults"/> and does not call this; see
+    /// <see cref="GlucoseStatusClassifierExtensions.ClassifyForReaderAsync"/>.
     /// </summary>
     TenantOverviewThresholds ResolveThresholds(IEnumerable<AlertRuleSnapshot> enabledRules);
 
@@ -37,6 +39,41 @@ public interface IGlucoseStatusClassifier
         DateTime? lastReadingAt,
         TenantOverviewThresholds thresholds,
         DateTime nowUtc);
+}
+
+/// <summary>Classifies a reading for the request's reader.</summary>
+public static class GlucoseStatusClassifierExtensions
+{
+    /// <summary>
+    /// Classifies a reading against the thresholds the reader may see: the tenant's rules when the caller says
+    /// its reader <paramref name="mayReadAlertRules"/> and the reader is not a public share, which never may;
+    /// otherwise <see cref="IGlucoseStatusClassifier.Defaults"/>, so the status tells nothing of where the rules
+    /// sit. Null when the classification fails, so the reading is served without its status rather than not at all.
+    /// </summary>
+    public static async Task<GlucoseStatus?> ClassifyForReaderAsync(
+        this IGlucoseStatusClassifier classifier,
+        IAlertRepository alertRepository,
+        ICategoryReadContext reader,
+        bool mayReadAlertRules,
+        double? mgdl,
+        DateTime readingTimestamp,
+        DateTime nowUtc,
+        ILogger logger,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var thresholds = reader.IsShare || !mayReadAlertRules
+                ? classifier.Defaults
+                : classifier.ResolveThresholds(await alertRepository.GetEnabledRulesAsync(cancellationToken));
+            return classifier.Classify(mgdl, readingTimestamp, lastReadingAt: null, thresholds, nowUtc);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Error classifying the current glucose reading");
+            return null;
+        }
+    }
 }
 
 /// <inheritdoc />

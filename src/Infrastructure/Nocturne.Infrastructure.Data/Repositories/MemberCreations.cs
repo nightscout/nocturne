@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Entities;
@@ -28,7 +29,7 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 /// The member invites they made are not capped: a membership's end is read at accept
 /// (<see cref="MemberInviteRepository.TryClaimUseAsync"/>), and only removal revokes them, with an
 /// unstage when the removal is refused, so removal does that itself. Removal deletes the live alert
-/// invites they made (<see cref="StageRevokeAlertInvitesAsync"/>), as the invite's own revoke does.
+/// invites they made (<see cref="AlertInviteRepository.StageRevokeLiveMadeByAsync"/>), as the invite's own revoke does.
 /// </remarks>
 public static class MemberCreations
 {
@@ -45,7 +46,7 @@ public static class MemberCreations
         var lowered = await new OAuthGrantRepository(unit).CapGrantsCreatedByAsync(subjectId, end, now, ct);
         await CapAlertChannelsAsync(unit.Context, subjectId, end, ct);
         await CapImportsAsync(unit.Context, subjectId, end, ct);
-        await CapAlertInvitesAsync(unit.Context, subjectId, end, ct);
+        await new AlertInviteRepository(unit).CapLiveMadeByAsync(subjectId, end, ct);
         var routes = await CapWrappedLinksAsync(unit.Context, subjectId, end, now, ct);
         return new MemberCreationsCap(lowered, routes);
     }
@@ -89,41 +90,71 @@ public static class MemberCreations
     }
 
     /// <summary>
-    /// Lowers to <paramref name="end"/> the expiry of each alert invite <paramref name="subjectId"/> made that has
-    /// not been redeemed and expires later. An invite whose deletion is already staged is left alone.
+    /// <paramref name="maker"/> with its end re-read on <paramref name="unit"/> under the maker's lock, for a
+    /// device credential the unit is about to stage: the earlier of the end the caller read and the end of the
+    /// maker's membership of the unit's tenant now. A maker with no membership there, such as a platform
+    /// caller, keeps the end the caller read.
     /// </summary>
-    private static async Task CapAlertInvitesAsync(NocturneDbContext db, Guid subjectId, DateTime end, CancellationToken ct)
+    /// <remarks>
+    /// The lock is the membership lock <see cref="CapAsync"/> is called under, so a cap either commits first and
+    /// its end is read here, or waits for the unit's commit and caps the credential. It is taken after the maker's
+    /// row (<see cref="MembershipLock"/>), since the credential names them. Called inside the work of a unit
+    /// pinned to the tenant, before the credential is staged.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">No transaction is open on the unit.</exception>
+    public static Task<CredentialMaker> LockMakerAsync(DbUnitOfWork unit, CredentialMaker maker, CancellationToken ct) =>
+        LockMakerAsync(unit.Context, maker, ct);
+
+    /// <inheritdoc cref="LockMakerAsync(DbUnitOfWork, CredentialMaker, CancellationToken)"/>
+    internal static async Task<CredentialMaker> LockMakerAsync(NocturneDbContext db, CredentialMaker maker, CancellationToken ct)
     {
         var tenantId = db.TenantId;
-        var invites = await db.AlertInvites
-            .Where(i => i.TenantId == tenantId && i.CreatedBy == subjectId && !i.IsUsed && i.ExpiresAt > end)
-            .ToListAsync(ct);
-        foreach (var invite in invites.Where(i => db.Entry(i).State != EntityState.Deleted))
-            invite.ExpiresAt = end;
+        await LockMemberAsync(db, tenantId, maker.SubjectId, ct);
+        var membership = await db.TenantMembers.AsNoTracking()
+            .Where(m => m.TenantId == tenantId && m.SubjectId == maker.SubjectId)
+            .Select(m => new { m.AccessEndsAt })
+            .FirstOrDefaultAsync(ct);
+        return membership is null
+            ? maker
+            : maker with { AccessEndsAt = TimeBounds.Earlier(maker.AccessEndsAt, membership.AccessEndsAt) };
     }
 
     /// <summary>
-    /// Stages on <paramref name="db"/>, without saving, the deletion of every alert invite
-    /// <paramref name="subjectId"/> made on the pinned tenant that has not been redeemed or expired at
-    /// <paramref name="now"/>. A redeemed invite has done its work, so it stays.
+    /// The maker that import <paramref name="runId"/>'s record holds for the next token it adopts, read on
+    /// <paramref name="unit"/> under the starter's lock, as <see cref="LockMakerAsync(DbUnitOfWork, CredentialMaker, CancellationToken)"/> takes it. The record is
+    /// read, not the starter's membership: a cap lowers the record (<see cref="CapImportsAsync"/>), and a resumed
+    /// run stamps the end captured at start. Null, taking no lock, for a run that recorded no starter.
     /// </summary>
-    /// <returns>The invites it staged, for <see cref="UnstageRevokeAlertInvites"/> when the removal is refused.</returns>
-    public static async Task<IReadOnlyList<Entities.AlertInviteEntity>> StageRevokeAlertInvitesAsync(
-        NocturneDbContext db, Guid subjectId, DateTime now, CancellationToken ct)
+    /// <exception cref="InvalidOperationException">No transaction is open on the unit.</exception>
+    public static async Task<CredentialMaker?> LockImportStarterAsync(DbUnitOfWork unit, Guid runId, CancellationToken ct)
     {
+        var db = unit.Context;
         var tenantId = db.TenantId;
-        var live = await db.AlertInvites
-            .Where(i => i.TenantId == tenantId && i.CreatedBy == subjectId && !i.IsUsed && i.ExpiresAt > now)
-            .ToListAsync(ct);
-        db.AlertInvites.RemoveRange(live);
-        return live;
+        var starter = await db.MigrationRuns.AsNoTracking()
+            .Where(r => r.Id == runId && r.TenantId == tenantId)
+            .Select(r => r.StartedBySubjectId)
+            .FirstOrDefaultAsync(ct);
+        if (starter is not { } subjectId)
+            return null;
+
+        await LockMemberAsync(db, tenantId, subjectId, ct);
+        var end = await db.MigrationRuns.AsNoTracking()
+            .Where(r => r.Id == runId && r.TenantId == tenantId)
+            .Select(r => r.StarterAccessEndsAt)
+            .FirstAsync(ct);
+        return new CredentialMaker(subjectId, end);
     }
 
-    /// <summary>Takes back what <see cref="StageRevokeAlertInvitesAsync"/> staged.</summary>
-    public static void UnstageRevokeAlertInvites(NocturneDbContext db, IEnumerable<Entities.AlertInviteEntity> invites)
+    /// <summary>
+    /// Holds <paramref name="subjectId"/>'s row <c>FOR KEY SHARE</c>, then their membership lock of
+    /// <paramref name="tenantId"/>, to the commit: what a write that inserts a row naming the subject takes before
+    /// it reads their membership (<see cref="MembershipLock"/>).
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No transaction is open on the context.</exception>
+    internal static async Task LockMemberAsync(NocturneDbContext db, Guid tenantId, Guid subjectId, CancellationToken ct)
     {
-        foreach (var invite in invites)
-            db.Entry(invite).State = EntityState.Detached;
+        await db.LockSubjectRowSharedAsync(subjectId, ct);
+        await db.LockMembershipAsync(tenantId, subjectId, ct);
     }
 
     private static async Task CapImportsAsync(NocturneDbContext db, Guid subjectId, DateTime end, CancellationToken ct)

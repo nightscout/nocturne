@@ -1,0 +1,29 @@
+import { MissingTherapySetting } from "@nocturne/api-client";
+import { CARD_TEXT } from "./alert-card-text.js";
+
+export const MISSING_SETTING_PHRASES: Record<MissingTherapySetting, string> = {
+  [MissingTherapySetting.InsulinActionTime]: "no insulin action time",
+  [MissingTherapySetting.CarbRatio]: "no carb ratio",
+  [MissingTherapySetting.AbsorptionRate]: "no carbs absorbed per hour",
+  [MissingTherapySetting.Sensitivity]: "no insulin sensitivity",
+  [MissingTherapySetting.BasalSchedule]: "no basal rates",
+  [MissingTherapySetting.Targets]: "no target range",
+};
+
+export const MISSING_SETTING_HELP: Record<MissingTherapySetting, string> = {
+  [MissingTherapySetting.InsulinActionTime]: "Set a rapid-acting insulin and its action time in Devices.",
+  [MissingTherapySetting.CarbRatio]: "Set a carb ratio in the therapy profile.",
+  [MissingTherapySetting.AbsorptionRate]: "Set the carbs absorbed per hour in the patient record.",
+  [MissingTherapySetting.Sensitivity]: "Set the insulin sensitivity in the therapy profile.",
+  [MissingTherapySetting.BasalSchedule]: "Set the basal rates in the therapy profile.",
+  [MissingTherapySetting.Targets]: "Set the target range in the therapy profile.",
+};
+
+const isKnownSetting = (setting: string): setting is MissingTherapySetting =>
+  Object.hasOwn(MISSING_SETTING_PHRASES, setting);
+
+/** What a forecast-off card says: the missing setting when the payload names one this table has, else the generic line. */
+export function forecastOffText(setting: string | undefined): string {
+  if (setting === undefined || !isKnownSetting(setting)) return CARD_TEXT.forecastOff;
+  return `This rule uses the glucose forecast. Forecast off: ${MISSING_SETTING_PHRASES[setting]} set. ${MISSING_SETTING_HELP[setting]}`;
+}

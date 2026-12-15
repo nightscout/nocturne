@@ -24,7 +24,7 @@ public class TreatmentEditUnkeyTests
     private readonly Mock<INoteRepository> _noteRepo = new();
     private readonly Mock<IBolusRepository> _bolusRepo = new();
     private readonly Mock<ICarbIntakeRepository> _carbRepo = new();
-    private readonly Mock<IV4ToLegacyProjectionService> _projection = new();
+    private readonly Mock<IV4ToLegacyProjectionService> _projection = new Mock<IV4ToLegacyProjectionService>().AnswersNoDuplicateGroups();
     private readonly ListLogger<TreatmentReadService> _logs = new();
     private readonly List<(string? LegacyId, CancellationToken Token)> _updates = [];
     private readonly TreatmentReadService _service;

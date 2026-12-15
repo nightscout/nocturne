@@ -47,15 +47,15 @@ public class SyncKeyLookupPlanTests(RlsCompletenessFixture fx)
             async (factory, key) => await BGChecks(factory).FindBySyncIdentifierAsync(DataSource, key));
 
     private static NoteRepository Notes(TestNocturneDbContextFactory factory) =>
-        new(factory, new Mock<IDuplicateLinker>().Object, new Mock<IAuditContext>().Object,
+        new(factory, new Mock<IDuplicateLinker>().Object, new TestAuditActor(),
             NullLogger<NoteRepository>.Instance);
 
     private static DeviceEventRepository DeviceEvents(TestNocturneDbContextFactory factory) =>
-        new(factory, new Mock<IDuplicateLinker>().Object, new Mock<IAuditContext>().Object,
+        new(factory, new Mock<IDuplicateLinker>().Object, new TestAuditActor(),
             NullLogger<DeviceEventRepository>.Instance);
 
     private static BGCheckRepository BGChecks(TestNocturneDbContextFactory factory) =>
-        new(factory, new Mock<IDuplicateLinker>().Object, new Mock<IAuditContext>().Object,
+        new(factory, new Mock<IDuplicateLinker>().Object, new TestAuditActor(),
             NullLogger<BGCheckRepository>.Instance);
 
     private async Task AssertLookupAsync(
@@ -68,10 +68,7 @@ public class SyncKeyLookupPlanTests(RlsCompletenessFixture fx)
         await conn.PinTenantAsync(tenant);
 
         var capture = new QueryPlans.LastReaderCapture();
-        await using var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(conn)
-            .AddInterceptors(capture)
-            .Options) { TenantId = tenant };
+        await using var ctx = TestContexts.ContextOver(conn, tenant, capture);
 
         (await lookup(new TestNocturneDbContextFactory(ctx), "sync-7777")).Should().NotBeNull();
 

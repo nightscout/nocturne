@@ -46,22 +46,26 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// manager lock and the team access lock of each site they touch; they only remove reasons and insert no
 /// row naming a subject. The demo clinic's provision (<see cref="Repositories.TeamRepository.LockProvisionAsync"/>)
 /// takes its staff member's row, the team's manager lock and the team access lock of every site in ascending
-/// tenant id, then syncs the member's team reasons there. The startup sync takes one subject's row, then one site's team access lock. A
+/// tenant id, then syncs the member's team reasons there. The startup sync takes one subject's row, then one
+/// site's team access lock. A site's deletion takes only its team access lock, before it reads the site. A
 /// write that can change whether a subject owns a site (a role change, a step-down, a removal, an access
 /// end, an invite accepted, a request or an access request approved, a member added by the platform)
 /// takes the subject's row, the owners lock and the team access lock, then syncs the subject's team
 /// reasons there. Adding a member takes the subject's row before the membership lock, and a caller
 /// that takes one of these locks before the add takes the row first; setup's adoption of a provider
-/// holder takes the holder's row before the setup lock and its two membership locks. A consent takes its own lock on the
-/// subject and client, then the subject row, then one membership lock
-/// (<see cref="Nocturne.Core.Contracts.Auth.IOAuthGrantRepository.LockConsentAsync"/>). Each of these takes
-/// the locks of the memberships it changes last. Account deletion takes the subject's row, then the owners
-/// locks of its sites (only an active subject's, unless it removes even a last owner), then the manager
-/// locks of its teams, then the team access locks of every site the teams it will remove have access to,
-/// then its memberships' locks, so it reads the subject's memberships after a team write that removes one
-/// of their reasons commits. Only then does it stop what the subject made, which takes none of these locks,
-/// so a write that caps what the subject made under one of them has committed before the deletion writes
-/// those rows.
+/// holder takes the holder's row before the setup lock and its two membership locks. A consent takes its
+/// own lock on the subject and client, then the subject row, then one membership lock
+/// (<see cref="Nocturne.Core.Contracts.Auth.IOAuthGrantRepository.LockConsentAsync"/>). A credential a
+/// member makes (a device token, a saved Nightscout secret, a guest link, a token an import adopts) takes
+/// its maker's row, then their membership lock, before it reads the end it stamps
+/// (<see cref="Repositories.MemberCreations.LockMakerAsync(DbUnitOfWork, Core.Models.Authorization.CredentialMaker, CancellationToken)"/>).
+/// Each of these takes the locks of the memberships it changes last. Account deletion takes the subject's
+/// row, then the owners locks of its sites (only an active subject's, unless it removes even a last owner),
+/// then the manager locks of its teams, then the team access locks of every site the teams it will remove
+/// have access to, then its memberships' locks, so it reads the subject's memberships after a team write
+/// that removes one of their reasons commits. Only then does it stop what the subject made, which takes
+/// none of these locks, so a write that caps what the subject made under one of them has committed before
+/// the deletion writes those rows.
 /// </para>
 /// </remarks>
 internal static class MembershipLock

@@ -50,9 +50,9 @@ public class TrackerServiceTests
             .ReturnsAsync((DeviceEvent e, WriteOrigin _, CancellationToken _) => e);
         _repository.Setup(r => r.ExecuteUnderDefinitionLockAsync(
                 It.IsAny<Guid>(), It.IsAny<Func<ITrackerRepository, CancellationToken, Task<TrackerSuccessionResult>>>(),
-                It.IsAny<Func<ITrackerRepository, TrackerSuccessionResult, CancellationToken, Task<bool>>?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<Func<TrackerSuccessionResult, bool>>(), It.IsAny<CancellationToken>()))
             .Returns((Guid _, Func<ITrackerRepository, CancellationToken, Task<TrackerSuccessionResult>> work,
-                Func<ITrackerRepository, TrackerSuccessionResult, CancellationToken, Task<bool>>? _, CancellationToken ct) =>
+                Func<TrackerSuccessionResult, bool> _, CancellationToken ct) =>
                 work(_repository.Object, ct));
 
         _service = new TrackerService(
@@ -134,6 +134,90 @@ public class TrackerServiceTests
             $"device event {started.Id}:start",
             $"broadcast {TrackerRealtimeAction.Complete}",
             $"broadcast {TrackerRealtimeAction.Create}");
+    }
+
+    private static readonly DateTime Booked = Now.AddDays(3);
+
+    private (TrackerDefinition Definition, TrackerInstance Running) GivenEventRunning()
+    {
+        var definition = TrackerDefinition.Restore(
+            Guid.NewGuid(), "Visit", mode: TrackerMode.Event, createdBy: "owner", lifespanHours: 24);
+        GivenStartReturns(definition);
+        var running = RunOf(definition) with { StartTreatmentId = "visit-1", ScheduledAt = Booked };
+        _repository.Setup(r => r.GetActiveInstancesForDefinitionAsync(definition.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([running]);
+        return (definition, running);
+    }
+
+    [Fact]
+    public async Task Start_OfAnEventTheSameStartAsARunningOne_StartsNothingAgain()
+    {
+        var (definition, running) = GivenEventRunning();
+
+        var result = await _service.StartInstanceAsync(
+            definition.Id, "owner", null, "visit-1", running.StartedAt, Booked, default);
+
+        result.Succession!.Outcome.Should().Be(TrackerSuccessionOutcome.AlreadyStarted);
+        _repository.Verify(r => r.StartInstanceAsync(
+            It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(),
+            It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Start_OfAnEventTheSameStartFinerThanTheStoreKeeps_StartsNothingAgain()
+    {
+        var (definition, running) = GivenEventRunning();
+
+        var result = await _service.StartInstanceAsync(
+            definition.Id, "owner", null, "visit-1", running.StartedAt.AddTicks(7), Booked.AddTicks(7), default);
+
+        result.Succession!.Outcome.Should().Be(TrackerSuccessionOutcome.AlreadyStarted);
+    }
+
+    [Fact]
+    public async Task Start_OfAnEventTheSameStartAsOneOfSeveralRunningOnes_StartsNothingAgain()
+    {
+        var (definition, running) = GivenEventRunning();
+        var other = RunOf(definition) with { StartTreatmentId = "visit-0", ScheduledAt = Booked.AddDays(-1) };
+        _repository.Setup(r => r.GetActiveInstancesForDefinitionAsync(definition.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([other, running]);
+
+        var result = await _service.StartInstanceAsync(
+            definition.Id, "owner", null, "visit-1", running.StartedAt, Booked, default);
+
+        result.Succession!.Outcome.Should().Be(TrackerSuccessionOutcome.AlreadyStarted);
+    }
+
+    [Theory]
+    [InlineData("visit-2", 0, 0)]
+    [InlineData("visit-1", 1, 0)]
+    [InlineData("visit-1", 0, 1)]
+    [InlineData(null, 0, 0)]
+    public async Task Start_OfAnEventThatDiffersInTreatmentStartOrBooking_StartsAnotherRun(
+        string? treatment, int startedMinutesLater, int bookedDaysLater)
+    {
+        var (definition, running) = GivenEventRunning();
+
+        var result = await _service.StartInstanceAsync(
+            definition.Id, "owner", null, treatment, running.StartedAt.AddMinutes(startedMinutesLater),
+            Booked.AddDays(bookedDaysLater), default);
+
+        result.Succession!.Outcome.Should().Be(TrackerSuccessionOutcome.Started);
+    }
+
+    [Fact]
+    public async Task Start_OfADurationTheSameStartAsARunningOne_IsNotJudgedByTheEventRule()
+    {
+        var definition = WithEvents();
+        GivenStartReturns(definition);
+        var running = RunOf(definition) with { StartTreatmentId = "visit-1" };
+        _repository.Setup(r => r.GetActiveInstancesForDefinitionAsync(definition.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([running]);
+
+        var result = await _service.StartInstanceAsync(
+            definition.Id, "owner", null, "visit-1", running.StartedAt, null, default);
+
+        result.Succession!.Outcome.Should().Be(TrackerSuccessionOutcome.NewerRunning);
     }
 
     [Fact]

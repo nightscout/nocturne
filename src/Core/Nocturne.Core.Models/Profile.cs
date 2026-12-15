@@ -245,11 +245,12 @@ public class ProfileData
     public int? CarbsHr { get; set; }
 
     /// <summary>
-    /// Carb absorption delay in minutes
+    /// Carb absorption delay in minutes; null (and left out) when nothing sets one, as on a projected profile
     /// </summary>
     [JsonPropertyName("delay")]
-    [JsonConverter(typeof(FlexibleIntConverter))]
-    public int Delay { get; set; } = 20;
+    [JsonConverter(typeof(FlexibleNullableIntConverter))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Delay { get; set; } = 20;
 
     [JsonPropertyName("timezone")]
     public string? Timezone { get; set; }

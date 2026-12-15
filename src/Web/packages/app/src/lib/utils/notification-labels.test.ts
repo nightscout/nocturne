@@ -13,6 +13,16 @@ describe("resolveNotificationLabel", () => {
     expect(resolveNotificationLabel(NotificationLabel.Dismiss)).toBe("Dismiss");
   });
 
+  it("words the two labels an alert's ack is served with", () => {
+    expect(resolveNotificationLabel(NotificationLabel.Acknowledge)).toBe("Acknowledge");
+    expect(resolveNotificationLabel(NotificationLabel.MuteForMe)).toBe("Mute for me");
+  });
+
+  it("words the accept and manage keys actions", () => {
+    expect(resolveNotificationLabel(NotificationLabel.Accept)).toBe("Accept");
+    expect(resolveNotificationLabel(NotificationLabel.ManageKeys)).toBe("Manage keys");
+  });
+
   it("returns text that is not a label as it is", () => {
     expect(resolveNotificationLabel("Urgent low")).toBe("Urgent low");
     expect(resolveNotificationLabel("constructor")).toBe("constructor");

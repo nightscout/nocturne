@@ -69,7 +69,7 @@ public class V4ListSortTests
 
     private static async Task<IActionResult> Invoke(string list)
     {
-        var spans = new StateSpansController(Mock.Of<IStateSpanService>(), Mock.Of<ISignalRBroadcastService>());
+        var spans = new StateSpansController(Mock.Of<IStateSpanService>());
         var sleep = new SleepController(Mock.Of<ISleepService>());
         var carbIntakes = new CarbIntakeController(Mock.Of<ICarbIntakeRepository>(), Mock.Of<ITreatmentFoodService>());
         var tempBasal = new TempBasalController(Mock.Of<ITempBasalRepository>(), Mock.Of<IPatientDeviceStamper>());

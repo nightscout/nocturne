@@ -10,6 +10,7 @@ using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
+using Nocturne.Core.Contracts.Multitenancy;
 using Xunit;
 using Nocturne.Tests.Shared.Logging;
 
@@ -17,6 +18,8 @@ namespace Nocturne.Services.CompatibilityProxy.Tests.Unit;
 
 public class RequestForwardingServiceTests
 {
+    private const NightscoutBreakerTraffic Proxy = NightscoutBreakerTraffic.CompatibilityProxy;
+
     private readonly Mock<IHttpClientFactory> _httpClientFactoryMock;
     private readonly Mock<ICorrelationService> _correlationServiceMock;
     private readonly NightscoutCircuitBreaker _circuitBreaker;
@@ -40,6 +43,7 @@ public class RequestForwardingServiceTests
             options,
             nightscoutConfig ?? new NightscoutConnectorConfiguration(),
             _circuitBreaker,
+            Mock.Of<ITenantAccessor>(),
             _correlationServiceMock.Object,
             CredentialRouteRedactor.Create(),
             _logger
@@ -51,7 +55,7 @@ public class RequestForwardingServiceTests
     {
         // Arrange — trip the circuit breaker
         for (int i = 0; i < 10; i++)
-            _circuitBreaker.RecordFailure();
+            _circuitBreaker.RecordFailure(Guid.Empty, Proxy);
 
         var service = CreateService();
         var request = new ClonedRequest { Method = "GET", Path = "/api/v1/entries" };
@@ -214,6 +218,7 @@ public class RequestForwardingServiceTests
             Options.Create(new CompatibilityProxyConfiguration()),
             new NightscoutConnectorConfiguration { Url = nightscoutUrl },
             _circuitBreaker,
+            Mock.Of<ITenantAccessor>(),
             _correlationServiceMock.Object,
             CredentialRouteRedactor.Create(),
             logger);
@@ -262,6 +267,7 @@ public class RequestForwardingServiceTests
             Options.Create(new CompatibilityProxyConfiguration()),
             new NightscoutConnectorConfiguration { Url = "https://ns.example/nightscout?token=abc123" },
             _circuitBreaker,
+            Mock.Of<ITenantAccessor>(),
             _correlationServiceMock.Object,
             CredentialRouteRedactor.Create(),
             logger);
@@ -384,6 +390,67 @@ public class RequestForwardingServiceTests
             handler.Request!.Headers.GetValues("api-secret").Single());
     }
 
+    [Theory]
+    [InlineData("api-secret")]
+    [InlineData("API-SECRET")]
+    [InlineData("Api-Secret")]
+    public async Task ForwardToNightscoutAsync_SendsTheCallersSecretAloneWhenTheCallerSentOne(string headerName)
+    {
+        var handler = new HeaderHandler();
+        _httpClientFactoryMock
+            .Setup(f => f.CreateClient("NightscoutClient"))
+            .Returns(() => new HttpClient(handler, disposeHandler: false));
+        var service = CreateService(nightscoutConfig: new NightscoutConnectorConfiguration
+        {
+            Url = "https://configured.example",
+            ApiSecret = "configured-secret",
+        });
+        var request = new ClonedRequest { Method = "GET", Path = "/api/v1/status" };
+        request.Headers[headerName] = ["callers-own-hash"];
+
+        await service.ForwardToNightscoutAsync(request);
+
+        Assert.Equal(["callers-own-hash"], handler.Request!.Headers.GetValues("api-secret"));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(null)]
+    public async Task ForwardToNightscoutAsync_SendsTheConfiguredSecretAloneWhenTheCallersIsEmpty(string? empty)
+    {
+        var handler = new HeaderHandler();
+        _httpClientFactoryMock
+            .Setup(f => f.CreateClient("NightscoutClient"))
+            .Returns(() => new HttpClient(handler, disposeHandler: false));
+        var service = CreateService(nightscoutConfig: new NightscoutConnectorConfiguration
+        {
+            Url = "https://configured.example",
+            ApiSecret = "configured-secret",
+        });
+        var request = new ClonedRequest { Method = "GET", Path = "/api/v1/status" };
+        request.Headers["API-SECRET"] = [empty!];
+
+        await service.ForwardToNightscoutAsync(request);
+
+        Assert.Equal(
+            [Convert.ToHexString(System.Security.Cryptography.SHA1.HashData("configured-secret"u8.ToArray())).ToLowerInvariant()],
+            handler.Request!.Headers.GetValues("api-secret"));
+    }
+
+    [Fact]
+    public async Task ForwardToNightscoutAsync_SendsNoSecretWhenNoneIsConfiguredAndTheCallerSentNone()
+    {
+        var handler = new HeaderHandler();
+        _httpClientFactoryMock
+            .Setup(f => f.CreateClient("NightscoutClient"))
+            .Returns(() => new HttpClient(handler, disposeHandler: false));
+        var service = CreateService(nightscoutConfig: new NightscoutConnectorConfiguration { Url = "https://configured.example" });
+
+        await service.ForwardToNightscoutAsync(new ClonedRequest { Method = "GET", Path = "/api/v1/status" });
+
+        Assert.False(handler.Request!.Headers.Contains("api-secret"));
+    }
+
     [Fact]
     public async Task ForwardManualTestAsync_AFailureLeavesTheCircuitBreakerAlone()
     {
@@ -400,7 +467,7 @@ public class RequestForwardingServiceTests
             Assert.False(result.Refused);
         }
 
-        Assert.False(_circuitBreaker.IsOpen);
+        Assert.False(_circuitBreaker.IsOpen(Guid.Empty, Proxy));
     }
 
     [Fact]
@@ -419,18 +486,18 @@ public class RequestForwardingServiceTests
             await service.ForwardToNightscoutAsync(request);
         }
 
-        Assert.True(_circuitBreaker.IsOpen);
+        Assert.True(_circuitBreaker.IsOpen(Guid.Empty, Proxy));
 
-        _circuitBreaker.RecordSuccess();
+        _circuitBreaker.RecordSuccess(Guid.Empty, Proxy);
         failing = false;
         for (var i = 0; i < 4; i++)
         {
-            _circuitBreaker.RecordFailure();
+            _circuitBreaker.RecordFailure(Guid.Empty, Proxy);
         }
 
         await service.ForwardToNightscoutAsync(request);
 
-        Assert.False(_circuitBreaker.IsOpen);
+        Assert.False(_circuitBreaker.IsOpen(Guid.Empty, Proxy));
     }
 
     [Fact]
@@ -585,7 +652,7 @@ public class RequestForwardingServiceTests
 
         Assert.Equal(408, result!.StatusCode);
         Assert.Equal("Request timed out", result.ErrorMessage);
-        Assert.True(_circuitBreaker.IsOpen);
+        Assert.True(_circuitBreaker.IsOpen(Guid.Empty, Proxy));
     }
 
     [Fact]
@@ -604,7 +671,7 @@ public class RequestForwardingServiceTests
         }
 
         Assert.Equal(408, result!.StatusCode);
-        Assert.False(_circuitBreaker.IsOpen);
+        Assert.False(_circuitBreaker.IsOpen(Guid.Empty, Proxy));
     }
 
     [Fact]
@@ -616,16 +683,16 @@ public class RequestForwardingServiceTests
             .Setup(f => f.CreateClient(Nocturne.API.Extensions.CompatibilityProxyServiceExtensions.ManualTestHttpClientName))
             .Returns(() => new HttpClient(handler, disposeHandler: false));
 
-        for (var i = 0; i < 4; i++) _circuitBreaker.RecordFailure();
+        for (var i = 0; i < 4; i++) _circuitBreaker.RecordFailure(Guid.Empty, Proxy);
         await service.ForwardManualTestAsync(Address("https://typed.example"), Get());
-        _circuitBreaker.RecordFailure();
-        Assert.True(_circuitBreaker.IsOpen);
+        _circuitBreaker.RecordFailure(Guid.Empty, Proxy);
+        Assert.True(_circuitBreaker.IsOpen(Guid.Empty, Proxy));
 
-        _circuitBreaker.RecordSuccess();
-        for (var i = 0; i < 4; i++) _circuitBreaker.RecordFailure();
+        _circuitBreaker.RecordSuccess(Guid.Empty, Proxy);
+        for (var i = 0; i < 4; i++) _circuitBreaker.RecordFailure(Guid.Empty, Proxy);
         await service.ForwardToNightscoutAsync(Get());
-        _circuitBreaker.RecordFailure();
-        Assert.False(_circuitBreaker.IsOpen);
+        _circuitBreaker.RecordFailure(Guid.Empty, Proxy);
+        Assert.False(_circuitBreaker.IsOpen(Guid.Empty, Proxy));
     }
 
     [Fact]
@@ -679,6 +746,7 @@ public class RequestForwardingServiceTests
             Options.Create(new CompatibilityProxyConfiguration { TimeoutSeconds = 99 }),
             new NightscoutConnectorConfiguration(),
             _circuitBreaker,
+            Mock.Of<ITenantAccessor>(),
             _correlationServiceMock.Object,
             CredentialRouteRedactor.Create(),
             logger);

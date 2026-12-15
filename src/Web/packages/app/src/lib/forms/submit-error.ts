@@ -2,9 +2,11 @@ import type { RustValidationIssue } from "@nocturne/api-client";
 import { parseCode, parseFieldErrors, parseIssues } from "#lib/api/error-body.js";
 import { recordApiFailure } from "#lib/support/api-failure-log.js";
 import { GUEST_LINK_EXPIRED_CODE } from "#lib/navigation/guest-link-expired.js";
+import { GUEST_LINK_FORBIDDEN_CODE } from "#lib/navigation/guest-link-forbidden.js";
 import {
   genericSubmitError,
   guestLinkExpiredError,
+  guestLinkForbiddenError,
   missingItemError,
   missingScopeError,
   rateLimitedError,
@@ -293,6 +295,7 @@ function describe(
   const code = errorCode(err);
   if (status === 403 && code === SIGN_IN_REQUIRED_CODE) return signInRequiredError();
   if (status === 401 && code === GUEST_LINK_EXPIRED_CODE) return guestLinkExpiredError();
+  if (status === 403 && code === GUEST_LINK_FORBIDDEN_CODE) return guestLinkForbiddenError();
 
   if (code !== undefined && codes !== undefined && Object.hasOwn(codes, code)) {
     return codes[code];

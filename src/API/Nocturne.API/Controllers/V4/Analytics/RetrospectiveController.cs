@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
@@ -197,17 +198,13 @@ public class RetrospectiveController : ControllerBase
     [ErrorEnvelope]
     public async Task<ActionResult<RetrospectiveTimelineResponse>> GetRetrospectiveTimeline(
         [FromQuery] string date,
-        [FromQuery] int intervalMinutes = 5,
+        [FromQuery, Range(AnalyticsIntervalBounds.MinMinutes, AnalyticsIntervalBounds.MaxMinutes)] int intervalMinutes = 5,
         CancellationToken cancellationToken = default
     )
     {
         if (string.IsNullOrEmpty(date) || !UploaderTimestamp.TryParse(date, out var parsedDate))
         {
             return this.BadRequestProblem("Date parameter must be in YYYY-MM-DD format");
-        }
-        if (intervalMinutes < 1 || intervalMinutes > 60)
-        {
-            return this.BadRequestProblem("Interval must be between 1 and 60 minutes");
         }
         // Calculate day boundaries
         var dayStart = new DateTimeOffset(parsedDate.Year, parsedDate.Month, parsedDate.Day, 0, 0, 0, TimeSpan.Zero);
@@ -282,7 +279,7 @@ public class RetrospectiveController : ControllerBase
     [ErrorEnvelope]
     public async Task<ActionResult<BasalTimelineResponse>> GetBasalTimeline(
         [FromQuery] string date,
-        [FromQuery] int intervalMinutes = 5,
+        [FromQuery, Range(AnalyticsIntervalBounds.MinMinutes, AnalyticsIntervalBounds.MaxMinutes)] int intervalMinutes = 5,
         CancellationToken cancellationToken = default
     )
     {

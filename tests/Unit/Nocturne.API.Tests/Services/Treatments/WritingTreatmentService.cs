@@ -35,7 +35,7 @@ internal static class WritingTreatmentService
         IDataEventSink<Treatment>? events = null)
     {
         IV4ToLegacyProjectionService projection = contexts is null
-            ? new Mock<IV4ToLegacyProjectionService>().AnswersSpanIdsPerId().AnswersProjectedSpansPerId().Object
+            ? new Mock<IV4ToLegacyProjectionService>().AnswersNoDuplicateGroups().AnswersSpanIdsPerId().AnswersProjectedSpansPerId().Object
             : new V4ToLegacyProjectionService(
                 boluses, carbs, bgChecks, notes, deviceEvents, tempBasals, calculations,
                 Mock.Of<IProfileActivationRepository>(), foods ?? Mock.Of<ITreatmentFoodService>(), contexts,

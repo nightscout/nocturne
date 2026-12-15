@@ -5,6 +5,7 @@ title: Insulin Dosing Profile
 <script>
   import Callout from '@nocturne/cms/components/Callout.svelte';
   import Video from '#lib/components/docs/Video.svelte';
+  import Cite from '#lib/components/docs/Cite.svelte';
 </script>
 
 # Insulin Dosing Profile
@@ -20,8 +21,8 @@ settings on one page, ready for a clinic visit.
 ### The key figures
 
 The strip at the top shows your **Avg Total Daily Dose**, your **Average**
-glucose, your **eHbA1c** and your **CV**. The CV target on the page is 33% or
-less.
+glucose, your **eHbA1c** and your **CV**. The CV target on the page is 36% or
+less. It is from <Cite id="battelino2019" />.
 
 ### Insulin Summary
 
@@ -52,7 +53,8 @@ delivery (AID) system:
 ### Glycemic Risk Index
 
 The Glycemic Risk Index (GRI) puts the risk of lows and highs into one score,
-from 0 to 100. A lower score means less risk.
+from 0 to 100. A lower score means less risk. The GRI is from
+<Cite id="klonoff2023" />.
 
 The dot shows where your lows and highs put you. The horizontal axis is the part
 of the risk that comes from lows. The vertical axis is the part that comes from
@@ -63,8 +65,9 @@ chart shows your score and its zone.
 
 This card has three charts, one under the other:
 
-- **The glucose pattern**: your median glucose and percentile bands over 24
-  hours. It is the same chart as the [AGP](/docs/reports/agp).
+- **The glucose pattern**: your median glucose over 24 hours, with bands from
+  the 25th to the 75th and from the 10th to the 90th percentile. It is like the
+  chart on the [AGP](/docs/reports/agp).
 - **Scheduled Basal Rate**: the basal rate in your profile at each hour.
 - **User-Initiated Boluses Per Day**: how many boluses you give at each hour,
   on an average day.

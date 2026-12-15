@@ -38,13 +38,11 @@ public class OverviewAdmissionControllerTests
     {
         var overview = new Mock<ITenantOverviewService>();
         overview
-            .Setup(o => o.GetGlucoseReadTenantsAsync(
-                Subject, It.IsAny<IReadOnlySet<string>>(), It.IsAny<AuthType>(), It.IsAny<CancellationToken>()))
+            .Setup(o => o.GetGlucoseReadTenantsAsync(Subject, It.IsAny<CancellationToken>()))
             .ReturnsAsync([Tenant(TenantA), Tenant(TenantB)]);
 
         var httpContext = new DefaultHttpContext();
         if (caller is not null) httpContext.SetAuthContext(caller);
-        httpContext.SetGrantedScopes(Scope.Normalize([Scope.GlucoseRead]));
 
         var controller = new OverviewAdmissionController(overview.Object)
         {
@@ -83,8 +81,7 @@ public class OverviewAdmissionControllerTests
             .Which.Value.Should().BeOfType<OverviewAdmission>().Subject;
         admission.SubjectId.Should().Be(Subject);
         admission.TenantIds.Should().Equal(TenantA, TenantB);
-        overview.Verify(o => o.GetGlucoseReadTenantsAsync(
-            Subject, It.IsAny<IReadOnlySet<string>>(), authType, It.IsAny<CancellationToken>()), Times.Once);
+        overview.Verify(o => o.GetGlucoseReadTenantsAsync(Subject, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Theory]

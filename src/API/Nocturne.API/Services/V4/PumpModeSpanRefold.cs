@@ -2,6 +2,7 @@ using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 
@@ -135,7 +136,7 @@ internal static class PumpModeSpanRefold
                 && (await treatments.GetPumpSuspensionInputsAsync(from, null, 1, ct)).Count == 0)
                 return JobOutcome.Done;
 
-            await store.ResetPumpModeSpansAsync(from, spans, ct);
+            await store.ResetPumpModeSpansAsync(from, WriteOrigin.Backfill, spans, ct);
             return JobOutcome.Resume(new JobCursor(At: ResetDone, Page: startMinute), run.StartedAt);
         }
 
@@ -166,9 +167,9 @@ internal static class PumpModeSpanRefold
 
             List<Guid> ids = [.. upload.Select(i => i.Record.Id)];
             var opened = upload[0].Status
-                ? await statuses.ReplayPumpModesAsync(ids, ct)
-                : await treatments.ReplayPumpSuspensionsAsync(ids, ct);
-            await store.CarryPumpModeSpansAsync(Carried(upload, opened, spans), spans, ct);
+                ? await statuses.ReplayPumpModesAsync(ids, WriteOrigin.Backfill, ct)
+                : await treatments.ReplayPumpSuspensionsAsync(ids, WriteOrigin.Backfill, ct);
+            await store.CarryPumpModeSpansAsync(Carried(upload, opened, spans), WriteOrigin.Backfill, spans, ct);
             folded += upload.Count;
         }
 
@@ -178,7 +179,7 @@ internal static class PumpModeSpanRefold
         if (more)
             return JobOutcome.Resume(new JobCursor(At: new DateTimeOffset(StoredAt(inputs[^1])), Page: startMinute), run.StartedAt);
 
-        await store.KeepPumpModeSpanEndsAsync(from, spans, moveEndsWithStarts, ct);
+        await store.KeepPumpModeSpanEndsAsync(from, WriteOrigin.Backfill, spans, moveEndsWithStarts, ct);
         return JobOutcome.Done;
     }
 

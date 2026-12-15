@@ -7,6 +7,7 @@ import {
   readSettings,
   writeDisplay,
 } from "../lib/settings";
+import { singleFlightWithRerun } from "@nocturne/app/utils/single-flight";
 import { REFRESH_MESSAGE } from "../lib/messages";
 import { NOTIFICATION_FEATURES } from "../lib/target";
 import * as notifier from "./notifier";
@@ -41,7 +42,8 @@ function run(task: () => Promise<void>): void {
 }
 
 const handlers: RealtimeHandlers = {
-  notificationCreated: (notification) => run(() => notifier.raise(notification)),
+  // A push carries no actions; the list serves this credential's, and the toast's buttons come from it.
+  notificationCreated: () => run(reconcileNotifications),
   notificationUpdated: (notification) => {
     const id = notification.id;
     if (id && notification.readAt) run(() => notifier.withdraw(id));
@@ -68,12 +70,15 @@ async function refreshReading(): Promise<void> {
   await showReading(summary.current, await readDisplay(), await readSettings());
 }
 
-async function reconcileNotifications(): Promise<void> {
+async function readAndReconcile(): Promise<void> {
   const link = await readLink();
   if (!link || link.needsRelink) return;
   const api = await nocturne();
   await notifier.reconcile(await api.notifications.getNotifications(), link);
 }
+
+/** Pushes and reconnects that arrive while a read is in flight share one more read. */
+const reconcileNotifications = singleFlightWithRerun(readAndReconcile);
 
 async function disconnect(link: Link | null): Promise<void> {
   await stopRealtime();

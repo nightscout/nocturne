@@ -1,8 +1,5 @@
 import { signInAddress } from "#lib/navigation/sign-in-address.js";
-import {
-  answerUnauthorizedCommand,
-  answerUnauthorizedQuery,
-} from "#lib/server/unauthorized-query.js";
+import { answerUnauthorizedCommand, answerUnauthorizedQuery } from "#lib/server/unauthorized.js";
 
 /**
  * The sign-in half of the locals `requestContextHandle` leaves on a request made from `page`, for a

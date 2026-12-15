@@ -175,6 +175,36 @@ public class MealMatchingServiceTests
     }
 
     [Fact]
+    public async Task ProcessNewFoodEntriesAsync_FilesTheActionsWithLabelKeys()
+    {
+        var id = Guid.NewGuid();
+        _foodEntryRepository
+            .Setup(r => r.GetByIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Entry(id)]);
+        List<NotificationActionDto>? filed = null;
+        _notificationService
+            .Setup(n => n.CreateNotificationAsync(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(),
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
+                It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
+            .Callback<string, string, string, NotificationCategory?, NotificationUrgency?, string?, string?, string?, string?,
+                List<NotificationActionDto>?, ResolutionConditions?, Dictionary<string, object>?, CancellationToken>(
+                (_, _, _, _, _, _, _, _, _, actions, _, _, _) => filed = actions)
+            .ReturnsAsync(new InAppNotificationDto());
+
+        await NewService().ProcessNewFoodEntriesAsync(UserId, [id]);
+
+        filed.Should().NotBeNull();
+        filed!.Select(a => a.Label).Should().Equal(
+            NotificationLabel.Accept.ToWireString(),
+            NotificationLabel.Review.ToWireString(),
+            NotificationLabel.Dismiss.ToWireString());
+        filed.Select(a => a.Variant).Should().Equal("default", "outline", "outline");
+    }
+
+    [Fact]
     public async Task ProcessNewFoodEntriesAsync_doesNotSwallowADefectInTheSettingsRead()
     {
         _settingsService

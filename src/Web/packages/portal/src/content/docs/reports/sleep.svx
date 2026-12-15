@@ -2,6 +2,10 @@
 title: Sleep & Overnight
 ---
 
+<script>
+  import Cite from '#lib/components/docs/Cite.svelte';
+</script>
+
 # Sleep & Overnight
 
 The Sleep & Overnight report answers the question "how do I sleep, and what
@@ -49,6 +53,7 @@ did not split into stages.
 Next to the chart, the report shows your average share of **Deep** and **REM**
 sleep. A band shows the typical range, and a mark shows your own value. The
 caption under the band says which group of people the typical range is for.
+The typical ranges are from <Cite id="ohayon2004" />.
 
 ### Sleep Actogram
 

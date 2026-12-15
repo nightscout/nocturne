@@ -30,10 +30,7 @@ public class SourceDeleteParameterTests(RlsCompletenessFixture fx)
         await conn.PinTenantAsync(tenant);
 
         var recorder = new ParameterRecorder();
-        await using var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(conn)
-            .AddInterceptors(recorder)
-            .Options) { TenantId = tenant };
+        await using var ctx = TestContexts.ContextOver(conn, tenant, recorder);
         (await ctx.LinkedRecords.CountAsync(l => l.IsPrimary && l.DataSource == "source-a")).Should().Be(Groups);
         recorder.Statements.Clear();
 
@@ -43,7 +40,9 @@ public class SourceDeleteParameterTests(RlsCompletenessFixture fx)
         deleted.Should().Be(Groups);
         recorder.MaxParameters.Should().BeLessThan(10, "an id list is bound as one parameter, not one per id");
         recorder.Statements.Where(s => s.Contains("linked_records")).Should()
-            .HaveCount(2 + 3 * 5, "one lookup of the groups, one lock of them all, then per chunk a read, a lock, a demote, a promote and the flags")
+            .HaveCount(2 + 3 * 5 + 3 * 2,
+                "one lookup of the groups, one lock of them all, then per chunk a read, a lock, a demote, a promote and the flags, "
+                + "then per chunk the groups and links the identity check reads")
             .And.OnlyContain(s => s.Contains("= ANY (@"), "every one filters by an array parameter");
         (await ctx.LinkedRecords.CountAsync(l => l.IsPrimary && l.DataSource == "source-b")).Should().Be(Groups);
     }

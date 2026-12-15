@@ -42,7 +42,6 @@ public sealed record HubCredentialSource(
 public sealed record OverviewGrant(
     Guid SubjectId,
     AuthType AuthType,
-    IReadOnlySet<string> TokenScopes,
     IReadOnlyCollection<Guid> TenantIds,
     string? SessionId = null);
 
@@ -215,7 +214,7 @@ public sealed class HubCredentialVerifier(IServiceProvider services, TimeProvide
             return false;
 
         var tenants = await services.GetRequiredService<ITenantOverviewService>()
-            .GetGlucoseReadTenantsAsync(grant.SubjectId, grant.TokenScopes, grant.AuthType);
+            .GetGlucoseReadTenantsAsync(grant.SubjectId);
         var reachable = tenants.Select(t => t.Tenant.Id).ToHashSet();
         return grant.TenantIds.All(reachable.Contains);
     }

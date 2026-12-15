@@ -36,9 +36,9 @@ public class SelfContainComposeTests : ComposeTransformTestBase
               WATCHTOWER_HTTP_API_TOKEN: "${WATCHTOWER_API_TOKEN}"
         """;
 
-    private string Run()
+    private string Run(params string[] optional)
         => PortainerComposePublisherExtensions.SelfContainCompose(
-            Compose, WriteFile("00-init.sh", "#!/bin/bash\n"), WriteFile("Caddyfile", "{$BASE_DOMAIN} {\n}\n"));
+            Compose, WriteFile("00-init.sh", "#!/bin/bash\n"), WriteFile("Caddyfile", "{$BASE_DOMAIN} {\n}\n"), optional.ToHashSet());
 
     [Fact]
     public void EveryPassLeavesItsMark()
@@ -67,11 +67,21 @@ public class SelfContainComposeTests : ComposeTransformTestBase
     }
 
     [Fact]
+    public void AnOptionalVariableIsReadWithABlankDefaultAfterWatchtowerIsGatedOnIt()
+    {
+        var result = Run("WATCHTOWER_API_TOKEN");
+
+        EnvValue(result, "watchtower", "WATCHTOWER_HTTP_API_TOKEN").Should().Be("${WATCHTOWER_API_TOKEN:-}");
+        EnvValue(result, "watchtower", "WATCHTOWER_HTTP_API_ENDPOINTS")
+            .Should().Be("${WATCHTOWER_API_TOKEN:+history,config}");
+    }
+
+    [Fact]
     public void ApplyingItToItsOwnOutputChangesNothingMore()
     {
         var once = Run();
 
         PortainerComposePublisherExtensions.SelfContainCompose(
-            once, "missing-init.sh", "missing-Caddyfile").Should().Be(once);
+            once, "missing-init.sh", "missing-Caddyfile", new HashSet<string>()).Should().Be(once);
     }
 }

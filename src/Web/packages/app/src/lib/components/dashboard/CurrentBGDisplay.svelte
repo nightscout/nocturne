@@ -196,9 +196,6 @@
         <span role="status" aria-live="polite" aria-atomic="true" class="sr-only"
           >{announcement}</span
         >
-        {#if readingText.rangeLabel}
-          <div class="text-xl font-semibold">{readingText.rangeLabel}</div>
-        {/if}
         <div class="ns-major-pills">
           <span data-pill-flip class="contents">
             <StatusPill value={displayBgDelta} label={bgLabel(units)} showPopover={false} />
@@ -305,7 +302,6 @@
             {isDisconnected}
             {statusText}
             {statusTooltip}
-            rangeLabel={readingText.rangeLabel}
             {announcement}
             size="lg"
             background={tileWash.component ? rangeWash : undefined}

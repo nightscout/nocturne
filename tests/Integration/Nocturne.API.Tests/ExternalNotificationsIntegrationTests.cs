@@ -81,6 +81,75 @@ public class ExternalNotificationsIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
+    public async Task TheOperatorsWarnIsAReminderAndARepeatSendsNothingMore()
+    {
+        var key = Key();
+        using var client = InstanceKeyClient();
+
+        var first = await client.PostAsJsonAsync(OperatorRoute(Fixture.TenantId), Notice(key, "owners", urgency: "warn"));
+        first.StatusCode.Should().Be(HttpStatusCode.OK);
+        var notificationId = (await JsonAsync(first)).GetProperty("recipients")[0].GetProperty("notificationId").GetGuid();
+
+        var repeat = await JsonAsync(
+            await client.PostAsJsonAsync(OperatorRoute(Fixture.TenantId), Notice(key, "owners", urgency: "warn")));
+        repeat.GetProperty("recipients")[0].GetProperty("notificationId").GetGuid().Should().Be(notificationId);
+
+        var tray = await TrayAsync(Fixture.OwnerSubjectId);
+        var notice = tray.Single(n => n.GetProperty("id").GetGuid() == notificationId);
+        notice.GetProperty("type").GetString().Should().Be("external.operator");
+        notice.GetProperty("urgency").GetString().Should().Be("Warn");
+        notice.GetProperty("category").GetString().Should().Be("Reminder");
+        notice.GetProperty("metadata").GetProperty("senderName").GetString().Should().Be("Test Operator");
+        tray.Count(n => n.GetProperty("sourceId").GetString() == key).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task AnInfoUrgencyIsTheNoticeWithNoUrgency()
+    {
+        var key = Key();
+        using var client = InstanceKeyClient();
+
+        var sent = await client.PostAsJsonAsync(OperatorRoute(Fixture.TenantId), Notice(key, "owners", urgency: "info"));
+
+        sent.StatusCode.Should().Be(HttpStatusCode.OK);
+        var notice = (await TrayAsync(Fixture.OwnerSubjectId)).Single(n => n.GetProperty("sourceId").GetString() == key);
+        notice.GetProperty("urgency").GetString().Should().Be("Info");
+        notice.GetProperty("category").GetString().Should().Be("Informational");
+    }
+
+    [Theory]
+    [InlineData("hazard")]
+    [InlineData("urgent")]
+    [InlineData("Urgent")]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task TheOperatorCannotRaiseAnAlarmLevel(object urgency)
+    {
+        var key = Key();
+        using var client = InstanceKeyClient();
+
+        var response = await client.PostAsJsonAsync(OperatorRoute(Fixture.TenantId), Notice(key, "owners", urgency: urgency));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await TrayAsync(Fixture.OwnerSubjectId)).Should().NotContain(n => n.GetProperty("sourceId").GetString() == key);
+    }
+
+    [Fact]
+    public async Task AFieldThisVersionDoesNotKnowIsIgnored()
+    {
+        var key = Key();
+        using var client = InstanceKeyClient();
+        var notice = Notice(key, "owners");
+        notice["fieldOfALaterVersion"] = "warn";
+
+        var response = await client.PostAsJsonAsync(OperatorRoute(Fixture.TenantId), notice);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, "a sender may name a field before every instance reads it");
+        (await TrayAsync(Fixture.OwnerSubjectId)).Single(n => n.GetProperty("sourceId").GetString() == key)
+            .GetProperty("urgency").GetString().Should().Be("Info");
+    }
+
+    [Fact]
     public async Task TheOperatorWithdrawsANotice()
     {
         var key = Key();
@@ -223,6 +292,24 @@ public class ExternalNotificationsIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
+    public async Task AnAppCannotSendAWarn()
+    {
+        var (member, app) = await SeedMemberAppAsync(["glucose.read"]);
+        var key = Key();
+
+        var response = await app.PostAsJsonAsync(AppRoute, Notice(key, audience: null, urgency: "warn"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await JsonAsync(response)).GetProperty("error").GetString().Should().Be("urgency_not_allowed");
+        (await TrayAsync(member)).Should().NotContain(n => n.GetProperty("sourceId").GetString() == key);
+
+        var asInfo = await app.PostAsJsonAsync(AppRoute, Notice(key, audience: null, urgency: "info"));
+        asInfo.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await TrayAsync(member)).Single(n => n.GetProperty("sourceId").GetString() == key)
+            .GetProperty("urgency").GetString().Should().Be("Info");
+    }
+
+    [Fact]
     public async Task AnAppAnOwnerGrantedNotifiesTheMembers()
     {
         var (member, _) = await SeedMemberAppAsync(["glucose.read"]);
@@ -304,14 +391,21 @@ public class ExternalNotificationsIntegrationTests : ApiIntegrationTestBase
 
     private static string Key() => $"k-{Guid.NewGuid():N}";
 
-    private static object Notice(string key, string? audience, object? link = null) => new
+    /// <summary>The request body. It carries <c>urgency</c> only when one is given, as a sender that predates it does.</summary>
+    private static Dictionary<string, object?> Notice(string key, string? audience, object? link = null, object? urgency = null)
     {
-        audience,
-        key,
-        title = "A notice from outside",
-        body = "Plain text, as written.",
-        link,
-    };
+        var notice = new Dictionary<string, object?>
+        {
+            ["audience"] = audience,
+            ["key"] = key,
+            ["title"] = "A notice from outside",
+            ["body"] = "Plain text, as written.",
+            ["link"] = link,
+        };
+        if (urgency is not null)
+            notice["urgency"] = urgency;
+        return notice;
+    }
 
     private HttpClient InstanceKeyClient()
     {

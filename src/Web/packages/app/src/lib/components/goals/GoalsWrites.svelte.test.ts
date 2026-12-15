@@ -193,6 +193,13 @@ async function openEditor(button = "Add goal", title = "Add a goal") {
   return sheet;
 }
 
+/** Opens a closed section of the editor's measures, by the kind of data it holds. */
+async function openSection(sheet: ReturnType<typeof editor>, name: RegExp) {
+  const trigger = sheet.getByRole("button", { name });
+  await trigger.click();
+  await expect.element(trigger).toHaveAttribute("aria-expanded", "true");
+}
+
 /** Picks a measure by its preset once the preset is enabled; one click opens the form. */
 async function pickPreset(sheet: ReturnType<typeof editor>, index = 0) {
   const preset = sheet.getByTestId("goal-preset").nth(index);
@@ -308,7 +315,7 @@ describe("the goal editor", () => {
     expect(calls.figures, "no figure is read before a fact is chosen").toHaveLength(0);
   });
 
-  it("names a preset over one day with day, not days", async () => {
+  it("names a preset over one day as the last 24 hours", async () => {
     const listed = makeFacts();
     const [general] = listed.presets;
     facts.data = {
@@ -321,7 +328,7 @@ describe("the goal editor", () => {
 
     const presets = sheet.getByTestId("goal-preset").elements();
     expect(presets.map((preset) => preset.textContent?.replace(/\s+/g, " ").trim())).toEqual([
-      "Time in consensus range At least 70%, last 1 day",
+      "Time in consensus range At least 70%, last 24 hours",
     ]);
   });
 
@@ -329,6 +336,7 @@ describe("the goal editor", () => {
     goals.data = makeGoals([], owner);
     render(GoalsPage);
     const sheet = await openEditor();
+    await openSection(sheet, /^Glucose/);
 
     const own = sheet.getByRole("button", { name: /Time in own range/ });
     await expect.element(own).toBeDisabled();
@@ -350,6 +358,7 @@ describe("the goal editor", () => {
     };
     render(GoalsPage);
     const sheet = await openEditor("Propose goal", "Propose a goal");
+    await openSection(sheet, /^Glucose/);
 
     const rows = sheet.getByRole("button", { name: /Time in consensus range/ });
     await expect.element(rows.first()).toBeDisabled();
@@ -435,6 +444,7 @@ describe("the goal editor", () => {
     render(GoalsPage);
     const sheet = await openEditor();
 
+    await openSection(sheet, /^Glucose/);
     await sheet.getByTestId("goal-fact").filter({ hasText: "CV" }).click();
     await expect.element(sheet.getByRole("button", { name: "Set goal" })).toBeDisabled();
     await sheet.getByRole("radio", { name: "At most" }).click();
@@ -476,6 +486,7 @@ describe("the goal editor", () => {
     render(GoalsPage);
     const sheet = await openEditor();
 
+    await openSection(sheet, /^Glucose/);
     await sheet.getByTestId("goal-fact").filter({ hasText: "Mean glucose" }).click();
     await expect.element(sheet.getByTestId("goal-unit")).toHaveTextContent("mmol/L");
     await sheet.getByRole("radio", { name: "At most" }).click();

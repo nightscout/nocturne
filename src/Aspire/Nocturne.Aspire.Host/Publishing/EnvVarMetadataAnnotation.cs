@@ -33,7 +33,11 @@ public sealed record EnvVarMetadataEntry(
     string Name,
     string Label,
     string? Description,
-    string? Default);
+    string? Default)
+{
+    /// <summary>Set to true for a parameter the AppHost declares optional, which has no publish metadata of its own.</summary>
+    public bool? Optional { get; init; }
+}
 
 public static class EnvVarMetadataExtensions
 {

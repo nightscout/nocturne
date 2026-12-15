@@ -51,7 +51,8 @@ export interface DeviceStatus extends PillsDeviceStatus {
   _id?: string;
   uploader?: Record<string, unknown>;
 }
-import { AlarmUrgency, NotificationUrgency, TrackerRealtimeAction } from "#lib/api/index.js";
+import { AlarmUrgency, TrackerRealtimeAction } from "#lib/api/index.js";
+import { loudLevel } from "#lib/utils/severity-style.js";
 import { reachedStep } from "#lib/components/trackers/schedule.js";
 import { mergeEntryRecords, type EntryRecord } from "#lib/constants/entry-categories.js";
 import { toast } from "svelte-sonner";
@@ -80,19 +81,11 @@ import {
 } from "#lib/api/pills-processor.js";
 import { isEntryDocument, isRecordDocument } from "#lib/websocket/payloads.js";
 import { isRecord } from "#lib/utils/type-guards.js";
-import { SyncPhase, type V4BasalInjectionStatus } from "@nocturne/api-client";
+import { SyncPhase, type GlucoseStatus, type V4BasalInjectionStatus } from "@nocturne/api-client";
 import { NightscoutEventType } from "#lib/constants/nightscout-event-types.js";
 import { toIsoString } from "#lib/utils/api-date.js";
+import { singleFlightWithRerun } from "#lib/utils/single-flight.js";
 import { resolveChartThresholds, type ChartThresholds } from "@nocturne/charts/core";
-
-/** The tracker levels loud enough for the notifications list; Info stays on the pill. */
-const TRACKER_NOTIFICATION_LEVELS: Partial<
-  Record<NotificationUrgency, "warn" | "hazard" | "urgent">
-> = {
-  [NotificationUrgency.Warn]: "warn",
-  [NotificationUrgency.Hazard]: "hazard",
-  [NotificationUrgency.Urgent]: "urgent",
-};
 
 /**
  * Normalize a V4 SensorGlucose DTO (REST shape: `id` + `mgdl`, no `_id`/`sgv`) into the Entry shape
@@ -446,8 +439,8 @@ export class RealtimeStore {
     return this.trackerInstances
       .map((instance) => {
         const step = reachedStep(instance, this.now);
-        const level = step?.urgency ? TRACKER_NOTIFICATION_LEVELS[step.urgency] : undefined;
-        if (!step || !level) return null;
+        const level = loudLevel(step?.urgency);
+        if (!step || level === "none" || level === "info") return null;
 
         const age = instance.startedAt
           ? (this.now - (toDate(instance.startedAt)?.getTime() ?? this.now)) / (1000 * 60 * 60)
@@ -1160,11 +1153,40 @@ export class RealtimeStore {
     };
   }
 
-  /** Handle new in-app notification from SignalR */
+  /**
+   * Handle new in-app notification from SignalR. A push carries no actions, since one push reaches
+   * connections of different credentials; the list serves this one's, so it is read at once.
+   */
   private handleNotificationCreated(notification: InAppNotificationDto): void {
     this.archivedIds = this.archivedIds.filter((id) => id !== notification.id);
     if (!this.addNotification(notification)) return;
     raiseAlertNotification(notification);
+    void this.refreshNotificationActions();
+  }
+
+  /**
+   * Takes each listed notification's actions from the list the server serves this session. Pushes
+   * that arrive while a read is in flight share one more read.
+   */
+  private readonly refreshNotificationActions = singleFlightWithRerun(() =>
+    this.mergeServedActions()
+  );
+
+  private async mergeServedActions(): Promise<void> {
+    let served: InAppNotificationDto[];
+    try {
+      served = await notificationsClient().getNotifications();
+    } catch {
+      return;
+    }
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a lookup for this merge; nothing renders from it
+    const actions = new Map(served.map((n) => [n.id, n.actions]));
+    const withServed = (n: InAppNotificationDto) =>
+      actions.has(n.id) ? { ...n, actions: actions.get(n.id) } : n;
+    this.inAppNotifications = this.inAppNotifications.map(withServed);
+    for (const [id, pending] of Object.entries(this.pendingRemovals)) {
+      this.pendingRemovals[id] = withServed(pending);
+    }
   }
 
   /** Adds a notification not yet listed; false when it already was. */
@@ -1193,19 +1215,17 @@ export class RealtimeStore {
   /** Handle notification updated from SignalR */
   private handleNotificationUpdated(notification: InAppNotificationDto): void {
     if (notification.id && this.archivedIds.includes(notification.id)) return;
-    if (notification.id && this.pendingRemovals[notification.id]) {
-      this.pendingRemovals[notification.id] = notification;
+    const pending = notification.id ? this.pendingRemovals[notification.id] : undefined;
+    if (notification.id && pending) {
+      this.pendingRemovals[notification.id] = { ...notification, actions: pending.actions };
       return;
     }
-    const index = this.inAppNotifications.findIndex((n) => n.id === notification.id);
-    if (index !== -1) {
-      this.inAppNotifications = [
-        ...this.inAppNotifications.slice(0, index),
-        notification,
-        ...this.inAppNotifications.slice(index + 1),
-      ];
-    } else {
-      this.addNotification(notification);
+    if (this.inAppNotifications.some((n) => n.id === notification.id)) {
+      this.inAppNotifications = this.inAppNotifications.map((n) =>
+        n.id === notification.id ? { ...notification, actions: n.actions } : n
+      );
+    } else if (this.addNotification(notification)) {
+      void this.refreshNotificationActions();
     }
   }
 
@@ -1736,8 +1756,8 @@ export interface ClockGlucoseSource {
   /** Null when there is no reading, so age and staleness have nothing to measure. */
   readonly lastUpdated: number | null;
   readonly demoMode: boolean;
-  /** The shared fallbacks when the source has no tenant thresholds, as the public clock has none. */
-  readonly thresholds: ChartThresholds;
+  /** The server's range for the reading, absent until it has classified it. */
+  readonly status?: GlucoseStatus;
 }
 
 /**
@@ -1759,10 +1779,8 @@ export function glucoseDelta(
  * tiles, which cannot tell an absent reading from a real one.
  */
 export function clockGlucoseSourceOf(
-  store: Pick<
-    RealtimeStore,
-    "currentEntry" | "previousEntry" | "direction" | "demoMode" | "chartThresholds"
-  >
+  store: Pick<RealtimeStore, "currentEntry" | "previousEntry" | "direction" | "demoMode">,
+  statusOf?: (mills: number | undefined) => GlucoseStatus | undefined
 ): ClockGlucoseSource {
   const mgdlOf = (entry: Entry | null) => entry?.sgv ?? entry?.mgdl ?? null;
   return {
@@ -1785,8 +1803,8 @@ export function clockGlucoseSourceOf(
     get demoMode() {
       return store.demoMode;
     },
-    get thresholds() {
-      return resolveChartThresholds(store.chartThresholds);
+    get status() {
+      return statusOf?.(store.currentEntry?.mills);
     },
   };
 }
@@ -1801,10 +1819,14 @@ export function setClockGlucoseSource(source: ClockGlucoseSource): void {
 /**
  * Get the clock's glucose source. Prefers an explicitly-provided {@link ClockGlucoseSource} (public
  * clock); falls back to the realtime store so authenticated clock previews keep working unchanged.
+ * `statusOf` gives the fallback source the server's range for a reading; a provided source carries
+ * its own.
  */
-export function getClockGlucoseSource(): ClockGlucoseSource {
+export function getClockGlucoseSource(
+  statusOf?: (mills: number | undefined) => GlucoseStatus | undefined
+): ClockGlucoseSource {
   return (
     getContext<ClockGlucoseSource>(CLOCK_GLUCOSE_SOURCE_KEY) ??
-    clockGlucoseSourceOf(getRealtimeStore())
+    clockGlucoseSourceOf(getRealtimeStore(), statusOf)
   );
 }

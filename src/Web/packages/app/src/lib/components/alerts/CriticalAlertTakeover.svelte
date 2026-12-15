@@ -118,7 +118,7 @@
           onclick={() => actions.acknowledge(current.id ?? "")}
           disabled={actions.busyId === current.id}
         >
-          {#if actions.acknowledgesForEveryone}
+          {#if current.acknowledgesForEveryone}
             <Check />
             Acknowledge
           {:else}

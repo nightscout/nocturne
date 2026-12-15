@@ -1444,14 +1444,15 @@ internal class MigrationJob
             httpClient.DefaultRequestHeaders.Add("api-secret", HashApiSecret(_request.NightscoutApiSecret));
         }
 
-        await using var dbContext = await scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>().CreateAsync(ct);
+        var contexts = scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>();
+        await using var dbContext = await contexts.CreateAsync(ct);
 
         // Build the list of collections to migrate
         // A dated collection is read once per pass; the others hold no time to split on.
         var allCollections = new (string name, bool dated, Func<HttpClient, ImportPass, CancellationToken, Task> migrate)[]
         {
             ("subjects", false, (client, _, token) => MigrateSubjectsViaApiAsync(
-                client, dbContext, scope.ServiceProvider.GetRequiredService<IOAuthGrantRepository>(),
+                client, contexts, dbContext, scope.ServiceProvider.GetRequiredService<IOAuthGrantRepository>(),
                 scope.ServiceProvider.GetRequiredService<IRoleRepository>(),
                 scope.ServiceProvider.GetRequiredService<ITenantRepository>(), token)),
             ("entries", true, (client, pass, token) => MigratePagedCollectionAsync(client, s_entriesCollection, pass, token)),
@@ -2053,7 +2054,12 @@ internal class MigrationJob
         (sp, _) =>
         {
             var decomposer = sp.GetRequiredService<IActivityDecomposer>();
-            return async (page, ct) => await decomposer.DecomposeBatchAsync(page, WriteOrigin.Backfill, ct);
+            var processing = sp.GetRequiredService<Nocturne.Core.Contracts.Legacy.IDocumentProcessingService>();
+            return async (page, ct) =>
+            {
+                processing.PurifyDocuments(page);
+                return await decomposer.DecomposeBatchAsync(page, WriteOrigin.Backfill, ct);
+            };
         });
 
     /// <summary>
@@ -2325,6 +2331,7 @@ internal class MigrationJob
 
         using var scope = CreateTenantScope();
         var decomposer = scope.ServiceProvider.GetRequiredService<Nocturne.Core.Contracts.V4.IProfileDecomposer>();
+        var processing = scope.ServiceProvider.GetRequiredService<Nocturne.Core.Contracts.Legacy.IDocumentProcessingService>();
 
         foreach (var profile in profiles)
         {
@@ -2332,6 +2339,7 @@ internal class MigrationJob
 
             try
             {
+                processing.PurifyDocument(profile);
                 if (string.IsNullOrEmpty(profile.Id))
                 {
                     profile.Id = Guid.CreateVersion7().ToString();
@@ -2789,6 +2797,8 @@ internal class MigrationJob
 
         using var scope = CreateTenantScope();
         var decomposer = scope.ServiceProvider.GetRequiredService<Nocturne.Core.Contracts.V4.IProfileDecomposer>();
+        // Stryker disable once Statement : only the direct MongoDB import reaches this method; MongoMigrationTests pins it, and the mutate gate runs no integration test
+        scope.ServiceProvider.GetRequiredService<Nocturne.Core.Contracts.Legacy.IDocumentProcessingService>().PurifyDocument(profile);
         await decomposer.DecomposeBatchAsync([profile], WriteOrigin.Backfill, ct);
     }
 
@@ -2852,22 +2862,9 @@ internal class MigrationJob
         return Convert.ToHexStringLower(bytes);
     }
 
-    /// <summary>
-    /// The maker the run record holds for the tokens it adopts. It is read from the record, not from
-    /// <see cref="Starter"/>, so a resumed run stamps the end captured at start, lowered by any cap
-    /// since (<see cref="MemberCreations.CapAsync"/>); null for a run that recorded no starter.
-    /// </summary>
-    private async Task<CredentialMaker?> ReadStarterAsync(NocturneDbContext dbContext, CancellationToken ct)
-    {
-        var run = await dbContext.MigrationRuns.AsNoTracking()
-            .Where(r => r.Id == _id && r.TenantId == _tenantId)
-            .Select(r => new { r.StartedBySubjectId, r.StarterAccessEndsAt })
-            .FirstOrDefaultAsync(ct);
-        return run?.StartedBySubjectId is { } subjectId ? new CredentialMaker(subjectId, run.StarterAccessEndsAt) : null;
-    }
-
     private async Task MigrateSubjectsViaApiAsync(
         HttpClient httpClient,
+        INocturneDbContextFactory contexts,
         NocturneDbContext dbContext,
         IOAuthGrantRepository grants,
         IRoleRepository roleCatalogue,
@@ -2928,7 +2925,6 @@ internal class MigrationJob
             : HashApiSecret(_request.NightscoutApiSecret);
 
         Guid? deviceSubjectId = null;
-        var starter = await ReadStarterAsync(dbContext, ct);
 
         foreach (var subject in subjects)
         {
@@ -2983,16 +2979,24 @@ internal class MigrationJob
 
                 // Both spellings the source instance would have accepted: the token verbatim, and
                 // any other digest prefix. Existing AAPS and xDrip setups keep uploading.
-                await grants.AdoptLegacyCredentialAsync(
-                    new AdoptedLegacyCredential(
-                        deviceSubjectId.Value,
-                        subject.Name ?? "Unnamed",
-                        [.. scopes],
-                        TokenHash: tokenHash,
-                        LegacyTokenDigest: legacyDigest,
-                        CreatedBySubjectId: starter?.SubjectId,
-                        ExpiresAt: starter?.AccessEndsAt),
-                    ct);
+                await using var unit = await DbUnitOfWork.OpenAsync(contexts, ct);
+                var adopted = new OAuthGrantRepository(unit);
+                await unit.CommitAsync(async token =>
+                {
+                    var starter = await MemberCreations.LockImportStarterAsync(unit, _id, token);
+                    var grantId = await adopted.AdoptLegacyCredentialAsync(
+                        new AdoptedLegacyCredential(
+                            deviceSubjectId.Value,
+                            subject.Name ?? "Unnamed",
+                            [.. scopes],
+                            TokenHash: tokenHash,
+                            LegacyTokenDigest: legacyDigest,
+                            CreatedBySubjectId: starter?.SubjectId,
+                            ExpiresAt: starter?.AccessEndsAt),
+                        token);
+                    await unit.Context.SaveChangesAsync(token);
+                    return grantId;
+                }, adopted.LandedAsync, ct: ct);
 
                 existingHashes.Add(tokenHash);
                 totalMigrated++;

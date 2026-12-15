@@ -96,7 +96,6 @@
         {isDisconnected}
         {statusText}
         {statusTooltip}
-        rangeLabel={readingText.rangeLabel}
         announcement={readingText.announcement}
         size="xs"
       />

@@ -11,6 +11,7 @@ using Moq;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Tandem.Configurations;
 using Nocturne.Connectors.Tandem.Models;
 using Nocturne.Connectors.Tandem.Services;
@@ -658,10 +659,10 @@ public class TandemE2eSyncTests
         var second = new Fixture(ReplacementPumper(), LogsOf(OtherPumpAssignmentId), publisher: store);
 
         (await first.RunAsync(WholeWindow)).Success.Should().BeTrue();
-        state.Vendor[TandemPumpKey.BareKeyOwnerStateKey].GetValue<string>().Should().Be("e2e-device-assignment-id");
+        state.Vendor[BareKeyOwner.StateKey].GetValue<string>().Should().Be("e2e-device-assignment-id");
         (await second.RunAsync(WholeWindow)).Success.Should().BeTrue();
 
-        state.Vendor[TandemPumpKey.BareKeyOwnerStateKey].GetValue<string>().Should().Be("e2e-device-assignment-id");
+        state.Vendor[BareKeyOwner.StateKey].GetValue<string>().Should().Be("e2e-device-assignment-id");
         var keys = KeysByType(store);
         keys[nameof(SensorGlucose)].Should().BeEquivalentTo(
             "tandem_cgm_441314", "tandem_cgm_441339", "tandem_cgm_2222222.441314", "tandem_cgm_2222222.441339");
@@ -705,14 +706,14 @@ public class TandemE2eSyncTests
     {
         var store = new StoringConnectorPublisher();
         var state = (InMemoryConnectorStateStore)store.State;
-        state.Vendor[TandemPumpKey.BareKeyOwnerStateKey] = JsonNode.Parse(stored)!;
+        state.Vendor[BareKeyOwner.StateKey] = JsonNode.Parse(stored)!;
         var fixture = new Fixture(publisher: store);
 
         var result = await fixture.RunAsync(WholeWindow);
 
         result.Success.Should().BeFalse();
         store.StoredCount.Should().Be(0);
-        state.Vendor[TandemPumpKey.BareKeyOwnerStateKey].ToJsonString().Should().Be(stored);
+        state.Vendor[BareKeyOwner.StateKey].ToJsonString().Should().Be(stored);
         result.Errors.Should().Contain(e => e.Contains("is not a string"));
     }
 
@@ -2028,7 +2029,7 @@ public class TandemE2eSyncTests
 
         public Task<JsonNode?> VendorAsync(string source, string key, CancellationToken cancellationToken = default)
         {
-            if (key != TandemPumpKey.BareKeyOwnerStateKey)
+            if (key != BareKeyOwner.StateKey)
                 return inner.VendorAsync(source, key, cancellationToken);
             lock (inner.Vendor)
                 return Task.FromResult(inner.Vendor.TryGetValue(key, out var value) ? value.DeepClone() : null);
@@ -2036,7 +2037,7 @@ public class TandemE2eSyncTests
 
         public Task SetVendorAsync(string source, string key, JsonNode? value, CancellationToken cancellationToken = default)
         {
-            if (key != TandemPumpKey.BareKeyOwnerStateKey)
+            if (key != BareKeyOwner.StateKey)
                 return inner.SetVendorAsync(source, key, value, cancellationToken);
             lock (inner.Vendor)
                 inner.Vendor[key] = value!.DeepClone();

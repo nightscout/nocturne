@@ -17,6 +17,7 @@ export const TOP_WIDGET_IDS = [
   WidgetId.DailySummary,
   WidgetId.Clock,
   WidgetId.Tdd,
+  WidgetId.Goals,
 ] as const;
 
 /** A widget id the grid can actually render. */

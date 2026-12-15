@@ -4,6 +4,7 @@ title: Glucose Distribution
 
 <script>
   import Video from '#lib/components/docs/Video.svelte';
+  import Cite from '#lib/components/docs/Cite.svelte';
 </script>
 
 # Glucose Distribution
@@ -47,8 +48,9 @@ glucose values.
 
 ### GMI, Glycemic Variability and Fluctuation
 
-- **GMI** (glucose management indicator) estimates your HbA1c from your average
-  glucose. If the GMI is not available, the card shows your eHbA1c.
+- **GMI** (glucose management indicator) estimates your HbA1c from your
+  average glucose. It is from <Cite id="bergenstal2018" />. If the GMI is not
+  available, the card shows your eHbA1c.
 - **Glycemic Variability** shows the **GVI** (glycemic variability index) and
   **PGS** (patient glycemic status).
 - **Fluctuation** shows the **Mean Total Daily Change** and the **Time in

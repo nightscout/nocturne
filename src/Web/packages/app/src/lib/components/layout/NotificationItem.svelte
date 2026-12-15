@@ -1,17 +1,18 @@
 <script lang="ts">
-  import { page } from "$app/state";
   import { resolve } from "$app/paths";
-  import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { cn } from "#lib/utils/index.js";
   import { relativeAge } from "#lib/utils/formatting.js";
   import {
     InAppNotificationType,
     type InAppNotificationDto,
+    MissingTherapySetting,
     NotificationActionId,
-    NotificationUrgency,
-    OAuthScope,
+    NotificationLabel,
   } from "@nocturne/api-client";
+  import { loudLevel, SEVERITY_STYLES } from "#lib/utils/severity-style.js";
+  import { isStringEnumMember } from "#lib/utils/type-guards.js";
+  import ForecastOffNote from "#lib/components/shared/ForecastOffNote.svelte";
   import { resolveNotificationIcon } from "#lib/utils/notification-icons.js";
   import { resolveNotificationLabel } from "#lib/utils/notification-labels.js";
   import { channelNoticeSubtitle } from "#lib/components/alerts/channelState.svelte.js";
@@ -25,27 +26,6 @@
   }
 
   let { notification, onAction }: Props = $props();
-
-  // An alert's ack action mutes it for this member only unless they hold
-  // alerts.readwrite, so it is labelled for what the server will do.
-  const mutesOnly = $derived(
-    notification.type === InAppNotificationType.AlertFiring &&
-      !satisfiesScope(page.data.effectivePermissions ?? [], OAuthScope.AlertsReadWrite)
-  );
-
-  // Get color classes based on urgency
-  function getUrgencyClasses(urgency: NotificationUrgency | undefined): string {
-    switch (urgency) {
-      case NotificationUrgency.Urgent:
-        return "text-severity-urgent bg-severity-urgent/10 border-severity-urgent/20";
-      case NotificationUrgency.Hazard:
-        return "text-severity-hazard bg-severity-hazard/10 border-severity-hazard/20";
-      case NotificationUrgency.Warn:
-        return "text-severity-warn bg-severity-warn/10 border-severity-warn/20";
-      default:
-        return "text-muted-foreground bg-muted/50 border-border";
-    }
-  }
 
   // Get button variant based on action variant string
   function getButtonVariant(
@@ -67,7 +47,7 @@
   }
 
   const Icon = $derived(resolveNotificationIcon(notification.icon, notification.category));
-  const urgencyClasses = $derived(getUrgencyClasses(notification.urgency));
+  const urgencyClasses = $derived(SEVERITY_STYLES[loudLevel(notification.urgency)].tint);
   const isRead = $derived(notification.readAt != null);
   const channelNotice = $derived(
     notification.type === InAppNotificationType.AlertChannelNotSending
@@ -77,6 +57,13 @@
     (channelNotice ? channelNoticeSubtitle(notification.metadata) : null) ??
       resolveNotificationLabel(notification.subtitle)
   );
+  const forecastOffSetting = $derived.by(() => {
+    const setting = notification.metadata?.["missingSetting"]?.toString();
+    return notification.subtitle === NotificationLabel.AlertForecastOffSubtitle &&
+      isStringEnumMember(MissingTherapySetting, setting)
+      ? setting
+      : undefined;
+  });
   const releaseVersion = $derived(notification.metadata?.["Version"]?.toString());
   const renamedFrom = $derived(notification.metadata?.["oldName"]?.toString());
   const renamedTo = $derived(notification.metadata?.["newName"]?.toString());
@@ -169,6 +156,11 @@
       <p class="text-xs mt-0.5 opacity-75">
         The team {staffTeam} has new staff who can now see this site's data.
       </p>
+    {:else if forecastOffSetting}
+      <div class="text-xs mt-0.5 opacity-75">
+        <p>This rule uses the glucose forecast.</p>
+        <ForecastOffNote setting={forecastOffSetting} />
+      </div>
     {:else if notification.subtitle}
       <p class="text-xs mt-0.5 opacity-75">
         {subtitle}
@@ -226,11 +218,7 @@
             size="sm"
             onclick={() => onAction?.(action.actionId!)}
           >
-            {#if mutesOnly && action.actionId === NotificationActionId.Ack}
-              Mute for me
-            {:else}
-              {resolveNotificationLabel(action.label)}
-            {/if}
+            {resolveNotificationLabel(action.label)}
           </Button>
         {/each}
       </div>

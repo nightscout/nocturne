@@ -1212,14 +1212,16 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
     /// <summary>
     /// Broadcasts what a restore brought back into normal reads: a restored row that normal reads
-    /// show is re-added as a create, and a live copy promoted to its group's primary as an update. A
-    /// restored copy that is not its group's primary stays hidden, so it is not announced.
+    /// show is re-added as a create, and a live copy promoted to its group's primary, or a primary whose
+    /// group the restore re-identified, as an update. A restored copy that is not its group's primary
+    /// stays hidden, so it is not announced.
     /// </summary>
     private async Task BroadcastRestoreAsync(
         NocturneDbContext ctx, GroupRestore<TEntity> restore, WriteOrigin origin, CancellationToken ct)
     {
         var restored = restore.Restored.Concat(restore.Copies).ToList();
-        Guid[] candidates = [.. restored.Select(e => e.Id), .. restore.Promoted];
+        Guid[] changed = [.. restore.Promoted, .. restore.Reidentified];
+        Guid[] candidates = [.. restored.Select(e => e.Id), .. changed];
         var visible = (await ctx.Set<TEntity>().AsNoTracking().ExcludeDuplicatesWhereFlagged()
                 .Where(e => candidates.Contains(e.Id))
                 .Select(e => e.Id)
@@ -1229,7 +1231,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         var created = restored.Where(e => visible.Contains(e.Id)).ToList();
         var createdIds = created.Select(e => e.Id).ToHashSet();
         var updated = await LoadAsync(
-            ctx, restore.Promoted.Where(id => visible.Contains(id) && !createdIds.Contains(id)).ToList(), ct);
+            ctx, changed.Where(id => visible.Contains(id) && !createdIds.Contains(id)).ToList(), ct);
         await RaiseBroadcastAsync(created.Select(ToDomain).ToList(), updated, [], origin, ct);
     }
 
@@ -1336,7 +1338,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         else
         {
             var promoted = await LoadAsync(ctx, result.Promoted, ct);
-            await RaiseBroadcastAsync([], promoted, result.Entities.Select(ToDomain).ToList(), origin, ct, promoted: promoted);
+            IReadOnlyList<TModel> updated = [.. promoted, .. await LoadAsync(ctx, result.Reidentified, ct)];
+            await RaiseBroadcastAsync([], updated, result.Entities.Select(ToDomain).ToList(), origin, ct, promoted: promoted);
         }
 
         return result.Count;
@@ -1562,13 +1565,22 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// The body of <see cref="BulkCreateAsync"/> and <see cref="BulkUpsertAsync"/>. Virtual so a type
     /// that reacts to every bulk write hooks both at once.
     /// </summary>
+    /// <remarks>
+    /// A commit that reported failure is judged by its transaction
+    /// (<see cref="RetryingTransactionExtensions.ExecuteInTransactionJudgedByCommitAsync{T}"/>), so a
+    /// committed batch is reported and announced once. A check of a row it stamped would call a
+    /// committed update lost once a later upsert re-stamped the row, and the replay would find nothing
+    /// to change and announce nothing. An update is last writer wins rather than compare-and-set: a
+    /// replay while the first attempt's transaction is still in progress writes the same values again,
+    /// or overwrites a writer that landed in between, as any two concurrent upserts may.
+    /// </remarks>
     protected virtual async Task<BulkWrite<TModel>> BulkWriteAsync(
         List<TModel> records, WriteOrigin origin, bool updateByLegacyId, CancellationToken ct)
     {
         if (records.Count == 0) return [];
         using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var written = await ctx.ExecuteInTransactionAsync(
+        var written = await ctx.ExecuteInTransactionJudgedByCommitAsync(
             async token =>
             {
                 await BeginBulkWriteAsync(ctx, token);
@@ -1602,10 +1614,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                     new(legacy.SentForHidden.Concat(split.SentForHidden), ReferenceEqualityComparer.Instance));
                 return (upserts, toInsert);
             },
-            (attempt, token) =>
-                attempt.toInsert.Count > 0 ? ctx.AnyLandedAsync(attempt.toInsert, token)
-                : attempt.upserts.UpdatedInPlace.Count > 0 ? ctx.AnyUpdateLandedAsync(attempt.upserts.MateriallyChanged, token)
-                : Task.FromResult(true),
+            standsWithoutCheck: attempt => attempt.toInsert.Count == 0 && attempt.upserts.UpdatedInPlace.Count == 0,
             ct: ct);
 
         var (upserts, inserted) = written;

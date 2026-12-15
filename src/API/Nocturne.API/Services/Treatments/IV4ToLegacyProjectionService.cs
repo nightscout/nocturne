@@ -73,6 +73,21 @@ internal interface IV4ToLegacyProjectionService
     Task<string?> GetStateSpanTreatmentIdAsync(string id, CancellationToken ct = default);
 
     /// <summary>
+    /// Whether a live state span is stored under the treatment id <paramref name="id"/> and a by-id
+    /// read, update or delete naming it reaches a span: the one it is, or the one its duplicate group is
+    /// shown as when it is a live member the group is not shown through.
+    /// </summary>
+    Task<bool> HoldsStateSpanTreatmentIdAsync(string id, CancellationToken ct = default);
+
+    /// <summary>
+    /// For each of <paramref name="records"/> that a by-id read, update or delete naming it does not reach
+    /// itself, keyed by its id, the id of the record it reaches: the primary of the duplicate group served
+    /// under its identity. One read per table.
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, Guid>> GetServedPrimaryIdsAsync(
+        IReadOnlyCollection<Nocturne.Core.Models.V4.IV4Record> records, CancellationToken ct = default);
+
+    /// <summary>
     /// <see cref="GetStateSpanTreatmentIdAsync"/> for each of <paramref name="ids"/> some span has, one
     /// read per span table.
     /// </summary>

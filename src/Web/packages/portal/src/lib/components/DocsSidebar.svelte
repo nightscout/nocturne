@@ -14,6 +14,7 @@
     import LayoutGrid from "@lucide/svelte/icons/layout-grid";
     import Puzzle from "@lucide/svelte/icons/puzzle";
     import Package from "@lucide/svelte/icons/package";
+    import Sparkles from "@lucide/svelte/icons/sparkles";
     import Utensils from "@lucide/svelte/icons/utensils";
     import ChartLine from "@lucide/svelte/icons/chart-line";
     import Timer from "@lucide/svelte/icons/timer";
@@ -41,6 +42,7 @@
         "browser-extension": Puzzle,
         "connecting-apps": KeyRound,
         sdks: Package,
+        "ai-skills": Sparkles,
         "api-reference": Code2,
     };
 

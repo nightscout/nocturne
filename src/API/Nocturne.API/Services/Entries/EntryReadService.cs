@@ -190,16 +190,44 @@ internal class EntryReadService : IEntryStore
     /// 410 as for a deleted entry.
     /// </remarks>
     public async Task<Entry?> GetByIdAsync(string id, CancellationToken ct = default)
-        => await GetStoredByIdAsync(id, ct) switch
-        {
-            SensorGlucose sg when sg.IsTrusted() => EntryProjection.FromSensorGlucose(sg),
-            MeterGlucose mg => EntryProjection.FromMeterGlucose(mg),
-            Calibration cal => EntryProjection.FromCalibration(cal),
-            _ => null,
-        };
+        => await ProjectAsync((await ReachedByIdAsync(id, ct)).Stored, ct);
 
     /// <inheritdoc />
-    public async Task<IV4Record?> GetStoredByIdAsync(string id, CancellationToken ct = default)
+    public async Task<EditedEntry?> GetForEditAsync(string id, CancellationToken ct = default)
+    {
+        var (stored, primaryId) = await ReachedByIdAsync(id, ct);
+        return await ProjectAsync(stored, ct) is { } entry ? new EditedEntry(entry, primaryId) : null;
+    }
+
+    private async Task<Entry?> ProjectAsync(IV4Record? stored, CancellationToken ct) => stored switch
+    {
+        SensorGlucose sg when sg.IsTrusted() =>
+            EntryProjection.FromSensorGlucose(await _sgRepo.GetServedForEntriesAsync(sg, ct) ?? sg),
+        MeterGlucose mg => EntryProjection.FromMeterGlucose(mg),
+        Calibration cal => EntryProjection.FromCalibration(cal),
+        _ => null,
+    };
+
+    /// <inheritdoc />
+    public async Task<IV4Record?> GetStoredByIdAsync(string id, CancellationToken ct = default) =>
+        (await ReachedByIdAsync(id, ct)).Stored;
+
+    /// <summary>
+    /// The stored record <paramref name="id"/> reaches, and, when that is not the one it names, the id of
+    /// the primary of the duplicate group served under the named reading's identity.
+    /// </summary>
+    private async Task<(IV4Record? Stored, Guid? PrimaryId)> ReachedByIdAsync(string id, CancellationToken ct)
+    {
+        var named = await GetNamedByIdAsync(id, ct);
+        return named is SensorGlucose sg
+            && await _sgRepo.GetServedPrimaryIdAsync(sg.Id, ct) is { } primaryId
+            && await _sgRepo.GetByIdAsync(primaryId, ct) is { } primary
+                ? (primary, primaryId)
+                : (named, null);
+    }
+
+    /// <summary>The stored record <paramref name="id"/> names, before a duplicate group's identity reaches its primary.</summary>
+    private async Task<IV4Record?> GetNamedByIdAsync(string id, CancellationToken ct)
     {
         // A uuid-shaped id may also be a client-supplied legacy id, or the dashless uuid an older v1
         // POST assigned and served, since stored as the ObjectId it coerces to.

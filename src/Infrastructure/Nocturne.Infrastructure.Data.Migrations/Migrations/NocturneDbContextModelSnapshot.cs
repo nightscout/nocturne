@@ -1611,6 +1611,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(1000)")
                         .HasColumnName("last_error_message");
 
+                    b.Property<string>("LastErrorReason")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("last_error_reason");
+
                     b.Property<DateTimeOffset>("LastModified")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_modified");
@@ -10890,7 +10895,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
-                    b.Property<int>("Concentration")
+                    b.Property<int?>("Concentration")
                         .HasColumnType("integer")
                         .HasColumnName("concentration");
 

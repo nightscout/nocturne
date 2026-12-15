@@ -5,6 +5,7 @@ using Moq;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
@@ -32,6 +33,7 @@ public class ConnectorWatermarkReadTests
     {
         public bool Read { get; private set; }
         public DateTime? Start { get; private set; }
+        public WriteOrigin? Origin { get; private set; }
 
         protected override string ConnectorSource => "probe-connector";
         public override string ServiceName => "Probe";
@@ -40,12 +42,19 @@ public class ConnectorWatermarkReadTests
         protected override IEnumerable<ResumeKey> ResumesFrom(SyncRequest request, TestConfig config) =>
             [(ResumeKey)family];
 
-        protected override Task<SyncResult> PerformSyncInternalAsync(
+        protected override async Task<SyncResult> PerformSyncInternalAsync(
             SyncRequest request, TestConfig config, CancellationToken cancellationToken)
         {
             Start = WindowStart(request, family);
+            Origin = family switch
+            {
+                ResumeFamily.Glucose => await GlucosePublishOriginAsync(),
+                ResumeFamily.Treatments => await TreatmentPublishOriginAsync(),
+                ResumeFamily.DeviceStatus => await DevicePublishOriginAsync(),
+                _ => await ActivityPublishOriginAsync(),
+            };
             Read = true;
-            return Task.FromResult(new SyncResult { Success = true });
+            return new SyncResult { Success = true };
         }
     }
 
@@ -53,7 +62,13 @@ public class ConnectorWatermarkReadTests
     {
         var publisher = new Mock<IConnectorPublisher>();
         publisher.SetupGet(p => p.IsAvailable).Returns(true);
-        if (family == ResumeFamily.DeviceStatus)
+        if (family == ResumeFamily.Glucose)
+            publisher.Setup(p => p.Glucose.GetLatestEntryTimestampAsync("probe-connector", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                .Returns(latest);
+        else if (family == ResumeFamily.Treatments)
+            publisher.Setup(p => p.Treatments.GetLatestTreatmentTimestampAsync("probe-connector", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                .Returns(latest);
+        else if (family == ResumeFamily.DeviceStatus)
             publisher.Setup(p => p.Device.GetLatestDeviceStatusTimestampAsync("probe-connector", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .Returns(latest);
         else
@@ -116,5 +131,43 @@ public class ConnectorWatermarkReadTests
         result.Success.Should().BeTrue();
         probe.Read.Should().BeTrue();
         probe.Start.Should().BeNull();
+    }
+
+    public static TheoryData<ResumeFamily> ReadFamilies => new()
+    {
+        ResumeFamily.Glucose, ResumeFamily.Treatments, ResumeFamily.DeviceStatus, ResumeFamily.Activity,
+    };
+
+    [Theory]
+    [MemberData(nameof(ReadFamilies))]
+    public async Task A_run_reads_a_familys_latest_timestamp_once_for_its_resume_point_and_its_origin(ResumeFamily family)
+    {
+        var reads = 0;
+        var probe = new ResumeProbe(
+            Publisher(family, () => { reads++; return Task.FromResult<DateTime?>(Earlier); }).Object, family);
+
+        var result = await probe.SyncDataAsync(new TestConfig(), CancellationToken.None);
+
+        result.Success.Should().BeTrue();
+        reads.Should().Be(1);
+        probe.Origin.Should().Be(WriteOrigin.Live);
+    }
+
+    [Theory]
+    [MemberData(nameof(ReadFamilies))]
+    public async Task A_service_that_runs_twice_reads_the_latest_timestamp_afresh_each_run(ResumeFamily family)
+    {
+        var reads = 0;
+        var probe = new ResumeProbe(
+            Publisher(family, () => Task.FromResult<DateTime?>(++reads == 1 ? null : Earlier)).Object, family);
+
+        await probe.SyncDataAsync(new TestConfig(), CancellationToken.None);
+        probe.Origin.Should().Be(WriteOrigin.Backfill);
+
+        await probe.SyncDataAsync(new TestConfig(), CancellationToken.None);
+
+        reads.Should().Be(2);
+        probe.Origin.Should().Be(WriteOrigin.Live, "the second run has stored data, so it is not a first sync");
+        probe.Start.Should().NotBeNull().And.BeBefore(Earlier);
     }
 }

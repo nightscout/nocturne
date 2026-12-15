@@ -18,7 +18,7 @@ public class SupportedDataTypesFromRegistrationTests
         "REGISTERED_TEST",
         "registered-test",
         "registered-test",
-        SupportedDataTypes = [SyncDataType.Glucose, SyncDataType.Boluses, SyncDataType.TempBasals])]
+        SupportedDataTypes = [SyncDataType.Glucose, SyncDataType.Boluses, SyncDataType.TempBasals], Manufacturer = null, Relay = false)]
     public class RegisteredConfig : BaseConnectorConfiguration;
 
     public class UnregisteredConfig : BaseConnectorConfiguration;

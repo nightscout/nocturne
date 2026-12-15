@@ -70,7 +70,7 @@ public class AuditedSoftDeleteLostCommitPostgresTests(AuditedSoftDeleteLostCommi
         await using var retrying = LosingItsCommit(tenant, ids, out var fault);
 
         var count = await retrying.AuditedSoftDeleteAsync(
-            retrying.Boluses, new Mock<IAuditContext>().Object, "data_source=synthetic");
+            retrying.Boluses, new TestAuditActor(), "data_source=synthetic");
 
         fault.Fired.Should().BeTrue();
         count.Should().Be(2);
@@ -84,7 +84,7 @@ public class AuditedSoftDeleteLostCommitPostgresTests(AuditedSoftDeleteLostCommi
         await using var retrying = LosingItsCommit(tenant, ids, out var fault);
 
         var result = await retrying.AuditedSoftDeleteWithEntitiesAsync(
-            retrying.Boluses, new Mock<IAuditContext>().Object, "data_source=synthetic");
+            retrying.Boluses, new TestAuditActor(), "data_source=synthetic");
 
         fault.Fired.Should().BeTrue();
         result.Count.Should().Be(2);
@@ -99,7 +99,7 @@ public class AuditedSoftDeleteLostCommitPostgresTests(AuditedSoftDeleteLostCommi
         await using var retrying = LosingItsCommit(tenant, ids, out var fault, TransactionFault.BeforeCommit);
 
         var count = await retrying.AuditedSoftDeleteAsync(
-            retrying.Boluses, new Mock<IAuditContext>().Object, "data_source=synthetic");
+            retrying.Boluses, new TestAuditActor(), "data_source=synthetic");
 
         fault.Fired.Should().BeTrue();
         count.Should().Be(2);
@@ -113,7 +113,7 @@ public class AuditedSoftDeleteLostCommitPostgresTests(AuditedSoftDeleteLostCommi
         await using var retrying = LosingItsCommit(tenant, ids, out var fault, TransactionFault.BeforeCommit);
 
         var result = await retrying.AuditedSoftDeleteWithEntitiesAsync(
-            retrying.Boluses, new Mock<IAuditContext>().Object, "data_source=synthetic");
+            retrying.Boluses, new TestAuditActor(), "data_source=synthetic");
 
         fault.Fired.Should().BeTrue();
         result.Count.Should().Be(2);

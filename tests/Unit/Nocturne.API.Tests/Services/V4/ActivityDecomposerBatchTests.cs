@@ -34,8 +34,8 @@ public class ActivityDecomposerBatchTests : IDisposable
         _stateSpanRepoMock = new Mock<IStateSpanRepository>();
         _stateSpanRepoMock
             .Setup(x => x.CreateActivitiesAsStateSpansAsync(
-                It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<StateSpan> spans, CancellationToken _) => spans);
+                It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<StateSpan> spans, WriteOrigin _, CancellationToken _) => spans);
 
         _sleepServiceMock = new Mock<ISleepService>();
         _sleepServiceMock
@@ -78,7 +78,7 @@ public class ActivityDecomposerBatchTests : IDisposable
 
         _stateSpanRepoMock.Verify(
             x => x.CreateActivitiesAsStateSpansAsync(
-                It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<CancellationToken>()),
+                It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -144,7 +144,7 @@ public class ActivityDecomposerBatchTests : IDisposable
 
         _stateSpanRepoMock.Verify(
             x => x.CreateActivitiesAsStateSpansAsync(
-                It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<CancellationToken>()),
+                It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -171,7 +171,7 @@ public class ActivityDecomposerBatchTests : IDisposable
 
         _stateSpanRepoMock.Verify(
             x => x.CreateActivitiesAsStateSpansAsync(
-                It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<CancellationToken>()),
+                It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -189,9 +189,9 @@ public class ActivityDecomposerBatchTests : IDisposable
         List<StateSpan>? written = null;
         _stateSpanRepoMock
             .Setup(x => x.CreateActivitiesAsStateSpansAsync(
-                It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<CancellationToken>()))
-            .Callback((IEnumerable<StateSpan> spans, CancellationToken _) => written = spans.ToList())
-            .ReturnsAsync((IEnumerable<StateSpan> spans, CancellationToken _) => spans);
+                It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback((IEnumerable<StateSpan> spans, WriteOrigin _, CancellationToken _) => written = spans.ToList())
+            .ReturnsAsync((IEnumerable<StateSpan> spans, WriteOrigin _, CancellationToken _) => spans);
 
         await _decomposer.DecomposeBatchAsync(activities, WriteOrigin.Backfill);
 
@@ -217,6 +217,7 @@ public class ActivityDecomposerBatchTests : IDisposable
         _stateSpanRepoMock.Verify(
             x => x.CreateActivitiesAsStateSpansAsync(
                 It.Is<IEnumerable<StateSpan>>(spans => spans.Count() == 1),
+                It.IsAny<WriteOrigin>(),
                 It.IsAny<CancellationToken>()),
             Times.Once);
 
@@ -236,7 +237,7 @@ public class ActivityDecomposerBatchTests : IDisposable
         _context.StepCounts.Should().BeEmpty();
         _stateSpanRepoMock.Verify(
             x => x.CreateActivitiesAsStateSpansAsync(
-                It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<CancellationToken>()),
+                It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never);
 
         result.CreatedRecords.Should().BeEmpty();
@@ -264,6 +265,7 @@ public class ActivityDecomposerBatchTests : IDisposable
         _stateSpanRepoMock.Verify(
             x => x.CreateActivitiesAsStateSpansAsync(
                 It.Is<IEnumerable<StateSpan>>(spans => spans.Count() == 1),
+                It.IsAny<WriteOrigin>(),
                 It.IsAny<CancellationToken>()),
             Times.Once);
 
@@ -291,7 +293,7 @@ public class ActivityDecomposerBatchTests : IDisposable
             Times.Once);
         _stateSpanRepoMock.Verify(
             x => x.CreateActivitiesAsStateSpansAsync(
-                It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<CancellationToken>()),
+                It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never);
         var stored = result.CreatedRecords.Should().ContainSingle().Which.Should().BeOfType<Activity>().Subject;
         stored.Type.Should().Be(type);
@@ -323,7 +325,7 @@ public class ActivityDecomposerBatchTests : IDisposable
         _context.HeartRates.Should().ContainSingle();
         _stateSpanRepoMock.Verify(
             x => x.CreateActivitiesAsStateSpansAsync(
-                It.Is<IEnumerable<StateSpan>>(spans => spans.Count() == 1), It.IsAny<CancellationToken>()),
+                It.Is<IEnumerable<StateSpan>>(spans => spans.Count() == 1), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 

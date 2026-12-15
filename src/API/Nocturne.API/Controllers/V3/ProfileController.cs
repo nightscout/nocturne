@@ -225,13 +225,13 @@ public class ProfileController : BaseV3Controller<Profile>
             );
         }
 
-        // Process each profile (date parsing, validation, etc.)
         foreach (var profile in profiles)
         {
+            // The identifier and created_at fills read these before the service purifies the record.
+            _documentProcessingService.SanitizeNamed(profile, ["_id", "created_at", "defaultProfile"]);
             ProcessProfileForCreation(profile);
         }
 
-        // Create profiles with deduplication support
         var createdProfiles = await _writeService.CreateProfilesAsync(
             profiles,
             cancellationToken
@@ -258,8 +258,10 @@ public class ProfileController : BaseV3Controller<Profile>
     /// <param name="profile">Updated profile data</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns><c>{"status": 200, "lastModified": ...}</c> on success</returns>
+    /// <response code="400">The body is invalid, or changes a field the client may not modify, such as <c>date</c> or <c>isValid</c>.</response>
     [HttpPut("{id}")]
     [Authorize]
+    [BufferRequestBody]
     [RequireScope(Scope.TherapyReadWrite)]
     [NightscoutEndpoint("/api/v3/profile/{id}")]
     [ProducesResponseType(200)]
@@ -289,9 +291,17 @@ public class ProfileController : BaseV3Controller<Profile>
             );
         }
 
-        if (profile.IsValid == false)
-            return IsValidImmutable();
+        var stored = await _projectionService.GetProfileByIdAsync(id, cancellationToken);
+        if (stored is null && profile.IsValid == false)
+            return ImmutableFieldRefusal("isValid");
 
+        if (stored is not null
+            && UnwrittenUpdateAnswer(
+                V3Collection.Profile, await SentBodyAsync(cancellationToken),
+                ToV3Document(stored, stored.Id), id, replace: true) is { } refused)
+            return refused;
+
+        _documentProcessingService.PurifyDocument(profile);
         ProcessProfileForCreation(profile);
 
         var updatedProfile = await _writeService.UpdateProfileAsync(
@@ -346,64 +356,41 @@ public class ProfileController : BaseV3Controller<Profile>
         V3MissingAsync(_projectionService.GetProfileTombstonesAsync(id, ct), "Profile not found", $"Profile with ID '{id}' was not found");
 
     /// <summary>
-    /// Process profile for creation/update (date parsing, validation, etc.)
-    /// Follows the legacy API v3 behavior exactly
+    /// Fills what a v3 create or replace of a profile may leave out: the id, <c>created_at</c> and the store.
     /// </summary>
-    /// <param name="profile">Profile to process</param>
     private void ProcessProfileForCreation(Profile profile)
     {
-        // Generate identifier if not present (legacy behavior)
         if (string.IsNullOrEmpty(profile.Id))
         {
             profile.Id = GenerateIdentifier(profile);
         }
 
-        // Ensure profile has required properties for V3 compatibility
         if (string.IsNullOrEmpty(profile.CreatedAt))
         {
             profile.CreatedAt = IsoTimestamp.Format(DateTime.UtcNow);
         }
 
-        // Validate profile structure
-        if (profile.Store == null)
-        {
-            profile.Store = new Dictionary<string, ProfileData>();
-        }
+        profile.Store ??= new Dictionary<string, ProfileData>();
     }
 
     /// <summary>
-    /// Generate identifier for profile following legacy API v3 logic
-    /// Uses created_at for profile deduplication fallback
+    /// The id of a profile posted without one, which the profile store deduplicates on. Upstream
+    /// deduplicates a v3 profile on the moment it names, its <c>created_at</c> (else its <c>date</c>), so
+    /// a profile naming one gets the id <see cref="MongoObjectId.Derive"/> makes of that moment and its
+    /// <c>defaultProfile</c>; the name narrows upstream's rule, so two profiles of one moment that name
+    /// different defaults stay two documents. One naming no moment gets a fresh id.
     /// </summary>
-    /// <param name="profile">Profile record</param>
-    /// <returns>Generated identifier</returns>
-    private string GenerateIdentifier(Profile profile)
+    private static string GenerateIdentifier(Profile profile)
     {
-        // Legacy API v3 uses created_at for profile deduplication
-        var identifierParts = new List<string>();
+        DateTime? moment = UploaderTimestamp.TryParse(profile.CreatedAt, out var createdAt)
+            ? createdAt.UtcDateTime
+            : profile.Date is > 0 and var mills && mills <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds()
+                ? DateTimeOffset.FromUnixTimeMilliseconds(mills).UtcDateTime
+                : null;
 
-        if (
-            UploaderTimestamp.TryParse(profile.CreatedAt, out var parsedDate)
-        )
-        {
-            identifierParts.Add(IsoTimestamp.Format(parsedDate.UtcDateTime));
-        }
-
-        // Add profile name if available for better identification
-        if (!string.IsNullOrEmpty(profile.DefaultProfile))
-        {
-            identifierParts.Add(profile.DefaultProfile);
-        }
-
-        // If we have identifying parts, create a hash-based identifier
-        if (identifierParts.Any())
-        {
-            var combined = string.Join("-", identifierParts);
-            return $"profile-{combined.GetHashCode():X}";
-        }
-
-        // Fallback to GUID for unique identification
-        return Guid.CreateVersion7().ToString();
+        return moment is { } at
+            ? MongoObjectId.Derive($"v3/profile\0{IsoTimestamp.Format(at)}\0{profile.DefaultProfile}")
+            : MongoObjectId.NewObjectId();
     }
 
     /// <summary>

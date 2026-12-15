@@ -20,7 +20,7 @@
   } from "@nocturne/charts";
   import { ChartColorMode, PredictionDisplayMode, type ClockChartConfig } from "#lib/api/index.js";
   import { getClockFaceDataSource, type ClockDefaults } from "./clock-face-data.svelte";
-  import { isStringEnumMember } from "#lib/components/alerts/types.js";
+  import { isStringEnumMember } from "#lib/utils/type-guards.js";
 
   interface Props {
     chartConfig: ClockChartConfig | undefined;

@@ -2,16 +2,26 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 type CreatedOptions = { width: number; height: number; startFinished?: boolean; liveStill?: boolean; stillUntilReady?: boolean };
 
-const created: Array<{ source: { surface?: string }; options: CreatedOptions; disposed: boolean }> = [];
+const created: Array<{ source: { surface?: string }; options: CreatedOptions; disposed: boolean; emit: (event: string) => void }> = [];
 let released = false;
 let finished = false;
 
 vi.mock('../api/playback', () => ({
   createArtworkPlayer: (_canvas: unknown, source: { surface?: string }, options: CreatedOptions) => {
-    const entry = { source, options, disposed: false };
+    const listeners = new Map<string, Set<() => void>>();
+    const entry = {
+      source,
+      options,
+      disposed: false,
+      emit: (event: string) => listeners.get(event)?.forEach((listener) => listener()),
+    };
     created.push(entry);
     return {
-      on: () => () => {},
+      on: (event: string, listener: () => void) => {
+        if (!listeners.has(event)) listeners.set(event, new Set());
+        listeners.get(event)!.add(listener);
+        return () => listeners.get(event)!.delete(listener);
+      },
       dispose: () => (entry.disposed = true),
       resize: () => {},
       get state() {
@@ -90,6 +100,25 @@ describe('mountPlayer', () => {
     mount(fakeFrame(160, 60), canvas, { scene: () => '{}', liveStill: true });
     mount(fakeFrame(160, 60), canvas, { artwork: 'tab-underline' });
     expect(created.map((entry) => entry.options.liveStill)).toEqual([false, true, undefined]);
+  });
+
+  it('runs the last ready cleanup before ready fires again for the live player a still became', () => {
+    const steps: string[] = [];
+    let readies = 0;
+    mount(fakeFrame(36, 36), canvas, {
+      artwork: 'plug',
+      onReady: () => {
+        const n = ++readies;
+        steps.push(`ready ${n}`);
+        return () => steps.push(`cleanup ${n}`);
+      },
+    });
+
+    created[0].emit('ready');
+    created[0].emit('ready');
+    unmounts.pop()!();
+
+    expect(steps).toEqual(['ready 1', 'cleanup 1', 'ready 2', 'cleanup 2']);
   });
 
   it('passes stillUntilReady to the player', () => {

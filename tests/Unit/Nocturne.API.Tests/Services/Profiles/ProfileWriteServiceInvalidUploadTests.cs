@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Profiles;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -53,6 +54,7 @@ public class ProfileWriteServiceInvalidUploadTests
         Mock.Of<ITherapySettingsRepository>(),
         _changes,
         _events.Object,
+        Mock.Of<IDocumentProcessingService>(),
         NullLogger<ProfileWriteService>.Instance);
 
     private static Profile Document(string id = Id, bool? isValid = false) => new()

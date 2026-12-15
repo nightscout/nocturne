@@ -18,6 +18,7 @@ namespace Nocturne.Connectors.Glooko.Configurations;
     ConnectorCategory.Sync,
     "Import data from Glooko platform",
     "Glooko",
+    Manufacturer = null, Relay = true,
     SupportsHistoricalSync = true,
     HistoryReachUnit = HistoryReachUnit.Months,
     HistoryReachAmount = GlookoConstants.FullWalkMonths,

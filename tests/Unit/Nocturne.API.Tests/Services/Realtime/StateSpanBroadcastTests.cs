@@ -55,34 +55,15 @@ public class StateSpanBroadcastTests
     }
 
     [Fact]
-    public async Task StateSpanUpdatedAsync_WithinOneBroadcastCategory_BroadcastsOnlyTheUpdate()
+    public async Task StateSpanUpdatedAsync_BroadcastsTheSpanAsAnUpdate()
     {
-        var before = new StateSpan { Id = "span-1", Category = StateSpanCategory.Override };
-        var after = new StateSpan { Id = "span-1", Category = StateSpanCategory.TemporaryTarget };
+        var span = new StateSpan { Id = "span-1", Category = StateSpanCategory.TemporaryTarget };
 
-        await _broadcast.Object.StateSpanUpdatedAsync(before, after);
+        await _broadcast.Object.StateSpanUpdatedAsync(span);
 
         _broadcast.Verify(b => b.BroadcastStorageUpdateAsync(
             RealtimeCategories.Care,
-            It.Is<object>(p => IsStateSpanEvent(p, RealtimeCategories.Care) && ReferenceEquals(GetProp(p, "doc"), after))),
-            Times.Once);
-        _broadcast.VerifyNoOtherCalls();
-    }
-
-    [Fact]
-    public async Task StateSpanUpdatedAsync_MovedToAnotherBroadcastCategory_DeletesItFromTheOneItLeft()
-    {
-        var before = new StateSpan { Id = "span-1", Category = StateSpanCategory.PumpMode };
-        var after = new StateSpan { Id = "span-1", Category = StateSpanCategory.Override };
-
-        await _broadcast.Object.StateSpanUpdatedAsync(before, after);
-
-        _broadcast.Verify(b => b.BroadcastStorageDeleteAsync(
-            RealtimeCategories.Device,
-            It.Is<object>(p => IsStateSpanEvent(p, RealtimeCategories.Device) && (string)GetProp(p, "id")! == "span-1")),
-            Times.Once);
-        _broadcast.Verify(b => b.BroadcastStorageUpdateAsync(
-            RealtimeCategories.Care, It.Is<object>(p => IsStateSpanEvent(p, RealtimeCategories.Care))),
+            It.Is<object>(p => IsStateSpanEvent(p, RealtimeCategories.Care) && ReferenceEquals(GetProp(p, "doc"), span))),
             Times.Once);
         _broadcast.VerifyNoOtherCalls();
     }

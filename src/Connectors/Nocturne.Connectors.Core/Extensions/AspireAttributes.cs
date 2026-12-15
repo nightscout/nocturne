@@ -107,6 +107,28 @@ public class ConnectorRegistrationAttribute(
     private string? _legacyIdPrefix;
 
     /// <summary>
+    ///     Data source ids this connector's records carried before <see cref="DataSourceId"/>. Stored
+    ///     rows and v4 clients may still send one. Only the manufacturer lookup
+    ///     (<see cref="Services.ConnectorMetadataService.ManufacturerOfDataSource"/>) resolves it to this
+    ///     connector; the registry's other data source lookups know only <see cref="DataSourceId"/>.
+    /// </summary>
+    public string[] LegacyDataSourceIds { get; set; } = [];
+
+    /// <summary>
+    ///     The manufacturer whose devices this connector reads, matched against
+    ///     <c>PatientDevice.Manufacturer</c> without case (e.g. "dexcom" matches "Dexcom"), or null for an aggregator or service that carries any
+    ///     manufacturer's data. Required so a new connector must classify itself.
+    /// </summary>
+    public required string? Manufacturer { get; init; }
+
+    /// <summary>
+    ///     Whether the connector copies records another server, service or export already holds
+    ///     (<see cref="Nocturne.Core.Constants.DataSources.RelayConnectors"/>). Required so a new
+    ///     connector must classify itself.
+    /// </summary>
+    public required bool Relay { get; init; }
+
+    /// <summary>
     ///     Icon identifier for the connector in the UI (e.g., "libre", "dexcom", "glooko")
     /// </summary>
     public string Icon { get; } = icon;

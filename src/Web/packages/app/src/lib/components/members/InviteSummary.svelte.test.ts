@@ -15,6 +15,7 @@ const viewerInvite: JoinInviteInfo = {
   grantsAccess: true,
   isViewOnlyForRecordsAndAccess: true,
   limitTo24Hours: false,
+  acknowledgesForEveryone: false,
 };
 
 describe("InviteSummary", () => {
@@ -117,7 +118,7 @@ describe("InviteSummary", () => {
   it("says a member who manages alerts can acknowledge for everyone", async () => {
     render(InviteSummary, {
       props: {
-        invite: { ...viewerInvite, permissions: ["glucose.read", "alerts.readwrite"] },
+        invite: { ...viewerInvite, acknowledgesForEveryone: true },
         signedIn: false,
       },
     });

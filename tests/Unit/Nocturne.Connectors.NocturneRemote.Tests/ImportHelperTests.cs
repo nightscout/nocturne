@@ -1,5 +1,8 @@
+using System.Text.Json;
 using FluentAssertions;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Mappers;
 using Xunit;
 
 namespace Nocturne.Connectors.NocturneRemote.Tests;
@@ -120,6 +123,44 @@ public class ImportHelperTests
         var prepared = ImportHelper.PrepareForImport([tempBasal]).Single();
 
         prepared.InsulinContext.Should().BeEquivalentTo(RemoteInsulin("Fiasp") with { PatientInsulinId = Guid.Empty });
+    }
+
+    private static TempBasal RemoteTempBasalUploadedWithFraction() => new()
+    {
+        Id = RemoteId,
+        StartTimestamp = DateTime.UnixEpoch.AddMilliseconds(1_700_000_000_000),
+        EndTimestamp = DateTime.UnixEpoch.AddMilliseconds(1_700_000_000_000 + 1_770_000),
+        Rate = 0.5,
+        AdditionalProperties = new() { [StateSpanMetadataExtensions.UploadedDurationKey] = 29.5 },
+    };
+
+    private static double? ServedDuration(TempBasal stored) =>
+        JsonDocument.Parse(JsonSerializer.Serialize(TempBasalToTreatmentMapper.ToTreatment(stored)))
+            .RootElement.GetProperty("duration").GetDouble();
+
+    [Fact]
+    public void ATempBasalCopiedAsItIsServesTheFractionItsUploaderSent()
+    {
+        ServedDuration(RemoteTempBasalUploadedWithFraction()).Should().Be(29.5);
+    }
+
+    [Fact]
+    public void AnImportedTempBasalLosesTheDurationItsUploaderSentAndServesWhole()
+    {
+        var prepared = ImportHelper.PrepareForImport([RemoteTempBasalUploadedWithFraction()]).Single();
+
+        prepared.AdditionalProperties.Should().NotContainKey(StateSpanMetadataExtensions.UploadedDurationKey);
+        ServedDuration(prepared).Should().Be(30);
+    }
+
+    [Fact]
+    public void AnImportedTempBasalKeepsTheOtherFieldsItsUploaderSent()
+    {
+        var tempBasal = RemoteTempBasalUploadedWithFraction();
+        tempBasal.AdditionalProperties!["reason"] = "suspend";
+
+        ImportHelper.PrepareForImport([tempBasal]).Single().AdditionalProperties
+            .Should().ContainKey("reason").And.NotContainKey(StateSpanMetadataExtensions.UploadedDurationKey);
     }
 
     [Fact]

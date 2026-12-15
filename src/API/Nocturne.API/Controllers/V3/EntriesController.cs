@@ -173,6 +173,7 @@ public class EntriesController : BaseV3Controller<Entry>
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
     [ProducesResponseType(500)]
     [ErrorEnvelope]
+    [BufferRequestBody]
     public async Task<ActionResult> CreateEntry(
         [FromBody] Entry entry,
         CancellationToken cancellationToken = default
@@ -203,6 +204,12 @@ public class EntriesController : BaseV3Controller<Entry>
             );
             if (existingEntry != null)
             {
+                if (UnwrittenUpdateAnswer(
+                        V3Collection.Entries, await SentBodyAsync(cancellationToken),
+                        ToV3Document(existingEntry.ToV3Response(), existingEntry.Id), existingEntry.Id,
+                        replace: true, deduplication: true) is { } refused)
+                    return refused;
+
                 return V3Deduplicated(existingEntry.Id, existingEntry.SrvModified);
             }
         }
@@ -293,8 +300,10 @@ public class EntriesController : BaseV3Controller<Entry>
     /// <param name="entry">Updated entry data</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns><c>{"status": 200, "lastModified": ...}</c> on success</returns>
+    /// <response code="400">The body is invalid, or changes a field the client may not modify, such as <c>date</c> or <c>isValid</c>.</response>
     [HttpPut("{id}")]
     [Authorize]
+    [BufferRequestBody]
     [RequireScope(Scope.GlucoseReadWrite)]
     [NightscoutEndpoint("/api/v3/entries/:id")]
     [ProducesResponseType(200)]
@@ -316,8 +325,15 @@ public class EntriesController : BaseV3Controller<Entry>
             return CreateV3ErrorResponse(400, "Entry data is required");
         }
 
-        if (entry.IsValid == false)
-            return IsValidImmutable();
+        var stored = await _entryService.GetEntryByIdAsync(id, cancellationToken);
+        if (stored is null && entry.IsValid == false)
+            return ImmutableFieldRefusal("isValid");
+
+        if (stored is not null
+            && UnwrittenUpdateAnswer(
+                V3Collection.Entries, await SentBodyAsync(cancellationToken),
+                ToV3Document(stored.ToV3Response(), stored.Id), id, replace: true) is { } refused)
+            return refused;
 
         // Ensure the ID matches
         entry.Id = id;
@@ -351,6 +367,7 @@ public class EntriesController : BaseV3Controller<Entry>
     /// <param name="patchData">JSON merge-patch data to apply to the existing entry</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns><c>{"status": 200}</c> on success</returns>
+    /// <response code="400">The patch changes a field the client may not modify, such as <c>date</c> or <c>device</c>.</response>
     [HttpPatch("{id}")]
     [Authorize]
     [RequireScope(Scope.GlucoseReadWrite)]
@@ -369,8 +386,12 @@ public class EntriesController : BaseV3Controller<Entry>
     {
         _logger.LogDebug("V3 entry PATCH requested for {Id}", id);
 
-        if (PatchSetsInvalid(patchData))
-            return IsValidImmutable();
+        if (await _entryService.GetEntryByIdAsync(id, cancellationToken) is not { } stored)
+            return await EntryMissingAsync(id, cancellationToken);
+
+        if (UnwrittenUpdateAnswer(
+                V3Collection.Entries, patchData, ToV3Document(stored.ToV3Response(), stored.Id), id, replace: false) is { } refused)
+            return refused;
 
         var patchedEntry = await _entryService.PatchEntryAsync(id, patchData, cancellationToken);
 

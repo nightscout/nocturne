@@ -1,4 +1,5 @@
 import type { RequestEvent } from "@sveltejs/kit";
+import { applyGrant } from "#lib/server/resolve-permissions.js";
 import { isApiOutage } from "#lib/server/api-outage.js";
 import { createServerApiClient } from "#lib/server/api-client-factory.js";
 import { AUTH_COOKIE_NAMES } from "#lib/config/auth-cookies.js";
@@ -64,6 +65,7 @@ async function readGuestSession(
       event.locals.isAuthenticated = true;
       event.locals.isGuestSession = true;
       event.locals.guestExpiresAt = session.expiresAt;
+      applyGrant(event.locals, session.grant);
       markGuestLink(event, session.expiresAt);
     }
   } catch (error) {

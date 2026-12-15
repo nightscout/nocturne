@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { unnamedLabel } from "#lib/components/alerts/alert-labels.svelte.js";
   import BellRing from "@lucide/svelte/icons/bell-ring";
   import { isoNow } from "#lib/utils/now.js";
   import { startQueries } from "#lib/utils/start-queries.js";
@@ -228,7 +229,7 @@
     {@const dnd = (await dndQuery) ?? null}
     {@const enabledCount = rules.filter((r) => r.isEnabled).length}
     {@const totalCount = rules.length}
-    {@const ruleNamesById = new Map(rules.map((r) => [r.id ?? "", r.name ?? "(unnamed)"]))}
+    {@const ruleNamesById = new Map(rules.map((r) => [r.id ?? "", r.name ?? unnamedLabel()]))}
     {@const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000}
     {@const fetchedHistory = history?.items ?? []}
     {@const firedThisWeek = fetchedHistory.filter((h) => {

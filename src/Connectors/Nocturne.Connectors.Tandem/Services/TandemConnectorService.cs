@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
@@ -450,34 +449,8 @@ public class TandemConnectorService
                 : null);
     }
 
-    /// <summary>
-    /// The key <paramref name="device"/> writes its records under. The pump the vendor state names owns
-    /// the bare keys; with none named, <paramref name="device"/> does, and is recorded as the owner when
-    /// <paramref name="remember"/> before anything is published.
-    /// </summary>
-    /// <remarks>
-    /// Not best effort: a store that cannot say who owns the bare keys fails the run, since the guess
-    /// would key a pump's records over another's.
-    /// </remarks>
-    private async Task<TandemPumpKey> PumpKeyAsync(TandemBffPump device, bool remember, CancellationToken cancellationToken)
-    {
-        var stored = await VendorStateAsync<JsonNode>(TandemPumpKey.BareKeyOwnerStateKey, cancellationToken);
-        var owner = stored switch
-        {
-            null => null,
-            JsonValue value when value.TryGetValue<string>(out var id) => id,
-            _ => throw new InvalidOperationException(
-                "The stored owner of the bare keys is not a string, so the run cannot tell which pump owns them."),
-        };
-        if (string.IsNullOrEmpty(owner))
-        {
-            owner = device.AssignmentId;
-            if (remember)
-                await SetVendorStateAsync(TandemPumpKey.BareKeyOwnerStateKey, owner, cancellationToken);
-        }
-
-        return TandemPumpKey.Of(device, owner);
-    }
+    private async Task<TandemPumpKey> PumpKeyAsync(TandemBffPump device, bool remember, CancellationToken cancellationToken) =>
+        TandemPumpKey.Of(device, await BareKeyOwnerAsync(device.AssignmentId, remember, cancellationToken));
 
     private Task<TandemPosition?> PositionAsync(TandemBffPump device, CancellationToken cancellationToken) =>
         ReadStateBestEffortAsync(

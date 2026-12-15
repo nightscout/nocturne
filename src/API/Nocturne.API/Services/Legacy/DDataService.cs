@@ -614,7 +614,9 @@ public class DDataService : IDDataService
 
     /// <summary>
     /// A JSON deep clone that keeps each document's <see cref="IProcessableDocument.Id"/>, which the
-    /// serialized form carries only in its lossy wire spelling (<see cref="Nocturne.Core.Models.Serializers.ObjectIdJsonConverter"/>).
+    /// serialized form carries only in its lossy wire spelling (<see cref="Nocturne.Core.Models.Serializers.ObjectIdJsonConverter"/>),
+    /// and a treatment's <see cref="Treatment.DurationIsUploaded"/>, so the clone serves its duration as
+    /// the record does.
     /// </summary>
     private static List<T> DeepClone<T>(List<T> source)
     {
@@ -623,6 +625,8 @@ public class DDataService : IDDataService
         {
             if (clone[i] is IProcessableDocument copy && source[i] is IProcessableDocument original)
                 copy.Id = original.Id;
+            if (clone[i] is Treatment treatment && source[i] is Treatment stored)
+                treatment.DurationIsUploaded = stored.DurationIsUploaded;
         }
 
         return clone;

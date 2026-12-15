@@ -286,16 +286,7 @@ describe("GlucoseValueIndicator announcement", () => {
       .toHaveTextContent("170 mg/dL, trend stable, In range");
   });
 
-  it.each(["Low", "In range", "High"])(
-    "shows the range %s as text beside the value",
-    async (label) => {
-      render(GlucoseValueIndicator, { displayValue: 170, variant: inRange, rangeLabel: label });
-
-      await expect.element(page.getByText(label, { exact: true })).toBeVisible();
-    }
-  );
-
-  it("shows no range text without a label", async () => {
+  it("shows the value and no range text", async () => {
     render(GlucoseValueIndicator, { displayValue: 170, variant: inRange });
 
     expect(page.getByText("In range").elements()).toHaveLength(0);

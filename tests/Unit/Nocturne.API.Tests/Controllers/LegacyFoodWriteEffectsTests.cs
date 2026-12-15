@@ -50,6 +50,7 @@ public class LegacyFoodWriteEffectsTests
             new LegacyV1.FoodController(
                 _repository.Object,
                 FoodServices.Over(_repository.Object, events: _events.Object),
+                new Nocturne.API.Services.Legacy.DocumentProcessingService(TimeProvider.System, NullLogger<Nocturne.API.Services.Legacy.DocumentProcessingService>.Instance),
                 NullLogger<LegacyV1.FoodController>.Instance),
             queryString);
 
@@ -178,12 +179,12 @@ public class LegacyFoodWriteEffectsTests
     }
 
     [Fact]
-    public async Task A_native_create_sanitizes_text()
+    public async Task A_native_create_keeps_text_with_no_markup_as_sent()
     {
         await FoodServices.Over(_repository.Object)
             .CreateFoodAsync([new Food { Name = "Mac & Cheese" }], FoodWriteMode.Native);
 
-        _written.Should().ContainSingle().Which.Name.Should().Be("Mac &amp; Cheese");
+        _written.Should().ContainSingle().Which.Name.Should().Be("Mac & Cheese");
     }
 
     [Fact]

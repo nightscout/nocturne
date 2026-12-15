@@ -26,6 +26,7 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Sleep;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Health;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -852,7 +853,8 @@ public class GoogleHealthTests : IDisposable
             var failedAt = DateTime.UtcNow.AddMinutes(-5);
             var succeededAt = failedAt.AddDays(-1);
             await store.Configurations.UpdateHealthStateAsync("GoogleHealth", lastSyncAttempt: failedAt,
-                lastSuccessfulSync: succeededAt, lastErrorMessage: error, lastErrorAt: failedAt, isHealthy: false);
+                lastSuccessfulSync: succeededAt, lastErrorMessage: error,
+                lastErrorReason: GoogleHealthErrorCode.ReasonOf(error), lastErrorAt: failedAt, isHealthy: false);
             var options = Options();
             options.DataTypes = ["steps"];
 
@@ -866,6 +868,41 @@ public class GoogleHealthTests : IDisposable
             Assert.Equal(succeededAt, health.LastSuccessfulSync);
             Assert.Equal(error, (await service.StatusAsync(default)).ErrorCode);
         }
+    }
+
+    [Fact]
+    public async Task Status_reads_the_error_code_off_the_stored_reason_and_its_data_types_off_the_detail()
+    {
+        var store = new TestConnectorStore();
+        var service = Service(store, new StubHandler(_ => throw new InvalidOperationException("No Google request expected")), Guid.NewGuid());
+        await service.SaveAsync(Options(), Guid.NewGuid(), default);
+        var healthy = await service.StatusAsync(default);
+        Assert.Null(healthy.ErrorCode);
+        Assert.Null(healthy.ErrorReason);
+
+        var at = DateTime.UtcNow.AddMinutes(-5);
+        await store.Configurations.UpdateHealthStateAsync("GoogleHealth", lastSyncAttempt: at,
+            lastSuccessfulSync: null, lastErrorMessage: "an old unlabelled failure",
+            lastErrorReason: null, lastErrorAt: at, isHealthy: false);
+        var unlabelled = await service.StatusAsync(default);
+        Assert.Equal("failed", unlabelled.ErrorCode);
+        Assert.Equal(ConnectorSyncReason.Failed, unlabelled.ErrorReason);
+        Assert.Empty(unlabelled.ErrorDataTypes);
+
+        await store.Configurations.UpdateHealthStateAsync("GoogleHealth", lastSyncAttempt: at,
+            lastSuccessfulSync: null, lastErrorMessage: "rate_limited:steps",
+            lastErrorReason: ConnectorSyncReason.GoogleHealthRateLimited, lastErrorAt: at, isHealthy: false);
+        var labelled = await service.StatusAsync(default);
+        Assert.Equal("rate_limited", labelled.ErrorCode);
+        Assert.Equal(ConnectorSyncReason.GoogleHealthRateLimited, labelled.ErrorReason);
+        Assert.Equal(["steps"], labelled.ErrorDataTypes);
+
+        await store.Configurations.UpdateHealthStateAsync("GoogleHealth", lastSyncAttempt: at,
+            lastSuccessfulSync: null, lastErrorMessage: "account_mismatch",
+            lastErrorReason: ConnectorSyncReason.GoogleHealthAccountMismatch, lastErrorAt: at, isHealthy: false);
+        var mismatch = await service.StatusAsync(default);
+        Assert.Equal("account_mismatch", mismatch.ErrorCode);
+        Assert.Equal(ConnectorSyncReason.GoogleHealthAccountMismatch, mismatch.ErrorReason);
     }
 
     [Fact]
@@ -2206,16 +2243,20 @@ public class GoogleHealthTests : IDisposable
                 .Returns(Task.CompletedTask);
             configurations.Setup(value => value.UpdateHealthStateAsync(
                     "GoogleHealth", It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
-                    It.IsAny<string?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(),
+                    It.IsAny<string?>(), It.IsAny<ConnectorSyncReason?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(),
                     It.IsAny<CancellationToken>()))
-                .Callback<string, DateTime?, DateTime?, string?, DateTime?, bool?, CancellationToken>(
-                    (_, attempt, success, error, errorAt, healthy, _) =>
+                .Callback<string, DateTime?, DateTime?, string?, ConnectorSyncReason?, DateTime?, bool?, CancellationToken>(
+                    (_, attempt, success, error, reason, errorAt, healthy, _) =>
                     {
                         if (FailActivationWrite && healthy == true) throw new NpgsqlException("health store unavailable");
                         if (response is null) return;
                         if (attempt is not null) response.LastSyncAttempt = attempt;
                         if (success is not null) response.LastSuccessfulSync = success;
-                        if (error is not null) response.LastErrorMessage = error.Length == 0 ? null : error;
+                        if (error is not null)
+                        {
+                            response.LastErrorMessage = error.Length == 0 ? null : error;
+                            response.LastErrorReason = error.Length == 0 ? null : reason;
+                        }
                         if (errorAt is not null) response.LastErrorAt = errorAt == DateTime.MinValue ? null : errorAt;
                         if (healthy is not null) response.IsHealthy = healthy.Value;
                     })

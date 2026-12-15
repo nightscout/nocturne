@@ -11,7 +11,7 @@
   import { readReport, type ReportResult } from "@nocturne/charts/core";
   import { getTemplateRun } from "#lib/api/report-template-run.remote.js";
   import type { DateRangeInput } from "#lib/api/report-range.js";
-  import { isStringEnumMember } from "#lib/components/alerts/types.js";
+  import { isStringEnumMember } from "#lib/utils/type-guards.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { customReportLabels } from "#lib/components/reports/custom/custom-report-labels.svelte.js";
   import SpecErrorList from "#lib/components/reports/custom/SpecErrorList.svelte";

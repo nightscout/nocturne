@@ -143,12 +143,12 @@ describe("root layout load", () => {
     ).resolves.toEqual(["glucose.read", "reports.read"]);
   });
 
-  it("resolves a guest link's grant too", async () => {
+  it("takes a guest link's grant from the session read that signed it in", async () => {
     await expect(
       permissions({
         host: TENANT_HOST,
         isGuestSession: true,
-        reported: ["glucose.read"],
+        resolved: ["glucose.read"],
       })
     ).resolves.toEqual(["glucose.read"]);
   });

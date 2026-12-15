@@ -3,6 +3,7 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import type { AlertLevel, PillInfoItem } from "#lib/types/status-pills.js";
   import { cn } from "#lib/utils/index.js";
+  import { SEVERITY_STYLES } from "#lib/utils/severity-style.js";
   import PlusCircle from "@lucide/svelte/icons/circle-plus";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import History from "@lucide/svelte/icons/history";
@@ -50,12 +51,6 @@
   );
 
   // Severity is urgency, read as text; warn and urgent also carry an icon so the level is never colour alone.
-  const valueTone: Record<AlertLevel, string> = {
-    none: "",
-    info: "text-severity-info",
-    warn: "text-severity-warn",
-    urgent: "text-severity-urgent",
-  };
   const labelClasses = "text-xs text-muted-foreground";
   let popoverOpen = $state(false);
 </script>
@@ -63,7 +58,7 @@
 {#snippet item()}
   <span class={labelClasses} data-pill-label>{label}</span>
   <span
-    class="flex items-center gap-1 text-sm font-medium tabular-nums {valueTone[level]}"
+    class="flex items-center gap-1 text-sm font-medium tabular-nums {SEVERITY_STYLES[level].text}"
     data-pill-value
   >
     {#if level === "warn" || level === "urgent"}

@@ -61,7 +61,6 @@ msgstr "Verwende zwischengespeicherte Daten"
 
 #: src/lib/components/alerts/alert-labels.svelte.ts
 #: src/lib/components/connectors/ConnectionStatusLabel.svelte
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 #: src/lib/components/connectors/ConnectorSelectionGrid.svelte
 #: src/lib/components/connectors/ConnectorSetup.svelte
 #: src/lib/components/connectors/DeduplicationDialog.svelte
@@ -713,7 +712,6 @@ msgstr "{0}h"
 #~ msgid "Identity Providers"
 #~ msgstr "Identitätsanbieter"
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 msgid "Configure OpenID Connect providers for single sign-on."
 msgstr "Konfiguriere OpenID-Connect-Anbieter für Single Sign-on."
@@ -724,7 +722,6 @@ msgstr "Konfiguriere OpenID-Connect-Anbieter für Single Sign-on."
 #~ msgid "No identity providers configured."
 #~ msgstr "Keine Identitätsanbieter konfiguriert."
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/IntegrationsTabContent.svelte
 #: src/lib/components/admin/OidcProviderDialog.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
@@ -734,7 +731,6 @@ msgstr "Konfiguriere OpenID-Connect-Anbieter für Single Sign-on."
 msgid "Enabled"
 msgstr "Aktiviert"
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/IntegrationsTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 #: src/lib/components/alerts/AlertRuleRow.svelte
@@ -742,7 +738,6 @@ msgstr "Aktiviert"
 msgid "Disabled"
 msgstr "Deaktiviert"
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 #: src/lib/components/alerts/AlertRuleRow.svelte
 #: src/lib/components/alerts/DndNoticeStrip.svelte
@@ -751,12 +746,10 @@ msgstr "Deaktiviert"
 msgid "Disable"
 msgstr "Deaktivieren"
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 msgid "Enable"
 msgstr "Aktivieren"
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 #: src/lib/components/members/MemberCard.svelte
@@ -767,7 +760,6 @@ msgstr "Aktivieren"
 msgid "Edit"
 msgstr "Bearbeiten"
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 #: src/lib/components/alerts/AlertRuleRow.svelte
 #: src/lib/components/audit/AuditMutationsTable.svelte
@@ -1869,6 +1861,7 @@ msgstr "Ø TDD"
 
 #: src/lib/components/calendar/DayGlucoseProfile.svelte
 #: src/lib/components/command-palette/CommandPaletteVitals.svelte
+#: src/lib/components/goals/goal-phrases.svelte.ts
 #: src/lib/components/people/attention-phrases.svelte.ts
 #: src/lib/components/reports/RetrospectiveStats.svelte
 #: src/lib/components/reports/RetrospectiveStats.svelte
@@ -2117,7 +2110,6 @@ msgid "Visibility threshold"
 msgstr "Sichtbarkeits-Schwellenwert"
 
 #: src/lib/clock-builder/labels.svelte.ts
-#: src/lib/components/trackers/TrackerVisibilityField.svelte
 msgid "Always show"
 msgstr "Immer anzeigen"
 
@@ -2967,9 +2959,8 @@ msgstr "Fehlgeschlagen"
 #~ msgid "Cancelled"
 #~ msgstr "Abgebrochen"
 
-#: src/lib/components/connectors/DeduplicationDialog.svelte
-msgid "Job failed"
-msgstr "Auftrag fehlgeschlagen"
+#~ msgid "Job failed"
+#~ msgstr "Auftrag fehlgeschlagen"
 
 #: src/lib/components/connectors/DeduplicationDialog.svelte
 #: src/lib/components/connectors/DeduplicationDialog.svelte
@@ -2985,9 +2976,8 @@ msgstr "{0} Datensätze verarbeitet, {1} Duplikatgruppen gefunden"
 msgid "Deduplication failed"
 msgstr "Deduplizierung fehlgeschlagen"
 
-#: src/lib/components/connectors/DeduplicationDialog.svelte
-msgid "An unknown error occurred"
-msgstr "Ein unbekannter Fehler ist aufgetreten"
+#~ msgid "An unknown error occurred"
+#~ msgstr "Ein unbekannter Fehler ist aufgetreten"
 
 #~ msgid "Deduplication cancelled"
 #~ msgstr "Deduplizierung abgebrochen"
@@ -5008,6 +4998,7 @@ msgstr "· Primär"
 #~ msgid "No insulins added yet. Add your first insulin to get started."
 #~ msgstr "Noch keine Insuline hinzugefügt. Füge dein erstes Insulin hinzu, um loszulegen."
 
+#: src/lib/components/alerts/alert-labels.svelte.ts
 #: src/lib/components/members/RolesSection.svelte
 #: src/lib/components/members/RolesSection.svelte
 #: src/lib/components/patient/PatientInsulinManager.svelte
@@ -6827,6 +6818,7 @@ msgstr "Loop"
 msgid "Not set"
 msgstr "Nicht festgelegt"
 
+#: src/lib/components/goals/goal-phrases.svelte.ts
 #: src/lib/components/status-pills/TrackerPill.svelte
 #: src/lib/components/trackers/ActiveTrackersTab.svelte
 msgid "Overdue"
@@ -7189,21 +7181,17 @@ msgstr "Ereignis-Tracker werden für ein bestimmtes Datum und eine bestimmte Uhr
 #~ msgid "Off - Don't show on dashboard"
 #~ msgstr "Aus – Nicht im Dashboard anzeigen"
 
-#: src/lib/components/trackers/TrackerVisibilityField.svelte
-msgid "Show after Info threshold"
-msgstr "Nach Info-Schwelle anzeigen"
+#~ msgid "Show after Info threshold"
+#~ msgstr "Nach Info-Schwelle anzeigen"
 
-#: src/lib/components/trackers/TrackerVisibilityField.svelte
-msgid "Show after Warn threshold"
-msgstr "Nach Warn-Schwelle anzeigen"
+#~ msgid "Show after Warn threshold"
+#~ msgstr "Nach Warn-Schwelle anzeigen"
 
-#: src/lib/components/trackers/TrackerVisibilityField.svelte
-msgid "Show after Hazard threshold"
-msgstr "Nach Gefahr-Schwelle anzeigen"
+#~ msgid "Show after Hazard threshold"
+#~ msgstr "Nach Gefahr-Schwelle anzeigen"
 
-#: src/lib/components/trackers/TrackerVisibilityField.svelte
-msgid "Show after Urgent threshold"
-msgstr "Nach Dringend-Schwelle anzeigen"
+#~ msgid "Show after Urgent threshold"
+#~ msgstr "Nach Dringend-Schwelle anzeigen"
 
 #: src/lib/components/trackers/TrackerVisibilityField.svelte
 msgid "When to show this tracker as a pill on the dashboard"
@@ -7881,6 +7869,7 @@ msgstr "Anwenden"
 #~ msgid "Recent Requests ({0}{1})"
 #~ msgstr "Letzte Anfragen ({0}{1})"
 
+#: src/lib/components/wizard/ChoiceCardHarness.test.svelte
 #: src/routes/(authenticated)/compatibility/+page.svelte
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
@@ -8058,6 +8047,7 @@ msgstr "Sortierung: Zuletzt hinzugefügt"
 
 #. 0: idx + 1; 1: REPORTS.length
 #. 0: current; 1: total
+#. 0: formatNumber(index + 1); 1: formatNumber(goals.length)
 #. 0: formatNumber(count.met); 1: formatNumber(count.judged)
 #. 0: r.wentBelowRange ?? 0; 1: plural(r.wentBelowRangeObserved ?? 0, [ "# event", "# events", ])
 #. 0: b.count ?? 0; 1: of
@@ -8067,6 +8057,7 @@ msgstr "Sortierung: Zuletzt hinzugefügt"
 #. 0: filteredRows.length; 1: allRows.length
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
 #: src/lib/coach-marks/copy.svelte.ts
+#: src/lib/components/dashboard/widgets/GoalsWidget.svelte
 #: src/lib/components/people/GoalsCount.svelte
 #: src/lib/components/reports/loop-analysis/EventMetricsTable.svelte
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
@@ -9215,11 +9206,13 @@ msgstr "Erstelle dein Konto"
 
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
+#: src/routes/(unauthenticated)/setup/StepSidebarHarness.test.svelte
 msgid "Choose your path"
 msgstr "Wähle deinen Weg"
 
 #: src/lib/components/connectors/DataSourceSelectionView.svelte
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
+#: src/routes/(unauthenticated)/setup/StepSidebarHarness.test.svelte
 msgid "Connect a data source"
 msgstr "Datenquelle verbinden"
 
@@ -12304,7 +12297,7 @@ msgstr "Mitglied erfolgreich entfernt."
 #~ msgid "No migration data available yet."
 #~ msgstr "Noch keine Migrationsdaten verfügbar."
 
-#. 0: connector.stateMessage
+#. 0: syncReasonText(connector.stateReason)
 #. 0: formatTimestamp(status.migration?.lastSyncTime)
 #: src/lib/components/dashboard/first-reading/FirstReadingEmptyState.svelte
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
@@ -13283,6 +13276,7 @@ msgstr "Wie <0>kommst du</0> hierher?"
 #~ msgid "Fresh start"
 #~ msgstr "Neustart"
 
+#: src/lib/components/wizard/ChoiceCardHarness.test.svelte
 #: src/routes/(unauthenticated)/setup/steps/PathChoice.svelte
 msgid "Start with a blank slate"
 msgstr "Mit leerem Blatt starten"
@@ -15087,6 +15081,7 @@ msgid "Troubleshooting"
 msgstr "Fehlerbehebung"
 
 #: ../portal/src/routes/docs/installation/+page.svelte
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
 #: ../portal/src/routes/docs/installation/portainer/+page.svelte
 #: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "Portainer"
@@ -17833,8 +17828,9 @@ msgstr ""
 msgid "GlucoTracker"
 msgstr ""
 
-#~ msgid "Home Assistant"
-#~ msgstr ""
+#: ../portal/src/routes/docs/installation/+page.svelte
+msgid "Home Assistant"
+msgstr ""
 
 #~ msgid "SourceGraphic"
 #~ msgstr ""
@@ -22152,6 +22148,7 @@ msgstr "{0} ({1}) vs. {2} ({3})"
 #~ msgid "Metric"
 #~ msgstr "Metrik"
 
+#: ../portal/src/lib/components/docs/install/InstallGuideBar.svelte
 #: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/goals/GoalEditorForm.svelte
 #: src/lib/components/settings/RecoveryEmailSection.svelte
@@ -22639,6 +22636,7 @@ msgstr "· {0} ausstehend"
 msgid "<0/> Lower in {0}"
 msgstr "<0/> Niedriger in {0}"
 
+#: src/lib/components/goals/goal-phrases.svelte.ts
 #: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 msgid "No change"
 msgstr "Keine Änderung"
@@ -23490,6 +23488,7 @@ msgstr "Mittlere Hälfte ({0})"
 msgid "Days"
 msgstr "Tage"
 
+#: src/lib/components/goals/goal-phrases.svelte.ts
 #: src/routes/(authenticated)/reports/hourly-stats/+page.svelte
 msgid "Too little data"
 msgstr "Zu wenig Daten"
@@ -23600,9 +23599,8 @@ msgstr "Laborergebnis"
 msgid "<0/> Mute for me"
 msgstr "<0/> Für mich stummschalten"
 
-#: src/lib/components/layout/NotificationItem.svelte
-msgid "Mute for me"
-msgstr "Für mich stummschalten"
+#~ msgid "Mute for me"
+#~ msgstr "Für mich stummschalten"
 
 #: src/lib/components/members/InviteSummary.svelte
 msgid "You can press Mute for me on an alert to stop it reaching you. Other people keep getting it until someone who manages alerts acknowledges it, or it ends."
@@ -23881,15 +23879,15 @@ msgstr "Zyklusverfolgung"
 #~ msgid "Google rejected the client ID or secret."
 #~ msgstr "Google hat die Client-ID oder das Geheimnis abgelehnt."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google rejected a requested Health scope."
 msgstr "Google hat einen angeforderten Gesundheitsbereich abgelehnt."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google rejected the OAuth request."
 msgstr "Google hat die OAuth-Anfrage abgelehnt."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google did not return a usable session."
 msgstr "Google hat keine nutzbare Sitzung zurückgegeben."
 
@@ -23910,78 +23908,78 @@ msgstr "Wählen Sie mindestens einen Datentyp aus, bevor Sie einen Import starte
 #~ msgid "Disconnect before changing these settings."
 #~ msgstr "Trennen Sie die Verbindung, bevor Sie diese Einstellungen ändern."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "This is a different Google account. Purge the old import before switching."
 msgstr "Dies ist ein anderes Google-Konto. Bereinigen Sie den alten Import, bevor Sie wechseln."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "The sign-in attempt expired. Start again."
 msgstr "Der Anmeldeversuch ist abgelaufen. Beginnen Sie erneut."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google did not grant background access. Revoke access and reconnect."
 msgstr "Google hat keinen Hintergrundzugriff gewährt. Zugriff widerrufen und erneut verbinden."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Not every requested permission was granted."
 msgstr "Nicht jede beantragte Erlaubnis wurde erteilt."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google denied access."
 msgstr "Google hat den Zugriff verweigert."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google access expired or was revoked. Reconnect."
 msgstr "Der Google-Zugriff ist abgelaufen oder wurde widerrufen. Wieder verbinden."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google's request limit was reached. Nocturne will retry later."
 msgstr "Das Anfragelimit von Google wurde erreicht. Nocturne wird es später noch einmal versuchen."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google is temporarily unavailable. Existing data was preserved."
 msgstr "Google ist vorübergehend nicht verfügbar. Vorhandene Daten blieben erhalten."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "This Google account is not linked to Fitbit."
 msgstr "Dieses Google-Konto ist nicht mit Fitbit verknüpft."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google rejected the data request."
 msgstr "Google lehnte die Datenanfrage ab."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "This account cannot access this API version."
 msgstr "Dieses Konto kann nicht auf diese API-Version zugreifen."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "This data type is unavailable for this account."
 msgstr "Dieser Datentyp ist für dieses Konto nicht verfügbar."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google does not permit this data type to be read."
 msgstr "Google gestattet das Auslesen dieses Datentyps nicht."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google rejected this date range. Choose a later start date."
 msgstr "Google hat diesen Datumsbereich abgelehnt. Wählen Sie einen späteren Starttermin."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google rejected Nocturne's time filter."
 msgstr "Google hat den Zeitfilter von Nocturne abgelehnt."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google rejected the filter for this data type."
 msgstr "Google hat den Filter für diesen Datentyp abgelehnt."
 
 #~ msgid "Google did not recognise this data type."
 #~ msgstr "Google hat diesen Datentyp nicht erkannt."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google could not reconcile the sources."
 msgstr "Google konnte die Quellen nicht abgleichen."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google returned an incomplete response."
 msgstr "Google hat eine unvollständige Antwort zurückgegeben."
 
@@ -23992,19 +23990,19 @@ msgstr "Google hat eine unvollständige Antwort zurückgegeben."
 msgid "The saved connection cannot be read. Configure it again."
 msgstr "Die gespeicherte Verbindung kann nicht gelesen werden. Konfigurieren Sie es erneut."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "The saved selection contains an unsupported type."
 msgstr "Die gespeicherte Auswahl enthält einen nicht unterstützten Typ."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Disconnected locally. Revoke the app in Google as well."
 msgstr "Lokal getrennt. Widerrufen Sie die App auch in Google."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google exceeded the pagination safety limit. Try a later start date, or report the technical code if this persists."
 msgstr "Google hat die Sicherheitsgrenze für die Paginierung überschritten. Versuchen Sie es mit einem späteren Startdatum oder melden Sie den technischen Code, wenn das Problem weiterhin besteht."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google returned an unexpected data format."
 msgstr "Google hat ein unerwartetes Datenformat zurückgegeben."
 
@@ -24014,11 +24012,11 @@ msgstr "Google hat ein unerwartetes Datenformat zurückgegeben."
 #~ msgid "Google returned data outside the requested range."
 #~ msgstr "Google hat Daten außerhalb des angeforderten Bereichs zurückgegeben."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Nocturne could not retrieve every page."
 msgstr "Nocturne konnte nicht jede Seite abrufen."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Nocturne could not complete the import. Check the server log for the technical code and stage."
 msgstr "Nocturne konnte den Import nicht abschließen. Überprüfen Sie das Serverprotokoll auf den technischen Code und die Stufe."
 
@@ -25169,11 +25167,11 @@ msgstr "Nicht verbunden"
 #~ msgid "{0} Google pages read for this data type"
 #~ msgstr "{0} Google-Seiten für diesen Datentyp gelesen"
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Connect Google Health first."
 msgstr "Verbinde zuerst Google Health."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google Health is not enabled on this Nocturne server."
 msgstr "Google Health ist auf diesem Nocturne-Server nicht aktiviert."
 
@@ -25184,11 +25182,11 @@ msgstr "Google Health ist auf diesem Nocturne-Server nicht aktiviert."
 msgid "Check the import start date."
 msgstr "Prüfe das Startdatum des Imports."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google rejected this server's redirect URI. Ask your Nocturne operator to check the Google Health setup."
 msgstr "Google hat die Redirect-URI dieses Servers abgelehnt. Bitte deinen Nocturne-Betreiber, die Google Health-Konfiguration zu prüfen."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google rejected this server's Google client. Ask your Nocturne operator to check the Google Health setup."
 msgstr "Google hat den Google-Client dieses Servers abgelehnt. Bitte deinen Nocturne-Betreiber, die Google Health-Konfiguration zu prüfen."
 
@@ -26431,8 +26429,6 @@ msgstr "Nicht berücksichtigte Zeit: {0}."
 
 #: src/lib/components/goals/GoalEditorForm.svelte
 #: src/lib/components/goals/GoalEditorForm.svelte
-#: src/lib/components/goals/GoalEditorForm.svelte
-#: src/lib/components/goals/GoalsPage.svelte
 #: src/lib/components/goals/goal-editor-phrases.svelte.ts
 #: src/lib/components/goals/goal-phrases.svelte.ts
 #: src/lib/components/goals/goal-phrases.svelte.ts
@@ -28745,7 +28741,7 @@ msgstr "Dieser Bericht kann Glukose nicht nach Wochentag und Tageszeit mitteln."
 msgid "This report cannot group the data into local days and years."
 msgstr "Dieser Bericht kann die Daten nicht nach lokalen Tagen und Jahren gruppieren."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google Health is connected, but Nocturne could not finish the set-up. Imports continue. Check the server log if this message stays."
 msgstr "Google Health ist verbunden, aber Nocturne konnte die Einrichtung nicht abschließen. Die Importe werden fortgesetzt. Prüfe das Serverprotokoll, falls diese Meldung bestehen bleibt."
 
@@ -29516,9 +29512,8 @@ msgstr "Was du erwartet hast …"
 #~ msgid "Your report is filed as a public issue on GitHub. Anything you turn on here is published with it, and anyone can read it. Check the preview before you send."
 #~ msgstr ""
 
-#: src/lib/components/trackers/TrackerVisibilityField.svelte
-msgid "Off - Do not show on dashboard"
-msgstr "Aus – Nicht im Dashboard anzeigen"
+#~ msgid "Off - Do not show on dashboard"
+#~ msgstr "Aus – Nicht im Dashboard anzeigen"
 
 #~ msgid "None - do not create event"
 #~ msgstr ""
@@ -29933,7 +29928,7 @@ msgstr "Dadurch wird der Verlauf aller {0} auf diesem Mandanten konfigurierten K
 msgid "If you do not have the Home Assistant Community Store (HACS), install it with the instructions at hacs.xyz."
 msgstr "Wenn du den Home Assistant Community Store (HACS) nicht hast, installiere ihn nach der Anleitung auf hacs.xyz."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "This server's Google client has changed since you connected. Connect Google Health again. Nocturne keeps your imported data."
 msgstr "Der Google-Client dieses Servers hat sich seit der Verbindung geändert. Verbinde Google Health erneut. Deine importierten Daten bleiben in Nocturne erhalten."
 
@@ -29941,11 +29936,11 @@ msgstr "Der Google-Client dieses Servers hat sich seit der Verbindung geändert.
 msgid "Another Google Health import is already running. The inventory will be available when it finishes. Refresh this page after that."
 msgstr "Ein weiterer Google-Health-Import wird bereits ausgeführt. Die Datenübersicht ist nach dessen Abschluss verfügbar. Aktualisiere anschließend diese Seite."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Google did not recognize this data type."
 msgstr "Google hat diesen Datentyp nicht erkannt."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
+#: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Nocturne downloaded the data, but could not store it locally. Retry the same range. If the problem continues, use the technical stage from the server log."
 msgstr "Nocturne hat die Daten heruntergeladen, konnte sie aber nicht lokal speichern. Wiederhole denselben Zeitraum. Wenn das Problem weiterhin besteht, verwende die Angabe zur technischen Phase aus dem Serverprotokoll."
 
@@ -30849,6 +30844,7 @@ msgstr "Den Verlauf importieren"
 
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
+#: src/routes/(unauthenticated)/setup/StepSidebarHarness.test.svelte
 #: src/routes/(unauthenticated)/setup/hub/HubBasics.svelte
 #: src/routes/(unauthenticated)/setup/hub/HubBasics.svelte
 msgid "Who it is for"
@@ -30861,6 +30857,7 @@ msgstr "Wer"
 
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
+#: src/routes/(unauthenticated)/setup/StepSidebarHarness.test.svelte
 msgid "Units and timezone"
 msgstr "Einheiten und Zeitzone"
 
@@ -31297,6 +31294,7 @@ msgstr "Zum Dashboard gehen"
 msgid "Migrate {0}'s Nightscout data"
 msgstr "Nightscout-Daten von {0} migrieren"
 
+#: src/lib/components/wizard/ChoiceCardHarness.test.svelte
 #: src/routes/(unauthenticated)/setup/steps/PathChoice.svelte
 msgid "Migrate Nightscout data"
 msgstr "Nightscout-Daten migrieren"
@@ -31605,10 +31603,8 @@ msgstr "Benachrichtigungen sind in diesem Browser noch nicht erlaubt. <0>Benachr
 msgid "Nocturne sent it."
 msgstr "Nocturne hat ihn gesendet."
 
-#. 0: delivery.lastError ? ` (${delivery.lastError})` \\: ""
-#: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
-msgid "Nocturne could not send it{0}."
-msgstr "Nocturne konnte ihn nicht senden{0}."
+#~ msgid "Nocturne could not send it{0}."
+#~ msgstr "Nocturne konnte ihn nicht senden{0}."
 
 #: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
 msgid "still sending."
@@ -32820,12 +32816,10 @@ msgstr "Kontodetails"
 msgid "<0/> Back to settings"
 msgstr "<0/> Zurück zu den Einstellungen"
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 msgid "Identity providers"
 msgstr "Identitätsanbieter"
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 msgid "<0/> Add provider"
 msgstr "<0/> Anbieter hinzufügen"
@@ -37243,7 +37237,6 @@ msgstr "Hinzugefügt"
 msgid "No active tracker alerts"
 msgstr "Keine aktiven Tracker-Alarme"
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 msgid "No identity providers configured"
 msgstr "Keine Identitätsanbieter konfiguriert"
@@ -37726,9 +37719,8 @@ msgstr "WARNUNG: Bewahre <0/> auf. Nocturne verschlüsselt damit die Passwörter
 msgid "This page makes new values each time it loads. Do not make a new file for an installation that already runs. The database keeps the passwords from its first start."
 msgstr "Diese Seite erzeugt bei jedem Laden neue Werte. Erstelle für eine bereits laufende Installation keine neue Datei. In der Datenbank bleiben die Passwörter vom ersten Start gespeichert."
 
-#: ../portal/src/lib/components/docs/install/InstallGuideBar.svelte
-msgid "Enter only the domain name, for example example.com, without https:// or a path."
-msgstr "Gib nur den Domainnamen ein, zum Beispiel example.com, ohne https:// oder einen Pfad."
+#~ msgid "Enter only the domain name, for example example.com, without https:// or a path."
+#~ msgstr "Gib nur den Domainnamen ein, zum Beispiel example.com, ohne https:// oder einen Pfad."
 
 #~ msgid "Tenants use subdomains of this domain, for example family.example.com."
 #~ msgstr ""
@@ -37759,29 +37751,27 @@ msgstr "<0/> Datei kopieren"
 msgid "<0/> Download {0}"
 msgstr "<0/> {0} herunterladen"
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
 msgid "Alerts stop at Discord, webhooks and the other channels that use a secret, until you enter each secret again."
 msgstr "Über Discord, Webhooks und andere Kanäle, die einen geheimen Wert verwenden, werden keine Alarme mehr gesendet, bis du alle geheimen Werte erneut eingibst."
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
 msgid "Connectors stop until you enter their passwords again."
 msgstr "Connectoren funktionieren erst wieder, wenn du ihre Passwörter erneut eingibst."
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
 msgid "Existing share links still work, but Nocturne cannot show them again. To see a link, make a new one."
 msgstr "Vorhandene Freigabelinks funktionieren weiterhin, aber Nocturne kann sie nicht erneut anzeigen. Erstelle einen neuen Link, um ihn anzeigen zu können."
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
 msgid "Let PostgreSQL accept connections from inside its container without a password: <0/>"
 msgstr "Erlaube PostgreSQL, Verbindungen aus dem eigenen Container ohne Passwort anzunehmen: <0/>"
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
-msgid "Set the new passwords. Replace each value in angle brackets with the value from your new <0/>. If you changed <1/>, use that name in place of <2/>. <3/>"
-msgstr "Setze die neuen Passwörter. Ersetze jeden Wert in spitzen Klammern durch den Wert aus deiner neuen <0/>. Wenn du <1/> geändert hast, verwende diesen Namen anstelle von <2/>. <3/>"
+#~ msgid "Set the new passwords. Replace each value in angle brackets with the value from your new <0/>. If you changed <1/>, use that name in place of <2/>. <3/>"
+#~ msgstr "Setze die neuen Passwörter. Ersetze jeden Wert in spitzen Klammern durch den Wert aus deiner neuen <0/>. Wenn du <1/> geändert hast, verwende diesen Namen anstelle von <2/>. <3/>"
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
-msgid "Remove the line that you added in step 1, and start Nocturne with the new values: <0/>"
-msgstr "Entferne die Zeile, die du in Schritt 1 hinzugefügt hast, und starte Nocturne mit den neuen Werten: <0/>"
+#~ msgid "Remove the line that you added in step 1, and start Nocturne with the new values: <0/>"
+#~ msgstr "Entferne die Zeile, die du in Schritt 1 hinzugefügt hast, und starte Nocturne mit den neuen Werten: <0/>"
 
 #~ msgid "This page made the file below in your browser, with a new random value for each key and password. The values do not leave your browser. Enter your domain, then download a copy of the file. Then copy the file to <0/> in the <1/> folder:"
 #~ msgstr ""
@@ -37790,25 +37780,20 @@ msgstr "Entferne die Zeile, die du in Schritt 1 hinzugefügt hast, und starte No
 msgid "Optional bot integrations are commented out. To use one, remove the <0/> and add its value."
 msgstr "Optionale Bot-Integrationen sind auskommentiert. Entferne zur Verwendung das <0/> und trage den Wert ein."
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
-msgid "If you lose the .env file"
-msgstr "Wenn du die .env-Datei verlierst"
+#~ msgid "If you lose the .env file"
+#~ msgstr "Wenn du die .env-Datei verlierst"
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
-msgid "Keep a copy of <0/> with your database backups. A database backup does not contain these values."
-msgstr "Bewahre eine Kopie von <0/> zusammen mit deinen Datenbank-Backups auf. Ein Datenbank-Backup enthält diese Werte nicht."
+#~ msgid "Keep a copy of <0/> with your database backups. A database backup does not contain these values."
+#~ msgstr "Bewahre eine Kopie von <0/> zusammen mit deinen Datenbank-Backups auf. Ein Datenbank-Backup enthält diese Werte nicht."
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
-msgid "<0/>: you cannot recover it. With a new key:"
-msgstr "<0/>: Dieser Wert kann nicht wiederhergestellt werden. Mit einem neuen Schlüssel gilt:"
+#~ msgid "<0/>: you cannot recover it. With a new key:"
+#~ msgstr "<0/>: Dieser Wert kann nicht wiederhergestellt werden. Mit einem neuen Schlüssel gilt:"
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
-msgid "Your glucose data, treatments and settings stay in the database."
-msgstr "deine Glukosedaten, Behandlungen und Einstellungen bleiben in der Datenbank."
+#~ msgid "Your glucose data, treatments and settings stay in the database."
+#~ msgstr "deine Glukosedaten, Behandlungen und Einstellungen bleiben in der Datenbank."
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
-msgid "The database passwords: you can set new ones. Put new values in <0/>, then do these steps to set the same values in the database."
-msgstr "Die Datenbank-Passwörter: du kannst neue festlegen. Trage neue Werte in <0/> ein und führe dann diese Schritte aus, um dieselben Werte in der Datenbank zu setzen."
+#~ msgid "The database passwords: you can set new ones. Put new values in <0/>, then do these steps to set the same values in the database."
+#~ msgstr "Die Datenbank-Passwörter: du kannst neue festlegen. Trage neue Werte in <0/> ein und führe dann diese Schritte aus, um dieselben Werte in der Datenbank zu setzen."
 
 #: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "Base domain"
@@ -39514,11 +39499,12 @@ msgstr "Beendet: {0}"
 msgid "Start import"
 msgstr "Import starten"
 
-#: ../portal/src/lib/components/docs/EnvFileGenerator.svelte
-msgid "The file contains your domain. Enter your domain in the bar at the top of the page first."
-msgstr "Die Datei enthält Deine Domain. Gib zuerst Deine Domain in der Leiste oben auf der Seite ein."
+#~ msgid "The file contains your domain. Enter your domain in the bar at the top of the page first."
+#~ msgstr "Die Datei enthält Deine Domain. Gib zuerst Deine Domain in der Leiste oben auf der Seite ein."
 
 #: ../portal/src/lib/components/docs/EnvFileGenerator.svelte
+#: ../portal/src/lib/components/docs/install/InstallGuideBar.svelte
+#: ../portal/src/lib/components/docs/site/ApiCheck.svelte
 msgid "Enter your domain"
 msgstr "Gib Deine Domain ein"
 
@@ -39559,9 +39545,8 @@ msgstr "{0} kopieren"
 msgid "<0>Download and save the file</0> first. Then this list shows each value with a copy button."
 msgstr "<0>Lade die Datei zuerst herunter und speichere sie</0>. Anschließend zeigt diese Liste jeden Wert mit einer Kopierschaltfläche an."
 
-#: ../portal/src/lib/components/docs/install/InstallGuideBar.svelte
-msgid "<0/> Your domain"
-msgstr "<0/> Deine Domain"
+#~ msgid "<0/> Your domain"
+#~ msgstr "<0/> Deine Domain"
 
 #: ../portal/src/lib/components/docs/install/InstallGuideBar.svelte
 msgid "Steps in this guide"
@@ -39579,13 +39564,11 @@ msgstr "Schritt {0}: {1}"
 msgid "{0} steps"
 msgstr "{0} Schritte"
 
-#: ../portal/src/lib/components/docs/install/InstallGuideBar.svelte
-msgid "This page shows your domain in its addresses and commands."
-msgstr "Diese Seite zeigt Deine Domain in ihren Adressen und Befehlen an."
+#~ msgid "This page shows your domain in its addresses and commands."
+#~ msgstr "Diese Seite zeigt Deine Domain in ihren Adressen und Befehlen an."
 
-#: ../portal/src/lib/components/docs/install/InstallGuideBar.svelte
-msgid "Enter your domain. This page then shows your addresses and commands."
-msgstr "Gib Deine Domain ein. Diese Seite zeigt dann Deine Adressen und Befehle an."
+#~ msgid "Enter your domain. This page then shows your addresses and commands."
+#~ msgstr "Gib Deine Domain ein. Diese Seite zeigt dann Deine Adressen und Befehle an."
 
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
 msgid "Download the release bundle"
@@ -39596,6 +39579,7 @@ msgid "Start the services"
 msgstr "Dienste starten"
 
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
 msgid "The bundled proxy"
 msgstr "Der mitgelieferte Proxy"
 
@@ -39604,10 +39588,12 @@ msgid "Caddy gets and renews the TLS certificates. Ports 80 and 443 must be open
 msgstr "Caddy ruft die TLS-Zertifikate ab und erneuert sie. Die Ports 80 und 443 müssen offen sein."
 
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
 msgid "My own reverse proxy"
 msgstr "Mein eigener Reverse-Proxy"
 
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
 msgid "A Docker volume"
 msgstr "Ein Docker-Volume"
 
@@ -39616,6 +39602,7 @@ msgid "Docker manages the storage. There is nothing to configure."
 msgstr "Docker verwaltet den Speicher. Es gibt nichts zu konfigurieren."
 
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
 msgid "A host directory"
 msgstr "Ein Host-Verzeichnis"
 
@@ -39629,11 +39616,15 @@ msgstr "Eine Domain mit einem DNS-<0>A</0>-Eintrag für <1/>, der auf deinen Ser
 
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
 msgid "What serves HTTPS?"
 msgstr "Wodurch wird HTTPS bereitgestellt?"
 
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
 msgid "Where does PostgreSQL keep its data?"
 msgstr "Wo speichert PostgreSQL seine Daten?"
 
@@ -39681,11 +39672,15 @@ msgstr "Dieser Befehl löscht die Datenbank in deinem Host-Verzeichnis nicht. Ei
 
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
 #: ../portal/src/routes/docs/installation/install-script/+page.svelte
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
 #: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "Before you start"
 msgstr "Bevor du beginnst"
 
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
 #: src/lib/components/wrapped/engine/chapter-titles.svelte.ts
 #: src/lib/components/wrapped/slides/headlines.svelte.ts
 msgid "Your setup"
@@ -39704,6 +39699,7 @@ msgid "Step 2: Make your keys and passwords"
 msgstr "Schritt 2: Schlüssel und Passwörter erstellen"
 
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
 msgid "This page made a file in your browser, with a new random value for each key and password. The values do not leave your browser. Download the file and keep a copy."
 msgstr "Diese Seite hat in deinem Browser eine Datei mit einem neuen Zufallswert für jeden Schlüssel und jedes Passwort erstellt. Die Werte verlassen deinen Browser nicht. Lade die Datei herunter und bewahre eine Kopie auf."
 
@@ -39711,6 +39707,7 @@ msgstr "Diese Seite hat in deinem Browser eine Datei mit einem neuen Zufallswert
 msgid "Then copy the file to <0/> in the <1/> folder on your server:"
 msgstr "Kopiere dann die Datei nach <0/> im Ordner <1/> auf deinem Server:"
 
+#: ../portal/src/routes/docs/installation/+page.svelte
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
 #: ../portal/src/routes/docs/installation/install-script/+page.svelte
 #: ../portal/src/routes/docs/installation/portainer/+page.svelte
@@ -39845,10 +39842,8 @@ msgstr "Dein DuckDNS-Token"
 msgid "The installer uses the token in <0>Step 2</0>."
 msgstr "Der Installer verwendet das Token in <0>Schritt 2</0>."
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
-msgid "Then enter your domain in the bar at the top of the page. If you already own a domain, enter that domain instead and ignore this section."
-msgstr "Gib dann deine Domain in die Leiste oben auf der Seite ein. Wenn du bereits eine Domain besitzt, gib stattdessen diese Domain ein und ignoriere diesen Abschnitt."
+#~ msgid "Then enter your domain in the bar at the top of the page. If you already own a domain, enter that domain instead and ignore this section."
+#~ msgstr "Gib dann deine Domain in die Leiste oben auf der Seite ein. Wenn du bereits eine Domain besitzt, gib stattdessen diese Domain ein und ignoriere diesen Abschnitt."
 
 #: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
 msgid "How to keep the server"
@@ -39870,9 +39865,8 @@ msgstr "Der Client läuft mit der niedrigsten Priorität des Systems, sodass Noc
 msgid "Paste this into Cloud Shell. The command contains your domain and your selection above. Nocturne will answer on <0/>. Every site you create gets a subdomain under it, so pick something you are happy to keep."
 msgstr "Füge dies in die Cloud Shell ein. Der Befehl enthält deine Domain und deine obige Auswahl. Nocturne wird unter <0/> erreichbar sein. Jede Seite, die du erstellst, erhält eine Subdomain darunter; wähle also etwas, das du gerne behalten möchtest."
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
-msgid "Enter your domain in the bar at the top of the page, such as <0/>. The command below then contains it. Nocturne will answer on that name. Every site you create gets a subdomain under it, so pick something you are happy to keep. Then paste the command into Cloud Shell."
-msgstr "Gib deine Domain in die Leiste oben auf der Seite ein, zum Beispiel <0/>. Der unten stehende Befehl enthält sie dann. Nocturne wird unter diesem Namen erreichbar sein. Jede Seite, die du erstellst, erhält eine Subdomain darunter; wähle also etwas, das du gerne behalten möchtest. Füge den Befehl dann in die Cloud Shell ein."
+#~ msgid "Enter your domain in the bar at the top of the page, such as <0/>. The command below then contains it. Nocturne will answer on that name. Every site you create gets a subdomain under it, so pick something you are happy to keep. Then paste the command into Cloud Shell."
+#~ msgstr "Gib deine Domain in die Leiste oben auf der Seite ein, zum Beispiel <0/>. Der unten stehende Befehl enthält sie dann. Nocturne wird unter diesem Namen erreichbar sein. Jede Seite, die du erstellst, erhält eine Subdomain darunter; wähle also etwas, das du gerne behalten möchtest. Füge den Befehl dann in die Cloud Shell ein."
 
 #: ../portal/src/routes/docs/installation/install-script/+page.svelte
 #: ../portal/src/routes/docs/installation/install-script/+page.svelte
@@ -40003,9 +39997,8 @@ msgstr "Der zweite Eintrag ist ein Wildcard-Eintrag. Er sorgt dafür, dass die S
 msgid "Connect to your server and run these two commands. They contain your domain. Nocturne will answer on <0/>. Every site you create gets a subdomain under it."
 msgstr "Verbinde dich mit deinem Server und führe diese zwei Befehle aus. Sie enthalten deine Domain. Nocturne wird unter <0/> erreichbar sein. Jede Seite, die du erstellst, erhält eine Subdomain darunter."
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
-msgid "Enter your domain in the bar at the top of the page. The commands below then contain it. Then connect to your server and run the two commands."
-msgstr "Gib deine Domain in die Leiste oben auf der Seite ein. Die unten stehenden Befehle enthalten sie dann. Verbinde dich dann mit deinem Server und führe die zwei Befehle aus."
+#~ msgid "Enter your domain in the bar at the top of the page. The commands below then contain it. Then connect to your server and run the two commands."
+#~ msgstr "Gib deine Domain in die Leiste oben auf der Seite ein. Die unten stehenden Befehle enthalten sie dann. Verbinde dich dann mit deinem Server und führe die zwei Befehle aus."
 
 #: ../portal/src/routes/docs/installation/install-script/+page.svelte
 msgid "<0/> The installer asks early on for your DuckDNS token. <1>Nothing appears on screen as you paste it</1>. The token is hidden. The installer tells you how many characters it read, so you can see that the paste landed. If DuckDNS does not accept it, you can paste another."
@@ -40063,13 +40056,11 @@ msgstr "Dateien, Logs und Neustarts"
 msgid "Everything is in <0/>. The keys and passwords are in <1/> there. Keep a copy of that file in a location that is not this server. Nocturne starts again by itself when the server restarts. To see the logs:"
 msgstr "Alles befindet sich in <0/>. Die Schlüssel und Passwörter sind dort in <1/> gespeichert. Bewahre eine Kopie dieser Datei an einem Ort auf, der nicht dieser Server ist. Nocturne startet nach einem Server-Neustart von selbst neu. Um die Logs zu sehen:"
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
-msgid "The <0>Docker Compose guide</0> has the procedures for a lost <1/> file and for troubleshooting. Run its commands in <2/>."
-msgstr "Die <0>Docker-Compose-Anleitung</0> enthält die Verfahren für eine verlorene <1/>-Datei und zur Fehlerbehebung. Führe deren Befehle in <2/> aus."
+#~ msgid "The <0>Docker Compose guide</0> has the procedures for a lost <1/> file and for troubleshooting. Run its commands in <2/>."
+#~ msgstr "Die <0>Docker-Compose-Anleitung</0> enthält die Verfahren für eine verlorene <1/>-Datei und zur Fehlerbehebung. Führe deren Befehle in <2/> aus."
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
-msgid "You operate your own reverse proxy, or you want the PostgreSQL data in a host directory: use the <0>Docker Compose guide</0>."
-msgstr "Wenn du deinen eigenen Reverse-Proxy betreibst oder die PostgreSQL-Daten in einem Host-Verzeichnis haben möchtest: Nutze die <0>Docker-Compose-Anleitung</0>."
+#~ msgid "You operate your own reverse proxy, or you want the PostgreSQL data in a host directory: use the <0>Docker Compose guide</0>."
+#~ msgstr "Wenn du deinen eigenen Reverse-Proxy betreibst oder die PostgreSQL-Daten in einem Host-Verzeichnis haben möchtest: Nutze die <0>Docker-Compose-Anleitung</0>."
 
 #: ../portal/src/routes/docs/installation/install-script/+page.svelte
 msgid "You manage your server with Portainer: use the <0>Portainer guide</0>."
@@ -50704,129 +50695,100 @@ msgstr[1] "Sieht über das Team # Personen."
 msgid "Sees no one through the team."
 msgstr "Sieht über das Team niemanden."
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
-msgid "The guide also has the procedure to move Nocturne to another server. Before you use it, run <0/> on the old server. Without this, the old server starts the stack again when it restarts."
-msgstr "Die Anleitung beschreibt auch den Umzug von Nocturne auf einen anderen Server. Führe zuvor <0/> auf dem alten Server aus. Sonst startet er den Stack nach einem Neustart erneut."
+#~ msgid "The guide also has the procedure to move Nocturne to another server. Before you use it, run <0/> on the old server. Without this, the old server starts the stack again when it restarts."
+#~ msgstr "Die Anleitung beschreibt auch den Umzug von Nocturne auf einen anderen Server. Führe zuvor <0/> auf dem alten Server aus. Sonst startet er den Stack nach einem Neustart erneut."
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
-msgid "The install script made <0/> and its <1/> file as root. Put <2/> before each <3/> command in the move procedure, and use <4/> to remove the archive. To copy <5/>, first make a copy that you can read: <6/>. Send <7/>, and on the new server, name it <8/>. Then remove <9/> on both servers."
-msgstr "Das Installationsskript hat <0/> und die Datei <1/> als root erstellt. Stelle bei jedem <3/>-Befehl der Umzugsanleitung <2/> voran und entferne das Archiv mit <4/>. Erstelle vor dem Kopieren von <5/> zunächst eine für Dich lesbare Kopie: <6/>. Übertrage <7/> und gib der Datei auf dem neuen Server den Namen <8/>. Entferne anschließend <9/> auf beiden Servern."
+#~ msgid "The install script made <0/> and its <1/> file as root. Put <2/> before each <3/> command in the move procedure, and use <4/> to remove the archive. To copy <5/>, first make a copy that you can read: <6/>. Send <7/>, and on the new server, name it <8/>. Then remove <9/> on both servers."
+#~ msgstr "Das Installationsskript hat <0/> und die Datei <1/> als root erstellt. Stelle bei jedem <3/>-Befehl der Umzugsanleitung <2/> voran und entferne das Archiv mit <4/>. Erstelle vor dem Kopieren von <5/> zunächst eine für Dich lesbare Kopie: <6/>. Übertrage <7/> und gib der Datei auf dem neuen Server den Namen <8/>. Entferne anschließend <9/> auf beiden Servern."
 
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
 msgid "Create and inspect a backup archive that only you can read, while the database is stopped: <0/> Keep this archive somewhere safe before continuing."
 msgstr "Erstelle und prüfe bei gestoppter Datenbank ein Sicherungsarchiv, das nur Du lesen kannst: <0/> Bewahre das Archiv sicher auf, bevor Du fortfährst."
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
-msgid "<0>Passkeys.</0> The relying party ID of a passkey is the host name in <1/>. A passkey works only on that domain and its subdomains. A passkey from the old domain does not work on a new domain."
-msgstr "<0>Passkeys.</0> Die Relying-Party-ID eines Passkeys ist der Hostname in <1/>. Ein Passkey funktioniert nur auf dieser Domain und ihren Subdomains. Ein Passkey der alten Domain funktioniert nicht auf einer neuen Domain."
+#~ msgid "<0>Passkeys.</0> The relying party ID of a passkey is the host name in <1/>. A passkey works only on that domain and its subdomains. A passkey from the old domain does not work on a new domain."
+#~ msgstr "<0>Passkeys.</0> Die Relying-Party-ID eines Passkeys ist der Hostname in <1/>. Ein Passkey funktioniert nur auf dieser Domain und ihren Subdomains. Ein Passkey der alten Domain funktioniert nicht auf einer neuen Domain."
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
-msgid "<0>Sign-in providers.</0> The callback URL of each OpenID Connect provider is <1/>. On a new domain, register the new URL with each provider."
-msgstr "<0>Anmeldeanbieter.</0> Die Callback-URL jedes OpenID-Connect-Anbieters ist <1/>. Registriere bei jedem Anbieter die neue URL, wenn Du die Domain wechselst."
+#~ msgid "<0>Sign-in providers.</0> The callback URL of each OpenID Connect provider is <1/>. On a new domain, register the new URL with each provider."
+#~ msgstr "<0>Anmeldeanbieter.</0> Die Callback-URL jedes OpenID-Connect-Anbieters ist <1/>. Registriere bei jedem Anbieter die neue URL, wenn Du die Domain wechselst."
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
-msgid "<0>Share links.</0> A public share link has the form <1/>. A link that you sent still names the old domain."
-msgstr "<0>Freigabelinks.</0> Ein öffentlicher Freigabelink hat die Form <1/>. Bereits versendete Links verweisen weiterhin auf die alte Domain."
+#~ msgid "<0>Share links.</0> A public share link has the form <1/>. A link that you sent still names the old domain."
+#~ msgstr "<0>Freigabelinks.</0> Ein öffentlicher Freigabelink hat die Form <1/>. Bereits versendete Links verweisen weiterhin auf die alte Domain."
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
-msgid "<0>Tenants.</0> Nocturne finds a tenant from the first label of the host name. A tenant answers at <1/>."
-msgstr "<0>Mandanten.</0> Nocturne erkennt den Mandanten am ersten Label des Hostnamens. Ein Mandant ist unter <1/> erreichbar."
+#~ msgid "<0>Tenants.</0> Nocturne finds a tenant from the first label of the host name. A tenant answers at <1/>."
+#~ msgstr "<0>Mandanten.</0> Nocturne erkennt den Mandanten am ersten Label des Hostnamens. Ein Mandant ist unter <1/> erreichbar."
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
 msgid "The PostgreSQL container has your host directory mounted, so the command archives that directory."
 msgstr "Das Hostverzeichnis ist im PostgreSQL-Container eingebunden. Der Befehl archiviert daher dieses Verzeichnis."
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
-msgid "On the new server, create the PostgreSQL data directory as in \"Set the PostgreSQL data directory\" above. The directory must be empty. If its path is not the same as on the old server, change <0/> in <1/>."
-msgstr "Erstelle auf dem neuen Server das PostgreSQL-Datenverzeichnis wie oben unter „PostgreSQL-Datenverzeichnis festlegen“. Es muss leer sein. Wenn sein Pfad vom alten Server abweicht, ändere <0/> in <1/>."
+#~ msgid "On the new server, create the PostgreSQL data directory as in \"Set the PostgreSQL data directory\" above. The directory must be empty. If its path is not the same as on the old server, change <0/> in <1/>."
+#~ msgstr "Erstelle auf dem neuen Server das PostgreSQL-Datenverzeichnis wie oben unter „PostgreSQL-Datenverzeichnis festlegen“. Es muss leer sein. Wenn sein Pfad vom alten Server abweicht, ändere <0/> in <1/>."
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
 msgid "Your own reverse proxy serves the domain. Point it at port 8080 of the new server, or move it to the new server and change the records to that server."
 msgstr "Dein eigener Reverse-Proxy bedient die Domain. Leite ihn auf Port 8080 des neuen Servers weiter oder verlege ihn auf den neuen Server und ändere die DNS-Einträge entsprechend."
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
-msgid "Change the <0>A</0> record for <1/>. If you have a wildcard record for <2/>, change it also. The bundled proxy uses the HTTP-01 challenge to get its certificates, so the records must point at the new server on the first start. The old certificates stay on the old server."
-msgstr "Ändere den <0>A</0>-Eintrag für <1/>. Falls Du einen Wildcard-Eintrag für <2/> hast, ändere auch ihn. Der mitgelieferte Proxy verwendet die HTTP-01-Challenge für seine Zertifikate. Deshalb müssen die Einträge schon beim ersten Start auf den neuen Server zeigen. Die alten Zertifikate bleiben auf dem alten Server."
+#~ msgid "Change the <0>A</0> record for <1/>. If you have a wildcard record for <2/>, change it also. The bundled proxy uses the HTTP-01 challenge to get its certificates, so the records must point at the new server on the first start. The old certificates stay on the old server."
+#~ msgstr "Ändere den <0>A</0>-Eintrag für <1/>. Falls Du einen Wildcard-Eintrag für <2/> hast, ändere auch ihn. Der mitgelieferte Proxy verwendet die HTTP-01-Challenge für seine Zertifikate. Deshalb müssen die Einträge schon beim ersten Start auf den neuen Server zeigen. Die alten Zertifikate bleiben auf dem alten Server."
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
 msgid "If it shows files, stop. Make sure that this is the new server. Then run <0/>, make a new empty directory, set <1/> to it, and do the create step again."
 msgstr "Falls Dateien angezeigt werden, halte an. Prüfe, ob Du auf dem neuen Server bist. Führe dann <0/> aus, erstelle ein neues leeres Verzeichnis, setze <1/> darauf und wiederhole den Erstellungsschritt."
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
 msgid "If it shows files, stop. Make sure that this is the new server, and that its database holds no data that you need. Then run <0/> and do the create step again."
 msgstr "Falls Dateien angezeigt werden, halte an. Prüfe, ob Du auf dem neuen Server bist und seine Datenbank keine benötigten Daten enthält. Führe dann <0/> aus und wiederhole den Erstellungsschritt."
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
-msgid "Restore the archive into the empty PostgreSQL data directory:"
-msgstr "Stelle das Archiv im leeren PostgreSQL-Datenverzeichnis wieder her:"
+#~ msgid "Restore the archive into the empty PostgreSQL data directory:"
+#~ msgstr "Stelle das Archiv im leeren PostgreSQL-Datenverzeichnis wieder her:"
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
-msgid "Restore the archive into the empty PostgreSQL volume:"
-msgstr "Stelle das Archiv im leeren PostgreSQL-Volume wieder her:"
+#~ msgid "Restore the archive into the empty PostgreSQL volume:"
+#~ msgstr "Stelle das Archiv im leeren PostgreSQL-Volume wieder her:"
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
-msgid "On the old server, update Nocturne to the latest release, as in \"Update Nocturne\" above. Check that Nocturne works. Then both servers use the same images."
-msgstr "Aktualisiere Nocturne auf dem alten Server wie oben unter „Nocturne aktualisieren“ auf die neueste Version. Prüfe, ob Nocturne funktioniert. Danach verwenden beide Server dieselben Images."
+#~ msgid "On the old server, update Nocturne to the latest release, as in \"Update Nocturne\" above. Check that Nocturne works. Then both servers use the same images."
+#~ msgstr "Aktualisiere Nocturne auf dem alten Server wie oben unter „Nocturne aktualisieren“ auf die neueste Version. Prüfe, ob Nocturne funktioniert. Danach verwenden beide Server dieselben Images."
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
-msgid "On the new server, install Docker and do Step 1 to download the release bundle. Do this before the downtime. Do not do Step 2: a new <0/> file holds passwords that the restored database does not accept."
-msgstr "Installiere Docker auf dem neuen Server und führe Schritt 1 aus, um das Release-Paket herunterzuladen. Erledige das vor der Ausfallzeit. Führe Schritt 2 nicht aus: Eine neue Datei <0/> enthält Passwörter, die die wiederhergestellte Datenbank nicht akzeptiert."
+#~ msgid "On the new server, install Docker and do Step 1 to download the release bundle. Do this before the downtime. Do not do Step 2: a new <0/> file holds passwords that the restored database does not accept."
+#~ msgstr "Installiere Docker auf dem neuen Server und führe Schritt 1 aus, um das Release-Paket herunterzuladen. Erledige das vor der Ausfallzeit. Führe Schritt 2 nicht aus: Eine neue Datei <0/> enthält Passwörter, die die wiederhergestellte Datenbank nicht akzeptiert."
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
 msgid "On the old server, stop the stack without removing its containers or volumes. Then record the stopped PostgreSQL container. Do not use <0/>. It deletes the volumes. <1/>"
 msgstr "Stoppe auf dem alten Server den Stack, ohne seine Container oder Volumes zu entfernen. Halte anschließend fest, welcher PostgreSQL-Container gestoppt wurde. Verwende nicht <0/>: Das löscht die Volumes. <1/>"
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
-msgid "On the old server, make an archive of the stopped PostgreSQL data, and list its first files. The archive holds your whole database, so only you can read it. The command keeps the numeric owner of each file. <0/> <1/> Look at the PostgreSQL image tag in <2/> on both servers. The two tags must be the same. An update replaces images, not <3/>, so an older install can name another tag. <4/>"
-msgstr "Erstelle auf dem alten Server ein Archiv der gestoppten PostgreSQL-Daten und liste die ersten Dateien auf. Das Archiv enthält Deine gesamte Datenbank; nur Du darfst es lesen können. Der Befehl erhält die numerischen Eigentümerkennungen der Dateien. <0/> <1/> Prüfe das PostgreSQL-Image-Tag in <2/> auf beiden Servern. Die Tags müssen übereinstimmen. Eine Aktualisierung ersetzt Images, aber nicht <3/>; eine ältere Installation kann daher ein anderes Tag enthalten. <4/>"
+#~ msgid "On the old server, make an archive of the stopped PostgreSQL data, and list its first files. The archive holds your whole database, so only you can read it. The command keeps the numeric owner of each file. <0/> <1/> Look at the PostgreSQL image tag in <2/> on both servers. The two tags must be the same. An update replaces images, not <3/>, so an older install can name another tag. <4/>"
+#~ msgstr "Erstelle auf dem alten Server ein Archiv der gestoppten PostgreSQL-Daten und liste die ersten Dateien auf. Das Archiv enthält Deine gesamte Datenbank; nur Du darfst es lesen können. Der Befehl erhält die numerischen Eigentümerkennungen der Dateien. <0/> <1/> Prüfe das PostgreSQL-Image-Tag in <2/> auf beiden Servern. Die Tags müssen übereinstimmen. Eine Aktualisierung ersetzt Images, aber nicht <3/>; eine ältere Installation kann daher ein anderes Tag enthalten. <4/>"
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
-msgid "Copy these files to the <0/> folder on the new server. Use an encrypted channel, for example <1/>. Replace the values in angle brackets. Add the other files in this list to the command. <2/> <3><0/> <1><0/>. It holds <1/> and the database passwords. The database does not hold them. For what you lose without it, see \"If you lose the .env file\" above.</1> <2>Any override files that you made, such as <0/>.</2> <3><0/>, only if the image tags are not the same.</3></3>"
-msgstr "Kopiere diese Dateien in den Ordner <0/> auf dem neuen Server. Nutze einen verschlüsselten Kanal, zum Beispiel <1/>. Ersetze die Werte in spitzen Klammern und ergänze die übrigen Dateien dieser Liste im Befehl. <2/> <3><0/> <1><0/>. Sie enthält <1/> und die Datenbankpasswörter. Diese stehen nicht in der Datenbank. Was ohne diese Datei verloren geht, steht oben unter „Wenn Du die .env-Datei verlierst“.</1> <2>Alle von Dir angelegten Override-Dateien, etwa <0/>.</2> <3><0/>, nur wenn die Image-Tags nicht übereinstimmen.</3></3>"
+#~ msgid "Copy these files to the <0/> folder on the new server. Use an encrypted channel, for example <1/>. Replace the values in angle brackets. Add the other files in this list to the command. <2/> <3><0/> <1><0/>. It holds <1/> and the database passwords. The database does not hold them. For what you lose without it, see \"If you lose the .env file\" above.</1> <2>Any override files that you made, such as <0/>.</2> <3><0/>, only if the image tags are not the same.</3></3>"
+#~ msgstr "Kopiere diese Dateien in den Ordner <0/> auf dem neuen Server. Nutze einen verschlüsselten Kanal, zum Beispiel <1/>. Ersetze die Werte in spitzen Klammern und ergänze die übrigen Dateien dieser Liste im Befehl. <2/> <3><0/> <1><0/>. Sie enthält <1/> und die Datenbankpasswörter. Diese stehen nicht in der Datenbank. Was ohne diese Datei verloren geht, steht oben unter „Wenn Du die .env-Datei verlierst“.</1> <2>Alle von Dir angelegten Override-Dateien, etwa <0/>.</2> <3><0/>, nur wenn die Image-Tags nicht übereinstimmen.</3></3>"
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
 msgid "At your DNS provider, change each record that points at the old server to the address of the new server. Do this before you start the stack. <0/>"
 msgstr "Ändere bei Deinem DNS-Anbieter alle Einträge, die auf den alten Server zeigen, auf die Adresse des neuen Servers. Erledige das, bevor Du den Stack startest. <0/>"
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
-msgid "On the new server, create the PostgreSQL container without starting it: <0/>"
-msgstr "Erstelle auf dem neuen Server den PostgreSQL-Container, ohne ihn zu starten: <0/>"
+#~ msgid "On the new server, create the PostgreSQL container without starting it: <0/>"
+#~ msgstr "Erstelle auf dem neuen Server den PostgreSQL-Container, ohne ihn zu starten: <0/>"
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
-msgid "On the new server, check that the PostgreSQL data location is empty. The command must show nothing. <0/> <1/>"
-msgstr "Prüfe auf dem neuen Server, ob der PostgreSQL-Datenspeicherort leer ist. Der Befehl darf nichts ausgeben. <0/> <1/>"
+#~ msgid "On the new server, check that the PostgreSQL data location is empty. The command must show nothing. <0/> <1/>"
+#~ msgstr "Prüfe auf dem neuen Server, ob der PostgreSQL-Datenspeicherort leer ist. Der Befehl darf nichts ausgeben. <0/> <1/>"
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
-msgid "Start the stack. Then do Step 4 to verify the installation, and check your existing Nocturne data: <0/>"
-msgstr "Starte den Stack. Führe dann Schritt 4 aus, um die Installation zu prüfen, und kontrolliere Deine bestehenden Nocturne-Daten: <0/>"
+#~ msgid "Start the stack. Then do Step 4 to verify the installation, and check your existing Nocturne data: <0/>"
+#~ msgstr "Starte den Stack. Führe dann Schritt 4 aus, um die Installation zu prüfen, und kontrolliere Deine bestehenden Nocturne-Daten: <0/>"
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
 #: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "Move Nocturne to another server"
 msgstr "Nocturne auf einen anderen Server umziehen"
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
-msgid "Use these steps to move Nocturne to new hardware. You copy the stopped PostgreSQL data to the new server and start the same stack there. Schedule downtime first. Nocturne is off from the time you stop the old server until the new server runs."
-msgstr "Mit diesen Schritten ziehst Du Nocturne auf neue Hardware um. Du kopierst die gestoppten PostgreSQL-Daten auf den neuen Server und startest dort denselben Stack. Plane vorher eine Ausfallzeit ein: Nocturne ist vom Stoppen des alten Servers bis zum Start des neuen Servers abgeschaltet."
+#~ msgid "Use these steps to move Nocturne to new hardware. You copy the stopped PostgreSQL data to the new server and start the same stack there. Schedule downtime first. Nocturne is off from the time you stop the old server until the new server runs."
+#~ msgstr "Mit diesen Schritten ziehst Du Nocturne auf neue Hardware um. Du kopierst die gestoppten PostgreSQL-Daten auf den neuen Server und startest dort denselben Stack. Plane vorher eine Ausfallzeit ein: Nocturne ist vom Stoppen des alten Servers bis zum Start des neuen Servers abgeschaltet."
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
-msgid "This copies PostgreSQL's physical data directory. The new server must use the same PostgreSQL major version and the same processor type, for example both x86_64 or both ARM64. PostgreSQL does not support a copy of its files between processor types. These commands assume that Docker runs on a Linux host and that you are in the directory with the Compose files and <0/>. On a server that the install script made, that directory is <1/>."
-msgstr "Dabei wird das physische Datenverzeichnis von PostgreSQL kopiert. Der neue Server muss dieselbe PostgreSQL-Hauptversion und denselben Prozessortyp verwenden, etwa beide x86_64 oder beide ARM64. PostgreSQL unterstützt das Kopieren seiner Dateien zwischen Prozessortypen nicht. Die Befehle setzen voraus, dass Docker auf einem Linux-Host läuft und Du Dich im Verzeichnis mit den Compose-Dateien und <0/> befindest. Auf einem per Installationsskript eingerichteten Server ist das <1/>."
+#~ msgid "This copies PostgreSQL's physical data directory. The new server must use the same PostgreSQL major version and the same processor type, for example both x86_64 or both ARM64. PostgreSQL does not support a copy of its files between processor types. These commands assume that Docker runs on a Linux host and that you are in the directory with the Compose files and <0/>. On a server that the install script made, that directory is <1/>."
+#~ msgstr "Dabei wird das physische Datenverzeichnis von PostgreSQL kopiert. Der neue Server muss dieselbe PostgreSQL-Hauptversion und denselben Prozessortyp verwenden, etwa beide x86_64 oder beide ARM64. PostgreSQL unterstützt das Kopieren seiner Dateien zwischen Prozessortypen nicht. Die Befehle setzen voraus, dass Docker auf einem Linux-Host läuft und Du Dich im Verzeichnis mit den Compose-Dateien und <0/> befindest. Auf einem per Installationsskript eingerichteten Server ist das <1/>."
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
-msgid "<0>Keep the same domain.</0> Do not change <1/> in <2/>. Nocturne uses the domain in many places. For example:"
-msgstr "<0>Behalte dieselbe Domain.</0> Ändere <1/> in <2/> nicht. Nocturne verwendet die Domain an vielen Stellen, zum Beispiel:"
+#~ msgid "<0>Keep the same domain.</0> Do not change <1/> in <2/>. Nocturne uses the domain in many places. For example:"
+#~ msgstr "<0>Behalte dieselbe Domain.</0> Ändere <1/> in <2/> nicht. Nocturne verwendet die Domain an vielen Stellen, zum Beispiel:"
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
-msgid "Keep the old server and its volume until the new server is verified. Do not start the old stack again after the new server takes new data. Then the two databases are different, and you cannot merge them. When the new server is verified, delete <0/> on both servers. It holds your whole database."
-msgstr "Behalte den alten Server und sein Volume, bis der neue Server geprüft ist. Starte den alten Stack nicht erneut, sobald auf dem neuen Server neue Daten eingegangen sind. Die Datenbanken unterscheiden sich dann und lassen sich nicht zusammenführen. Lösche nach erfolgreicher Prüfung <0/> auf beiden Servern. Es enthält Deine gesamte Datenbank."
+#~ msgid "Keep the old server and its volume until the new server is verified. Do not start the old stack again after the new server takes new data. Then the two databases are different, and you cannot merge them. When the new server is verified, delete <0/> on both servers. It holds your whole database."
+#~ msgstr "Behalte den alten Server und sein Volume, bis der neue Server geprüft ist. Starte den alten Stack nicht erneut, sobald auf dem neuen Server neue Daten eingegangen sind. Die Datenbanken unterscheiden sich dann und lassen sich nicht zusammenführen. Lösche nach erfolgreicher Prüfung <0/> auf beiden Servern. Es enthält Deine gesamte Datenbank."
 
 #: src/lib/forms/submit-messages.svelte.ts
 msgid "That item no longer exists. Refresh the page to see what is there now."
@@ -53950,6 +53912,7 @@ msgstr "Ziele vorschlagen. Nur ein Eigentümer kann ein Ziel festlegen, annehmen
 msgid "Propose goals"
 msgstr "Ziele vorschlagen"
 
+#: src/lib/components/goals/goal-phrases.svelte.ts
 #: src/lib/components/reports/goal-note.svelte.ts
 msgid "last # day"
 msgid_plural "last # days"
@@ -53976,6 +53939,8 @@ msgstr "Ziel: höchstens {0}, {1}. Dieser Bericht zeigt {2}."
 msgid "Goal: at least {0}, {1}. This report shows {2}."
 msgstr "Ziel: mindestens {0}, {1}. Dieser Bericht zeigt {2}."
 
+#: src/lib/components/dashboard/widgets/GoalsWidget.svelte
+#: src/lib/components/dashboard/widgets/GoalsWidget.svelte
 #: src/lib/components/goals/GoalStrip.svelte
 #: src/lib/components/goals/GoalsPage.svelte
 #: src/lib/components/people/PeopleRoster.svelte
@@ -54020,13 +53985,11 @@ msgstr "Die Ziele konnten nicht geladen werden. Versuch es erneut."
 #~ msgid "{0}, last {1} days, each week"
 #~ msgstr ""
 
-#: src/lib/components/goals/GoalsPage.svelte
-msgid "The filled mark shows the date a step was reached."
-msgstr "Die ausgefüllte Markierung zeigt das Datum, an dem eine Stufe erreicht wurde."
+#~ msgid "The filled mark shows the date a step was reached."
+#~ msgstr "Die ausgefüllte Markierung zeigt das Datum, an dem eine Stufe erreicht wurde."
 
-#: src/lib/components/goals/GoalsPage.svelte
-msgid "The line is the measured value. The dashed steps are the goal at each date. <0/>"
-msgstr "Die Linie zeigt den Messwert. Die gestrichelten Stufen zeigen das Ziel zum jeweiligen Datum. <0/>"
+#~ msgid "The line is the measured value. The dashed steps are the goal at each date. <0/>"
+#~ msgstr "Die Linie zeigt den Messwert. Die gestrichelten Stufen zeigen das Ziel zum jeweiligen Datum. <0/>"
 
 #: src/lib/components/goals/GoalsPage.svelte
 msgid "No goals in force"
@@ -54201,9 +54164,11 @@ msgid "{0}. Goal: {1}."
 msgstr "{0}. Ziel: {1}."
 
 #: src/lib/components/goals/goal-phrases.svelte.ts
+#: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "Met"
 msgstr "Erreicht"
 
+#: src/lib/components/goals/goal-phrases.svelte.ts
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "Not met"
 msgstr "Nicht erreicht"
@@ -54280,6 +54245,7 @@ msgstr "Nächsten Schritt festlegen"
 msgid "Propose the next step"
 msgstr "Nächsten Schritt vorschlagen"
 
+#: src/lib/components/dashboard/widgets/GoalsWidget.svelte
 #: src/lib/components/goals/GoalEditor.svelte
 msgid "Add a goal"
 msgstr "Ziel hinzufügen"
@@ -54298,9 +54264,8 @@ msgstr "Ziel festlegen"
 msgid "Propose goal"
 msgstr "Ziel vorschlagen"
 
-#: src/lib/components/goals/GoalEditor.svelte
-msgid "A goal compares one measure with a value, over a number of days."
-msgstr "Ein Ziel vergleicht eine Kennzahl über eine bestimmte Anzahl von Tagen mit einem Wert."
+#~ msgid "A goal compares one measure with a value, over a number of days."
+#~ msgstr "Ein Ziel vergleicht eine Kennzahl über eine bestimmte Anzahl von Tagen mit einem Wert."
 
 #: src/lib/components/goals/GoalEditorForm.svelte
 msgid "Could not save the goal. Try again."
@@ -54310,14 +54275,14 @@ msgstr "Das Ziel konnte nicht gespeichert werden. Versuche es erneut."
 msgid "Could not get the measures. Try again."
 msgstr "Die Kennzahlen konnten nicht abgerufen werden. Versuche es erneut."
 
-#: src/lib/components/goals/GoalEditorForm.svelte
+#: src/lib/components/goals/GoalMeasurePicker.svelte
 msgid "Your access includes only the last 24 hours. This page cannot show the value now for a goal."
 msgstr "Dein Zugriff umfasst nur die letzten 24 Stunden. Diese Seite kann den aktuellen Wert für ein Ziel nicht anzeigen."
 
 #~ msgid "{0}, last {1} days"
 #~ msgstr ""
 
-#: src/lib/components/goals/GoalEditorForm.svelte
+#: src/lib/components/goals/GoalMeasurePicker.svelte
 msgid "All measures"
 msgstr "Alle Kennzahlen"
 
@@ -54397,6 +54362,7 @@ msgstr "Dieses Ziel beenden?"
 msgid "{0}: {1}. The goal moves to Past goals. Its record stays."
 msgstr "{0}: {1}. Das Ziel wird zu den vergangenen Zielen verschoben. Sein Eintrag bleibt erhalten."
 
+#: src/lib/components/goals/GoalMeasurePicker.svelte
 #: src/lib/components/goals/goal-editor-phrases.svelte.ts
 msgid "Consensus goals"
 msgstr "Konsensziele"
@@ -54518,6 +54484,7 @@ msgstr "{0}s"
 msgid "About {0} remaining"
 msgstr "Noch etwa {0}"
 
+#: src/lib/components/dashboard/widgets/GoalsWidget.svelte
 #: src/lib/components/people/GoalsCount.svelte
 msgid "Loading goals"
 msgstr "Ziele werden geladen"
@@ -54575,17 +54542,13 @@ msgstr "Für jedes Ziel wird eine eigene Anzahl von Tagen berücksichtigt, nicht
 msgid "You cannot remove the last platform admin. Make another person a platform admin first."
 msgstr ""
 
-#. 0: presetRule(preset, listed.fact); 1: plural(preset.days, ["# day", "# days"])
 #. 0: figure ? measureName(figure) \\: draft.measure.label; 1: plural(draft.days, [ "# day", "# days", ])
-#: src/lib/components/goals/GoalEditorForm.svelte
 #: src/lib/components/goals/GoalEditorForm.svelte
 msgid "{0}, last {1}"
 msgstr ""
 
-#. 0: selectedGoal.label; 1: plural(selectedGoal.days, ["# day", "# days"])
-#: src/lib/components/goals/GoalsPage.svelte
-msgid "{0}, last {1}, each week"
-msgstr ""
+#~ msgid "{0}, last {1}, each week"
+#~ msgstr ""
 
 #: src/lib/components/goals/goal-editor-phrases.svelte.ts
 #: src/lib/components/goals/goal-phrases.svelte.ts
@@ -55399,10 +55362,8 @@ msgstr ""
 msgid "Not enough data for a year in review"
 msgstr ""
 
-#. 0: status.year
-#: src/routes/(authenticated)/wrapped/+page.svelte
-msgid "A year in review needs at least seven days of glucose readings from {0}."
-msgstr ""
+#~ msgid "A year in review needs at least seven days of glucose readings from {0}."
+#~ msgstr ""
 
 #: src/routes/(authenticated)/wrapped/+page.svelte
 msgid "A year in review needs at least seven days of glucose readings from the year it covers."
@@ -55485,11 +55446,8 @@ msgstr ""
 msgid "Your story plays by itself."
 msgstr ""
 
-#: src/lib/components/wrapped/engine/StoryPlayer.svelte
-#: src/lib/components/wrapped/engine/StoryPlayer.svelte
-#: src/lib/components/wrapped/slides/WrappedNotice.svelte
-msgid "Cover"
-msgstr ""
+#~ msgid "Cover"
+#~ msgstr ""
 
 #. 0: current + 1; 1: entries.length; 2: label(entry)
 #: src/lib/components/wrapped/engine/StoryPlayer.svelte
@@ -60234,53 +60192,42 @@ msgstr ""
 msgid "The chart settings are loading."
 msgstr ""
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
-msgid "In Portainer on the old server, go to your <0>nocturne</0> stack and select <1>Editor</1>. Copy the <2>Environment variables</2> to a file and keep it safe. They include <3/> and the database passwords. The database does not hold them. For what you lose without them, see \"If you lose the .env file\" in the <4>Docker Compose guide</4>. Also note the name of the stack. If you edited the stack file, copy it too."
-msgstr ""
+#~ msgid "In Portainer on the old server, go to your <0>nocturne</0> stack and select <1>Editor</1>. Copy the <2>Environment variables</2> to a file and keep it safe. They include <3/> and the database passwords. The database does not hold them. For what you lose without them, see \"If you lose the .env file\" in the <4>Docker Compose guide</4>. Also note the name of the stack. If you edited the stack file, copy it too."
+#~ msgstr ""
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
-msgid "On the new server, install Docker and Portainer. Do this before the downtime."
-msgstr ""
+#~ msgid "On the new server, install Docker and Portainer. Do this before the downtime."
+#~ msgstr ""
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
-msgid "In Portainer on the old server, go to the stack. In the <0>Stack details</0> section, stop the stack. Do not delete or remove the stack, and do not delete its volumes. Then, in a shell on the old server, find the volume of PostgreSQL. Its name is the name of the stack, an underscore, and <1/>. <2/>"
-msgstr ""
+#~ msgid "In Portainer on the old server, go to the stack. In the <0>Stack details</0> section, stop the stack. Do not delete or remove the stack, and do not delete its volumes. Then, in a shell on the old server, find the volume of PostgreSQL. Its name is the name of the stack, an underscore, and <1/>. <2/>"
+#~ msgstr ""
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
-msgid "On the old server, make an archive of the stopped PostgreSQL data, and list its first files. Replace <0/> with the name that you found. The archive holds your whole database, so only you can read it. The command keeps the numeric owner of each file. <1/> Look at the PostgreSQL image tag in the stack file on both servers. The two tags must be the same."
-msgstr ""
+#~ msgid "On the old server, make an archive of the stopped PostgreSQL data, and list its first files. Replace <0/> with the name that you found. The archive holds your whole database, so only you can read it. The command keeps the numeric owner of each file. <1/> Look at the PostgreSQL image tag in the stack file on both servers. The two tags must be the same."
+#~ msgstr ""
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
-msgid "Copy <0/> to the new server. Use an encrypted channel, for example <1/>. Replace the values in angle brackets. <2/>"
-msgstr ""
+#~ msgid "Copy <0/> to the new server. Use an encrypted channel, for example <1/>. Replace the values in angle brackets. <2/>"
+#~ msgstr ""
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
-msgid "At your DNS provider, change each record that points at the old server to the address of the new server. Do this before you start the stack. Change the <0>A</0> record for <1/>. If you have a wildcard record for <2/>, change it also. The bundled proxy uses the HTTP-01 challenge to get its certificates, so the records must point at the new server on the first start. The old certificates stay on the old server."
-msgstr ""
+#~ msgid "At your DNS provider, change each record that points at the old server to the address of the new server. Do this before you start the stack. Change the <0>A</0> record for <1/>. If you have a wildcard record for <2/>, change it also. The bundled proxy uses the HTTP-01 challenge to get its certificates, so the records must point at the new server on the first start. The old certificates stay on the old server."
+#~ msgstr ""
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
-msgid "On the new server, create the volume. You will create the stack in the last step. The volume name is the name of that stack, an underscore, and <0/>. Portainer cannot create a stack without deploying it. So you make the volume first. The stack then uses it. <1/>"
-msgstr ""
+#~ msgid "On the new server, create the volume. You will create the stack in the last step. The volume name is the name of that stack, an underscore, and <0/>. Portainer cannot create a stack without deploying it. So you make the volume first. The stack then uses it. <1/>"
+#~ msgstr ""
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
-msgid "On the new server, check that the volume is empty. The command must show nothing. <0/> If it shows files, stop. Make sure that this is the new server, and that its database holds no data that you need. Then delete the stack that uses the volume in Portainer, run <1/>, and do the create step again."
-msgstr ""
+#~ msgid "On the new server, check that the volume is empty. The command must show nothing. <0/> If it shows files, stop. Make sure that this is the new server, and that its database holds no data that you need. Then delete the stack that uses the volume in Portainer, run <1/>, and do the create step again."
+#~ msgstr ""
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
 msgid "Restore the archive into the empty volume. Run the command in the directory that holds <0/>: <1/>"
 msgstr ""
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
-msgid "In Portainer on the new server, create the stack with the same name. Use the same stack file and the environment values that you copied from the old stack, as in \"Deploy in Portainer\". Do not make new keys or passwords. Select <0>Deploy the stack</0>. Then do Step 3 to verify the installation, and check your existing Nocturne data."
-msgstr ""
+#~ msgid "In Portainer on the new server, create the stack with the same name. Use the same stack file and the environment values that you copied from the old stack, as in \"Deploy in Portainer\". Do not make new keys or passwords. Select <0>Deploy the stack</0>. Then do Step 3 to verify the installation, and check your existing Nocturne data."
+#~ msgstr ""
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
-msgid "This copies PostgreSQL's physical data directory. The new server must use the same PostgreSQL major version and the same processor type, for example both x86_64 or both ARM64. PostgreSQL does not support a copy of its files between processor types. A Portainer stack keeps its database in a named Docker volume. It keeps its environment values in the stack, not in a file on disk. These commands assume that Docker runs on a Linux host and that you can open a shell on it."
-msgstr ""
+#~ msgid "This copies PostgreSQL's physical data directory. The new server must use the same PostgreSQL major version and the same processor type, for example both x86_64 or both ARM64. PostgreSQL does not support a copy of its files between processor types. A Portainer stack keeps its database in a named Docker volume. It keeps its environment values in the stack, not in a file on disk. These commands assume that Docker runs on a Linux host and that you can open a shell on it."
+#~ msgstr ""
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
-msgid "<0>Keep the same domain.</0> Do not change <1/>. Nocturne uses the domain in many places. For example:"
-msgstr ""
+#~ msgid "<0>Keep the same domain.</0> Do not change <1/>. Nocturne uses the domain in many places. For example:"
+#~ msgstr ""
 
 #: src/lib/audio/alarm-sound-labels.svelte.ts
 msgid "Urgent Alarm"
@@ -61537,4 +61484,965 @@ msgstr ""
 
 #: src/lib/components/reports/ReportActionsMenu.svelte
 msgid "<0/> Filters"
+msgstr ""
+
+#: src/lib/components/goals/GoalEditor.svelte
+msgid "Set the value and the number of days of the next step."
+msgstr ""
+
+#: src/lib/components/goals/GoalEditor.svelte
+msgid "Find a measure, then set its value and the number of days."
+msgstr ""
+
+#: src/lib/components/goals/GoalMeasurePicker.svelte
+msgid "In force"
+msgstr ""
+
+#: src/lib/components/goals/GoalMeasurePicker.svelte
+msgid "Name, unit or kind of data"
+msgstr ""
+
+#: src/lib/components/goals/GoalMeasurePicker.svelte
+msgid "Find a measure"
+msgstr ""
+
+#: src/lib/components/goals/GoalMeasurePicker.svelte
+msgid "# result."
+msgid_plural "# results."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/goals/GoalMeasurePicker.svelte
+msgid "No measure has that name. Try a different word."
+msgstr ""
+
+#: src/lib/components/goals/GoalMeasurePicker.svelte
+msgid "Measures"
+msgstr ""
+
+#: src/lib/components/goals/GoalMeasurePicker.svelte
+msgid "Consensus goals for other target groups"
+msgstr ""
+
+#: src/lib/components/goals/GoalsPage.svelte
+msgid "Key"
+msgstr ""
+
+#: src/lib/components/goals/GoalsPage.svelte
+msgid "<0/> Step reached"
+msgstr ""
+
+#: src/lib/components/goals/GoalsPage.svelte
+msgid "<0/> Measured"
+msgstr ""
+
+#: src/lib/components/goals/GoalsPage.svelte
+msgid "<0/> Goal"
+msgstr ""
+
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "Last 24 hours, each week"
+msgstr ""
+
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "Last # day, each week"
+msgid_plural "Last # days, each week"
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: terms; 1: dueDate(goal.dueOn)
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "{0}, by {1}"
+msgstr ""
+
+#. 0: written(progress.coverage, placesOf(progress.coverage))
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "Too little data, {0}% covered"
+msgstr ""
+
+#. 0: size
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "Not met, {0} below"
+msgstr ""
+
+#. 0: size
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "Not met, {0} above"
+msgstr ""
+
+#. 0: size
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "Up {0}"
+msgstr ""
+
+#. 0: size
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "Down {0}"
+msgstr ""
+
+#: src/lib/components/dashboard/widgets/GoalsWidget.svelte
+msgid "Previous goal"
+msgstr ""
+
+#: src/lib/components/dashboard/widgets/GoalsWidget.svelte
+msgid "Next goal"
+msgstr ""
+
+#: src/lib/components/dashboard/widgets/GoalsWidget.svelte
+msgid "Goals are not available on this page."
+msgstr ""
+
+#: src/lib/components/dashboard/widgets/GoalsWidget.svelte
+msgid "Could not get the goals."
+msgstr ""
+
+#: src/lib/components/dashboard/widgets/GoalsWidget.svelte
+msgid "No goals in force."
+msgstr ""
+
+#. 0: formatNumber(at + 1); 1: measureName(goal)
+#: src/lib/components/dashboard/widgets/GoalsWidget.svelte
+msgid "Show goal {0}: {1}"
+msgstr ""
+
+#: src/lib/forms/submit-messages.svelte.ts
+msgid "This guest link does not give access to this page."
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "Nocturne did not save the provider. Your changes are still in this form."
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorSetup.svelte
+msgid "Nocturne did not save the connector. It has not loaded this connector yet. Your changes are still in this form."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The last sync failed. Try again, or check the connector settings."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The connector is turned off."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The connector is not configured. Enter the required settings."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "Nocturne cannot read the saved settings. Enter them again."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "Nocturne cannot read a saved address. Enter it again or clear it."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "A saved setting cannot be sent to the service. Check the connector settings."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "Sign-in to the connector failed. Check the connector settings."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "Nocturne could not fetch data from the service. Try again later."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "Nocturne could not save the data it fetched. Try again later."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service refused the request. Try again later."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The sync took too long and was stopped. It will try again."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The sync stopped getting data. It will try again."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "A sync is already running. Wait for it to finish."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "This connector is not configured, or it is turned off."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The date range is not valid. Choose a different range."
+msgstr ""
+
+#: src/lib/components/alerts/ForecastOffWarning.svelte
+msgid "While the forecast is off, only the forecast conditions stop. The other conditions still work."
+msgstr ""
+
+#: src/lib/components/alerts/ForecastOffWarning.svelte
+msgid "This rule does not fire while the forecast is off."
+msgstr ""
+
+#: src/lib/components/alerts/ForecastOffWarning.svelte
+msgid "These conditions are not true while the forecast is off."
+msgstr ""
+
+#: src/lib/components/layout/NotificationItem.svelte
+msgid "This rule uses the glucose forecast."
+msgstr ""
+
+#. 0: copy.phrase
+#: src/lib/components/shared/ForecastOffNote.svelte
+msgid "Forecast off: {0} set. <0/>"
+msgstr ""
+
+#: src/lib/components/connectors/DeduplicationDialog.svelte
+msgid "The deduplication job failed. Try again."
+msgstr ""
+
+#: src/lib/components/connectors/DeduplicationDialog.svelte
+msgid "The job did not finish. Try again."
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
+msgid "Nocturne could not send it."
+msgstr ""
+
+#: src/lib/components/admin/provider-action.svelte.ts
+msgid "Identity providers come from configuration. Change them there."
+msgstr ""
+
+#: src/lib/components/admin/provider-action.svelte.ts
+msgid "Nocturne did not change the provider."
+msgstr ""
+
+#: src/lib/clock-builder/labels.svelte.ts
+msgid "Never show"
+msgstr ""
+
+#. 0: option.value
+#: src/lib/components/wizard/ChoiceCardHarness.test.svelte
+msgid "About {0}"
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/StepSidebarHarness.test.svelte
+msgid "Anna"
+msgstr ""
+
+#. 0: dates.from; 1: dates.to
+#: src/routes/(authenticated)/wrapped/+page.svelte
+msgid "It shows your data from {0} to {1}."
+msgstr ""
+
+#. 0: dates.from; 1: dates.to
+#: src/routes/(authenticated)/wrapped/+page.svelte
+msgid "A year in review needs at least seven days of glucose readings from {0} to {1}."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/+page.svelte
+msgid "Proxmox VE"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/+page.svelte
+msgid "One command in the shell of a Proxmox VE node makes a container and installs Nocturne in it. Run the command again to update or repair it."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/+page.svelte
+msgid "Install Nocturne as an app on Home Assistant OS. Home Assistant backups include its data."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+msgid "Use your own reverse proxy"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+msgid "If you already operate a reverse proxy, such as nginx, Traefik or Caddy, it can serve HTTPS for Nocturne. Add <0/> to the command in Step 2. The installer then does not start its own HTTPS server and does not wait for DNS. Nocturne answers on port 8080 of the server:"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+msgid "Port 8080 does not go through your proxy, so it listens only on <0/>, for a proxy on the same server. For a proxy on another computer, also add <1/> with the LAN address of the server. Do not forward port 8080 from the internet."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+msgid "Point your proxy at port 8080 of the server. <0>Bring your own reverse proxy</0> has the headers that your proxy must send, and configurations for nginx, Traefik and Caddy."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+msgid "You want the PostgreSQL data in a host directory: use the <0>Docker Compose guide</0>."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+msgid "You use a Proxmox VE server: the <0>Proxmox VE guide</0> makes a container and runs this same installer in it."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/EnvFileGenerator.svelte
+msgid "The file contains your domain. Enter your domain in the docs menu first."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/EnvFileGenerator.svelte
+msgid "This page makes new values each time it loads. Use one file for all of the steps on this page. The steps set its passwords in your database."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/SkillList.svelte
+msgid "Skill"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/SkillList.svelte
+msgid "What it is for"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/SkillList.svelte
+msgid "Files"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/SkillList.svelte
+msgid "SKILL.md"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/SkillList.svelte
+msgid "ZIP"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/VerificationSteps.svelte
+msgid "Or test it from a terminal:"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/+page.svelte
+msgid "<0>Lost the .env file</0>: make new keys and passwords, and set them in your database."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/+page.svelte
+msgid "<0>Move to another server</0>: move Nocturne to new hardware with all of its data."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/site/ApiCheck.svelte
+msgid "Enter your domain in the docs menu. Then this page can test your site from your browser."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/site/ApiCheck.svelte
+msgid "<0/> Testing"
+msgstr ""
+
+#. 0: docsSite.host
+#: ../portal/src/lib/components/docs/site/ApiCheck.svelte
+msgid "<0/> Test {0}"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/site/ApiCheck.svelte
+msgid "Your browser asks your site for its status. Nothing goes to Nocturne or to a different site."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/site/ApiCheck.svelte
+msgid "Your site answered."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/site/ApiCheck.svelte
+msgid "The API is responding. It runs Nocturne <0/>."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/site/ApiCheck.svelte
+msgid "<0>Nocturne is not running behind the proxy (502 Bad Gateway).</0> It can take some minutes after the first start. If the problem continues, look at the logs for errors."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/site/ApiCheck.svelte
+msgid "<0>The release is older than this test.</0> Older releases do not let the docs read their status. Update Nocturne."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/site/ApiCheck.svelte
+msgid "<0>Your own proxy changes the answer.</0> It must send the <1/> header from Nocturne without a change (CORS)."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/site/ApiCheck.svelte
+msgid "Your server answered, but not with the status of Nocturne."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/site/ApiCheck.svelte
+#: ../portal/src/lib/components/docs/site/ApiCheck.svelte
+msgid "The usual causes are:"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/site/ApiCheck.svelte
+msgid "To see the answer, open <0>the status in a new tab<0/></0>."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/site/ApiCheck.svelte
+msgid "<0>DNS.</0> The domain does not point to your server yet. Make sure that the A record has the public IP address of the server. A change can take some minutes to reach all DNS servers."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/site/ApiCheck.svelte
+msgid "<0>The TLS certificate.</0> The proxy gets the certificate after DNS points to the server, which can take a minute. Open <1>your site</1> in a new tab. If the browser shows a certificate error, look at the proxy's logs."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/site/ApiCheck.svelte
+msgid "<0>Ports.</0> Ports 80 and 443 must be open from the internet to the server. On a home network, forward them on your router."
+msgstr ""
+
+#. 0: docsSite.host
+#: ../portal/src/lib/components/docs/site/ApiCheck.svelte
+msgid "Your browser cannot connect to {0}."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/site/ApiCheck.svelte
+msgid "Your site did not answer in 10 seconds."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/site/ApiCheck.svelte
+msgid "A firewall can stop the connection without an answer. Make sure that ports 80 and 443 are open to the server, and that the server is on."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/site/ApiCheck.svelte
+msgid "<0>The domain points to a different server.</0> Make sure that its DNS record has the IP address of the server that runs Nocturne."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/site/ApiCheck.svelte
+msgid "<0>Your own proxy sends the request to a different service.</0> It must send all paths of the domain to Nocturne."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/site/ApiCheck.svelte
+msgid "Your site answered, but it has no status of Nocturne (HTTP 404)."
+msgstr ""
+
+#. 0: shown.status
+#: ../portal/src/lib/components/docs/site/ApiCheck.svelte
+msgid "The proxy answered, but Nocturne did not (HTTP {0})."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/site/ApiCheck.svelte
+msgid "Nocturne can take some minutes to start the first time. If the problem continues, look at the logs for errors."
+msgstr ""
+
+#. 0: shown.status
+#: ../portal/src/lib/components/docs/site/ApiCheck.svelte
+msgid "Your site answered with HTTP {0}."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/site/ApiCheck.svelte
+msgid "Look at the logs of Nocturne for errors."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/site/ApiCheck.svelte
+msgid "A server answered, but it is not Nocturne."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/site/ApiCheck.svelte
+msgid "Make sure that the domain is correct and that its DNS record points to the server that runs Nocturne."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/site/DocsSiteField.svelte
+msgid "Clear your domain"
+msgstr ""
+
+#. 0: SITE_PLACEHOLDER
+#: ../portal/src/lib/components/docs/site/DocsSiteField.svelte
+msgid "Enter only the domain, for example {0}."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/site/DocsSiteField.svelte
+msgid "Links and commands in the docs go to this site. This browser keeps it."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/site/DocsSiteField.svelte
+msgid "Enter it once. Links and commands in the docs then go to your site."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/site/DocsSiteField.svelte
+msgid "<0/> Your Nocturne domain"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/site/SiteNote.svelte
+msgid "The addresses and commands on this page use your domain, <0/>. To use a different domain, <1>change it in the docs menu</1>."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/site/SiteNote.svelte
+msgid "Replace <0/> with your Nocturne domain, or <1>enter your domain in the docs menu</1> to put it in this page."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+msgid "<0>Lost the .env file</0> makes new keys and passwords and sets them in your database."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+msgid "<0>Move to another server</0> moves Nocturne to new hardware with all of its data."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+msgid "Lost the .env file, or move to another server"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "Make new keys and passwords"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "Put the file on your server"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "Set the passwords in the database"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "Start Nocturne"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "Enter your secrets again"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "The install script"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Nocturne is in /opt/nocturne on the server."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Docker Compose by hand"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "You downloaded the release bundle to a folder and started it yourself."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "Portainer keeps these values in the stack"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "If you installed with Portainer, you did not lose them. In Portainer, open your <0>nocturne</0> stack and select <1>Editor</1>. The values are under <2>Environment variables</2>."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "Everyone must sign in again."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "How did you install Nocturne?"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "The command holds the passwords from your file."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "When you download and save the file in Step 1, the command holds its passwords. Until then, replace each value in angle brackets with the value from the file."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "If PostgreSQL is not running, start it alone: <0/>"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "Set the new passwords. <0/> <1/>"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "Remove the line that you added: <0/>"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "Run the installer on the server. It adds the settings of your installation to the new file, and does not change the keys and passwords in it. Then it starts Nocturne."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "Start Nocturne with the new values. If your Compose commands use <0/> arguments, add them."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "<0>Connectors.</0> Enter the password of each connector, such as Dexcom or LibreLinkUp, at <1/>."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "<0>Alert channels.</0> Enter the secret of each Discord, webhook or other channel in your alerts at <1/>."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "<0>Share links.</0> To see a share link again, make a new one. See <1>Public share link</1>."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "<0>Bots.</0> If you set bot tokens in the old file, add them to <1/> and start Nocturne again, as in Step 4."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "Keep a copy of the new file"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "Keep the file from Step 1 with your database backups, in a location that is not this server. If you move Nocturne to a new server, it needs this file. See <0>Move to another server</0>."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "Lost the .env file"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "The <0/> file holds the instance key and the database passwords of your server. The database does not hold them, so a database backup cannot give them back. This guide makes new values and sets them in your database."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "You cannot recover <0/>. With a new key:"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "Your glucose data, treatments and settings stay in the database. You can set new database passwords, and this guide does that."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "You need a shell on the server. Nocturne stops for some minutes during these steps."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "Step 1: Make new keys and passwords"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "The file holds only the values of a new installation. If you set other values, such as bot tokens or a different <0/>, add them to the file again."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "Step 2: Put the file on your server"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "Connect to your server and go to the folder of Nocturne:"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "Copy the file, and paste it into <0/>:"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "Step 3: Set the passwords in the database"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "PostgreSQL still has the old passwords. These commands set the passwords from the new file. If you changed <0/>, use that name in place of <1/>."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "Step 4: Start Nocturne"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "Then test your site:"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "Step 5: Enter your secrets again"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "Sign in to <0/>. Then enter again each secret that the old instance key protected:"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Prepare both servers"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Stop and archive the old server"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Copy the files to the new server"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Point your domain at the new server"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Restore the database"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Start and check the new server"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "You deployed a stack in Portainer."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Caddy gets and renews the TLS certificates."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Docker manages the storage."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "PostgreSQL keeps its data in a directory that you selected."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Schedule downtime. Nocturne is off from the time you stop the old server until the new server runs."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "The new server must use the same processor type as the old server, for example both x86_64 or both ARM64. PostgreSQL does not support a copy of its files between processor types. Both servers use the same PostgreSQL version, because you update the old server first."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "You need a shell on both servers, and a way to copy files between them, such as <0/>."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Keep the same domain"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "<0>Passkeys.</0> A passkey works only on the domain where you made it and its subdomains."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "<0>Sign-in providers.</0> Each OpenID Connect provider has the callback URL <1/>."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "<0>Share links.</0> A share link that you sent names the domain, as in <1/>."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "<0>Sites.</0> Each site answers at its own subdomain, as in <1/>."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Do not change <0/>. Nocturne uses the domain in many places, and a new domain breaks them:"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "install script guide"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Portainer guide"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Docker Compose guide"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "In Portainer on the old server, go to your <0>nocturne</0> stack and select <1>Editor</1>. Copy the <2>Environment variables</2> to a file and keep it safe. They include <3/> and the database passwords. The database does not hold them. Also note the name of the stack. If you edited the stack file, copy it too."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "On the new server, install Docker and Portainer."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "On the old server, stop the installer from starting Nocturne when the server restarts: <0/>"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "On the new server, install Docker. Then download the release bundle: <0/> Do not make a new <1/> file. A new file holds passwords that the restored database does not accept. You copy the old file in Step 3."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "On the old server, update Nocturne to the latest release, as in \"Update Nocturne\" in the <0/> Check that Nocturne works. Then both servers use the same images."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "In Portainer on the old server, go to the stack. In the <0>Stack details</0> section, stop the stack. Do not delete or remove the stack, and do not delete its volumes."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "In a shell on the old server, find the volume of PostgreSQL. Its name is the name of the stack, an underscore, and <0/>. <1/>"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Make an archive of the stopped PostgreSQL data, and list its first files. Replace <0/> with the name that you found. The archive holds your whole database, so only you can read it. <1/>"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Make an archive of the stopped PostgreSQL data, and list its first files. The archive holds your whole database, so only you can read it. The command keeps the numeric owner of each file. <0/> <1/>"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Look at the PostgreSQL image tag in <0/> on both servers. The two tags must be the same. An update replaces images, not <1/>, so an older installation can name another tag. <2/>"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "The installer made <0/> as root. First make a copy that you can read:"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Any override files that you made, such as <0/>. Add them to the command."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "<0/>, only if the image tags are not the same."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "<0/>, your whole database."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "<0/>. It holds <1/> and the database passwords. The database does not hold them. If you lost it, see <2>Lost the .env file</2>."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "On the new server, put the files in place:"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Then remove <0/> on the old server."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "For a domain under duckdns.org, do nothing here. The installer changes the record in Step 6 when you give it your DuckDNS token."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Change the <0>A</0> record for <1/>. If you have a wildcard record for <2/>, change it also. The bundled proxy uses the HTTP-01 challenge to get its certificates, so the records must point at the new server on the first start. The old certificates stay on the old server. <3/>"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "On the new server, create the volume. You create the stack in Step 6, with the same name as on the old server. The volume name is the name of that stack, an underscore, and <0/>. Portainer starts a stack when it creates it. Thus you make the volume first, and the stack then uses it. <1/>"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Check that the volume is empty. The command must show nothing. <0/> If it shows files, stop. Make sure that this is the new server, and that its database holds no data that you need. Then delete the stack that uses the volume in Portainer, run <1/>, and create the volume again."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "On the new server, create an empty PostgreSQL data directory, as in \"Set the PostgreSQL data directory\" in the <0>Docker Compose guide</0>. If its path is not the same as on the old server, change <1/> in <2/>."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "PostgreSQL data directory"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "PostgreSQL volume"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "In the <0/> folder on the new server, create the PostgreSQL container without starting it: <1/>"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Check that the PostgreSQL data location is empty. The command must show nothing. <0/> <1/>"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Restore the archive into the empty <0/>: <1/>"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "In Portainer on the new server, create the stack with the same name. Use the same stack file and the environment values that you copied from the old stack, as in \"Deploy in Portainer\" in the <0>Portainer guide</0>. Do not make new keys or passwords. Select <1>Deploy the stack</1>."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Run the installer on the new server. It finds the <0/> file and the restored database, keeps their keys and passwords, and starts Nocturne. It also starts Nocturne again when the server restarts. If you ran the installer on the old server with <1/> or <2/>, add the same values to the command."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Start the stack:"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Keep the old server and its volume until the new server is verified. Do not start the old stack again after the new server takes new data. Then the two databases are different, and you cannot merge them."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "When the new server is verified, delete <0/> on both servers. It holds your whole database. <1/>"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Why the processor type and the PostgreSQL version must match"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "This procedure copies the physical data directory of PostgreSQL. PostgreSQL can read only files that the same major version wrote, on the same processor type. To move between processor types, export the database with <0/> and import it on the new server."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Move to another server"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Move Nocturne to new hardware with all of its data. You copy the stopped PostgreSQL data to the new server and start the same stack there."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Select the answers for your old server. This page then shows only the steps for your answers."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Step 1: Prepare both servers"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Do this before the downtime."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Step 2: Stop and archive the old server"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Step 3: Copy the files to the new server"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Use an encrypted channel, for example <0/>. Replace the values in angle brackets."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Step 4: Point your domain at the new server"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Step 5: Restore the database"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Step 6: Start and check the new server"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Then test your site, and sign in to <0/> to check your data:"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "After the move"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+msgid "Then enter your domain in the docs menu. If you already own a domain, enter that domain instead and ignore this section."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+msgid "Enter your domain in the docs menu, such as <0/>. The command below then contains it. Nocturne will answer on that name. Every site you create gets a subdomain under it, so pick something you are happy to keep. Then paste the command into Cloud Shell."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "<0>Move to another server</0> moves Nocturne to new hardware with all of its data. Select Portainer as your setup."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+msgid "Enter your domain in the docs menu. The commands below then contain it. Then connect to your server and run the two commands."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+msgid "The <0>Docker Compose guide</0> has the troubleshooting steps. Run its commands in <1/>."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+msgid "If you lose <0/>, see <1>Lost the .env file</1>. To move Nocturne to new hardware, see <2>Move to another server</2>."
 msgstr ""

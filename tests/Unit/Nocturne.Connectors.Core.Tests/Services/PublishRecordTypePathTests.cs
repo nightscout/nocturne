@@ -21,7 +21,7 @@ public class PublishRecordTypePathTests
 {
     private sealed class PublishedRecord;
 
-    [ConnectorRegistration("Probe", "probe", "PROBE", "Probe")]
+    [ConnectorRegistration("Probe", "probe", "PROBE", "Probe", Manufacturer = null, Relay = false)]
     private sealed class TestConfig : BaseConnectorConfiguration;
 
     private sealed class PublisherBehaviour

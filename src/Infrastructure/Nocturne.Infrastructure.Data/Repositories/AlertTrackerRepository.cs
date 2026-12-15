@@ -263,32 +263,39 @@ public class AlertTrackerRepository : IAlertTrackerRepository
     /// context's tenant. Tracker state, excursions and timers are detached before each attempt even
     /// when tracked before the call, so the work reads them fresh under the rule's lock.
     /// </remarks>
-    public virtual async Task<T> ExecuteInTransactionAsync<T>(
+    public virtual Task<T> ExecuteInTransactionAsync<T>(
         Func<IAlertTrackerRepository, CancellationToken, Task<T>> work,
-        Func<IAlertTrackerRepository, T, CancellationToken, Task<bool>>? verifySucceeded = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        CommitAsync((unit, bound) => unit.CommitAsync(
+            token => work(bound, token), detachBeforeEachAttempt: ReadUnderLock, ct: ct), ct);
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Runs as <see cref="ExecuteInTransactionAsync{T}"/> does, judged by the transaction
+    /// (<see cref="RetryingTransactionExtensions.ExecuteInTransactionJudgedByCommitAsync{T}"/>).
+    /// </remarks>
+    public virtual Task<T> ExecuteInTransactionJudgedByCommitAsync<T>(
+        Func<IAlertTrackerRepository, CancellationToken, Task<T>> work,
+        Func<T, bool> standsWithoutCheck,
+        CancellationToken ct = default) =>
+        CommitAsync((unit, bound) => unit.Context.ExecuteInTransactionJudgedByCommitAsync(
+            token => work(bound, token), standsWithoutCheck, ReadUnderLock, ct), ct);
+
+    private async Task<T> CommitAsync<T>(
+        Func<DbUnitOfWork, IAlertTrackerRepository, Task<T>> commit, CancellationToken ct)
     {
         if (_unit is not null)
-            return await CommitAsync(_unit, this, work, verifySucceeded, ct);
+            return await commit(_unit, this);
 
         await using var unit = await DbUnitOfWork.OpenAsync(_contexts!, ct);
-        var result = await CommitAsync(unit, new AlertTrackerRepository(unit), work, verifySucceeded, ct);
+        var result = await commit(unit, new AlertTrackerRepository(unit));
         await unit.AnnounceAsync(_changes);
         return result;
     }
 
-    private static Task<T> CommitAsync<T>(
-        DbUnitOfWork unit,
-        IAlertTrackerRepository bound,
-        Func<IAlertTrackerRepository, CancellationToken, Task<T>> work,
-        Func<IAlertTrackerRepository, T, CancellationToken, Task<bool>>? verifySucceeded,
-        CancellationToken ct) =>
-        unit.CommitAsync(
-            token => work(bound, token),
-            verifySucceeded is null ? null : (result, token) => verifySucceeded(bound, result, token),
-            entity => entity is AlertTrackerStateEntity or AlertExcursionEntity or AlertConditionTimerEntity
-                or AlertConditionNotTrueEntity,
-            ct);
+    private static bool ReadUnderLock(object entity) =>
+        entity is AlertTrackerStateEntity or AlertExcursionEntity or AlertConditionTimerEntity
+            or AlertConditionNotTrueEntity;
 
     private static AlertTrackerState MapTrackerState(AlertTrackerStateEntity entity) => new()
     {

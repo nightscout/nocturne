@@ -80,7 +80,7 @@ public sealed class DbUnitOfWork : IAsyncDisposable
         Func<CancellationToken, Task<T>> work,
         Func<T, bool> standsWithoutCheck,
         CancellationToken ct = default) =>
-        Context.ExecuteInTransactionJudgedByCommitAsync(work, standsWithoutCheck, ct);
+        Context.ExecuteInTransactionJudgedByCommitAsync(work, standsWithoutCheck, ct: ct);
 
     /// <inheritdoc cref="CommitAsync{T}"/>
     public Task CommitAsync(Func<CancellationToken, Task> work, CancellationToken ct = default) =>

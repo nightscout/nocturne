@@ -29,8 +29,8 @@ namespace Nocturne.Core.Models.V4;
 /// <c>(DataSource, Device)</c>. Registered devices order by <see cref="PatientDevice.Rank"/>
 /// ascending (nulls last), then most recent <see cref="PatientDevice.StartDate"/>, then
 /// <see cref="PatientDevice.CreatedAt"/> descending. Pseudo-devices rank below every registered
-/// device, ordered by key for determinism. A user with a single stream — the overwhelmingly
-/// common case — gets their readings back unchanged.
+/// device, a relay's (<see cref="DataSources.IsRelay"/>) below every other, then by key for
+/// determinism. A user with a single stream, the common case, gets their readings back unchanged.
 /// </para>
 /// </remarks>
 /// <seealso cref="PatientDevice"/>
@@ -124,7 +124,7 @@ public static class CanonicalGlucoseStream
 
     /// <summary>
     /// Priority per stream key present in the readings (lower wins). Registered CGM devices order
-    /// by rank/recency; pseudo-devices follow, ordered by key. A reading whose PatientDeviceId is
+    /// by rank/recency; pseudo-devices follow, a relay's last, then by key. A reading whose PatientDeviceId is
     /// not in <paramref name="devices"/> (deleted/foreign) is treated as a pseudo-device.
     /// </summary>
     private static Dictionary<string, int> BuildPriorityMap(
@@ -147,10 +147,12 @@ public static class CanonicalGlucoseStream
             priority.TryAdd(rankedDeviceKeys[i], i);
 
         var unknown = readings
-            .Select(StreamKey)
-            .Where(k => !priority.ContainsKey(k))
-            .Distinct(StringComparer.Ordinal)
-            .OrderBy(k => k, StringComparer.Ordinal);
+            .Select(r => (Key: StreamKey(r), Relay: DataSources.IsRelay(r.DataSource)))
+            .Where(s => !priority.ContainsKey(s.Key))
+            .DistinctBy(s => s.Key, StringComparer.Ordinal)
+            .OrderBy(s => s.Relay)
+            .ThenBy(s => s.Key, StringComparer.Ordinal)
+            .Select(s => s.Key);
 
         var next = rankedDeviceKeys.Count;
         foreach (var key in unknown)

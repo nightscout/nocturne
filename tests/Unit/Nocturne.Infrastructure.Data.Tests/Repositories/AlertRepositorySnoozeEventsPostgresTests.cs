@@ -17,14 +17,14 @@ public class AlertRepositorySnoozeEventsPostgresTests(AlertRepositorySnoozeEvent
     : IClassFixture<AlertRepositorySnoozeEventsPostgresTests.Database>
 {
     private static readonly DateTime Lapsed = new(2026, 11, 29, 3, 0, 0, DateTimeKind.Utc);
-    private static readonly TestAuditActor Sweep = new() { IsSystem = true, Endpoint = "AlertSweepJob" };
+    private static TestAuditActor Sweep() => new() { IsSystem = true, Endpoint = "AlertSweepJob" };
 
     public sealed class Database() : MigratedDatabase("alert_snooze_events");
 
     private NocturneDbContext Context(Guid tenant) => TestContexts.Context(database.AppConnectionString, tenant);
 
     private AlertRepository Repository(Guid tenant) =>
-        new(new SuppliedContextFactory(() => Context(tenant).ActingAs(Sweep)));
+        new(new SuppliedContextFactory(() => Context(tenant).ActingAs(Sweep())));
 
     private async Task<(Guid Tenant, Guid Excursion, Guid Instance)> SeedSnoozedAsync()
     {
@@ -143,7 +143,7 @@ public class AlertRepositorySnoozeEventsPostgresTests(AlertRepositorySnoozeEvent
         });
         var repository = new AlertRepository(new SuppliedContextFactory(() => TestContexts.Context(
             database.AppConnectionString, tenant, [fault], o => o.ExecutionStrategy(d => new RetryOnTransientFault(d)))
-            .ActingAs(Sweep)));
+            .ActingAs(Sweep())));
 
         (await repository.EndLapsedSnoozeAsync(instance, Lapsed, silencedAt: null, renotifyAt: renotifyAt, level: 0, renotifyFrom: null, CancellationToken.None))
             .Should().Be(QuietEnd.EndedHoldingOpening);
@@ -158,7 +158,7 @@ public class AlertRepositorySnoozeEventsPostgresTests(AlertRepositorySnoozeEvent
         var fault = new FirstTransactionFault(at, beforeFault);
         var repository = new AlertRepository(new SuppliedContextFactory(() => TestContexts.Context(
             database.AppConnectionString, tenant, [fault], o => o.ExecutionStrategy(d => new RetryOnTransientFault(d)))
-            .ActingAs(Sweep)));
+            .ActingAs(Sweep())));
         return (repository, fault);
     }
 

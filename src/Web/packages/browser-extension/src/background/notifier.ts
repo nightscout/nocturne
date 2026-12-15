@@ -39,8 +39,8 @@ function notificationIdOf(toast: string): string | null {
   return toast.startsWith(PREFIX) ? toast.slice(PREFIX.length) : null;
 }
 
-/** Shows a new in-app notification as a browser notification, once. A read one is only recorded. */
-export async function raise(notification: InAppNotificationDto): Promise<void> {
+/** Shows a new in-app notification, as the list serves it, as a browser notification, once. A read one is only recorded. */
+async function raise(notification: InAppNotificationDto): Promise<void> {
   const id = notification.id;
   if (!id) return;
   const settings = await readSettings();

@@ -314,7 +314,7 @@ public class TreatmentDecomposerExerciseTests : IDisposable
     public async Task AnUpstreamEditOfAnExerciseRewritesItsSpan()
     {
         _stateSpans
-            .Setup(s => s.RewriteFromUpstreamAsync("connector", It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.RewriteFromUpstreamAsync("connector", It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(["careportal-1"]);
 
         var rewritten = await Decomposer().RepublishSpansAsync("connector", [CareportalExercise(45)], WriteOrigin.Live);
@@ -324,6 +324,7 @@ public class TreatmentDecomposerExerciseTests : IDisposable
             "connector",
             It.Is<IReadOnlyList<StateSpan>>(spans =>
                 spans.Single().Category == StateSpanCategory.Exercise && spans.Single().OriginalId == "careportal-1"),
+            It.IsAny<WriteOrigin>(),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 

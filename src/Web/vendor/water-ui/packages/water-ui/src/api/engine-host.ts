@@ -63,6 +63,7 @@ export class EngineHost {
   private stillQueue: Promise<void> = Promise.resolve();
   private lostFlag = false;
   private readonly lostListeners = new Set<(message: string) => void>();
+  private readonly readyListeners = new Set<() => void>();
   private maxLive: number;
   private readonly loadModule: () => Promise<WasmModule>;
   private readonly capabilities: () => Promise<Capabilities>;
@@ -120,7 +121,10 @@ export class EngineHost {
         () => {},
         () => {},
       ).then(() => {
-        if (this.boot === boot) this.boot = null;
+        if (this.boot !== boot) return;
+        this.boot = null;
+        if (!this.ready) return;
+        for (const listener of Array.from(this.readyListeners)) listener();
       });
       this.lease = lease;
       this.boot = boot;
@@ -224,6 +228,12 @@ export class EngineHost {
           }),
       )
       .then(() => this.warm());
+  }
+
+  /** Runs `listener` each time a boot ends with a usable engine, once `booting` is null. */
+  onReady(listener: () => void): () => void {
+    this.readyListeners.add(listener);
+    return () => this.readyListeners.delete(listener);
   }
 
   onLost(listener: (message: string) => void): () => void {

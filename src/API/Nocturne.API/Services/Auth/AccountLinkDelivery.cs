@@ -1,3 +1,4 @@
+using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Configuration;
@@ -10,11 +11,11 @@ namespace Nocturne.API.Services.Auth;
 public enum AccountLinkKind
 {
     /// <summary>Start a recovery session, which enrols one way to sign in.</summary>
-    [JsonStringEnumMemberName("recovery")]
+    [EnumMember(Value = "recovery"), JsonStringEnumMemberName("recovery")]
     Recovery,
 
     /// <summary>Confirm the address the link was sent to.</summary>
-    [JsonStringEnumMemberName("email_confirmation")]
+    [EnumMember(Value = "email_confirmation"), JsonStringEnumMemberName("email_confirmation")]
     EmailConfirmation,
 }
 

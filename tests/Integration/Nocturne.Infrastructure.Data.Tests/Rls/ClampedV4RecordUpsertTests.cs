@@ -15,6 +15,7 @@ using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Repositories.Health;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.Infrastructure.Data.Tests.Rls;
@@ -357,12 +358,12 @@ public class ClampedV4RecordUpsertTests(RlsCompletenessFixture fx) : IAsyncLifet
         await using var scope = ClampedScope();
 
         var extras = await new DeviceStatusExtrasRepository(
-                Factory(scope), Mock.Of<IAuditContext>(), NullLogger<DeviceStatusExtrasRepository>.Instance)
+                Factory(scope), new TestAuditActor(), NullLogger<DeviceStatusExtrasRepository>.Instance)
             .BulkCreateAsync(
                 [new DeviceStatusExtras { CorrelationId = correlationId, Timestamp = timestamp, Extras = new() { ["a"] = 2 } }],
                 WriteOrigin.Live);
         var reports = await new SensorStateReportRepository(
-                Factory(scope), Mock.Of<IAuditContext>(), NullLogger<SensorStateReportRepository>.Instance, _published)
+                Factory(scope), new TestAuditActor(), NullLogger<SensorStateReportRepository>.Instance, _published)
             .BulkCreateAsync(
                 [new SensorStateReport
                 {
@@ -456,11 +457,11 @@ public class ClampedV4RecordUpsertTests(RlsCompletenessFixture fx) : IAsyncLifet
         new(value.Ticks - value.Ticks % TimeSpan.TicksPerMillisecond, DateTimeKind.Utc);
 
     private SensorGlucoseRepository SensorGlucose(AsyncServiceScope scope) => new(
-        Factory(scope), Mock.Of<IDuplicateLinker>(), Mock.Of<IAuditContext>(),
+        Factory(scope), Mock.Of<IDuplicateLinker>(), new TestAuditActor(),
         NullLogger<SensorGlucoseRepository>.Instance, _published, _projected);
 
     private MeterGlucoseRepository MeterGlucose(AsyncServiceScope scope) => new(
-        Factory(scope), Mock.Of<IAuditContext>(), NullLogger<MeterGlucoseRepository>.Instance, _published, _projected);
+        Factory(scope), new TestAuditActor(), NullLogger<MeterGlucoseRepository>.Instance, _published, _projected);
 
     private ValueTask<NocturneDbContext> OwnerAsync() =>
         _provider.GetRequiredService<INocturneDbContextFactory>().CreateForTenantAsync(_tenant);

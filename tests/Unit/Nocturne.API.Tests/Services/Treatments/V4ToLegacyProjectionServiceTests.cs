@@ -1480,8 +1480,64 @@ public class V4ToLegacyProjectionServiceTests
         var (primary, copy) = (Bolus(Window, correlationId: null), Bolus(Window, correlationId: null));
         _dbContext.Boluses.AddRange(primary, copy);
         await DuplicateGroups.LinkAsync(_dbContext, RecordType.Bolus, primary.Id, copy.Id);
+        copy.SysCreatedAt = primary.SysCreatedAt.AddSeconds(1);
+        await _dbContext.SaveChangesAsync();
 
         (await IdsServedAtAsync(Mills(Window))).Should().Equal(primary.Id.ToString());
+    }
+
+    /// <summary>
+    /// A group is served as its primary, filled from its copy, under the id of the member that
+    /// arrived first, which is what a client holds it by.
+    /// </summary>
+    [Fact]
+    public async Task GetProjectedTreatmentsAt_ServesAGroupUnderItsEarliestMembersId()
+    {
+        var (relay, device) = await SeedRelayLedGroupAsync();
+
+        var served = (await _service.GetProjectedTreatmentsAtAsync([Mills(Window)])).Should().ContainSingle().Subject;
+
+        served.Id.Should().Be(relay.Id.ToString());
+        served.Insulin.Should().Be(device.Insulin);
+        served.InsulinType.Should().Be("Novorapid", "the device's record lacks it and the relay's copy has it");
+    }
+
+    /// <summary>A group whose copy a drifted flag shows is still one treatment, its primary's.</summary>
+    [Fact]
+    public async Task GetProjectedTreatmentsAt_ServesAGroupOnceWhenADriftedFlagShowsBothCopies()
+    {
+        var (relay, device) = await SeedRelayLedGroupAsync();
+        relay.IsDuplicate = false;
+        await _dbContext.SaveChangesAsync();
+
+        var served = (await _service.GetProjectedTreatmentsAtAsync([Mills(Window)])).Should().ContainSingle().Subject;
+
+        served.Id.Should().Be(relay.Id.ToString());
+        served.Insulin.Should().Be(device.Insulin);
+    }
+
+    /// <summary>Only the id a group is served under reaches its primary; the primary's own id is itself.</summary>
+    [Fact]
+    public async Task GetServedPrimaryIds_ReachesThePrimaryFromTheGroupsIdentityOnly()
+    {
+        var (relay, device) = await SeedRelayLedGroupAsync();
+
+        (await _service.GetServedPrimaryIdsAsync([new Bolus { Id = relay.Id }, new Bolus { Id = device.Id }]))
+            .Should().Equal(new Dictionary<Guid, Guid> { [relay.Id] = device.Id });
+        (await _service.GetServedPrimaryIdsAsync([new SensorGlucose { Id = relay.Id }]))
+            .Should().BeEmpty("a reading is not a treatment");
+    }
+
+    /// <summary>A relay's copy that arrived first, in a group the device's own later record leads.</summary>
+    private async Task<(BolusEntity Relay, BolusEntity Device)> SeedRelayLedGroupAsync()
+    {
+        var (relay, device) = (Bolus(Window, correlationId: null, insulin: 2.5), Bolus(Window, correlationId: null, insulin: 2.45));
+        relay.InsulinType = "Novorapid";
+        _dbContext.Boluses.AddRange(relay, device);
+        await DuplicateGroups.LinkAsync(_dbContext, RecordType.Bolus, device.Id, relay.Id);
+        device.SysCreatedAt = relay.SysCreatedAt.AddSeconds(1);
+        await _dbContext.SaveChangesAsync();
+        return (relay, device);
     }
 
     private async Task<List<string?>> IdsServedAtAsync(params long[] instants) =>

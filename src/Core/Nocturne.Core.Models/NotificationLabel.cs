@@ -56,6 +56,13 @@ public enum NotificationLabel
     [EnumMember(Value = "alert_held_closed_subtitle"), JsonStringEnumMemberName("alert_held_closed_subtitle")]
     AlertHeldClosedSubtitle,
 
+    /// <summary>
+    /// The subtitle of the notice that a rule reads the forecast and there is none, which the web app
+    /// words with the missing setting the notification's <c>missingSetting</c> metadata names.
+    /// </summary>
+    [EnumMember(Value = "alert_forecast_off_subtitle"), JsonStringEnumMemberName("alert_forecast_off_subtitle")]
+    AlertForecastOffSubtitle,
+
     [EnumMember(Value = "alert_channel_stopped"), JsonStringEnumMemberName("alert_channel_stopped")]
     AlertChannelStopped,
 
@@ -130,6 +137,26 @@ public enum NotificationLabel
 
     [EnumMember(Value = "dismiss"), JsonStringEnumMemberName("dismiss")]
     Dismiss,
+
+    /// <summary>The label served on an <c>ack</c> action that acknowledges the alert for everyone.</summary>
+    [EnumMember(Value = "acknowledge"), JsonStringEnumMemberName("acknowledge")]
+    Acknowledge,
+
+    /// <summary>The label served on an <c>ack</c> action that mutes the alert for the caller only.</summary>
+    [EnumMember(Value = "mute_for_me"), JsonStringEnumMemberName("mute_for_me")]
+    MuteForMe,
+
+    [EnumMember(Value = "accept"), JsonStringEnumMemberName("accept")]
+    Accept,
+
+    [EnumMember(Value = "manage_keys"), JsonStringEnumMemberName("manage_keys")]
+    ManageKeys,
+
+    [EnumMember(Value = "membership_approved"), JsonStringEnumMemberName("membership_approved")]
+    MembershipApproved,
+
+    [EnumMember(Value = "membership_denied"), JsonStringEnumMemberName("membership_denied")]
+    MembershipDenied,
 }
 
 public static class NotificationLabelExtensions

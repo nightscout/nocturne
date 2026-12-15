@@ -518,7 +518,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
             Units = profileData.Units ?? profile.Units,
             Dia = profileData.Dia ?? 0,
             CarbsHr = profileData.CarbsHr,
-            Delay = profileData.Delay,
+            Delay = profileData.Delay ?? 0,
             PerGIValues = profileData.PerGIValues,
             CarbsHrHigh = profileData.CarbsHrHigh,
             CarbsHrMedium = profileData.CarbsHrMedium,
@@ -792,50 +792,97 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     #endregion
 
     /// <inheritdoc />
+    public async Task<bool> ReplaceDocumentAsync(Profile profile, WriteOrigin origin, CancellationToken ct = default) =>
+        (await ReplaceWritingAsync([profile], origin, StampOf(origin), new V4Models.DecompositionResult(), ct)).Contains(profile.Id!);
+
+    /// <inheritdoc />
+    public async Task<V4Models.InvalidatingDecomposition<Profile>> ReplaceBatchAsync(
+        IReadOnlyList<Profile> profiles, WriteOrigin origin, RemoteControlStamp stamp, CancellationToken ct = default)
+    {
+        var result = new V4Models.InvalidatingDecomposition<Profile>();
+        var writing = profiles.Any(p => p.IsValid == false)
+            ? await SettleInvalidAsync(profiles, origin, result, ct)
+            : [.. profiles];
+        await ReplaceWritingAsync(writing, origin, stamp, result, ct);
+        return result;
+    }
+
+    /// <summary>
+    /// The one replace rule: each document with a store is decomposed, and once every one of its stores
+    /// is written the stored stores it no longer carries are soft-deleted.
+    /// </summary>
     /// <remarks>
     /// A row that does not carry the <c>"{_id}:{storeName}"</c> key (a v4 row served under its own id)
     /// is first keyed under it, with its schedules, so the upsert updates it in place rather than
     /// inserting a copy beside it. Dropped stores are soft-deleted rather than the whole document
-    /// deleted and rewritten: the recreation guard would then refuse every store it rewrote.
+    /// deleted and rewritten: the recreation guard would then refuse every store it rewrote. A document
+    /// one of whose stores was refused (a user deleted that identity) deletes nothing.
     /// </remarks>
-    public async Task<bool> ReplaceDocumentAsync(Profile profile, WriteOrigin origin, CancellationToken ct = default)
+    /// <returns>The ids of the documents replaced.</returns>
+    private async Task<HashSet<string>> ReplaceWritingAsync(
+        IReadOnlyList<Profile> profiles, WriteOrigin origin, RemoteControlStamp stamp,
+        V4Models.DecompositionResult result, CancellationToken ct)
     {
-        var stores = profile.Store.Keys.Where(store => !IsProfileSwitchStoreName(store)).ToList();
-        if (stores.Count == 0)
-            return false;
+        var carried = profiles
+            .Where(profile => profile.Id is not null)
+            .GroupBy(profile => profile.Id!, StringComparer.Ordinal)
+            .ToDictionary(
+                document => document.Key,
+                document => document
+                    .SelectMany(profile => profile.Store.Keys)
+                    .Where(store => !IsProfileSwitchStoreName(store))
+                    .Select(store => $"{document.Key}:{store}")
+                    .ToHashSet(StringComparer.Ordinal),
+                StringComparer.Ordinal);
+        foreach (var empty in carried.Where(document => document.Value.Count == 0).Select(document => document.Key).ToList())
+            carried.Remove(empty);
 
-        var documentId = profile.Id!;
-        var rows = (await _therapySettingsRepo.GetDocumentRowsAsync(documentId, ct)).ToList();
-        await KeyUnderDocumentAsync([.. rows.Where(row => !IsKeyedUnder(row, documentId))], documentId, origin, ct);
-        var stored = rows.Select(row => (LegacyId: row.LegacyId!, row.ProfileName, Start: row.Timestamp)).ToList();
+        var replacing = profiles.Where(profile => profile.Id is not null && carried.ContainsKey(profile.Id)).ToList();
+        if (replacing.Count == 0)
+            return [];
 
+        var stored = await _therapySettingsRepo.GetDocumentRowsAsync([.. carried.Keys], ct);
         var changes = new ScheduleChanges();
-        changes.LoopSettings.AddRange(stored.Select(row => row.Start));
-        var result = new V4Models.DecompositionResult();
-        await DecomposeBatchAsync([profile], origin, StampOf(origin), result, changes, ct);
-        var kept = result.StoredRecords.OfType<V4Models.TherapySettings>().Count();
-        if (kept < stores.Count)
+        foreach (var (documentId, rows) in stored)
         {
-            await FollowAsync(changes, ct);
-            return false;
+            await KeyUnderDocumentAsync([.. rows.Where(row => !IsKeyedUnder(row, documentId))], documentId, origin, ct);
         }
 
-        var carried = stores.Select(store => $"{documentId}:{store}").ToHashSet(StringComparer.Ordinal);
+        await DecomposeBatchAsync(replacing, origin, stamp, result, changes, ct);
+        var changed = result.CreatedRecords.Concat(result.UpdatedRecords)
+            .OfType<V4Models.TherapySettings>()
+            .Select(row => row.LegacyId)
+            .ToHashSet(StringComparer.Ordinal);
+        changes.LoopSettings.AddRange(stored.Values.SelectMany(rows => rows)
+            .Where(row => changed.Contains(row.LegacyId))
+            .Select(row => row.Timestamp));
+        var written = result.StoredRecords.OfType<V4Models.TherapySettings>()
+            .Select(row => row.LegacyId)
+            .ToHashSet(StringComparer.Ordinal);
+        var replaced = carried
+            .Where(document => document.Value.All(written.Contains))
+            .Select(document => document.Key)
+            .ToHashSet(StringComparer.Ordinal);
+
         using (SystemAttributedBatchWrites(_auditContext))
         {
-            foreach (var dropped in stored.Where(row => !carried.Contains(row.LegacyId)))
+            foreach (var (documentId, rows) in stored.Where(document => replaced.Contains(document.Key)))
             {
-                await _therapySettingsRepo.DeleteByLegacyIdAsync(dropped.LegacyId, origin, ct);
-                await _basalScheduleRepo.DeleteByLegacyIdAsync(dropped.LegacyId, origin, ct);
-                await _carbRatioScheduleRepo.DeleteByLegacyIdAsync(dropped.LegacyId, origin, ct);
-                await _sensitivityScheduleRepo.DeleteByLegacyIdAsync(dropped.LegacyId, origin, ct);
-                await _targetRangeScheduleRepo.DeleteByLegacyIdAsync(dropped.LegacyId, origin, ct);
-                changes.Versions.Add((dropped.ProfileName, dropped.Start));
+                foreach (var dropped in rows.Where(row => !carried[documentId].Contains(row.LegacyId!)))
+                {
+                    await _therapySettingsRepo.DeleteByLegacyIdAsync(dropped.LegacyId!, origin, ct);
+                    await _basalScheduleRepo.DeleteByLegacyIdAsync(dropped.LegacyId!, origin, ct);
+                    await _carbRatioScheduleRepo.DeleteByLegacyIdAsync(dropped.LegacyId!, origin, ct);
+                    await _sensitivityScheduleRepo.DeleteByLegacyIdAsync(dropped.LegacyId!, origin, ct);
+                    await _targetRangeScheduleRepo.DeleteByLegacyIdAsync(dropped.LegacyId!, origin, ct);
+                    changes.Versions.Add((dropped.ProfileName, dropped.Timestamp));
+                    changes.LoopSettings.Add(dropped.Timestamp);
+                }
             }
         }
 
         await FollowAsync(changes, ct);
-        return true;
+        return replaced;
     }
 
     /// <inheritdoc />

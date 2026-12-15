@@ -60,7 +60,7 @@ public class V4UpsertReplayBelowTheMillisecondTests : IDisposable
     public async Task ARecordSentAgainBelowTheMillisecond_IsUnchanged(string type, string path)
     {
         var linker = Mock.Of<IDuplicateLinker>();
-        var audit = Mock.Of<IAuditContext>();
+        var audit = new TestAuditActor();
         var contexts = new TestNocturneDbContextFactory(_context);
         var changes = new Mock<IRecordChangePublisher>();
         changes.Setup(c => c.PublishAsync(It.IsAny<RecordsChanged>(), It.IsAny<CancellationToken>()))

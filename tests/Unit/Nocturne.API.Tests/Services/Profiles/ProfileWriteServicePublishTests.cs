@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Profiles;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -57,6 +58,7 @@ public class ProfileWriteServicePublishTests
         _therapySettings.Object,
         _changes,
         Mock.Of<IDataEventSink<Profile>>(),
+        Mock.Of<IDocumentProcessingService>(),
         NullLogger<ProfileWriteService>.Instance);
 
     private static Profile Document(string id = Id, string defaultProfile = "Default") => new()
@@ -92,6 +94,34 @@ public class ProfileWriteServicePublishTests
             p => p.GetProfilesByIdAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()),
             Times.Once);
         _projection.Verify(p => p.GetProfileByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task AReplace_WritesThroughTheReplaceRule_UnderTheStampItWasGiven_AndNotTheCreateRule()
+    {
+        var served = Store();
+        _decomposer
+            .Setup(d => d.ReplaceBatchAsync(It.IsAny<IReadOnlyList<Profile>>(), It.IsAny<WriteOrigin>(), It.IsAny<RemoteControlStamp>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new InvalidatingDecomposition<Profile>());
+
+        await Service().ReplaceProfilesAsync([Document()], RemoteControlStamp.DocumentTime);
+
+        _decomposer.Verify(d => d.ReplaceBatchAsync(
+            It.Is<IReadOnlyList<Profile>>(p => p.Single().Id == Id), WriteOrigin.Live, RemoteControlStamp.DocumentTime, It.IsAny<CancellationToken>()), Times.Once);
+        _decomposer.Verify(d => d.DecomposeBatchAsync(
+            It.IsAny<IReadOnlyList<Profile>>(), It.IsAny<WriteOrigin>(), It.IsAny<RemoteControlStamp>(), It.IsAny<CancellationToken>()), Times.Never);
+        _changes.Created.Should().ContainSingle().Which.Should().BeSameAs(served);
+    }
+
+    [Fact]
+    public async Task ACreate_WritesThroughTheCreateRule_AsReceived_AndNotTheReplaceRule()
+    {
+        await Service().CreateProfilesAsync([Document()]);
+
+        _decomposer.Verify(d => d.DecomposeBatchAsync(
+            It.IsAny<IReadOnlyList<Profile>>(), WriteOrigin.Live, RemoteControlStamp.Received, It.IsAny<CancellationToken>()), Times.Once);
+        _decomposer.Verify(d => d.ReplaceBatchAsync(
+            It.IsAny<IReadOnlyList<Profile>>(), It.IsAny<WriteOrigin>(), It.IsAny<RemoteControlStamp>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -196,7 +226,7 @@ public class ProfileWriteServicePublishTests
             .ThrowsAsync(new NpgsqlException("connection refused"));
         var service = new ProfileWriteService(
             _decomposer.Object, _projection.Object, _therapySettings.Object, _changes, events.Object,
-            NullLogger<ProfileWriteService>.Instance);
+            Mock.Of<IDocumentProcessingService>(), NullLogger<ProfileWriteService>.Instance);
 
         var written = await service.CreateProfilesAsync([Document()]);
 

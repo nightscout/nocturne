@@ -119,12 +119,15 @@ internal sealed class AlertDeliveryService(
             ? await db.AlertDeliveries
                 .Where(d => d.AlertInstanceId == alertInstanceId && !d.IsTest
                             && (latestSend == null || d.CreatedAt >= latestSend))
+                .OrderBy(d => d.CreatedAt)
+                .ThenBy(d => d.Id)
                 .ToListAsync(ct)
             : [];
 
         var states = await StatesAsync(channels, ct);
         var notice = payload.Kind.IsNotice();
         var configured = channels.Count;
+        var rowChannels = new RowChannels(channels);
         var level = 0;
         var sentAt = 0;
         if (notice)
@@ -141,29 +144,43 @@ internal sealed class AlertDeliveryService(
                 level = payload.Level;
             }
             sentAt = AlertSendLevel.SentAt(channels, level, states);
-            var leftOut = channels.Where(c => c.FromLevel > sentAt).Select(c => c.Id).ToHashSet();
             channels = [.. channels.Where(c => c.FromLevel <= sentAt)];
-            var stranded = earlier
-                .Where(d => d.Status == "pending" && d.AlertRuleChannelId is { } id && leftOut.Contains(id))
-                .Select(d => d.Id)
-                .ToList();
-            if (stranded.Count > 0)
-                await db.AlertDeliveries
-                    .Where(d => stranded.Contains(d.Id) && d.Status == "pending")
-                    .ExecuteUpdateAsync(u => u
-                        .SetProperty(d => d.Status, "failed")
-                        .SetProperty(d => d.LastError, NoLongerOwed(sentAt)), ct);
         }
 
         var muted = channels.Count == 0
             ? null
             : await MutedDestinationsAsync(db, tenantId, payload.ExcursionId, channels, ct);
-        var owed = channels
-            .Where(c => !muted!.Contains(c))
-            .Select(c => (Channel: c, Rows: earlier.Where(d => d.AlertRuleChannelId == c.Id).ToList()))
-            .Where(x => x.Rows.All(d => d.Status == "pending"))
-            .Select(x => (x.Channel, Row: x.Rows.FirstOrDefault()))
-            .ToList();
+        var mutedIds = muted is null ? [] : channels.Where(muted.Contains).Select(c => c.Id).ToHashSet();
+
+        var owed = new List<(AlertRuleChannelSnapshot Channel, AlertDeliveryEntity? Row)>();
+        var reused = new HashSet<Guid>();
+        foreach (var channel in channels.Where(c => !muted!.Contains(c)).OrderBy(c => c.SortOrder))
+        {
+            var rows = earlier.Where(d => rowChannels.Of(d).Contains(channel.Id)).ToList();
+            if (!rows.All(d => d.Status == "pending"))
+                continue;
+            var row = rows.FirstOrDefault(d => !reused.Contains(d.Id));
+            if (rows.Count > 0 && row is null)
+                continue;
+            if (row is not null)
+                reused.Add(row.Id);
+            owed.Add((channel, row));
+        }
+
+        var owedIds = owed.Select(o => o.Channel.Id).ToHashSet();
+        var sendIds = channels.Select(c => c.Id).ToHashSet();
+        var unowed = earlier
+            .Select(d => (Row: d, Channels: rowChannels.Of(d)))
+            .Where(x => x.Channels.Count > 0
+                        && !reused.Contains(x.Row.Id)
+                        && (!notice || x.Channels.Any(sendIds.Contains)))
+            .GroupBy(x => x.Channels.Any(owedIds.Contains) ? ChannelRemoved
+                : x.Channels.Any(mutedIds.Contains) ? ChannelMuted
+                : NoLongerOwed(sentAt));
+        foreach (var reason in unowed)
+            await SettlePendingAsync(db, reason.Select(x => x.Row), reason.Key, ct);
+        await SettlePendingAsync(db, earlier.Where(d => rowChannels.Of(d).Count == 0), ChannelRemoved, ct);
+
         if (earlier.Count > 0 && owed.Count == 0)
             return;
 
@@ -201,6 +218,8 @@ internal sealed class AlertDeliveryService(
                         "No channel of the rule carries a notice that its repeat settings cannot be evaluated",
                     AlertPayloadKind.NoLevelZeroChannel =>
                         "No channel of the rule carries a notice that no level 0 channel sends",
+                    AlertPayloadKind.ForecastOff =>
+                        "No channel of the rule carries a notice that a setting its forecast needs is not set",
                     _ => "No channel of the rule carries a notice that it cannot be evaluated",
                 }, ColumnLengths.AlertDelivery.LastError);
             db.AlertDeliveries.Add(anchor);
@@ -223,6 +242,7 @@ internal sealed class AlertDeliveryService(
                 CreatedAt = timeProvider.GetUtcNow().UtcDateTime,
             };
             delivery.Payload = payloadJson;
+            delivery.AlertRuleChannelId = channel.Id;
             if (row is null)
                 db.AlertDeliveries.Add(delivery);
             deliveries.Add((delivery, channel));
@@ -235,6 +255,46 @@ internal sealed class AlertDeliveryService(
 
     /// <summary>The reason a resend settles a pending row it no longer owes (<see cref="IAlertDeliveryService.DispatchAsync"/>).</summary>
     internal static string NoLongerOwed(int level) => $"Level {level} became reachable again";
+
+    /// <summary>
+    /// The channels of the rule a delivery row belongs to: its own channel, or, when that id is null or
+    /// names no channel of the rule, every channel holding its <see cref="ChannelDestinations.Key"/>
+    /// (<see cref="IAlertDeliveryService.DispatchAsync"/>). A row of no channel is empty.
+    /// </summary>
+    private sealed class RowChannels(IReadOnlyList<AlertRuleChannelSnapshot> channels)
+    {
+        private readonly HashSet<Guid> _ids = channels.Select(c => c.Id).ToHashSet();
+
+        private readonly ILookup<(ChannelType, string), Guid> _byKey = channels
+            .ToLookup(c => ChannelDestinations.Key(c.ChannelType, c.Destination), c => c.Id);
+
+        public IReadOnlyList<Guid> Of(AlertDeliveryEntity row) =>
+            row.AlertRuleChannelId is { } id && _ids.Contains(id)
+                ? [id]
+                : [.. _byKey[ChannelDestinations.Key(row.ChannelType, row.Destination)]];
+    }
+
+    /// <summary>The reason a resend settles a pending row whose channel is no longer among the rule's.</summary>
+    internal const string ChannelRemoved = "The channel was removed from the rule";
+
+    /// <summary>The reason a resend settles a pending row of a channel muted for the excursion.</summary>
+    internal const string ChannelMuted = "The channel was muted";
+
+    /// <summary>
+    /// Settles the rows still pending as failed with <paramref name="reason"/>; a row a report of its
+    /// send settled first keeps that outcome.
+    /// </summary>
+    private static async Task SettlePendingAsync(
+        NocturneDbContext db, IEnumerable<AlertDeliveryEntity> rows, string reason, CancellationToken ct)
+    {
+        var ids = rows.Where(d => d.Status == "pending").Select(d => d.Id).ToList();
+        if (ids.Count > 0)
+            await db.AlertDeliveries
+                .Where(d => ids.Contains(d.Id) && d.Status == "pending")
+                .ExecuteUpdateAsync(u => u
+                    .SetProperty(d => d.Status, "failed")
+                    .SetProperty(d => d.LastError, reason), ct);
+    }
 
     private enum DispatchKind { Send, TestFire, DryRun }
 

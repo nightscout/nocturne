@@ -265,13 +265,17 @@ public abstract class BaseV3Controller<T> : ControllerBase
         return JsonSerializer.Serialize(conditions);
     }
 
+    /// <summary><paramref name="document"/> in the Nightscout wire shape.</summary>
+    protected static JsonObject ToServedDocument<TDocument>(TDocument document) =>
+        JsonSerializer.SerializeToNode(document, DocumentOptions)!.AsObject();
+
     /// <summary>
     /// Serializes <paramref name="document"/> as the Nightscout wire shape and stamps the v3
     /// <c>identifier</c>, also served as <c>_id</c>, as the 24-hex ObjectId a by-id read resolves.
     /// </summary>
     protected static JsonObject ToV3Document<TDocument>(TDocument document, string? id)
     {
-        var node = JsonSerializer.SerializeToNode(document, DocumentOptions)!.AsObject();
+        var node = ToServedDocument(document);
         if (MongoObjectId.Coerce(id) is { } identifier)
         {
             node["_id"] = identifier;
@@ -622,20 +626,253 @@ public abstract class BaseV3Controller<T> : ControllerBase
         return null; // Validation passed
     }
 
-    /// <summary>
-    /// Nightscout's answer to an update that sets <c>isValid: false</c>: a client deletes a document
-    /// with DELETE, never by an edit.
-    /// </summary>
-    protected ActionResult IsValidImmutable() =>
-        CreateV3ErrorResponse(400, "Field isValid cannot be modified by the client");
+    /// <summary>Nightscout's answer to a write that changes <paramref name="field"/>, which the client may not modify.</summary>
+    protected ActionResult ImmutableFieldRefusal(string field) =>
+        CreateV3ErrorResponse(400, $"Field {field} cannot be modified by the client");
 
     /// <summary>
-    /// Whether a v3 patch body sets <c>isValid: false</c>, which <see cref="IsValidImmutable"/> refuses.
+    /// The body of a typed write as the client sent it, read again (<see cref="BufferRequestBodyAttribute"/>):
+    /// the bound record cannot tell a field the body leaves out from one it sets to the default.
     /// </summary>
-    protected static bool PatchSetsInvalid(JsonElement patch) =>
-        patch.ValueKind == JsonValueKind.Object
-        && patch.TryGetProperty("isValid", out var isValid)
-        && isValid.ValueKind == JsonValueKind.False;
+    protected Task<JsonElement> SentBodyAsync(CancellationToken cancellationToken) =>
+        Request.ReadBufferedJsonAsync(cancellationToken);
+
+    private static readonly string[] ReadOnlyFlags = ["isReadOnly", "readOnly", "readonly"];
+
+    private static readonly string[] ImmutableFields =
+    [
+        "identifier", "date", "utcOffset", "eventType", "device", "app",
+        "srvCreated", "subject", "srvModified", "modifiedBy", "isValid",
+    ];
+
+    /// <summary>
+    /// Whether a sent <paramref name="field"/> goes unchecked against the <paramref name="stored"/> document,
+    /// given whether that document <paramref name="holds"/> the field.
+    /// </summary>
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout 15.0.9 checks each of these.
+    /// <list type="bullet">
+    /// <item>Its create always stores <c>date</c> and <c>utcOffset</c>, so its update compares them with stored
+    /// values. Food keeps neither, so a faithful check would refuse every v3 food PUT. A settings document
+    /// Nocturne took without them, as its create does not require them, takes a first one, as a document
+    /// without <c>app</c> or <c>device</c> does.</item>
+    /// <item>An <c>eventType</c> sent for a stored Temp Basal is not refused: the update is answered as a
+    /// success and not written (<see cref="LeavesTempBasal"/>).</item>
+    /// </list>
+    /// </remarks>
+    private static bool IsUnchecked(V3Collection collection, string field, bool holds, JsonObject stored) =>
+        field switch
+        {
+            "date" or "utcOffset" => collection == V3Collection.Food || (collection == V3Collection.Settings && !holds),
+            "eventType" => collection == V3Collection.Treatments && StringOf(stored["eventType"]) == "Temp Basal",
+            _ => false,
+        };
+
+    /// <summary>
+    /// The sent immutable text fields as Nightscout 15.0.9 compares them, which purifies the body before it
+    /// checks it (<c>lib/api3/shared/writePurifier.js</c>): through the sanitize rule the write applies, in the
+    /// collections whose write stores the sanitized text.
+    /// </summary>
+    private void Purify(V3Collection collection, JsonObject sent)
+    {
+        if (collection is not (V3Collection.Treatments or V3Collection.Entries or V3Collection.DeviceStatus))
+            return;
+
+        var text = new JsonObject();
+        foreach (var field in ImmutableTextFields)
+        {
+            if (StringOf(sent[field]) is { } value)
+                text[field] = value;
+        }
+
+        if (text.Count == 0 || ProbeOf(text) is not { } probe)
+            return;
+
+        var before = ToServedDocument(probe);
+        _documentProcessingService.SanitizeNamed(probe, [.. text.Select(field => field.Key)]);
+        var after = ToServedDocument(probe);
+        foreach (var (field, _) in text)
+        {
+            if (StringOf(after[field]) is { } purified && purified != StringOf(before[field]))
+                sent[field] = purified;
+        }
+    }
+
+    private static T? ProbeOf(JsonObject text)
+    {
+        try
+        {
+            return text.Deserialize<T>(DocumentOptions) is IProcessableDocument and T probe ? probe : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static readonly string[] ImmutableTextFields = ["eventType", "device", "app", "subject", "modifiedBy"];
+
+    /// <summary>
+    /// The answer to an update that is not written: Nightscout 15.0.9's refusal of one to a read-only
+    /// <paramref name="stored"/> document (422) or whose <paramref name="body"/> changes a field the client may not
+    /// modify (<c>lib/api3/generic/update/validate.js</c>), or a success for one that <see cref="LeavesTempBasal"/>.
+    /// Null when the update is to be written.
+    /// </summary>
+    /// <remarks>
+    /// A value is unchanged when it equals the one <paramref name="stored"/> serves. A document that lacks
+    /// <c>app</c> or <c>device</c>, as a v1 write leaves it, takes a first one, and one that lacks
+    /// <c>isValid</c> takes <c>true</c>. An <c>identifier</c> equal to the <paramref name="id"/> the request
+    /// resolved is unchanged too, since Nocturne resolves several ids to the one document. The body is
+    /// purified first (<see cref="Purify"/>), and a <paramref name="replace"/> is read as Nightscout reads a
+    /// PUT: <see cref="ParseDate"/>, and the <c>identifier</c> the route names in place of the body's, so a
+    /// create that matched a stored document by its fields is not refused for another document's <c>identifier</c>.
+    /// <see cref="IsUnchecked"/> names the fields it does not check, and an update that passes is still not
+    /// written when it <see cref="LeavesTempBasal"/>.
+    /// </remarks>
+    /// <param name="collection">The collection the document is in.</param>
+    /// <param name="body">The update as the client sent it.</param>
+    /// <param name="stored">The stored document as a v3 read serves it.</param>
+    /// <param name="id">The id the request named.</param>
+    /// <param name="replace">True for a PUT, false for a PATCH.</param>
+    /// <param name="deduplication">True for the update of a create that matched <paramref name="stored"/>, read as a PUT: it writes nothing, so a <see cref="LeavesTempBasal"/> update is left to the caller's <see cref="V3Deduplicated"/>.</param>
+    protected ActionResult? UnwrittenUpdateAnswer(
+        V3Collection collection, JsonElement body, JsonObject stored, string id, bool replace, bool deduplication = false)
+    {
+        if (body.ValueKind != JsonValueKind.Object)
+            return null;
+
+        if (ReadOnlyFlags.Any(flag => stored[flag] is JsonValue { } value && value.TryGetValue(out bool set) && set))
+            return CreateV3ErrorResponse(422, "Trying to modify read-only document");
+
+        var sent = JsonObject.Create(body)!;
+        Purify(collection, sent);
+        if (replace)
+        {
+            ParseDate(sent);
+            sent["identifier"] = id;
+        }
+
+        // NIGHTSCOUT-COMPAT: Nightscout compares the stored document as it is, with only a date equal to the
+        // instant of a stored created_at accepted. The stored side is read as Nightscout's create would have
+        // stored it, through ParseDate, so a client restating the date and utcOffset that create gives is accepted.
+        var kept = (JsonObject)stored.DeepClone();
+        ParseDate(kept);
+
+        foreach (var field in ImmutableFields)
+        {
+            if (sent.TryGetPropertyValue(field, out var value)
+                && !IsSameAsStored(collection, field, value, kept, id))
+                return ImmutableFieldRefusal(field);
+        }
+
+        if (!deduplication && collection == V3Collection.Treatments && LeavesTempBasal(sent, kept))
+            return replace ? V3Replaced() : V3Patched();
+
+        return null;
+    }
+
+    /// <summary>
+    /// Whether an update <paramref name="sent"/> for a <paramref name="stored"/> Temp Basal names another
+    /// <c>eventType</c>, and so is answered as a success and not written: every field stays as stored.
+    /// </summary>
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout refuses a changed <c>eventType</c> with 400. AAPS that holds a temp basal
+    /// as a bolus, as an older Nocturne served one (see <see cref="Treatment.Insulin"/>), edits it under the
+    /// temp basal's identifier, and a refusal could stall its upload queue. Writing it would re-type the temp
+    /// basal, so the edit is dropped.
+    /// </remarks>
+    private static bool LeavesTempBasal(JsonObject sent, JsonObject stored) =>
+        StringOf(stored["eventType"]) == "Temp Basal"
+        && sent.TryGetPropertyValue("eventType", out var eventType)
+        && StringOf(eventType) != "Temp Basal";
+
+    private static bool IsSameAsStored(V3Collection collection, string field, JsonNode? value, JsonObject stored, string id)
+    {
+        if (field == "identifier" && StringOf(value) == id)
+            return true;
+
+        stored.TryGetPropertyValue(field, out var storedValue);
+        var holds = IsStored(collection, field, storedValue);
+        if (IsUnchecked(collection, field, holds, stored))
+            return true;
+
+        if (holds)
+            return SameValue(value, storedValue!);
+
+        return field switch
+        {
+            "app" or "device" => true,
+            "isValid" => value?.GetValueKind() == JsonValueKind.True,
+            _ => false,
+        };
+    }
+
+    /// <summary>
+    /// Whether the served document holds <paramref name="field"/>. A null is a field it leaves unset.
+    /// </summary>
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: an empty device status <c>device</c> is unset too. Nightscout compares it as
+    /// stored, but Nocturne serves <c>""</c> for a status that was given none (<see cref="DeviceStatus.Device"/>),
+    /// so its first device is taken as a v1 record's is.
+    /// </remarks>
+    private static bool IsStored(V3Collection collection, string field, JsonNode? value) =>
+        value is not null
+        && !(collection == V3Collection.DeviceStatus && field == "device" && StringOf(value) is "");
+
+    private static bool SameValue(JsonNode? value, JsonNode stored) =>
+        (value?.GetValueKind(), stored.GetValueKind()) switch
+        {
+            (JsonValueKind.Number, JsonValueKind.Number) => NumberOf(value) == NumberOf(stored),
+            (JsonValueKind.String, JsonValueKind.String) => StringOf(value) == StringOf(stored),
+            (JsonValueKind.True, JsonValueKind.True) or (JsonValueKind.False, JsonValueKind.False) => true,
+            _ => false,
+        };
+
+    private static string? StringOf(JsonNode? node) =>
+        node is JsonValue value && value.GetValueKind() == JsonValueKind.String ? value.GetValue<string>() : null;
+
+    private static double? NumberOf(JsonNode? node) =>
+        node is JsonValue value && value.GetValueKind() == JsonValueKind.Number
+            ? double.Parse(value.ToJsonString(), NumberStyles.Float, CultureInfo.InvariantCulture)
+            : null;
+
+    /// <summary>
+    /// Nightscout 15.0.9's <c>parseDate</c> (<c>lib/api3/generic/collection.js</c>), which its create and PUT run
+    /// on the body: <c>date</c> becomes the time read from <c>date</c>, else from <c>created_at</c>, and
+    /// <c>utcOffset</c>, when the document holds none, that time's offset. A number is read in the server's
+    /// zone, which is UTC.
+    /// </summary>
+    private static void ParseDate(JsonObject document)
+    {
+        if ((ReadTime(document["date"]) ?? ReadTime(document["created_at"])) is not { } time)
+            return;
+
+        document["date"] = time.Mills;
+        if (document["utcOffset"] is null)
+            document["utcOffset"] = time.Offset;
+    }
+
+    private static (long Mills, int Offset)? ReadTime(JsonNode? node)
+    {
+        const double MinTimestamp = 946684800000;
+
+        if (StringOf(node) is { } text
+            && !double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out _))
+        {
+            return UploaderTimestamp.TryParse(text, out var parsed)
+                && parsed.ToUnixTimeMilliseconds() >= MinTimestamp
+                ? (parsed.ToUnixTimeMilliseconds(), (int)parsed.Offset.TotalMinutes)
+                : null;
+        }
+
+        var number = NumberOf(node)
+            ?? (StringOf(node) is { } numeric ? double.Parse(numeric, NumberStyles.Float, CultureInfo.InvariantCulture) : null);
+        if (number is not { } mills || !double.IsFinite(mills))
+            return null;
+        if (mills < MinTimestamp)
+            mills *= 1000;
+        return mills is >= MinTimestamp and <= 8.64e15 ? ((long)Math.Truncate(mills), 0) : null;
+    }
 
     /// <summary>
     /// The V3 answer to a create that matched a document already stored: 200 with

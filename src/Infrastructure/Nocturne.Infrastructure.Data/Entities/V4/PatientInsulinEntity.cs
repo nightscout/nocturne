@@ -91,10 +91,10 @@ public class PatientInsulinEntity : ITenantScoped, IAuditable, ISoftDeletable, I
     public string Curve { get; set; } = "rapid-acting";
 
     /// <summary>
-    /// Insulin concentration in units/mL (e.g. 100 for U-100)
+    /// Insulin concentration in units/mL (e.g. 100 for U-100); null when nobody set it
     /// </summary>
     [Column("concentration")]
-    public int Concentration { get; set; } = 100;
+    public int? Concentration { get; set; }
 
     /// <summary>
     /// Role of the insulin: Bolus, Basal, or Both

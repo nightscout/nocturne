@@ -1,0 +1,127 @@
+import { render } from "vitest-browser-svelte";
+import { page } from "vitest/browser";
+import { afterEach, describe, it, expect, vi } from "vitest";
+
+type Status = { available: boolean; source: string | null; missingSetting: string | null };
+
+const predictionStatus = vi.hoisted(() => ({
+  value: { available: false, source: null, missingSetting: null } as Status,
+}));
+
+vi.mock("#lib/api/chart-data.remote.js", () => ({
+  getChartData: vi.fn(async () =>
+    (await import("@nocturne/charts/core")).transformChartData({
+      maxBasalRate: 0,
+      maxIob: 0,
+      minIob: 0,
+      maxCob: 0,
+    })
+  ),
+}));
+// A remote query is both awaited (the engine) and read through `current` (the card).
+vi.mock("#lib/api/predictions.remote.js", () => ({
+  getPredictions: vi.fn(async () => null),
+  getPredictionStatus: vi.fn(() =>
+    Object.assign(Promise.resolve(predictionStatus.value), { current: predictionStatus.value })
+  ),
+}));
+
+vi.mock("#lib/api/generated/metadatas.generated.remote.js", async () => {
+  const { servedChartOptions } = await import("#lib/test-fixtures/served-chart-options.js");
+  return { getChartOptions: () => ({ current: servedChartOptions }) };
+});
+
+import Harness from "./DeferredPlotHarness.test.svelte";
+
+const controls = () => page.getByTestId("prediction-controls");
+
+describe("GlucoseChartCard with no forecast", () => {
+  afterEach(() => {
+    predictionStatus.value = { available: false, source: null, missingSetting: null };
+  });
+
+  it("says which setting turns the forecast off, with a link to where it is set", async () => {
+    predictionStatus.value = { available: true, source: "OrefWasm", missingSetting: "sensitivity" };
+    render(Harness, {
+      props: { initiallyDeferred: false, showPredictions: true, onready: () => {} },
+    });
+
+    const note = controls().getByTestId("forecast-off");
+    await expect.element(note).toHaveTextContent("Forecast off: no insulin sensitivity set.");
+    await expect
+      .element(
+        note.getByRole("link", { name: "Set the insulin sensitivity in the therapy profile." })
+      )
+      .toHaveAttribute("href", expect.stringMatching(/\/settings\/profile$/));
+  });
+
+  it("names the insulin action time and links to Devices when that is missing", async () => {
+    predictionStatus.value = {
+      available: true,
+      source: "OrefWasm",
+      missingSetting: "insulin_action_time",
+    };
+    render(Harness, {
+      props: { initiallyDeferred: false, showPredictions: true, onready: () => {} },
+    });
+
+    const note = controls().getByTestId("forecast-off");
+    await expect.element(note).toHaveTextContent("Forecast off: no insulin action time set.");
+    await expect
+      .element(note.getByRole("link"))
+      .toHaveAttribute("href", expect.stringMatching(/\/setup\/devices$/));
+  });
+
+  it("keeps the forecast controls when the card draws a forecast it was given", async () => {
+    predictionStatus.value = { available: true, source: "OrefWasm", missingSetting: "sensitivity" };
+    const at = Date.now();
+    render(Harness, {
+      props: {
+        initiallyDeferred: false,
+        showPredictions: true,
+        externalPredictionData: {
+          timestamp: new Date(at),
+          currentBg: 120,
+          delta: 0,
+          eventualBg: 110,
+          iob: 1,
+          cob: 0,
+          sensitivityRatio: 1,
+          intervalMinutes: 5,
+          curves: {
+            main: [{ timestamp: at + 5 * 60 * 1000, value: 115 }],
+            iobOnly: [],
+            uam: [],
+            cob: [],
+            zeroTemp: [],
+          },
+        },
+        onready: () => {},
+      },
+    });
+
+    await vi.waitFor(() => expect(controls().element().childElementCount).toBeGreaterThan(0));
+    expect(page.getByTestId("forecast-off").elements()).toHaveLength(0);
+  });
+
+  it("shows no note when prediction is not set up", async () => {
+    predictionStatus.value = { available: false, source: "None", missingSetting: null };
+    render(Harness, {
+      props: { initiallyDeferred: false, showPredictions: true, onready: () => {} },
+    });
+
+    await expect.element(page.getByTestId("glucose-plot")).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(page.getByTestId("forecast-off").elements()).toHaveLength(0);
+  });
+
+  it("shows the forecast controls, not the note, when no setting is missing", async () => {
+    predictionStatus.value = { available: true, source: "OrefWasm", missingSetting: null };
+    render(Harness, {
+      props: { initiallyDeferred: false, showPredictions: true, onready: () => {} },
+    });
+
+    await vi.waitFor(() => expect(controls().element().childElementCount).toBeGreaterThan(0));
+    expect(page.getByTestId("forecast-off").elements()).toHaveLength(0);
+  });
+});

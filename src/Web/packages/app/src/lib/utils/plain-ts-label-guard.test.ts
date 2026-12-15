@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { basename, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import { codeRoots, forEachCodeNode } from "../test-utils/source-parse";
 import { sourceFiles } from "../test-utils/source-files";
 import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
 import { directives } from "../test-utils/wuchale-extract";
@@ -67,11 +68,12 @@ function shownTexts(node: ts.Expression): string[] {
 
 function labels(source: string, fileName = "module.ts"): string[] {
   if (/@wc-ignore-file\b/.test(source)) return [];
-  const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true);
   const found: string[] = [];
 
-  const visit = (node: ts.Node): void => {
-    if (ts.isTypeNode(node) || ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return;
+  forEachCodeNode(codeRoots(fileName, source), (node, { file }) => {
+    if (ts.isTypeNode(node) || ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+      return false;
+    }
     if (
       ts.isPropertyAssignment(node) &&
       (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)) &&
@@ -82,13 +84,11 @@ function labels(source: string, fileName = "module.ts"): string[] {
       const words = shownTexts(node.initializer).filter(readsAsWords);
       if (words.length > 0) {
         found.push(...words.map((text) => `${property}: ${text}`));
-        return;
+        return false;
       }
     }
-    ts.forEachChild(node, visit);
-  };
+  });
 
-  visit(file);
   return found;
 }
 

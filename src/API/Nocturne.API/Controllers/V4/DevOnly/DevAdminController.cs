@@ -19,6 +19,7 @@ using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -296,6 +297,7 @@ public class DevAdminController : ControllerBase
                         LastSyncAttempt = c.LastSyncAttempt,
                         LastSuccessfulSync = c.LastSuccessfulSync,
                         LastErrorMessage = c.LastErrorMessage,
+                        LastErrorReason = c.LastErrorReason,
                         LastErrorAt = c.LastErrorAt,
                         IsHealthy = c.IsHealthy,
                     };
@@ -560,6 +562,7 @@ public class DevAdminController : ControllerBase
                         LastSyncAttempt = c.LastSyncAttempt,
                         LastSuccessfulSync = c.LastSuccessfulSync,
                         LastErrorMessage = c.LastErrorMessage,
+                        LastErrorReason = c.LastErrorReason,
                         LastErrorAt = c.LastErrorAt,
                         IsHealthy = c.IsHealthy,
                     });
@@ -698,7 +701,8 @@ public class DevAdminController : ControllerBase
                     c.ConnectorName,
                     c.IsHealthy,
                     c.LastSuccessfulSync,
-                    c.LastErrorMessage))
+                    c.LastErrorMessage,
+                    c.LastErrorReason))
                 .ToListAsync(ct);
 
             var latestEntry = await db.SensorGlucose
@@ -969,7 +973,10 @@ public class DevAdminController : ControllerBase
                     ConfigurationJson = c.ConfigurationJson, SecretsJson = secretsJson,
                     SchemaVersion = c.SchemaVersion, ModifiedBy = c.ModifiedBy,
                     LastSyncAttempt = c.LastSyncAttempt, LastSuccessfulSync = c.LastSuccessfulSync,
-                    LastErrorMessage = c.LastErrorMessage, LastErrorAt = c.LastErrorAt, IsHealthy = c.IsHealthy,
+                    LastErrorMessage = c.LastErrorMessage,
+                    LastErrorReason = c.LastErrorReason,
+                    LastErrorAt = c.LastErrorAt,
+                    IsHealthy = c.IsHealthy,
                 });
             }
 
@@ -1332,4 +1339,5 @@ public record DevConnectorSummaryDto(
     string Name,
     bool IsHealthy,
     DateTime? LastSuccessfulSync,
-    string? LastError);
+    string? LastError,
+    ConnectorSyncReason? LastErrorReason);

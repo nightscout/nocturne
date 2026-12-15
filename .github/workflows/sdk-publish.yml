@@ -196,6 +196,9 @@ jobs:
       - name: Authenticate with the bearer scheme only
         run: node sdk/typescript/bearer-only.js sdk/openapi-v4.json
 
+      - name: Name integer enum members in TypeScript style
+        run: node sdk/name-integer-enum-members.js sdk/openapi-v4.json typescript
+
       - name: Generate TypeScript SDK
         uses: docker://openapitools/openapi-generator-cli:v7.21.0
         with:
@@ -360,6 +363,9 @@ jobs:
       - name: Install OpenAPI Generator
         run: curl -L -o openapi-generator-cli.jar https://repo1.maven.org/maven2/org/openapitools/openapi-generator-cli/7.21.0/openapi-generator-cli-7.21.0.jar
 
+      - name: Name integer enum members in Swift style
+        run: node sdk/name-integer-enum-members.js sdk/openapi-v4.json swift
+
       - name: Generate Swift SDK
         run: |
           java -jar openapi-generator-cli.jar generate \
@@ -446,6 +452,9 @@ jobs:
             echo "version=$SDK_VERSION" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Name integer enum members in Python style
+        run: node sdk/name-integer-enum-members.js sdk/openapi-v4.json python
+
       - name: Generate Python SDK
         uses: docker://openapitools/openapi-generator-cli:v7.21.0
         with:
@@ -523,6 +532,9 @@ jobs:
         with:
           name: openapi-v4-spec
           path: sdk/
+
+      - name: Name integer enum members in Java style
+        run: node sdk/name-integer-enum-members.js sdk/openapi-v4.json java
 
       - name: Generate Java SDK
         uses: docker://openapitools/openapi-generator-cli:v7.21.0
@@ -628,6 +640,9 @@ jobs:
         with:
           name: openapi-v4-spec
           path: sdk/
+
+      - name: Name integer enum members in Rust style
+        run: node sdk/name-integer-enum-members.js sdk/openapi-v4.json rust
 
       - name: Generate Rust SDK
         uses: docker://openapitools/openapi-generator-cli:v7.21.0

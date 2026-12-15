@@ -1,3 +1,5 @@
+import { enumValue } from "#lib/components/ui/enum-value.js";
+import { isStringEnumMember } from "#lib/utils/type-guards.js";
 import {
   AlertRuleSeverity,
   ChannelType,
@@ -349,17 +351,9 @@ export function marginPayload(node: ConditionNode): MarginedPayload | undefined 
   }
 }
 
-/** Narrows an arbitrary value to a member of a string-valued enum. */
-export function isStringEnumMember<E extends Record<string, string>>(
-  enumObject: E,
-  value: unknown
-): value is E[keyof E] {
-  return typeof value === "string" && Object.values(enumObject).some((member) => member === value);
-}
-
 /** The generated enum member for a condition kind; the two are the same strings. */
 export function toAlertConditionType(kind: ConditionKind): AlertConditionType | undefined {
-  return Object.values(AlertConditionType).find((member) => member === kind);
+  return enumValue(AlertConditionType, kind);
 }
 
 /**

@@ -7,6 +7,7 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.Infrastructure.Data.Tests.Rls;
 
@@ -35,7 +36,7 @@ public class ClampedHeldLegacyIdsTests(RlsCompletenessFixture fx) : IAsyncLifeti
         await SeedHiddenNoteAsync("note-repo");
         await using var scope = ClampedScope();
         var notes = new NoteRepository(
-            Factory(scope), Mock.Of<IDuplicateLinker>(), Mock.Of<IAuditContext>(), NullLogger<NoteRepository>.Instance);
+            Factory(scope), Mock.Of<IDuplicateLinker>(), new TestAuditActor(), NullLogger<NoteRepository>.Instance);
 
         (await notes.GetByLegacyIdsAsync(["note-repo"])).Should().BeEmpty("the clamp hides the note");
         (await notes.GetHeldLegacyIdsAsync(["note-repo"])).Should().Equal("note-repo");

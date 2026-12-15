@@ -3,10 +3,9 @@ using System.Text.Json.Serialization;
 namespace Nocturne.Core.Models;
 
 /// <summary>
-/// Interface for documents that can be processed for sanitization and timestamp conversion.
+/// Interface for documents that can be processed for timestamp conversion.
 /// </summary>
 /// <seealso cref="ProcessableDocumentBase"/>
-/// <seealso cref="SanitizableAttribute"/>
 /// <seealso cref="Entry"/>
 /// <seealso cref="Treatment"/>
 /// <seealso cref="DeviceStatus"/>
@@ -33,13 +32,4 @@ public interface IProcessableDocument
     /// UTC offset in minutes
     /// </summary>
     int? UtcOffset { get; set; }
-
-    /// <summary>
-    /// Gets a dictionary of text fields that should be sanitized for HTML content
-    /// Key is the field name, value is the field content
-    /// </summary>
-    /// <returns>Dictionary of field names and their text content to sanitize</returns>
-    Dictionary<string, string?> GetSanitizableFields();
-
-    void SetSanitizedField(string fieldName, string? sanitizedValue);
 }

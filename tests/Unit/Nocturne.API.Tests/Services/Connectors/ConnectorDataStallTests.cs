@@ -10,6 +10,7 @@ using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Services;
 using Xunit;
 
@@ -104,10 +105,11 @@ public class ConnectorDataStallTests
                 c.IsHealthy = false;
                 c.LastErrorAt = Now.AddMinutes(-2);
                 c.LastErrorMessage = "Dexcom did not accept this sign-in";
+                c.LastErrorReason = ConnectorSyncReason.SignInFailed;
             });
 
         status.State.Should().Be("Error");
-        status.StateMessage.Should().Be("Dexcom did not accept this sign-in");
+        status.StateReason.Should().Be(ConnectorSyncReason.SignInFailed);
     }
 
     /// <summary>
@@ -141,14 +143,14 @@ public class ConnectorDataStallTests
     }
 
     [ConnectorRegistration("ShortReach", "short-reach", "SHORTREACH", "ShortReach", "short-reach-source",
-        HistoryReachUnit = HistoryReachUnit.Hours, HistoryReachAmount = 8, SensorReadingIntervalSeconds = 300)]
+        HistoryReachUnit = HistoryReachUnit.Hours, HistoryReachAmount = 8, SensorReadingIntervalSeconds = 300, Manufacturer = null, Relay = false)]
     private sealed class ShortReachCgm;
 
     [ConnectorRegistration("WholeHistory", "whole-history", "WHOLEHISTORY", "WholeHistory", "whole-history-source",
-        SensorReadingIntervalSeconds = 60)]
+        SensorReadingIntervalSeconds = 60, Manufacturer = null, Relay = false)]
     private sealed class WholeHistoryCgm;
 
-    [ConnectorRegistration("NoCadence", "no-cadence", "NOCADENCE", "NoCadence", "no-cadence-source")]
+    [ConnectorRegistration("NoCadence", "no-cadence", "NOCADENCE", "NoCadence", "no-cadence-source", Manufacturer = null, Relay = false)]
     private sealed class NoCadence;
 
     [Fact]

@@ -1,0 +1,257 @@
+using Moq;
+using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models.Connectors;
+using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Services.Deduplication;
+using Nocturne.Tests.Shared.Infrastructure;
+using Npgsql;
+
+namespace Nocturne.Infrastructure.Data.Tests;
+
+/// <summary>
+/// A device's own record leads its duplicate group over a relay's copy, whichever arrived first: the
+/// linker moves the group to it as it arrives, and the repick moves the groups linked before. Against
+/// PostgreSQL under the runtime role and Row Level Security.
+/// </summary>
+[Trait("Category", "Integration")]
+public class RelayPrimaryTests(RelayPrimaryTests.Database database) : IClassFixture<RelayPrimaryTests.Database>
+{
+    private const string Device = DataSources.DexcomConnector;
+    private const string OtherDevice = DataSources.CareLinkConnector;
+    private const string Relay = DataSources.GlookoConnector;
+
+    public sealed class Database() : MigratedDatabase("relay_primary");
+
+    private readonly DateTime _at = DateTime.UtcNow.AddHours(-1);
+
+    [Theory]
+    [InlineData(Relay, Device, Device)]
+    [InlineData(Device, Relay, Device)]
+    [InlineData(OtherDevice, Device, OtherDevice)]
+    public async Task The_linker_leads_a_group_with_the_devices_own_record(string first, string second, string primary)
+    {
+        var tenant = await SeedTenantAsync();
+
+        var firstBolus = await ArriveAsync(tenant, first, _at);
+        var secondBolus = await ArriveAsync(tenant, second, _at.AddSeconds(5));
+
+        await using var check = Context(tenant);
+        var links = await check.LinkedRecords.AsNoTracking().ToListAsync();
+        links.Select(l => l.CanonicalId).Distinct().Should().ContainSingle("the two copies are one dose");
+        links.Single(l => l.IsPrimary).DataSource.Should().Be(primary);
+        (await check.Boluses.AsNoTracking().Where(b => !b.IsDuplicate).Select(b => b.Id).ToListAsync())
+            .Should().Equal([(firstBolus.DataSource == primary ? firstBolus : secondBolus).Id]);
+    }
+
+    [Fact]
+    public async Task The_repick_moves_a_relay_led_group_silently_once_and_records_it()
+    {
+        var tenant = await SeedTenantAsync();
+        var (relay, device) = await SeedRelayLedGroupAsync(tenant);
+        var stamps = await StampsAsync(tenant);
+        var changes = new Mock<IRecordChangePublisher>(MockBehavior.Strict);
+
+        (await RepickToEndAsync(tenant, changes.Object)).Should().Equal(
+            [typeof(Nocturne.Core.Models.V4.Bolus)], "the job drops the cached reads of what moved");
+
+        await using (var check = Context(tenant))
+        {
+            (await check.LinkedRecords.AsNoTracking().SingleAsync(l => l.IsPrimary)).RecordId.Should().Be(device.Id);
+            (await check.Boluses.AsNoTracking().Where(b => !b.IsDuplicate).Select(b => b.Id).ToListAsync())
+                .Should().Equal([device.Id]);
+            (await check.MutationAuditLog.AsNoTracking().Where(a => a.Action == RelayPrimaryRepick.AuditAction).ToListAsync())
+                .Should().ContainSingle().Which.ChangesJson.Should().NotBeNull()
+                .And.Subject.Should().Match<string>(json =>
+                    System.Text.Json.JsonDocument.Parse(json, default).RootElement.GetProperty("counts").GetProperty("bolus").GetInt32() == 1);
+        }
+
+        (await StampsAsync(tenant)).Should().Equal(stamps, "no client is sent the move");
+        (await RecomputeRequestsAsync(tenant)).Should().Be(1, "the glucose streams rank a relay last too");
+
+        (await RepickToEndAsync(tenant, changes.Object)).Should().BeEmpty();
+
+        await using var again = Context(tenant);
+        (await again.LinkedRecords.AsNoTracking().SingleAsync(l => l.IsPrimary)).RecordId.Should().Be(device.Id);
+        (await again.MutationAuditLog.AsNoTracking().CountAsync(a => a.Action == RelayPrimaryRepick.AuditAction))
+            .Should().Be(1, "a second run moves nothing");
+        relay.Id.Should().NotBe(device.Id);
+    }
+
+    /// <summary>A relay's copy whose link names its source in another case still ranks as a relay's.</summary>
+    [Fact]
+    public async Task The_repick_moves_a_group_whose_relay_link_names_its_source_in_another_case()
+    {
+        var tenant = await SeedTenantAsync();
+        await using (var seed = Context(tenant))
+        {
+            var relay = Bolus(tenant, Relay.ToUpperInvariant(), _at);
+            var device = Bolus(tenant, Device, _at.AddSeconds(5));
+            seed.Boluses.AddRange(relay, device);
+            await LinkAsync(seed, relay, device);
+        }
+
+        await RepickToEndAsync(tenant, Mock.Of<IRecordChangePublisher>(MockBehavior.Strict));
+
+        await using var check = Context(tenant);
+        (await check.LinkedRecords.AsNoTracking().SingleAsync(l => l.IsPrimary)).DataSource.Should().Be(Device);
+    }
+
+    [Fact]
+    public async Task The_repick_leaves_a_group_of_relay_copies_alone()
+    {
+        var tenant = await SeedTenantAsync();
+        await using (var seed = Context(tenant))
+        {
+            var glooko = Bolus(tenant, Relay, _at);
+            var nightscout = Bolus(tenant, DataSources.NightscoutConnector, _at.AddSeconds(5));
+            seed.Boluses.AddRange(glooko, nightscout);
+            await LinkAsync(seed, glooko, nightscout);
+        }
+
+        await RepickToEndAsync(tenant, Mock.Of<IRecordChangePublisher>(MockBehavior.Strict));
+
+        await using var check = Context(tenant);
+        (await check.MutationAuditLog.AsNoTracking().AnyAsync(a => a.Action == RelayPrimaryRepick.AuditAction))
+            .Should().BeFalse();
+    }
+
+    /// <summary>
+    /// A relay that sent the device's readings before the device did no longer takes them from the
+    /// device in the lineup of what each source wrote, which counts only the rows reads show.
+    /// </summary>
+    [Fact]
+    public async Task Readings_a_relay_sent_first_are_counted_as_the_devices()
+    {
+        var tenant = await SeedTenantAsync();
+        for (var i = 0; i < 3; i++)
+        {
+            await ArriveReadingAsync(tenant, Relay, _at.AddMinutes(5 * i));
+            await ArriveReadingAsync(tenant, Device, _at.AddMinutes(5 * i).AddSeconds(10));
+        }
+
+        await using var ctx = Context(tenant);
+        var shown = await new SourceOwnedDataRepository(ctx.AsFactory(), SystemAuditContext.ForService("test"))
+            .WriterBucketsAsync(_at.AddDays(-1), _at.AddDays(-1), shownOnly: true, default);
+
+        shown.Where(b => b.DataType == SourceDataTypes.Glucose).Should().ContainSingle()
+            .Which.Should().BeEquivalentTo(new { DataSource = Device, Count = 3L });
+    }
+
+    private async Task ArriveReadingAsync(Guid tenant, string source, DateTime at)
+    {
+        await using var ctx = Context(tenant);
+        var reading = new SensorGlucoseEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            Timestamp = at,
+            Mgdl = 100,
+            DataSource = source,
+        };
+        ctx.SensorGlucose.Add(reading);
+        await ctx.SaveChangesAsync();
+        await DeduplicationModules.Linker(ctx.AsFactory())
+            .DeduplicateBatchAsync(RecordType.SensorGlucose, LinkedRecordTypes.InputsOf(RecordType.SensorGlucose, [reading]));
+    }
+
+    /// <summary>A bolus from <paramref name="source"/> written and linked on its own, as a write links it.</summary>
+    private async Task<BolusEntity> ArriveAsync(Guid tenant, string source, DateTime at)
+    {
+        await using var ctx = Context(tenant);
+        var bolus = Bolus(tenant, source, at);
+        ctx.Boluses.Add(bolus);
+        await ctx.SaveChangesAsync();
+        await DeduplicationModules.Linker(ctx.AsFactory())
+            .DeduplicateBatchAsync(RecordType.Bolus, LinkedRecordTypes.InputsOf(RecordType.Bolus, [bolus]));
+        return bolus;
+    }
+
+    /// <summary>A group linked before the rank put a relay's copy last: the relay's copy primary.</summary>
+    private async Task<(BolusEntity Relay, BolusEntity Device)> SeedRelayLedGroupAsync(Guid tenant)
+    {
+        await using var seed = Context(tenant);
+        var relay = Bolus(tenant, Relay, _at);
+        var device = Bolus(tenant, Device, _at.AddSeconds(5));
+        seed.Boluses.AddRange(relay, device);
+        await LinkAsync(seed, relay, device);
+        return (relay, device);
+    }
+
+    /// <summary>Links <paramref name="primary"/> and <paramref name="copy"/> as one group under their own sources.</summary>
+    private static async Task LinkAsync(NocturneDbContext seed, BolusEntity primary, BolusEntity copy)
+    {
+        var canonical = Guid.CreateVersion7();
+        seed.LinkedRecords.AddRange(Link(seed.TenantId, canonical, primary, isPrimary: true), Link(seed.TenantId, canonical, copy, isPrimary: false));
+        await DuplicateGroups.FlagAsync(seed, RecordType.Bolus, copy.Id);
+    }
+
+    private static LinkedRecordEntity Link(Guid tenant, Guid canonical, BolusEntity bolus, bool isPrimary) => new()
+    {
+        Id = Guid.CreateVersion7(),
+        TenantId = tenant,
+        CanonicalId = canonical,
+        RecordType = RecordTypeKeys.Key(RecordType.Bolus),
+        RecordId = bolus.Id,
+        SourceTimestamp = new DateTimeOffset(bolus.Timestamp).ToUnixTimeMilliseconds(),
+        DataSource = bolus.DataSource!,
+        IsPrimary = isPrimary,
+    };
+
+    /// <returns>The model types the slices moved, each once.</returns>
+    private async Task<IReadOnlyList<Type>> RepickToEndAsync(Guid tenant, IRecordChangePublisher changes)
+    {
+        await using var ctx = Context(tenant);
+        var reconciler = DeduplicationModules.Reconciler(ctx.AsFactory(), changes: changes);
+        var slice = await reconciler.RepickRelayPrimariesAsync(null);
+        List<Type> moved = [.. slice.MovedModels];
+        while (slice.Next is { } next)
+        {
+            slice = await reconciler.RepickRelayPrimariesAsync(next);
+            moved.AddRange(slice.MovedModels);
+        }
+
+        return [.. moved.Distinct()];
+    }
+
+    private async Task<List<DateTime>> StampsAsync(Guid tenant)
+    {
+        await using var ctx = Context(tenant);
+        return await ctx.Boluses.AsNoTracking().OrderBy(b => b.Id).Select(b => b.SysUpdatedAt).ToListAsync();
+    }
+
+    private async Task<long> RecomputeRequestsAsync(Guid tenant)
+    {
+        await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
+        await conn.OpenAsync();
+        await using var command = new NpgsqlCommand(
+            "SELECT count(*) FROM job_ledger WHERE job = @job AND tenant_id = @tenant", conn);
+        command.Parameters.AddWithValue("job", ISensorGlucoseRepository.RecomputeStreamsJob);
+        command.Parameters.AddWithValue("tenant", tenant);
+        return (long)(await command.ExecuteScalarAsync())!;
+    }
+
+    private static BolusEntity Bolus(Guid tenant, string source, DateTime at) => new()
+    {
+        Id = Guid.CreateVersion7(),
+        TenantId = tenant,
+        Timestamp = at,
+        LegacyId = $"{source}_{Guid.NewGuid():N}",
+        DataSource = source,
+        Insulin = 2.0,
+    };
+
+    private NocturneDbContext Context(Guid tenant) =>
+        TestContexts.Context(database.AppConnectionString, tenant, npgsql: TestContexts.Retrying);
+
+    private async Task<Guid> SeedTenantAsync()
+    {
+        var tenant = Guid.NewGuid();
+        await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
+        await conn.OpenAsync();
+        await conn.SeedTenantAsync(tenant, $"relay-primary-{tenant:N}", "relay-primary-test");
+        return tenant;
+    }
+}

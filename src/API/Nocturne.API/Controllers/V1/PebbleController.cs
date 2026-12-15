@@ -12,6 +12,7 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.Entries;
@@ -148,7 +149,7 @@ public class PebbleController : ControllerBase
                 // Add extra data to first entry (legacy compatibility)
                 if (i == 0)
                 {
-                    var delta = DirectionService.CalculateDelta(entries, useMmol ? "mmol" : "mg/dl");
+                    var delta = DirectionService.CalculateDelta(entries, useMmol ? GlucoseUnitDefaults.Mmol : GlucoseUnitDefaults.MgDl);
                     bg.Bgdelta = new PebbleBgdelta(
                         (useMmol ? delta?.Scaled : delta?.Mgdl) ?? 0,
                         useMmol

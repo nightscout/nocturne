@@ -1,6 +1,7 @@
 using Nocturne.API.Services.Audit;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
@@ -13,16 +14,20 @@ namespace Nocturne.API.Services.ConnectorPublishing;
 
 /// <summary>
 /// The write shape every connector publisher shares: materialise the batch, skip an empty one,
-/// bulk-create it under system audit attribution, and report a store failure as <c>false</c>. Any
-/// other exception is a defect and reaches the connector's run.
+/// purify its free text, bulk-create it under system audit attribution, and report a store failure as
+/// <c>false</c>. Any other exception is a defect and reaches the connector's run.
 /// </summary>
 internal abstract class ConnectorPublisherBase
 {
     private readonly IAuditContext _auditContext;
     private readonly PublishSkipTally _skips;
+    private readonly IDocumentProcessingService _processing;
 
-    protected ConnectorPublisherBase(IAuditContext auditContext, PublishSkipTally skips, ITenantAccessor tenantAccessor, ILogger logger)
+    protected ConnectorPublisherBase(
+        IAuditContext auditContext, PublishSkipTally skips, ITenantAccessor tenantAccessor,
+        IDocumentProcessingService processing, ILogger logger)
     {
+        _processing = processing ?? throw new ArgumentNullException(nameof(processing));
         _auditContext = auditContext ?? throw new ArgumentNullException(nameof(auditContext));
         _skips = skips ?? throw new ArgumentNullException(nameof(skips));
         TenantAccessor = tenantAccessor ?? throw new ArgumentNullException(nameof(tenantAccessor));
@@ -30,6 +35,13 @@ internal abstract class ConnectorPublisherBase
     }
 
     protected ILogger Logger { get; }
+
+    /// <summary>
+    /// Purifies every string of each of <paramref name="records"/> in place, as Nightscout 15.0.9's storage
+    /// adapters purify what any writer stores. A connector's own bookkeeping that reads the upstream record
+    /// (its fingerprint) takes it before this.
+    /// </summary>
+    protected void Purify<TRecord>(IEnumerable<TRecord> records) => _processing.PurifyDocuments(records.Cast<object>());
 
     protected ITenantAccessor TenantAccessor { get; }
 
@@ -62,6 +74,7 @@ internal abstract class ConnectorPublisherBase
             TenantAccessor.IsResolved ? TenantAccessor.TenantId : null);
 
     /// <summary>
+    /// <paramref name="records"/> are purified (<see cref="Purify{TRecord}"/>) before <paramref name="beforeWrite"/> runs.
     /// <paramref name="beforeWrite"/> runs inside the system audit scope: a preparation step that
     /// writes (an auto-created insulin, a reconcile of the source's window) is attributed to the sync,
     /// and a user-attributed delete would permanently block re-import.
@@ -79,6 +92,8 @@ internal abstract class ConnectorPublisherBase
         try
         {
             if (recordList.Count == 0) return true;
+
+            Purify(recordList);
 
             using (SystemAuditScope.Push(_auditContext))
             {

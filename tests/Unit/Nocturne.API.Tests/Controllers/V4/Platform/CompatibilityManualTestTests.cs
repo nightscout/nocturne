@@ -14,6 +14,7 @@ using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data.Abstractions;
 using Xunit;
 using Nocturne.Tests.Shared.Logging;
@@ -84,6 +85,7 @@ public class CompatibilityManualTestTests
             Options.Create(new CompatibilityProxyConfiguration()),
             nightscoutConfig ?? new NightscoutConnectorConfiguration(),
             new NightscoutCircuitBreaker(),
+            Mock.Of<ITenantAccessor>(),
             Mock.Of<ICorrelationService>(),
             CredentialRouteRedactor.Create(),
             new ListLogger<RequestForwardingService>());

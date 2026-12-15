@@ -12,11 +12,17 @@
   import { formatSyncMessage } from "#lib/utils/sync-messages.svelte.js";
   import { untrack } from "svelte";
   import { plural } from "#lib/utils/plural.js";
+  import { syncReasonText } from "#lib/connectors/connector-sync-reason.svelte.js";
 
   interface Props {
     open: boolean;
     isManualSyncing: boolean;
     manualSyncResults: Record<string, SyncResult> | null;
+    /**
+     * Why a call failed before the server returned a result, by connector id: the sentence for a
+     * refused request, which the result itself cannot carry.
+     */
+    manualSyncRefusals?: Record<string, string>;
     /** The connectors the person started: one for a single sync, each enabled one for sync all. */
     connectorIds: string[];
     /** Live progress by connector id. Only the ids in `connectorIds` are shown. */
@@ -34,6 +40,7 @@
     open = $bindable(false),
     isManualSyncing = false,
     manualSyncResults = null,
+    manualSyncRefusals = {},
     connectorIds = [],
     syncProgressByConnector = {},
     progressAtStart = {},
@@ -186,9 +193,9 @@
                       <p class="font-medium text-sm">
                         {connectorNames[connectorId] ?? connectorId}
                       </p>
-                      {#if !result.success && result.message}
+                      {#if !result.success}
                         <p class="text-xs text-muted-foreground">
-                          {result.message}
+                          {manualSyncRefusals[connectorId] ?? syncReasonText(result.reason)}
                         </p>
                       {/if}
                       {@render syncedTotal(result.itemsSynced)}

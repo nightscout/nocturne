@@ -18,30 +18,62 @@ public sealed record GoalPreset(
 /// <summary>A set of goals a published consensus recommends, which the editor offers first.</summary>
 /// <param name="Id">Stable; the frontend keys the set's words by it.</param>
 /// <param name="Source">The consensus the set comes from, by name.</param>
+/// <param name="Population">The target group the consensus recommends the set for.</param>
 public sealed record GoalPresetSet(
     [property: Required] string Id,
     [property: Required] string Source,
-    [property: Required] IReadOnlyList<GoalPreset> Goals);
+    [property: Required] DiabetesPopulation Population,
+    [property: Required] IReadOnlyList<GoalPreset> Goals)
+{
+    /// <summary>
+    /// <paramref name="sets"/> as the editor lists them for a person whose target group is <paramref name="chosen"/>:
+    /// the sets for that group first, and the sets for every other group apart, to list after every fact. A person who
+    /// chose no group gets every set first.
+    /// </summary>
+    public static (IReadOnlyList<GoalPresetSet> First, IReadOnlyList<GoalPresetSet> OtherGroups) ForGroup(
+        IReadOnlyList<GoalPresetSet> sets, DiabetesPopulation? chosen) =>
+        chosen is { } group
+            ? ([.. sets.Where(s => s.Population == group)], [.. sets.Where(s => s.Population != group)])
+            : (sets, []);
+}
 
-/// <summary>A fact a goal may name, and its goal in force.</summary>
+/// <summary>A fact a goal may name, its goal in force, and where the editor lists it.</summary>
 /// <param name="Fact">The fact as the custom reports catalogue lists it, its field permitted or not by the caller's scopes.</param>
 /// <param name="GoalInForceId">
 /// The goal in force on the fact; null when it has none. A fact with one takes no new goal, only that goal's next step.
 /// </param>
-public sealed record GoalFact([property: Required] CustomReportFlagFact Fact, Guid? GoalInForceId)
+/// <param name="Section">The section of the report builder's signal catalogue the fact is listed under (<see cref="GoalCatalogue.Places"/>).</param>
+/// <param name="Group">Its group within the section.</param>
+public sealed record GoalFact(
+    [property: Required] CustomReportFlagFact Fact,
+    Guid? GoalInForceId,
+    [property: Required] string Section,
+    [property: Required] string Group)
 {
-    /// <summary><paramref name="fact"/> with the goal of <paramref name="goals"/> that is in force on it.</summary>
-    public static GoalFact Of(CustomReportFlagFact fact, IReadOnlyList<Goal> goals) =>
-        new(fact, GoalViews.ActiveOn(fact.Dataset, fact.Field.Name, goals)?.Id);
+    /// <summary><paramref name="fact"/> with the goal of <paramref name="goals"/> that is in force on it, at its place.</summary>
+    public static GoalFact Of(CustomReportFlagFact fact, IReadOnlyList<Goal> goals)
+    {
+        var (section, group) = GoalCatalogue.Places[(fact.Dataset, fact.Field.Name)];
+        return new(fact, GoalViews.ActiveOn(fact.Dataset, fact.Field.Name, goals)?.Id, section, group);
+    }
 }
 
-/// <summary>The facts a goal may name, and the consensus sets the editor offers first.</summary>
+/// <summary>The facts a goal may name, and the consensus sets the editor offers.</summary>
+/// <param name="Presets">
+/// The sets the editor offers first: those for the person's target group, or every set when the person chose none.
+/// </param>
+/// <param name="OtherGroupPresets">
+/// The sets for the target groups the person did not choose, which the editor lists after every fact; empty when the
+/// person chose none.
+/// </param>
 /// <param name="Facts">
-/// Every period fact, each field permitted or not by the caller's scopes, with the scopes it needs and its goal in force.
+/// Every period fact, each field permitted or not by the caller's scopes, with the scopes it needs, its goal in force
+/// and its place.
 /// </param>
 /// <param name="HistoryLimited">The caller reads only the last 24 hours of the person, so can check no goal's progress.</param>
 public sealed record GoalFactsResponse(
     [property: Required] IReadOnlyList<GoalPresetSet> Presets,
+    [property: Required] IReadOnlyList<GoalPresetSet> OtherGroupPresets,
     [property: Required] IReadOnlyList<GoalFact> Facts,
     [property: Required] bool HistoryLimited);
 
@@ -93,14 +125,14 @@ internal sealed class GoalCatalogue(IReportDatasetRegistry registry, ReportSpecV
 
     internal static readonly IReadOnlyList<GoalPresetSet> PresetSets =
     [
-        new(ConsensusId, "International consensus on time in range, 2019",
+        new(ConsensusId, "International consensus on time in range, 2019", DiabetesPopulation.Type1Adult,
         [
             new(Statistics, "timeInRangePercent", PresetDays, GoalComparison.AtLeast, 70),
             new(Statistics, "timeBelow", PresetDays, GoalComparison.AtMost, 4),
             new(Statistics, "timeAbove", PresetDays, GoalComparison.AtMost, 25),
             new(Statistics, "cv", PresetDays, GoalComparison.AtMost, 36),
         ]),
-        new(OlderAdultsId, "International consensus on time in range, 2019: older or high-risk adults",
+        new(OlderAdultsId, "International consensus on time in range, 2019: older or high-risk adults", DiabetesPopulation.Elderly,
         [
             new(Statistics, "timeInRangePercent", PresetDays, GoalComparison.AtLeast, 50),
             new(Statistics, "timeBelow", PresetDays, GoalComparison.AtMost, 1),
@@ -172,6 +204,66 @@ internal sealed class GoalCatalogue(IReportDatasetRegistry registry, ReportSpecV
             [(MealHabitsParameters.Name, MealHabitsDataset.SteadyField)] = 100,
             [(MealHabitsParameters.Name, MealHabitsDataset.PreBolusField)] = 100,
             [(MealHabitsParameters.Name, MealHabitsDataset.WalkField)] = 100,
+        };
+
+    /// <summary>
+    /// Where the editor lists each period fact: a section of the report builder's signal catalogue and a group in it
+    /// (<see cref="CustomReportWorkspace.Sections"/>), so a goal's measure is found where its signal is. A fact that says
+    /// how much of its own data there is (sensor worn, days with steps, nights of sleep) is listed under data quality.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<(string Dataset, string Field), (string Section, string Group)> Places =
+        new Dictionary<(string, string), (string, string)>
+        {
+            [(Statistics, "timeInRangePercent")] = ("glucose", "ranges"),
+            [(Statistics, "timeBelow")] = ("glucose", "ranges"),
+            [(Statistics, "timeVeryLow")] = ("glucose", "ranges"),
+            [(Statistics, "timeAbove")] = ("glucose", "ranges"),
+            [(Statistics, "timeVeryHigh")] = ("glucose", "ranges"),
+            [(Statistics, "timeInOwnRange")] = ("glucose", "ranges"),
+            [(Statistics, "timeBelowOwnRange")] = ("glucose", "ranges"),
+            [(Statistics, "timeAboveOwnRange")] = ("glucose", "ranges"),
+            [(Statistics, "highMinutesPerDay")] = ("glucose", "ranges"),
+            [(Statistics, "highEpisodesPerDay")] = ("glucose", "ranges"),
+            [(Statistics, "lowMinutesPerDay")] = ("glucose", "ranges"),
+            [(Statistics, "lowEpisodesPerDay")] = ("glucose", "ranges"),
+            [(Statistics, "mean")] = ("glucose", "statistics"),
+            [(Statistics, "median")] = ("glucose", "statistics"),
+            [(Statistics, "sd")] = ("glucose", "statistics"),
+            [(Statistics, "cv")] = ("glucose", "statistics"),
+            [(Statistics, "gmi")] = ("glucose", "statistics"),
+            [(Statistics, "gri")] = ("glucose", "statistics"),
+            [(Statistics, "lbgi")] = ("glucose", "statistics"),
+            [(Statistics, "hbgi")] = ("glucose", "statistics"),
+            [(Statistics, "mage")] = ("glucose", "statistics"),
+            [(Statistics, "conga")] = ("glucose", "statistics"),
+            [(Statistics, "adrr")] = ("glucose", "statistics"),
+            [(Statistics, GlucoseStatisticsDataset.CoverageField)] = ("dataQuality", "coverage"),
+            [(Statistics, "daysWithData")] = ("dataQuality", "coverage"),
+            [(Statistics, "readingsPerDay")] = ("dataQuality", "coverage"),
+            [(Statistics, "tdd")] = ("insulin", "totals"),
+            [(Statistics, "basalPercent")] = ("insulin", "basal"),
+            [(Statistics, "basalPerDay")] = ("insulin", "basal"),
+            [(Statistics, "bolusesPerDay")] = ("insulin", "bolus"),
+            [(Statistics, "carbsPerDay")] = ("food", "carbs"),
+            [(Statistics, "icr")] = ("settings", "againstData"),
+            [(AidUseParameters.Name, "aidActivePercent")] = ("loop", "modes"),
+            [(AidUseParameters.Name, "aidRunningPercent")] = ("loop", "modes"),
+            [(AidUseParameters.Name, AidUseDataset.CoverageField)] = ("dataQuality", "coverage"),
+            [(SystemEventsParameters.Name, "alarmsPerDay")] = ("alerts", "deviceAlarms"),
+            [(SystemEventsParameters.Name, "warningsPerDay")] = ("alerts", "deviceAlarms"),
+            [(StepsParameters.Name, "stepsPerDay")] = ("activityBody", "movement"),
+            [(StepsParameters.Name, StepsDataset.CoverageField)] = ("dataQuality", "coverage"),
+            [(SleepParameters.Name, "overnightSleep")] = ("sleep", "sessions"),
+            [(SleepParameters.Name, SleepDataset.CoverageField)] = ("dataQuality", "coverage"),
+            [(MeterGlucoseParameters.Name, "checksPerDay")] = ("glucose", "meter"),
+            [(AlertInstancesParameters.Name, "alertsPerDay")] = ("alerts", "alertRules"),
+            [(CompressionLowsParameters.Name, "compressionLowsPerDay")] = ("dataQuality", "coverage"),
+            [(HeartRateParameters.Name, "meanHeartRate")] = ("activityBody", "heart"),
+            [(HeartRateParameters.Name, HeartRateDataset.CoverageField)] = ("dataQuality", "coverage"),
+            [(MealHabitsParameters.Name, MealHabitsDataset.CoverageField)] = ("dataQuality", "coverage"),
+            [(MealHabitsParameters.Name, MealHabitsDataset.SteadyField)] = ("food", "carbs"),
+            [(MealHabitsParameters.Name, MealHabitsDataset.PreBolusField)] = ("food", "carbs"),
+            [(MealHabitsParameters.Name, MealHabitsDataset.WalkField)] = ("food", "carbs"),
         };
 
     /// <summary>The top of <paramref name="condition"/>'s pin bar: its entry in <see cref="ScaleMaxes"/>, else 100 for a percent.</summary>

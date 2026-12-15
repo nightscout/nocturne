@@ -120,6 +120,14 @@ public static class MemberScopeResolver
         Resolve(effectivePermissions, AuthType.SessionCookie, new HashSet<string>());
 
     /// <summary>
+    /// Whether an acknowledgement by someone holding <paramref name="effectivePermissions"/> applies to everyone
+    /// the alert reaches, rather than muting it for them alone: the membership grants
+    /// <see cref="Scope.AlertsReadWrite"/> (<see cref="ResolveForMember"/>).
+    /// </summary>
+    public static bool AcknowledgesForEveryone(IReadOnlySet<string> effectivePermissions) =>
+        Scope.Satisfies(ResolveForMember(effectivePermissions), Scope.AlertsReadWrite);
+
+    /// <summary>
     /// Resolves the scopes a membership grants on a credential.
     /// </summary>
     /// <param name="effectivePermissions">
