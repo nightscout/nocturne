@@ -32,11 +32,16 @@ namespace Nocturne.API.Tests.Controllers.V4.Identity;
 /// Verifies the grant ceiling on member role and permission assignment: a caller can only hand
 /// out permissions it holds itself, and cannot edit its own membership. Without the ceiling, a
 /// caller past the <c>members.manage</c> gate could write <c>directPermissions: ["*"]</c> onto
-/// any membership, including its own.
+/// any membership, including its own. Runs on PostgreSQL under the runtime role, since an end date or a
+/// removal stops what the member made with set-based statements.
 /// </summary>
-public sealed class MemberInviteControllerGrantCeilingTests : IDisposable
+[Trait("Category", "Integration")]
+public sealed class MemberInviteControllerGrantCeilingPostgresTests(MemberInviteControllerGrantCeilingPostgresTests.Database database)
+    : IClassFixture<MemberInviteControllerGrantCeilingPostgresTests.Database>, IAsyncLifetime
 {
-    private readonly NocturneDbContext _dbContext;
+    public sealed class Database() : MigratedDatabase("member_invite_grant_ceiling");
+
+    private NocturneDbContext _dbContext = null!;
     private readonly PublicAccessCacheService _publicAccessCache = TestPublicAccessCache.Create();
     private readonly Guid _tenantId = Guid.CreateVersion7();
     private readonly Guid _callerSubjectId = Guid.CreateVersion7();
@@ -51,24 +56,15 @@ public sealed class MemberInviteControllerGrantCeilingTests : IDisposable
     private static readonly string[] AdministratorScopes =
         [.. RoleSeeds.Permissions[RoleSeeds.Admin]];
 
-    public MemberInviteControllerGrantCeilingTests()
+    public async Task InitializeAsync()
     {
-        _dbContext = TestDbContextFactory.CreateInMemoryContext();
-        // The controller runs on a tenant-pinned context, and the seeded rows must be written
-        // under the same tenant for EnforceTenantOwnership to accept later modifications.
-        _dbContext.TenantId = _tenantId;
-        Seed();
+        await NpgsqlTestCommands.SeedTenantAsync(database.MigratorConnectionString, _tenantId, displayName: "Test Tenant");
+        _dbContext = TestContexts.Context(database.AppConnectionString, _tenantId);
+        await SeedAsync();
     }
 
-    private void Seed()
+    private async Task SeedAsync()
     {
-        _dbContext.Tenants.Add(new TenantEntity
-        {
-            Id = _tenantId,
-            Slug = "test",
-            DisplayName = "Test Tenant",
-        });
-
         var ownerRole = new TenantRoleEntity
         {
             Id = Guid.CreateVersion7(),
@@ -117,7 +113,7 @@ public sealed class MemberInviteControllerGrantCeilingTests : IDisposable
         _callerMemberId = callerMember.Id;
         _targetMemberId = targetMember.Id;
 
-        _dbContext.SaveChanges();
+        await _dbContext.SaveChangesAsync();
         _dbContext.ChangeTracker.Clear();
     }
 
@@ -182,6 +178,10 @@ public sealed class MemberInviteControllerGrantCeilingTests : IDisposable
     /// <summary>The reason both role and permission edits give for a self-edit.</summary>
     private const string SelfEditReason =
         "Cannot change your own roles or permissions; ask another member with members.manage.";
+
+    /// <summary>The role assignments of this test's tenant; the database holds every test's.</summary>
+    private IQueryable<TenantMemberRoleEntity> RolesHere =>
+        _dbContext.TenantMemberRoles.Where(mr => mr.TenantMember.TenantId == _tenantId);
 
     private Task<List<string>?> TargetPermissionsAsync() => PermissionsOfAsync(_targetMemberId);
 
@@ -335,7 +335,7 @@ public sealed class MemberInviteControllerGrantCeilingTests : IDisposable
             StatusCodes.Status403Forbidden,
             "Cannot grant '*' because the caller does not hold it.");
 
-        (await _dbContext.TenantMemberRoles.AnyAsync()).Should().BeFalse();
+        (await RolesHere.AnyAsync()).Should().BeFalse();
     }
 
     [Fact]
@@ -357,7 +357,7 @@ public sealed class MemberInviteControllerGrantCeilingTests : IDisposable
             StatusCodes.Status403Forbidden,
             "Cannot grant '*' because the caller does not hold it.");
 
-        (await _dbContext.TenantMemberRoles.AnyAsync()).Should().BeFalse();
+        (await RolesHere.AnyAsync()).Should().BeFalse();
     }
 
     [Fact]
@@ -559,7 +559,7 @@ public sealed class MemberInviteControllerGrantCeilingTests : IDisposable
 
         ShouldRefuse(result, StatusCodes.Status400BadRequest, SelfEditReason);
 
-        (await _dbContext.TenantMemberRoles.AnyAsync()).Should().BeFalse();
+        (await RolesHere.AnyAsync()).Should().BeFalse();
     }
 
     [Fact]
@@ -734,7 +734,7 @@ public sealed class MemberInviteControllerGrantCeilingTests : IDisposable
             CancellationToken.None);
 
         ShouldRefuse(result, StatusCodes.Status403Forbidden, HistoryCeilingReason);
-        (await _dbContext.TenantMemberRoles.AnyAsync()).Should().BeFalse();
+        (await RolesHere.AnyAsync()).Should().BeFalse();
     }
 
     [Fact]
@@ -1160,7 +1160,7 @@ public sealed class MemberInviteControllerGrantCeilingTests : IDisposable
             _targetMemberId, new SetMemberRolesRequest([_ownerRoleId]), _publicAccessCache, CancellationToken.None);
 
         ShouldRefuse(result, StatusCodes.Status400BadRequest, AccessEndRequest.ClearBeforeOwnerDetail);
-        (await _dbContext.TenantMemberRoles.AnyAsync()).Should().BeFalse();
+        (await RolesHere.AnyAsync()).Should().BeFalse();
     }
 
     [Fact]
@@ -1216,7 +1216,7 @@ public sealed class MemberInviteControllerGrantCeilingTests : IDisposable
     private async Task<(string Permissions, bool Limited, int Roles)> TargetStateAsync()
     {
         var member = await _dbContext.TenantMembers.AsNoTracking().FirstAsync(m => m.Id == _targetMemberId);
-        return (string.Join(",", member.DirectPermissions ?? []), member.LimitTo24Hours, await _dbContext.TenantMemberRoles.CountAsync());
+        return (string.Join(",", member.DirectPermissions ?? []), member.LimitTo24Hours, await RolesHere.CountAsync());
     }
 
     [Theory]
@@ -1418,5 +1418,5 @@ public sealed class MemberInviteControllerGrantCeilingTests : IDisposable
         }
     }
 
-    public void Dispose() => _dbContext.Dispose();
+    public async Task DisposeAsync() => await _dbContext.DisposeAsync();
 }

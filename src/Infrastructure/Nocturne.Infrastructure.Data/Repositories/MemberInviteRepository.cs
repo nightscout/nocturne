@@ -181,11 +181,8 @@ public class MemberInviteRepository : IMemberInviteRepository
                || await db.MemberInvites.Where(CanBeAcceptedAt(now)).Where(MadeByMemberInForce(db, now)).AnyAsync(ct);
     }
 
-    private static IQueryable<TenantMemberEntity> MembersInForce(NocturneDbContext db, DateTime now) =>
-        db.TenantMembers.Where(MembershipLiveness.IsLive(now));
-
     private static Expression<Func<MemberInviteEntity, bool>> MadeByMemberInForce(NocturneDbContext db, DateTime now) =>
-        i => MembersInForce(db, now).Any(m => m.TenantId == i.TenantId && m.SubjectId == i.CreatedBySubjectId);
+        MembershipLiveness.MadeByMemberInForce<MemberInviteEntity>(db.TenantMembers, now, i => i.TenantId, i => i.CreatedBySubjectId);
 
     private static Expression<Func<MemberInviteEntity, bool>> CanBeAcceptedAt(DateTime now) =>
         i => i.RevokedAt == null && i.ExpiresAt > now && (i.MaxUses == null || i.UseCount < i.MaxUses);

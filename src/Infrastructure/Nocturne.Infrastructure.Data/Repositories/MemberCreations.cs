@@ -29,15 +29,16 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 /// The member invites they made are not capped: a membership's end is read at accept
 /// (<see cref="MemberInviteRepository.TryClaimUseAsync"/>), and only removal revokes them, with an
 /// unstage when the removal is refused, so removal does that itself. Removal deletes the live alert
-/// invites they made (<see cref="AlertInviteRepository.StageRevokeLiveMadeByAsync"/>), as the invite's own revoke does.
+/// invites they made (<see cref="AlertInviteRepository.DeleteLiveMadeByAsync"/>), as the invite's own revoke does.
 /// </remarks>
 public static class MemberCreations
 {
     /// <summary>
     /// Stages on <paramref name="unit"/>, without saving, the cap at <paramref name="end"/> of
     /// everything <paramref name="subjectId"/> made: the grants and public links live at <paramref name="now"/>,
-    /// every alert channel that stops later or never, and every live import they started. The unit
-    /// must be pinned to the membership's tenant, and a revocation already staged on it is respected.
+    /// every alert channel that stops later or never, every live import they started, and the alert invites
+    /// they made, whose expiry is lowered at once on the unit's transaction. The unit must be pinned to the
+    /// membership's tenant, and a revocation already staged on it is respected.
     /// </summary>
     /// <returns>What it lowered, for the caller to evict once the unit commits.</returns>
     public static async Task<MemberCreationsCap> CapAsync(
