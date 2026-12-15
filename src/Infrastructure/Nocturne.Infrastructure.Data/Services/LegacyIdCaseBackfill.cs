@@ -105,11 +105,21 @@ public sealed class LegacyIdCaseBackfill : ILegacyIdCaseBackfill
             async token =>
             {
                 var losers = await db.Database.SqlQueryRaw<Guid>(
-                        "WITH page AS (SELECT " + column + " AS legacy_id FROM " + name + " WHERE" + window + ") "
-                        + "SELECT id AS \"Value\" FROM ("
-                        + "SELECT r.id, row_number() OVER (PARTITION BY lower(r." + column + ") ORDER BY r." + arrival + ", r.id) AS rank "
-                        + "FROM " + name + " r WHERE r.tenant_id = {0} AND r.deleted_at IS NULL AND r." + column
-                        + " IN (SELECT legacy_id FROM page UNION SELECT lower(legacy_id) FROM page)) ranked WHERE ranked.rank > 1",
+                        LiveRows.Expand(
+                            // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+                            "WITH page AS (SELECT " + column + " AS legacy_id FROM " + name + " WHERE" + window + ") "
+                            // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+                            + "SELECT id AS \"Value\" FROM ("
+                            // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+                            + "SELECT r.id, row_number() OVER (PARTITION BY lower(r." + column + ") ORDER BY r." + arrival + ", r.id) AS rank "
+                            // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+                            + "FROM " + name + " r WHERE LIVE_ROWS(r) AND r." + column
+                            // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+                            + " IN (SELECT legacy_id FROM page UNION SELECT lower(legacy_id) FROM page)) ranked WHERE ranked.rank > 1",
+                            // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+                            "{0}",
+                            // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+                            "r"),
                         arguments)
                     .ToListAsync(token);
                 var retiredRows = losers.Count == 0

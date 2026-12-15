@@ -115,18 +115,24 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     public async Task<IReadOnlyList<string>> GetLiveInvalidLegacyIdsAsync(CancellationToken ct = default)
     {
         await using var db = await contexts.CreateAsync(ct);
-        return await db.Database.SqlQuery<string>($"""
-            SELECT legacy_id AS "Value" FROM temp_basals
-            WHERE deleted_at IS NULL AND legacy_id IS NOT NULL AND (additional_properties -> 'isValid') = 'false'::jsonb
+        return await db.Database.SqlQuery<string>(LiveRows.Apply(db.TenantId, $"""
+            SELECT legacy_id AS "Value" FROM temp_basals t
+            WHERE LIVE_ROWS(t) AND legacy_id IS NOT NULL AND (additional_properties -> 'isValid') = 'false'::jsonb
             UNION
-            SELECT legacy_id FROM profile_activations
-            WHERE deleted_at IS NULL AND legacy_id IS NOT NULL AND (additional_properties -> 'isValid') = 'false'::jsonb
+            SELECT legacy_id FROM profile_activations p
+            WHERE LIVE_ROWS(p) AND legacy_id IS NOT NULL AND (additional_properties -> 'isValid') = 'false'::jsonb
             UNION
-            SELECT original_id FROM state_spans
-            WHERE deleted_at IS NULL AND original_id IS NOT NULL
+            SELECT original_id FROM state_spans s
+            WHERE LIVE_ROWS(s) AND original_id IS NOT NULL
               AND category = ANY({TreatmentSpanCategories.ToArray()})
               AND (metadata -> 'isValid') = 'false'::jsonb
-            """).OrderBy(id => id).ToListAsync(ct);
+            """,
+            // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+            "t",
+            // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+            "p",
+            // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+            "s")).OrderBy(id => id).ToListAsync(ct);
     }
 
     /// <inheritdoc />
