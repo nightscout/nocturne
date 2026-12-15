@@ -23,8 +23,8 @@ internal static class SweepServices
     /// <summary>
     /// Adds a double for each sweep service the collection does not already register: the notices
     /// with nothing to report, a supersession check and a repeat check that find nothing, members and
-    /// a store and channels that a test with no member channel never reads, a settable tenant and the scope's
-    /// audit context.
+    /// a store and channels that a test with no member channel never reads, Nocturne Relay off with no
+    /// fallback channels, a settable tenant and the scope's audit context.
     /// </summary>
     public static IServiceCollection AddSweepServices(this IServiceCollection services)
     {
@@ -41,6 +41,8 @@ internal static class SweepServices
                 new Dictionary<Guid, IReadOnlyList<AlertRuleChannelSnapshot>>())));
         services.TryAddSingleton(Mock.Of<INocturneDbContextFactory>());
         services.TryAddSingleton<IRelayChannelGate>(TestRelayGate.Off);
+        services.TryAddSingleton(Mock.Of<IRelayFallbackChannels>());
+        services.TryAddSingleton<RelayDeliveryWatch>();
         services.TryAddScoped<ITenantAccessor>(_ => new SettableTenantAccessor());
         services.TryAddScoped<IAuditContext, AuditContext>();
         services.TryAddSingleton(_ => Lifecycles.Engine());

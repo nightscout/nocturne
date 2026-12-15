@@ -15,7 +15,7 @@ public class NotificationLabelWireFormatTests
         "alert_repeat_unevaluable_subtitle", "alert_no_level_zero_channel_subtitle",
         "alert_held_subtitle", "alert_held_closed_subtitle", "alert_forecast_off_subtitle", "alert_channel_stopped",
         "alert_channel_stopped_subtitle", "alert_channel_no_recipient", "alert_channel_no_recipient_subtitle",
-        "open_platform_settings", "release_installed", "relay_ending", "team_renamed", "team_staff_joined",
+        "open_platform_settings", "release_installed", "relay_ending", "relay_down", "relay_restored", "team_renamed", "team_staff_joined",
         "team_staff_waiting", "share_link_rotated", "share_link_rotated_subtitle", "share_link_reset",
         "share_link_reset_subtitle", "device_clock_deviation", "device_clock_deviation_subtitle",
         "device_clock_ahead", "device_clock_ahead_subtitle", "declared_zone_changed",
@@ -27,7 +27,7 @@ public class NotificationLabelWireFormatTests
     private static readonly string[] FiledTypes =
     [
         "alert.firing", "alert.unevaluable", "alert.held", "alerts.channelNotSending", "team.staff_waiting",
-        "team.staff_joined", "team.renamed", "system.update_available", "system.release_installed", "system.relay_ending",
+        "team.staff_joined", "team.renamed", "system.update_available", "system.release_installed", "system.relay_ending", "system.relay_outage",
         "system.instance_key_changed", "system.instance_key_changed_platform", "data.rejected_uploads",
         "profile.raw_mmol_values", "meal_matching.suggested_match", "glucose.compression_low_review",
         "external.operator", "external.app", "membership.requested",
