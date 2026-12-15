@@ -3,6 +3,7 @@ title: Chat Bots
 ---
 
 <script>
+  import SiteNote from '#lib/components/docs/site/SiteNote.svelte';
   import Callout from '@nocturne/cms/components/Callout.svelte';
 </script>
 
@@ -106,15 +107,16 @@ platform's page.
 ## Webhooks
 
 Each platform delivers messages to Nocturne by calling a webhook endpoint. You register these
-URLs in the platform's developer console (the per-platform pages say exactly where). Replace
-`your-instance.com` with your Nocturne domain:
+URLs in the platform's developer console (the per-platform pages say exactly where).
+
+<SiteNote />
 
 | Platform | Webhook endpoint |
 |----------|------------------|
-| Discord | `https://your-instance.com/api/v4/webhooks/discord` |
-| Slack | `https://your-instance.com/api/v4/webhooks/slack` |
-| Telegram | `https://your-instance.com/api/v4/webhooks/telegram` |
-| WhatsApp | `https://your-instance.com/api/v4/webhooks/whatsapp` |
+| Discord | `https://nocturne.example.com/api/v4/webhooks/discord` |
+| Slack | `https://nocturne.example.com/api/v4/webhooks/slack` |
+| Telegram | `https://nocturne.example.com/api/v4/webhooks/telegram` |
+| WhatsApp | `https://nocturne.example.com/api/v4/webhooks/whatsapp` |
 
 ## Receiving alerts
 

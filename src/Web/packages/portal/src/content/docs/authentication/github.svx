@@ -3,6 +3,7 @@ title: Sign in with GitHub
 ---
 
 <script>
+  import SiteNote from '#lib/components/docs/site/SiteNote.svelte';
   import Callout from '@nocturne/cms/components/Callout.svelte';
   import PlatformAdminNote from '#lib/components/docs/PlatformAdminNote.svelte';
 </script>
@@ -22,19 +23,21 @@ creating an OAuth App on GitHub and registering it in Nocturne.
 | Field | Value |
 |-------|-------|
 | **Application name** | `Nocturne` |
-| **Homepage URL** | `https://your-instance.com` |
-| **Authorization callback URL** | `https://your-instance.com/api/auth/oidc/callback` |
+| **Homepage URL** | `https://nocturne.example.com` |
+| **Authorization callback URL** | `https://nocturne.example.com/api/auth/oidc/callback` |
 
 Then select **Add callback URL** two times and add the other two
 [redirect URIs](/docs/authentication/oidc#the-redirect-uris):
 
 ```
-https://your-instance.com/api/auth/oidc/link/callback
-https://your-instance.com/api/v4/setup/oidc/callback
+https://nocturne.example.com/api/auth/oidc/link/callback
+https://nocturne.example.com/api/v4/setup/oidc/callback
 ```
 
-Replace `your-instance.com` with the domain in your **BASE_DOMAIN** setting. Use that domain
+Replace `nocturne.example.com` with the domain in your **BASE_DOMAIN** setting. Use that domain
 itself, not the subdomain of a site.
+
+<SiteNote />
 
 4. Select **Register application**
 

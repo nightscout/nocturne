@@ -3,6 +3,7 @@ title: Sign in with any OIDC provider
 ---
 
 <script>
+  import SiteNote from '#lib/components/docs/site/SiteNote.svelte';
   import Callout from '@nocturne/cms/components/Callout.svelte';
   import PlatformAdminNote from '#lib/components/docs/PlatformAdminNote.svelte';
 </script>
@@ -22,13 +23,15 @@ Whichever provider you use, register these three redirect (callback) URIs with i
 
 | Redirect URI | Nocturne uses it when |
 |--------------|-----------------------|
-| `https://your-instance.com/api/auth/oidc/callback` | A person signs in with the provider. |
-| `https://your-instance.com/api/auth/oidc/link/callback` | A signed-in person links the provider to their account, or adds it during account recovery. |
-| `https://your-instance.com/api/v4/setup/oidc/callback` | The first owner of a site signs in with the provider during first-run setup. |
+| `https://nocturne.example.com/api/auth/oidc/callback` | A person signs in with the provider. |
+| `https://nocturne.example.com/api/auth/oidc/link/callback` | A signed-in person links the provider to their account, or adds it during account recovery. |
+| `https://nocturne.example.com/api/v4/setup/oidc/callback` | The first owner of a site signs in with the provider during first-run setup. |
 
-Replace `your-instance.com` with the domain in your **BASE_DOMAIN** setting, not the subdomain
+Replace `nocturne.example.com` with the domain in your **BASE_DOMAIN** setting, not the subdomain
 of a site. The URIs are the same for every provider. Only the credentials differ. A provider
 refuses to send the person back to a URI that it does not have, so register all three.
+
+<SiteNote />
 
 ## Two ways to configure providers
 

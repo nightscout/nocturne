@@ -3,6 +3,7 @@ title: Sign in with Google
 ---
 
 <script>
+  import SiteNote from '#lib/components/docs/site/SiteNote.svelte';
   import Callout from '@nocturne/cms/components/Callout.svelte';
   import PlatformAdminNote from '#lib/components/docs/PlatformAdminNote.svelte';
 </script>
@@ -51,13 +52,15 @@ If you do not already have a Google Cloud project:
    that matches one of them exactly.
 
 ```
-https://your-instance.com/api/auth/oidc/callback
-https://your-instance.com/api/auth/oidc/link/callback
-https://your-instance.com/api/v4/setup/oidc/callback
+https://nocturne.example.com/api/auth/oidc/callback
+https://nocturne.example.com/api/auth/oidc/link/callback
+https://nocturne.example.com/api/v4/setup/oidc/callback
 ```
 
-Replace `your-instance.com` with the domain in your **BASE_DOMAIN** setting (for example,
+Replace `nocturne.example.com` with the domain in your **BASE_DOMAIN** setting (for example,
 `nocturne.example.com`). Use that domain itself, not the subdomain of a site.
+
+<SiteNote />
 
 6. Select **Create**
 7. Copy the **Client ID** and **Client secret**. You will need both in the next step
