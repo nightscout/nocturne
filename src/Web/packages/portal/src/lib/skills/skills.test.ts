@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { crc32 as zlibCrc32 } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { DOCS_NAV_SECTIONS } from '#lib/data/docs-nav.js';
-import { llmsTxt } from '#lib/llms.js';
+import { linkText, llmsTxt } from '#lib/llms.js';
 import { frontmatter, SKILLS } from './catalogue.js';
 import { DISCOVERY_SCHEMA, discoveryIndex } from './discovery.js';
 import { crc32, zip } from './zip.js';
@@ -171,6 +171,10 @@ describe('llms.txt', () => {
     for (const skill of SKILLS) {
       expect(text).toContain(`](https://getnocturne.dev/.well-known/agent-skills/${skill.name}/SKILL.md): `);
     }
+  });
+
+  it('escapes brackets and backslashes in link text', () => {
+    expect(linkText('a [b] \\c')).toBe('a \\[b\\] \\\\c');
   });
 
   it('puts no heading above H3 before the first section', () => {

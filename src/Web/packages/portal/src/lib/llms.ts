@@ -7,10 +7,10 @@ import { skillPath, type AgentSkill } from '#lib/skills/catalogue.js';
 
 /** The hosted OpenAPI documents, which the interactive reference also loads. */
 const OPENAPI_HOST = 'https://nocturne.run';
-
-/** Markdown link text cannot hold an unescaped `]`. */
-function linkText(text: string): string {
-  return text.replace(/[[\]]/g, '\\$&');
+/** Markdown link text cannot hold an unescaped `[` or `]`, and a `\` would escape the character after it. */
+/** Markdown link text cannot hold an unescaped `[` or `]`, and a `\\` would escape what follows it. */
+export function linkText(text: string): string {
+  return text.replace(/[\\[\]]/g, '\\$&');
 }
 
 /**
