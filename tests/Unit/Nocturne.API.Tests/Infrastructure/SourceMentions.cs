@@ -6,6 +6,8 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// <summary>
 /// The members of a source that name a method or construct a type, each written
 /// <c>path: Type.Member</c> (<see cref="EnclosingMember"/>), for the guards that pin who may do a thing.
+/// It matches by spelling and reads no type. Only the auth guards still call it, until their owner
+/// review moves them onto <see cref="SymbolMatching"/>; every other guard binds its symbols.
 /// </summary>
 internal static class SourceMentions
 {

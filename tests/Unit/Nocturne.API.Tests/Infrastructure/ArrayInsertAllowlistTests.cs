@@ -1,3 +1,5 @@
+using Microsoft.CodeAnalysis.CSharp;
+
 namespace Nocturne.API.Tests.Infrastructure;
 
 /// <summary>
@@ -9,6 +11,12 @@ namespace Nocturne.API.Tests.Infrastructure;
 [Trait("Category", "Guard")]
 public class ArrayInsertAllowlistTests
 {
+    private const string Scope = "Nocturne.Infrastructure.Data.Extensions.ArrayInsertScope";
+
+    private const string Extensions = "Nocturne.Infrastructure.Data.Extensions.ArrayInsertExtensions";
+
+    private static CSharpCompilation Compilation => RepoCompilation.Under("src");
+
     private static readonly AllowlistFence Opens = new(
         "opens ArrayInsertScope",
         new Dictionary<string, string>
@@ -18,7 +26,7 @@ public class ArrayInsertAllowlistTests
             ["src/API/Nocturne.API/Services/Seeding/SampleDataHistoryWriter.cs: SampleDataHistoryWriter.WriteActivityAsync"] =
                 "the seed's heart rates and step counts, written by a system-attributed scope",
         },
-        source => SourceMentions.Reading(source, "ArrayInsertScope", "Open"));
+        source => Compilation.Reaching(source, Scope, "Open").Members(source));
 
     private static readonly Dictionary<string, string> Sites = new()
     {
@@ -31,10 +39,10 @@ public class ArrayInsertAllowlistTests
     };
 
     private static readonly AllowlistFence Inserts = new(
-        "inserts by arrays", Sites, source => SourceMentions.Calling(source, ["InsertByArraysAsync"]));
+        "inserts by arrays", Sites, source => Compilation.Reaching(source, Extensions, "InsertByArraysAsync").Members(source));
 
     private static readonly AllowlistFence Checks = new(
-        "checks ArrayInsertScope.IsOpen", Sites, source => SourceMentions.Reading(source, "ArrayInsertScope", "IsOpen"));
+        "checks ArrayInsertScope.IsOpen", Sites, source => Compilation.Reaching(source, Scope, "IsOpen").Members(source));
 
     [Fact]
     public void OnlyTheSeedOpensTheScope()
@@ -55,5 +63,33 @@ public class ArrayInsertAllowlistTests
     {
         Inserts.Unlisted(RepoSources.Src).Should().BeEmpty($"only the allowlisted members may be the code that {Inserts.Rule}");
         Inserts.Stale(RepoSources.Src).Should().BeEmpty("a stale entry would silently cover a future call in that member");
+    }
+
+    [Fact]
+    public void NoNameOfTheScopeIsLeftUnbound()
+    {
+        var unbound = RepoSources.Src.SelectMany(source =>
+            new[] { "Open", "IsOpen" }.SelectMany(member => Compilation.Reaching(source, Scope, member).UnboundMembers(source))
+                .Concat(Compilation.Reaching(source, Extensions, "InsertByArraysAsync").UnboundMembers(source))).ToList();
+
+        unbound.Should().BeEmpty("a name the scan cannot bind proves nothing about what it reaches");
+    }
+
+    [Theory]
+    [InlineData("class C { void M() { Nocturne.Infrastructure.Data.Extensions.ArrayInsertScope.Open(); } }", 1)]
+    [InlineData("using Scope = Nocturne.Infrastructure.Data.Extensions.ArrayInsertScope;\nclass C { void M() { Scope.Open(); } }", 1)]
+    [InlineData("using static Nocturne.Infrastructure.Data.Extensions.ArrayInsertScope;\nclass C { void M() { Open(); } }", 1)]
+    [InlineData("using static Nocturne.Infrastructure.Data.Extensions.ArrayInsertScope;\nclass C { bool M() => IsOpen; }", 1)]
+    [InlineData("using Nocturne.Infrastructure.Data.Extensions;\nclass C { System.Func<System.IDisposable> M() => ArrayInsertScope.Open; }", 1)]
+    [InlineData("class C { void M() { Other.Open(); } }\nclass Other { public static void Open() { } }", 0)]
+    public void TheGuardSeesTheScopeHoweverItIsSpelt(string source, int expected)
+    {
+        var compilation = RepoCompilation.OfSnippet(source);
+        var tree = RepoCompilation.SnippetTree(compilation);
+        var snippet = SourceFile.Of(tree);
+        var reached = compilation.Reaching(snippet, Scope, "Open").Nodes.Count + compilation.Reaching(snippet, Scope, "IsOpen").Nodes.Count;
+
+        reached.Should().Be(expected);
+        compilation.Reaching(snippet, Scope, "Open").Unbound.Should().BeEmpty();
     }
 }

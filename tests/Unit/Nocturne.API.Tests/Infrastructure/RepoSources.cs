@@ -56,14 +56,30 @@ internal static class RepoSources
 }
 
 /// <summary>One source file: its repository-relative path with forward slashes, its text, and its syntax tree, parsed on first use.</summary>
-internal sealed class SourceFile(string path, string text)
+internal sealed class SourceFile
 {
-    private readonly Lazy<SyntaxTree> _tree =
-        new(() => CSharpSyntaxTree.ParseText(text, path: path), LazyThreadSafetyMode.ExecutionAndPublication);
+    private readonly Lazy<SyntaxTree> _tree;
 
-    public string Path { get; } = path;
+    public SourceFile(string path, string text)
+    {
+        Path = path;
+        Text = text;
+        _tree = new(() => CSharpSyntaxTree.ParseText(text, path: path), LazyThreadSafetyMode.ExecutionAndPublication);
+    }
 
-    public string Text { get; } = text;
+    private SourceFile(string path, SyntaxTree tree)
+    {
+        Path = path;
+        Text = tree.ToString();
+        _tree = new(tree);
+    }
+
+    /// <summary>A source over a tree that already belongs to a compilation, such as an inline snippet's.</summary>
+    public static SourceFile Of(SyntaxTree tree, string path = "C.cs") => new(path, tree);
+
+    public string Path { get; }
+
+    public string Text { get; }
 
     public SyntaxTree Tree => _tree.Value;
 }

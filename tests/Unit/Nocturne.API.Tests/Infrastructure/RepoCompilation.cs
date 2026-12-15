@@ -64,13 +64,10 @@ internal static class RepoCompilation
         Roots.GetOrAdd(root, key => new Lazy<CSharpCompilation>(() => Compile(key), LazyThreadSafetyMode.ExecutionAndPublication)).Value;
 
     /// <summary>
-    /// A compilation of <paramref name="trees"/> against everything the API project compiles
-    /// against. A test assembly name sees <c>Nocturne.Infrastructure.Data</c>'s internals, as the
-    /// API's own does not.
+    /// A compilation of <paramref name="trees"/> against everything the API project compiles against
+    /// except the assemblies named in <paramref name="own"/>. A test assembly name sees
+    /// <c>Nocturne.Infrastructure.Data</c>'s internals, as the API's own does not.
     /// </summary>
-    public static CSharpCompilation Of(string assemblyName, IEnumerable<SyntaxTree> trees) =>
-        Of(assemblyName, trees, [ApiAssembly]);
-
     private static CSharpCompilation Of(string assemblyName, IEnumerable<SyntaxTree> trees, IReadOnlyCollection<string> own) =>
         CSharpCompilation.Create(
             assemblyName,
@@ -83,7 +80,7 @@ internal static class RepoCompilation
     /// that holds the usings and declarations the snippets of a guard share.
     /// </summary>
     public static CSharpCompilation OfSnippet(string source, string support = "") =>
-        Of(TestAssembly, [CSharpSyntaxTree.ParseText(BaseImplicitUsings + WebImplicitUsings), CSharpSyntaxTree.ParseText(support), CSharpSyntaxTree.ParseText(source)]);
+        Of(TestAssembly, [CSharpSyntaxTree.ParseText(BaseImplicitUsings + WebImplicitUsings), CSharpSyntaxTree.ParseText(support), CSharpSyntaxTree.ParseText(source)], [ApiAssembly]);
 
     /// <summary>The syntax tree of the one inline source of an <see cref="OfSnippet"/> compilation.</summary>
     public static SyntaxTree SnippetTree(CSharpCompilation snippet) => snippet.SyntaxTrees[^1];

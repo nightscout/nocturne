@@ -18,7 +18,7 @@ namespace Nocturne.API.Tests.Timestamps;
 /// <see cref="UploaderTimestamp"/> instead.
 /// </summary>
 /// <remarks>
-/// A scan of the bound sources: a call is a parse when the model binds it to <c>Parse</c>, <c>TryParse</c>,
+/// A scan of the bound sources, which compile once with the rest of <c>src</c>: a call is a parse when the model binds it to <c>Parse</c>, <c>TryParse</c>,
 /// <c>ParseExact</c> or <c>TryParseExact</c> of <c>DateTime</c> or <c>DateTimeOffset</c>, whatever the spelling of the type. The
 /// CI runner is on UTC, where host-local and UTC agree, so no behavioural test
 /// can catch a new call site there.
@@ -108,9 +108,15 @@ public class HostLocalTimestampParseGuardTests
         scan.Sites.Select(site => site.Reason).Should().Equal("no DateTimeStyles");
     }
 
-    [Fact]
-    public void AParseTheScanCannotBindIsReported() =>
-        Detect("class C { object M(string s) => Missing.Parse(s); }").Unbound.Should().NotBeEmpty();
+    [Theory]
+    [InlineData("Missing.Parse(s)")]
+    [InlineData("Missing?.Parse(s)")]
+    [InlineData("Missing.Parse<int>(s)")]
+    [InlineData("Missing?.Parse<int>(s)")]
+    [InlineData("TryParse<int>(s)")]
+    [InlineData("missing.TryParseExact(s, \"O\", null, default, out var r)")]
+    public void AParseTheScanCannotBindIsReported(string call) =>
+        Detect($"class C {{ object? M(string s, Missing missing) => {call}; }}").Unbound.Should().NotBeEmpty();
 
     /// <summary>
     /// Whether <paramref name="text"/> can hold a site: a site names a date type and a parse method, however the
@@ -155,14 +161,13 @@ public class HostLocalTimestampParseGuardTests
         var sites = new List<ParseSite>();
         var unbound = new List<string>();
 
-        foreach (var root in ScannedTrees)
+        var compilation = RepoCompilation.Under("src");
+
+        foreach (var source in ScannedTrees.SelectMany(RepoSources.Under).Where(source => MayHold(source.Text)))
         {
-            foreach (var source in RepoSources.Under(root).Where(source => MayHold(source.Text)))
-            {
-                var scan = Detect(RepoCompilation.Under(root), source.Tree, source.Path);
-                sites.AddRange(scan.Sites);
-                unbound.AddRange(scan.Unbound);
-            }
+            var scan = Detect(compilation, source.Tree, source.Path);
+            sites.AddRange(scan.Sites);
+            unbound.AddRange(scan.Unbound);
         }
 
         return new Scanned(sites, unbound);
@@ -171,7 +176,8 @@ public class HostLocalTimestampParseGuardTests
     private static string NameOf(ExpressionSyntax expression) => expression switch
     {
         MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText,
-        IdentifierNameSyntax name => name.Identifier.ValueText,
+        MemberBindingExpressionSyntax binding => binding.Name.Identifier.ValueText,
+        SimpleNameSyntax name => name.Identifier.ValueText,
         _ => "",
     };
 

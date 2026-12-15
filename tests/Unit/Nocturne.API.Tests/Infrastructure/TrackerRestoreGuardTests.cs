@@ -2,7 +2,6 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Nocturne.Core.Models;
-using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Infrastructure;
 
@@ -35,7 +34,11 @@ public class TrackerRestoreGuardTests
     [Fact]
     public void TheMapperStillRestoresDefinitions()
     {
-        File.ReadAllText(Path.Combine(RepoTree.Root, Mapper)).Should().Contain("TrackerDefinition.Restore(");
+        var mapper = RepoSources.Src.Single(file => file.Path == Mapper);
+        var scan = Restores(RepoCompilation.Under("src"), mapper.Tree);
+
+        scan.Unbound.Should().BeEmpty();
+        scan.Calls.Should().BeGreaterThan(0, "the mapper is the one place a stored definition is restored");
     }
 
     [Theory]

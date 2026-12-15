@@ -1,4 +1,7 @@
-using System.Text.RegularExpressions;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Nocturne.Core.Models;
 
 namespace Nocturne.API.Tests.Infrastructure;
 
@@ -16,11 +19,15 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// The connectors have their own guard, <c>ConnectorCatchFilterRuleTests</c>.
 /// </summary>
 /// <remarks>
-/// A source scan: the offence is the text of a catch filter, which reflection cannot see.
+/// A scan of the bound sources, which reflection cannot see. The offence is a pair of adjacent operands of
+/// one <c>||</c> or <c>&amp;&amp;</c>, wherever it is written, read by what the model binds them to: an <c>is</c>
+/// test of <see cref="OperationCanceledException"/> or <see cref="TaskCanceledException"/> however the type is
+/// spelt, a <c>CancellationToken.IsCancellationRequested</c> read, a call of
+/// <see cref="CallerCancellation.IsTimeout"/>. The scan fails on one of those names it cannot bind.
 /// </remarks>
 [Trait("Category", "Unit")]
 [Trait("Category", "Guard")]
-public partial class CallerCancellationFilterRuleTests
+public class CallerCancellationFilterRuleTests
 {
     private const string ConnectorsTree = "src/Connectors/";
 
@@ -39,44 +46,30 @@ public partial class CallerCancellationFilterRuleTests
             "a fault while the job stops is not recorded as the run failing"),
     ];
 
-    private const string Cancelled = @"(?:System\s*\.\s*)?OperationCanceledException";
+    private const string CancelledName = "System.OperationCanceledException";
 
-    private const string NotCancelledTest = @"\(?\s*\w+\s+is\s+not\s+" + Cancelled + @"\s*\)?";
+    private static readonly string[] CancelledNames = [CancelledName, "System.Threading.Tasks.TaskCanceledException"];
 
-    private const string NegatedCancelledTest = @"!\s*\(\s*\w+\s+is\s+" + Cancelled + @"\s*\)";
+    private static readonly string[] Spellings =
+        ["IsCancellationRequested", "IsTimeout", "OperationCanceledException", "TaskCanceledException"];
 
-    private const string TokenCancelled = @"\w+(?:\s*\.\s*\w+)*\s*\.\s*IsCancellationRequested";
+    private const string Usings = "using System.Text.Json;\nusing Nocturne.Core.Models;\nusing static Nocturne.Core.Models.CallerCancellation;\n";
 
-    private const string TokenLive = @"!\s*" + TokenCancelled;
+    private const string Members = "CancellationToken ct, cancellationToken, stoppingToken, jobToken; CancellationTokenSource _cts = new(); ";
 
-    private const string CancelledType = @"(?:System\s*\.\s*)?(?:Task|Operation)CanceledException";
+    private sealed record Offences(int HandWritten, int CatchAll);
 
-    private const string CancelledPattern =
-        @"\w+\s+is\s+" + CancelledType + @"(?:\s+or\s+" + CancelledType + @")*(?!\s+or\b)";
+    private sealed record Scan(Offences Offences, IReadOnlyList<string> Unbound);
 
-    private const string TimeoutCall = @"(?:\w+\s*\.\s*)?IsTimeout\s*\([^()]*\)";
+    private sealed record Scanned(IReadOnlyDictionary<string, Offences> Files, IReadOnlyList<string> Unbound);
 
-    [GeneratedRegex(
-        NotCancelledTest + @"\s*\|\|\s*" + TokenLive
-        + "|" + TokenLive + @"\s*\|\|\s*" + NotCancelledTest
-        + "|" + NegatedCancelledTest + @"\s*\|\|\s*" + TokenLive
-        + "|" + TokenLive + @"\s*\|\|\s*" + NegatedCancelledTest
-        + @"|!\s*\(\s*\w+\s+is\s+" + Cancelled + @"\s*&&\s*" + TokenCancelled + @"\s*\)"
-        + @"|!\s*\(\s*" + TokenCancelled + @"\s*&&\s*\w+\s+is\s+" + Cancelled + @"\s*\)"
-        + "|" + NotCancelledTest + @"\s*\|\|\s*" + TimeoutCall
-        + "|" + TimeoutCall + @"\s*\|\|\s*" + NotCancelledTest
-        + "|" + CancelledPattern + @"\s*&&\s*" + TokenLive
-        + "|" + TokenLive + @"\s*&&\s*" + CancelledPattern)]
-    private static partial Regex HandWrittenFilter();
-
-    [GeneratedRegex(@"catch\s*\(\s*(?:System\s*\.\s*)?Exception\b[^)]*\)\s*when\s*\(\s*" + TokenLive + @"\s*\)")]
-    private static partial Regex LiveTokenCatchAll();
+    private static readonly Lazy<Scanned> Repository = new(ScanSources);
 
     [Fact]
     public void NoCatchOutsideTheConnectorsWritesTheNotCallerCancellationFilterByHandOutsideTheAllowlist()
     {
         Verify(
-            HandWrittenFilter(), Unnamed,
+            offences => offences.HandWritten, Unnamed,
             "a catch that survives anything but the caller's cancellation uses CallerCancellation.IsNot, and one that takes a timeout uses CallerCancellation.IsTimeout");
     }
 
@@ -84,13 +77,17 @@ public partial class CallerCancellationFilterRuleTests
     public void NoCatchAllOutsideTheConnectorsLetsAFaultAfterCancellationEscapeOutsideTheAllowlist()
     {
         Verify(
-            LiveTokenCatchAll(), FaultAfterCancellationEscapes,
+            offences => offences.CatchAll, FaultAfterCancellationEscapes,
             "a catch-all that takes any exception only while the token is live uses CallerCancellation.IsNot, or is listed with the reason a fault after cancellation must escape");
     }
 
-    private static void Verify(Regex offence, Allowed[] allowlist, string rule)
+    private static void Verify(Func<Offences, int> offence, Allowed[] allowlist, string rule)
     {
-        var found = CountsByFile(offence);
+        var found = Repository.Value.Files
+            .Where(file => offence(file.Value) > 0)
+            .ToDictionary(file => file.Key, file => offence(file.Value));
+
+        Repository.Value.Unbound.Should().BeEmpty("a name the scan cannot bind proves nothing about the filter it is in");
 
         var unlisted = found
             .Where(f => allowlist.All(a => a.File != f.Key))
@@ -130,8 +127,29 @@ public partial class CallerCancellationFilterRuleTests
     [InlineData("catch (Exception ex) when (!ct.IsCancellationRequested && ex is OperationCanceledException)")]
     [InlineData("catch (Exception ex) when (!ct.IsCancellationRequested && ex is TaskCanceledException)")]
     [InlineData("catch (Exception ex) when (ex is HttpRequestException or JsonException\n    || (ex is TaskCanceledException && !cancellationToken.IsCancellationRequested))")]
-    public void TheScanSeesEachHandWrittenSpelling(string filter) =>
-        HandWrittenFilter().Matches(filter).Should().HaveCount(1);
+    public void TheScanSeesEachHandWrittenSpelling(string filter)
+    {
+        var scan = ScanSnippet(Wrap(filter));
+
+        scan.Unbound.Should().BeEmpty();
+        scan.Offences.HandWritten.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData("using Cancelled = System.OperationCanceledException;\nclass C { " + Members + "void M(Exception ex) { try { } catch (Exception e) when (e is not Cancelled || !ct.IsCancellationRequested) { } } }", 1)]
+    [InlineData("using Cancelled = System.Threading.Tasks.TaskCanceledException;\nclass C { " + Members + "void M(Exception ex) { try { } catch (Exception e) when (e is Cancelled && !ct.IsCancellationRequested) { } } }", 1)]
+    [InlineData("using Live = System.Threading.CancellationToken;\nclass C { Live ct; void M() { try { } catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested) { } } }", 1)]
+    [InlineData("class C { " + Members + "bool M(Exception e) => e is not OperationCanceledException || !ct.IsCancellationRequested; }", 1)]
+    [InlineData("namespace Mine { class OperationCanceledException : Exception { } class C { " + Members + "bool M(Exception e) => e is not OperationCanceledException || !ct.IsCancellationRequested; } }", 0)]
+    [InlineData("class Flag { public bool IsCancellationRequested; }\nclass C { Flag flag = new(); bool M(Exception e) => e is not OperationCanceledException || !flag.IsCancellationRequested; }", 0)]
+    [InlineData("class Timeouts { public static bool IsTimeout(Exception e, CancellationToken t) => false; }\nclass C { " + Members + "bool M(Exception e) => e is not OperationCanceledException || Timeouts.IsTimeout(e, ct); }", 0)]
+    public void TheScanSeesASpellingTheTextMissedAndLeavesAFalseFriendAlone(string source, int expected)
+    {
+        var scan = ScanSnippet(source);
+
+        scan.Unbound.Should().BeEmpty();
+        scan.Offences.HandWritten.Should().Be(expected);
+    }
 
     [Theory]
     [InlineData("catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))")]
@@ -149,16 +167,38 @@ public partial class CallerCancellationFilterRuleTests
     [InlineData("catch (Exception ex) when (CallerCancellation.IsTimeout(ex, ct))")]
     [InlineData("catch (Exception ex) when (!ct.IsCancellationRequested)")]
     [InlineData("catch (Exception ex) when (ex is not InvalidOperationException)")]
-    public void TheScanLeavesTheLegitimateSpellingsAlone(string filter) =>
-        HandWrittenFilter().IsMatch(filter).Should().BeFalse();
+    public void TheScanLeavesTheLegitimateSpellingsAlone(string filter)
+    {
+        var scan = ScanSnippet(Wrap(filter));
+
+        scan.Unbound.Should().BeEmpty();
+        scan.Offences.HandWritten.Should().Be(0);
+    }
 
     [Theory]
     [InlineData("catch (Exception ex) when (!ct.IsCancellationRequested)")]
     [InlineData("catch (Exception) when (!stoppingToken.IsCancellationRequested)")]
     [InlineData("catch (Exception ex) when (!_cts.Token.IsCancellationRequested)")]
     [InlineData("catch (System.Exception ex) when (\n    !ct.IsCancellationRequested)")]
-    public void TheScanSeesEachCatchAllOfALiveToken(string filter) =>
-        LiveTokenCatchAll().Matches(filter).Should().HaveCount(1);
+    [InlineData("catch (Exception ex) when ((!ct.IsCancellationRequested))")]
+    public void TheScanSeesEachCatchAllOfALiveToken(string filter)
+    {
+        var scan = ScanSnippet(Wrap(filter));
+
+        scan.Unbound.Should().BeEmpty();
+        scan.Offences.CatchAll.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData("using Anything = System.Exception;\nclass C { " + Members + "void M() { try { } catch (Anything e) when (!ct.IsCancellationRequested) { } } }", 1)]
+    [InlineData("namespace Mine { class Exception : System.Exception { } class C { " + Members + "void M() { try { } catch (Exception e) when (!ct.IsCancellationRequested) { } } } }", 0)]
+    public void TheScanReadsTheCaughtTypeNotItsSpelling(string source, int expected)
+    {
+        var scan = ScanSnippet(source);
+
+        scan.Unbound.Should().BeEmpty();
+        scan.Offences.CatchAll.Should().Be(expected);
+    }
 
     [Theory]
     [InlineData("catch (OperationCanceledException) when (!ct.IsCancellationRequested)")]
@@ -166,13 +206,168 @@ public partial class CallerCancellationFilterRuleTests
     [InlineData("catch (Exception ex) when (ct.IsCancellationRequested)")]
     [InlineData("catch (Exception ex) when (!ct.IsCancellationRequested && ex is InvalidOperationException)")]
     [InlineData("catch (InvalidOperationException ex) when (!ct.IsCancellationRequested)")]
-    public void TheScanLeavesOtherCatchesOfALiveTokenAlone(string filter) =>
-        LiveTokenCatchAll().IsMatch(filter).Should().BeFalse();
+    public void TheScanLeavesOtherCatchesOfALiveTokenAlone(string filter)
+    {
+        var scan = ScanSnippet(Wrap(filter));
 
-    private static Dictionary<string, int> CountsByFile(Regex offence) =>
-        RepoSources.Src
-            .Where(file => !file.Path.StartsWith(ConnectorsTree, StringComparison.Ordinal))
-            .Select(file => (file.Path, Count: offence.Matches(file.Text).Count))
-            .Where(c => c.Count > 0)
-            .ToDictionary(c => c.Path, c => c.Count);
+        scan.Unbound.Should().BeEmpty();
+        scan.Offences.CatchAll.Should().Be(0);
+    }
+
+    [Fact]
+    public void TheScanReportsACancellationNameItCannotBind()
+    {
+        ScanSnippet("class C { bool M(Exception e, Missing m) => e is not OperationCanceledException || !m.IsCancellationRequested; }")
+            .Unbound.Should().NotBeEmpty();
+    }
+
+    private static string Wrap(string filter) =>
+        Usings + $"class C {{ {Members}void M() {{ try {{ }} {filter} {{ }} }} }}";
+
+    private static Scan ScanSnippet(string source)
+    {
+        var compilation = RepoCompilation.OfSnippet(source);
+        return ScanTree(compilation, RepoCompilation.SnippetTree(compilation));
+    }
+
+    private static Scanned ScanSources()
+    {
+        var compilation = RepoCompilation.Under("src");
+        var files = new Dictionary<string, Offences>();
+        var unbound = new List<string>();
+
+        foreach (var file in RepoSources.Src.Where(file =>
+                     !file.Path.StartsWith(ConnectorsTree, StringComparison.Ordinal)
+                     && (file.Text.Contains("IsCancellationRequested", StringComparison.Ordinal) || file.Text.Contains("IsTimeout", StringComparison.Ordinal))))
+        {
+            var scan = ScanTree(compilation, file.Tree);
+            files[file.Path] = scan.Offences;
+            unbound.AddRange(scan.Unbound.Select(name => $"{file.Path}: {name}"));
+        }
+
+        return new Scanned(files, unbound);
+    }
+
+    private static Scan ScanTree(CSharpCompilation compilation, SyntaxTree tree)
+    {
+        var model = compilation.GetSemanticModel(tree);
+        var handWritten = 0;
+        var catchAll = 0;
+        var unbound = new List<string>();
+
+        foreach (var node in tree.GetRoot().DescendantNodes())
+        {
+            switch (node)
+            {
+                case SimpleNameSyntax name when Spellings.Contains(name.Identifier.ValueText) && model.BoundLoosely(name) is null:
+                    unbound.Add($"{name.Identifier.ValueText} at {name.GetLocation().GetLineSpan().StartLinePosition.Line + 1}");
+                    break;
+                case BinaryExpressionSyntax binary when binary.Kind() is SyntaxKind.LogicalOrExpression or SyntaxKind.LogicalAndExpression:
+                    if (IsOffence(model, binary))
+                        handWritten++;
+                    break;
+                case PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.LogicalNotExpression } negation
+                    when Unwrap(negation.Operand) is BinaryExpressionSyntax { RawKind: (int)SyntaxKind.LogicalAndExpression } inner
+                        && IsNegatedCancellationOfTheCaller(model, inner):
+                    handWritten++;
+                    break;
+                case CatchClauseSyntax { Declaration.Type: { } caught, Filter: { } filter }
+                    when model.Bound(caught)?.ToDisplayString() == "System.Exception"
+                        && IsTokenLive(model, Unwrap(filter.FilterExpression)):
+                    catchAll++;
+                    break;
+            }
+        }
+
+        return new Scan(new Offences(handWritten, catchAll), unbound);
+    }
+
+    private static bool IsOffence(SemanticModel model, BinaryExpressionSyntax binary)
+    {
+        var left = Term(binary.Left, binary.Kind(), rightmost: true);
+        var right = Term(binary.Right, binary.Kind(), rightmost: false);
+
+        return binary.Kind() == SyntaxKind.LogicalOrExpression
+            ? Pair(left, right, term => IsNotCancelled(model, term), term => IsTokenLive(model, term) || IsTimeoutCall(model, term))
+            : Pair(left, right, term => IsCancelledOnly(model, term), term => IsTokenLive(model, term));
+    }
+
+    private static bool Pair(ExpressionSyntax left, ExpressionSyntax right, Func<ExpressionSyntax, bool> first, Func<ExpressionSyntax, bool> second) =>
+        (first(left) && second(right)) || (second(left) && first(right));
+
+    private static ExpressionSyntax Term(ExpressionSyntax operand, SyntaxKind kind, bool rightmost) =>
+        operand is BinaryExpressionSyntax inner && inner.Kind() == kind
+            ? Term(rightmost ? inner.Right : inner.Left, kind, rightmost)
+            : Unwrap(operand);
+
+    private static ExpressionSyntax Unwrap(ExpressionSyntax expression)
+    {
+        while (expression is ParenthesizedExpressionSyntax parenthesized)
+            expression = parenthesized.Expression;
+
+        return expression;
+    }
+
+    private static bool IsNegatedCancellationOfTheCaller(SemanticModel model, BinaryExpressionSyntax conjunction)
+    {
+        var (left, right) = (Unwrap(conjunction.Left), Unwrap(conjunction.Right));
+
+        return (IsCancelledAlone(model, left) && IsTokenCancelled(model, right))
+            || (IsTokenCancelled(model, left) && IsCancelledAlone(model, right));
+    }
+
+    private static bool IsTokenCancelled(SemanticModel model, ExpressionSyntax term) =>
+        term is MemberAccessExpressionSyntax { Name: var name }
+        && model.BoundLoosely(name) is { } symbol
+        && (symbol.IsMember("System.Threading.CancellationToken", "IsCancellationRequested")
+            || symbol.IsMember("System.Threading.CancellationTokenSource", "IsCancellationRequested"));
+
+    private static bool IsTokenLive(SemanticModel model, ExpressionSyntax term) =>
+        term is PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.LogicalNotExpression, Operand: var operand }
+        && IsTokenCancelled(model, Unwrap(operand));
+
+    private static bool IsTimeoutCall(SemanticModel model, ExpressionSyntax term) =>
+        term is InvocationExpressionSyntax invocation
+        && model.BoundLoosely(invocation) is IMethodSymbol method
+        && method.IsMember(typeof(CallerCancellation).FullName!, nameof(CallerCancellation.IsTimeout));
+
+    /// <summary>An <c>is</c> test that holds only of <see cref="OperationCanceledException"/> or <see cref="TaskCanceledException"/>.</summary>
+    private static bool IsCancelledOnly(SemanticModel model, ExpressionSyntax term) =>
+        IsTest(model, term) is { Negated: false, Types: { Count: > 0 } types } && types.All(type => CancelledNames.Contains(type));
+
+    /// <summary>An <c>is</c> test that holds of <see cref="OperationCanceledException"/> alone.</summary>
+    private static bool IsCancelledAlone(SemanticModel model, ExpressionSyntax term) =>
+        IsTest(model, term) is { Negated: false, Types: [CancelledName] };
+
+    /// <summary><c>x is not OperationCanceledException</c>, or <c>!(x is OperationCanceledException)</c>.</summary>
+    private static bool IsNotCancelled(SemanticModel model, ExpressionSyntax term) =>
+        term is PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.LogicalNotExpression, Operand: var operand }
+            ? IsCancelledAlone(model, Unwrap(operand))
+            : IsTest(model, term) is { Negated: true, Types: [CancelledName] };
+
+    private sealed record TypeTest(bool Negated, IReadOnlyList<string> Types);
+
+    private static TypeTest? IsTest(SemanticModel model, ExpressionSyntax term) => term switch
+    {
+        BinaryExpressionSyntax { RawKind: (int)SyntaxKind.IsExpression, Right: var type } =>
+            new TypeTest(false, [TypeName(model.Bound(type))]),
+        IsPatternExpressionSyntax { Pattern: var pattern } => Flatten(model, pattern, negated: false),
+        _ => null,
+    };
+
+    private static TypeTest? Flatten(SemanticModel model, PatternSyntax pattern, bool negated) => pattern switch
+    {
+        UnaryPatternSyntax unary => Flatten(model, unary.Pattern, !negated),
+        ParenthesizedPatternSyntax parenthesized => Flatten(model, parenthesized.Pattern, negated),
+        BinaryPatternSyntax { RawKind: (int)SyntaxKind.OrPattern } or_ =>
+            Flatten(model, or_.Left, negated) is { } left && Flatten(model, or_.Right, negated) is { } right && left.Negated == right.Negated
+                ? new TypeTest(negated, [.. left.Types, .. right.Types])
+                : null,
+        TypePatternSyntax type => new TypeTest(negated, [TypeName(model.Bound(type.Type))]),
+        ConstantPatternSyntax constant => new TypeTest(negated, [TypeName(model.Bound(constant.Expression))]),
+        DeclarationPatternSyntax declaration => new TypeTest(negated, [TypeName(model.Bound(declaration.Type))]),
+        _ => null,
+    };
+
+    private static string TypeName(ISymbol? symbol) => symbol is ITypeSymbol type ? type.OriginalDefinition.ToDisplayString() : "";
 }
