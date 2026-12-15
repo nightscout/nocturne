@@ -26,7 +26,7 @@ public sealed class StatusProbeCorsTests : IClassFixture<AuthenticationTestFacto
     public async Task The_probe_is_readable_from_any_origin_without_credentials()
     {
         var client = _factory.CreateClient();
-        var request = new HttpRequestMessage(HttpMethod.Get, StatusProbeCorsPolicy.Path);
+        using var request = new HttpRequestMessage(HttpMethod.Get, StatusProbeCorsPolicy.Path);
         request.Headers.Add("Origin", ForeignOrigin);
 
         var response = await client.SendAsync(request, CancellationToken.None);
@@ -48,7 +48,7 @@ public sealed class StatusProbeCorsTests : IClassFixture<AuthenticationTestFacto
     public async Task The_rest_of_the_status_api_keeps_the_credentialed_policy(string path)
     {
         var client = _factory.CreateClient();
-        var request = new HttpRequestMessage(HttpMethod.Get, path);
+        using var request = new HttpRequestMessage(HttpMethod.Get, path);
         request.Headers.Add("Origin", ForeignOrigin);
 
         var response = await client.SendAsync(request, CancellationToken.None);
