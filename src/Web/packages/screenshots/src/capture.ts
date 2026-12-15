@@ -151,30 +151,41 @@ async function seedTenant(scenario: Scenario, runStart: Date): Promise<DevTenant
 		);
 	}
 	const tenant = { id, url, loginLink, accessToken };
-	await dismissYearInReview(tenant, runStart);
+	await settleOwner(tenant, runStart);
 	return tenant;
 }
 
+/** Calls the API as the seeded owner, the way {@link arrangeContext} does for an entry. */
+async function asOwner(tenant: DevTenant, method: string, path: string, body?: unknown): Promise<void> {
+	const response = await fetch(`${API_URL}${path}`, {
+		method,
+		headers: {
+			Authorization: `Bearer ${tenant.accessToken}`,
+			'X-Forwarded-Host': new URL(tenant.url).host,
+			...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+		},
+		...(body === undefined ? {} : { body: JSON.stringify(body) }),
+	});
+	if (!response.ok) {
+		throw new Error(`${method} ${path} failed: ${response.status} ${await response.text()}`);
+	}
+}
+
 /**
- * The year in review announces itself in a dialog from December until it closes, which the coach
- * mark kill switch does not reach; it would cover every capture of that season. Opening in January
- * it is the year before's, so both years are marked as seen.
+ * Puts the seeded owner in the state of someone who has used Nocturne for a while, so the shell's
+ * nudges for a new account stay out of every capture:
+ *
+ * - Recovery codes, so the owner has a second way to sign in and the backup sign-in banner, which
+ *   asks for one, does not show.
+ * - The year in review announcement marked as seen. It opens a dialog from December until the
+ *   review closes, which the coach mark kill switch does not reach. Opening in January it is the
+ *   year before's, so both years are marked.
  */
-async function dismissYearInReview(tenant: DevTenant, runStart: Date): Promise<void> {
+async function settleOwner(tenant: DevTenant, runStart: Date): Promise<void> {
+	await asOwner(tenant, 'POST', '/api/auth/passkey/recovery/regenerate');
 	const year = runStart.getFullYear();
 	for (const key of [`wrapped.announce.${year}`, `wrapped.announce.${year - 1}`]) {
-		const response = await fetch(`${API_URL}/api/v4/coach-marks/${key}`, {
-			method: 'PATCH',
-			headers: {
-				Authorization: `Bearer ${tenant.accessToken}`,
-				'X-Forwarded-Host': new URL(tenant.url).host,
-				'Content-Type': 'application/json',
-			},
-			body: JSON.stringify({ status: 'dismissed' }),
-		});
-		if (!response.ok) {
-			throw new Error(`dismissing ${key} failed: ${response.status} ${await response.text()}`);
-		}
+		await asOwner(tenant, 'PATCH', `/api/v4/coach-marks/${key}`, { status: 'dismissed' });
 	}
 }
 
