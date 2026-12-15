@@ -35,14 +35,14 @@ internal static class MyLifeSyncHarness
         var sessionCache = new MyLifeSessionCache();
         var tokenProvider = new MyLifeAuthTokenProvider(
             http,
-            new ConnectorTokenCache(clock),
+            new ConnectorTokenCache(clock ?? TimeProvider.System),
             resolver,
             tenantAccessor,
             soapClient,
             sessionCache,
             NullLogger<MyLifeAuthTokenProvider>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
-            clock);
+            clock ?? TimeProvider.System);
         var syncService = syncServiceFactory?.Invoke(soapClient)
             ?? new MyLifeSyncService(soapClient, NullLogger<MyLifeSyncService>.Instance);
 
@@ -56,8 +56,8 @@ internal static class MyLifeSyncHarness
             sessionCache,
             tenantAccessor,
             syncService,
-            publisher,
-            clock);
+            clock ?? TimeProvider.System,
+            publisher);
 
         return (service, sessionCache, tokenProvider);
     }

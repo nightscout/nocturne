@@ -27,13 +27,13 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
     public ConnectorFoodEntryRepository(
         INocturneDbContextFactory contexts,
         ILogger<ConnectorFoodEntryRepository> logger,
-        IRecordChangePublisher? changes = null,
-        TimeProvider? time = null)
+        TimeProvider time,
+        IRecordChangePublisher? changes = null)
     {
         _contexts = contexts ?? throw new ArgumentNullException(nameof(contexts));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _changes = changes;
-        _time = time ?? TimeProvider.System;
+        _time = time;
     }
 
     /// <inheritdoc />

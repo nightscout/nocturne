@@ -27,7 +27,7 @@ public class SleepSessionRepositoryTests : IDisposable
         _context = TestDbContextFactory.CreateInMemoryContext(dbName);
         _context.TenantId = TenantA;
         _changes = new ReadAtPublishRecordChanges<int>(() => _repository.CountSessionsAsync());
-        _repository = new SleepSessionRepository(new TestNocturneDbContextFactory(_context), changes: _changes);
+        _repository = new SleepSessionRepository(new TestNocturneDbContextFactory(_context), changes: _changes, time: TimeProvider.System);
     }
 
     public void Dispose()
@@ -455,7 +455,7 @@ public class SleepSessionRepositoryTests : IDisposable
     {
         using var database = TestDbContextFactory.CreateSqliteWithTenant(TenantA);
         await using var context = database.CreateContext();
-        var repository = new SleepSessionRepository(new TestNocturneDbContextFactory(context));
+        var repository = new SleepSessionRepository(new TestNocturneDbContextFactory(context), time: TimeProvider.System);
         var existing = CreateEntity(TenantA,
             new DateTime(2026, 1, 1, 22, 0, 0, DateTimeKind.Utc),
             new DateTime(2026, 1, 2, 6, 0, 0, DateTimeKind.Utc),
@@ -552,7 +552,7 @@ public class SleepSessionRepositoryTests : IDisposable
     {
         using var database = TestDbContextFactory.CreateSqliteWithTenant(TenantA);
         await using var context = database.CreateContext();
-        var repository = new SleepSessionRepository(new TestNocturneDbContextFactory(context));
+        var repository = new SleepSessionRepository(new TestNocturneDbContextFactory(context), time: TimeProvider.System);
         var original = Session("sleep-replacement");
         original.CreatedAt = new DateTime(2025, 12, 1, 0, 0, 0, DateTimeKind.Utc);
         original.Stages = [new SleepStageInterval

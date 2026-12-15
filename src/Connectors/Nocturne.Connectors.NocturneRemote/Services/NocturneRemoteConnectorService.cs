@@ -26,10 +26,10 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
         IConnectorServerResolver<NocturneRemoteConnectorConfiguration> serverResolver,
         ILogger<NocturneRemoteConnectorService> logger,
         IRetryDelayStrategy retryDelayStrategy,
-        IConnectorPublisher? publisher = null,
-        TimeProvider? timeProvider = null
+        TimeProvider timeProvider,
+        IConnectorPublisher? publisher = null
     )
-        : base(httpClient, serverResolver, logger, retryDelayStrategy, publisher, timeProvider)
+        : base(httpClient, serverResolver, logger, retryDelayStrategy, timeProvider, publisher)
     {
     }
 

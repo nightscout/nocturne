@@ -97,7 +97,7 @@ public class MadeAlertInvitePostgresTests(MadeAlertInvitePostgresTests.Database 
         await members.SeedRolesAsync(tenant, Ct);
         var caretaker = (await members.FindRoleIdBySlugAsync(tenant, RoleSeeds.Caretaker, Ct))!.Value;
         var owner = (await members.FindRoleIdBySlugAsync(tenant, RoleSeeds.Owner, Ct))!.Value;
-        var subjects = new SubjectRepository(contexts, AccountLinkRoutes.Off);
+        var subjects = new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System);
         var ownerSubject = await subjects.CreateAsync(new NewSubject($"{slug}-owner"), Ct);
         var maker = await subjects.CreateAsync(new NewSubject($"{slug}-maker"), Ct);
         var other = await subjects.CreateAsync(new NewSubject($"{slug}-other"), Ct);
@@ -158,7 +158,7 @@ public class MadeAlertInvitePostgresTests(MadeAlertInvitePostgresTests.Database 
         contexts,
         new TenantRepository(contexts),
         new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
-        new SubjectRepository(contexts, AccountLinkRoutes.Off),
+        new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
         new MemoryCache(new MemoryCacheOptions()),
         Options.Create(new OperatorConfiguration()),
         Mock.Of<IHttpClientFactory>(),
@@ -185,7 +185,7 @@ public class MadeAlertInvitePostgresTests(MadeAlertInvitePostgresTests.Database 
             NullLogger<AuthAuditService>.Instance);
         return new SubjectDeletion(
             contexts,
-            new SubjectRepository(contexts, AccountLinkRoutes.Off),
+            new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             AccountLinkRoutes.Off,
             Revocation(cache),
             audit,

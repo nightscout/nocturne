@@ -38,7 +38,7 @@ public class GoogleHealthClientTests
               "interval":{"startTime":"2026-09-01T00:00:00Z","endTime":"2026-09-01T08:00:00Z"},
               "summary":{{{summary}}}
             }}]}
-            """))));
+            """))), timeProvider: TimeProvider.System);
         var from = DateTimeOffset.Parse("2026-09-01T00:00:00Z");
         var yielded = 0;
         var error = await Assert.ThrowsAsync<GoogleHealthException>(async () =>
@@ -96,7 +96,7 @@ public class GoogleHealthClientTests
               "interval":{"startTime":"2026-09-01T00:00:00Z","endTime":"2026-09-01T08:00:00Z"},
               "stages":{{{value}}}
             }}]}
-            """))));
+            """))), timeProvider: TimeProvider.System);
         var from = DateTimeOffset.Parse("2026-09-01T00:00:00Z");
         var yielded = 0;
 
@@ -120,7 +120,7 @@ public class GoogleHealthClientTests
     public async Task Inventory_rejects_non_array_data_points(string value)
     {
         var client = new GoogleHealthClient(new HttpClient(new StubHandler(_ =>
-            Json($$"""{"dataPoints":{{value}}}"""))));
+            Json($$"""{"dataPoints":{{value}}}"""))), timeProvider: TimeProvider.System);
         var from = DateTimeOffset.Parse("2026-09-01T00:00:00Z");
 
         var error = await Assert.ThrowsAsync<GoogleHealthException>(() =>
@@ -221,7 +221,7 @@ public class GoogleHealthClientTests
               {"heartRate":{"sampleTime":{"physicalTime":"2026-09-01T10:01:00Z"},"beatsPerMinute":"73"}}
             ]}
             """));
-        var client = new GoogleHealthClient(new HttpClient(handler));
+        var client = new GoogleHealthClient(new HttpClient(handler), timeProvider: TimeProvider.System);
 
         var error = await Assert.ThrowsAsync<GoogleHealthException>(() => ReadAllAsync(client.ReadPagesAsync("token", "heart-rate",
             DateTimeOffset.Parse("2026-09-01T00:00:00Z"), DateTimeOffset.Parse("2026-09-02T00:00:00Z"), default)));
@@ -237,7 +237,7 @@ public class GoogleHealthClientTests
               {"name":"overflow-steps","steps":{"interval":{"startTime":"2026-09-01T10:00:00Z","endTime":"2026-09-01T10:01:00Z"},"count":"2147483648"}}
             ]}
             """));
-        var client = new GoogleHealthClient(new HttpClient(handler));
+        var client = new GoogleHealthClient(new HttpClient(handler), timeProvider: TimeProvider.System);
 
         foreach (var type in new[] { "heart-rate", "steps" })
         {
@@ -254,7 +254,7 @@ public class GoogleHealthClientTests
         var handler = new StubHandler(_ => Json(++calls == 1
             ? """{"dataPoints":[{"weight":{"sampleTime":{"physicalTime":"2026-09-01T10:00:00Z"},"weightGrams":70000}}],"nextPageToken":"next"}"""
             : """{"dataPoints":[{"weight":{"sampleTime":{"physicalTime":"2026-09-01T11:00:00Z"},"weightGrams":71000}}]}"""));
-        var client = new GoogleHealthClient(new HttpClient(handler));
+        var client = new GoogleHealthClient(new HttpClient(handler), timeProvider: TimeProvider.System);
 
         var readings = await ReadAllAsync(client.ReadPagesAsync("token", "weight",
             DateTimeOffset.Parse("2026-09-01T00:00:00Z"), DateTimeOffset.Parse("2026-09-02T00:00:00Z"), default));
@@ -287,7 +287,7 @@ public class GoogleHealthClientTests
                 }
             } }
         });
-        var client = new GoogleHealthClient(new HttpClient(new StubHandler(_ => Json(payload))));
+        var client = new GoogleHealthClient(new HttpClient(new StubHandler(_ => Json(payload))), timeProvider: TimeProvider.System);
         var yielded = 0;
 
         var error = await Assert.ThrowsAsync<GoogleHealthException>(async () =>
@@ -387,7 +387,7 @@ public class GoogleHealthClientTests
                 ? "{\"dataPoints\":[],\"nextPageToken\":\"repeat\"}"
                 : "{\"dataPoints\":[],\"nextPageToken\":\"repeat\"}");
         });
-        var client = new GoogleHealthClient(new HttpClient(handler));
+        var client = new GoogleHealthClient(new HttpClient(handler), timeProvider: TimeProvider.System);
 
         var exception = await Assert.ThrowsAsync<GoogleHealthException>(() =>
             ReadAllAsync(client.ReadPagesAsync("token", "weight", from, to, default)));
@@ -414,7 +414,7 @@ public class GoogleHealthClientTests
             new HttpResponseMessage(HttpStatusCode.BadRequest)
             {
                 Content = new StringContent(body, Encoding.UTF8, "application/json")
-            })));
+            })), timeProvider: TimeProvider.System);
 
         var exception = await Assert.ThrowsAsync<GoogleHealthException>(() => ReadAllAsync(client.ReadPagesAsync(
             "token", "weight", DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow, default)));
@@ -438,7 +438,7 @@ public class GoogleHealthClientTests
             Assert.Equal(calls == 0 ? null : "next", query["pageToken"]);
             calls++;
             return Json(calls == 1 ? "{\"dataPoints\":[],\"nextPageToken\":\"next\"}" : "{\"dataPoints\":[]}");
-        })));
+        })), timeProvider: TimeProvider.System);
         var from = DateTimeOffset.Parse("2026-09-05T00:00:00Z");
         if (inventory)
             Assert.Equal(0, await client.CountAsync("token", "sleep", from, from.AddDays(1), default));
@@ -460,7 +460,7 @@ public class GoogleHealthClientTests
         {
             dataPoints = new[] { new { sleep = new { interval = new { startTime = start, endTime = end } } } }
         });
-        var client = new GoogleHealthClient(new HttpClient(new StubHandler(_ => Json(body))));
+        var client = new GoogleHealthClient(new HttpClient(new StubHandler(_ => Json(body))), timeProvider: TimeProvider.System);
         var sessions = new List<SleepSession>();
         var from = DateTimeOffset.Parse("2026-09-05T00:00:00Z");
         await foreach (var page in client.ReadSleepPagesAsync("token", from, from.AddDays(1), default))
@@ -567,7 +567,7 @@ public class GoogleHealthClientTests
             "{" + (name == "" ? "" : "\"name\":\"" + name + "\",") + "\"" + payload + "\":{\"interval\":{\"startTime\":\"" + start + "\"}," + body + "}}";
         using var http = new HttpClient(new StubHandler(_ => Json(
             $$"""{"dataPoints":[{{Point("2026-09-05T08:00:00Z", amount)}},{{Point("2026-09-05T09:00:00Z", bad, "bad-1")}},{{Point("not a time", amount)}},{{Point("2026-09-05T10:00:00Z", amount)}}]}""")));
-        var client = new GoogleHealthClient(http);
+        var client = new GoogleHealthClient(http, timeProvider: TimeProvider.System);
         var from = DateTimeOffset.Parse("2026-09-05T00:00:00Z");
 
         var count = 0;
@@ -643,7 +643,7 @@ public class GoogleHealthClientTests
             filter = Uri.UnescapeDataString(request.RequestUri!.Query);
             return Json($$"""{"dataPoints":[{{Point("2026-09-04T23:59:59Z")}},{{Point("2026-09-05T08:00:00Z")}},{{Point("2026-09-06T00:00:00Z")}}]}""");
         }));
-        var client = new GoogleHealthClient(http);
+        var client = new GoogleHealthClient(http, timeProvider: TimeProvider.System);
         var from = DateTimeOffset.Parse("2026-09-05T00:00:00Z");
 
         var count = 0;

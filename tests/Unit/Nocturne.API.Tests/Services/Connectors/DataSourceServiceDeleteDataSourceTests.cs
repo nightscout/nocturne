@@ -69,7 +69,7 @@ public class DataSourceServiceDeleteDataSourceTests : IDisposable
         new SourceOwnedDataRepository(context.AsFactory(), _auditContext),
         new SourceOwnedDataRepository(context.AsFactory(), _auditContext),
         new DemoDataPurgeRepository(context.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>()),
-        new ConnectorConfigurationRepository(context.AsFactory()),
+        new ConnectorConfigurationRepository(context.AsFactory(), time: TimeProvider.System),
         _sensorGlucose.Object,
         _meterGlucose.Object,
         _calibrations.Object,

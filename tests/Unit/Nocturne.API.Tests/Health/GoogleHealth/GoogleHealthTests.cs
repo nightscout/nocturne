@@ -356,7 +356,7 @@ public class GoogleHealthTests : IDisposable
         var factory = new Mock<INocturneDbContextFactory>();
         factory.Setup(value => value.CreateAsync(It.IsAny<CancellationToken>()))
             .Returns(() => ValueTask.FromResult(new NocturneDbContext(options) { TenantId = tenantId }));
-        var repository = new SleepSessionRepository(factory.Object);
+        var repository = new SleepSessionRepository(factory.Object, time: TimeProvider.System);
         var sleepService = new Mock<ISleepService>();
         sleepService.Setup(value => value.UpsertSessionAsync(It.IsAny<SleepSession>(), It.IsAny<CancellationToken>()))
             .Returns<SleepSession, CancellationToken>(repository.UpsertSessionAsync);
@@ -777,7 +777,7 @@ public class GoogleHealthTests : IDisposable
         var tenant = Guid.NewGuid();
         var subject = Guid.NewGuid();
         var handler = new StubHandler(_ => throw new InvalidOperationException("No Google request expected"));
-        var tokenCache = new ConnectorTokenCache();
+        var tokenCache = new ConnectorTokenCache(TimeProvider.System);
         var first = Service(store, handler, tenant, InMemoryGoogleHealthCoordinator.Create(), tokenCache);
         await first.SaveAsync(Options(), subject, default);
         var authorization = await first.StartAsync(subject, null, default);
@@ -815,7 +815,7 @@ public class GoogleHealthTests : IDisposable
         var factory = new Mock<INocturneDbContextFactory>();
         factory.Setup(value => value.CreateAsync(It.IsAny<CancellationToken>()))
             .Returns(() => ValueTask.FromResult(new NocturneDbContext(options) { TenantId = tenantId }));
-        var repository = new SleepSessionRepository(factory.Object);
+        var repository = new SleepSessionRepository(factory.Object, time: TimeProvider.System);
         var sleepService = new Mock<ISleepService>();
         sleepService.Setup(value => value.UpsertSessionAsync(It.IsAny<SleepSession>(), It.IsAny<CancellationToken>()))
             .Returns<SleepSession, CancellationToken>(repository.UpsertSessionAsync);
@@ -1002,7 +1002,7 @@ public class GoogleHealthTests : IDisposable
         var freshTokenCalls = 0;
         var store = new TestConnectorStore();
         var tenantId = Guid.NewGuid();
-        var tokenCache = new ConnectorTokenCache();
+        var tokenCache = new ConnectorTokenCache(TimeProvider.System);
         store.OnSave = () => tokenCache.Invalidate("GoogleHealth", tenantId);
         var handler = new StubHandler(request =>
         {
@@ -1223,7 +1223,8 @@ public class GoogleHealthTests : IDisposable
         var writer = new GoogleHealthReadingWriter(
             Mock.Of<IHeartRateService>(), Mock.Of<IStepCountService>(),
             Mock.Of<IBodyWeightService>(), Mock.Of<ISleepService>(), Mock.Of<IFluidIntakeService>(), Nutrition(), Records(db), SleepSessions(db), TenantOf(db),
-            TimeProvider.System, NullLogger<GoogleHealthReadingWriter>.Instance);
+            TimeProvider.System,
+            NullLogger<GoogleHealthReadingWriter>.Instance);
 
         var from = DateTimeOffset.UtcNow.AddDays(-1);
         var to = DateTimeOffset.UtcNow;
@@ -2339,18 +2340,18 @@ public class GoogleHealthTests : IDisposable
         _httpClients.Add(http);
         var oauth = new GoogleHealthAuthTokenProvider(
             http,
-            tokenCache ?? new ConnectorTokenCache(),
+            tokenCache ?? new ConnectorTokenCache(TimeProvider.System),
             new ConnectorServerResolver<GoogleHealthConnectorConfiguration>(null, null, null),
             tenant,
             platformOptions,
             NullLogger<GoogleHealthAuthTokenProvider>.Instance,
-            Mock.Of<IRetryDelayStrategy>());
+            Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System);
         var patientRecords = new Mock<IPatientRecordRepository>();
         patientRecords.Setup(value => value.GetAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(sex is null ? null : new Nocturne.Core.Models.V4.PatientRecord { Sex = sex });
         return new GoogleHealthService(
             coordinator ?? InMemoryGoogleHealthCoordinator.Create(),
-            new GoogleHealthClient(http),
+            new GoogleHealthClient(http, timeProvider: TimeProvider.System),
             oauth,
             new GoogleHealthSessionStore(store.Configurations, oauth,
                 holders ?? new InMemoryGoogleHealthGrantHolders(), tenant, platformOptions,
@@ -2578,5 +2579,5 @@ public class GoogleHealthTests : IDisposable
         Mock.Of<ICarbIntakeRepository>(r => r.GetWrittenByAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()) == Task.FromResult<IReadOnlyList<CarbIntake>>(Array.Empty<CarbIntake>())), Mock.Of<ITreatmentFoodRepository>(), Mock.Of<ITenantOwnerResolver>(),
         Mock.Of<ITenantAccessor>(), Mock.Of<IAuditContext>(), TimeProvider.System, NullLogger<GoogleHealthNutritionWriter>.Instance);
 
-    private static SleepSessionRepository SleepSessions(NocturneDbContext db) => new(db.AsFactory());
+    private static SleepSessionRepository SleepSessions(NocturneDbContext db) => new(db.AsFactory(), time: TimeProvider.System);
 }

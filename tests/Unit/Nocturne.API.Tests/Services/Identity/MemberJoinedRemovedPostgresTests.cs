@@ -84,7 +84,7 @@ public class MemberJoinedRemovedPostgresTests(MemberJoinedRemovedPostgresTests.D
         await members.SeedRolesAsync(tenant, Ct);
         var caretaker = (await members.FindRoleIdBySlugAsync(tenant, RoleSeeds.Caretaker, Ct))!.Value;
         var owner = (await members.FindRoleIdBySlugAsync(tenant, RoleSeeds.Owner, Ct))!.Value;
-        var subjects = new SubjectRepository(contexts, AccountLinkRoutes.Off);
+        var subjects = new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System);
         var manager = await subjects.CreateAsync(new NewSubject($"{slug}-manager"), Ct);
         var person = await subjects.CreateAsync(new NewSubject($"{slug}-person"), Ct);
         (await members.AddMemberAsync(new NewTenantMember(tenant, manager, [owner]) { How = MembershipJoinHow.Direct, By = null }, Ct)).Should().BeTrue();
@@ -108,7 +108,7 @@ public class MemberJoinedRemovedPostgresTests(MemberJoinedRemovedPostgresTests.D
     private static MemberInviteService InviteService(SuppliedContextFactory contexts) => new(
         new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
         new MemberInviteRepository(contexts),
-        new SubjectRepository(contexts, AccountLinkRoutes.Off),
+        new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
         contexts,
         Mock.Of<IJwtService>(),
         Mock.Of<ITenantRoleService>(),
@@ -126,7 +126,7 @@ public class MemberJoinedRemovedPostgresTests(MemberJoinedRemovedPostgresTests.D
         contexts,
         new TenantRepository(contexts),
         new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
-        new SubjectRepository(contexts, AccountLinkRoutes.Off),
+        new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
         new MemoryCache(new MemoryCacheOptions()),
         Options.Create(new OperatorConfiguration()),
         Mock.Of<IHttpClientFactory>(),
@@ -179,7 +179,7 @@ public class MemberJoinedRemovedPostgresTests(MemberJoinedRemovedPostgresTests.D
         var service = new MembershipRequestService(
             new TenantRepository(contexts),
             new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
-            new SubjectRepository(contexts, AccountLinkRoutes.Off),
+            new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             contexts,
             GrantsEverything(),
             Mock.Of<IInAppNotificationService>(),
@@ -202,11 +202,11 @@ public class MemberJoinedRemovedPostgresTests(MemberJoinedRemovedPostgresTests.D
     public async Task ApprovingAnAccessRequestIsAJoinByRequestNamingTheApprover()
     {
         var s = await SeedAsync("access");
-        var pending = await new SubjectRepository(Contexts(s.Tenant), AccountLinkRoutes.Off).CreateAsync(
+        var pending = await new SubjectRepository(Contexts(s.Tenant), AccountLinkRoutes.Off, time: TimeProvider.System).CreateAsync(
             new NewSubject("access-pending", IsActive: false, ApprovalStatus: "Pending"), Ct);
         var contexts = Contexts(s.Tenant, s.Manager);
         var service = new AccessRequestService(
-            new SubjectRepository(contexts, AccountLinkRoutes.Off),
+            new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             contexts,
             GrantsEverything(),
             new FakeTimeProvider(Now),
@@ -237,7 +237,7 @@ public class MemberJoinedRemovedPostgresTests(MemberJoinedRemovedPostgresTests.D
     [Fact]
     public async Task ATenantCreatedWithItsOwnerJoinsThePublicSubjectAsTheSystemAndTheOwnerAsSetup()
     {
-        var subjects = new SubjectRepository(Contexts(Guid.Empty), AccountLinkRoutes.Off);
+        var subjects = new SubjectRepository(Contexts(Guid.Empty), AccountLinkRoutes.Off, time: TimeProvider.System);
         var owner = await subjects.CreateAsync(new NewSubject("setup-owner"), Ct);
         var publicSubject = (await subjects.FindSystemSubjectAsync(PublicSubjectFilter.PublicSubjectName, Ct))?.Id
             ?? await subjects.CreateAsync(new NewSubject(PublicSubjectFilter.PublicSubjectName, IsSystemSubject: true), Ct);
@@ -330,7 +330,7 @@ public class MemberJoinedRemovedPostgresTests(MemberJoinedRemovedPostgresTests.D
         var service = new MemberInviteService(
             new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
             new StaleInviteReads(contexts),
-            new SubjectRepository(contexts, AccountLinkRoutes.Off),
+            new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             contexts,
             Mock.Of<IJwtService>(),
             Mock.Of<ITenantRoleService>(),
@@ -395,7 +395,7 @@ public class MemberJoinedRemovedPostgresTests(MemberJoinedRemovedPostgresTests.D
     {
         var s = await SeedAsync("adopt");
         var contexts = Contexts(s.Tenant);
-        var subjects = new SubjectRepository(contexts, AccountLinkRoutes.Off);
+        var subjects = new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System);
         var (invite, _) = await InviteAsync(s, "Setup");
         var end = Now.UtcDateTime.AddDays(30);
         var created = await subjects.CreateSetupOwnerAsync(s.Tenant, new NewSubject("Owner Name", Username: "owner"), Ct);

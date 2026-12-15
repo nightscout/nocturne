@@ -35,7 +35,7 @@ public class AlertRulesControllerForecastUseTests
         return new AlertRulesController(
             factory,
             new TenantMembershipRepository(factory, AccountLinkRoutes.Off),
-            new SubjectRepository(factory, AccountLinkRoutes.Off),
+            new SubjectRepository(factory, AccountLinkRoutes.Off, time: TimeProvider.System),
             new AlertRepository(factory),
             new AlertRuleRepository(factory, TimeProvider.System),
             SettableTenantAccessor.Resolved(db.TenantId),

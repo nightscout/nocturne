@@ -79,6 +79,7 @@ public class NightscoutConnectorPaginationTests
             new ConnectorRegistration<NightscoutConnectorConfiguration>(config, "Nightscout"),
             new NightscoutLookups(),
             SettableTenantAccessor.Resolved(),
+            TimeProvider.System,
             publisher);
     }
 
@@ -393,6 +394,7 @@ public class NightscoutConnectorPaginationTests
             new ConnectorRegistration<NightscoutConnectorConfiguration>(config, "Nightscout"),
             new NightscoutLookups(),
             SettableTenantAccessor.Resolved(),
+            TimeProvider.System,
             publisherMock.Object);
 
         var request = new Nocturne.Connectors.Core.Models.SyncRequest
@@ -629,6 +631,7 @@ public class NightscoutConnectorPaginationTests
             new ConnectorRegistration<NightscoutConnectorConfiguration>(config, "Nightscout"),
             new NightscoutLookups(),
             SettableTenantAccessor.Resolved(),
+            TimeProvider.System,
             publisherMock.Object);
 
         var request = new Nocturne.Connectors.Core.Models.SyncRequest

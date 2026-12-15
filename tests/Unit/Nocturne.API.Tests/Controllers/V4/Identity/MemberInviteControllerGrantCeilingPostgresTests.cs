@@ -144,7 +144,7 @@ public sealed class MemberInviteControllerGrantCeilingPostgresTests(MemberInvite
                 _dbContext.AsFactory(),
                 new TenantRepository(_dbContext.AsFactory()),
                 new TenantMembershipRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
-                new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
+                new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
                 new MemoryCache(new MemoryCacheOptions()),
                 Options.Create(new OperatorConfiguration()),
                 Mock.Of<IHttpClientFactory>(),

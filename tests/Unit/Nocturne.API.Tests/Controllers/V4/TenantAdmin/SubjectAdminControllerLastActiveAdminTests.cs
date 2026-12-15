@@ -19,7 +19,7 @@ public sealed class SubjectAdminControllerLastActiveAdminTests : IDisposable
     public void Dispose() => _db.Dispose();
 
     private SubjectRepository Subjects() =>
-        new(new TestNocturneDbContextFactory(_db.CreateContext()), AccountLinkRoutes.Off);
+        new(new TestNocturneDbContextFactory(_db.CreateContext()), AccountLinkRoutes.Off, time: TimeProvider.System);
 
     private SubjectAdminController Controller() =>
         new(Subjects()) { ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() } };

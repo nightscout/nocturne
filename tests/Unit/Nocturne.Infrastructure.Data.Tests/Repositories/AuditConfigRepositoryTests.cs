@@ -24,7 +24,7 @@ public class AuditConfigRepositoryTests : IDisposable
     public void Dispose() => _db.Dispose();
 
     private AuditConfigRepository Repository() =>
-        new(new TestNocturneDbContextFactory(_db.CreateContext(_scopeTenant)));
+        new(new TestNocturneDbContextFactory(_db.CreateContext(_scopeTenant)), time: TimeProvider.System);
 
     private async Task<List<TenantAuditConfigEntity>> StoredAsync()
     {
@@ -83,7 +83,7 @@ public class AuditConfigRepositoryTests : IDisposable
         }
 
         (await Repository().GetSoftDeleteRetentionDaysAsync()).Should().BeNull();
-        (await new AuditConfigRepository(new TestNocturneDbContextFactory(_db.CreateContext(_otherTenant)))
+        (await new AuditConfigRepository(new TestNocturneDbContextFactory(_db.CreateContext(_otherTenant)), time: TimeProvider.System)
             .GetSoftDeleteRetentionDaysAsync()).Should().Be(45);
     }
 }

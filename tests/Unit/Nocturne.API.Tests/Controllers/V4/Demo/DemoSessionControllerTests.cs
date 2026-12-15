@@ -318,7 +318,7 @@ public class DemoSessionControllerTests : IDisposable
     private DemoSessionController BuildController(Guid tenantId, bool isDemo, bool shareAccess = false)
     {
         var demoTenantService = new DemoTenantService(
-            BuildDbFactory().AsNocturneFactory(), new TenantRepository(BuildDbFactory().AsNocturneFactory()), new TenantMembershipRepository(BuildDbFactory().AsNocturneFactory(), AccountLinkRoutes.Off), new SubjectRepository(BuildDbFactory().AsNocturneFactory(), AccountLinkRoutes.Off),
+            BuildDbFactory().AsNocturneFactory(), new TenantRepository(BuildDbFactory().AsNocturneFactory()), new TenantMembershipRepository(BuildDbFactory().AsNocturneFactory(), AccountLinkRoutes.Off), new SubjectRepository(BuildDbFactory().AsNocturneFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             Mock.Of<ISubjectDeletion>(),
             new EfFirstPartyTokenRepository(BuildDbFactory().AsNocturneFactory()),
             new Mock<ITenantService>().Object,

@@ -44,7 +44,7 @@ public class TeamPersonStaffPostgresTests(TeamPersonStaffPostgresTests.Database 
 
     private TenantMembershipRepository Members() => new(Contexts(), AccountLinkRoutes.Off);
 
-    private SubjectRepository Subjects() => new(Contexts(), AccountLinkRoutes.Off);
+    private SubjectRepository Subjects() => new(Contexts(), AccountLinkRoutes.Off, time: TimeProvider.System);
 
     private async Task<Staff> NewSubjectAsync(string name)
     {

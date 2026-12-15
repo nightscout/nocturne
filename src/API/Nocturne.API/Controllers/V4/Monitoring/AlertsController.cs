@@ -58,6 +58,7 @@ public class AlertsController : ControllerBase
     private readonly IAlertSnoozeService _snoozeService;
     private readonly ITenantAccessor _tenantAccessor;
     private readonly ILogger<AlertsController> _logger;
+    private readonly TimeProvider _time;
 
     /// <summary>
     /// Initializes a new instance of <see cref="AlertsController"/>.
@@ -74,7 +75,8 @@ public class AlertsController : ControllerBase
         IAlertDeliveryService deliveryService,
         IAlertSnoozeService snoozeService,
         ITenantAccessor tenantAccessor,
-        ILogger<AlertsController> logger)
+        ILogger<AlertsController> logger,
+        TimeProvider time)
     {
         _contextFactory = contextFactory;
         _acknowledgementService = acknowledgementService;
@@ -82,6 +84,7 @@ public class AlertsController : ControllerBase
         _snoozeService = snoozeService;
         _tenantAccessor = tenantAccessor;
         _logger = logger;
+        _time = time;
     }
 
     /// <summary>
@@ -127,7 +130,7 @@ public class AlertsController : ControllerBase
         var namesAcknowledger = NamesMembers();
         var receipts = await AlertReceiptService.ReadAsync(
             db, excursions.Select(e => e.Id).ToList(), ReceiptsVisibleOnlyFor(), ct);
-        var now = DateTime.UtcNow;
+        var now = _time.GetUtcNow().UtcDateTime;
         var result = excursions.Select(e => new ActiveExcursionResponse
         {
             Hold = holds.GetValueOrDefault(e.AlertRuleId),
@@ -195,7 +198,7 @@ public class AlertsController : ControllerBase
         // EndedAt <= now: history is completed excursions only. device_action test fires carry
         // a short future EndedAt (AlertDeliveryService.TestFireAsync) so they read as live in
         // the active-intents snapshot; they join history once that window lapses.
-        var now = DateTime.UtcNow;
+        var now = _time.GetUtcNow().UtcDateTime;
         var query = db.AlertExcursions
             .AsNoTracking()
             .Include(e => e.AlertRule)

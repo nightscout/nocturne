@@ -51,8 +51,8 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         IConnectorServerResolver<TConfig> serverResolver,
         ILogger logger,
         IRetryDelayStrategy retryDelayStrategy,
-        IConnectorPublisher? publisher = null,
-        TimeProvider? timeProvider = null
+        TimeProvider timeProvider,
+        IConnectorPublisher? publisher = null
     )
     {
         _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
@@ -60,7 +60,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         RetryDelayStrategy = retryDelayStrategy ?? throw new ArgumentNullException(nameof(retryDelayStrategy));
         _publisher = publisher;
-        Clock = timeProvider ?? TimeProvider.System;
+        Clock = timeProvider;
     }
 
     /// <summary>

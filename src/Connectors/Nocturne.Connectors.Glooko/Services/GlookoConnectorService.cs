@@ -43,14 +43,14 @@ public class GlookoConnectorService
         ILogger<GlookoConnectorService> logger,
         IRetryDelayStrategy retryDelayStrategy,
         GlookoAuthTokenProvider tokenProvider,
+        TimeProvider timeProvider,
         IConnectorPublisher? publisher = null,
         IMealMatchLinker? mealMatchLinker = null,
         ITimezoneTimelineService? timezoneTimelineService = null,
         IDeviceClockService? deviceClockService = null,
-        TimeProvider? timeProvider = null,
         TimeSpan? endpointPause = null
     )
-        : base(httpClient, serverResolver, logger, retryDelayStrategy, tokenProvider, publisher, timeProvider)
+        : base(httpClient, serverResolver, logger, retryDelayStrategy, tokenProvider, timeProvider, publisher)
     {
         _mealMatchLinker = mealMatchLinker;
         _timezoneTimelineService = timezoneTimelineService;

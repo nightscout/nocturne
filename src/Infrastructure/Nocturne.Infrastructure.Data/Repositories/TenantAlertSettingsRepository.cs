@@ -26,10 +26,10 @@ public class TenantAlertSettingsRepository : ITenantAlertSettingsRepository
 
     /// <summary>Initializes a new instance of <see cref="TenantAlertSettingsRepository"/>.</summary>
     public TenantAlertSettingsRepository(
-        INocturneDbContextFactory contexts, TimeProvider? time = null, IRecordChangePublisher? changes = null)
+        INocturneDbContextFactory contexts, TimeProvider time, IRecordChangePublisher? changes = null)
     {
         _contexts = contexts;
-        _time = time ?? TimeProvider.System;
+        _time = time;
         _changes = changes;
     }
 

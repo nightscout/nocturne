@@ -103,7 +103,7 @@ public class HubCredentialVerifierTests
     private ServiceProvider VerifierServices(ITenantMemberService members) =>
         new ServiceCollection()
             .AddSingleton(_contexts.AsNocturneFactory())
-            .AddSingleton<ISubjectRepository>(new SubjectRepository(_contexts.AsNocturneFactory(), AccountLinkRoutes.Off))
+            .AddSingleton<ISubjectRepository>(new SubjectRepository(_contexts.AsNocturneFactory(), AccountLinkRoutes.Off, time: TimeProvider.System))
             .AddSingleton<ITenantRepository>(new TenantRepository(_contexts.AsNocturneFactory()))
             .AddSingleton<IOAuthGrantRepository>(new OAuthGrantRepository(_contexts.AsNocturneFactory()))
             .AddSingleton<IFirstPartyTokenRepository>(new EfFirstPartyTokenRepository(_contexts.AsNocturneFactory()))
@@ -399,7 +399,8 @@ public class HubCredentialVerifierTests
         var sessions = new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions()));
         var links = new GuestLinkService(
             contexts, new OAuthGrantRepository(contexts), sessions, new GrantRevocationService(sessions, new MemoryCache(new MemoryCacheOptions())),
-            TimeProvider.System, NullLogger<GuestLinkService>.Instance);
+            TimeProvider.System,
+            NullLogger<GuestLinkService>.Instance);
         _guestLinks
             .Setup(g => g.ValidateSessionAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .Returns((Guid id, CancellationToken ct) => links.ValidateSessionAsync(id, ct));

@@ -1830,11 +1830,11 @@ public class TandemE2eSyncTests
     /// <summary>Skips the real OIDC dance, mirroring upstream's <c>_fake_login</c>.</summary>
     private sealed class FakeTandemAuthTokenProvider() : TandemAuthTokenProvider(
         new HttpClient(),
-        new ConnectorTokenCache(),
+        new ConnectorTokenCache(TimeProvider.System),
         new ConnectorServerResolver<TandemConnectorConfiguration>(null, null, null),
         ResolvedTenant.Accessor(),
         NullLogger<TandemAuthTokenProvider>.Instance,
-        Mock.Of<IRetryDelayStrategy>())
+        Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System)
     {
         protected override Task<(string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata)>
             AcquireTokenAsync(TandemConnectorConfiguration config, CancellationToken cancellationToken) =>
@@ -2132,8 +2132,8 @@ public class TandemE2eSyncTests
                 logger ?? NullLogger<TandemConnectorService>.Instance,
                 Mock.Of<IRetryDelayStrategy>(),
                 new FakeTandemAuthTokenProvider(),
+                clock ?? TimeProvider.System,
                 publisher ?? Publisher,
-                clock,
                 therapySettings,
                 timezoneTimeline);
         }

@@ -70,7 +70,7 @@ internal static partial class TreatmentDecomposerDoubles
             foods ?? Mock.Of<ITreatmentFoodService>(),
             foodLogHolds ?? new FoodLogCarbHolds(
                 carbIntake, new TreatmentFoodRepository(contexts),
-                new ConnectorFoodEntryRepository(contexts, NullLogger<ConnectorFoodEntryRepository>.Instance), audit),
+                new ConnectorFoodEntryRepository(contexts, NullLogger<ConnectorFoodEntryRepository>.Instance, time: TimeProvider.System), audit),
             devices ?? new UnresolvedDevices(),
             stamper ?? Mock.Of<IPatientDeviceStamper>(),
             activeProfiles ?? new Mock<IActiveProfileResolver>().AnswersInsulinContexts(_ => null).Object,

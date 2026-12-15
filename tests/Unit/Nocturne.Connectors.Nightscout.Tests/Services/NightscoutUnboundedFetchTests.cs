@@ -60,8 +60,8 @@ public class NightscoutUnboundedFetchTests
             registration.Object,
             new NightscoutLookups(),
             SettableTenantAccessor.Resolved(),
-            publisher.Object,
-            clock);
+            clock,
+            publisher.Object);
 
         await service.SyncDataAsync(
             new SyncRequest { DataTypes = [SyncDataType.Glucose] },

@@ -38,8 +38,8 @@ public sealed class ConnectorConfigurationStoredSecretsTests : IDisposable
         _dbContext.SaveChanges();
 
         _service = new ConnectorConfigurationService(
-            new ConnectorConfigurationRepository(_dbContext.AsFactory()),
-            new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
+            new ConnectorConfigurationRepository(_dbContext.AsFactory(), time: TimeProvider.System),
+            new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             new OAuthGrantRepository(_dbContext.AsFactory()),
             _encryption,
             Mock.Of<ISignalRBroadcastService>(),

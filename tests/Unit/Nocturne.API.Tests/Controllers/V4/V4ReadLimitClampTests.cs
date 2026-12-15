@@ -601,7 +601,7 @@ public class V4ReadLimitClampTests
                     Mock.Of<IPatientDeviceStamper>(),
                     Mock.Of<ILogger<TrackerDeviceEventWriter>>()),
                 TimeProvider.System,
-                Mock.Of<ILogger<TrackerService>>()))
+                Mock.Of<ILogger<TrackerService>>()), timeProvider: TimeProvider.System)
         {
             ControllerContext = new ControllerContext
             {

@@ -381,6 +381,7 @@ public class ConnectorHeaderValueTests
             new ConnectorServerResolver<HeaderConfig>(null, null, null),
             logger,
             new RecordingRetryDelayStrategy(),
+            TimeProvider.System,
             new StoringConnectorPublisher())
     {
         public int Runs { get; private set; }
@@ -410,6 +411,7 @@ public class ConnectorHeaderValueTests
             new ConnectorServerResolver<HeaderConfig>(null, null, null),
             logger,
             delays,
+            TimeProvider.System,
             new StoringConnectorPublisher())
     {
         public const int ItemsPerAnswer = 288;

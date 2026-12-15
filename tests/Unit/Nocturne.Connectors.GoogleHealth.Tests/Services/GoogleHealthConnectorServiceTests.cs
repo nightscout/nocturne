@@ -1534,16 +1534,16 @@ public class GoogleHealthConnectorServiceTests
             });
             var oauth = new GoogleHealthAuthTokenProvider(
                 new HttpClient(handler, false),
-                new ConnectorTokenCache(),
+                new ConnectorTokenCache(TimeProvider.System),
                 new ConnectorServerResolver<GoogleHealthConnectorConfiguration>(null, null, null),
                 tenant,
                 TestPlatform.Options(),
                 NullLogger<GoogleHealthAuthTokenProvider>.Instance,
-                Mock.Of<IRetryDelayStrategy>());
+                Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System);
             Service = new GoogleHealthConnectorService(
                 new HttpClient(),
                 new ConnectorServerResolver<GoogleHealthConnectorConfiguration>(null, null, null),
-                new GoogleHealthClient(new HttpClient(handler, false)),
+                new GoogleHealthClient(new HttpClient(handler, false), timeProvider: TimeProvider.System),
                 new GoogleHealthSessionStore(configurations.Object, oauth,
                     Mock.Of<IGoogleHealthGrantHolders>(), tenant, TestPlatform.Options(),
                     NullLogger<GoogleHealthSessionStore>.Instance, TimeProvider.System),
@@ -1555,7 +1555,7 @@ public class GoogleHealthConnectorServiceTests
                 Log,
                 Mock.Of<IRetryDelayStrategy>(),
                 publisher: new StoringConnectorPublisher(State),
-                timeProvider: timeProvider);
+                timeProvider: timeProvider ?? TimeProvider.System);
         }
 
         public GoogleHealthConnectorService Service { get; }

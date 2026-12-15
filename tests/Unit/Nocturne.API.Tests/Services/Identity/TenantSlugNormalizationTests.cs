@@ -35,7 +35,7 @@ public sealed class TenantSlugNormalizationTests : IDisposable
             contexts,
             Tenants(),
             new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
-            new SubjectRepository(contexts, AccountLinkRoutes.Off),
+            new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             new MemoryCache(new MemoryCacheOptions()),
             Options.Create(new OperatorConfiguration()),
             Mock.Of<IHttpClientFactory>(),

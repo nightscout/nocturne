@@ -135,7 +135,7 @@ public class ConnectorDataStallHealthWriteTests
             .ReturnsAsync(newestReading);
 
         await using var services = new ServiceCollection()
-            .AddSingleton<IConnectorTokenCache>(new ConnectorTokenCache())
+            .AddSingleton<IConnectorTokenCache>(new ConnectorTokenCache(TimeProvider.System))
             .AddSingleton(configurations.Object)
             .AddSingleton(publisher.Object)
             .AddSingleton<IConnectorConfigurationLoader<TConfig>>(new EnabledLoader<TConfig>())

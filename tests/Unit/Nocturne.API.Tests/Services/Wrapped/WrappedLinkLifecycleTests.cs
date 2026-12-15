@@ -92,7 +92,7 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
     private WrappedLinkService Service() => new(
         _wrapped.Object,
         Contexts(),
-        new SubjectRepository(Contexts(), AccountLinkRoutes.Off),
+        new SubjectRepository(Contexts(), AccountLinkRoutes.Off, time: TimeProvider.System),
         SettableTenantAccessor.Resolved(Tenant, slug: "test"),
         new ShareTokenGenerator(),
         _secrets.Object,

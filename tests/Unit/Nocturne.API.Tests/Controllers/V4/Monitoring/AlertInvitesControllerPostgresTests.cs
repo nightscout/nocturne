@@ -46,7 +46,7 @@ public class AlertInvitesControllerPostgresTests(AlertInvitesControllerPostgresT
             await conn.SeedTenantAsync(tenant, $"{slug}-{tenant:N}", "alert-invites-controller");
         }
 
-        var subjects = new SubjectRepository(Contexts(tenant), AccountLinkRoutes.Off);
+        var subjects = new SubjectRepository(Contexts(tenant), AccountLinkRoutes.Off, time: TimeProvider.System);
         var member = await subjects.CreateAsync(new NewSubject($"{slug}-member"), Ct);
         var stranger = await subjects.CreateAsync(new NewSubject($"{slug}-stranger"), Ct);
         (await new TenantMembershipRepository(Contexts(tenant), AccountLinkRoutes.Off)

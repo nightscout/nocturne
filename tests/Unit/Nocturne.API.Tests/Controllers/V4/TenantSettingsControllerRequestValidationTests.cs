@@ -245,6 +245,7 @@ public class TenantSettingsControllerRequestValidationTests
                 services.AddSingleton<INocturneDbContextFactory>(sp =>
                     sp.GetRequiredService<IDbContextFactory<NocturneDbContext>>().AsNocturneFactory());
                 services.AddTransient<ISubjectRepository, SubjectRepository>();
+                services.AddSingleton(TimeProvider.System);
                 services.AddSingleton(AccountLinkRoutes.Off);
             },
             scopes: new HashSet<string>(scopes ?? [Scope.FullAccess]),

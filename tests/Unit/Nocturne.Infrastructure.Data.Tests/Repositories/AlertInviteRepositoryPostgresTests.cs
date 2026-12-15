@@ -54,7 +54,7 @@ public class AlertInviteRepositoryPostgresTests(AlertInviteRepositoryPostgresTes
     private async Task<Guid> MemberAsync(Guid tenant, string name)
     {
         var contexts = new SuppliedContextFactory(() => Context(tenant));
-        var subject = await new SubjectRepository(contexts, AccountLinkRoutes.Off).CreateAsync(new NewSubject(name), Ct);
+        var subject = await new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System).CreateAsync(new NewSubject(name), Ct);
         (await new TenantMembershipRepository(contexts, AccountLinkRoutes.Off)
                 .AddMemberAsync(new NewTenantMember(tenant, subject, []) { How = MembershipJoinHow.Direct, By = null }, Ct))
             .Should().BeTrue();
@@ -113,7 +113,7 @@ public class AlertInviteRepositoryPostgresTests(AlertInviteRepositoryPostgresTes
     public async Task OnlyAMemberInForceMakesAnInvite()
     {
         var s = await SeedAsync("create-in-force");
-        var stranger = await new SubjectRepository(new SuppliedContextFactory(() => Context(s.Tenant)), AccountLinkRoutes.Off)
+        var stranger = await new SubjectRepository(new SuppliedContextFactory(() => Context(s.Tenant)), AccountLinkRoutes.Off, time: TimeProvider.System)
             .CreateAsync(new NewSubject("create-in-force-stranger"), Ct);
         await SetMakerAccessEndAsync(s, Now.AddDays(1));
 

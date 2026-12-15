@@ -86,7 +86,7 @@ public class SampleDataSeederMixedZoneTests : IDisposable
         return new SampleDataSeeder(
             tenant,
             _db.ContextFactory.AsNocturneFactory(),
-            new SubjectRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off),
+            new SubjectRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             entries.Object,
             treatments.Object,
             sleep.Object,

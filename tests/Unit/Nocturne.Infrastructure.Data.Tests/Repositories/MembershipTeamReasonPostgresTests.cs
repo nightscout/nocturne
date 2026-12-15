@@ -67,7 +67,7 @@ public class MembershipTeamReasonPostgresTests(MembershipTeamReasonPostgresTests
     }
 
     private static Task<Guid> NewSubjectAsync(SuppliedContextFactory factory, string name) =>
-        new SubjectRepository(factory, AccountLinkRoutes.Off).CreateAsync(new NewSubject(name), Ct);
+        new SubjectRepository(factory, AccountLinkRoutes.Off, time: TimeProvider.System).CreateAsync(new NewSubject(name), Ct);
 
     /// <summary>A team named <paramref name="name"/> with access to <paramref name="tenant"/>; returns the access.</summary>
     private async Task<(Guid Team, Guid Access)> TeamAccessAsync(Guid tenant, string name)

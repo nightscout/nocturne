@@ -29,7 +29,7 @@ public class RequestForwardingServiceTests
     {
         _httpClientFactoryMock = new Mock<IHttpClientFactory>();
         _correlationServiceMock = new Mock<ICorrelationService>();
-        _circuitBreaker = new NightscoutCircuitBreaker();
+        _circuitBreaker = new NightscoutCircuitBreaker(TimeProvider.System);
         _logger = new LoggerFactory().CreateLogger<RequestForwardingService>();
     }
 

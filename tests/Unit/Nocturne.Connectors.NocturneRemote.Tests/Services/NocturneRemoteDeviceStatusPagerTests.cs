@@ -151,6 +151,7 @@ public class NocturneRemoteDeviceStatusPagerTests
                 Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
                 Logger.Object,
                 Mock.Of<IRetryDelayStrategy>(),
+                TimeProvider.System,
                 publisher.Object);
 
             var config = new NocturneRemoteConnectorConfiguration

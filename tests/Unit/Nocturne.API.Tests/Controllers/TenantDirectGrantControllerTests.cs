@@ -98,7 +98,7 @@ public class TenantDirectGrantControllerTests : IDisposable
             new Mock<ILogger<DirectGrantService>>().Object);
         var tenantMemberService = new TenantMemberService(new TenantMembershipRepository(factory.Object.AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System);
 
-        var subjects = new SubjectRepository(factory.Object.AsNocturneFactory(), AccountLinkRoutes.Off);
+        var subjects = new SubjectRepository(factory.Object.AsNocturneFactory(), AccountLinkRoutes.Off, time: TimeProvider.System);
         httpContext.RequestServices = TestRequestServices.Build(
             clamped: false, also: services => services.AddSingleton<ISubjectRepository>(subjects));
         _controller = new TenantDirectGrantController(tenantMemberService, directGrantService, subjects)

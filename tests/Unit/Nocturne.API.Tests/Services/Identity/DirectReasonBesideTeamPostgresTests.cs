@@ -82,7 +82,7 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
         var caretaker = (await members.FindRoleIdBySlugAsync(tenant, RoleSeeds.Caretaker, Ct))!.Value;
         var owner = (await members.FindRoleIdBySlugAsync(tenant, RoleSeeds.Owner, Ct))!.Value;
         var admin = (await members.FindRoleIdBySlugAsync(tenant, RoleSeeds.Admin, Ct))!.Value;
-        var subjects = new SubjectRepository(contexts, AccountLinkRoutes.Off);
+        var subjects = new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System);
         var manager = await subjects.CreateAsync(new NewSubject($"{slug}-manager"), Ct);
         var person = await subjects.CreateAsync(
             personPending
@@ -181,7 +181,7 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
     private static MemberInviteService InviteService(SuppliedContextFactory contexts) => new(
         new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
         new MemberInviteRepository(contexts),
-        new SubjectRepository(contexts, AccountLinkRoutes.Off),
+        new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
         contexts,
         Mock.Of<IJwtService>(),
         Mock.Of<ITenantRoleService>(),
@@ -198,7 +198,7 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
     private static MembershipRequestService RequestService(SuppliedContextFactory contexts) => new(
         new TenantRepository(contexts),
         new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
-        new SubjectRepository(contexts, AccountLinkRoutes.Off),
+        new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
         contexts,
         GrantsEverything(),
         Mock.Of<IInAppNotificationService>(),
@@ -212,7 +212,7 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
         contexts,
         new TenantRepository(contexts),
         new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
-        new SubjectRepository(contexts, AccountLinkRoutes.Off),
+        new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
         new MemoryCache(new MemoryCacheOptions()),
         Options.Create(new OperatorConfiguration()),
         Mock.Of<IHttpClientFactory>(),
@@ -245,7 +245,7 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
     /// <summary>A device credential and an alert channel <see cref="Seeded.Person"/> made, neither with an end.</summary>
     private async Task<(Guid Credential, Guid Channel)> MadeByPersonAsync(Seeded s)
     {
-        var device = await new SubjectRepository(Contexts(s.Tenant), AccountLinkRoutes.Off).EnsureDeviceSubjectAsync(Ct);
+        var device = await new SubjectRepository(Contexts(s.Tenant), AccountLinkRoutes.Off, time: TimeProvider.System).EnsureDeviceSubjectAsync(Ct);
         var credential = await new OAuthGrantRepository(Contexts(s.Tenant)).CreateAsync(
             new NewOAuthGrant(
                 null, device, OAuthGrantTypes.Direct, [Scope.GlucoseRead], "uploader", Guid.NewGuid().ToString("N"), null, null, false,
@@ -433,7 +433,7 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
         var s = await SeedAsync("access-staff", personPending: true);
         await TeamReasonAsync(s.Tenant, s.Person, s.CaretakerRole, "Clinic");
         var service = new AccessRequestService(
-            new SubjectRepository(Contexts(s.Tenant, s.Manager), AccountLinkRoutes.Off),
+            new SubjectRepository(Contexts(s.Tenant, s.Manager), AccountLinkRoutes.Off, time: TimeProvider.System),
             Contexts(s.Tenant, s.Manager),
             GrantsEverything(),
             new FakeTimeProvider(Now),
@@ -525,7 +525,7 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
     {
         var s = await SeedAsync("list");
         var service = TenantService(Contexts(s.Tenant, s.Manager));
-        var subjects = new SubjectRepository(Contexts(s.Tenant), AccountLinkRoutes.Off);
+        var subjects = new SubjectRepository(Contexts(s.Tenant), AccountLinkRoutes.Off, time: TimeProvider.System);
         var staff = await subjects.CreateAsync(new NewSubject("list-staff"), Ct);
         var foreign = await subjects.CreateAsync(new NewSubject("list-foreign"), Ct);
         var otherSite = (await SeedAsync("list-other")).Tenant;

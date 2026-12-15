@@ -37,13 +37,13 @@ public class SetupDevicesControllerTests
         var factory = new TestNocturneDbContextFactory(db);
         var service = new DeviceSetupService(
             factory,
-            new ConnectorConfigurationRepository(factory),
-            new PatientDeviceRepository(factory, NullLogger<PatientDeviceRepository>.Instance),
-            new PatientInsulinRepository(factory, NullLogger<PatientInsulinRepository>.Instance),
+            new ConnectorConfigurationRepository(factory, time: TimeProvider.System),
+            new PatientDeviceRepository(factory, NullLogger<PatientDeviceRepository>.Instance, time: TimeProvider.System),
+            new PatientInsulinRepository(factory, NullLogger<PatientInsulinRepository>.Instance, time: TimeProvider.System),
             new PatientRecordRepository(factory, NullLogger<PatientRecordRepository>.Instance),
             Mock.Of<IDeviceReattributionService>(),
-            new TrackerRepository(factory),
-            new TrackerRepository(factory),
+            new TrackerRepository(factory, timeProvider: TimeProvider.System),
+            new TrackerRepository(factory, timeProvider: TimeProvider.System),
             Mock.Of<ITrackerAlertRuleSyncService>(),
             Mock.Of<ITherapySettingsResolver>(t =>
                 t.GetActionTimeAsync(It.IsAny<long>(), null, It.IsAny<CancellationToken>())

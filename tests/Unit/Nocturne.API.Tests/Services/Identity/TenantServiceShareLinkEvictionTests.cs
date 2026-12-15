@@ -41,7 +41,7 @@ public sealed class TenantServiceShareLinkEvictionTests : IDisposable
         _db.ContextFactory.AsNocturneFactory(),
         Tenants(),
         new TenantMembershipRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off),
-        new SubjectRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off),
+        new SubjectRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
         _cache,
         Options.Create(new OperatorConfiguration()),
         Mock.Of<IHttpClientFactory>(),

@@ -38,7 +38,7 @@ public sealed class TenantServiceDisplayNameTests : IDisposable
         _db.ContextFactory.AsNocturneFactory(),
         new TenantRepository(_db.ContextFactory.AsNocturneFactory()),
         new TenantMembershipRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off),
-        new SubjectRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off),
+        new SubjectRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
         _cache,
         Options.Create(new OperatorConfiguration()),
         Mock.Of<IHttpClientFactory>(),

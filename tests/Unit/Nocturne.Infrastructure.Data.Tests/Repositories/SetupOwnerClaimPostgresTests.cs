@@ -43,7 +43,7 @@ public class SetupOwnerClaimPostgresTests(SetupOwnerClaimPostgresTests.Database 
         var slug = $"{name}-{tenant:N}";
         await NpgsqlTestCommands.SeedTenantAsync(database.MigratorConnectionString, tenant, slug, "setup-claim");
         var seeding = Contexts(retrying: false);
-        var owner = await new SubjectRepository(seeding, AccountLinkRoutes.Off)
+        var owner = await new SubjectRepository(seeding, AccountLinkRoutes.Off, time: TimeProvider.System)
             .CreateSetupOwnerAsync(tenant, new NewSubject("Owner", Username: $"owner-{tenant:N}"), Ct);
         var provider = Guid.NewGuid();
         await using (var db = Context(database.AppConnectionString, Guid.Empty))
@@ -61,7 +61,7 @@ public class SetupOwnerClaimPostgresTests(SetupOwnerClaimPostgresTests.Database 
     {
         "passkey" => new PasskeyCredentialRepository(site.Runtime).CreateForSetupOwnerAsync(
             site.Tenant, new NewPasskeyCredential(site.Owner, Guid.NewGuid().ToByteArray(), [1], 0, [], null, null, DateTime.UtcNow), Ct),
-        "provider identity" => new SubjectRepository(site.Runtime, AccountLinkRoutes.Off).AddSetupOwnerOidcIdentityAsync(
+        "provider identity" => new SubjectRepository(site.Runtime, AccountLinkRoutes.Off, time: TimeProvider.System).AddSetupOwnerOidcIdentityAsync(
             site.Tenant, new NewSubjectOidcIdentity(site.Owner, site.Provider, $"ext-{Guid.NewGuid():N}", Issuer(site.Provider), null, DateTime.UtcNow), Ct),
         _ => throw new ArgumentOutOfRangeException(nameof(store), store, null),
     };
@@ -122,14 +122,14 @@ public class SetupOwnerClaimPostgresTests(SetupOwnerClaimPostgresTests.Database 
         (await members.AddMemberAsync(
             new NewTenantMember(site.Tenant, site.Owner, [ownerRole]) { How = MembershipJoinHow.Setup, By = null }, Ct))
             .Should().BeTrue();
-        var seedingSubjects = new SubjectRepository(site.Seeding, AccountLinkRoutes.Off);
+        var seedingSubjects = new SubjectRepository(site.Seeding, AccountLinkRoutes.Off, time: TimeProvider.System);
         var holder = await seedingSubjects.CreateAsync(new NewSubject("Holder"), Ct);
         var identity = await seedingSubjects.AddOidcIdentityAsync(
             new NewSubjectOidcIdentity(holder, site.Provider, $"ext-{Guid.NewGuid():N}", Issuer(site.Provider), null, DateTime.UtcNow), Ct);
         var (holding, held) = await ClaimHeldAsync(site, site.Owner);
         await using var _ = holding;
 
-        var adoption = new SubjectRepository(site.Runtime, AccountLinkRoutes.Off)
+        var adoption = new SubjectRepository(site.Runtime, AccountLinkRoutes.Off, time: TimeProvider.System)
             .AdoptForSetupAsync(site.Owner, holder, identity, site.Slug, Ct);
         await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, adoption);
         await held.CommitAsync();
@@ -159,7 +159,7 @@ public class SetupOwnerClaimPostgresTests(SetupOwnerClaimPostgresTests.Database 
         (await members.AddMemberAsync(
             new NewTenantMember(site.Tenant, site.Owner, [ownerRole]) { How = MembershipJoinHow.Setup, By = null }, Ct))
             .Should().BeTrue();
-        var seedingSubjects = new SubjectRepository(site.Seeding, AccountLinkRoutes.Off);
+        var seedingSubjects = new SubjectRepository(site.Seeding, AccountLinkRoutes.Off, time: TimeProvider.System);
         var holder = await seedingSubjects.CreateAsync(new NewSubject("Holder"), Ct);
         var identity = await seedingSubjects.AddOidcIdentityAsync(
             new NewSubjectOidcIdentity(holder, site.Provider, $"ext-{Guid.NewGuid():N}", Issuer(site.Provider), null, DateTime.UtcNow), Ct);
@@ -172,7 +172,7 @@ public class SetupOwnerClaimPostgresTests(SetupOwnerClaimPostgresTests.Database 
         if (adoptFirst)
         {
             await holding.LockMembershipAsync(site.Tenant, holder, Ct);
-            adoption = new SubjectRepository(site.Runtime, AccountLinkRoutes.Off).AdoptForSetupAsync(site.Owner, holder, identity, site.Slug, Ct);
+            adoption = new SubjectRepository(site.Runtime, AccountLinkRoutes.Off, time: TimeProvider.System).AdoptForSetupAsync(site.Owner, holder, identity, site.Slug, Ct);
             await PostgresLockWaits.UntilWaitingAsync(database.AppConnectionString, 1, adoption);
             deletion = SubjectDeletions.DeleteAsync(site.Runtime, AccountLinkRoutes.Off, holder, Ct);
         }
@@ -181,7 +181,7 @@ public class SetupOwnerClaimPostgresTests(SetupOwnerClaimPostgresTests.Database 
             await holding.LockTeamManagersAsync(team, Ct);
             deletion = SubjectDeletions.DeleteAsync(site.Runtime, AccountLinkRoutes.Off, holder, Ct);
             await PostgresLockWaits.UntilWaitingAsync(database.AppConnectionString, 1, deletion);
-            adoption = new SubjectRepository(site.Runtime, AccountLinkRoutes.Off).AdoptForSetupAsync(site.Owner, holder, identity, site.Slug, Ct);
+            adoption = new SubjectRepository(site.Runtime, AccountLinkRoutes.Off, time: TimeProvider.System).AdoptForSetupAsync(site.Owner, holder, identity, site.Slug, Ct);
         }
 
         await PostgresLockWaits.UntilWaitingAsync(database.AppConnectionString, 2, adoption, deletion);

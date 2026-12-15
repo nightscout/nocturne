@@ -46,7 +46,7 @@ public class SubjectRepositoryTests : IDisposable
     public void Dispose() => _db.Dispose();
 
     private SubjectRepository Subjects(Guid? tenant = null) =>
-        new(new TestNocturneDbContextFactory(_db.CreateContext(tenant ?? _tenant)), AccountLinkRoutes.Off);
+        new(new TestNocturneDbContextFactory(_db.CreateContext(tenant ?? _tenant)), AccountLinkRoutes.Off, time: TimeProvider.System);
 
     private Task<Guid> CreateAsync(NewSubject subject) => Subjects().CreateAsync(subject, CancellationToken.None);
 
@@ -257,7 +257,7 @@ public class SubjectRepositoryTests : IDisposable
 
     private async Task<Guid?> CandidateAsync(Guid? tenant = null, bool linkRoute = false) =>
         (await new SubjectRepository(
-                new TestNocturneDbContextFactory(_db.CreateContext(tenant ?? _tenant)), AccountLinkRoutes.Of(linkRoute))
+                new TestNocturneDbContextFactory(_db.CreateContext(tenant ?? _tenant)), AccountLinkRoutes.Of(linkRoute), time: TimeProvider.System)
             .FindSetupOwnerCandidateAsync(tenant ?? _tenant, CancellationToken.None))?.Id;
 
     private void AddRefreshToken(Guid subject, DateTime expiresAt)
@@ -318,7 +318,7 @@ public class SubjectRepositoryTests : IDisposable
         Guid created;
         await using (var unit = DbUnitOfWork.Own(_db.CreateContext()))
         {
-            created = await new SubjectRepository(unit, AccountLinkRoutes.Off)
+            created = await new SubjectRepository(unit, AccountLinkRoutes.Off, time: TimeProvider.System)
                 .CreateSetupOwnerAsync(_tenant, new NewSubject("Owner", Username: "owner"), CancellationToken.None);
 
             (await Subjects().GetAsync(created, CancellationToken.None)).Should().BeNull();
@@ -421,7 +421,7 @@ public class SubjectRepositoryTests : IDisposable
 
         var passkey = () => new PasskeyCredentialRepository(unit)
             .CreateForSetupOwnerAsync(_tenant, PasskeyOf(Guid.CreateVersion7()), CancellationToken.None);
-        var identity = () => new SubjectRepository(unit, AccountLinkRoutes.Off)
+        var identity = () => new SubjectRepository(unit, AccountLinkRoutes.Off, time: TimeProvider.System)
             .AddSetupOwnerOidcIdentityAsync(_tenant, IdentityOf(Guid.CreateVersion7(), _provider, "sub-1"), CancellationToken.None);
 
         await passkey.Should().ThrowAsync<InvalidOperationException>();
@@ -718,7 +718,7 @@ public class SubjectRepositoryTests : IDisposable
     private SubjectRepository SubjectsWith(FirstTransactionFault fault) =>
         new(new TestNocturneDbContextFactory(
                 new NocturneDbContext(TransactionFaultOptions.RetryingSqlite(_db.Connection, fault)) { TenantId = _tenant }),
-            AccountLinkRoutes.Off);
+            AccountLinkRoutes.Off, time: TimeProvider.System);
 
     [Fact]
     public async Task ADeleteWhoseCommitIsReportedLostIsReportedAsDone()
@@ -1023,7 +1023,7 @@ public class SubjectRepositoryTests : IDisposable
             db.SaveChanges();
         }
         var subjects = new SubjectRepository(
-            new TestNocturneDbContextFactory(_db.CreateContext(_tenant)), AccountLinkRoutes.Of(delivery));
+            new TestNocturneDbContextFactory(_db.CreateContext(_tenant)), AccountLinkRoutes.Of(delivery), time: TimeProvider.System);
 
         (await subjects.CountStrandedByProviderAsync(_provider, CancellationToken.None)).Should().Be(stranded);
     }
@@ -1034,7 +1034,7 @@ public class SubjectRepositoryTests : IDisposable
         Guid created;
         await using (var unit = DbUnitOfWork.Own(_db.CreateContext()))
         {
-            var staged = new SubjectRepository(unit, AccountLinkRoutes.Off);
+            var staged = new SubjectRepository(unit, AccountLinkRoutes.Off, time: TimeProvider.System);
             created = await staged.CreateAsync(new NewSubject("Staged", RoleNames: ["admin"]), CancellationToken.None);
             await staged.AddOidcIdentityAsync(
                 new NewSubjectOidcIdentity(created, _provider, "ext", "https://issuer.example", null, Now), CancellationToken.None);
@@ -1051,9 +1051,9 @@ public class SubjectRepositoryTests : IDisposable
         (await Subjects().FindByOidcIdentityAsync("ext", "https://issuer.example", CancellationToken.None))!.Subject.Id.Should().Be(created);
 
         await using var pinned = DbUnitOfWork.Own(_db.CreateContext());
-        var cannotPin = () => new SubjectRepository(pinned, AccountLinkRoutes.Off).IsDemoSubjectAsync(created, CancellationToken.None);
+        var cannotPin = () => new SubjectRepository(pinned, AccountLinkRoutes.Off, time: TimeProvider.System).IsDemoSubjectAsync(created, CancellationToken.None);
         await cannotPin.Should().ThrowAsync<InvalidOperationException>("a unit runs on its own context and pins no other");
-        var cannotRemove = () => new SubjectRepository(pinned, AccountLinkRoutes.Off).TryRemoveFactorAsync(created, new SignInFactor.Passkey(Guid.NewGuid()), CancellationToken.None);
+        var cannotRemove = () => new SubjectRepository(pinned, AccountLinkRoutes.Off, time: TimeProvider.System).TryRemoveFactorAsync(created, new SignInFactor.Passkey(Guid.NewGuid()), CancellationToken.None);
         await cannotRemove.Should().ThrowAsync<InvalidOperationException>();
         var cannotDelete = () => Subjects().DeleteAsync(created, evenLastOwner: false, (_, _) => Task.CompletedTask, CancellationToken.None);
         await cannotDelete.Should().ThrowAsync<InvalidOperationException>("the delete runs inside the commit of the unit that stages the stop");

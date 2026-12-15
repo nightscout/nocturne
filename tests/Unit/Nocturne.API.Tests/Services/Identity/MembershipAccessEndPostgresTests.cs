@@ -76,7 +76,7 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
         var members = new TenantMembershipRepository(contexts, AccountLinkRoutes.Off);
         await members.SeedRolesAsync(tenant, CancellationToken.None);
         var caretaker = (await members.FindRoleIdBySlugAsync(tenant, RoleSeeds.Caretaker, CancellationToken.None))!.Value;
-        var guest = await new SubjectRepository(contexts, AccountLinkRoutes.Off)
+        var guest = await new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System)
             .CreateAsync(new NewSubject($"{slug}-guest"), CancellationToken.None);
         (await members.AddMemberAsync(new NewTenantMember(tenant, guest, [caretaker], AccessEndsAt: accessEndsAt) { How = MembershipJoinHow.Direct, By = null }, CancellationToken.None))
             .Should().BeTrue();
@@ -251,7 +251,7 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
         var service = new MemberInviteService(
             new TenantMembershipRepository(state.Seeded.Contexts, AccountLinkRoutes.Off),
             new StaleInviteReads(state.Seeded.Contexts),
-            new SubjectRepository(state.Seeded.Contexts, AccountLinkRoutes.Off),
+            new SubjectRepository(state.Seeded.Contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             state.Seeded.Contexts,
             Mock.Of<IJwtService>(),
             Mock.Of<ITenantRoleService>(),
@@ -289,7 +289,7 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
         var service = new MembershipRequestService(
             new TenantRepository(state.Seeded.Contexts),
             new StaleRequestReads(state.Seeded.Contexts),
-            new SubjectRepository(state.Seeded.Contexts, AccountLinkRoutes.Off),
+            new SubjectRepository(state.Seeded.Contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             state.Seeded.Contexts,
             Mock.Of<ITenantRoleService>(r => r.ValidateRoleGrantAsync(
                     It.IsAny<Guid>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>())
@@ -306,7 +306,7 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
 
         result.Error.Should().Be("Request is no longer pending.");
         await ShouldBeUntouchedAsync(state);
-        (await new SubjectRepository(state.Seeded.Contexts, AccountLinkRoutes.Off).GetAsync(state.Seeded.Guest, CancellationToken.None))!
+        (await new SubjectRepository(state.Seeded.Contexts, AccountLinkRoutes.Off, time: TimeProvider.System).GetAsync(state.Seeded.Guest, CancellationToken.None))!
             .Should().Match<SubjectRecord>(s => !s.IsActive && s.ApprovalStatus == "Pending", "the activation rolled back with the rest");
     }
 
@@ -317,7 +317,7 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
         contexts,
         new TenantRepository(contexts),
         new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
-        new SubjectRepository(contexts, AccountLinkRoutes.Off),
+        new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
         new MemoryCache(new MemoryCacheOptions()),
         Options.Create(new OperatorConfiguration()),
         Mock.Of<IHttpClientFactory>(),
@@ -330,7 +330,7 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
     private static GuestSessionCacheService Sessions() => new(new MemoryCache(new MemoryCacheOptions()));
 
     private Task<Guid> NewSubjectAsync(Seeded seeded, string name) =>
-        new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off).CreateAsync(new NewSubject(name), CancellationToken.None);
+        new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off, time: TimeProvider.System).CreateAsync(new NewSubject(name), CancellationToken.None);
 
     /// <summary>An owner of the tenant, whose membership never ends: a maker whose invites stay acceptable.</summary>
     private async Task<Guid> NewOwnerAsync(Seeded seeded, string name)
@@ -662,7 +662,7 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
         new(
             new TenantMembershipRepository(seeded.Contexts, AccountLinkRoutes.Off),
             staleInvites ? new StaleInviteReads(seeded.Contexts) : new MemberInviteRepository(seeded.Contexts),
-            new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off),
+            new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             seeded.Contexts,
             Mock.Of<IJwtService>(),
             Mock.Of<ITenantRoleService>(),

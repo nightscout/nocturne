@@ -234,9 +234,9 @@ public class ReportSignalAvailabilityPostgresTests(ReportSignalAvailabilityPostg
         new StepCountRepository(factory, TimeProvider.System),
         new FluidIntakeRepository(factory, TimeProvider.System),
         new BodyWeightRepository(factory, TimeProvider.System),
-        new SleepSessionRepository(factory),
-        new DndWindowRepository(factory),
-        new TrackerRepository(factory));
+        new SleepSessionRepository(factory, time: TimeProvider.System),
+        new DndWindowRepository(factory, time: TimeProvider.System),
+        new TrackerRepository(factory, timeProvider: TimeProvider.System));
 
     private static CategoryReadContext Clamped()
     {

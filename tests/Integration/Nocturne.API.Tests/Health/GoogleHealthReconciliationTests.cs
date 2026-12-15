@@ -385,7 +385,7 @@ public sealed class GoogleHealthReconciliationTests(GoogleHealthPostgresFixture 
             using var scope = provider.CreateScope();
             await using var db = await scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>()
                 .CreateForTenantAsync(tenantId);
-            var state = new ConnectorStateStore(new ConnectorConfigurationRepository(db.AsFactory()), NullLogger<ConnectorStateStore>.Instance);
+            var state = new ConnectorStateStore(new ConnectorConfigurationRepository(db.AsFactory(), time: TimeProvider.System), NullLogger<ConnectorStateStore>.Instance);
             await state.SetResumeAsync(DataSources.GoogleHealthConnector,
                 new Dictionary<string, DateTime?> { [GoogleHealthState.BackfillCursor] = DateTime.UtcNow.Date });
             await state.ClearAsync(DataSources.GoogleHealthConnector, ConnectorStateSlots.Resume | ConnectorStateSlots.Vendor);
@@ -606,7 +606,7 @@ public sealed class GoogleHealthReconciliationTests(GoogleHealthPostgresFixture 
                 Mock.Of<ICarbIntakeRepository>(r => r.GetWrittenByAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()) == Task.FromResult<IReadOnlyList<CarbIntake>>(Array.Empty<CarbIntake>())), Mock.Of<ITreatmentFoodRepository>(), Mock.Of<ITenantOwnerResolver>(),
                 tenant.Object, Mock.Of<IAuditContext>(), TimeProvider.System, NullLogger<GoogleHealthNutritionWriter>.Instance),
             Transactions(db),
-            new SleepSessionRepository(db.AsFactory()), tenant.Object, TimeProvider.System,
+            new SleepSessionRepository(db.AsFactory(), time: TimeProvider.System), tenant.Object, TimeProvider.System,
             NullLogger<GoogleHealthReadingWriter>.Instance);
     }
 

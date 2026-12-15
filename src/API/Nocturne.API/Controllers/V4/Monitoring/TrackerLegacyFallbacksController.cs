@@ -20,10 +20,10 @@ namespace Nocturne.API.Controllers.V4.Monitoring;
 [ApiController]
 [Tags("Monitoring")]
 [Route("api/v4/trackers")]
-public class TrackerLegacyFallbacksController(ILegacyFallbackService fallbacks, TimeProvider? timeProvider = null)
+public class TrackerLegacyFallbacksController(ILegacyFallbackService fallbacks, TimeProvider timeProvider)
     : ControllerBase, IWriteScopedController
 {
-    private DateTime UtcNow => (timeProvider ?? TimeProvider.System).GetUtcNow().UtcDateTime;
+    private DateTime UtcNow => timeProvider.GetUtcNow().UtcDateTime;
 
     /// <inheritdoc cref="TrackersController.WriteScope"/>
     public string WriteScope => Scope.AlertsReadWrite;

@@ -68,7 +68,7 @@ public class MembershipRequestServiceTests : IDisposable
         _service = new MembershipRequestService(
             new TenantRepository(_dbContext.AsFactory()),
             new TenantMembershipRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
-            new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
+            new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             _dbContext.AsFactory(),
             new TenantRoleService(new TenantMembershipRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off), _time, Moq.Mock.Of<Nocturne.Core.Contracts.Identity.IMemberInviteRepository>(), new Nocturne.Infrastructure.Data.Repositories.TeamRepository(_dbContext.AsFactory()), _dbContext.AsFactory(), new Nocturne.API.Services.Auth.GrantRevocationService(new Nocturne.API.Services.Auth.GuestSessionCacheService(new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions())), new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()))),
             _notificationService.Object,
@@ -654,7 +654,7 @@ public class MembershipRequestServiceTests : IDisposable
         subject.IsActive.Should().BeTrue();
         subject.ApprovalStatus.Should().Be("Approved");
         (await _dbContext.TenantMembers.AnyAsync(m => m.TenantId == _tenantId && m.SubjectId == requester)).Should().BeTrue();
-        (await new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off).ListPendingAccessRequestsAsync(CancellationToken.None))
+        (await new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System).ListPendingAccessRequestsAsync(CancellationToken.None))
             .Should().NotContain(s => s.Id == requester, "an approved requester leaves the platform administrators' list");
         AccessDecisionAudits(requester).Should().ContainSingle().Which.Should().Contain("Approved");
     }
@@ -721,7 +721,7 @@ public class MembershipRequestServiceTests : IDisposable
         subject.IsActive.Should().BeFalse();
         subject.ApprovalStatus.Should().Be("Denied");
         (await _dbContext.TenantMembers.AnyAsync(m => m.SubjectId == requester)).Should().BeFalse();
-        (await new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off).ListPendingAccessRequestsAsync(CancellationToken.None))
+        (await new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System).ListPendingAccessRequestsAsync(CancellationToken.None))
             .Should().NotContain(s => s.Id == requester);
         AccessDecisionAudits(requester).Should().ContainSingle().Which.Should().Contain("Denied");
     }

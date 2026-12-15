@@ -67,7 +67,7 @@ public class AlertAcknowledgeEndpointTests
             _deliveryServiceMock.Object,
             Mock.Of<IAlertSnoozeService>(),
             _tenantAccessor,
-            _loggerMock.Object);
+            _loggerMock.Object, time: TimeProvider.System);
 
         var httpContext = new DefaultHttpContext();
         httpContext.SetAuthContext(new AuthContext { IsAuthenticated = true, SubjectId = _subjectId });

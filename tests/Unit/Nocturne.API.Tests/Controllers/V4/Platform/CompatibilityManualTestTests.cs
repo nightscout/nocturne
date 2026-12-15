@@ -84,7 +84,7 @@ public class CompatibilityManualTestTests
             factory.Object,
             Options.Create(new CompatibilityProxyConfiguration()),
             nightscoutConfig ?? new NightscoutConnectorConfiguration(),
-            new NightscoutCircuitBreaker(),
+            new NightscoutCircuitBreaker(TimeProvider.System),
             Mock.Of<ITenantAccessor>(),
             Mock.Of<ICorrelationService>(),
             CredentialRouteRedactor.Create(),

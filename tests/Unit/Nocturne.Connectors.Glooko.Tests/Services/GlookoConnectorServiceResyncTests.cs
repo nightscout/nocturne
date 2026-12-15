@@ -27,6 +27,7 @@ public class GlookoConnectorServiceResyncTests
             NullLogger<GlookoConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
             new StaticGlookoTokenProvider(),
+            TimeProvider.System,
             store,
             endpointPause: TimeSpan.Zero);
         var request = new SyncRequest

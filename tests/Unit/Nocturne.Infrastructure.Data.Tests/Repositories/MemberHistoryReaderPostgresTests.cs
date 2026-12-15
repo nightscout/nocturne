@@ -38,7 +38,7 @@ public class MemberHistoryReaderPostgresTests(TenantMembershipRepositoryPostgres
         }
 
         var factory = new SuppliedContextFactory(() => Context(tenant));
-        var subjects = new SubjectRepository(factory, AccountLinkRoutes.Off);
+        var subjects = new SubjectRepository(factory, AccountLinkRoutes.Off, time: TimeProvider.System);
         var member = await subjects.CreateAsync(new NewSubject($"{slug}-member"), CancellationToken.None);
         var actor = await subjects.CreateAsync(new NewSubject($"{slug}-actor"), CancellationToken.None);
         return new Seeded(tenant, member, actor, new MemberHistoryReader(factory));
@@ -137,7 +137,7 @@ public class MemberHistoryReaderPostgresTests(TenantMembershipRepositoryPostgres
     public async Task TheMemberFilterMatchesTheTargetAndDropsRoleChangesWithNoTarget()
     {
         var s = await SeedAsync("hd");
-        var other = await new SubjectRepository(new SuppliedContextFactory(() => Context(s.Tenant)), AccountLinkRoutes.Off)
+        var other = await new SubjectRepository(new SuppliedContextFactory(() => Context(s.Tenant)), AccountLinkRoutes.Off, time: TimeProvider.System)
             .CreateAsync(new NewSubject("hd-other"), CancellationToken.None);
         var mine = await AddAsync(s.Tenant, AuthAuditEventType.RoleAssigned, Tenant("role", "viewer"), s.Member, s.Actor);
         await AddAsync(s.Tenant, AuthAuditEventType.RoleAssigned, Tenant("role", "viewer"), other, s.Actor);
@@ -272,7 +272,7 @@ public class MemberHistoryReaderPostgresTests(TenantMembershipRepositoryPostgres
     public async Task NamesResolveAndADeletedSubjectGivesANullName()
     {
         var s = await SeedAsync("hh");
-        var gone = await new SubjectRepository(new SuppliedContextFactory(() => Context(s.Tenant)), AccountLinkRoutes.Off)
+        var gone = await new SubjectRepository(new SuppliedContextFactory(() => Context(s.Tenant)), AccountLinkRoutes.Off, time: TimeProvider.System)
             .CreateAsync(new NewSubject("hh-gone"), CancellationToken.None);
         await AddAsync(s.Tenant, AuthAuditEventType.RoleAssigned, Tenant("role", "viewer"), s.Member, s.Actor, minute: 1);
         await AddAsync(s.Tenant, AuthAuditEventType.RoleAssigned, Tenant("role", "viewer"), gone, gone, minute: 2);

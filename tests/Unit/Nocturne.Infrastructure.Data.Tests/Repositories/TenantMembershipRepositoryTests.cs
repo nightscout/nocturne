@@ -47,7 +47,7 @@ public class TenantMembershipRepositoryTests : IDisposable
     private Task<TenantRoleUpdate> EditRoleAsync(Guid tenant, Guid roleId, TenantRoleEdit edit) =>
         TeamWrites.EditRoleAsync(new TestNocturneDbContextFactory(_db.CreateContext(tenant)), tenant, roleId, edit, editorSubjectId: null, Now);
 
-    private SubjectRepository Subjects() => new(new TestNocturneDbContextFactory(_db.CreateContext(Guid.Empty)), AccountLinkRoutes.Off);
+    private SubjectRepository Subjects() => new(new TestNocturneDbContextFactory(_db.CreateContext(Guid.Empty)), AccountLinkRoutes.Off, time: TimeProvider.System);
 
     private Task<Guid> SubjectAsync(string name, bool system = false, bool active = true, bool demo = false) =>
         Subjects().CreateAsync(new NewSubject(name, IsSystemSubject: system, IsActive: active, IsDemoSubject: demo), CancellationToken.None);

@@ -253,12 +253,12 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
         await using (var unclamped = _provider.CreateAsyncScope())
         {
             TenantReaderData.Resolve(unclamped.ServiceProvider, _tenant);
-            storedId = Guid.Parse((await new SleepSessionRepository(Factory(unclamped)).UpsertSessionAsync(
+            storedId = Guid.Parse((await new SleepSessionRepository(Factory(unclamped), time: TimeProvider.System).UpsertSessionAsync(
                 Session(start, "sleep-hidden", createdAt: StoredCreatedAt))).Id!);
         }
 
         await using var scope = ClampedScope();
-        var answered = await new SleepSessionRepository(Factory(scope)).UpsertSessionAsync(
+        var answered = await new SleepSessionRepository(Factory(scope), time: TimeProvider.System).UpsertSessionAsync(
             Session(start, "sleep-hidden", createdAt: null));
 
         answered.Id.Should().Be(storedId.ToString(), "a re-sync keeps the session's id");
@@ -290,7 +290,7 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
         request.Id = storedId.ToString();
 
         var refusal = (await FluentActions
-            .Awaiting(() => new SleepSessionRepository(Factory(scope)).UpsertSessionAsync(request))
+            .Awaiting(() => new SleepSessionRepository(Factory(scope), time: TimeProvider.System).UpsertSessionAsync(request))
             .Should().ThrowAsync<RecreationBlockedException>()).Which;
 
         refusal.Message.Should().Contain("request-original-id").And.Contain("Fitbit");

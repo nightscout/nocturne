@@ -19,7 +19,7 @@ public class ConnectorSourceFromRegistrationTests
 
     private class Service<TConfig>(ConnectorServerResolver<TConfig> resolver)
         : BaseConnectorService<TConfig>(
-            new HttpClient(), resolver, NullLogger.Instance, new RecordingRetryDelayStrategy())
+            new HttpClient(), resolver, NullLogger.Instance, new RecordingRetryDelayStrategy(), timeProvider: TimeProvider.System)
         where TConfig : BaseConnectorConfiguration
     {
         public string Source => ConnectorSource;
