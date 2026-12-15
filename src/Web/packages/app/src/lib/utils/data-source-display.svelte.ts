@@ -1,4 +1,4 @@
-import { DataSourceKind, type DataSourceLabel } from "@nocturne/api-client";
+import { DataSourceKind, type ConnectionStream, type DataSourceLabel } from "@nocturne/api-client";
 import { page } from "$app/state";
 
 /** How a source with no brand name reads. Built per call so each label follows the active locale. */
@@ -52,4 +52,16 @@ export function dataSourceDisplayName(
  */
 export function getDataSourceDisplayName(source: string | null | undefined): string | null {
   return dataSourceDisplayName(source, page.data.dataSourceLabels);
+}
+
+/**
+ * How a connection's stream reads: its device string, else the label of its kind, else its served
+ * name or key.
+ */
+export function connectionStreamName(
+  stream: Pick<ConnectionStream, "device" | "kind" | "name" | "key">
+): string | undefined {
+  return (
+    stream.device ?? (stream.kind ? dataSourceKindLabel(stream.kind) : stream.name) ?? stream.key
+  );
 }

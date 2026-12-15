@@ -582,8 +582,84 @@ public class DataSourceService : IDataSourceService
     }
 
     /// <summary>
-    /// Create a DataSourceInfo from a device identifier
+    /// A data source recognized by its device string. <see cref="SourceId"/> is the id whose catalogue
+    /// entry (<see cref="ConnectorMetadataService.GetDataSourceLabels"/>) names it, so the source reads
+    /// the same here as wherever the web names that id.
     /// </summary>
+    internal sealed record RecognizedSource(
+        string SourceId,
+        string SourceType,
+        string Category,
+        string Icon,
+        Func<string, string?, bool> Matches,
+        Func<string, string> Describe);
+
+    private static readonly RecognizedSource AndroidApsSource = new(
+        DataSources.AndroidAps, "aaps", "aid-system", "aaps",
+        (device, _) => device.Contains("aaps") || device.Contains("androidaps"),
+        _ => "AndroidAPS AID System");
+
+    /// <summary>The sources a device string names, the first match winning.</summary>
+    internal static readonly IReadOnlyList<RecognizedSource> RecognizedSources =
+    [
+        new(DataSources.XDrip4iOS, "xdrip4ios", "cgm", "xdrip4ios",
+            (device, _) => device.Contains("xdrip4ios") || device.Contains("xdripswift"),
+            id => ExtractDeviceDescription(id, "xDrip4iOS on")),
+        new(DataSources.XDrip, "xdrip", "cgm", "xdrip",
+            (device, _) => device.Contains("xdrip"),
+            id => ExtractDeviceDescription(id, "xDrip+ on")),
+        new(DataSources.Juggluco, "juggluco", "cgm", "juggluco",
+            (device, _) => device.Contains("juggluco"),
+            id => ExtractDeviceDescription(id, "Juggluco on")),
+        new(DataSources.GlucoTracker, "glucotracker", "cgm", "glucotracker",
+            (device, _) => device.Contains("glucotracker"),
+            id => ExtractDeviceDescription(id, "GlucoTracker on")),
+        new(DataSources.Spike, "spike", "cgm", "spike",
+            (device, _) => device.Contains("spike"),
+            id => ExtractDeviceDescription(id, "Spike")),
+        new(DataSources.Loop, "loop", "aid-system", "loop",
+            (device, _) => device.Contains("loop") && !device.Contains("openaps"),
+            _ => "Loop iOS AID System"),
+        AndroidApsSource,
+        new(DataSources.OpenAps, "openaps", "aid-system", "openaps",
+            (device, _) => device.Contains("openaps") || device.Contains("oref"),
+            _ => "OpenAPS AID System"),
+        new(DataSources.Trio, "trio", "aid-system", "trio",
+            (device, _) => device.Contains("trio"),
+            _ => "Trio iOS AID System"),
+        new(DataSources.IAps, "iaps", "aid-system", "iaps",
+            (device, _) => device.Contains("iaps"),
+            _ => "iAPS iOS AID System"),
+        new(DataSources.Rockit, "rockit", "aid-system", "device",
+            (device, _) => device.Contains("rockit"),
+            _ => "Rockit AID System"),
+        new(DataSources.DexcomConnector, "dexcom", "cgm", "dexcom",
+            (device, _) => device.Contains("dexcom"),
+            id => ExtractDeviceDescription(id, "Dexcom CGM")),
+        new(DataSources.LibreConnector, "libre", "cgm", "libre",
+            (device, _) => device.Contains("libre") || device.Contains("freestyle"),
+            _ => "FreeStyle Libre CGM"),
+        new(DataSources.CareLinkConnector, "medtronic", "pump", "medtronic",
+            (device, dataSource) =>
+                (device.Contains("medtronic") || device.Contains("minimed") || device.Contains("carelink"))
+                && ConnectorMetadataService.GetByDataSourceId(dataSource) != null,
+            _ => "Medtronic Pump/CGM"),
+        new(DataSources.Omnipod, "omnipod", "pump", "omnipod",
+            (device, _) => device.Contains("omnipod"),
+            _ => "Omnipod Pump"),
+        new(DataSources.TConnectSyncConnector, "tandem", "pump", "tandem",
+            (device, _) => device.Contains("tandem") || device.Contains("t:slim"),
+            _ => "Tandem Pump"),
+    ];
+
+    /// <summary>
+    /// The brand of <paramref name="sourceId"/>: its connector's registered display name, else its app's
+    /// <see cref="DataSourceNames.Brands"/> entry.
+    /// </summary>
+    internal static string? BrandOf(string sourceId) =>
+        ConnectorMetadataService.GetByDataSourceId(sourceId)?.DisplayName
+        ?? DataSourceNames.Brands.GetValueOrDefault(sourceId);
+
     internal static DataSourceInfo CreateDataSourceInfo(string deviceId, string? dataSource, SourceHandle handle)
     {
         var info = new DataSourceInfo
@@ -594,167 +670,53 @@ public class DataSourceService : IDataSourceService
             TotalEntriesWindowDays = DiscoveryWindowDays,
         };
 
-        // Parse device identifier to determine type
         var lowerDevice = deviceId.ToLowerInvariant();
 
-        // Detect source type and category
-        if (lowerDevice.Contains("xdrip4ios") || lowerDevice.Contains("xdripswift"))
+        if (RecognizedSources.FirstOrDefault(s => s.Matches(lowerDevice, dataSource)) is { } recognized)
         {
-            info.Name = "xDrip4iOS";
-            info.SourceType = "xdrip4ios";
-            info.Category = "cgm";
-            info.Icon = "xdrip4ios";
-            info.Description = ExtractDeviceDescription(deviceId, "xDrip4iOS on");
+            Describe(info, recognized);
         }
-        else if (lowerDevice.Contains("xdrip"))
-        {
-            info.Name = DataSourceNames.Brands[DataSources.XDrip];
-            info.SourceType = "xdrip";
-            info.Category = "cgm";
-            info.Icon = "xdrip";
-            info.Description = ExtractDeviceDescription(deviceId, "xDrip+ on");
-        }
-        else if (lowerDevice.Contains("juggluco"))
-        {
-            info.Name = "Juggluco";
-            info.SourceType = "juggluco";
-            info.Category = "cgm";
-            info.Icon = "juggluco";
-            info.Description = ExtractDeviceDescription(deviceId, "Juggluco on");
-        }
-        else if (lowerDevice.Contains("glucotracker"))
-        {
-            info.Name = "GlucoTracker";
-            info.SourceType = "glucotracker";
-            info.Category = "cgm";
-            info.Icon = "glucotracker";
-            info.Description = ExtractDeviceDescription(deviceId, "GlucoTracker on");
-        }
-        else if (lowerDevice.Contains("spike"))
-        {
-            info.Name = DataSourceNames.Brands[DataSources.Spike];
-            info.SourceType = "spike";
-            info.Category = "cgm";
-            info.Icon = "spike";
-            info.Description = ExtractDeviceDescription(deviceId, "Spike");
-        }
-        else if (lowerDevice.Contains("loop") && !lowerDevice.Contains("openaps"))
-        {
-            info.Name = DataSourceNames.Brands[DataSources.Loop];
-            info.SourceType = "loop";
-            info.Category = "aid-system";
-            info.Icon = "loop";
-            info.Description = "Loop iOS AID System";
-        }
-        else if (lowerDevice.Contains("aaps") || lowerDevice.Contains("androidaps"))
-        {
-            DescribeAsAndroidAps(info);
-        }
-        else if (lowerDevice.Contains("openaps") || lowerDevice.Contains("oref"))
-        {
-            info.Name = DataSourceNames.Brands[DataSources.OpenAps];
-            info.SourceType = "openaps";
-            info.Category = "aid-system";
-            info.Icon = "openaps";
-            info.Description = "OpenAPS AID System";
-        }
-        else if (lowerDevice.Contains("trio"))
-        {
-            info.Name = DataSourceNames.Brands[DataSources.Trio];
-            info.SourceType = "trio";
-            info.Category = "aid-system";
-            info.Icon = "trio";
-            info.Description = "Trio iOS AID System";
-        }
-        else if (lowerDevice.Contains("iaps"))
-        {
-            info.Name = DataSourceNames.Brands[DataSources.IAps];
-            info.SourceType = "iaps";
-            info.Category = "aid-system";
-            info.Icon = "iaps";
-            info.Description = "iAPS iOS AID System";
-        }
-        else if (lowerDevice.Contains("rockit"))
-        {
-            info.Name = DataSourceNames.Brands[DataSources.Rockit];
-            info.SourceType = "rockit";
-            info.Category = "aid-system";
-            info.Icon = "device";
-            info.Description = "Rockit AID System";
-        }
-        else if (lowerDevice.Contains("dexcom"))
-        {
-            info.Name = "Dexcom";
-            info.SourceType = "dexcom";
-            info.Category = "cgm";
-            info.Icon = "dexcom";
-            info.Description = ExtractDeviceDescription(deviceId, "Dexcom CGM");
-        }
-        else if (lowerDevice.Contains("libre") || lowerDevice.Contains("freestyle"))
-        {
-            info.Name = "FreeStyle Libre";
-            info.SourceType = "libre";
-            info.Category = "cgm";
-            info.Icon = "libre";
-            info.Description = "FreeStyle Libre CGM";
-        }
-        else if (
-            (lowerDevice.Contains("medtronic")
-                || lowerDevice.Contains("minimed")
-                || lowerDevice.Contains("carelink"))
-            && ConnectorMetadataService.GetByDataSourceId(dataSource) != null
-        )
-        {
-            info.Name = "Medtronic";
-            info.SourceType = "medtronic";
-            info.Category = "pump";
-            info.Icon = "medtronic";
-            info.Description = "Medtronic Pump/CGM";
-        }
-        else if (lowerDevice.Contains("omnipod"))
-        {
-            info.Name = "Omnipod";
-            info.SourceType = "omnipod";
-            info.Category = "pump";
-            info.Icon = "omnipod";
-            info.Description = "Omnipod Pump";
-        }
-        else if (lowerDevice.Contains("tandem") || lowerDevice.Contains("t:slim"))
-        {
-            info.Name = "Tandem";
-            info.SourceType = "tandem";
-            info.Category = "pump";
-            info.Icon = "tandem";
-            info.Description = "Tandem Pump";
-        }
-        // Check if this is data from a connector using centralized metadata
         else if (ConnectorMetadataService.GetByDataSourceId(dataSource) is { } connectorInfo)
         {
-            info.Name = connectorInfo.ConnectorName;
+            info.Name = connectorInfo.DisplayName;
             info.SourceType = connectorInfo.DataSourceId;
             info.Category = "connector";
             info.Icon = connectorInfo.Icon;
             info.Description = connectorInfo.Description;
         }
-        else if (dataSource == DataSources.DemoService)
-        {
-            info.Name = "Demo Data";
-            info.SourceType = "demo";
-            info.Category = "demo";
-            info.Icon = "demo";
-            info.Description = "Simulated demo data";
-        }
         else
         {
-            // Unknown device - use the raw identifier
             info.Name = CleanDeviceName(deviceId);
             info.SourceType = "unknown";
             info.Category = "unknown";
             info.Icon = "device";
             info.Description = deviceId;
+
+            if (dataSource is not null && DataSourceNames.Kinds.TryGetValue(dataSource, out var kind))
+            {
+                info.Kind = kind;
+                if (kind == DataSourceKind.Demo)
+                {
+                    info.SourceType = "demo";
+                    info.Category = "demo";
+                    info.Icon = "demo";
+                    info.Description = "Simulated demo data";
+                }
+            }
         }
 
         return info;
+    }
+
+    private static void Describe(DataSourceInfo info, RecognizedSource source)
+    {
+        info.Name = BrandOf(source.SourceId)
+            ?? throw new InvalidOperationException($"No catalogue entry names {source.SourceId}");
+        info.Kind = null;
+        info.SourceType = source.SourceType;
+        info.Category = source.Category;
+        info.Icon = source.Icon;
+        info.Description = source.Describe(info.DeviceId);
     }
 
     /// <summary>
@@ -778,15 +740,7 @@ public class DataSourceService : IDataSourceService
         return described;
     }
 
-    internal static void DescribeAsAndroidAps(DataSourceInfo info)
-    {
-        info.Name = DataSourceNames.Brands[DataSources.AndroidAps];
-        info.SourceType = "aaps";
-        info.Category = "aid-system";
-        info.Icon = "aaps";
-        info.Description = "AndroidAPS AID System";
-    }
-
+    internal static void DescribeAsAndroidAps(DataSourceInfo info) => Describe(info, AndroidApsSource);
 
     /// <inheritdoc />
     public async Task<bool> ConnectorHoldsDataAsync(string connectorId, CancellationToken cancellationToken = default)

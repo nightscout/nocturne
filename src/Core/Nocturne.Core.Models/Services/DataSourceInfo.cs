@@ -1,5 +1,6 @@
 using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
+using Nocturne.Core.Constants;
 
 namespace Nocturne.Core.Models.Services;
 
@@ -41,8 +42,16 @@ public class DataSourceInfo
     [JsonPropertyName("id")]
     public string Id { get; set; } = string.Empty;
 
+    /// <summary>
+    /// The brand of the connector or app, or, when <see cref="Kind"/> is set, the cleaned identifier
+    /// the client shows only if it cannot word the kind.
+    /// </summary>
     [JsonPropertyName("name")]
     public string Name { get; set; } = string.Empty;
+
+    /// <summary>What a source with no brand is, which the client words; null for a branded or unrecognized source.</summary>
+    [JsonPropertyName("kind")]
+    public DataSourceKind? Kind { get; set; }
 
     /// <summary>
     /// The raw device identifier string from entries

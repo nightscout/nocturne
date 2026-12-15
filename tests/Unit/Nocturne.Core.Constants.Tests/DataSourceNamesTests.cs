@@ -28,14 +28,18 @@ public class DataSourceNamesTests
     [InlineData("iaps", "iAPS")]
     [InlineData("trio", "Trio")]
     [InlineData("rockit", "Rockit")]
+    [InlineData("xdrip4ios", "xDrip4iOS")]
+    [InlineData("juggluco", "Juggluco")]
+    [InlineData("glucotracker", "GlucoTracker")]
+    [InlineData("omnipod", "Omnipod")]
     public void ABrand_IsFoundWithoutCase(string id, string brand)
     {
         DataSourceNames.Brands[id].Should().Be(brand);
     }
 
     [Fact]
-    public void TheBrands_AreExactlyTheEightApps()
+    public void TheBrands_AreExactlyTheElevenAppsAndOmnipod()
     {
-        DataSourceNames.Brands.Should().HaveCount(8);
+        DataSourceNames.Brands.Should().HaveCount(12);
     }
 }
