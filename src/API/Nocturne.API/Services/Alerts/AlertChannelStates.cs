@@ -69,7 +69,7 @@ public sealed class AlertChannelStates
             IRelayChannelGate gate, IEnumerable<AlertRuleChannelSnapshot> channels, CancellationToken ct) =>
             channels.Any(c => ChannelDestinations.PlatformOf(c.ChannelType) is not null)
                 ? await LoadAsync(gate, ct)
-                : new(null);
+                : new((RelayHealth?)null);
     }
 
     /// <summary>
