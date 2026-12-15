@@ -20,6 +20,8 @@ import {
   remoteQueryError,
 } from "#lib/test-stubs/remote-resource.js";
 import { getGoals } from "#lib/api/generated/goals.generated.remote.js";
+import { getRangeAnalytics } from "#lib/api/generated/statistics.generated.remote.js";
+import { DiabetesPopulation } from "#lib/api/index.js";
 import { getReportDays, getReportSubject } from "#lib/api/reports.remote.js";
 import { getTemplateRun } from "#lib/api/report-template-run.remote.js";
 import { formatCalendarDate } from "#lib/components/calendar/calendar-date.js";
@@ -58,12 +60,20 @@ const TARGETS = {
 const analysis = vi.hoisted(() => ({
   targets: {} as Record<string, unknown>,
   count: 4000,
+  read: undefined as (() => unknown) | undefined,
 }));
 
 vi.mock("#lib/api/reports.remote.js", () => ({
-  getAgpAnalysis: vi.fn(),
+  getReportRange: vi.fn(),
   getReportSubject: vi.fn(),
   getReportDays: vi.fn(),
+}));
+vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
+  getRangeAnalytics: vi.fn(),
+}));
+vi.mock("#lib/hooks/report-range-read.js", () => ({
+  readOverReportRange: (_input: unknown, read: (window: object) => unknown) =>
+    read({ startDate: "2026-11-17T00:00:00.000Z", endDate: "2026-11-30T23:59:59.999Z" }),
 }));
 vi.mock("#lib/api/generated/goals.generated.remote.js", () => ({
   getGoals: vi.fn(),
@@ -80,58 +90,61 @@ vi.mock("#lib/hooks/date-params.svelte.js", () => ({
 }));
 vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
   useResourceContext: () => {},
-  contextResource: () => ({
-    date: {
-      from: new Date(2026, 10, 17),
-      to: new Date(2026, 10, 30, 23, 59, 59, 999),
-      dayCount: 14,
-    },
-    current: {
-      analysis: {
-        basicStats: {
-          mean: 154,
-          get count() {
-            return analysis.count;
+  contextResource: (read: () => unknown) => {
+    analysis.read = read;
+    return {
+      date: {
+        from: new Date(2026, 10, 17),
+        to: new Date(2026, 10, 30, 23, 59, 59, 999),
+        dayCount: 14,
+      },
+      current: {
+        analysis: {
+          basicStats: {
+            mean: 154,
+            get count() {
+              return analysis.count;
+            },
           },
-        },
-        gmi: { value: 7.0 },
-        dataQuality: { cgmActivePercent: 93.4 },
-        glycemicVariability: {
-          coefficientOfVariation: 31.6,
-          coefficientOfVariationTarget: 36,
-        },
-        clinicalAssessment: {
-          get targets() {
-            return analysis.targets;
+          gmi: { value: 7.0 },
+          dataQuality: { cgmActivePercent: 93.4 },
+          glycemicVariability: {
+            coefficientOfVariation: 31.6,
+            coefficientOfVariationTarget: 36,
           },
-        },
-        timeInRange: {
-          /**
-           * Edges that are not the consensus ones, with the low and high edges apart from the
-           * target's, so each range can only show the edge the statistics count that band by.
-           */
-          thresholds: {
-            veryLow: 55,
-            low: 73,
-            targetBottom: 72,
-            targetTop: 178,
-            high: 179,
-            veryHigh: 245,
+          clinicalAssessment: {
+            get targets() {
+              return analysis.targets;
+            },
           },
-          percentages: {
-            target: 68,
-            tightTarget: 40,
-            low: 3,
-            veryLow: 1,
-            belowRange: 4,
-            high: 22,
-            veryHigh: 6,
-            aboveRange: 28,
+          timeInRange: {
+            /**
+             * Edges that are not the consensus ones, with the low and high edges apart from the
+             * target's, so each range can only show the edge the statistics count that band by.
+             */
+            thresholds: {
+              veryLow: 55,
+              low: 73,
+              targetBottom: 72,
+              targetTop: 178,
+              high: 179,
+              veryHigh: 245,
+            },
+            percentages: {
+              target: 68,
+              tightTarget: 40,
+              low: 3,
+              veryLow: 1,
+              belowRange: 4,
+              high: 22,
+              veryHigh: 6,
+              aboveRange: 28,
+            },
           },
         },
       },
-    },
-  }),
+    };
+  },
 }));
 
 import Agp from "./+page.svelte";
@@ -211,6 +224,19 @@ const bandRow = (key: string) =>
 
 const bandRange = (key: string) =>
   bandRow(key).querySelector('[data-testid="agp-band-range"]')?.textContent?.trim() ?? null;
+
+describe("the AGP page's figures", () => {
+  it("are judged against the standard's consensus ranges, whatever the person's target group", () => {
+    render(Agp);
+    analysis.read?.();
+
+    expect(getRangeAnalytics).toHaveBeenCalledWith({
+      startDate: "2026-11-17T00:00:00.000Z",
+      endDate: "2026-11-30T23:59:59.999Z",
+      population: DiabetesPopulation.Type1Adult,
+    });
+  });
+});
 
 describe("the AGP page's layout", () => {
   it("has the five sections of the AGP standard, in its order", async () => {

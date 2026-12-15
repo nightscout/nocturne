@@ -8,7 +8,10 @@ const weekday = vi.hoisted(() => ({ current: undefined as unknown }));
 vi.mock("layerchart", async () => ({
   LineChart: (await import("#lib/components/reports/LineChartStub.test.svelte")).default,
 }));
-vi.mock("#lib/api/reports.remote.js", () => ({ getWeekdayAverages: vi.fn() }));
+vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
+  getWeekdayAverages: vi.fn(),
+}));
+vi.mock("#lib/hooks/report-range-read.js", () => ({ readOverReportRange: vi.fn() }));
 vi.mock("#lib/hooks/date-params.svelte.js", () => ({
   requireDateParamsContext: () => ({
     dateRangeInput: {},

@@ -22,7 +22,10 @@
   import GlucoseSparkline from "#lib/components/calendar/GlucoseSparkline.svelte";
   import { formatCalendarDate } from "#lib/components/calendar/calendar-date.js";
   import { Skeleton } from "#lib/components/ui/skeleton/index.js";
-  import { getReportDays, getAgpAnalysis, getReportSubject } from "#lib/api/reports.remote.js";
+  import { getReportDays, getReportSubject } from "#lib/api/reports.remote.js";
+  import { getRangeAnalytics } from "#lib/api/generated/statistics.generated.remote.js";
+  import { DiabetesPopulation } from "#lib/api/index.js";
+  import { readOverReportRange } from "#lib/hooks/report-range-read.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { setReportPrintPreparation } from "#lib/components/reports/print/report-print.svelte.js";
   import {
@@ -42,10 +45,18 @@
 
   const reportsParams = requireDateParamsContext(14);
 
-  const analysisResource = contextResource(() => getAgpAnalysis(reportsParams.dateRangeInput), {
-    errorTitle: "Error loading AGP report",
-    dateParams: reportsParams,
-  });
+  // The AGP states the standard's own targets, so it is judged against the fixed consensus ranges
+  // whatever the person's target group.
+  const analysisResource = contextResource(
+    () =>
+      readOverReportRange(reportsParams.dateRangeInput, (window) =>
+        getRangeAnalytics({ ...window, population: DiabetesPopulation.Type1Adult })
+      ),
+    {
+      errorTitle: "Error loading AGP report",
+      dateParams: reportsParams,
+    }
+  );
 
   const subject = getReportSubject();
   const dailyProfiles = $derived(getReportDays(reportsParams.dateRangeInput));

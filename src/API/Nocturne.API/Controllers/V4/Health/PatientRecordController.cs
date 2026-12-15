@@ -171,10 +171,19 @@ public class PatientRecordController : ControllerBase
     public async Task<ActionResult<TargetGroupState>> GetTargetGroup(CancellationToken cancellationToken = default) =>
         Ok(await TargetGroupStateAsync(cancellationToken));
 
-    /// <summary>Sets the target group, or clears it with null so the person is judged as the default group.</summary>
+    /// <summary>
+    /// Sets the target group, or clears it with null so the person is judged as the default group. The statistics
+    /// reads judged against the group are refreshed with it.
+    /// </summary>
     [HttpPut("target-group")]
     [RequireScope(Scope.TherapyReadWrite)]
-    [RemoteCommand(Invalidates = ["GetTargetGroup"])]
+    [RemoteCommand(Invalidates =
+    [
+        "GetTargetGroup",
+        "Statistics_GetRangeAnalytics",
+        "Statistics_GetPeriodComparison",
+        "Statistics_GetMultiPeriodStatistics",
+    ])]
     [ProducesResponseType(typeof(TargetGroupState), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<TargetGroupState>> SetTargetGroup(

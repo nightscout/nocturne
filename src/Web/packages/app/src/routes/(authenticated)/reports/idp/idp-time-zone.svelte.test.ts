@@ -5,7 +5,11 @@ import { TimeZoneUnavailableReason } from "#lib/api/index.js";
 
 const resource = vi.hoisted(() => ({ current: undefined as unknown }));
 
-vi.mock("#lib/api/idp.remote.js", () => ({ getIdpData: vi.fn() }));
+vi.mock("#lib/hooks/report-range-read.js", () => ({
+  readOverReportRange: vi.fn(),
+  allOf: vi.fn(),
+  refusedAs: vi.fn(),
+}));
 vi.mock("#lib/hooks/date-params.svelte.js", () => ({
   requireDateParamsContext: () => ({ dateRangeInput: {} }),
 }));
@@ -39,18 +43,21 @@ const BOLUS_HOURS = "This chart cannot show boluses by hour of day.";
 
 function respond(timeZoneUnavailableReason?: TimeZoneUnavailableReason) {
   resource.current = {
-    readingCount: 0,
-    hourlyBolusCounts: [],
-    hourlyTimeZoneUnavailableReason: timeZoneUnavailableReason,
+    readings: { data: [], pagination: { total: 0 } },
+    hourlyDelivery: { hours: [], timeZoneUnavailableReason },
+    insulinDeliveryStats: {},
     activeSchedules: [],
-    analysis: {
-      reliability: { meetsReliabilityCriteria: false, daysOfData: 3, recommendedMinimumDays: 14 },
-      basicStats: {},
-      glycemicVariability: {},
-      timeInRange: { percentages: {} },
+    rangeAnalytics: {
+      analysis: {
+        reliability: { meetsReliabilityCriteria: false, daysOfData: 3, recommendedMinimumDays: 14 },
+        basicStats: {},
+        glycemicVariability: {},
+        timeInRange: { percentages: {} },
+      },
+      averagedStats: [],
+      timeZoneUnavailableReason,
     },
-    averagedStats: [],
-    timeZoneUnavailableReason,
+    aidSystemMetrics: {},
     dateRange: { from: "2026-03-01", to: "2026-03-14", lastUpdated: "2026-03-14T00:00:00Z" },
   };
 }

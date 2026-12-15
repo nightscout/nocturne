@@ -6,7 +6,8 @@
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import CircleDashed from "@lucide/svelte/icons/circle-dashed";
   import Info from "@lucide/svelte/icons/info";
-  import { getHourlyPatterns } from "#lib/api/reports.remote.js";
+  import { getHourlyPatterns } from "#lib/api/generated/statistics.generated.remote.js";
+  import { readOverReportRange } from "#lib/hooks/report-range-read.js";
   import {
     HourlyClockBasis,
     HourlyComparison,
@@ -32,10 +33,13 @@
 
   const reportsParams = requireDateParamsContext(14);
 
-  const patternsResource = contextResource(() => getHourlyPatterns(reportsParams.dateRangeInput), {
-    errorTitle: "Error loading hourly patterns",
-    dateParams: reportsParams,
-  });
+  const patternsResource = contextResource(
+    () => readOverReportRange(reportsParams.dateRangeInput, getHourlyPatterns),
+    {
+      errorTitle: "Error loading hourly patterns",
+      dateParams: reportsParams,
+    }
+  );
 
   const report = $derived(patternsResource.current);
   const hours = $derived(report?.hours ?? []);
