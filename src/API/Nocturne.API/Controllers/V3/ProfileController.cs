@@ -367,7 +367,7 @@ public class ProfileController : BaseV3Controller<Profile>
         // Generate identifier if not present (legacy behavior)
         if (string.IsNullOrEmpty(profile.Id))
         {
-            profile.Id = GenerateIdentifier(profile);
+            profile.Id = UploadedIdentifier(V3Collection.Profile, profile.CreatedAt);
         }
 
         // Ensure profile has required properties for V3 compatibility
@@ -381,41 +381,6 @@ public class ProfileController : BaseV3Controller<Profile>
         {
             profile.Store = new Dictionary<string, ProfileData>();
         }
-    }
-
-    /// <summary>
-    /// Generate identifier for profile following legacy API v3 logic
-    /// Uses created_at for profile deduplication fallback
-    /// </summary>
-    /// <param name="profile">Profile record</param>
-    /// <returns>Generated identifier</returns>
-    private string GenerateIdentifier(Profile profile)
-    {
-        // Legacy API v3 uses created_at for profile deduplication
-        var identifierParts = new List<string>();
-
-        if (
-            UploaderTimestamp.TryParse(profile.CreatedAt, out var parsedDate)
-        )
-        {
-            identifierParts.Add(IsoTimestamp.Format(parsedDate.UtcDateTime));
-        }
-
-        // Add profile name if available for better identification
-        if (!string.IsNullOrEmpty(profile.DefaultProfile))
-        {
-            identifierParts.Add(profile.DefaultProfile);
-        }
-
-        // If we have identifying parts, create a hash-based identifier
-        if (identifierParts.Any())
-        {
-            var combined = string.Join("-", identifierParts);
-            return $"profile-{combined.GetHashCode():X}";
-        }
-
-        // Fallback to GUID for unique identification
-        return Guid.CreateVersion7().ToString();
     }
 
     /// <summary>

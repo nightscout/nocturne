@@ -396,7 +396,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
     {
         if (string.IsNullOrEmpty(deviceStatus.Id))
         {
-            deviceStatus.Id = MongoObjectId.NewObjectId();
+            deviceStatus.Id = UploadedIdentifier(V3Collection.DeviceStatus);
         }
 
         // Ensure DeviceStatus has required properties for V3 compatibility

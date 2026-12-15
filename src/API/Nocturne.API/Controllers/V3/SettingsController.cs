@@ -491,7 +491,7 @@ public class SettingsController : BaseV3Controller<Settings>
         // Generate identifier if not present (legacy behavior)
         if (string.IsNullOrEmpty(settings.Id))
         {
-            settings.Id = GenerateIdentifier(settings);
+            settings.Id = UploadedIdentifier(V3Collection.Settings);
         }
 
         // Validate required fields
@@ -503,27 +503,5 @@ public class SettingsController : BaseV3Controller<Settings>
         // Ensure key is unique-friendly (no spaces, special chars)
         settings.Key = settings.Key.Trim();
         return null;
-    }
-
-    /// <summary>
-    /// Generate identifier for settings record following legacy API v3 logic
-    /// Uses key for settings identification
-    /// </summary>
-    /// <param name="settings">Settings record</param>
-    /// <returns>Generated identifier</returns>
-    private string GenerateIdentifier(Settings settings)
-    {
-        // Legacy API v3 would typically use the key as part of identifier
-        // for settings since they're key-value pairs
-
-        if (!string.IsNullOrEmpty(settings.Key))
-        {
-            // Use key as base for identifier, ensuring it's unique
-            var cleanKey = settings.Key.Replace(" ", "-").ToLowerInvariant();
-            return $"settings-{cleanKey}-{DateTimeOffset.UtcNow.Ticks:X}";
-        }
-
-        // Fallback to GUID for unique identification
-        return Guid.CreateVersion7().ToString();
     }
 }

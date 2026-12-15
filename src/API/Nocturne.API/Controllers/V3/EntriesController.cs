@@ -215,7 +215,7 @@ public class EntriesController : BaseV3Controller<Entry>
         }
 
         // Process the entry
-        var processedEntry = WithIdentifier(ProcessEntry(entry));
+        var processedEntry = ProcessEntry(entry);
         var createdEntries = await _entryService.CreateEntriesAsync(
             new[] { processedEntry },
             cancellationToken: cancellationToken
@@ -276,7 +276,7 @@ public class EntriesController : BaseV3Controller<Entry>
 
         // Process all entries
         var processedEntries = entries
-            .Select(entry => WithIdentifier(ProcessEntry(entry)))
+            .Select(ProcessEntry)
             .ToList();
 
         // Save to database
@@ -491,17 +491,8 @@ public class EntriesController : BaseV3Controller<Entry>
     {
         var processed = _documentProcessingService.ProcessEntry(entry);
         processed.CreatedAtIsStored = true;
+        if (string.IsNullOrEmpty(processed.Id))
+            processed.Id = UploadedIdentifier(V3Collection.Entries);
         return processed;
-    }
-
-    /// <summary>
-    /// Gives an entry uploaded without an identifier a fresh ObjectId, stored as its legacy id, so
-    /// the create response, the socket event and later lookups all carry the same id.
-    /// </summary>
-    private static Entry WithIdentifier(Entry entry)
-    {
-        if (string.IsNullOrEmpty(entry.Id))
-            entry.Id = MongoObjectId.NewObjectId();
-        return entry;
     }
 }

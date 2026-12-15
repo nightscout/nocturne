@@ -45,11 +45,20 @@ public static class MongoObjectId
     /// The UUID v7 version nibble is zeroed so the id fails <see cref="IsGuidPrefixShaped"/>: it names
     /// no stored uuid, so the uuid range lookup that shape gates would only ever miss.
     /// </remarks>
-    public static string NewObjectId() => string.Create(24, Guid.CreateVersion7(), static (chars, guid) =>
-    {
-        FromGuid(guid).AsSpan().CopyTo(chars);
-        chars[12] = '0';
-    });
+    public static string NewObjectId() => WithoutGuidShape(FromGuid(Guid.CreateVersion7()));
+
+    /// <summary>
+    /// The ObjectId a record keyed by <paramref name="key"/> always gets: <see cref="Coerce"/> of the
+    /// key, so the same key gives the same id in every process and replica.
+    /// </summary>
+    /// <remarks>
+    /// The version nibble is zeroed for the reason given at <see cref="NewObjectId"/>. A key that is
+    /// itself an ObjectId or a uuid is not a key; callers prefix theirs.
+    /// </remarks>
+    public static string FromKey(string key) => WithoutGuidShape(Coerce(key)!);
+
+    private static string WithoutGuidShape(string objectId) =>
+        string.Concat(objectId.AsSpan(0, 12), "0", objectId.AsSpan(13));
 
     /// <summary>
     /// Coerces any identifier into a 24-hex ObjectId for the wire:

@@ -209,6 +209,28 @@ public class MongoObjectIdTests
     }
 
     [Fact]
+    public void FromKey_IsTheSameObjectIdForTheSameKeyAndDiffersByKey()
+    {
+        var id = MongoObjectId.FromKey("Profile:2026-03-10T12:00:00.000Z");
+
+        MongoObjectId.IsObjectId(id).Should().BeTrue();
+        MongoObjectId.FromKey("Profile:2026-03-10T12:00:00.000Z").Should().Be(id);
+        MongoObjectId.FromKey("Food:2026-03-10T12:00:00.000Z").Should().NotBe(id);
+        MongoObjectId.Coerce(id).Should().Be(id);
+    }
+
+    [Fact]
+    public void FromKey_IsNotGuidPrefixShaped()
+    {
+        for (var i = 0; i < 256; i++)
+        {
+            var id = MongoObjectId.FromKey($"Profile:key-{i}");
+            MongoObjectId.IsGuidPrefixShaped(id).Should().BeFalse();
+            MongoObjectId.TryGetOwnIdRange(id, out _, out _).Should().BeFalse();
+        }
+    }
+
+    [Fact]
     public void NewObjectId_IsNotGuidPrefixShaped()
     {
         for (var i = 0; i < 64; i++)
