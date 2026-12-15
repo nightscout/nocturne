@@ -6,5 +6,5 @@
  * stands in. The card has to read the same whichever happened, so both paths spell it once here.
  */
 export function settingsLoadFailed(): string {
-  return "We couldn't load your settings. Refresh the page to try again.";
+  return "Nocturne could not load your settings. Refresh the page to try again.";
 }
