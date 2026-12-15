@@ -349,6 +349,19 @@
           >
             Give access to more data
           </Button>
+        {:else if status.accessDeclined}
+          <p class="text-sm text-muted-foreground">
+            You did not give Nocturne access to some data when you signed in to Google. To give
+            access now, sign in to Google again. You do not have to disconnect.
+          </p>
+          <Button
+            variant="link"
+            size="inline"
+            disabled={busy || disconnecting || status.isSyncing}
+            onclick={() => void connect()}
+          >
+            Give access to more data
+          </Button>
         {/if}
         <div class="flex gap-2">
           <Button

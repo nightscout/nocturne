@@ -196,6 +196,32 @@ public sealed class GoogleHealthNutritionWriter(
     /// <returns>How many intakes were held.</returns>
     public async Task<int> HoldServedAsync(CancellationToken ct)
     {
+        var total = await HoldAllServedAsync(ct);
+        await carbIntakes.RecordRemovalAsync(total, $"data_source={Source};nutrition_to_loops=off", ct);
+        return total;
+    }
+
+    /// <summary>
+    /// Removes what the saved form does not own: every intake this writer wrote without <paramref name="asCarbs"/>,
+    /// every one loops read without <paramref name="toLoops"/>. A sync or a save in another process can write
+    /// in the form it read before a save changed it; this runs after each, as the system, and reads one row
+    /// when nothing is left to do.
+    /// </summary>
+    public async Task EnforceFormAsync(bool asCarbs, bool toLoops, CancellationToken ct)
+    {
+        using var system = SystemAuditScope.Push(auditContext);
+        if (!asCarbs)
+        {
+            if ((await carbIntakes.GetWrittenByAsync(Source, FoodLogCarbs.SyncIdentifierPrefix, 1, ct)).Count > 0)
+                await RemoveCarbIntakesAsync(releaseEntries: true, ct);
+        }
+        else if (!toLoops)
+            await HoldAllServedAsync(ct);
+    }
+
+    /// <summary>Replaces every intake loops read with a held copy; how many there were.</summary>
+    private async Task<int> HoldAllServedAsync(CancellationToken ct)
+    {
         var total = 0;
         var seen = new HashSet<Guid>();
         while (true)
@@ -211,7 +237,6 @@ public sealed class GoogleHealthNutritionWriter(
             }
         }
 
-        await carbIntakes.RecordRemovalAsync(total, $"data_source={Source};nutrition_to_loops=off", ct);
         return total;
     }
 

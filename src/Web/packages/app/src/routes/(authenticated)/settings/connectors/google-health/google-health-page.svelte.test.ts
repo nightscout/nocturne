@@ -408,6 +408,21 @@ describe("Google Health connector page", () => {
     expect(googleHealthMocks.save).not.toHaveBeenCalled();
   });
 
+  it("offers access the person declined at sign-in without a disconnect", async () => {
+    googleHealthMocks.status.mockResolvedValue(connected({ accessDeclined: true }));
+    googleHealthMocks.start.mockResolvedValue({ url: "" });
+    render(GoogleHealthPage);
+
+    await expect
+      .element(page.getByText(/You did not give Nocturne access to some data/))
+      .toBeVisible();
+    await page.getByRole("button", { name: "Give access to more data", exact: true }).click();
+
+    await expect.poll(() => googleHealthMocks.start.mock.calls.length).toBe(1);
+    expect(googleHealthMocks.save).not.toHaveBeenCalled();
+    expect(googleHealthMocks.disconnect).not.toHaveBeenCalled();
+  });
+
   it("explains that the operator has not enabled Google Health", async () => {
     googleHealthMocks.status.mockResolvedValue(
       status({ available: false, connectionState: GoogleHealthConnectionState.Unavailable })

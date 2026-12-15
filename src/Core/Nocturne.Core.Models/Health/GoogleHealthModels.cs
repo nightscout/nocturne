@@ -188,6 +188,11 @@ public class GoogleHealthStatus
     /// so a sign-in can give it more access without a disconnect. A scope the person declined is not counted.
     /// </summary>
     public bool AccessMissing { get; set; }
+    /// <summary>
+    /// Whether the connected grant lacks a scope Nocturne can import under that the last sign-in asked for, so the
+    /// person declined it. A sign-in can still give it without a disconnect.
+    /// </summary>
+    public bool AccessDeclined { get; set; }
     public bool IsDisconnecting { get; set; }
     public string[] SelectedTypes { get; set; } = [];
     public GoogleHealthCategory[] Categories { get; set; } = [];

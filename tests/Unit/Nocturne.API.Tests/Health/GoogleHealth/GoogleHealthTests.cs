@@ -1676,7 +1676,9 @@ public class GoogleHealthTests : IDisposable
         await ConnectAsync(service);
         // A grant made before Nocturne asked for meal access.
         store.State.Vendor.Remove(GoogleHealthState.AskedScopes);
-        Assert.True((await service.StatusAsync(default)).AccessMissing);
+        var before = await service.StatusAsync(default);
+        Assert.True(before.AccessMissing);
+        Assert.False(before.AccessDeclined, "a scope no sign-in asked for was not declined");
         store.State.Resume[GoogleHealthState.LastSyncedTo] = new DateTime(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc);
         store.State.Resume[GoogleHealthState.BackfillCursor] = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         scope = AllScopes;
@@ -1691,12 +1693,13 @@ public class GoogleHealthTests : IDisposable
     }
 
     [Fact]
-    public async Task Access_the_person_declined_at_sign_in_is_not_asked_for_again()
+    public async Task Access_the_person_declined_at_sign_in_is_not_asked_for_again_but_can_still_be_given()
     {
+        var scope = $"openid {GoogleHealthClient.MetricsScope}";
         var store = new TestConnectorStore();
         var handler = new StubHandler(request => request.RequestUri!.AbsolutePath switch
         {
-            "/token" => Json($$"""{"access_token":"access","refresh_token":"refresh","expires_in":3600,"token_type":"Bearer","scope":"openid {{GoogleHealthClient.MetricsScope}}"}"""),
+            "/token" => Json($$"""{"access_token":"access","refresh_token":"refresh","expires_in":3600,"token_type":"Bearer","scope":"{{scope}}"}"""),
             "/v1/userinfo" => Json("""{"sub":"account-1"}"""),
             _ => Json("{}")
         });
@@ -1707,6 +1710,15 @@ public class GoogleHealthTests : IDisposable
         var status = await service.StatusAsync(default);
         Assert.True(status.Connected);
         Assert.False(status.AccessMissing);
+        Assert.True(status.AccessDeclined);
+
+        scope = AllScopes;
+        await ConnectAsync(service);
+
+        status = await service.StatusAsync(default);
+        Assert.Contains(GoogleHealthClient.NutritionScope, store.Secrets["grantedScopes"]);
+        Assert.False(status.AccessMissing);
+        Assert.False(status.AccessDeclined);
     }
 
     [Fact]
@@ -1742,6 +1754,12 @@ public class GoogleHealthTests : IDisposable
         Assert.False((await service.StatusAsync(default)).NutritionToLoops);
         Assert.True((await service.StatusAsync(default)).NutritionAsCarbs);
         writer.Verify(w => w.HoldServedNutritionAsync(It.IsAny<CancellationToken>()), Times.Once);
+        writer.Verify(w => w.EnforceNutritionFormAsync(true, false, It.IsAny<CancellationToken>()), Times.Once,
+            "a sync in another process may have served a meal between the hold and the save");
+
+        await service.SaveAsync(new GoogleHealthOptions { DataTypes = ["nutrition-log"], NutritionAsCarbs = false }, subject, default);
+
+        writer.Verify(w => w.EnforceNutritionFormAsync(false, false, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

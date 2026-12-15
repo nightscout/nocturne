@@ -298,6 +298,9 @@ public sealed class GoogleHealthReadingWriter(
 
     public Task HoldServedNutritionAsync(CancellationToken ct) => nutrition.HoldServedAsync(ct);
 
+    public Task EnforceNutritionFormAsync(bool asCarbs, bool toLoops, CancellationToken ct) =>
+        nutrition.EnforceFormAsync(asCarbs, toLoops, ct);
+
     public Task<int> DeleteNutritionAsync(bool allowReimport, CancellationToken ct) =>
         nutrition.DeleteAsync(allowReimport, ct);
 

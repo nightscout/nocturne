@@ -292,6 +292,45 @@ public class GoogleHealthConnectorServiceTests
             It.IsAny<int>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    /// <summary>A save in another process turns meals to the loop off while this sync runs.</summary>
+    [Fact]
+    public async Task Sync_writes_each_page_of_meals_in_the_form_saved_then_and_ends_by_enforcing_it()
+    {
+        var eaten = DateTimeOffset.UtcNow.AddMinutes(-10);
+        var scopes = $"{GoogleHealthClient.MetricsScope} {GoogleHealthClient.NutritionScope}";
+        var fixture = new Fixture(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/token" => Json($$"""{"access_token":"access","expires_in":3600,"scope":"{{scopes}}"}"""),
+            var path when path.Contains("/nutrition-log/") => Json(
+                """{"dataPoints":[{"name":"users/me/dataTypes/nutrition-log/dataPoints/a","nutritionLog":{"interval":{"startTime":"TIME","startUtcOffset":"0s","endTime":"TIME"},"foodDisplayName":"Oatmeal","mealType":"BREAKFAST","totalCarbohydrate":{"grams":27}}}]}"""
+                    .Replace("TIME", eaten.ToString("O"))),
+            _ => throw new InvalidOperationException($"Unexpected request: {request.RequestUri}")
+        });
+        fixture.SetSession("refresh", scopes);
+        var config = fixture.Configuration();
+        config.SyncBodyWeight = false;
+        config.SyncFood = true;
+        config.NutritionAsCarbs = true;
+        config.NutritionToLoops = true;
+        fixture.Writer.Setup(value => value.BeginReconciliationAsync(
+                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTimeOffset>(),
+                It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .Callback(() => config.NutritionToLoops = false)
+            .ReturnsAsync(() => Guid.NewGuid());
+
+        var result = await fixture.Service.SyncDataAsync(new SyncRequest(), config, CancellationToken.None);
+
+        Assert.True(result.Success);
+        fixture.Writer.Verify(value => value.WriteNutritionAsync(
+            It.IsAny<IReadOnlyCollection<GoogleHealthNutritionLog>>(), true, true,
+            It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
+        fixture.Writer.Verify(value => value.WriteNutritionAsync(
+            It.Is<IReadOnlyCollection<GoogleHealthNutritionLog>>(logs => logs.Count == 1), true, false,
+            WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
+        fixture.Writer.Verify(value => value.EnforceNutritionFormAsync(true, true, It.IsAny<CancellationToken>()), Times.Never);
+        fixture.Writer.Verify(value => value.EnforceNutritionFormAsync(true, false, It.IsAny<CancellationToken>()), Times.AtLeastOnce);
+    }
+
     [Fact]
     public async Task A_live_sync_reads_food_and_fluid_logs_again_from_the_previous_local_day()
     {

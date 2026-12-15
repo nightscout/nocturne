@@ -458,7 +458,10 @@ public sealed class GoogleHealthConnectorService(
                             reconciliationRun, type,
                             unique.Select(GoogleHealthClient.NutritionKey).ToArray(), ct);
                         stage = "native_write";
-                        await writer.WriteNutritionAsync(unique, config.NutritionAsCarbs, config.NutritionToLoops, origin, ct);
+                        // The form is read again for each page: a save in another process may have changed it
+                        // since the sync began, and the pass after the read removes what an earlier page wrote.
+                        var form = await configurationLoader.LoadForTenantAsync(ct);
+                        await writer.WriteNutritionAsync(unique, form.NutritionAsCarbs, form.NutritionToLoops, origin, ct);
                         AddCount(result, type, unique.Length);
                     }
                 else if (type == "heart-rate")
@@ -502,6 +505,12 @@ public sealed class GoogleHealthConnectorService(
                 await coordinator.ReportAsync(tenantId, GoogleHealthSyncPhase.Integrating, type, index, active.Length, pagesRead);
                 stage = "native_reconciliation_complete";
                 await writer.CompleteReconciliationAsync(reconciliationRun, ct);
+                if (type == "nutrition-log")
+                {
+                    stage = "native_write";
+                    var form = await configurationLoader.LoadForTenantAsync(ct);
+                    await writer.EnforceNutritionFormAsync(form.NutritionAsCarbs, form.NutritionToLoops, ct);
+                }
                 await coordinator.ReportAsync(tenantId, GoogleHealthSyncPhase.Reading, type, index + 1, active.Length);
             }
             catch (Exception ex)

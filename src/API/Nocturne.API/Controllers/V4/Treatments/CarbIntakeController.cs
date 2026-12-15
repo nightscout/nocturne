@@ -82,7 +82,7 @@ public class CarbIntakeController(
     protected override async Task<ObjectResult?> OnBeforeUpdateAsync(
         CarbIntake model, UpdateCarbIntakeRequest request, CarbIntake existing, CancellationToken ct)
     {
-        if (!FoodLogCarbHolds.IsServed(existing) || !FoodLogCarbHolds.ChangesWhatLoopsRead(existing, model))
+        if (!FoodLogCarbHolds.IsServed(existing) || !FoodLogCarbHolds.EditsTheEntry(existing, model))
             return null;
 
         if (await foodLogHolds.HoldAsync(existing, model, WriteOrigin.Live, ct) is not { } held)

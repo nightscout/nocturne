@@ -30,14 +30,18 @@ public sealed class FoodLogCarbHolds(
         key.EndsWith(FoodLogCarbs.LiveSuffix, StringComparison.Ordinal);
 
     /// <summary>
-    /// Whether <paramref name="edited"/> changes what a loop doses against on <paramref name="stored"/>: its
-    /// carbs, fat, protein or time.
+    /// Whether <paramref name="edited"/> changes anything of <paramref name="stored"/> a person enters: any such
+    /// change takes a served entry out of what loops read. The device, app and data source name the writer, so
+    /// a client that sends its own does not edit the entry.
     /// </summary>
-    public static bool ChangesWhatLoopsRead(CarbIntake stored, CarbIntake edited) =>
+    public static bool EditsTheEntry(CarbIntake stored, CarbIntake edited) =>
+        stored.Timestamp != edited.Timestamp ||
+        stored.UtcOffset != edited.UtcOffset ||
         stored.Carbs != edited.Carbs ||
+        stored.CarbTime != edited.CarbTime ||
+        stored.AbsorptionTime != edited.AbsorptionTime ||
         stored.FatGrams != edited.FatGrams ||
-        stored.ProteinGrams != edited.ProteinGrams ||
-        stored.Timestamp != edited.Timestamp;
+        stored.ProteinGrams != edited.ProteinGrams;
 
     /// <summary>The fields of <paramref name="intake"/> a held copy carries on; its id and key are set by <see cref="HoldAsync"/>.</summary>
     public static CarbIntake CopyOf(CarbIntake intake) => new()

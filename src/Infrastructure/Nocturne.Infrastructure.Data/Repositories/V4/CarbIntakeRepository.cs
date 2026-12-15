@@ -189,13 +189,13 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
 
     /// <summary>
     /// The rows of <see cref="GetServedToLoopsAsync"/>, for the legacy reads that do not go through it: every
-    /// row but a live held one. A deleted held row passes, so a history read delivers its tombstone: a client
-    /// that never held its id ignores it, and one that did, as a group's identity before the row was held,
-    /// needs it to drop that id.
+    /// row but a held one, deleted or not. A held row is never served, not even as a duplicate group's identity
+    /// (<see cref="HeldFromLoops"/>), so no client holds its id and its delete tells none of them anything, while
+    /// a loop can match a carbs record it never had to one of its own by time. A served row keeps its
+    /// <see cref="FoodLogCarbs.LiveSuffix"/> when deleted, so its tombstone passes.
     /// </summary>
     public static readonly Expression<Func<CarbIntakeEntity, bool>> ServedToLoops = e =>
-        e.DeletedAt != null
-        || e.SyncIdentifier == null
+        e.SyncIdentifier == null
         || !e.SyncIdentifier.StartsWith(FoodLogCarbs.SyncIdentifierPrefix)
         || e.SyncIdentifier.EndsWith(FoodLogCarbs.LiveSuffix);
 

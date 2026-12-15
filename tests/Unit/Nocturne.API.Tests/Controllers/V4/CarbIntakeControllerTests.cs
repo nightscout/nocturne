@@ -143,8 +143,40 @@ public class CarbIntakeControllerTests
             It.Is<IReadOnlyCollection<Guid>>(ids => ids.Single() == entryId), ConnectorFoodEntryStatus.Matched, held.Id, It.IsAny<CancellationToken>()));
     }
 
+    /// <summary>Any edit a person makes to a served entry holds it, not only one of what a loop doses against.</summary>
+    [Theory]
+    [InlineData(240, null)]
+    [InlineData(null, 15d)]
+    public async Task Update_OfTheAbsorptionOrCarbTimeOfAServedFoodLog_HoldsIt(int? absorptionTime, double? carbTime)
+    {
+        var id = Guid.NewGuid();
+        var existing = ServedFoodLog(id, Guid.NewGuid());
+        _repoMock.Setup(r => r.GetByIdAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(existing);
+        _repoMock
+            .Setup(r => r.UpsertAsync(It.IsAny<CarbIntake>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((CarbIntake c, WriteOrigin _, CancellationToken _) => new SyncUpsert<CarbIntake>(c, Created: true));
+        _foodLines.Setup(r => r.GetByCarbIntakeIdAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _foodEntries.Setup(r => r.GetMatchedToAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        var result = await CreateController().Update(id, new UpdateCarbIntakeRequest
+        {
+            Timestamp = new DateTimeOffset(existing.Timestamp),
+            Carbs = existing.Carbs,
+            AbsorptionTime = absorptionTime,
+            CarbTime = carbTime,
+        });
+
+        var held = (CarbIntake)((OkObjectResult)result.Result!).Value!;
+        (held.AbsorptionTime, held.CarbTime).Should().Be((absorptionTime, carbTime));
+        _repoMock.Verify(r => r.DeleteWrittenAsync(DataSources.GoogleHealthConnector, It.Is<IReadOnlyCollection<Guid>>(ids => ids.Single() == id),
+            WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
+        _repoMock.Verify(r => r.UpdateAsync(It.IsAny<Guid>(), It.IsAny<CarbIntake>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    /// <summary>An update that sends back what the entry holds edits nothing, so loops keep it.</summary>
     [Fact]
-    public async Task Update_OfOnlyTheAbsorptionOfAServedFoodLog_UpdatesItInPlace()
+    public async Task Update_ThatChangesNothingOfAServedFoodLog_KeepsItServed()
     {
         var id = Guid.NewGuid();
         var existing = ServedFoodLog(id, Guid.NewGuid());
@@ -156,8 +188,7 @@ public class CarbIntakeControllerTests
         await CreateController().Update(id, new UpdateCarbIntakeRequest
         {
             Timestamp = new DateTimeOffset(existing.Timestamp),
-            Carbs = 40,
-            AbsorptionTime = 240,
+            Carbs = existing.Carbs,
         });
 
         _repoMock.Verify(r => r.UpdateAsync(id, It.IsAny<CarbIntake>(), WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);

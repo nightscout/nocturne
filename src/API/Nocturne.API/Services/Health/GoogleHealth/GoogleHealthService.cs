@@ -141,15 +141,17 @@ public sealed class GoogleHealthService(
                 : missingScopes.Length > 0 ? ConnectorSyncReason.GoogleHealthPartialConsent : storedReason;
         var errorCode = errorReason is { } reason ? GoogleHealthErrorCode.CodeOf(reason) : null;
         var errorDataTypes = missingScopes.Length > 0 ? missingScopes : GoogleHealthErrorCode.DataTypes(stored.LastErrorMessage);
+        string[] lacking = session is null
+            ? []
+            : [.. GoogleHealthClient.SupportedScopes.Except(session.Scopes, StringComparer.Ordinal)];
+        string[] asked = lacking.Length > 0 ? await AskedScopesAsync(ct) : [];
 
         return await WithProgressAsync(new GoogleHealthStatus
         {
             Configured = true,
             Connected = session is not null,
-            AccessMissing = session is not null && GoogleHealthClient.SupportedScopes
-                .Except(session.Scopes, StringComparer.Ordinal)
-                .Except(await AskedScopesAsync(ct), StringComparer.Ordinal)
-                .Any(),
+            AccessMissing = lacking.Except(asked, StringComparer.Ordinal).Any(),
+            AccessDeclined = lacking.Length > 0 && !lacking.Except(asked, StringComparer.Ordinal).Any(),
             SelectedTypes = selected,
             Categories = GoogleHealthInventory.Categories(await InventoryAsync(ct), new(
                 session?.Scopes ?? [],
@@ -232,6 +234,10 @@ public sealed class GoogleHealthService(
                     !options.DataTypes.Order(StringComparer.Ordinal).SequenceEqual(prior.DataTypes.Order(StringComparer.Ordinal)),
                 ct);
         await SaveOptionsAsync(options, subject, ct);
+        // A sync in another process may have written in the old form after the removal above and before the
+        // save. One that writes after the save reads the form again when it ends and removes what it wrote.
+        if ((!asCarbs && (prior?.NutritionAsCarbs ?? false)) || (asCarbs && (prior?.NutritionToLoops ?? false) && !toLoops))
+            await writer.EnforceNutritionFormAsync(asCarbs, toLoops, ct);
     }
 
     /// <summary>

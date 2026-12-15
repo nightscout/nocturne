@@ -12,6 +12,7 @@ using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -46,16 +47,19 @@ internal static partial class TreatmentDecomposerDoubles
         IAuditContext? audit = null,
         ILogger<TreatmentDecomposer>? logger = null,
         TimeProvider? time = null,
-        IRecordChangePublisher? changes = null)
+        IRecordChangePublisher? changes = null,
+        FoodLogCarbHolds? foodLogHolds = null)
     {
         time ??= TimeProvider.System;
         profileActivations ??= ProfileActivationTestDeps.Repository(contexts);
+        carbIntake ??= Mock.Of<ICarbIntakeRepository>();
+        audit ??= new TestAuditActor();
         return new TreatmentDecomposer(
             contexts,
             keys ?? new DecomposedTreatmentKeys(contexts, time),
             bolus ?? Mock.Of<IBolusRepository>(),
             tempBasal ?? Mock.Of<ITempBasalRepository>(),
-            carbIntake ?? Mock.Of<ICarbIntakeRepository>(),
+            carbIntake,
             bgCheck ?? Mock.Of<IBGCheckRepository>(),
             note ?? Mock.Of<INoteRepository>(),
             deviceEvent ?? Mock.Of<IDeviceEventRepository>(),
@@ -64,12 +68,15 @@ internal static partial class TreatmentDecomposerDoubles
             profileActivations,
             profileActivationWriter ?? ProfileActivationTestDeps.Writer(profileActivations),
             foods ?? Mock.Of<ITreatmentFoodService>(),
+            foodLogHolds ?? new FoodLogCarbHolds(
+                carbIntake, new TreatmentFoodRepository(contexts),
+                new ConnectorFoodEntryRepository(contexts, NullLogger<ConnectorFoodEntryRepository>.Instance), audit),
             devices ?? new UnresolvedDevices(),
             stamper ?? Mock.Of<IPatientDeviceStamper>(),
             activeProfiles ?? new Mock<IActiveProfileResolver>().AnswersInsulinContexts(_ => null).Object,
             insulin ?? Mock.Of<IPatientInsulinRepository>(),
             relativeTempBasalRates ?? TempBasalTestDeps.Unscheduled(),
-            audit ?? new TestAuditActor(),
+            audit,
             new ServiceCollection().BuildServiceProvider(),
             logger ?? NullLogger<TreatmentDecomposer>.Instance,
             time,

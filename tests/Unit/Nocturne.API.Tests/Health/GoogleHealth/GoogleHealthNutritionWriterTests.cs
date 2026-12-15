@@ -354,6 +354,55 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
         (await IntakesAsync()).Select(c => c.Id).Should().Equal(held.Select(c => c.Id), "a resync keeps them held");
     }
 
+    /// <summary>A sync that read the choice before a save in another process turned it off wrote a served entry.</summary>
+    [Fact]
+    public async Task Enforcing_the_saved_form_holds_a_served_entry_written_after_meals_stopped_going_to_the_loop()
+    {
+        var writer = Writer();
+        _time.Now = Morning.AddMinutes(5);
+        await writer.WriteAsync(Day[..1], asCarbs: true, toLoops: true, WriteOrigin.Live, default);
+        var served = (await IntakesAsync()).Single();
+
+        await writer.EnforceFormAsync(asCarbs: true, toLoops: false, default);
+
+        (await _db.CarbIntakes.IgnoreQueryFilters().AsNoTracking().SingleAsync(c => c.Id == served.Id)).DeletedAt.Should().NotBeNull();
+        var entry = (await EntriesAsync()).Single();
+        (await IntakesAsync()).Select(c => c.SyncIdentifier).Should().Equal(FoodLogCarbs.Held(entry.Id));
+    }
+
+    [Fact]
+    public async Task Enforcing_the_saved_form_removes_carb_entries_written_after_meals_stopped_counting_as_carbs()
+    {
+        var writer = Writer();
+        _time.Now = Morning.AddMinutes(5);
+        await writer.WriteAsync(Day, asCarbs: true, toLoops: true, WriteOrigin.Live, default);
+
+        await writer.EnforceFormAsync(asCarbs: false, toLoops: false, default);
+
+        (await IntakesAsync()).Should().BeEmpty();
+        (await EntriesAsync()).Should().OnlyContain(e => e.Status == ConnectorFoodEntryStatus.Pending && e.MatchedCarbIntakeId == null);
+    }
+
+    [Fact]
+    public async Task Enforcing_the_form_already_kept_changes_nothing()
+    {
+        var writer = Writer();
+        _time.Now = Morning.AddMinutes(5);
+        await writer.WriteAsync(Day, asCarbs: true, toLoops: true, WriteOrigin.Live, default);
+        var served = await IntakesAsync();
+
+        await writer.EnforceFormAsync(asCarbs: true, toLoops: true, default);
+        (await IntakesAsync()).Select(c => (c.Id, c.SyncIdentifier)).Should().Equal(served.Select(c => (c.Id, c.SyncIdentifier)));
+
+        await writer.EnforceFormAsync(asCarbs: true, toLoops: false, default);
+        var held = await IntakesAsync();
+        await writer.EnforceFormAsync(asCarbs: true, toLoops: false, default);
+
+        (await IntakesAsync()).Select(c => c.Id).Should().Equal(held.Select(c => c.Id));
+        (await _db.MutationAuditLog.AsNoTracking().Where(a => a.ActorSubjectId == _audit.SubjectId).ToListAsync())
+            .Should().BeEmpty("the pass is the system's, not a person's removal");
+    }
+
     [Fact]
     public async Task A_log_read_again_after_its_first_import_never_becomes_served()
     {

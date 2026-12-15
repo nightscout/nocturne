@@ -85,6 +85,13 @@ public interface IGoogleHealthReadingWriter
     /// </summary>
     Task HoldServedNutritionAsync(CancellationToken ct);
     /// <summary>
+    /// Brings the carb intakes the connector wrote into the saved form: without <paramref name="asCarbs"/> none
+    /// is left, and without <paramref name="toLoops"/> none is left that loops read. Run after each write that
+    /// may have used a form read before a save changed it, in this process or another. Does nothing when they
+    /// already agree.
+    /// </summary>
+    Task EnforceNutritionFormAsync(bool asCarbs, bool toLoops, CancellationToken ct);
+    /// <summary>
     /// Erases the tenant's Google Health food entries for a person's delete of the connector's data,
     /// leaving a block per entry unless <paramref name="allowReimport"/>. Returns the number erased.
     /// </summary>
