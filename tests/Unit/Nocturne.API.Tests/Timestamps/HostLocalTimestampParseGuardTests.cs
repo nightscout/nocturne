@@ -155,14 +155,11 @@ public class HostLocalTimestampParseGuardTests
         var sites = new List<ParseSite>();
         var unbound = new List<string>();
 
-        foreach (var root in ScannedTrees)
+        foreach (var source in ScannedTrees.SelectMany(RepoSources.Under).Where(source => MayHold(source.Text)))
         {
-            foreach (var source in RepoSources.Under(root).Where(source => MayHold(source.Text)))
-            {
-                var scan = Detect(RepoCompilation.Under(root), source.Tree, source.Path);
-                sites.AddRange(scan.Sites);
-                unbound.AddRange(scan.Unbound);
-            }
+            var scan = Detect(RepoCompilation.Under("src"), source.Tree, source.Path);
+            sites.AddRange(scan.Sites);
+            unbound.AddRange(scan.Unbound);
         }
 
         return new Scanned(sites, unbound);

@@ -20,6 +20,31 @@ internal static class SymbolMatching
         return info.Symbol ?? (info.CandidateSymbols.Length == 1 ? info.CandidateSymbols[0] : null);
     }
 
+    /// <summary>
+    /// The diagnostics that say a name in <paramref name="tree"/> did not resolve: missing, inaccessible
+    /// or ambiguous. A guard that judges every reference in a file reports these as its unbound list.
+    /// </summary>
+    public static IEnumerable<string> Unresolved(this CSharpCompilation compilation, SyntaxTree tree) =>
+        compilation.GetSemanticModel(tree).GetDiagnostics()
+            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error && UnresolvedNameErrors.Contains(diagnostic.Id))
+            .Select(diagnostic => $"{tree.FilePath}:{diagnostic.Location.GetLineSpan().StartLinePosition.Line + 1}: {diagnostic.GetMessage()}");
+
+    /// <summary>
+    /// The names <c>global using</c> aliases anywhere in <paramref name="compilation"/> give a symbol
+    /// <paramref name="matches"/> admits. A file can reach such a symbol through one of them without
+    /// spelling the symbol's own name, so a guard that skips files by their text admits these too.
+    /// </summary>
+    public static IReadOnlySet<string> GlobalAliases(this CSharpCompilation compilation, Func<ISymbol, bool> matches) =>
+        compilation.SyntaxTrees
+            .SelectMany(tree => ((CompilationUnitSyntax)tree.GetRoot()).Usings
+                .Where(directive => directive.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword) && directive.Alias is not null)
+                .Where(directive => compilation.GetSemanticModel(tree).GetDeclaredSymbol(directive) is IAliasSymbol alias && matches(alias.Target))
+                .Select(directive => directive.Alias!.Name.Identifier.ValueText))
+            .ToHashSet(StringComparer.Ordinal);
+
+    private static readonly HashSet<string> UnresolvedNameErrors =
+        ["CS0103", "CS0104", "CS0117", "CS0121", "CS0122", "CS0229", "CS0234", "CS0246", "CS1061"];
+
     /// <summary>The expression a name stands for in code: the member access or binding it ends, or the name itself.</summary>
     public static ExpressionSyntax Operand(this SimpleNameSyntax name) => name.Parent switch
     {
