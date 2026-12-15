@@ -31,6 +31,7 @@ public class SubjectServiceOidcIdentityTests : IDisposable
         _service = new SubjectService(
             new SubjectRepository(_db.AsFactory(), AccountLinkRoutes.Off),
             _audit.Object,
+            Mock.Of<IRecoveryCodeService>(),
             NullLogger<SubjectService>.Instance,
             _time, Mock.Of<IEmailConfirmedNotifier>()
         );
@@ -229,7 +230,7 @@ public class SubjectServiceOidcIdentityTests : IDisposable
         subjects.Setup(s => s.AddSetupOwnerOidcIdentityAsync(tenantId, It.IsAny<NewSubjectOidcIdentity>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Guid.CreateVersion7());
         var service = new SubjectService(
-            subjects.Object, _audit.Object, NullLogger<SubjectService>.Instance,
+            subjects.Object, _audit.Object, Mock.Of<IRecoveryCodeService>(), NullLogger<SubjectService>.Instance,
             _time, Mock.Of<IEmailConfirmedNotifier>());
 
         var outcome = await service.AttachSetupOwnerOidcIdentityAsync(

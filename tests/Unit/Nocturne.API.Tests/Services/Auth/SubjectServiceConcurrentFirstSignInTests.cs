@@ -16,6 +16,7 @@ public class SubjectServiceConcurrentFirstSignInTests
         _service = new SubjectService(
             _subjects.Object,
             Mock.Of<IAuthAuditService>(),
+            Mock.Of<IRecoveryCodeService>(),
             NullLogger<SubjectService>.Instance,
             TimeProvider.System,
             Mock.Of<IEmailConfirmedNotifier>());

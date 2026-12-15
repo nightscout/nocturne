@@ -56,6 +56,8 @@ interface Situation {
   permissions?: string[];
   /** The cookies the browser presents on this host. */
   cookies?: Record<string, string>;
+  /** What the backup sign-in prompt endpoint answers; a number rejects with that HTTP status. */
+  backupSignInPrompt?: { show: boolean } | number;
   /** What the recovery email prompt endpoint answers; a number rejects with that HTTP status. */
   recoveryEmailPrompt?: { show: boolean; hasAddress?: boolean } | number;
   /** The caller's tenant memberships; a number rejects with that HTTP status. */
@@ -66,7 +68,7 @@ interface Situation {
 
 /** URL properties the server load read outside `untrack`, which SvelteKit would re-run it on. */
 let trackedUrlReads: string[] = [];
-let recoveryEmailPromptReads = 0;
+let backupSignInPromptReads = 0;
 let myTenantsReachableOnly: (boolean | undefined)[] = [];
 let apiCalls: string[] = [];
 
@@ -97,7 +99,7 @@ function trackingUrl(href: string): { url: URL; untrack: <T>(fn: () => T) => T }
 
 async function runLoad(situation: Situation) {
   declaredDependencies = [];
-  recoveryEmailPromptReads = 0;
+  backupSignInPromptReads = 0;
   myTenantsReachableOnly = [];
   apiCalls = [];
   const { kind } = classifyHost(situation.host, BASE, situation.dashboardSlugs ?? []);
@@ -137,10 +139,17 @@ async function runLoad(situation: Situation) {
           return situation.status;
         },
       },
+      backupSignInPrompt: {
+        getBackupSignInPrompt: async () => {
+          backupSignInPromptReads++;
+          apiCalls.push("prompt");
+          const answer = situation.backupSignInPrompt ?? { show: false };
+          if (typeof answer === "number") throw { status: answer };
+          return answer;
+        },
+      },
       recoveryEmailPrompt: {
         getRecoveryEmailPrompt: async () => {
-          recoveryEmailPromptReads++;
-          apiCalls.push("prompt");
           const answer = situation.recoveryEmailPrompt ?? { show: false };
           if (typeof answer === "number") throw { status: answer };
           return answer;
@@ -737,6 +746,50 @@ describe("(authenticated) layout load — a session that ended since the server 
   });
 });
 
+describe("(authenticated) layout load: backup sign-in prompt", () => {
+  const tenant = {
+    status: { status: "ok", tenantSlug: "sam" },
+    authStatus: { onboardingCompleted: true },
+  };
+
+  it("hands the backend's answer to the layout so the prompt renders on the server", async () => {
+    const data = await runLoad({
+      host: `sam.${BASE}`,
+      ...tenant,
+      backupSignInPrompt: { show: true },
+    });
+
+    expect(data).toMatchObject({ showBackupSignInPrompt: true });
+    expect(backupSignInPromptReads).toBe(1);
+  });
+
+  it("starts the read with the status call rather than after it", async () => {
+    await runLoad({ host: `sam.${BASE}`, ...tenant, backupSignInPrompt: { show: true } });
+
+    expect(apiCalls.slice(0, 3).sort()).toEqual(["myTenants", "prompt", "status"]);
+  });
+
+  it("hides the prompt rather than failing the shell when the read fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const data = await runLoad({ host: `sam.${BASE}`, ...tenant, backupSignInPrompt: 500 });
+
+    expect(data).toMatchObject({ showBackupSignInPrompt: false });
+  });
+
+  it("does not ask for a share visitor, who has no account", async () => {
+    const data = await runLoad({
+      host: `k7m2q9x4r3wt.share.${BASE}`,
+      status: { status: "ok", tenantSlug: "acme", anonymousReadAccess: true },
+      authStatus: { onboardingCompleted: true },
+      backupSignInPrompt: { show: true },
+    });
+
+    expect(data).toMatchObject({ showBackupSignInPrompt: false });
+    expect(backupSignInPromptReads).toBe(0);
+  });
+});
+
 describe("(authenticated) layout load: recovery email reminder", () => {
   const tenant = {
     status: { status: "ok", tenantSlug: "sam" },
@@ -751,25 +804,17 @@ describe("(authenticated) layout load: recovery email reminder", () => {
     });
 
     expect(data).toMatchObject({ showRecoveryEmailPrompt: true, recoveryEmailHasAddress: true });
-    expect(recoveryEmailPromptReads).toBe(1);
   });
 
-  it("starts the read with the status call rather than after it", async () => {
-    await runLoad({ host: `sam.${BASE}`, ...tenant, recoveryEmailPrompt: { show: true } });
-
-    expect(apiCalls.slice(0, 3).sort()).toEqual(["myTenants", "prompt", "status"]);
-  });
-
-  it("does not ask for a share visitor, who has no account", async () => {
+  it("waits for the backup sign-in prompt so one banner shows", async () => {
     const data = await runLoad({
-      host: `k7m2q9x4r3wt.share.${BASE}`,
-      status: { status: "ok", tenantSlug: "acme", anonymousReadAccess: true },
-      authStatus: { onboardingCompleted: true },
+      host: `sam.${BASE}`,
+      ...tenant,
+      backupSignInPrompt: { show: true },
       recoveryEmailPrompt: { show: true },
     });
 
-    expect(data).toMatchObject({ showRecoveryEmailPrompt: false });
-    expect(recoveryEmailPromptReads).toBe(0);
+    expect(data).toMatchObject({ showBackupSignInPrompt: true, showRecoveryEmailPrompt: false });
   });
 
   it("hides the reminder rather than failing the shell when the read fails", async () => {

@@ -5,15 +5,23 @@ using Xunit;
 
 namespace Nocturne.API.Tests.Controllers;
 
+/// <summary>
+/// Minting recovery codes gives an account a second way in, which
+/// <see cref="PasskeyCredentialListResponse.HasSingleSignInMethod"/> reports from a read of its
+/// own — a hint that lists only the recovery status leaves the backup-sign-in prompt on screen
+/// until the next full load.
+/// </summary>
 [Trait("Category", "Unit")]
 public class PasskeyInvalidationTests
 {
-    [Fact]
-    public void RegeneratingRecoveryCodes_RefreshesTheRecoveryStatus()
+    [Theory]
+    [InlineData(nameof(PasskeyController.GetRecoveryStatus))]
+    [InlineData(nameof(PasskeyController.ListCredentials))]
+    public void RegeneratingRecoveryCodes_RefreshesTheReadsThatReportThem(string read)
     {
         RemoteAttributes.Command<PasskeyController>(nameof(PasskeyController.RegenerateRecoveryCodes))
             .Invalidates.Should()
-            .Contain(nameof(PasskeyController.GetRecoveryStatus));
+            .Contain(read);
     }
 
     [Fact]

@@ -61,7 +61,7 @@ const BASE = new Date("2026-09-21T12:00:00Z").getTime();
 window.history.back = () => {};
 
 // A tenantless host keeps the tenant-scoped surfaces (alerts, membership
-// requests, the recovery email reminder) unmounted, leaving only the shell.
+// requests, the backup sign-in prompt) unmounted, leaving only the shell.
 type LayoutData = ComponentProps<typeof AuthenticatedLayoutHarness>["data"];
 
 function layoutData(overrides: Partial<LayoutData> = {}): LayoutData {
@@ -72,6 +72,7 @@ function layoutData(overrides: Partial<LayoutData> = {}): LayoutData {
     isShareHost: false,
     isWrappedHost: false,
     canViewRealtimeData: false,
+    showBackupSignInPrompt: false,
     showRecoveryEmailPrompt: false,
     recoveryEmailHasAddress: false,
     tenantTargets: [],
@@ -199,14 +200,14 @@ describe("authenticated layout", () => {
     const stripOf = () => document.querySelector<HTMLElement>("[data-slot=banner]")!.parentElement!;
     const barTop = () => page.getByTestId("sticky-bar").element().getBoundingClientRect().top;
 
-    async function renderWithBanner() {
+    async function renderWithBackupPrompt() {
       render(AuthenticatedLayoutHarness, {
         props: {
-          data: layoutData({ tenantless: false, showRecoveryEmailPrompt: true }),
+          data: layoutData({ tenantless: false, showBackupSignInPrompt: true }),
           section: StickyBarProbe,
         },
       });
-      await expect.element(page.getByText("Add a recovery email")).toBeVisible();
+      await expect.element(page.getByText("Add a backup way to sign in")).toBeVisible();
     }
 
     const original = [window.innerWidth, window.innerHeight] as const;
@@ -218,7 +219,7 @@ describe("authenticated layout", () => {
 
     it("scrolls away on a phone and leaves a sticky bar under the mobile header", async () => {
       await page.viewport(360, 640);
-      await renderWithBanner();
+      await renderWithBackupPrompt();
       const headerBottom = 3.5 * parseFloat(getComputedStyle(document.documentElement).fontSize);
 
       expect(getComputedStyle(stripOf()).position).toBe("static");
@@ -231,7 +232,7 @@ describe("authenticated layout", () => {
 
     it("pins above a sticky bar from the md breakpoint", async () => {
       await page.viewport(1024, 768);
-      await renderWithBanner();
+      await renderWithBackupPrompt();
 
       expect(getComputedStyle(stripOf()).position).toBe("sticky");
 

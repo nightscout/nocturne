@@ -100,6 +100,7 @@ public class ErrorEnvelopeCoverageTests
         "V4.Health.OuraController",
         "V4.Health.PatientRecordController",
         "V4.Health.PatientTimezoneController",
+        "V4.Identity.BackupSignInPromptController",
         "V4.Identity.ChatIdentityController",
         "V4.Identity.ChatIdentityDirectoryController",
         "V4.Identity.ConnectedAppsController",

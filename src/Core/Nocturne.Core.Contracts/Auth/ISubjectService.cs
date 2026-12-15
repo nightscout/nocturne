@@ -143,6 +143,12 @@ public interface ISubjectService
     /// </summary>
     Task<int> CountPrimaryAuthFactorsAsync(Guid subjectId);
 
+    /// <summary>
+    /// Returns whether the subject can sign in exactly one way — a single primary factor with no
+    /// unused recovery codes behind it — so that losing that one credential locks the account out.
+    /// </summary>
+    Task<bool> HasSingleSignInMethodAsync(Guid subjectId);
+
     /// <summary>Updates the last-used timestamp on an OIDC identity to track recent activity.</summary>
     Task UpdateOidcIdentityLastUsedAsync(Guid identityId);
 

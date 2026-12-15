@@ -40,6 +40,7 @@
   import DemoBanner from "#lib/components/layout/DemoBanner.svelte";
   import InitialReadsPrefetch from "#lib/components/layout/InitialReadsPrefetch.svelte";
   import GuestBanner from "#lib/components/layout/GuestBanner.svelte";
+  import BackupSignInPrompt from "#lib/components/layout/BackupSignInPrompt.svelte";
   import WrappedAnnouncement from "#lib/components/wrapped/entry/WrappedAnnouncement.svelte";
   import RecoveryEmailPrompt from "#lib/components/layout/RecoveryEmailPrompt.svelte";
   import ImportInBackgroundBanner from "#lib/components/migration/ImportInBackgroundBanner.svelte";
@@ -339,6 +340,7 @@
           </div>
         {/if}
         {#if !tenantless && data.user && !data.isGuestSession && !data.isDemo}
+          <BackupSignInPrompt show={data.showBackupSignInPrompt} />
           <RecoveryEmailPrompt
             show={data.showRecoveryEmailPrompt}
             hasAddress={data.recoveryEmailHasAddress}

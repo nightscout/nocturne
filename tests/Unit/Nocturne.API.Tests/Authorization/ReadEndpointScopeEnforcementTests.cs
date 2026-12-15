@@ -110,6 +110,7 @@ public class ReadEndpointScopeEnforcementTests
             ["GuestLinkController.GetGuestLinks"] = V4Reason.OwnData,
             ["ChatIdentityController.GetLinks"] = V4Reason.OwnData,
             ["ChatIdentityController.GetPending"] = V4Reason.CapabilityToken,
+            ["BackupSignInPromptController.GetBackupSignInPrompt"] = V4Reason.OwnData,
             ["RecoveryEmailController.GetRecoveryEmail"] = V4Reason.OwnDataInteractiveOnly,
             ["FlagRulesController.GetFlagRules"] = V4Reason.OwnDataInteractiveOnly,
             ["FlagRulesController.GetFlagRuleFacts"] = V4Reason.OwnDataInteractiveOnly,

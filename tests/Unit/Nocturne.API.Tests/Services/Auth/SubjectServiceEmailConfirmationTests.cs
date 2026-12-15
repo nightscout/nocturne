@@ -32,6 +32,7 @@ public class SubjectServiceEmailConfirmationTests : IDisposable
         _service = new SubjectService(
             new SubjectRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off),
             Mock.Of<IAuthAuditService>(),
+            Mock.Of<IRecoveryCodeService>(),
             NullLogger<SubjectService>.Instance,
             TimeProvider.System, _notifier.Object);
     }
@@ -363,7 +364,8 @@ public class SubjectServiceEmailConfirmationTests : IDisposable
             .Setup(r => r.FindByOidcIdentityAsync("ext-1", Issuer, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new OidcIdentityMatch(identity, record));
         var service = new SubjectService(
-            repository.Object, Mock.Of<IAuthAuditService>(), NullLogger<SubjectService>.Instance,
+            repository.Object, Mock.Of<IAuthAuditService>(), Mock.Of<IRecoveryCodeService>(),
+            NullLogger<SubjectService>.Instance,
             TimeProvider.System, Mock.Of<IEmailConfirmedNotifier>());
 
         await service.FindOrCreateFromOidcAsync(Guid.NewGuid(), "ext-1", Issuer, "a@example.test", emailVerified: true);

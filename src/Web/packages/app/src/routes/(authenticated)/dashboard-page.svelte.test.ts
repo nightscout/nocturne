@@ -63,6 +63,7 @@ const pageData: HarnessProps["data"] = {
   isShareHost: false,
   isWrappedHost: false,
   canViewRealtimeData: false,
+  showBackupSignInPrompt: false,
   showRecoveryEmailPrompt: false,
   recoveryEmailHasAddress: false,
   tenantTargets: [],

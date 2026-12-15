@@ -31,6 +31,7 @@ function eventFor(signedIn: boolean, address: string) {
       apiClient: {
         status: { getStatus: async () => ({ status: "ok", tenantSlug: "acme" }) },
         passkey: { getAuthStatus: async () => ({ onboardingCompleted: true }) },
+        backupSignInPrompt: { getBackupSignInPrompt: async () => ({ show: false }) },
         myTenants: { getMyTenants: async () => [] },
       },
     },
