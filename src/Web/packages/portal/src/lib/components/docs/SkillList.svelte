@@ -16,7 +16,7 @@
     <tbody>
         {#each SKILLS as skill (skill.name)}
             <tr>
-                <td><code>{skill.name}</code></td>
+                <td class="md:whitespace-nowrap"><code>{skill.name}</code></td>
                 <td>{skill.description}</td>
                 <td class="whitespace-nowrap">
                     <a
