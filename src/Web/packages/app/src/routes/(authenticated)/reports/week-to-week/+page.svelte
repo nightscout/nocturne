@@ -6,7 +6,8 @@
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import Calendar from "@lucide/svelte/icons/calendar";
   import { EmptyState } from "#lib/components/shared/index.js";
-  import { getWeekdayAverages } from "#lib/api/reports.remote.js";
+  import { getWeekdayAverages } from "#lib/api/generated/statistics.generated.remote.js";
+  import { readOverReportRange } from "#lib/hooks/report-range-read.js";
   import type { DayOfWeek } from "#lib/api/index.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
@@ -57,9 +58,12 @@
   const reportsParams = requireDateParamsContext(7);
 
   // Create resource with automatic layout registration
-  const weekdayResource = contextResource(() => getWeekdayAverages(reportsParams.dateRangeInput), {
-    errorTitle: "Error loading week comparison",
-  });
+  const weekdayResource = contextResource(
+    () => readOverReportRange(reportsParams.dateRangeInput, getWeekdayAverages),
+    {
+      errorTitle: "Error loading week comparison",
+    }
+  );
 
   const dateRangeDisplay = $derived.by(() => {
     return `${formatShortDate(reportsParams.startDate, true)} – ${formatShortDate(reportsParams.endDate, true)}`;

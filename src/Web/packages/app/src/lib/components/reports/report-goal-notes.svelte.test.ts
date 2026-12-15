@@ -47,7 +47,7 @@ const report = vi.hoisted(() => ({
 
 vi.mock("#lib/api/reports.remote.js", () => ({
   getReadingCount: vi.fn(),
-  getReportsAnalysis: vi.fn(),
+  getReportRange: vi.fn(),
   getReportSubject: vi.fn(),
 }));
 vi.mock("#lib/api/generated/goals.generated.remote.js", () => ({ getGoals: vi.fn() }));

@@ -6,7 +6,8 @@
   import * as Table from "#lib/components/ui/table/index.js";
   import { EmptyState } from "#lib/components/shared/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
-  import { getReportsAnalysis } from "#lib/api/reports.remote.js";
+  import { getRangeAnalytics } from "#lib/api/generated/statistics.generated.remote.js";
+  import { readOverReportRange } from "#lib/hooks/report-range-read.js";
   import HourlyGlucoseDistributionChart from "#lib/components/reports/HourlyGlucoseDistributionChart.svelte";
   import ReliabilityBadge from "#lib/components/reports/ReliabilityBadge.svelte";
   import FigureStrip from "#lib/components/reports/FigureStrip.svelte";
@@ -22,9 +23,12 @@
 
   const reportsParams = requireDateParamsContext(14);
 
-  const reportsResource = contextResource(() => getReportsAnalysis(reportsParams.dateRangeInput), {
-    errorTitle: "Error loading glucose distribution",
-  });
+  const reportsResource = contextResource(
+    () => readOverReportRange(reportsParams.dateRangeInput, getRangeAnalytics),
+    {
+      errorTitle: "Error loading glucose distribution",
+    }
+  );
 
   // In the URL so the chart the user is looking at can be refreshed and shared.
   const viewParams = useSearchParams(

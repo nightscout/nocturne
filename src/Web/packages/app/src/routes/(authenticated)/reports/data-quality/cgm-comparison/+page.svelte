@@ -10,7 +10,9 @@
   import * as Select from "#lib/components/ui/select/index.js";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import GitCompareArrows from "@lucide/svelte/icons/git-compare-arrows";
-  import { getCgmComparison, getReportsAnalysis } from "#lib/api/reports.remote.js";
+  import { getCgmComparison } from "#lib/api/reports.remote.js";
+  import { getRangeAnalytics } from "#lib/api/generated/statistics.generated.remote.js";
+  import { readOverReportRange } from "#lib/hooks/report-range-read.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import PairedGlucoseScatter from "#lib/components/reports/cgm-comparison/PairedGlucoseScatter.svelte";
@@ -20,9 +22,12 @@
 
   const params = requireDateParamsContext(14);
 
-  const resource = contextResource(() => getReportsAnalysis(params.dateRangeInput), {
-    errorTitle: "Error loading CGM comparison",
-  });
+  const resource = contextResource(
+    () => readOverReportRange(params.dateRangeInput, getRangeAnalytics),
+    {
+      errorTitle: "Error loading CGM comparison",
+    }
+  );
 
   // The unattributed bucket carries no device id, so it can never be a comparison side.
   const devices = $derived(

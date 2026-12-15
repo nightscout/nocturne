@@ -4,7 +4,7 @@
  */
 import { z } from "zod";
 import { getRequestEvent, query } from "$app/server";
-import { ClusterConfidence, DiabetesPopulation, GlucoseUnit, SleepSource } from "#lib/api/index.js";
+import { ClusterConfidence, SleepSource } from "#lib/api/index.js";
 import { fetchAllGlucose } from "./glucose-pagination";
 import { DateRangeSchema, resolvePatientToday, resolveReportRange } from "./report-range";
 import { readable } from "#lib/server/patient-timezone.js";
@@ -38,16 +38,21 @@ export const getReportsToday = query(async () => resolvePatientToday());
 
 /**
  * The instants a picked range spans: midnight opening its first day through the last millisecond of
- * its last day, both read in the patient's zone. For a view that draws the range itself.
+ * its last day, both read in the patient's zone. A view that draws the range itself takes them, and
+ * a report passes them to the generated statistics reads (`readOverReportRange`). `defaultDays` is
+ * the window an input naming no days stands for.
  */
-export const getReportRange = query(DateRangeSchema, async (input) => {
-  const { startDate, endDate } = await resolveReportRange(input);
-  return { startDate, endDate };
-});
+export const getReportRange = query(
+  DateRangeSchema.extend({ defaultDays: z.number().int().positive().optional() }),
+  async ({ defaultDays, ...input }) => {
+    const { startDate, endDate } = await resolveReportRange(input, defaultDays);
+    return { startDate, endDate };
+  }
+);
 
 /**
- * Each day's glucose over the days {@link getReportsAnalysis} resolves for the same input, so a
- * per-day view covers the days the analysis counts.
+ * Each day's glucose over the days {@link getReportRange} resolves for the same input, so a per-day
+ * view covers the days the range analytics count.
  */
 export const getReportDays = query(DateRangeSchema.optional(), async (input) => {
   const { days } = await resolveReportRange(input);
@@ -108,80 +113,10 @@ export const getReadingCount = query(DateRangeSchema.optional(), async (input) =
   };
 });
 
-async function readReportsAnalysis(
-  input: z.infer<typeof DateRangeSchema> | undefined,
-  population?: DiabetesPopulation
-) {
-  const { locals } = getRequestEvent();
-  const { apiClient } = locals;
-  const { startDate, endDate } = await resolveReportRange(input);
-
-  const {
-    analysis,
-    averagedStats,
-    hourlyBandThresholds,
-    personalRange,
-    personalTargetSteps,
-    contributingDevices,
-    timeZoneUnavailableReason,
-  } = await apiClient.statistics.getRangeAnalytics(startDate, endDate, population);
-
-  return {
-    analysis,
-    averagedStats,
-    hourlyBandThresholds,
-    personalRange,
-    personalTargetSteps,
-    contributingDevices,
-    timeZoneUnavailableReason,
-    dateRange: {
-      from: startDate,
-      to: endDate,
-      lastUpdated: new Date().toISOString(),
-    },
-  };
-}
-
-/**
- * Server-side extended analytics and averaged stats for a date range: the overview, executive
- * summary and glucose distribution reports render these computed metrics, judged against the
- * person's target group.
- */
-export const getReportsAnalysis = query(DateRangeSchema.optional(), (input) =>
-  readReportsAnalysis(input)
-);
-
-/**
- * {@link getReportsAnalysis} judged against the standard's fixed consensus ranges, whatever the
- * person's target group: the AGP report states the standard's own targets.
- */
-export const getAgpAnalysis = query(DateRangeSchema.optional(), (input) =>
-  readReportsAnalysis(input, DiabetesPopulation.Type1Adult)
-);
-
-/**
- * Two periods' glucose and insulin figures with each metric's change from the first to the second,
- * which the comparison report renders as served. Glucose is served in `units`.
- */
-export const getReportsComparison = query(
-  z.object({ a: DateRangeSchema, b: DateRangeSchema, units: z.enum(GlucoseUnit) }),
-  async ({ a, b, units }) => {
-    const { apiClient } = getRequestEvent().locals;
-    const [rangeA, rangeB] = await Promise.all([resolveReportRange(a), resolveReportRange(b)]);
-    return apiClient.statistics.getPeriodComparison(
-      rangeA.startDate,
-      rangeA.endDate,
-      rangeB.startDate,
-      rangeB.endDate,
-      units
-    );
-  }
-);
-
 /**
  * Two of the patient's CGMs time-paired over a date range, with the agreement measures over that
- * pairing. Both devices come from the contributing-devices list on {@link getReportsAnalysis} for
- * the same range.
+ * pairing. Both devices come from the contributing devices the range analytics list for the same
+ * range.
  */
 export const getCgmComparison = query(
   DateRangeSchema.extend({
@@ -321,18 +256,4 @@ export const getSiteChangeImpact = query(SiteChangeImpactSchema.optional(), asyn
       to: endDate,
     },
   };
-});
-
-/** Per-weekday time-of-day glucose means for the week-to-week report. */
-export const getWeekdayAverages = query(DateRangeSchema.optional(), async (input) => {
-  const { locals } = getRequestEvent();
-  const { startDate, endDate } = await resolveReportRange(input);
-  return locals.apiClient.statistics.getWeekdayAverages(startDate, endDate);
-});
-
-/** Per-hour figures and the ranked best and worst hours for the hourly-patterns report. */
-export const getHourlyPatterns = query(DateRangeSchema.optional(), async (input) => {
-  const { locals } = getRequestEvent();
-  const { startDate, endDate } = await resolveReportRange(input);
-  return locals.apiClient.statistics.getHourlyPatterns(startDate, endDate);
 });

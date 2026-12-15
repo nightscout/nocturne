@@ -14,7 +14,7 @@ const report = vi.hoisted(() => ({
 
 vi.mock("#lib/api/reports.remote.js", () => ({
   getReadingCount: vi.fn(),
-  getReportsAnalysis: vi.fn(),
+  getReportRange: vi.fn(),
 }));
 vi.mock("#lib/hooks/date-params.svelte.js", () => ({
   requireDateParamsContext: () => ({ dateRangeInput: {} }),
