@@ -353,6 +353,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var sanitizedEventTypeForLog = LogText.Sanitize(treatment.EventType);
         var hasInsulin = treatment.Insulin is > 0;
         var hasCarbs = treatment.Carbs is > 0;
+        var hasNutrition = hasCarbs || treatment.Fat is > 0 || treatment.Protein is > 0;
 
         var produceBolus = false;
         var produceCarbIntake = false;
@@ -398,8 +399,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             // insulin (CarbsExtension.kt, BolusExtension.kt); each half decomposes into what it
             // carries, so neither gains a zero-valued twin. A record carrying neither keeps both,
             // so it still round-trips as the Meal Bolus it was sent as.
-            produceBolus = hasInsulin || !hasCarbs;
-            produceCarbIntake = hasCarbs || !hasInsulin;
+            produceBolus = hasInsulin || !hasNutrition;
+            produceCarbIntake = hasNutrition || !hasInsulin;
         }
         else if (string.Equals(eventType, TreatmentTypes.CorrectionBolus, StringComparison.OrdinalIgnoreCase)
               || string.Equals(eventType, TreatmentTypes.Smb, StringComparison.OrdinalIgnoreCase)
@@ -415,7 +416,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         else if (string.Equals(eventType, TreatmentTypes.CarbCorrection, StringComparison.OrdinalIgnoreCase))
         {
             produceBolus = hasInsulin;
-            produceCarbIntake = hasCarbs || !hasInsulin;
+            produceCarbIntake = hasNutrition || !hasInsulin;
         }
         else if (string.Equals(eventType, TreatmentTypes.BgCheck, StringComparison.OrdinalIgnoreCase))
         {
@@ -464,7 +465,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         {
             if (hasInsulin)
                 produceBolus = true;
-            if (hasCarbs)
+            if (hasNutrition)
                 produceCarbIntake = true;
 
             if (produceBolus || produceCarbIntake)
@@ -965,6 +966,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 treatment),
             Timestamp = treatment.Mills.ToUtcDateTime(),
             Carbs = treatment.Carbs ?? 0,
+            FatGrams = treatment.Fat,
+            ProteinGrams = treatment.Protein,
             Device = UploadedDevice(treatment),
             App = UploadedAppFields.AppOf(treatment),
             DataSource = treatment.DataSource,

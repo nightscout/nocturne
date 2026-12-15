@@ -119,6 +119,8 @@ public static class PreBolusSplit
             EventType = treatment.EventType,
             Mills = carbsAt,
             Carbs = treatment.Carbs,
+            Fat = treatment.Fat,
+            Protein = treatment.Protein,
             Notes = treatment.Notes,
             FoodType = treatment.FoodType,
             AbsorptionTime = treatment.AbsorptionTime,
@@ -127,6 +129,8 @@ public static class PreBolusSplit
         };
 
         treatment.Carbs = null;
+        treatment.Fat = null;
+        treatment.Protein = null;
         treatment.Notes = null;
         treatment.FoodType = null;
         treatment.AbsorptionTime = null;
