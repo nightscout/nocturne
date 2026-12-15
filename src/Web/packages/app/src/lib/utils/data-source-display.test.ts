@@ -5,8 +5,12 @@ const pageState = vi.hoisted(() => ({ data: {} as { dataSourceLabels?: unknown }
 
 vi.mock("$app/state", () => ({ page: pageState }));
 
-const { dataSourceDisplayName, dataSourceKindLabel, getDataSourceDisplayName } =
-  await import("./data-source-display.svelte");
+const {
+  connectionStreamName,
+  dataSourceDisplayName,
+  dataSourceKindLabel,
+  getDataSourceDisplayName,
+} = await import("./data-source-display.svelte");
 
 const served: DataSourceLabel[] = [
   { id: "carelink-connector", brandName: "CareLink" },
@@ -74,5 +78,30 @@ describe("getDataSourceDisplayName", () => {
   it("title-cases when the page carries no catalogue", () => {
     pageState.data = {};
     expect(getDataSourceDisplayName("xdrip")).toBe("Xdrip");
+  });
+});
+
+describe("connectionStreamName", () => {
+  it("shows the device string first", () => {
+    expect(
+      connectionStreamName({
+        device: "pump-42",
+        kind: DataSourceKind.Demo,
+        name: "Pump 42",
+        key: "demo-service",
+      })
+    ).toBe("pump-42");
+  });
+
+  it("words the kind of a stream with no device", () => {
+    expect(
+      connectionStreamName({ kind: DataSourceKind.Demo, name: "Demo Service", key: "demo-service" })
+    ).toBe("Demo");
+  });
+
+  it("shows the served name of a branded stream with no device", () => {
+    expect(connectionStreamName({ name: "Tandem Source", key: "tconnectsync-connector" })).toBe(
+      "Tandem Source"
+    );
   });
 });

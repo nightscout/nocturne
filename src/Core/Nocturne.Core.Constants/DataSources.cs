@@ -101,6 +101,26 @@ public static class DataSources
     public const string Spike = "spike";
 
     /// <summary>
+    /// Data from xDrip4iOS (xdripswift).
+    /// </summary>
+    public const string XDrip4iOS = "xdrip4ios";
+
+    /// <summary>
+    /// Data from Juggluco Android app.
+    /// </summary>
+    public const string Juggluco = "juggluco";
+
+    /// <summary>
+    /// Data from GlucoTracker Android app.
+    /// </summary>
+    public const string GlucoTracker = "glucotracker";
+
+    /// <summary>
+    /// Data an Omnipod pump's own uploader reported, which no connector pulls.
+    /// </summary>
+    public const string Omnipod = "omnipod";
+
+    /// <summary>
     /// Data fetched from MyFitnessPal via the MyFitnessPal connector.
     /// </summary>
     public const string MyFitnessPalConnector = "myfitnesspal-connector";
