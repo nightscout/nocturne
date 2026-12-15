@@ -65,6 +65,12 @@ public sealed record RelayRegistrationSummary(
     RelaySocketRecord? Socket = null,
     DateTimeOffset? OutageSince = null)
 {
+    /// <summary>
+    /// The chat platforms the bot reaches through the relay, from its latest heartbeat; null when it
+    /// has not reported since this server connected.
+    /// </summary>
+    public IReadOnlySet<string>? RelayPlatforms { get; init; }
+
     public static readonly RelayRegistrationSummary None = new(null, null, null, null, null);
 
     public bool IsConnected => InstanceId is not null && KeyThumbprint is not null;
@@ -120,10 +126,16 @@ public interface IRelayRegistrationStore
     Task ReleaseSocketAsync(Guid holder, DateTimeOffset now, CancellationToken ct);
 
     /// <summary>
-    /// Counts a send through the relay: a failure adds one to the failures in a row, a delivery
-    /// clears them. Replicas share the count.
+    /// Counts a send through the relay at <paramref name="now"/>: a failure through the relay's own
+    /// fault adds one to the failures in a row, a delivery clears them. Replicas share the count.
     /// </summary>
-    Task RecordSendAsync(bool delivered, CancellationToken ct);
+    Task RecordSendAsync(bool delivered, DateTimeOffset now, CancellationToken ct);
+
+    /// <summary>
+    /// Records the chat platforms the bot reaches through the relay, so that every replica, and a
+    /// process that just started, reads the same ones.
+    /// </summary>
+    Task RecordRelayPlatformsAsync(IReadOnlyCollection<string> platforms, CancellationToken ct);
 
     /// <summary>
     /// Records that the relay stopped delivering at <paramref name="now"/>, unless an outage is
@@ -210,6 +222,8 @@ public sealed class RelayRegistrationStore(INocturneDbContextFactory contexts, I
                 r.SocketTransports,
                 r.SocketLeaseExpiresAt,
                 r.SendFailures,
+                r.SendFailedAt,
+                r.RelayPlatforms,
                 r.OutageSince,
             })
             .SingleOrDefaultAsync(ct);
@@ -228,8 +242,11 @@ public sealed class RelayRegistrationStore(INocturneDbContextFactory contexts, I
             Utc(row.EntitlementFetchedAt),
             ParseProblem(row.LastError),
             Utc(row.ConnectedAt),
-            new RelaySocketRecord(report, Utc(row.SocketLeaseExpiresAt), row.SendFailures),
-            Utc(row.OutageSince));
+            new RelaySocketRecord(report, Utc(row.SocketLeaseExpiresAt), row.SendFailures, Utc(row.SendFailedAt)),
+            Utc(row.OutageSince))
+        {
+            RelayPlatforms = RelayPlatformList.Read(row.RelayPlatforms),
+        };
     }
 
     public async Task BeginConnectAsync(RelayPendingConnectState pending, CancellationToken ct)
@@ -278,6 +295,8 @@ public sealed class RelayRegistrationStore(INocturneDbContextFactory contexts, I
                 .SetProperty(r => r.ProtectedPrivateKey, r => r.PendingProtectedPrivateKey)
                 .SetProperty(r => r.ConnectedAt, now.UtcDateTime)
                 .SetProperty(r => r.SendFailures, 0)
+                .SetProperty(r => r.SendFailedAt, (DateTime?)null)
+                .SetProperty(r => r.RelayPlatforms, (string?)null)
                 .SetProperty(r => r.EntitlementToken, entitlementToken)
                 .SetProperty(r => r.EntitlementFetchedAt, fetchedAt)
                 .SetProperty(r => r.LastError, (string?)null)
@@ -374,12 +393,14 @@ public sealed class RelayRegistrationStore(INocturneDbContextFactory contexts, I
         var changedAt = report.ChangedAt?.UtcDateTime;
         var heartbeatAt = report.HeartbeatAt?.UtcDateTime;
         var transports = JsonSerializer.Serialize(report.Transports);
+        var opened = report.Open;
         var updated = await db.RelayRegistrations
             .Where(r => r.Id == Id
                 && (r.SocketHolder == null || r.SocketHolder == holder || r.SocketLeaseExpiresAt == null || r.SocketLeaseExpiresAt < at))
             .ExecuteUpdateAsync(s => s
                 .SetProperty(r => r.SocketHolder, holder)
                 .SetProperty(r => r.SocketLeaseExpiresAt, until.UtcDateTime)
+                .SetProperty(r => r.SendFailures, r => opened && (!r.SocketOpen || r.SocketChangedAt != changedAt) ? 0 : r.SendFailures)
                 .SetProperty(r => r.SocketOpen, report.Open)
                 .SetProperty(r => r.SocketChangedAt, changedAt)
                 .SetProperty(r => r.SocketHeartbeatAt, heartbeatAt)
@@ -400,14 +421,26 @@ public sealed class RelayRegistrationStore(INocturneDbContextFactory contexts, I
                 .SetProperty(r => r.SocketChangedAt, at), ct);
     }
 
-    public async Task RecordSendAsync(bool delivered, CancellationToken ct)
+    public async Task RecordSendAsync(bool delivered, DateTimeOffset now, CancellationToken ct)
     {
         await using var db = await contexts.CreatePlatformAsync(ct);
         var rows = db.RelayRegistrations.Where(r => r.Id == Id);
+        var at = now.UtcDateTime;
         if (delivered)
             await rows.Where(r => r.SendFailures != 0).ExecuteUpdateAsync(s => s.SetProperty(r => r.SendFailures, 0), ct);
         else
-            await rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.SendFailures, r => r.SendFailures + 1), ct);
+            await rows.ExecuteUpdateAsync(s => s
+                .SetProperty(r => r.SendFailures, r => r.SendFailures + 1)
+                .SetProperty(r => r.SendFailedAt, at), ct);
+    }
+
+    public async Task RecordRelayPlatformsAsync(IReadOnlyCollection<string> platforms, CancellationToken ct)
+    {
+        var stored = RelayPlatformList.Write(platforms);
+        await using var db = await contexts.CreatePlatformAsync(ct);
+        await db.RelayRegistrations
+            .Where(r => r.Id == Id && (r.RelayPlatforms == null || r.RelayPlatforms != stored))
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.RelayPlatforms, stored), ct);
     }
 
     public async Task<bool> TryBeginOutageAsync(DateTimeOffset now, CancellationToken ct)

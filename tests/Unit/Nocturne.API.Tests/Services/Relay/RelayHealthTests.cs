@@ -33,6 +33,7 @@ public class RelayHealthTests
         TimeSpan? changedAgo = null,
         TimeSpan? heartbeatAgo = null,
         int sendFailures = 0,
+        TimeSpan? failedAgo = null,
         params RelayTransportStatus[] transports)
     {
         var renewed = Now - (renewedAgo ?? TimeSpan.FromSeconds(2));
@@ -43,7 +44,8 @@ public class RelayHealthTests
                 Now - (heartbeatAgo ?? TimeSpan.FromSeconds(10)),
                 transports),
             renewed + RelayWorker.LeaseDuration,
-            sendFailures);
+            sendFailures,
+            sendFailures > 0 ? Now - (failedAgo ?? TimeSpan.FromSeconds(5)) : null);
     }
 
     private static RelayHealth Judge(RelaySocketRecord? socket = null, RelayEntitlement? entitlement = null, RelayProblem? problem = null) =>
@@ -136,7 +138,7 @@ public class RelayHealthTests
 
         health.Hold.Should().Be(RelayHold.NotReachable);
         health.DownSince.Should().Be(Now - RelayHealth.DownAfter);
-        health.Reason.Should().Be("Nocturne Relay is not reachable since 2026-12-14 08:59 UTC");
+        health.Reason.Should().Be("Nocturne Relay stopped at 2026-12-14 08:59 UTC");
     }
 
     [Fact]
@@ -199,5 +201,45 @@ public class RelayHealthTests
 
         health.Hold.Should().Be(RelayHold.SendsFailing);
         health.Reason.Should().Be("The last 3 sends through Nocturne Relay failed");
+    }
+
+    [Fact]
+    public void Failed_sends_stop_delivering_only_for_the_hold_so_the_next_send_tries_the_relay_again()
+    {
+        Judge(Socket(sendFailures: 5, failedAgo: RelayHealth.SendsFailingHold - TimeSpan.FromSeconds(1)))
+            .Hold.Should().Be(RelayHold.SendsFailing);
+
+        Judge(Socket(sendFailures: 5, failedAgo: RelayHealth.SendsFailingHold)).Delivers.Should().BeTrue();
+    }
+
+    [Fact]
+    public void An_open_socket_the_relay_has_not_answered_on_is_down_from_when_it_was_last_heard()
+    {
+        Judge(Socket(heartbeatAgo: RelayHealth.SilentDown)).Delivers.Should().BeTrue();
+
+        var health = Judge(Socket(heartbeatAgo: RelayHealth.SilentDown + TimeSpan.FromSeconds(1)));
+
+        health.Hold.Should().Be(RelayHold.NotReachable);
+        health.DownSince.Should().Be(Now - RelayHealth.SilentDown - TimeSpan.FromSeconds(1));
+    }
+
+    [Fact]
+    public void A_platform_the_relay_reports_failing_holds_only_its_own_channels()
+    {
+        var health = Judge(Socket(transports: [new RelayTransportStatus { Name = "discord", Ok = false, Reason = "rate_limited" }]))
+            with { RelayPlatforms = new HashSet<string> { "discord", "telegram" } };
+
+        health.HoldOn(Nocturne.Core.Models.Alerts.ChannelType.DiscordDm).Should().Be(RelayHold.TransportFailing);
+        health.HoldOn(Nocturne.Core.Models.Alerts.ChannelType.TelegramDm).Should().Be(RelayHold.None);
+    }
+
+    [Fact]
+    public void A_registration_that_cannot_be_read_holds_every_channel_that_may_use_the_relay()
+    {
+        var health = RelayHealth.Unreadable(null);
+
+        health.Delivers.Should().BeFalse();
+        health.IsRelayed(Nocturne.Core.Models.Alerts.ChannelType.SlackChannel).Should().BeTrue();
+        health.IsRelayed(Nocturne.Core.Models.Alerts.ChannelType.Webhook).Should().BeFalse();
     }
 }

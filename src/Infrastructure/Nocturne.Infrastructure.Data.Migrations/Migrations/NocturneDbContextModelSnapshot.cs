@@ -182,8 +182,8 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnName("fallback_for_delivery_id");
 
                     b.Property<string>("FallbackReason")
-                        .HasMaxLength(1000)
-                        .HasColumnType("character varying(1000)")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
                         .HasColumnName("fallback_reason");
 
                     b.Property<bool>("IsTest")
@@ -5549,6 +5549,15 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<string>("PublicJwk")
                         .HasColumnType("text")
                         .HasColumnName("public_jwk");
+
+                    b.Property<string>("RelayPlatforms")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("relay_platforms");
+
+                    b.Property<DateTime?>("SendFailedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("send_failed_at");
 
                     b.Property<int>("SendFailures")
                         .HasColumnType("integer")

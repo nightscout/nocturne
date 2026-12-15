@@ -115,9 +115,25 @@ public class RelayRegistrationEntity : ISystemTimestamped
     [Column("socket_transports", TypeName = "jsonb")]
     public string? SocketTransports { get; set; }
 
-    /// <summary>Sends through the relay that failed in a row, reset by one that arrived.</summary>
+    /// <summary>
+    /// Sends the relay failed in a row through its own fault, reset by one that arrived and by a
+    /// socket that opened again.
+    /// </summary>
     [Column("send_failures")]
     public int SendFailures { get; set; }
+
+    /// <summary>When the last of <see cref="SendFailures"/> failed.</summary>
+    [Column("send_failed_at")]
+    public DateTime? SendFailedAt { get; set; }
+
+    /// <summary>
+    /// The chat platforms the bot reaches through the relay, by name,
+    /// from its latest heartbeat, sorted and comma separated; null until the bot has reported since
+    /// the server connected.
+    /// </summary>
+    [Column("relay_platforms")]
+    [MaxLength(200)]
+    public string? RelayPlatforms { get; set; }
 
     /// <summary>
     /// When the relay last stopped delivering, while it still does not; null while it delivers. The

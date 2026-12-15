@@ -65,6 +65,11 @@
      * Nocturne Relay, and the menu shows that before a channel is picked.
      */
     condition?: ConditionNode | null;
+    /**
+     * What the rules these channels go to need of channels on Nocturne Relay, when the server gave
+     * it already. The server is asked about the condition when this is omitted.
+     */
+    requirement?: RelayChannelRequirement;
   }
 
   let {
@@ -73,6 +78,7 @@
     kinds,
     ruleId,
     condition = null,
+    requirement,
   }: Props = $props();
 
   const linkedPlatformsQuery = getLinkedPlatforms();
@@ -100,29 +106,31 @@
   );
 
   // The server decides what a rule needs of its channels on the relay; asked only when a kind goes
-  // through it, and once the person stops editing.
+  // through it, and once the person stops editing. Until it answers for the condition shown, or
+  // when it cannot answer, the strictest requirement holds.
   const requirementInput = $derived(
-    anyRelayed && condition ? JSON.stringify({ ...conditionBody(condition), severity }) : null
+    requirement === undefined && anyRelayed && condition
+      ? JSON.stringify({ ...conditionBody(condition), severity })
+      : null
   );
   const settledRequirementInput = new Debounced(() => requirementInput, 400);
-  let relayRequirement = $state<RelayChannelRequirement>(RelayChannelRequirement.None);
-  let requirementAsked = 0;
+  let answered = $state<{ input: string; requirement: RelayChannelRequirement } | null>(null);
+  const relayRequirement = $derived.by(() => {
+    if (requirement !== undefined) return requirement;
+    if (requirementInput === null) return RelayChannelRequirement.None;
+    return answered?.input === requirementInput
+      ? answered.requirement
+      : RelayChannelRequirement.NonRelayFirst;
+  });
 
   $effect(() => {
     const input = settledRequirementInput.current;
-    const ask = ++requirementAsked;
-    if (input === null) {
-      relayRequirement = RelayChannelRequirement.None;
-      return;
-    }
+    if (input === null) return;
     void classifyRelayChannelRequirement(JSON.parse(input)).then(
       (answer) => {
-        if (ask === requirementAsked)
-          relayRequirement = answer.requirement ?? RelayChannelRequirement.None;
+        answered = { input, requirement: answer.requirement ?? RelayChannelRequirement.None };
       },
-      () => {
-        if (ask === requirementAsked) relayRequirement = RelayChannelRequirement.None;
-      }
+      () => undefined
     );
   });
 

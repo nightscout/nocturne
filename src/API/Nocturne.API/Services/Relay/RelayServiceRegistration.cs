@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Nocturne.API.Extensions;
+using Nocturne.Core.Contracts.Jobs;
 
 namespace Nocturne.API.Services.Relay;
 
@@ -27,7 +28,9 @@ public static class RelayServiceRegistration
         services.AddSingleton<RelayWorker>();
         services.AddHostedService(provider => provider.GetRequiredService<RelayWorker>());
         services.AddScheduledJob<RelayEndingNoticeJob>();
-        services.AddScheduledJob<RelayOutageNoticeJob>();
+        services.AddSingleton<RelayOutageNoticeJob>();
+        services.AddSingleton<IScheduledJob>(provider => provider.GetRequiredService<RelayOutageNoticeJob>());
+        services.AddSingleton<IRelayOutageNotices>(provider => provider.GetRequiredService<RelayOutageNoticeJob>());
 
         // The relay is Nocturne Relay's own address, which no member and, outside Development, no
         // operator can set, so it needs no address pin. Redirects are off: a proof is bound to the

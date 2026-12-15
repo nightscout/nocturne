@@ -36,15 +36,15 @@ public class RelayAlertStatusController(
     [ProducesResponseType(typeof(RelayAlertStatusResponse), StatusCodes.Status200OK)]
     public async Task<ActionResult<RelayAlertStatusResponse>> GetRelayAlertStatus(CancellationToken ct)
     {
-        if (!relay.AnyRelayed || tenant.TenantId == Guid.Empty)
+        if (tenant.TenantId == Guid.Empty)
             return Ok(new RelayAlertStatusResponse());
 
         var current = await relay.HealthAsync(ct);
-        if (current.Delivers || current.State == RelayHealthState.NotConnected)
+        if (!current.AnyRelayed || current.Delivers || current.State == RelayHealthState.NotConnected)
             return Ok(new RelayAlertStatusResponse());
 
         var rules = await alerts.GetRulesAsync(ct);
-        if (!rules.Any(r => r.IsEnabled && r.Channels.Any(c => relay.IsRelayed(c.ChannelType))))
+        if (!rules.Any(r => r.IsEnabled && r.Channels.Any(c => current.IsRelayed(c.ChannelType))))
             return Ok(new RelayAlertStatusResponse());
 
         var fallback = await fallbackChannels.ChannelsAsync(tenant.TenantId, ct);
@@ -53,7 +53,7 @@ public class RelayAlertStatusController(
             Show = true,
             Hold = current.Hold,
             Since = current.DownSince,
-            FallbackChannels = [.. fallback.Select(c => c.ChannelType).Where(t => !relay.IsRelayed(t)).Distinct()],
+            FallbackChannels = [.. fallback.Select(c => c.ChannelType).Where(t => !current.IsRelayed(t)).Distinct()],
         });
     }
 }

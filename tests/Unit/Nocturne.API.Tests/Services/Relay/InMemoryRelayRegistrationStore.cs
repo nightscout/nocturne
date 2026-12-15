@@ -20,6 +20,8 @@ internal sealed class InMemoryRelayRegistrationStore : IRelayRegistrationStore
     private int _holdFailures;
     private RelaySocketReport _report = RelaySocketReport.Closed;
     private int _sendFailures;
+    private DateTimeOffset? _sendFailedAt;
+    private string? _relayPlatforms;
     private DateTimeOffset? _outageSince;
 
     /// <summary>The registration as <see cref="ReadAsync"/> reads it.</summary>
@@ -42,7 +44,10 @@ internal sealed class InMemoryRelayRegistrationStore : IRelayRegistrationStore
             return Task.FromResult(_exists
                 ? new RelayRegistrationSummary(
                     r.InstanceId, r.Key?.Thumbprint, r.EntitlementToken, r.EntitlementFetchedAt, r.Problem, r.ConnectedAt,
-                    new RelaySocketRecord(_report, _leaseUntil, _sendFailures), _outageSince)
+                    new RelaySocketRecord(_report, _leaseUntil, _sendFailures, _sendFailedAt), _outageSince)
+                {
+                    RelayPlatforms = RelayPlatformList.Read(_relayPlatforms),
+                }
                 : RelayRegistrationSummary.None);
         }
     }
@@ -123,6 +128,8 @@ internal sealed class InMemoryRelayRegistrationStore : IRelayRegistrationStore
             _registration = new RelayRegistration(
                 instanceId, pending.Key, now, null, entitlementToken, entitlementToken is null ? null : now, null);
             _sendFailures = 0;
+            _sendFailedAt = null;
+            _relayPlatforms = null;
             return Task.FromResult(true);
         }
     }
@@ -175,6 +182,8 @@ internal sealed class InMemoryRelayRegistrationStore : IRelayRegistrationStore
             _leaseUntil = null;
             _report = RelaySocketReport.Closed;
             _sendFailures = 0;
+            _sendFailedAt = null;
+            _relayPlatforms = null;
             _outageSince = null;
         }
 
@@ -195,6 +204,8 @@ internal sealed class InMemoryRelayRegistrationStore : IRelayRegistrationStore
             if (!_exists || (_holder is { } other && other != holder && _leaseUntil >= now))
                 return Task.FromResult(false);
 
+            if (report.Open && (!_report.Open || _report.ChangedAt != report.ChangedAt))
+                _sendFailures = 0;
             _holder = holder;
             _leaseUntil = until;
             _report = report;
@@ -217,12 +228,32 @@ internal sealed class InMemoryRelayRegistrationStore : IRelayRegistrationStore
         return Task.CompletedTask;
     }
 
-    public Task RecordSendAsync(bool delivered, CancellationToken ct)
+    public Task RecordSendAsync(bool delivered, DateTimeOffset now, CancellationToken ct)
+    {
+        lock (_lock)
+        {
+            if (!_exists)
+                return Task.CompletedTask;
+            if (delivered)
+            {
+                _sendFailures = 0;
+            }
+            else
+            {
+                _sendFailures++;
+                _sendFailedAt = now;
+            }
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task RecordRelayPlatformsAsync(IReadOnlyCollection<string> platforms, CancellationToken ct)
     {
         lock (_lock)
         {
             if (_exists)
-                _sendFailures = delivered ? 0 : _sendFailures + 1;
+                _relayPlatforms = RelayPlatformList.Write(platforms);
         }
 
         return Task.CompletedTask;

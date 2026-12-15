@@ -33,7 +33,7 @@ public class AlertRulesControllerRelayChannelTests
     private static readonly Guid Tenant = Guid.Parse("dddddddd-dddd-dddd-dddd-dddddddddddd");
     private const string ChannelSnowflake = "1234567890123456789";
 
-    private static AlertRulesController Create(RuleScopeClass scope, NocturneDbContext? db = null)
+    private static AlertRulesController Create(RuleScopeClass scope, NocturneDbContext? db = null, TestRelayGate? relay = null)
     {
         var ctx = db ?? new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options) { TenantId = Tenant };
@@ -41,7 +41,7 @@ public class AlertRulesControllerRelayChannelTests
         classifier.Setup(c => c.Classify(It.IsAny<AlertConditionType>(), It.IsAny<string>())).Returns(scope);
 
         var controller = new AlertRulesController(
-            TestRelayGate.Carrying(ChannelType.DiscordChannel),
+            relay ?? TestRelayGate.Carrying(ChannelType.DiscordChannel),
             new TestNocturneDbContextFactory(ctx),
             new TenantMembershipRepository(new TestNocturneDbContextFactory(ctx), AccountLinkRoutes.Off),
             new SubjectRepository(new TestNocturneDbContextFactory(ctx), AccountLinkRoutes.Off),
@@ -127,6 +127,39 @@ public class AlertRulesControllerRelayChannelTests
             CancellationToken.None);
 
         result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
+    }
+
+    [Fact]
+    public async Task An_urgent_low_rule_left_only_on_the_relay_is_not_turned_back_on_and_is_shown_so()
+    {
+        var db = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options) { TenantId = Tenant };
+        var created = (await Create(RuleScopeClass.Low, db, TestRelayGate.Off)
+                .CreateRule(Rule(AlertRuleSeverity.Critical, Discord()), CancellationToken.None))
+            .Result.Should().BeOfType<CreatedAtActionResult>().Subject.Value.Should().BeOfType<AlertRuleResponse>().Subject;
+        var listed = (await Create(RuleScopeClass.Low, db).GetRules(CancellationToken.None))
+            .Result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeAssignableTo<List<AlertRuleResponse>>().Subject;
+        listed.Single(r => r.Id == created.Id).LeftOnRelay.Should().BeTrue();
+        (await Create(RuleScopeClass.Low, db, TestRelayGate.Off).ToggleRule(created.Id, CancellationToken.None))
+            .Result.Should().BeOfType<OkObjectResult>();
+
+        var relayed = Create(RuleScopeClass.Low, db);
+        var result = await relayed.ToggleRule(created.Id, CancellationToken.None);
+
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest, detail: RelayChannelRequirements.NonRelayFirstDetail);
+    }
+
+    [Fact]
+    public void A_channel_off_the_relay_only_at_a_later_level_does_not_meet_the_requirement()
+    {
+        bool OnRelay(ChannelType type) => type == ChannelType.DiscordChannel;
+
+        RelayChannelRequirements.Refuses(
+                RelayChannelRequirement.NonRelayFirst, [(ChannelType.DiscordChannel, 0), (ChannelType.Webhook, 2)], OnRelay)
+            .Should().BeTrue();
+        RelayChannelRequirements.Refuses(
+                RelayChannelRequirement.NonRelayFirst, [(ChannelType.DiscordChannel, 0), (ChannelType.Webhook, 0)], OnRelay)
+            .Should().BeFalse();
     }
 
     [Theory]

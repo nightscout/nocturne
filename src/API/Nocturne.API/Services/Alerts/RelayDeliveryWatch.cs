@@ -1,3 +1,5 @@
+using Nocturne.API.Models.Relay;
+using Nocturne.API.Services.Relay;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
@@ -23,7 +25,7 @@ public sealed class RelayDeliveryWatch(IServiceScopeFactory scopes, TimeProvider
 
     internal const string AuditEndpoint = "service:relay-delivery-watch";
 
-    internal static string NoStatus => $"Nocturne Relay sent no status in {Bound.TotalSeconds:0} seconds";
+    internal static string NoStatus => RelayFallbackReasons.Wire(RelayFallbackReason.NoStatus);
 
     /// <summary>Whether a send of a rule with <paramref name="severity"/> and <paramref name="scope"/> is watched: urgent, or low.</summary>
     public static bool IsWatched(AlertRuleSeverity severity, RuleScopeClass? scope) =>
@@ -49,10 +51,21 @@ public sealed class RelayDeliveryWatch(IServiceScopeFactory scopes, TimeProvider
         }
     }
 
+    /// <summary>
+    /// Falls back from the delivery when it still has no status, and counts that against the relay:
+    /// a send the relay never answers is one it failed.
+    /// </summary>
     internal async Task CheckAsync(TenantContext tenant, Guid deliveryId, CancellationToken ct)
     {
         await using var scope = TenantJobScope.Open(scopes, tenant, AuditEndpoint);
-        await scope.ServiceProvider.GetRequiredService<IAlertDeliveryService>()
-            .FallBackAsync(deliveryId, NoStatus, onlyWhilePending: true, ct);
+        await FallBackFromSilentAsync(scope.ServiceProvider, deliveryId, NoStatus, ct);
+    }
+
+    /// <inheritdoc cref="CheckAsync"/>
+    internal static async Task FallBackFromSilentAsync(
+        IServiceProvider services, Guid deliveryId, string reason, CancellationToken ct)
+    {
+        if (await services.GetRequiredService<IAlertDeliveryService>().FallBackAsync(deliveryId, reason, onlyWhilePending: true, ct))
+            await services.GetRequiredService<IRelayChannelGate>().RecordSendAsync(false, ct);
     }
 }

@@ -7,6 +7,7 @@ using Moq;
 using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Tests.Services.Alerts;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data;
@@ -323,6 +324,8 @@ public class TenantAlertSettingsControllerTests
                 new DndWindowRepository(factory, time),
                 therapy.Object),
             Mock.Of<IRelayFallbackChannels>(),
+            Mock.Of<ITenantMembershipRepository>(),
+            Mock.Of<ITenantAccessor>(),
             time);
         return (controller, options);
     }

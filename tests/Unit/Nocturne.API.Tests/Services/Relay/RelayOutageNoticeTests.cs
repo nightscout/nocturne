@@ -5,7 +5,6 @@ using Moq;
 using Nocturne.API.Models.Relay;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.BackgroundServices;
-using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Relay;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Identity;
@@ -38,13 +37,10 @@ public sealed class RelayOutageNoticeTests : IAsyncLifetime
     private readonly List<(string UserId, string Title, NotificationUrgency? Urgency, Dictionary<string, object> Metadata)> _sent = [];
     private readonly List<Guid> _archived = [];
     private readonly string[] _owners = [Guid.NewGuid().ToString(), Guid.NewGuid().ToString()];
-    private readonly BotHealthService _bot;
     private readonly ServiceProvider _provider;
 
     public RelayOutageNoticeTests()
     {
-        _bot = new BotHealthService(_rig.Time);
-        _bot.Record(["discord", "telegram"], ["discord"]);
 
         _notifications
             .Setup(n => n.CreateNotificationAsync(
@@ -111,24 +107,30 @@ public sealed class RelayOutageNoticeTests : IAsyncLifetime
 
     private DateTimeOffset Now => _rig.Time.GetUtcNow();
 
-    private static AlertRuleRecord RuleOn(ChannelType type)
+    private static AlertRuleRecord RuleOn(ChannelType type, Guid? recipient = null)
     {
         var id = Guid.NewGuid();
         return new AlertRuleRecord(
             new AlertRuleSnapshot(id, Tenant, "Low", AlertConditionType.Threshold, "{}", AlertRuleSeverity.Critical, "{}", 0, false, null),
             null, true, null, null,
-            [new AlertRuleChannelSnapshot(Guid.NewGuid(), id, type, "1234567890123456789", null, 0)]);
+            [new AlertRuleChannelSnapshot(Guid.NewGuid(), id, type, "1234567890123456789", null, 0, RecipientSubjectId: recipient)]);
     }
 
     private Task OpenSocketAsync() =>
         _rig.Store.TryHoldSocketAsync(
             Guid.NewGuid(), Now, Now + RelayWorker.LeaseDuration, new RelaySocketReport(true, Now, Now, []), CancellationToken.None);
 
-    private async Task ConnectAndLoseTheSocketAsync()
+    private async Task ConnectAsync(params string[] relayPlatforms)
     {
         await _rig.ConnectAsync(new FakeRelay.TokenShape(RelayEntitlementState.Active, PaidThrough: Now.AddDays(30)));
+        await _rig.Store.RecordRelayPlatformsAsync(relayPlatforms.Length == 0 ? ["discord"] : relayPlatforms, CancellationToken.None);
         await OpenSocketAsync();
-        _rig.Time.Advance(RelayHealth.StaleReport + RelayHealth.DownAfter + TimeSpan.FromSeconds(1));
+    }
+
+    private async Task ConnectAndLoseTheSocketAsync()
+    {
+        await ConnectAsync();
+        _rig.Time.Advance(RelayHealth.StaleReport + RelayOutageNoticeJob.NoticeAfter + TimeSpan.FromSeconds(1));
     }
 
     [Fact]
@@ -190,12 +192,82 @@ public sealed class RelayOutageNoticeTests : IAsyncLifetime
     [Fact]
     public async Task NoOneIsToldWhileNoPlatformGoesThroughTheRelay()
     {
-        _bot.Record(["discord"]);
-        await ConnectAndLoseTheSocketAsync();
+        await _rig.ConnectAsync(new FakeRelay.TokenShape(RelayEntitlementState.Active, PaidThrough: Now.AddDays(30)));
+        await _rig.Store.RecordRelayPlatformsAsync([], CancellationToken.None);
+        await OpenSocketAsync();
+        _rig.Time.Advance(RelayHealth.StaleReport + RelayOutageNoticeJob.NoticeAfter + TimeSpan.FromSeconds(1));
 
         await Job().CheckAsync(CancellationToken.None);
 
         _sent.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AShortDropTellsNoOne()
+    {
+        await ConnectAsync();
+        _rig.Time.Advance(RelayHealth.StaleReport + RelayHealth.DownAfter + TimeSpan.FromSeconds(1));
+
+        await Job().CheckAsync(CancellationToken.None);
+        await OpenSocketAsync();
+        await Job().CheckAsync(CancellationToken.None);
+
+        _sent.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AnEndedPlanIsToldAtOnce()
+    {
+        await _rig.ConnectAsync(new FakeRelay.TokenShape(RelayEntitlementState.Ended, PaidThrough: Now.AddDays(-30)));
+        await _rig.Store.RecordRelayPlatformsAsync(["discord"], CancellationToken.None);
+
+        await Job().CheckAsync(CancellationToken.None);
+
+        _sent.Should().NotBeEmpty();
+        _sent.Should().OnlyContain(s => (string)s.Metadata["Hold"] != "none");
+    }
+
+    [Fact]
+    public async Task TheMembersARelayChannelAlertsAreToldAsWell()
+    {
+        var caregiver = Guid.NewGuid();
+        _alerts.Setup(a => a.GetRulesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => [RuleOn(ChannelType.DiscordDm, caregiver)]);
+        await ConnectAndLoseTheSocketAsync();
+
+        await Job().CheckAsync(CancellationToken.None);
+
+        _sent.Select(s => s.UserId).Should().BeEquivalentTo([.. _owners, caregiver.ToString()]);
+    }
+
+    [Fact]
+    public async Task AnOutageStillRecordedWhenTheRelayIsLeftIsRemovedWithoutARestoredMessage()
+    {
+        await ConnectAndLoseTheSocketAsync();
+        await Job().CheckAsync(CancellationToken.None);
+        var down = _active.Select(n => n.Id).ToList();
+        down.Should().NotBeEmpty();
+
+        await Job().ClearAsync(CancellationToken.None);
+
+        _archived.Should().BeEquivalentTo(down);
+        _sent.Should().OnlyContain(s => s.Title == NotificationLabel.RelayDown.ToWireString());
+        (await _rig.Store.ReadSummaryAsync(CancellationToken.None)).OutageSince.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task TheRestoredMessageArchivesTheOutageEvenWhenNoRuleUsesTheRelayAnyMore()
+    {
+        await ConnectAndLoseTheSocketAsync();
+        await Job().CheckAsync(CancellationToken.None);
+        var down = _active.Select(n => n.Id).ToList();
+        _alerts.Setup(a => a.GetRulesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => [RuleOn(ChannelType.Webhook)]);
+
+        await OpenSocketAsync();
+        await Job().CheckAsync(CancellationToken.None);
+
+        _archived.Should().BeEquivalentTo(down);
     }
 
     [Fact]
@@ -209,9 +281,8 @@ public sealed class RelayOutageNoticeTests : IAsyncLifetime
     /// <summary>A new job per run, as each replica has its own health cache.</summary>
     private RelayOutageNoticeJob Job() => new(
         _provider,
-        new RelayHealthService(_rig.Store, _rig.Entitlements, _rig.Time),
+        new RelayHealthService(_rig.Store, _rig.Entitlements, _rig.Time, NullLogger<RelayHealthService>.Instance),
         _rig.Store,
-        _bot,
         new ActiveTenantSnapshot(
             new TenantRepository(_provider.GetRequiredService<INocturneDbContextFactory>()),
             _rig.Time,

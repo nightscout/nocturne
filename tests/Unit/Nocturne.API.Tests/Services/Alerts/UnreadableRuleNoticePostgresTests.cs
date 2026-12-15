@@ -579,7 +579,8 @@ public sealed class UnreadableRuleNoticePostgresTests(UnreadableRuleNoticePostgr
             harness.Delivery.Object,
             Rearms.Unannounced(),
             Retirement(),
-            TimeProvider.System);
+            TimeProvider.System,
+            TestRelayGate.Off);
         var request = new SaveAlertSetupRequest
         {
             Rules = [new StarterAlertRuleRequest { Kind = StarterAlertKind.Low, IsEnabled = true, Threshold = 70 }],

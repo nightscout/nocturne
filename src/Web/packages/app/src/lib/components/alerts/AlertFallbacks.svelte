@@ -5,6 +5,7 @@
   import { channelLabel } from "./channelText.svelte";
   import { isChannelKind } from "./channelMeta";
   import { timelineTimeFormat } from "./receipts.svelte.js";
+  import { relayFallbackReasonText } from "./relayText.svelte";
 
   interface Props {
     fallbacks: AlertFallbackResponse[] | undefined;
@@ -46,8 +47,8 @@
           {:else}
             {name(fallback.channelType)} got this alert because Nocturne Relay did not send it.
           {/if}
-          {#if fallback.reason}
-            <span class="text-muted-foreground">{fallback.reason}</span>
+          {#if relayFallbackReasonText(fallback.reason)}
+            <span class="text-muted-foreground">{relayFallbackReasonText(fallback.reason)}</span>
           {/if}
           <span class="text-muted-foreground">({statusText(fallback.status)})</span>
         </span>

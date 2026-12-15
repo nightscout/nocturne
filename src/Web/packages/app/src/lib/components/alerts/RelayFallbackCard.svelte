@@ -31,6 +31,7 @@
   const allowed = $derived(
     (fallbackQuery.current?.allowedChannelTypes ?? []).filter(isChannelKind)
   );
+  const throughWebApp = $derived(new Set(fallbackQuery.current?.throughWebAppChannelTypes ?? []));
   const recipientsQuery = $derived(canEdit ? getInAppRecipients() : null);
   const recipients = $derived(recipientsQuery?.current ?? []);
 
@@ -81,6 +82,7 @@
   <CardContent class="space-y-3">
     <p class="text-sm text-muted-foreground">
       If a channel that uses Nocturne Relay cannot send an alert, the alert goes to these channels.
+      The owners of this site also get it in the app.
     </p>
     {#if channels.length === 0}
       <p class="text-sm" data-testid="relay-fallback-default">
@@ -97,6 +99,11 @@
           <div class="text-sm font-medium">
             {isChannelKind(type) ? channelLabel(type) : "Channel"}
           </div>
+          {#if type && throughWebApp.has(type)}
+            <p class="text-xs text-muted-foreground" data-testid="relay-fallback-web-app">
+              This channel uses the web app of this server. It can stop when Nocturne Relay stops.
+            </p>
+          {/if}
           {#if !canEdit}
             <p class="text-xs text-muted-foreground">
               {type === ChannelType.InApp ? memberName(channel.destination) : channel.destination}

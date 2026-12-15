@@ -268,8 +268,11 @@ public class AlertRulesController : ControllerBase
         if (RejectChannelLevels(request.Channels?.Select(c => c.FromLevel), request.Renotify) is { } badLevel)
             return badLevel;
         var scopeClass = _scopeClassifier.Classify(request.ConditionType, trees.ConditionParams);
-        if (RejectRelayOnlyUrgentLow(
-                request.Severity ?? AlertRuleSeverity.Warning, scopeClass, request.Channels?.Select(c => c.ChannelType)) is { } relayOnly)
+        if (await RejectRelayOnlyUrgentLowAsync(
+                request.Severity ?? AlertRuleSeverity.Warning,
+                scopeClass,
+                request.Channels?.Select(c => (c.ChannelType, c.FromLevel)) ?? [],
+                ct) is { } relayOnly)
             return relayOnly;
 
         // No cycle detection on create: the new id is server-generated, so the proposed tree
@@ -351,10 +354,11 @@ public class AlertRulesController : ControllerBase
                 request.Channels?.Select(c => c.FromLevel) ?? rule.Channels.Select(c => c.FromLevel), renotify) is { } badLevel)
             return badLevel;
         var scopeClass = _scopeClassifier.Classify(request.ConditionType, trees.ConditionParams);
-        if (RejectRelayOnlyUrgentLow(
+        if (await RejectRelayOnlyUrgentLowAsync(
                 request.Severity ?? AlertRuleSeverity.Warning,
                 scopeClass,
-                request.Channels?.Select(c => c.ChannelType) ?? rule.Channels.Select(c => c.ChannelType)) is { } relayOnly)
+                request.Channels?.Select(c => (c.ChannelType, c.FromLevel)) ?? rule.Channels.Select(c => (c.ChannelType, c.FromLevel)),
+                ct) is { } relayOnly)
             return relayOnly;
 
         await using var unit = await DbUnitOfWork.OpenAsync(_contextFactory, ct);
@@ -486,15 +490,22 @@ public class AlertRulesController : ControllerBase
     }
 
     /// <summary>
-    /// Toggle an alert rule enabled/disabled.
+    /// Toggle an alert rule enabled/disabled. A rule is not turned on with channels that
+    /// <see cref="RelayChannelRequirements.Refuses"/>.
     /// </summary>
     [HttpPatch("{id:guid}/toggle")]
     [RequireScope(Scope.AlertsReadWrite)]
     [RemoteCommand(Invalidates = ["GetRules", "GetRule"])]
     [ProducesResponseType(typeof(AlertRuleResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<AlertRuleResponse>> ToggleRule(Guid id, CancellationToken ct)
     {
+        if (await _alerts.GetRuleAsync(id, ct) is { IsEnabled: false } off
+            && await RejectRelayOnlyUrgentLowAsync(
+                off.Rule.Severity, off.Rule.ScopeClass, off.Channels.Select(c => (c.ChannelType, c.FromLevel)), ct) is { } relayOnly)
+            return relayOnly;
+
         await using var unit = await DbUnitOfWork.OpenAsync(_contextFactory, ct);
         var db = unit.Context;
 
@@ -687,6 +698,8 @@ public class AlertRulesController : ControllerBase
             .ToList();
         foreach (var response in responses.Where(r => r.IsEnabled))
             response.Hold = holds.GetValueOrDefault(response.Id);
+        foreach (var (rule, response) in rules.Zip(responses).Where(p => p.Second.IsEnabled))
+            response.LeftOnRelay = RelayChannelRequirements.LeftOnRelay(rule.Rule.Severity, rule.Rule.ScopeClass, rule.Channels, states);
         if (HttpContext?.HasScope(Scope.AlertsReadWrite) != true)
         {
             return responses;
@@ -868,13 +881,24 @@ public class AlertRulesController : ControllerBase
             : null;
     }
 
-    /// <summary>Refuses an urgent low rule whose channels all send through Nocturne Relay (<see cref="RelayChannelRequirements"/>).</summary>
-    private ObjectResult? RejectRelayOnlyUrgentLow(
-        AlertRuleSeverity severity, RuleScopeClass scopeClass, IEnumerable<ChannelType>? channelTypes) =>
-        RelayChannelRequirements.Refuses(
-            RelayChannelRequirements.Of(severity, scopeClass), [.. channelTypes ?? []], _relay.IsRelayed)
+    /// <summary>
+    /// Refuses an urgent low rule whose channels at its lowest level all send through Nocturne Relay
+    /// (<see cref="RelayChannelRequirements"/>).
+    /// </summary>
+    private async Task<ObjectResult?> RejectRelayOnlyUrgentLowAsync(
+        AlertRuleSeverity severity,
+        RuleScopeClass scopeClass,
+        IEnumerable<(ChannelType Type, int FromLevel)> channels,
+        CancellationToken ct)
+    {
+        var requirement = RelayChannelRequirements.Of(severity, scopeClass);
+        if (requirement == RelayChannelRequirement.None)
+            return null;
+        var health = await _relay.HealthAsync(ct);
+        return RelayChannelRequirements.Refuses(requirement, [.. channels], health.IsRelayed)
             ? this.BadRequestProblem(RelayChannelRequirements.NonRelayFirstDetail)
             : null;
+    }
 
     /// <inheritdoc cref="RejectInvalidConditions"/>
     private ActionResult? ConditionProblem(IReadOnlyList<RustValidationIssue> issues)
@@ -1045,6 +1069,12 @@ public class AlertRuleResponse
     /// <summary>True when this rule alerts for low glucose: it is on, evaluates, is a low or
     /// composite rule (<see cref="ScopeClass"/>), and has a channel that delivers (<see cref="LowCoverage"/>).</summary>
     public bool CoversLow { get; set; }
+
+    /// <summary>
+    /// Whether this enabled urgent low rule has no channel off Nocturne Relay that delivers at its
+    /// first level, while a channel there uses the relay (<see cref="RelayChannelRequirements.LeftOnRelay"/>).
+    /// </summary>
+    public bool LeftOnRelay { get; set; }
     /// <summary>True when this is the only rule that covers low glucose, so turning it off or
     /// deleting it leaves the tenant with no low alert.</summary>
     public bool IsLastLowCover { get; set; }

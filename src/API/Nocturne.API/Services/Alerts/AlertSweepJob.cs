@@ -4,6 +4,7 @@ using System.Text.Json;
 using Nocturne.API.Services.Alerts.Conditions;
 using Nocturne.API.Services.Alerts.Engines;
 using Nocturne.API.Services.Alerts.Providers;
+using Nocturne.API.Models.Relay;
 using Nocturne.API.Services.Relay;
 using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Alerts;
@@ -35,7 +36,7 @@ namespace Nocturne.API.Services.Alerts;
 ///   <item>Evaluate every enabled rule against a newest reading no evaluation completed for (<see cref="EvaluateLostReadingAsync"/>).</item>
 ///   <item>Evaluate rules with a wall-clock-sensitive condition (<see cref="RuleTrees.ReferencesWallClock"/>).</item>
 ///   <item>Run periodic auto-resolve for excursions whose conditions don't depend on the latest reading.</item>
-///   <item>Fall back from sends through Nocturne Relay with no status (<see cref="FallBackFromSilentRelaySendsAsync"/>).</item>
+///   <item>Fall back from sends through Nocturne Relay with no status or that failed, and send fallbacks never sent (<see cref="FallBackFromSilentRelaySendsAsync"/>).</item>
 ///   <item>Fail chat deliveries still pending past <see cref="ChatBotProvider.ReportBound"/> (<see cref="FailUnreportedChatDeliveriesAsync"/>).</item>
 /// </list>
 /// The wall-clock pass evaluates every such rule of the tenant, so it runs after the cheap,
@@ -134,7 +135,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
                      (EvaluateAutoResolveAsync, "evaluating auto-resolve"),
                      (CheckSupersessionAsync, "checking superseded alerts"),
                      (CheckRepeatsAsync, "sending due repeats"),
-                     (FallBackFromSilentRelaySendsAsync, "falling back from relay sends with no status"),
+                     (FallBackFromSilentRelaySendsAsync, "falling back from relay sends that did not deliver"),
                      (FailUnreportedChatDeliveriesAsync, "failing chat deliveries the bot never reported"),
                  })
         {
@@ -788,26 +789,50 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
             .CheckAsync(await sweep.EnabledRulesAsync(ct), await sweep.ChannelStatesAsync(ct), ct);
 
     /// <summary>
-    /// Falls back from each send through Nocturne Relay still pending past
-    /// <see cref="RelayDeliveryWatch.Bound"/> for an urgent or a low alert, or past
-    /// <see cref="ChatBotProvider.ReportBound"/> for any other, which the next pass fails without a
-    /// fallback of its own. The timer of the process that sent it has usually fallen back already.
+    /// How far back the sweep looks for a send through Nocturne Relay that still owes a fallback. An
+    /// alert older than this has been sent again by its repeats or escalation, or acted on.
+    /// </summary>
+    internal static readonly TimeSpan RelayBackstopWindow = TimeSpan.FromHours(1);
+
+    /// <summary>How long a fallback delivery may stay <c>pending</c> before the sweep sends it again, once.</summary>
+    internal static readonly TimeSpan UnsentFallbackAfter = TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// The backstop for a process that stopped between a relay send and its fallback. Falls back from
+    /// each send through Nocturne Relay still pending past <see cref="RelayDeliveryWatch.Bound"/> for
+    /// an urgent or a low alert or past <see cref="ChatBotProvider.ReportBound"/> for any other, and
+    /// from each that failed owing a fallback, whose alert has not fallen back since. Then sends each
+    /// fallback delivery still pending after <see cref="UnsentFallbackAfter"/>. The timer and the
+    /// failure report of the process that sent it have usually done both already.
     /// </summary>
     private static async Task FallBackFromSilentRelaySendsAsync(Sweep sweep, CancellationToken ct)
     {
-        var reportBound = sweep.Now - ChatBotProvider.ReportBound;
-        var silent = await sweep.Repository.GetPendingRelaySendsAsync(sweep.Now - RelayDeliveryWatch.Bound, ct);
-        if (silent.Count == 0)
+        var since = sweep.Now - RelayBackstopWindow;
+        var owing = await sweep.Repository.GetRelaySendsOwingFallbackAsync(
+            sweep.Now - RelayDeliveryWatch.Bound, since, ChatBotProvider.NoReport, ct);
+        var unsent = await sweep.Repository.GetUnsentFallbacksAsync(sweep.Now - UnsentFallbackAfter, since, ct);
+        if (owing.Count == 0 && unsent.Count == 0)
             return;
 
         var deliveries = sweep.Services.GetRequiredService<IAlertDeliveryService>();
-        foreach (var send in silent)
+        var reportBound = sweep.Now - ChatBotProvider.ReportBound;
+        foreach (var send in owing)
         {
-            if (send.CreatedAt <= reportBound)
-                await deliveries.FallBackAsync(send.DeliveryId, ChatBotProvider.NoReport, onlyWhilePending: true, ct);
+            if (!send.Pending)
+                await deliveries.FallBackAsync(
+                    send.DeliveryId,
+                    send.FallbackReason ?? RelayFallbackReasons.Wire(RelayFallbackReason.NoReport),
+                    onlyWhilePending: false,
+                    ct);
+            else if (send.CreatedAt <= reportBound)
+                await RelayDeliveryWatch.FallBackFromSilentAsync(
+                    sweep.Services, send.DeliveryId, RelayFallbackReasons.Wire(RelayFallbackReason.NoReport), ct);
             else if (RelayDeliveryWatch.IsWatched(send.Severity, send.ScopeClass))
-                await deliveries.FallBackAsync(send.DeliveryId, RelayDeliveryWatch.NoStatus, onlyWhilePending: true, ct);
+                await RelayDeliveryWatch.FallBackFromSilentAsync(sweep.Services, send.DeliveryId, RelayDeliveryWatch.NoStatus, ct);
         }
+
+        foreach (var fallback in unsent)
+            await deliveries.DispatchFallbackAsync(fallback, ct);
     }
 
     private async Task FailUnreportedChatDeliveriesAsync(Sweep sweep, CancellationToken ct)

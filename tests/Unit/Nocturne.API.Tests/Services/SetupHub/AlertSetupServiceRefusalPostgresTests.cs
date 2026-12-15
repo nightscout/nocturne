@@ -8,6 +8,7 @@ using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.SetupHub;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
+using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.SetupHub;
@@ -58,7 +59,8 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
     private static readonly List<CreateAlertRuleChannelRequest> Telegram =
         [new() { ChannelType = ChannelType.TelegramDm, Destination = TelegramUserId }];
 
-    private async Task<(AlertSetupService Service, Guid Tenant)> CreateAsync(Mock<IAlertDeliveryService>? delivery = null)
+    private async Task<(AlertSetupService Service, Guid Tenant)> CreateAsync(
+        Mock<IAlertDeliveryService>? delivery = null, TestRelayGate? relay = null, RuleScopeClass scope = RuleScopeClass.Undirected)
     {
         var tenant = Guid.NewGuid();
         await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
@@ -71,7 +73,7 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
         var classifier = new Mock<IRuleScopeClassifier>();
         classifier
             .Setup(c => c.Classify(It.IsAny<AlertConditionType>(), It.IsAny<string>()))
-            .Returns(RuleScopeClass.Undirected);
+            .Returns(scope);
         var service = new AlertSetupService(
             contexts,
             new TenantRepository(contexts),
@@ -84,7 +86,8 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
             (delivery ?? new Mock<IAlertDeliveryService>()).Object,
             Rearms.Unannounced(),
             new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
-            TimeProvider.System);
+            TimeProvider.System,
+            relay ?? TestRelayGate.Off);
         return (service, tenant);
     }
 
@@ -105,6 +108,28 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
             new StarterAlertRuleRequest { Kind = StarterAlertKind.Low, IsEnabled = true, Threshold = 80 });
 
         await Refused<SetupInputException>(() => service.SaveAsync(Caller, null, twice, CancellationToken.None), "Each starter rule may be given once.");
+    }
+
+    [Fact]
+    public async Task ASaveThatLeavesUrgentLowsOnlyOnTheRelay_IsRefused()
+    {
+        var (service, _) = await CreateAsync(relay: TestRelayGate.Carrying(ChannelType.TelegramDm), scope: RuleScopeClass.Low);
+
+        await Refused<SetupInputException>(
+            () => service.SaveAsync(Caller, null, Request(Telegram), CancellationToken.None),
+            RelayChannelRequirements.NonRelayFirstDetail);
+    }
+
+    [Fact]
+    public async Task ASaveWithAChannelOffTheRelayBesideOneOnIt_IsSaved()
+    {
+        var (service, _) = await CreateAsync(relay: TestRelayGate.Carrying(ChannelType.TelegramDm), scope: RuleScopeClass.Low);
+        var request = Request([.. Telegram, new() { ChannelType = ChannelType.InApp }]);
+
+        var saved = await service.SaveAsync(Caller, null, request, CancellationToken.None);
+
+        saved.Saved.Should().BeTrue();
+        saved.RelayRequirement.Should().Be(RelayChannelRequirement.NonRelayFirst);
     }
 
     [Fact]

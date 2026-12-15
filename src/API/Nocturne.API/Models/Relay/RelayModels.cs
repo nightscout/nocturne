@@ -237,4 +237,46 @@ public enum RelayHold
     /// <summary>The last <c>RelayHealth.FailedSendsDown</c> sends through the relay failed.</summary>
     [EnumMember(Value = "sends_failing"), JsonStringEnumMemberName("sends_failing")]
     SendsFailing,
+
+    /// <summary>The relay reports that it cannot reach a channel's platform. Said of a channel only, never of the relay.</summary>
+    [EnumMember(Value = "transport_failing"), JsonStringEnumMemberName("transport_failing")]
+    TransportFailing,
+}
+
+/// <summary>Why an alert went to the fallback channels instead of a channel on Nocturne Relay.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<RelayFallbackReason>))]
+public enum RelayFallbackReason
+{
+    [EnumMember(Value = "not_connected"), JsonStringEnumMemberName("not_connected")]
+    NotConnected,
+
+    [EnumMember(Value = "key_refused"), JsonStringEnumMemberName("key_refused")]
+    KeyRefused,
+
+    [EnumMember(Value = "no_plan_token"), JsonStringEnumMemberName("no_plan_token")]
+    NoPlanToken,
+
+    [EnumMember(Value = "plan_ended"), JsonStringEnumMemberName("plan_ended")]
+    PlanEnded,
+
+    [EnumMember(Value = "not_reachable"), JsonStringEnumMemberName("not_reachable")]
+    NotReachable,
+
+    [EnumMember(Value = "sends_failing"), JsonStringEnumMemberName("sends_failing")]
+    SendsFailing,
+
+    [EnumMember(Value = "transport_failing"), JsonStringEnumMemberName("transport_failing")]
+    TransportFailing,
+
+    /// <summary>The relay sent no status for the send in <c>RelayDeliveryWatch.Bound</c>.</summary>
+    [EnumMember(Value = "no_status"), JsonStringEnumMemberName("no_status")]
+    NoStatus,
+
+    /// <summary>The bot did not report the send in <c>ChatBotProvider.ReportBound</c>.</summary>
+    [EnumMember(Value = "no_report"), JsonStringEnumMemberName("no_report")]
+    NoReport,
+
+    /// <summary>The send through the relay failed.</summary>
+    [EnumMember(Value = "send_failed"), JsonStringEnumMemberName("send_failed")]
+    SendFailed,
 }

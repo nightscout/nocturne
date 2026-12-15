@@ -38,6 +38,21 @@ describe("RelayFallbackCard", () => {
     expect(page.getByRole("button", { name: "Webhook" }).elements()).toHaveLength(0);
   });
 
+  it("says which fallback channels use the web app, and that the owners always get the alert", async () => {
+    fallback = {
+      ...fallback,
+      channels: [
+        { channelType: ChannelType.Webhook, destination: "https://example.test/hook" },
+        { channelType: ChannelType.ResendEmail, destination: "care@example.test" },
+      ],
+      throughWebAppChannelTypes: [ChannelType.ResendEmail],
+    };
+    render(RelayFallbackCard, { canEdit: false });
+
+    await expect.element(page.getByText(/The owners of this site also get it in the app/)).toBeVisible();
+    expect(page.getByTestId("relay-fallback-web-app").elements()).toHaveLength(1);
+  });
+
   it("shows a set channel to a member who cannot change it", async () => {
     fallback = {
       ...fallback,

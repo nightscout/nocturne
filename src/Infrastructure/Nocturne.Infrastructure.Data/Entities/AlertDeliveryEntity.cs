@@ -126,9 +126,13 @@ public class AlertDeliveryEntity : ITenantScoped
     [Column("fallback_for_delivery_id")]
     public Guid? FallbackForDeliveryId { get; set; }
 
-    /// <summary>Why the fallback was used: the relay delivery's error when the fallback was sent.</summary>
+    /// <summary>
+    /// On a fallback, why it was sent; on a delivery through the relay, why its alert falls back,
+    /// written with its failure so that the alert sweep falls back for a process that stopped first.
+    /// A wire name of <c>RelayFallbackReason</c>.
+    /// </summary>
     [Column("fallback_reason")]
-    [MaxLength(ColumnLengths.AlertDelivery.LastError)]
+    [MaxLength(ColumnLengths.AlertDelivery.FallbackReason)]
     public string? FallbackReason { get; set; }
 
     // Navigation

@@ -1,23 +1,30 @@
-using Nocturne.API.Services.Platform;
-using Nocturne.Core.Models.Alerts;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.Relay;
 
 /// <summary>
 /// How the relay is doing now (<see cref="RelayHealth"/>), from the stored registration that every
-/// replica shares: the token, the socket its holder reports and the sends that failed in a row.
+/// replica shares: the token, the socket its holder reports, the sends that failed in a row and the
+/// platforms the bot reaches through it.
 /// </summary>
 /// <remarks>
 /// It keeps the judgement for <see cref="CacheFor"/>, so the alert sweep of every tenant reads the
 /// registration once. A send counted through <see cref="RecordSendAsync"/> drops it, so a third
-/// failure in a row holds relay channels at once.
+/// failure in a row holds relay channels at once. A registration that cannot be read never stops a
+/// send: the relay counts as down, on the platforms it last carried, or on every chat platform when
+/// this process never read them, so that each channel that might use it falls back.
 /// </remarks>
-public class RelayHealthService(IRelayRegistrationStore store, RelayEntitlements entitlements, TimeProvider time)
+public class RelayHealthService(
+    IRelayRegistrationStore store,
+    RelayEntitlements entitlements,
+    TimeProvider time,
+    ILogger<RelayHealthService> logger)
 {
     internal static readonly TimeSpan CacheFor = TimeSpan.FromSeconds(5);
 
     private readonly Lock _lock = new();
     private (RelayHealth Health, DateTimeOffset At)? _cached;
+    private IReadOnlySet<string>? _lastPlatforms;
 
     public virtual async Task<RelayHealth> CurrentAsync(CancellationToken ct)
     {
@@ -28,47 +35,73 @@ public class RelayHealthService(IRelayRegistrationStore store, RelayEntitlements
                 return cached.Health;
         }
 
-        var summary = await store.ReadSummaryAsync(ct);
-        var health = RelayHealth.Judge(summary, entitlements.Stored(summary), now);
+        RelayHealth health;
+        try
+        {
+            var summary = await store.ReadSummaryAsync(ct);
+            health = RelayHealth.Judge(summary, entitlements.Stored(summary), now);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            IReadOnlySet<string>? platforms;
+            lock (_lock)
+                platforms = _lastPlatforms;
+            logger.LogError(ex, "The relay registration could not be read; channels that may use Nocturne Relay fall back");
+            return RelayHealth.Unreadable(platforms);
+        }
+
         lock (_lock)
+        {
             _cached = (health, now);
+            if (health.RelayPlatforms is { } known)
+                _lastPlatforms = known;
+        }
+
         return health;
     }
 
-    /// <summary>Counts a send through the relay that was delivered or that failed.</summary>
+    /// <summary>
+    /// Counts a send through the relay that was delivered, or that failed through the relay's own
+    /// fault. A count that cannot be stored is logged and dropped: it never stops a fallback.
+    /// </summary>
     public virtual async Task RecordSendAsync(bool delivered, CancellationToken ct)
     {
-        await store.RecordSendAsync(delivered, ct);
+        try
+        {
+            await store.RecordSendAsync(delivered, time.GetUtcNow(), ct);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            logger.LogError(ex, "Could not count a send through Nocturne Relay ({Delivered})", delivered);
+        }
+
+        Invalidate();
+    }
+
+    /// <summary>Drops the cached judgement, so the next read sees what was just stored.</summary>
+    public void Invalidate()
+    {
         lock (_lock)
             _cached = null;
     }
 }
 
-/// <summary>Which alert channels send through Nocturne Relay, and whether the relay delivers.</summary>
+/// <summary>Whether alert channels send through Nocturne Relay, and whether the relay delivers.</summary>
 public interface IRelayChannelGate
 {
-    /// <summary>Whether a channel of <paramref name="channelType"/> sends through the relay.</summary>
-    bool IsRelayed(ChannelType channelType);
-
-    /// <summary>Whether any channel type sends through the relay.</summary>
-    bool AnyRelayed { get; }
-
+    /// <summary>
+    /// The relay now: which channel types it carries (<see cref="RelayHealth.IsRelayed"/>) and
+    /// whether each delivers (<see cref="RelayHealth.HoldOn"/>). Never throws a store failure.
+    /// </summary>
     Task<RelayHealth> HealthAsync(CancellationToken ct);
 
     /// <inheritdoc cref="RelayHealthService.RecordSendAsync"/>
     Task RecordSendAsync(bool delivered, CancellationToken ct);
 }
 
-/// <summary>
-/// The bot names the platforms it reaches through the relay in its heartbeat
-/// (<see cref="BotHealthService.IsRelayed"/>); the relay's health says whether they deliver.
-/// </summary>
-public sealed class RelayChannelGate(BotHealthService bot, RelayHealthService health) : IRelayChannelGate
+/// <inheritdoc />
+public sealed class RelayChannelGate(RelayHealthService health) : IRelayChannelGate
 {
-    public bool IsRelayed(ChannelType channelType) => bot.IsRelayed(channelType);
-
-    public bool AnyRelayed => bot.AnyRelayed;
-
     public Task<RelayHealth> HealthAsync(CancellationToken ct) => health.CurrentAsync(ct);
 
     public Task RecordSendAsync(bool delivered, CancellationToken ct) => health.RecordSendAsync(delivered, ct);

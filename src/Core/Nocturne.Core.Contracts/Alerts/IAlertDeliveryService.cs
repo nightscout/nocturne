@@ -123,11 +123,25 @@ public interface IAlertDeliveryService
     Task MarkSentMessageFailedAsync(Guid deliveryId, string platformMessageId, string error, CancellationToken ct);
 
     /// <summary>
-    /// Sends the alert of a delivery through Nocturne Relay to the tenant's fallback channels, with
-    /// <paramref name="reason"/>, once per send of the alert: not when another of its deliveries fell
-    /// back since the send began, nor once the alert is resolved or acknowledged. A delivery not
-    /// through the relay, a test, or, with <paramref name="onlyWhilePending"/>, one that has a status
-    /// does nothing.
+    /// Records a failed delivery that Nocturne Relay says it could not send through its own fault (a
+    /// transport or relay error, or a send that timed out at the relay), which counts against the
+    /// relay as <see cref="MarkFailedAsync"/> does not.
     /// </summary>
-    Task FallBackAsync(Guid deliveryId, string reason, bool onlyWhilePending, CancellationToken ct);
+    Task MarkRelayFailedAsync(Guid deliveryId, string error, CancellationToken ct);
+
+    /// <summary>
+    /// Sends the alert of a delivery through Nocturne Relay to the tenant's fallback channels, with
+    /// <paramref name="reason"/> (a wire name of the API's <c>RelayFallbackReason</c>), once per send
+    /// of the alert: not when another of its deliveries fell back since the send began, nor once the
+    /// alert is resolved, acknowledged, snoozed or silenced. A delivery not through the relay, a test,
+    /// or, with <paramref name="onlyWhilePending"/>, one that has a status does nothing.
+    /// </summary>
+    /// <returns>Whether it fell back.</returns>
+    Task<bool> FallBackAsync(Guid deliveryId, string reason, bool onlyWhilePending, CancellationToken ct);
+
+    /// <summary>
+    /// Sends a fallback delivery that is still <c>pending</c>: one whose process stopped after it was
+    /// written and before it was sent.
+    /// </summary>
+    Task DispatchFallbackAsync(Guid deliveryId, CancellationToken ct);
 }

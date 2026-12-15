@@ -1,3 +1,5 @@
+using Nocturne.API.Models.Relay;
+using Nocturne.API.Services.Relay;
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
@@ -291,7 +293,7 @@ public class AlertsController : ControllerBase
                     At = d.CreatedAt,
                     ChannelType = d.ChannelType,
                     Status = d.Status,
-                    Reason = d.FallbackReason,
+                    Reason = RelayFallbackReasons.Read(d.FallbackReason),
                     FromChannelType = db.AlertDeliveries
                         .Where(f => f.Id == d.FallbackForDeliveryId)
                         .Select(f => (ChannelType?)f.ChannelType)
@@ -498,6 +500,8 @@ public class AlertsController : ControllerBase
     {
         if (request.PlatformMessageId is { Length: > 0 } messageId)
             await _deliveryService.MarkSentMessageFailedAsync(deliveryId, messageId, request.Error, ct);
+        else if (request.RelayFault)
+            await _deliveryService.MarkRelayFailedAsync(deliveryId, request.Error, ct);
         else
             await _deliveryService.MarkFailedAsync(deliveryId, request.Error, ct);
         return NoContent();
@@ -722,8 +726,8 @@ public class AlertFallbackResponse
     /// <summary><c>pending</c>, <c>delivered</c> or <c>failed</c>.</summary>
     public string Status { get; set; } = string.Empty;
 
-    /// <summary>Why the alert fell back, as the server recorded it.</summary>
-    public string? Reason { get; set; }
+    /// <summary>Why the alert fell back; null for a row whose reason this build does not know.</summary>
+    public RelayFallbackReason? Reason { get; set; }
 }
 
 /// <summary>One entry of an alarm's timeline.</summary>
@@ -791,6 +795,12 @@ public class MarkFailedRequest
     /// <see cref="IAlertDeliveryService.MarkSentMessageFailedAsync"/>.
     /// </summary>
     public string? PlatformMessageId { get; set; }
+
+    /// <summary>
+    /// Whether Nocturne Relay, not the destination, could not send it: its transport or the relay
+    /// failed, or the send timed out there (<see cref="IAlertDeliveryService.MarkRelayFailedAsync"/>).
+    /// </summary>
+    public bool RelayFault { get; set; }
 }
 
 public class PendingDeliveryResponse

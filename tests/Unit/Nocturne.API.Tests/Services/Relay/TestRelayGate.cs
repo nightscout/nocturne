@@ -6,7 +6,8 @@ namespace Nocturne.API.Tests.Services.Relay;
 
 /// <summary>
 /// An <see cref="IRelayChannelGate"/> a test sets: the channel types on the relay, its health, and
-/// the sends counted against it.
+/// the sends counted against it. The health it reads carries the platforms of
+/// <see cref="Relayed"/> as the ones the bot reaches through the relay, as the registration does.
 /// </summary>
 internal sealed class TestRelayGate : IRelayChannelGate
 {
@@ -38,14 +39,16 @@ internal sealed class TestRelayGate : IRelayChannelGate
         return gate;
     }
 
-    public bool IsRelayed(ChannelType channelType) => Relayed.Contains(channelType);
-
-    public bool AnyRelayed => Relayed.Count > 0;
-
     public Task<RelayHealth> HealthAsync(CancellationToken ct)
     {
         HealthReads++;
-        return Task.FromResult(Health);
+        return Task.FromResult(Health with
+        {
+            RelayPlatforms = Relayed
+                .Select(ChannelDestinations.PlatformOf)
+                .OfType<string>()
+                .ToHashSet(StringComparer.Ordinal),
+        });
     }
 
     public Task RecordSendAsync(bool delivered, CancellationToken ct)

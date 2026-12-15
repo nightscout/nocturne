@@ -7,6 +7,7 @@ import {
   AlertRuleSeverity,
   ChannelStatus,
   ChannelType,
+  RelayChannelRequirement,
 } from "@nocturne/api-client";
 import type {
   ChannelStatusResponse,
@@ -699,6 +700,36 @@ describe("ChannelsSection", () => {
       await expect
         .element(page.getByRole("menuitem", { name: /Post to a Discord channel/i }))
         .not.toHaveAttribute("aria-disabled", "true");
+    });
+
+    it("holds back relay channels while the server cannot say what the rule needs", async () => {
+      classifyRelayChannelRequirement.mockRejectedValue(new Error("offline"));
+      const channels = $state<ChannelDef[]>([]);
+      render(ChannelsSection, {
+        channels,
+        severity: AlertRuleSeverity.Critical,
+        condition: defaultPayload("threshold"),
+      });
+
+      await expect.poll(() => classifyRelayChannelRequirement.mock.calls.length).toBe(1);
+      await expect.element(page.getByTestId("relay-non-relay-first")).toBeVisible();
+      await page.getByRole("button", { name: "Add channel" }).click();
+      await expect
+        .element(page.getByRole("menuitem", { name: /Post to a Discord channel/i }))
+        .toHaveAttribute("aria-disabled", "true");
+    });
+
+    it("uses the requirement it is given without asking the server", async () => {
+      const channels = $state<ChannelDef[]>([]);
+      render(ChannelsSection, {
+        channels,
+        severity: AlertRuleSeverity.Critical,
+        requirement: RelayChannelRequirement.NonRelayFirst,
+      });
+
+      await expect.element(page.getByTestId("relay-non-relay-first")).toBeVisible();
+      await new Promise((r) => setTimeout(r, 600));
+      expect(classifyRelayChannelRequirement).not.toHaveBeenCalled();
     });
 
     it("warns a low rule whose every channel goes through the relay", async () => {

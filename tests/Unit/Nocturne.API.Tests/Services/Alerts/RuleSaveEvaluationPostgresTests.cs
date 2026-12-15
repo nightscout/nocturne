@@ -232,7 +232,8 @@ public class RuleSaveEvaluationPostgresTests(RuleSaveEvaluationPostgresTests.Dat
             Mock.Of<IAlertDeliveryService>(),
             Rearm,
             Retirement(),
-            Time);
+            Time,
+            TestRelayGate.Off);
 
         public void Dispose() => _services.Dispose();
     }

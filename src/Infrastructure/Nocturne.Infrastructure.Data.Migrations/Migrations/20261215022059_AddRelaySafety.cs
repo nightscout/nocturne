@@ -25,6 +25,19 @@ namespace Nocturne.Infrastructure.Data.Migrations
                 type: "timestamp with time zone",
                 nullable: true);
 
+            migrationBuilder.AddColumn<string>(
+                name: "relay_platforms",
+                table: "relay_registration",
+                type: "character varying(200)",
+                maxLength: 200,
+                nullable: true);
+
+            migrationBuilder.AddColumn<DateTime>(
+                name: "send_failed_at",
+                table: "relay_registration",
+                type: "timestamp with time zone",
+                nullable: true);
+
             migrationBuilder.AddColumn<int>(
                 name: "send_failures",
                 table: "relay_registration",
@@ -66,8 +79,8 @@ namespace Nocturne.Infrastructure.Data.Migrations
             migrationBuilder.AddColumn<string>(
                 name: "fallback_reason",
                 table: "alert_deliveries",
-                type: "character varying(1000)",
-                maxLength: 1000,
+                type: "character varying(32)",
+                maxLength: 32,
                 nullable: true);
 
             migrationBuilder.AddColumn<bool>(
@@ -87,6 +100,14 @@ namespace Nocturne.Infrastructure.Data.Migrations
 
             migrationBuilder.DropColumn(
                 name: "outage_since",
+                table: "relay_registration");
+
+            migrationBuilder.DropColumn(
+                name: "relay_platforms",
+                table: "relay_registration");
+
+            migrationBuilder.DropColumn(
+                name: "send_failed_at",
                 table: "relay_registration");
 
             migrationBuilder.DropColumn(

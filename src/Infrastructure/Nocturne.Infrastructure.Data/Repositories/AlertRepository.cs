@@ -739,20 +739,44 @@ public class AlertRepository : IAlertRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task<IReadOnlyList<PendingRelaySend>> GetPendingRelaySendsAsync(
-        DateTime createdBefore, CancellationToken ct)
+    public virtual async Task<IReadOnlyList<RelaySendOwingFallback>> GetRelaySendsOwingFallbackAsync(
+        DateTime pendingBefore, DateTime since, string unreportedError, CancellationToken ct)
     {
         await using var context = await _contexts.CreateAsync(ct);
 
         return await context.AlertDeliveries
             .AsNoTracking()
-            .Where(d => d.ViaRelay && !d.IsTest && d.Status == "pending" && d.FallbackForDeliveryId == null
-                        && d.CreatedAt <= createdBefore)
-            .Select(d => new PendingRelaySend(
+            .Where(d => d.ViaRelay && !d.IsTest && d.FallbackForDeliveryId == null && d.CreatedAt >= since
+                        && ((d.Status == "pending" && d.CreatedAt <= pendingBefore)
+                            || (d.Status == "failed" && (d.FallbackReason != null || d.LastError == unreportedError)))
+                        && d.AlertInstance!.ResolvedAt == null
+                        && d.AlertInstance!.AlertExcursion!.AcknowledgedAt == null
+                        && !context.AlertDeliveries.Any(f => f.AlertInstanceId == d.AlertInstanceId
+                                                             && f.FallbackForDeliveryId != null
+                                                             && f.CreatedAt >= d.CreatedAt))
+            .OrderBy(d => d.CreatedAt)
+            .Select(d => new RelaySendOwingFallback(
                 d.Id,
                 d.CreatedAt,
+                d.Status == "pending",
+                d.FallbackReason,
                 d.AlertInstance!.AlertExcursion!.AlertRule!.Severity,
                 d.AlertInstance!.AlertExcursion!.AlertRule!.ScopeClass))
+            .ToListAsync(ct);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<IReadOnlyList<Guid>> GetUnsentFallbacksAsync(
+        DateTime createdBefore, DateTime since, CancellationToken ct)
+    {
+        await using var context = await _contexts.CreateAsync(ct);
+
+        return await context.AlertDeliveries
+            .AsNoTracking()
+            .Where(d => d.FallbackForDeliveryId != null && d.Status == "pending" && d.RetryCount == 0
+                        && d.CreatedAt <= createdBefore && d.CreatedAt >= since)
+            .OrderBy(d => d.CreatedAt)
+            .Select(d => d.Id)
             .ToListAsync(ct);
     }
 

@@ -5,6 +5,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Relay;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Controllers.V4.Platform;
 
@@ -22,14 +23,29 @@ namespace Nocturne.API.Controllers.V4.Platform;
 [Tags("Platform")]
 [Authorize]
 [Route("api/v4/system")]
-public class SystemController(BotHealthService botHealth, IRelayChannelGate relay) : ControllerBase
+public class SystemController(
+    BotHealthService botHealth,
+    IRelayChannelGate relay,
+    IRelayRegistrationStore registrations,
+    RelayHealthService relayHealth,
+    ILogger<SystemController> logger) : ControllerBase
 {
     [HttpPost("heartbeat")]
     [RequireInstanceKeyAuth]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    public ActionResult Heartbeat([FromBody] HeartbeatRequest request)
+    public async Task<ActionResult> Heartbeat([FromBody] HeartbeatRequest request, CancellationToken ct)
     {
-        botHealth.Record(request.Platforms, request.RelayPlatforms);
+        botHealth.Record(request.Platforms);
+        try
+        {
+            await registrations.RecordRelayPlatformsAsync([.. request.RelayPlatforms.Where(request.Platforms.Contains)], ct);
+            relayHealth.Invalidate();
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            logger.LogError(ex, "Could not record the platforms the bot reaches through Nocturne Relay");
+        }
+
         return Ok();
     }
 
@@ -38,8 +54,7 @@ public class SystemController(BotHealthService botHealth, IRelayChannelGate rela
     [ProducesResponseType(typeof(ChannelStatusResponse), StatusCodes.Status200OK)]
     public async Task<ActionResult<ChannelStatusResponse>> GetChannelStatuses(CancellationToken ct)
     {
-        var relayDelivers = !relay.AnyRelayed || (await relay.HealthAsync(ct)).Delivers;
-        var statuses = botHealth.GetChannelStatuses(relayDelivers);
+        var statuses = botHealth.GetChannelStatuses(await relay.HealthAsync(ct));
         return Ok(new ChannelStatusResponse { Channels = statuses });
     }
 }

@@ -29,7 +29,11 @@ internal static class AlertSweepRuns
             .Setup(r => r.GetExcursionsInHysteresisAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         repository
-            .Setup(r => r.GetPendingRelaySendsAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetRelaySendsOwingFallbackAsync(
+                It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        repository
+            .Setup(r => r.GetUnsentFallbacksAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         repository
             .Setup(r => r.GetExpiredSnoozedInstancesAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))

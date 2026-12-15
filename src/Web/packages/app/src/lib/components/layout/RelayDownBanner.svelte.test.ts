@@ -26,7 +26,7 @@ describe("RelayDownBanner", () => {
 
     await expect
       .element(
-        page.getByText(`Nocturne Relay is not reachable since ${formatDayTime(since)}.`, {
+        page.getByText(`Nocturne Relay stopped at ${formatDayTime(since)}.`, {
           exact: false,
         })
       )

@@ -2,7 +2,6 @@ using System.Globalization;
 using Nocturne.API.Models.Relay;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.BackgroundServices;
-using Nocturne.API.Services.Platform;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -14,24 +13,36 @@ using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Relay;
 
+/// <summary>Removes the relay outage message when this server leaves Nocturne Relay.</summary>
+public interface IRelayOutageNotices
+{
+    /// <summary>
+    /// Clears a recorded outage and archives its message, without a "restored" one. Called before
+    /// the registration that records the outage is deleted.
+    /// </summary>
+    Task ClearAsync(CancellationToken ct);
+}
+
 /// <summary>
 /// Tells the people who get an alert's fallback once when Nocturne Relay stops delivering and once
 /// when it delivers again, in each tenant with an enabled rule that has a channel on the relay.
 /// </summary>
 /// <remarks>
-/// The message is an in-app notification, which does not go through the relay, to the members the
-/// tenant's in-app fallback channels name, else to its owners. The outage is recorded on the
-/// registration (<see cref="IRelayRegistrationStore.TryBeginOutageAsync"/>), so of all replicas only
-/// the one that records its start, and the one that clears it, sends.
+/// The message is an in-app notification, which does not go through the relay, to the tenant's
+/// owners, the members its in-app fallback channels name and the members its relay channels alert.
+/// The outage is recorded on the registration (<see cref="IRelayRegistrationStore.TryBeginOutageAsync"/>),
+/// so of all replicas only the one that records its start, and the one that clears it, sends. A
+/// relay that is not reachable counts as an outage only after <see cref="NoticeAfter"/>, so that a
+/// restart or a short drop does not send a pair of messages; a registration that is disconnected
+/// clears the outage and removes its message without a "restored" one.
 /// </remarks>
 public class RelayOutageNoticeJob(
     IServiceProvider serviceProvider,
     RelayHealthService health,
     IRelayRegistrationStore registrations,
-    BotHealthService bot,
     ActiveTenantSnapshot activeTenants,
     TimeProvider time,
-    ILogger<RelayOutageNoticeJob> logger) : IScheduledJob
+    ILogger<RelayOutageNoticeJob> logger) : IScheduledJob, IRelayOutageNotices
 {
     internal const string JobName = "relay-outage";
 
@@ -40,6 +51,9 @@ public class RelayOutageNoticeJob(
     public const string Source = "nocturne-relay-outage";
 
     internal static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(30);
+
+    /// <summary>How long the relay is not reachable before the people are told.</summary>
+    internal static readonly TimeSpan NoticeAfter = TimeSpan.FromMinutes(2);
 
     public string Name => JobName;
 
@@ -56,20 +70,48 @@ public class RelayOutageNoticeJob(
         var now = time.GetUtcNow();
         var current = await health.CurrentAsync(ct);
         if (current.State == RelayHealthState.NotConnected)
+        {
+            if (await registrations.TryEndOutageAsync(ct) is { } ended)
+                await NotifyAsync(OutageEvent.Cleared, ended, current, ct);
             return;
+        }
 
         if (!current.Delivers)
         {
-            if (bot.AnyRelayed && await registrations.TryBeginOutageAsync(now, ct))
-                await NotifyAsync(restored: false, current.DownSince ?? now, current.Hold, ct);
+            var since = current.DownSince ?? now;
+            var held = current.Hold != RelayHold.NotReachable || now - since >= NoticeAfter;
+            if (held && current.AnyRelayed && await registrations.TryBeginOutageAsync(now, ct))
+                await NotifyAsync(OutageEvent.Down, since, current, ct);
         }
         else if (await registrations.TryEndOutageAsync(ct) is { } since)
         {
-            await NotifyAsync(restored: true, since, RelayHold.None, ct);
+            await NotifyAsync(OutageEvent.Restored, since, current, ct);
         }
     }
 
-    private async Task NotifyAsync(bool restored, DateTimeOffset since, RelayHold hold, CancellationToken ct)
+    /// <remarks>A failure is logged and does not stop the disconnect: the message then stays until archived.</remarks>
+    public async Task ClearAsync(CancellationToken ct)
+    {
+        try
+        {
+            if (await registrations.TryEndOutageAsync(ct) is { } since)
+                await NotifyAsync(OutageEvent.Cleared, since, RelayHealth.NotConnected, ct);
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+        {
+            logger.LogError(ex, "Could not clear the relay outage message on disconnect");
+        }
+    }
+
+    private enum OutageEvent
+    {
+        Down,
+        Restored,
+        /// <summary>The registration was disconnected: the outage message is removed and no other sent.</summary>
+        Cleared,
+    }
+
+    private async Task NotifyAsync(OutageEvent outage, DateTimeOffset since, RelayHealth current, CancellationToken ct)
     {
         foreach (var tenant in await activeTenants.GetAsync(ct))
         {
@@ -79,7 +121,7 @@ public class RelayOutageNoticeJob(
                     serviceProvider,
                     new TenantContext(tenant.Id, tenant.Slug, tenant.DisplayName, true, IsDemo: false),
                     AuditEndpoint);
-                await NotifyTenantAsync(scope.ServiceProvider, tenant.Id, restored, since, hold, ct);
+                await NotifyTenantAsync(scope.ServiceProvider, tenant.Id, outage, since, current, ct);
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
             {
@@ -89,44 +131,55 @@ public class RelayOutageNoticeJob(
     }
 
     private async Task NotifyTenantAsync(
-        IServiceProvider services, Guid tenantId, bool restored, DateTimeOffset since, RelayHold hold, CancellationToken ct)
+        IServiceProvider services, Guid tenantId, OutageEvent outage, DateTimeOffset since, RelayHealth current, CancellationToken ct)
     {
-        var rules = await services.GetRequiredService<IAlertRepository>().GetRulesAsync(ct);
-        if (!rules.Any(r => r.IsEnabled && r.Channels.Any(c => bot.IsRelayed(c.ChannelType))))
-            return;
-
-        var fallback = (await services.GetRequiredService<IRelayFallbackChannels>().ChannelsAsync(tenantId, ct))
-            .Where(c => !bot.IsRelayed(c.ChannelType))
-            .ToList();
-        var recipients = fallback
-            .Where(c => c.ChannelType == ChannelType.InApp && Guid.TryParse(c.Destination, out _))
-            .Select(c => c.Destination)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
-        if (recipients.Count == 0)
-            recipients = [.. await services.GetRequiredService<Core.Contracts.Identity.ITenantOwnerResolver>()
-                .GetOwnerSubjectIdsAsync(tenantId, ct)];
-
         var notifications = services.GetRequiredService<IInAppNotificationService>();
         var repository = services.GetRequiredService<IInAppNotificationRepository>();
+        var rules = await services.GetRequiredService<IAlertRepository>().GetRulesAsync(ct);
+        var owners = await services.GetRequiredService<Core.Contracts.Identity.ITenantOwnerResolver>()
+            .GetOwnerSubjectIdsAsync(tenantId, ct);
+        var fallback = await services.GetRequiredService<IRelayFallbackChannels>().ChannelsAsync(tenantId, ct);
+        var relayedRecipients = rules
+            .SelectMany(r => r.Channels)
+            .Where(c => current.IsRelayed(c.ChannelType) && c.RecipientSubjectId is not null)
+            .Select(c => c.RecipientSubjectId!.Value.ToString());
+        var recipients = owners
+            .Concat(fallback
+                .Where(c => c.ChannelType == ChannelType.InApp && Guid.TryParse(c.Destination, out _))
+                .Select(c => c.Destination))
+            .Concat(relayedRecipients)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (outage != OutageEvent.Down)
+        {
+            foreach (var userId in recipients)
+            foreach (var down in (await repository.GetActiveBySourceAsync(userId, Source, ct))
+                         .Where(n => n.Type == InAppNotificationType.SystemRelayOutage.ToWireString()))
+                await notifications.ArchiveNotificationAsync(down.Id, NotificationArchiveReason.Superseded, userId, ct);
+            if (outage == OutageEvent.Cleared)
+                return;
+        }
+
+        if (!rules.Any(r => r.IsEnabled && r.Channels.Any(c => current.IsRelayed(c.ChannelType))))
+            return;
+
+        var restored = outage == OutageEvent.Restored;
         var sourceId = since.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
         var metadata = new Dictionary<string, object>
         {
             ["Restored"] = restored,
             ["Since"] = since.ToString("O", CultureInfo.InvariantCulture),
-            ["Hold"] = EnumWireNames<RelayHold>.Of(hold),
-            ["Channels"] = fallback.Select(c => EnumWireNames<ChannelType>.Of(c.ChannelType)).Distinct().ToList(),
+            ["Hold"] = EnumWireNames<RelayHold>.Of(restored ? RelayHold.None : current.Hold),
+            ["Channels"] = fallback
+                .Where(c => !current.IsRelayed(c.ChannelType))
+                .Select(c => EnumWireNames<ChannelType>.Of(c.ChannelType))
+                .Distinct()
+                .ToList(),
         };
 
         foreach (var userId in recipients)
         {
-            if (restored)
-            {
-                foreach (var down in (await repository.GetActiveBySourceAsync(userId, Source, ct))
-                             .Where(n => n.Type == InAppNotificationType.SystemRelayOutage.ToWireString()))
-                    await notifications.ArchiveNotificationAsync(down.Id, NotificationArchiveReason.Superseded, userId, ct);
-            }
-
             await notifications.CreateNotificationAsync(
                 userId: userId,
                 type: InAppNotificationType.SystemRelayOutage.ToWireString(),

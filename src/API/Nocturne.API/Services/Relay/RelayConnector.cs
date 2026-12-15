@@ -45,6 +45,7 @@ public class RelayConnector(
     RelayClient client,
     RelayEntitlements entitlements,
     RelayWakeup wakeup,
+    IRelayOutageNotices outageNotices,
     IOptions<RelayOptions> options,
     IOptions<BaseDomainOptions> baseDomain,
     TimeProvider time,
@@ -220,6 +221,7 @@ public class RelayConnector(
     public async Task<RelayDisconnectOutcome> DisconnectAsync(CancellationToken ct)
     {
         var registration = await store.ReadAsync(ct);
+        await outageNotices.ClearAsync(ct);
         if (registration is { InstanceId: null, Pending: null })
         {
             await store.DeleteAsync(ct);

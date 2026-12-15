@@ -1,3 +1,4 @@
+using Nocturne.API.Models.Relay;
 using Nocturne.API.Services.Relay;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
@@ -26,8 +27,8 @@ namespace Nocturne.API.Services.Alerts;
 ///   <item>A channel whose destination was typed in delivers until its stop (<see cref="AlertRuleChannelSnapshot.StopsAt"/>).</item>
 ///   <item>A device channel, and one an integration made, always delivers.</item>
 /// </list>
-/// A channel that sends through Nocturne Relay (<see cref="IRelayChannelGate.IsRelayed"/>) and
-/// would deliver by the rules above delivers only while the relay does
+/// A channel that sends through Nocturne Relay (<see cref="RelayHealth.IsRelayed"/>) and
+/// would deliver by the rules above delivers only while the relay does on its platform
 /// (<see cref="AlertChannelState.RelayUnavailable"/>).
 /// Nothing is deleted when a channel does not deliver, so it delivers again with no edit once its
 /// member may receive again. Removal deletes a member's chat links, so a member who joins again
@@ -53,21 +54,15 @@ public sealed class AlertChannelStates
         _relay = relay;
     }
 
-    /// <summary>The relay as the channels judged here see it: which types it carries, and its health when any of them is judged.</summary>
-    public sealed record RelayChannels(IRelayChannelGate? Gate, RelayHealth? Health)
+    /// <summary>The relay as the channels judged here see it: which types it carries, and whether each delivers.</summary>
+    public sealed record RelayChannels(RelayHealth? Health)
     {
-        public static readonly RelayChannels None = new(null, null);
+        public static readonly RelayChannels None = new((RelayHealth?)null);
 
-        public bool IsRelayed(ChannelType channelType) => Gate?.IsRelayed(channelType) == true;
+        public bool IsRelayed(ChannelType channelType) => Health?.IsRelayed(channelType) == true;
 
-        /// <summary>Reads the relay's health when <paramref name="channels"/> holds a channel it carries.</summary>
-        public static async Task<RelayChannels> LoadAsync(
-            IEnumerable<AlertRuleChannelSnapshot> channels, IRelayChannelGate gate, CancellationToken ct)
-        {
-            if (!gate.AnyRelayed || !channels.Any(c => gate.IsRelayed(c.ChannelType)))
-                return new(gate, null);
-            return new(gate, await gate.HealthAsync(ct));
-        }
+        public static async Task<RelayChannels> LoadAsync(IRelayChannelGate gate, CancellationToken ct) =>
+            new(await gate.HealthAsync(ct));
     }
 
     /// <summary>
@@ -84,7 +79,7 @@ public sealed class AlertChannelStates
         CancellationToken ct)
     {
         var list = channels as IReadOnlyCollection<AlertRuleChannelSnapshot> ?? channels.ToList();
-        var relayChannels = await RelayChannels.LoadAsync(list, relay, ct);
+        var relayChannels = await RelayChannels.LoadAsync(relay, ct);
         var modes = list.Select(c => ChannelDestinations.ModeOf(c.ChannelType)).ToHashSet();
         var linked = modes.Contains(ChannelDestinationMode.LinkedIdentity);
         if (!linked && !modes.Contains(ChannelDestinationMode.Member))
@@ -125,8 +120,14 @@ public sealed class AlertChannelStates
             return verdict;
 
         verdict = verdict with { Relayed = true };
-        return verdict.IsActive && _relay.Health is { Delivers: false } health
-            ? verdict with { State = AlertChannelState.RelayUnavailable, Reason = $"Not sent: {health.Reason}" }
+        var hold = _relay.Health!.HoldOn(channel.ChannelType);
+        return verdict.IsActive && hold != RelayHold.None
+            ? verdict with
+            {
+                State = AlertChannelState.RelayUnavailable,
+                Reason = $"Not sent: {_relay.Health.ReasonOn(channel.ChannelType)}",
+                RelayHold = hold,
+            }
             : verdict;
     }
 
@@ -201,4 +202,7 @@ public sealed record AlertChannelVerdict(AlertChannelState State, Guid? MemberSu
 
     /// <summary>Whether the channel sends through Nocturne Relay.</summary>
     public bool Relayed { get; init; }
+
+    /// <summary>Why the relay does not deliver on this channel, when that is why it is <see cref="AlertChannelState.RelayUnavailable"/>.</summary>
+    public RelayHold RelayHold { get; init; }
 }

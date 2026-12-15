@@ -1,7 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect } from "vitest";
-import { ChannelType } from "@nocturne/api-client";
+import { ChannelType, RelayFallbackReason } from "@nocturne/api-client";
 import AlertFallbacks from "./AlertFallbacks.svelte";
 
 const startedAt = "2026-12-14T14:00:00Z";
@@ -21,7 +21,7 @@ describe("AlertFallbacks", () => {
           channelType: ChannelType.Webhook,
           fromChannelType: ChannelType.DiscordChannel,
           status: "delivered",
-          reason: "Nocturne Relay sent no status in 60 seconds",
+          reason: RelayFallbackReason.NoStatus,
         },
       ],
       startedAt,
