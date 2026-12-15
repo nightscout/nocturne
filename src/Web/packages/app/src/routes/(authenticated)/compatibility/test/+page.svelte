@@ -16,6 +16,8 @@
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import Play from "@lucide/svelte/icons/play";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
+  import Check from "@lucide/svelte/icons/check";
+  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { indexBy } from "#lib/utils/collections.js";
 
   // Form state - default URL matches CompatibilityProxy format
@@ -555,10 +557,18 @@
     <!-- Match Status -->
     <Card.Root variant={isIdentical ? "success" : "warning"}>
       <Card.Content class="py-4">
-        <p class="font-semibold {isIdentical ? 'text-success' : 'text-warning'}">
-          {isIdentical
-            ? "✓ Responses are identical"
-            : "⚠ Responses have differences (see diff below)"}
+        <p
+          class="flex items-center gap-2 font-semibold {isIdentical
+            ? 'text-success'
+            : 'text-warning'}"
+        >
+          {#if isIdentical}
+            <Check class="size-4 shrink-0" aria-hidden="true" />
+            Responses are identical
+          {:else}
+            <TriangleAlert class="size-4 shrink-0" aria-hidden="true" />
+            Responses have differences (see diff below)
+          {/if}
         </p>
       </Card.Content>
     </Card.Root>

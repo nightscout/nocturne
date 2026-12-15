@@ -1,5 +1,6 @@
 <script lang="ts">
   import StatusPill from "./StatusPill.svelte";
+  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { bg, bgLabel, relativeAge, time } from "#lib/utils/formatting.js";
   import {
     LoopStatus,
@@ -87,8 +88,8 @@
     }
   });
 
-  // The symbols lib/plugins/loop.js shows for each status.
-  const nightscoutSymbol = $derived.by((): string => {
+  // The symbols lib/plugins/loop.js shows for each status; its warning sign is the TriangleAlert icon.
+  const nightscoutSymbol = $derived.by((): string | null => {
     switch (data?.status) {
       case LoopStatus.Enacted:
         return "⌁";
@@ -97,7 +98,7 @@
       case LoopStatus.Looping:
         return "↻";
       case LoopStatus.Warning:
-        return "⚠";
+        return null;
       case LoopStatus.Error:
         return "x";
       default:
@@ -107,7 +108,7 @@
 
   const pillLabel = $derived(
     variant === "nightscout"
-      ? `${data?.loopName ?? "Loop"} ${nightscoutSymbol}`
+      ? [data?.loopName ?? "Loop", nightscoutSymbol].filter(Boolean).join(" ")
       : `${data?.loopName ?? "Loop"} · ${statusWord}`
   );
 
@@ -133,4 +134,13 @@
   const isStale = $derived(data?.isStale ?? !data?.lastLoopTime);
 </script>
 
-<StatusPill value={display ?? "---"} label={pillLabel} {info} {level} {isStale} />
+<StatusPill
+  value={display ?? "---"}
+  label={pillLabel}
+  labelIcon={variant === "nightscout" && data?.status === LoopStatus.Warning
+    ? TriangleAlert
+    : undefined}
+  {info}
+  {level}
+  {isStale}
+/>
