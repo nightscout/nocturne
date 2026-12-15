@@ -63861,3 +63861,11 @@ msgstr ""
 #: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
 msgid "Measurements, meals and fluid intake imported through Google Health will be deleted from Nocturne. Data stored by Google is unchanged."
 msgstr ""
+
+#: src/lib/api/predictions-messages.svelte.ts
+msgid "Predictions are unavailable right now."
+msgstr ""
+
+#: src/lib/api/ui-settings-messages.svelte.ts
+msgid "Nocturne could not load your settings. Refresh the page to try again."
+msgstr ""
