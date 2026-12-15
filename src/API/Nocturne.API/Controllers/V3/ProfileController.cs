@@ -229,7 +229,7 @@ public class ProfileController : BaseV3Controller<Profile>
         foreach (var profile in profiles)
         {
             // The identifier and created_at fills read these before the service purifies the record.
-            _documentProcessingService.SanitizeNamed(profile, ["_id", "created_at", "defaultProfile"]);
+            _documentProcessingService.SanitizeNamed(profile, ["_id", "created_at"]);
             ProcessProfileForCreation(profile);
         }
 
@@ -359,12 +359,10 @@ public class ProfileController : BaseV3Controller<Profile>
 
     /// <summary>
     /// Process profile for creation/update (date parsing, validation, etc.)
-    /// Follows the legacy API v3 behavior exactly
     /// </summary>
     /// <param name="profile">Profile to process</param>
     private void ProcessProfileForCreation(Profile profile)
     {
-        // Generate identifier if not present (legacy behavior)
         if (string.IsNullOrEmpty(profile.Id))
         {
             profile.Id = UploadedIdentifier(V3Collection.Profile, profile.CreatedAt);

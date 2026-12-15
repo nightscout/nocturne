@@ -285,11 +285,26 @@ public class FoodRepository : IFoodRepository
         var entities = given.Select(FoodMapper.ToEntity).ToList();
         var held = await HeldAsync(db, entities.Select(e => e.Id), entities.Select(e => e.OriginalId).OfType<string>(), cancellationToken);
 
+        var chosen = new Dictionary<Guid, FoodEntity>();
+        var chosenByOriginalId = new Dictionary<string, FoodEntity>();
+
         foreach (var (food, entity) in given.Zip(entities))
         {
             // A legacy Mongo _id addresses its row through OriginalId, not the derived key.
             var entityId = entity.Id;
             var originalId = entity.OriginalId;
+
+            // Foods of one batch that share a key are one food, the last posted, as two sequential
+            // posts would leave it; a second Add under the key would fail the whole save.
+            if (chosen.TryGetValue(entityId, out var earlier)
+                || (originalId != null && chosenByOriginalId.TryGetValue(originalId, out earlier)))
+            {
+                FoodMapper.UpdateEntity(earlier, food);
+                earlier.DeletedAt = null;
+                resultEntities.Add(earlier);
+                continue;
+            }
+
             // A deleted food keeps its row and key, so re-creating it restores that row, as a
             // Nightscout v3 create replaces the deleted document it matches.
             var existingEntity = await db.Foods.IncludingDeleted().FirstOrDefaultAsync(
@@ -317,6 +332,11 @@ public class FoodRepository : IFoodRepository
                 db.Foods.Add(entity);
                 resultEntities.Add(entity);
             }
+
+            var kept = resultEntities[^1];
+            chosen[entityId] = kept;
+            if (originalId != null)
+                chosenByOriginalId[originalId] = kept;
         }
 
         await db.SaveChangesAsync(cancellationToken);

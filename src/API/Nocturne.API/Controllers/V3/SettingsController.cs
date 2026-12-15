@@ -476,7 +476,6 @@ public class SettingsController : BaseV3Controller<Settings>
 
     /// <summary>
     /// Process settings record for creation/update (validation, etc.)
-    /// Follows the legacy API v3 behavior exactly
     /// </summary>
     /// <param name="settings">Settings record to process</param>
     /// <returns>The 400 to answer when the record has no key; null otherwise</returns>
@@ -488,7 +487,6 @@ public class SettingsController : BaseV3Controller<Settings>
         // The server's to set, as upstream's insert sets it; a replace keeps the stored one.
         settings.SrvCreated = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
-        // Generate identifier if not present (legacy behavior)
         if (string.IsNullOrEmpty(settings.Id))
         {
             settings.Id = UploadedIdentifier(V3Collection.Settings);

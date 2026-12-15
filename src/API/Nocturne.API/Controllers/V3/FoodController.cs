@@ -574,13 +574,11 @@ public class FoodController : BaseV3Controller<Food>
 
     /// <summary>
     /// Process food record for creation/update (date parsing, validation, etc.)
-    /// Follows the legacy API v3 behavior exactly
     /// </summary>
     /// <param name="food">Food record to process</param>
     /// <returns>The 400 to answer when the record has no name; null otherwise</returns>
     private ActionResult? ProcessFoodForCreation(Food food)
     {
-        // Generate identifier if not present (legacy behavior)
         if (string.IsNullOrEmpty(food.Id))
         {
             food.Id = UploadedIdentifier(V3Collection.Food, food.CreatedAt);

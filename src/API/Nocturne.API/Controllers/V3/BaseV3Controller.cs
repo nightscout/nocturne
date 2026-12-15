@@ -425,11 +425,19 @@ public abstract class BaseV3Controller<T> : ControllerBase
     /// collection and that instant, so a repeat upload of it finds the stored document in any process.
     /// Every other document, and one without a readable <c>created_at</c>, gets a fresh ObjectId.
     /// </summary>
-    protected static string UploadedIdentifier(V3Collection collection, string? createdAt = null) =>
-        collection is V3Collection.Profile or V3Collection.Food
-        && UploaderTimestamp.TryParse(createdAt, out var at)
-            ? MongoObjectId.FromKey($"{collection}:{IsoTimestamp.Format(at)}")
+    protected static string UploadedIdentifier(V3Collection collection, string? createdAt = null)
+    {
+        var prefix = collection switch
+        {
+            V3Collection.Profile => "Profile",
+            V3Collection.Food => "Food",
+            V3Collection.Settings or V3Collection.Entries or V3Collection.DeviceStatus => null,
+            _ => throw new ArgumentOutOfRangeException(nameof(collection), collection, null),
+        };
+        return prefix != null && UploaderTimestamp.TryParse(createdAt, out var at)
+            ? MongoObjectId.FromKey($"{prefix}:{IsoTimestamp.Format(at)}")
             : MongoObjectId.NewObjectId();
+    }
 
     /// <summary>
     /// Parse a legacy <c>created_at</c> string into Unix milliseconds.
