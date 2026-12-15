@@ -9,6 +9,7 @@
     import Shrink from "@lucide/svelte/icons/shrink";
     import Tag from "@lucide/svelte/icons/tag";
     import ScreenshotCallouts, { type ScreenshotCallout } from "./ScreenshotCallouts.svelte";
+    import ScreenshotLegend from "./ScreenshotLegend.svelte";
     import {
         ARROW_PAN,
         fitZoom,
@@ -54,6 +55,7 @@
     let stage = $state<Size>({ width: 0, height: 0 });
     let stageElement = $state<HTMLElement | null>(null);
     let view = $state<View>({ zoom: 1, x: 0, y: 0 });
+    let legend = $state(false);
 
     const fit = $derived(fitZoom(size, stage));
 
@@ -251,9 +253,15 @@
                     />
                 {/each}
                 {#if showCallouts}
-                    <ScreenshotCallouts {callouts} />
+                    <ScreenshotCallouts {callouts} detailSources={images.map((image) => image.src)} bind:legend />
                 {/if}
             </div>
+            {#if showCallouts && legend}
+                <ScreenshotLegend
+                    {callouts}
+                    class="absolute bottom-3 left-3 max-w-[calc(100%-1.5rem)] rounded-md bg-background/90 p-3 shadow-lg ring-1 ring-border/60"
+                />
+            {/if}
         </div>
     </Dialog.Content>
 </Dialog.Root>
