@@ -55,6 +55,17 @@ public class V4ListSortTests
         details.Detail.Should().Be("Invalid sort value 'sideways'. Must be 'timestamp_asc' or 'timestamp_desc'.");
     }
 
+    [Fact]
+    public void ALongInvalidSort_IsQuotedWithinTheBound_WithNoLineBreak()
+    {
+        var controller = new SleepController(Mock.Of<ISleepService>());
+
+        var result = controller.RejectInvalidSort(new string('s', 500) + "\nforged", out _);
+
+        var detail = result.Should().BeOfType<ObjectResult>().Which.Value.Should().BeAssignableTo<ProblemDetails>().Subject.Detail;
+        detail.Should().Be($"Invalid sort value '{new string('s', 61)}...'. Must be 'timestamp_asc' or 'timestamp_desc'.");
+    }
+
     [Theory]
     [InlineData("timestamp_desc", true)]
     [InlineData("timestamp_asc", false)]
