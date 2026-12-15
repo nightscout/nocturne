@@ -101,11 +101,9 @@ public class Treatment : ProcessableDocumentBase
     /// Event type (e.g., "Meal Bolus", "Correction Bolus", "BG Check")
     /// </summary>
     [JsonPropertyName("eventType")]
-    [Sanitizable]
     public string? EventType { get; set; }
 
     [JsonPropertyName("reason")]
-    [Sanitizable]
     public string? Reason { get; set; }
 
     [JsonPropertyName("glucose")]
@@ -160,7 +158,6 @@ public class Treatment : ProcessableDocumentBase
     public double? Fat { get; set; }
 
     [JsonPropertyName("foodType")]
-    [Sanitizable]
     public string? FoodType { get; set; }
 
     /// <summary>
@@ -357,7 +354,6 @@ public class Treatment : ProcessableDocumentBase
     public double? DeliveredRate { get; set; }
 
     [JsonPropertyName("notes")]
-    [Sanitizable]
     public string? Notes { get; set; }
 
     /// <summary>
@@ -365,7 +361,6 @@ public class Treatment : ProcessableDocumentBase
     /// Note: Nightscout V1 always includes this field even when null.
     /// </summary>
     [JsonPropertyName("enteredBy")]
-    [Sanitizable]
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? EnteredBy { get; set; }
 
@@ -538,7 +533,6 @@ public class Treatment : ProcessableDocumentBase
     /// Duration type (e.g., "indefinite")
     /// </summary>
     [JsonPropertyName("durationType")]
-    [Sanitizable]
     public string? DurationType { get; set; }
 
     [JsonPropertyName("isAnnouncement")]
@@ -549,11 +543,9 @@ public class Treatment : ProcessableDocumentBase
     /// JSON string of profile data for profile switches
     /// </summary>
     [JsonPropertyName("profileJson")]
-    [Sanitizable]
     public string? ProfileJson { get; set; }
 
     [JsonPropertyName("endprofile")]
-    [Sanitizable]
     public string? EndProfile { get; set; }
 
     /// <summary>
@@ -591,7 +583,6 @@ public class Treatment : ProcessableDocumentBase
     public double? SplitExt { get; set; }
 
     [JsonPropertyName("status")]
-    [Sanitizable]
     public string? Status { get; set; }
 
     private double? _relative;
@@ -654,7 +645,6 @@ public class Treatment : ProcessableDocumentBase
     /// Transmitter ID (used by CGM devices)
     /// </summary>
     [JsonPropertyName("transmitterId")]
-    [Sanitizable]
     public string? TransmitterId { get; set; }
 
     /// <summary>
@@ -676,14 +666,12 @@ public class Treatment : ProcessableDocumentBase
     public double? RemoteBolus { get; set; }
 
     [JsonPropertyName("reasonDisplay")]
-    [Sanitizable]
     public string? ReasonDisplay { get; set; }
 
     /// <summary>
     /// One-time password for secure remote operations
     /// </summary>
     [JsonPropertyName("otp")]
-    [Sanitizable]
     public string? Otp { get; set; }
 
     /// <summary>
@@ -698,7 +686,6 @@ public class Treatment : ProcessableDocumentBase
     /// Used by Loop and other AID systems.
     /// </summary>
     [JsonPropertyName("insulinType")]
-    [Sanitizable]
     public string? InsulinType { get; set; }
 
     /// <summary>
@@ -871,22 +858,6 @@ public class Treatment : ProcessableDocumentBase
     /// </summary>
     [JsonExtensionData]
     public Dictionary<string, object>? AdditionalProperties { get; set; }
-
-    /// <remarks>Also the client ids <see cref="TreatmentClientId.TextIds"/> reads, which are stored and served.</remarks>
-    public override Dictionary<string, string?> GetSanitizableFields()
-    {
-        var fields = base.GetSanitizableFields();
-        foreach (var (field, text) in TreatmentClientId.TextIds(this))
-            fields[field] = text;
-        return fields;
-    }
-
-    /// <inheritdoc />
-    public override void SetSanitizedField(string fieldName, string? sanitizedValue)
-    {
-        if (!TreatmentClientId.SetTextId(this, fieldName, sanitizedValue))
-            base.SetSanitizedField(fieldName, sanitizedValue);
-    }
 
     /// <summary>
     /// Snapshot of insulin pharmacokinetic properties at treatment delivery time.

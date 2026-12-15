@@ -48,7 +48,7 @@ public class SyncUpsertTenantScopeTests : IDisposable
         _repoA = new BolusRepository(
             new TestNocturneDbContextFactory(_contextA),
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<BolusRepository>.Instance);
     }
 

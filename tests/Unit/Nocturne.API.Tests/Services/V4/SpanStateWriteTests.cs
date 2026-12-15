@@ -1,6 +1,7 @@
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -41,19 +42,19 @@ public class SpanStateWriteTests
         ]);
         var service = new Mock<IStateSpanService>();
         service
-            .Setup(s => s.UpsertStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.UpsertStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(failure);
         var result = new DecompositionResult();
         var rejected = 0;
 
-        var act = () => spans.WriteAsync(service.Object, result, [], default, (_, _) => rejected++);
+        var act = () => spans.WriteAsync(service.Object, result, [], WriteOrigin.Live, default, (_, _) => rejected++);
 
         (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(failure);
         result.CreatedRecords.Should().Equal(first);
         result.UnchangedRecords.Should().Equal(second);
         rejected.Should().Be(0);
         service.Verify(
-            s => s.UpsertStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<CancellationToken>()),
+            s => s.UpsertStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 }

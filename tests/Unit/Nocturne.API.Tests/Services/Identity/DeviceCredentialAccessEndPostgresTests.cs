@@ -1,3 +1,4 @@
+using System.Data.Common;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -34,11 +35,13 @@ using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
+using Npgsql.EntityFrameworkCore.PostgreSQL.Infrastructure;
 using Xunit;
 using AuthRoleModel = Nocturne.Core.Models.Authorization.Role;
 using LegacySubject = Nocturne.Core.Models.Subject;
@@ -114,7 +117,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
             new OAuthGrantRepository(seeded.Contexts),
             Encryption().Object,
             Mock.Of<ISignalRBroadcastService>(),
-            Mock.Of<IAuditContext>(),
+            new TestAuditActor(),
             new ConfigurationBuilder().Build(),
             Mock.Of<IHostEnvironment>(),
             Enumerable.Empty<IConnectorCacheInvalidator>(),
@@ -395,6 +398,58 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
 
             return base.SavingChangesAsync(eventData, result, cancellationToken);
         }
+    }
+
+    /// <summary>
+    /// Throws a transient fault once, after the first commit that inserted a grant has landed: a lost commit
+    /// acknowledgement on the grant's own commit, whatever commits the work makes before it.
+    /// </summary>
+    private sealed class LoseFirstGrantCommit : SaveChangesInterceptor, IDbTransactionInterceptor
+    {
+        private bool _grantPending;
+
+        public bool Fired { get; private set; }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            _grantPending |= eventData.Context!.ChangeTracker.Entries<OAuthGrantEntity>().Any(e => e.State == EntityState.Added);
+            return base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
+
+        public Task TransactionCommittedAsync(
+            DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
+        {
+            if (!_grantPending || Fired)
+                return Task.CompletedTask;
+            Fired = true;
+            throw new TransientFault();
+        }
+    }
+
+    private static readonly Action<NpgsqlDbContextOptionsBuilder> LosingCommits =
+        o => o.ExecutionStrategy(d => new RetryOnTransientFault(d));
+
+    [Fact]
+    public async Task ADirectGrantWhoseCommitLandedButReportedFailureIsStoredOnce()
+    {
+        var seeded = await SeedAsync("direct-lost-commit", Now.UtcDateTime.AddDays(10));
+        Guid device;
+        await using (var db = Context(seeded.Tenant))
+            device = await db.DeviceSubjectOf(seeded.Tenant);
+        var fault = new LoseFirstGrantCommit();
+        var service = new DirectGrantService(
+            new SuppliedContextFactory(() => TestContexts.Context(database.AppConnectionString, seeded.Tenant, [fault], LosingCommits)),
+            Mock.Of<IAuthAuditService>(), Revocation(Sessions()), TimeProvider.System, NullLogger<DirectGrantService>.Instance);
+
+        var created = await service.CreateAsync(
+            seeded.Tenant, device, "Lost acknowledgement", [Scope.GlucoseRead], null, false, null, null,
+            createdBySubjectId: seeded.Maker);
+
+        fault.Fired.Should().BeTrue();
+        await using var check = Context(seeded.Tenant);
+        (await check.OAuthGrants.AsNoTracking().Where(g => g.Label == "Lost acknowledgement").Select(g => g.Id).ToListAsync())
+            .Should().Equal(created.Response!.Id);
     }
 
     private NocturneDbContext ContextRefusingGrantSaves(Guid tenant) =>
@@ -694,6 +749,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
         var secret = $"secret-{Guid.NewGuid():N}";
         var first = await AdoptSecretAsync(seeded, secret, MakerOf(seeded, Now.UtcDateTime.AddHours(1)));
         var extended = Now.UtcDateTime.AddDays(5);
+        (await SetEndAsync(seeded, extended)).Should().Be(OwnerGuardedChange.Changed);
 
         var result = await SaveSecretAsync(seeded, secret, SettingsHolder(MakerOf(seeded, extended)), Now.AddHours(2));
 
@@ -810,11 +866,13 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
     private sealed record StartedImport(MigrationJobService Service, TenantContext Tenant, Guid JobId, ServiceProvider Provider);
 
     /// <summary>Starts an import of <see cref="OneTokenSite"/>'s tokens into the tenant, started by <paramref name="starter"/>.</summary>
-    private async Task<StartedImport> StartImportAsync(Seeded seeded, CredentialMaker? starter)
+    private async Task<StartedImport> StartImportAsync(Seeded seeded, CredentialMaker? starter, LoseFirstGrantCommit? fault = null)
     {
         var provider = MigrationJobHarness.BuildProvider(
             new OneTokenSite(),
-            database: o => o.UseTenantInterceptor(database.AppConnectionString));
+            database: o => _ = fault is null
+                ? o.UseTenantInterceptor(database.AppConnectionString)
+                : o.UseTenantInterceptor(database.AppConnectionString, [fault], LosingCommits));
         var service = MigrationJobHarness.CreateService(provider);
         var tenant = new TenantContext(seeded.Tenant, "device", "Device", IsActive: true, IsDemo: false);
         var job = await service.StartMigrationAsync(
@@ -869,6 +927,18 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
     }
 
     [Fact]
+    public async Task AnImportedTokenWhoseCommitLandedButReportedFailureIsAdoptedOnce()
+    {
+        var seeded = await SeedAsync("import-lost-commit", Now.UtcDateTime.AddDays(10));
+        var fault = new LoseFirstGrantCommit();
+
+        var grant = await FinishImportAsync(seeded, await StartImportAsync(seeded, MakerOf(seeded, Now.UtcDateTime.AddDays(10)), fault));
+
+        fault.Fired.Should().BeTrue();
+        grant.CreatedBySubjectId.Should().Be(seeded.Maker);
+    }
+
+    [Fact]
     public async Task AnImportNobodyStartedAdoptsTokensWithNoMakerAndNoExpiry()
     {
         var seeded = await SeedAsync("import-system", accessEndsAt: null);
@@ -913,6 +983,142 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
         await RemoveAsync(seeded);
 
         (await FinishImportAsync(seeded, import)).ExpiresAt.Should().Be(Now.UtcDateTime);
+    }
+
+    [Fact]
+    public async Task AnImportReadsItsStarterHoldingTheirRowAndTheirMembershipLock()
+    {
+        var end = Now.UtcDateTime.AddDays(3);
+        var seeded = await SeedAsync("import-locks", end);
+        var import = await StartImportAsync(seeded, MakerOf(seeded, end));
+        await using var provider = import.Provider;
+        await using var unit = DbUnitOfWork.Own(Context(seeded.Tenant));
+        await using var held = await unit.Context.Database.BeginTransactionAsync();
+
+        (await MemberCreations.LockImportStarterAsync(unit, import.JobId, CancellationToken.None)).Should().Be(MakerOf(seeded, end));
+
+        (await unit.Context.Database.SqlQuery<int>($"""
+            SELECT count(*)::int AS "Value" FROM pg_locks
+             WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND objsubid = 2
+               AND classid = {(long)MembershipLock.Class}
+            """).SingleAsync()).Should().Be(1);
+        await using var other = new NpgsqlConnection(database.MigratorConnectionString);
+        await other.OpenAsync();
+        await using var takeRow = other.CreateCommand();
+        takeRow.CommandText = "SELECT 1 FROM subjects WHERE id = @id FOR UPDATE NOWAIT";
+        takeRow.Parameters.Add(new NpgsqlParameter("id", seeded.Maker));
+        (await takeRow.Invoking(c => c.ExecuteScalarAsync()).Should().ThrowAsync<PostgresException>())
+            .Which.SqlState.Should().Be(PostgresErrorCodes.LockNotAvailable);
+    }
+
+    /// <summary>
+    /// Lowers the maker's end to <paramref name="lowered"/> and caps what they made, as
+    /// <see cref="TenantService.SetMemberAccessEndAsync"/> does, on a unit whose transaction is left open: a cap
+    /// that has read what the maker made and not yet committed (<see cref="CommitCapAsync"/>). The tenant's
+    /// device subject is made first, so a mint that waits waits on the cap's locks.
+    /// </summary>
+    private async Task<DbUnitOfWork> HoldCapAsync(Seeded seeded, DateTime lowered)
+    {
+        await using (var db = Context(seeded.Tenant))
+            await db.DeviceSubjectOf(seeded.Tenant);
+        var memberId = await MemberIdAsync(seeded);
+        var cap = DbUnitOfWork.Own(Context(seeded.Tenant));
+        await cap.Context.Database.BeginTransactionAsync();
+        (await new TenantMembershipRepository(cap, AccountLinkRoutes.Off)
+                .SetAccessEndUnlessOwnerAsync(seeded.Tenant, memberId, lowered, Now.UtcDateTime, CancellationToken.None))
+            .AccessEndLoweredTo.Should().Be(lowered);
+        await MemberCreations.CapAsync(cap, seeded.Maker, lowered, Now.UtcDateTime, CancellationToken.None);
+        return cap;
+    }
+
+    private static async Task CommitCapAsync(DbUnitOfWork cap)
+    {
+        await cap.Context.SaveChangesAsync();
+        await cap.Context.Database.CommitTransactionAsync();
+    }
+
+    [Fact]
+    public async Task ACapThatReadTheStartersTokensBeforeTheImportAdoptsOneReachesTheTokenAdopted()
+    {
+        var end = Now.UtcDateTime.AddDays(10);
+        var seeded = await SeedAsync("import-racing-cap", end);
+        var import = await StartImportAsync(seeded, MakerOf(seeded, end));
+        var lowered = Now.UtcDateTime.AddDays(2);
+        await using var cap = await HoldCapAsync(seeded, lowered);
+
+        var finish = FinishImportAsync(seeded, import);
+        await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, finish);
+        await CommitCapAsync(cap);
+
+        (await finish.WaitAsync(Eventually.DefaultPatience)).ExpiresAt.Should().Be(lowered);
+    }
+
+    [Fact]
+    public async Task ACapThatReadTheMakersCredentialsBeforeASavedSecretIsAdoptedReachesTheSecret()
+    {
+        var end = Now.UtcDateTime.AddDays(10);
+        var seeded = await SeedAsync("secret-racing-cap", end);
+        var secret = $"secret-{Guid.NewGuid():N}";
+        var lowered = Now.UtcDateTime.AddDays(2);
+        await using var cap = await HoldCapAsync(seeded, lowered);
+
+        var save = SaveSecretAsync(seeded, secret, SettingsHolder(MakerOf(seeded, end)), Now);
+        await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, save);
+        await CommitCapAsync(cap);
+
+        (await save.WaitAsync(Eventually.DefaultPatience)).SecretAlreadyInUse.Should().BeFalse();
+        (await GrantAsync(seeded, (await SecretGrantsAsync(seeded, secret)).Single())).ExpiresAt.Should().Be(lowered);
+    }
+
+    [Fact]
+    public async Task ACapThatReadTheMakersCredentialsBeforeATokenIsMintedReachesTheToken()
+    {
+        var end = Now.UtcDateTime.AddDays(10);
+        var seeded = await SeedAsync("token-racing-cap", end);
+        var lowered = Now.UtcDateTime.AddDays(2);
+        await using var cap = await HoldCapAsync(seeded, lowered);
+
+        var mint = MintTokenAsync(seeded, MakerOf(seeded, end));
+        await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, mint);
+        await CommitCapAsync(cap);
+
+        (await GrantAsync(seeded, (await mint.WaitAsync(Eventually.DefaultPatience)).Id)).ExpiresAt.Should().Be(lowered);
+    }
+
+    /// <summary>Creates a guest link of the maker's own data as the maker, whose access the caller read as ending at <paramref name="makerEnd"/>.</summary>
+    private static async Task<OAuthGrantRecord> CreateGuestLinkAsync(Seeded seeded, DateTime? makerEnd)
+    {
+        var sessions = Sessions();
+        var grants = new OAuthGrantRepository(seeded.Contexts);
+        var created = await new GuestLinkService(
+                seeded.Contexts, grants, sessions, Revocation(sessions), new FakeTimeProvider(Now), NullLogger<GuestLinkService>.Instance)
+            .CreateGuestLinkAsync(
+                seeded.Maker, seeded.Maker, "Camp nurse", "https://example.test",
+                ResolvedScopes(RoleSeeds.Caretaker), makerEnd);
+        return (await grants.GetAsync(created.Info.Id, CancellationToken.None))!;
+    }
+
+    [Fact]
+    public async Task ACapThatReadTheMakersCredentialsBeforeAGuestLinkIsCreatedReachesTheLink()
+    {
+        var end = Now.UtcDateTime.AddDays(10);
+        var seeded = await SeedAsync("guest-racing-cap", end);
+        var lowered = Now.UtcDateTime.AddHours(2);
+        await using var cap = await HoldCapAsync(seeded, lowered);
+
+        var create = CreateGuestLinkAsync(seeded, end);
+        await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, create);
+        await CommitCapAsync(cap);
+
+        (await create.WaitAsync(Eventually.DefaultPatience)).ExpiresAt.Should().Be(lowered);
+    }
+
+    [Fact]
+    public async Task AGuestLinkWhoseMakerHasNoEndKeepsItsNormalLifetime()
+    {
+        var seeded = await SeedAsync("guest-no-end", accessEndsAt: null);
+
+        (await CreateGuestLinkAsync(seeded, null)).ExpiresAt.Should().Be(Now.UtcDateTime.AddHours(48));
     }
 
     [Fact]

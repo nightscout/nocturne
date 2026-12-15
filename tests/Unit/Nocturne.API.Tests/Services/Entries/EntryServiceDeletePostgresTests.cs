@@ -59,7 +59,7 @@ public class EntryServiceDeletePostgresTests(EntryServiceDeletePostgresTests.Dat
                 interceptors: [new MutationAuditInterceptor()])
             .AttributedTo(_audit);
 
-    private readonly IAuditContext _audit = Mock.Of<IAuditContext>();
+    private readonly IAuditContext _audit = new TestAuditActor();
 
     private async Task<Setup> CreateAsync()
     {

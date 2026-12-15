@@ -253,7 +253,7 @@ public class LegacyReadCacheInvalidationTests : IDisposable
             Category = StateSpanCategory.Override,
             State = "Custom",
             StartTimestamp = new DateTime(2026, 5, 1, 12, 0, 0, DateTimeKind.Utc),
-        });
+        }, WriteOrigin.Live);
 
         _written.Models.Should().NotBeEmpty().And.OnlyContain(written => written == typeof(StateSpan));
     }

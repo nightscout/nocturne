@@ -154,10 +154,10 @@ ends any reminder it has raised.
 screen:
 
 - **Always show**: whenever it is running.
-- **Show after Info threshold**, **Warn**, **Hazard** or **Urgent**: only once
-  it has reached that step. This keeps long-running things like a pump battery
-  out of the way until they need attention.
-- **Off**: never. It still runs and still sends its notifications.
+- **Info or higher**, **Warning or higher**, **Hazard or higher** or **Urgent
+  only**: only once it has reached that step. This keeps long-running things
+  like a pump battery out of the way until they need attention.
+- **Never show**: it still runs and still sends its notifications.
 
 ## Who can see it
 

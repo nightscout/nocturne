@@ -22,5 +22,5 @@ public class NightscoutFoodWriteBackSink(
     protected override string Endpoint => "/api/v1/food";
 
     protected override bool ShouldSkip(Food item)
-        => item.DataSource == DataSources.NightscoutConnector;
+        => DataSources.IsNightscoutConnector(item.DataSource);
 }

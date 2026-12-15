@@ -11,9 +11,6 @@ namespace Nocturne.Connectors.Tandem.Models;
 /// <param name="Qualifier">What leads the pump's record keys, or <c>null</c> for the bare-key pump.</param>
 public sealed record TandemPumpKey(string AssignmentId, string? Qualifier)
 {
-    /// <summary>The vendor-state key that holds the assignment id of the pump that owns the bare keys.</summary>
-    public const string BareKeyOwnerStateKey = "bare-key-pump";
-
     /// <summary>The key of a pump that writes bare keys.</summary>
     public static TandemPumpKey Bare(string assignmentId) => new(assignmentId, null);
 

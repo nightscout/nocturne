@@ -4,6 +4,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.DeviceStatuses;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -39,8 +40,9 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         IUploaderSnapshotRepository uploaderSnapshotRepository,
         PublishSkipTally skips,
         ITenantAccessor tenantAccessor,
+        IDocumentProcessingService processing,
         ILogger<DevicePublisher> logger)
-        : base(auditContext, skips, tenantAccessor, logger)
+        : base(auditContext, skips, tenantAccessor, processing, logger)
     {
         _deviceStatuses = deviceStatuses ?? throw new ArgumentNullException(nameof(deviceStatuses));
         _deviceEventRepository = deviceEventRepository ?? throw new ArgumentNullException(nameof(deviceEventRepository));
@@ -60,6 +62,8 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         {
             var list = devices.ToList();
             if (list.Count == 0) return true;
+
+            Purify(list);
 
             using (PushSystemAudit())
             {

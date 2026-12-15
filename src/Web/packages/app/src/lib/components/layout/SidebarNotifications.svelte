@@ -15,6 +15,7 @@
   import { getTakeoverQueue } from "#lib/takeovers/takeover-queue.svelte.js";
   import { NotificationUrgency } from "@nocturne/api-client";
   import { urgencyRank } from "#lib/utils/notification-urgency.js";
+  import { SEVERITY_STYLES, type AlertLevel } from "#lib/utils/severity-style.js";
   import { EmptyState } from "#lib/components/shared/index.js";
   import NotificationItem from "./NotificationItem.svelte";
   import NotificationDialogs from "./NotificationDialogs.svelte";
@@ -45,12 +46,12 @@
 
   // Badge color reflects the highest urgency among unread notifications
   const highestUnread = $derived(Math.max(-1, ...unread.map((n) => urgencyRank(n.urgency))));
-  const badgeVariant = $derived<"destructive" | "warning" | "secondary">(
+  const badgeLevel = $derived<AlertLevel>(
     highestUnread >= urgencyRank(NotificationUrgency.Urgent)
-      ? "destructive"
+      ? "urgent"
       : highestUnread >= urgencyRank(NotificationUrgency.Hazard)
-        ? "warning"
-        : "secondary"
+        ? "hazard"
+        : "warn"
   );
 
   async function handleMarkAllRead() {
@@ -80,10 +81,7 @@
             <span
               class={cn(
                 "absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-2xs font-medium",
-                badgeVariant === "destructive" &&
-                  "bg-severity-urgent text-severity-urgent-foreground",
-                badgeVariant === "warning" && "bg-severity-hazard text-severity-hazard-foreground",
-                badgeVariant === "secondary" && "bg-severity-warn text-severity-warn-foreground"
+                SEVERITY_STYLES[badgeLevel].solid
               )}
             >
               {badgeCount}

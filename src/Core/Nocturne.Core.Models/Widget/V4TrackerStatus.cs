@@ -50,10 +50,10 @@ public class V4TrackerStatus
     public double? HoursUntilEvent { get; set; }
 
     /// <summary>
-    /// Current notification urgency level based on thresholds.
+    /// Current notification urgency level based on thresholds; null before the first threshold fires.
     /// </summary>
     [JsonPropertyName("urgency")]
-    public NotificationUrgency Urgency { get; set; }
+    public NotificationUrgency? Urgency { get; set; }
 
     /// <summary>
     /// Configured lifespan in hours for Duration mode trackers.

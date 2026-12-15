@@ -1,3 +1,5 @@
+using Nocturne.Core.Models.Connectors;
+
 namespace Nocturne.API.Models.DevOnly;
 
 /// <summary>
@@ -229,6 +231,7 @@ public class ConnectorConfigSnapshotDto
     public DateTime? LastSyncAttempt { get; set; }
     public DateTime? LastSuccessfulSync { get; set; }
     public string? LastErrorMessage { get; set; }
+    public ConnectorSyncReason? LastErrorReason { get; set; }
     public DateTime? LastErrorAt { get; set; }
     public bool IsHealthy { get; set; }
 }

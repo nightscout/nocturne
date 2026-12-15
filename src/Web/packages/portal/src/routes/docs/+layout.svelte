@@ -5,13 +5,14 @@
     import DocsReadTime from "#lib/components/docs/DocsReadTime.svelte";
     import DocsInstallSteps from "#lib/components/docs/DocsInstallSteps.svelte";
     import DocsFeedback from "#lib/components/docs/DocsFeedback.svelte";
+    import DocsSiteField from "#lib/components/docs/site/DocsSiteField.svelte";
+    import { docsMenu } from "#lib/components/docs/site/site.svelte.js";
     import { page } from "$app/state";
     import { Button } from "@nocturne/ui/ui/button";
     import Menu from "@lucide/svelte/icons/menu";
     import X from "@lucide/svelte/icons/x";
 
     let { children } = $props();
-    let sidebarOpen = $state(false);
 </script>
 
 <DocsScrollDepth />
@@ -25,9 +26,9 @@
             <Button class="rounded-full shadow-lg"
                 variant="default"
                 size="icon"
-                onclick={() => (sidebarOpen = !sidebarOpen)}
+                onclick={() => (docsMenu.open = !docsMenu.open)}
             >
-                {#if sidebarOpen}
+                {#if docsMenu.open}
                     <X class="w-5 h-5" />
                 {:else}
                     <Menu class="w-5 h-5" />
@@ -35,11 +36,11 @@
             </Button>
         </div>
 
-        {#if sidebarOpen}
+        {#if docsMenu.open}
             <div
                 class="fixed inset-0 bg-background/80 backdrop-blur-sm z-40 lg:hidden"
-                onclick={() => (sidebarOpen = false)}
-                onkeydown={(e) => e.key === Key.Escape && (sidebarOpen = false)}
+                onclick={() => (docsMenu.open = false)}
+                onkeydown={(e) => e.key === Key.Escape && (docsMenu.open = false)}
                 role="button"
                 tabindex="0"
             ></div>
@@ -50,7 +51,7 @@
                    bg-background lg:bg-transparent border-r lg:border-0 border-border/40
                    overflow-y-auto lg:overflow-visible
                    transform transition-transform duration-200 ease-in-out
-                   {sidebarOpen ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0
+                   {docsMenu.open ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0
                    pt-16 lg:pt-0 px-4 lg:px-0 pb-8 lg:pb-0"
         >
             <!-- Cap the sticky sidebar to the viewport and let the nav scroll on its own,
@@ -58,6 +59,7 @@
                  article to the bottom before its lower entries become reachable. The
                  feedback prompt stays pinned under it. -->
             <div class="lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:flex lg:flex-col">
+                <DocsSiteField class="shrink-0 mb-6 border-b border-border/40 pb-5" />
                 <div class="lg:min-h-0 lg:overflow-y-auto">
                     <DocsSidebar />
                 </div>

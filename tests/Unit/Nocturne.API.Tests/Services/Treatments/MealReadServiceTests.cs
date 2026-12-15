@@ -47,7 +47,7 @@ public class MealReadServiceTests : IDisposable
 
         var contexts = new TestNocturneDbContextFactory(_dbContext);
         var linker = Mock.Of<IDuplicateLinker>();
-        var audit = Mock.Of<IAuditContext>();
+        var audit = new TestAuditActor();
         _service = new MealReadService(
             new CarbIntakeRepository(contexts, linker, audit, NullLogger<CarbIntakeRepository>.Instance),
             new BolusRepository(contexts, linker, audit, NullLogger<BolusRepository>.Instance),

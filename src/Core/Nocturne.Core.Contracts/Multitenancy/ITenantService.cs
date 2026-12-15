@@ -160,6 +160,7 @@ public interface ITenantService
     /// The credential names an owner subject id that already exists. Only an already-linked OIDC
     /// identity resolves the owner to an existing subject.
     /// </exception>
+    /// <exception cref="ProvisionRefusedException">The owner username breaks the username rules.</exception>
     Task<ProvisionResult> ProvisionWithOwnerAsync(
         string slug, string displayName, string ownerUsername, string ownerEmail,
         ProvisionCredentialData? credential, ProvisionOidcIdentityData? oidcIdentity,
@@ -294,6 +295,9 @@ public record ProvisionResult(Guid TenantId, Guid SubjectId, string Slug);
 
 /// <summary>A provision that would reuse an existing subject it has no claim to.</summary>
 public sealed class ProvisionConflictException(string message) : Exception(message);
+
+/// <summary>A provision refused for its input, with the reason as its message.</summary>
+public sealed class ProvisionRefusedException(string message) : Exception(message);
 
 /// <summary>
 /// Outcome of removing a membership. <paramref name="Ok"/> is false only for a refusal, which

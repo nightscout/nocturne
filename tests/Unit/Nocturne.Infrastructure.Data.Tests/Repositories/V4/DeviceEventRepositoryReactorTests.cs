@@ -41,7 +41,7 @@ public class DeviceEventRepositoryReactorTests : IDisposable
         _repo = new DeviceEventRepository(
             new TestNocturneDbContextFactory(_context),
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<DeviceEventRepository>.Instance,
             changes: null,
             reactor: _reactor);
@@ -110,7 +110,7 @@ public class DeviceEventRepositoryReactorTests : IDisposable
         var repo = new DeviceEventRepository(
             new TestNocturneDbContextFactory(_context),
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<DeviceEventRepository>.Instance,
             changes: null,
             reactor: new ThrowingReactor());
@@ -131,7 +131,7 @@ public class DeviceEventRepositoryReactorTests : IDisposable
         var repo = new DeviceEventRepository(
             new TestNocturneDbContextFactory(_context),
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<DeviceEventRepository>.Instance);
 
         var model = NewEvent();
@@ -186,7 +186,7 @@ public class DeviceEventRepositoryReactorTests : IDisposable
         var repo = new DeviceEventRepository(
             new TestNocturneDbContextFactory(_context),
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<DeviceEventRepository>.Instance,
             changes: null,
             reactor: new ThrowingReactor());
@@ -234,7 +234,7 @@ public class DeviceEventRepositoryReactorTests : IDisposable
         var repo = new DeviceEventRepository(
             new TestNocturneDbContextFactory(_context),
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<DeviceEventRepository>.Instance,
             publisher.Object,
             _reactor);

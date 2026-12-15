@@ -26,6 +26,7 @@ const artwork = () => page.getByTestId("artwork");
 describe("StepArtwork", () => {
   beforeEach(() => {
     fakePlayer.seeks = [];
+    fakePlayer.state.mode = "live";
     fakePlayer.state.motion = "full";
   });
 
@@ -56,6 +57,17 @@ describe("StepArtwork", () => {
 
     await expect.element(artwork()).toBeInTheDocument();
     expect(fakePlayer.seeks).toEqual([]);
+  });
+
+  it("follows the import once the still drawn while the engine was cold goes live", async () => {
+    Object.assign(fakePlayer.state, { mode: "static", motion: "reduced" });
+    render(StepArtwork, { art: "import", progress: 0.4 });
+    await expect.element(artwork()).toBeInTheDocument();
+    expect(fakePlayer.seeks).toEqual([]);
+
+    fakePlayer.goLive();
+
+    await expect.poll(() => fakePlayer.seeks.at(-1)).toBe(0.4);
   });
 });
 

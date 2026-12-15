@@ -3,6 +3,7 @@ title: Quick Start
 ---
 
 <script>
+  import SiteNote from '#lib/components/docs/site/SiteNote.svelte';
   import Screenshot from '#lib/components/docs/Screenshot.svelte';
   import HostingPicker from '#lib/components/docs/hosting/HostingPicker.svelte';
   import HostingOnly from '#lib/components/docs/hosting/HostingOnly.svelte';
@@ -37,8 +38,9 @@ Before you begin, make sure you have:
 ## Step 1: Deploy
 
 Run the [install script](/docs/installation/install-script) on your server. It
-installs Docker, makes the keys and passwords, and starts Nocturne. Replace
-`nocturne.example.com` with your domain:
+installs Docker, makes the keys and passwords, and starts Nocturne.
+
+<SiteNote />
 
 ```
 curl -fsSL https://github.com/nightscout/nocturne/releases/latest/download/install.sh -o install.sh
@@ -62,13 +64,9 @@ Open the address of your site that the provider gave you.
 <HostingOnly hosting="self-host">
 
 The bundled proxy obtains a TLS certificate as soon as your DNS points at the
-server, so once the containers are running your instance is at:
-
-```
-https://your-domain
-```
-
-where `your-domain` is the domain you gave the installer.
+server, so once the containers are running your instance is at
+[https://nocturne.example.com](https://nocturne.example.com), with the domain you gave the
+installer.
 
 </HostingOnly>
 

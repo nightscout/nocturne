@@ -1,11 +1,12 @@
 import { getContext, onMount, setContext } from "svelte";
+import { docsSite, type DocsSite } from "../site/site.svelte.js";
+
+export { isDomain } from "../site/site-address.js";
 
 // @wc-ignore
 const CONTEXT = "nocturne:portal:install-guide";
 
 // Storage keys, variable names and byte counts, not user-facing text.
-// @wc-ignore
-const DOMAIN_KEY = "nocturne-docs:install-domain";
 // @wc-ignore
 const CHOICES_KEY = "nocturne-docs:install-choices:";
 
@@ -19,30 +20,6 @@ const SECRETS: Record<string, number> = {
     POSTGRES_WEB_PASSWORD: 24,
     WATCHTOWER_API_TOKEN: 24,
 };
-
-// @wc-ignore
-const LABEL_CHARS = /^[a-z0-9-]+$/i;
-
-function isLabel(label: string): boolean {
-    return (
-        label.length >= 1 &&
-        label.length <= 63 &&
-        LABEL_CHARS.test(label) &&
-        !label.startsWith("-") &&
-        !label.endsWith("-")
-    );
-}
-
-/** A host name of at least two labels, with no scheme, port or path, and not an IP address. */
-export function isDomain(value: string): boolean {
-    const labels = value.split(".");
-    return (
-        value.length <= 253 &&
-        labels.length >= 2 &&
-        labels.every(isLabel) &&
-        /^[a-z]/i.test(labels[labels.length - 1])
-    );
-}
 
 function hex(bytes: number): string {
     const buffer = new Uint8Array(bytes);
@@ -83,20 +60,19 @@ export interface InstallGuideOptions {
     id: string;
     /** The release's .env.example, for a guide that makes the keys file. */
     envTemplate?: string;
+    /** The reader's site. Every docs page shares one. */
+    site?: DocsSite;
 }
 
 /**
- * What the reader told one installation guide: the domain, the route taken at each choice, and
- * the keys file made for them. The domain is kept in the browser's storage and shared by every
- * guide. The keys never are.
+ * What the reader told one installation guide: the route taken at each choice, and the keys file
+ * made for them, with the domain of the reader's site (see {@link DocsSite}). The keys are never
+ * stored.
  */
 export class InstallGuide {
     readonly id: string;
+    readonly site: DocsSite;
     readonly #envTemplate: string | undefined;
-
-    domainInput = $state("");
-    /** The domain field in the sticky bar, so a step can send the reader to it. */
-    domainField = $state<HTMLInputElement | null>(null);
 
     // The portal is prerendered, so values made during the build would be the same for every
     // visitor. They are made in onMount, which runs only in the browser.
@@ -107,10 +83,18 @@ export class InstallGuide {
 
     #choices = $state<Record<string, string>>({});
 
-    readonly domain = $derived(this.domainInput.trim());
-    readonly domainValid = $derived(isDomain(this.domain));
+    get domain(): string {
+        return this.site.domain;
+    }
+
+    get domainValid(): boolean {
+        return this.site.valid;
+    }
+
     /** The domain once it is usable in an address or a command. */
-    readonly host = $derived(this.domainValid ? this.domain : null);
+    get host(): string | null {
+        return this.site.host;
+    }
 
     readonly values: Record<string, string> | null = $derived(
         this.secrets ? { ...this.secrets, BASE_DOMAIN: this.domain } : null,
@@ -125,6 +109,7 @@ export class InstallGuide {
 
     constructor(options: InstallGuideOptions) {
         this.id = options.id;
+        this.site = options.site ?? docsSite;
         this.#envTemplate = options.envTemplate;
     }
 
@@ -144,12 +129,11 @@ export class InstallGuide {
     }
 
     setDomain(value: string): void {
-        this.domainInput = value;
-        if (value.trim() === "" || isDomain(value.trim())) writeStorage(DOMAIN_KEY, value.trim());
+        this.site.set(value);
     }
 
-    focusDomain(): void {
-        this.domainField?.focus();
+    focusDomain(): Promise<void> {
+        return this.site.focus();
     }
 
     download(): void {
@@ -166,7 +150,7 @@ export class InstallGuide {
 
     /** Browser only. */
     start(): void {
-        this.domainInput = readStorage(DOMAIN_KEY) ?? "";
+        this.site.start();
         const stored = readStorage(CHOICES_KEY + this.id);
         if (stored) {
             try {

@@ -230,7 +230,7 @@ internal static class ProfileActivationLegacyFields
             InsulinName = metadata.TryReadString(InsulinNameKey) ?? string.Empty,
             Dia = (double)dia,
             Peak = (int)peak,
-            Concentration = (int)(metadata.TryReadDecimal(InsulinConcentrationKey) ?? 100),
+            Concentration = (int?)metadata.TryReadDecimal(InsulinConcentrationKey),
             Curve = metadata.TryReadString(InsulinCurveKey),
         };
     }

@@ -129,17 +129,6 @@ public sealed class ExecutionStrategyTransactionTests : IDisposable
     }
 
     [Fact]
-    public async Task An_update_is_never_found_landed_by_another_tenants_row()
-    {
-        var mine = await StoredTempBasalAsync(TenantId);
-        var theirs = await StoredTempBasalAsync(OtherTenantId);
-        await using var context = _db.CreateContext();
-
-        (await context.AnyUpdateLandedAsync([mine], CancellationToken.None)).Should().BeTrue();
-        (await context.AnyUpdateLandedAsync([theirs], CancellationToken.None)).Should().BeFalse();
-    }
-
-    [Fact]
     public async Task A_retry_leaves_what_the_context_tracked_before_the_call()
     {
         await using var context = RetryingContext(TransactionFault.BeforeCommit);

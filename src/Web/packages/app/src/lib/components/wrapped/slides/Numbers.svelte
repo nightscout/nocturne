@@ -5,8 +5,7 @@
   import { plot } from "../engine/dot-field.svelte.js";
   import type { SlideEntry } from "../engine/story.js";
   import {
-    daysInYear,
-    monthStarts,
+    windowMonths,
     ringRadius,
     sensors,
     wafflePer,
@@ -35,13 +34,15 @@
 
   const slide = $derived(entry.slide);
   const view = $derived(storyView(story));
-  const yearDays = $derived(daysInYear(view.year));
+  const yearDays = $derived(Math.max(1, view.days.length));
   const since = $derived(dataSince(view));
   const ticks = $derived(
-    [0, 3, 6, 9].map((m) => ({
-      label: monthText(m + 1, "short"),
-      angle: (monthStarts(view.year)[m]! / yearDays) * Math.PI * 2 - Math.PI / 2,
-    }))
+    windowMonths(view.days)
+      .filter((_, i) => i % 3 === 0)
+      .map((m) => ({
+        label: monthText(m.month, "short"),
+        angle: (m.at / yearDays) * Math.PI * 2 - Math.PI / 2,
+      }))
   );
 </script>
 

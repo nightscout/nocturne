@@ -173,6 +173,7 @@ public class EntriesController : BaseV3Controller<Entry>
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
     [ProducesResponseType(500)]
     [ErrorEnvelope]
+    [BufferRequestBody]
     public async Task<ActionResult> CreateEntry(
         [FromBody] Entry entry,
         CancellationToken cancellationToken = default
@@ -203,6 +204,12 @@ public class EntriesController : BaseV3Controller<Entry>
             );
             if (existingEntry != null)
             {
+                if (UnwrittenUpdateAnswer(
+                        V3Collection.Entries, await SentBodyAsync(cancellationToken),
+                        ToV3Document(existingEntry.ToV3Response(), existingEntry.Id), existingEntry.Id,
+                        replace: true, deduplication: true) is { } refused)
+                    return refused;
+
                 return V3Deduplicated(existingEntry.Id, existingEntry.SrvModified);
             }
         }

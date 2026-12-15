@@ -33,9 +33,7 @@ public interface IMemberInviteService
     /// <param name="maxUses">Optional cap on the number of acceptances.</param>
     /// <param name="limitTo24Hours">Whether the resulting membership is clamped to 24 hours of data.</param>
     /// <param name="baseUrl">
-    /// Origin the invite URL is built on. The join page is served per tenant, so this must be the
-    /// tenant's own host — the configured instance base URL is the apex, which serves a different
-    /// site in multi-tenant deployments.
+    /// Origin the invite URL is built on: the site origin the API's <c>PublicSiteOriginExtensions.PublicSiteOrigin</c> names for the request.
     /// </param>
     /// <exception cref="ArgumentException">
     /// Thrown when no roles or permissions are supplied, a role does not belong to the tenant, or
@@ -47,12 +45,12 @@ public interface IMemberInviteService
         IEnumerable<string> granterPermissions,
         List<Guid> roleIds,
         DateTime? accessEndsAt,
+        string baseUrl,
         List<string>? directPermissions = null,
         string? label = null,
         int expiresInDays = 7,
         int? maxUses = null,
-        bool limitTo24Hours = false,
-        string? baseUrl = null);
+        bool limitTo24Hours = false);
 
     /// <summary>
     /// Retrieves invite details by token, or null when no invite of <paramref name="tenantId"/>

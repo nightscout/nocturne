@@ -192,6 +192,38 @@ public enum DashboardVisibility
     Urgent
 }
 
+/// <summary>Reads a stored or submitted <see cref="DashboardVisibility"/> name.</summary>
+public static class DashboardVisibilities
+{
+    /// <summary>
+    /// Matches <paramref name="value"/> to a level ignoring letter case; null or empty is
+    /// <see cref="DashboardVisibility.Always"/>. False for any other text.
+    /// </summary>
+    public static bool TryRead(string? value, out DashboardVisibility visibility)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            visibility = DashboardVisibility.Always;
+            return true;
+        }
+
+        if (EnumNames.TryParseDefined(value, out visibility))
+        {
+            return true;
+        }
+
+        visibility = DashboardVisibility.Always;
+        return false;
+    }
+
+    /// <summary>The level <paramref name="value"/> names; anything unrecognised reads as Always.</summary>
+    public static DashboardVisibility Read(string? value)
+    {
+        TryRead(value, out var visibility);
+        return visibility;
+    }
+}
+
 [JsonConverter(typeof(JsonStringEnumConverter<TrackerMode>))]
 public enum TrackerMode
 {

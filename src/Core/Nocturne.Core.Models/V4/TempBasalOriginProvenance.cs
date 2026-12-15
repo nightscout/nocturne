@@ -121,6 +121,8 @@ public static class TempBasalOriginProvenance
     /// The connectors that wrote temp basals themselves rather than through the decomposer: a closed
     /// set for rows stored before evidence was recorded. A new connector need not be added, since
     /// every writer now records evidence and no connector sets <see cref="TempBasal.App"/>.
+    /// It describes rows already stored, not today's connectors, so it must not follow the connector
+    /// registry: a connector registered later would change how those rows read.
     /// </summary>
     private static readonly HashSet<string> ConnectorSources = new(StringComparer.OrdinalIgnoreCase)
     {

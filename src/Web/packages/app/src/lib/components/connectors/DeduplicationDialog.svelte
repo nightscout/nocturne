@@ -112,7 +112,7 @@
           void getCurrentJobStatus().refresh();
 
           if (status.state === DeduplicationJobState.Failed) {
-            deduplicationError = status.result?.errorMessage ?? "Job failed";
+            deduplicationError = "The deduplication job failed. Try again.";
           }
 
           const elapsed = deduplicationStartTime
@@ -129,7 +129,7 @@
               });
             } else if (status.state === DeduplicationJobState.Failed) {
               toast.error("Deduplication failed", {
-                description: status.result?.errorMessage ?? "An unknown error occurred",
+                description: "The job did not finish. Try again.",
               });
             } else if (status.state === DeduplicationJobState.Cancelled) {
               toast.info("Deduplication canceled");

@@ -1,4 +1,5 @@
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Infrastructure.Data.Repositories.Health;
 using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.Caching;
@@ -18,7 +19,6 @@ using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Infrastructure;
-using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Sleep;
@@ -89,7 +89,7 @@ public class ActivityWatermarkSourceScopeTests(ActivityWatermarkSourceScopeTests
         var stateSpanRepository = new StateSpanRepository(
             _context.AsFactory(),
             Mock.Of<IDuplicateLinker>(),
-            Mock.Of<IAuditContext>(),
+            new TestAuditActor(),
             NullLogger<StateSpanRepository>.Instance);
 
         _stateSpanService = new StateSpanService(
@@ -131,9 +131,9 @@ public class ActivityWatermarkSourceScopeTests(ActivityWatermarkSourceScopeTests
             new DecomposedActivityKeys(_context.AsFactory()),
             Mock.Of<IProfileActivationRepository>(),
             new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
-            Mock.Of<IAuditContext>(),
+            new TestAuditActor(),
             new PublishSkipTally(),
-            NullLogger<MetadataPublisher>.Instance);
+            Mock.Of<IDocumentProcessingService>(), NullLogger<MetadataPublisher>.Instance);
     }
 
     public async Task DisposeAsync() => await _context.DisposeAsync();

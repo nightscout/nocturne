@@ -1,4 +1,5 @@
 using Nocturne.Core.Contracts.Health;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
@@ -78,22 +79,26 @@ public interface IStateSpanService
     /// <returns>Created or updated state span</returns>
     Task<StateSpan> UpsertStateSpanAsync(
         StateSpan stateSpan,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default);
 
     /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.BulkUpsertAsync"/>
     Task<IReadOnlyList<Nocturne.Core.Contracts.Repositories.StateSpanUpsert>> UpsertStateSpansAsync(
         IReadOnlyList<StateSpan> stateSpans,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default);
 
     /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.UpdateStateSpansAsync"/>
     Task<IReadOnlyList<StateSpan?>> UpdateStateSpansAsync(
         IReadOnlyList<StateSpan> stateSpans,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default);
 
     /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.RewriteFromUpstreamAsync"/>
     Task<IReadOnlyList<string>> RewriteFromUpstreamAsync(
         string source,
         IReadOnlyList<StateSpan> stateSpans,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default);
 
     /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.GetStateSpansAroundAsync"/>
@@ -116,6 +121,7 @@ public interface IStateSpanService
     /// <returns>The spans deleted: the one named and every copy of its duplicate group, none when nothing was deleted.</returns>
     Task<IReadOnlyList<StateSpan>> DeleteStateSpanAsync(
         string id,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default);
 
     /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.ResolveDeletedAsync"/>
@@ -126,17 +132,20 @@ public interface IStateSpanService
     /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.RestoreAsync"/>
     Task<StateSpan> RestoreStateSpanAsync(
         Guid id,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default);
 
     /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.BulkRestoreAsync"/>
     Task<BulkRestoreResult<StateSpan>> BulkRestoreStateSpansAsync(
         IEnumerable<Guid> ids,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default);
 
     /// <returns>Updated state span if successful, null otherwise</returns>
     Task<StateSpan?> UpdateStateSpanAsync(
         string id,
         StateSpan stateSpan,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -203,6 +212,7 @@ public interface IStateSpanService
     /// </summary>
     Task<IEnumerable<Activity>> CreateActivitiesAsync(
         IEnumerable<Activity> activities,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -212,6 +222,7 @@ public interface IStateSpanService
     Task<Activity?> UpdateActivityAsync(
         string id,
         Activity activity,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -222,5 +233,6 @@ public interface IStateSpanService
     /// </returns>
     Task<IReadOnlyList<string>> DeleteActivityAsync(
         string id,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default);
 }

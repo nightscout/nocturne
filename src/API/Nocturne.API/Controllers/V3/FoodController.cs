@@ -495,6 +495,7 @@ public class FoodController : BaseV3Controller<Food>
             return refused;
         }
 
+        _documentProcessingService.PurifyDocument(food);
         var updatedFood = await _foodService.UpdateFoodAsync(id, food, FoodWriteMode.Legacy, cancellationToken);
 
         if (updatedFood == null)
@@ -572,60 +573,25 @@ public class FoodController : BaseV3Controller<Food>
         V3MissingAsync(_foods.GetFoodTombstonesAsync(id, ct), "Food not found", $"Food with ID '{id}' was not found");
 
     /// <summary>
-    /// Process food record for creation/update (date parsing, validation, etc.)
-    /// Follows the legacy API v3 behavior exactly
+    /// Fills what a v3 create or replace of a food may leave out, the id and the type.
     /// </summary>
     /// <param name="food">Food record to process</param>
     /// <returns>The 400 to answer when the record has no name; null otherwise</returns>
     private ActionResult? ProcessFoodForCreation(Food food)
     {
-        // Generate identifier if not present (legacy behavior)
         if (string.IsNullOrEmpty(food.Id))
         {
-            food.Id = GenerateIdentifier(food);
+            food.Id = MongoObjectId.NewObjectId();
         }
 
-        // Validate food type (food or quickpick)
         if (string.IsNullOrEmpty(food.Type))
         {
-            food.Type = "food"; // Default to "food" type
+            food.Type = "food";
         }
 
-        // Ensure food name is present
         return string.IsNullOrEmpty(food.Name)
             ? CreateV3ErrorResponse(400, "Invalid request data", "Food name is required")
             : null;
-    }
-
-    /// <summary>
-    /// Generate identifier for food record following legacy API v3 logic
-    /// Uses food name for food deduplication fallback
-    /// </summary>
-    /// <param name="food">Food record</param>
-    /// <returns>Generated identifier</returns>
-    private string GenerateIdentifier(Food food)
-    {
-        // Legacy API v3 uses food name for food deduplication
-        var identifierParts = new List<string>();
-
-        // Add food name for identification
-        if (!string.IsNullOrEmpty(food.Name))
-        {
-            identifierParts.Add(food.Name.Replace(" ", "-"));
-        }
-
-        // Add timestamp for uniqueness
-        identifierParts.Add(IsoTimestamp.Format(DateTime.UtcNow));
-
-        // If we have identifying parts, create a hash-based identifier
-        if (identifierParts.Any())
-        {
-            var combined = string.Join("-", identifierParts);
-            return $"food-{combined.GetHashCode():X}";
-        }
-
-        // Fallback to GUID for unique identification
-        return Guid.CreateVersion7().ToString();
     }
 
     /// <summary>

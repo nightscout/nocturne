@@ -547,6 +547,10 @@ public partial class TenantService : ITenantService
         ProvisionCredentialData? credential, ProvisionOidcIdentityData? oidcIdentity,
         CancellationToken ct = default)
     {
+        var username = UsernameRules.Normalize(ownerUsername);
+        if (UsernameRules.Refusal(username) is { } refusal)
+            throw new ProvisionRefusedException(refusal);
+
         // One unit: the owner, its credential and its membership land with the tenant or not at all.
         await using var unit = await DbUnitOfWork.OpenPlatformAsync(_factory, ct);
         var context = unit.Context;
@@ -583,7 +587,7 @@ public partial class TenantService : ITenantService
                 await subjects.CreateAsync(
                     new NewSubject(
                         ownerUsername,
-                        Username: ownerUsername.ToLowerInvariant(),
+                        Username: username,
                         Email: ownerEmail,
                         Id: ownerSubjectId),
                     token);

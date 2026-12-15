@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Profiles;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -57,6 +58,7 @@ public class ProfileWriteServicePublishTests
         _therapySettings.Object,
         _changes,
         Mock.Of<IDataEventSink<Profile>>(),
+        Mock.Of<IDocumentProcessingService>(),
         NullLogger<ProfileWriteService>.Instance);
 
     private static Profile Document(string id = Id, string defaultProfile = "Default") => new()
@@ -224,7 +226,7 @@ public class ProfileWriteServicePublishTests
             .ThrowsAsync(new NpgsqlException("connection refused"));
         var service = new ProfileWriteService(
             _decomposer.Object, _projection.Object, _therapySettings.Object, _changes, events.Object,
-            NullLogger<ProfileWriteService>.Instance);
+            Mock.Of<IDocumentProcessingService>(), NullLogger<ProfileWriteService>.Instance);
 
         var written = await service.CreateProfilesAsync([Document()]);
 

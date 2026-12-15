@@ -28,8 +28,16 @@ public class HoldSeamTests
         ConditionParams = """{"schema_version":2,"operator":"<","value":70}""",
     };
 
-    private static AlertRuleSnapshot Snapshot() => new(
-        Rule.Id, EngineTestHarness.TenantId, Rule.Name, Rule.ConditionType, Rule.ConditionParams,
+    private static readonly AlertRule ForecastRule = new()
+    {
+        Id = RuleId,
+        Name = "predicted low",
+        ConditionType = AlertConditionType.Predicted,
+        ConditionParams = """{"schema_version":2,"operator":"<","value":70,"within_minutes":30}""",
+    };
+
+    private static AlertRuleSnapshot Snapshot(AlertRule rule) => new(
+        rule.Id, EngineTestHarness.TenantId, rule.Name, rule.ConditionType, rule.ConditionParams,
         AlertRuleSeverity.Warning, "{}", 0, false, null);
 
     private static readonly SensorContext NoReading = new()
@@ -48,7 +56,7 @@ public class HoldSeamTests
         LastReadingAt = at,
     };
 
-    private sealed class Run(ManualTimeProvider time, InMemoryTrackerRepository store)
+    private sealed class Run(ManualTimeProvider time, InMemoryTrackerRepository store, AlertRule rule)
     {
         public InMemoryTrackerRepository Store => store;
 
@@ -56,11 +64,12 @@ public class HoldSeamTests
         {
             time.SetUtcNow(at);
             return EngineTestHarness.BuildRustEngine(time, store)
-                .EvaluateRuleAsync(Snapshot(), context, AlertEngineOptions.Default, CancellationToken.None);
+                .EvaluateRuleAsync(Snapshot(rule), context, AlertEngineOptions.Default, CancellationToken.None);
         }
     }
 
-    private static Run NewRun() => new(new ManualTimeProvider(), new InMemoryTrackerRepository([Rule]));
+    private static Run NewRun(AlertRule? rule = null) =>
+        new(new ManualTimeProvider(), new InMemoryTrackerRepository([rule ?? Rule]), rule ?? Rule);
 
     [NativeFact]
     public async Task A_hold_records_its_start_and_facts_and_reports_its_bound_once()
@@ -103,5 +112,23 @@ public class HoldSeamTests
 
         var after = await run.At(bound.AddMinutes(5), NoReading);
         (after.Transition.Type, after.HeldTooLong).Should().Be((ExcursionTransitionType.None, false));
+    }
+
+    [NativeFact]
+    public async Task A_forecast_alert_held_open_by_a_refused_forecast_closes_by_the_bound()
+    {
+        var run = NewRun(ForecastRule);
+        var bound = T0.AddMinutes(5) + RustAlertEngine.HoldBound();
+        var forecastLow = Low(T0) with { Predictions = [new PredictedGlucosePoint(15, 60)] };
+        SensorContext Refused(DateTime at) => Low(at) with { LatestValue = 120 };
+
+        (await run.At(T0, forecastLow)).Transition.Type.Should().Be(ExcursionTransitionType.ExcursionOpened);
+        (await run.At(T0.AddMinutes(5), Refused(T0.AddMinutes(5)))).UnknownFacts
+            .Should().Equal(new HeldFact("predictions", "absent"));
+
+        (await run.At(bound, Refused(bound))).HeldTooLong.Should().BeTrue();
+        var closed = await run.At(bound.AddSeconds(30), Refused(bound.AddSeconds(30)));
+        closed.Transition.Type.Should().Be(ExcursionTransitionType.ExcursionClosed);
+        closed.Transition.CloseReason.Should().Be(ExcursionCloseReason.HoldBound);
     }
 }

@@ -44,12 +44,12 @@ public class GlucoseWriteEntrySinkTests : IDisposable
         _sensor = new SensorGlucoseRepository(
             factory,
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<SensorGlucoseRepository>.Instance,
             entrySink: _sink.Object);
         _meter = new MeterGlucoseRepository(
             factory,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<MeterGlucoseRepository>.Instance,
             entrySink: _sink.Object);
     }

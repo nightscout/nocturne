@@ -45,7 +45,7 @@ public class ConnectorConfigurationNeededSecretTests : IDisposable
             new OAuthGrantRepository(_dbContext.AsFactory()),
             Encryption(),
             Mock.Of<ISignalRBroadcastService>(),
-            Mock.Of<IAuditContext>(),
+            new TestAuditActor(),
             new ConfigurationBuilder().Build(),
             Mock.Of<IHostEnvironment>(),
             [],

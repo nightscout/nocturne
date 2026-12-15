@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
@@ -35,6 +36,14 @@ public class TreatmentLogController(
     /// <summary>Records read per kind: <see cref="TreatmentRecordsReader.RecordLimit"/>.</summary>
     public const int RecordLimit = TreatmentRecordsReader.RecordLimit;
 
+    public const int MinDayCount = 1;
+
+    /// <summary>
+    /// The calendar days a range of <see cref="V4ReadLimits.MaxDateSpanDays"/> days can touch: one
+    /// more than its length, since a span that starts mid-day ends on the day after its last full one.
+    /// </summary>
+    public const int MaxDayCount = V4ReadLimits.MaxDateSpanDays + 1;
+
     /// <summary>The kinds the log lists.</summary>
     private static readonly TreatmentRecordKind[] LogKinds =
     [
@@ -64,7 +73,7 @@ public class TreatmentLogController(
     public async Task<ActionResult<TreatmentLogStats>> GetStats(
         [FromQuery] DateTime from,
         [FromQuery] DateTime to,
-        [FromQuery] int dayCount = 1,
+        [FromQuery, Range(MinDayCount, MaxDayCount)] int dayCount = 1,
         [FromQuery] TreatmentLogCategory category = TreatmentLogCategory.All,
         [FromQuery] string? search = null,
         CancellationToken ct = default)
@@ -73,8 +82,6 @@ public class TreatmentLogController(
             return this.BadRequestProblem("to must be after from.");
         if (this.RejectDateSpan(from, to) is { } overlong)
             return overlong;
-        if (dayCount < 1)
-            return this.BadRequestProblem("dayCount must be at least 1.");
 
         var read = await reader.ReadAsync(LogKinds, HttpContext.GetGrantedScopes(), from, to, ct);
         var records = TreatmentLogFilter.Apply(

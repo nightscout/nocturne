@@ -1,14 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MissingTherapySetting } from "@nocturne/api-client";
 import { signInLocals } from "#lib/test-utils/sign-in-locals.js";
 
 const getPredictions = vi.fn();
+const getStatus = vi.fn();
 let isShareHost = false;
 
 vi.mock("$app/server", () => ({
   getRequestEvent: () => ({
     locals: {
       ...signInLocals(isShareHost, "/"),
-      apiClient: { predictions: { getPredictions } },
+      apiClient: { predictions: { getPredictions, getStatus } },
     },
   }),
   query: (_schema: unknown, fn: unknown) => fn,
@@ -57,5 +59,32 @@ describe("getPredictions", () => {
 
     await expect(load()).rejects.toMatchObject({ status: 500 });
     expect(log).toHaveBeenCalled();
+  });
+});
+
+describe("getPredictionStatus", () => {
+  const status = () =>
+    (predictions.getPredictionStatus as unknown as (props: object) => Promise<unknown>)({});
+
+  beforeEach(() => getStatus.mockReset());
+
+  it("passes on the setting whose absence turns the forecast off", async () => {
+    getStatus.mockResolvedValue({
+      available: true,
+      source: "OrefWasm",
+      missingSetting: MissingTherapySetting.Sensitivity,
+    });
+
+    await expect(status()).resolves.toEqual({
+      available: true,
+      source: "OrefWasm",
+      missingSetting: MissingTherapySetting.Sensitivity,
+    });
+  });
+
+  it("names no setting when none is missing", async () => {
+    getStatus.mockResolvedValue({ available: true, source: "OrefWasm" });
+
+    await expect(status()).resolves.toMatchObject({ available: true, missingSetting: null });
   });
 });

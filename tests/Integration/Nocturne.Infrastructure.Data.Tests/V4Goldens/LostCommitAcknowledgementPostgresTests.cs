@@ -60,7 +60,7 @@ public sealed class LostCommitAcknowledgementPostgresTests(V4GoldenFixture fx)
         var repository = new BolusRepository(
             new TestNocturneDbContextFactory(retrying),
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<BolusRepository>.Instance,
             broadcaster);
 

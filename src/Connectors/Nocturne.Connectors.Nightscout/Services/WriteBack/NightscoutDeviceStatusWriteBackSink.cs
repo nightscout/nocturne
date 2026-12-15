@@ -32,7 +32,7 @@ public class NightscoutDeviceStatusWriteBackSink(
     protected override string Endpoint => "/api/v1/devicestatus";
 
     protected override bool ShouldSkip(DeviceStatus item)
-        => item.DataSource == DataSources.NightscoutConnector;
+        => DataSources.IsNightscoutConnector(item.DataSource);
 
     protected override bool IsAlreadyStored(string refusal)
         => refusal.Contains("E11000", StringComparison.Ordinal);

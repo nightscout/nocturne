@@ -64,7 +64,7 @@ public class EntryDecomposerBatchTests : IDisposable
             .ReturnsAsync((GlucoseProcessing?)null);
         _glucoseResolver = new GlucoseProcessingResolver(mockConfigProvider.Object);
 
-        _decomposer = CreateDecomposer(Mock.Of<IAuditContext>());
+        _decomposer = CreateDecomposer(new TestAuditActor());
     }
 
     private EntryDecomposer CreateDecomposer(IAuditContext auditContext) =>

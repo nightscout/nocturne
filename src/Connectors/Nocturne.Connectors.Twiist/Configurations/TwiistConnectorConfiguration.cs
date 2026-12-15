@@ -17,6 +17,7 @@ namespace Nocturne.Connectors.Twiist.Configurations;
     ConnectorCategory.Cgm,
     "Connect to Twiist Insight (Omnipod 5 / Tidepool Loop) via the follower API",
     "Twiist Insight",
+    Manufacturer = null, Relay = false,
     SupportsHistoricalSync = false,
     SupportsManualSync = true,
     SupportedDataTypes = [SyncDataType.Glucose, SyncDataType.Boluses, SyncDataType.CarbIntake, SyncDataType.TempBasals],

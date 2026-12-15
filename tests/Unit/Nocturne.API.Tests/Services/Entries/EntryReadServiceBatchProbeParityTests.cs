@@ -42,7 +42,7 @@ public class EntryReadServiceBatchProbeParityTests : IDisposable
         _context = _db.CreateContext();
 
         var factory = new TestNocturneDbContextFactory(_context);
-        var audit = new Mock<IAuditContext>().Object;
+        var audit = new TestAuditActor();
         var demoMode = new Mock<IDemoModeService>();
         demoMode.Setup(d => d.IsEnabled).Returns(false);
 

@@ -14,6 +14,7 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.V4;
 
@@ -68,7 +69,7 @@ internal static partial class TreatmentDecomposerDoubles
             activeProfiles ?? new Mock<IActiveProfileResolver>().AnswersInsulinContexts(_ => null).Object,
             insulin ?? Mock.Of<IPatientInsulinRepository>(),
             relativeTempBasalRates ?? TempBasalTestDeps.Unscheduled(),
-            audit ?? Mock.Of<IAuditContext>(),
+            audit ?? new TestAuditActor(),
             new ServiceCollection().BuildServiceProvider(),
             logger ?? NullLogger<TreatmentDecomposer>.Instance,
             time,

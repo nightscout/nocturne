@@ -2,6 +2,10 @@
 title: Year Overview
 ---
 
+<script>
+  import Cite from '#lib/components/docs/Cite.svelte';
+</script>
+
 # Year Overview
 
 The Year Overview answers the question "how did my whole year go?". It shows
@@ -38,8 +42,9 @@ records of each type.
 ### Glycemic Risk Index, month by month
 
 Under each calendar, a chart shows your Glycemic Risk Index (GRI) for each
-month. The GRI puts the risk of lows and highs into one score, from 0 to 100. A
-lower score means less risk. The chart has five zones:
+month. The GRI puts the risk of lows and highs into one score, from 0 to 100.
+A lower score means less risk. The GRI is from <Cite id="klonoff2023" />. The
+chart has five zones:
 
 | Zone | GRI |
 |------|-----|

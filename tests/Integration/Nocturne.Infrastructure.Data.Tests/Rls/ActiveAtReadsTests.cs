@@ -8,6 +8,7 @@ using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.Infrastructure.Data.Tests.Rls;
 
@@ -94,13 +95,13 @@ public class ActiveAtReadsTests : IAsyncLifetime
     private static TempBasalRepository TempBasals(IServiceProvider scope) => new(
         scope.GetRequiredService<INocturneDbContextFactory>(),
         new Mock<IDuplicateLinker>().Object,
-        new Mock<IAuditContext>().Object,
+        new TestAuditActor(),
         NullLogger<TempBasalRepository>.Instance);
 
     private static StateSpanRepository StateSpans(IServiceProvider scope) => new(
         scope.GetRequiredService<INocturneDbContextFactory>(),
         new Mock<IDuplicateLinker>().Object,
-        new Mock<IAuditContext>().Object,
+        new TestAuditActor(),
         NullLogger<StateSpanRepository>.Instance);
 
     private static AlertRepository Alerts(IServiceProvider scope) => new(scope.GetRequiredService<INocturneDbContextFactory>());

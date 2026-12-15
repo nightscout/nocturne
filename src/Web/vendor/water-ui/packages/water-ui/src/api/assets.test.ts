@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import manifest from '../../scripts/bake-manifest.json';
-import { ARTWORK_ASPECT, type ArtworkId, type PaletteId } from '../types';
+import { ARTWORK_ASPECT, BAKED_DETAIL, type ArtworkId, type PaletteId } from '../types';
 import { bundledUrl } from './bundled-assets';
 import { assetUrl, bundledArtworkIds, defaultPaletteFor, hasBundledAsset, iconAssetKey, imageFormat, resetImageFormat, DEFAULT_PALETTE } from './assets';
 
@@ -27,6 +27,10 @@ describe('curated bundle', () => {
       expect(DEFAULT_PALETTE[id]).toBeDefined();
       expect(defaultPaletteFor(id)).toBe(DEFAULT_PALETTE[id]);
     }
+  });
+
+  it('bakes at the detail a still-first player goes live on', () => {
+    expect(manifest.detail).toBe(BAKED_DETAIL);
   });
 
   it('keeps the manifest palettes in sync with DEFAULT_PALETTE', () => {

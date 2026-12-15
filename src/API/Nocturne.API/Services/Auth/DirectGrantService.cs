@@ -46,7 +46,8 @@ public interface IDirectGrantService
     /// <param name="userAgent">The caller's user agent, for the audit trail.</param>
     /// <param name="createdBySubjectId">
     /// The member who made the grant for <paramref name="subjectId"/>, a device credential's maker;
-    /// null for a grant the subject makes for itself.
+    /// null for a grant the subject makes for itself. When set, the grant ends no later than the maker's
+    /// membership, re-read under the maker's lock (<see cref="IOAuthGrantRepository.CreateMadeAsync"/>).
     /// </param>
     /// <param name="actor">
     /// Who performed the action when it was not the grant's own subject. Leave null on the
@@ -188,23 +189,28 @@ public class DirectGrantService : IDirectGrantService
 
         await using var unit = await OpenAsync(pinnedTenantId, ct);
         var grants = new OAuthGrantRepository(unit);
-        var grantId = await grants.CreateAsync(
-            new NewOAuthGrant(
-                ClientEntityId: null,
-                subjectId,
-                OAuthGrantTypes.Direct,
-                normalizedScopes,
-                label,
-                TokenHash: HashUtils.Sha256Hex(plaintextToken),
-                // Also store the SHA-1 of the token so uploaders that use the legacy Nightscout
-                // api-secret protocol (Loop, AAPS, Trio, iAPS) — which pre-hash the value with SHA-1
-                // before sending — authenticate with this same token via ApiKeyHandler's legacy path.
-                LegacySecretHash: HashUtils.Sha1Hex(plaintextToken),
-                expiresAt,
-                limitTo24Hours,
-                CreatedBySubjectId: createdBySubjectId),
-            ct);
-        await unit.CommitAsync(token => unit.Context.SaveChangesAsync(token), ct);
+        // Also store the SHA-1 of the token so uploaders that use the legacy Nightscout
+        // api-secret protocol (Loop, AAPS, Trio, iAPS), which pre-hash the value with SHA-1
+        // before sending, authenticate with this same token via ApiKeyHandler's legacy path.
+        var legacySecretHash = HashUtils.Sha1Hex(plaintextToken);
+        var grantId = await unit.CommitAsync(async token =>
+        {
+            var id = await grants.CreateMadeAsync(
+                new NewOAuthGrant(
+                    ClientEntityId: null,
+                    subjectId,
+                    OAuthGrantTypes.Direct,
+                    normalizedScopes,
+                    label,
+                    TokenHash: HashUtils.Sha256Hex(plaintextToken),
+                    LegacySecretHash: legacySecretHash,
+                    expiresAt,
+                    limitTo24Hours,
+                    CreatedBySubjectId: createdBySubjectId),
+                token);
+            await unit.Context.SaveChangesAsync(token);
+            return id;
+        }, grants.LandedAsync, ct: ct);
         var grant = await grants.GetAsync(grantId, ct)
             ?? throw new InvalidOperationException($"Grant {grantId} is not readable on the unit that created it.");
 

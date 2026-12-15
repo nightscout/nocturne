@@ -14,6 +14,7 @@ public static class ConnectorMetadataService
     private static readonly Dictionary<string, ConnectorDisplayInfo> ConnectorsByDataSourceId = new();
     private static readonly Dictionary<string, ConnectorRegistrationAttribute> RegistrationsByConnectorId = new();
     private static readonly Dictionary<string, Type> ConfigurationTypesByConnectorId = new();
+    private static readonly Dictionary<string, string> ManufacturersByDataSourceId = new(StringComparer.OrdinalIgnoreCase);
     private static bool _initialized;
     private static readonly Lock Lock = new();
 
@@ -109,6 +110,21 @@ public static class ConnectorMetadataService
         return ConnectorsByDataSourceId.ContainsKey(dataSourceId);
     }
 
+    /// <summary>
+    ///     The manufacturer a connector declares for the records it writes under
+    ///     <paramref name="dataSourceId"/>, current or legacy
+    ///     (<see cref="ConnectorRegistrationAttribute.LegacyDataSourceIds"/>), compared without case.
+    ///     Null when the source is not a connector, or its connector carries any manufacturer's data.
+    /// </summary>
+    public static string? ManufacturerOfDataSource(string? dataSourceId)
+    {
+        if (string.IsNullOrEmpty(dataSourceId))
+            return null;
+
+        EnsureInitialized();
+        return ManufacturersByDataSourceId.GetValueOrDefault(dataSourceId);
+    }
+
     private static void EnsureInitialized()
     {
         if (_initialized)
@@ -142,6 +158,10 @@ public static class ConnectorMetadataService
                     };
 
                     ConnectorsByDataSourceId[attr.DataSourceId] = info;
+
+                    if (attr.Manufacturer is not null)
+                        foreach (var id in attr.LegacyDataSourceIds.Prepend(attr.DataSourceId))
+                            ManufacturersByDataSourceId[id] = attr.Manufacturer;
 
                     RegistrationsByConnectorId[attr.ConnectorId] = attr;
                     ConfigurationTypesByConnectorId[attr.ConnectorId] = type;

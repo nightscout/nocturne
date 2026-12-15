@@ -184,6 +184,9 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
         // Process each device status record (date parsing, validation, etc.)
         foreach (var deviceStatus in deviceStatusRecords)
         {
+            // The device check, the id and created_at fills and the dedup lookup read these before the
+            // service purifies the record; a markup-only device is a missing one.
+            _documentProcessingService.SanitizeNamed(deviceStatus, ["_id", "device", "created_at"]);
             // Nightscout V3 Strict Validation: device field is required
             if (string.IsNullOrWhiteSpace(deviceStatus.Device))
             {
@@ -208,6 +211,14 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
                 // deletes it, when the write names it (InvalidUploads in Services/V4).
                 if (existing != null && single.IsValid != false)
                 {
+                    var sent = deviceStatusData.ValueKind == JsonValueKind.Array
+                        ? deviceStatusData[0]
+                        : deviceStatusData;
+                    if (UnwrittenUpdateAnswer(
+                            V3Collection.DeviceStatus, sent, ToDocument(existing), existing.Id,
+                            replace: true, deduplication: true) is { } refused)
+                        return refused;
+
                     return V3Deduplicated(existing.Id, existing.SrvModified);
                 }
             }
@@ -281,6 +292,8 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
                 "Request body must contain valid device status data"
             );
         }
+
+        _documentProcessingService.PurifyDocument(deviceStatus);
 
         var stored = await _deviceStatuses.GetDeviceStatusByIdAsync(id, cancellationToken);
         if (stored is null && deviceStatus.IsValid == false)

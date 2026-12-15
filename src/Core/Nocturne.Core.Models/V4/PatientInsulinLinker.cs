@@ -27,7 +27,7 @@ public static class PatientInsulinLinker
                 Dia = insulin.Dia,
                 Peak = insulin.Peak,
                 Curve = insulin.Curve,
-                Concentration = insulin.Concentration,
+                Concentration = insulin.Concentration ?? context.Concentration,
             }
             : context with { PatientInsulinId = insulin.Id };
 

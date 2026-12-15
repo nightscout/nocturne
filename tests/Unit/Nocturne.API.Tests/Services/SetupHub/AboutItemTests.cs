@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Nocturne.API.Services.SetupHub;
 using Nocturne.API.Services.SetupHub.Items;
+using Nocturne.Core.Contracts.SetupHub;
 using Nocturne.Core.Models.SetupHub;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -99,7 +100,7 @@ public class AboutItemTests
     {
         var act = () => _service.ConfirmAboutAsync(null, CancellationToken.None);
 
-        await act.Should().ThrowAsync<InvalidOperationException>();
+        await act.Should().ThrowAsync<SetupConflictException>().WithMessage("There is no patient record to confirm.");
     }
 
     [Fact]

@@ -35,8 +35,8 @@ public class ActivityDecomposerFixedQueryTests : IDisposable
     public ActivityDecomposerFixedQueryTests()
     {
         _context.TenantId = Guid.Parse("00000000-0000-0000-0000-000000000001");
-        _spans.Setup(s => s.CreateActivitiesAsStateSpansAsync(It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<StateSpan> spans, CancellationToken _) => spans);
+        _spans.Setup(s => s.CreateActivitiesAsStateSpansAsync(It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<StateSpan> spans, WriteOrigin _, CancellationToken _) => spans);
     }
 
     public void Dispose()

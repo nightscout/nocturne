@@ -1,5 +1,6 @@
 using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.API.Services.V4;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -31,6 +32,7 @@ public class ProfileProjectionService : IProfileProjectionService
     private readonly ISensitivityScheduleRepository _sensitivityRepo;
     private readonly ITargetRangeScheduleRepository _targetRangeRepo;
     private readonly IRemoteControlRegistrationRepository _registrations;
+    private readonly ITenantAccessor _tenant;
 
     public ProfileProjectionService(
         ITherapySettingsRepository therapyRepo,
@@ -38,7 +40,8 @@ public class ProfileProjectionService : IProfileProjectionService
         ICarbRatioScheduleRepository carbRatioRepo,
         ISensitivityScheduleRepository sensitivityRepo,
         ITargetRangeScheduleRepository targetRangeRepo,
-        IRemoteControlRegistrationRepository registrations)
+        IRemoteControlRegistrationRepository registrations,
+        ITenantAccessor tenant)
     {
         _therapyRepo = therapyRepo;
         _basalRepo = basalRepo;
@@ -46,6 +49,7 @@ public class ProfileProjectionService : IProfileProjectionService
         _sensitivityRepo = sensitivityRepo;
         _targetRangeRepo = targetRangeRepo;
         _registrations = registrations;
+        _tenant = tenant;
     }
 
     /// <inheritdoc />
@@ -400,6 +404,64 @@ public class ProfileProjectionService : IProfileProjectionService
             .Where(t => t.CorrelationId is null));
 
         return owners;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout holds a profile only as an uploaded document, so a tenant with schedules
+    /// and none is a state it cannot be in. The document is assembled from the schedules the therapy resolvers
+    /// read, one store per profile name that has basal, carb ratio and sensitivity schedules (a target range is
+    /// optional), through <see cref="AssembleDocument"/> as settings rows holding no value of their own. Nothing
+    /// is stored. Its id is derived from the tenant, it is stamped by the newest of the schedules, and its default
+    /// is <see cref="ProfileStoreTimeline.ImplicitDefault"/> when held, else the store of the newest schedule.
+    /// </remarks>
+    public async Task<Profile?> GetProjectedProfileAsync(CancellationToken ct = default)
+    {
+        if (await _therapyRepo.GetNewestDocumentIdAsync(ct) is not null)
+            return null;
+
+        var names = (await Task.WhenAll(
+                _basalRepo.GetProfileNamesAsync(ct),
+                _carbRatioRepo.GetProfileNamesAsync(ct),
+                _sensitivityRepo.GetProfileNamesAsync(ct),
+                _targetRangeRepo.GetProfileNamesAsync(ct)))
+            .SelectMany(n => n)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (names.Count == 0)
+            return null;
+
+        var stores = names.Select(name => new TherapySettings { ProfileName = name }).ToList();
+        var schedules = await PageSchedulesForAsync(stores, ct);
+
+        var id = MongoObjectId.Coerce($"profile-projection:{_tenant.TenantId}");
+        var held = new List<TherapySettings>();
+        foreach (var settings in stores)
+        {
+            var basal = schedules.Basal.GetValueOrDefault(settings);
+            var carbRatio = schedules.CarbRatio.GetValueOrDefault(settings);
+            var sensitivity = schedules.Sensitivity.GetValueOrDefault(settings);
+            if (basal is null || carbRatio is null || sensitivity is null)
+                continue;
+
+            var found = new IV4Record?[] { basal, carbRatio, sensitivity, schedules.TargetRange.GetValueOrDefault(settings) }
+                .OfType<IV4Record>()
+                .ToList();
+            settings.LegacyId = id;
+            settings.Timestamp = found.Max(r => r.Timestamp);
+            settings.CreatedAt = found.Min(r => r.CreatedAt);
+            held.Add(settings);
+        }
+
+        if (held.Count == 0)
+            return null;
+
+        var timeline = ProfileStoreTimeline.From([.. held.Select(StoreRow)]);
+        var profile = AssembleDocument(held, [], schedules, timeline, remoteControl: null);
+        foreach (var store in profile.Store.Values)
+            store.Delay = null;
+
+        return profile;
     }
 
     /// <inheritdoc />

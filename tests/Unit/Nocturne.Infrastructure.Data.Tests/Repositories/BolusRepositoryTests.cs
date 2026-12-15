@@ -39,7 +39,7 @@ public class BolusRepositoryTests : IDisposable
         _repo = new BolusRepository(
             new TestNocturneDbContextFactory(_context),
             _linker.Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<BolusRepository>.Instance);
     }
 

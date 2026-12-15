@@ -220,12 +220,6 @@ public record DeduplicationResult
     /// </summary>
     [JsonPropertyName("success")]
     public bool Success { get; init; }
-
-    /// <summary>
-    /// Error message if the job failed
-    /// </summary>
-    [JsonPropertyName("errorMessage")]
-    public string? ErrorMessage { get; init; }
 }
 
 public record DeduplicationJobStatus

@@ -117,6 +117,27 @@ public class PatientInsulinLinkerTests
     }
 
     [Fact]
+    public void AnInsulinWithNoConcentrationLeavesTheOneTheContextHeld()
+    {
+        var fiasp = Insulin("Fiasp");
+
+        var linked = PatientInsulinLinker.Link(Context("Fiasp", dia: 0, peak: 0) with { Concentration = 200 }, fiasp);
+
+        linked.Concentration.Should().Be(200);
+    }
+
+    [Fact]
+    public void AnInsulinWithAConcentrationWinsOverTheContexts()
+    {
+        var fiasp = Insulin("Fiasp");
+        fiasp.Concentration = 300;
+
+        var linked = PatientInsulinLinker.Link(Context("Fiasp", dia: 0, peak: 0) with { Concentration = 200 }, fiasp);
+
+        linked.Concentration.Should().Be(300);
+    }
+
+    [Fact]
     public void AContextWithNoTimesTakesThePersonsInsulin()
     {
         var fiasp = Insulin("Fiasp");

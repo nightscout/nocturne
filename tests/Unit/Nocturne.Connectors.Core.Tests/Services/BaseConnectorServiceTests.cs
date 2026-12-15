@@ -330,7 +330,7 @@ public class BaseConnectorServiceTests
 
     [ConnectorRegistration(
         "Declared", "declared", "DECLARED", "Declared", "declared-source",
-        HistoryReachUnit = HistoryReachUnit.Days, HistoryReachAmount = 3)]
+        HistoryReachUnit = HistoryReachUnit.Days, HistoryReachAmount = 3, Manufacturer = null, Relay = false)]
     public class DeclaredReachConfig : BaseConnectorConfiguration;
 
     private sealed class DeclaredReachProbe(TimeProvider clock)
@@ -368,7 +368,7 @@ public class BaseConnectorServiceTests
     /// <summary>A configuration whose setting reads the source's whole history in place of the declared reach.</summary>
     [ConnectorRegistration(
         "Setting", "setting", "SETTING", "Setting", "setting-source",
-        HistoryReachUnit = HistoryReachUnit.Days, HistoryReachAmount = 3)]
+        HistoryReachUnit = HistoryReachUnit.Days, HistoryReachAmount = 3, Manufacturer = null, Relay = false)]
     public class SettingReachConfig : BaseConnectorConfiguration
     {
         public bool ReadsWholeHistory { get; set; }

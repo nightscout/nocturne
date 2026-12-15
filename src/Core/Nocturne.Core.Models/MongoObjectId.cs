@@ -52,6 +52,23 @@ public static class MongoObjectId
     });
 
     /// <summary>
+    /// The ObjectId a record uploaded without an id is stored under when every upload of the same
+    /// record must land on the same id, in any process and on any replica: the first 24 hex chars of
+    /// the SHA-256 of <paramref name="key"/>, its version nibble zeroed as <see cref="NewObjectId"/>
+    /// zeroes it.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="string.GetHashCode()"/> is seeded per process, so an id built from it names another
+    /// record after a restart.
+    /// </remarks>
+    public static string Derive(string key) => string.Create(24, key, static (chars, key) =>
+    {
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(key));
+        Convert.ToHexStringLower(hash.AsSpan(0, 12)).AsSpan().CopyTo(chars);
+        chars[12] = '0';
+    });
+
+    /// <summary>
     /// Coerces any identifier into a 24-hex ObjectId for the wire:
     /// an existing ObjectId passes through, a UUID becomes its 24-hex prefix, and anything else
     /// (e.g. a synthetic or non-UUID legacy id) is hashed deterministically to 24 hex.

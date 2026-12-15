@@ -128,7 +128,7 @@ public sealed class MemberInviteControllerGrantCeilingPostgresTests(MemberInvite
     {
         var tenantAccessor = SettableTenantAccessor.Resolved(_tenantId);
 
-        var httpContext = new DefaultHttpContext();
+        var httpContext = new DefaultHttpContext { RequestServices = TestRequestServices.Build(clamped: false) };
         httpContext.Items["GrantedScopes"] = (IReadOnlySet<string>)new HashSet<string>(grantedScopes);
         httpContext.Items["AuthContext"] = new AuthContext
         {
@@ -869,9 +869,9 @@ public sealed class MemberInviteControllerGrantCeilingPostgresTests(MemberInvite
         bool? limited = null;
         invites.Setup(i => i.CreateInviteAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IEnumerable<string>>(), It.IsAny<List<Guid>>(),
-                It.IsAny<DateTime?>(), It.IsAny<List<string>?>(), It.IsAny<string?>(), It.IsAny<int>(),
-                It.IsAny<int?>(), It.IsAny<bool>(), It.IsAny<string?>()))
-            .Callback((Guid _, Guid _, IEnumerable<string> g, List<Guid> _, DateTime? e, List<string>? _, string? _, int _, int? _, bool l, string? _) =>
+                It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<List<string>?>(), It.IsAny<string?>(), It.IsAny<int>(),
+                It.IsAny<int?>(), It.IsAny<bool>()))
+            .Callback((Guid _, Guid _, IEnumerable<string> g, List<Guid> _, DateTime? e, string _, List<string>? _, string? _, int _, int? _, bool l) =>
             {
                 granter = g;
                 end = e;

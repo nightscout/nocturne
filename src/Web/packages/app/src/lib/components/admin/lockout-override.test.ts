@@ -4,7 +4,11 @@ import { withLockoutOverride } from "./lockout-override";
 
 function refusedUnlessForced() {
   return vi.fn(async (force: boolean) => {
-    if (!force) error(409, "Disabling this provider would leave accounts with no way to sign in");
+    if (!force)
+      error(409, {
+        message: "Disabling this provider would leave accounts with no way to sign in",
+        code: "would_lock_out_users",
+      });
   });
 }
 
@@ -45,6 +49,23 @@ describe("withLockoutOverride", () => {
       status: 500,
     });
 
+    expect(confirmOverride).not.toHaveBeenCalled();
+  });
+
+  it("lets a 409 that is not a lockout refusal through without asking", async () => {
+    const run = vi.fn(async (_force: boolean) =>
+      error(409, {
+        message: "Identity providers come from configuration, so they are changed there.",
+        code: "oidc_provider_config_managed",
+      })
+    );
+    const confirmOverride = vi.fn(() => true);
+
+    await expect(withLockoutOverride("Google", run, confirmOverride)).rejects.toMatchObject({
+      status: 409,
+    });
+
+    expect(run.mock.calls).toEqual([[false]]);
     expect(confirmOverride).not.toHaveBeenCalled();
   });
 });

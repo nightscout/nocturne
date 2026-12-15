@@ -49,8 +49,8 @@ public class TreatmentDecomposerInferredCopyTests : IDisposable
             .Callback((IReadOnlyList<V4Models.DeviceEvent> events, CancellationToken _) => _reactions.AddRange(events.Select(e => ("replayed", e.Id))))
             .Returns(Task.CompletedTask);
 
-        _decomposer = TreatmentDecomposerDoubles.Stored(factory, linker, Mock.Of<IAuditContext>(), deviceEventReactor: reactor.Object);
-        _events = new DeviceEventRepository(factory, linker, Mock.Of<IAuditContext>(), NullLogger<DeviceEventRepository>.Instance);
+        _decomposer = TreatmentDecomposerDoubles.Stored(factory, linker, new TestAuditActor(), deviceEventReactor: reactor.Object);
+        _events = new DeviceEventRepository(factory, linker, new TestAuditActor(), NullLogger<DeviceEventRepository>.Instance);
     }
 
     public void Dispose()

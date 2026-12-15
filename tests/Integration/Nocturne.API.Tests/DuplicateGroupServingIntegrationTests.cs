@@ -17,6 +17,7 @@ using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -222,9 +223,9 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
     public async Task A_relay_first_span_group_keeps_its_id_when_the_linker_moves_it_to_the_device_span()
     {
         await InScopeAsync(s => s.GetRequiredService<IStateSpanRepository>().UpsertStateSpanAsync(
-            Span(DataSources.GlookoConnector, "glooko-target-1", RelayTarget)));
+            Span(DataSources.GlookoConnector, "glooko-target-1", RelayTarget), WriteOrigin.Live));
         await InScopeAsync(s => s.GetRequiredService<IStateSpanRepository>().UpsertStateSpanAsync(
-            Span(DataSources.DexcomConnector, "pump-target-1", DeviceTarget)));
+            Span(DataSources.DexcomConnector, "pump-target-1", DeviceTarget), WriteOrigin.Live));
 
         await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
         {
@@ -305,8 +306,12 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
         var (relay, device) = await SeedSpansAsync();
         var servedId = relay.Id.ToString();
 
-        (await InScopeAsync(s => s.GetRequiredService<IStateSpanRepository>().DeleteBySourceAsync(DataSources.DexcomConnector)))
-            .Should().Be(1);
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            (await db.AuditedSoftDeleteAsync(
+                db.StateSpans.Where(s => s.Source == DataSources.DexcomConnector), auditContext: null, "test"))
+                .Should().Be(1);
+        }
 
         (await ServedSpansAsync()).Should().ContainSingle().Which.Id.Should().Be(servedId, "the group is still served");
         var history = await InScopeAsync(s => s.GetRequiredService<ITreatmentService>().GetTreatmentsModifiedSinceAsync(0));
