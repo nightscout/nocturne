@@ -16,6 +16,19 @@ public class PreBolusSplitTests
     };
 
     [Fact]
+    public void A_split_meal_keeps_the_fat_and_protein_with_the_carbs()
+    {
+        var meal = Meal(insulin: 2, preBolus: 15);
+        meal.Fat = 12;
+        meal.Protein = 8;
+
+        var records = PreBolusSplit.Split(meal, m => m.Id = "m1");
+
+        (records[0].Fat, records[0].Protein).Should().Be(((double?)null, (double?)null));
+        (records[1].Fat, records[1].Protein).Should().Be((12d, 8d));
+    }
+
+    [Fact]
     public void A_split_meal_as_its_bolus_is_stored_holds_no_carbs_and_the_meal_keeps_them()
     {
         var meal = Meal(insulin: 2, preBolus: 15);

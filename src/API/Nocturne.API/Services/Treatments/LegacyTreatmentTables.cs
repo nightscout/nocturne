@@ -1501,8 +1501,8 @@ internal static class LegacyTreatmentTables
             PreBolus = TreatmentUploadedPreBolus.Of(bolus.AdditionalProperties),
             Carbs = carb.Carbs,
             FoodType = TreatmentFood.DeriveFoodType(foods),
-            Fat = DeriveTotalFat(foods),
-            Protein = DeriveTotalProtein(foods),
+            Fat = DeriveTotalFat(foods) ?? carb.FatGrams,
+            Protein = DeriveTotalProtein(foods) ?? carb.ProteinGrams,
             AbsorptionTime = carb.AbsorptionTime,
             CarbTime = carb.CarbTime.HasValue ? (int?)((int)carb.CarbTime.Value) : null,
             DataSource = bolus.DataSource,
@@ -1556,8 +1556,8 @@ internal static class LegacyTreatmentTables
             Mills = carb.Mills,
             Carbs = carb.Carbs,
             FoodType = TreatmentFood.DeriveFoodType(foods),
-            Fat = DeriveTotalFat(foods),
-            Protein = DeriveTotalProtein(foods),
+            Fat = DeriveTotalFat(foods) ?? carb.FatGrams,
+            Protein = DeriveTotalProtein(foods) ?? carb.ProteinGrams,
             AbsorptionTime = carb.AbsorptionTime,
             CarbTime = carb.CarbTime.HasValue ? (int?)((int)carb.CarbTime.Value) : null,
             DataSource = carb.DataSource,
@@ -1568,7 +1568,7 @@ internal static class LegacyTreatmentTables
         return treatment;
     }
 
-    private static double? DeriveTotalFat(List<TreatmentFood> foods)
+    internal static double? DeriveTotalFat(List<TreatmentFood> foods)
     {
         var sum = foods
             .Where(f => f.FatPerPortion.HasValue && f.Portions > 0)
@@ -1576,7 +1576,7 @@ internal static class LegacyTreatmentTables
         return sum > 0 ? sum : null;
     }
 
-    private static double? DeriveTotalProtein(List<TreatmentFood> foods)
+    internal static double? DeriveTotalProtein(List<TreatmentFood> foods)
     {
         var sum = foods
             .Where(f => f.ProteinPerPortion.HasValue && f.Portions > 0)

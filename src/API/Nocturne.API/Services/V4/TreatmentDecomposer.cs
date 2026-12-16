@@ -356,6 +356,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var sanitizedEventTypeForLog = LogText.Sanitize(treatment.EventType);
         var hasInsulin = treatment.Insulin is > 0;
         var hasCarbs = treatment.Carbs is > 0;
+        var hasNutrition = hasCarbs || treatment.Fat is > 0 || treatment.Protein is > 0;
 
         var produceBolus = false;
         var produceCarbIntake = false;
@@ -401,8 +402,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             // insulin (CarbsExtension.kt, BolusExtension.kt); each half decomposes into what it
             // carries, so neither gains a zero-valued twin. A record carrying neither keeps both,
             // so it still round-trips as the Meal Bolus it was sent as.
-            produceBolus = hasInsulin || !hasCarbs;
-            produceCarbIntake = hasCarbs || !hasInsulin;
+            produceBolus = hasInsulin || !hasNutrition;
+            produceCarbIntake = hasNutrition || !hasInsulin;
         }
         else if (string.Equals(eventType, TreatmentTypes.CorrectionBolus, StringComparison.OrdinalIgnoreCase)
               || string.Equals(eventType, TreatmentTypes.Smb, StringComparison.OrdinalIgnoreCase)
@@ -418,7 +419,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         else if (string.Equals(eventType, TreatmentTypes.CarbCorrection, StringComparison.OrdinalIgnoreCase))
         {
             produceBolus = hasInsulin;
-            produceCarbIntake = hasCarbs || !hasInsulin;
+            produceCarbIntake = hasNutrition || !hasInsulin;
         }
         else if (string.Equals(eventType, TreatmentTypes.BgCheck, StringComparison.OrdinalIgnoreCase))
         {
@@ -467,7 +468,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         {
             if (hasInsulin)
                 produceBolus = true;
-            if (hasCarbs)
+            if (hasNutrition)
                 produceCarbIntake = true;
 
             if (produceBolus || produceCarbIntake)
@@ -960,6 +961,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 treatment),
             Timestamp = treatment.Mills.ToUtcDateTime(),
             Carbs = treatment.Carbs ?? 0,
+            FatGrams = treatment.Fat,
+            ProteinGrams = treatment.Protein,
             Device = UploadedDevice(treatment),
             App = UploadedAppFields.AppOf(treatment),
             DataSource = treatment.DataSource,
@@ -2699,15 +2702,14 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     }
 
     /// <summary>
-    /// Takes out of <paramref name="carbs"/> each one that updates a served food log (<see cref="FoodLogCarbHolds.IsServed"/>)
-    /// and edits it (<see cref="FoodLogCarbHolds.EditsTheEntry"/>), and holds that food log with the edit in place of
-    /// updating it. One that edits nothing still updates the row, under its key. A legacy treatment carries neither the
-    /// key nor fat and protein, so each keeps the stored row's.
+    /// Hold edits to a served food log via <see cref="FoodLogCarbHolds"/>. Legacy writes
+    /// retain the connector key and any omitted fat or protein values.
     /// </summary>
     private async Task HoldEditedFoodLogsAsync(
         List<V4Models.CarbIntake> carbs, IReadOnlyList<V4Models.CarbIntake> storedRows, TreatmentDecomposition result,
         Func<V4Models.IV4Record, int?> treatmentOf, WriteOrigin origin, CancellationToken ct)
     {
+        CarbFoodIndex? foods = null;
         foreach (var record in carbs.ToList())
         {
             if (OfRejected(record, treatmentOf, result)
@@ -2716,8 +2718,19 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 continue;
 
             record.SyncIdentifier = served.SyncIdentifier;
-            record.FatGrams = served.FatGrams;
-            record.ProteinGrams = served.ProteinGrams;
+            record.FatGrams ??= served.FatGrams;
+            record.ProteinGrams ??= served.ProteinGrams;
+            if (record.FatGrams != served.FatGrams || record.ProteinGrams != served.ProteinGrams)
+            {
+                // A legacy client can echo portion totals that differ from the original food log.
+                foods ??= new CarbFoodIndex(await _treatmentFoodService.GetByCarbIntakeIdsAsync(
+                    storedRows.Where(FoodLogCarbHolds.IsServed).Select(c => c.Id), ct));
+                var lines = foods.For(served.Id);
+                if (record.FatGrams == LegacyTreatmentTables.DeriveTotalFat(lines))
+                    record.FatGrams = served.FatGrams;
+                if (record.ProteinGrams == LegacyTreatmentTables.DeriveTotalProtein(lines))
+                    record.ProteinGrams = served.ProteinGrams;
+            }
             if (!FoodLogCarbHolds.EditsTheEntry(served, record))
                 continue;
 
