@@ -95,12 +95,7 @@ packageExtensions:
     dependencies:
       vfile: "^6.0.0"
 
-# pnpm rejects a lockfile entry published within the last day. openapi-remote-codegen
-# is ours (ryceg/openapi-remote-codegen) and each release exists to fix a defect in
-# the wrappers this workspace generates, so waiting a day to adopt one buys nothing.
-# svelte 5.61.1 carries sveltejs/svelte#19100, which replaced a local patch of the
-# server compiler.
-# Drop an entry once its version ages past the cutoff.
+# pnpm rejects a lockfile entry published within the last day. An entry skips that check for
+# one exact version and ends with the date that version was published, as `# published YYYY-MM-DD`.
+# MinimumReleaseAgeExcludeGuardTests fails once the date is more than three days old: drop the entry.
 minimumReleaseAgeExclude:
-  - openapi-remote-codegen@0.10.1
-  - svelte@5.61.1
