@@ -1327,7 +1327,7 @@ public class PasskeyController : ControllerBase
         try
         {
             created = await tenantInvites.CreateTenantAsync(
-                claim.Value, request.Slug, request.SiteName, credResult.SubjectId, username, CancellationToken.None);
+                claim.Value, request.Slug, request.SiteName, credResult.SubjectId, CancellationToken.None);
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {

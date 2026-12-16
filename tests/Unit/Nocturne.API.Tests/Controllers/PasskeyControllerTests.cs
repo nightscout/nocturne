@@ -1304,7 +1304,7 @@ public class PasskeyControllerTests : IDisposable
             .ReturnsAsync(TenantInviteOutcome<Guid>.Ok(inviteId));
         tenantInvites
             .Setup(s => s.CreateTenantAsync(
-                inviteId, "founder-site", "Founder", newOwnerId, "founder", It.IsAny<CancellationToken>()))
+                inviteId, "founder-site", "Founder", newOwnerId, It.IsAny<CancellationToken>()))
             .Returns(() => TenantCreatedForAsync(newOwnerId));
         _subjectService.Setup(s => s.UpdateLastLoginAsync(newOwnerId))
             .ThrowsAsync(new DbUpdateException("the update failed"));
@@ -1888,7 +1888,7 @@ public class PasskeyControllerTests : IDisposable
         tenantInvites.Setup(s => s.ClaimAsync("tenant-invite-token", It.IsAny<CancellationToken>()))
             .ReturnsAsync(TenantInviteOutcome<Guid>.Ok(inviteId));
         tenantInvites
-            .Setup(s => s.CreateTenantAsync(inviteId, "founder-site", "Founder", retry.Id, "founder", It.IsAny<CancellationToken>()))
+            .Setup(s => s.CreateTenantAsync(inviteId, "founder-site", "Founder", retry.Id, It.IsAny<CancellationToken>()))
             .Returns(() => TenantCreatedForAsync(retry.Id));
 
         var result = await _controller.TenantInviteComplete(
@@ -1905,7 +1905,7 @@ public class PasskeyControllerTests : IDisposable
 
         result.Should().BeOfType<OkObjectResult>();
         tenantInvites.Verify(
-            s => s.CreateTenantAsync(inviteId, "founder-site", "Founder", retry.Id, "founder", It.IsAny<CancellationToken>()),
+            s => s.CreateTenantAsync(inviteId, "founder-site", "Founder", retry.Id, It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -2273,12 +2273,14 @@ public class PasskeyControllerTests : IDisposable
     /// </summary>
     private async Task<Guid> SeedPendingAccessRequestAsync(string displayName)
     {
+        var members = new TenantMembershipRepository(_db.ContextFactory.AsNocturneFactory(_tenantId), AccountLinkRoutes.Off);
         var subjectId = Guid.CreateVersion7();
         _dbContext.Subjects.Add(new SubjectEntity
         {
             Id = subjectId,
             Name = displayName,
-            Username = displayName.ToLowerInvariant().Replace(" ", "-"),
+            Username = await UsernameRules.FirstFreeAsync(
+                displayName, candidate => members.MemberHoldsUsernameAsync(_tenantId, candidate, CancellationToken.None)),
             IsActive = false,
             IsSystemSubject = false,
             ApprovalStatus = "Pending",
@@ -2733,7 +2735,7 @@ public class PasskeyControllerTests : IDisposable
             .ReturnsAsync(TenantInviteOutcome<Guid>.Ok(_creationLinkId));
         invites
             .Setup(s => s.CreateTenantAsync(
-                _creationLinkId, "founder-site", "Founder", ownerId, "founder", It.IsAny<CancellationToken>()))
+                _creationLinkId, "founder-site", "Founder", ownerId, It.IsAny<CancellationToken>()))
             .Returns(creates ?? (() => TenantCreatedForAsync(ownerId)));
         return invites;
     }
@@ -3257,7 +3259,7 @@ public class PasskeyControllerTests : IDisposable
         AssertRegistrationFailed(result);
         invites.Verify(s => s.ReleaseAsync(_creationLinkId), Times.Once);
         invites.Verify(
-            s => s.CreateTenantAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()),
+            s => s.CreateTenantAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
             Times.Never);
         rows.Should().BeEmpty();
         SetCookies().Should().BeEmpty();
@@ -3855,15 +3857,15 @@ public class PasskeyControllerTests : IDisposable
         _tenantService.Setup(s => s.ValidateSlugAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new SlugValidationResult(true));
         _tenantService
-            .Setup(s => s.CreateWithOwnerAsync("founder-site", "Founder", It.IsAny<Guid>(), "founder", It.IsAny<CancellationToken>()))
+            .Setup(s => s.CreateWithOwnerAsync("founder-site", "Founder", It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .Returns(async () =>
             {
                 await EnsureTenantAsync(Guid.CreateVersion7(), "founder-site");
                 throw new DbUpdateException("a concurrent create took the subdomain");
             });
         _tenantService
-            .Setup(s => s.CreateWithOwnerAsync("founder-two", "Founder", It.IsAny<Guid>(), "founder", It.IsAny<CancellationToken>()))
-            .Returns((string slug, string name, Guid owner, string? _, CancellationToken _) => CreateTenantForAsync(owner, slug, name));
+            .Setup(s => s.CreateWithOwnerAsync("founder-two", "Founder", It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .Returns((string slug, string name, Guid owner, CancellationToken _) => CreateTenantForAsync(owner, slug, name));
         _passkeyService
             .Setup(s => s.GenerateRegistrationOptionsAsync(It.IsAny<Guid>(), "founder", PasskeyRegistrationFlow.CreationLink))
             .ReturnsAsync(new PasskeyRegistrationOptions("{\"challenge\":\"abc\"}", "token-data"));
@@ -3903,7 +3905,7 @@ public class PasskeyControllerTests : IDisposable
         _tenantService.Setup(s => s.ValidateSlugAsync("founder-site", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new SlugValidationResult(true));
         _tenantService
-            .Setup(s => s.CreateWithOwnerAsync("founder-site", "Founder", ownerId, "founder", It.IsAny<CancellationToken>()))
+            .Setup(s => s.CreateWithOwnerAsync("founder-site", "Founder", ownerId, It.IsAny<CancellationToken>()))
             .Returns(() => CreateTenantForAsync(ownerId, "founder-site", "Founder"));
 
         var result = await CompleteWithTheLinkAsync(links, "founder-site");

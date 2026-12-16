@@ -71,6 +71,17 @@ public class TenantControllerProvisionTests
     }
 
     [Fact]
+    public void Provision_DeclaresItsBadRequestAsTheProblemDetailsItReturns()
+    {
+        var declared = typeof(TenantController).GetMethod(nameof(TenantController.Provision))!
+            .GetCustomAttributes(typeof(ProducesResponseTypeAttribute), inherit: false)
+            .Cast<ProducesResponseTypeAttribute>()
+            .Single(a => a.StatusCode == StatusCodes.Status400BadRequest);
+
+        declared.Type.Should().Be<ProblemDetails>();
+    }
+
+    [Fact]
     public async Task Provision_WithOidcIdentity_Returns201()
     {
         var oidcIdentity = new ProvisionOidcIdentityData(
