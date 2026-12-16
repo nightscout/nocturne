@@ -44,7 +44,7 @@ public class AlertRulesControllerRelayChannelTests
             relay ?? TestRelayGate.Carrying(ChannelType.DiscordChannel),
             new TestNocturneDbContextFactory(ctx),
             new TenantMembershipRepository(new TestNocturneDbContextFactory(ctx), AccountLinkRoutes.Off),
-            new SubjectRepository(new TestNocturneDbContextFactory(ctx), AccountLinkRoutes.Off),
+            new SubjectRepository(new TestNocturneDbContextFactory(ctx), AccountLinkRoutes.Off, TimeProvider.System),
             new AlertRepository(new TestNocturneDbContextFactory(ctx)),
             new AlertRuleRepository(new TestNocturneDbContextFactory(ctx), TimeProvider.System),
             SettableTenantAccessor.Resolved(ctx.TenantId),

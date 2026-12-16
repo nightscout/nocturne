@@ -45,20 +45,20 @@ public sealed class RelayOutageNoticeTests : IAsyncLifetime
 
         _notifications
             .Setup(n => n.CreateNotificationAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(),
                 It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(), It.IsAny<string?>(),
                 It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
                 It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
-            .Returns((string userId, string type, string title, NotificationCategory? _, NotificationUrgency? urgency,
+            .Returns((string userId, InAppNotificationType type, string title, NotificationCategory? _, NotificationUrgency? urgency,
                 string? _, string? _, string? _, string? sourceId, List<NotificationActionDto>? _,
                 ResolutionConditions? _, Dictionary<string, object>? metadata, CancellationToken _) =>
             {
-                type.Should().Be(InAppNotificationType.SystemRelayOutage.ToWireString());
+                type.Should().Be(InAppNotificationType.SystemRelayOutage);
                 _sent.Add((userId, title, urgency, metadata!));
                 _active.Add(new InAppNotification
                 {
-                    Id = Guid.NewGuid(), UserId = userId, Type = type, Source = RelayOutageNoticeJob.Source, SourceId = sourceId,
+                    Id = Guid.NewGuid(), UserId = userId, Type = type.ToWireString(), Source = RelayOutageNoticeJob.Source, SourceId = sourceId,
                 });
                 return Task.FromResult(new InAppNotificationDto());
             });

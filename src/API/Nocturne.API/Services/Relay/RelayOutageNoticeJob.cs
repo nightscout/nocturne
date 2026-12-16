@@ -197,7 +197,7 @@ public class RelayOutageNoticeJob(
         {
             await notifications.CreateNotificationAsync(
                 userId: userId,
-                type: InAppNotificationType.SystemRelayOutage.ToWireString(),
+                type: InAppNotificationType.SystemRelayOutage,
                 title: (restored ? NotificationLabel.RelayRestored : NotificationLabel.RelayDown).ToWireString(),
                 urgency: restored ? NotificationUrgency.Info : NotificationUrgency.Urgent,
                 sourceId: sourceId,

@@ -55,7 +55,7 @@ public class AlertDeliveryServiceRelayFallbackTests
             SettableTenantAccessor.Resolved(Tenant),
             providers: services,
             relay: _relay,
-            fallback: new RelayFallbackChannels(new TenantAlertSettingsRepository(contexts), _owners.Object));
+            fallback: new RelayFallbackChannels(new TenantAlertSettingsRepository(contexts, TimeProvider.System), _owners.Object));
     }
 
     private static AlertRuleChannelSnapshot Discord() =>
@@ -120,7 +120,7 @@ public class AlertDeliveryServiceRelayFallbackTests
 
     private void VerifyOwnerTold(Times times) =>
         _inApp.Verify(n => n.CreateNotificationAsync(
-            Owner.ToString(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<NotificationCategory?>(),
+            Owner.ToString(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(), It.IsAny<NotificationCategory?>(),
             It.IsAny<Nocturne.Core.Models.NotificationUrgency?>(), It.IsAny<string?>(), It.IsAny<string?>(),
             It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<List<NotificationActionDto>?>(),
             It.IsAny<ResolutionConditions?>(), It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()), times);
