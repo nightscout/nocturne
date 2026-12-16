@@ -14,6 +14,10 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     /// </summary>
     private const string OpenSpanRecheckKey = "OpenSpansRecheckedThrough";
 
+    // A sync can fall between Trio deleting an override and reposting its final duration.
+    private const string PendingTrioStartsKey = "PendingTrioStarts";
+    private sealed record PendingStart(DateTime At, DateTime Until);
+
     /// <summary>The most open spans one sync reads again, and so the most it looks up by <c>_id</c>.</summary>
     internal const int OpenSpansPerSync = MaxLookupsPerSync;
 
@@ -27,18 +31,10 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     private static readonly TimeSpan RecentlyStarted = TimeSpan.FromDays(1);
 
     /// <summary>
-    ///     Reads again, by id, the overrides and temporary targets this connector stored that are still
-    ///     open or served as indefinite, and publishes the ones the source has since given a duration.
-    ///     Loop ends an override by sending it again under the same id and <c>created_at</c>, which no
-    ///     crawl or reconcile reads once newer records exist. The ones given a duration are published as
-    ///     a crawl publishes, not under <see cref="ITreatmentPublisher.PublishRecentTreatmentsAsync"/>'s
-    ///     rule, which takes a span stored with no fingerprint as it stands and so would leave it open.
-    ///     A document marked
-    ///     <c>isValid: false</c>, or confirmed gone (<see cref="ConfirmGoneByShapeAsync"/>), is deleted. A span
-    ///     not deleted is not read again until <see cref="LookUpAgainAfter"/> has passed, or
-    ///     <see cref="RunningLookUpAgainAfter"/> for one running now. Past <see cref="FewMissing"/>
-    ///     spans the reads by <c>_id</c> did not find, none is looked up further and none is deleted. A
-    ///     failed read changes nothing; a failed publish fails the sync and keeps the position.
+    ///     Loop ends an override by editing it in place. Trio reposts it at the same start under a new id.
+    ///     Beyond the crawl window, recheck finite Trio overrides each sync through one reconcile
+    ///     interval after expiry to catch offline cancellations. Throttle other spans by last lookup.
+    ///     Publish ended spans as a crawl would, since recent reconciliation skips rows without a fingerprint.
     /// </summary>
     /// <param name="recent">
     ///     What the crawl's read returned, a source of ids known to be present for
@@ -55,15 +51,25 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         var open = await publisher.Treatments.GetOpenSpanTreatmentsAsync(ConnectorSource, after, OpenSpansPerSync, cancellationToken);
         if (open.Count == 0 && after is not null)
             open = await publisher.Treatments.GetOpenSpanTreatmentsAsync(ConnectorSource, null, OpenSpansPerSync, cancellationToken);
-        if (open.Count == 0)
+        var pending = await VendorStateAsync<PendingStart[]>(PendingTrioStartsKey, cancellationToken) ?? [];
+        if (open.Count == 0 && pending.Length == 0)
             return new PagedCrawlOutcome(0, true);
 
         var now = Clock.GetUtcNow().UtcDateTime;
-        var due = open.Where(span => !LookedUpRecently(span.LegacyId, now)).ToList();
+        bool RecheckTrio(StoredTreatmentKey span) => span.Trio && span.End > now - FullReconcileEvery;
+        var due = open
+            .Where(span => !span.Trio || span.End is null || recent is null || span.At < recent.WindowStart)
+            .Where(span => RecheckTrio(span) || !LookedUpRecently(span.LegacyId, now))
+            .ToList();
+        var replacements = new Dictionary<string, List<Treatment>>();
+        var delayed = new List<Treatment>();
         var found = new List<Treatment>();
         var gone = new HashSet<string>(StringComparer.Ordinal);
         try
         {
+            foreach (var start in pending.Take(FewMissing))
+                await ReadAroundAsync(null, start.At, cancellationToken, delayed);
+
             if (due.Count > 0)
                 found = await ReadOpenSpansAsync(due, cancellationToken);
 
@@ -91,7 +97,10 @@ public partial class NightscoutConnectorServiceBase<TConfig>
                     TreatmentExistsUpstreamAsync,
                     async (id, at, ct) =>
                     {
-                        var copies = await ReadAroundAsync(id, at, ct);
+                        List<Treatment>? trio = missing.Any(s => s.LegacyId == id && s.Trio) ? [] : null;
+                        var copies = await ReadAroundAsync(id, at, ct, trio);
+                        if (trio is not null)
+                            replacements[id] = trio;
                         found.AddRange(copies);
                         return copies.Count > 0;
                     },
@@ -119,7 +128,20 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         foreach (var span in due.Where(span => named.Any(t => Names(t, span.LegacyId)) && !live.Any(t => Names(t, span.LegacyId))))
             gone.Add(span.LegacyId);
 
-        var ended = live.Where(t => t.Duration is > 0).ToList();
+        // The start identifies replacements to import. Only confirmed ids authorize deletion.
+        var ended = live.Where(t => t.Duration is > 0 && !due.Any(s => s.Trio && Names(t, s.LegacyId)
+                && (s.End - s.At)?.TotalMilliseconds == (long)(t.Duration.Value * 60000)))
+            .Concat(replacements.Where(pair => gone.Contains(pair.Key)).SelectMany(pair => pair.Value))
+            .Concat(delayed)
+            .GroupBy(t => t.Id)
+            .SelectMany(copies => copies.Key is null ? copies : copies.Take(1))
+            .ToList();
+        var retry = due.Where(s => gone.Contains(s.LegacyId)
+                && replacements.TryGetValue(s.LegacyId, out var matches) && matches.Count == 0)
+            .Select(s => new PendingStart(s.At, now + FullReconcileEvery))
+            .Concat(pending.Where(s => s.Until > now && !delayed.Any(t => TreatmentTime(t) == s.At)))
+            .DistinctBy(s => s.At).Take(FewMissing).ToArray();
+
         if (ended.Count > 0)
         {
             foreach (var treatment in ended)
@@ -127,6 +149,9 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             if (!await PublishByRouteAsync(ended, config, cancellationToken))
                 return new PagedCrawlOutcome(0, false);
         }
+
+        if (!pending.SequenceEqual(retry))
+            await SetVendorStateAsync(PendingTrioStartsKey, retry.Length > 0 ? retry : null, cancellationToken);
 
         if (gone.Count > 0)
         {
@@ -136,7 +161,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
                 ConnectorSource, deleted, gone.Count);
         }
 
-        foreach (var span in due.Where(span => !gone.Contains(span.LegacyId)))
+        foreach (var span in due.Where(span => !RecheckTrio(span) && !gone.Contains(span.LegacyId)))
         {
             var runningNow = span.Running && now - span.At < RecentlyStarted
                 && live.Any(t => Names(t, span.LegacyId) && t.Duration is not > 0);
@@ -186,17 +211,22 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     ///     <paramref name="at"/> that name <paramref name="legacyId"/>, by <c>_id</c> in either case,
     ///     <c>id</c> or <c>identifier</c>. A miss is confirmed this way because 15.0.7 and 15.0.8 cast a
     ///     24-hex value in every find by <c>_id</c>, so they cannot find a document an older release stored
-    ///     under a string 24-hex <c>_id</c>.
+    ///     under a string 24-hex <c>_id</c>. When checking a Trio deletion, also gather the
+    ///     valid overrides posted at exactly that start in <paramref name="trio"/>.
     /// </summary>
-    private async Task<List<Treatment>> ReadAroundAsync(string legacyId, DateTime at, CancellationToken cancellationToken)
+    private async Task<List<Treatment>> ReadAroundAsync(
+        string? legacyId, DateTime at, CancellationToken cancellationToken, List<Treatment>? trio = null)
     {
         var copies = new List<Treatment>();
         await foreach (var page in FetchCreatedAtPagesAsync<Treatment>(
             at - ReconcileReadMargin, at + ReconcileReadMargin, "treatments", t => t.CreatedAt,
             "ConfirmTreatmentGone", cancellationToken))
         {
-            copies.AddRange(page.Where(t =>
-                Names(t, legacyId) || string.Equals(t.Id, legacyId, StringComparison.OrdinalIgnoreCase)));
+            if (legacyId is not null)
+                copies.AddRange(page.Where(t =>
+                    Names(t, legacyId) || string.Equals(t.Id, legacyId, StringComparison.OrdinalIgnoreCase)));
+            trio?.AddRange(page.Where(t => t.Id is { Length: > 0 } && t.IsValid != false
+                && t.IsTrioExercise() && TreatmentTime(t) == at));
         }
 
         return copies;

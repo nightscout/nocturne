@@ -3066,7 +3066,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         string source, StoredTreatmentKey? after, int limit, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        var open = LegacyTreatmentTables.OpenStateSpansFromSource(db, source).AsNoTracking();
+        var open = LegacyTreatmentTables.OpenStateSpansFromSource(db, source, _time.GetUtcNow().UtcDateTime).AsNoTracking();
         // The key reads in lower case (LegacyIdCase.Stored) where a row not yet backfilled holds it in another.
         if (after is { } last)
             open = open.Where(s => s.StartTimestamp > last.At
@@ -3075,11 +3075,16 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var rows = await open
             .OrderBy(s => s.StartTimestamp)
             .ThenBy(s => s.LegacyId!.ToLower())
-            .Select(s => new { Id = s.LegacyId!, At = s.StartTimestamp, Running = s.EndTimestamp == null })
+            .Select(s => new
+            {
+                Id = s.LegacyId!, At = s.StartTimestamp, s.EndTimestamp,
+                Trio = s.Category == nameof(StateSpanCategory.Override) && s.MetadataJson != null
+                    && EF.Functions.JsonContains(s.MetadataJson, LegacyTreatmentTables.TrioExerciseJson),
+            })
             .Take(limit)
             .ToListAsync(ct);
 
-        return rows.Select(r => new StoredTreatmentKey(r.Id, r.At, r.Running)).ToList();
+        return rows.Select(r => new StoredTreatmentKey(r.Id, r.At, r.EndTimestamp == null, r.Trio, r.EndTimestamp)).ToList();
     }
 
     /// <inheritdoc />

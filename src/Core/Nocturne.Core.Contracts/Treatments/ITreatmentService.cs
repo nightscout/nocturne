@@ -183,10 +183,8 @@ public interface ITreatmentService
         string source, DateTime from, DateTime to, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Up to <paramref name="limit"/> of the overrides and temporary targets <paramref name="source"/>
-    /// stored as state spans that are still open, or that are served as indefinite, ordered by start
-    /// and then legacy id, from just after <paramref name="after"/>; from the first when it is null.
-    /// Each says whether its span has no end yet.
+    /// Page open or indefinite spans and active or recently ended Trio overrides from
+    /// <paramref name="source"/> in start time and legacy id order, starting after <paramref name="after"/>.
     /// </summary>
     Task<IReadOnlyList<StoredTreatmentKey>> GetOpenSpansFromSourceAsync(
         string source, StoredTreatmentKey? after, int limit, CancellationToken cancellationToken = default);

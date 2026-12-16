@@ -192,6 +192,51 @@ public class NightscoutOpenSpanRecheckTests
         harness.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo([Override1]);
     }
 
+    [Theory]
+    [InlineData(null, 1)]
+    [InlineData(-60, 1)]
+    [InlineData(-5, 2)]
+    [InlineData(5, 2)]
+    public async Task Trio_lookup_frequency_depends_on_the_planned_end(int? minutesUntilEnd, int reads)
+    {
+        var harness = new Harness("15.0.8");
+        var end = minutesUntilEnd is { } minutes ? Now.AddMinutes(minutes) : (DateTimeOffset?)null;
+        harness.Upstream.Add(Override1, DaysAgo, t =>
+        {
+            t["enteredBy"] = "Trio";
+            t["eventType"] = "Exercise";
+            t["duration"] = (end - DaysAgo)?.TotalMinutes ?? 0;
+        });
+        harness.Open.Add(new StoredTreatmentKey(Override1, DaysAgo.UtcDateTime,
+            Running: end is null, Trio: true, End: end?.UtcDateTime));
+
+        await harness.SyncAsync();
+        harness.Upstream.IdReads.Should().ContainSingle();
+        harness.Clock.Advance(TimeSpan.FromMinutes(1));
+        await harness.SyncAsync();
+        harness.Upstream.IdReads.Should().HaveCount(reads);
+        harness.Published.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_missing_Trio_repost_stops_triggering_lookups_after_one_hour()
+    {
+        var harness = OneMissingBesideAFoundOverride();
+        harness.Open[0] = harness.Open[0] with { Trio = true, End = Now.AddDays(1).UtcDateTime };
+        await harness.SyncAsync();
+        harness.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo([Override1]);
+        harness.Open.Clear();
+
+        harness.Clock.Advance(TimeSpan.FromMinutes(61));
+        harness.Upstream.Reads.Clear();
+        await harness.SyncAsync();
+        harness.Upstream.Reads.Should().Contain(uri => RangeReadAroundOverride1(Uri.UnescapeDataString(uri.Query)));
+
+        harness.Upstream.Reads.Clear();
+        await harness.SyncAsync();
+        harness.Upstream.Reads.Should().NotContain(uri => RangeReadAroundOverride1(Uri.UnescapeDataString(uri.Query)));
+    }
+
     [Fact]
     public async Task A_missing_override_is_kept_while_nothing_vouches_for_the_lookup()
     {
