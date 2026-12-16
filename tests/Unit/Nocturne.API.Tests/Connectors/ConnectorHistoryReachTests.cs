@@ -125,7 +125,7 @@ public class ConnectorHistoryReachTests
             .OfType<ConnectorRegistrationAttribute>()
             .DistinctBy(r => r.ConnectorName)];
 
-    private static ConnectorConfigurationService ConfigurationService(
+    internal static ConnectorConfigurationService ConfigurationService(
         NocturneDbContext context, ConnectorConfigurationRepository repository, IConfiguration instance) =>
         new(
             repository,
