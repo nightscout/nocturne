@@ -59,7 +59,7 @@ public static class ByoProxyComposePublisherExtensions
     /// no caddy service is present. The gateway's host port is taken from its first
     /// internal (expose) port so the override stays in sync with the generated compose.
     /// </summary>
-    private static string? BuildByoProxyOverride(string composeYaml)
+    internal static string? BuildByoProxyOverride(string composeYaml)
     {
         var yaml = new YamlStream();
         using (var reader = new StringReader(composeYaml))
@@ -117,6 +117,8 @@ public static class ByoProxyComposePublisherExtensions
             "# caller reaching the gateway directly does get to choose its X-Forwarded-For.",
             "# Set NOCTURNE_PROXY_BIND in .env to the address of the interface your proxy uses",
             "# (127.0.0.1 when it runs on this host). The install script sets it.",
+            $"# Set NOCTURNE_PROXY_PORT in .env to publish another host port (default {PublishedStack.ProxyPort}), for a",
+            "# host where that port is taken. The install script sets it from PROXY_PORT.",
             "#",
             "# Troubleshooting: POSTs failing with 403 behind your proxy means the app could",
             "# not reconstruct the browser origin — make sure the proxy sets BOTH",
@@ -129,7 +131,7 @@ public static class ByoProxyComposePublisherExtensions
             "    profiles: [\"byo-proxy-disabled\"]",
             "  gateway:",
             "    ports:",
-            $"      - \"${{NOCTURNE_PROXY_BIND:+${{NOCTURNE_PROXY_BIND}}:}}{PublishedStack.ProxyPort}:{gatewayPort}\"",
+            $"      - \"${{NOCTURNE_PROXY_BIND:+${{NOCTURNE_PROXY_BIND}}:}}${{NOCTURNE_PROXY_PORT:-{PublishedStack.ProxyPort}}}:{gatewayPort}\"",
             "",
         };
 

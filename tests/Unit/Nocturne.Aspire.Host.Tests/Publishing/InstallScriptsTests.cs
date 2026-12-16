@@ -305,6 +305,168 @@ public class InstallScriptsTests
         }
     }
 
+    [Theory]
+    [Trait("Category", "Guard")]
+    [InlineData("0")]
+    [InlineData("70000")]
+    [InlineData("08080")]
+    [InlineData("abc")]
+    [InlineData("80 80")]
+    public void AProxyPortThatIsNotAPortNumberStopsTheInstaller(string port)
+    {
+        var result = ShippedInstaller($"PROXY_PORT='{port}' EDGE=proxy\nnormalise_edge");
+
+        result.Should().Contain("status=1").And.Contain("PROXY_PORT must be a port number from 1 to 65535");
+    }
+
+    [Theory]
+    [Trait("Category", "Guard")]
+    [InlineData("1")]
+    [InlineData("9090")]
+    [InlineData("65535")]
+    public void AProxyPortInRangeIsKept(string port)
+    {
+        ShippedInstaller($"PROXY_PORT={port} EDGE=proxy\nnormalise_edge\necho \"port=$PROXY_PORT\"")
+            .Should().Contain($"port={port}\n").And.Contain("status=0");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void TheProxyPortDefaultsToTheStacksProxyPort()
+    {
+        ShippedInstaller("EDGE=proxy\nnormalise_edge\necho \"port=$PROXY_PORT\"")
+            .Should().Contain($"port={PublishedStack.ProxyPort}\n");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void TheProxyPortIsRememberedAndTheRememberedOneIsRestored()
+    {
+        var output = ShippedInstaller(
+            "INSTALL_ENV=$PWD/install.env\n" +
+            "BASE_DOMAIN=nocturne.example.com NOCTURNE_VERSION=v1.0.0 EDGE=proxy PROXY_PORT=9090\n" +
+            "normalise_edge\nsave_install_env\ncat install.env\n" +
+            "PROXY_PORT=\nPROXY_BIND=\nload_install_env\necho \"restored=$PROXY_PORT\"");
+
+        output.Should().Contain("\nPROXY_PORT=9090\n").And.Contain("restored=9090\n");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void AProxyPortTheCallerGaveWinsOverTheRememberedOne()
+    {
+        var output = ShippedInstaller(
+            "INSTALL_ENV=$PWD/install.env\nprintf 'PROXY_PORT=9090\\n' > install.env\n" +
+            "PROXY_PORT=9191\nload_install_env unset\necho \"port=$PROXY_PORT\"");
+
+        output.Should().Contain("port=9191\n");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void TheProxyPortIsWrittenToTheEnvFileForAProxyEdgeOnly()
+    {
+        var proxy = ShippedEnvFile("EDGE=proxy PROXY_PORT=9090");
+        var caddy = ShippedEnvFile("EDGE=caddy PROXY_PORT=9090");
+
+        proxy.Should().Contain("NOCTURNE_PROXY_PORT=9090\n");
+        caddy.Should().NotContain("NOCTURNE_PROXY_PORT");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void EveryMessageAndTheHealthWaitNameTheConfiguredPort()
+    {
+        var install = File.ReadAllText(Path.Combine(RepoTree.Root, "deploy", "install", "install.sh")).ReplaceLineEndings("\n");
+        var messages = install.Split('\n')
+            .Where(line => line.Contains("info \"") || line.Contains("log \"") || line.Contains("/api/v1/status.json"));
+
+        messages.Should().NotContain(line => line.Contains("8080"));
+        install.Should().Contain("http://$(gateway_host):$PROXY_PORT/api/v1/status.json");
+    }
+
+    [Theory]
+    [Trait("Category", "Guard")]
+    [InlineData("9090", "NOCTURNE_PROXY_BIND only", 1, "cannot publish port 9090")]
+    [InlineData("8080", "NOCTURNE_PROXY_BIND only", 0, "status=0")]
+    [InlineData("9090", "NOCTURNE_PROXY_BIND NOCTURNE_PROXY_PORT", 0, "status=0")]
+    [InlineData("8080", "nothing", 1, "cannot keep port 8080 to PROXY_BIND")]
+    public void ABundleThatCannotTakeTheProxyPortIsUsedOnTheDefaultOnly(string port, string bundle, int status, string message)
+    {
+        var contents = bundle == "nothing" ? "ports: [8080]" : "# " + bundle.Replace(" only", "");
+        var output = ShippedInstaller(
+            $"printf '%s\\n' '{contents}' > bundle.yaml\n" +
+            $"EDGE=proxy PROXY_PORT={port} NOCTURNE_VERSION=v1.0.0\n(require_proxy_settings bundle.yaml)");
+
+        output.Should().Contain($"status={status}").And.Contain(message);
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void AnOlderBundleIsNotCheckedForAnEdgeThatIsNotAProxy()
+    {
+        ShippedInstaller("printf 'ports: [8080]\\n' > bundle.yaml\nEDGE=caddy PROXY_PORT=9090\n(require_proxy_settings bundle.yaml)")
+            .Should().Contain("status=0");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void TheProxmoxScriptPassesTheRequestedProxyPortToTheContainerOnly()
+    {
+        var proxmox = File.ReadAllText(Path.Combine(RepoTree.Root, "deploy", "proxmox", "proxmox-install.sh")).ReplaceLineEndings("\n");
+
+        proxmox.Should().Contain("REQUESTED_PROXY_PORT=\"${PROXY_PORT:-}\"")
+            .And.Contain("[[ -z \"$REQUESTED_PROXY_PORT\" ]] || printf 'PROXY_PORT=%s\\n' \"$REQUESTED_PROXY_PORT\"")
+            .And.Contain("[[ -z \"$REQUESTED_PROXY_PORT\" ]] || require_proxy_port");
+    }
+
+    /// <summary>
+    /// Runs a script after sourcing the shipped installer as a library, in a scratch directory, and
+    /// returns its output with the status of the last command appended.
+    /// </summary>
+    private static string ShippedInstaller(string script)
+    {
+        var directory = Directory.CreateTempSubdirectory("nocturne-install-");
+        try
+        {
+            var install = Path.Combine(RepoTree.Root, "deploy", "install", "install.sh").Replace('\\', '/');
+            return Bash(
+                $"NOCTURNE_INSTALL_LIB=1 source '{install}'\n" +
+                $"cd '{directory.FullName.Replace('\\', '/')}'\n" +
+                "set +e\n( " + script + "\n) 2>&1\n" +
+                "echo \"status=$?\"\n");
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    private static string ShippedEnvFile(string settings)
+    {
+        var directory = Directory.CreateTempSubdirectory("nocturne-env-");
+        try
+        {
+            const string template = "BASE_DOMAIN=\nINSTANCE_KEY=\nPOSTGRES_PASSWORD=\n";
+            File.WriteAllText(Path.Combine(directory.FullName, "default.env.example"), template);
+            File.WriteAllText(Path.Combine(directory.FullName, ".env"), template);
+            var install = Path.Combine(RepoTree.Root, "deploy", "install", "install.sh").Replace('\\', '/');
+
+            Bash(
+                $"NOCTURNE_INSTALL_LIB=1 source '{install}'\n" +
+                $"cd '{directory.FullName.Replace('\\', '/')}'\n" +
+                $"BASE_DOMAIN=nocturne.example.com {settings}\n" +
+                "GENERATED_SECRETS=(INSTANCE_KEY POSTGRES_PASSWORD)\n" +
+                "normalise_edge\nensure_env >/dev/null\n");
+
+            return File.ReadAllText(Path.Combine(directory.FullName, ".env"));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     /// <summary>The script as bash parses it: the body of a function, printed back by declare -f, run by nothing.</summary>
     private static string BashParse(string script)
         => Bash("parsed() {\n" + script + "\n}\ndeclare -f parsed\n");

@@ -28,6 +28,8 @@
 # caller reaching the gateway directly does get to choose its X-Forwarded-For.
 # Set NOCTURNE_PROXY_BIND in .env to the address of the interface your proxy uses
 # (127.0.0.1 when it runs on this host). The install script sets it.
+# Set NOCTURNE_PROXY_PORT in .env to publish another host port (default 8080), for a
+# host where that port is taken. The install script sets it from PROXY_PORT.
 #
 # Troubleshooting: POSTs failing with 403 behind your proxy means the app could
 # not reconstruct the browser origin — make sure the proxy sets BOTH
@@ -40,4 +42,4 @@ services:
     profiles: ["byo-proxy-disabled"]
   gateway:
     ports:
-      - "${NOCTURNE_PROXY_BIND:+${NOCTURNE_PROXY_BIND}:}8080:5000"
+      - "${NOCTURNE_PROXY_BIND:+${NOCTURNE_PROXY_BIND}:}${NOCTURNE_PROXY_PORT:-8080}:5000"
