@@ -25,7 +25,7 @@
   import { resolve } from "$app/paths";
   import { getTransitionStatus } from "#lib/api/generated/nightscoutTransitions.generated.remote.js";
   import { plural } from "#lib/utils/plural.js";
-  import { DisconnectBlocker } from "#lib/api/index.js";
+  import { CompatibilityBand, DisconnectBlocker } from "#lib/api/index.js";
   import {
     writeBackPauseReason,
     writeBackPauseRemedy,
@@ -86,21 +86,29 @@
     }
   });
 
-  const compatibilityBadgeVariant = $derived.by(() => {
-    const score = status?.compatibility?.compatibilityScore;
-    if (score == null) return "secondary" as const;
-    if (score >= 95) return "default" as const;
-    if (score >= 80) return "secondary" as const;
-    return "destructive" as const;
-  });
+  function compatibilityBandLabels(): Record<CompatibilityBand, string> {
+    return {
+      [CompatibilityBand.Excellent]: "Excellent",
+      [CompatibilityBand.Good]: "Good",
+      [CompatibilityBand.Fair]: "Fair",
+      [CompatibilityBand.Poor]: "Poor",
+      [CompatibilityBand.Critical]: "Critical",
+      [CompatibilityBand.NoData]: "No data",
+    };
+  }
 
-  const compatibilityBadgeLabel = $derived.by(() => {
-    const score = status?.compatibility?.compatibilityScore;
-    if (score == null) return "No data";
-    if (score >= 95) return "High";
-    if (score >= 80) return "Medium";
-    return "Low";
-  });
+  const compatibilityBadgeVariants: Record<CompatibilityBand, "default" | "secondary" | "destructive"> = {
+    [CompatibilityBand.Excellent]: "default",
+    [CompatibilityBand.Good]: "default",
+    [CompatibilityBand.Fair]: "secondary",
+    [CompatibilityBand.Poor]: "destructive",
+    [CompatibilityBand.Critical]: "destructive",
+    [CompatibilityBand.NoData]: "secondary",
+  };
+
+  const compatibilityBand = $derived(status?.compatibility?.band ?? CompatibilityBand.NoData);
+  const compatibilityBadgeVariant = $derived(compatibilityBadgeVariants[compatibilityBand]);
+  const compatibilityBadgeLabel = $derived(compatibilityBandLabels()[compatibilityBand]);
 </script>
 
 {#if statusQuery.loading}
@@ -157,7 +165,7 @@
     <Card>
       <CardHeader>
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle>Write-back health (last 24 hours)</CardTitle>
+          <CardTitle>Write-back health</CardTitle>
           <Badge
             variant={status.writeBack?.circuitBreakerOpen
               ? "destructive"
@@ -182,29 +190,6 @@
         </CardDescription>
       </CardHeader>
       <CardContent class="space-y-4">
-        <dl class="grid grid-cols-3 gap-x-6 gap-y-4">
-          <div>
-            <dt class="text-sm text-muted-foreground">Requests</dt>
-            <dd class="text-xl font-semibold tabular-nums">
-              {formatNumber(status.writeBack?.requestsLast24h)}
-            </dd>
-          </div>
-          <div>
-            <dt class="text-sm text-muted-foreground">Succeeded</dt>
-            <dd class="text-xl font-semibold tabular-nums text-success">
-              {formatNumber(status.writeBack?.successesLast24h)}
-            </dd>
-          </div>
-          <div>
-            <dt class="text-sm text-muted-foreground">Failed</dt>
-            <dd class="text-xl font-semibold tabular-nums text-destructive">
-              {formatNumber(status.writeBack?.failuresLast24h)}
-            </dd>
-          </div>
-        </dl>
-
-        <Separator />
-
         <div class="flex items-center gap-2 text-sm text-muted-foreground">
           <Clock class="h-4 w-4" />
           <span>
@@ -219,7 +204,7 @@
         <CardHeader>
           <div class="flex flex-wrap items-center justify-between gap-2">
             <CardTitle>API compatibility</CardTitle>
-            <Badge variant={compatibilityBadgeVariant}>
+            <Badge variant={compatibilityBadgeVariant} data-testid="compatibility-badge">
               {#if compatibilityBadgeVariant === "default"}
                 <CheckCircle2 class="h-3 w-3" />
               {:else if compatibilityBadgeVariant === "destructive"}

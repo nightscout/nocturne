@@ -286,7 +286,7 @@ public class DiscrepancyController : ControllerBase
         {
             OverallScore = metrics.CompatibilityScore,
             TotalRequests = metrics.TotalRequests,
-            HealthStatus = DetermineHealthStatus(metrics),
+            Band = CompatibilityBands.From(metrics.CompatibilityScore, metrics.TotalRequests),
             LastUpdated = DateTimeOffset.UtcNow,
             CriticalIssues = metrics.CriticalDifferences,
             MajorIssues = metrics.MajorDifferences,
@@ -294,28 +294,6 @@ public class DiscrepancyController : ControllerBase
         };
 
         return Ok(status);
-    }
-
-    /// <summary>
-    /// Maps a <see cref="CompatibilityMetrics"/> score to a human-readable health status label.
-    /// </summary>
-    /// <param name="metrics">Compatibility metrics containing the score and request counts.</param>
-    /// <returns>One of: "No Data", "Excellent", "Good", "Fair", "Poor", or "Critical".</returns>
-    private static string DetermineHealthStatus(CompatibilityMetrics metrics)
-    {
-        if (metrics.TotalRequests == 0)
-        {
-            return "No Data";
-        }
-
-        return metrics.CompatibilityScore switch
-        {
-            >= 95 => "Excellent",
-            >= 85 => "Good",
-            >= 70 => "Fair",
-            >= 50 => "Poor",
-            _ => "Critical",
-        };
     }
 
 

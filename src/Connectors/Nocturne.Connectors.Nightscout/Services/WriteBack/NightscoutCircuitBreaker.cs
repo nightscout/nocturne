@@ -19,7 +19,7 @@ namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
 /// configuration ends it.
 /// Registered as singleton — all fields must be thread-safe.
 /// </summary>
-public class NightscoutCircuitBreaker(TimeProvider timeProvider) : IConnectorWriteBackPauses
+public class NightscoutCircuitBreaker(TimeProvider timeProvider) : IConnectorWriteBackPauses, IConnectorWriteBackBreaker
 {
     private const string ConnectorId = "nightscout";
 
@@ -35,6 +35,10 @@ public class NightscoutCircuitBreaker(TimeProvider timeProvider) : IConnectorWri
         _failures.TryGetValue((tenantId, traffic), out var failures)
         && failures.Count >= FailureThreshold
         && _timeProvider.GetUtcNow().Ticks - failures.LastAtTicks < RecoveryTimeout.Ticks;
+
+    /// <inheritdoc />
+    public bool IsWriteBackOpen(string connectorName, Guid tenantId) =>
+        ConnectorNames.Canonical(connectorName) == ConnectorId && IsOpen(tenantId, NightscoutBreakerTraffic.WriteBack);
 
     public void RecordSuccess(Guid tenantId, NightscoutBreakerTraffic traffic) =>
         _failures.TryRemove((tenantId, traffic), out _);

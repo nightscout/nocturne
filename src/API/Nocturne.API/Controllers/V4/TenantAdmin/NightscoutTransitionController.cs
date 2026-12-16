@@ -5,9 +5,9 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Services.Compatibility;
 using Nocturne.Connectors.Core.Interfaces;
-using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.Services;
 using Nocturne.Core.Models.V4;
@@ -29,7 +29,7 @@ public class NightscoutTransitionController : ControllerBase
 {
     private const string NightscoutConnector = "Nightscout";
 
-    private readonly NightscoutCircuitBreaker? _circuitBreaker;
+    private readonly IConnectorWriteBackBreaker _circuitBreaker;
     private readonly IEnumerable<IConnectorWriteBackPauses> _writeBackPauses;
     private readonly ITenantAccessor _tenant;
     private readonly IConnectorConfigurationService _connectorConfigService;
@@ -45,7 +45,7 @@ public class NightscoutTransitionController : ControllerBase
     /// <param name="logger">Logger instance.</param>
     /// <param name="tenant">The tenant whose write-back health is reported.</param>
     /// <param name="writeBackPauses">The stores that pause a connector's write-back.</param>
-    /// <param name="circuitBreaker">Optional circuit breaker for Nightscout write-back health (null when not registered).</param>
+    /// <param name="circuitBreaker">The circuit breaker of the connectors' write-back.</param>
     /// <param name="persistenceService">Optional service for compatibility metrics (null when proxy is disabled).</param>
     public NightscoutTransitionController(
         IConnectorConfigurationService connectorConfigService,
@@ -53,7 +53,7 @@ public class NightscoutTransitionController : ControllerBase
         ILogger<NightscoutTransitionController> logger,
         ITenantAccessor tenant,
         IEnumerable<IConnectorWriteBackPauses> writeBackPauses,
-        NightscoutCircuitBreaker? circuitBreaker = null,
+        IConnectorWriteBackBreaker circuitBreaker,
         IDiscrepancyPersistenceService? persistenceService = null
     )
     {
@@ -124,27 +124,13 @@ public class NightscoutTransitionController : ControllerBase
     /// <summary>
     /// Builds write-back health information from the circuit breaker state.
     /// </summary>
-    /// <returns>A <see cref="WriteBackHealthInfo"/> describing circuit breaker state and request counts.</returns>
-    private WriteBackHealthInfo BuildWriteBackHealth()
-    {
-        var info = new WriteBackHealthInfo
+    /// <returns>A <see cref="WriteBackHealthInfo"/> describing the circuit breaker and any pause.</returns>
+    private WriteBackHealthInfo BuildWriteBackHealth() =>
+        new()
         {
             Pause = _writeBackPauses.Get(NightscoutConnector, _tenant.TenantId),
+            CircuitBreakerOpen = _circuitBreaker.IsWriteBackOpen(NightscoutConnector, _tenant.TenantId),
         };
-
-        if (_circuitBreaker is null)
-            return info;
-
-        info.CircuitBreakerOpen = _circuitBreaker.IsOpen(_tenant.TenantId, NightscoutBreakerTraffic.WriteBack);
-
-        // Request counts from structured logs are not yet available;
-        // placeholders until Aspire structured log queries are wired up.
-        info.RequestsLast24h = 0;
-        info.SuccessesLast24h = 0;
-        info.FailuresLast24h = 0;
-
-        return info;
-    }
 
     /// <summary>
     /// Builds compatibility information from the discrepancy persistence service when the proxy is enabled.
@@ -161,10 +147,12 @@ public class NightscoutTransitionController : ControllerBase
             var metrics = await _persistenceService.GetCompatibilityMetricsAsync(
                 cancellationToken: ct);
 
+            double? score = metrics.TotalRequests > 0 ? metrics.CompatibilityScore : null;
             return new CompatibilityInfo
             {
                 ProxyEnabled = true,
-                CompatibilityScore = metrics.TotalRequests > 0 ? metrics.CompatibilityScore : null,
+                CompatibilityScore = score,
+                Band = CompatibilityBands.From(score, metrics.TotalRequests),
                 TotalComparisons = metrics.TotalRequests,
                 Discrepancies = metrics.MajorDifferences + metrics.CriticalDifferences,
             };
@@ -227,7 +215,8 @@ public class NightscoutTransitionController : ControllerBase
             return recommendation;
         }
 
-        if (compatibility is { ProxyEnabled: true, CompatibilityScore: < 95.0 })
+        if (compatibility is { ProxyEnabled: true }
+            && CompatibilityBands.IsBelow(compatibility.Band, CompatibilityBand.Excellent))
         {
             recommendation.Blockers.Add(DisconnectBlocker.CompatibilityBelowThreshold);
         }
