@@ -240,7 +240,7 @@ public class UploadedInvalidFoodAndProfileIntegrationTests : ApiIntegrationTestB
     }
 
     [Fact]
-    public async Task An_invalid_food_deletes_the_live_food_its_key_names_whichever_spelling_is_last()
+    public async Task An_invalid_food_under_a_later_spelling_deletes_the_live_food_its_key_names()
     {
         var client = CreateAuthenticatedClient();
         var id = Guid.NewGuid();
