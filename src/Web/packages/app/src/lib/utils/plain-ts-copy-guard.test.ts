@@ -68,7 +68,7 @@ const ALLOWED: Record<string, [reason: string, hits: number]> = {
   "routes/(unauthenticated)/auth/auth.remote.ts": [SERVER_SENTENCES, 6],
   "routes/(unauthenticated)/auth/bot/bot.remote.ts": [SERVER_SENTENCES, 2],
   "routes/(unauthenticated)/auth/bot/discord/callback/+server.ts": [SERVER_SENTENCES, 7],
-  "routes/(unauthenticated)/auth/bot/discord/finalize/finalize.remote.ts": [SERVER_SENTENCES, 4],
+  "routes/(unauthenticated)/auth/bot/discord/finalize/finalize.remote.ts": [SERVER_SENTENCES, 2],
   "routes/api/otel/errors/+server.ts": [SERVER_SENTENCES, 2],
   "routes/api/v4/bot/dispatch/+server.ts": [SERVER_SENTENCES, 2],
   "lib/clock-builder/utils.ts": [OPEN_PR, 1],

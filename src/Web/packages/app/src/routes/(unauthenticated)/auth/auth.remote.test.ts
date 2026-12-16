@@ -4,12 +4,16 @@ import { isRedirect, isValidationError } from "@sveltejs/kit";
 let login: (body: unknown) => Promise<{ success?: boolean }>;
 let recoveryVerify: (body: unknown) => Promise<{ success?: boolean }>;
 let isRemoteRequest = true;
+const oidcLogout = vi.fn();
+const deleted: string[] = [];
 
 vi.mock("$app/server", () => ({
   getRequestEvent: () => ({
     isRemoteRequest,
+    cookies: { delete: (name: string) => deleted.push(name), set: () => {} },
     locals: {
       apiClient: {
+        oidc: { logout: () => oidcLogout() },
         totp: { login: (body: unknown) => login(body) },
         passkey: { recoveryVerify: (body: unknown) => recoveryVerify(body) },
       },
@@ -22,7 +26,8 @@ vi.mock("$app/server", () => ({
 
 vi.spyOn(console, "error").mockImplementation(() => {});
 
-const { signInWithAuthenticator, signInWithRecoveryCode } = await import("./auth.remote");
+const { logoutSession, signInWithAuthenticator, signInWithRecoveryCode } =
+  await import("./auth.remote");
 
 type Submission = {
   stepUpToken: string;
@@ -148,9 +153,48 @@ describe("signing in with a recovery code", () => {
     expect(thrown).toMatchObject({ status: 303, location: ENROLMENT });
   });
 
+  it.each([
+    [429, "Too many attempts. Wait a few minutes and try again."],
+    [400, "That username and recovery code don't match."],
+  ])("tells the person what a %i with a problem code means", async (status, shown) => {
+    recoveryVerify = () => Promise.reject(Object.assign(apiException(status), { code: "refused" }));
+
+    const thrown = await submitRecovery();
+
+    expect(isValidationError(thrown)).toBe(true);
+    const { issues } = thrown as unknown as { issues: { message: string }[] };
+    expect(issues[0].message).toBe(shown);
+  });
+
   it("neither answers nor redirects when the API refuses the code", async () => {
     recoveryVerify = () => Promise.resolve({ success: false });
 
     expect(isValidationError(await submitRecovery())).toBe(true);
+  });
+});
+
+describe("signing out", () => {
+  beforeEach(() => {
+    deleted.length = 0;
+    oidcLogout.mockReset().mockResolvedValue({});
+  });
+
+  it("revokes the session at the API and clears the sign-in cookies", async () => {
+    await expect((logoutSession as unknown as () => Promise<unknown>)()).resolves.toEqual({
+      success: true,
+    });
+
+    expect(oidcLogout).toHaveBeenCalledOnce();
+    expect(deleted.length).toBeGreaterThan(0);
+  });
+
+  it("clears the sign-in cookies when the API refuses, with a problem code or not", async () => {
+    oidcLogout.mockRejectedValue(Object.assign(apiException(403), { code: "refused" }));
+
+    await expect((logoutSession as unknown as () => Promise<unknown>)()).resolves.toEqual({
+      success: true,
+    });
+
+    expect(deleted.length).toBeGreaterThan(0);
   });
 });
