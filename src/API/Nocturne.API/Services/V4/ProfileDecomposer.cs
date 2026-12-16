@@ -198,9 +198,8 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     /// document the write moves costs a store-index read and a stamp (<see cref="IProfileMoveStamper"/>).
     /// The phases: the stored default and newest document are read; every store of every document
     /// is mapped; the therapy settings anchors and then each schedule table are written in one bulk
-    /// upsert each; and the changed
-    /// versions are followed (<see cref="ScheduleChanges"/>), unless the caller passed
-    /// <paramref name="into"/> to follow them itself with what else it changed.
+    /// upsert each; and the changed versions are followed (<see cref="ScheduleChanges"/>), unless
+    /// the caller passed <paramref name="into"/> to follow them itself with what else it changed.
     /// </summary>
     /// <remarks>
     /// Store removal during document replacement is system-attributed; ordinary writes retain the caller's attribution.

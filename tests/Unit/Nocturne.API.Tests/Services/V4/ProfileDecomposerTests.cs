@@ -802,7 +802,7 @@ public class ProfileDecomposerTests
     }
 
     [Fact]
-    public async Task ABatchWhoseLastVersionMovesTheDocument_ReadsItsDependentsAtThatTime()
+    public async Task ABatchWhoseLastVersionMovesTheDocument_ReadsWhatDependedOnItsStoredTime()
     {
         var stored = new TherapySettings
         {
