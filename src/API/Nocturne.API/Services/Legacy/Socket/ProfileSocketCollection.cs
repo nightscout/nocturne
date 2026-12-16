@@ -62,7 +62,7 @@ public sealed class ProfileSocketCollection(
 
         record.Id = id;
         return await writes.UpdateProfileAsync(id, record, cancellationToken) is { } replaced
-            ? [Written(replaced)]
+            ? [Written(replaced.Saved)]
             : [];
     }
 

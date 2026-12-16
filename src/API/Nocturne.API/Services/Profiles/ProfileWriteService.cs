@@ -95,7 +95,7 @@ public class ProfileWriteService : IProfileWriteService
 
         var result = await decompose(profileList, WriteOrigin.Live, stamp, cancellationToken);
 
-        var written = profileList.Where(p => p.IsValid != false).ToList();
+        var written = profileList.Where(p => p.IsValid != false && !result.Refused.Contains(p)).ToList();
         var invalidated = profileList.Where(result.Invalidated.Contains).ToList();
 
         await PublishAsync(
@@ -108,14 +108,14 @@ public class ProfileWriteService : IProfileWriteService
         if (invalidated.Count > 0)
             await _events.OnDeletedAsync(null, cancellationToken);
 
-        return new BulkWrite<Profile>(profileList, 0)
+        return new BulkWrite<Profile>(profileList, result.Refused.Count)
         {
             Invalidated = invalidated,
         };
     }
 
     /// <inheritdoc />
-    public async Task<Profile?> UpdateProfileAsync(
+    public async Task<ProfileUpdate?> UpdateProfileAsync(
         string id,
         Profile profile,
         CancellationToken cancellationToken = default
@@ -126,11 +126,12 @@ public class ProfileWriteService : IProfileWriteService
         if (!await _decomposer.ReplaceDocumentAsync(profile, WriteOrigin.Live, cancellationToken))
             return null;
 
-        await PublishAsync(updated: await ReadBackAsync([profile]));
+        var readBack = await ReadBackAsync([profile]);
+        await PublishAsync(updated: readBack);
 
         await _events.OnUpdatedAsync(profile, cancellationToken);
 
-        return profile;
+        return new ProfileUpdate(profile, readBack.FirstOrDefault());
     }
 
     /// <inheritdoc />

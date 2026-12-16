@@ -317,7 +317,7 @@ public class ProfileController : ControllerBase
         );
         return saved is null
             ? Conflict("A profile with this _id was deleted and cannot be recreated")
-            : Ok(saved);
+            : Ok(saved.Saved);
     }
 
     /// <summary>

@@ -34,7 +34,7 @@ public class ProfileWriteRoutesTests
         var service = new Mock<IProfileWriteService>();
         service
             .Setup(s => s.UpdateProfileAsync(StoredId, It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(saved);
+            .ReturnsAsync(new ProfileUpdate(saved, null));
 
         var result = await NewController(service.Object, "").UpdateProfile(Document(StoredId, "Edited"));
 
@@ -77,7 +77,7 @@ public class ProfileWriteRoutesTests
         var service = new Mock<IProfileWriteService>();
         service
             .Setup(s => s.UpdateProfileAsync(StoredId, It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Profile?)null);
+            .ReturnsAsync((ProfileUpdate?)null);
 
         var result = await NewController(service.Object, "").UpdateProfile(Document(StoredId, "Edited"));
 

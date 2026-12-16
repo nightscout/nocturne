@@ -113,7 +113,7 @@ public class DeviceStatusAndProfileSocketCollectionTests
         writes
             .Setup(w => w.UpdateProfileAsync(StoredId, It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
             .Callback((string _, Profile record, CancellationToken _) => saved = record)
-            .ReturnsAsync((string _, Profile record, CancellationToken _) => record);
+            .ReturnsAsync((string _, Profile record, CancellationToken _) => new ProfileUpdate(record, null));
 
         await new ProfileSocketCollection(profiles.Object, writes.Object, Processing())
             .ChangeAsync(StoredId, new JsonObject(), ["store"], CancellationToken.None);
@@ -134,7 +134,7 @@ public class DeviceStatusAndProfileSocketCollectionTests
         writes
             .Setup(w => w.UpdateProfileAsync(StoredId, It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
             .Callback((string _, Profile record, CancellationToken _) => saved = record)
-            .ReturnsAsync((string _, Profile record, CancellationToken _) => record);
+            .ReturnsAsync((string _, Profile record, CancellationToken _) => new ProfileUpdate(record, null));
 
         await new ProfileSocketCollection(profiles.Object, writes.Object, Processing())
             .ChangeAsync(StoredId, new JsonObject { ["units"] = "mmol" }, [], CancellationToken.None);
@@ -234,7 +234,7 @@ public class DeviceStatusAndProfileSocketCollectionTests
         var writes = new Mock<IProfileWriteService>();
         writes
             .Setup(w => w.UpdateProfileAsync(It.IsAny<string>(), It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string _, Profile replaced, CancellationToken _) => replaced);
+            .ReturnsAsync((string _, Profile replaced, CancellationToken _) => new ProfileUpdate(replaced, null));
         writes
             .Setup(w => w.CreateProfilesAsync(It.IsAny<IEnumerable<Profile>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<Profile> sent, CancellationToken _) => new BulkWrite<Profile>(sent.ToList(), 0));

@@ -222,6 +222,13 @@ public interface ILegacyKeyedRepository<TRecord>
     Task<IReadOnlySet<string>> GetHeldLegacyIdsAsync(
         IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
 
+    /// <summary>
+    /// The ids among <paramref name="legacyIds"/> a write is refused: held only by a row the user deleted,
+    /// with no live record under them: the ids a bulk upsert skips as deleted by the user.
+    /// </summary>
+    Task<IReadOnlySet<string>> GetUserDeletedLegacyIdsAsync(
+        IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
+
     /// <summary>The ids among <paramref name="legacyIds"/> a deleted row is stored under, whoever deleted it.</summary>
     Task<IReadOnlySet<string>> GetDeletedLegacyIdsAsync(
         IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);

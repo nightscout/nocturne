@@ -55,6 +55,15 @@ public class ProfileDecomposerFixedQueryTests
     }
 
     [Fact]
+    public async Task ABatchAsksWhichOfItsStoresAUserDeletedOnce()
+    {
+        await Decomposer().DecomposeBatchAsync(Batch(5, 2), WriteOrigin.Live);
+
+        _therapy.Verify(r => r.GetUserDeletedLegacyIdsAsync(
+            It.Is<IReadOnlyCollection<string>>(ids => ids.Count == 10), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task AReplacedBatchReadsItsStoredRowsOnce()
     {
         var batch = StoredBatch(3);
@@ -149,6 +158,9 @@ public class ProfileDecomposerFixedQueryTests
         where TRecord : class, IV4Record
     {
         var mock = Double<TRepository>();
+        mock.As<ILegacyKeyedRepository<TRecord>>()
+            .Setup(r => r.GetUserDeletedLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlySet<string>)new HashSet<string>());
         mock.As<ILegacyKeyedRepository<TRecord>>()
             .Setup(r => r.BulkUpsertByLegacyIdAsync(
                 It.IsAny<IReadOnlyList<TRecord>>(), It.IsAny<WriteOrigin>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
