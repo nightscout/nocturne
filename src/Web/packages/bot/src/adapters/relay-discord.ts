@@ -40,7 +40,11 @@ export class RelayDiscordError extends Error {
       result.status !== undefined && `Discord status ${result.status}`,
       result.code !== undefined && `Discord code ${result.code}`,
     ].filter(Boolean);
-    super(`Nocturne Relay did not send the Discord message: ${code}${detail.length ? ` (${detail.join(", ")})` : ""}`);
+    super(
+      code === "not_linked"
+        ? "Nocturne Relay did not send the Discord message: not_linked (the relay holds no link for this Discord account; the person must run /connect in Discord)"
+        : `Nocturne Relay did not send the Discord message: ${code}${detail.length ? ` (${detail.join(", ")})` : ""}`,
+    );
     this.name = "RelayDiscordError";
     this.code = code;
     this.relayFault = result.relayFault ?? false;
@@ -99,9 +103,10 @@ function sentResponse(result: RelayDiscordSendResult): Response {
  * a `send` frame by way of the API. Commands and button presses arrive from the relay through
  * {@link handleInbound}; the Discord webhook is refused, since the relay alone hears Discord.
  *
- * The relay answers Discord itself and defers each interaction, so a reply to one is an
- * `interaction.reply`. The first reply fills the deferred response: for a button that replaces the
- * message the button was on, and the ephemeral flag counts only on later replies.
+ * The relay answers Discord itself and defers each interaction privately, so a reply to one is an
+ * `interaction.reply`, and every reply is a follow-up that honours its ephemeral flag (protocol
+ * v1.4.1): a public answer to a slash command comes as a public follow-up, and the relay never edits
+ * the message a pressed button was on.
  */
 export class RelayDiscordAdapter extends DiscordAdapter {
   private readonly send: RelayDiscordTransport;

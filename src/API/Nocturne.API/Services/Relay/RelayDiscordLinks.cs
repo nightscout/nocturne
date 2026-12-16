@@ -69,7 +69,7 @@ public sealed class RelayDiscordLinks(
     {
         var registration = await registrations.ReadAsync(ct);
         if (registration is not { InstanceId: not null, Key: { } key }
-            || (await store.ReadAsync(ct)).ApplicationId is null)
+            || !(await store.ReadAsync(ct)).Offered)
             return RelayDiscordAuthorizeOutcome.Refused(RelayDiscordAuthorizeOutcome.NotOffered);
 
         var request = new RelayDiscordAuthorizeRequest { Purpose = purpose, ReturnTo = returnTo, State = state };

@@ -656,6 +656,26 @@ describe("the bot an alert is delivered by", { timeout: 60_000 }, () => {
       expect(relayedPlatforms(first)).toEqual(["discord"]);
     });
 
+    it("starts at the next heartbeat when the stored settings could not be read while the relay offered it", async () => {
+      held.relayStatus.mockResolvedValue({ applicationId: RELAY_APPLICATION });
+      held.fetchCredentials = vi.fn(async () => null);
+      const { startBot, getBot } = await import("./index");
+      const { relayedPlatforms } = await import("@nocturne/bot");
+      vi.useFakeTimers();
+
+      startBot();
+      await vi.advanceTimersByTimeAsync(0);
+      const first = await getBot();
+      expect(relayedPlatforms(first)).toEqual([]);
+
+      held.fetchCredentials = vi.fn(async () => held.credentials);
+      await vi.advanceTimersByTimeAsync(60_000);
+      const second = await getBot();
+
+      expect(second).not.toBe(first);
+      expect(relayedPlatforms(second)).toEqual(["discord"]);
+    });
+
     it("is not used when this instance has its own Discord bot", async () => {
       held.relayStatus.mockResolvedValue({ applicationId: RELAY_APPLICATION });
       held.credentials = [WHATSAPP_SETTINGS, { category: "discord", enabled: false, fields: {} }];

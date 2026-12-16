@@ -106,8 +106,35 @@ describe("getDiscordConfig and Nocturne Relay", () => {
     request(signedIn);
 
     expect((await getDiscordConfig()).relay).toEqual({
+      withdrawn: false,
       connectCode: "K7Q2.M9XD",
       canAddBot: false,
+      unheldUserIds: [],
+    });
+  });
+
+  it("names the member's Discord accounts the relay has no link for", async () => {
+    held.oauth = { applicationId: null, clientSecret: null };
+    relayDiscord.getRelayDiscordStatus.mockResolvedValue({
+      offered: true,
+      connectCode: "K7Q2.M9XD",
+      unheldUserIds: ["222222222222222222"],
+    });
+    request(signedIn);
+
+    expect((await getDiscordConfig()).relay?.unheldUserIds).toEqual(["222222222222222222"]);
+  });
+
+  it("says when the relay no longer offers Discord, with nothing to link or add", async () => {
+    held.oauth = { applicationId: null, clientSecret: null };
+    relayDiscord.getRelayDiscordStatus.mockResolvedValue({ offered: false, withdrawn: true });
+    request({ ...signedIn, isPlatformAdmin: true });
+
+    expect((await getDiscordConfig()).relay).toEqual({
+      withdrawn: true,
+      connectCode: null,
+      canAddBot: false,
+      unheldUserIds: [],
     });
   });
 
@@ -192,8 +219,17 @@ describe("initiateRelayDiscord", () => {
   );
 
   it.each([
+    ["link", "relay_discord_limit_reached", "link_limit_reached"],
+    ["install", "relay_discord_limit_reached", "server_limit_reached"],
+  ] as const)("names the limit a %s reached", async (purpose, code, refused) => {
+    relayDiscord.authorizeRelayDiscord.mockRejectedValue({ status: 409, code });
+    request(signedIn);
+
+    expect(await initiateRelayDiscord(purpose)).toEqual({ refused });
+  });
+
+  it.each([
     ["relay_discord_plan_ended", "plan_ended"],
-    ["relay_discord_limit_reached", "limit_reached"],
     ["relay_discord_forbidden", "forbidden"],
     ["relay_discord_not_offered", "not_offered"],
   ])("names the refusal %s and sets no cookie", async (code, refused) => {

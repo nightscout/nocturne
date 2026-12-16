@@ -71,6 +71,16 @@ public sealed record RelayRegistrationSummary(
     /// </summary>
     public IReadOnlySet<string>? RelayPlatforms { get; init; }
 
+    /// <summary>
+    /// Whether the relay offered Discord and its latest hello did not (<see cref="RelayDiscordRecord.Withdrawn"/>):
+    /// Discord counts as a failing transport, so its channels fall back until the relay offers it
+    /// again or an admin gives the bot a Discord of its own or turns Discord off.
+    /// </summary>
+    public bool DiscordWithdrawn { get; init; }
+
+    /// <summary>The reason of the failing Discord transport while <see cref="DiscordWithdrawn"/>.</summary>
+    public const string DiscordWithdrawnReason = "withdrawn";
+
     public static readonly RelayRegistrationSummary None = new(null, null, null, null, null);
 
     public bool IsConnected => InstanceId is not null && KeyThumbprint is not null;
@@ -225,6 +235,7 @@ public sealed class RelayRegistrationStore(INocturneDbContextFactory contexts, I
                 r.SendFailedAt,
                 r.RelayPlatforms,
                 r.OutageSince,
+                DiscordWithdrawn = r.DiscordApplicationId != null && r.DiscordConnectCode == null,
             })
             .SingleOrDefaultAsync(ct);
         if (row is null)
@@ -246,6 +257,7 @@ public sealed class RelayRegistrationStore(INocturneDbContextFactory contexts, I
             Utc(row.OutageSince))
         {
             RelayPlatforms = RelayPlatformList.Read(row.RelayPlatforms),
+            DiscordWithdrawn = row.DiscordWithdrawn,
         };
     }
 

@@ -7,6 +7,7 @@ using Nocturne.API.Services.Relay;
 using Nocturne.API.Tests.Services.Relay;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V4.Relay;
@@ -27,9 +28,22 @@ public sealed class RelayDiscordControllerTests : IAsyncLifetime
         _rig.DiscordStore.Record = new RelayDiscordRecord("1100000000000000001", "K7Q2.M9XD");
     }
 
-    public async Task DisposeAsync() => await _rig.DisposeAsync();
+    public async Task DisposeAsync()
+    {
+        if (_rig.Worker.SessionTask is { } session)
+        {
+            foreach (var peer in _rig.Relay.OpenSockets)
+                await peer.CloseAsync(1000);
+            await session.WaitAsync(TimeSpan.FromSeconds(10)).ContinueWith(_ => { }, TaskScheduler.Default);
+        }
 
-    private RelayDiscordController Controller(bool platformAdmin = false) => new(_rig.DiscordStore, _rig.Links)
+        await _rig.DisposeAsync();
+    }
+
+    private readonly Guid _subjectId = Guid.CreateVersion7();
+
+    private RelayDiscordController Controller(bool platformAdmin = false) =>
+        new(_rig.DiscordStore, _rig.Links, _rig.Chat, SettableTenantAccessor.Resolved())
     {
         ProblemDetailsFactory = new EchoingProblemDetailsFactory(),
         ControllerContext = new ControllerContext
@@ -42,7 +56,7 @@ public sealed class RelayDiscordControllerTests : IAsyncLifetime
                     {
                         IsAuthenticated = true,
                         AuthType = AuthType.SessionCookie,
-                        SubjectId = Guid.CreateVersion7(),
+                        SubjectId = _subjectId,
                         IsPlatformAdmin = platformAdmin,
                     },
                 },
@@ -65,6 +79,29 @@ public sealed class RelayDiscordControllerTests : IAsyncLifetime
         _rig.DiscordStore.Record = RelayDiscordRecord.None;
         var none = (await Controller().GetRelayDiscordStatus(CancellationToken.None)).Result as OkObjectResult;
         none!.Value.Should().BeEquivalentTo(new RelayDiscordStatus { Offered = false, ConnectCode = null });
+
+        _rig.DiscordStore.Record = new RelayDiscordRecord("1100000000000000001", null);
+        var withdrawn = (await Controller().GetRelayDiscordStatus(CancellationToken.None)).Result as OkObjectResult;
+        withdrawn!.Value.Should().BeEquivalentTo(new RelayDiscordStatus { Offered = false, Withdrawn = true, ConnectCode = null });
+    }
+
+    [Fact]
+    public async Task TheStatusNamesTheMembersOwnAccountsTheRelayHoldsNoLinkFor()
+    {
+        var unknown = (await Controller().GetRelayDiscordStatus(CancellationToken.None)).Result as OkObjectResult;
+        ((RelayDiscordStatus)unknown!.Value!).UnheldUserIds.Should().BeNull("this process has not heard the relay's list");
+
+        _rig.DiscordStore.LinkedBy[(SettableTenantAccessor.DefaultTenantId, _subjectId)] = ["111111111111111111", "222222222222222222"];
+        _rig.DiscordStore.LinkedBy[(SettableTenantAccessor.DefaultTenantId, Guid.CreateVersion7())] = ["333333333333333333"];
+        _rig.Relay.DiscordHello = """{"application_id":"1100000000000000001","connect_code":"K7Q2.M9XD","links":["111111111111111111"],"guilds":[]}""";
+        await _rig.Worker.TickAsync(CancellationToken.None);
+        await _rig.Worker.TickAsync(CancellationToken.None);
+        for (var i = 0; i < 200 && _rig.Chat.Discord is null; i++)
+            await Task.Delay(10);
+
+        var status = (await Controller().GetRelayDiscordStatus(CancellationToken.None)).Result as OkObjectResult;
+
+        ((RelayDiscordStatus)status!.Value!).UnheldUserIds.Should().Equal("222222222222222222");
     }
 
     [Fact]

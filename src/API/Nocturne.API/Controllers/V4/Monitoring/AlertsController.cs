@@ -483,10 +483,11 @@ public class AlertsController : ControllerBase
     [RequireScope(Scope.AlertsReadWrite)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<ActionResult> MarkDelivered(
-        Guid deliveryId, [FromBody] MarkDeliveredRequest request, CancellationToken ct)
+        Guid deliveryId, [FromBody] MarkDeliveredRequest request, [FromServices] IRelayDiscordNotice relayDiscord, CancellationToken ct)
     {
         await _deliveryService.MarkDeliveredAsync(
             deliveryId, request.PlatformMessageId, request.PlatformThreadId, ct);
+        await relayDiscord.ClearAsync(deliveryId, ct);
         return NoContent();
     }
 
@@ -496,7 +497,7 @@ public class AlertsController : ControllerBase
     [RequireScope(Scope.AlertsReadWrite)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<ActionResult> MarkFailed(
-        Guid deliveryId, [FromBody] MarkFailedRequest request, CancellationToken ct)
+        Guid deliveryId, [FromBody] MarkFailedRequest request, [FromServices] IRelayDiscordNotice relayDiscord, CancellationToken ct)
     {
         if (request.PlatformMessageId is { Length: > 0 } messageId)
             await _deliveryService.MarkSentMessageFailedAsync(deliveryId, messageId, request.Error, ct);
@@ -504,6 +505,8 @@ public class AlertsController : ControllerBase
             await _deliveryService.MarkRelayFailedAsync(deliveryId, request.Error, ct);
         else
             await _deliveryService.MarkFailedAsync(deliveryId, request.Error, ct);
+        if (request.RelayError == RelayProtocol.ChatErrors.NotLinked)
+            await relayDiscord.RaiseAsync(deliveryId, ct);
         return NoContent();
     }
 
@@ -801,6 +804,10 @@ public class MarkFailedRequest
     /// failed, or the send timed out there (<see cref="IAlertDeliveryService.MarkRelayFailedAsync"/>).
     /// </summary>
     public bool RelayFault { get; set; }
+
+    /// <summary>The error code Nocturne Relay answered the send with, when it refused it.</summary>
+    [MaxLength(64)]
+    public string? RelayError { get; set; }
 }
 
 public class PendingDeliveryResponse

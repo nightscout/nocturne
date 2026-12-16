@@ -20,15 +20,25 @@ import { parseCode, parseErrorBody } from "#lib/api/error-body.js";
 
 /**
  * Discord through Nocturne Relay, offered when this instance has no Discord application of its own:
- * the code to type after `/connect`, and whether this member may add the bot to a server. Null when
- * the relay offers no Discord, or the API could not say.
+ * the code to type after `/connect`, whether this member may add the bot to a server, and which of
+ * the member's Discord accounts the relay has no link for (empty when not known). `withdrawn` when
+ * the relay offered Discord and no longer does. Null when the relay never offered Discord, or the
+ * API could not say.
  */
 async function relayDiscord() {
   const { locals } = getRequestEvent();
   try {
     const status = await locals.apiClient.relayDiscord.getRelayDiscordStatus();
-    return status.offered
-      ? { connectCode: status.connectCode ?? null, canAddBot: locals.isPlatformAdmin }
+    if (status.offered) {
+      return {
+        withdrawn: false,
+        connectCode: status.connectCode ?? null,
+        canAddBot: locals.isPlatformAdmin,
+        unheldUserIds: status.unheldUserIds ?? [],
+      };
+    }
+    return status.withdrawn
+      ? { withdrawn: true, connectCode: null, canAddBot: false, unheldUserIds: [] }
       : null;
   } catch {
     return null;
@@ -105,7 +115,8 @@ function problemCode(err: unknown): string | undefined {
 export type RelayDiscordRefusal =
   | "not_offered"
   | "plan_ended"
-  | "limit_reached"
+  | "link_limit_reached"
+  | "server_limit_reached"
   | "forbidden"
   | "busy"
   | "unreachable"
@@ -114,9 +125,17 @@ export type RelayDiscordRefusal =
 const RELAY_REFUSALS: Record<string, RelayDiscordRefusal> = {
   relay_discord_not_offered: "not_offered",
   relay_discord_plan_ended: "plan_ended",
-  relay_discord_limit_reached: "limit_reached",
   relay_discord_forbidden: "forbidden",
   relay_rate_limited: "busy",
+};
+
+/**
+ * The relay's limit for a link is the number of linked people; for an install, the number of
+ * servers.
+ */
+const LIMIT_REFUSALS: Record<"link" | "install", RelayDiscordRefusal> = {
+  link: "link_limit_reached",
+  install: "server_limit_reached",
 };
 
 /**
@@ -151,7 +170,11 @@ export const initiateRelayDiscord = command(
       });
       return { redirectUrl };
     } catch (err) {
-      const refusal = RELAY_REFUSALS[problemCode(err) ?? ""];
+      const code = problemCode(err);
+      const refusal =
+        code === "relay_discord_limit_reached"
+          ? LIMIT_REFUSALS[purpose]
+          : RELAY_REFUSALS[code ?? ""];
       if (refusal) return { refused: refusal };
       if (errorStatus(err) === 401) throw err;
       return { refused: "unreachable" };

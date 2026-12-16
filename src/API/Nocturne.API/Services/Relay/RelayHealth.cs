@@ -175,6 +175,13 @@ public sealed record RelayHealth(
         var transports = socket.Report.Transports
             .GroupBy(t => t.Name, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.Last(), StringComparer.Ordinal);
+        if (registration.DiscordWithdrawn)
+            transports[RelayProtocol.DiscordPlatform] = new RelayTransportStatus
+            {
+                Name = RelayProtocol.DiscordPlatform,
+                Ok = false,
+                Reason = RelayRegistrationSummary.DiscordWithdrawnReason,
+            };
 
         if (registration.Problem is RelayProblem.KeyRefused or RelayProblem.KeyUnreadable)
             return new(RelayHealthState.Down, RelayHold.KeyRefused, null, transports);

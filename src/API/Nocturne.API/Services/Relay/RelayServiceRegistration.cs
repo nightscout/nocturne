@@ -29,6 +29,7 @@ public static class RelayServiceRegistration
         services.AddSingleton<IRelayDiscordStore, RelayDiscordStore>();
         services.AddSingleton<RelayDiscordSender>();
         services.AddSingleton<RelayDiscordLinks>();
+        services.AddScoped<IRelayDiscordNotice, RelayDiscordNotice>();
         services.AddHostedService<RelayInboundForwarder>();
         services.AddHostedService<RelayDirectorySync>();
         services.AddSingleton<RelayWorker>();

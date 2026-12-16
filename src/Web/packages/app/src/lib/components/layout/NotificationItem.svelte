@@ -92,6 +92,7 @@
   const relayEnded = $derived(notification.metadata?.["Ended"]?.toString() === "true");
   const relayServerAdmin = $derived(notification.metadata?.["ServerAdmin"]?.toString() === "true");
   const relayRestored = $derived(notification.metadata?.["Restored"]?.toString() === "true");
+  const relayConnectCode = $derived(notification.metadata?.["connectCode"]?.toString());
   const relayChannels = $derived.by(() => {
     const channels = notification.metadata?.["Channels"];
     return Array.isArray(channels) ? channels : [];
@@ -174,6 +175,16 @@
             notification.metadata?.["Since"]?.toString()
           )}
           {relayFallbackText(relayChannels)}
+        {/if}
+      </p>
+    {:else if notification.type === InAppNotificationType.SystemRelayDiscordNotLinked}
+      <p class="text-xs mt-0.5 opacity-75">
+        Nocturne Relay has no link for your Discord account, so your Discord alerts go to the
+        fallback channels.
+        {#if relayConnectCode}
+          To link it again, run <code>/connect {relayConnectCode}</code> in Discord.
+        {:else}
+          To link it again, run <code>/connect</code> in Discord.
         {/if}
       </p>
     {:else if notification.type === InAppNotificationType.SystemInstanceKeyChanged || notification.type === InAppNotificationType.SystemInstanceKeyChangedPlatform}

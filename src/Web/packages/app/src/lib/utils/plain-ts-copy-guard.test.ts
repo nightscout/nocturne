@@ -48,7 +48,7 @@ const ALLOWED: Record<string, [reason: string, hits: number]> = {
   "lib/components/therapy-timeline/timeline-format.ts": [LABEL_MODULES, 1],
   "lib/constants/entry-categories.ts": [LABEL_MODULES, 3],
   "lib/constants/nightscout-event-types.ts": [LABEL_MODULES, 18],
-  "lib/utils/notification-labels.ts": [LABEL_MODULES, 45],
+  "lib/utils/notification-labels.ts": [LABEL_MODULES, 46],
   "lib/utils/platform-categories.ts": [LABEL_MODULES, 2],
   "hooks.client.ts": [SERVER_SENTENCES, 1],
   "hooks.server.ts": [SERVER_SENTENCES, 3],

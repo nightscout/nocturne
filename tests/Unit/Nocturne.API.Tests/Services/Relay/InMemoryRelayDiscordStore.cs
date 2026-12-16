@@ -32,7 +32,7 @@ internal sealed class InMemoryRelayDiscordStore : IRelayDiscordStore
     public Task SaveHelloAsync(RelayDiscordHello? discord, CancellationToken ct)
     {
         ThrowIfFailing();
-        Record = new RelayDiscordRecord(discord?.ApplicationId, discord?.ConnectCode);
+        Record = new RelayDiscordRecord(discord?.ApplicationId ?? Record.ApplicationId, discord?.ConnectCode);
         HellosSaved++;
         return Task.CompletedTask;
     }
@@ -73,4 +73,11 @@ internal sealed class InMemoryRelayDiscordStore : IRelayDiscordStore
 
     public Task<IReadOnlySet<string>> LinkedUsersAsync(CancellationToken ct) =>
         Task.FromResult<IReadOnlySet<string>>(Linked.ToHashSet(StringComparer.Ordinal));
+
+    /// <summary>The Discord users each member linked to each site, for <see cref="LinkedUsersOfAsync"/>.</summary>
+    public Dictionary<(Guid Tenant, Guid Subject), HashSet<string>> LinkedBy { get; } = [];
+
+    public Task<IReadOnlySet<string>> LinkedUsersOfAsync(Guid tenantId, Guid subjectId, CancellationToken ct) =>
+        Task.FromResult<IReadOnlySet<string>>(
+            LinkedBy.TryGetValue((tenantId, subjectId), out var users) ? users.ToHashSet(StringComparer.Ordinal) : new HashSet<string>());
 }

@@ -234,6 +234,18 @@ public class RelayHealthTests
     }
 
     [Fact]
+    public void Discord_the_relay_withdrew_holds_its_channels_while_the_bot_still_sends_through_the_relay()
+    {
+        var health = RelayHealth.Judge(Registration(Socket()) with { DiscordWithdrawn = true }, Entitlement(), Now)
+            with { RelayPlatforms = new HashSet<string> { "discord", "telegram" } };
+
+        health.HoldOn(Nocturne.Core.Models.Alerts.ChannelType.DiscordDm).Should().Be(RelayHold.TransportFailing);
+        health.HoldOn(Nocturne.Core.Models.Alerts.ChannelType.DiscordChannel).Should().Be(RelayHold.TransportFailing);
+        health.HoldOn(Nocturne.Core.Models.Alerts.ChannelType.TelegramDm).Should().Be(RelayHold.None);
+        health.Transports["discord"].Reason.Should().Be(RelayRegistrationSummary.DiscordWithdrawnReason);
+    }
+
+    [Fact]
     public void A_registration_that_cannot_be_read_holds_every_channel_that_may_use_the_relay()
     {
         var health = RelayHealth.Unreadable(null);

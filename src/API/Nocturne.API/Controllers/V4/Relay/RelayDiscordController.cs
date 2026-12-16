@@ -6,6 +6,7 @@ using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.PlatformAdmin;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Relay;
+using Nocturne.Core.Contracts.Multitenancy;
 using OpenApi.Remote.Attributes;
 
 namespace Nocturne.API.Controllers.V4.Relay;
@@ -22,23 +23,36 @@ namespace Nocturne.API.Controllers.V4.Relay;
 [Authorize]
 // A relayed sign-in binds a Discord account for a subject; the demo's subject is shared by every visitor.
 [DenyDemoSubject]
-public class RelayDiscordController(IRelayDiscordStore store, RelayDiscordLinks links) : ControllerBase
+public class RelayDiscordController(
+    IRelayDiscordStore store,
+    RelayDiscordLinks links,
+    RelayChat chat,
+    ITenantAccessor tenants) : ControllerBase
 {
     /// <summary>The path the relay returns a person to, on a site of this instance.</summary>
     public const string FinalizePath = "/auth/bot/discord/finalize";
 
-    /// <summary>Whether the relay offers Discord to this instance, and the code to type after <c>/connect</c>.</summary>
+    /// <summary>
+    /// Whether the relay offers Discord to this instance, the code to type after <c>/connect</c>, and
+    /// which of the member's Discord accounts linked to this site the relay holds no link for.
+    /// </summary>
     [HttpGet]
     [RemoteQuery]
     [ProducesResponseType(typeof(RelayDiscordStatus), StatusCodes.Status200OK)]
     public async Task<ActionResult<RelayDiscordStatus>> GetRelayDiscordStatus(CancellationToken ct)
     {
         var record = await store.ReadAsync(ct);
-        return Ok(new RelayDiscordStatus
+        if (!record.Offered)
+            return Ok(new RelayDiscordStatus { Withdrawn = record.Withdrawn });
+
+        List<string>? unheld = null;
+        if (chat.Discord is { } discord && HttpContext.GetAuthContext()?.SubjectId is { } subjectId)
         {
-            Offered = record.ApplicationId is not null,
-            ConnectCode = record.ApplicationId is null ? null : record.ConnectCode,
-        });
+            var held = discord.Links.ToHashSet(StringComparer.Ordinal);
+            unheld = [.. (await store.LinkedUsersOfAsync(tenants.TenantId, subjectId, ct)).Where(u => !held.Contains(u)).Order(StringComparer.Ordinal)];
+        }
+
+        return Ok(new RelayDiscordStatus { Offered = true, ConnectCode = record.ConnectCode, UnheldUserIds = unheld });
     }
 
     /// <summary>
@@ -127,8 +141,18 @@ public sealed class RelayDiscordStatus
 {
     public bool Offered { get; set; }
 
+    /// <summary>Whether the relay offered Discord and no longer does (<see cref="RelayDiscordRecord.Withdrawn"/>).</summary>
+    public bool Withdrawn { get; set; }
+
     /// <summary>What a person types after <c>/connect</c> in Discord to reach this server.</summary>
     public string? ConnectCode { get; set; }
+
+    /// <summary>
+    /// The member's Discord accounts linked to this site that the relay holds no link for, so it
+    /// sends them nothing until the person runs <c>/connect</c>. Null when this process has not
+    /// heard the relay's list (relayed Discord expects a single API process; <see cref="RelayChat"/>).
+    /// </summary>
+    public List<string>? UnheldUserIds { get; set; }
 }
 
 public sealed class RelayDiscordAuthorizeBody

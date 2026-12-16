@@ -126,7 +126,9 @@
         return "Nocturne Relay does not offer Discord to this server.";
       case "plan_ended":
         return "The Nocturne Relay plan of this server has ended. You cannot link a new Discord account.";
-      case "limit_reached":
+      case "link_limit_reached":
+        return "This server has the maximum number of people with a Discord link through Nocturne Relay.";
+      case "server_limit_reached":
         return "This server has the maximum number of Discord servers for Nocturne Relay.";
       case "forbidden":
         return "Only a platform admin can add the bot to a Discord server.";
@@ -263,6 +265,15 @@
                         · Discord <code>{link.platformUserId}</code>
                       {/if}
                     </div>
+                    {#if link.isOwnedByCaller && link.platformUserId && config?.relay?.unheldUserIds.includes(link.platformUserId)}
+                      <div class="text-xs text-destructive">
+                        Nocturne Relay has no link for this Discord account, so it sends no alerts
+                        to it.
+                        {#if config.relay.connectCode}
+                          To link it again, run <code>/connect {config.relay.connectCode}</code> in Discord.
+                        {/if}
+                      </div>
+                    {/if}
                     {#if !link.isDefault && link.defaultLabel}
                       <div class="text-xs text-muted-foreground truncate">
                         <code>/bg</code> without a label goes to <code>{link.defaultLabel}</code> on another
@@ -330,6 +341,11 @@
           {/if}
           Link my Discord account
         </Button>
+      {:else if config?.relay?.withdrawn}
+        <p class="text-xs text-muted-foreground">
+          Nocturne Relay does not send Discord messages for this server now. Discord alerts go to
+          the fallback channels until the relay sends them again or an admin sets up a Discord bot.
+        </p>
       {:else if config?.relay}
         <Button class="w-full" disabled={isLinking} onclick={() => handleRelayDiscord("link")}>
           {#if isLinking}

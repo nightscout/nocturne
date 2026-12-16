@@ -40,6 +40,9 @@ public class RelayChatController(IRelayDiscordStore store, RelayDiscordSender se
 
 public sealed class RelayChatDiscordStatus
 {
-    /// <summary>Null until the relay has offered Discord to this instance in a hello.</summary>
+    /// <summary>
+    /// Null until the relay has offered Discord to this instance in a hello, and kept when a later
+    /// hello withdraws it (<see cref="RelayDiscordRecord.ApplicationId"/>).
+    /// </summary>
     public string? ApplicationId { get; set; }
 }

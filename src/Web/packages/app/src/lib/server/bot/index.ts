@@ -46,8 +46,13 @@ let instanceClient: InstanceClient | null = null;
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 let replacingForRelay = false;
 const ready = Promise.withResolvers<Bot>();
-/** The Discord application of Nocturne Relay each bot was built with, null for none. */
-const builtWithRelay = new WeakMap<Bot, string | null>();
+/**
+ * What each bot followed of Nocturne Relay's offer: the Discord application it was offered, null
+ * for none, or {@link SETTINGS_UNREAD} when the relay offered Discord but the stored settings could
+ * not be read, so the relay went unused and the next heartbeat builds the bot again.
+ */
+const builtWithRelay = new WeakMap<Bot, string | null | typeof SETTINGS_UNREAD>();
+const SETTINGS_UNREAD = Symbol("settings unread");
 
 /**
  * Starts the bot, from the server's start-up and never from a request: the heartbeat timer and the
@@ -137,7 +142,10 @@ async function initBot(baseDomain: string): Promise<Bot> {
   };
 
   const bot = createBot(options);
-  builtWithRelay.set(bot, relayApplicationId);
+  builtWithRelay.set(
+    bot,
+    stored === null && relayApplicationId ? SETTINGS_UNREAD : relayApplicationId
+  );
   registerAllCommands(bot, baseDomain);
 
   try {

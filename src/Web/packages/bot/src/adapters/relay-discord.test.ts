@@ -7,7 +7,9 @@ import { RelayDiscordAdapter, RelayDiscordError, parseRelayInbound, type RelayIn
 import { AlertCard } from "../cards/alert.js";
 import { withAlertAccent } from "../lib/severity.js";
 import { withAlertSend } from "../lib/alert-send.js";
-import type { AlertPayload } from "../types.js";
+import { registerAlertCommands } from "../commands/alerts.js";
+import { runWithContext, type BotRequestContext } from "../lib/request-context.js";
+import type { AlertPayload, BotApiClient } from "../types.js";
 
 const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), child: () => logger };
 
@@ -165,7 +167,10 @@ describe("RelayDiscordAdapter", () => {
       expect(sent[0]).toMatchObject({ op: "interaction.reply", interaction: "ref-1", ephemeral: true, message: { content: "Linked to Lily." } });
     });
 
-    it("answers a button press with a reply to its interaction", async () => {
+    const press = () =>
+      inbound({ kind: "component", command: undefined, component: { customId: encodeDiscordCustomId("ack_alert", "excursion-1"), messageId: "900" } });
+
+    it("answers a button press with a public follow-up to its interaction, never an edit of the card", async () => {
       const actions: { value?: string; messageId: string }[] = [];
       const relay = await botWith((bot) =>
         bot.onAction("ack_alert", async (event) => {
@@ -174,13 +179,31 @@ describe("RelayDiscordAdapter", () => {
         }),
       );
 
-      relay.handleInbound(
-        inbound({ kind: "component", command: undefined, component: { customId: encodeDiscordCustomId("ack_alert", "excursion-1"), messageId: "900" } }),
-      );
+      relay.handleInbound(press());
       await until(() => sent.length === 1);
 
       expect(actions).toEqual([{ value: "excursion-1", messageId: "900" }]);
-      expect(sent[0]).toMatchObject({ op: "interaction.reply", interaction: "ref-1" });
+      expect(sent[0]).toMatchObject({ op: "interaction.reply", interaction: "ref-1", ephemeral: false, message: { content: "Acknowledged." } });
+      expect(sent.some((s) => s.op === "message.edit")).toBe(false);
+    });
+
+    it("answers a press from a person with no link privately, never with a public reply", async () => {
+      const relay = await botWith(registerAlertCommands);
+      const context: BotRequestContext = {
+        unscopedApi: { directory: { resolve: vi.fn().mockResolvedValue([]) } } as unknown as BotApiClient,
+        scopedApiFactory: vi.fn(),
+        resolvedTenantSlug: null,
+        resolvedLink: null,
+      };
+
+      runWithContext(context, () => relay.handleInbound(press()));
+      await until(() => sent.length === 1);
+      await new Promise((r) => setTimeout(r, 50));
+
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toMatchObject({ op: "interaction.reply", interaction: "ref-1", ephemeral: true });
+      expect(sent[0]!.message.content).toContain("/connect");
+      expect(context.scopedApiFactory).not.toHaveBeenCalled();
     });
   });
 });

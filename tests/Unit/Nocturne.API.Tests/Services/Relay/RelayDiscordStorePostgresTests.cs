@@ -65,7 +65,7 @@ public sealed class RelayDiscordStorePostgresTests(RelayDiscordStorePostgresTest
     }
 
     [Fact]
-    public async Task TheHelloIsKeptAndAHelloWithoutDiscordClearsIt()
+    public async Task TheHelloIsKeptAndAHelloWithoutDiscordWithdrawsItKeepingTheApplication()
     {
         await ConnectAsync("device-1", "inst-1");
 
@@ -73,7 +73,26 @@ public sealed class RelayDiscordStorePostgresTests(RelayDiscordStorePostgresTest
         (await Store.ReadAsync(CancellationToken.None)).Should().Be(new RelayDiscordRecord("1100000000000000001", "K7Q2.M9XD"));
 
         await Store.SaveHelloAsync(null, CancellationToken.None);
+        var withdrawn = await Store.ReadAsync(CancellationToken.None);
+        withdrawn.Should().Be(new RelayDiscordRecord("1100000000000000001", null));
+        withdrawn.Withdrawn.Should().BeTrue();
+        withdrawn.Offered.Should().BeFalse();
+        (await Registrations.ReadSummaryAsync(CancellationToken.None)).DiscordWithdrawn.Should().BeTrue();
+
+        await Store.SaveHelloAsync(new RelayDiscordHello("1100000000000000001", "K7Q2.M9XD", []), CancellationToken.None);
+        (await Store.ReadAsync(CancellationToken.None)).Offered.Should().BeTrue();
+        (await Registrations.ReadSummaryAsync(CancellationToken.None)).DiscordWithdrawn.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AHelloWithoutDiscordWithdrawsNothingTheRelayNeverOffered()
+    {
+        await ConnectAsync("device-1", "inst-1");
+
+        await Store.SaveHelloAsync(null, CancellationToken.None);
+
         (await Store.ReadAsync(CancellationToken.None)).Should().Be(RelayDiscordRecord.None);
+        (await Registrations.ReadSummaryAsync(CancellationToken.None)).DiscordWithdrawn.Should().BeFalse();
     }
 
     [Fact]
