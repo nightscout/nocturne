@@ -20,9 +20,9 @@
 #                        caddy  the bundled Caddy, on ports 80 and 443, with Let's Encrypt
 #                               certificates; the DNS records must point at this server
 #                        proxy  your own reverse proxy (nginx, Traefik, a Cloudflare Tunnel),
-#                               which forwards to plain HTTP on port 8080 here
-#   PROXY_BIND         with EDGE=proxy, the address port 8080 listens on (remembered; default
-#                      127.0.0.1). Port 8080 skips the proxy: for a proxy on another machine,
+#                               which forwards to plain HTTP on the proxy port (PROXY_PORT) here
+#   PROXY_BIND         with EDGE=proxy, the address the proxy port listens on (remembered; default
+#                      127.0.0.1). The proxy port skips the proxy: for a proxy on another machine,
 #                      give the LAN address of this server
 #   PROXY_PORT         with EDGE=proxy, the port the proxy forwards to (remembered; default 8080).
 #                      Set it when another program on this server holds port 8080
@@ -139,12 +139,12 @@ normalise_edge() {
   PROXY_BIND="${PROXY_BIND:-127.0.0.1}"
   require_bind_address "$PROXY_BIND"
   PROXY_PORT="${PROXY_PORT:-$DEFAULT_PROXY_PORT}"
-  require_proxy_port
+  require_proxy_port "$PROXY_PORT"
 }
 
 require_proxy_port() {
-  [[ "$PROXY_PORT" =~ ^[1-9][0-9]{0,4}$ && "$PROXY_PORT" -le 65535 ]] \
-    || die "PROXY_PORT must be a port number from 1 to 65535, such as $DEFAULT_PROXY_PORT, not $PROXY_PORT"
+  [[ "$1" =~ ^[1-9][0-9]{0,4}$ && "$1" -le 65535 ]] \
+    || die "PROXY_PORT must be a port number from 1 to 65535, such as $DEFAULT_PROXY_PORT, not $1"
 }
 
 gateway_host() { [[ "$PROXY_BIND" == 0.0.0.0 ]] && printf '127.0.0.1' || printf '%s' "$PROXY_BIND"; }
@@ -334,11 +334,12 @@ WantedBy=multi-user.target
 UNIT_EOF
 }
 
-# The settings this script remembers that the script $1 never names, and so would ignore.
+# The settings this script remembers that the script $1 does not remember, and so would ignore.
+# A name used only as a constant or in a message does not count.
 settings_unknown_to() {
   local key
   while IFS= read -r key; do
-    grep -qw -- "$key" "$1" || printf ' %s' "$key"
+    grep -qF -- "$key=%s" "$1" || printf ' %s' "$key"
   done < <(install_env | cut -d= -f1)
 }
 

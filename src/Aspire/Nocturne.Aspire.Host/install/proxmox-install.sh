@@ -19,9 +19,9 @@
 #   NOCTURNE_NO_PROMPT 1: ask nothing, even with a terminal
 #   BASE_DOMAIN        the domain Nocturne answers on
 #   EDGE               caddy: the bundled HTTPS, with ports 80 and 443 forwarded to the container
-#                      proxy: your own reverse proxy forwards to port @@PROXY_PORT@@ of the container
+#                      proxy: your own reverse proxy forwards to the proxy port (PROXY_PORT) of the container
 #   DUCKDNS_TOKEN      DuckDNS account token, for a BASE_DOMAIN under duckdns.org with EDGE=caddy
-#   PROXY_BIND         with EDGE=proxy, the address port @@PROXY_PORT@@ listens on in the container
+#   PROXY_BIND         with EDGE=proxy, the address the proxy port listens on in the container
 #                      (default 0.0.0.0: the proxy is on another machine of your network)
 #   PROXY_PORT         with EDGE=proxy, the port your reverse proxy forwards to in the container
 #                      (remembered; default @@PROXY_PORT@@)
@@ -649,7 +649,7 @@ main() {
   normalise_version
   require_one_line_settings
   [[ -z "$REQUESTED_PROXY_BIND" ]] || require_bind_address "$REQUESTED_PROXY_BIND"
-  [[ -z "$REQUESTED_PROXY_PORT" ]] || require_proxy_port
+  [[ -z "$REQUESTED_PROXY_PORT" ]] || require_proxy_port "$REQUESTED_PROXY_PORT"
 
   local found=()
   mapfile -t found < <(tagged_containers)

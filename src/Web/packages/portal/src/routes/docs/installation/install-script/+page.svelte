@@ -231,17 +231,18 @@
             If you already operate a reverse proxy, such as nginx, Traefik or Caddy, it can serve
             HTTPS for Nocturne. Add <code class={CODE}>EDGE=proxy</code> to the command in Step 2.
             The installer then does not start its own HTTPS server and does not wait for DNS.
-            Nocturne answers on port 8080 of the server:
+            Nocturne answers on port 8080 of the server. To use another port, add
+            <code class={CODE}>PROXY_PORT=</code> with that port to the command:
         </p>
         <CodeBlock code={proxyCommand} class="mb-4" />
         <p class="text-muted-foreground mb-4">
-            Port 8080 does not go through your proxy, so it listens only on
+            This port does not go through your proxy, so it listens only on
             <code class={CODE}>127.0.0.1</code>, for a proxy on the same server. For a proxy on
             another computer, also add <code class={CODE}>PROXY_BIND=</code> with the LAN address of
-            the server. Do not forward port 8080 from the internet.
+            the server. Do not forward this port from the internet.
         </p>
         <p class="text-muted-foreground mb-4">
-            Point your proxy at port 8080 of the server.
+            Point your proxy at this port of the server.
             <a href={resolve("/docs/[...slug]", { slug: "installation/reverse-proxy" })} class="text-primary hover:underline">Bring your own reverse proxy</a>
             has the headers that your proxy must send, and configurations for nginx, Traefik and
             Caddy.

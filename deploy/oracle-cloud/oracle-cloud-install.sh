@@ -159,12 +159,12 @@ normalise_edge() {
   PROXY_BIND="${PROXY_BIND:-127.0.0.1}"
   require_bind_address "$PROXY_BIND"
   PROXY_PORT="${PROXY_PORT:-$DEFAULT_PROXY_PORT}"
-  require_proxy_port
+  require_proxy_port "$PROXY_PORT"
 }
 
 require_proxy_port() {
-  [[ "$PROXY_PORT" =~ ^[1-9][0-9]{0,4}$ && "$PROXY_PORT" -le 65535 ]] \
-    || die "PROXY_PORT must be a port number from 1 to 65535, such as $DEFAULT_PROXY_PORT, not $PROXY_PORT"
+  [[ "$1" =~ ^[1-9][0-9]{0,4}$ && "$1" -le 65535 ]] \
+    || die "PROXY_PORT must be a port number from 1 to 65535, such as $DEFAULT_PROXY_PORT, not $1"
 }
 
 gateway_host() { [[ "$PROXY_BIND" == 0.0.0.0 ]] && printf '127.0.0.1' || printf '%s' "$PROXY_BIND"; }
@@ -329,7 +329,7 @@ UNIT_EOF
 settings_unknown_to() {
   local key
   while IFS= read -r key; do
-    grep -qw -- "$key" "$1" || printf ' %s' "$key"
+    grep -qF -- "$key=%s" "$1" || printf ' %s' "$key"
   done < <(install_env | cut -d= -f1)
 }
 
@@ -807,7 +807,7 @@ NOCTURNE_EMBED_EOF
 NOCTURNE_INSTALL_LIB=1 . "$WORK/nocturne-up"
 # The instance answers HTTPS itself with the bundled Caddy, whatever the caller's environment says.
 # shellcheck disable=SC2034 # read by the library's functions
-EDGE=caddy PROXY_BIND=127.0.0.1
+EDGE=caddy PROXY_BIND=127.0.0.1 PROXY_PORT="$DEFAULT_PROXY_PORT"
 require_dns_wait
 normalise_version
 
