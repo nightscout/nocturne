@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -152,13 +153,24 @@ public class NightscoutConnectorFollowsEntryEditsIntegrationTests(ApiIntegration
     }
 
     [Fact]
+    [Trait("Compatibility", "TrioSync")]
     public async Task An_entry_edited_in_place_upstream_is_updated()
     {
-        var id = await ImportOldReadingAsync();
-
+        var clientId = Guid.NewGuid().ToString().ToUpperInvariant();
+        var id = await ImportOldReadingAsync(e =>
+        {
+            Sgv(120)(e);
+            e["device"] = "Trio";
+            e["id"] = clientId;
+        });
         _upstream.Edit(id, e => e["sgv"] = 180);
         await CatchUpAsync();
 
+        var date = _old.ToUnixTimeMilliseconds();
+        var rows = await AuthenticatedClient.GetFromJsonAsync<JsonArray>(
+            $"/api/v1/entries.json?find[date][$gte]={date}&find[date][$lte]={date}");
+        var reading = rows.Should().ContainSingle().Which!;
+        reading["id"]!.GetValue<string>().Should().Be(clientId);
         (await StoredMgdlAsync(id)).Should().Be(180);
         _state.Resume.Should().ContainKey(FullReconcileKey);
     }

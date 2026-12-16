@@ -65,6 +65,19 @@ pnpm e2e:overlap    # migration overlap test
 bare `dotnet test` resolves `nocturne.sln`, which carries the Windows-only Desktop and Widget
 projects; on Linux and macOS, name a project.
 
+## Trio and LoopFollow compatibility
+
+Run with Docker from the repository root.
+
+```sh
+scripts/test-gate.sh dotnet tests/Integration/Nocturne.API.Tests 'Compatibility=TrioRemoteControl|Compatibility=TrioSync'
+```
+
+The remote control tests check what LoopFollow can read after Trio updates its
+registration, status or overrides. They send no notifications or device commands.
+The sync tests cover delayed cancellations and replay 45 days of synthetic readings
+through Nightscout HTTP and MongoDB with overlapping IDs in separate tenants.
+
 ## End to end (`e2e/`)
 
 `e2e/` is its own pnpm package with its own lockfile. It cannot join the `src/Web` workspace:

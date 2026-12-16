@@ -1,10 +1,15 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Xunit;
 using Xunit.Abstractions;
+using static Nocturne.API.Tests.Integration.Infrastructure.TrioProfileFixture;
 
 namespace Nocturne.API.Tests.Integration;
 
@@ -15,6 +20,7 @@ namespace Nocturne.API.Tests.Integration;
 /// </summary>
 [Collection(ApiIntegrationShards.Two)]
 [Trait("Category", "Integration")]
+[Trait("Compatibility", "TrioRemoteControl")]
 public class TrioFollowerFieldsIntegrationTests : ApiIntegrationTestBase
 {
     public TrioFollowerFieldsIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
@@ -38,20 +44,9 @@ public class TrioFollowerFieldsIntegrationTests : ApiIntegrationTestBase
           "target": { "min": 72, "max": 180, "step": 1 },
           "maxSegments": 48, "segmentSeconds": 1800
         },
-        "scheduledSwitches": [{ "id": "A1", "profileName": "Weekend", "weekday": 7, "time": 28800, "paused": false }],
+        "scheduledSwitches": [{ "id": "A1", "profile": "Weekend", "weekday": 7, "time": 28800, "paused": false }],
         "scheduledSwitchesFingerprint": "f1ngerpr1nt",
         "profileFingerprints": { "default": "a1b2c3d4e5f60718", "Weekend": "0f1e2d3c4b5a6978" }
-        """;
-
-    private static string Store(string name) => $$"""
-        "{{name}}": {
-          "dia": 5, "carbs_hr": 17, "delay": 0, "timezone": "Europe/Berlin", "units": "mg/dl",
-          "basal": [{ "time": "00:00", "value": 0.9, "timeAsSeconds": 0 }],
-          "carbratio": [{ "time": "00:00", "value": 8.3, "timeAsSeconds": 0 }],
-          "sens": [{ "time": "00:00", "value": 35, "timeAsSeconds": 0 }],
-          "target_low": [{ "time": "00:00", "value": 100, "timeAsSeconds": 0 }],
-          "target_high": [{ "time": "00:00", "value": 100, "timeAsSeconds": 0 }]
-        }
         """;
 
     private static string TrioProfile(string id) => $$"""
@@ -158,5 +153,101 @@ public class TrioFollowerFieldsIntegrationTests : ApiIntegrationTestBase
         openaps["iob"]!["time"]!.GetValue<string>().Should().NotBeNullOrEmpty();
         served["uploader"]!["isCharging"]!.GetValue<bool>().Should().BeTrue();
         served["watchBattery"]!.ToJsonString().Should().Be("""{"battery":81,"isCharging":false}""");
+    }
+
+    private static async Task<JsonObject> SingleAsync(HttpClient client, string path)
+    {
+        var rows = await client.GetFromJsonAsync<JsonArray>(path);
+        rows.Should().ContainSingle();
+        return rows![0]!.AsObject();
+    }
+
+    private static void AssertRegistration(JsonObject profile, JsonObject expected)
+    {
+        foreach (var field in new[] { "deviceToken", "isAPNSProduction", "overridePresets" })
+            JsonNode.DeepEquals(profile[field], expected[field]).Should().BeTrue($"{field} must belong to the selected profile");
+    }
+
+    [Fact]
+    public async Task LoopFollow_SeesOnlyItsOwnLatestRegistration_WhenTrioRenewsOrClearsIt()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var query = $"/api/v1/profiles.json?count=1&find[startDate][$lte]={IsoTimestamp.Format(now.AddMinutes(1))}";
+        var token = await LoopFollowRequests.TokenAsync(Fixture);
+        var read = $"{query}&token={token}";
+        using var trio = await CreateScopedApiClientAsync(Scope.TherapyReadWrite);
+        const string upload = "/api/v1/profile.json";
+        var expired = Registration(now.AddHours(-2), 'a', true, "Walk", -1);
+        (await trio.PostAsJsonAsync(upload, expired)).EnsureSuccessStatusCode();
+        AssertRegistration(await SingleAsync(ApiClient, read), expired);
+
+        var slug = $"remote-{Guid.NewGuid():N}"[..20];
+        var tenant = await AuthTestHelpers.SeedTenantAsync(Fixture, slug, "Other tenant");
+        await using var conn = await OpenPostgresAsync();
+        var (owner, session) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, tenant, "Other owner");
+        var otherToken = await LoopFollowRequests.TokenAsync(Fixture, owner, slug);
+        var domain = AuthTestHelpers.GetBaseDomain(ApiClient);
+        using var otherTrio = AuthTestHelpers.CreateTenantBearerClient(Fixture, slug, domain, session);
+        using var otherFollower = AuthTestHelpers.CreateTenantClient(Fixture, slug, domain);
+        var other = Registration(now.AddHours(-1), 'b', true, "Cycling", 45);
+        (await otherTrio.PostAsJsonAsync(upload, other)).EnsureSuccessStatusCode();
+        var otherRead = $"{query}&token={otherToken}";
+        AssertRegistration(await SingleAsync(otherFollower, otherRead), other);
+        (await otherFollower.GetAsync(read)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await ApiClient.GetAsync(otherRead)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        var renewed = Registration(now.AddHours(-1), 'c', false, "Run", 90);
+        (await ApiClient.PostAsJsonAsync($"{upload}?token={token}", renewed)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await trio.PostAsJsonAsync(upload, renewed)).EnsureSuccessStatusCode();
+        AssertRegistration(await SingleAsync(ApiClient, read), renewed);
+
+        var cleared = Registration(now.AddMinutes(-5), 'c', false, "Run", 90);
+        cleared["deviceToken"] = "";
+        cleared["overridePresets"] = new JsonArray();
+        (await trio.PostAsJsonAsync(upload, cleared)).EnsureSuccessStatusCode();
+        var latest = await SingleAsync(ApiClient, read);
+        string.IsNullOrEmpty(latest["deviceToken"]?.GetValue<string>()).Should().BeTrue();
+        (latest["overridePresets"]?.AsArray().Count ?? 0).Should().Be(0);
+        AssertRegistration(await SingleAsync(otherFollower, otherRead), other);
+    }
+
+    [Fact]
+    public async Task LoopFollow_StatusFilterSkipsStaleDataAndNewerNonLoopUploads()
+    {
+        var token = await LoopFollowRequests.TokenAsync(Fixture);
+        using var trio = await CreateScopedApiClientAsync(Scope.DevicesReadWrite);
+        const string path = "/api/v1/devicestatus.json";
+        var now = DateTimeOffset.UtcNow;
+        var filtered = $"{path}?token={token}&count=1&find[created_at][$gte]={IsoTimestamp.Format(now.AddDays(-1))}"
+            + "&find[$or][0][loop][$exists]=true&find[$or][1][openaps][$exists]=true";
+        object Status(string at, double recommendation) => new
+        {
+            device = "Trio", created_at = at,
+            openaps = new
+            {
+                iob = new { iob = 1.25, time = at },
+                suggested = new { deliverAt = at, COB = 12, predBGs = new { IOB = new[] { 110, 112 } } },
+                recommendedBolus = recommendation,
+            },
+            pump = new { clock = at, reservoir = 120.5, bolusIncrement = 0.05 },
+        };
+        // Keep the uppercase COB and IOB keys emitted by Trio.
+        var old = Status(IsoTimestamp.Format(now.AddHours(-25)), 0.5);
+        (await trio.PostAsJsonAsync(path, old, JsonSerializerOptions.Default)).EnsureSuccessStatusCode();
+        var newer = new { device = "Other", created_at = IsoTimestamp.Format(now.AddMinutes(-1)), uploader = new { battery = 60 } };
+        (await trio.PostAsJsonAsync(path, newer)).EnsureSuccessStatusCode();
+        (await ApiClient.GetFromJsonAsync<JsonArray>(filtered)).Should().BeEmpty();
+
+        var at = IsoTimestamp.Format(now.AddMinutes(-5));
+        var recent = Status(at, 0);
+        (await trio.PostAsJsonAsync(path, recent, JsonSerializerOptions.Default)).EnsureSuccessStatusCode();
+        var served = await SingleAsync(ApiClient, filtered);
+        var openaps = served["openaps"]!;
+        openaps["suggested"]!["deliverAt"]!.GetValue<string>().Should().Be(at);
+        openaps["recommendedBolus"]!.GetValue<double>().Should().Be(0);
+        openaps["iob"]!["iob"]!.GetValue<double>().Should().Be(1.25);
+        openaps["suggested"]!["COB"]!.GetValue<double>().Should().Be(12);
+        openaps["suggested"]!["predBGs"]!["IOB"]![1]!.GetValue<int>().Should().Be(112);
+        served["pump"]!["bolusIncrement"]!.GetValue<double>().Should().Be(0.05);
     }
 }

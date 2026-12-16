@@ -207,39 +207,51 @@ public class StateSpanTreatmentReadsIntegrationTests : ApiIntegrationTestBase
     [Theory]
     [InlineData(45)]
     [InlineData(43200)]
+    [Trait("Compatibility", "TrioRemoteControl")]
     public async Task TrioOverride_A_scoped_uploader_can_replace_one_run_for_a_read_only_follower(int duration)
     {
         using var uploader = await CreateScopedApiClientAsync(Scope.TreatmentsReadWrite);
-        using var follower = await CreateScopedApiClientAsync(Scope.TreatmentsRead);
-        const string exercises = "/api/v1/treatments.json?find[eventType]=Exercise";
-        var start = DateTime.UtcNow.AddMinutes(-20);
+        var now = DateTimeOffset.UtcNow;
+        var token = await LoopFollowRequests.TokenAsync(Fixture);
+        var query = LoopFollowRequests.TreatmentsQuery(now, token);
+        var start = now.AddMinutes(-20);
         var at = IsoTimestamp.Format(start);
         var run = new { eventType = "Exercise", created_at = at, enteredBy = "Trio", notes = "Running", duration };
-        await PostAsync(uploader, run);
+        (await uploader.PostAsJsonAsync("/api/v1/treatments.json", new[] { run })).EnsureSuccessStatusCode();
         await PostAsync(uploader, new { eventType = "Note", created_at = at, notes = "Keep" });
 
+        // Send the exact two-filter query. An extra token parameter would itself disqualify the request.
+        using var follower = await CreateScopedApiClientAsync(Scope.TreatmentsRead);
         (await follower.DeleteAsync(TrioDelete(at))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         var nearMiss = await uploader.DeleteAsync(TrioDelete(IsoTimestamp.Format(start.AddMilliseconds(1))));
         nearMiss.StatusCode.Should().Be(HttpStatusCode.OK);
         (await nearMiss.Content.ReadFromJsonAsync<JsonObject>())!["deletedCount"]!.GetValue<int>().Should().Be(0);
-        (await GetArrayAsync(follower, exercises)).Single()!["duration"]!.GetValue<double>().Should().Be(duration);
+
+        async Task<JsonNode> ReadOverrideAsync() =>
+            (await GetArrayAsync(ApiClient, query)).Single(t => t!["eventType"]!.GetValue<string>() == "Exercise")!;
+
+        var active = await ReadOverrideAsync();
+        active["duration"]!.GetValue<double>().Should().Be(duration);
+        active["notes"]!.GetValue<string>().Should().Be(run.notes);
 
         var deleted = await uploader.DeleteAsync(TrioDelete(at));
         deleted.StatusCode.Should().Be(HttpStatusCode.OK);
         (await deleted.Content.ReadFromJsonAsync<JsonObject>())!["deletedCount"]!.GetValue<int>().Should().Be(1);
-        (await GetArrayAsync(follower, "/api/v1/treatments.json")).Single()!["notes"]!.GetValue<string>().Should().Be("Keep");
+        (await GetArrayAsync(ApiClient, query)).Single()!["notes"]!.GetValue<string>().Should().Be("Keep");
 
         var retry = await uploader.DeleteAsync(TrioDelete(at));
         retry.StatusCode.Should().Be(HttpStatusCode.OK);
         (await retry.Content.ReadFromJsonAsync<JsonObject>())!["deletedCount"]!.GetValue<int>().Should().Be(0);
-        await PostAsync(uploader, run with { duration = 10 });
-        var served = (await GetArrayAsync(follower, exercises)).Single()!;
+        (await uploader.PostAsJsonAsync("/api/v1/treatments.json", new[] { run with { duration = 10 } }))
+            .EnsureSuccessStatusCode();
+        var served = await ReadOverrideAsync();
         served["duration"]!.GetValue<double>().Should().Be(10);
         served["notes"]!.GetValue<string>().Should().Be("Running");
         served["created_at"]!.GetValue<string>().Should().Be(at);
     }
 
     [Fact]
+    [Trait("Compatibility", "TrioRemoteControl")]
     public async Task TrioOverride_Identical_runs_in_separate_tenants_cancel_independently()
     {
         using var uploader = await CreateScopedApiClientAsync(Scope.TreatmentsReadWrite);
@@ -260,6 +272,7 @@ public class StateSpanTreatmentReadsIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
+    [Trait("Compatibility", "TrioRemoteControl")]
     public async Task TrioOverride_A_scoped_delete_requires_exactly_the_two_equality_filters()
     {
         using var uploader = await CreateScopedApiClientAsync(Scope.TreatmentsReadWrite);
@@ -286,6 +299,7 @@ public class StateSpanTreatmentReadsIntegrationTests : ApiIntegrationTestBase
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    [Trait("Compatibility", "TrioRemoteControl")]
     public async Task TrioOverride_A_scoped_delete_refuses_other_exercise_or_ambiguous_matches(bool includeTrio)
     {
         using var uploader = await CreateScopedApiClientAsync(Scope.TreatmentsReadWrite);

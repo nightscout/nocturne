@@ -12,9 +12,9 @@ namespace Nocturne.API.Tests.Integration.Migration;
 /// </summary>
 internal static class MigrationJobPump
 {
-    public static async Task RunAsync(ApiIntegrationTestFixture fixture)
+    public static async Task RunAsync(ApiIntegrationTestFixture fixture, TenantContext? tenant = null)
     {
-        var tenant = new TenantContext(
+        tenant ??= new TenantContext(
             fixture.TenantId, ApiIntegrationTestFixture.TenantSlug, "Integration", true, IsDemo: false);
         var migrations = fixture.Services.GetRequiredService<IMigrationJobService>();
         while (await migrations.RunSliceAsync(tenant, CancellationToken.None))
