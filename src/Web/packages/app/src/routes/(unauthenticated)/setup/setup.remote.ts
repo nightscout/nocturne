@@ -1,5 +1,6 @@
 import { command, getRequestEvent } from "$app/server";
 import { z } from "zod";
+import { completeOnboarding } from "#lib/api/generated/passkeys.generated.remote.js";
 import { SETUP_TENANT_COOKIE } from "#lib/server/request-host.js";
 export { validateSlug as validateSetupSlug } from "#lib/api/generated/myTenants.generated.remote.js";
 export {
@@ -42,8 +43,9 @@ export const markSetupComplete = command(z.void(), async () => {
 
   let completed = true;
   try {
-    await event.locals.apiClient.passkey.completeOnboarding();
+    await completeOnboarding();
   } catch {
+    // The page reads the refusal as `completed`; the cookie below lets the browser in either way.
     completed = false;
   }
 

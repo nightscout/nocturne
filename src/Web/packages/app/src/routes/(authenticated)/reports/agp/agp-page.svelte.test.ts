@@ -23,7 +23,7 @@ import { getGoals } from "#lib/api/generated/goals.generated.remote.js";
 import { getRangeAnalytics } from "#lib/api/generated/statistics.generated.remote.js";
 import { DiabetesPopulation } from "#lib/api/index.js";
 import { getReportDays, getReportSubject } from "#lib/api/reports.remote.js";
-import { getTemplateRun } from "#lib/api/report-template-run.remote.js";
+import { runCustomReportTemplate } from "#lib/api/generated/customReportTemplateRuns.generated.remote.js";
 import { formatCalendarDate } from "#lib/components/calendar/calendar-date.js";
 import ReportPrintHarness, {
   printContexts,
@@ -78,8 +78,8 @@ vi.mock("#lib/hooks/report-range-read.js", () => ({
 vi.mock("#lib/api/generated/goals.generated.remote.js", () => ({
   getGoals: vi.fn(),
 }));
-vi.mock("#lib/api/report-template-run.remote.js", () => ({
-  getTemplateRun: vi.fn(),
+vi.mock("#lib/api/generated/customReportTemplateRuns.generated.remote.js", () => ({
+  runCustomReportTemplate: vi.fn(),
 }));
 vi.mock("#lib/hooks/date-params.svelte.js", () => ({
   requireDateParamsContext: () => ({
@@ -195,8 +195,8 @@ beforeEach(() => {
       canSet: false,
       canPropose: false,
     }))) as unknown as typeof getGoals);
-  vi.mocked(getTemplateRun).mockImplementation((() =>
-    pendingQuery()) as unknown as typeof getTemplateRun);
+  vi.mocked(runCustomReportTemplate).mockImplementation((() =>
+    pendingQuery()) as unknown as typeof runCustomReportTemplate);
   vi.mocked(getReportSubject).mockImplementation((() =>
     remoteQuery(() => ({
       name: "Alex Reader",
@@ -806,7 +806,7 @@ describe("the AGP page on paper", () => {
   });
 
   it("fits the five sections of a 14-day window on one page of either paper size, under the layout's print header", async () => {
-    vi.mocked(getTemplateRun).mockImplementation((() =>
+    vi.mocked(runCustomReportTemplate).mockImplementation((() =>
       remoteQuery(() => ({
         result: {
           spec: { version: 1, title: "Ambulatory glucose profile" },
@@ -817,7 +817,7 @@ describe("the AGP page on paper", () => {
         },
         spec: { version: 1 },
         errors: [],
-      }))) as unknown as typeof getTemplateRun);
+      }))) as unknown as typeof runCustomReportTemplate);
     await page.viewport(PAPER.width, PAPER.height);
     await cdp().send("Emulation.setEmulatedMedia", { media: "print" });
     render(ReportPrintHarness, {
@@ -842,9 +842,10 @@ describe("the AGP page's glucose pattern", () => {
     await expect
       .element(page.getByTestId("template-chart"))
       .toHaveAttribute("data-template", "agp");
-    expect(getTemplateRun).toHaveBeenCalledWith({
-      ...RANGE,
-      template: "agp",
+    expect(runCustomReportTemplate).toHaveBeenCalledWith({
+      id: "agp",
+      from: "2026-11-17T00:00:00.000Z",
+      to: "2026-11-30T23:59:59.999Z",
       units: "mmol",
     });
   });
@@ -886,11 +887,11 @@ describe("the AGP page's glucose pattern", () => {
   });
 
   it("says when the run fails, and the rest of the page stays", async () => {
-    vi.mocked(getTemplateRun).mockImplementation((() =>
+    vi.mocked(runCustomReportTemplate).mockImplementation((() =>
       remoteQueryError({
         status: 500,
         body: { message: "Failed to run the report" },
-      })) as unknown as typeof getTemplateRun);
+      })) as unknown as typeof runCustomReportTemplate);
     render(Agp);
 
     await expect.element(page.getByTestId("template-chart").getByRole("alert")).toBeInTheDocument();
