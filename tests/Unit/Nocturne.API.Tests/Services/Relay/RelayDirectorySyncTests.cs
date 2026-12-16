@@ -123,8 +123,9 @@ public sealed class RelayDirectorySyncTests : IAsyncLifetime
     public async Task AnExpiredProofIsNeverSent()
     {
         _rig.DiscordStore.Linked.UnionWith([Stale, Linked]);
-        await _rig.DiscordStore.SaveProofAsync(Proof(Linked), CancellationToken.None);
-        _rig.Time.Advance(RelayInboundForwarder.ProofKeptFor);
+        // Expired as saved: moving the clock 14 minutes would also run the socket's heartbeat, which
+        // can end the session before the sync reads the proofs.
+        await _rig.DiscordStore.SaveProofAsync(Proof(Linked) with { ExpiresAt = _rig.Time.GetUtcNow() }, CancellationToken.None);
 
         await _rig.DirectorySync.SyncAsync(CancellationToken.None);
 
