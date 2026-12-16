@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Configuration;
+using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -43,7 +44,7 @@ public class TenantSlugChangeTests : IDisposable
             Mock.Of<ITenantRoleService>(),
             grantRevocation: null!,
             _time,
-            NullLogger<TenantService>.Instance, AccountLinkRoutes.Off, InertTeamStaff.Announcer());
+            NullLogger<TenantService>.Instance, AccountLinkRoutes.Off, InertTeamStaff.Announcer(), new ConfiguredOidcProviderIds());
     }
 
     public void Dispose() => _db.Dispose();

@@ -101,7 +101,7 @@ public class TenantCreationInviteController(
             return this.ToResult(refusal);
 
         var created = await invites.CreateTenantAsync(
-            claim.Value, request.Slug, request.SiteName, subjectId, ownerUsername: null, ct);
+            claim.Value, request.Slug, request.SiteName, subjectId, ct);
 
         return created.Refusal is { } createRefusal ? this.ToResult(createRefusal) : Ok(created.Value);
     }

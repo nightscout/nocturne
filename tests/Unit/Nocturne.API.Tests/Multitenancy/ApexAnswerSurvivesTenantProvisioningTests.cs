@@ -43,7 +43,7 @@ public sealed class ApexAnswerSurvivesTenantProvisioningTests : TenantResolution
         new GrantRevocationService(
             new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
         TimeProvider.System,
-        NullLogger<TenantService>.Instance, AccountLinkRoutes.Off, InertTeamStaff.Announcer());
+        NullLogger<TenantService>.Instance, AccountLinkRoutes.Off, InertTeamStaff.Announcer(), new ConfiguredOidcProviderIds());
 
     [Fact]
     public async Task Provisioning_a_second_tenant_stops_the_apex_serving_the_first()
