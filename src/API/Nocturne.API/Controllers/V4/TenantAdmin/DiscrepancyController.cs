@@ -296,10 +296,6 @@ public class DiscrepancyController : ControllerBase
         return Ok(status);
     }
 
-
-
-
-
     /// <summary>
     /// Receive forwarded discrepancies from remote Nocturne instances
     /// </summary>

@@ -37,8 +37,7 @@ public class NightscoutCircuitBreaker(TimeProvider timeProvider) : IConnectorWri
         && _timeProvider.GetUtcNow().Ticks - failures.LastAtTicks < RecoveryTimeout.Ticks;
 
     /// <inheritdoc />
-    public bool IsWriteBackOpen(string connectorName, Guid tenantId) =>
-        ConnectorNames.Canonical(connectorName) == ConnectorId && IsOpen(tenantId, NightscoutBreakerTraffic.WriteBack);
+    public bool IsWriteBackOpen(Guid tenantId) => IsOpen(tenantId, NightscoutBreakerTraffic.WriteBack);
 
     public void RecordSuccess(Guid tenantId, NightscoutBreakerTraffic traffic) =>
         _failures.TryRemove((tenantId, traffic), out _);

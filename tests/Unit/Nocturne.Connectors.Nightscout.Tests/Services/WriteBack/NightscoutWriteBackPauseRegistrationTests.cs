@@ -1,7 +1,7 @@
 using FluentAssertions;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.Connectors.Core.Interfaces;
-using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Xunit;
 
@@ -10,21 +10,25 @@ namespace Nocturne.Connectors.Nightscout.Tests.Services.WriteBack;
 [Trait("Category", "Unit")]
 public class NightscoutWriteBackPauseRegistrationTests
 {
-    private sealed class Probe : NightscoutConnectorInstaller
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheInstalledBreaker_IsTheOneThatEndsAPauseOnASaveAndReportsItToHealth(bool connectorEnabled)
     {
-        public void Add(IServiceCollection services) => InstallAdditional(services, new NightscoutConnectorConfiguration());
-    }
-
-    [Fact]
-    public void TheInstalledBreaker_IsTheOneThatEndsAPauseOnASaveAndReportsItToHealth()
-    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Connectors:Nightscout:Enabled"] = connectorEnabled ? "true" : "false",
+            })
+            .Build();
         var services = new ServiceCollection();
-        new Probe().Add(services);
+        new NightscoutConnectorInstaller().Install(services, configuration);
         using var provider = services.BuildServiceProvider();
 
         var breaker = provider.GetRequiredService<NightscoutCircuitBreaker>();
 
         provider.GetRequiredService<IConnectorWriteBackPauses>().Should().BeSameAs(breaker);
+        provider.GetRequiredService<IConnectorWriteBackBreaker>().Should().BeSameAs(breaker);
         provider.GetServices<IConnectorCacheInvalidator>().Should().Contain(breaker);
     }
 }

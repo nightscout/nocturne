@@ -129,7 +129,7 @@ public class NightscoutTransitionController : ControllerBase
         new()
         {
             Pause = _writeBackPauses.Get(NightscoutConnector, _tenant.TenantId),
-            CircuitBreakerOpen = _circuitBreaker.IsWriteBackOpen(NightscoutConnector, _tenant.TenantId),
+            CircuitBreakerOpen = _circuitBreaker.IsWriteBackOpen(_tenant.TenantId),
         };
 
     /// <summary>

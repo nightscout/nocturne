@@ -87,7 +87,7 @@ public class MigrationStatusInfo
 public class WriteBackHealthInfo
 {
     /// <summary>
-    /// Whether the circuit breaker is currently open (proxy is pausing requests due to repeated failures).
+    /// Whether the write-back circuit breaker is currently open (write-back is stopped after repeated failures).
     /// </summary>
     public bool CircuitBreakerOpen { get; set; }
 
@@ -95,11 +95,6 @@ public class WriteBackHealthInfo
     /// Why write-back sends nothing because the source refused its credential (null when it is not paused).
     /// </summary>
     public ConnectorWriteBackPause? Pause { get; set; }
-
-    /// <summary>
-    /// Timestamp of the most recent successful write-back (null if none in the window).
-    /// </summary>
-    public DateTimeOffset? LastSuccessTime { get; set; }
 }
 
 /// <summary>

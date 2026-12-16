@@ -97,7 +97,10 @@
     };
   }
 
-  const compatibilityBadgeVariants: Record<CompatibilityBand, "default" | "secondary" | "destructive"> = {
+  const compatibilityBadgeVariants: Record<
+    CompatibilityBand,
+    "default" | "secondary" | "destructive"
+  > = {
     [CompatibilityBand.Excellent]: "default",
     [CompatibilityBand.Good]: "default",
     [CompatibilityBand.Fair]: "secondary",
@@ -189,14 +192,6 @@
           The writes that Nocturne sends back to your Nightscout site.
         </CardDescription>
       </CardHeader>
-      <CardContent class="space-y-4">
-        <div class="flex items-center gap-2 text-sm text-muted-foreground">
-          <Clock class="h-4 w-4" />
-          <span>
-            Last successful write-back: {formatTimestamp(status.writeBack?.lastSuccessTime)}
-          </span>
-        </div>
-      </CardContent>
     </Card>
 
     {#if status.compatibility}
