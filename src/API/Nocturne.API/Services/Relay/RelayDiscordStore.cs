@@ -124,7 +124,7 @@ public sealed class RelayDiscordStore(INocturneDbContextFactory contexts, TimePr
     {
         await using var db = await contexts.CreatePlatformAsync(ct);
         var users = await db.ChatIdentityDirectory.AsNoTracking()
-            .Where(e => e.Platform == RelayProtocol.DiscordPlatform && e.RevokedAt == null)
+            .Where(e => e.Platform == RelayProtocol.DiscordPlatform)
             .Select(e => e.PlatformUserId)
             .Distinct()
             .ToListAsync(ct);
@@ -136,7 +136,7 @@ public sealed class RelayDiscordStore(INocturneDbContextFactory contexts, TimePr
         await using var db = await contexts.CreatePlatformAsync(ct);
         var users = await ChatLinks.OfMemberInTenant(db, tenantId, subjectId)
             .AsNoTracking()
-            .Where(e => e.Platform == RelayProtocol.DiscordPlatform && e.RevokedAt == null)
+            .Where(e => e.Platform == RelayProtocol.DiscordPlatform)
             .Select(e => e.PlatformUserId)
             .ToListAsync(ct);
         return users.ToHashSet(StringComparer.Ordinal);
