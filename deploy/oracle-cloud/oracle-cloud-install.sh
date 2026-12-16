@@ -88,7 +88,7 @@ UNIT_PATH=/etc/systemd/system/nocturne.service
 RELEASES=https://github.com/nightscout/nocturne/releases
 SCRIPT_FILE="${BASH_SOURCE[0]:-}"
 MIN_COMPOSE=2.23.1
-PROXY_PORT=8080
+DEFAULT_PROXY_PORT=8080
 DNS_PENDING=3
 
 GENERATED_SECRETS=(INSTANCE_KEY POSTGRES_APP_PASSWORD POSTGRES_MIGRATOR_PASSWORD POSTGRES_PASSWORD POSTGRES_WEB_PASSWORD WATCHTOWER_API_TOKEN)
@@ -158,6 +158,13 @@ normalise_edge() {
     || die "EDGE must be caddy (the bundled HTTPS) or proxy (your own reverse proxy), not $EDGE"
   PROXY_BIND="${PROXY_BIND:-127.0.0.1}"
   require_bind_address "$PROXY_BIND"
+  PROXY_PORT="${PROXY_PORT:-$DEFAULT_PROXY_PORT}"
+  require_proxy_port "$PROXY_PORT"
+}
+
+require_proxy_port() {
+  [[ "$1" =~ ^[1-9][0-9]{0,4}$ && "$1" -le 65535 ]] \
+    || die "PROXY_PORT must be a port number from 1 to 65535, such as $DEFAULT_PROXY_PORT, not $1"
 }
 
 gateway_host() { [[ "$PROXY_BIND" == 0.0.0.0 ]] && printf '127.0.0.1' || printf '%s' "$PROXY_BIND"; }
@@ -279,8 +286,8 @@ setup_dns() {
 
 
 install_env() {
-  printf 'BASE_DOMAIN=%s\nPUBLIC_IP=%s\nNOCTURNE_VERSION=%s\nEDGE=%s\nPROXY_BIND=%s\n' \
-    "$BASE_DOMAIN" "${PUBLIC_IP:-}" "$NOCTURNE_VERSION" "$EDGE" "$PROXY_BIND"
+  printf 'BASE_DOMAIN=%s\nPUBLIC_IP=%s\nNOCTURNE_VERSION=%s\nEDGE=%s\nPROXY_BIND=%s\nPROXY_PORT=%s\n' \
+    "$BASE_DOMAIN" "${PUBLIC_IP:-}" "$NOCTURNE_VERSION" "$EDGE" "$PROXY_BIND" "$PROXY_PORT"
 }
 
 load_install_env() {
@@ -295,7 +302,7 @@ load_install_env() {
 
 save_install_env() {
   local kept=""
-  [[ -f "$INSTALL_ENV" ]] && kept=$(grep -vE '^(BASE_DOMAIN|PUBLIC_IP|NOCTURNE_VERSION|EDGE|PROXY_BIND)=' "$INSTALL_ENV" || true)
+  [[ -f "$INSTALL_ENV" ]] && kept=$(grep -vE '^(BASE_DOMAIN|PUBLIC_IP|NOCTURNE_VERSION|EDGE|PROXY_BIND|PROXY_PORT)=' "$INSTALL_ENV" || true)
   { install_env; [[ -z "$kept" ]] || printf '%s\n' "$kept"; } > "$INSTALL_ENV.new"
   chmod 600 "$INSTALL_ENV.new"
   mv "$INSTALL_ENV.new" "$INSTALL_ENV"
@@ -322,7 +329,7 @@ UNIT_EOF
 settings_unknown_to() {
   local key
   while IFS= read -r key; do
-    grep -qw -- "$key" "$1" || printf ' %s' "$key"
+    grep -qF -- "$key=%s" "$1" || printf ' %s' "$key"
   done < <(install_env | cut -d= -f1)
 }
 
@@ -459,9 +466,12 @@ download_files() {
   done
 }
 
-require_proxy_bind() {
-  [[ "$EDGE" != proxy ]] || grep -q NOCTURNE_PROXY_BIND "$1" \
+require_proxy_settings() {
+  [[ "$EDGE" == proxy ]] || return 0
+  grep -q NOCTURNE_PROXY_BIND "$1" \
     || die "the $NOCTURNE_VERSION bundle cannot keep port $PROXY_PORT to PROXY_BIND. Use EDGE=proxy with a newer release."
+  [[ "$PROXY_PORT" == "$DEFAULT_PROXY_PORT" ]] || grep -q NOCTURNE_PROXY_PORT "$1" \
+    || die "the $NOCTURNE_VERSION bundle cannot publish port $PROXY_PORT. Use the default PROXY_PORT of $DEFAULT_PROXY_PORT, or a newer release."
 }
 
 ensure_bundle() {
@@ -473,13 +483,13 @@ ensure_bundle() {
     [[ -f "$file" ]] || missing=1
   done
   if [[ -z "$missing" && "$have" == "$want" ]]; then
-    require_proxy_bind docker-compose.byo-proxy.yaml
+    require_proxy_settings docker-compose.byo-proxy.yaml
     return 0
   fi
   info "downloading Nocturne $want"
   for try in $(seq 1 20); do
     if download_files "$RELEASES/download/$want" "${files[@]}"; then
-      if ! (require_proxy_bind docker-compose.byo-proxy.yaml.new); then
+      if ! (require_proxy_settings docker-compose.byo-proxy.yaml.new); then
         for file in "${files[@]}"; do
           rm -f "$file.new"
         done
@@ -541,6 +551,8 @@ ensure_env() {
     else
       set_env NOCTURNE_PROXY_BIND "$PROXY_BIND"
     fi
+    grep -q '^NOCTURNE_PROXY_PORT=' .env || printf 'NOCTURNE_PROXY_PORT=\n' >> .env
+    set_env NOCTURNE_PROXY_PORT "$PROXY_PORT"
   fi
 
   for key in "${GENERATED_SECRETS[@]}"; do
@@ -795,7 +807,7 @@ NOCTURNE_EMBED_EOF
 NOCTURNE_INSTALL_LIB=1 . "$WORK/nocturne-up"
 # The instance answers HTTPS itself with the bundled Caddy, whatever the caller's environment says.
 # shellcheck disable=SC2034 # read by the library's functions
-EDGE=caddy PROXY_BIND=127.0.0.1
+EDGE=caddy PROXY_BIND=127.0.0.1 PROXY_PORT="$DEFAULT_PROXY_PORT"
 require_dns_wait
 normalise_version
 
