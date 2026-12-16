@@ -51,8 +51,7 @@ public static class SessionCredentials
 
     /// <summary>
     /// The account holder's own sign-in: a session cookie, or the same session token presented as a
-    /// bearer. A session token reaches <c>SessionBearerHandler</c> only when it carries no scope or
-    /// client claim, so it is the cookie's credential on another transport.
+    /// bearer.
     /// </summary>
     public static readonly IReadOnlySet<AuthType> SignIn = new HashSet<AuthType>
     {
