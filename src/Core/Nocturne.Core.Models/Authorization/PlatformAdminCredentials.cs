@@ -26,7 +26,7 @@ namespace Nocturne.Core.Models.Authorization;
 /// </para>
 /// <para>
 /// This is deliberately its own set rather than a reuse of
-/// <see cref="MemberScopeResolver.UnscopedCredentialTypes"/>. That set answers "does this credential
+/// <see cref="SessionCredentials.SignIn"/>. That set answers "does this credential
 /// carry a scope grant of its own"; this one answers "did the person sign in for it". Tying them
 /// together would let a change to scope handling silently move a privilege boundary.
 /// </para>

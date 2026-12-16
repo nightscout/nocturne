@@ -21,7 +21,7 @@ public sealed class CallerSessionLiveness
 {
     private readonly IFirstPartyTokenRepository _sessions;
     private readonly TimeProvider _time;
-    private (Guid SubjectId, string SessionId, bool Live)? _read;
+    private (Guid SubjectId, string? SessionId, bool Live)? _read;
 
     /// <summary>Creates the request's liveness reader.</summary>
     public CallerSessionLiveness(IFirstPartyTokenRepository sessions, TimeProvider time)
@@ -29,6 +29,15 @@ public sealed class CallerSessionLiveness
         _sessions = sessions;
         _time = time;
     }
+
+    /// <summary>
+    /// Whether the session <paramref name="sessionId"/> of <paramref name="subjectId"/> is live at
+    /// <paramref name="now"/>. A token that names no session is not live. This is the one rule, read
+    /// by a request (<see cref="HasEndedAsync"/>) and by a hub connection's re-check.
+    /// </summary>
+    public static async Task<bool> IsLiveAsync(
+        IFirstPartyTokenRepository sessions, Guid subjectId, string? sessionId, DateTime now, CancellationToken ct) =>
+        !string.IsNullOrEmpty(sessionId) && await sessions.HasLiveSessionAsync(subjectId, sessionId, now, ct);
 
     /// <summary>Whether <paramref name="caller"/> signed in with a session, the only credential judged here.</summary>
     public static bool IsSessionCaller(AuthContext caller) =>
@@ -40,13 +49,9 @@ public sealed class CallerSessionLiveness
         if (!IsSessionCaller(caller) || caller.SubjectId is not { } subjectId)
             return false;
 
-        if (string.IsNullOrEmpty(caller.SessionId))
-            return true;
-
         if (_read is not { } read || read.SubjectId != subjectId || read.SessionId != caller.SessionId)
         {
-            var live = await _sessions.HasLiveSessionAsync(
-                subjectId, caller.SessionId, _time.GetUtcNow().UtcDateTime, ct);
+            var live = await IsLiveAsync(_sessions, subjectId, caller.SessionId, _time.GetUtcNow().UtcDateTime, ct);
             read = (subjectId, caller.SessionId, live);
             _read = read;
         }

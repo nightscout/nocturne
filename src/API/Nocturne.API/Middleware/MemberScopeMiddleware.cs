@@ -12,7 +12,7 @@ namespace Nocturne.API.Middleware;
 /// RBAC-based permission restrictions. Effective permissions are the union of all
 /// role permissions + direct permissions; <see cref="MemberScopeResolver"/> turns them into the
 /// granted scope set, intersecting with the credential's own scopes unless the credential carries
-/// none (<see cref="MemberScopeResolver.UnscopedCredentialTypes"/>).
+/// none (<see cref="SessionCredentials.SignIn"/>).
 /// </summary>
 /// <remarks>
 /// <para>

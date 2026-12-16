@@ -17,7 +17,7 @@ The gateway of the Docker Compose bundle does not route `/hubs`. On an instance 
 | Data | `/hubs/data` | Each record that is created, changed or deleted in the collections the connection subscribed to. | The read scope of each collection |
 | Alerts | `/hubs/alerts` | Alert events: `alert_dispatch`, `alert_resolved`, `alert_acknowledged`, `alert_snoozed`. | `alerts.read` |
 | Alarms | `/hubs/alarms` | Alarms in the Nightscout shape: `alarm`, `urgent_alarm`, `clear_alarm`, `announcement`, `notification`. | `glucose.read` |
-| Overview | `/hubs/overview` | A signal for each tenant that a caregiver follows, when that tenant has new data. | `glucose.read` |
+| Overview | `/hubs/overview` | A signal for each tenant that a caregiver follows, when that tenant has new data. | A signed-in person's own session. An OAuth token, direct grant, api-secret, guest link or platform grant is refused. |
 | Home Assistant | `/hubs/home-assistant` | Glucose and alert events for the Home Assistant integration. | `alerts.read` |
 | Config | `/hubs/config` | Changes to connector configuration. | Full access |
 
