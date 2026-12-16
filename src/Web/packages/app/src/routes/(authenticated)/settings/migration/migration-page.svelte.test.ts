@@ -1,7 +1,14 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { MigrationJobState, MigrationMode, MigrationPhase } from "#lib/api/index.js";
+import {
+  ConnectorWriteBackPause,
+  DisconnectBlocker,
+  MigrationJobState,
+  MigrationMode,
+  MigrationPhase,
+  type NightscoutTransitionStatus,
+} from "#lib/api/index.js";
 import type { MigrationJobInfo } from "#lib/api/index.js";
 
 let history: MigrationJobInfo[] = [];
@@ -463,5 +470,108 @@ describe("settings/migration status", () => {
 
     await expect.element(page.getByText("Almost ready")).toBeVisible();
     await expect.element(page.getByText("entries", { exact: true })).toBeVisible();
+  });
+
+  const showBlockers = async (
+    blockers: DisconnectBlocker[],
+    extra: Partial<NightscoutTransitionStatus> = {}
+  ) => {
+    const current = transition.status as NightscoutTransitionStatus;
+    transition.status = {
+      ...current,
+      ...extra,
+      writeBack: { ...current.writeBack, ...extra.writeBack },
+      recommendation: { status: "not-ready", blockers },
+    };
+    render(MigrationPage, {});
+    const tab = page.getByRole("tab", { name: /Status/ });
+    await expect.element(tab).toBeVisible();
+    await tab.click();
+  };
+
+  it("names a missing API secret as the reason write-back is paused", async () => {
+    await showBlockers([DisconnectBlocker.WriteBackPaused], {
+      writeBack: { pause: ConnectorWriteBackPause.NeedsApiSecret },
+    });
+
+    await expect
+      .element(
+        page.getByText(
+          "Write-back is paused. The source refused a write because no API secret is set. Save the connector settings with the correct API secret to start write-back again."
+        )
+      )
+      .toBeVisible();
+    await expect.element(page.getByText("Paused", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("Healthy", { exact: true })).not.toBeInTheDocument();
+  });
+
+  it("names a refused API secret as the reason write-back is paused", async () => {
+    await showBlockers([DisconnectBlocker.WriteBackPaused], {
+      writeBack: { pause: ConnectorWriteBackPause.ApiSecretRefused },
+    });
+
+    await expect
+      .element(
+        page.getByText(
+          "Write-back is paused. The source refused the API secret. Save the connector settings with the correct API secret to start write-back again."
+        )
+      )
+      .toBeVisible();
+    await expect.element(page.getByText("Paused", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("Healthy", { exact: true })).not.toBeInTheDocument();
+  });
+
+  it("shows the compatibility score in the compatibility blocker", async () => {
+    await showBlockers([DisconnectBlocker.CompatibilityBelowThreshold], {
+      compatibility: { proxyEnabled: true, compatibilityScore: 91.26, totalComparisons: 10 },
+    });
+
+    await expect
+      .element(page.getByText("API compatibility is 91.3%. Look at the differences."))
+      .toBeVisible();
+  });
+
+  it("shows the compatibility blocker without a score when none is sent", async () => {
+    await showBlockers([DisconnectBlocker.CompatibilityBelowThreshold], {
+      compatibility: { proxyEnabled: true, totalComparisons: 0, discrepancies: 0 },
+    });
+
+    await expect
+      .element(page.getByText("API compatibility is too low. Look at the differences."))
+      .toBeVisible();
+  });
+
+  it("labels an open breaker as failing, not paused", async () => {
+    await showBlockers([DisconnectBlocker.WriteBackUnhealthy], {
+      writeBack: { circuitBreakerOpen: true },
+    });
+
+    await expect.element(page.getByText("Failing", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("Paused", { exact: true })).not.toBeInTheDocument();
+    await expect.element(page.getByText("Healthy", { exact: true })).not.toBeInTheDocument();
+  });
+
+  it("labels a write-back with no pause and a closed breaker as healthy", async () => {
+    await showBlockers([DisconnectBlocker.MigrationNotStarted]);
+
+    await expect.element(page.getByText("Healthy", { exact: true })).toBeVisible();
+  });
+
+  it.each([
+    [DisconnectBlocker.ConnectorNotConfigured, "The Nightscout connector is not configured."],
+    [DisconnectBlocker.WriteBackUnhealthy, "The write-back connection is failing."],
+    [DisconnectBlocker.WriteBackNotEnabled, "Write-back is turned off."],
+  ])("shows its own text for the %s blocker", async (blocker, text) => {
+    await showBlockers([blocker]);
+
+    await expect.element(page.getByText(text)).toBeVisible();
+  });
+
+  it("shows plain text for a blocker without data", async () => {
+    await showBlockers([DisconnectBlocker.MigrationNotStarted]);
+
+    await expect
+      .element(page.getByText("Nocturne has not imported your history yet."))
+      .toBeVisible();
   });
 });

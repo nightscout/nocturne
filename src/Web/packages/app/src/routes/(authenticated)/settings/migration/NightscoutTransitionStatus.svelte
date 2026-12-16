@@ -25,6 +25,11 @@
   import { resolve } from "$app/paths";
   import { getTransitionStatus } from "#lib/api/generated/nightscoutTransitions.generated.remote.js";
   import { plural } from "#lib/utils/plural.js";
+  import { DisconnectBlocker } from "#lib/api/index.js";
+  import {
+    writeBackPauseReason,
+    writeBackPauseRemedy,
+  } from "#lib/connectors/write-back-pause.svelte.js";
 
   const statusQuery = getTransitionStatus();
   const status = $derived(statusQuery.current ?? null);
@@ -35,6 +40,27 @@
       return formatMediumDateTime(new Date(ts));
     } catch {
       return "Unknown";
+    }
+  }
+
+  function blockerText(blocker: DisconnectBlocker): string {
+    switch (blocker) {
+      case DisconnectBlocker.ConnectorNotConfigured:
+        return "The Nightscout connector is not configured.";
+      case DisconnectBlocker.MigrationNotStarted:
+        return "Nocturne has not imported your history yet.";
+      case DisconnectBlocker.WriteBackUnhealthy:
+        return "The write-back connection is failing.";
+      case DisconnectBlocker.WriteBackNotEnabled:
+        return "Write-back is turned off.";
+      case DisconnectBlocker.WriteBackPaused:
+        return status?.writeBack?.pause
+          ? `Write-back is paused. ${writeBackPauseReason(status.writeBack.pause)} ${writeBackPauseRemedy()}`
+          : `Write-back is paused. ${writeBackPauseRemedy()}`;
+      case DisconnectBlocker.CompatibilityBelowThreshold:
+        return status?.compatibility?.compatibilityScore == null
+          ? "API compatibility is too low. Look at the differences."
+          : `API compatibility is ${status.compatibility.compatibilityScore.toFixed(1)}%. Look at the differences.`;
     }
   }
 
@@ -132,8 +158,17 @@
       <CardHeader>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <CardTitle>Write-back health (last 24 hours)</CardTitle>
-          <Badge variant={status.writeBack?.circuitBreakerOpen ? "destructive" : "default"}>
+          <Badge
+            variant={status.writeBack?.circuitBreakerOpen
+              ? "destructive"
+              : status.writeBack?.pause != null
+                ? "warning"
+                : "default"}
+          >
             {#if status.writeBack?.circuitBreakerOpen}
+              <ShieldAlert class="h-3 w-3" />
+              Failing
+            {:else if status.writeBack?.pause != null}
               <ShieldAlert class="h-3 w-3" />
               Paused
             {:else}
@@ -262,7 +297,7 @@
               {#each status.recommendation?.blockers ?? [] as blocker (blocker)}
                 <li class="flex items-start gap-2 text-sm text-muted-foreground">
                   <AlertCircle class="h-4 w-4 mt-0.5 shrink-0 text-destructive" />
-                  {blocker}
+                  {blockerText(blocker)}
                 </li>
               {/each}
             </ul>

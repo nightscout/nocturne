@@ -210,9 +210,7 @@ public class ConnectorHealthService(
             IsHealthy = healthy,
             State = state,
             StateReason = healthState?.LastErrorReason,
-            WriteBackPause = writeBackPauses
-                .Select(pauses => pauses.Get(connector.Id, tenantAccessor.TenantId))
-                .FirstOrDefault(pause => pause is not null),
+            WriteBackPause = writeBackPauses.Get(connector.Id, tenantAccessor.TenantId),
             LastSyncAttempt = healthState?.LastSyncAttempt,
             LastSuccessfulSync = healthState?.LastSuccessfulSync,
             LastErrorAt = healthState?.LastErrorAt,
