@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Models.Relay;
 using Nocturne.API.Services.BackgroundServices;
@@ -25,12 +26,21 @@ public interface IRelayDiscordLinkNotices
 /// (<see cref="IRelayDiscordNotice"/>) once what it says is no longer so.
 /// </summary>
 /// <remarks>
+/// <para>
 /// A notice goes when the relay links the account (at once from <see cref="ClearLinkedAsync"/> when
 /// the relay takes the link, or at the next sweep), when the member no longer links that account
-/// here, when no enabled rule sends a Discord direct message to it, or when Discord does not go
-/// through the relay: the server left the relay, the bot has its own Discord application, or the
-/// relay withdrew Discord. The sweep runs every <see cref="Interval"/>; a delivered Discord alert
-/// through the relay also archives it (<see cref="IRelayDiscordNotice.ClearAsync"/>).
+/// here, or when the server left the relay or the relay withdrew Discord. It also goes when no enabled
+/// rule sends a Discord direct message to the account, or the bot does not send Discord through the
+/// relay, but only once that has held for <see cref="SettleTime"/>: both can be brief (a rule turned
+/// off and on, a bot built while it could not read the relay's offer), and the next refused alert
+/// would raise the notice again as unread. The sweep runs every <see cref="Interval"/>; a delivered
+/// Discord alert through the relay also archives it (<see cref="IRelayDiscordNotice.ClearAsync"/>).
+/// </para>
+/// <para>
+/// A notice comes only from a refused relayed Discord alert, which needs the relay's Discord
+/// application. So once a sweep finds no application and leaves no notice, the sweeps skip the
+/// tenants until the relay offers Discord again.
+/// </para>
 /// </remarks>
 public sealed class RelayDiscordNoticeSweep(
     IServiceProvider serviceProvider,
@@ -39,6 +49,7 @@ public sealed class RelayDiscordNoticeSweep(
     RelayChat chat,
     ActiveTenantSnapshot activeTenants,
     INocturneDbContextFactory contexts,
+    TimeProvider time,
     ILogger<RelayDiscordNoticeSweep> logger) : IScheduledJob, IRelayDiscordLinkNotices
 {
     internal const string JobName = "relay-discord-notice";
@@ -46,6 +57,15 @@ public sealed class RelayDiscordNoticeSweep(
     internal const string AuditEndpoint = "service:relay-discord-notice";
 
     internal static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
+
+    /// <summary>How long a reason that can be brief holds before a notice goes for it.</summary>
+    internal static readonly TimeSpan SettleTime = TimeSpan.FromHours(1);
+
+    /// <summary>When each notice was first seen with only a reason that can be brief against it.</summary>
+    private readonly ConcurrentDictionary<Guid, DateTimeOffset> _settling = new();
+
+    /// <summary>Whether the last sweep found no relay Discord application and left no notice.</summary>
+    private volatile bool _quiet;
 
     public string Name => JobName;
 
@@ -78,41 +98,67 @@ public sealed class RelayDiscordNoticeSweep(
             if (!tenants.TryGetValue(tenantId, out var tenant))
                 continue;
 
-            await using var scope = OpenTenantScope(tenant);
-            await scope.ServiceProvider.GetRequiredService<IInAppNotificationService>().ArchiveBySourceAsync(
-                member.ToString(),
-                InAppNotificationType.SystemRelayDiscordNotLinked,
-                discordUserId,
-                NotificationArchiveReason.ConditionMet,
-                ct);
+            try
+            {
+                await using var scope = OpenTenantScope(tenant);
+                await scope.ServiceProvider.GetRequiredService<IInAppNotificationService>().ArchiveBySourceAsync(
+                    member.ToString(),
+                    InAppNotificationType.SystemRelayDiscordNotLinked,
+                    discordUserId,
+                    NotificationArchiveReason.ConditionMet,
+                    ct);
+            }
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+            {
+                logger.LogError(ex, "Could not archive the relay Discord notices of tenant {TenantId}", tenantId);
+            }
         }
     }
 
     internal async Task SweepAsync(CancellationToken ct)
     {
-        var health = await gate.HealthAsync(ct);
         var record = await store.ReadAsync(ct);
-        var carried = health.State != RelayHealthState.NotConnected
-            && health.IsRelayedPlatform(RelayProtocol.DiscordPlatform)
-            && record is not { Withdrawn: true };
-        var relayLinks = chat.Snapshot().Discord?.Links.ToHashSet(StringComparer.Ordinal);
+        var noApplication = record.ApplicationId is null;
+        if (noApplication && _quiet)
+            return;
 
+        var health = await gate.HealthAsync(ct);
+        var sweep = new Sweep(
+            Carried: health.State != RelayHealthState.NotConnected && record is not { Withdrawn: true },
+            Relayed: health.IsRelayedPlatform(RelayProtocol.DiscordPlatform),
+            RelayLinks: chat.Snapshot().Discord?.Links.ToHashSet(StringComparer.Ordinal),
+            Now: time.GetUtcNow());
+
+        var seen = new HashSet<Guid>();
+        var complete = true;
         foreach (var tenant in await activeTenants.GetAsync(ct))
         {
             try
             {
                 await using var scope = OpenTenantScope(tenant);
-                await SweepTenantAsync(scope.ServiceProvider, tenant.Id, carried, relayLinks, ct);
+                await SweepTenantAsync(scope.ServiceProvider, tenant.Id, sweep, seen, ct);
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
             {
+                complete = false;
                 logger.LogError(ex, "Could not archive the relay Discord notices of tenant {TenantId}", tenant.Id);
             }
         }
+
+        foreach (var id in _settling.Keys.Where(id => !seen.Contains(id)))
+            _settling.TryRemove(id, out _);
+        _quiet = noApplication && complete && seen.Count == 0;
     }
 
+    /// <summary>What one sweep read of the relay, for every tenant.</summary>
+    /// <param name="Carried">Whether the server is on the relay and the relay offers Discord.</param>
+    /// <param name="Relayed">Whether the bot sends Discord through the relay.</param>
+    /// <param name="RelayLinks">The accounts the relay links, or null before the relay said.</param>
+    private sealed record Sweep(bool Carried, bool Relayed, IReadOnlySet<string>? RelayLinks, DateTimeOffset Now);
+
+    /// <summary>Archives the tenant's notices that no longer hold, and adds to <paramref name="kept"/> those that stay.</summary>
     private async Task SweepTenantAsync(
-        IServiceProvider services, Guid tenantId, bool carried, IReadOnlySet<string>? relayLinks, CancellationToken ct)
+        IServiceProvider services, Guid tenantId, Sweep sweep, HashSet<Guid> kept, CancellationToken ct)
     {
         var notices = (await services.GetRequiredService<IInAppNotificationRepository>()
                 .GetEveryonesActiveBySourceAsync(RelayDiscordNotice.Source, ct))
@@ -142,14 +188,22 @@ public sealed class RelayDiscordNoticeSweep(
         var notifications = services.GetRequiredService<IInAppNotificationService>();
         foreach (var notice in notices)
         {
-            var stands = carried
+            var holds = sweep.Carried
                 && notice.SourceId is { } userId
-                && relayLinks?.Contains(userId) != true
+                && sweep.RelayLinks?.Contains(userId) != true
                 && Guid.TryParse(notice.UserId, out var member)
-                && linked.Contains((member, userId))
-                && alerted.Contains(userId);
-            if (!stands)
-                await notifications.ArchiveNotificationAsync(notice.Id, NotificationArchiveReason.ConditionMet, notice.UserId, ct);
+                && linked.Contains((member, userId));
+            var briefReason = holds && !(sweep.Relayed && alerted.Contains(notice.SourceId!));
+            if (!briefReason)
+                _settling.TryRemove(notice.Id, out _);
+
+            if (holds && (!briefReason || _settling.GetOrAdd(notice.Id, sweep.Now) > sweep.Now - SettleTime))
+            {
+                kept.Add(notice.Id);
+                continue;
+            }
+
+            await notifications.ArchiveNotificationAsync(notice.Id, NotificationArchiveReason.ConditionMet, notice.UserId, ct);
         }
     }
 
