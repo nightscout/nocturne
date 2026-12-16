@@ -558,7 +558,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
     {
         var members = new TenantMembershipRepository(seeded.Contexts, AccountLinkRoutes.Off);
         var admin = (await members.FindRoleIdBySlugAsync(seeded.Tenant, RoleSeeds.Admin, CancellationToken.None))!.Value;
-        var keeper = await new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off)
+        var keeper = await new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off, time: TimeProvider.System)
             .CreateAsync(new NewSubject($"keeper-{Guid.NewGuid():N}"), CancellationToken.None);
         (await members.AddMemberAsync(new NewTenantMember(seeded.Tenant, keeper, [admin], AccessEndsAt: accessEndsAt) { How = MembershipJoinHow.Direct, By = null }, CancellationToken.None))
             .Should().BeTrue();
@@ -736,6 +736,84 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
         await SetEndAsync(seeded, Now.UtcDateTime.AddDays(1));
         (await GrantAsync(seeded, second)).ExpiresAt.Should().Be(Now.UtcDateTime.AddDays(1),
             "the member's shorter date reaches what their credential made");
+    }
+
+    /// <summary>Runs <paramref name="between"/> once, after the first read of a grant's state returns.</summary>
+    private sealed class ChangingAfterTheFirstStateRead(INocturneDbContextFactory contexts, Func<Task> between)
+        : OAuthGrantRepository(contexts)
+    {
+        private bool _changed;
+
+        public override async Task<OAuthGrantState?> GetStateAsync(Guid tenantId, Guid grantId, CancellationToken ct)
+        {
+            var state = await base.GetStateAsync(tenantId, grantId, ct);
+            if (!_changed)
+            {
+                _changed = true;
+                await between();
+            }
+
+            return state;
+        }
+    }
+
+    private DefaultHttpContext PresentingWhile(Seeded seeded, Guid subject, Guid grantId, Func<Task> between)
+    {
+        var context = Presenting(seeded, subject, grantId);
+        context.RequestServices = new ServiceCollection()
+            .AddSingleton<IOAuthGrantRepository>(new ChangingAfterTheFirstStateRead(seeded.Contexts, between))
+            .AddSingleton(context.RequestServices.GetRequiredService<ITenantMemberService>())
+            .BuildServiceProvider();
+        return context;
+    }
+
+    [Fact]
+    public async Task AMakerRemovedWhileTheirTokenIsReadPassesOnTheCapTheRemovalStamped()
+    {
+        var end = Now.UtcDateTime.AddDays(10);
+        var seeded = await SeedAsync("launder-removed", end);
+        var (first, _) = await MintTokenAsync(seeded, MakerOf(seeded, end));
+        var device = await DeviceSubjectAsync(seeded);
+
+        var maker = await PresentingWhile(seeded, device, first, async () =>
+            {
+                await using var removal = await HoldRemovalAsync(seeded);
+                await CommitHeldAsync(removal);
+            })
+            .CredentialMakerAsync(CancellationToken.None);
+
+        maker.Should().Be(new CredentialMaker(seeded.Maker, Now.UtcDateTime, ReadAsMember: false));
+        (await GrantAsync(seeded, (await MintTokenAsync(seeded, maker!)).Id)).ExpiresAt.Should().Be(Now.UtcDateTime);
+    }
+
+    [Fact]
+    public async Task ATokenRevokedAfterTheRequestReadItPassesNothingOn()
+    {
+        var seeded = await SeedAsync("launder-revoked", accessEndsAt: null);
+        var (first, _) = await MintTokenAsync(seeded, MakerOf(seeded, null));
+        var device = await DeviceSubjectAsync(seeded);
+
+        await FluentActions.Awaiting(() => PresentingWhile(seeded, device, first, async () =>
+                {
+                    await using var db = Context(seeded.Tenant);
+                    await db.OAuthGrants.Where(g => g.Id == first).ExecuteUpdateAsync(s => s.SetProperty(g => g.RevokedAt, Now.UtcDateTime));
+                })
+                .CredentialMakerAsync(CancellationToken.None))
+            .Should().ThrowAsync<MemberAccessChangedException>();
+    }
+
+    [Fact]
+    public async Task AMembersOwnKeyRevokedBeforeItIsReadMakesNothing()
+    {
+        var seeded = await SeedAsync("own-key-revoked", accessEndsAt: null);
+        var key = await new OAuthGrantRepository(seeded.Contexts).CreateAsync(
+            new NewOAuthGrant(null, seeded.Maker, OAuthGrantTypes.Direct, [Scope.FullAccess], "mine", Guid.NewGuid().ToString("N"), null, null, false),
+            CancellationToken.None);
+        await using (var db = Context(seeded.Tenant))
+            await db.OAuthGrants.Where(g => g.Id == key).ExecuteUpdateAsync(s => s.SetProperty(g => g.RevokedAt, Now.UtcDateTime));
+
+        await FluentActions.Awaiting(() => Presenting(seeded, seeded.Maker, key).CredentialMakerAsync(CancellationToken.None))
+            .Should().ThrowAsync<MemberAccessChangedException>();
     }
 
     [Fact]
@@ -1211,7 +1289,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
     public async Task ACallerNeverReadAsAMemberMakesEachDeviceCredentialWithTheEndItRead()
     {
         var seeded = await SeedAsync("platform-maker", accessEndsAt: null);
-        var platform = await new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off)
+        var platform = await new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off, time: TimeProvider.System)
             .CreateAsync(new NewSubject("platform-maker-admin"), CancellationToken.None);
         var caller = new CredentialMaker(platform, null, ReadAsMember: false);
 
@@ -1229,7 +1307,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
     public async Task ATokenACallerNeverReadAsAMemberMadePassesOnItsMakerAndMakesAnother()
     {
         var seeded = await SeedAsync("platform-launder", accessEndsAt: null);
-        var platform = await new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off)
+        var platform = await new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off, time: TimeProvider.System)
             .CreateAsync(new NewSubject("platform-launder-admin"), CancellationToken.None);
         var (first, _) = await MintTokenAsync(seeded, new CredentialMaker(platform, null, ReadAsMember: false));
 
@@ -1269,7 +1347,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
         var seeded = await SeedAsync("keep-refused", end);
         var (minted, _) = await MintTokenAsync(seeded, MakerOf(seeded, end));
         var ending = await KeeperAsync(seeded, Now.UtcDateTime.AddDays(30));
-        var gone = await new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off)
+        var gone = await new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off, time: TimeProvider.System)
             .CreateAsync(new NewSubject("keep-refused-gone"), CancellationToken.None);
 
         foreach (var keeper in new[] { ending, gone })
@@ -1290,7 +1368,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
         var end = Now.UtcDateTime.AddDays(5);
         var seeded = await SeedAsync("keep-platform", end);
         var (minted, _) = await MintTokenAsync(seeded, MakerOf(seeded, end));
-        var platform = await new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off)
+        var platform = await new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off, time: TimeProvider.System)
             .CreateAsync(new NewSubject("keep-platform-admin"), CancellationToken.None);
 
         (await DirectGrants(seeded).KeepDeviceCredentialAsync(minted, platform, keeperReadAsMember: false)).Should().BeTrue();

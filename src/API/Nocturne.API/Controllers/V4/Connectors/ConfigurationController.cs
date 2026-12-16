@@ -629,6 +629,10 @@ public class ConfigurationController : ControllerBase
                 : null;
             return Ok(await _configService.SaveSecretsAsync(connectorName, secrets, modifiedBy, saver, ct));
         }
+        catch (MemberAccessChangedException)
+        {
+            return this.CallerAccessChangedProblem();
+        }
         catch (SecretEncryptionNotConfiguredException ex)
         {
             _logger.LogWarning(ex, "Failed to save secrets - encryption not configured");

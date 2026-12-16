@@ -115,6 +115,10 @@ public class MigrationController : ControllerBase
                 request, _tenantAccessor.Context, await HttpContext.CredentialMakerAsync(ct), ct);
             return AcceptedAtAction(nameof(GetStatus), new { jobId = jobInfo.Id }, jobInfo);
         }
+        catch (MemberAccessChangedException)
+        {
+            return this.CallerAccessChangedProblem();
+        }
         catch (MigrationAlreadyRunningException ex)
         {
             return Problem(
@@ -182,6 +186,10 @@ public class MigrationController : ControllerBase
             var jobInfo = await _migrationService.StartMigrationAsync(
                 request, _tenantAccessor.Context, await HttpContext.CredentialMakerAsync(ct), ct);
             return AcceptedAtAction(nameof(GetStatus), new { jobId = jobInfo.Id }, jobInfo);
+        }
+        catch (MemberAccessChangedException)
+        {
+            return this.CallerAccessChangedProblem();
         }
         catch (MigrationAlreadyRunningException ex)
         {

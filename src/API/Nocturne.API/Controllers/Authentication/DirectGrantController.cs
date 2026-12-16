@@ -274,7 +274,7 @@ public class DirectGrantController : ControllerBase
         }
         catch (MemberAccessChangedException)
         {
-            return Problem(detail: HttpContextExtensions.KeepDeviceCredentialEndDateDetail, statusCode: 403, title: "Forbidden");
+            return this.CallerAccessChangedProblem();
         }
 
         return kept

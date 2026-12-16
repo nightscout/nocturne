@@ -61,6 +61,8 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// member makes (a device token, a saved Nightscout secret, a guest link, a token an import adopts) takes
 /// its maker's row, then their membership lock, before it reads the end it stamps
 /// (<see cref="Repositories.MemberCreations.LockMakerAsync(DbUnitOfWork, Core.Models.Authorization.CredentialMaker, CancellationToken)"/>).
+/// A keep of a device credential takes its keeper's row, then their membership lock, before it reads their
+/// direct reason and updates the credential another member made (<see cref="Repositories.MemberCreations.LockKeeperAsync"/>).
 /// Each of these takes the locks of the memberships it changes last. Account deletion takes the subject's
 /// row, then the owners locks of its sites (only an active subject's, unless it removes even a last owner),
 /// then the manager locks of its teams, then the team access locks of every site the teams it will remove

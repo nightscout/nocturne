@@ -154,7 +154,7 @@ public class DirectGrantControllerKeepTests
     }
 
     [Fact]
-    public async Task AKeeperWhoseAccessChangedWhileTheKeepWaitedIsRefusedAsACallerWhoseAccessEnds()
+    public async Task AKeeperWhoseAccessChangedWhileTheKeepWaitedIsRefusedAndToldNothingWasSaved()
     {
         _grants
             .Setup(g => g.KeepDeviceCredentialAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
@@ -165,7 +165,7 @@ public class DirectGrantControllerKeepTests
         var problem = result.Should().BeOfType<ObjectResult>().Subject;
         problem.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
         var details = problem.Value.Should().BeOfType<ProblemDetails>().Subject;
-        details.Detail.Should().Be(HttpContextExtensions.KeepDeviceCredentialEndDateDetail);
+        details.Detail.Should().Be(HttpContextExtensions.CallerAccessChangedDetail);
         details.Title.Should().Be("Forbidden");
     }
 

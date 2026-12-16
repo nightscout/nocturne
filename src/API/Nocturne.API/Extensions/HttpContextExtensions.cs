@@ -269,14 +269,15 @@ public static class HttpContextExtensions
         controller.ProblemWithCode(CallerAccessFromTeam.Code, CallerAccessFromTeam.Detail, StatusCodes.Status409Conflict);
 
     /// <summary>
-    /// The 403 for a credential whose maker the request read as a member and who was removed before it
-    /// was stored (<see cref="MemberAccessChangedException"/>); nothing was stored.
+    /// The 403 for a device credential's mint or keep whose maker, keeper or presented credential lost the
+    /// access the request read before the write was stored (<see cref="MemberAccessChangedException"/>); nothing
+    /// was stored.
     /// </summary>
     public static ObjectResult CallerAccessChangedProblem(this ControllerBase controller) =>
         controller.Problem(detail: CallerAccessChangedDetail, statusCode: StatusCodes.Status403Forbidden, title: "Forbidden");
 
     /// <summary>The refusal <see cref="CallerAccessChangedProblem"/> reads.</summary>
-    public const string CallerAccessChangedDetail = "Your access to this site changed, so nothing was made.";
+    public const string CallerAccessChangedDetail = "Your access to this site changed, so nothing was saved.";
 
     /// <summary>
     /// Clamps every read on the request's services to the last 24 hours, through
@@ -401,24 +402,37 @@ public static class HttpContextExtensions
     /// The request read only the caller's membership (<see cref="IsCallerMember"/>), so a maker passed on
     /// is read as a member by one read of their membership here. A stamp alone does not say: a platform
     /// caller's credentials carry one, and so do those a member with no end date left behind when removed.
+    /// The presented grant is read again after that membership read and its end taken from the second read:
+    /// a removal that commits before the membership read has already stamped its cap on the grant, and one
+    /// that commits after it is refused under the maker's lock.
     /// </remarks>
+    /// <exception cref="MemberAccessChangedException">The presented grant was revoked or deleted after the request read it.</exception>
     public static async Task<CredentialMaker?> CredentialMakerAsync(this HttpContext context, CancellationToken ct)
     {
         if (context.GetAuthContext() is not { SubjectId: { } subjectId } auth)
             return null;
 
         var accessEndsAt = context.CallerAccessEndsAt();
-        if (auth is not { TokenId: { } grantId, TenantId: { } tenantId }
-            || await context.RequestServices.GetRequiredService<IOAuthGrantRepository>()
-                .GetStateAsync(tenantId, grantId, ct) is not { } presented)
+        if (auth is not { TokenId: { } grantId, TenantId: { } tenantId })
             return new CredentialMaker(subjectId, accessEndsAt, context.IsCallerMember());
 
-        var endsAt = TimeBounds.Earlier(accessEndsAt, presented.ExpiresAt);
-        return presented.CreatedBySubjectId is { } maker && maker != subjectId
-            ? new CredentialMaker(
-                maker, endsAt,
-                await context.RequestServices.GetRequiredService<ITenantMemberService>().IsMemberAsync(maker, tenantId, ct))
-            : new CredentialMaker(subjectId, endsAt, context.IsCallerMember());
+        var grants = context.RequestServices.GetRequiredService<IOAuthGrantRepository>();
+        if (await grants.GetStateAsync(tenantId, grantId, ct) is not { } firstRead)
+            return new CredentialMaker(subjectId, accessEndsAt, context.IsCallerMember());
+
+        var presented = (OAuthGrantState?)firstRead;
+        var maker = subjectId;
+        var readAsMember = context.IsCallerMember();
+        if (firstRead.CreatedBySubjectId is { } madeBy && madeBy != subjectId)
+        {
+            maker = madeBy;
+            readAsMember = await context.RequestServices.GetRequiredService<ITenantMemberService>().IsMemberAsync(madeBy, tenantId, ct);
+            presented = await grants.GetStateAsync(tenantId, grantId, ct);
+        }
+
+        return presented is { RevokedAt: null }
+            ? new CredentialMaker(maker, TimeBounds.Earlier(accessEndsAt, presented.ExpiresAt), readAsMember)
+            : throw new MemberAccessChangedException();
     }
 
     /// <summary>

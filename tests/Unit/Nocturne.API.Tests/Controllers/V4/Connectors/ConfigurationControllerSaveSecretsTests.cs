@@ -114,6 +114,23 @@ public class ConfigurationControllerSaveSecretsTests
     }
 
     [Fact]
+    public async Task NightscoutApiSecret_WhoseSaverLostTheAccessTheRequestRead_IsTheNeutral403()
+    {
+        _configService
+            .Setup(s => s.SaveSecretsAsync(
+                It.IsAny<string>(), It.IsAny<Dictionary<string, string>>(), It.IsAny<string?>(),
+                It.IsAny<ConnectorSecretSaver?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new MemberAccessChangedException());
+
+        var result = await Controller(AuthType.SessionCookie).SaveSecrets(
+            "Nightscout", new Dictionary<string, string> { ["ApiSecret"] = "s" }, CancellationToken.None);
+
+        var problem = Assert.IsType<ObjectResult>(result);
+        Assert.Equal(StatusCodes.Status403Forbidden, problem.StatusCode);
+        Assert.Equal(HttpContextExtensions.CallerAccessChangedDetail, Assert.IsType<ProblemDetails>(problem.Value).Detail);
+    }
+
+    [Fact]
     public async Task SecretEncryptionNotConfigured_IsTheCoded400ThatCarriesNoExceptionText()
     {
         _configService

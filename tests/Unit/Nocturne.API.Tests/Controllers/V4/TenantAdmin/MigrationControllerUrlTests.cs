@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Controllers.V4.TenantAdmin;
+using Nocturne.API.Extensions;
 using Nocturne.API.Middleware;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.API.Services.Migration;
@@ -170,6 +171,27 @@ public class MigrationControllerUrlTests
             It.IsAny<TenantContext?>(),
             It.IsAny<CredentialMaker?>(),
             It.IsAny<CancellationToken>()));
+    }
+
+    [Fact]
+    public async Task A_start_whose_presented_credential_changed_before_the_job_was_stored_is_refused()
+    {
+        ConnectorUrl("https://ns.example");
+        _migrations
+            .Setup(m => m.StartMigrationAsync(It.IsAny<StartMigrationRequest>(), It.IsAny<TenantContext?>(), It.IsAny<CredentialMaker?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new MemberAccessChangedException());
+        var controller = Controller();
+
+        var started = await controller.StartMigration(
+            new StartMigrationRequest { Mode = MigrationMode.Api, NightscoutUrl = "https://ns.example" }, CancellationToken.None);
+        var fromConnector = await controller.StartFromConnector("nightscout", CancellationToken.None);
+
+        foreach (var result in new[] { started.Result, fromConnector.Result })
+        {
+            var problem = result.Should().BeOfType<ObjectResult>().Subject;
+            problem.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+            problem.Value.Should().BeOfType<ProblemDetails>().Which.Detail.Should().Be(HttpContextExtensions.CallerAccessChangedDetail);
+        }
     }
 
     [Fact]
