@@ -289,6 +289,12 @@ public interface ITreatmentService
     Task<bool> DeleteTreatmentAsync(string id, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Delete a single Trio override at its exact start. Returns the number deleted (zero or one)
+    /// and null when the matching exercise is ambiguous or belongs to another uploader.
+    /// </summary>
+    Task<long?> DeleteTrioOverrideAsync(long startMills, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// The stored Pump Suspend and Pump Resume events dated from <paramref name="from"/> on, those dated
     /// ahead of now included, that the suspension fold of their treatments' decomposition read,
     /// deduplication's copies included, as

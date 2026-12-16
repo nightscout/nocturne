@@ -18,6 +18,9 @@ public static class IsoTimestamp
 
     public static string Format(DateTimeOffset at) => Format(at.UtcDateTime);
 
+    public static bool TryParse(string? value, out DateTimeOffset at) =>
+        DateTimeOffset.TryParseExact(value, Pattern, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out at);
+
     public static string FromUnixMilliseconds(long mills) =>
         Format(DateTimeOffset.FromUnixTimeMilliseconds(mills));
 }

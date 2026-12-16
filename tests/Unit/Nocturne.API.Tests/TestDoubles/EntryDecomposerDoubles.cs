@@ -4,6 +4,7 @@ using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.TestDoubles;
@@ -26,5 +27,6 @@ internal static class EntryDecomposerDoubles
             glucoseResolver ?? Mock.Of<IGlucoseProcessingResolver>(),
             stamper ?? Mock.Of<IPatientDeviceStamper>(),
             audit ?? new TestAuditActor(),
+            Mock.Of<INocturneDbContextFactory>(),
             logger ?? NullLogger<EntryDecomposer>.Instance);
 }

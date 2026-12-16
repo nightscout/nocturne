@@ -110,6 +110,27 @@ public sealed class FindQuery
     }
 
     /// <summary>
+    /// Trio deletes by the uploader's UUID or the exact dateString. Only the entire disjunction
+    /// can be pushed down, since dropping any other condition would widen a delete.
+    /// </summary>
+    public (string ClientId, DateTime Timestamp)? EntryIdOrDate()
+    {
+        if (_root.Children is not [Group { IsAnd: false, Children: [
+                Group { IsAnd: true, Children: [Condition { Op: "$eq" } first] },
+                Group { IsAnd: true, Children: [Condition { Op: "$eq" } second] }
+            ] }])
+            return null;
+
+        var (id, date) = first.Path == "id" ? (first, second) : (second, first);
+        if (id.Path != "id" || date.Path != "dateString"
+            || id.StringValue.Length != 36 || !Guid.TryParseExact(id.StringValue, "D", out _)
+            || !IsoTimestamp.TryParse(date.StringValue, out var at))
+            return null;
+
+        return (id.StringValue, at.UtcDateTime);
+    }
+
+    /// <summary>
     /// The modification stamp, in Unix milliseconds, a modified-since read resumes after, when the
     /// query is nothing but lower bounds on <c>srvModified</c>: <c>$gt</c> v is after v, and
     /// <c>$gte</c> v is after v - 1. Any other condition leaves it null, since the read pages by stamp

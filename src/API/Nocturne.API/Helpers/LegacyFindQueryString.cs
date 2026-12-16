@@ -42,6 +42,11 @@ public static class LegacyFindQueryString
     public static bool IsUnreadableQueryString(string? find) =>
         find is not null && CarriesFindKeys(find) && FindQuery.Parse(find).IsEmpty;
 
+    public static bool HasTwoFilters(IQueryCollection query) =>
+        query.Count is 2 or 3 && query.All(pair => pair.Value.Count == 1)
+        && query.Keys.Count(key => key.StartsWith("find[", StringComparison.Ordinal)) == 2
+        && (query.Count == 2 || query.ContainsKey("token") || query.ContainsKey("secret") || query.ContainsKey("access_token"));
+
     private static bool CarriesFindKeys(string queryString) =>
         queryString.Contains("find[") || queryString.Contains("find%5B", StringComparison.OrdinalIgnoreCase);
 }
