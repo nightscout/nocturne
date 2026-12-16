@@ -705,6 +705,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
                 .AddSingleton<IOAuthGrantRepository>(new OAuthGrantRepository(seeded.Contexts))
                 .AddSingleton<ITenantMemberService>(new TenantMemberService(
                     new TenantMembershipRepository(seeded.Contexts, AccountLinkRoutes.Off), new FakeTimeProvider(Now)))
+                .AddSingleton<TimeProvider>(new FakeTimeProvider(Now))
                 .BuildServiceProvider(),
         };
         context.Items["AuthContext"] = new AuthContext
@@ -738,52 +739,66 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
             "the member's shorter date reaches what their credential made");
     }
 
-    /// <summary>Runs <paramref name="between"/> once, after the first read of a grant's state returns.</summary>
-    private sealed class ChangingAfterTheFirstStateRead(INocturneDbContextFactory contexts, Func<Task> between)
+    /// <summary>Runs <paramref name="between"/> once, after read number <paramref name="afterRead"/> of a grant's state returns.</summary>
+    private sealed class ChangingAfterAStateRead(INocturneDbContextFactory contexts, int afterRead, Func<Task> between)
         : OAuthGrantRepository(contexts)
     {
-        private bool _changed;
+        private int _reads;
 
         public override async Task<OAuthGrantState?> GetStateAsync(Guid tenantId, Guid grantId, CancellationToken ct)
         {
             var state = await base.GetStateAsync(tenantId, grantId, ct);
-            if (!_changed)
-            {
-                _changed = true;
+            if (++_reads == afterRead)
                 await between();
-            }
 
             return state;
         }
     }
 
-    private DefaultHttpContext PresentingWhile(Seeded seeded, Guid subject, Guid grantId, Func<Task> between)
+    private DefaultHttpContext PresentingWhile(Seeded seeded, Guid subject, Guid grantId, Func<Task> between, int afterRead = 1)
     {
         var context = Presenting(seeded, subject, grantId);
         context.RequestServices = new ServiceCollection()
-            .AddSingleton<IOAuthGrantRepository>(new ChangingAfterTheFirstStateRead(seeded.Contexts, between))
+            .AddSingleton<IOAuthGrantRepository>(new ChangingAfterAStateRead(seeded.Contexts, afterRead, between))
             .AddSingleton(context.RequestServices.GetRequiredService<ITenantMemberService>())
+            .AddSingleton(context.RequestServices.GetRequiredService<TimeProvider>())
             .BuildServiceProvider();
         return context;
     }
 
+    private Func<Task> Removal(Seeded seeded) => async () =>
+    {
+        await using var removal = await HoldRemovalAsync(seeded);
+        await CommitHeldAsync(removal);
+    };
+
     [Fact]
-    public async Task AMakerRemovedWhileTheirTokenIsReadPassesOnTheCapTheRemovalStamped()
+    public async Task AMakerRemovedBeforeTheirTokenIsReadAgainPassesNothingOn()
     {
         var end = Now.UtcDateTime.AddDays(10);
         var seeded = await SeedAsync("launder-removed", end);
         var (first, _) = await MintTokenAsync(seeded, MakerOf(seeded, end));
         var device = await DeviceSubjectAsync(seeded);
 
-        var maker = await PresentingWhile(seeded, device, first, async () =>
-            {
-                await using var removal = await HoldRemovalAsync(seeded);
-                await CommitHeldAsync(removal);
-            })
+        await FluentActions.Awaiting(() => PresentingWhile(seeded, device, first, Removal(seeded))
+                .CredentialMakerAsync(CancellationToken.None))
+            .Should().ThrowAsync<MemberAccessChangedException>();
+        (await GrantAsync(seeded, first)).ExpiresAt.Should().Be(Now.UtcDateTime, "the removal capped the token at once");
+    }
+
+    [Fact]
+    public async Task AMakerRemovedAfterTheirTokenIsReadAgainIsRefusedUnderTheirLockAndMakesNothing()
+    {
+        var end = Now.UtcDateTime.AddDays(10);
+        var seeded = await SeedAsync("launder-removed-late", end);
+        var (first, _) = await MintTokenAsync(seeded, MakerOf(seeded, end));
+
+        var maker = await PresentingWhile(seeded, await DeviceSubjectAsync(seeded), first, Removal(seeded), afterRead: 2)
             .CredentialMakerAsync(CancellationToken.None);
 
-        maker.Should().Be(new CredentialMaker(seeded.Maker, Now.UtcDateTime, ReadAsMember: false));
-        (await GrantAsync(seeded, (await MintTokenAsync(seeded, maker!)).Id)).ExpiresAt.Should().Be(Now.UtcDateTime);
+        maker.Should().Be(new CredentialMaker(seeded.Maker, end, ReadAsMember: true));
+        await FluentActions.Awaiting(() => MintTokenAsync(seeded, maker!)).Should().ThrowAsync<MemberAccessChangedException>();
+        (await MadeByMakerAsync(seeded)).Should().Equal(first);
     }
 
     [Fact]

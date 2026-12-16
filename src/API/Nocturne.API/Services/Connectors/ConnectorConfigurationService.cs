@@ -331,10 +331,8 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             return new ConnectorSecretsSaveResult();
         }
 
-        if (!saver.MayAdopt)
+        if (saver is not { MayAdopt: true, Maker: { } maker })
             return new ConnectorSecretsSaveResult { NotAdopted = true };
-
-        var maker = saver.Maker;
 
         // SHA-1 is required here: the Nightscout `api-secret` protocol hashes the secret
         // with SHA-1, so legacy clients (xDrip, etc.) send that hash and we must match it.

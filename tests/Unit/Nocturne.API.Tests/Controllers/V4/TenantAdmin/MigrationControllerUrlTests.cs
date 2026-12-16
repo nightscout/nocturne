@@ -9,6 +9,7 @@ using Nocturne.API.Extensions;
 using Nocturne.API.Middleware;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.API.Services.Migration;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -174,13 +175,13 @@ public class MigrationControllerUrlTests
     }
 
     [Fact]
-    public async Task A_start_whose_presented_credential_changed_before_the_job_was_stored_is_refused()
+    public async Task A_start_by_a_session_whose_grant_was_revoked_after_it_was_read_is_refused_and_no_job_starts()
     {
         ConnectorUrl("https://ns.example");
-        _migrations
-            .Setup(m => m.StartMigrationAsync(It.IsAny<StartMigrationRequest>(), It.IsAny<TenantContext?>(), It.IsAny<CredentialMaker?>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new MemberAccessChangedException());
-        var controller = Controller();
+        var http = new DefaultHttpContext();
+        http.PresentRevokedGrant(Guid.CreateVersion7());
+        var controller = Controller(http);
+        controller.ProblemDetailsFactory = new EchoingProblemDetailsFactory();
 
         var started = await controller.StartMigration(
             new StartMigrationRequest { Mode = MigrationMode.Api, NightscoutUrl = "https://ns.example" }, CancellationToken.None);
@@ -192,6 +193,9 @@ public class MigrationControllerUrlTests
             problem.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
             problem.Value.Should().BeOfType<ProblemDetails>().Which.Detail.Should().Be(HttpContextExtensions.CallerAccessChangedDetail);
         }
+        _migrations.Verify(
+            m => m.StartMigrationAsync(It.IsAny<StartMigrationRequest>(), It.IsAny<TenantContext?>(), It.IsAny<CredentialMaker?>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 
     [Fact]

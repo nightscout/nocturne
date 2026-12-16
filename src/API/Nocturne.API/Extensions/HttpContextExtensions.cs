@@ -402,11 +402,15 @@ public static class HttpContextExtensions
     /// The request read only the caller's membership (<see cref="IsCallerMember"/>), so a maker passed on
     /// is read as a member by one read of their membership here. A stamp alone does not say: a platform
     /// caller's credentials carry one, and so do those a member with no end date left behind when removed.
-    /// The presented grant is read again after that membership read and its end taken from the second read:
-    /// a removal that commits before the membership read has already stamped its cap on the grant, and one
-    /// that commits after it is refused under the maker's lock.
+    /// The presented grant is read again after that membership read and its end taken from the second read.
+    /// A removal that commits before the membership read has stamped its cap on the grant if the maker's
+    /// access had an end, and left it live if it had none, as a removal leaves every credential of such a
+    /// maker; one that commits after it is refused under the maker's lock.
     /// </remarks>
-    /// <exception cref="MemberAccessChangedException">The presented grant was revoked or deleted after the request read it.</exception>
+    /// <exception cref="MemberAccessChangedException">
+    /// The presented grant was revoked, deleted or had stopped by its last read, so nothing it makes may be
+    /// stored.
+    /// </exception>
     public static async Task<CredentialMaker?> CredentialMakerAsync(this HttpContext context, CancellationToken ct)
     {
         if (context.GetAuthContext() is not { SubjectId: { } subjectId } auth)
@@ -430,8 +434,8 @@ public static class HttpContextExtensions
             presented = await grants.GetStateAsync(tenantId, grantId, ct);
         }
 
-        return presented is { RevokedAt: null }
-            ? new CredentialMaker(maker, TimeBounds.Earlier(accessEndsAt, presented.ExpiresAt), readAsMember)
+        return presented is { } live && live.IsLiveAt(context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime)
+            ? new CredentialMaker(maker, TimeBounds.Earlier(accessEndsAt, live.ExpiresAt), readAsMember)
             : throw new MemberAccessChangedException();
     }
 
