@@ -25,7 +25,9 @@ public class NightscoutConnectorInstaller()
     ///     RequestForwardingService, CompatibilityController,
     ///     CompatibilityProxyHealthCheck — still injects
     ///     <see cref="NightscoutConnectorConfiguration"/> directly. Migrating those to the loader
-    ///     pattern is what would let this registration go.
+    ///     pattern is what would let the config registration go.
+    ///     The write-back breaker is registered here too: the compatibility proxy and the transition
+    ///     status endpoint read it on an instance that turns the connector off.
     /// </summary>
     protected override void InstallUnconditional(
         IServiceCollection services,

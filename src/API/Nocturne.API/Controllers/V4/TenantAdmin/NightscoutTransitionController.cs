@@ -45,7 +45,7 @@ public class NightscoutTransitionController : ControllerBase
     /// <param name="logger">Logger instance.</param>
     /// <param name="tenant">The tenant whose write-back health is reported.</param>
     /// <param name="writeBackPauses">The stores that pause a connector's write-back.</param>
-    /// <param name="circuitBreaker">The circuit breaker of the connectors' write-back.</param>
+    /// <param name="circuitBreaker">The Nightscout connector's write-back breaker.</param>
     /// <param name="persistenceService">Optional service for compatibility metrics (null when proxy is disabled).</param>
     public NightscoutTransitionController(
         IConnectorConfigurationService connectorConfigService,
