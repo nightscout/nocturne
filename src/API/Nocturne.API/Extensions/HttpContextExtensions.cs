@@ -408,8 +408,8 @@ public static class HttpContextExtensions
     /// maker; one that commits after it is refused under the maker's lock.
     /// </remarks>
     /// <exception cref="MemberAccessChangedException">
-    /// The presented grant was revoked, deleted or had stopped by its last read, so nothing it makes may be
-    /// stored.
+    /// The presented grant was revoked, deleted or stopped at the read after the maker's membership read, so
+    /// nothing it makes may be stored.
     /// </exception>
     public static async Task<CredentialMaker?> CredentialMakerAsync(this HttpContext context, CancellationToken ct)
     {
