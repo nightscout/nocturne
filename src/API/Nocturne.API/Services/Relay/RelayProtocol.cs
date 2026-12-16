@@ -229,6 +229,16 @@ public static class RelayProtocol
         public const string NotConnected = "not_connected";
 
         /// <summary>
+        /// Not on the wire: another API process holds the relay socket, so this one cannot send.
+        /// Relayed Discord expects a single API process; a send that reaches another is refused at
+        /// once and is not the relay's fault.
+        /// </summary>
+        public const string NotHeldHere = "not_held_here";
+
+        /// <summary>Not on the wire: a frame with the same id still waits for its answer.</summary>
+        public const string IdInUse = "id_in_use";
+
+        /// <summary>
         /// Whether a send failed through the relay's fault rather than its destination's, and so
         /// counts towards relay channels stopping (design 6.1: sends refused or timed out).
         /// </summary>

@@ -105,6 +105,10 @@ public sealed class RelayDiscordSender(RelayChat chat, TimeProvider time, ILogge
             return refusal;
 
         var id = request.Id ?? $"s-{Guid.CreateVersion7():N}";
+        if (RelaySocketSession.WriteFrame(RelayProtocol.Frames.Send, id, writer => Write(writer, request)).Length
+            > RelaySocketSession.MaxFrameBytes)
+            return RelayDiscordSendResult.Refused(RelayProtocol.ChatErrors.InvalidMessage, "message");
+
         var started = time.GetTimestamp();
         while (true)
         {

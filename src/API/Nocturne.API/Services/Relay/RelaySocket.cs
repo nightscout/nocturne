@@ -61,6 +61,7 @@ public sealed class RelayConnectionState(TimeProvider time)
     private readonly object _lock = new();
     private bool _connected;
     private bool _heldHere;
+    private bool _heldElsewhere;
     private DateTimeOffset? _since = time.GetUtcNow();
     private DateTimeOffset? _lastHeartbeatAt;
     private int? _lastRoundTrip;
@@ -69,7 +70,30 @@ public sealed class RelayConnectionState(TimeProvider time)
     public void Held(bool held)
     {
         lock (_lock)
+        {
             _heldHere = held;
+            _heldElsewhere = false;
+        }
+    }
+
+    /// <summary>Records that another process holds the socket lease.</summary>
+    public void HeldElsewhere()
+    {
+        lock (_lock)
+        {
+            _heldHere = false;
+            _heldElsewhere = true;
+        }
+    }
+
+    /// <summary>Whether the last tick found another process holding the socket lease.</summary>
+    public bool IsHeldElsewhere
+    {
+        get
+        {
+            lock (_lock)
+                return _heldElsewhere;
+        }
     }
 
     public void Opened()
@@ -170,6 +194,11 @@ public sealed class RelaySocketSession(
     /// <summary>Whether this side closed the socket because the relay answered none of its recent heartbeats.</summary>
     public bool ClosedForMissedPongs { get; private set; }
 
+    /// <summary>Whether this side aborted the socket because a frame could not be sent on it.</summary>
+    public bool AbortedForFailedSend { get; private set; }
+
+    private bool EndedHere => ClosedForMissedPongs || AbortedForFailedSend;
+
     /// <summary>
     /// Sends a frame that the relay answers with a frame carrying the same <paramref name="id"/>
     /// (a <c>send_result</c> or a <c>link_result</c>), and returns that answer.
@@ -178,13 +207,19 @@ public sealed class RelaySocketSession(
     /// Whether the frame counts against the relay's budget for frames other than sends
     /// (<see cref="RelayProtocol.ControlBudget"/>).
     /// </param>
-    /// <exception cref="RelaySessionEndedException">The socket closed before the answer came.</exception>
+    /// <exception cref="RelaySessionEndedException">
+    /// The socket closed before the answer came, or failed the send, which ends the session so that
+    /// the frame goes again on the next socket.
+    /// </exception>
+    /// <exception cref="RelayFrameIdInUseException">A frame with <paramref name="id"/> waits on this socket.</exception>
     public async Task<JsonElement> RequestAsync(
         string type, string id, Action<Utf8JsonWriter> body, bool control, CancellationToken ct)
     {
         var answer = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
-        if (_ended.IsCancellationRequested || !_requests.TryAdd(id, answer))
+        if (_ended.IsCancellationRequested)
             throw new RelaySessionEndedException();
+        if (!_requests.TryAdd(id, answer))
+            throw new RelayFrameIdInUseException();
 
         try
         {
@@ -196,6 +231,22 @@ public sealed class RelaySocketSession(
             try
             {
                 await SendBytesAsync(bytes, control, linked.Token);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested && IsTransportEnd(ex))
+            {
+                // A send can fail before the receive loop sees the socket go.
+                if (!_ended.IsCancellationRequested)
+                {
+                    logger.LogWarning(ex, "A frame could not be sent on the relay socket; it ends here");
+                    AbortedForFailedSend = true;
+                    socket.Abort();
+                }
+
+                throw new RelaySessionEndedException();
+            }
+
+            try
+            {
                 return await answer.Task.WaitAsync(linked.Token);
             }
             catch (Exception ex) when (_ended.IsCancellationRequested && !ct.IsCancellationRequested && IsTransportEnd(ex))
@@ -209,7 +260,7 @@ public sealed class RelaySocketSession(
         }
     }
 
-    private static byte[] WriteFrame(string type, string id, Action<Utf8JsonWriter> body)
+    internal static byte[] WriteFrame(string type, string id, Action<Utf8JsonWriter> body)
     {
         var buffer = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(buffer))
@@ -235,7 +286,7 @@ public sealed class RelaySocketSession(
         try
         {
             var code = await ReceiveAsync(session.Token);
-            return ClosedForMissedPongs ? null : code;
+            return EndedHere ? null : code;
         }
         finally
         {
@@ -299,9 +350,9 @@ public sealed class RelaySocketSession(
 
             return null;
         }
-        catch (Exception ex) when (ex is WebSocketException or IOException || ClosedForMissedPongs && IsTransportEnd(ex))
+        catch (Exception ex) when (ex is WebSocketException or IOException || EndedHere && IsTransportEnd(ex))
         {
-            if (!ClosedForMissedPongs)
+            if (!EndedHere)
                 logger.LogWarning(ex, "The relay socket failed");
             return (int?)socket.CloseStatus;
         }
@@ -525,6 +576,9 @@ internal sealed class RelayFrameBudget(
 
 /// <summary>The relay socket closed before it answered a frame; the frame may be sent again on the next one.</summary>
 public sealed class RelaySessionEndedException() : Exception("The relay socket closed before it answered");
+
+/// <summary>A frame was sent with the id of one that still waits for its answer on the same socket.</summary>
+public sealed class RelayFrameIdInUseException() : Exception("A frame with this id waits for the relay's answer");
 
 /// <summary>What a socket session hands to the chat side of this process (<see cref="RelayChat"/>).</summary>
 public interface IRelayChatSink

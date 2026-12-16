@@ -1,4 +1,6 @@
+using System.Buffers.Text;
 using System.Net;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
@@ -22,11 +24,17 @@ public sealed class RelayInboundForwarderTests
 
     private readonly FakeTimeProvider _time = new(RelayRig.Start);
     private readonly InMemoryRelayDiscordStore _store = new();
+    private const string User = "123456789012345678";
+
     private readonly Bot _bot = new();
+    private readonly RelayChat _chat;
+
+    public RelayInboundForwarderTests() =>
+        _chat = new RelayChat(new RelayConnectionState(_time), _time, NullLogger<RelayChat>.Instance);
 
     private RelayInboundForwarder Forwarder(string? webUrl = "http://web:3000") =>
         new(
-            new RelayChat(_time, NullLogger<RelayChat>.Instance),
+            _chat,
             _store,
             _bot,
             new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
@@ -57,9 +65,63 @@ public sealed class RelayInboundForwarderTests
         await Forwarder().ForwardAsync(Frame(withProof: true), CancellationToken.None);
 
         var proof = _store.Proofs.Should().ContainSingle().Subject;
-        proof.UserId.Should().Be("123456789012345678");
-        proof.Proof.Should().Be("eyJ.proof.sig");
+        proof.UserId.Should().Be(User);
+        proof.Proof.Should().Be(Proof(User, RelayRig.Start + TimeSpan.FromMinutes(15)));
         proof.ExpiresAt.Should().Be(RelayRig.Start + RelayInboundForwarder.ProofKeptFor);
+    }
+
+    [Fact]
+    public async Task AProofThatExpiresSoonerIsKeptOnlyUntilItExpires()
+    {
+        var expires = RelayRig.Start + TimeSpan.FromMinutes(3);
+
+        await Forwarder().ForwardAsync(Frame(Proof(User, expires)), CancellationToken.None);
+
+        _store.Proofs.Should().ContainSingle().Which.ExpiresAt.Should().Be(expires);
+    }
+
+    [Theory]
+    [InlineData("999999999999999999", 15)]
+    [InlineData(User, 0)]
+    [InlineData(User, -1)]
+    public async Task AProofForAnotherPersonOrThatHasExpiredIsNotKept(string subject, int minutes)
+    {
+        await Forwarder().ForwardAsync(Frame(Proof(subject, RelayRig.Start + TimeSpan.FromMinutes(minutes))), CancellationToken.None);
+
+        _store.Proofs.Should().BeEmpty();
+        _bot.Requests.Should().ContainSingle("the command still reaches the bot");
+    }
+
+    [Fact]
+    public async Task AProofThatDoesNotDecodeIsNotKept()
+    {
+        await Forwarder().ForwardAsync(Frame("eyJ.proof.sig"), CancellationToken.None);
+
+        _store.Proofs.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AFailureOfAnyKindLeavesTheForwarderRunning()
+    {
+        _store.FailNextSave = new InvalidOperationException("not a store failure");
+        var forwarder = Forwarder();
+        await forwarder.StartAsync(CancellationToken.None);
+        try
+        {
+            IRelayChatSink sink = _chat;
+            sink.Inbound(Frame(withProof: true));
+            sink.Inbound(Frame(withProof: false));
+
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            while (_bot.Requests.Count < 1)
+                await Task.Delay(10, timeout.Token);
+            forwarder.ExecuteTask!.IsFaulted.Should().BeFalse();
+            forwarder.ExecuteTask.IsCompleted.Should().BeFalse();
+        }
+        finally
+        {
+            await forwarder.StopAsync(CancellationToken.None);
+        }
     }
 
     [Fact]
@@ -107,9 +169,21 @@ public sealed class RelayInboundForwarderTests
         _bot.Requests.Should().BeEmpty();
     }
 
-    private static JsonElement Frame(bool withProof)
+    private static JsonElement Frame(bool withProof) =>
+        Frame(withProof ? Proof(User, RelayRig.Start + TimeSpan.FromMinutes(15)) : null);
+
+    /// <summary>A proof as the relay shapes it; its signature is the relay's to check, so none is made here.</summary>
+    private static string Proof(string subject, DateTimeOffset expires)
     {
-        var proof = withProof ? ""","link_proof":"eyJ.proof.sig" """ : "";
+        static string Part(string json) => Base64Url.EncodeToString(Encoding.UTF8.GetBytes(json));
+        return Part("""{"alg":"ES256","typ":"nocturne-relay-link+jwt","kid":"relay-1"}""")
+            + "." + Part($$"""{"iss":"https://relay.test","aud":"instance","sub":"{{subject}}","purpose":"link","exp":{{expires.ToUnixTimeSeconds()}}}""")
+            + ".c2ln";
+    }
+
+    private static JsonElement Frame(string? linkProof)
+    {
+        var proof = linkProof is null ? "" : $$""","link_proof":"{{linkProof}}" """;
         return JsonDocument.Parse($$$"""
             {"type":"inbound","id":"in-1","platform":"discord","interaction":"ref-1","kind":"command",
              "user":{"id":"123456789012345678","username":"dana","global_name":null},

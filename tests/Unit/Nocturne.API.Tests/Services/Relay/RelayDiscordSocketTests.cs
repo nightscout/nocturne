@@ -196,6 +196,71 @@ public sealed class RelayDiscordSocketTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ASendTheSocketFailsUnderEndsTheSessionAndGoesAgainWithTheSameIdOnTheNext()
+    {
+        var sent = new List<string>();
+        _rig.Relay.Answer = frame =>
+        {
+            sent.Add(frame["id"]!.GetValue<string>());
+            return $$"""{"type":"send_result","id":"{{frame["id"]}}","ok":true,"message_id":"904","channel_id":"800"}""";
+        };
+        await _rig.ConnectAsync();
+        await OpenAsync();
+        await Until(() => _rig.Chat.Greeted);
+
+        _rig.Relay.FailSends = true;
+        var send = _rig.Sender.SendAsync(Create("alert-reset"), CancellationToken.None);
+        (await _rig.Worker.SessionTask!.WaitAsync(Wait)).Should().BeNull();
+        send.IsCompleted.Should().BeFalse("a send the socket failed waits for the next socket");
+
+        _rig.Relay.FailSends = false;
+        await _rig.Worker.TickAsync(CancellationToken.None);
+        await ReconnectAsync();
+
+        (await send.WaitAsync(Wait)).MessageId.Should().Be("904");
+        sent.Should().Equal("alert-reset");
+    }
+
+    [Fact]
+    public async Task ASendWithAnIdThatAlreadyWaitsIsRefusedAtOnceAndIsNotARelayFault()
+    {
+        await _rig.ConnectAsync();
+        var peer = await OpenAsync();
+
+        var first = _rig.Sender.SendAsync(Create("same-id"), CancellationToken.None);
+        await NextSendAsync(peer);
+        var second = await _rig.Sender.SendAsync(Create("same-id"), CancellationToken.None).WaitAsync(Wait);
+
+        second.Error.Should().Be(RelayProtocol.ChatErrors.IdInUse);
+        second.RelayFault.Should().BeFalse();
+        first.IsCompleted.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AMessageOverTheFrameCapIsRefusedAsInvalidWithoutAFrame()
+    {
+        var request = Create();
+        request.Message = Json($$"""{"content":"{{new string('a', RelaySocketSession.MaxFrameBytes)}}"}""");
+
+        var result = await _rig.Sender.SendAsync(request, CancellationToken.None);
+
+        result.Error.Should().Be(RelayProtocol.ChatErrors.InvalidMessage);
+        result.Field.Should().Be("message");
+        result.RelayFault.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ASendToAProcessWithoutTheLeaseIsRefusedAtOnceAndIsNotARelayFault()
+    {
+        _rig.State.HeldElsewhere();
+
+        var result = await _rig.Sender.SendAsync(Create(), CancellationToken.None).WaitAsync(Wait);
+
+        result.Error.Should().Be(RelayProtocol.ChatErrors.NotHeldHere);
+        result.RelayFault.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task ASendWithNoSocketFailsAsNotConnectedAfterWaitingForOne()
     {
         var send = _rig.Sender.SendAsync(Create(), CancellationToken.None);
@@ -292,8 +357,9 @@ public sealed class RelayDiscordSocketTests : IAsyncLifetime
         next.Should().NotBeSameAs(peer);
     }
 
-    private static RelayDiscordSendRequest Create() => new()
+    private static RelayDiscordSendRequest Create(string? id = null) => new()
     {
+        Id = id,
         Op = RelayProtocol.SendOps.MessageCreate,
         To = new RelayDiscordTarget { User = "123456789012345678" },
         Priority = RelayProtocol.Priorities.Alert,

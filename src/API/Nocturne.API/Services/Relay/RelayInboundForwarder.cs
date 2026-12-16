@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Authorization;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.Relay;
@@ -41,7 +42,17 @@ public sealed class RelayInboundForwarder(
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         await foreach (var frame in chat.InboundFrames.ReadAllAsync(stoppingToken))
-            await ForwardAsync(frame, stoppingToken);
+        {
+            try
+            {
+                await ForwardAsync(frame, stoppingToken);
+            }
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, stoppingToken))
+            {
+                // A failure here must never stop the host, which would stop every alert with it.
+                logger.LogError(ex, "Handing a relayed Discord interaction to the bot failed");
+            }
+        }
     }
 
     internal async Task ForwardAsync(JsonElement frame, CancellationToken ct)
@@ -56,8 +67,15 @@ public sealed class RelayInboundForwarder(
         {
             try
             {
-                await store.SaveProofAsync(new RelayLinkProof(inbound.UserId, proof, time.GetUtcNow() + ProofKeptFor), ct);
-                chat.WakeDirectory();
+                if (KeptUntil(proof, inbound.UserId, time.GetUtcNow()) is { } keptUntil)
+                {
+                    await store.SaveProofAsync(new RelayLinkProof(inbound.UserId, proof, keptUntil), ct);
+                    chat.WakeDirectory();
+                }
+                else
+                {
+                    logger.LogWarning("Dropped a relay link proof that is not for the person who sent the command, or has expired");
+                }
             }
             catch (Exception ex) when (StoreFailure.Is(ex))
             {
@@ -96,6 +114,32 @@ public sealed class RelayInboundForwarder(
         {
             logger.LogWarning("The bot did not take a relayed Discord interaction within {Timeout}", Timeout);
         }
+    }
+
+    /// <summary>
+    /// Until when a proof from the relay is kept: the earlier of its <c>exp</c> and
+    /// <see cref="ProofKeptFor"/> from now. Null for one whose <c>sub</c> is not
+    /// <paramref name="userId"/> or that has expired. Its signature is the relay's to check when the
+    /// directory sends it back.
+    /// </summary>
+    internal static DateTimeOffset? KeptUntil(string proof, string userId, DateTimeOffset now)
+    {
+        if (!RelayJose.TryRead<ProofBody>(proof, RelayProtocol.LinkClaimType, null, out _, out var body)
+            || body.Sub != userId)
+            return null;
+
+        var expires = DateTimeOffset.FromUnixTimeSeconds(body.Exp);
+        var kept = now + ProofKeptFor;
+        return expires <= now ? null : expires < kept ? expires : kept;
+    }
+
+    private sealed record ProofBody
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("sub")]
+        public string? Sub { get; init; }
+
+        [System.Text.Json.Serialization.JsonPropertyName("exp")]
+        public long Exp { get; init; }
     }
 }
 

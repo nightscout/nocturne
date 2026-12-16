@@ -126,6 +126,12 @@ internal sealed class FakeRelay : IHttpClientFactory, IAsyncDisposable
     /// <summary>Whether the relay answers each ping with a pong carrying <see cref="Transports"/>.</summary>
     public bool AnswerPings { get; set; } = true;
 
+    /// <summary>
+    /// When set, every frame the instance sends fails with <see cref="WebSocketException"/> while its
+    /// receive still waits, as when the connection resets under a send.
+    /// </summary>
+    public bool FailSends { get; set; }
+
     /// <summary>The <c>discord</c> block of the hello, as JSON; the hello has none when null.</summary>
     public string? DiscordHello { get; set; }
 
@@ -716,8 +722,43 @@ internal sealed class FakeRelay : IHttpClientFactory, IAsyncDisposable
                 request.Headers["X-Test-Key"] = thumbprint;
                 request.Headers["X-Test-State"] = state;
             };
-            return await client.ConnectAsync(new Uri("ws://localhost/" + RelayProtocol.SocketPath), ct);
+            return new SendFailingSocket(await client.ConnectAsync(new Uri("ws://localhost/" + RelayProtocol.SocketPath), ct), relay);
         }
+    }
+
+    /// <summary>The instance's end of a socket, whose sends fail while <see cref="FailSends"/> is set.</summary>
+    private sealed class SendFailingSocket(WebSocket inner, FakeRelay relay) : WebSocket
+    {
+        public override WebSocketCloseStatus? CloseStatus => inner.CloseStatus;
+        public override string? CloseStatusDescription => inner.CloseStatusDescription;
+        public override WebSocketState State => inner.State;
+        public override string? SubProtocol => inner.SubProtocol;
+
+        public override void Abort() => inner.Abort();
+
+        public override Task CloseAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken) =>
+            inner.CloseAsync(closeStatus, statusDescription, cancellationToken);
+
+        public override Task CloseOutputAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken) =>
+            inner.CloseOutputAsync(closeStatus, statusDescription, cancellationToken);
+
+        public override void Dispose() => inner.Dispose();
+
+        public override Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken cancellationToken) =>
+            inner.ReceiveAsync(buffer, cancellationToken);
+
+        public override ValueTask<ValueWebSocketReceiveResult> ReceiveAsync(Memory<byte> buffer, CancellationToken cancellationToken) =>
+            inner.ReceiveAsync(buffer, cancellationToken);
+
+        public override Task SendAsync(ArraySegment<byte> buffer, WebSocketMessageType messageType, bool endOfMessage, CancellationToken cancellationToken) =>
+            relay.FailSends
+                ? throw new WebSocketException(WebSocketError.ConnectionClosedPrematurely)
+                : inner.SendAsync(buffer, messageType, endOfMessage, cancellationToken);
+
+        public override ValueTask SendAsync(ReadOnlyMemory<byte> buffer, WebSocketMessageType messageType, bool endOfMessage, CancellationToken cancellationToken) =>
+            relay.FailSends
+                ? throw new WebSocketException(WebSocketError.ConnectionClosedPrematurely)
+                : inner.SendAsync(buffer, messageType, endOfMessage, cancellationToken);
     }
 
     public async ValueTask DisposeAsync()

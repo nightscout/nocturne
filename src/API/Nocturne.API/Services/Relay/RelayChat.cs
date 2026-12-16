@@ -48,6 +48,8 @@ public sealed record RelayChatAnswer(bool Ok, string? Error, JsonElement Frame)
 {
     public static RelayChatAnswer NotConnected { get; } = new(false, RelayProtocol.ChatErrors.NotConnected, default);
 
+    public static RelayChatAnswer NotHeldHere { get; } = new(false, RelayProtocol.ChatErrors.NotHeldHere, default);
+
     public static RelayChatAnswer Of(JsonElement frame) =>
         new(
             frame.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.True,
@@ -69,9 +71,11 @@ public sealed record RelayChatAnswer(bool Ok, string? Error, JsonElement Frame)
 /// reconnecting waits up to <see cref="RelayProtocol.ReconnectWait"/> for the next one (design 6.2),
 /// and a frame whose socket closed before it was answered goes again with the same id on the next,
 /// which the relay answers once (section 3). A process with no socket answers
-/// <see cref="RelayProtocol.ChatErrors.NotConnected"/>.
+/// <see cref="RelayProtocol.ChatErrors.NotConnected"/>, and a process that another holds the lease
+/// beside answers <see cref="RelayProtocol.ChatErrors.NotHeldHere"/> at once: relayed Discord expects
+/// a single API process.
 /// </remarks>
-public sealed class RelayChat(TimeProvider time, ILogger<RelayChat> logger) : IRelayChatSink
+public sealed class RelayChat(RelayConnectionState connection, TimeProvider time, ILogger<RelayChat> logger) : IRelayChatSink
 {
     /// <summary>Inbound frames waiting to go to the web app. Past this many, the oldest is dropped and the relay tells the person.</summary>
     internal const int InboundQueue = 100;
@@ -199,9 +203,12 @@ public sealed class RelayChat(TimeProvider time, ILogger<RelayChat> logger) : IR
 
         while (Left() > TimeSpan.Zero)
         {
+            if (connection.IsHeldElsewhere)
+                return RelayChatAnswer.NotHeldHere;
+
             var session = await SessionAsync(Min(Left(), RelayProtocol.ReconnectWait), ct);
             if (session is null)
-                return RelayChatAnswer.NotConnected;
+                return connection.IsHeldElsewhere ? RelayChatAnswer.NotHeldHere : RelayChatAnswer.NotConnected;
 
             // The relay answers within 30 seconds; a little more covers the frame's way there and back.
             using var answerTimeout = new CancellationTokenSource(
@@ -214,6 +221,11 @@ public sealed class RelayChat(TimeProvider time, ILogger<RelayChat> logger) : IR
             catch (RelaySessionEndedException)
             {
                 logger.LogInformation("The relay socket closed before it answered {Type} {Id}; sending it again on the next", type, id);
+            }
+            catch (RelayFrameIdInUseException)
+            {
+                logger.LogWarning("A {Type} with the id {Id} already waits for the relay's answer", type, id);
+                return new RelayChatAnswer(false, RelayProtocol.ChatErrors.IdInUse, default);
             }
             catch (OperationCanceledException) when (answerTimeout.IsCancellationRequested && !ct.IsCancellationRequested)
             {

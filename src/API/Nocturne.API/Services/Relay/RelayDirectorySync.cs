@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.Relay;
@@ -39,6 +40,11 @@ public sealed class RelayDirectorySync(
             catch (Exception ex) when (StoreFailure.Is(ex))
             {
                 logger.LogError(ex, "Could not compare the relay's Discord links with this instance's");
+            }
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, stoppingToken))
+            {
+                // A failure here must never stop the host, which would stop every alert with it.
+                logger.LogError(ex, "Comparing the relay's Discord links failed");
             }
 
             await chat.WaitForDirectoryChangeAsync(Interval, stoppingToken);

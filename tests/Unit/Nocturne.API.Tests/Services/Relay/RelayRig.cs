@@ -25,7 +25,7 @@ internal sealed class RelayRig : IAsyncDisposable
         Connector = new RelayConnector(
             Store, Client, Entitlements, Wakeup, OutageNotices, Options, baseDomain, Time, NullLogger<RelayConnector>.Instance);
         State = new RelayConnectionState(Time);
-        Chat = new RelayChat(Time, NullLogger<RelayChat>.Instance);
+        Chat = new RelayChat(State, Time, NullLogger<RelayChat>.Instance);
         Worker = new RelayWorker(
             Store, Connector, Entitlements, Client, Relay.SocketConnector, State, Wakeup, Chat, Time, WorkerLog)
         {

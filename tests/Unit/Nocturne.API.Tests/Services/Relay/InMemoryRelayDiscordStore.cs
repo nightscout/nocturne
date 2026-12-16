@@ -15,6 +15,9 @@ internal sealed class InMemoryRelayDiscordStore : IRelayDiscordStore
 
     public int HellosSaved { get; private set; }
 
+    /// <summary>When set, the next save of a hello or a proof throws it, once.</summary>
+    public Exception? FailNextSave { get; set; }
+
     public IReadOnlyCollection<RelayLinkProof> Proofs
     {
         get
@@ -28,6 +31,7 @@ internal sealed class InMemoryRelayDiscordStore : IRelayDiscordStore
 
     public Task SaveHelloAsync(RelayDiscordHello? discord, CancellationToken ct)
     {
+        ThrowIfFailing();
         Record = new RelayDiscordRecord(discord?.ApplicationId, discord?.ConnectCode);
         HellosSaved++;
         return Task.CompletedTask;
@@ -35,6 +39,7 @@ internal sealed class InMemoryRelayDiscordStore : IRelayDiscordStore
 
     public Task SaveProofAsync(RelayLinkProof proof, CancellationToken ct)
     {
+        ThrowIfFailing();
         lock (_lock)
             _proofs[proof.UserId] = proof;
         return Task.CompletedTask;
@@ -55,6 +60,15 @@ internal sealed class InMemoryRelayDiscordStore : IRelayDiscordStore
         lock (_lock)
             _proofs.Remove(userId);
         return Task.CompletedTask;
+    }
+
+    private void ThrowIfFailing()
+    {
+        if (FailNextSave is { } failure)
+        {
+            FailNextSave = null;
+            throw failure;
+        }
     }
 
     public Task<IReadOnlySet<string>> LinkedUsersAsync(CancellationToken ct) =>

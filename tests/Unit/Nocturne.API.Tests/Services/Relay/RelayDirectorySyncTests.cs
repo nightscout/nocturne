@@ -153,6 +153,46 @@ public sealed class RelayDirectorySyncTests : IAsyncLifetime
             "a reconnect brings a new hello; until then the relay still offers Discord");
     }
 
+    [Fact]
+    public async Task ALinkFrameTheSocketFailsUnderGoesAgainOnTheNextSocketAndNeverEscapes()
+    {
+        _rig.Relay.FailSends = true;
+        var sync = _rig.DirectorySync.SyncAsync(CancellationToken.None);
+        (await _rig.Worker.SessionTask!.WaitAsync(Wait)).Should().BeNull();
+
+        _rig.Relay.FailSends = false;
+        for (var waited = TimeSpan.Zero; !sync.IsCompleted && waited <= RelayWorker.MaxBackoff; waited += TimeSpan.FromMilliseconds(250))
+        {
+            _rig.Time.Advance(TimeSpan.FromMilliseconds(250));
+            await _rig.Worker.TickAsync(CancellationToken.None);
+            await Task.WhenAny(sync, Task.Delay(20));
+        }
+
+        await sync.WaitAsync(Wait);
+        _frames.Should().ContainSingle(f => f["type"]!.GetValue<string>() == RelayProtocol.Frames.LinkRemove);
+    }
+
+    [Fact]
+    public async Task AFailureOfAnyKindLeavesTheSyncRunning()
+    {
+        _rig.DiscordStore.FailNextSave = new InvalidOperationException("not a store failure");
+        await _rig.DirectorySync.StartAsync(CancellationToken.None);
+        try
+        {
+            await Until(() => _rig.DirectorySync.ExecuteTask is { IsCompleted: true } || _rig.DiscordStore.FailNextSave is null);
+            _rig.Chat.WakeDirectory();
+            await Until(() => _rig.DirectorySync.ExecuteTask is { IsCompleted: true } || _rig.DiscordStore.HellosSaved == 1);
+
+            _rig.DirectorySync.ExecuteTask!.IsCompleted.Should().BeFalse();
+            _rig.DiscordStore.HellosSaved.Should().Be(1);
+            _rig.DirectoryLog.Errors.Should().Contain(e => e.Contains("failed"));
+        }
+        finally
+        {
+            await _rig.DirectorySync.StopAsync(CancellationToken.None);
+        }
+    }
+
     private RelayLinkProof Proof(string userId) =>
         new(userId, "proof-" + userId, _rig.Time.GetUtcNow() + RelayInboundForwarder.ProofKeptFor);
 

@@ -138,7 +138,7 @@ public sealed class RelayWorker(
         {
             logger.LogDebug("Another process holds the relay socket lease");
             await StopSessionAsync();
-            state.Held(false);
+            state.HeldElsewhere();
             return;
         }
 

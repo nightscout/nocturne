@@ -106,6 +106,18 @@ public sealed class RelayDiscordStorePostgresTests(RelayDiscordStorePostgresTest
     }
 
     [Fact]
+    public async Task ProofsForOnePersonSavedAtOnceAllLand()
+    {
+        var saves = Enumerable.Range(0, 8)
+            .Select(i => Store.SaveProofAsync(new RelayLinkProof("123456789012345678", $"proof-{i}", Now.AddMinutes(10)), CancellationToken.None));
+
+        await Task.WhenAll(saves);
+
+        (await Store.ReadProofsAsync(Now, CancellationToken.None)).Should().ContainSingle()
+            .Which.Proof.Should().StartWith("proof-");
+    }
+
+    [Fact]
     public async Task NoDiscordUserIsLinkedOnAnEmptyInstance() =>
         (await Store.LinkedUsersAsync(CancellationToken.None)).Should().BeEmpty();
 

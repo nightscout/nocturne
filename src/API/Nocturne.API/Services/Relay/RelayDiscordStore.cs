@@ -68,20 +68,20 @@ public sealed class RelayDiscordStore(INocturneDbContextFactory contexts, TimePr
                 .SetProperty(r => r.DiscordConnectCode, connectCode), ct);
     }
 
+    /// <remarks>One statement, so a claim and an inbound proof for the same person at once both land.</remarks>
     public async Task SaveProofAsync(RelayLinkProof proof, CancellationToken ct)
     {
+        var expiresAt = proof.ExpiresAt.UtcDateTime;
+        var createdAt = time.GetUtcNow().UtcDateTime;
         await using var db = await contexts.CreatePlatformAsync(ct);
-        var row = await db.RelayLinkProofs.SingleOrDefaultAsync(p => p.PlatformUserId == proof.UserId, ct);
-        if (row is null)
-        {
-            row = new RelayLinkProofEntity { PlatformUserId = proof.UserId };
-            db.RelayLinkProofs.Add(row);
-        }
-
-        row.Proof = proof.Proof;
-        row.ExpiresAt = proof.ExpiresAt.UtcDateTime;
-        row.CreatedAt = time.GetUtcNow().UtcDateTime;
-        await db.SaveChangesAsync(ct);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO relay_link_proofs (platform_user_id, proof, expires_at, created_at)
+            VALUES ({proof.UserId}, {proof.Proof}, {expiresAt}, {createdAt})
+            ON CONFLICT (platform_user_id) DO UPDATE
+            SET proof = EXCLUDED.proof, expires_at = EXCLUDED.expires_at, created_at = EXCLUDED.created_at
+            """,
+            ct);
     }
 
     public async Task<IReadOnlyList<RelayLinkProof>> ReadProofsAsync(DateTimeOffset now, CancellationToken ct)
