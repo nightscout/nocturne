@@ -24,10 +24,60 @@ export interface CapabilityEnvironment {
   offscreenCanvas?: boolean;
 }
 
+/**
+ * What {@link EARLY_BOOT_SCRIPT} leaves on `globalThis.__waterUiBoot`: the
+ * adapter request and the device request made on it, both already under way.
+ */
+export interface EarlyBoot {
+  adapter: Promise<unknown>;
+  device?: Promise<unknown>;
+}
+
+/**
+ * An inline script for the document head that asks WebGPU for the engine's
+ * adapter and device while the page's own scripts are still downloading. The
+ * two requests are a chain of round trips to the GPU process (about 80-130 ms
+ * and 30 ms, measured) that nothing else in the boot can overlap unless it
+ * starts this early. The capability probe and the engine host pick the result
+ * up; without the script they make the same requests themselves.
+ *
+ * Emit it only when the presentation will be `animated`: it opens a device.
+ */
+export const EARLY_BOOT_SCRIPT =
+  "(function(){var g=navigator.gpu;if(!g||window.__waterUiBoot)return;try{var a=g.requestAdapter({powerPreference:'high-performance'});" +
+  "var d=a.then(function(x){return x?x.requestDevice({label:'water-ui',requiredFeatures:x.features.has('timestamp-query')?['timestamp-query']:[]}):null});" +
+  "a.catch(function(){});d.catch(function(){});window.__waterUiBoot={adapter:a,device:d}}catch(e){}})()";
+
+function earlyBoot(): EarlyBoot | undefined {
+  return (globalThis as { __waterUiBoot?: EarlyBoot }).__waterUiBoot;
+}
+
+/** Whether {@link EARLY_BOOT_SCRIPT} ran and its device has not been taken. */
+export function hasEarlyDevice(): boolean {
+  return earlyBoot()?.device !== undefined;
+}
+
+/** The device {@link EARLY_BOOT_SCRIPT} asked `adapter` for, once; `undefined` if it asked for none. */
+export async function takeEarlyDevice(adapter: unknown): Promise<unknown> {
+  const early = earlyBoot();
+  if (!early?.device || !adapter) return undefined;
+  try {
+    if ((await early.adapter) !== adapter) return undefined;
+    const device = early.device;
+    early.device = undefined;
+    return (await device) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function browserEnvironment(): CapabilityEnvironment {
   const nav = typeof navigator === 'undefined' ? undefined : (navigator as Navigator & { gpu?: GpuLike });
+  const early = earlyBoot();
+  // The early script's adapter answers the probe; any other request is the browser's.
+  const gpu: GpuLike | null | undefined = nav?.gpu && early ? { requestAdapter: () => early.adapter } : nav?.gpu;
   return {
-    gpu: nav?.gpu ?? null,
+    gpu: gpu ?? null,
     matchMedia: typeof matchMedia === 'function' ? (q) => matchMedia(q) : undefined,
     offscreenCanvas: typeof OffscreenCanvas !== 'undefined',
   };

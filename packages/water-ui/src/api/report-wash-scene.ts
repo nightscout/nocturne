@@ -58,10 +58,10 @@ export function reportWashCrop(width: number, height: number): CropWindow {
  * pixels; show it through {@link reportWashCrop}.
  */
 export function reportWashScene(
-  module: Pick<WasmModule, 'catalogueScene'>,
+  module: Pick<WasmModule, 'catalogueScene' | 'defaultSeed'>,
   width: number,
   height: number,
-  { seed = 0, surface = 'light', dpr = 1 }: ReportWashOptions = {},
+  { seed = module.defaultSeed(), surface = 'light', dpr = 1 }: ReportWashOptions = {},
 ): string {
   const crop = reportWashCrop(width, height);
   const canvasHeight = height / crop.height;

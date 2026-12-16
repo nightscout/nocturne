@@ -120,6 +120,36 @@ is `aria-hidden` with `role="presentation"`. The player is created in an effect
 and disposed on destroy or when any prop changes. It maps props to
 `createArtworkPlayer` options and nothing else.
 
+### Server rendering
+
+Rendered on the server, a component with a baked still puts it in the HTML as a
+`<picture>` (AVIF over WebP, `width` and `height` set, absolutely positioned in
+the frame), so the browser paints it before any script runs. Hydration keeps
+that element: the player takes it as its static rung (`paintedStill`) and draws
+nothing, with no fetch, decode or canvas context, and a player its host drives
+replaces it with the live frame once the engine is ready, as `stillUntilReady`
+describes.
+
+```svelte
+<!-- above the fold: fetched at high priority, eagerly since the surface is known -->
+<ArtworkHero artwork="moonlit-shoreline" surface={data.theme} priority />
+<!-- a 40 px icon takes the 128 px file -->
+<Artwork artwork="heart" sizeHint={40} class="size-10" />
+```
+
+- Without `surface` both the light and the dark still are rendered and CSS shows
+  one: a `.dark`/`.light` class on `<html>`, then `prefers-color-scheme`. The
+  hidden one is lazy and never fetched.
+- The still is rendered where a player on a fresh page would draw it first:
+  `mode` `auto` or `static`. `mode: 'live'` and `'baked'` reveal from blank and
+  render the empty box; an icon with no baked still renders its plain glyph.
+- `Artwork`, `ArtworkHero`, `PaintedUnderline`, `SelectionEdge` and
+  `ConfirmationBackground` paint from the server's HTML. `AvatarWash`,
+  `ReportHeaderWash` and `DropSurface` have no still to render.
+- `stillPreload()` gives the `<link rel="preload">` attributes for a still.
+
+The full account is in `docs/public-api.md` under Server rendering.
+
 ## Paint drops
 
 `DropSurface` wraps arbitrary content and paints abstract marks in the space
@@ -179,8 +209,13 @@ only a generated scene with neither renders one live frame; `EngineHost.warm()`
 does nothing under it. Under `animated`, `mode: 'auto'` draws the still in
 place of live while the engine host is not ready (no device yet, or one being
 built), so no artwork waits on or starts the boot, which stalls frame
-presentation for most of a second; players created once it is ready run live,
-and one already showing its still keeps it. A source with no still, and an
+presentation for most of a second; players created once it is ready run live.
+One already showing its still keeps it if it releases after finishing; one its
+host drives (no `releaseAfterFinish`) goes live once the host is ready, with no
+visible change: a live instance on the still's seed and detail settles to the
+finished frame on a hidden canvas, which replaces the still once that frame is
+presented, and `ready` fires again. A driven player with its own `seed` or
+`intensity` has no still to match, so it goes live at once. A source with no still, and an
 explicit `mode: 'live'`, go live as before; `stillUntilReady: false` opts a
 player out. No player resolves its mode, decodes an asset or takes a live
 slot until its canvas is within 200 px of the viewport. The
@@ -219,8 +254,9 @@ as WebP: as AVIF they came out 10 % and 75 % larger. The loader asks for the
 AVIF final where `createImageBitmap` decodes a probe AVIF (`imageFormat()`,
 once per page), else the WebP. The full catalogue is too large to check in (17 artworks x
 6 palettes x 2 surfaces is ~100 MB), so the bundle ships a **curated subset**:
-each artwork in one default palette x both surfaces, baked at seed 1610,
-intensity 0.7 and `large` detail by
+each artwork in one default palette x both surfaces, baked at the engine's
+`DEFAULT_SEED` (the seed of every live artwork without its own), intensity 0.7
+and `large` detail by
 `crates/water-ui-wasm/examples/bake_catalogue.rs` driven by
 `scripts/bake-manifest.json`:
 

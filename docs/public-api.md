@@ -180,6 +180,58 @@ first artwork mounts. The wasm bindings are loaded through a Vite glob because
 `src/wasm/` is gitignored; when they are not built the host reports
 `EngineUnavailable` and every player answers with baked/static.
 
+### Booting early (SSR hosts)
+
+Left alone, the engine boots when the first live artwork mounts, after
+hydration. The boot is a chain of waits on other processes (the adapter, the
+device, the wasm download, the pipeline compile) with almost no main-thread
+work, so it can run underneath the page's own loading. Three things move it
+there, each optional and each independent of the others:
+
+```ts
+// 1. The client entry (SvelteKit: src/hooks.client.ts), at module scope.
+import { prewarmEngine } from 'water-ui/prewarm';
+void prewarmEngine();
+```
+
+```svelte
+<!-- 2 and 3. The root layout's head, server-rendered. -->
+<script lang="ts">
+  import { EARLY_BOOT_SCRIPT, engineWasmUrl } from 'water-ui/prewarm';
+</script>
+
+<svelte:head>
+  {@html `<script>${EARLY_BOOT_SCRIPT}</` + `script>`}
+  {#if engineWasmUrl}
+    <link rel="preload" as="fetch" type="application/wasm" crossorigin href={engineWasmUrl} />
+  {/if}
+</svelte:head>
+```
+
+- `prewarmEngine()` is `getEngineHost().warm()` behind an import that carries
+  none of the component library. It asks for the adapter, fetches and compiles
+  the module, asks for the device and builds the pipelines, overlapped: the
+  module loads while the adapter is asked for, and the device is asked for while
+  whichever of the two is slower finishes. It touches no DOM, does nothing on
+  the server, resolves `false` without a usable GPU and never rejects.
+- `EARLY_BOOT_SCRIPT` is a 400-byte inline script that makes the adapter and
+  device requests before any module has downloaded. The probe and the host pick
+  its result up from `globalThis.__waterUiBoot`. Under a CSP it needs the
+  page's nonce (`<script nonce="%sveltekit.nonce%">` in `app.html` instead of
+  `svelte:head`).
+- The preload hint starts the wasm download with the document. `crossorigin`
+  must be there, or the engine's own `fetch` does not reuse the response and
+  the file is downloaded twice.
+
+All three open a device, so emit them only where artwork will be live: a host
+that restores a `still` or `off` preference calls `setPresentation` before
+`prewarmEngine` (which then does nothing) and leaves the script and the hint out
+of the head. A browser with `navigator.gpu` and no usable adapter fetches the
+module without using it; one without `navigator.gpu` fetches nothing.
+
+`host.warmWhenIdle()` remains for a page whose artwork is incidental and whose
+first paint matters more: it starts the same boot at the first idle period.
+
 ## Scheduler
 
 `src/api/scheduler.ts`. **One `requestAnimationFrame` loop** for every live or
@@ -230,7 +282,13 @@ every other image ships only as WebP.
 `Artwork` also renders a Lucide icon as a watercolour scene. The `icon` prop
 takes an `IconArtworkSource` (`{ icon, name, hints? }`): `icon` is the element
 list, `name` becomes the scene id (`lucide-<name>-<palette>-<seed>`), and
-`hints` tunes the mapping per field. It takes precedence over `artwork`. The
+`hints` tunes the mapping per field. The icon is painted as ink and wash:
+every Lucide stroke as a brush line at about the Lucide stroke width, then a
+loose pale underwash flooded over the dry lines along the icon's silhouette,
+so closed shapes are outlines and no per-icon
+tuning is needed for an icon to read (see
+[scene-format.md](scene-format.md#the-icon-request-iconscene) for the hint
+fields). It takes precedence over `artwork`. The
 host supplies the element list from the vanilla `lucide` package, which is a
 **peerDependency** (`>=0.400.0`, ISC) - the library never imports it:
 
@@ -245,7 +303,9 @@ host supplies the element list from the vanilla `lucide` package, which is a
 the import needs no cast. The library ships a built-in tuning table,
 `ICON_HINTS` (from `scripts/icon-hints.json`), applied per name before the
 element list reaches `iconScene`; `mergeIconHints(name, callerHints)` layers a
-caller's hints over it, caller wins per field.
+caller's hints over it, caller wins per field. The baked `lucide-<name>` sets
+are painted by the bake, so they show the mapping they were last baked with
+until `bake_catalogue` is re-run.
 
 Icon sources resolve assets like any artwork (baked `lucide-<name>` set when
 one exists, default-palette fallback included). When neither WebGPU nor a baked
@@ -261,6 +321,8 @@ the player in an effect and dispose it on destroy or when any prop changes.
 Every component accepts the `ArtworkOptions` props (`palette`, `seed`,
 `intensity`, `durationMs`, `motion`, `quality`, `mode`, `autoplay`), an
 optional `surface`, `fit` and `crop` props, an `onready` callback, and `class`.
+`Artwork` and `ArtworkHero` also take `priority` and `sizeHint`, which shape the
+still a server renders ([Server rendering](#server-rendering)).
 A component whose frame has no area (inside `display: none`) creates no player
 until the frame first has one, so a hidden artwork neither holds a live slot nor
 paints a 1x1 still.
@@ -295,6 +357,150 @@ disposal.
 <Artwork artwork="crescent-moon" palette="moonlight" seed={42} surface="dark" class="size-32" />
 <ReportHeaderWash name={page.url.pathname} position="absolute" class="inset-0 opacity-35" />
 ```
+
+## Server rendering
+
+A component rendered on the server puts its finished still in the HTML as an
+image, so the browser paints it with the rest of the page: no script, no
+engine, and nothing to wait for but the file. Hydration then leaves that
+picture where it is.
+
+### What the server renders
+
+Inside the frame, before the canvas, one element per surface:
+
+```html
+<span class="nwc-still nwc-still--contain nwc-still--light" data-nwc-still="s3" data-nwc-kind="still" data-nwc-variant="light">
+  <picture>
+    <source type="image/avif" srcset="/assets/final-512-….avif" />
+    <img loading="lazy" decoding="async" src="/assets/final-512-….webp" width="512" height="512" alt="" draggable="false" />
+  </picture>
+</span>
+<span class="nwc-still nwc-still--contain nwc-still--dark" …>…</span>
+<canvas style="visibility: hidden;"></canvas>
+```
+
+- **Format.** `<source type>` gives the AVIF to a browser that decodes it and the
+  WebP `<img>` to the rest, where the canvas path probes with a script.
+- **Size.** The 512 px final, or with `sizeHint` (the long edge shown, in CSS px)
+  at 64 or under, the 128 px one, which ships as WebP alone. `ArtworkHero` passes
+  its `size`. The server cannot measure the box, so without the hint it is the
+  512.
+- **Layout.** The image is absolutely positioned over the frame, which the host
+  sizes as it always has, so it cannot move anything; `width` and `height` are
+  the file's own. `fit` is `object-fit` (`contain` centred, `fill` stretched,
+  the confirmation banner's rule as a container query), and a `crop` places the
+  whole image around a box of the fit, in container units. It is measured
+  against the canvas drawing the same props: the two differ only in how edges
+  are resampled.
+- **Loading.** `loading="lazy"` and `decoding="async"` by default, as the
+  player decodes nothing until its canvas nears the viewport. `priority` marks
+  artwork the page opens on: `fetchpriority="high"` and `decoding="sync"`, and
+  with a `surface` also `loading="eager"`, which lets the preload scanner find
+  it. Lazy, an image in view is fetched once layout has run, a little later.
+- **`assetBaseUrl`** builds the URLs as it does for the player; `palette`
+  resolves as the asset lookup does, falling back to the set the artwork is
+  baked in.
+
+The canvas is rendered hidden and shown when the script first places it:
+a visible element moved into its fit box counts as a layout shift, blank or not.
+
+### Light and dark without a script
+
+The player reads the host theme (`hostSurface`), which a server cannot. With
+`surface` set, that one still is rendered. Without it both are, and CSS shows
+one, in `hostSurface`'s order:
+
+1. a `.dark` or `.light` class on `<html>`,
+2. else `prefers-color-scheme`.
+
+The one not shown has no box, and a lazy image with no box is never fetched,
+which is why a pair is lazy even with `priority`. CSS cannot read `<html>`'s
+computed `color-scheme`, the step `hostSurface` takes between those two, so a
+host that themes by `color-scheme` alone should pass `surface` or write
+`data-nwc-surface="dark"` on `<html>`, which overrides both rules. Once
+scripts run the library keeps that attribute at `hostSurface()` itself
+(`pinHostSurface`) while a pair is on screen, so a theme toggle swaps the
+still with no player involved. With scripting disabled a browser loads lazy
+images eagerly, so that reader downloads both surfaces of a pair.
+
+### Which props render a still
+
+The server renders the still exactly where a player created on a fresh page,
+with the engine cold, would draw it as its first frame (`paintsStillFirst`):
+
+| Props | Server output |
+|---|---|
+| `mode` `auto` (default) or `static`, any `autoplay` | the still |
+| a `seed` or `intensity` on a releasing player (the default) | the still, whose seed differs, as while the engine is cold |
+| a `seed` or `intensity` with `autoplay="never"` | the box alone: it goes live on its own seed |
+| `mode` `live` or `baked` | the box alone: both reveal from a blank sheet |
+| an `icon` in the bake manifest | its still (`lucide-<name>`) |
+| an `icon` outside it | the plain Lucide glyph as inline SVG, stroked for each surface |
+| `still` presentation | the still, whatever the mode or seed |
+| `off` presentation | nothing, or the plain glyph for an icon |
+
+| Component | Painted from the server's HTML |
+|---|---|
+| `Artwork`, `ArtworkHero` | yes, as above. The hero also names its `shape-outside` silhouette on the server, so text is wrapped before hydration and does not move after it. |
+| `PaintedUnderline`, `SelectionEdge` | yes, while `active` |
+| `ConfirmationBackground` | yes, dimmed on a dark surface as its canvas is |
+| `AvatarWash` | no: each name has its own seed, and the bundled still is one seed. Its box is sized by `size`. |
+| `ReportHeaderWash`, `DropSurface` | no: the scene is generated for the box, by the engine |
+
+### Hydration and the handover
+
+The client must render what the server did, and has no synchronous name for a
+bundled file (the URL map is a chunk of its own, loaded on demand). So it
+reads the URLs back from the markup, found by the instance's `$props.id()`,
+which is the same on both sides only while hydrating. The client bundle does
+not grow by a URL, and a component mounted on the client alone finds nothing
+and draws to its canvas as before. A prop change that names another still
+(artwork, palette, surface, base URL) drops the server's and returns to the
+canvas.
+
+The component hands the element to the player as `paintedStill`
+(`PlayerOptions`, `MountOptions`):
+
+| The player resolves | What happens |
+|---|---|
+| `static` (still-first, reduced motion, no GPU, `mode: 'static'`, the `still` presentation) | Nothing is drawn. No asset lookup, fetch, decode or canvas context; state reads `static`, finished, and `ready` and `finished` fire. The image is the result. |
+| still-first, then live, for a host that drives it (`autoplay="never"`) | As `stillUntilReady`: a live instance settles to the finished frame on a hidden canvas, and in the task that canvas replaces the transparent one the image is released and removed. `ready` fires again. |
+| anything that draws from blank (should not occur for the props above) | The image is released when that backend is ready. |
+
+A painted still makes `mode: 'auto'` still-first whether or not the engine
+host is ready: a reveal would have to blank a picture already on screen. So
+the default `Artwork` on a server-rendered page shows its still and keeps it,
+exactly as it does today when it mounts while the engine is cold. An image
+that fails to load is dropped and the canvas path takes over.
+
+`setPresentation` writes `data-nwc-presentation` on `<html>`, and `off` hides
+the server's stills in CSS. A host that stores the choice on the device can
+write the attribute from an inline script in `<head>`, so a still it has
+turned off never paints.
+
+### Preloading
+
+`stillPreload({ id, palette?, surface?, assetBaseUrl?, sizeHint? })` returns
+the attributes of `<link rel="preload" as="image">` for a still: one link,
+the AVIF, when `surface` is given; one per `prefers-color-scheme` otherwise
+(the system preference, not the class on `<html>`). Like `stillSource`, which
+it is built on, it resolves bundled files only in a server build, so call it
+on the server and carry the result to the page as data:
+
+```ts
+// +page.server.ts
+export const load = () => ({ preload: stillPreload({ id: 'moonlit-shoreline', surface: 'dark' }) });
+```
+
+```svelte
+<svelte:head>
+  {#each data.preload as link (link.href)}<link {...link} />{/each}
+</svelte:head>
+<ArtworkHero artwork="moonlit-shoreline" surface="dark" priority />
+```
+
+The components need Svelte 5.20 or later for `$props.id()`.
 
 ## Paint drops
 
@@ -435,8 +641,9 @@ error; the old catalogue fallback was judged not worth keeping alongside. One
 surface is one instance, whatever its size, and hover rarely holds more than one
 open. A host that wants the marks calls `getEngineHost().warmWhenIdle()` (or
 `warm()` from its own idle hook); without it the first pointer pays the engine
-boot inside its own transition. Warming asks for a WebGPU adapter first, so a
-machine without one fetches and compiles no wasm at all.
+boot inside its own transition. A browser without `navigator.gpu` fetches and
+compiles no wasm at all; one that has it fetches the module while the adapter
+is asked for (see "Booting early").
 
 The canvas is only as large as the mark needs (`strokeFrame`): the paint plus room
 for the bloom, clipped to the bleed the surface allows, and never more elongated

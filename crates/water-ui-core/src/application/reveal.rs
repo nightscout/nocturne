@@ -96,6 +96,55 @@ pub fn settle_rate_for_ticks(tail_ticks: u32) -> f32 {
     (SETTLE_TICK_BUDGET / tail_ticks.max(1) as f32).clamp(SETTLE_RATE_MIN, SETTLE_RATE_MAX)
 }
 
+/// Whether `op` puts the brush on the paper; the last of them is where the
+/// reveal's tail begins.
+fn is_stroke(op: &Operation) -> bool {
+    matches!(
+        op,
+        Operation::Brush(_) | Operation::Dab(_) | Operation::Water(_) | Operation::Lift(_)
+    )
+}
+
+/// Caps the tail (the ticks after the last stroke) at `max_tail` ticks, so
+/// `total_ticks` becomes at most `last_stroke + max_tail`. A tail already that
+/// short, and a timeline with no strokes, are left alone.
+///
+/// The tail is the sheet spreading, settling and drying. Its length in wall
+/// clock is the playback's business ([`ProgressCurve::Reveal`] gives it the
+/// rest of the duration whatever its tick count), so its length in ticks only
+/// decides how much simulation that wall clock is spent on, and past a
+/// hundred or so ticks the extra ones move very little: the settle is sized
+/// from the tail it is given (see [`settle_share_for_ticks`]), so a shorter
+/// tail dries over the same wall clock, a larger share at a time.
+///
+/// Events keep their tick where it still fits and the ones past the new end
+/// land on it, in the order they were in. Only that suffix moves, so nothing
+/// is reordered across a `Dry`, `DryAll` or mask boundary, and the closing
+/// `DryAll` is still the last thing the timeline does. Call it before the
+/// settle is sized ([`settle_after_last_stroke`]), which reads the tail.
+///
+/// [`ProgressCurve::Reveal`]: super::playback::ProgressCurve::Reveal
+pub fn trim_tail(timeline: &mut Timeline, max_tail: u32) {
+    let Some(last_stroke) = timeline
+        .events
+        .iter()
+        .filter(|e| is_stroke(&e.op))
+        .map(|e| e.at_tick)
+        .max()
+    else {
+        return;
+    };
+    // A tail of no ticks would fire the closing `DryAll` on the stroke itself.
+    let end = last_stroke.saturating_add(max_tail.max(1));
+    if timeline.total_ticks <= end {
+        return;
+    }
+    for event in timeline.events.iter_mut().filter(|e| e.at_tick > end) {
+        event.at_tick = end;
+    }
+    timeline.total_ticks = end;
+}
+
 /// Lengthens the reveal's drying tail so the final `fraction` of ticks settle
 /// and dry: the last `Dry { rate }` event is placed at exactly `1 - fraction`
 /// of the way through, whether its authored position was before or after that,
@@ -116,12 +165,7 @@ pub fn settle_after_last_stroke(timeline: &mut Timeline) {
     let Some(last_stroke) = timeline
         .events
         .iter()
-        .filter(|e| {
-            matches!(
-                e.op,
-                Operation::Brush(_) | Operation::Dab(_) | Operation::Water(_) | Operation::Lift(_)
-            )
-        })
+        .filter(|e| is_stroke(&e.op))
         .map(|e| e.at_tick)
         .max()
     else {
@@ -456,6 +500,124 @@ mod tests {
                 .count(),
             1,
             "re-applying a settle replaces it rather than stacking another"
+        );
+    }
+
+    fn stroke() -> Operation {
+        Operation::Water(crate::domain::WaterStroke {
+            path: vec![crate::domain::Point::new(0.5, 0.5)],
+            radius: crate::domain::RadiusProfile::uniform(0.1),
+            water: 0.5,
+            softness: 0.5,
+            span: crate::domain::StrokeSpan::FULL,
+        })
+    }
+
+    /// A drawn reveal as the choreography leaves it: strokes up to tick 100,
+    /// a mask released just after, the authored settle and the closing
+    /// `DryAll` far beyond.
+    fn drawn(total: u32) -> Timeline {
+        let mut t = Timeline::new(total);
+        t.push(0, stroke());
+        t.push(60, Operation::DryAll);
+        t.push(60, Operation::Dry { rate: 1.0 });
+        t.push(100, stroke());
+        t.push(101, Operation::ClearMask);
+        t.push(total - 20, Operation::Dry { rate: 3.0 });
+        t.push(total, Operation::DryAll);
+        t
+    }
+
+    #[test]
+    fn a_long_tail_is_cut_to_the_cap_and_its_closing_events_land_on_the_new_end() {
+        let mut t = drawn(400);
+        let before: Vec<Operation> = t.events.iter().map(|e| e.op.clone()).collect();
+        trim_tail(&mut t, 96);
+        assert_eq!(t.total_ticks, 196, "the last stroke at 100 plus the cap");
+        let ticks: Vec<u32> = t.events.iter().map(|e| e.at_tick).collect();
+        assert_eq!(
+            ticks,
+            vec![0, 60, 60, 100, 101, 196, 196],
+            "events inside the new tail keep their tick; the rest land on its end"
+        );
+        let after: Vec<Operation> = t.events.iter().map(|e| e.op.clone()).collect();
+        assert_eq!(after, before, "no event is dropped or reordered");
+        assert_eq!(t.events.last().unwrap().op, Operation::DryAll);
+        assert!(
+            t.events.windows(2).all(|w| w[0].at_tick <= w[1].at_tick),
+            "the timeline stays sorted"
+        );
+    }
+
+    #[test]
+    fn a_tail_within_the_cap_and_a_timeline_without_strokes_are_untouched() {
+        let mut short = drawn(180);
+        trim_tail(&mut short, 96);
+        assert_eq!(short, drawn(180), "an 80-tick tail is under the cap");
+        let mut exact = drawn(196);
+        trim_tail(&mut exact, 96);
+        assert_eq!(exact, drawn(196), "a tail of exactly the cap is kept");
+
+        let mut bare = Timeline::new(400);
+        bare.push(10, Operation::Dry { rate: 1.0 });
+        bare.push(400, Operation::DryAll);
+        let untouched = bare.clone();
+        trim_tail(&mut bare, 96);
+        assert_eq!(bare, untouched, "nothing to measure a tail from");
+    }
+
+    #[test]
+    fn the_tail_is_measured_from_the_last_stroke_not_the_last_dry() {
+        // A stroke after the authored settle: the tail starts at the stroke.
+        let mut t = Timeline::new(500);
+        t.push(0, stroke());
+        t.push(50, Operation::Dry { rate: 3.0 });
+        t.push(200, stroke());
+        t.push(500, Operation::DryAll);
+        trim_tail(&mut t, 100);
+        assert_eq!(t.total_ticks, 300);
+        assert_eq!(t.events.last().unwrap().at_tick, 300);
+    }
+
+    #[test]
+    fn a_cap_of_zero_still_leaves_the_closing_dry_a_tick_of_its_own() {
+        let mut t = drawn(400);
+        trim_tail(&mut t, 0);
+        assert_eq!(t.total_ticks, 101);
+        assert_eq!(t.events.last().unwrap().at_tick, 101);
+        trim_tail(&mut t, u32::MAX);
+        assert_eq!(t.total_ticks, 101, "an unbounded cap trims nothing");
+    }
+
+    /// Trimming is what the settle is sized after: the share is the one a
+    /// tail of the cap's length gets, so the sheet still reaches dry on the
+    /// new last tick rather than being cut off part-way down.
+    #[test]
+    fn the_settle_placed_after_a_trim_is_sized_for_the_trimmed_tail() {
+        let mut t = drawn(400);
+        trim_tail(&mut t, 96);
+        settle_after_last_stroke(&mut t);
+        let share = t
+            .events
+            .iter()
+            .rev()
+            .find_map(|e| match e.op {
+                Operation::Settle { share } => Some((e.at_tick, share)),
+                _ => None,
+            })
+            .expect("a settle is placed");
+        assert_eq!(share, (100, settle_share_for_ticks(96)));
+        assert_eq!(
+            last_dry_tick(&t),
+            100,
+            "the settle starts at the last stroke"
+        );
+        assert_eq!(
+            (
+                t.events.last().unwrap().at_tick,
+                &t.events.last().unwrap().op
+            ),
+            (196, &Operation::DryAll)
         );
     }
 

@@ -69,10 +69,16 @@ t_k = amount_k * t / A
 ```
 
 The exponent above 1 keeps faint halos faint. The ceiling means a wash only
-approaches masstone, never black: a typical dried light wash lands near
-thickness 1 (the swatch), a full deposit reads past it, and a heavy rim or
-pool several times that approaches the ceiling rather than crushing to
-black. Saturating the total rather than each pigment is what keeps an
+approaches masstone, never black. With the defaults (`optical_gamma = 1.25`,
+`optical_max = 4.0`, `optical_mid = 1.8`) a typical dried wash body (amount
+about 0.4) lands at thickness about 0.6, under the swatch at 1, a full
+deposit (amount 1) reads past it at about 1.4, and a drying rim or pool
+(amount 2 to 4) at 2.3 to 3.0. The knee is deliberately soft, the shape of
+sudoaquarelle's dilution curve (`2.2 g / (g + 3)`, where the half point is
+well above a wash body's load): a rim has to read several times as dense as
+the body it borders to be seen as a dried edge, here about five times, and a
+harder knee (`2.5`, `0.7` gave under three) flattens both toward one tone.
+Saturating the total rather than each pigment is what keeps an
 overlap from stacking masstones: two glazes still read darker than one, but
 three approach the mixture's masstone instead of brown-black. Presence (the
 luminous alpha field) goes through the same curve; the luminous outline mask
@@ -278,8 +284,33 @@ same height. The pooling octaves are what give a wash its broad cloudy patches:
 water flows downhill into them (`slope_gain`), the stroke lays more water in
 them (`STROKE_WATER_PAPER_GAIN`), and pigment is carried with the water.
 Granulating pigments additionally read the full field at output resolution
-(fine grain + fibre streaks) through `granulation_gain`; non-granulating
-pigments stay smooth apart from the pooling they inherit from the water.
+(fine grain + fibre streaks) through `granulation_gain`.
+
+**Tooth and relief inside the paint.** The background is transparent, so the
+sheet can only show through the paint itself. Two thickness terms do that for
+every pigment, granulating or not, and both are added to the granulation
+factor (`optics::render_with_luminous_tuning`, `render.wgsl` `shade`):
+
+```
+grain_k = 1 + (paper_tooth + granulation_k * granulation_gain) * (0.5 - h_out) * 2
+            + relief
+relief  = clamp(-slope * paper_relief * clamp(px_per_cell - 1, 0, 1),
+                -RELIEF_LIMIT, RELIEF_LIMIT)
+```
+
+`paper_tooth` (default `0.3`) lays any wash a little heavier in the hollows of
+the output-resolution paper height `h_out`. `paper_relief` (default `2.0`)
+reads the slope of the *simulation* paper height toward the bottom right,
+reconstructed with the derivative of the cubic B-spline weights over the same
+16 taps as the pigment, so paint on a slope facing away from a top-left light
+reads denser and paint facing it thinner, as if the sheet were lit across its
+tooth. Reading the simulation's field (not the crop-sized output paper) keeps
+the term identical through any crop. It fades out as the output falls from
+two pixels per simulation cell to one, where the tooth is finer than a pixel
+and would only speckle a small icon. Being thickness terms, both vanish where
+there is no paint, leave `rgb <= alpha` intact, and reach the Luminous alpha
+and colour through the same damping as granulation. Set either to `0` to turn
+it off.
 
 **Aspect awareness.** Distances are measured in the isotropic metric of
 `scene::isotropic_scale` (shorter side `0..1`, longer `0..max(aspect, 1/aspect)`),
@@ -290,20 +321,57 @@ standing-water swirl is the exception: its eddies are sized in the isotropic
 metric.
 
 **Standing-water swirl.** Suspended pigment in a standing film is stirred by a
-slow, drifting curl-noise current (`sim::swirl_tick`), which is what marbles
-pigment laid wet into wet instead of only blurring it. The current is the curl
-of a value-noise stream function sampled once per tick at cell corners: each
-face's flux is the difference of its two corners, so every cell's fluxes
-cancel. Before it is differenced the stream function is tapered to zero over
-about half an eddy from every blocking cell (dry, film thinner than
-`swirl_depth`, or off the grid), using a Chebyshev distance to the nearest
-one; every corner of a blocking cell is zero, so no face carries pigment into
-it and the edge is never drained. Water itself is never moved. Because the
-taper is a smoothstep of a distance, its slope per cell is bounded, which
-bounds every face flux (`swirl::SWIRL_FLUX_PER_SPEED`); the swirl runs in as
-many substeps per tick as keep that bound within `SWIRL_FACE_LIMIT`, and
-`swirl_speed` is clamped to what the substep cap can carry, so its safety
-clamp never engages.
+slow, drifting curl-noise current, which is what marbles pigment laid wet into
+wet instead of only blurring it. The technique is sudoaquarelle's: the current
+is added to the velocity that carries suspended pigment inside the advection
+step (`sim::pass_advect`, `sim::swirl_faces`), never to the water, and it is
+at full strength only in deep film. There is no transport pass of its own and
+no substeps.
+
+The current is the curl of a value-noise stream function sampled once per tick
+at cell corners (`sim::swirl_stream_tick`): each face's flux is the difference
+of its two corners, so every cell's fluxes cancel, and the two cells sharing a
+face read the same two corners and agree on it. Where sudoaquarelle scales the
+velocity by a smoothstep of the film depth, here the stream function itself is
+tapered before it is differenced, to zero over about half an eddy from every
+blocking cell (dry, film thinner than `swirl_depth`, or off the grid), using a
+Chebyshev distance to the nearest one. Scaling the velocity would leave a
+current that runs into the wet edge and stops there, emptying the cells it
+leaves and piling pigment where it arrives; tapering the stream function turns
+the current along the edge instead. Every corner of a blocking cell is zero,
+so no face carries pigment into it and the edge is never drained.
+
+Each face is clamped to `swirl::SWIRL_FACE_LIMIT` (half a cell per tick).
+Below a `swirl_speed` of `SWIRL_FACE_LIMIT / SWIRL_FLUX_PER_SPEED` (about
+`0.17`) the clamp never engages and the current is exactly divergence free.
+The shipped `0.33` keeps every face away from the taper under the limit (the
+untapered bound is `1.5` per unit speed, `0.495` here), so the clamp can only
+engage in the half-eddy next to a blocking cell. A faster setting clamps the
+fastest faces in the open film too, and a clamped current is no longer
+divergence free: it gathers the suspended pigment where it converges and
+thins it where it parts, which at `1.0` broke a flat wash into blotches and
+specks (`avatar-wash`, the far ridge of `distant-mountains`). sudoaquarelle's
+own current is slow, about a tenth of a texel a step, and never clamped.
+
+**Pigment conservation.** The advection step is a gather: each wet cell keeps
+a share of its own suspended pigment and takes a share of each neighbour's.
+The shares a cell gives away (flow, swirl and diffusion) can add up to more
+than one, so `sim::pass_pigment_share` first works out, per cell, the factor
+that scales them back to exactly one when they do; a cell applies its own
+factor to what it keeps and each neighbour's factor to what it takes. What one
+cell gives is then exactly what its neighbours take, and no cell gives more
+than it holds, so the step is a redistribution: suspended pigment is conserved
+to `f32` rounding (the tests hold it to `1e-6` relative over 40 ticks) and
+never goes negative, with no clamp. Transfer moves pigment only between a
+cell's own suspended and deposited amounts, and drying deposits all of it, so
+the total a scene was given is the total on the dried sheet. Pigment has no
+upper clamp: a rim keeps whatever the flow carried to it. This limiter is this
+engine's own rule; Curtis moves pigment with unclamped face fluxes and
+sudoaquarelle with a gather that does not conserve. On the GPU the two cells
+of a face evaluate the same expression on the same inputs, which a driver may
+contract differently at the two sites, so conservation there is to rounding
+rather than bit exact. Water is not conserved by design: the edge drain,
+evaporation and absorption remove it.
 
 ## Numerical limits (`domain::sim`)
 
@@ -311,20 +379,20 @@ clamp never engages.
 |---|---|---|
 | `DT` | `1` per tick | fixed timestep; determinism |
 | max velocity | `0.45` cells/tick | keeps `|u| + |v| < 1` so upwind advection never drains a cell |
-| swirl face flux | `<= 0.5` per face per substep (`swirl::SWIRL_FACE_LIMIT`); substeps `ceil(swirl_speed * SWIRL_FLUX_PER_SPEED / SWIRL_FACE_LIMIT)`, capped at `SWIRL_MAX_SUBSTEPS`, with `swirl_speed` clamped to `SWIRL_MAX_SPEED` | balanced fluxes move at most twice the largest face out of a cell; the analytic bound guarantees the limit |
+| swirl face flux | clamped to `0.5` cells per face per tick (`swirl::SWIRL_FACE_LIMIT`); `swirl_speed` clamped to `SWIRL_MAX_SPEED` | half a cell is where first-order upwind transport smears least per cell travelled; it shapes the current and is not a stability bound, which the pigment share limiter provides |
 | viscosity | `0.1` | explicit Laplacian weight; keep `<= 0.25` |
 | pigment diffusion | `0.05` | divided by four per neighbour; keep `<= 1.0` |
 | water diffusion | `0.1` | same |
-| `slope_gain` | `1.6` (paper) | a still puddle's depth varies as `1.8x` the paper height (pooling) |
-| `pressure_gain` | `0.9` (depth) | same |
+| `slope_gain` | `0.6` (paper) | a still puddle's depth varies as `slope_gain / pressure_gain = 1x` the paper height (pooling) |
+| `pressure_gain` | `0.6` (depth) | same; it is the gain on the depth gradient in Curtis's UpdateVelocities, and sets how hard the edge drain's depth deficit pulls the wash outward to the rim. Past about `0.6` the CPU and GPU ports drift apart by more than the parity tests allow (rounding amplified by the stiffer coupling) |
 | `drag` | `0.02` | |
 | divergence relaxation | fixed **8** Jacobi iterations | not a tolerance, so CPU and GPU do identical work |
-| edge drain | `eta * (1 - M_blurred) * clamp(p / DRAIN_DEPTH, DRAIN_MIN, DRAIN_MAX) * (1.5 - h)` with `eta = 0.06`, `DRAIN_DEPTH = 0.5`, clamp `[0.15, 2.0]` | pooled water at the boundary drains harder than a thin film on a high spot, varying the dried rim's weight |
+| edge drain | `eta * (1 - M_blurred) * clamp(p / DRAIN_DEPTH, DRAIN_MIN, DRAIN_MAX) * (1.5 - h)` with `eta = 0.1`, `DRAIN_DEPTH = 0.5`, clamp `[0.15, 2.0]`; `M_blurred` is the wet mask box-blurred over `blur_radius = 2` cells | pooled water at the boundary drains harder than a thin film on a high spot, varying the dried rim's weight. The blur radius sets the rim's width: the drain acts only within that many cells of the boundary, so 2 concentrates the pigment into a crisp line one to two cells wide where a wider blur spread the same pigment into a soft band that did not read as a dried edge |
 | stroke water | `water * coverage * (1 + 0.5 * (0.5 - h) * 2)` | never negative |
-| clamps | deposited pigment `<= 8.0` (`MAX_DEPOSITED`), suspended `<= 8.0`, water depth `<= 8.0` | every field clamped after each pass; deposited headroom above `1.0` so a drying rim keeps the pigment it concentrates |
+| clamps | water depth `<= 8.0` (`MAX_WATER_DEPTH`); pigment none | pigment is conserved rather than clamped (see "Pigment conservation"), so a drying rim keeps all the pigment the flow concentrates there |
 
 The stability sweep test runs 500 ticks at parameter extremes and asserts
-finiteness and bounds. Documented deviations from Curtis (collocated
+finiteness, non-negative pigment and that the pigment total is unchanged. Documented deviations from Curtis (collocated
 velocities, advected water depth, depth-weighted pigment diffusion, no capillary
 destination threshold, depth- and height-scaled edge drain, paper-modulated
 stroke water, standing-water swirl) are listed in the `domain::sim` module doc.
@@ -342,7 +410,12 @@ deposit hard, each pigment keeps leaving the water while the cell is wet: by
 `staining_power` independent of density (a dye-like pigment adsorbs onto the
 fibres, `stain_bite`). So the outward flow to a drying rim carries only what
 has not already settled, and a staining wash keeps colour in its centre while a
-sedimentary one gives more of it to the rim. Flow speed reduces deposition
+sedimentary one gives more of it to the rim. Both are small beside the
+thinning-film term (`wet_settle = 0.1`, `stain_bite = 0.4` against
+`dry_deposition`), the proportion sudoaquarelle uses (a wet bite of
+`0.09 density + 0.12 staining` against a drying term of `9`): pigment mostly
+stays suspended while the film is deep, travels with Curtis's outward flow,
+and settles hard where the film thins, which is what loads the rim. Flow speed reduces deposition
 (`carry`, weaker for denser pigment), so moving water keeps pigment in
 suspension and strands it where the water slows. Lift needs water: it scales
 with the wet fraction and grows with flow speed from a still-water share

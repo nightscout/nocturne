@@ -16,9 +16,16 @@ export function getPresentation(): Presentation {
   return current;
 }
 
+/**
+ * Also written to `data-nwc-presentation` on `<html>`, which hides the
+ * server-rendered stills under `off`. A host that knows the choice before its
+ * scripts run (an inline script, a cookie read on the server) can write the
+ * attribute itself, so a still it has turned off never shows.
+ */
 export function setPresentation(value: Presentation): void {
   if (value === current) return;
   current = value;
+  if (typeof document !== 'undefined') document.documentElement.dataset.nwcPresentation = value;
   for (const listener of [...listeners]) listener(value);
 }
 

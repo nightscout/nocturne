@@ -3,13 +3,19 @@
 //! with build and render timings:
 //!
 //! ```text
-//! cargo run -p water-ui-infra --example render_lucide --release -- <out_dir> [icon] [palette] [hints.json]
+//! cargo run -p water-ui-infra --example render_lucide --release -- <out_dir> [icon|all] [palette] [hints.json]
 //! ```
 //!
 //! Before rendering, each icon's flattened subpaths are listed as
 //! `idx closed|open length` so hint authors can pick `fill` indices. An
 //! optional hints file (keyed by icon name, camelCase fields, same shape as
 //! the TS `ICON_HINTS` table) is applied to the matching icons.
+//!
+//! `LUCIDE_WASH_FIRST=1` renders every icon with `inkFirst: false` (the wash
+//! laid and dried before the lines) so the two paint orders can be compared.
+//! `LUCIDE_SMALL_SIM_RES=<cells>` overrides the simulation grid of the Small
+//! renders (default: the detail's own 96), for judging how much a finer grid
+//! buys at icon size.
 //!
 //! Small renders at 48 px then upscaled four times with nearest-neighbour so
 //! legibility at icon size can be judged without squinting. Files land as
@@ -62,10 +68,14 @@ fn write_png(dir: &Path, name: &str, image: &Image) {
 
 /// The hint entry for `name`, or the default tuning when the file has none.
 fn hints_for(name: &str, table: &BTreeMap<String, serde_json::Value>) -> IconHints {
-    table
+    let mut hints = table
         .get(name)
         .map(|v| parse_icon_hints(&v.to_string()).unwrap_or_else(|e| panic!("{name}: {e}")))
-        .unwrap_or_default()
+        .unwrap_or_default();
+    if std::env::var_os("LUCIDE_WASH_FIRST").is_some() {
+        hints.ink_first = false;
+    }
+    hints
 }
 
 fn upscale_nearest(image: &Image, factor: u32) -> Image {
@@ -116,6 +126,9 @@ fn main() {
         }
         None => BTreeMap::new(),
     };
+    let small_sim_res: Option<u32> = std::env::var("LUCIDE_SMALL_SIM_RES")
+        .ok()
+        .map(|v| v.parse().expect("LUCIDE_SMALL_SIM_RES is a cell count"));
     fs::create_dir_all(&out_dir).expect("create out dir");
 
     let json = fs::read_to_string(concat!(
@@ -126,7 +139,7 @@ fn main() {
     let data: BTreeMap<String, serde_json::Value> = serde_json::from_str(&json).expect("icon map");
     let names: Vec<String> = data
         .keys()
-        .filter(|name| only.as_deref().is_none_or(|o| o == *name))
+        .filter(|name| only.as_deref().is_none_or(|o| o == "all" || o == *name))
         .cloned()
         .collect();
     if names.is_empty() {
@@ -220,8 +233,9 @@ fn main() {
                 } else {
                     Background::Transparent
                 };
+                let sim_res = small_sim_res.filter(|_| detail == DetailLevel::Small);
                 let scene = svg_icon_scene(
-                    name, &elements, SEED, &palette, 0.7, detail, background, None, &hints,
+                    name, &elements, SEED, &palette, 0.7, detail, background, sim_res, &hints,
                 );
                 scene.validate().expect("valid scene");
                 gpu.load(&scene).expect("load");
