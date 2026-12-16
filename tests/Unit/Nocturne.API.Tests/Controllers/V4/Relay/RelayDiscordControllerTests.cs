@@ -1,0 +1,185 @@
+using FluentAssertions;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Nocturne.API.Controllers.V4.Relay;
+using Nocturne.API.Extensions;
+using Nocturne.API.Services.Relay;
+using Nocturne.API.Tests.Services.Relay;
+using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Core.Models.Authorization;
+using Xunit;
+
+namespace Nocturne.API.Tests.Controllers.V4.Relay;
+
+/// <summary>What a member may ask of the relayed Discord sign-ins, and the claims they bring back.</summary>
+[Trait("Category", "Unit")]
+public sealed class RelayDiscordControllerTests : IAsyncLifetime
+{
+    private const string State = "l.mj1abc.0123456789abcdef.s1g";
+    private const string ReturnTo = "https://dana.night.example/auth/bot/discord/finalize";
+
+    private readonly RelayRig _rig = new();
+    private string _instanceId = null!;
+
+    public async Task InitializeAsync()
+    {
+        _instanceId = await _rig.ConnectAsync();
+        _rig.DiscordStore.Record = new RelayDiscordRecord("1100000000000000001", "K7Q2.M9XD");
+    }
+
+    public async Task DisposeAsync() => await _rig.DisposeAsync();
+
+    private RelayDiscordController Controller(bool platformAdmin = false) => new(_rig.DiscordStore, _rig.Links)
+    {
+        ProblemDetailsFactory = new EchoingProblemDetailsFactory(),
+        ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                Items =
+                {
+                    ["AuthContext"] = new AuthContext
+                    {
+                        IsAuthenticated = true,
+                        AuthType = AuthType.SessionCookie,
+                        SubjectId = Guid.CreateVersion7(),
+                        IsPlatformAdmin = platformAdmin,
+                    },
+                },
+            },
+        },
+    };
+
+    private static string? CodeOf(IActionResult result) =>
+        (result as ObjectResult)?.Value is ProblemDetails problem
+        && problem.Extensions.TryGetValue(ProblemCodeExtensions.CodeExtension, out var code)
+            ? code as string
+            : null;
+
+    [Fact]
+    public async Task TheStatusNamesTheConnectCodeOnlyWhileTheRelayOffersDiscord()
+    {
+        var offered = (await Controller().GetRelayDiscordStatus(CancellationToken.None)).Result as OkObjectResult;
+        offered!.Value.Should().BeEquivalentTo(new RelayDiscordStatus { Offered = true, ConnectCode = "K7Q2.M9XD" });
+
+        _rig.DiscordStore.Record = RelayDiscordRecord.None;
+        var none = (await Controller().GetRelayDiscordStatus(CancellationToken.None)).Result as OkObjectResult;
+        none!.Value.Should().BeEquivalentTo(new RelayDiscordStatus { Offered = false, ConnectCode = null });
+    }
+
+    [Fact]
+    public async Task AMemberGetsTheRelaysAddressToLinkTheirAccount()
+    {
+        var result = await Controller().AuthorizeRelayDiscord(
+            new RelayDiscordAuthorizeBody { Purpose = "link", ReturnTo = ReturnTo, State = State }, CancellationToken.None);
+
+        ((result as OkObjectResult)!.Value as RelayDiscordAuthorizeResult)!.Url.Should().StartWith("https://discord.com/");
+    }
+
+    [Fact]
+    public async Task OnlyAPlatformAdminMayAddTheBotToAServer()
+    {
+        var body = new RelayDiscordAuthorizeBody { Purpose = "install", ReturnTo = ReturnTo, State = State };
+
+        var member = await Controller().AuthorizeRelayDiscord(body, CancellationToken.None);
+        var admin = await Controller(platformAdmin: true).AuthorizeRelayDiscord(body, CancellationToken.None);
+
+        (member as ObjectResult)!.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+        CodeOf(member).Should().Be(RelayDiscordProblemCodes.Forbidden);
+        admin.Should().BeOfType<OkObjectResult>();
+        _rig.Relay.Requests.Count(r => r.Path == RelayProtocol.DiscordAuthorizePath).Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData("http://dana.night.example/auth/bot/discord/finalize")]
+    [InlineData("https://dana.night.example/settings")]
+    [InlineData("https://dana.night.example/auth/bot/discord/finalize?next=/x")]
+    [InlineData("https://dana.night.example/auth/bot/discord/finalize#x")]
+    [InlineData("https://user@dana.night.example/auth/bot/discord/finalize")]
+    [InlineData("/auth/bot/discord/finalize")]
+    public async Task AReturnAddressOtherThanAFinalizePageIsRefused(string returnTo)
+    {
+        var result = await Controller().AuthorizeRelayDiscord(
+            new RelayDiscordAuthorizeBody { Purpose = "link", ReturnTo = returnTo, State = State }, CancellationToken.None);
+
+        CodeOf(result).Should().Be(RelayDiscordProblemCodes.Invalid);
+        _rig.Relay.Requests.Should().NotContain(r => r.Path == RelayProtocol.DiscordAuthorizePath);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("has space")]
+    [InlineData("café")]
+    public async Task AStateTheRelayCannotCarryIsRefused(string state)
+    {
+        var result = await Controller().AuthorizeRelayDiscord(
+            new RelayDiscordAuthorizeBody { Purpose = "link", ReturnTo = ReturnTo, State = state }, CancellationToken.None);
+
+        CodeOf(result).Should().Be(RelayDiscordProblemCodes.Invalid);
+    }
+
+    [Fact]
+    public async Task AStateLongerThanTheRelayCarriesIsRefused()
+    {
+        var result = await Controller().AuthorizeRelayDiscord(
+            new RelayDiscordAuthorizeBody { Purpose = "link", ReturnTo = ReturnTo, State = new string('s', 129) },
+            CancellationToken.None);
+
+        CodeOf(result).Should().Be(RelayDiscordProblemCodes.Invalid);
+    }
+
+    [Fact]
+    public async Task AnUnknownPurposeIsRefused()
+    {
+        var result = await Controller(platformAdmin: true).AuthorizeRelayDiscord(
+            new RelayDiscordAuthorizeBody { Purpose = "admin", ReturnTo = ReturnTo, State = State }, CancellationToken.None);
+
+        CodeOf(result).Should().Be(RelayDiscordProblemCodes.Invalid);
+    }
+
+    [Fact]
+    public async Task AClaimIsReadAndKeptAsTheProofOnlyWhenAsked()
+    {
+        var claim = _rig.Relay.MintLinkClaim(_instanceId, state: State);
+
+        var read = await Controller().ReadRelayDiscordClaim(
+            new RelayDiscordClaimBody { Claim = claim, State = State }, CancellationToken.None);
+        (await _rig.DiscordStore.ReadProofsAsync(_rig.Time.GetUtcNow(), CancellationToken.None)).Should().BeEmpty();
+
+        var kept = await Controller().ReadRelayDiscordClaim(
+            new RelayDiscordClaimBody { Claim = claim, State = State, Keep = true }, CancellationToken.None);
+
+        ((read as OkObjectResult)!.Value as RelayDiscordClaimResponse).Should().BeEquivalentTo(new RelayDiscordClaimResponse
+        {
+            Purpose = "link",
+            UserId = "123456789012345678",
+            Username = "dana",
+        });
+        kept.Should().BeOfType<OkObjectResult>();
+        (await _rig.DiscordStore.ReadProofsAsync(_rig.Time.GetUtcNow(), CancellationToken.None))
+            .Should().ContainSingle(p => p.UserId == "123456789012345678" && p.Proof == claim);
+    }
+
+    [Fact]
+    public async Task AClaimForAnotherFlowIsRefused()
+    {
+        var claim = _rig.Relay.MintLinkClaim(_instanceId, state: State);
+
+        var result = await Controller().ReadRelayDiscordClaim(
+            new RelayDiscordClaimBody { Claim = claim, State = "l.other.state.sig", Keep = true }, CancellationToken.None);
+
+        CodeOf(result).Should().Be(RelayDiscordProblemCodes.InvalidClaim);
+        (await _rig.DiscordStore.ReadProofsAsync(_rig.Time.GetUtcNow(), CancellationToken.None)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AClaimLongerThanTheStoreHoldsIsRefusedUnread()
+    {
+        var result = await Controller().ReadRelayDiscordClaim(
+            new RelayDiscordClaimBody { Claim = new string('a', RelayDiscordStore.MaxProofLength + 1), State = State, Keep = true },
+            CancellationToken.None);
+
+        CodeOf(result).Should().Be(RelayDiscordProblemCodes.InvalidClaim);
+        (await _rig.DiscordStore.ReadProofsAsync(_rig.Time.GetUtcNow(), CancellationToken.None)).Should().BeEmpty();
+    }
+}

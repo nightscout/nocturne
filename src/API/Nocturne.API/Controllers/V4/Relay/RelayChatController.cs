@@ -14,6 +14,7 @@ namespace Nocturne.API.Controllers.V4.Relay;
 /// bot reports as a relay fault so that the alert falls back.
 /// </remarks>
 [ApiController]
+[ErrorEnvelope]
 [Tags("Relay")]
 [Route("api/v4/relay/chat")]
 [Produces("application/json")]
@@ -39,6 +40,6 @@ public class RelayChatController(IRelayDiscordStore store, RelayDiscordSender se
 
 public sealed class RelayChatDiscordStatus
 {
-    /// <summary>Null when the relay offers no Discord to this instance, or it is not connected.</summary>
+    /// <summary>Null until the relay has offered Discord to this instance in a hello.</summary>
     public string? ApplicationId { get; set; }
 }

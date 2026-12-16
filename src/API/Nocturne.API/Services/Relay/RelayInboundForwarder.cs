@@ -38,8 +38,6 @@ public sealed class RelayInboundForwarder(
     /// </summary>
     internal static readonly TimeSpan ProofKeptFor = TimeSpan.FromMinutes(14);
 
-    private const int MaxProofLength = 4096;
-
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         await foreach (var frame in chat.InboundFrames.ReadAllAsync(stoppingToken))
@@ -54,7 +52,7 @@ public sealed class RelayInboundForwarder(
             return;
         }
 
-        if (inbound.LinkProof is { Length: > 0 and <= MaxProofLength } proof)
+        if (inbound.LinkProof is { Length: > 0 and <= RelayDiscordStore.MaxProofLength } proof)
         {
             try
             {

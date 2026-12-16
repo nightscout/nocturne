@@ -19,7 +19,12 @@
     updateLink,
     revokeLink,
   } from "#lib/api/generated/chatIdentities.generated.remote.js";
-  import { getDiscordConfig, initiateDiscordLink } from "./discord.remote";
+  import {
+    getDiscordConfig,
+    initiateDiscordLink,
+    initiateRelayDiscord,
+    type RelayDiscordRefusal,
+  } from "./discord.remote";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
 
@@ -35,6 +40,7 @@
 
   // Action states
   let isLinking = $state(false);
+  let isAddingBot = $state(false);
   let actionError = $state<string | null>(null);
   let isSettingDefault = $state<string | null>(null);
   let isSavingEdit = $state(false);
@@ -111,6 +117,46 @@
       actionError = describeSubmitError(err, "Failed to start Discord link flow.");
     } finally {
       isLinking = false;
+    }
+  }
+
+  function relayRefusal(refusal: RelayDiscordRefusal): string {
+    switch (refusal) {
+      case "not_offered":
+        return "Nocturne Relay does not offer Discord to this server.";
+      case "plan_ended":
+        return "The Nocturne Relay plan of this server has ended. You cannot link a new Discord account.";
+      case "limit_reached":
+        return "This server has the maximum number of Discord servers for Nocturne Relay.";
+      case "forbidden":
+        return "Only a platform admin can add the bot to a Discord server.";
+      case "busy":
+        return "Nocturne Relay is busy. Try again in a minute.";
+      case "no_tenant":
+        return "Could not determine tenant slug from current host.";
+      case "unreachable":
+        return "Nocturne Relay could not be reached. Try again later.";
+    }
+  }
+
+  async function handleRelayDiscord(purpose: "link" | "install") {
+    if (purpose === "link") isLinking = true;
+    else isAddingBot = true;
+    actionError = null;
+    try {
+      const result = await initiateRelayDiscord(purpose);
+      if ("refused" in result) {
+        actionError = relayRefusal(result.refused);
+      } else {
+        window.location.href = result.redirectUrl;
+        return;
+      }
+    } catch (err) {
+      confirmIdentity.askAfterRefusal(err);
+      actionError = describeSubmitError(err, "Failed to start Discord link flow.");
+    } finally {
+      isLinking = false;
+      isAddingBot = false;
     }
   }
 
@@ -284,6 +330,21 @@
           {/if}
           Link my Discord account
         </Button>
+      {:else if config?.relay}
+        <Button class="w-full" disabled={isLinking} onclick={() => handleRelayDiscord("link")}>
+          {#if isLinking}
+            <Loader2 class="size-4 mr-2 animate-spin" />
+          {:else}
+            <Plus class="size-4 mr-2" />
+          {/if}
+          Link my Discord account
+        </Button>
+        {#if config.relay.connectCode}
+          <p class="text-xs text-muted-foreground">
+            Discord goes through Nocturne Relay on this server. You can also run
+            <code>/connect {config.relay.connectCode}</code> in Discord.
+          </p>
+        {/if}
       {:else}
         <p class="text-xs text-muted-foreground">
           Discord OAuth2 is not configured on this instance. Ask the administrator to add the
@@ -295,7 +356,30 @@
     </Card.Footer>
   </Card.Root>
 
-  {#if botInviteUrl}
+  {#if config?.relay?.canAddBot}
+    <Card.Root>
+      <Card.Header>
+        <Card.Title>Add the bot to a Discord server</Card.Title>
+        <Card.Description>
+          Add the Nocturne bot to a Discord server you manage so you can use
+          <code>/bg</code> there. Nocturne Relay sends the commands from that server to this Nocturne
+          server.
+        </Card.Description>
+      </Card.Header>
+      <Card.Content>
+        <Button
+          variant="outline"
+          disabled={isAddingBot}
+          onclick={() => handleRelayDiscord("install")}
+        >
+          {#if isAddingBot}
+            <Loader2 class="size-4 mr-2 animate-spin" />
+          {/if}
+          Add to a Discord server
+        </Button>
+      </Card.Content>
+    </Card.Root>
+  {:else if botInviteUrl}
     <Card.Root>
       <Card.Header>
         <Card.Title>Add the bot to a Discord server</Card.Title>

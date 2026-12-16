@@ -42,15 +42,22 @@ public class RelayDiscordController(IRelayDiscordStore store, RelayDiscordLinks 
     /// The relay's Discord authorization address for linking the member's Discord account or adding
     /// the bot to a server. The relay returns the person to <c>returnTo</c> with <c>state</c> and a claim.
     /// </summary>
+    /// <remarks>
+    /// Only a platform admin may add the bot to a server: the relay routes every command typed in
+    /// that server to this instance, and counts it against the instance's server limit.
+    /// </remarks>
     [HttpPost("authorize")]
     [ProducesResponseType(typeof(RelayDiscordAuthorizeResult), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status502BadGateway)]
     public async Task<IActionResult> AuthorizeRelayDiscord([FromBody] RelayDiscordAuthorizeBody body, CancellationToken ct)
     {
         if (!RelayDiscordPurposes.IsKnown(body.Purpose) || !IsState(body.State) || !IsReturnTo(body.ReturnTo))
             return this.ProblemWithCode(RelayDiscordProblemCodes.Invalid, "The request is not valid.", StatusCodes.Status400BadRequest);
+        if (body.Purpose == RelayDiscordPurposes.Install && HttpContext.GetAuthContext() is not { IsPlatformAdmin: true })
+            return this.ProblemWithCode(RelayDiscordProblemCodes.Forbidden, "Only a platform admin can add the bot to a Discord server.", StatusCodes.Status403Forbidden);
 
         var outcome = await links.AuthorizeAsync(body.Purpose, body.ReturnTo, body.State, ct);
         if (outcome.Url is { } url)
@@ -82,7 +89,9 @@ public class RelayDiscordController(IRelayDiscordStore store, RelayDiscordLinks 
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> ReadRelayDiscordClaim([FromBody] RelayDiscordClaimBody body, CancellationToken ct)
     {
-        if (!IsState(body.State) || await links.ReadClaimAsync(body.Claim, body.State, ct) is not { } claim)
+        if (!IsState(body.State)
+            || body.Claim is not { Length: > 0 and <= RelayDiscordStore.MaxProofLength }
+            || await links.ReadClaimAsync(body.Claim, body.State, ct) is not { } claim)
             return this.ProblemWithCode(RelayDiscordProblemCodes.InvalidClaim, "The Discord claim is not valid or has expired.", StatusCodes.Status400BadRequest);
 
         if (body.Keep)
@@ -166,4 +175,5 @@ public static class RelayDiscordProblemCodes
     public const string PlanEnded = "relay_discord_plan_ended";
     public const string LimitReached = "relay_discord_limit_reached";
     public const string InvalidClaim = "relay_discord_invalid_claim";
+    public const string Forbidden = "relay_discord_forbidden";
 }

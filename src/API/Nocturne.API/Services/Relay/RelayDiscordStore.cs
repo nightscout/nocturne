@@ -41,6 +41,9 @@ public interface IRelayDiscordStore
 /// <inheritdoc />
 public sealed class RelayDiscordStore(INocturneDbContextFactory contexts, TimeProvider time) : IRelayDiscordStore
 {
+    /// <summary>The longest proof the store holds: the width of its column.</summary>
+    public const int MaxProofLength = 4096;
+
     private static readonly Guid Id = RelayRegistrationEntity.SingletonId;
 
     public async Task<RelayDiscordRecord> ReadAsync(CancellationToken ct)

@@ -2,6 +2,8 @@ import type { Chat } from "chat";
 import type { BotApiClient, ChatAlertDispatch } from "../types.js";
 import { AlertCard } from "../cards/alert.js";
 import { withAlertAccent } from "../lib/severity.js";
+import { withAlertSend } from "../lib/alert-send.js";
+import { RelayDiscordError } from "../adapters/relay-discord.js";
 import { createLogger } from "../lib/logger.js";
 import { errorMessage, fitFailureError } from "../lib/error-message.js";
 import {
@@ -60,9 +62,7 @@ export class AlertDeliveryHandler {
 
       const sentAt = Date.now();
       const card = AlertCard({ payload });
-      const sent = await withAlertAccent(payload.severity, () =>
-        target.post(card),
-      );
+      const sent = await withAlertSend(() => withAlertAccent(payload.severity, () => target.post(card)));
 
       if (window && sent?.id) {
         const template = this.whatsapp()?.alertTemplate;
@@ -110,7 +110,7 @@ export class AlertDeliveryHandler {
         await this.sendTemplateOrFail(event, window, threadId);
         return;
       }
-      await this.fail(deliveryId, errorMessage(err));
+      await this.fail(deliveryId, errorMessage(err), undefined, err instanceof RelayDiscordError && err.relayFault);
     }
   }
 
@@ -190,9 +190,10 @@ export class AlertDeliveryHandler {
     logger.info(`Alert delivered via whatsapp_dm as the template ${message.name}`);
   }
 
-  private async fail(deliveryId: string, error: string, platformMessageId?: string): Promise<void> {
+  /** `relayFault`: Nocturne Relay failed the send, not its destination, so the alert falls back. */
+  private async fail(deliveryId: string, error: string, platformMessageId?: string, relayFault = false): Promise<void> {
     await this.api.alerts
-      .markFailed(deliveryId, { error: fitFailureError(error), platformMessageId })
+      .markFailed(deliveryId, { error: fitFailureError(error), platformMessageId, ...(relayFault ? { relayFault } : {}) })
       .catch((e: unknown) => logger.error("Failed to report delivery failure:", e));
   }
 }

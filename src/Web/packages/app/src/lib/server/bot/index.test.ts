@@ -13,6 +13,8 @@ const held = vi.hoisted(() => ({
   fetchCredentials: undefined as unknown as Mock<(...args: unknown[]) => unknown>,
   apiBaseUrl: null as string | null,
   heartbeat: undefined as unknown as Mock<(...args: unknown[]) => unknown>,
+  relayStatus: undefined as unknown as Mock<(...args: unknown[]) => unknown>,
+  relaySend: undefined as unknown as Mock<(...args: unknown[]) => unknown>,
   telegramInitialize: undefined as unknown as Mock<(...args: unknown[]) => unknown>,
   freshStates: false,
   createState: undefined as unknown as () => MemoryState,
@@ -71,6 +73,10 @@ vi.mock("#lib/server/api-client-factory.js", () => ({
   getApiBaseUrl: () => held.apiBaseUrl,
   createServerApiClient: () => ({
     system: { heartbeat: (...args: unknown[]) => held.heartbeat(...args) },
+    relayChat: {
+      getRelayChatDiscord: (...args: unknown[]) => held.relayStatus(...args),
+      sendRelayChatDiscord: (...args: unknown[]) => held.relaySend(...args),
+    },
   }),
 }));
 vi.mock("#lib/server/instance-key.js", () => ({ getHashedInstanceKey: () => "hashed" }));
@@ -135,6 +141,8 @@ describe("the bot an alert is delivered by", { timeout: 60_000 }, () => {
     held.fetchCredentials = vi.fn(async () => held.credentials);
     held.apiBaseUrl = null;
     held.heartbeat = vi.fn().mockResolvedValue(undefined);
+    held.relayStatus = vi.fn().mockResolvedValue({});
+    held.relaySend = vi.fn().mockResolvedValue({ ok: true, messageId: "900", channelId: "800" });
     held.telegramInitialize = vi.fn().mockResolvedValue(undefined);
     sent = [];
     vi.stubGlobal(
@@ -536,6 +544,128 @@ describe("the bot an alert is delivered by", { timeout: 60_000 }, () => {
 
       expect(runningPlatforms(await getBot())).toEqual(["whatsapp"]);
       expect(held.fetchCredentials).toHaveBeenCalledTimes(1);
+    });
+  });
+  describe("Discord through Nocturne Relay", () => {
+    const RELAY_APPLICATION = "1100000000000000001";
+    const DM = "discord:@me:relay-user-1200000000000000001";
+
+    beforeEach(() => {
+      held.apiBaseUrl = "http://api.test";
+      held.freshStates = true;
+      vi.spyOn(console, "info").mockImplementation(() => {});
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+    });
+
+    it("runs when the relay offers it and no Discord bot is set up here, and is reported as relayed", async () => {
+      held.relayStatus.mockResolvedValue({ applicationId: RELAY_APPLICATION });
+      vi.spyOn(globalThis, "setInterval").mockImplementation((() => 0) as never);
+      const { startBot, getBot } = await import("./index");
+      const { runningPlatforms, relayedPlatforms } = await import("@nocturne/bot");
+
+      startBot();
+      const bot = await getBot();
+
+      expect(runningPlatforms(bot).sort()).toEqual(["discord", "whatsapp"]);
+      expect(relayedPlatforms(bot)).toEqual(["discord"]);
+      expect(held.heartbeat).toHaveBeenCalledWith({
+        platforms: expect.arrayContaining(["discord", "whatsapp"]),
+        relayPlatforms: ["discord"],
+        service: "bot",
+      });
+    });
+
+    it("sends through the API, and a send the API does not answer is a relay fault", async () => {
+      held.relayStatus.mockResolvedValue({ applicationId: RELAY_APPLICATION });
+      vi.spyOn(globalThis, "setInterval").mockImplementation((() => 0) as never);
+      const { startBot, getBot } = await import("./index");
+      const { RelayDiscordError } = await import("@nocturne/bot");
+      startBot();
+      const adapter = (await getBot()).getAdapter("discord");
+
+      await adapter.postMessage(DM, "Glucose is low");
+      expect(held.relaySend).toHaveBeenCalledWith(
+        expect.objectContaining({
+          op: "message.create",
+          to: { user: "1200000000000000001" },
+          priority: "command",
+        })
+      );
+
+      held.relaySend.mockRejectedValue(new Error("connect ECONNREFUSED"));
+      const failed = adapter.postMessage(DM, "Glucose is low");
+      await expect(failed).rejects.toBeInstanceOf(RelayDiscordError);
+      await expect(failed).rejects.toMatchObject({ code: "api_unreachable", relayFault: true });
+    });
+
+    it("is left out while the API cannot say what the relay offers", async () => {
+      held.relayStatus.mockRejectedValue(new Error("connect ECONNREFUSED"));
+      vi.spyOn(globalThis, "setInterval").mockImplementation((() => 0) as never);
+      const { startBot, getBot } = await import("./index");
+      const { runningPlatforms } = await import("@nocturne/bot");
+
+      startBot();
+
+      expect(runningPlatforms(await getBot())).toEqual(["whatsapp"]);
+    });
+
+    it("starts at the next heartbeat after the relay first offers it, and stops when the offer goes", async () => {
+      const { startBot, getBot } = await import("./index");
+      const { relayedPlatforms, runningPlatforms } = await import("@nocturne/bot");
+      vi.useFakeTimers();
+
+      startBot();
+      await vi.advanceTimersByTimeAsync(0);
+      const first = await getBot();
+      const firstShutdown = vi.spyOn(first, "shutdown");
+      expect(relayedPlatforms(first)).toEqual([]);
+
+      held.relayStatus.mockResolvedValue({ applicationId: RELAY_APPLICATION });
+      await vi.advanceTimersByTimeAsync(60_000);
+      const second = await getBot();
+      expect(second).not.toBe(first);
+      expect(relayedPlatforms(second)).toEqual(["discord"]);
+      expect(held.heartbeat).toHaveBeenLastCalledWith(
+        expect.objectContaining({ relayPlatforms: ["discord"] })
+      );
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(firstShutdown).toHaveBeenCalledOnce();
+      expect(await getBot()).toBe(second);
+
+      held.relayStatus.mockResolvedValue({});
+      await vi.advanceTimersByTimeAsync(60_000);
+      const third = await getBot();
+      expect(third).not.toBe(second);
+      expect(runningPlatforms(third)).toEqual(["whatsapp"]);
+      expect(held.heartbeat).toHaveBeenLastCalledWith({ platforms: ["whatsapp"], service: "bot" });
+    });
+
+    it("keeps the bot when the API cannot say what the relay offers at a heartbeat", async () => {
+      held.relayStatus.mockResolvedValue({ applicationId: RELAY_APPLICATION });
+      const { startBot, getBot } = await import("./index");
+      const { relayedPlatforms } = await import("@nocturne/bot");
+      vi.useFakeTimers();
+
+      startBot();
+      await vi.advanceTimersByTimeAsync(0);
+      const first = await getBot();
+      held.relayStatus.mockRejectedValue(new Error("connect ECONNREFUSED"));
+      await vi.advanceTimersByTimeAsync(3 * 60_000);
+
+      expect(await getBot()).toBe(first);
+      expect(relayedPlatforms(first)).toEqual(["discord"]);
+    });
+
+    it("is not used when this instance has its own Discord bot", async () => {
+      held.relayStatus.mockResolvedValue({ applicationId: RELAY_APPLICATION });
+      held.credentials = [WHATSAPP_SETTINGS, { category: "discord", enabled: false, fields: {} }];
+      vi.spyOn(globalThis, "setInterval").mockImplementation((() => 0) as never);
+      const { startBot, getBot } = await import("./index");
+      const { relayedPlatforms } = await import("@nocturne/bot");
+
+      startBot();
+
+      expect(relayedPlatforms(await getBot())).toEqual([]);
     });
   });
 });
