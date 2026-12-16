@@ -1025,13 +1025,15 @@ internal static class LegacyTreatmentTables
         TrackedSpans(context, table => table.Rows(context).Where(s => s.Source == source));
 
     /// <summary>
-    /// The spans <see cref="ServedStateSpansFromSource"/> returns that are still open, or that were
-    /// uploaded indefinite and given no duration since, whatever end a later override closed them at.
-    /// An indefinite upload keeps a duration of zero.
+    /// Open and indefinite spans, plus Trio overrides through one reconcile interval after expiry.
     /// </summary>
-    internal static IQueryable<StateSpanEntity> OpenStateSpansFromSource(NocturneDbContext context, string source)
+    internal static IQueryable<StateSpanEntity> OpenStateSpansFromSource(
+        NocturneDbContext context, string source, DateTime now)
     {
-        Expression<Func<StateSpanEntity, bool>> running = s => s.EndTimestamp == null;
+        var trioCutoff = now.AddHours(-1); // Matches the Nightscout connector's FullReconcileEvery.
+        Expression<Func<StateSpanEntity, bool>> running = s => s.EndTimestamp == null
+            || (s.Category == nameof(StateSpanCategory.Override) && s.StartTimestamp <= now && s.EndTimestamp > trioCutoff
+                && EF.Functions.JsonContains(s.MetadataJson!, TrioExerciseJson));
         Expression<Func<StateSpanEntity, bool>> indefinite = s =>
             EF.Functions.JsonContains(s.MetadataJson!, IndefiniteOverrideJson)
             && (!EF.Functions.JsonExists(s.MetadataJson!, StateSpanMetadataExtensions.UploadedDurationKey)
@@ -1046,6 +1048,8 @@ internal static class LegacyTreatmentTables
             ReplacingExpressionVisitor.Replace(indefinite.Parameters[0], span, indefinite.Body));
         return ServedStateSpansFromSource(context, source).Where(Expression.Lambda<Func<StateSpanEntity, bool>>(open, span));
     }
+
+    internal const string TrioExerciseJson = $$"""{"{{UploadedEventTypeKey}}":"{{TreatmentTypes.Exercise}}"}""";
 
     private const string IndefiniteOverrideJson = """{"durationType":"indefinite"}""";
 
