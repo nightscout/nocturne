@@ -26,6 +26,7 @@ internal static class V4ScopeGuardExemptions
             ["TenantController"] = PlatformAdminRole,
             ["TenantDirectGrantController"] = PlatformAdminRole,
             ["ChatIdentityDirectoryController"] = InstanceKey,
+            ["RelayChatController"] = InstanceKey,
         };
 
     /// <summary>Whether <paramref name="attributes"/> carry the mechanism <paramref name="reason"/> names.</summary>

@@ -15,7 +15,7 @@ namespace Nocturne.API.Controllers.V4.Relay;
 /// </remarks>
 [ApiController]
 [ErrorEnvelope]
-[Tags("Relay")]
+[Tags("Platform")]
 [Route("api/v4/relay/chat")]
 [Produces("application/json")]
 [RequireInstanceKeyAuth]

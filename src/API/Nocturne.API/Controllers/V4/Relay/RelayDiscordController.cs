@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
+using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.PlatformAdmin;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Relay;
@@ -15,10 +16,12 @@ namespace Nocturne.API.Controllers.V4.Relay;
 /// </summary>
 [ApiController]
 [ErrorEnvelope]
-[Tags("Relay")]
+[Tags("Platform")]
 [Route("api/v4/relay/discord")]
 [Produces("application/json")]
 [Authorize]
+// A relayed sign-in binds a Discord account for a subject; the demo's subject is shared by every visitor.
+[DenyDemoSubject]
 public class RelayDiscordController(IRelayDiscordStore store, RelayDiscordLinks links) : ControllerBase
 {
     /// <summary>The path the relay returns a person to, on a site of this instance.</summary>
@@ -47,6 +50,7 @@ public class RelayDiscordController(IRelayDiscordStore store, RelayDiscordLinks 
     /// that server to this instance, and counts it against the instance's server limit.
     /// </remarks>
     [HttpPost("authorize")]
+    [RequireInteractiveSession]
     [ProducesResponseType(typeof(RelayDiscordAuthorizeResult), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
@@ -85,6 +89,7 @@ public class RelayDiscordController(IRelayDiscordStore store, RelayDiscordLinks 
     /// <c>keep</c>, a link claim is kept as the proof the relay needs to route that Discord user here.
     /// </summary>
     [HttpPost("claims")]
+    [RequireInteractiveSession]
     [ProducesResponseType(typeof(RelayDiscordClaimResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> ReadRelayDiscordClaim([FromBody] RelayDiscordClaimBody body, CancellationToken ct)

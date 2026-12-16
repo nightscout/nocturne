@@ -117,6 +117,7 @@ public class ReadEndpointScopeEnforcementTests
             ["FlagRulesController.GetTeamFlagRules"] = V4Reason.OwnDataInteractiveOnly,
             ["FlagRulesController.PreviewFlagRule"] = V4Reason.ActionChecksAccess,
             ["RelayNoticeController.GetRelayNotice"] = V4Reason.ActionChecksAccess,
+            ["RelayDiscordController.GetRelayDiscordStatus"] = V4Reason.StaticReference,
             ["PeopleViewsController.GetPeopleViews"] = V4Reason.OwnDataInteractiveOnly,
             ["RecoveryEmailPromptController.GetRecoveryEmailPrompt"] = V4Reason.OwnData,
             ["MembershipRequestController.GetMyRequest"] = V4Reason.OwnData,

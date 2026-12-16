@@ -36,8 +36,10 @@
     page.data.isAuthenticated && claim && !relayState ? getDiscordLinkClaim(claim) : null
   );
   retainQuery(() => claimQuery);
+  // The API reads a relayed claim only for the person's own sign-in, so a handed-off session is
+  // asked to sign in before it is read.
   const relayQuery = $derived(
-    page.data.isAuthenticated && claim && relayState
+    page.data.isAuthenticated && claim && relayState && !handedOff
       ? getRelayDiscordClaim({ claim, state: relayState })
       : null
   );
@@ -111,6 +113,9 @@
     >
       Back to settings
     </a>
+  {:else if relayState && handedOff}
+    <h1 class="text-2xl font-bold">Link Discord account</h1>
+    <SignInGate reason="Sign in again to link your Discord account." />
   {:else if installedGuild}
     <h1 class="text-2xl font-bold">Bot added to your Discord server</h1>
     <p class="text-muted-foreground max-w-md">
