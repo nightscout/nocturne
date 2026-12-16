@@ -1,6 +1,3 @@
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Nocturne.Core.Contracts.Events;
 
 namespace Nocturne.API.Tests.Infrastructure;
@@ -12,8 +9,8 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// </summary>
 /// <remarks>
 /// The subscribers are the names the model binds to <see cref="IRecordChangeSubscriber"/>, however the
-/// type is spelt or aliased. The removed port binds to nothing, so it is found by its name: a type
-/// declared with it, or an identifier of it in code. A comment that mentions it is not one.
+/// type is spelt or aliased. The removed port binds to nothing, so it is found by its text: any source
+/// that writes its name, a comment or a <c>cref</c> included.
 /// </remarks>
 [Trait("Category", "Unit")]
 [Trait("Category", "Guard")]
