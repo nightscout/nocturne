@@ -99,6 +99,36 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
             "once the source changes the reading, the source wins");
     }
 
+    [Theory]
+    [InlineData("Uncertain", null, "Invalid", null)]
+    [InlineData(null, "G7:Errors/info2", null, "G7:Errors/info3")]
+    [InlineData(null, null, "Invalid", null)]
+    public async Task A_revised_quality_or_sensor_status_is_written_again(
+        string? quality, string? sensorStatus, string? revisedQuality, string? revisedSensorStatus)
+    {
+        var publisher = RealGlucosePublisher();
+        var first = Sgv("sgv-flagged", 1700000000000, 120);
+        first.Quality = quality;
+        first.SensorStatus = sensorStatus;
+        await publisher.PublishEntriesAsync([first], Source, WriteOrigin.Live);
+        _context.ChangeTracker.Clear();
+
+        var unchanged = Sgv("sgv-flagged", 1700000000000, 120);
+        unchanged.Quality = quality;
+        unchanged.SensorStatus = sensorStatus;
+        (await publisher.PublishRecentEntriesAsync([unchanged], Source, WriteOrigin.Live)).Should().Be(0);
+
+        var revised = Sgv("sgv-flagged", 1700000000000, 120);
+        revised.Quality = revisedQuality;
+        revised.SensorStatus = revisedSensorStatus;
+        (await publisher.PublishRecentEntriesAsync([revised], Source, WriteOrigin.Live)).Should().Be(1);
+
+        _context.ChangeTracker.Clear();
+        var stored = _context.SensorGlucose.Single(e => e.LegacyId == "sgv-flagged");
+        stored.SensorStatus.Should().Be(revisedSensorStatus);
+        stored.Quality.Should().Be(revisedQuality);
+    }
+
     [Fact]
     public async Task An_entry_only_another_source_holds_is_not_written()
     {
