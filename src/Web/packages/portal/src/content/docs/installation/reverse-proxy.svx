@@ -50,6 +50,11 @@ is empty. To limit it to one address, set `NOCTURNE_PROXY_BIND`, for example
 brackets, such as `[::1]`. The install script sets it from `PROXY_BIND`, and its
 default is `127.0.0.1`.
 
+Another program can already use port 8080 on the host. Docker then cannot start the
+gateway. To publish a different host port, set `NOCTURNE_PROXY_PORT` in `.env`, for
+example `NOCTURNE_PROXY_PORT=9090`. The install script sets it from `PROXY_PORT`. Point
+your proxy at the new port.
+
 Run `docker compose ps` afterwards and confirm no `caddy` container is listed. If
 one is running it still holds host ports 80 and 443, and it will fight your proxy
 for them.

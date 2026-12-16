@@ -61310,11 +61310,11 @@ msgstr ""
 msgid "Write-back is paused"
 msgstr ""
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
+#: src/lib/connectors/write-back-pause.svelte.ts
 msgid "The source refused a write because no API secret is set."
 msgstr ""
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
+#: src/lib/connectors/write-back-pause.svelte.ts
 msgid "The source refused the API secret."
 msgstr ""
 
@@ -61322,9 +61322,8 @@ msgstr ""
 msgid "Reading from the source still works."
 msgstr ""
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-msgid "<0/> <1/> Nocturne does not send the records it saves while write-back is paused. Save the connector settings with the correct API secret to start write-back again."
-msgstr ""
+#~ msgid "<0/> <1/> Nocturne does not send the records it saves while write-back is paused. Save the connector settings with the correct API secret to start write-back again."
+#~ msgstr ""
 
 #: src/lib/components/layout/SidebarNotifications.svelte
 msgid "To see"
@@ -61750,17 +61749,14 @@ msgstr ""
 msgid "Use your own reverse proxy"
 msgstr ""
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
-msgid "If you already operate a reverse proxy, such as nginx, Traefik or Caddy, it can serve HTTPS for Nocturne. Add <0/> to the command in Step 2. The installer then does not start its own HTTPS server and does not wait for DNS. Nocturne answers on port 8080 of the server:"
-msgstr ""
+#~ msgid "If you already operate a reverse proxy, such as nginx, Traefik or Caddy, it can serve HTTPS for Nocturne. Add <0/> to the command in Step 2. The installer then does not start its own HTTPS server and does not wait for DNS. Nocturne answers on port 8080 of the server:"
+#~ msgstr ""
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
-msgid "Port 8080 does not go through your proxy, so it listens only on <0/>, for a proxy on the same server. For a proxy on another computer, also add <1/> with the LAN address of the server. Do not forward port 8080 from the internet."
-msgstr ""
+#~ msgid "Port 8080 does not go through your proxy, so it listens only on <0/>, for a proxy on the same server. For a proxy on another computer, also add <1/> with the LAN address of the server. Do not forward port 8080 from the internet."
+#~ msgstr ""
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
-msgid "Point your proxy at port 8080 of the server. <0>Bring your own reverse proxy</0> has the headers that your proxy must send, and configurations for nginx, Traefik and Caddy."
-msgstr ""
+#~ msgid "Point your proxy at port 8080 of the server. <0>Bring your own reverse proxy</0> has the headers that your proxy must send, and configurations for nginx, Traefik and Caddy."
+#~ msgstr ""
 
 #: ../portal/src/routes/docs/installation/install-script/+page.svelte
 msgid "You want the PostgreSQL data in a host directory: use the <0>Docker Compose guide</0>."
@@ -62339,9 +62335,8 @@ msgstr ""
 msgid "In Portainer on the new server, create the stack with the same name. Use the same stack file and the environment values that you copied from the old stack, as in \"Deploy in Portainer\" in the <0>Portainer guide</0>. Do not make new keys or passwords. Select <1>Deploy the stack</1>."
 msgstr ""
 
-#: ../portal/src/routes/docs/installation/move-server/+page.svelte
-msgid "Run the installer on the new server. It finds the <0/> file and the restored database, keeps their keys and passwords, and starts Nocturne. It also starts Nocturne again when the server restarts. If you ran the installer on the old server with <1/> or <2/>, add the same values to the command."
-msgstr ""
+#~ msgid "Run the installer on the new server. It finds the <0/> file and the restored database, keeps their keys and passwords, and starts Nocturne. It also starts Nocturne again when the server restarts. If you ran the installer on the old server with <1/> or <2/>, add the same values to the command."
+#~ msgstr ""
 
 #: ../portal/src/routes/docs/installation/move-server/+page.svelte
 msgid "Start the stack:"
@@ -62927,4 +62922,68 @@ msgstr ""
 
 #: src/lib/utils/uploader-labels.svelte.ts
 msgid "Automated insulin dosing for Android"
+msgstr ""
+
+#: src/lib/connectors/write-back-pause.svelte.ts
+msgid "Save the connector settings with the correct API secret to start write-back again."
+msgstr ""
+
+#. 0: writeBackPauseReason(selectedConnector.writeBackPause); 1: writeBackPauseRemedy()
+#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
+msgid "{0} <0/> Nocturne does not send the records it saves while write-back is paused. {1}"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "The Nightscout connector is not configured."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "Nocturne has not imported your history yet."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "The write-back connection is failing."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "Write-back is turned off."
+msgstr ""
+
+#. 0: writeBackPauseReason(status.writeBack.pause); 1: writeBackPauseRemedy()
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "Write-back is paused. {0} {1}"
+msgstr ""
+
+#. 0: writeBackPauseRemedy()
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "Write-back is paused. {0}"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "API compatibility is too low. Look at the differences."
+msgstr ""
+
+#. 0: status.compatibility.compatibilityScore.toFixed(1)
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "API compatibility is {0}%. Look at the differences."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "<0/> Failing"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+msgid "If you already operate a reverse proxy, such as nginx, Traefik or Caddy, it can serve HTTPS for Nocturne. Add <0/> to the command in Step 2. The installer then does not start its own HTTPS server and does not wait for DNS:"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+msgid "Nocturne answers on port 8080 of the server. To use another port, also add <0/> with that port. This port does not go through your proxy, so it listens only on <1/>, for a proxy on the same server. For a proxy on another computer, also add <2/> with the LAN address of the server. Do not forward this port from the internet."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+msgid "Point your proxy at this port of the server. <0>Bring your own reverse proxy</0> has the headers that your proxy must send, and configurations for nginx, Traefik and Caddy."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Run the installer on the new server. It finds the <0/> file and the restored database, keeps their keys and passwords, and starts Nocturne. It also starts Nocturne again when the server restarts. If you ran the installer on the old server with <1/>, <2/> or <3/>, add the same values to the command."
 msgstr ""
