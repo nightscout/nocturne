@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.WebSockets;
 using System.Text;
@@ -143,10 +144,11 @@ public sealed class RelaySocketSession(
     Func<string, CancellationToken, Task> onEntitlement,
     string instanceId,
     TimeProvider time,
-    ILogger logger)
+    ILogger logger,
+    IRelayChatSink? chat = null)
 {
-    /// <summary>The longest frame read. The relay's frames in this lane are a few hundred bytes.</summary>
-    private const int MaxFrameBytes = 64 * 1024;
+    /// <summary>The longest frame read or sent: the relay's cap (wire protocol v1.4 section 6).</summary>
+    internal const int MaxFrameBytes = 64 * 1024;
 
     /// <summary>
     /// The longest heartbeat this side keeps, whatever the relay asks: half its 60-second idle limit,
@@ -156,9 +158,71 @@ public sealed class RelaySocketSession(
 
     private readonly SemaphoreSlim _sendLock = new(1, 1);
     private readonly RelayFrameBudget _budget = new(time);
+    private readonly RelayFrameBudget _controlBudget =
+        new(time, RelayProtocol.ControlBudget.Burst, RelayProtocol.ControlBudget.PerSecond);
     private readonly Dictionary<string, long> _pingsInFlight = [];
+    private readonly ConcurrentDictionary<string, TaskCompletionSource<JsonElement>> _requests = new(StringComparer.Ordinal);
+    private readonly CancellationTokenSource _ended = new();
     private TimeSpan _heartbeat = RelayProtocol.DefaultHeartbeat;
     private long _nextPing;
+    private int _unansweredPings;
+
+    /// <summary>Whether this side closed the socket because the relay answered none of its recent heartbeats.</summary>
+    public bool ClosedForMissedPongs { get; private set; }
+
+    /// <summary>
+    /// Sends a frame that the relay answers with a frame carrying the same <paramref name="id"/>
+    /// (a <c>send_result</c> or a <c>link_result</c>), and returns that answer.
+    /// </summary>
+    /// <param name="control">
+    /// Whether the frame counts against the relay's budget for frames other than sends
+    /// (<see cref="RelayProtocol.ControlBudget"/>).
+    /// </param>
+    /// <exception cref="RelaySessionEndedException">The socket closed before the answer came.</exception>
+    public async Task<JsonElement> RequestAsync(
+        string type, string id, Action<Utf8JsonWriter> body, bool control, CancellationToken ct)
+    {
+        var answer = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (_ended.IsCancellationRequested || !_requests.TryAdd(id, answer))
+            throw new RelaySessionEndedException();
+
+        try
+        {
+            var bytes = WriteFrame(type, id, body);
+            if (bytes.Length > MaxFrameBytes)
+                throw new ArgumentException($"The {type} frame is larger than the relay's 64 KiB cap", nameof(body));
+
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _ended.Token);
+            try
+            {
+                await SendBytesAsync(bytes, control, linked.Token);
+                return await answer.Task.WaitAsync(linked.Token);
+            }
+            catch (Exception ex) when (_ended.IsCancellationRequested && !ct.IsCancellationRequested && IsTransportEnd(ex))
+            {
+                throw new RelaySessionEndedException();
+            }
+        }
+        finally
+        {
+            _requests.TryRemove(new KeyValuePair<string, TaskCompletionSource<JsonElement>>(id, answer));
+        }
+    }
+
+    private static byte[] WriteFrame(string type, string id, Action<Utf8JsonWriter> body)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("type", type);
+            writer.WriteString("id", id);
+            body(writer);
+            writer.WriteEndObject();
+        }
+
+        return buffer.WrittenSpan.ToArray();
+    }
 
     /// <summary>Runs until the socket closes, the lease is lost or <paramref name="ct"/> is cancelled.</summary>
     /// <returns>The relay's close code, or null when this side ended the session.</returns>
@@ -166,14 +230,23 @@ public sealed class RelaySocketSession(
     {
         using var session = CancellationTokenSource.CreateLinkedTokenSource(ct);
         state.Opened();
+        chat?.Opened(this);
         var heartbeat = HeartbeatAsync(session.Token);
         try
         {
-            return await ReceiveAsync(session.Token);
+            var code = await ReceiveAsync(session.Token);
+            return ClosedForMissedPongs ? null : code;
         }
         finally
         {
             await session.CancelAsync();
+
+            // Before the frames waiting on this socket fail, so that each sends again on the next socket.
+            chat?.Closed(this);
+            await _ended.CancelAsync();
+            foreach (var pending in _requests.Values)
+                pending.TrySetException(new RelaySessionEndedException());
+
             try
             {
                 await heartbeat;
@@ -226,9 +299,10 @@ public sealed class RelaySocketSession(
 
             return null;
         }
-        catch (Exception ex) when (ex is WebSocketException or IOException)
+        catch (Exception ex) when (ex is WebSocketException or IOException || ClosedForMissedPongs && IsTransportEnd(ex))
         {
-            logger.LogWarning(ex, "The relay socket failed");
+            if (!ClosedForMissedPongs)
+                logger.LogWarning(ex, "The relay socket failed");
             return (int?)socket.CloseStatus;
         }
         finally
@@ -240,9 +314,12 @@ public sealed class RelaySocketSession(
     private async Task HandleAsync(ReadOnlyMemory<byte> frame, CancellationToken ct)
     {
         Frame? message;
+        JsonElement root;
         try
         {
-            message = JsonSerializer.Deserialize<Frame>(frame.Span, RelayProtocol.Reading);
+            using var document = JsonDocument.Parse(frame, new JsonDocumentOptions { AllowDuplicateProperties = false });
+            root = document.RootElement.Clone();
+            message = root.Deserialize<Frame>(RelayProtocol.Reading);
         }
         catch (JsonException)
         {
@@ -257,6 +334,16 @@ public sealed class RelaySocketSession(
                     _heartbeat = TimeSpan.FromSeconds(Math.Min(seconds, MaxHeartbeatSeconds));
                 if (message.InstanceId != instanceId)
                     logger.LogWarning("The relay greeted the socket as instance {Greeted}, not {InstanceId}", message.InstanceId, instanceId);
+                chat?.Hello(this, RelayDiscordHello.Read(root));
+                break;
+
+            case RelayProtocol.Frames.SendResult or RelayProtocol.Frames.LinkResult when message.Id is { } answered:
+                if (_requests.TryGetValue(answered, out var request))
+                    request.TrySetResult(root);
+                break;
+
+            case RelayProtocol.Frames.Inbound:
+                chat?.Inbound(root);
                 break;
 
             case RelayProtocol.Frames.Pong when message.Id is { } id:
@@ -266,6 +353,8 @@ public sealed class RelaySocketSession(
                     if (!_pingsInFlight.Remove(id, out sent))
                         break;
                 }
+
+                Interlocked.Exchange(ref _unansweredPings, 0);
 
                 state.Heartbeat(
                     time.GetElapsedTime(sent),
@@ -286,26 +375,43 @@ public sealed class RelaySocketSession(
         while (!ct.IsCancellationRequested)
         {
             await Task.Delay(_heartbeat, time, ct);
+
+            // A socket whose other end went away without closing it stays open here until TCP gives
+            // up, which takes far longer than alerts can wait: after this many heartbeats with no
+            // pong, it is closed and the worker opens another.
+            if (Volatile.Read(ref _unansweredPings) >= RelayProtocol.MissedPongs)
+            {
+                logger.LogWarning(
+                    "The relay answered none of the last {Count} heartbeats; closing the socket to open another",
+                    RelayProtocol.MissedPongs);
+                ClosedForMissedPongs = true;
+                socket.Abort();
+                return;
+            }
+
             var id = (++_nextPing).ToString(System.Globalization.CultureInfo.InvariantCulture);
             lock (_pingsInFlight)
             {
-                // A pong that never came is not waited for; the relay closes an idle socket itself.
                 if (_pingsInFlight.Count > 8)
                     _pingsInFlight.Clear();
                 _pingsInFlight[id] = time.GetTimestamp();
             }
 
-            await SendAsync(new Frame { Type = RelayProtocol.Frames.Ping, Id = id }, ct);
+            Interlocked.Increment(ref _unansweredPings);
+            await SendBytesAsync(
+                JsonSerializer.SerializeToUtf8Bytes(new Frame { Type = RelayProtocol.Frames.Ping, Id = id }), control: true, ct);
         }
     }
 
-    private async Task SendAsync(Frame frame, CancellationToken ct)
+    private async Task SendBytesAsync(byte[] bytes, bool control, CancellationToken ct)
     {
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(frame);
         await _sendLock.WaitAsync(ct);
         try
         {
-            if (_budget.Take() is var wait && wait > TimeSpan.Zero)
+            var wait = _budget.Take();
+            if (control && _controlBudget.Take() is var controlWait && controlWait > wait)
+                wait = controlWait;
+            if (wait > TimeSpan.Zero)
                 await Task.Delay(wait, time, ct);
             await socket.SendAsync(bytes, WebSocketMessageType.Text, endOfMessage: true, ct);
         }
@@ -394,23 +500,42 @@ public sealed class RelaySocketSession(
 }
 
 /// <summary>
-/// A token bucket over <see cref="RelayProtocol.FrameBudget"/>, so frames queue rather than trip the
-/// relay's flood limit. Not safe for concurrent callers; the session takes it under its send lock.
+/// A token bucket, by default over <see cref="RelayProtocol.FrameBudget"/>, so frames queue rather
+/// than trip the relay's flood limit. Not safe for concurrent callers; the session takes it under its
+/// send lock.
 /// </summary>
-internal sealed class RelayFrameBudget(TimeProvider time)
+internal sealed class RelayFrameBudget(
+    TimeProvider time,
+    int burst = RelayProtocol.FrameBudget.Burst,
+    int perSecond = RelayProtocol.FrameBudget.PerSecond)
 {
-    private double _tokens = RelayProtocol.FrameBudget.Burst;
+    private double _tokens = burst;
     private long _at = time.GetTimestamp();
 
     /// <summary>Takes one frame's share and returns how long the frame waits before it goes.</summary>
     public TimeSpan Take()
     {
         var now = time.GetTimestamp();
-        _tokens = Math.Min(
-            RelayProtocol.FrameBudget.Burst,
-            _tokens + time.GetElapsedTime(_at, now).TotalSeconds * RelayProtocol.FrameBudget.PerSecond);
+        _tokens = Math.Min(burst, _tokens + time.GetElapsedTime(_at, now).TotalSeconds * perSecond);
         _at = now;
         _tokens -= 1;
-        return _tokens >= 0 ? TimeSpan.Zero : TimeSpan.FromSeconds(-_tokens / RelayProtocol.FrameBudget.PerSecond);
+        return _tokens >= 0 ? TimeSpan.Zero : TimeSpan.FromSeconds(-_tokens / perSecond);
     }
+}
+
+/// <summary>The relay socket closed before it answered a frame; the frame may be sent again on the next one.</summary>
+public sealed class RelaySessionEndedException() : Exception("The relay socket closed before it answered");
+
+/// <summary>What a socket session hands to the chat side of this process (<see cref="RelayChat"/>).</summary>
+public interface IRelayChatSink
+{
+    void Opened(RelaySocketSession session);
+
+    void Closed(RelaySocketSession session);
+
+    /// <summary>The relay's hello: its <c>discord</c> block, or null when it offers no Discord.</summary>
+    void Hello(RelaySocketSession session, RelayDiscordHello? discord);
+
+    /// <summary>An <c>inbound</c> frame. Must not wait: the socket's reads wait on it.</summary>
+    void Inbound(JsonElement frame);
 }

@@ -23,6 +23,7 @@ public sealed class RelayWorker(
     IRelaySocketConnector sockets,
     RelayConnectionState state,
     RelayWakeup wakeup,
+    RelayChat chat,
     TimeProvider time,
     ILogger<RelayWorker> logger) : BackgroundService
 {
@@ -306,7 +307,8 @@ public sealed class RelayWorker(
             async (token, token2) => await OnEntitlementAsync(token, token2),
             registration.InstanceId!,
             time,
-            logger);
+            logger,
+            chat);
 
         _tokenAfterRefusal = null;
         _restartedAt = null;

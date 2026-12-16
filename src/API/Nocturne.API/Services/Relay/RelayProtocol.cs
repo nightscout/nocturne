@@ -59,7 +59,7 @@ public sealed class RelayOptions
 }
 
 /// <summary>
-/// The wire between this instance and Nocturne Relay, version 1.1, agreed with the relay in
+/// The wire between this instance and Nocturne Relay, version 1.4, agreed with the relay in
 /// ryceg/nocturne-cloud. Every name and number here is on the wire; change one only with the relay.
 /// </summary>
 public static class RelayProtocol
@@ -70,12 +70,16 @@ public static class RelayProtocol
     public const string InstancePath = "api/v1/instance";
     public const string SocketPath = "api/v1/instance/socket";
     public const string JwksPath = ".well-known/jwks.json";
+    public const string DiscordAuthorizePath = "api/v1/instance/discord/authorize";
 
     public const string DeviceCodeGrantType = "urn:ietf:params:oauth:grant-type:device_code";
 
     public const string ProofHeader = "DPoP";
     public const string ProofType = "dpop+jwt";
     public const string EntitlementType = "relay-entitlement+jwt";
+
+    /// <summary>The <c>typ</c> of a relay-signed claim naming a Discord user or server for this instance.</summary>
+    public const string LinkClaimType = "nocturne-relay-link+jwt";
 
     /// <summary>The scheme of the <c>Authorization</c> header that carries the entitlement token.</summary>
     public const string AuthorizationScheme = "DPoP";
@@ -103,6 +107,9 @@ public static class RelayProtocol
         public const string InvalidToken = "invalid_token";
         public const string EntitlementEnded = "entitlement_ended";
         public const string RateLimited = "rate_limited";
+        public const string InvalidReturnTo = "invalid_return_to";
+        public const string LimitReached = "limit_reached";
+        public const string Unsupported = "unsupported";
     }
 
     public static class CloseCodes
@@ -130,15 +137,35 @@ public static class RelayProtocol
     }
 
     /// <summary>
-    /// The frames this instance sends: the relay closes a socket sending more than 5 a second over a
-    /// burst of 10 (<see cref="CloseCodes.PolicyViolation"/>), so a margin under both.
+    /// Every frame this instance sends: the relay closes a socket sending more than 50 a second over
+    /// a burst of 100 (<see cref="CloseCodes.PolicyViolation"/>), so a margin under both.
     /// </summary>
     public static class FrameBudget
+    {
+        public const int PerSecond = 40;
+
+        public const int Burst = 80;
+    }
+
+    /// <summary>
+    /// The frames other than sends that carry an id (ping, link frames): the relay answers more than
+    /// 5 a second over a burst of 10 with <see cref="Errors.RateLimited"/>, so a margin under both.
+    /// </summary>
+    public static class ControlBudget
     {
         public const int PerSecond = 4;
 
         public const int Burst = 8;
     }
+
+    /// <summary>The relay answers every send within this, unless the socket drops first.</summary>
+    public static readonly TimeSpan SendResultWithin = TimeSpan.FromSeconds(30);
+
+    /// <summary>How long a send waits for a socket that is reconnecting before it fails (design 6.2).</summary>
+    public static readonly TimeSpan ReconnectWait = TimeSpan.FromSeconds(10);
+
+    /// <summary>How many heartbeats in a row may go without a pong before this side closes the socket.</summary>
+    public const int MissedPongs = 3;
 
     public static class Frames
     {
@@ -146,6 +173,67 @@ public static class RelayProtocol
         public const string Ping = "ping";
         public const string Pong = "pong";
         public const string Entitlement = "entitlement";
+        public const string Send = "send";
+        public const string SendResult = "send_result";
+        public const string Inbound = "inbound";
+        public const string LinkAdd = "link.add";
+        public const string LinkRemove = "link.remove";
+        public const string LinkResult = "link_result";
+    }
+
+    /// <summary>The <c>op</c> of a <c>send</c> frame.</summary>
+    public static class SendOps
+    {
+        public const string MessageCreate = "message.create";
+        public const string InteractionReply = "interaction.reply";
+        public const string MessageEdit = "message.edit";
+        public const string MessageDelete = "message.delete";
+
+        public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
+        {
+            MessageCreate, InteractionReply, MessageEdit, MessageDelete,
+        };
+    }
+
+    /// <summary>The <c>priority</c> of a <c>send</c> frame: alerts never wait behind commands at the relay.</summary>
+    public static class Priorities
+    {
+        public const string Alert = "alert";
+        public const string Command = "command";
+    }
+
+    public const string DiscordPlatform = "discord";
+
+    /// <summary>The error codes of a <c>send_result</c> and a <c>link_result</c>.</summary>
+    public static class ChatErrors
+    {
+        public const string NotLinked = "not_linked";
+        public const string GuildNotRegistered = "guild_not_registered";
+        public const string UnknownInteraction = "unknown_interaction";
+        public const string UnknownMessage = "unknown_message";
+        public const string InvalidMessage = "invalid_message";
+        public const string RateLimited = "rate_limited";
+        public const string Busy = "busy";
+        public const string EntitlementEnded = "entitlement_ended";
+        public const string DiscordRefused = "discord_refused";
+        public const string DiscordUnavailable = "discord_unavailable";
+        public const string Timeout = "timeout";
+        public const string Unsupported = "unsupported";
+        public const string InvalidProof = "invalid_proof";
+        public const string LimitReached = "limit_reached";
+
+        /// <summary>
+        /// Not on the wire: this process holds no open socket, or lost it and found none again
+        /// within <see cref="ReconnectWait"/>, so the frame was never answered.
+        /// </summary>
+        public const string NotConnected = "not_connected";
+
+        /// <summary>
+        /// Whether a send failed through the relay's fault rather than its destination's, and so
+        /// counts towards relay channels stopping (design 6.1: sends refused or timed out).
+        /// </summary>
+        public static bool IsRelayFault(string? error) => error is
+            DiscordUnavailable or Timeout or NotConnected or Busy or RateLimited or Unsupported;
     }
 
     /// <summary>How the relay's JSON is read: a member named twice is refused.</summary>
@@ -221,4 +309,22 @@ public sealed record RelayErrorResponse
 {
     [JsonPropertyName("error")]
     public string? Error { get; init; }
+}
+
+public sealed record RelayDiscordAuthorizeRequest
+{
+    [JsonPropertyName("purpose")]
+    public required string Purpose { get; init; }
+
+    [JsonPropertyName("return_to")]
+    public required string ReturnTo { get; init; }
+
+    [JsonPropertyName("state")]
+    public required string State { get; init; }
+}
+
+public sealed record RelayDiscordAuthorizeResponse
+{
+    [JsonPropertyName("url")]
+    public string Url { get; init; } = string.Empty;
 }

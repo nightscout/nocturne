@@ -1,0 +1,110 @@
+using Microsoft.EntityFrameworkCore;
+using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Services;
+
+namespace Nocturne.API.Services.Relay;
+
+/// <summary>What the relay last said about Discord for this instance, as every replica reads it.</summary>
+/// <param name="ApplicationId">The shared Discord application; null when the relay offers no Discord.</param>
+/// <param name="ConnectCode">What a person types after <c>/connect</c> in Discord to reach this instance.</param>
+public sealed record RelayDiscordRecord(string? ApplicationId, string? ConnectCode)
+{
+    public static readonly RelayDiscordRecord None = new(null, null);
+}
+
+/// <summary>A relay-signed proof naming a Discord user, held until their link reaches the relay.</summary>
+public sealed record RelayLinkProof(string UserId, string Proof, DateTimeOffset ExpiresAt);
+
+/// <summary>
+/// The Discord side of the relay registration, and the proofs held for people linking: what the
+/// process holding the socket learns from the relay, kept where every replica reads it.
+/// </summary>
+public interface IRelayDiscordStore
+{
+    Task<RelayDiscordRecord> ReadAsync(CancellationToken ct);
+
+    /// <summary>Records the hello's <c>discord</c> block, or clears it when the relay sent none.</summary>
+    Task SaveHelloAsync(RelayDiscordHello? discord, CancellationToken ct);
+
+    /// <summary>Keeps <paramref name="proof"/>, replacing any held for the same user.</summary>
+    Task SaveProofAsync(RelayLinkProof proof, CancellationToken ct);
+
+    /// <summary>The proofs that have not expired at <paramref name="now"/>; expired ones are deleted.</summary>
+    Task<IReadOnlyList<RelayLinkProof>> ReadProofsAsync(DateTimeOffset now, CancellationToken ct);
+
+    Task DeleteProofAsync(string userId, CancellationToken ct);
+
+    /// <summary>The Discord users linked to any site on this instance.</summary>
+    Task<IReadOnlySet<string>> LinkedUsersAsync(CancellationToken ct);
+}
+
+/// <inheritdoc />
+public sealed class RelayDiscordStore(INocturneDbContextFactory contexts, TimeProvider time) : IRelayDiscordStore
+{
+    private static readonly Guid Id = RelayRegistrationEntity.SingletonId;
+
+    public async Task<RelayDiscordRecord> ReadAsync(CancellationToken ct)
+    {
+        await using var db = await contexts.CreatePlatformAsync(ct);
+        var row = await db.RelayRegistrations.AsNoTracking()
+            .Where(r => r.Id == Id && r.InstanceId != null)
+            .Select(r => new RelayDiscordRecord(r.DiscordApplicationId, r.DiscordConnectCode))
+            .SingleOrDefaultAsync(ct);
+        return row ?? RelayDiscordRecord.None;
+    }
+
+    public async Task SaveHelloAsync(RelayDiscordHello? discord, CancellationToken ct)
+    {
+        var applicationId = discord?.ApplicationId;
+        var connectCode = discord?.ConnectCode;
+        await using var db = await contexts.CreatePlatformAsync(ct);
+        await db.RelayRegistrations
+            .Where(r => r.Id == Id)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(r => r.DiscordApplicationId, applicationId)
+                .SetProperty(r => r.DiscordConnectCode, connectCode), ct);
+    }
+
+    public async Task SaveProofAsync(RelayLinkProof proof, CancellationToken ct)
+    {
+        await using var db = await contexts.CreatePlatformAsync(ct);
+        var row = await db.RelayLinkProofs.SingleOrDefaultAsync(p => p.PlatformUserId == proof.UserId, ct);
+        if (row is null)
+        {
+            row = new RelayLinkProofEntity { PlatformUserId = proof.UserId };
+            db.RelayLinkProofs.Add(row);
+        }
+
+        row.Proof = proof.Proof;
+        row.ExpiresAt = proof.ExpiresAt.UtcDateTime;
+        row.CreatedAt = time.GetUtcNow().UtcDateTime;
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<RelayLinkProof>> ReadProofsAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        var at = now.UtcDateTime;
+        await using var db = await contexts.CreatePlatformAsync(ct);
+        await db.RelayLinkProofs.Where(p => p.ExpiresAt <= at).ExecuteDeleteAsync(ct);
+        return await db.RelayLinkProofs.AsNoTracking()
+            .Select(p => new RelayLinkProof(p.PlatformUserId, p.Proof, new DateTimeOffset(p.ExpiresAt, TimeSpan.Zero)))
+            .ToListAsync(ct);
+    }
+
+    public async Task DeleteProofAsync(string userId, CancellationToken ct)
+    {
+        await using var db = await contexts.CreatePlatformAsync(ct);
+        await db.RelayLinkProofs.Where(p => p.PlatformUserId == userId).ExecuteDeleteAsync(ct);
+    }
+
+    public async Task<IReadOnlySet<string>> LinkedUsersAsync(CancellationToken ct)
+    {
+        await using var db = await contexts.CreatePlatformAsync(ct);
+        var users = await db.ChatIdentityDirectory.AsNoTracking()
+            .Where(e => e.Platform == RelayProtocol.DiscordPlatform && e.RevokedAt == null)
+            .Select(e => e.PlatformUserId)
+            .Distinct()
+            .ToListAsync(ct);
+        return users.ToHashSet(StringComparer.Ordinal);
+    }
+}

@@ -297,6 +297,8 @@ public sealed class RelayRegistrationStore(INocturneDbContextFactory contexts, I
                 .SetProperty(r => r.SendFailures, 0)
                 .SetProperty(r => r.SendFailedAt, (DateTime?)null)
                 .SetProperty(r => r.RelayPlatforms, (string?)null)
+                .SetProperty(r => r.DiscordApplicationId, r => r.InstanceId == instanceId ? r.DiscordApplicationId : null)
+                .SetProperty(r => r.DiscordConnectCode, r => r.InstanceId == instanceId ? r.DiscordConnectCode : null)
                 .SetProperty(r => r.EntitlementToken, entitlementToken)
                 .SetProperty(r => r.EntitlementFetchedAt, fetchedAt)
                 .SetProperty(r => r.LastError, (string?)null)

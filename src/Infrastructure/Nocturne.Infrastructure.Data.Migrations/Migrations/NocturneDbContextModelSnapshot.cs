@@ -5473,6 +5473,32 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.ToTable("rejected_uploads");
                 });
 
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.RelayLinkProofEntity", b =>
+                {
+                    b.Property<string>("PlatformUserId")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("platform_user_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("Proof")
+                        .IsRequired()
+                        .HasMaxLength(4096)
+                        .HasColumnType("character varying(4096)")
+                        .HasColumnName("proof");
+
+                    b.HasKey("PlatformUserId");
+
+                    b.ToTable("relay_link_proofs");
+                });
+
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.RelayRegistrationEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -5483,6 +5509,16 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<DateTime?>("ConnectedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("connected_at");
+
+                    b.Property<string>("DiscordApplicationId")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("discord_application_id");
+
+                    b.Property<string>("DiscordConnectCode")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("discord_connect_code");
 
                     b.Property<DateTime?>("EntitlementFetchedAt")
                         .HasColumnType("timestamp with time zone")

@@ -353,6 +353,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// <summary>This instance's registration with Nocturne Relay, one row at most (not tenant-scoped).</summary>
     public DbSet<RelayRegistrationEntity> RelayRegistrations { get; set; } = null!;
 
+    /// <summary>Relay-signed proofs naming Discord users, held until their link reaches the relay.</summary>
+    public DbSet<RelayLinkProofEntity> RelayLinkProofs { get; set; } = null!;
+
     public DbSet<PeerKeyEntity> PeerKeys { get; set; } = null!;
 
     /// <summary>The operator's listed and blocked server addresses (not tenant-scoped).</summary>

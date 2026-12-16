@@ -142,6 +142,16 @@ public class RelayRegistrationEntity : ISystemTimestamped
     [Column("outage_since")]
     public DateTime? OutageSince { get; set; }
 
+    /// <summary>The relay's shared Discord application, from the open socket's hello; null when it offers no Discord.</summary>
+    [Column("discord_application_id")]
+    [MaxLength(20)]
+    public string? DiscordApplicationId { get; set; }
+
+    /// <summary>The code a person types as <c>/connect</c> in Discord to reach this instance, from the hello.</summary>
+    [Column("discord_connect_code")]
+    [MaxLength(32)]
+    public string? DiscordConnectCode { get; set; }
+
     [Column("sys_created_at")]
     public DateTime SysCreatedAt { get; set; }
 

@@ -1,0 +1,118 @@
+using FluentAssertions;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
+using Nocturne.API.Services.Relay;
+using Nocturne.Tests.Shared.Infrastructure;
+using Npgsql;
+using Xunit;
+
+namespace Nocturne.API.Tests.Services.Relay;
+
+/// <summary>
+/// The stored Discord side of the relay registration and the link proofs: the hello is kept beside
+/// the registration and goes with it when another instance connects, and a proof lives until it
+/// expires or is dropped.
+/// </summary>
+[Trait("Category", "Integration")]
+public sealed class RelayDiscordStorePostgresTests(RelayDiscordStorePostgresTests.Database database)
+    : IClassFixture<RelayDiscordStorePostgresTests.Database>, IAsyncLifetime
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 14, 9, 0, 0, TimeSpan.Zero);
+
+    private readonly FakeTimeProvider _time = new(Now);
+    private ServiceProvider _provider = null!;
+
+    public sealed class Database : IAsyncLifetime
+    {
+        public TestDatabase Value { get; private set; } = null!;
+
+        public async Task InitializeAsync() => Value = await SharedPostgres.CreateMigratedDatabaseAsync("relay_discord");
+
+        public Task DisposeAsync() => Task.CompletedTask;
+    }
+
+    private IRelayDiscordStore Store => _provider.GetRequiredService<IRelayDiscordStore>();
+
+    private IRelayRegistrationStore Registrations => _provider.GetRequiredService<IRelayRegistrationStore>();
+
+    public async Task InitializeAsync()
+    {
+        await using (var connection = new NpgsqlConnection(database.Value.SuperuserConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var command = new NpgsqlCommand("TRUNCATE relay_registration; TRUNCATE relay_link_proofs;", connection);
+            await command.ExecuteNonQueryAsync();
+        }
+
+        _provider = TestContexts.BuildProvider(database.Value.AppConnectionString, configure: services =>
+        {
+            services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
+            services.AddSingleton<TimeProvider>(_time);
+            services.AddSingleton<IRelayRegistrationStore, RelayRegistrationStore>();
+            services.AddSingleton<IRelayDiscordStore, RelayDiscordStore>();
+        });
+    }
+
+    public async Task DisposeAsync() => await _provider.DisposeAsync();
+
+    [Fact]
+    public async Task WithoutARegistrationThereIsNoDiscord()
+    {
+        await Store.SaveHelloAsync(new RelayDiscordHello("1100000000000000001", "K7Q2.M9XD", []), CancellationToken.None);
+
+        (await Store.ReadAsync(CancellationToken.None)).Should().Be(RelayDiscordRecord.None);
+    }
+
+    [Fact]
+    public async Task TheHelloIsKeptAndAHelloWithoutDiscordClearsIt()
+    {
+        await ConnectAsync("device-1", "inst-1");
+
+        await Store.SaveHelloAsync(new RelayDiscordHello("1100000000000000001", "K7Q2.M9XD", ["1"]), CancellationToken.None);
+        (await Store.ReadAsync(CancellationToken.None)).Should().Be(new RelayDiscordRecord("1100000000000000001", "K7Q2.M9XD"));
+
+        await Store.SaveHelloAsync(null, CancellationToken.None);
+        (await Store.ReadAsync(CancellationToken.None)).Should().Be(RelayDiscordRecord.None);
+    }
+
+    [Fact]
+    public async Task AReconnectOfTheSameInstanceKeepsTheHelloAndAnotherInstanceClearsIt()
+    {
+        await ConnectAsync("device-1", "inst-1");
+        await Store.SaveHelloAsync(new RelayDiscordHello("1100000000000000001", "K7Q2.M9XD", []), CancellationToken.None);
+
+        await ConnectAsync("device-2", "inst-1");
+        (await Store.ReadAsync(CancellationToken.None)).ConnectCode.Should().Be("K7Q2.M9XD");
+
+        await ConnectAsync("device-3", "inst-2");
+        (await Store.ReadAsync(CancellationToken.None)).Should().Be(RelayDiscordRecord.None);
+    }
+
+    [Fact]
+    public async Task AProofReplacesTheOneHeldForItsUserAndLivesUntilItExpires()
+    {
+        await Store.SaveProofAsync(new RelayLinkProof("1", "first", Now.AddMinutes(14)), CancellationToken.None);
+        await Store.SaveProofAsync(new RelayLinkProof("1", "second", Now.AddMinutes(14)), CancellationToken.None);
+        await Store.SaveProofAsync(new RelayLinkProof("2", "other", Now.AddMinutes(5)), CancellationToken.None);
+
+        (await Store.ReadProofsAsync(Now, CancellationToken.None)).Select(p => (p.UserId, p.Proof))
+            .Should().BeEquivalentTo([("1", "second"), ("2", "other")]);
+
+        (await Store.ReadProofsAsync(Now.AddMinutes(5), CancellationToken.None)).Select(p => p.UserId).Should().Equal("1");
+
+        await Store.DeleteProofAsync("1", CancellationToken.None);
+        (await Store.ReadProofsAsync(Now, CancellationToken.None)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task NoDiscordUserIsLinkedOnAnEmptyInstance() =>
+        (await Store.LinkedUsersAsync(CancellationToken.None)).Should().BeEmpty();
+
+    private async Task ConnectAsync(string deviceCode, string instanceId)
+    {
+        await Registrations.BeginConnectAsync(new RelayPendingConnectState(
+            RelayKey.Generate(), deviceCode, "WDJB-MJHT", "https://relay.test/device", null, Now.AddMinutes(15), 5, Now, null), CancellationToken.None);
+        await Registrations.CompleteConnectAsync(deviceCode, instanceId, "token-1", Now, CancellationToken.None);
+    }
+}
