@@ -573,8 +573,8 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
   }
 
   /**
-   * Connects the way LoopFollow does: its token in the query, then an `authorize` carrying no
-   * credential. `initialUpdates` holds the `dataUpdate`s that arrived before the ack, `updates` the rest.
+   * Connects with a query token. LoopFollow also supplies it as `secret` on `authorize`.
+   * `initialUpdates` holds the `dataUpdate`s that arrived before the ack, `updates` the rest.
    */
   async function loopFollow(port: number, token: string, authorize: Record<string, unknown> = {}) {
     const client = connectClient(`http://127.0.0.1:${port}`, {
@@ -716,18 +716,26 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
     await server.stop();
   });
 
-  it('is told it is connected only once the tenant relay is up', async () => {
-    admitting(FULL_GRANT);
+  it.each([
+    { name: 'LoopFollow', grant: FULL_GRANT, refresh: { sgvs: [], treatments: [], devicestatus: [], profiles: [] } },
+    { name: 'LoopFollow', grant: { tenantRelay: false, categories: ['glucose', 'entries'], historyClamped: false }, refresh: { sgvs: [] } },
+    { name: 'other', grant: FULL_GRANT, refresh: null },
+  ])('sends $name the expected updates for $grant.categories on relay recovery', async ({ name, grant, refresh }) => {
+    admitting(grant);
     const { server, port } = await listening();
-
-    const { client, events, deltasArrived } = await loopFollow(port, TOKEN);
+    const { client, events, updates, deltasArrived } = await loopFollow(port, TOKEN, { client: name, secret: TOKEN });
     expect(events).not.toContain('connected');
 
     const connected = socketEvent(client, 'connected');
     server.setRelayState('rhys', true);
     await connected;
+    server.setRelayState('rhys', true);
     new MessageTranslator(server, 'rhys').handleStorageCreate({ colName: 'entries', doc: { _id: 'e1', sgv: 120, date: 1000 } });
-    await deltasArrived(1);
+    await deltasArrived(refresh ? 2 : 1);
+    expect(updates).toEqual([
+      ...(refresh ? [{ delta: true, ...refresh }] : []),
+      { delta: true, sgvs: [{ _id: 'e1', sgv: 120, date: 1000, mills: 1000, mgdl: 120 }] },
+    ]);
     expect(events.filter((event) => event === 'connected')).toHaveLength(1);
     await server.stop();
   });
