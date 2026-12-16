@@ -3,6 +3,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Contracts.Audit;
@@ -348,6 +349,9 @@ public class RawMmolProfileDetectorTests : IClassFixture<RawMmolProfileStoresFix
             new TargetRangeScheduleRepository(contexts, audit, NullLogger<TargetRangeScheduleRepository>.Instance),
             Mock.Of<ITempBasalRateReresolver>(),
             Mock.Of<ILoopClosedLoopStamper>(),
+            Mock.Of<IProfileMoveStamper>(s => s.BeforeWriteAsync(
+                It.IsAny<Nocturne.Core.Models.V4.TherapySettings>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())
+                == Task.FromResult(ProfileMove.None)),
             Mock.Of<IProfileProjectionService>(),
             audit,
             NullLogger<ProfileDecomposer>.Instance,

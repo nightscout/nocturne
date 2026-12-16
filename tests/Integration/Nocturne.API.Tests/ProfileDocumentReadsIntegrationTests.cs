@@ -807,6 +807,138 @@ public class ProfileDocumentReadsIntegrationTests : ApiIntegrationTestBase
         }.Should().Equal(before);
     }
 
+    private static async Task<string> ScheduleIdAsync(HttpClient client, string kind, string profileName, string documentId) =>
+        (await GetAsync(client, $"/api/v4/profile/{kind}/{profileName}"))
+            .EnumerateArray()
+            .Single(s => s.GetProperty("legacyId").GetString()!.StartsWith($"{documentId}:", StringComparison.Ordinal))
+            .GetProperty("id").GetString()!;
+
+    [Fact]
+    public async Task V3History_AfterAScheduleRowIsDeleted_ReSendsTheDocumentThatOwnedIt_WithoutTheSchedule()
+    {
+        var client = CreateAuthenticatedClient();
+        var now = DateTimeOffset.UtcNow;
+        await PostAsync(client, "/api/v1/profile", Document(NewerId, "Night", now.AddHours(-2), "Day", "Night"));
+        var cursor = await SyncedCursorAsync(client);
+        var basal = await ScheduleIdAsync(client, "basal", "Day", NewerId);
+
+        (await client.DeleteAsync($"/api/v4/profile/basal/{basal}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var resent = WrittenAt(await HistorySinceAsync(client, cursor), now.AddHours(-2));
+        resent.GetProperty("store").GetProperty("Day").GetProperty("basal").GetArrayLength().Should().Be(0);
+        FirstValue(resent, "Night", "basal").Should().Be(1);
+        SrvModifiedOf(resent).Should().BeGreaterThan(cursor);
+    }
+
+    [Fact]
+    public async Task V3History_AfterAScheduleRowIsDeleted_DoesNotReSendADocumentThatMerelySharesItsStoreName()
+    {
+        var client = CreateAuthenticatedClient();
+        var now = DateTimeOffset.UtcNow;
+        await PostAsync(client, "/api/v1/profile", Document(OlderId, "Day", now.AddHours(-3), "Day"));
+        await PostAsync(client, "/api/v1/profile", Document(NewerId, "Day", now.AddHours(-2), "Day"));
+        var cursor = await SyncedCursorAsync(client);
+        var basal = await ScheduleIdAsync(client, "basal", "Day", NewerId);
+        var other = JsonNode.Parse(JsonSerializer.Serialize(Document(OlderId, "Day", now.AddHours(-3), "Day")))!;
+        other["store"]!["Day"]!["dia"] = 6;
+        (await client.PutAsJsonAsync($"/api/v3/profile/{OlderId}", other)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var editedAt = SrvModifiedOf(WrittenAt(await HistorySinceAsync(client, cursor), now.AddHours(-3)));
+
+        (await client.DeleteAsync($"/api/v4/profile/basal/{basal}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var history = await HistorySinceAsync(client, cursor);
+        SrvModifiedOf(WrittenAt(history, now.AddHours(-3))).Should().Be(editedAt);
+        SrvModifiedOf(WrittenAt(history, now.AddHours(-2))).Should().BeGreaterThan(editedAt);
+    }
+
+    /// <summary>
+    /// A legacy document at <paramref name="oldTime"/>, a row written on its own through V4 after it that joins
+    /// it, and a legacy document after both; a client that has read them all.
+    /// </summary>
+    private async Task<(HttpClient Client, DateTimeOffset Exercise, long Cursor)> SeedJoinedRowAsync(
+        DateTimeOffset oldTime)
+    {
+        var client = CreateAuthenticatedClient();
+        var now = DateTimeOffset.UtcNow;
+        await PostAsync(client, "/api/v1/profile", Document(OlderId, "Night", oldTime, "Day", "Night"));
+        var exercise = now.AddHours(-3);
+        await CreateV4StoreAsync(client, "Exercise", exercise);
+        await PostAsync(client, "/api/v1/profile", Document(NewestId, "Day", now.AddHours(-1), "Day"));
+        var cursor = await SyncedCursorAsync(client);
+        StoresOf(WrittenAt(await HistorySinceAsync(client, 0), exercise)).Should().BeEquivalentTo("Day", "Night", "Exercise");
+        return (client, exercise, cursor);
+    }
+
+    [Fact]
+    public async Task V3History_AfterAV3PutMovesADocumentLater_ReSendsTheRowThatJoinedItAtItsOldTime()
+    {
+        var oldTime = DateTimeOffset.UtcNow.AddHours(-4);
+        var (client, exercise, cursor) = await SeedJoinedRowAsync(oldTime);
+
+        var moved = await client.PutAsJsonAsync(
+            $"/api/v3/profile/{OlderId}", Document(OlderId, "Night", DateTimeOffset.UtcNow.AddHours(-2), "Day", "Night"));
+
+        moved.StatusCode.Should().Be(HttpStatusCode.OK);
+        var resent = WrittenAt(await HistorySinceAsync(client, cursor), exercise);
+        StoresOf(resent).Should().BeEquivalentTo("Exercise");
+        SrvModifiedOf(resent).Should().BeGreaterThan(cursor);
+    }
+
+    [Fact]
+    public async Task V3History_AfterAV1PutMovesADocumentLater_ReSendsTheRowThatJoinedItAtItsOldTime()
+    {
+        var oldTime = DateTimeOffset.UtcNow.AddHours(-4);
+        var (client, exercise, cursor) = await SeedJoinedRowAsync(oldTime);
+
+        var moved = await client.PutAsJsonAsync(
+            "/api/v1/profile", Document(OlderId, "Night", DateTimeOffset.UtcNow.AddHours(-2), "Day", "Night"));
+
+        moved.StatusCode.Should().Be(HttpStatusCode.OK);
+        StoresOf(WrittenAt(await HistorySinceAsync(client, cursor), exercise)).Should().BeEquivalentTo("Exercise");
+    }
+
+    [Fact]
+    public async Task V3History_AfterAV3PostOfAStoredIdentifierMovesADocumentLater_ReSendsTheRowThatJoinedItAtItsOldTime()
+    {
+        var oldTime = DateTimeOffset.UtcNow.AddHours(-4);
+        var (client, exercise, cursor) = await SeedJoinedRowAsync(oldTime);
+
+        var moved = await client.PostAsJsonAsync(
+            "/api/v3/profile", Document(OlderId, "Night", DateTimeOffset.UtcNow.AddHours(-2), "Day", "Night"));
+
+        moved.IsSuccessStatusCode.Should().BeTrue();
+        StoresOf(WrittenAt(await HistorySinceAsync(client, cursor), exercise)).Should().BeEquivalentTo("Exercise");
+    }
+
+    [Fact]
+    public async Task V3History_AfterAV1PostOfAStoredIdMovesADocumentLater_ReSendsTheRowThatJoinedItAtItsOldTime()
+    {
+        var oldTime = DateTimeOffset.UtcNow.AddHours(-4);
+        var (client, exercise, cursor) = await SeedJoinedRowAsync(oldTime);
+
+        var moved = await client.PostAsJsonAsync(
+            "/api/v1/profile", Document(OlderId, "Night", DateTimeOffset.UtcNow.AddHours(-2), "Day", "Night"));
+
+        moved.IsSuccessStatusCode.Should().BeTrue();
+        StoresOf(WrittenAt(await HistorySinceAsync(client, cursor), exercise)).Should().BeEquivalentTo("Exercise");
+    }
+
+    [Fact]
+    public async Task V3History_AfterAV3PutKeepsADocumentsTime_ReSendsNoRowThatJoinedIt()
+    {
+        var oldTime = DateTimeOffset.UtcNow.AddHours(-4);
+        var (client, _, _) = await SeedJoinedRowAsync(oldTime);
+        var exercise = await IdByNameAsync(client, "Exercise");
+        var stampedBefore = (await SettingsRowAsync(client, exercise))["modifiedAt"]!.GetValue<string>();
+        var edited = JsonNode.Parse(JsonSerializer.Serialize(Document(OlderId, "Night", oldTime, "Day", "Night")))!;
+        edited["store"]!["Day"]!["dia"] = 6;
+
+        var kept = await client.PutAsJsonAsync($"/api/v3/profile/{OlderId}", edited);
+
+        kept.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await SettingsRowAsync(client, exercise))["modifiedAt"]!.GetValue<string>().Should().Be(stampedBefore);
+    }
+
     [Fact]
     public async Task V3History_AfterSeveralRowsAreWrittenAfterTheNewest_ReSendsTheDocumentThatWasNewest()
     {

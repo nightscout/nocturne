@@ -1,8 +1,11 @@
-using Nocturne.API.Tests.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Audit;
+using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.V4;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -555,6 +558,7 @@ public class ProfileDecomposerTests
         public List<Guid?> SetDefaultCalls { get; } = [];
         public Mock<ITempBasalRateReresolver> TempBasalRates { get; } = new();
         public Mock<ILoopClosedLoopStamper> ClosedLoop { get; } = new();
+        public Mock<IProfileMoveStamper> Moves { get; } = MoveStamperTestDeps.Inert();
         private readonly UpsertOutcome _outcome;
 
         public Repositories(
@@ -564,7 +568,9 @@ public class ProfileDecomposerTests
             IReadOnlyList<TherapySettings>? storedSettings = null,
             UpsertOutcome outcome = UpsertOutcome.Created,
             IRemoteControlRegistrationRepository? registrations = null,
-            IReadOnlyCollection<string>? storedDocuments = null)
+            IReadOnlyCollection<string>? storedDocuments = null,
+            Func<string, IReadOnlyList<TherapySettings>>? rowsOf = null,
+            ILogger<ProfileDecomposer>? logger = null)
         {
             _outcome = outcome;
             var refused = refusedLegacyIds ?? [];
@@ -584,7 +590,7 @@ public class ProfileDecomposerTests
                 .Setup(x => x.GetDocumentRowsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) => ids
                     .Where(id => storedDocuments?.Contains(id) == true)
-                    .ToDictionary(id => id, id => (IReadOnlyList<TherapySettings>)[new TherapySettings { LegacyId = $"{id}:Default" }]));
+                    .ToDictionary(id => id, id => rowsOf?.Invoke(id) ?? [new TherapySettings { LegacyId = $"{id}:Default" }]));
             therapyMock
                 .Setup(x => x.SetDefaultAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
                 .Callback((Guid? id, CancellationToken _) => SetDefaultCalls.Add(id))
@@ -598,9 +604,10 @@ public class ProfileDecomposerTests
                 Mock<ITargetRangeScheduleRepository, TargetRangeSchedule>(null, [], onUpsert),
                 TempBasalRates.Object,
                 ClosedLoop.Object,
+                Moves.Object,
                 Moq.Mock.Of<IProfileProjectionService>(),
                 new AuditContext(),
-                NullLogger<ProfileDecomposer>.Instance,
+                logger ?? NullLogger<ProfileDecomposer>.Instance,
                 registrations ?? Moq.Mock.Of<IRemoteControlRegistrationRepository>(),
                 TimeProvider.System);
         }
@@ -688,6 +695,182 @@ public class ProfileDecomposerTests
         (repos.Written.OfType<TherapySettings>().Single().AdditionalProperties
             ?.ContainsKey(Nocturne.Core.Models.ProfileUploaderFields.DeviceTokenKey))
             .Should().NotBe(true, "a stale save-back after the registration's delete would bring its token back");
+    }
+
+    private static ProfileMove ReadMove() => new(new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc), [Guid.CreateVersion7()]);
+
+    private static Profile Moving(string id = "profile1")
+    {
+        var profile = BuildProfile(id);
+        profile.StartDate = "2026-05-01T00:00:00.000Z";
+        return profile;
+    }
+
+    [Fact]
+    public async Task APostOfAStoredDocument_StampsWhatDependedOnItAroundTheWrite()
+    {
+        var repos = new Repositories(storedDocuments: ["profile1"]);
+        var move = ReadMove();
+        repos.Moves
+            .Setup(m => m.BeforeWriteAsync(
+                It.IsAny<TherapySettings>(), new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(move);
+
+        await repos.Decomposer.DecomposeBatchAsync([Moving()], WriteOrigin.Live);
+
+        repos.Moves.Verify(m => m.AfterWriteAsync(move, It.IsAny<TherapySettings>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task APostOfADocumentWithSeveralRows_StampsFromTheNewestRowBeforeAndAfter()
+    {
+        var older = new TherapySettings { LegacyId = "profile1:Default", Timestamp = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc) };
+        var newer = new TherapySettings { LegacyId = "profile1:Night", Timestamp = new DateTime(2021, 1, 1, 0, 0, 0, DateTimeKind.Utc) };
+        var repos = new Repositories(storedDocuments: ["profile1"], rowsOf: _ => [older, newer]);
+        var move = ReadMove();
+        repos.Moves
+            .Setup(m => m.BeforeWriteAsync(It.IsAny<TherapySettings>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(move);
+
+        await repos.Decomposer.DecomposeBatchAsync([Moving()], WriteOrigin.Live);
+
+        repos.Moves.Verify(m => m.BeforeWriteAsync(newer, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+        repos.Moves.Verify(m => m.AfterWriteAsync(move, newer, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task AReadBackThatFailsAfterTheWriteCommitted_DoesNotFailTheWrite()
+    {
+        var reads = 0;
+        var logger = new Mock<ILogger<ProfileDecomposer>>();
+        var repos = new Repositories(storedDocuments: ["profile1"], logger: logger.Object, rowsOf: id =>
+            ++reads > 1 ? throw new DbUpdateException("read-back failed") : [new TherapySettings { LegacyId = $"{id}:Default" }]);
+        repos.Moves
+            .Setup(m => m.BeforeWriteAsync(It.IsAny<TherapySettings>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ReadMove());
+
+        var act = () => repos.Decomposer.DecomposeBatchAsync([Moving()], WriteOrigin.Live);
+
+        await act.Should().NotThrowAsync();
+        repos.Moves.Verify(m => m.AfterWriteAsync(It.IsAny<ProfileMove>(), It.IsAny<TherapySettings>(), It.IsAny<CancellationToken>()), Times.Never);
+        logger.Verify(
+            l => l.Log(
+                LogLevel.Warning, It.IsAny<EventId>(),
+                It.Is<It.IsAnyType>((state, _) => state.ToString()!.Contains("read back")),
+                It.IsAny<DbUpdateException>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task AWriteThatThrowsAfterAnEarlierTableCommitted_StillStampsWhatDependedOnTheDocument()
+    {
+        var upserts = 0;
+        var repos = new Repositories(storedDocuments: ["profile1"], onUpsert: () =>
+        {
+            if (++upserts > 1)
+                throw new InvalidOperationException("a later table failed");
+        });
+        var move = ReadMove();
+        repos.Moves
+            .Setup(m => m.BeforeWriteAsync(It.IsAny<TherapySettings>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(move);
+
+        var act = () => repos.Decomposer.DecomposeBatchAsync([Moving()], WriteOrigin.Live);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        repos.Moves.Verify(m => m.AfterWriteAsync(move, It.IsAny<TherapySettings>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task AReplaceThatThrowsAfterAnEarlierTableCommitted_StillStampsWhatDependedOnTheDocument()
+    {
+        var upserts = 0;
+        var repos = new Repositories(storedDocuments: ["profile1"], onUpsert: () =>
+        {
+            if (++upserts > 1)
+                throw new InvalidOperationException("a later table failed");
+        });
+        var move = ReadMove();
+        repos.Moves
+            .Setup(m => m.BeforeWriteAsync(It.IsAny<TherapySettings>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(move);
+
+        var act = () => repos.Decomposer.ReplaceDocumentAsync(Moving(), WriteOrigin.Live);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        repos.Moves.Verify(m => m.AfterWriteAsync(move, It.IsAny<TherapySettings>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ABatchWhoseLastVersionMovesTheDocument_ReadsWhatDependedOnItsStoredTime()
+    {
+        var stored = new TherapySettings
+        {
+            LegacyId = "profile1:Default",
+            Timestamp = new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc),
+        };
+        var repos = new Repositories(storedDocuments: ["profile1"], rowsOf: _ => [stored]);
+        var earlier = Moving();
+        earlier.StartDate = "2026-04-30T23:00:00.000Z";
+
+        await repos.Decomposer.DecomposeBatchAsync([Moving(), earlier], WriteOrigin.Live);
+
+        repos.Moves.Verify(
+            m => m.BeforeWriteAsync(stored, new DateTime(2026, 4, 30, 23, 0, 0, DateTimeKind.Utc), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task APostOfANewDocument_StampsNothing()
+    {
+        var repos = new Repositories();
+
+        await repos.Decomposer.DecomposeBatchAsync([Moving()], WriteOrigin.Live);
+
+        repos.Moves.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task AWriteThatMovesNothing_ReadsNoRowsBack()
+    {
+        var repos = new Repositories(storedDocuments: ["profile1"]);
+        repos.Moves
+            .Setup(m => m.BeforeWriteAsync(It.IsAny<TherapySettings>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ProfileMove.None);
+
+        await repos.Decomposer.DecomposeBatchAsync([Moving()], WriteOrigin.Live);
+
+        repos.Moves.Verify(m => m.AfterWriteAsync(It.IsAny<ProfileMove>(), It.IsAny<TherapySettings>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task AReplaceOfAStoredDocument_StampsWhatDependedOnItAroundTheWrite()
+    {
+        var repos = new Repositories(storedDocuments: ["profile1"]);
+        var move = ReadMove();
+        repos.Moves
+            .Setup(m => m.BeforeWriteAsync(It.IsAny<TherapySettings>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(move);
+
+        (await repos.Decomposer.ReplaceDocumentAsync(Moving(), WriteOrigin.Live)).Should().BeTrue();
+
+        repos.Moves.Verify(m => m.AfterWriteAsync(move, It.IsAny<TherapySettings>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task AReplaceThatWritesSomeStoresAndRefusesAnother_StillStampsWhatDependedOnTheDocument()
+    {
+        var repos = new Repositories(storedDocuments: ["profile1"], refusedLegacyIds: ["profile1:Night"]);
+        var move = ReadMove();
+        repos.Moves
+            .Setup(m => m.BeforeWriteAsync(It.IsAny<TherapySettings>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(move);
+        var document = Moving();
+        document.Store["Night"] = document.Store["Default"];
+
+        (await repos.Decomposer.ReplaceDocumentAsync(document, WriteOrigin.Live)).Should().BeFalse();
+
+        repos.Moves.Verify(m => m.AfterWriteAsync(move, It.IsAny<TherapySettings>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     private static Profile BuildProfile(

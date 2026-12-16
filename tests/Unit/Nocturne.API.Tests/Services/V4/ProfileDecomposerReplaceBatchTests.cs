@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.V4;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -76,6 +77,7 @@ public class ProfileDecomposerReplaceBatchTests
         _targets.Object,
         _reresolver.Object,
         _stamper.Object,
+        MoveStamperTestDeps.Inert().Object,
         _projection.Object,
         _audit,
         NullLogger<ProfileDecomposer>.Instance,

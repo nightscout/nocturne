@@ -1,8 +1,10 @@
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
-using Nocturne.API.Services.V4;
 using Nocturne.API.Services.Audit;
+using Nocturne.API.Services.Profiles;
+using Nocturne.API.Services.V4;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -90,6 +92,8 @@ public class ProfileDecomposerFixedQueryTests
     {
         var therapy = Table<ITherapySettingsRepository, TherapySettings>();
         therapy.Setup(r => r.GetDefaultsAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        therapy.Setup(r => r.GetDocumentRowsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, IReadOnlyList<TherapySettings>>());
         return new ProfileDecomposer(
             therapy.Object,
             Table<IBasalScheduleRepository, BasalSchedule>().Object,
@@ -98,6 +102,7 @@ public class ProfileDecomposerFixedQueryTests
             Table<ITargetRangeScheduleRepository, TargetRangeSchedule>().Object,
             Double<ITempBasalRateReresolver>().Object,
             Double<ILoopClosedLoopStamper>().Object,
+            MoveStamperTestDeps.Inert().Object,
             Double<IProfileProjectionService>().Object,
             new AuditContext(),
             NullLogger<ProfileDecomposer>.Instance,
