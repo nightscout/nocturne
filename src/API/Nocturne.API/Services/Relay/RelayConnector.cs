@@ -100,7 +100,10 @@ public class RelayConnector(
             now + TimeSpan.FromSeconds(Math.Max(authorization.ExpiresIn, 1)),
             interval,
             NextPoll(now, interval),
-            request.InstanceId), ct);
+            request.InstanceId)
+        {
+            Origin = origins[0],
+        }, ct);
         wakeup.Wake();
         return RelayStartRefusal.None;
     }

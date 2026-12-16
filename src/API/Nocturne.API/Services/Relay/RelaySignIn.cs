@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Options;
 using Nocturne.API.Models.Relay;
+using Nocturne.API.Multitenancy;
 using Nocturne.Core.Contracts.Auth;
 
 namespace Nocturne.API.Services.Relay;
@@ -34,8 +35,9 @@ public interface IRelaySignIn
 /// authenticates with, and the <c>oidc_providers</c> row its identities hang from.
 /// </summary>
 /// <remarks>
-/// Sign-in is offered while the instance is connected with a key the relay holds and its stored
-/// entitlement is current, not ended and names <see cref="Feature"/>. The relay checks the plan again
+/// Sign-in is offered while the instance is connected with a key the relay holds, at the address the
+/// relay registered it by, its stored entitlement is current, not ended and names <see cref="Feature"/>,
+/// and <see cref="IRelaySignInSwitch"/> is on. The relay checks the plan again
 /// on every sign-in, so this only keeps a button off the page that the relay would refuse; nothing
 /// here is needed for a passkey or another provider to work. The row is enabled exactly while sign-in
 /// is offered, so a relay identity counts as a way in (<c>WorkingOidcIdentityFilter</c>) only then.
@@ -44,7 +46,9 @@ public class RelaySignIn(
     IRelayRegistrationStore store,
     RelayEntitlements entitlements,
     IOidcProviderRepository providers,
+    IRelaySignInSwitch signInSwitch,
     IOptions<RelayOptions> options,
+    IOptions<BaseDomainOptions> baseDomain,
     TimeProvider time,
     ILogger<RelaySignIn> logger) : IRelaySignIn
 {
@@ -60,8 +64,18 @@ public class RelaySignIn(
     public async Task<RelaySignInClient?> OfferAsync(CancellationToken ct)
     {
         var registration = await store.ReadSummaryAsync(ct);
-        return Offer(registration.InstanceId, registration.Problem, entitlements.Stored(registration), time.GetUtcNow());
+        return OriginMatches(registration.Origin, baseDomain.Value) && await signInSwitch.IsOnAsync(ct)
+            ? Offer(registration.InstanceId, registration.Problem, entitlements.Stored(registration), time.GetUtcNow())
+            : null;
     }
+
+    /// <summary>
+    /// Whether this server is still at <paramref name="registered"/>, the origin the relay registered it
+    /// by. The relay's sign-in sends people back only there, so after a change of base domain sign-in is
+    /// off until a connect again. A registration that predates the stored origin is taken as matching.
+    /// </summary>
+    public static bool OriginMatches(string? registered, BaseDomainOptions baseDomain) =>
+        registered is null || registered == RelayConnector.OriginsOf(baseDomain)?[0];
 
     internal RelaySignInClient? Offer(string? instanceId, RelayProblem? problem, RelayEntitlement? entitlement, DateTimeOffset now) =>
         instanceId is not null
@@ -102,7 +116,9 @@ public class RelaySignIn(
     {
         var clientId = registration.InstanceId is { } instanceId ? ClientIdOf(instanceId) : null;
         var offered = registration.Key is not null
-            && Offer(registration.InstanceId, registration.Problem, entitlements.Stored(registration), time.GetUtcNow()) is not null;
+            && OriginMatches(registration.Origin, baseDomain.Value)
+            && Offer(registration.InstanceId, registration.Problem, entitlements.Stored(registration), time.GetUtcNow()) is not null
+            && await signInSwitch.IsOnAsync(ct);
         var wanted = (Issuer, clientId, offered);
         if (_saved == wanted)
             return;
@@ -116,4 +132,10 @@ public class RelaySignIn(
 
         _saved = wanted;
     }
+
+    /// <summary>
+    /// Forgets what this process last wrote, for when another process acts for the instance: the row
+    /// may change under it, and the next <see cref="ReconcileProviderAsync"/> then writes it again.
+    /// </summary>
+    public void ForgetSaved() => _saved = null;
 }

@@ -28,13 +28,13 @@ internal sealed class RelayRig : IAsyncDisposable
             Store, Client, Entitlements, Wakeup, Options, baseDomain, Time, NullLogger<RelayConnector>.Instance);
         State = new RelayConnectionState(Time);
         SignIn = new RelaySignIn(
-            Store, Entitlements, Providers.Object, Options, Time, NullLogger<RelaySignIn>.Instance);
+            Store, Entitlements, Providers.Object, SignInSwitch, Options, baseDomain, Time, NullLogger<RelaySignIn>.Instance);
         Worker = new RelayWorker(
             Store, Connector, Entitlements, Client, Relay.SocketConnector, State, Wakeup, SignIn, Time, WorkerLog)
         {
             Jitter = () => 0.5,
         };
-        Status = new RelayStatusReader(Store, Entitlements, State, Options, baseDomain, Time);
+        Status = new RelayStatusReader(Store, Entitlements, State, Options, baseDomain, Providers.Object, Subjects.Object, SignInSwitch, Time);
     }
 
     public ListLogger<RelayWorker> WorkerLog { get; } = new();
@@ -42,7 +42,13 @@ internal sealed class RelayRig : IAsyncDisposable
     /// <summary>The <c>oidc_providers</c> rows, which the worker keeps the relay row of in step with the offer.</summary>
     public Mock<IOidcProviderRepository> Providers { get; } = new();
 
+    /// <summary>The subjects, which the status counts the people who sign in only through the relay among.</summary>
+    public Mock<ISubjectRepository> Subjects { get; } = new();
+
     public RelaySignIn SignIn { get; }
+
+    /// <summary>The platform setting "Offer sign-in through Nocturne Relay", on until a test turns it off.</summary>
+    public InMemoryRelaySignInSwitch SignInSwitch { get; } = new();
 
     /// <summary>The server's base domain, which a test may change before it connects.</summary>
     public BaseDomainOptions BaseDomain { get; } = new() { BaseDomain = "night.example" };
@@ -71,4 +77,18 @@ internal sealed class RelayRig : IAsyncDisposable
     }
 
     public ValueTask DisposeAsync() => Relay.DisposeAsync();
+}
+
+/// <summary>An <see cref="IRelaySignInSwitch"/> held in memory.</summary>
+internal sealed class InMemoryRelaySignInSwitch : IRelaySignInSwitch
+{
+    public bool On { get; set; } = true;
+
+    public Task<bool> IsOnAsync(CancellationToken ct) => Task.FromResult(On);
+
+    public Task SetAsync(bool on, CancellationToken ct)
+    {
+        On = on;
+        return Task.CompletedTask;
+    }
 }

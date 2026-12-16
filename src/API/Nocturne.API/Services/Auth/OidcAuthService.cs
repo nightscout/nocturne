@@ -283,7 +283,13 @@ public class OidcAuthService : IOidcAuthService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Token exchange failed");
-            return CallbackParseResult.Fail("token_exchange_failed", ex.Message);
+            // The relay refuses a code once the plan has ended since the sign-in started, among other
+            // reasons it does not name at the token endpoint.
+            return provider.IsNocturneRelay
+                ? CallbackParseResult.Fail(
+                    EnumWireNames<AuthErrorCode>.Of(AuthErrorCode.RelayUnavailable),
+                    RelaySignInErrors.Describe(AuthErrorCode.RelayUnavailable))
+                : CallbackParseResult.Fail("token_exchange_failed", ex.Message);
         }
 
         OidcIdTokenClaims idTokenClaims;
@@ -459,7 +465,8 @@ public class OidcAuthService : IOidcAuthService
             idTokenClaims.Email,
             idTokenClaims.EmailVerified == true,
             idTokenClaims.Name ?? idTokenClaims.PreferredUsername,
-            provider.DefaultRoles
+            provider.DefaultRoles,
+            provider.IsNocturneRelay ? idTokenClaims.Idp : null
         );
 
         SignInAdmission admission = currentTenantId is { } admittedTo
@@ -980,7 +987,8 @@ public class OidcAuthService : IOidcAuthService
             claims.Sub,
             provider.IssuerUrl,
             claims.Email,
-            claims.EmailVerified == true);
+            claims.EmailVerified == true,
+            provider.IsNocturneRelay ? claims.Idp : null);
 
         return outcome switch
         {
@@ -1557,6 +1565,9 @@ public class OidcAuthService : IOidcAuthService
         public string? SessionId => Sid;
         public long? Iat { get; set; }
         public long? Exp { get; set; }
+
+        /// <summary>The account provider Nocturne Relay signed the person in with; no other provider sends it.</summary>
+        public string? Idp { get; set; }
     }
 
     /// <summary>

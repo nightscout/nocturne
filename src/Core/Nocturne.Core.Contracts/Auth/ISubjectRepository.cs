@@ -361,8 +361,8 @@ public interface ISubjectRepository
     /// serializable transaction, so two concurrent removals cannot both pass the check.
     /// </summary>
     /// <remarks>
-    /// Also refuses the last passkey of a tenant owner whose only other factors are Nocturne Relay
-    /// identities (<see cref="FactorRemovalResult.OwnerPasskeyRequired"/>).
+    /// Also refuses, for a tenant owner, a removal of either kind that would leave no passkey and only
+    /// Nocturne Relay identities among the working ones (<see cref="FactorRemovalResult.OwnerPasskeyRequired"/>).
     /// </remarks>
     Task<FactorRemovalResult> TryRemoveFactorAsync(Guid subjectId, SignInFactor factor, CancellationToken ct);
 
@@ -374,6 +374,13 @@ public interface ISubjectRepository
     /// would be unable to sign in if that provider went away (<c>OrphanedSubjectFilter</c>).
     /// </summary>
     Task<int> CountStrandedByProviderAsync(Guid providerId, CancellationToken ct);
+
+    /// <summary>
+    /// How many subjects holding a working identity at <paramref name="providerId"/>, on any tenant,
+    /// would sign in only through Nocturne Relay if that provider went away: no passkey, no other
+    /// working identity but relay identities, and at least one of those.
+    /// </summary>
+    Task<int> CountLeftOnRelayByProviderAsync(Guid providerId, CancellationToken ct);
 
     /// <summary>
     /// Whether any member of <paramref name="tenantId"/> holds a passkey or an identity at any

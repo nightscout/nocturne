@@ -427,6 +427,22 @@ public sealed class RelayWorkerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AfterTheLeaseCameBackTheRelayRowIsWrittenAgainSinceAnotherProcessMayHaveChangedIt()
+    {
+        var clientId = Guid.Parse(await _rig.ConnectAsync()).ToString("D");
+        await OpenAsync();
+        _rig.Store.HeldElsewhere(_rig.Time.GetUtcNow() + RelayWorker.LeaseDuration);
+        await _rig.Worker.TickAsync(CancellationToken.None).WaitAsync(Wait);
+
+        _rig.Time.Advance(RelayWorker.LeaseDuration + TimeSpan.FromSeconds(1));
+        await OpenAsync();
+
+        _rig.Providers.Verify(
+            p => p.SaveNocturneRelayAsync(_rig.SignIn.Issuer, clientId, true, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
+            Times.Exactly(2));
+    }
+
+    [Fact]
     public async Task ALostLeaseEndsTheSocketWithACloseFrame()
     {
         await _rig.ConnectAsync();

@@ -568,6 +568,10 @@ public class OidcController : ControllerBase
                 Email = i.Email,
                 LinkedAt = i.LinkedAt,
                 LastUsedAt = i.LastUsedAt,
+                IsNocturneRelay = i.IsNocturneRelay,
+                UpstreamProvider = i.UpstreamProvider,
+                NeedsRelink = i.NeedsRelink,
+                KeptForOwnerSignIn = i.IsWorking && standing.KeepsWorkingIdentity(i.IsNocturneRelay),
             }).ToList(),
         });
     }
@@ -1134,6 +1138,24 @@ public class LinkedOidcIdentityDto
     public string? Email { get; set; }
     public DateTime LinkedAt { get; set; }
     public DateTime? LastUsedAt { get; set; }
+
+    /// <summary>Whether the identity is Nocturne Relay's.</summary>
+    public bool IsNocturneRelay { get; set; }
+
+    /// <summary>For Nocturne Relay, the account provider it signed the person in with (such as <c>google</c>).</summary>
+    public string? UpstreamProvider { get; set; }
+
+    /// <summary>
+    /// For Nocturne Relay, whether the identity stopped working because this server connected to the
+    /// relay as a new instance, so the person links the relay again.
+    /// </summary>
+    public bool NeedsRelink { get; set; }
+
+    /// <summary>
+    /// Whether the caller owns a site and, without this identity, would sign in only through Nocturne
+    /// Relay, so it cannot be removed (<see cref="RelayPasskeyStanding.KeepsWorkingIdentity"/>).
+    /// </summary>
+    public bool KeptForOwnerSignIn { get; set; }
 }
 
 #endregion

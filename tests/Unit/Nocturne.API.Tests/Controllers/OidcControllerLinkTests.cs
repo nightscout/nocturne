@@ -264,6 +264,63 @@ public class OidcControllerLinkTests
         payload.Identities.Select(i => i.ProviderName).Should().BeEquivalentTo(new[] { "Keycloak", "Google" });
     }
 
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData(true, 0, true)]
+    [InlineData(true, 1, false)]
+    [InlineData(false, 0, false)]
+    public async Task GetLinkedIdentities_SaysAnOwnerWithoutAPasskeyAddsOneBeforeLinkingTheRelay(
+        bool owner, int passkeys, bool needsPasskey)
+    {
+        var subjectId = Guid.NewGuid();
+        SetAuthenticated(subjectId);
+        _subjectService.Setup(s => s.GetLinkedOidcIdentitiesAsync(subjectId)).ReturnsAsync([]);
+        _subjectService.Setup(s => s.GetRelayPasskeyStandingAsync(subjectId))
+            .ReturnsAsync(new RelayPasskeyStanding(owner, passkeys, RelayIdentities: 0, OtherIdentities: 1));
+
+        var result = await _controller.GetLinkedIdentities();
+
+        var payload = result.Result.Should().BeOfType<OkObjectResult>().Subject.Value
+            .Should().BeOfType<LinkedOidcIdentitiesResponse>().Subject;
+        payload.RelayNeedsPasskey.Should().Be(needsPasskey);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task GetLinkedIdentities_MarksTheIdentityAnOwnerWithoutAPasskeyKeepsAndTheRelayIdentityToLinkAgain()
+    {
+        var subjectId = Guid.NewGuid();
+        SetAuthenticated(subjectId);
+        var google = new SubjectOidcIdentity
+        {
+            Id = Guid.NewGuid(), SubjectId = subjectId, ProviderName = "Google", IsWorking = true,
+        };
+        var relay = new SubjectOidcIdentity
+        {
+            Id = Guid.NewGuid(), SubjectId = subjectId, ProviderName = "Nocturne Relay", IsWorking = true,
+            IsNocturneRelay = true, UpstreamProvider = "github",
+        };
+        var stale = new SubjectOidcIdentity
+        {
+            Id = Guid.NewGuid(), SubjectId = subjectId, ProviderName = "Nocturne Relay", IsWorking = false,
+            IsNocturneRelay = true, NeedsRelink = true,
+        };
+        _subjectService.Setup(s => s.GetLinkedOidcIdentitiesAsync(subjectId)).ReturnsAsync([google, relay, stale]);
+        _subjectService.Setup(s => s.GetRelayPasskeyStandingAsync(subjectId))
+            .ReturnsAsync(new RelayPasskeyStanding(IsOwner: true, Passkeys: 0, RelayIdentities: 1, OtherIdentities: 1));
+
+        var result = await _controller.GetLinkedIdentities();
+
+        var identities = result.Result.Should().BeOfType<OkObjectResult>().Subject.Value
+            .Should().BeOfType<LinkedOidcIdentitiesResponse>().Subject.Identities.ToDictionary(i => i.Id);
+        identities[google.Id].KeptForOwnerSignIn.Should().BeTrue();
+        identities[relay.Id].KeptForOwnerSignIn.Should().BeFalse();
+        identities[relay.Id].IsNocturneRelay.Should().BeTrue();
+        identities[relay.Id].UpstreamProvider.Should().Be("github");
+        identities[stale.Id].NeedsRelink.Should().BeTrue();
+        identities[stale.Id].KeptForOwnerSignIn.Should().BeFalse();
+    }
+
     // -- UnlinkIdentity ----------------------------------------------------------
 
     [Fact]

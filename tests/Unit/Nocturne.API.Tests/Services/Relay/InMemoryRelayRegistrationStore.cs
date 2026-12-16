@@ -38,6 +38,9 @@ internal sealed class InMemoryRelayRegistrationStore : IRelayRegistrationStore
             var r = _registration;
             return Task.FromResult(_exists
                 ? new RelayRegistrationSummary(r.InstanceId, r.Key?.Thumbprint, r.EntitlementToken, r.EntitlementFetchedAt, r.Problem)
+                {
+                    Origin = r.Origin,
+                }
                 : RelayRegistrationSummary.None);
         }
     }
@@ -116,7 +119,10 @@ internal sealed class InMemoryRelayRegistrationStore : IRelayRegistrationStore
                 return Task.FromResult(false);
 
             _registration = new RelayRegistration(
-                instanceId, pending.Key, now, null, entitlementToken, entitlementToken is null ? null : now, null);
+                instanceId, pending.Key, now, null, entitlementToken, entitlementToken is null ? null : now, null)
+            {
+                Origin = pending.Origin,
+            };
             return Task.FromResult(true);
         }
     }

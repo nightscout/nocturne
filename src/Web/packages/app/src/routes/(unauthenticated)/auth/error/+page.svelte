@@ -46,7 +46,7 @@
       [AuthErrorCode.ProviderError]: "Provider error",
       [AuthErrorCode.OidcDisabled]: "Authentication disabled",
       [AuthErrorCode.RelayConsentDeclined]: "Sign-in stopped",
-      [AuthErrorCode.RelayNotLinked]: "Account not linked",
+      [AuthErrorCode.RelayNotLinked]: "New sign-ins paused",
       [AuthErrorCode.RelayPlanEnded]: "Nocturne Relay sign-in is not available",
       [AuthErrorCode.RelayUnavailable]: "Nocturne Relay sign-in is not available",
       [AuthErrorCode.RelayDenied]: "Access denied",
@@ -79,7 +79,7 @@
       [AuthErrorCode.RelayConsentDeclined]:
         "You stopped the sign-in on the Nocturne Relay consent page. To sign in through Nocturne Relay, try again and accept. You can also sign in with a passkey.",
       [AuthErrorCode.RelayNotLinked]:
-        "Your account on this server is not linked to Nocturne Relay sign-in. Sign in with a passkey, then link Nocturne Relay sign-in on your account page.",
+        "The Nocturne Relay plan of this server is in its grace period. During this period, only people who signed in through Nocturne Relay before can sign in with it. You cannot link it until the plan is paid again. Sign in with a passkey or with a different sign-in method.",
       [AuthErrorCode.RelayPlanEnded]:
         "The Nocturne Relay plan of this server has ended. Sign in with a passkey or with a different sign-in method.",
       [AuthErrorCode.RelayUnavailable]:

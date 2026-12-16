@@ -31,7 +31,7 @@ internal static class FactorRemovalExtensions
                 title: "Conflict",
                 extensions: new Dictionary<string, object?> { ["error"] = "last_factor" }),
             FactorRemovalResult.OwnerPasskeyRequired => controller.Problem(
-                detail: "A site owner who signs in through Nocturne Relay keeps at least one passkey.",
+                detail: "A site owner keeps a way to sign in that does not go through Nocturne Relay.",
                 statusCode: StatusCodes.Status409Conflict,
                 title: "Conflict",
                 extensions: new Dictionary<string, object?> { ["error"] = OwnerPasskeyRequiredCode }),

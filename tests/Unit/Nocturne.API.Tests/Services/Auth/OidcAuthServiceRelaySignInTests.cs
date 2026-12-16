@@ -63,7 +63,7 @@ public class OidcAuthServiceRelaySignInTests : IAsyncLifetime
         _subjects.Setup(s => s.GetRelayPasskeyStandingAsync(_subjectId)).ReturnsAsync(RelayPasskeyStanding.None);
         _subjects
             .Setup(s => s.AttachOidcIdentityAsync(
-                _subjectId, _relay.Id, PairwiseSub, _relay.IssuerUrl, It.IsAny<string?>(), It.IsAny<bool>()))
+                _subjectId, _relay.Id, PairwiseSub, _relay.IssuerUrl, It.IsAny<string?>(), It.IsAny<bool>(), "google"))
             .ReturnsAsync((OidcLinkOutcome.Created, Guid.NewGuid()));
 
         var http = new Mock<IHttpClientFactory>();
@@ -196,6 +196,34 @@ public class OidcAuthServiceRelaySignInTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AnIdTokenCarryingAnotherSignInsNonceIsRefused()
+    {
+        var (_, state, _) = await StartLinkAsync();
+        _tokenEndpoint.IdToken = IdToken("another-sign-in");
+
+        var result = await _service.HandleLinkCallbackAsync(
+            Code, state, state, _subjectId, callbackIssuer: _rig.SignIn.Issuer);
+
+        result.Success.Should().BeFalse();
+        result.Error.Should().Be("invalid_nonce");
+        VerifyNothingAttached();
+    }
+
+    [Fact]
+    public async Task ARefusedCodeIsReportedAsTheRelayBeingUnavailable()
+    {
+        var (_, state, _) = await StartLinkAsync();
+        _tokenEndpoint.Refuse = true;
+
+        var result = await _service.HandleLinkCallbackAsync(
+            Code, state, state, _subjectId, callbackIssuer: _rig.SignIn.Issuer);
+
+        result.Success.Should().BeFalse();
+        result.Error.Should().Be("relay_unavailable");
+        VerifyNothingAttached();
+    }
+
+    [Fact]
     public async Task WithoutTheKeyTheRelayHoldsTheCodeIsNotRedeemedAndTheRelayIsNamedAsUnavailable()
     {
         var (_, state, _) = await StartLinkAsync();
@@ -213,7 +241,7 @@ public class OidcAuthServiceRelaySignInTests : IAsyncLifetime
     public async Task AnOwnerWithoutAPasskeyCannotStartALink()
     {
         _subjects.Setup(s => s.GetRelayPasskeyStandingAsync(_subjectId))
-            .ReturnsAsync(new RelayPasskeyStanding(IsOwner: true, Passkeys: 0, RelayIsOnlyOtherWayIn: false));
+            .ReturnsAsync(new RelayPasskeyStanding(IsOwner: true, Passkeys: 0, RelayIdentities: 0, OtherIdentities: 1));
 
         var act = () => _service.GenerateLinkAuthorizationUrlAsync(_relay.Id, _subjectId);
 
@@ -226,7 +254,7 @@ public class OidcAuthServiceRelaySignInTests : IAsyncLifetime
         var (_, state, nonce) = await StartLinkAsync();
         _tokenEndpoint.IdToken = IdToken(nonce);
         _subjects.Setup(s => s.GetRelayPasskeyStandingAsync(_subjectId))
-            .ReturnsAsync(new RelayPasskeyStanding(IsOwner: true, Passkeys: 0, RelayIsOnlyOtherWayIn: false));
+            .ReturnsAsync(new RelayPasskeyStanding(IsOwner: true, Passkeys: 0, RelayIdentities: 0, OtherIdentities: 1));
 
         var result = await _service.HandleLinkCallbackAsync(
             Code, state, state, _subjectId, callbackIssuer: _rig.SignIn.Issuer);
@@ -278,13 +306,15 @@ public class OidcAuthServiceRelaySignInTests : IAsyncLifetime
         _subjects.Verify(
             s => s.AttachOidcIdentityAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(),
-                It.IsAny<string?>(), It.IsAny<bool>()),
+                It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<string?>()),
             Times.Never);
 
     /// <summary>The broker's token endpoint: records the form and the Authorization header it was sent, and answers the ID token.</summary>
     private sealed class TokenEndpoint : HttpMessageHandler
     {
         public string IdToken { get; set; } = "";
+
+        public bool Refuse { get; set; }
 
         public System.Collections.Specialized.NameValueCollection? Form { get; private set; }
 
@@ -294,6 +324,14 @@ public class OidcAuthServiceRelaySignInTests : IAsyncLifetime
         {
             Form = HttpUtility.ParseQueryString(await request.Content!.ReadAsStringAsync(ct));
             Authorization = request.Headers.Authorization?.ToString();
+            if (Refuse)
+            {
+                return new HttpResponseMessage(HttpStatusCode.BadRequest)
+                {
+                    Content = new StringContent("""{"error":"invalid_grant"}""", Encoding.UTF8, "application/json"),
+                };
+            }
+
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(

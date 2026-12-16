@@ -125,6 +125,8 @@ public sealed class RelayWorker(
     {
         if (await KeepConnectionAsync(ct) is { } registration)
             await signIn.ReconcileProviderAsync(registration, ct);
+        else
+            signIn.ForgetSaved();
     }
 
     /// <summary>

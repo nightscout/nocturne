@@ -212,6 +212,10 @@
       await loadRelay();
       return result;
     },
+    onSetSignIn: async (on: boolean) => {
+      await relayRemote.setRelaySignIn({ on });
+      await loadRelay();
+    },
   };
 
   // The ledger is read only once its tab is opened.

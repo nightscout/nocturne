@@ -1008,7 +1008,7 @@ public class SubjectRepositoryTests : IDisposable
         await LinkAsync(owner, relay, "pairwise", "https://relay.example/api/v1/signin");
 
         (await Subjects().GetRelayPasskeyStandingAsync(owner, CancellationToken.None))
-            .Should().Be(new RelayPasskeyStanding(IsOwner: true, Passkeys: 2, RelayIsOnlyOtherWayIn: true));
+            .Should().Be(new RelayPasskeyStanding(IsOwner: true, Passkeys: 2, RelayIdentities: 1, OtherIdentities: 0));
         (await Subjects().TryRemoveFactorAsync(owner, new SignInFactor.Passkey(first), CancellationToken.None))
             .Should().Be(FactorRemovalResult.Removed);
         (await Subjects().TryRemoveFactorAsync(owner, new SignInFactor.Passkey(second), CancellationToken.None))
@@ -1031,7 +1031,7 @@ public class SubjectRepositoryTests : IDisposable
         await LinkAsync(member, relay, "pairwise-2", "https://relay.example/api/v1/signin");
 
         (await Subjects().GetRelayPasskeyStandingAsync(member, CancellationToken.None))
-            .Should().Be(new RelayPasskeyStanding(IsOwner: false, Passkeys: 1, RelayIsOnlyOtherWayIn: true));
+            .Should().Be(new RelayPasskeyStanding(IsOwner: false, Passkeys: 1, RelayIdentities: 1, OtherIdentities: 0));
         (await Subjects().TryRemoveFactorAsync(owner, new SignInFactor.Passkey(ownersPasskey), CancellationToken.None))
             .Should().Be(FactorRemovalResult.Removed);
         (await Subjects().TryRemoveFactorAsync(member, new SignInFactor.Passkey(membersPasskey), CancellationToken.None))
@@ -1049,8 +1049,124 @@ public class SubjectRepositoryTests : IDisposable
 
         var standing = await Subjects().GetRelayPasskeyStandingAsync(owner, CancellationToken.None);
 
-        standing.Should().Be(new RelayPasskeyStanding(IsOwner: true, Passkeys: 0, RelayIsOnlyOtherWayIn: false));
+        standing.Should().Be(new RelayPasskeyStanding(IsOwner: true, Passkeys: 0, RelayIdentities: 0, OtherIdentities: 1));
         standing.LinkNeedsPasskey.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task AnOwnerCannotLeaveTheRelayAsTheirOnlyWayInByRemovingThePasskeyFirstAndThenTheOtherProvider()
+    {
+        var relay = AddRelayProvider();
+        var owner = await CreateAsync(new NewSubject("Owner"));
+        AddMemberWithRole(_tenant, owner, RoleSeeds.Owner);
+        var passkey = AddPasskey(owner);
+        var google = await LinkAsync(owner, _provider, "ext-1");
+        await LinkAsync(owner, relay, "pairwise", "https://relay.example/api/v1/signin");
+
+        (await Subjects().TryRemoveFactorAsync(owner, new SignInFactor.Passkey(passkey), CancellationToken.None))
+            .Should().Be(FactorRemovalResult.Removed, "the other provider is still a way in that outlasts the relay");
+        (await Subjects().GetRelayPasskeyStandingAsync(owner, CancellationToken.None)).KeepsWorkingIdentity(isRelay: false)
+            .Should().BeTrue();
+        (await Subjects().TryRemoveFactorAsync(owner, new SignInFactor.OidcIdentity(google), CancellationToken.None))
+            .Should().Be(FactorRemovalResult.OwnerPasskeyRequired);
+    }
+
+    [Fact]
+    public async Task WithRelaySignInTurnedOffAnOwnerStillKeepsAWayInThatDoesNotGoThroughTheRelay()
+    {
+        var relay = AddRelayProvider(enabled: false);
+        var withPasskey = await CreateAsync(new NewSubject("Passkey"));
+        AddMemberWithRole(_tenant, withPasskey, RoleSeeds.Owner);
+        var passkey = AddPasskey(withPasskey);
+        await LinkAsync(withPasskey, relay, "pairwise-1", "https://relay.example/api/v1/signin");
+        var withGoogle = await CreateAsync(new NewSubject("Google"));
+        AddMemberWithRole(_tenant, withGoogle, RoleSeeds.Owner);
+        var google = await LinkAsync(withGoogle, _provider, "ext-1");
+        await LinkAsync(withGoogle, relay, "pairwise-2", "https://relay.example/api/v1/signin");
+
+        (await Subjects().TryRemoveFactorAsync(withPasskey, new SignInFactor.Passkey(passkey), CancellationToken.None))
+            .Should().Be(FactorRemovalResult.LastPrimaryFactor);
+        (await Subjects().TryRemoveFactorAsync(withGoogle, new SignInFactor.OidcIdentity(google), CancellationToken.None))
+            .Should().Be(FactorRemovalResult.LastPrimaryFactor);
+    }
+
+    [Fact]
+    public async Task BeforeRelaySignInIsTurnedOffTheMembersWithNoOtherWayInAreCounted()
+    {
+        var relay = AddRelayProvider();
+        var onlyRelay = await CreateAsync(new NewSubject("OnlyRelay"));
+        AddMember(_tenant, onlyRelay);
+        await LinkAsync(onlyRelay, relay, "pairwise-1", "https://relay.example/api/v1/signin");
+        var alsoGoogle = await CreateAsync(new NewSubject("AlsoGoogle"));
+        AddMember(_tenant, alsoGoogle);
+        await LinkAsync(alsoGoogle, _provider, "ext-1");
+        await LinkAsync(alsoGoogle, relay, "pairwise-2", "https://relay.example/api/v1/signin");
+
+        (await Subjects().CountStrandedByProviderAsync(relay, CancellationToken.None)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task AMemberWhoOwnsNothingMayLeaveTheRelayAsTheirOnlyWayIn()
+    {
+        var relay = AddRelayProvider();
+        var member = await CreateAsync(new NewSubject("Member"));
+        AddMember(_tenant, member);
+        var google = await LinkAsync(member, _provider, "ext-1");
+        await LinkAsync(member, relay, "pairwise", "https://relay.example/api/v1/signin");
+
+        (await Subjects().TryRemoveFactorAsync(member, new SignInFactor.OidcIdentity(google), CancellationToken.None))
+            .Should().Be(FactorRemovalResult.Removed);
+        (await Subjects().GetRelayPasskeyStandingAsync(member, CancellationToken.None)).SignsInOnlyThroughRelay.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ARelayIdentityIssuedToAnEarlierClientIdNoLongerSignsInAndLinkingTheRelayAgainReplacesIt()
+    {
+        var relay = AddRelayProvider();
+        var member = await CreateAsync(new NewSubject("Member"));
+        AddMember(_tenant, member);
+        await LinkAsync(member, relay, "pairwise-old", "https://relay.example/api/v1/signin");
+        (await Subjects().CountStrandedByProviderAsync(relay, CancellationToken.None)).Should().Be(1);
+
+        using (var db = _db.CreateContext())
+        {
+            db.OidcProviders.Single(p => p.Id == relay).ClientId = Guid.NewGuid().ToString("D");
+            db.SaveChanges();
+        }
+
+        var stale = (await Subjects().GetOidcIdentitiesAsync(member, CancellationToken.None)).Single();
+        stale.Should().BeEquivalentTo(new { IsNocturneRelay = true, IsWorking = false, NeedsRelink = true });
+        (await Subjects().CountPrimaryAuthFactorsAsync(member, CancellationToken.None)).Should().Be(0);
+        (await Subjects().CountStrandedByProviderAsync(relay, CancellationToken.None))
+            .Should().Be(0, "nobody holds a working identity at the relay, so nobody can lose it");
+
+        await Subjects().AddOidcIdentityAsync(
+            new NewSubjectOidcIdentity(member, relay, "pairwise-new", "https://relay.example/api/v1/signin", null, Now, UpstreamProvider: "github"),
+            CancellationToken.None);
+
+        var linked = (await Subjects().GetOidcIdentitiesAsync(member, CancellationToken.None)).Single();
+        linked.Should().BeEquivalentTo(new
+        {
+            OidcSubjectId = "pairwise-new", IsWorking = true, NeedsRelink = false, UpstreamProvider = "github",
+        });
+    }
+
+    [Fact]
+    public async Task RemovingAProviderCountsThePeopleItWouldLeaveSigningInOnlyThroughTheRelay()
+    {
+        var relay = AddRelayProvider();
+        var leftOnRelay = await CreateAsync(new NewSubject("Left"));
+        await LinkAsync(leftOnRelay, _provider, "ext-1");
+        await LinkAsync(leftOnRelay, relay, "pairwise-1", "https://relay.example/api/v1/signin");
+        var withPasskey = await CreateAsync(new NewSubject("Passkey"));
+        AddPasskey(withPasskey);
+        await LinkAsync(withPasskey, _provider, "ext-2");
+        await LinkAsync(withPasskey, relay, "pairwise-2", "https://relay.example/api/v1/signin");
+        var withoutRelay = await CreateAsync(new NewSubject("NoRelay"));
+        await LinkAsync(withoutRelay, _provider, "ext-3");
+
+        (await Subjects().CountLeftOnRelayByProviderAsync(_provider, CancellationToken.None)).Should().Be(1);
+        (await Subjects().CountLeftOnRelayByProviderAsync(relay, CancellationToken.None)).Should().Be(0);
     }
 
     [Fact]

@@ -54,7 +54,10 @@ public enum AuthErrorCode
     [EnumMember(Value = "relay_consent_declined"), JsonStringEnumMemberName("relay_consent_declined")]
     RelayConsentDeclined,
 
-    /// <summary>Nocturne Relay has no sign-in link for the person on this server.</summary>
+    /// <summary>
+    /// The relay plan is in its grace period, which admits only people who signed in through the relay
+    /// before, and the person has not.
+    /// </summary>
     [EnumMember(Value = "relay_not_linked"), JsonStringEnumMemberName("relay_not_linked")]
     RelayNotLinked,
 

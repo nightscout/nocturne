@@ -34,7 +34,7 @@ public static class RelaySignInErrors
     public static string Describe(AuthErrorCode code) => code switch
     {
         AuthErrorCode.RelayConsentDeclined => "The sign-in through Nocturne Relay was stopped on the consent page.",
-        AuthErrorCode.RelayNotLinked => "This account is not linked to sign-in through Nocturne Relay.",
+        AuthErrorCode.RelayNotLinked => "The Nocturne Relay plan of this server is in its grace period, which admits no new sign-ins.",
         AuthErrorCode.RelayPlanEnded => "The Nocturne Relay plan of this server has ended.",
         AuthErrorCode.RelayUnavailable => "Nocturne Relay cannot sign you in now.",
         AuthErrorCode.RelayDenied => "The account provider refused the sign-in.",

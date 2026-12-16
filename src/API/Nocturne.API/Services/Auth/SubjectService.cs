@@ -70,7 +70,8 @@ public class SubjectService : ISubjectService
         string? email = null,
         bool emailVerified = false,
         string? name = null,
-        IEnumerable<string>? defaultRoles = null
+        IEnumerable<string>? defaultRoles = null,
+        string? upstreamProvider = null
     )
     {
         var verifiedEmail = emailVerified && !string.IsNullOrEmpty(email) ? email : null;
@@ -100,7 +101,7 @@ public class SubjectService : ISubjectService
                     Name: name ?? email ?? oidcSubjectId,
                     Email: verifiedEmail,
                     RoleNames: defaultRoles?.ToList(),
-                    OidcIdentity: new NewOidcLink(providerId, oidcSubjectId, issuer, email, now),
+                    OidcIdentity: new NewOidcLink(providerId, oidcSubjectId, issuer, email, now, upstreamProvider),
                     EmailConfirmedAt: verifiedEmail is null ? null : now),
                 CancellationToken.None));
         if (winner is not null)
@@ -307,7 +308,7 @@ public class SubjectService : ISubjectService
     /// <inheritdoc />
     public async Task<(OidcLinkOutcome Outcome, Guid? IdentityId)> AttachOidcIdentityAsync(
         Guid subjectId, Guid providerId, string oidcSubjectId, string issuer, string? email,
-        bool emailVerified)
+        bool emailVerified, string? upstreamProvider = null)
     {
         issuer = OidcIssuer.Stored(issuer);
         var existing = await _subjects.FindByOidcIdentityAsync(oidcSubjectId, issuer, CancellationToken.None);
@@ -317,7 +318,7 @@ public class SubjectService : ISubjectService
                 oidcSubjectId,
                 issuer,
                 () => _subjects.AddOidcIdentityAsync(
-                    new NewSubjectOidcIdentity(subjectId, providerId, oidcSubjectId, issuer, email, _time.GetUtcNow().UtcDateTime),
+                    new NewSubjectOidcIdentity(subjectId, providerId, oidcSubjectId, issuer, email, _time.GetUtcNow().UtcDateTime, upstreamProvider),
                     CancellationToken.None));
             if (winner is null)
             {

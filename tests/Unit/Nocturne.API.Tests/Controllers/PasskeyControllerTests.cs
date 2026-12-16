@@ -4652,7 +4652,7 @@ public class PasskeyControllerTests : IDisposable
         _passkeyService.Setup(s => s.GetCredentialsAsync(_subjectId)).ReturnsAsync(
             Enumerable.Range(0, passkeys).Select(_ => new PasskeyCredentialInfo(Guid.CreateVersion7(), null, DateTime.UtcNow, null, null)).ToList());
         _subjectService.Setup(s => s.GetRelayPasskeyStandingAsync(_subjectId))
-            .ReturnsAsync(new RelayPasskeyStanding(owner, passkeys, relayIsOnlyOtherWayIn));
+            .ReturnsAsync(new RelayPasskeyStanding(owner, passkeys, RelayIdentities: 1, OtherIdentities: relayIsOnlyOtherWayIn ? 0 : 1));
 
         var result = await _controller.ListCredentials();
 

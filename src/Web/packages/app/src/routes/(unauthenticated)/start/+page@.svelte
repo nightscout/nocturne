@@ -110,6 +110,8 @@
   let signedInAfterRegistration = $state(false);
 
   const signedIn = $derived(signedInAfterRegistration || (info?.signedIn ?? false));
+  /** The owner of a site keeps a way to sign in that does not go through Nocturne Relay. */
+  const needsPasskey = $derived(!signedInAfterRegistration && (info?.viewerNeedsPasskey ?? false));
 
   let qrDataUrl = $state<string | null>(null);
   $effect(() => {
@@ -223,7 +225,9 @@
   }
 
   const canGoNext = $derived(
-    step === "welcome" || (step === "address" && addressReady) || (step === "done" && !!siteAddress)
+    (step === "welcome" && !needsPasskey) ||
+      (step === "address" && addressReady) ||
+      (step === "done" && !!siteAddress)
   );
   const canGoBack = $derived(step === "address" || (step === "account" && !isWorking));
   const nextLabel = $derived(
@@ -363,6 +367,15 @@
                   </div>
                 </div>
               </dl>
+              {#if needsPasskey}
+                <p
+                  class="mx-auto mt-4 max-w-lg text-center text-sm text-muted-foreground"
+                  data-testid="needs-passkey-welcome"
+                >
+                  You sign in only through Nocturne Relay. The owner of a site must have a passkey
+                  too. Add a passkey in your account settings, then open this link again.
+                </p>
+              {/if}
               {#if info.invite?.expiresAt}
                 <p class="mt-4 text-center text-sm text-muted-foreground">
                   This link stops working on {formatNumericDate(new Date(info.invite.expiresAt))}.
@@ -440,12 +453,24 @@
                   {/if}
                   <Button
                     size="lg"
-                    disabled={isWorking || availability.current.state !== "available"}
+                    disabled={isWorking ||
+                      needsPasskey ||
+                      availability.current.state !== "available"}
                     onclick={createAsSignedIn}
                   >
                     {#if isWorking}<Loader2 class="h-4 w-4 animate-spin" />{/if}
                     Make my site
                   </Button>
+                  {#if needsPasskey}
+                    <p
+                      class="text-center text-sm text-muted-foreground"
+                      data-testid="needs-passkey"
+                    >
+                      You sign in only through Nocturne Relay. The owner of a site must have a
+                      passkey too. Add a passkey in your account settings, then open this link
+                      again.
+                    </p>
+                  {/if}
                 {:else}
                   <PasskeyRegistrationForm
                     onRegister={registerWithPasskey}

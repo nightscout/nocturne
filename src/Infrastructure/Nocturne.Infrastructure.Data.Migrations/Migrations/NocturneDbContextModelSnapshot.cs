@@ -5485,6 +5485,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("last_error");
 
+                    b.Property<string>("Origin")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("origin");
+
                     b.Property<string>("PendingDeviceCode")
                         .HasMaxLength(512)
                         .HasColumnType("character varying(512)")
@@ -5501,6 +5506,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<DateTime?>("PendingNextPollAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("pending_next_poll_at");
+
+                    b.Property<string>("PendingOrigin")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("pending_origin");
 
                     b.Property<byte[]>("PendingProtectedPrivateKey")
                         .HasColumnType("bytea")
@@ -6673,6 +6683,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("ClientId")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("client_id");
+
                     b.Property<string>("Email")
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)")
@@ -6705,6 +6720,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<Guid>("SubjectId")
                         .HasColumnType("uuid")
                         .HasColumnName("subject_id");
+
+                    b.Property<string>("UpstreamProvider")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("upstream_provider");
 
                     b.HasKey("Id");
 

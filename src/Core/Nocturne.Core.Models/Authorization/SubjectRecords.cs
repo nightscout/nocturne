@@ -31,12 +31,14 @@ public sealed record NewSubject(
     DateTime? EmailConfirmedAt = null);
 
 /// <summary>An OIDC identity to link to the subject it is stored with.</summary>
+/// <param name="UpstreamProvider">The account provider Nocturne Relay signed the person in with; null for any other provider.</param>
 public sealed record NewOidcLink(
     Guid ProviderId,
     string OidcSubjectId,
     string Issuer,
     string? Email,
-    DateTime LinkedAt);
+    DateTime LinkedAt,
+    string? UpstreamProvider = null);
 
 /// <summary>A stored subject.</summary>
 /// <param name="Roles">
@@ -230,13 +232,15 @@ public abstract record SignInFactor
 }
 
 /// <summary>An OIDC identity to link to a subject.</summary>
+/// <param name="UpstreamProvider">The account provider Nocturne Relay signed the person in with; null for any other provider.</param>
 public sealed record NewSubjectOidcIdentity(
     Guid SubjectId,
     Guid ProviderId,
     string OidcSubjectId,
     string Issuer,
     string? Email,
-    DateTime LinkedAt);
+    DateTime LinkedAt,
+    string? UpstreamProvider = null);
 
 /// <summary>An OIDC identity with the subject it links to.</summary>
 public sealed record OidcIdentityMatch(SubjectOidcIdentity Identity, SubjectRecord Subject);
