@@ -135,7 +135,7 @@ public sealed record RelayHealth(
             ? $"Nocturne Relay stopped at {since.UtcDateTime:yyyy-MM-dd HH:mm} UTC"
             : "Nocturne Relay cannot be reached",
         RelayHold.SendsFailing => $"The last {FailedSendsDown} sends through Nocturne Relay failed",
-        RelayHold.TransportFailing => "Nocturne Relay reports that it cannot reach this platform",
+        RelayHold.TransportFailing => "Nocturne Relay cannot deliver to this platform now",
         _ => "Nocturne Relay cannot deliver",
     };
 

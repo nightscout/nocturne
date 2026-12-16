@@ -13,7 +13,7 @@ export function relayHoldText(hold: string | undefined, since: string | undefine
     case RelayHold.SendsFailing:
       return "The last 3 sends through Nocturne Relay failed.";
     case RelayHold.TransportFailing:
-      return "Nocturne Relay cannot reach this chat service.";
+      return "Nocturne Relay cannot deliver to this chat service now.";
     case RelayHold.PlanEnded:
       return "The Nocturne Relay plan of this server has ended.";
     case RelayHold.NoPlanToken:
@@ -43,7 +43,7 @@ export function relayFallbackReasonText(reason: string | undefined): string | nu
     case RelayFallbackReason.SendsFailing:
       return "The last 3 sends through Nocturne Relay failed.";
     case RelayFallbackReason.TransportFailing:
-      return "Nocturne Relay could not reach the chat service.";
+      return "Nocturne Relay could not deliver to the chat service.";
     case RelayFallbackReason.NoStatus:
       return "Nocturne Relay sent no status in 60 seconds.";
     case RelayFallbackReason.NoReport:
