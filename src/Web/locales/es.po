@@ -62246,11 +62246,11 @@ msgstr "Vuelve a iniciar sesión para cambiar este acceso."
 msgid "Write-back is paused"
 msgstr "La escritura en el origen está en pausa"
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
+#: src/lib/connectors/write-back-pause.svelte.ts
 msgid "The source refused a write because no API secret is set."
 msgstr "El servicio de origen ha rechazado la escritura porque no se ha configurado ningún secreto de API."
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
+#: src/lib/connectors/write-back-pause.svelte.ts
 msgid "The source refused the API secret."
 msgstr "El servicio de origen ha rechazado el secreto de API."
 
@@ -62258,9 +62258,8 @@ msgstr "El servicio de origen ha rechazado el secreto de API."
 msgid "Reading from the source still works."
 msgstr "La lectura desde el servicio de origen sigue funcionando."
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-msgid "<0/> <1/> Nocturne does not send the records it saves while write-back is paused. Save the connector settings with the correct API secret to start write-back again."
-msgstr "<0/> <1/> Nocturne no envía los registros que guarda mientras la escritura en el origen está en pausa. Guarda la configuración del conector con el secreto de API correcto para reanudarla."
+#~ msgid "<0/> <1/> Nocturne does not send the records it saves while write-back is paused. Save the connector settings with the correct API secret to start write-back again."
+#~ msgstr "<0/> <1/> Nocturne no envía los registros que guarda mientras la escritura en el origen está en pausa. Guarda la configuración del conector con el secreto de API correcto para reanudarla."
 
 #: src/lib/components/layout/SidebarNotifications.svelte
 msgid "To see"
@@ -63863,4 +63862,52 @@ msgstr ""
 
 #: src/lib/utils/uploader-labels.svelte.ts
 msgid "Automated insulin dosing for Android"
+msgstr ""
+
+#: src/lib/connectors/write-back-pause.svelte.ts
+msgid "Save the connector settings with the correct API secret to start write-back again."
+msgstr ""
+
+#. 0: writeBackPauseReason(selectedConnector.writeBackPause); 1: writeBackPauseRemedy()
+#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
+msgid "{0} <0/> Nocturne does not send the records it saves while write-back is paused. {1}"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "The Nightscout connector is not configured."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "Nocturne has not imported your history yet."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "The write-back connection is failing."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "Write-back is turned off."
+msgstr ""
+
+#. 0: writeBackPauseReason(status.writeBack.pause); 1: writeBackPauseRemedy()
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "Write-back is paused. {0} {1}"
+msgstr ""
+
+#. 0: writeBackPauseRemedy()
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "Write-back is paused. {0}"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "API compatibility is too low. Look at the differences."
+msgstr ""
+
+#. 0: status.compatibility.compatibilityScore.toFixed(1)
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "API compatibility is {0}%. Look at the differences."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "<0/> Failing"
 msgstr ""
