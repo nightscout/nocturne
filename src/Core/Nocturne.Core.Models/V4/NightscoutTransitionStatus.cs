@@ -1,3 +1,5 @@
+using Nocturne.Core.Models.Configuration;
+
 namespace Nocturne.Core.Models.V4;
 
 /// <summary>
@@ -43,7 +45,7 @@ public class CompatibilityInfo
     public bool ProxyEnabled { get; set; }
 
     /// <summary>
-    /// Percentage (0–1) of API response fields that matched between legacy and V4 (null if not computed).
+    /// Percentage (0–100) of API response fields that matched between legacy and V4 (null if not computed).
     /// </summary>
     public double? CompatibilityScore { get; set; }
 
@@ -102,6 +104,11 @@ public class WriteBackHealthInfo
     public bool CircuitBreakerOpen { get; set; }
 
     /// <summary>
+    /// Why write-back sends nothing because the source refused its credential (null when it is not paused).
+    /// </summary>
+    public ConnectorWriteBackPause? Pause { get; set; }
+
+    /// <summary>
     /// Timestamp of the most recent successful write-back (null if none in the window).
     /// </summary>
     public DateTimeOffset? LastSuccessTime { get; set; }
@@ -118,10 +125,10 @@ public class DisconnectRecommendation
     public string Status { get; set; } = "not-ready";
 
     /// <summary>
-    /// Human-readable reasons why the proxy cannot yet be safely disconnected.
+    /// Reasons the proxy cannot yet be safely disconnected.
     /// Empty when <see cref="Status"/> is <c>"safe"</c>.
     /// </summary>
-    public List<string> Blockers { get; set; } = [];
+    public List<DisconnectBlocker> Blockers { get; set; } = [];
 
     /// <summary>
     /// How many more days of stability are required before a safe disconnect can be recommended (null if already safe).

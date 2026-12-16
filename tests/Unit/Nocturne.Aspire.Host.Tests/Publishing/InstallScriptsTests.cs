@@ -277,27 +277,225 @@ public class InstallScriptsTests
     [Trait("Category", "Guard")]
     public void TheInstallerFillsTheSecretsOfAnEnvSavedWithWindowsLineEndings()
     {
+        var env = ShippedEnvFile("EDGE=caddy", "BASE_DOMAIN=\r\nINSTANCE_KEY=\r\nPOSTGRES_PASSWORD=\r\n");
+
+        env.Should().NotContain("\r");
+        env.Should().MatchRegex("(?m)^INSTANCE_KEY=[0-9a-f]{48}$")
+            .And.MatchRegex("(?m)^POSTGRES_PASSWORD=[0-9a-f]{48}$")
+            .And.Contain("BASE_DOMAIN=nocturne.example.com\n");
+    }
+
+    [Theory]
+    [Trait("Category", "Guard")]
+    [InlineData("0")]
+    [InlineData("70000")]
+    [InlineData("08080")]
+    [InlineData("abc")]
+    [InlineData("80 80")]
+    public void AProxyPortThatIsNotAPortNumberStopsTheInstaller(string port)
+    {
+        var result = ShippedInstaller($"PROXY_PORT='{port}' EDGE=proxy\nnormalise_edge");
+
+        result.Should().Contain("status=1").And.Contain("PROXY_PORT must be a port number from 1 to 65535");
+    }
+
+    [Theory]
+    [Trait("Category", "Guard")]
+    [InlineData("1")]
+    [InlineData("9090")]
+    [InlineData("65535")]
+    public void AProxyPortInRangeIsKept(string port)
+    {
+        ShippedInstaller($"PROXY_PORT={port} EDGE=proxy\nnormalise_edge\necho \"port=$PROXY_PORT\"")
+            .Should().Contain($"port={port}\n").And.Contain("status=0");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void TheProxyPortDefaultsToTheStacksProxyPort()
+    {
+        ShippedInstaller("EDGE=proxy\nnormalise_edge\necho \"port=$PROXY_PORT\"")
+            .Should().Contain($"port={PublishedStack.ProxyPort}\n");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void TheProxyPortIsRememberedAndTheRememberedOneIsRestored()
+    {
+        var output = ShippedInstaller(
+            "INSTALL_ENV=$PWD/install.env\n" +
+            "BASE_DOMAIN=nocturne.example.com NOCTURNE_VERSION=v1.0.0 EDGE=proxy PROXY_PORT=9090\n" +
+            "normalise_edge\nsave_install_env\ncat install.env\n" +
+            "PROXY_PORT=\nPROXY_BIND=\nload_install_env\necho \"restored=$PROXY_PORT\"");
+
+        output.Should().Contain("\nPROXY_PORT=9090\n").And.Contain("restored=9090\n");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void AProxyPortTheCallerGaveWinsOverTheRememberedOne()
+    {
+        var output = ShippedInstaller(
+            "INSTALL_ENV=$PWD/install.env\nprintf 'PROXY_PORT=9090\\n' > install.env\n" +
+            "PROXY_PORT=9191\nload_install_env unset\necho \"port=$PROXY_PORT\"");
+
+        output.Should().Contain("port=9191\n");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void TheProxyPortIsWrittenToTheEnvFileForAProxyEdgeOnly()
+    {
+        var proxy = ShippedEnvFile("EDGE=proxy PROXY_PORT=9090");
+        var caddy = ShippedEnvFile("EDGE=caddy PROXY_PORT=9090");
+
+        proxy.Should().Contain("NOCTURNE_PROXY_PORT=9090\n");
+        caddy.Should().NotContain("NOCTURNE_PROXY_PORT");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void EveryMessageAndTheHealthWaitNameTheConfiguredPort()
+    {
+        var install = File.ReadAllText(Path.Combine(RepoTree.Root, "deploy", "install", "install.sh")).ReplaceLineEndings("\n");
+        var messages = install.Split('\n')
+            .Where(line => line.Contains("info \"") || line.Contains("log \"") || line.Contains("/api/v1/status.json"));
+
+        messages.Should().NotContain(line => line.Contains("8080"));
+        install.Should().Contain("http://$(gateway_host):$PROXY_PORT/api/v1/status.json");
+    }
+
+    [Theory]
+    [Trait("Category", "Guard")]
+    [InlineData(false, "NOCTURNE_PROXY_BIND only", 1, "cannot publish port 9090")]
+    [InlineData(true, "NOCTURNE_PROXY_BIND only", 0, "status=0")]
+    [InlineData(false, "NOCTURNE_PROXY_BIND NOCTURNE_PROXY_PORT", 0, "status=0")]
+    [InlineData(true, "nothing", 1, "cannot keep port {port} to PROXY_BIND")]
+    public void ABundleThatCannotTakeTheProxyPortIsUsedOnTheDefaultOnly(bool defaultPort, string bundle, int status, string message)
+    {
+        var port = defaultPort ? PublishedStack.ProxyPort.ToString() : "9090";
+        var contents = bundle == "nothing" ? "ports: [8080]" : "# " + bundle.Replace(" only", "");
+        var output = ShippedInstaller(
+            $"printf '%s\\n' '{contents}' > bundle.yaml\n" +
+            $"EDGE=proxy PROXY_PORT={port} NOCTURNE_VERSION=v1.0.0\n(require_proxy_settings bundle.yaml)");
+
+        output.Should().Contain($"status={status}").And.Contain(message.Replace("{port}", port));
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void AnOlderBundleIsNotCheckedForAnEdgeThatIsNotAProxy()
+    {
+        ShippedInstaller("printf 'ports: [8080]\\n' > bundle.yaml\nEDGE=caddy PROXY_PORT=9090\n(require_proxy_settings bundle.yaml)")
+            .Should().Contain("status=0");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void TheProxmoxScriptPassesTheRequestedProxyPortToTheContainerOnly()
+    {
+        var proxmox = File.ReadAllText(Path.Combine(RepoTree.Root, "deploy", "proxmox", "proxmox-install.sh")).ReplaceLineEndings("\n");
+
+        proxmox.Should().Contain("REQUESTED_PROXY_PORT=\"${PROXY_PORT:-}\"")
+            .And.Contain("[[ -z \"$REQUESTED_PROXY_PORT\" ]] || printf 'PROXY_PORT=%s\\n' \"$REQUESTED_PROXY_PORT\"")
+            .And.Contain("[[ -z \"$REQUESTED_PROXY_PORT\" ]] || require_proxy_port");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void OracleSavesTheDefaultProxyPortWhateverTheCallerSet()
+    {
+        var oracle = File.ReadAllText(Path.Combine(RepoTree.Root, "deploy", "oracle-cloud", "oracle-cloud-install.sh"))
+            .ReplaceLineEndings("\n");
+        var prelude = oracle.Split('\n').Single(line => line.StartsWith("EDGE=caddy PROXY_BIND=", StringComparison.Ordinal));
+
+        var output = ShippedInstaller(
+            "unset PROXY_PORT\n" + prelude + "\n" +
+            "BASE_DOMAIN=nocturne.example.com NOCTURNE_VERSION=v1.0.0\ninstall_env\n" +
+            "PROXY_PORT=abc\n" + prelude + "\ninstall_env");
+
+        output.Should().Contain($"PROXY_PORT={PublishedStack.ProxyPort}\n").And.NotContain("PROXY_PORT=abc");
+        output.Should().NotContain("unbound").And.EndWith("status=0\n");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void AnInstallerThatOnlyNamesTheProxyPortIsUnknownToTheOneThatRemembersIt()
+    {
+        var output = ShippedInstaller(ReleaseInstaller(remembersProxyPort: false));
+
+        output.Should().Contain("unknown=[ PROXY_PORT]");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void AnInstallerThatRemembersEverySettingIsKnownToTheOneThatRemembersThem()
+    {
+        var output = ShippedInstaller(ReleaseInstaller(remembersProxyPort: true));
+
+        output.Should().Contain("unknown=[]");
+    }
+
+    /// <summary>
+    /// A release installer that has the proxy port as a constant and in a message, and remembers
+    /// it or not, then the settings the shipped installer would save that it does not remember.
+    /// </summary>
+    private static string ReleaseInstaller(bool remembersProxyPort)
+    {
+        var remembered = remembersProxyPort ? "PROXY_PORT=%s\\n" : "";
+        var port = remembersProxyPort ? " p" : "";
+        return $$"""
+            BASE_DOMAIN=a.example PUBLIC_IP= NOCTURNE_VERSION=v1.0.0 EDGE=proxy PROXY_BIND=127.0.0.1 PROXY_PORT=9090
+            cat > release.sh <<'RELEASE_EOF'
+            PROXY_PORT=8080
+            echo "$BASE_DOMAIN $PUBLIC_IP $NOCTURNE_VERSION $EDGE $PROXY_BIND $PROXY_PORT"
+            install_env() {
+              printf 'BASE_DOMAIN=%s\nPUBLIC_IP=%s\nNOCTURNE_VERSION=%s\nEDGE=%s\nPROXY_BIND=%s\n{{remembered}}' a b c d e{{port}}
+            }
+            RELEASE_EOF
+            printf 'unknown=[%s]\n' "$(settings_unknown_to release.sh)"
+            """;
+    }
+
+    /// <summary>
+    /// Runs a script after sourcing the shipped installer as a library, in a scratch directory, and
+    /// returns its output with the status of the last command appended.
+    /// </summary>
+    private static string ShippedInstaller(string script)
+    {
+        var directory = Directory.CreateTempSubdirectory("nocturne-install-");
+        try
+        {
+            var install = Path.Combine(RepoTree.Root, "deploy", "install", "install.sh").Replace('\\', '/');
+            return Bash(
+                $"NOCTURNE_INSTALL_LIB=1 source '{install}'\n" +
+                $"cd '{directory.FullName.Replace('\\', '/')}'\n" +
+                "set +e\n( " + script + "\n) 2>&1\n" +
+                "echo \"status=$?\"\n");
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    private static string ShippedEnvFile(string settings, string template = "BASE_DOMAIN=\nINSTANCE_KEY=\nPOSTGRES_PASSWORD=\n")
+    {
         var directory = Directory.CreateTempSubdirectory("nocturne-env-");
         try
         {
-            const string template = "BASE_DOMAIN=\r\nINSTANCE_KEY=\r\nPOSTGRES_PASSWORD=\r\n";
             File.WriteAllText(Path.Combine(directory.FullName, "default.env.example"), template);
             File.WriteAllText(Path.Combine(directory.FullName, ".env"), template);
             var install = Path.Combine(RepoTree.Root, "deploy", "install", "install.sh").Replace('\\', '/');
-            var work = directory.FullName.Replace('\\', '/');
 
             Bash(
                 $"NOCTURNE_INSTALL_LIB=1 source '{install}'\n" +
-                $"cd '{work}'\n" +
-                "EDGE=caddy BASE_DOMAIN=nocturne.example.com\n" +
+                $"cd '{directory.FullName.Replace('\\', '/')}'\n" +
+                $"BASE_DOMAIN=nocturne.example.com {settings}\n" +
                 "GENERATED_SECRETS=(INSTANCE_KEY POSTGRES_PASSWORD)\n" +
-                "ensure_env >/dev/null\n");
+                "normalise_edge\nensure_env >/dev/null\n");
 
-            var env = File.ReadAllText(Path.Combine(directory.FullName, ".env"));
-            env.Should().NotContain("\r");
-            env.Should().MatchRegex("(?m)^INSTANCE_KEY=[0-9a-f]{48}$")
-                .And.MatchRegex("(?m)^POSTGRES_PASSWORD=[0-9a-f]{48}$")
-                .And.Contain("BASE_DOMAIN=nocturne.example.com\n");
+            return File.ReadAllText(Path.Combine(directory.FullName, ".env"));
         }
         finally
         {

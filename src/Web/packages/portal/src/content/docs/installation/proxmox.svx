@@ -156,7 +156,8 @@ replaces a default:
 | --- | --- | --- |
 | `BASE_DOMAIN` | none | The domain that Nocturne answers on. |
 | `EDGE` | `caddy` | `caddy`: Nocturne serves HTTPS. `proxy`: your reverse proxy serves HTTPS. |
-| `PROXY_BIND` | `0.0.0.0` | With `EDGE=proxy`, the address of the container that port 8080 listens on. |
+| `PROXY_BIND` | `0.0.0.0` | With `EDGE=proxy`, the address of the container that the proxy port listens on. |
+| `PROXY_PORT` | `8080` | With `EDGE=proxy`, the port of the container that your proxy forwards to. |
 | `DUCKDNS_TOKEN` | none | The DuckDNS token, for a domain under `duckdns.org`. |
 | `CTID` | next free ID | The container ID. An ID that exists must be a container that the installer made. |
 | `CT_HOSTNAME` | `nocturne` | The hostname of the container. |

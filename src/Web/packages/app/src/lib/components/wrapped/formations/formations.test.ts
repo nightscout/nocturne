@@ -429,6 +429,22 @@ describe("waffles", () => {
     expect(wafflePer([120, 80], 16, 1464)).toBe(1);
     expect(wafflePer([4380, 3104], 16, 1300)).toBe(20);
   });
+
+  it("gives both the doses and the meals their dots", () => {
+    const dots = makeDots(365);
+    const per = wafflePer([2529, 2818], 16, dots.length);
+    expect(per).toBe(10);
+    const targets = waffles(
+      [
+        { n: Math.ceil(2529 / per), c: "insulin" },
+        { n: Math.ceil(2818 / per), c: "carbs" },
+      ],
+      16
+    )(ctx(dots));
+    expect(placed(targets).filter((t) => t.c === "insulin")).toHaveLength(253);
+    expect(placed(targets).filter((t) => t.c === "carbs")).toHaveLength(282);
+    expectInside(targets);
+  });
 });
 
 describe("the vessel", () => {

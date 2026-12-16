@@ -3,9 +3,12 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Configuration;
 using Nocturne.API.Controllers.V4.TenantAdmin;
+using Nocturne.API.Services.Compatibility;
+using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.Services;
 using Nocturne.Core.Models.V4;
@@ -25,7 +28,8 @@ public class NightscoutTransitionWriteBackBreakerTests
 
     private readonly Mock<IConnectorConfigurationService> _connectors = new();
 
-    private NightscoutTransitionController Controller(ConnectorWriteBackSettings? settings, bool synced)
+    private NightscoutTransitionController Controller(
+        ConnectorWriteBackSettings? settings, bool synced, double? compatibilityScore = null)
     {
         _connectors
             .Setup(c => c.GetWriteBackSettingsAsync("Nightscout", It.IsAny<CancellationToken>()))
@@ -35,17 +39,28 @@ public class NightscoutTransitionWriteBackBreakerTests
             .ReturnsAsync(new ConnectorHealthStateDto { LastSuccessfulSync = synced ? DateTime.UtcNow : null });
         var tenant = new Mock<ITenantAccessor>();
         tenant.SetupGet(t => t.TenantId).Returns(Tenant);
+        var persistence = new Mock<IDiscrepancyPersistenceService>();
+        persistence
+            .Setup(p => p.GetCompatibilityMetricsAsync(
+                It.IsAny<DateTimeOffset?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CompatibilityMetrics
+            {
+                TotalRequests = 100,
+                CompatibilityScore = compatibilityScore ?? 100,
+            });
         return new NightscoutTransitionController(
             _connectors.Object,
-            Options.Create(new CompatibilityProxyConfiguration()),
+            Options.Create(new CompatibilityProxyConfiguration { Enabled = compatibilityScore is not null }),
             NullLogger<NightscoutTransitionController>.Instance,
             tenant.Object,
-            _breaker);
+            [_breaker],
+            _breaker,
+            persistence.Object);
     }
 
     private async Task<NightscoutTransitionStatus> StatusAsync(
-        ConnectorWriteBackSettings? settings, bool synced = true) =>
-        ((await Controller(settings, synced).GetTransitionStatus()).Result as OkObjectResult)!.Value
+        ConnectorWriteBackSettings? settings, bool synced = true, double? compatibilityScore = null) =>
+        ((await Controller(settings, synced, compatibilityScore).GetTransitionStatus()).Result as OkObjectResult)!.Value
             .Should().BeOfType<NightscoutTransitionStatus>().Subject;
 
     private void Fail(Guid tenant, NightscoutBreakerTraffic traffic)
@@ -63,7 +78,7 @@ public class NightscoutTransitionWriteBackBreakerTests
 
         status.WriteBack.CircuitBreakerOpen.Should().BeTrue();
         status.Recommendation.Status.Should().Be("not-ready");
-        status.Recommendation.Blockers.Should().Contain("Write-back connection unhealthy");
+        status.Recommendation.Blockers.Should().Equal(DisconnectBlocker.WriteBackUnhealthy);
     }
 
     [Fact]
@@ -75,7 +90,7 @@ public class NightscoutTransitionWriteBackBreakerTests
         var status = await StatusAsync(WriteBackOn);
 
         status.WriteBack.CircuitBreakerOpen.Should().BeFalse();
-        status.Recommendation.Blockers.Should().NotContain("Write-back connection unhealthy");
+        status.Recommendation.Blockers.Should().NotContain(DisconnectBlocker.WriteBackUnhealthy);
     }
 
     [Fact]
@@ -93,7 +108,7 @@ public class NightscoutTransitionWriteBackBreakerTests
         var status = await StatusAsync(new ConnectorWriteBackSettings(true, false));
 
         status.Recommendation.Status.Should().Be("almost-ready");
-        status.Recommendation.Blockers.Should().Equal("Write-back not enabled");
+        status.Recommendation.Blockers.Should().Equal(DisconnectBlocker.WriteBackNotEnabled);
     }
 
     [Theory]
@@ -104,9 +119,57 @@ public class NightscoutTransitionWriteBackBreakerTests
         var status = await StatusAsync(storedRow ? new ConnectorWriteBackSettings(false, true) : null);
 
         status.Recommendation.Status.Should().Be("not-ready");
-        status.Recommendation.Blockers.Should().Equal("Nightscout connector not configured");
+        status.Recommendation.Blockers.Should().Equal(DisconnectBlocker.ConnectorNotConfigured);
         status.Migration.IsComplete.Should().BeFalse();
         status.Migration.LastSyncTime.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(ConnectorWriteBackPause.NeedsApiSecret)]
+    [InlineData(ConnectorWriteBackPause.ApiSecretRefused)]
+    public async Task APausedWriteBack_BlocksDisconnectAndNamesItsReason(ConnectorWriteBackPause reason)
+    {
+        _breaker.Pause(Tenant, reason, "fingerprint");
+
+        var status = await StatusAsync(WriteBackOn);
+
+        status.WriteBack.Pause.Should().Be(reason);
+        status.Recommendation.Status.Should().Be("not-ready");
+        status.Recommendation.Blockers.Should().Equal(DisconnectBlocker.WriteBackPaused);
+    }
+
+    [Fact]
+    public async Task AnotherTenantsPause_IsNotReportedAndDoesNotBlock()
+    {
+        _breaker.Pause(OtherTenant, ConnectorWriteBackPause.NeedsApiSecret, "fingerprint");
+
+        var status = await StatusAsync(WriteBackOn);
+
+        status.WriteBack.Pause.Should().BeNull();
+        status.Recommendation.Status.Should().Be("safe");
+        status.Recommendation.Blockers.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(94.9, true)]
+    [InlineData(95.0, false)]
+    public async Task ACompatibilityScoreBelowTheBar_BlocksDisconnect(double score, bool blocked)
+    {
+        var status = await StatusAsync(WriteBackOn, compatibilityScore: score);
+
+        status.Compatibility!.CompatibilityScore.Should().Be(score);
+        status.Recommendation.Status.Should().Be(blocked ? "almost-ready" : "safe");
+        status.Recommendation.Blockers.Should().Equal(
+            blocked ? [DisconnectBlocker.CompatibilityBelowThreshold] : []);
+    }
+
+    [Fact]
+    public async Task AMigrationNotStarted_IsItsOwnBlocker()
+    {
+        var status = await StatusAsync(WriteBackOn, synced: false);
+
+        status.Recommendation.Status.Should().Be("not-ready");
+        status.Recommendation.Blockers.Should().Equal(DisconnectBlocker.MigrationNotStarted);
     }
 
     [Fact]

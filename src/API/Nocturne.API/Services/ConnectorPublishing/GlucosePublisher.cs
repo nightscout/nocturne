@@ -141,12 +141,22 @@ internal sealed class GlucosePublisher : ConnectorPublisherBase, IGlucosePublish
             cancellationToken);
     }
 
-    /// <summary>The <see cref="DecomposerBase.Fingerprint"/> of an upstream entry, <c>isValid</c> included.</summary>
-    private static string UpstreamFingerprint(Entry e) => DecomposerBase.Fingerprint(
-    [
-        e.Type, e.Mills, e.Sgv, e.Mgdl, e.Mbg, e.Direction, e.Trend, e.TrendRate, e.Delta, e.Noise,
-        e.Filtered, e.Unfiltered, e.Rssi, e.Slope, e.Intercept, e.Scale, e.Device, e.Notes, e.IsValid,
-    ]);
+    /// <summary>
+    /// The <see cref="DecomposerBase.Fingerprint"/> of an upstream entry, <c>isValid</c> included. The raw
+    /// quality and sensor status are hashed only when one is present, so an unflagged entry keeps its stored hash.
+    /// </summary>
+    internal static string UpstreamFingerprint(Entry e)
+    {
+        object?[] fields =
+        [
+            e.Type, e.Mills, e.Sgv, e.Mgdl, e.Mbg, e.Direction, e.Trend, e.TrendRate, e.Delta, e.Noise,
+            e.Filtered, e.Unfiltered, e.Rssi, e.Slope, e.Intercept, e.Scale, e.Device, e.Notes, e.IsValid,
+        ];
+        if (e.Quality is not null || e.SensorStatus is not null)
+            fields = [.. fields, "quality", e.Quality, e.SensorStatus];
+
+        return DecomposerBase.Fingerprint(fields);
+    }
 
     /// <inheritdoc />
     public Task<IReadOnlyDictionary<string, DateTime>> GetStoredEntryIdsAsync(
