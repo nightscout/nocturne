@@ -59,6 +59,11 @@ public static class ImportHelper
                     tempBasal.ApsSnapshotId = null;
                     TempBasalUploadedFields.DisownDuration(tempBasal);
                     break;
+                // AAPS expects whole minutes on imports. Notes have no end time to derive them from.
+                case Note { IsAnnouncement: true, AdditionalProperties: { } fields }
+                    when KeptField.Double(fields, StateSpanMetadataExtensions.UploadedDurationKey) is { } minutes:
+                    fields[StateSpanMetadataExtensions.UploadedDurationKey] = Math.Round(minutes);
+                    break;
                 case DeviceEvent deviceEvent:
                     deviceEvent.DeviceId = null;
                     break;
