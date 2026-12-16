@@ -18,6 +18,11 @@ interface TherapyFixture {
 }
 
 let therapySettings: TherapyFixture[] = [];
+let basalSchedules: {
+  profileName: string;
+  timestamp?: string;
+  entries: { time: string; value: number }[];
+}[] = [];
 const deleted: string[] = [];
 
 // Hoisted above every declaration in this file, so the factory may only reach out to the
@@ -26,7 +31,7 @@ vi.mock("#lib/api/generated/profiles.generated.remote.js", () => ({
   getProfileSummary: () => ({
     current: {
       therapySettings,
-      basalSchedules: [],
+      basalSchedules,
       carbRatioSchedules: [],
       sensitivitySchedules: [],
       targetRangeSchedules: [],
@@ -40,6 +45,7 @@ vi.mock("#lib/api/generated/profiles.generated.remote.js", () => ({
     return Promise.resolve();
   },
   createTargetRangeSchedule: () => Promise.resolve(),
+  createBasalSchedule: () => Promise.resolve(),
   getRawMmolSchedules: () => ({ current: [], loading: false }),
   dismissRawMmolIsf: () => Promise.resolve(),
   getTargetRangeScheduleById: () => ({ current: undefined }),
@@ -71,6 +77,7 @@ const deleteButton = () => page.getByRole("button", { name: "Delete", exact: tru
 
 beforeEach(() => {
   therapySettings = [];
+  basalSchedules = [];
   deleted.length = 0;
   (appState.url as URL).search = "";
 });
@@ -176,6 +183,27 @@ describe("settings/profile delete", () => {
     await page.getByRole("button", { name: "Delete profile" }).click();
 
     await vi.waitFor(() => expect(deleted).toEqual(["Default"]));
+  });
+
+  it("shows the newest basal schedule when a profile has edit history", async () => {
+    therapySettings = [therapy({ profileName: "Default", isDefault: true })];
+    basalSchedules = [
+      {
+        profileName: "Default",
+        timestamp: "2026-01-01T00:00:00Z",
+        entries: [{ time: "00:00", value: 0.5 }],
+      },
+      {
+        profileName: "Default",
+        timestamp: "2026-02-01T00:00:00Z",
+        entries: [{ time: "00:00", value: 0.9 }],
+      },
+    ];
+
+    render(ProfilePage, {});
+
+    await expect.element(page.getByText("0.9", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("0.5", { exact: true })).not.toBeInTheDocument();
   });
 
   it("shows which source a profile was synced from", async () => {

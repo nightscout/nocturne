@@ -626,7 +626,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpPost("basal")]
     [RequireDeclaredWriteScope]
-    [RemoteForm(Invalidates = ["GetProfileSummary", "GetBasalSchedulesByName"])]
+    [RemoteCommand(Invalidates = ["GetProfileSummary", "GetBasalSchedulesByName"])]
     [ProducesResponseType(typeof(BasalSchedule), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<BasalSchedule>> CreateBasalSchedule(
@@ -644,7 +644,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpPut("basal/{id:guid}")]
     [RequireDeclaredWriteScope]
-    [RemoteForm(
+    [RemoteCommand(
         Invalidates = ["GetProfileSummary", "GetBasalSchedulesByName", "GetBasalScheduleById"]
     )]
     [ProducesResponseType(typeof(BasalSchedule), StatusCodes.Status200OK)]
