@@ -14,7 +14,7 @@ pub use playback::{CheckpointPolicy, Playback, PlaybackState, ProgressCurve};
 pub use ports::{CheckpointId, EngineError, Exporter, Renderer, Simulator};
 pub use reveal::{
     Reveal, apply_settle_fraction, settle_after_last_stroke, settle_rate_for,
-    settle_share_for_ticks,
+    settle_share_for_ticks, trim_tail,
 };
 pub use use_cases::{
     Advance, AdvanceByElapsed, ApplyOperation, CreateScene, ExportFinished, SceneUpdate,

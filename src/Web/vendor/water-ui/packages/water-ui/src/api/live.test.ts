@@ -3,6 +3,7 @@ import { BAKED_DETAIL } from '../types';
 import { clearSharedStills } from './baked';
 import { EngineHost } from './engine-host';
 import { MAX_UNPRESENTED_RENDERS, type PlayerOptions, createArtworkPlayer } from './playback';
+import { setPresentation } from './presentation';
 import { Scheduler } from './scheduler';
 import type { WasmModule } from './wasm-types';
 
@@ -1142,5 +1143,185 @@ describe('a still-first player its host drives', () => {
     expect(player.state.mode).toBe('live');
     expect(observed).toEqual([player.canvas]);
     player.dispose();
+  });
+
+  describe('over a still the caller already painted', () => {
+    /** Counts the contexts asked of the canvas the still sits under. */
+    function contextsOf(frame: ReturnType<typeof frameOf>) {
+      const getContext = vi.fn(() => noopContext);
+      (frame.still as unknown as { getContext: unknown }).getContext = getContext;
+      return getContext;
+    }
+
+    const painted = (kind: 'still' | 'glyph' = 'still') => ({ kind, release: vi.fn() });
+
+    it('takes the painted still as its static rung: no lookup, fetch, decode or canvas context', async () => {
+      const fetched = vi.fn(async () => new Response(new Blob([])));
+      const decoded = vi.fn(async () => ({ width: 128, height: 128, close() {} }));
+      vi.stubGlobal('fetch', fetched);
+      vi.stubGlobal('createImageBitmap', decoded);
+      const { host } = coldHost(fakeInstance(6));
+      const frame = frameOf();
+      const getContext = contextsOf(frame);
+      const still = painted();
+      const { scheduler } = manualScheduler();
+      let finishes = 0;
+
+      const player = drivenPlayer(frame.still, host, scheduler, { releaseAfterFinish: true, autoplay: 'once', paintedStill: still });
+      player.on('finished', () => finishes++);
+      await player.ready;
+      await idle();
+
+      expect(player.state).toMatchObject({ mode: 'static', finished: true, progress: 1 });
+      expect(finishes).toBe(1);
+      expect(getContext).not.toHaveBeenCalled();
+      expect(fetched).not.toHaveBeenCalled();
+      expect(decoded).not.toHaveBeenCalled();
+      expect(still.release).not.toHaveBeenCalled();
+      expect(frame.canvases).toEqual([frame.still]);
+      player.dispose();
+      expect(still.release).not.toHaveBeenCalled();
+    });
+
+    it('keeps the still, with the engine already up, rather than blank it for a reveal', async () => {
+      const instance = fakeInstance(6);
+      const { host } = coldHost(instance);
+      await host.warm();
+      const frame = frameOf();
+      const still = painted();
+      const { scheduler, frame: tick } = manualScheduler();
+
+      const player = drivenPlayer(frame.still, host, scheduler, { releaseAfterFinish: true, autoplay: 'once', paintedStill: still });
+      await player.ready;
+      await framesUntil(tick, () => false);
+
+      expect(player.state.mode).toBe('static');
+      expect(instance.calls).toEqual([]);
+      expect(still.release).not.toHaveBeenCalled();
+      player.dispose();
+    });
+
+    it('goes live for a host that drives it, releasing the still in the task the live frame replaces it', async () => {
+      const instance = fakeInstance(6);
+      const { host } = coldHost(instance);
+      const frame = frameOf();
+      const getContext = contextsOf(frame);
+      const still = painted();
+      const { scheduler, frame: tick } = manualScheduler();
+      const player = drivenPlayer(frame.still, host, scheduler, { paintedStill: still });
+      const order: string[] = [];
+      still.release.mockImplementation(() => order.push(`release:${frame.canvases.length} canvas, ${frame.canvases[0]!.style.visibility || 'visible'}`));
+      await player.ready;
+      player.on('ready', () => order.push(`ready:${player.state.mode}`));
+      expect(player.state.mode).toBe('static');
+
+      await host.warm();
+      await idle();
+      expect(frame.canvases[1]!.style.visibility).toBe('hidden');
+      expect(still.release).not.toHaveBeenCalled();
+
+      await framesUntil(tick, () => player.state.mode === 'live');
+
+      expect(renders(instance)).toEqual(['render@6']);
+      // Released once the live canvas has taken the transparent one's place, before anyone hears it is live.
+      expect(order).toEqual(['release:1 canvas, visible', 'ready:live']);
+      expect(frame.canvases).toEqual([player.canvas]);
+      expect(getContext).not.toHaveBeenCalled();
+      player.dispose();
+    });
+
+    it('goes live at once when the engine was up before it was made', async () => {
+      const instance = fakeInstance(6);
+      const { host } = coldHost(instance);
+      await host.warm();
+      const frame = frameOf();
+      const still = painted();
+      const { scheduler, frame: tick } = manualScheduler();
+      const player = drivenPlayer(frame.still, host, scheduler, { paintedStill: still });
+      await player.ready;
+      expect(player.state.mode).toBe('static');
+
+      await idle();
+      await framesUntil(tick, () => player.state.mode === 'live');
+
+      expect(player.state.mode).toBe('live');
+      expect(still.release).toHaveBeenCalledOnce();
+      player.dispose();
+    });
+
+    it('keeps the still when the live frame is never presented', async () => {
+      const instance = fakeInstance(6);
+      instance.render = () => false;
+      const { host } = coldHost(instance);
+      const frame = frameOf();
+      const still = painted();
+      const { scheduler, frame: tick } = manualScheduler();
+      const player = drivenPlayer(frame.still, host, scheduler, { paintedStill: still });
+      await player.ready;
+      await host.warm();
+      await idle();
+
+      for (let i = 0; i < MAX_UNPRESENTED_RENDERS + 2; i++) tick();
+      await idle();
+
+      expect(player.state.mode).toBe('static');
+      expect(still.release).not.toHaveBeenCalled();
+      expect(frame.canvases).toEqual([frame.still]);
+      player.dispose();
+    });
+
+    it('leaves a painted glyph alone, as it does one it drew', async () => {
+      const instance = fakeInstance(6);
+      const { host } = coldHost(instance);
+      const frame = frameOf();
+      const still = painted('glyph');
+      const { scheduler, frame: tick } = manualScheduler();
+      const player = drivenPlayer(frame.still, host, scheduler, { paintedStill: still });
+      await player.ready;
+      await host.warm();
+      await idle();
+      await framesUntil(tick, () => false);
+
+      expect(player.state.mode).toBe('static');
+      expect(instance.calls).toEqual([]);
+      expect(still.release).not.toHaveBeenCalled();
+      player.dispose();
+    });
+
+    it('is the result under the still presentation and for mode static', async () => {
+      const { host } = coldHost(fakeInstance(6));
+      const { scheduler } = manualScheduler();
+      for (const [mode, presentation] of [['static', 'animated'], ['live', 'still']] as const) {
+        const frame = frameOf();
+        const getContext = contextsOf(frame);
+        const still = painted();
+        setPresentation(presentation);
+        try {
+          const player = drivenPlayer(frame.still, host, scheduler, { mode, paintedStill: still });
+          await player.ready;
+          expect(player.state.mode).toBe('static');
+          expect(getContext).not.toHaveBeenCalled();
+          expect(still.release).not.toHaveBeenCalled();
+          player.dispose();
+        } finally {
+          setPresentation('animated');
+        }
+      }
+    });
+
+    it('releases the still when a backend that draws takes over after all', async () => {
+      const instance = fakeInstance(6);
+      const { host } = coldHost(instance);
+      const frame = frameOf();
+      const still = painted();
+      const { scheduler } = manualScheduler();
+
+      const player = drivenPlayer(frame.still, host, scheduler, { mode: 'live', paintedStill: still });
+      await player.ready;
+
+      expect(player.state.mode).toBe('live');
+      expect(still.release).toHaveBeenCalledOnce();
+      player.dispose();
+    });
   });
 });

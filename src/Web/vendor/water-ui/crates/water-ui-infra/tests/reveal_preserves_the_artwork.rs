@@ -27,7 +27,7 @@
 use water_ui_core::application::playback::{DEFAULT_PAINT_WALL_FRACTION, DEFAULT_TICK_BUDGET};
 use water_ui_core::application::{CpuEngine, Playback, ProgressCurve, Renderer};
 use water_ui_core::domain::{Background, Image, Operation, Palette, Seed};
-use water_ui_infra::authoring::{ArtworkCatalogue, DEFAULT_INTENSITY, DetailLevel};
+use water_ui_infra::authoring::{ArtworkCatalogue, DEFAULT_INTENSITY, DetailLevel, MAX_TAIL_TICKS};
 
 /// Alpha at or above which a pixel counts as part of the artwork at all: the
 /// coverage the pacing gate measures, and the floor under the silhouette cut.
@@ -453,61 +453,77 @@ fn assert_each_stage_is_laid_in_order(ids: &[&str], detail: DetailLevel) {
     );
 }
 
-/// How much longer than its authored wall clock an artwork's brushwork may
-/// take once the frame budget has had its say.
-const MAX_BRUSHWORK_SLIP: f32 = 2.0;
+/// How much longer than its authored wall clock a *staged* artwork's
+/// brushwork may take once the frame budget has had its say. A host steps a
+/// staged artwork one stage at a time with its own easing, so a stage is not
+/// held to the reveal's 600 ms; every other artwork has to fit outright.
+const MAX_STAGED_BRUSHWORK_SLIP: f32 = 2.0;
 
 /// Frames a 60 Hz display gives the paint phase of a default 3 s reveal.
 const PAINT_FRAMES: f32 = 3000.0 * DEFAULT_PAINT_WALL_FRACTION / (1000.0 / 60.0);
+
+/// Seeds the budget is checked on: the gates' own, the examples' and the
+/// baked assets'. The last stroke's tick moves a little with the geometry a
+/// seed draws.
+const BUDGET_SEEDS: [u64; 3] = [11, 42, 1610];
 
 /// The third leg: the reveal has to be affordable, not just correct and
 /// paced.
 ///
 /// `Playback` caps the ticks one frame may run ([`DEFAULT_TICK_BUDGET`]), so a
 /// paint phase that asks for more ticks than its frames afford cannot stutter
-/// — it slips, drawing at the budget's rate and finishing late. That is a
-/// deliberate trade and a mild one: the brushwork then takes the same slightly
-/// longer time on every machine instead of a different time on each.
+/// — it slips, drawing at the budget's rate and finishing late, on every
+/// machine alike. The four wide scenes used to do exactly that: 255-318 ticks
+/// of brushwork at `Large` and 317-397 at `ExtraLarge` against the 216 the
+/// paint phase affords, so they drew at half speed where they are shown
+/// largest.
 ///
-/// What it is not is a licence for any tick count at all. An artwork that
-/// needs several times its affordable ticks would draw several times slower
-/// than the 600 ms it is authored for, everywhere. This bounds that at double,
-/// and prints where every artwork actually sits.
+/// No artwork may now, at any detail level: `MAX_AUTHORED_TICKS` holds the
+/// authored length under what the budget allows. A staged artwork is bounded
+/// at [`MAX_STAGED_BRUSHWORK_SLIP`] per stage instead. Where every artwork
+/// actually sits is printed.
 #[test]
 fn the_brushwork_fits_the_frames_it_is_given() {
     let palette = Palette::moonlight();
     let affordable = PAINT_FRAMES * DEFAULT_TICK_BUDGET as f32;
     let mut over: Vec<String> = Vec::new();
     for id in ArtworkCatalogue::ids() {
-        for detail in [DetailLevel::Large, DetailLevel::ExtraLarge] {
-            let scene = ArtworkCatalogue::by_id_for(
-                id,
-                Seed(11),
-                &palette,
-                DEFAULT_INTENSITY,
-                detail,
-                Background::Transparent,
-            )
-            .unwrap();
-            let total = scene.timeline.total_ticks as f32;
-            // A staged artwork plays one stage per step, each its own reveal.
-            let paint_ticks = match ArtworkCatalogue::stages(id) {
-                Some(stages) => total / stages as f32,
-                None => {
-                    let ProgressCurve::Reveal { tick_split, .. } =
-                        ProgressCurve::reveal_for(&scene, DEFAULT_PAINT_WALL_FRACTION)
-                    else {
-                        unreachable!("reveal_for always returns Reveal")
-                    };
-                    tick_split * total
+        for detail in DetailLevel::ALL {
+            for seed in BUDGET_SEEDS {
+                let scene = ArtworkCatalogue::by_id_for(
+                    id,
+                    Seed(seed),
+                    &palette,
+                    DEFAULT_INTENSITY,
+                    detail,
+                    Background::Transparent,
+                )
+                .unwrap();
+                let total = scene.timeline.total_ticks as f32;
+                // A staged artwork plays one stage per step, each its own reveal.
+                let (paint_ticks, allowed) = match ArtworkCatalogue::stages(id) {
+                    Some(stages) => (total / stages as f32, MAX_STAGED_BRUSHWORK_SLIP),
+                    None => {
+                        let ProgressCurve::Reveal { tick_split, .. } =
+                            ProgressCurve::reveal_for(&scene, DEFAULT_PAINT_WALL_FRACTION)
+                        else {
+                            unreachable!("reveal_for always returns Reveal")
+                        };
+                        (tick_split * total, 1.0)
+                    }
+                };
+                let ratio = paint_ticks / affordable;
+                if seed == BUDGET_SEEDS[0] {
+                    println!(
+                        "{id:<24} {detail:?} paint {paint_ticks:.0} ticks, {ratio:.2} of budget"
+                    );
                 }
-            };
-            let ratio = paint_ticks / affordable;
-            println!("{id:<24} {detail:?} paint {paint_ticks:.0} ticks, {ratio:.2} of budget");
-            if ratio > MAX_BRUSHWORK_SLIP {
-                over.push(format!(
-                    "{id} at {detail:?}: {paint_ticks:.0} ticks against {affordable:.0} affordable"
-                ));
+                if ratio > allowed {
+                    over.push(format!(
+                        "{id} at {detail:?}, seed {seed}: {paint_ticks:.0} ticks against \
+                         {affordable:.0} affordable"
+                    ));
+                }
             }
         }
     }
@@ -518,6 +534,76 @@ fn the_brushwork_fits_the_frames_it_is_given() {
          count, or raise DEFAULT_TICK_BUDGET if the per-tick cost really does fit:\n  {}",
         over.join("\n  ")
     );
+}
+
+/// The tail is capped in ticks, so what it costs no longer grows with the
+/// detail level: no unstaged artwork keeps more than `MAX_TAIL_TICKS` after
+/// its last stroke, and every one still ends on the `DryAll` that leaves the
+/// sheet dry.
+#[test]
+fn no_tail_outlasts_its_cap() {
+    let palette = Palette::moonlight();
+    for id in ArtworkCatalogue::ids() {
+        if ArtworkCatalogue::stages(id).is_some() {
+            continue;
+        }
+        for detail in DetailLevel::ALL {
+            let scene = ArtworkCatalogue::by_id_for(
+                id,
+                Seed(11),
+                &palette,
+                DEFAULT_INTENSITY,
+                detail,
+                Background::Transparent,
+            )
+            .unwrap();
+            let timeline = &scene.timeline;
+            let last_stroke = timeline
+                .events
+                .iter()
+                .filter(|e| {
+                    matches!(
+                        e.op,
+                        Operation::Brush(_)
+                            | Operation::Dab(_)
+                            | Operation::Water(_)
+                            | Operation::Lift(_)
+                    )
+                })
+                .map(|e| e.at_tick)
+                .max()
+                .unwrap_or_else(|| panic!("{id} / {detail:?} has no strokes"));
+            let tail = timeline.total_ticks - last_stroke;
+            assert!(
+                tail <= MAX_TAIL_TICKS,
+                "{id} / {detail:?}: a tail of {tail} ticks"
+            );
+            let last = timeline.events.last().unwrap();
+            assert_eq!(
+                (last.at_tick, &last.op),
+                (timeline.total_ticks, &Operation::DryAll),
+                "{id} / {detail:?} must end on its closing DryAll"
+            );
+            let settle = timeline
+                .events
+                .iter()
+                .rev()
+                .find_map(|e| match e.op {
+                    Operation::Settle { share } => Some((e.at_tick, share)),
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("{id} / {detail:?} has no settle"));
+            assert_eq!(
+                settle.0, last_stroke,
+                "{id} / {detail:?}: the settle starts where the pen leaves the paper"
+            );
+            assert!(
+                (settle.1 * tail as f32 - 2.5).abs() < 1e-3,
+                "{id} / {detail:?}: the settle is sized for the tail it is given, share {}",
+                settle.1
+            );
+        }
+    }
 }
 
 /// Share of its ticks an artwork must still be settling for, for the long
@@ -531,24 +617,20 @@ fn the_brushwork_fits_the_frames_it_is_given() {
 const MIN_WET_SHARE: f32 = 0.70;
 
 /// Artworks whose sheet is dry well before the end, and the tick share each
-/// one reaches today.
+/// one reaches.
 ///
-/// These three are the wide landscape scenes. They lay many thin marks rather
-/// than one deep body, and a thin film is finished off by the constant sinks —
-/// base evaporation and capillary absorption — long before the proportional
-/// settle would have taken it down. `Operation::Settle` equalises the *rate*
-/// of drying across artworks; it cannot give a sheet more water than the marks
-/// put there.
+/// Empty, and meant to stay so. It last held the three wide landscape scenes
+/// (`moonlit-shoreline` 0.57, `distant-mountains` 0.68, `connected-shores`
+/// 0.62): they lay many thin marks rather than one deep body, and a thin film
+/// was finished off by the constant sinks — base evaporation and capillary
+/// absorption — long before a tail of 265-278 ticks had run. Capping the tail
+/// at `MAX_TAIL_TICKS` took away the ticks they sat dry for, and they now
+/// hold water to 0.85-0.89 of their run.
 ///
 /// This list is a ratchet, not a licence. It may shrink and never grow, and
-/// each entry is checked against the share recorded here so a change cannot
-/// quietly make one of them worse. It held six before the glaze boundary
-/// stopped being an instant `DryAll` (see `Painting::glaze`).
-const KNOWN_EARLY_DRY: &[(&str, f32)] = &[
-    ("moonlit-shoreline", 0.57),
-    ("distant-mountains", 0.68),
-    ("connected-shores", 0.62),
-];
+/// an entry is checked against the share recorded here so a change cannot
+/// quietly make it worse.
+const KNOWN_EARLY_DRY: &[(&str, f32)] = &[];
 
 /// The share of its ticks at which the sheet last held water.
 fn wet_until(scene: water_ui_core::domain::Scene) -> f32 {
@@ -703,9 +785,10 @@ fn assert_none_snaps_to_its_final_state(ids: &[&str], detail: DetailLevel) {
 /// written for.
 const REPRESENTATIVE: &[&str] = &["alarm-bell"];
 const REPRESENTATIVE_DETAIL: DetailLevel = DetailLevel::Medium;
-/// An entry of [`KNOWN_EARLY_DRY`], so the default run takes the ratchet path
-/// as well. Only the settle check gets it: a wide scene is the slowest thing
-/// in the catalogue to render.
+/// The last artwork to leave [`KNOWN_EARLY_DRY`] and the nearest the gate at
+/// `Medium` (0.75), so the default run would see it slide back. Only the
+/// settle check gets it: a wide scene is the slowest thing in the catalogue
+/// to render.
 const REPRESENTATIVE_EARLY_DRY: &str = "moonlit-shoreline";
 /// The staged artwork the default run steps through stop by stop.
 const REPRESENTATIVE_STAGED: &str = "hub-dawn-ridges";

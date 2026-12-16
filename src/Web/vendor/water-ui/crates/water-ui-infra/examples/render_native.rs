@@ -5,13 +5,21 @@
 //! reference and prints timings:
 //!
 //! ```text
-//! cargo run -p water-ui-infra --example render_native --release -- <out_dir> [sim_resolution] [--bench]
+//! cargo run -p water-ui-infra --example render_native --release -- <out_dir> [sim_resolution] [--bench] [--params=<jacobi_iterations>,<blur_radius>,<swirl_speed>]
 //! ```
 //!
 //! `--bench` runs only the tick benchmark: GPU ms per tick with the sheet
 //! wet (swirl on), the commands encoded per tick, and the optics pass alone
 //! and the present path (into an offscreen canvas-format target) at a few
-//! output sizes, each the median of three runs.
+//! output sizes, each the median of three runs. Its "timestamps replayed"
+//! line replays 256 ticks from a checkpoint and keeps every GPU timestamp
+//! sample; the plain "timestamps" line is the engine's last sample, which
+//! may be one batch or an earlier resolution's. The state digest is the same
+//! for two builds whose simulation is bit-identical.
+//!
+//! `--params` runs the GPU engine with those three simulation parameters
+//! changed, to bench or digest the dispatch plans the shipped ones do not
+//! take.
 //!
 //! An optional `sim_resolution` (e.g. 384 or 512) overrides every scene's
 //! simulation grid so per-tick GPU cost can be compared across resolutions,
@@ -31,6 +39,7 @@ use water_ui_core::domain::optics::{
     self, LUMINOUS_GRAIN_STRENGTH, LUMINOUS_TUNING, LuminousTuning, RenderParams,
 };
 use water_ui_core::domain::paper::render_pixel_scale;
+use water_ui_core::domain::sim::SimParams;
 use water_ui_core::domain::{
     Background, BrushStroke, CompositeMode, Image, Operation, Palette, Paper, PaperField,
     PigmentRole, Point, RadiusProfile, Rgb, Scene, SceneId, Seed, SimResolution, SizeHint,
@@ -497,6 +506,36 @@ fn tick_bench(gpu: GpuEngine, resolution: u32) -> GpuEngine {
         fnv(state_bits.chain([grid.tick])),
         fnv(frame.rgba.iter().map(|f| f.to_bits()))
     );
+    // The engine stamps one batch in sixteen and keeps the last sample, so
+    // the figure above can be a single batch, or the previous resolution's.
+    // Replay the same 256 ticks from a checkpoint and keep each new sample.
+    if let Some(checkpoint) = gpu.snapshot().expect("snapshot") {
+        const ROUNDS: usize = 24;
+        let mut fresh = Vec::new();
+        let mut last = gpu.gpu_timings().tick_ms;
+        for _ in 0..ROUNDS {
+            gpu.restore(checkpoint).expect("restore");
+            for _ in 0..16 {
+                gpu.step(16).expect("step");
+                gpu.sync().expect("sync");
+                let now = gpu.gpu_timings().tick_ms;
+                if now != last {
+                    fresh.extend(now);
+                    last = now;
+                }
+            }
+        }
+        gpu.restore(checkpoint).expect("restore");
+        gpu.release(checkpoint);
+        if !fresh.is_empty() {
+            println!(
+                "bench {resolution}^2 sim: timestamps replayed {:.4} ms/tick median, {:.4} min of {} samples",
+                median(fresh.clone()),
+                fresh.iter().copied().fold(f64::INFINITY, f64::min),
+                fresh.len()
+            );
+        }
+    }
     for size in [256u32, 512, 1024] {
         gpu.render_without_readback(size, size).expect("render");
         gpu.sync().expect("sync");
@@ -565,7 +604,28 @@ fn main() {
             std::process::exit(2);
         }
     };
-    let mut gpu = GpuEngine::new(ctx.clone()).expect("gpu engine");
+    // `--params=<jacobi_iterations>,<blur_radius>,<swirl_speed>` benches a
+    // parameter set other than the shipped one, to digest the dispatch
+    // plans the defaults do not take.
+    let mut gpu = match args.iter().find_map(|a| a.strip_prefix("--params=")) {
+        Some(list) => {
+            let mut values = list.split(',');
+            let mut next = || {
+                values
+                    .next()
+                    .expect("--params=<jacobi>,<blur>,<swirl_speed>")
+            };
+            let params = SimParams {
+                jacobi_iterations: next().parse().expect("jacobi_iterations"),
+                blur_radius: next().parse().expect("blur_radius"),
+                swirl_speed: next().parse().expect("swirl_speed"),
+                ..SimParams::default()
+            };
+            GpuEngine::with_params(ctx.clone(), params, RenderParams::default())
+        }
+        None => GpuEngine::new(ctx.clone()),
+    }
+    .expect("gpu engine");
     println!(
         "device init: {:.1} ms ({} via {:?})",
         t0.elapsed().as_secs_f64() * 1000.0,
