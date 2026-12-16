@@ -22,7 +22,7 @@ public class NightscoutConnectorInstaller()
     ///     A direct singleton of the startup config. The connector service and write-back sinks go
     ///     through <see cref="IConnectorRegistration{TConfig}"/> /
     ///     <see cref="IConnectorConfigurationLoader{TConfig}"/>, but the compatibility proxy stack —
-    ///     RequestForwardingService, NightscoutTransitionController, CompatibilityController,
+    ///     RequestForwardingService, CompatibilityController,
     ///     CompatibilityProxyHealthCheck — still injects
     ///     <see cref="NightscoutConnectorConfiguration"/> directly. Migrating those to the loader
     ///     pattern is what would let this registration go.

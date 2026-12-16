@@ -272,6 +272,14 @@ public interface IConnectorConfigurationService
     /// </summary>
     Task<ConnectorHistoryReach?> GetHistoryReachAsync(string connectorName, CancellationToken ct = default);
 
+    /// <summary>
+    /// Whether the connector is enabled and sends records back to its source under the tenant's stored
+    /// configuration bound over the instance's settings. Reads no secret or address and writes no health
+    /// state. A stored document that is not a JSON object reads as disabled. Null when the tenant stores
+    /// none or the connector is unknown.
+    /// </summary>
+    Task<ConnectorWriteBackSettings?> GetWriteBackSettingsAsync(string connectorName, CancellationToken ct = default);
+
     /// <returns>The health state, or null if the connector is not found</returns>
     Task<ConnectorHealthStateDto?> GetHealthStateAsync(
         string connectorName,
