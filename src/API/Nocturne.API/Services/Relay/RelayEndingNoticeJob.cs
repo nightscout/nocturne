@@ -158,7 +158,7 @@ public class RelayEndingNoticeJob(
 
             await notifications.CreateNotificationAsync(
                 userId: userId,
-                type: InAppNotificationType.SystemRelayEnding.ToWireString(),
+                type: InAppNotificationType.SystemRelayEnding,
                 title: NotificationLabel.RelayEnding.ToWireString(),
                 urgency: ended ? NotificationUrgency.Urgent : NotificationUrgency.Warn,
                 sourceId: version,

@@ -51,22 +51,22 @@ public sealed class RelayLapseTests : IAsyncLifetime
 
         _notifications
             .Setup(n => n.CreateNotificationAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(),
                 It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(), It.IsAny<string?>(),
                 It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
                 It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
-            .Returns((string userId, string type, string _, NotificationCategory? _, NotificationUrgency? urgency,
+            .Returns((string userId, InAppNotificationType type, string _, NotificationCategory? _, NotificationUrgency? urgency,
                 string? _, string? _, string? _, string? sourceId, List<NotificationActionDto>? _,
                 ResolutionConditions? _, Dictionary<string, object>? metadata, CancellationToken _) =>
             {
-                type.Should().Be(InAppNotificationType.SystemRelayEnding.ToWireString());
+                type.Should().Be(InAppNotificationType.SystemRelayEnding);
                 if (_failing.Contains(userId))
                     throw new InvalidOperationException("send failed");
                 _sent.Add((userId, sourceId!, metadata!, urgency));
                 _active.Add(new InAppNotification
                 {
-                    Id = Guid.NewGuid(), UserId = userId, Type = type, Source = RelayEndingNoticeJob.Source, SourceId = sourceId,
+                    Id = Guid.NewGuid(), UserId = userId, Type = type.ToWireString(), Source = RelayEndingNoticeJob.Source, SourceId = sourceId,
                 });
                 return Task.FromResult(new InAppNotificationDto());
             });
