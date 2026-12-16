@@ -796,7 +796,7 @@ public static class ServiceRegistrationExtensions
             ? "localhost:1612"
             : configuredBaseDomain;
         var rpId = baseDomain.Split(':')[0]; // hostname without port
-        var origin = $"https://{baseDomain}";
+        var origin = new BaseDomainOptions { BaseDomain = baseDomain }.PublicOrigin!;
         // Options only: PasskeyService builds each ceremony's relying party from them through
         // IOptionsFactory, so no Fido2Configuration instance is shared between ceremonies.
         services.Configure<Fido2Configuration>(options =>

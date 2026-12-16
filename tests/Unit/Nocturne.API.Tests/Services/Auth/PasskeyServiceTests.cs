@@ -11,6 +11,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
 using Nocturne.API.Extensions;
+using Nocturne.API.Helpers;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -1919,6 +1920,19 @@ public class PasskeyServiceTests
 
     [Fact]
     [Trait("Category", "Unit")]
+    public void DescribeRpIdMismatch_QuotesALongHostToOneShortLine()
+    {
+        var host = new string('h', 30) + "\n" + new string('x', 470) + ".example.com";
+
+        var detail = CreateService("Production", "cgm.example.com").DescribeRpIdMismatch(host);
+
+        detail.Should().Contain($"page is served from '{LogText.Quote(host)}'.")
+            .And.NotContain("\n")
+            .And.NotContain(new string('x', 100));
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
     public void DescribeRpIdMismatch_InDevelopment_AllowsAnyHost()
     {
         // What the exemption buys is reaching the API or the web app directly on localhost,
@@ -1926,6 +1940,19 @@ public class PasskeyServiceTests
         var service = CreateService("Development", "nocturne.localhost");
 
         service.DescribeRpIdMismatch("localhost").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task An_unknown_username_is_quoted_to_one_short_line_in_the_refusal()
+    {
+        var username = new string('u', 30) + "\n" + new string('v', 470);
+
+        var act = () => CreateService().GenerateAssertionOptionsAsync(username, Guid.CreateVersion7());
+
+        var refusal = await act.Should().ThrowAsync<PasskeyRefusedException>();
+        refusal.Which.Message.Should().Be(
+            $"No active subject found with username '{LogText.Quote(username)}' in this tenant.");
+        LogText.Quote(username).Should().HaveLength(LogText.MaxQuotedLength);
     }
 
     #endregion
