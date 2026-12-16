@@ -52,6 +52,36 @@ public class TreatmentsIntegrationTests : ApiIntegrationTestBase
 
     #region POST /api/v1/treatments
 
+    [Theory]
+    [InlineData("Carb Correction", 0, 0, 10, 15)]
+    [InlineData("Carb Correction", 20, 0, 0, 0)]
+    [InlineData("Meal Bolus", 0, 2, 12, 8)]
+    [InlineData("Correction Bolus", 0, 2, 12, 8)]
+    public async Task LegacyMeal_KeepsUploadedFatAndProtein(string eventType, int carbs, int insulin, int fat, int protein)
+    {
+        var client = CreateAuthenticatedClient();
+        var at = DistinctTime();
+        var meal = new Dictionary<string, object>
+        {
+            ["eventType"] = eventType, ["enteredBy"] = "Trio", ["created_at"] = at,
+            ["carbs"] = carbs, ["fat"] = fat, ["protein"] = protein,
+        };
+        if (insulin > 0)
+            meal["insulin"] = insulin;
+
+        (await client.PostAsJsonAsync("/api/v1/treatments.json", new[] { meal }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var v1 = await client.GetFromJsonAsync<JsonElement>($"/api/v1/treatments.json?find[created_at][$eq]={at}");
+        var v3 = V3Result(await client.GetFromJsonAsync<JsonElement>($"/api/v3/treatments?created_at$eq={at}"));
+        foreach (var rows in new[] { v1, v3 })
+        {
+            var served = rows.EnumerateArray().Single();
+            served.GetProperty("fat").GetDouble().Should().Be(fat);
+            served.GetProperty("protein").GetDouble().Should().Be(protein);
+        }
+    }
+
     [Fact]
     public async Task PostTreatment_Single_ShouldCreateAndReturnTreatment()
     {

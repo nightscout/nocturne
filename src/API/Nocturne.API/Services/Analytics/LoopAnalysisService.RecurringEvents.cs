@@ -1,6 +1,7 @@
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.LoopAnalysis;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Analytics;
 
@@ -22,6 +23,15 @@ internal sealed partial class LoopAnalysisService
                     loaded.Inputs, mask, range.From, range.To, mealAnnouncement, listOccurrences: isPrimary);
             });
         return new RecurringEventsReport { Primary = primary, Comparison = comparison, ProfileNames = names };
+    }
+
+    internal static LoggedCarbs LoggedMealEntry(CarbIntake entry)
+    {
+        // Trio sends zero for macros left blank.
+        var uploader = KeptField.String(entry.AdditionalProperties, UploadedAppFields.EnteredByKey);
+        var trio = string.Equals(uploader, "Trio", StringComparison.OrdinalIgnoreCase);
+        double? Reported(double? grams) => trio && grams == 0 ? null : grams;
+        return new LoggedCarbs(entry.Mills, entry.Carbs, Reported(entry.FatGrams), Reported(entry.ProteinGrams));
     }
 
     private sealed record RecurringEventsLoaded(RecurringEventsInputs Inputs, DailyProfileInputs Series, LoopAnalysisMaskSources Sources) : ILoaded;
@@ -49,7 +59,7 @@ internal sealed partial class LoopAnalysisService
             RecurringEventsInputs.Of(
                 loaded.Inputs,
                 loaded.Sources,
-                loaded.CarbIntakes.Select(c => new LoggedCarbs(c.Mills, c.Carbs, c.FatGrams, c.ProteinGrams)),
+                loaded.CarbIntakes.Select(LoggedMealEntry),
                 changes,
                 filter.Now.ToMills()),
             loaded.Inputs,
