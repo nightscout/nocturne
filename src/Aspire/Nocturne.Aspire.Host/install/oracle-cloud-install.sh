@@ -81,7 +81,7 @@ NOCTURNE_EMBED_EOF
 NOCTURNE_INSTALL_LIB=1 . "$WORK/nocturne-up"
 # The instance answers HTTPS itself with the bundled Caddy, whatever the caller's environment says.
 # shellcheck disable=SC2034 # read by the library's functions
-EDGE=caddy PROXY_BIND=127.0.0.1
+EDGE=caddy PROXY_BIND=127.0.0.1 PROXY_PORT="$DEFAULT_PROXY_PORT"
 require_dns_wait
 normalise_version
 

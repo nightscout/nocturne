@@ -20,10 +20,12 @@
 #                        caddy  the bundled Caddy, on ports 80 and 443, with Let's Encrypt
 #                               certificates; the DNS records must point at this server
 #                        proxy  your own reverse proxy (nginx, Traefik, a Cloudflare Tunnel),
-#                               which forwards to plain HTTP on port 8080 here
-#   PROXY_BIND         with EDGE=proxy, the address port 8080 listens on (remembered; default
-#                      127.0.0.1). Port 8080 skips the proxy: for a proxy on another machine,
+#                               which forwards to plain HTTP on the proxy port (PROXY_PORT) here
+#   PROXY_BIND         with EDGE=proxy, the address the proxy port listens on (remembered; default
+#                      127.0.0.1). The proxy port skips the proxy: for a proxy on another machine,
 #                      give the LAN address of this server
+#   PROXY_PORT         with EDGE=proxy, the port the proxy forwards to (remembered; default 8080).
+#                      Set it when another program on this server holds port 8080
 #   DUCKDNS_TOKEN      DuckDNS account token, for a BASE_DOMAIN under duckdns.org; the record
 #                      is then set for you (asked for, hidden, when unset and run interactively)
 #   PUBLIC_IP          this server's public IPv4 address (default: detected)
@@ -54,7 +56,7 @@ RELEASES=https://github.com/nightscout/nocturne/releases
 SCRIPT_FILE="${BASH_SOURCE[0]:-}"
 # The oldest Docker Compose that reads the release bundle.
 MIN_COMPOSE=2.23.1
-PROXY_PORT=8080
+DEFAULT_PROXY_PORT=8080
 # The exit status of a run that stopped only to wait for DNS, which the systemd unit carries on with.
 DNS_PENDING=3
 
@@ -136,6 +138,13 @@ normalise_edge() {
   # The proxy port skips the proxy, so it listens only where the proxy is unless told otherwise.
   PROXY_BIND="${PROXY_BIND:-127.0.0.1}"
   require_bind_address "$PROXY_BIND"
+  PROXY_PORT="${PROXY_PORT:-$DEFAULT_PROXY_PORT}"
+  require_proxy_port "$PROXY_PORT"
+}
+
+require_proxy_port() {
+  [[ "$1" =~ ^[1-9][0-9]{0,4}$ && "$1" -le 65535 ]] \
+    || die "PROXY_PORT must be a port number from 1 to 65535, such as $DEFAULT_PROXY_PORT, not $1"
 }
 
 gateway_host() { [[ "$PROXY_BIND" == 0.0.0.0 ]] && printf '127.0.0.1' || printf '%s' "$PROXY_BIND"; }
@@ -278,8 +287,8 @@ setup_dns() {
 # ── Settings kept on the server
 
 install_env() {
-  printf 'BASE_DOMAIN=%s\nPUBLIC_IP=%s\nNOCTURNE_VERSION=%s\nEDGE=%s\nPROXY_BIND=%s\n' \
-    "$BASE_DOMAIN" "${PUBLIC_IP:-}" "$NOCTURNE_VERSION" "$EDGE" "$PROXY_BIND"
+  printf 'BASE_DOMAIN=%s\nPUBLIC_IP=%s\nNOCTURNE_VERSION=%s\nEDGE=%s\nPROXY_BIND=%s\nPROXY_PORT=%s\n' \
+    "$BASE_DOMAIN" "${PUBLIC_IP:-}" "$NOCTURNE_VERSION" "$EDGE" "$PROXY_BIND" "$PROXY_PORT"
 }
 
 # Read as text, never run as shell. With "unset", a value the caller set wins
@@ -297,7 +306,7 @@ load_install_env() {
 # Keeps the settings another installer wrote there, e.g. Oracle Cloud's.
 save_install_env() {
   local kept=""
-  [[ -f "$INSTALL_ENV" ]] && kept=$(grep -vE '^(BASE_DOMAIN|PUBLIC_IP|NOCTURNE_VERSION|EDGE|PROXY_BIND)=' "$INSTALL_ENV" || true)
+  [[ -f "$INSTALL_ENV" ]] && kept=$(grep -vE '^(BASE_DOMAIN|PUBLIC_IP|NOCTURNE_VERSION|EDGE|PROXY_BIND|PROXY_PORT)=' "$INSTALL_ENV" || true)
   { install_env; [[ -z "$kept" ]] || printf '%s\n' "$kept"; } > "$INSTALL_ENV.new"
   chmod 600 "$INSTALL_ENV.new"
   mv "$INSTALL_ENV.new" "$INSTALL_ENV"
@@ -325,11 +334,12 @@ WantedBy=multi-user.target
 UNIT_EOF
 }
 
-# The settings this script remembers that the script $1 never names, and so would ignore.
+# The settings this script remembers that the script $1 does not remember, and so would ignore.
+# A name used only as a constant or in a message does not count.
 settings_unknown_to() {
   local key
   while IFS= read -r key; do
-    grep -qw -- "$key" "$1" || printf ' %s' "$key"
+    grep -qF -- "$key=%s" "$1" || printf ' %s' "$key"
   done < <(install_env | cut -d= -f1)
 }
 
@@ -479,11 +489,15 @@ download_files() {
   done
 }
 
-# An older release's override publishes the proxy port on every address, past the proxy. Checked
-# before the bundle or .env changes, so a refused release leaves the installation as it was.
-require_proxy_bind() {
-  [[ "$EDGE" != proxy ]] || grep -q NOCTURNE_PROXY_BIND "$1" \
+# An older release's override publishes the proxy port on every address, past the proxy, and
+# only on the default port. Checked before the bundle or .env changes, so a refused release
+# leaves the installation as it was.
+require_proxy_settings() {
+  [[ "$EDGE" == proxy ]] || return 0
+  grep -q NOCTURNE_PROXY_BIND "$1" \
     || die "the $NOCTURNE_VERSION bundle cannot keep port $PROXY_PORT to PROXY_BIND. Use EDGE=proxy with a newer release."
+  [[ "$PROXY_PORT" == "$DEFAULT_PROXY_PORT" ]] || grep -q NOCTURNE_PROXY_PORT "$1" \
+    || die "the $NOCTURNE_VERSION bundle cannot publish port $PROXY_PORT. Use the default PROXY_PORT of $DEFAULT_PROXY_PORT, or a newer release."
 }
 
 ensure_bundle() {
@@ -495,13 +509,13 @@ ensure_bundle() {
     [[ -f "$file" ]] || missing=1
   done
   if [[ -z "$missing" && "$have" == "$want" ]]; then
-    require_proxy_bind docker-compose.byo-proxy.yaml
+    require_proxy_settings docker-compose.byo-proxy.yaml
     return 0
   fi
   info "downloading Nocturne $want"
   for try in $(seq 1 20); do
     if download_files "$RELEASES/download/$want" "${files[@]}"; then
-      if ! (require_proxy_bind docker-compose.byo-proxy.yaml.new); then
+      if ! (require_proxy_settings docker-compose.byo-proxy.yaml.new); then
         for file in "${files[@]}"; do
           rm -f "$file.new"
         done
@@ -574,6 +588,8 @@ ensure_env() {
     else
       set_env NOCTURNE_PROXY_BIND "$PROXY_BIND"
     fi
+    grep -q '^NOCTURNE_PROXY_PORT=' .env || printf 'NOCTURNE_PROXY_PORT=\n' >> .env
+    set_env NOCTURNE_PROXY_PORT "$PROXY_PORT"
   fi
 
   # Only fill in a blank: Postgres keeps the password it was initialised with.

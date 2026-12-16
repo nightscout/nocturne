@@ -62685,17 +62685,14 @@ msgstr "Instala Nocturne como aplicación en Home Assistant OS. Las copias de se
 msgid "Use your own reverse proxy"
 msgstr "Usar tu propio proxy inverso"
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
-msgid "If you already operate a reverse proxy, such as nginx, Traefik or Caddy, it can serve HTTPS for Nocturne. Add <0/> to the command in Step 2. The installer then does not start its own HTTPS server and does not wait for DNS. Nocturne answers on port 8080 of the server:"
-msgstr "Si ya utilizas un proxy inverso, como nginx, Traefik o Caddy, este puede servir HTTPS para Nocturne. Añade <0/> al comando del paso 2. Así el instalador no inicia su propio servidor HTTPS ni espera al DNS. Nocturne responde en el puerto 8080 del servidor:"
+#~ msgid "If you already operate a reverse proxy, such as nginx, Traefik or Caddy, it can serve HTTPS for Nocturne. Add <0/> to the command in Step 2. The installer then does not start its own HTTPS server and does not wait for DNS. Nocturne answers on port 8080 of the server:"
+#~ msgstr "Si ya utilizas un proxy inverso, como nginx, Traefik o Caddy, este puede servir HTTPS para Nocturne. Añade <0/> al comando del paso 2. Así el instalador no inicia su propio servidor HTTPS ni espera al DNS. Nocturne responde en el puerto 8080 del servidor:"
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
-msgid "Port 8080 does not go through your proxy, so it listens only on <0/>, for a proxy on the same server. For a proxy on another computer, also add <1/> with the LAN address of the server. Do not forward port 8080 from the internet."
-msgstr "El puerto 8080 no pasa por tu proxy, por lo que solo escucha en <0/>, para un proxy en el mismo servidor. Para un proxy en otro equipo, añade también <1/> con la dirección de red local del servidor. No redirijas el puerto 8080 desde internet."
+#~ msgid "Port 8080 does not go through your proxy, so it listens only on <0/>, for a proxy on the same server. For a proxy on another computer, also add <1/> with the LAN address of the server. Do not forward port 8080 from the internet."
+#~ msgstr "El puerto 8080 no pasa por tu proxy, por lo que solo escucha en <0/>, para un proxy en el mismo servidor. Para un proxy en otro equipo, añade también <1/> con la dirección de red local del servidor. No redirijas el puerto 8080 desde internet."
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
-msgid "Point your proxy at port 8080 of the server. <0>Bring your own reverse proxy</0> has the headers that your proxy must send, and configurations for nginx, Traefik and Caddy."
-msgstr "Apunta tu proxy al puerto 8080 del servidor. <0>Utilizar tu propio proxy inverso</0> indica las cabeceras que debe enviar tu proxy y contiene configuraciones para nginx, Traefik y Caddy."
+#~ msgid "Point your proxy at port 8080 of the server. <0>Bring your own reverse proxy</0> has the headers that your proxy must send, and configurations for nginx, Traefik and Caddy."
+#~ msgstr "Apunta tu proxy al puerto 8080 del servidor. <0>Utilizar tu propio proxy inverso</0> indica las cabeceras que debe enviar tu proxy y contiene configuraciones para nginx, Traefik y Caddy."
 
 #: ../portal/src/routes/docs/installation/install-script/+page.svelte
 msgid "You want the PostgreSQL data in a host directory: use the <0>Docker Compose guide</0>."
@@ -63274,9 +63271,8 @@ msgstr "Restaura el archivo comprimido en el <0/> vacío: <1/>"
 msgid "In Portainer on the new server, create the stack with the same name. Use the same stack file and the environment values that you copied from the old stack, as in \"Deploy in Portainer\" in the <0>Portainer guide</0>. Do not make new keys or passwords. Select <1>Deploy the stack</1>."
 msgstr "En Portainer, en el servidor nuevo, crea la pila con el mismo nombre. Usa el mismo archivo de pila y los valores de entorno que copiaste de la pila antigua, como en \"Desplegar en Portainer\" en la <0>guía de Portainer</0>. No crees claves ni contraseñas nuevas. Selecciona <1>Desplegar la pila</1>."
 
-#: ../portal/src/routes/docs/installation/move-server/+page.svelte
-msgid "Run the installer on the new server. It finds the <0/> file and the restored database, keeps their keys and passwords, and starts Nocturne. It also starts Nocturne again when the server restarts. If you ran the installer on the old server with <1/> or <2/>, add the same values to the command."
-msgstr "Ejecuta el instalador en el servidor nuevo. Encuentra el archivo <0/> y la base de datos restaurada, conserva sus claves y contraseñas e inicia Nocturne. También vuelve a iniciar Nocturne cuando el servidor se reinicie. Si ejecutaste el instalador en el servidor antiguo con <1/> o <2/>, añade los mismos valores al comando."
+#~ msgid "Run the installer on the new server. It finds the <0/> file and the restored database, keeps their keys and passwords, and starts Nocturne. It also starts Nocturne again when the server restarts. If you ran the installer on the old server with <1/> or <2/>, add the same values to the command."
+#~ msgstr "Ejecuta el instalador en el servidor nuevo. Encuentra el archivo <0/> y la base de datos restaurada, conserva sus claves y contraseñas e inicia Nocturne. También vuelve a iniciar Nocturne cuando el servidor se reinicie. Si ejecutaste el instalador en el servidor antiguo con <1/> o <2/>, añade los mismos valores al comando."
 
 #: ../portal/src/routes/docs/installation/move-server/+page.svelte
 msgid "Start the stack:"
@@ -63910,4 +63906,20 @@ msgstr ""
 
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "<0/> Failing"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+msgid "If you already operate a reverse proxy, such as nginx, Traefik or Caddy, it can serve HTTPS for Nocturne. Add <0/> to the command in Step 2. The installer then does not start its own HTTPS server and does not wait for DNS:"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+msgid "Nocturne answers on port 8080 of the server. To use another port, also add <0/> with that port. This port does not go through your proxy, so it listens only on <1/>, for a proxy on the same server. For a proxy on another computer, also add <2/> with the LAN address of the server. Do not forward this port from the internet."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+msgid "Point your proxy at this port of the server. <0>Bring your own reverse proxy</0> has the headers that your proxy must send, and configurations for nginx, Traefik and Caddy."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "Run the installer on the new server. It finds the <0/> file and the restored database, keeps their keys and passwords, and starts Nocturne. It also starts Nocturne again when the server restarts. If you ran the installer on the old server with <1/>, <2/> or <3/>, add the same values to the command."
 msgstr ""

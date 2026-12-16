@@ -256,8 +256,8 @@ public class OidcLinkLeftoverIntegrationTests : ApiIntegrationTestBase
                 VALUES (gen_random_uuid(), @subject, '\x00'::bytea, 'image/png', 1);
                 """,
             "chat identity" => """
-                INSERT INTO chat_identity_directory (id, platform, platform_user_id, tenant_id, nocturne_user_id, label, display_name, is_default, display_unit, is_active, created_at)
-                VALUES (gen_random_uuid(), 'discord', @subject::text, @tenant, @subject, 'me', 'Me', true, 'mg/dL', true, now());
+                INSERT INTO chat_identity_directory (id, platform, platform_user_id, tenant_id, nocturne_user_id, label, display_name, is_default, display_unit, created_at)
+                VALUES (gen_random_uuid(), 'discord', @subject::text, @tenant, @subject, 'me', 'Me', true, 'mg/dL', now());
                 """,
             "tenant creation invite" => """
                 INSERT INTO tenant_creation_invites (id, created_by_subject_id, token_hash, expires_at, use_count)
