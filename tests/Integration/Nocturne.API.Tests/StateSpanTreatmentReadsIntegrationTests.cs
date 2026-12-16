@@ -10,6 +10,7 @@ using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models;
@@ -198,6 +199,104 @@ public class StateSpanTreatmentReadsIntegrationTests : ApiIntegrationTestBase
             served["enteredBy"]!.GetValue<string>().Should().Be(enteredBy);
             DateTime.Parse(served["created_at"]!.GetValue<string>()).Should().Be(DateTime.Parse(createdAt));
         }
+    }
+
+    private static string TrioDelete(string at) =>
+        $"/api/v1/treatments.json?find[created_at][$eq]={Uri.EscapeDataString(at)}&find[eventType][$eq]=Exercise";
+
+    [Theory]
+    [InlineData(45)]
+    [InlineData(43200)]
+    public async Task TrioOverride_A_scoped_uploader_can_replace_one_run_for_a_read_only_follower(int duration)
+    {
+        using var uploader = await CreateScopedApiClientAsync(Scope.TreatmentsReadWrite);
+        using var follower = await CreateScopedApiClientAsync(Scope.TreatmentsRead);
+        const string exercises = "/api/v1/treatments.json?find[eventType]=Exercise";
+        var start = DateTime.UtcNow.AddMinutes(-20);
+        var at = IsoTimestamp.Format(start);
+        var run = new { eventType = "Exercise", created_at = at, enteredBy = "Trio", notes = "Running", duration };
+        await PostAsync(uploader, run);
+        await PostAsync(uploader, new { eventType = "Note", created_at = at, notes = "Keep" });
+
+        (await follower.DeleteAsync(TrioDelete(at))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var nearMiss = await uploader.DeleteAsync(TrioDelete(IsoTimestamp.Format(start.AddMilliseconds(1))));
+        nearMiss.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await nearMiss.Content.ReadFromJsonAsync<JsonObject>())!["deletedCount"]!.GetValue<int>().Should().Be(0);
+        (await GetArrayAsync(follower, exercises)).Single()!["duration"]!.GetValue<double>().Should().Be(duration);
+
+        var deleted = await uploader.DeleteAsync(TrioDelete(at));
+        deleted.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await deleted.Content.ReadFromJsonAsync<JsonObject>())!["deletedCount"]!.GetValue<int>().Should().Be(1);
+        (await GetArrayAsync(follower, "/api/v1/treatments.json")).Single()!["notes"]!.GetValue<string>().Should().Be("Keep");
+
+        var retry = await uploader.DeleteAsync(TrioDelete(at));
+        retry.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await retry.Content.ReadFromJsonAsync<JsonObject>())!["deletedCount"]!.GetValue<int>().Should().Be(0);
+        await PostAsync(uploader, run with { duration = 10 });
+        var served = (await GetArrayAsync(follower, exercises)).Single()!;
+        served["duration"]!.GetValue<double>().Should().Be(10);
+        served["notes"]!.GetValue<string>().Should().Be("Running");
+        served["created_at"]!.GetValue<string>().Should().Be(at);
+    }
+
+    [Fact]
+    public async Task TrioOverride_Identical_runs_in_separate_tenants_cancel_independently()
+    {
+        using var uploader = await CreateScopedApiClientAsync(Scope.TreatmentsReadWrite);
+        var slug = $"override-{Guid.NewGuid():N}"[..20];
+        var tenant = await AuthTestHelpers.SeedTenantAsync(Fixture, slug, "Other tenant");
+        await using var conn = await OpenPostgresAsync();
+        var (_, token) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, tenant, "Other uploader", [Scope.TreatmentsReadWrite]);
+        using var other = AuthTestHelpers.CreateTenantBearerClient(
+            Fixture, slug, AuthTestHelpers.GetBaseDomain(ApiClient), token);
+        var at = MinutesAgo(20);
+        var run = new { eventType = "Exercise", created_at = at, enteredBy = "Trio", notes = "Running", duration = 45 };
+        await PostAsync(uploader, run);
+        await PostAsync(other, run);
+
+        (await uploader.DeleteAsync(TrioDelete(at))).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await GetArrayAsync(uploader, "/api/v1/treatments.json")).Should().BeEmpty();
+        (await GetArrayAsync(other, "/api/v1/treatments.json")).Single()!["duration"]!.GetValue<double>().Should().Be(45);
+    }
+
+    [Fact]
+    public async Task TrioOverride_A_scoped_delete_requires_exactly_the_two_equality_filters()
+    {
+        using var uploader = await CreateScopedApiClientAsync(Scope.TreatmentsReadWrite);
+        var at = MinutesAgo(20);
+        await PostAsync(uploader, new { eventType = "Exercise", created_at = at, enteredBy = "Trio", duration = 45 });
+        var exact = TrioDelete(at);
+        foreach (var url in new[]
+        {
+            "/api/v1/treatments.json",
+            $"/api/v1/treatments.json?find[created_at][$eq]={at}",
+            "/api/v1/treatments.json?find[eventType][$eq]=Exercise",
+            exact.Replace("Exercise", "Note"),
+            exact.Replace("[$eq]", "[$gte]"),
+            exact + "&find[enteredBy]=Other",
+            exact + "&find[eventType][$eq]=Exercise",
+            TrioDelete("invalid"),
+            exact.Replace("treatments.json?", "treatments/*?"),
+        })
+            (await uploader.DeleteAsync(url)).StatusCode.Should().Be(HttpStatusCode.Forbidden, url);
+
+        (await GetArrayAsync(uploader, "/api/v1/treatments.json")).Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TrioOverride_A_scoped_delete_refuses_other_exercise_or_ambiguous_matches(bool includeTrio)
+    {
+        using var uploader = await CreateScopedApiClientAsync(Scope.TreatmentsReadWrite);
+        var at = MinutesAgo(20);
+        await PostAsync(uploader, new { _id = Guid.NewGuid().ToString(), eventType = "Exercise", created_at = at, enteredBy = "Nightscout", notes = "Gym", duration = 30 });
+        if (includeTrio)
+            await PostAsync(uploader, new { _id = Guid.NewGuid().ToString(), eventType = "Exercise", created_at = at, enteredBy = "Trio", notes = "Running", duration = 45 });
+
+        (await GetArrayAsync(uploader, "/api/v1/treatments.json")).Should().HaveCount(includeTrio ? 2 : 1);
+        (await uploader.DeleteAsync(TrioDelete(at))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await GetArrayAsync(uploader, "/api/v1/treatments.json")).Should().HaveCount(includeTrio ? 2 : 1);
     }
 
     [Fact]

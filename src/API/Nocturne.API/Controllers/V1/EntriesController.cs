@@ -12,6 +12,7 @@ using Nocturne.API.Services.Legacy;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Extensions;
+using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Contracts.Entries;
 
 namespace Nocturne.API.Controllers.V1;
@@ -755,14 +756,16 @@ public class EntriesController : ControllerBase
     }
 
     /// <summary>
-    /// Bulk delete entries with query filter
+    /// Delete one entry by client ID or timestamp, or bulk delete with full access.
     /// </summary>
     /// <param name="find">MongoDB-style find query filters (JSON format)</param>
     /// <param name="cancellationToken">Cancellation token for async operations</param>
     /// <returns>The <see cref="LegacyDeleteStatus"/> body</returns>
     [HttpDelete]
     [Authorize]
-    [RequireScope(Scope.FullAccess)]
+    [RequireScope(Scope.GlucoseReadWrite)]
+    [ScopeDecidedBy(typeof(FindQuery), nameof(FindQuery.EntryIdOrDate))]
+    [ProducesResponseType(403)]
     [NightscoutEndpoint("/api/v1/entries")]
     [ProducesResponseType(typeof(object), 200)]
     [ProducesResponseType(typeof(object), 400)]
@@ -773,7 +776,16 @@ public class EntriesController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
-        var findQuery = LegacyFindQueryString.Resolve(HttpContext?.Request, find);
+        var findQuery = LegacyFindQueryString.Resolve(Request, find);
+        if (!HttpContext.HasScope(Scope.FullAccess))
+        {
+            if (Request.Query.Count != 2 || Request.Query.Any(pair => pair.Value.Count != 1)
+                || FindQuery.Parse(findQuery).EntryIdOrDate() is not { } match)
+                return Forbid();
+
+            var deleted = await _entryService.DeleteSingleEntryAsync(match.ClientId, match.Timestamp, cancellationToken);
+            return deleted is { } count ? Ok(LegacyDeleteStatus.For(count)) : Forbid();
+        }
 
         return await DeleteMatchingEntriesAsync(findQuery, findQuery, cancellationToken);
     }

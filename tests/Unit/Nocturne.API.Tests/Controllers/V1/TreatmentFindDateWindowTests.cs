@@ -223,6 +223,7 @@ public class TreatmentFindDateWindowTests
     {
         var httpContext = new DefaultHttpContext();
         httpContext.Request.QueryString = new QueryString(queryString);
+        httpContext.Items["GrantedScopes"] = Scope.Normalize([Scope.FullAccess]);
         return new TreatmentsController(
             service, Mock.Of<IDocumentProcessingService>(), new FakeTimeProvider(Now),
             NullLogger<TreatmentsController>.Instance)

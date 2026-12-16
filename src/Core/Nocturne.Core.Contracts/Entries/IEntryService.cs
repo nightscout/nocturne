@@ -168,6 +168,12 @@ public interface IEntryService
     Task<IReadOnlyList<StoredTombstone>> GetEntryTombstonesAsync(string id, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Delete the one reading matching the uploader ID or timestamp. Returns the count
+    /// (zero or one), or null if the filter names more than one record.
+    /// </summary>
+    Task<long?> DeleteSingleEntryAsync(string clientId, DateTime timestamp, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Delete multiple entries with optional filtering
     /// </summary>
     /// <param name="find">Optional MongoDB query filter</param>

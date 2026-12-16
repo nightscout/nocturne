@@ -382,9 +382,9 @@ public class EntriesControllerTests
     public async Task BulkDeleteEntries_WithAFindThatHasNoConditions_IsRefusedWithoutDeleting(
         string queryString, string? boundFind)
     {
-        _controller.ControllerContext.HttpContext.Request.QueryString = new QueryString(queryString);
+        var controller = ControllerWithScope(Scope.FullAccess, queryString);
 
-        var result = await _controller.BulkDeleteEntries(boundFind);
+        var result = await controller.BulkDeleteEntries(boundFind);
 
         result.Should().BeOfType<BadRequestObjectResult>();
         _mockEntryService.Verify(
@@ -400,12 +400,12 @@ public class EntriesControllerTests
     public async Task BulkDeleteEntries_WithAFind_DeletesWhatItMatches(
         string queryString, string? boundFind, string expectedFind)
     {
-        _controller.ControllerContext.HttpContext.Request.QueryString = new QueryString(queryString);
+        var controller = ControllerWithScope(Scope.FullAccess, queryString);
         _mockEntryService
             .Setup(x => x.DeleteEntriesAsync(expectedFind, It.IsAny<CancellationToken>()))
             .ReturnsAsync(4);
 
-        var result = await _controller.BulkDeleteEntries(boundFind);
+        var result = await controller.BulkDeleteEntries(boundFind);
 
         AssertDeleteStatus(result, 4);
     }
