@@ -88,7 +88,6 @@ public class GlucosePublisherTests
         ]));
     }
 
-
     [Fact]
     public void TheQualityAndTheSensorStatusAreNotInterchangeableInTheFingerprint()
     {

@@ -103,6 +103,7 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
     [InlineData("Uncertain", null, "Invalid", null)]
     [InlineData(null, "G7:Errors/info2", null, "G7:Errors/info3")]
     [InlineData(null, null, "Invalid", null)]
+    [InlineData("Invalid", null, null, null)]
     public async Task A_revised_quality_or_sensor_status_is_written_again(
         string? quality, string? sensorStatus, string? revisedQuality, string? revisedSensorStatus)
     {
