@@ -194,9 +194,11 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     }
 
     /// <summary>
-    /// Four phases with a fixed set of queries whatever the batch's size: the stored default and
-    /// newest document are read; every store of every document is mapped; the therapy settings
-    /// anchors and then each schedule table are written in one bulk upsert each; and the changed
+    /// Four phases with a fixed set of queries whatever the batch's size, except that each stored
+    /// document the write moves costs a store-index read and a stamp (<see cref="IProfileMoveStamper"/>).
+    /// The phases: the stored default and newest document are read; every store of every document
+    /// is mapped; the therapy settings anchors and then each schedule table are written in one bulk
+    /// upsert each; and the changed
     /// versions are followed (<see cref="ScheduleChanges"/>), unless the caller passed
     /// <paramref name="into"/> to follow them itself with what else it changed.
     /// </summary>
@@ -219,11 +221,16 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     {
         var changes = into ?? new ScheduleChanges();
         var moves = into is null ? await BeginMovesAsync(profiles, null, ct) : [];
-        await WriteStoresAsync(profiles, origin, stamp, result, changes, ct);
-        if (into is null)
+        try
         {
-            await FollowAsync(changes, ct);
-            await EndMovesAsync(moves, ct);
+            await WriteStoresAsync(profiles, origin, stamp, result, changes, ct);
+            if (into is null)
+                await FollowAsync(changes, ct);
+        }
+        finally
+        {
+            if (into is null)
+                await EndMovesAsync(moves);
         }
     }
 
@@ -253,24 +260,37 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
             if (!stored.TryGetValue(document.Key, out var rows) || rows.MaxBy(row => row.Timestamp) is not { } newest)
                 continue;
 
-            moves.Add((document.Key, await _moves.BeforeWriteAsync(newest, document.Max(VersionStart), ct)));
+            var to = document.Select(VersionStart).FirstOrDefault(start => start != newest.Timestamp, newest.Timestamp);
+            moves.Add((document.Key, await _moves.BeforeWriteAsync(newest, to, ct)));
         }
 
         return moves;
     }
 
-    /// <summary>Raises the stamp of what depended on each document <paramref name="moves"/> read, once the write has committed.</summary>
-    private async Task EndMovesAsync(IReadOnlyList<(string DocumentId, ProfileMove Move)> moves, CancellationToken ct)
+    /// <summary>
+    /// Raises the stamp of what depended on each document <paramref name="moves"/> read, from the
+    /// <c>finally</c> of a write, so a write that committed some tables before it threw still stamps.
+    /// A failed read-back is logged, as the stamper logs its own failures, and never hides the write's outcome.
+    /// </summary>
+    private async Task EndMovesAsync(IReadOnlyList<(string DocumentId, ProfileMove Move)> moves)
     {
         var read = moves.Where(m => m.Move.Dependents.Count > 0).ToList();
         if (read.Count == 0)
             return;
 
-        var written = await _therapySettingsRepo.GetDocumentRowsAsync([.. read.Select(m => m.DocumentId)], ct);
-        foreach (var (documentId, move) in read)
+        try
         {
-            if (written.TryGetValue(documentId, out var rows) && rows.MaxBy(row => row.Timestamp) is { } newest)
-                await _moves.AfterWriteAsync(move, newest, ct);
+            var written = await _therapySettingsRepo.GetDocumentRowsAsync(
+                [.. read.Select(m => m.DocumentId)], CancellationToken.None);
+            foreach (var (documentId, move) in read)
+            {
+                if (written.TryGetValue(documentId, out var rows) && rows.MaxBy(row => row.Timestamp) is { } newest)
+                    await _moves.AfterWriteAsync(move, newest, CancellationToken.None);
+            }
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            Logger.LogWarning(ex, "Could not read back the profile documents a write moved to stamp what depended on them");
         }
     }
 
@@ -899,47 +919,55 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
 
         var stored = await _therapySettingsRepo.GetDocumentRowsAsync([.. carried.Keys], ct);
         var moves = await BeginMovesAsync(replacing, stored, ct);
-        var changes = new ScheduleChanges();
-        foreach (var (documentId, rows) in stored)
+        HashSet<string> replaced;
+        try
         {
-            await KeyUnderDocumentAsync([.. rows.Where(row => !IsKeyedUnder(row, documentId))], documentId, origin, ct);
-        }
-
-        await DecomposeBatchAsync(replacing, origin, stamp, result, changes, ct);
-        var changed = result.CreatedRecords.Concat(result.UpdatedRecords)
-            .OfType<V4Models.TherapySettings>()
-            .Select(row => row.LegacyId)
-            .ToHashSet(StringComparer.Ordinal);
-        changes.LoopSettings.AddRange(stored.Values.SelectMany(rows => rows)
-            .Where(row => changed.Contains(row.LegacyId))
-            .Select(row => row.Timestamp));
-        var written = result.StoredRecords.OfType<V4Models.TherapySettings>()
-            .Select(row => row.LegacyId)
-            .ToHashSet(StringComparer.Ordinal);
-        var replaced = carried
-            .Where(document => document.Value.All(written.Contains))
-            .Select(document => document.Key)
-            .ToHashSet(StringComparer.Ordinal);
-
-        using (SystemAttributedBatchWrites(_auditContext))
-        {
-            foreach (var (documentId, rows) in stored.Where(document => replaced.Contains(document.Key)))
+            var changes = new ScheduleChanges();
+            foreach (var (documentId, rows) in stored)
             {
-                foreach (var dropped in rows.Where(row => !carried[documentId].Contains(row.LegacyId!)))
+                await KeyUnderDocumentAsync([.. rows.Where(row => !IsKeyedUnder(row, documentId))], documentId, origin, ct);
+            }
+
+            await DecomposeBatchAsync(replacing, origin, stamp, result, changes, ct);
+            var changed = result.CreatedRecords.Concat(result.UpdatedRecords)
+                .OfType<V4Models.TherapySettings>()
+                .Select(row => row.LegacyId)
+                .ToHashSet(StringComparer.Ordinal);
+            changes.LoopSettings.AddRange(stored.Values.SelectMany(rows => rows)
+                .Where(row => changed.Contains(row.LegacyId))
+                .Select(row => row.Timestamp));
+            var written = result.StoredRecords.OfType<V4Models.TherapySettings>()
+                .Select(row => row.LegacyId)
+                .ToHashSet(StringComparer.Ordinal);
+            replaced = carried
+                .Where(document => document.Value.All(written.Contains))
+                .Select(document => document.Key)
+                .ToHashSet(StringComparer.Ordinal);
+
+            using (SystemAttributedBatchWrites(_auditContext))
+            {
+                foreach (var (documentId, rows) in stored.Where(document => replaced.Contains(document.Key)))
                 {
-                    await _therapySettingsRepo.DeleteByLegacyIdAsync(dropped.LegacyId!, origin, ct);
-                    await _basalScheduleRepo.DeleteByLegacyIdAsync(dropped.LegacyId!, origin, ct);
-                    await _carbRatioScheduleRepo.DeleteByLegacyIdAsync(dropped.LegacyId!, origin, ct);
-                    await _sensitivityScheduleRepo.DeleteByLegacyIdAsync(dropped.LegacyId!, origin, ct);
-                    await _targetRangeScheduleRepo.DeleteByLegacyIdAsync(dropped.LegacyId!, origin, ct);
-                    changes.Versions.Add((dropped.ProfileName, dropped.Timestamp));
-                    changes.LoopSettings.Add(dropped.Timestamp);
+                    foreach (var dropped in rows.Where(row => !carried[documentId].Contains(row.LegacyId!)))
+                    {
+                        await _therapySettingsRepo.DeleteByLegacyIdAsync(dropped.LegacyId!, origin, ct);
+                        await _basalScheduleRepo.DeleteByLegacyIdAsync(dropped.LegacyId!, origin, ct);
+                        await _carbRatioScheduleRepo.DeleteByLegacyIdAsync(dropped.LegacyId!, origin, ct);
+                        await _sensitivityScheduleRepo.DeleteByLegacyIdAsync(dropped.LegacyId!, origin, ct);
+                        await _targetRangeScheduleRepo.DeleteByLegacyIdAsync(dropped.LegacyId!, origin, ct);
+                        changes.Versions.Add((dropped.ProfileName, dropped.Timestamp));
+                        changes.LoopSettings.Add(dropped.Timestamp);
+                    }
                 }
             }
+
+            await FollowAsync(changes, ct);
+        }
+        finally
+        {
+            await EndMovesAsync(moves);
         }
 
-        await FollowAsync(changes, ct);
-        await EndMovesAsync(moves, ct);
         return replaced;
     }
 
