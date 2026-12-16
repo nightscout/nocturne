@@ -15,7 +15,8 @@ namespace Nocturne.API.Services.Relay;
 /// <remarks>
 /// A link made before the instance used the relay, or one whose proof expired or the relay refused,
 /// is linked here and not at the relay. The notice is keyed by the Discord account, and goes once a
-/// Discord alert through the relay reaches that account.
+/// Discord alert through the relay reaches that account, or once <see cref="RelayDiscordNoticeSweep"/>
+/// finds that what it says is no longer so.
 /// </remarks>
 public interface IRelayDiscordNotice
 {

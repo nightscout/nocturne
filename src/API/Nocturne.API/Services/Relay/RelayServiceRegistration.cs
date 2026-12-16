@@ -30,6 +30,9 @@ public static class RelayServiceRegistration
         services.AddSingleton<RelayDiscordSender>();
         services.AddSingleton<RelayDiscordLinks>();
         services.AddScoped<IRelayDiscordNotice, RelayDiscordNotice>();
+        services.AddSingleton<RelayDiscordNoticeSweep>();
+        services.AddSingleton<IScheduledJob>(provider => provider.GetRequiredService<RelayDiscordNoticeSweep>());
+        services.AddSingleton<IRelayDiscordLinkNotices>(provider => provider.GetRequiredService<RelayDiscordNoticeSweep>());
         services.AddHostedService<RelayInboundForwarder>();
         services.AddHostedService<RelayDirectorySync>();
         services.AddSingleton<RelayWorker>();

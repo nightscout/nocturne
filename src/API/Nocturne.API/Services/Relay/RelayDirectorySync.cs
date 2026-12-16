@@ -18,6 +18,7 @@ namespace Nocturne.API.Services.Relay;
 public sealed class RelayDirectorySync(
     RelayChat chat,
     IRelayDiscordStore store,
+    IRelayDiscordLinkNotices notices,
     TimeProvider time,
     ILogger<RelayDirectorySync> logger) : BackgroundService
 {
@@ -83,6 +84,7 @@ public sealed class RelayDirectorySync(
             if (links.Contains(proof.UserId))
             {
                 await store.DeleteProofAsync(proof.UserId, ct);
+                await notices.ClearLinkedAsync(proof.UserId, ct);
                 continue;
             }
 
@@ -98,6 +100,7 @@ public sealed class RelayDirectorySync(
             {
                 chat.Update(d => d with { Links = [.. d.Links.Append(proof.UserId).Distinct(StringComparer.Ordinal)] });
                 await store.DeleteProofAsync(proof.UserId, ct);
+                await notices.ClearLinkedAsync(proof.UserId, ct);
             }
             else if (answer.Error is RelayProtocol.ChatErrors.InvalidProof or RelayProtocol.ChatErrors.LimitReached)
             {

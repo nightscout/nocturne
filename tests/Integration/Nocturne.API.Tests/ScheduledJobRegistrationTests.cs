@@ -46,6 +46,7 @@ public class ScheduledJobRegistrationTests(ApiIntegrationTestFixture fixture, IT
         ("refold-carelink-pump-clock-spans", JobEnrolment.PerTenant),
         ("refold-cut-short-pump-mode-spans", JobEnrolment.PerTenant),
         ("refold-overlapping-pump-suspensions", JobEnrolment.PerTenant),
+        ("relay-discord-notice", JobEnrolment.Platform),
         ("relay-ending", JobEnrolment.Platform),
         ("relay-outage", JobEnrolment.Platform),
         ("release-notices", JobEnrolment.Platform),

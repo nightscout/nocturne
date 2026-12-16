@@ -204,11 +204,11 @@ public sealed class RelayChat(RelayConnectionState connection, TimeProvider time
         while (Left() > TimeSpan.Zero)
         {
             if (connection.IsHeldElsewhere)
-                return RelayChatAnswer.NotHeldHere;
+                return NotHeldHere(type);
 
             var session = await SessionAsync(Min(Left(), RelayProtocol.ReconnectWait), ct);
             if (session is null)
-                return connection.IsHeldElsewhere ? RelayChatAnswer.NotHeldHere : RelayChatAnswer.NotConnected;
+                return connection.IsHeldElsewhere ? NotHeldHere(type) : RelayChatAnswer.NotConnected;
 
             // The relay answers within 30 seconds; a little more covers the frame's way there and back.
             using var answerTimeout = new CancellationTokenSource(
@@ -236,6 +236,30 @@ public sealed class RelayChat(RelayConnectionState connection, TimeProvider time
 
         return RelayChatAnswer.NotConnected;
     }
+
+    /// <summary>
+    /// The refusal of a frame that another process's socket would carry, with a warning at most every
+    /// <see cref="NotHeldHereWarningEvery"/>: a second API process run by mistake has every send it
+    /// takes refused, and each of those alerts falls back.
+    /// </summary>
+    private RelayChatAnswer NotHeldHere(string type)
+    {
+        lock (_lock)
+        {
+            if (_notHeldHereWarnedAt is { } warned && time.GetElapsedTime(warned) < NotHeldHereWarningEvery)
+                return RelayChatAnswer.NotHeldHere;
+            _notHeldHereWarnedAt = time.GetTimestamp();
+        }
+
+        logger.LogWarning(
+            "Refused a {Type} because another API process holds the relay socket; relayed Discord runs in one API process, so its alerts fall back",
+            type);
+        return RelayChatAnswer.NotHeldHere;
+    }
+
+    internal static readonly TimeSpan NotHeldHereWarningEvery = TimeSpan.FromMinutes(1);
+
+    private long? _notHeldHereWarnedAt;
 
     private async Task<RelaySocketSession?> SessionAsync(TimeSpan wait, CancellationToken ct)
     {

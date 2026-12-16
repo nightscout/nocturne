@@ -261,6 +261,20 @@ public sealed class RelayDiscordSocketTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ARefusedSendForAnotherProcessIsLoggedAtMostOnceAMinute()
+    {
+        _rig.State.HeldElsewhere();
+
+        await _rig.Sender.SendAsync(Create("first"), CancellationToken.None).WaitAsync(Wait);
+        await _rig.Sender.SendAsync(Create("second"), CancellationToken.None).WaitAsync(Wait);
+        _rig.ChatLog.Warnings.Should().ContainSingle().Which.Should().Contain("another API process holds the relay socket");
+
+        _rig.Time.Advance(RelayChat.NotHeldHereWarningEvery);
+        await _rig.Sender.SendAsync(Create("third"), CancellationToken.None).WaitAsync(Wait);
+        _rig.ChatLog.Warnings.Should().HaveCount(2);
+    }
+
+    [Fact]
     public async Task ASendWithNoSocketFailsAsNotConnectedAfterWaitingForOne()
     {
         var send = _rig.Sender.SendAsync(Create(), CancellationToken.None);

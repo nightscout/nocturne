@@ -87,6 +87,7 @@ public sealed class RelayDirectorySyncTests : IAsyncLifetime
         _rig.Chat.Discord!.Links.Should().BeEquivalentTo([Stale, Linked]);
         _rig.DiscordStore.Proofs.Select(p => p.UserId).Should().Equal(
             [Unlinked], "a person who has not finished linking here may still finish within the proof's life");
+        _rig.LinkNotices.Cleared.Should().Equal([Linked], "the relay links the account now, so its notice goes");
     }
 
     [Fact]
@@ -99,6 +100,7 @@ public sealed class RelayDirectorySyncTests : IAsyncLifetime
 
         _frames.Should().BeEmpty();
         _rig.DiscordStore.Proofs.Should().BeEmpty();
+        _rig.LinkNotices.Cleared.Should().Equal([Stale]);
     }
 
     [Theory]
@@ -117,6 +119,7 @@ public sealed class RelayDirectorySyncTests : IAsyncLifetime
 
         _rig.DiscordStore.Proofs.Should().HaveCount(kept ? 1 : 0);
         _rig.Chat.Discord!.Links.Should().Equal(Stale);
+        _rig.LinkNotices.Cleared.Should().BeEmpty();
     }
 
     [Fact]
