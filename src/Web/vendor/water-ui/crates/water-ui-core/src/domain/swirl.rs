@@ -1,6 +1,10 @@
 //! Sub-grid convection in standing water: the curl of a drifting value-noise
-//! stream function. The curl of any scalar field is divergence free, so it
-//! stirs suspended pigment into tendrils without piling it up.
+//! stream function, added to the velocity that carries suspended pigment
+//! (never the water) in `sim::pass_advect`. The technique is sudoaquarelle's:
+//! a slow curl-noise current on the pigment alone, at full strength in deep
+//! film and absent from thin film and dry paper. The curl of any scalar field
+//! is divergence free, so it stirs pigment into tendrils without piling it
+//! up.
 //!
 //! Everything per corner is integer hashing, `floor` and correctly rounded
 //! `f32` addition and multiplication; every division is done once on the host
@@ -24,14 +28,16 @@ pub const SWIRL_TAPER: f32 = 0.5;
 /// field never repeats with the lattice period as it slides.
 pub const SWIRL_DRIFT_SKEW: f32 = 0.618;
 
-/// Most a face may carry per substep. Every cell's four fluxes cancel, so its
-/// outflow is half their absolute sum, at most twice the largest face; at
-/// `0.5` a substep can never move more than a cell holds.
+/// Most a face may carry per tick, in cells. Half a cell is where first-order
+/// upwind transport smears least per cell travelled. It is a clamp on the
+/// current, not a stability bound: `sim::pass_pigment_share` keeps a cell
+/// from giving away more than it holds whatever its faces ask for. Where the
+/// clamp engages the current is no longer divergence free there.
 pub const SWIRL_FACE_LIMIT: f32 = 0.5;
 
-/// Largest face flux per unit of per-substep speed (`speed / substeps`). A
-/// face flux is `T_a S_a - T_b S_b = T_a (S_a - S_b) + S_b (T_a - T_b)` over
-/// its two corners, with taper `T <= 1` and centred noise `S`:
+/// Largest face flux per unit of `swirl_speed`. A face flux is
+/// `T_a S_a - T_b S_b = T_a (S_a - S_b) + S_b (T_a - T_b)` over its two
+/// corners, with taper `T <= 1` and centred noise `S`:
 ///
 /// - `|S_a - S_b|` is at most the noise's steepest slope (`1.5` per lattice
 ///   cell) times one cell's lattice step, which works out to the speed over
@@ -40,16 +46,14 @@ pub const SWIRL_FACE_LIMIT: f32 = 0.5;
 ///   distance that changes by at most `1 / (radius + 1)` per cell, where
 ///   `radius + 1` exceeds one taper width in cells: at most
 ///   `0.75 / SWIRL_TAPER`.
+///
+/// So below a speed of `SWIRL_FACE_LIMIT / SWIRL_FLUX_PER_SPEED` the clamp
+/// never engages.
 pub const SWIRL_FLUX_PER_SPEED: f32 = 1.5 + 0.75 / SWIRL_TAPER;
 
-/// Cap on substeps per tick.
-pub const SWIRL_MAX_SUBSTEPS: u32 = 64;
-
-/// Largest `swirl_speed` the substep cap can keep within the face limit,
-/// with a hair of headroom for `f32` rounding in the substep count; a faster
-/// setting is clamped to it, so the flux bound always holds.
-pub const SWIRL_MAX_SPEED: f32 =
-    SWIRL_MAX_SUBSTEPS as f32 * SWIRL_FACE_LIMIT / SWIRL_FLUX_PER_SPEED * 0.999;
+/// Largest `swirl_speed` used; a faster setting is clamped to it so the
+/// stream function stays finite. Far past the face limit either way.
+pub const SWIRL_MAX_SPEED: f32 = 64.0;
 
 /// Per-scene swirl constants, computed once on the host from the grid size,
 /// aspect and parameters and shared by both backends.
@@ -65,24 +69,25 @@ pub struct Geometry {
     /// Noise lattice cells per grid cell along `x` and `y`.
     pub step_x: f32,
     pub step_y: f32,
-    /// Stream-function scale per substep, in cells per tick per unit noise.
+    /// Stream-function scale, in cells per tick per unit noise; `0` when the
+    /// swirl is off.
     pub scale: f32,
-    /// Swirl passes per tick: enough that [`SWIRL_FLUX_PER_SPEED`] times the
-    /// per-substep speed stays within [`SWIRL_FACE_LIMIT`].
-    pub substeps: u32,
 }
 
 impl Geometry {
-    /// `speed` is clamped to [`SWIRL_MAX_SPEED`].
+    /// `speed` is clamped to `0..=`[`SWIRL_MAX_SPEED`].
     pub fn new(size: u32, aspect: f32, speed: f32, frequency: f32) -> Geometry {
         let (ax, ay) = isotropic_scale(aspect);
         let f = frequency.max(1e-3);
         let size_f = size as f32;
         let radius = |a: f32| ((size_f / a * SWIRL_TAPER / f) as u32).max(1);
         let (radius_x, radius_y) = (radius(ax), radius(ay));
-        let speed = speed.clamp(0.0, SWIRL_MAX_SPEED);
-        let substeps = ((speed * SWIRL_FLUX_PER_SPEED / SWIRL_FACE_LIMIT).ceil() as u32)
-            .clamp(1, SWIRL_MAX_SUBSTEPS);
+        // A NaN speed is off rather than passed on.
+        let speed = if speed.is_nan() {
+            0.0
+        } else {
+            speed.clamp(0.0, SWIRL_MAX_SPEED)
+        };
         Geometry {
             radius_x,
             radius_y,
@@ -90,8 +95,7 @@ impl Geometry {
             inv_y: 1.0 / (radius_y + 1) as f32,
             step_x: ax * f / size_f,
             step_y: ay * f / size_f,
-            scale: speed / substeps as f32 * size_f / (f * ax * ay),
-            substeps,
+            scale: speed * size_f / (f * ax * ay),
         }
     }
 }
@@ -184,22 +188,38 @@ mod tests {
     }
 
     #[test]
-    fn substeps_keep_the_flux_bound_within_the_face_limit() {
-        // Aspects either side of square, and a 12-cell grid whose taper
-        // radius rounds below one cell and is raised to it.
-        for (size, aspect) in [(256, 1.0), (256, 0.25), (256, 4.0), (12, 1.0)] {
-            for speed in [0.05, 0.8, 3.0, 10.0, 11.0, 1e6] {
-                let geo = Geometry::new(size, aspect, speed, 8.0);
-                let used = speed.min(SWIRL_MAX_SPEED);
-                assert!(
-                    used / geo.substeps as f32 * SWIRL_FLUX_PER_SPEED <= SWIRL_FACE_LIMIT,
-                    "speed {speed} on {size} at {aspect} in {} substeps",
-                    geo.substeps
-                );
-                assert!(geo.substeps <= SWIRL_MAX_SUBSTEPS);
-            }
+    fn any_speed_gives_a_finite_stream_function() {
+        for speed in [0.0, 0.05, 3.0, 1e6, f32::INFINITY, f32::NAN, -1.0] {
+            let geo = Geometry::new(256, 0.25, speed, 8.0);
+            assert!(geo.scale.is_finite() && geo.scale >= 0.0, "speed {speed}");
+            assert!(stream(7, 3, &geo, 11, 1, 0.004).is_finite());
         }
+        assert_eq!(Geometry::new(256, 1.0, 0.0, 8.0).scale, 0.0);
+        // A 12-cell grid's taper radius rounds below one cell and is raised
+        // to it.
         let tiny = Geometry::new(12, 1.0, 1.0, 8.0);
         assert_eq!((tiny.radius_x, tiny.radius_y), (1, 1), "max(1) binds");
+    }
+
+    #[test]
+    fn untapered_faces_stay_within_the_bound_and_cancel_around_a_cell() {
+        // Aspects either side of square. Without a taper only the first term
+        // of SWIRL_FLUX_PER_SPEED applies: 1.5 per unit speed.
+        for (size, aspect) in [(256u32, 1.0), (256, 0.25), (256, 4.0)] {
+            let speed = 0.3;
+            let geo = Geometry::new(size, aspect, speed, 8.0);
+            for y in (0..size).step_by(7) {
+                for x in (0..size).step_by(5) {
+                    let c = |cx, cy| stream(cx, cy, &geo, 9, 2, 0.004);
+                    let faces = face_fluxes(c(x, y), c(x + 1, y), c(x, y + 1), c(x + 1, y + 1));
+                    for f in faces {
+                        assert!(f.abs() <= 1.5 * speed + 1e-4, "face {f} at {aspect}");
+                    }
+                    // Corner differences: what enters a cell leaves it.
+                    let [l, r, u, d] = faces;
+                    assert!((r - l + d - u).abs() < 1e-4, "divergence at ({x}, {y})");
+                }
+            }
+        }
     }
 }
