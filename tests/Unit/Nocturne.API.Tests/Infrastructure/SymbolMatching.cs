@@ -133,13 +133,13 @@ internal static class SymbolMatching
 
     /// <summary>
     /// The creations in <paramref name="source"/> of the type <paramref name="typeName"/>: <c>new T(...)</c>,
-    /// a target-typed <c>new(...)</c>, and either through an alias. A source that does not write the type's
-    /// name or an alias to it is not read.
+    /// a target-typed <c>new(...)</c>, and either through an alias. A source that writes neither the type's
+    /// name, an alias to it nor <c>new(</c> is not read.
     /// </summary>
     public static Reached Constructing(this CSharpCompilation compilation, SourceFile source, string typeName)
     {
         var spellings = compilation.SpellingsOf([typeName]);
-        if (!spellings.Any(spelling => source.Text.Contains(spelling, StringComparison.Ordinal)))
+        if (!source.Text.Contains("new(", StringComparison.Ordinal) && !spellings.Any(spelling => source.Text.Contains(spelling, StringComparison.Ordinal)))
             return Reached.None;
 
         var model = compilation.GetSemanticModel(source.Tree);

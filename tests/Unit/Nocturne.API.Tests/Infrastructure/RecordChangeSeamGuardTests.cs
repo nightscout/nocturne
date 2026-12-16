@@ -28,13 +28,8 @@ public class RecordChangeSeamGuardTests
     [Fact]
     public void No_source_names_the_per_type_broadcaster_port()
     {
-        var compilation = RepoCompilation.Under("src");
-
-        Declaring(compilation).Should().BeEmpty("a V4 write announces through IRecordChangePublisher");
-
         RepoSources.Src
-            .Where(file => file.Text.Contains(RemovedPort, StringComparison.Ordinal))
-            .Where(file => Naming(file.Tree))
+            .Where(file => Mentions(file.Text))
             .Select(file => file.Path)
             .Should().BeEmpty("a V4 write announces through IRecordChangePublisher");
     }
@@ -53,22 +48,14 @@ public class RecordChangeSeamGuardTests
     }
 
     [Theory]
-    [InlineData("interface IV4RecordBroadcaster { }", 1)]
-    [InlineData("namespace Elsewhere { class IV4RecordBroadcaster { } }", 1)]
-    [InlineData("class C { IV4RecordBroadcaster? port; }", 0)]
-    [InlineData("class C { }", 0)]
-    public void The_guard_sees_a_declaration_of_the_removed_port(string source, int declared)
-    {
-        Declaring(RepoCompilation.OfSnippet(source)).Should().HaveCount(declared);
-    }
-
-    [Theory]
-    [InlineData("class C { object? port; void M() { _ = nameof(IV4RecordBroadcaster); } }", true)]
+    [InlineData("interface IV4RecordBroadcaster { }", true)]
     [InlineData("class C { IV4RecordBroadcaster? port; }", true)]
-    [InlineData("// IV4RecordBroadcaster was removed\nclass C { /// <see cref=\"IV4RecordBroadcaster\"/>\n void M() { } }", false)]
-    public void The_guard_sees_the_removed_port_in_code_and_not_in_a_comment(string source, bool named)
+    [InlineData("// IV4RecordBroadcaster was removed\nclass C { }", true)]
+    [InlineData("/// <see cref=\"IV4RecordBroadcaster\"/>\nclass C { }", true)]
+    [InlineData("class C { }", false)]
+    public void The_guard_sees_the_removed_port_anywhere_in_a_source(string source, bool mentioned)
     {
-        Naming(CSharpSyntaxTree.ParseText(source)).Should().Be(named);
+        Mentions(source).Should().Be(mentioned);
     }
 
     [Theory]
@@ -78,18 +65,15 @@ public class RecordChangeSeamGuardTests
     [InlineData("class C { IEnumerable<IRecordChangeSubscriber>? all; }", 1)]
     [InlineData("class C : IRecordChangeSubscriber { public Task OnChangedAsync(RecordsChanged batch, CancellationToken ct) => Task.CompletedTask; }", 1)]
     [InlineData("class C { Other? s; }\nclass Other { }", 0)]
+    [InlineData("class C { Aliased? s; }", 1)]
     public void The_guard_sees_the_subscribers_however_the_type_is_spelt(string source, int expected)
     {
-        var compilation = RepoCompilation.OfSnippet("using Nocturne.Core.Contracts.Events;\n" + source);
+        var compilation = RepoCompilation.OfSnippet("using Nocturne.Core.Contracts.Events;\n" + source, "global using Aliased = Nocturne.Core.Contracts.Events.IRecordChangeSubscriber;");
         var reached = compilation.Naming(SourceFile.Of(RepoCompilation.SnippetTree(compilation)), [Subscriber]);
 
         reached.Unbound.Should().BeEmpty();
         reached.Nodes.Should().HaveCount(expected);
     }
 
-    private static List<ISymbol> Declaring(CSharpCompilation compilation) =>
-        [.. compilation.GetSymbolsWithName(RemovedPort, SymbolFilter.Type)];
-
-    private static bool Naming(SyntaxTree tree) =>
-        tree.GetRoot().DescendantNodes().OfType<SimpleNameSyntax>().Any(name => name.Identifier.ValueText == RemovedPort);
+    private static bool Mentions(string text) => text.Contains(RemovedPort, StringComparison.Ordinal);
 }

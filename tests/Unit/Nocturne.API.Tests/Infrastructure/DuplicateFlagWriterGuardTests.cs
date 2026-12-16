@@ -159,7 +159,7 @@ public partial class DuplicateFlagWriterGuardTests
     [Fact]
     public void NoLinkOrFlagNameIsLeftUnbound()
     {
-        Scan.Value.Unbound.Except(Unbindable.Keys).Should().BeEmpty("a name the scan cannot bind proves nothing about what it writes or reads");
+        Unreported(Scan.Value.Unbound).Should().BeEmpty("a name the scan cannot bind proves nothing about what it writes or reads");
     }
 
     [Fact]
@@ -175,8 +175,10 @@ public partial class DuplicateFlagWriterGuardTests
         var unbound = Writes(compilation, RepoCompilation.SnippetTree(compilation)).Unbound
             .Select(node => $"C.cs: {EnclosingMember.Of(node)}");
 
-        unbound.Except(Unbindable.Keys).Should().Equal("C.cs: C.M");
+        Unreported(unbound).Should().Equal("C.cs: C.M");
     }
+
+    private static IReadOnlyList<string> Unreported(IEnumerable<string> unbound) => unbound.Except(Unbindable.Keys).ToList();
 
     [Fact]
     public void OnlyTheListedMembersWriteLinksOrDuplicateFlags()

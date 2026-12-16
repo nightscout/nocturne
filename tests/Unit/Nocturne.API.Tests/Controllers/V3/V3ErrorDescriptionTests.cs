@@ -143,6 +143,7 @@ public class V3ErrorDescriptionTests
             .Select(file => (file.Path, Scan: ExceptionMessageDescriptions(compilation, file)))
             .ToList();
 
+        scans.Sum(scan => scan.Scan.Calls).Should().BeGreaterThan(0, "the scan binds the calls it reads, or it checks nothing");
         scans.SelectMany(scan => scan.Scan.Unbound.Select(line => $"{scan.Path}:{line}")).Should().BeEmpty(
             "a call the scan cannot bind proves nothing about its description");
         scans.SelectMany(scan => scan.Scan.Leaks.Select(line => $"{scan.Path}:{line}")).Should().BeEmpty(
@@ -186,14 +187,15 @@ public class V3ErrorDescriptionTests
         ExceptionMessageDescriptions(compilation, SourceFile.Of(RepoCompilation.SnippetTree(compilation))).Unbound.Should().NotBeEmpty();
     }
 
-    private static (List<string> Leaks, List<string> Unbound) ExceptionMessageDescriptions(CSharpCompilation compilation, SourceFile file)
+    private static (List<string> Leaks, List<string> Unbound, int Calls) ExceptionMessageDescriptions(CSharpCompilation compilation, SourceFile file)
     {
         var model = compilation.GetSemanticModel(file.Tree);
         var leaks = new List<string>();
         var unbound = new List<string>();
+        var calls = 0;
 
         if (!file.Text.Contains("CreateV3ErrorResponse", StringComparison.Ordinal))
-            return (leaks, unbound);
+            return (leaks, unbound, calls);
 
         foreach (var call in file.Tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
         {
@@ -211,12 +213,14 @@ public class V3ErrorDescriptionTests
                 || model.GetOperation(call) is not IInvocationOperation operation)
                 continue;
 
+            calls++;
+
             var description = operation.Arguments.FirstOrDefault(argument => argument.Parameter?.Name == "description" && argument.ArgumentKind != ArgumentKind.DefaultValue);
             if (description?.Value.Syntax.DescendantNodesAndSelf().OfType<SimpleNameSyntax>()
                     .Any(name => name.Identifier.ValueText == "Message" && model.BoundLoosely(name).IsMember("System.Exception", "Message")) == true)
                 leaks.Add(line.ToString());
         }
 
-        return (leaks, unbound);
+        return (leaks, unbound, calls);
     }
 }

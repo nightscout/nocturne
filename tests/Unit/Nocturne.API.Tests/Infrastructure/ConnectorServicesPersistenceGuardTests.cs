@@ -61,9 +61,12 @@ public class ConnectorServicesPersistenceGuardTests
     [InlineData("using static Nocturne.Infrastructure.Data.Extensions.ArrayInsertScope;\nclass C { void M() { Open(); } }", "Extensions", "ArrayInsertScope", "Open")]
     [InlineData("class C { object? M(INocturneDbContextFactory f) => f; }\ninterface INocturneDbContextFactory { }")]
     [InlineData("class C { Entities? e; }\nclass Entities { }")]
+    [InlineData("class C { Db? db; }", "Db")]
+    [InlineData("class C { bool M(Microsoft.EntityFrameworkCore.DbUpdateException e) => e.IsUniqueViolation(); }", "IsUniqueViolation")]
     public void TheGuardSeesTheDataLayerHoweverItIsSpelt(string source, params string[] named)
     {
-        var compilation = RepoCompilation.OfSnippet(source);
+        const string support = "global using Db = Nocturne.Infrastructure.Data.NocturneDbContext;\nglobal using Nocturne.Infrastructure.Data.Extensions;";
+        var compilation = RepoCompilation.OfSnippet(source, support);
         var scan = Scan(compilation, RepoCompilation.SnippetTree(compilation));
 
         scan.Unbound.Should().BeEmpty();

@@ -81,15 +81,16 @@ public class ArrayInsertAllowlistTests
     [InlineData("using static Nocturne.Infrastructure.Data.Extensions.ArrayInsertScope;\nclass C { void M() { Open(); } }", 1)]
     [InlineData("using static Nocturne.Infrastructure.Data.Extensions.ArrayInsertScope;\nclass C { bool M() => IsOpen; }", 1)]
     [InlineData("using Nocturne.Infrastructure.Data.Extensions;\nclass C { System.Func<System.IDisposable> M() => ArrayInsertScope.Open; }", 1)]
+    [InlineData("using Nocturne.Infrastructure.Data.Extensions;\nclass C { Task M(Nocturne.Infrastructure.Data.NocturneDbContext db) => db.InsertByArraysAsync(new List<object>(), default); }", 1)]
     [InlineData("class C { void M() { Other.Open(); } }\nclass Other { public static void Open() { } }", 0)]
     public void TheGuardSeesTheScopeHoweverItIsSpelt(string source, int expected)
     {
         var compilation = RepoCompilation.OfSnippet(source);
         var tree = RepoCompilation.SnippetTree(compilation);
         var snippet = SourceFile.Of(tree);
-        var reached = compilation.Reaching(snippet, Scope, "Open").Nodes.Count + compilation.Reaching(snippet, Scope, "IsOpen").Nodes.Count;
+        var scans = new[] { compilation.Reaching(snippet, Scope, "Open"), compilation.Reaching(snippet, Scope, "IsOpen"), compilation.Reaching(snippet, Extensions, "InsertByArraysAsync") };
 
-        reached.Should().Be(expected);
-        compilation.Reaching(snippet, Scope, "Open").Unbound.Should().BeEmpty();
+        scans.Sum(scan => scan.Nodes.Count).Should().Be(expected);
+        scans.SelectMany(scan => scan.Unbound).Should().BeEmpty();
     }
 }

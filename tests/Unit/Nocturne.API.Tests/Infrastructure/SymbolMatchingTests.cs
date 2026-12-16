@@ -13,6 +13,8 @@ public class SymbolMatchingTests
             public enum Colour { Red, Blue }
         }
 
+        public static class Sink { public static object Take(Shop.Widget w) => w; }
+
         namespace Other
         {
             public class Widget { public static void Make() { } }
@@ -38,6 +40,7 @@ public class SymbolMatchingTests
     [InlineData("using Shop;\nclass C { Widget M() => new(); }", 1)]
     [InlineData("using Shop;\nclass C { Widget M() => new() { }; }", 1)]
     [InlineData("class C { object M() => new Other.Widget(); }", 0)]
+    [InlineData("class C { object M() => Sink.Take(new()); }", 1)]
     [InlineData("using Shop;\nclass C { object M() => Widget.Count; }", 0)]
     [InlineData("using Shop;\nclass C { object M() => new Colour(); }", 0)]
     public void Constructing_sees_a_creation_however_the_type_is_spelt(string source, int expected)
@@ -85,7 +88,7 @@ public class SymbolMatchingTests
     }
 
     [Fact]
-    public void Naming_ignores_the_alias_it_binds_and_reports_the_target()
+    public void Naming_counts_both_the_alias_and_the_name_it_stands_for()
     {
         var compilation = RepoCompilation.OfSnippet("using Mine = Shop.Widget;\nclass C { Mine? m; }", Support);
         var reached = compilation.Naming(SourceFile.Of(RepoCompilation.SnippetTree(compilation)), ["Shop.Widget"]);
