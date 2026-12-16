@@ -28,6 +28,9 @@ namespace Nocturne.API.Tests.Services.V4;
 public class ProfileDecomposerFixedQueryTests
 {
     private readonly List<Mock> _doubles = [];
+    private Mock<ITherapySettingsRepository> _therapy = null!;
+    private readonly Mock<IProfileMoveStamper> _moves = MoveStamperTestDeps.Inert();
+    private Dictionary<string, IReadOnlyList<TherapySettings>> _stored = [];
 
     [Theory]
     [InlineData(1)]
@@ -39,6 +42,74 @@ public class ProfileDecomposerFixedQueryTests
 
         fifty.Should().Be(one, "a batch of profile documents reads and writes each store a fixed number of times");
         one.Should().BeGreaterThan(0);
+    }
+
+    [Fact]
+    public async Task APostedBatchReadsItsStoredRowsOnce()
+    {
+        var batch = StoredBatch(3);
+
+        await Decomposer().DecomposeBatchAsync(batch, WriteOrigin.Live);
+
+        DocumentRowReads().Should().Be(1, "the moves, the saved-back check and the write share one read");
+    }
+
+    [Fact]
+    public async Task AReplacedBatchReadsItsStoredRowsOnce()
+    {
+        var batch = StoredBatch(3);
+
+        await Decomposer().ReplaceBatchAsync(batch, WriteOrigin.Live, RemoteControlStamp.Received);
+
+        DocumentRowReads().Should().Be(1, "the replace and the saved-back check share the rows it read");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ABatchWithAnInvalidDocumentReadsItsStoredRowsOnce(bool replace)
+    {
+        var batch = StoredBatch(3);
+        batch[0].IsValid = false;
+        var decomposer = Decomposer();
+
+        var result = replace
+            ? await decomposer.ReplaceBatchAsync(batch, WriteOrigin.Live, RemoteControlStamp.Received)
+            : await decomposer.DecomposeBatchAsync(batch, WriteOrigin.Live);
+
+        DocumentRowReads().Should().Be(1, "settling the invalid document and writing the rest share one read");
+        _therapy.Verify(r => r.DeleteByLegacyIdPrefixAsync($"{batch[0].Id}:", WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
+        _therapy.Verify(r => r.BulkUpsertByLegacyIdAsync(
+            It.Is<IReadOnlyList<TherapySettings>>(rows => rows.Count == 2), It.IsAny<WriteOrigin>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Once);
+        result.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task AReplacedDocumentBeginsItsMoveOnce()
+    {
+        var batch = StoredBatch(1);
+
+        await Decomposer().ReplaceBatchAsync(batch, WriteOrigin.Live, RemoteControlStamp.Received);
+
+        _moves.Verify(m => m.BeforeWriteAsync(It.IsAny<TherapySettings>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    private int DocumentRowReads() =>
+        _therapy.Invocations.Count(i =>
+            i.Method.Name == nameof(ITherapySettingsRepository.GetDocumentRowsAsync)
+            && i.Method.GetParameters()[0].ParameterType == typeof(IReadOnlyCollection<string>));
+
+    /// <summary>A batch of documents already stored, each carrying remote-control fields a registration served.</summary>
+    private List<Profile> StoredBatch(int size)
+    {
+        var batch = Batch(size, 1);
+        foreach (var profile in batch)
+        {
+            profile.DeviceToken = "token";
+            _stored[profile.Id!] = [new TherapySettings { LegacyId = $"{profile.Id}:Store0", ProfileName = "Store0", Timestamp = new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc) }];
+        }
+
+        return batch;
     }
 
     private static List<Profile> Batch(int size, int stores) =>
@@ -90,10 +161,16 @@ public class ProfileDecomposerFixedQueryTests
 
     private ProfileDecomposer Decomposer()
     {
-        var therapy = Table<ITherapySettingsRepository, TherapySettings>();
+        var therapy = _therapy = Table<ITherapySettingsRepository, TherapySettings>();
         therapy.Setup(r => r.GetDefaultsAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
         therapy.Setup(r => r.GetDocumentRowsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Dictionary<string, IReadOnlyList<TherapySettings>>());
+            .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) =>
+                _stored.Where(document => ids.Contains(document.Key)).ToDictionary(document => document.Key, document => document.Value));
+        therapy.Setup(r => r.GetDocumentRowsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        therapy.Setup(r => r.DeleteByLegacyIdPrefixAsync(It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(1);
+        var registrations = new Mock<IRemoteControlRegistrationRepository>();
+        registrations.Setup(r => r.GetServedEchoesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([new RemoteControlEcho("fields", [])]);
         return new ProfileDecomposer(
             therapy.Object,
             Table<IBasalScheduleRepository, BasalSchedule>().Object,
@@ -102,11 +179,11 @@ public class ProfileDecomposerFixedQueryTests
             Table<ITargetRangeScheduleRepository, TargetRangeSchedule>().Object,
             Double<ITempBasalRateReresolver>().Object,
             Double<ILoopClosedLoopStamper>().Object,
-            MoveStamperTestDeps.Inert().Object,
+            _moves.Object,
             Double<IProfileProjectionService>().Object,
             new AuditContext(),
             NullLogger<ProfileDecomposer>.Instance,
-            Mock.Of<IRemoteControlRegistrationRepository>(),
+            registrations.Object,
             TimeProvider.System);
     }
 }

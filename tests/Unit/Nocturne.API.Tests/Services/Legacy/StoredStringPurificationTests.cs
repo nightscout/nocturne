@@ -9,6 +9,7 @@ using Moq;
 using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Legacy.Socket;
 using Nocturne.API.Tests.Controllers;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.Services.DeviceStatuses;
 using Nocturne.API.Tests.Services.Legacy.Socket;
 using Nocturne.API.Tests.Services.Profiles;
@@ -250,7 +251,7 @@ public class StoredStringPurificationTests(ITestOutputHelper output)
         {
             var (writer, created) = ProfileStoragePurificationTests.Real();
             var controller = new V3.ProfileController(
-                Mock.Of<IProfileProjectionService>(), writer, Processing,
+                ProfileProjectionDoubles.Empty(), writer, Processing,
                 NullLogger<V3.ProfileController>.Instance, Mock.Of<ICollectionLastModifiedReader>());
             var name = i == 0 ? "Default" : "<script>x</script>Default";
             var at = i == 0 ? "2026-12-13T00:00:00.000Z" : "<script>x</script>2026-12-13T00:00:00.000Z";
@@ -265,11 +266,40 @@ public class StoredStringPurificationTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task A_v3_profile_create_whose_created_at_holds_markup_looks_up_the_document_its_clean_spelling_derives()
+    {
+        const string Body = """{"defaultProfile":"Default","created_at":"@A@","store":{"Default":{"timezone":"UTC","dia":5}}}""";
+        var (clean, created) = ProfileStoragePurificationTests.Real();
+        await WithContext(new V3.ProfileController(
+                ProfileProjectionDoubles.Empty(), clean, Processing,
+                NullLogger<V3.ProfileController>.Instance, Mock.Of<ICollectionLastModifiedReader>()))
+            .CreateProfile(Json(Body.Replace("@A@", "2026-12-13T00:00:00.000Z")));
+        var id = created.Should().ContainSingle().Subject.Id!;
+        var projection = new Mock<IProfileProjectionService>();
+        projection
+            .Setup(p => p.GetProfileByIdAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Profile { Id = id, CreatedAt = "2026-12-13T00:00:00.000Z", DefaultProfile = "Default" });
+        var writer = new Mock<IProfileWriteService>();
+        writer
+            .Setup(w => w.UpdateProfileAsync(id, It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, Profile profile, CancellationToken _) => profile);
+        var controller = new V3.ProfileController(
+            projection.Object, writer.Object, Processing,
+            NullLogger<V3.ProfileController>.Instance, Mock.Of<ICollectionLastModifiedReader>());
+
+        var result = await WithContext(controller).CreateProfile(Json(Body.Replace("@A@", "<script>x</script>2026-12-13T00:00:00.000Z")));
+
+        result.Should().BeOfType<OkObjectResult>();
+        writer.Verify(w => w.UpdateProfileAsync(id, It.IsAny<Profile>(), It.IsAny<CancellationToken>()), Times.Once);
+        writer.Verify(w => w.CreateProfilesAsync(It.IsAny<IEnumerable<Profile>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task A_v3_profile_create_with_a_markup_only_id_is_given_a_generated_identifier()
     {
         var (writer, created) = ProfileStoragePurificationTests.Real();
         var controller = new V3.ProfileController(
-            Mock.Of<IProfileProjectionService>(), writer, Processing,
+            ProfileProjectionDoubles.Empty(), writer, Processing,
             NullLogger<V3.ProfileController>.Instance, Mock.Of<ICollectionLastModifiedReader>());
 
         await WithContext(controller).CreateProfile(Json("""{"_id":"<script>x</script>","defaultProfile":"Default","created_at":"2026-12-13T00:00:00.000Z","store":{"Default":{"timezone":"UTC","dia":5}}}"""));
@@ -298,7 +328,7 @@ public class StoredStringPurificationTests(ITestOutputHelper output)
     {
         var (writer, created) = ProfileStoragePurificationTests.Real();
         var controller = new V3.ProfileController(
-            Mock.Of<IProfileProjectionService>(), writer, Processing,
+            ProfileProjectionDoubles.Empty(), writer, Processing,
             NullLogger<V3.ProfileController>.Instance, Mock.Of<ICollectionLastModifiedReader>());
 
         await WithContext(controller).CreateProfile(Json("""{"defaultProfile":"Default","startDate":"2026-12-13T00:00:00.000Z","enteredBy":"@S@","store":{"Default":{"timezone":"@S@","dia":5}}}""".Replace("@S@", Script)));
@@ -392,7 +422,7 @@ public class StoredStringPurificationTests(ITestOutputHelper output)
             .Callback<string, Profile, CancellationToken>((_, profile, _) => saved.Add(profile))
             .ReturnsAsync((string _, Profile profile, CancellationToken _) => profile);
         var controller = new V3.ProfileController(
-            Mock.Of<IProfileProjectionService>(), writer.Object, Processing,
+            ProfileProjectionDoubles.Empty(), writer.Object, Processing,
             NullLogger<V3.ProfileController>.Instance, Mock.Of<ICollectionLastModifiedReader>());
 
         await WithContext(controller).UpdateProfile("p1", new Profile { Id = "p1", EnteredBy = Script, Store = new() { ["Default"] = new ProfileData { Timezone = Script } } });

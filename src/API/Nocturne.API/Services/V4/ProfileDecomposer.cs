@@ -11,6 +11,7 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities.V4;
 
 using V4Models = Nocturne.Core.Models.V4;
+using StoredRows = System.Collections.Generic.IReadOnlyDictionary<string, System.Collections.Generic.IReadOnlyList<Nocturne.Core.Models.V4.TherapySettings>>;
 
 namespace Nocturne.API.Services.V4;
 
@@ -94,14 +95,28 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         var result = new V4Models.InvalidatingDecomposition<Profile>();
         if (!profiles.Any(p => p.IsValid == false))
         {
-            await DecomposeBatchAsync(profiles, origin, stamp, result, into: null, ct);
+            await DecomposeBatchAsync(profiles, origin, stamp, result, into: null, await ReadStoredAsync(profiles, ct), ct);
             return result;
         }
 
-        var writing = await SettleInvalidAsync(profiles, origin, result, ct);
+        var (writing, stored) = await SettleInvalidAsync(profiles, origin, result, ct);
         if (writing.Count > 0)
-            await DecomposeBatchAsync(writing, origin, stamp, result, into: null, ct);
+            await DecomposeBatchAsync(writing, origin, stamp, result, into: null, stored, ct);
         return result;
+    }
+
+    /// <summary>
+    /// The stored rows of every document <paramref name="profiles"/> name, in one read: the one a write
+    /// takes, which each phase of it then shares.
+    /// </summary>
+    private async Task<StoredRows> ReadStoredAsync(IReadOnlyList<Profile> profiles, CancellationToken ct)
+    {
+        var ids = profiles
+            .Where(profile => profile.Id is not null)
+            .Select(profile => profile.Id!)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        return await _therapySettingsRepo.GetDocumentRowsAsync(ids, ct);
     }
 
     /// <summary>
@@ -117,8 +132,12 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     /// id holds none is stored deleted. A document is named only by its id, resolved first as PUT and
     /// DELETE resolve it, and a deleted one is found by the stores it carries.
     /// </summary>
-    /// <returns>The documents that write as usual.</returns>
-    private async Task<List<Profile>> SettleInvalidAsync(
+    /// <returns>
+    /// The documents that write as usual, and the stored rows of the batch's documents read once for the whole
+    /// write. The rows of a document this deletes stay in them, stale, and no writing document uses them: the
+    /// versions of an id share the validity of the last, so the id of a deleted document is in no writing one.
+    /// </returns>
+    private async Task<(List<Profile> Writing, StoredRows Stored)> SettleInvalidAsync(
         IReadOnlyList<Profile> profiles, WriteOrigin origin, V4Models.InvalidatingDecomposition<Profile> result, CancellationToken ct)
     {
         foreach (var versions in profiles
@@ -133,12 +152,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
             }
         }
 
-        var ids = profiles
-            .Where(p => p.IsValid == false && p.Id is not null)
-            .Select(p => p.Id!)
-            .Distinct(StringComparer.Ordinal)
-            .ToList();
-        var live = await _therapySettingsRepo.GetDocumentRowsAsync(ids, ct);
+        var stored = await ReadStoredAsync(profiles, ct);
         var indexed = profiles.Select((profile, index) => (Profile: profile, Index: index)).ToList();
 
         var sorted = await InvalidUploads<(Profile Profile, int Index)>.SortAsync(indexed, indexed, new(
@@ -146,7 +160,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
             p => p.Index,
             p => p.Profile.IsValid,
             (p, valid) => p.Profile.IsValid = valid,
-            p => live.ContainsKey(p.Profile.Id!),
+            p => stored.ContainsKey(p.Profile.Id!),
             _ => true,
             async (unstored, token) =>
             {
@@ -171,7 +185,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         if (sorted.StoredDeleted.Count > 0)
             await StoreDeletedAsync([.. sorted.StoredDeleted.Select(p => p.Profile)], ct);
 
-        return [.. sorted.Writing.Select(p => p.Profile)];
+        return ([.. sorted.Writing.Select(p => p.Profile)], stored);
     }
 
     /// <summary>
@@ -216,13 +230,13 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     /// </remarks>
     private async Task DecomposeBatchAsync(
         IReadOnlyList<Profile> profiles, WriteOrigin origin, RemoteControlStamp stamp, V4Models.DecompositionResult result,
-        ScheduleChanges? into, CancellationToken ct)
+        ScheduleChanges? into, StoredRows stored, CancellationToken ct)
     {
         var changes = into ?? new ScheduleChanges();
-        var moves = into is null ? await BeginMovesAsync(profiles, null, ct) : [];
+        var moves = into is null ? await BeginMovesAsync(profiles, stored, ct) : [];
         try
         {
-            await WriteStoresAsync(profiles, origin, stamp, result, changes, ct);
+            await WriteStoresAsync(profiles, origin, stamp, result, changes, stored, ct);
             if (into is null)
                 await FollowAsync(changes, ct);
         }
@@ -238,11 +252,11 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     /// time its newest row holds (<see cref="IProfileMoveStamper"/>), read before a write that may move it.
     /// </summary>
     /// <param name="profiles">The documents about to be written.</param>
-    /// <param name="stored">The documents' stored rows when the caller has read them, else read here.</param>
+    /// <param name="stored">The documents' stored rows, read before the write.</param>
     /// <param name="ct">Cancellation token.</param>
     private async Task<IReadOnlyList<(string DocumentId, ProfileMove Move)>> BeginMovesAsync(
         IReadOnlyList<Profile> profiles,
-        IReadOnlyDictionary<string, IReadOnlyList<V4Models.TherapySettings>>? stored,
+        StoredRows stored,
         CancellationToken ct)
     {
         var documents = profiles
@@ -252,7 +266,6 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         if (documents.Count == 0)
             return [];
 
-        stored ??= await _therapySettingsRepo.GetDocumentRowsAsync([.. documents.Select(d => d.Key)], ct);
         var moves = new List<(string DocumentId, ProfileMove Move)>();
         foreach (var document in documents)
         {
@@ -310,6 +323,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         RemoteControlStamp stamp,
         V4Models.DecompositionResult result,
         ScheduleChanges changes,
+        StoredRows stored,
         CancellationToken ct)
     {
         var firstMinted = Guid.CreateVersion7();
@@ -326,7 +340,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
                 .Select(d => d.LegacyId).OfType<string>().ToHashSet(StringComparer.Ordinal);
 
         var registration = await _registrations.GetNewestAsync(ct);
-        var savedBack = await SavedBackAsync(profiles, ct);
+        var savedBack = await SavedBackAsync(profiles, stored, ct);
         var now = _time.GetUtcNow().UtcDateTime;
         var anchors = await _therapySettingsRepo.BulkUpsertByLegacyIdAsync(
             entries.Select(e => MapToTherapySettings(
@@ -386,15 +400,14 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     /// document is never one.
     /// </summary>
     private async Task<(IReadOnlyList<V4Models.RemoteControlEcho> Echoes, IReadOnlySet<string> Replacing)> SavedBackAsync(
-        IReadOnlyList<Profile> profiles, CancellationToken ct)
+        IReadOnlyList<Profile> profiles, StoredRows stored, CancellationToken ct)
     {
         var ids = profiles.Where(ProfileUploaderFields.CarriesRemoteControl)
             .Select(p => p.Id).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
         if (ids.Count == 0 || await _registrations.GetServedEchoesAsync(ct) is not { Count: > 0 } echoes)
             return ([], new HashSet<string>());
 
-        var stored = await _therapySettingsRepo.GetDocumentRowsAsync(ids, ct);
-        return (echoes, stored.Keys.ToHashSet(StringComparer.Ordinal));
+        return (echoes, ids.Where(stored.ContainsKey).ToHashSet(StringComparer.Ordinal));
     }
 
     /// <summary>The stores of <paramref name="profiles"/>, leaving out profile-switch snapshots.</summary>
@@ -868,17 +881,21 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
 
     /// <inheritdoc />
     public async Task<bool> ReplaceDocumentAsync(Profile profile, WriteOrigin origin, CancellationToken ct = default) =>
-        (await ReplaceWritingAsync([profile], origin, StampOf(origin), new V4Models.DecompositionResult(), ct)).Contains(profile.Id!);
+        (await ReplaceWritingAsync([profile], origin, StampOf(origin), new V4Models.DecompositionResult(), read: null, ct)).Contains(profile.Id!);
 
     /// <inheritdoc />
     public async Task<V4Models.InvalidatingDecomposition<Profile>> ReplaceBatchAsync(
         IReadOnlyList<Profile> profiles, WriteOrigin origin, RemoteControlStamp stamp, CancellationToken ct = default)
     {
         var result = new V4Models.InvalidatingDecomposition<Profile>();
-        var writing = profiles.Any(p => p.IsValid == false)
-            ? await SettleInvalidAsync(profiles, origin, result, ct)
-            : [.. profiles];
-        await ReplaceWritingAsync(writing, origin, stamp, result, ct);
+        if (!profiles.Any(p => p.IsValid == false))
+        {
+            await ReplaceWritingAsync(profiles, origin, stamp, result, read: null, ct);
+            return result;
+        }
+
+        var (writing, stored) = await SettleInvalidAsync(profiles, origin, result, ct);
+        await ReplaceWritingAsync(writing, origin, stamp, result, stored, ct);
         return result;
     }
 
@@ -896,7 +913,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     /// <returns>The ids of the documents replaced.</returns>
     private async Task<HashSet<string>> ReplaceWritingAsync(
         IReadOnlyList<Profile> profiles, WriteOrigin origin, RemoteControlStamp stamp,
-        V4Models.DecompositionResult result, CancellationToken ct)
+        V4Models.DecompositionResult result, StoredRows? read, CancellationToken ct)
     {
         var carried = profiles
             .Where(profile => profile.Id is not null)
@@ -916,7 +933,9 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         if (replacing.Count == 0)
             return [];
 
-        var stored = await _therapySettingsRepo.GetDocumentRowsAsync([.. carried.Keys], ct);
+        var stored = (read ?? await ReadStoredAsync(replacing, ct))
+            .Where(document => carried.ContainsKey(document.Key))
+            .ToDictionary(document => document.Key, document => document.Value);
         var moves = await BeginMovesAsync(replacing, stored, ct);
         HashSet<string> replaced;
         try
@@ -927,7 +946,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
                 await KeyUnderDocumentAsync([.. rows.Where(row => !IsKeyedUnder(row, documentId))], documentId, origin, ct);
             }
 
-            await DecomposeBatchAsync(replacing, origin, stamp, result, changes, ct);
+            await DecomposeBatchAsync(replacing, origin, stamp, result, changes, stored, ct);
             var changed = result.CreatedRecords.Concat(result.UpdatedRecords)
                 .OfType<V4Models.TherapySettings>()
                 .Select(row => row.LegacyId)
