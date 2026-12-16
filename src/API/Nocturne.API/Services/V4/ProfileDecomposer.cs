@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
+using Nocturne.API.Services.Profiles;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Profiles;
@@ -32,6 +33,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     private readonly ITargetRangeScheduleRepository _targetRangeScheduleRepo;
     private readonly ITempBasalRateReresolver _tempBasalRates;
     private readonly ILoopClosedLoopStamper _closedLoop;
+    private readonly IProfileMoveStamper _moves;
     private readonly IProfileProjectionService _projection;
     private readonly IAuditContext _auditContext;
     private readonly IRemoteControlRegistrationRepository _registrations;
@@ -44,6 +46,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     /// <param name="targetRangeScheduleRepo">Repository for <see cref="V4Models.TargetRangeSchedule"/> records.</param>
     /// <param name="tempBasalRates">Re-resolves the percent temp basals a written basal schedule covers.</param>
     /// <param name="closedLoop">Restamps the Loop snapshots written Loop settings govern.</param>
+    /// <param name="moves">Restamps the documents that depended on a document a write moved, at its old time.</param>
     /// <param name="projection">Resolves the document an id sent with <c>isValid: false</c> names.</param>
     /// <param name="auditContext">Mutation audit context used for reconciliation deletes.</param>
     /// <param name="logger">Logger instance for this decomposer.</param>
@@ -57,6 +60,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         ITargetRangeScheduleRepository targetRangeScheduleRepo,
         ITempBasalRateReresolver tempBasalRates,
         ILoopClosedLoopStamper closedLoop,
+        IProfileMoveStamper moves,
         IProfileProjectionService projection,
         IAuditContext auditContext,
         ILogger<ProfileDecomposer> logger,
@@ -71,6 +75,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         _targetRangeScheduleRepo = targetRangeScheduleRepo;
         _tempBasalRates = tempBasalRates;
         _closedLoop = closedLoop;
+        _moves = moves;
         _projection = projection;
         _auditContext = auditContext;
         _registrations = registrations;
@@ -213,9 +218,60 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         ScheduleChanges? into, CancellationToken ct)
     {
         var changes = into ?? new ScheduleChanges();
+        var moves = into is null ? await BeginMovesAsync(profiles, null, ct) : [];
         await WriteStoresAsync(profiles, origin, stamp, result, changes, ct);
         if (into is null)
+        {
             await FollowAsync(changes, ct);
+            await EndMovesAsync(moves, ct);
+        }
+    }
+
+    /// <summary>
+    /// For each document of <paramref name="profiles"/> already stored, the rows that depend on it at the
+    /// time its newest row holds (<see cref="IProfileMoveStamper"/>), read before a write that may move it.
+    /// </summary>
+    /// <param name="profiles">The documents about to be written.</param>
+    /// <param name="stored">The documents' stored rows when the caller has read them, else read here.</param>
+    /// <param name="ct">Cancellation token.</param>
+    private async Task<IReadOnlyList<(string DocumentId, ProfileMove Move)>> BeginMovesAsync(
+        IReadOnlyList<Profile> profiles,
+        IReadOnlyDictionary<string, IReadOnlyList<V4Models.TherapySettings>>? stored,
+        CancellationToken ct)
+    {
+        var documents = profiles
+            .Where(profile => profile.Id is not null && profile.Store.Keys.Any(store => !IsProfileSwitchStoreName(store)))
+            .GroupBy(profile => profile.Id!, StringComparer.Ordinal)
+            .ToList();
+        if (documents.Count == 0)
+            return [];
+
+        stored ??= await _therapySettingsRepo.GetDocumentRowsAsync([.. documents.Select(d => d.Key)], ct);
+        var moves = new List<(string DocumentId, ProfileMove Move)>();
+        foreach (var document in documents)
+        {
+            if (!stored.TryGetValue(document.Key, out var rows) || rows.MaxBy(row => row.Timestamp) is not { } newest)
+                continue;
+
+            moves.Add((document.Key, await _moves.BeforeWriteAsync(newest, document.Max(VersionStart), ct)));
+        }
+
+        return moves;
+    }
+
+    /// <summary>Raises the stamp of what depended on each document <paramref name="moves"/> read, once the write has committed.</summary>
+    private async Task EndMovesAsync(IReadOnlyList<(string DocumentId, ProfileMove Move)> moves, CancellationToken ct)
+    {
+        var read = moves.Where(m => m.Move.Dependents.Count > 0).ToList();
+        if (read.Count == 0)
+            return;
+
+        var written = await _therapySettingsRepo.GetDocumentRowsAsync([.. read.Select(m => m.DocumentId)], ct);
+        foreach (var (documentId, move) in read)
+        {
+            if (written.TryGetValue(documentId, out var rows) && rows.MaxBy(row => row.Timestamp) is { } newest)
+                await _moves.AfterWriteAsync(move, newest, ct);
+        }
     }
 
     /// <summary>
@@ -842,6 +898,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
             return [];
 
         var stored = await _therapySettingsRepo.GetDocumentRowsAsync([.. carried.Keys], ct);
+        var moves = await BeginMovesAsync(replacing, stored, ct);
         var changes = new ScheduleChanges();
         foreach (var (documentId, rows) in stored)
         {
@@ -882,6 +939,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         }
 
         await FollowAsync(changes, ct);
+        await EndMovesAsync(moves, ct);
         return replaced;
     }
 

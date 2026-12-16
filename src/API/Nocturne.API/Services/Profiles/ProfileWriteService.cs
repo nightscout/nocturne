@@ -1,4 +1,3 @@
-using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Legacy;
@@ -31,7 +30,6 @@ public class ProfileWriteService : IProfileWriteService
     private readonly IProfileDecomposer _decomposer;
     private readonly IProfileProjectionService _projection;
     private readonly ITherapySettingsRepository _therapySettings;
-    private readonly IProfileMoveStamper _moves;
     private readonly IRecordChangePublisher _changes;
     private readonly IDataEventSink<Profile> _events;
     private readonly IDocumentProcessingService _processing;
@@ -41,7 +39,6 @@ public class ProfileWriteService : IProfileWriteService
         IProfileDecomposer decomposer,
         IProfileProjectionService projection,
         ITherapySettingsRepository therapySettings,
-        IProfileMoveStamper moves,
         IRecordChangePublisher changes,
         IDataEventSink<Profile> events,
         IDocumentProcessingService processing,
@@ -51,7 +48,6 @@ public class ProfileWriteService : IProfileWriteService
         _decomposer = decomposer;
         _projection = projection;
         _therapySettings = therapySettings;
-        _moves = moves;
         _changes = changes;
         _events = events;
         _processing = processing;
@@ -127,17 +123,8 @@ public class ProfileWriteService : IProfileWriteService
     {
         profile.Id = await _projection.ResolveDocumentIdAsync(id, cancellationToken) ?? id;
 
-        var stored = NewestRow(await _therapySettings.GetDocumentRowsAsync(profile.Id, cancellationToken));
-        var move = stored is null
-            ? null
-            : await _moves.BeforeWriteAsync(stored, ProfileDecomposer.VersionStart(profile), cancellationToken);
-
         if (!await _decomposer.ReplaceDocumentAsync(profile, WriteOrigin.Live, cancellationToken))
             return null;
-
-        if (move is not null
-            && NewestRow(await _therapySettings.GetDocumentRowsAsync(profile.Id, cancellationToken)) is { } written)
-            await _moves.AfterWriteAsync(move, written, cancellationToken);
 
         await PublishAsync(updated: await ReadBackAsync([profile]));
 
@@ -145,10 +132,6 @@ public class ProfileWriteService : IProfileWriteService
 
         return profile;
     }
-
-    /// <summary>The row that sets a document's time, which the store timeline reads as the newest of its rows.</summary>
-    private static V4Models.TherapySettings? NewestRow(IReadOnlyList<V4Models.TherapySettings> rows) =>
-        rows.MaxBy(row => row.Timestamp);
 
     /// <inheritdoc />
     public async Task<bool> DeleteProfileAsync(

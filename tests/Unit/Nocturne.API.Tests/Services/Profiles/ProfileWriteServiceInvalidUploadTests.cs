@@ -52,7 +52,6 @@ public class ProfileWriteServiceInvalidUploadTests
         _decomposer.Object,
         _projection.Object,
         Mock.Of<ITherapySettingsRepository>(),
-        Mock.Of<IProfileMoveStamper>(),
         _changes,
         _events.Object,
         Mock.Of<IDocumentProcessingService>(),

@@ -198,7 +198,8 @@ public class ProfileProjectionService : IProfileProjectionService
     /// settings row re-sends its document's live stores at the delete's stamp, since the client knows
     /// the document by one identifier, or, when no store of it is live, a deleted document with
     /// <c>isValid: false</c>. A schedule row, live or deleted, leads to the live settings that
-    /// own it (<see cref="ScheduleOwnership"/>), and a deleted one re-sends only the document it belonged to, at its stamp.
+    /// own it (<see cref="ScheduleOwnership"/>), and a deleted one re-sends only the document it
+    /// belonged to, at its stamp.
     /// <para>
     /// A row written on its own through the V4 API also serves stores read from other documents
     /// (<see cref="JoinedStoresAsync"/>), and is stamped by those rows and their schedules too, and
@@ -780,8 +781,9 @@ public class ProfileProjectionService : IProfileProjectionService
     /// group shares. At most one query per rule, whatever the number of rows.
     /// </summary>
     /// <remarks>
-    /// The pairing rule is <see cref="ScheduleOwnership"/>. Without the legacy-id step a schedule the correlation id does not reach (the
-    /// siblings are written in separate transactions, so a group can be read mid-convergence) leaves
+    /// The pairing rule is <see cref="ScheduleOwnership"/>. Without the legacy-id step a schedule the
+    /// correlation id does not reach (the siblings are written in separate transactions, so a group
+    /// can be read mid-convergence) leaves
     /// an AID consumer of v1/v3 profile with an empty basal schedule rather than an error.
     /// </remarks>
     private static async Task<Dictionary<TherapySettings, TRecord>> SchedulesForAsync<TRecord>(

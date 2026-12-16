@@ -898,6 +898,32 @@ public class ProfileDocumentReadsIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
+    public async Task V3History_AfterAV3PostOfAStoredIdentifierMovesADocumentLater_ReSendsTheRowThatJoinedItAtItsOldTime()
+    {
+        var oldTime = DateTimeOffset.UtcNow.AddHours(-4);
+        var (client, exercise, cursor) = await SeedJoinedRowAsync(oldTime);
+
+        var moved = await client.PostAsJsonAsync(
+            "/api/v3/profile", Document(OlderId, "Night", DateTimeOffset.UtcNow.AddHours(-2), "Day", "Night"));
+
+        moved.IsSuccessStatusCode.Should().BeTrue();
+        StoresOf(WrittenAt(await HistorySinceAsync(client, cursor), exercise)).Should().BeEquivalentTo("Exercise");
+    }
+
+    [Fact]
+    public async Task V3History_AfterAV1PostOfAStoredIdMovesADocumentLater_ReSendsTheRowThatJoinedItAtItsOldTime()
+    {
+        var oldTime = DateTimeOffset.UtcNow.AddHours(-4);
+        var (client, exercise, cursor) = await SeedJoinedRowAsync(oldTime);
+
+        var moved = await client.PostAsJsonAsync(
+            "/api/v1/profile", Document(OlderId, "Night", DateTimeOffset.UtcNow.AddHours(-2), "Day", "Night"));
+
+        moved.IsSuccessStatusCode.Should().BeTrue();
+        StoresOf(WrittenAt(await HistorySinceAsync(client, cursor), exercise)).Should().BeEquivalentTo("Exercise");
+    }
+
+    [Fact]
     public async Task V3History_AfterAV3PutKeepsADocumentsTime_ReSendsNoRowThatJoinedIt()
     {
         var oldTime = DateTimeOffset.UtcNow.AddHours(-4);
