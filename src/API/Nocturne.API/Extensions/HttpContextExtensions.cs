@@ -269,6 +269,16 @@ public static class HttpContextExtensions
         controller.ProblemWithCode(CallerAccessFromTeam.Code, CallerAccessFromTeam.Detail, StatusCodes.Status409Conflict);
 
     /// <summary>
+    /// The 403 for a credential whose maker the request read as a member and who was removed before it
+    /// was stored (<see cref="MemberAccessChangedException"/>); nothing was stored.
+    /// </summary>
+    public static ObjectResult CallerAccessChangedProblem(this ControllerBase controller) =>
+        controller.Problem(detail: CallerAccessChangedDetail, statusCode: StatusCodes.Status403Forbidden, title: "Forbidden");
+
+    /// <summary>The refusal <see cref="CallerAccessChangedProblem"/> reads.</summary>
+    public const string CallerAccessChangedDetail = "Your access to this site changed, so nothing was made.";
+
+    /// <summary>
     /// Clamps every read on the request's services to the last 24 hours, through
     /// <see cref="ICategoryReadContext"/>, which every context of the request and the PHI caches
     /// read. There is no way to lift it.
@@ -316,6 +326,14 @@ public static class HttpContextExtensions
             { AccessEndsAt: null } => null,
             _ => controller.Problem(detail: PublicSharingEndDateDetail, statusCode: StatusCodes.Status403Forbidden),
         };
+
+    /// <summary>
+    /// Whether the request read the caller as a member of its tenant: the membership
+    /// <see cref="CallerAccessEndsAt"/> reads. False for a credential held to no membership.
+    /// </summary>
+    public static bool IsCallerMember(this HttpContext context) =>
+        context.GetAuthContext() is { SubjectId: { } subjectId, TenantId: { } tenantId }
+        && RequestMembership.Of(context, subjectId, tenantId)?.Membership is not null;
 
     /// <summary>
     /// When the caller's own membership of the request's tenant ends, read from the membership the
@@ -379,6 +397,11 @@ public static class HttpContextExtensions
     /// another subject, a device credential, passes its maker on, so the member stays the one whose
     /// end date and removal reach what it makes.
     /// </summary>
+    /// <remarks>
+    /// The request read only the caller's membership (<see cref="IsCallerMember"/>), so a maker passed on
+    /// is read as a member by one read of their membership here. A stamp alone does not say: a platform
+    /// caller's credentials carry one, and so do those a member with no end date left behind when removed.
+    /// </remarks>
     public static async Task<CredentialMaker?> CredentialMakerAsync(this HttpContext context, CancellationToken ct)
     {
         if (context.GetAuthContext() is not { SubjectId: { } subjectId } auth)
@@ -388,12 +411,14 @@ public static class HttpContextExtensions
         if (auth is not { TokenId: { } grantId, TenantId: { } tenantId }
             || await context.RequestServices.GetRequiredService<IOAuthGrantRepository>()
                 .GetStateAsync(tenantId, grantId, ct) is not { } presented)
-            return new CredentialMaker(subjectId, accessEndsAt);
+            return new CredentialMaker(subjectId, accessEndsAt, context.IsCallerMember());
 
         var endsAt = TimeBounds.Earlier(accessEndsAt, presented.ExpiresAt);
         return presented.CreatedBySubjectId is { } maker && maker != subjectId
-            ? new CredentialMaker(maker, endsAt)
-            : new CredentialMaker(subjectId, endsAt);
+            ? new CredentialMaker(
+                maker, endsAt,
+                await context.RequestServices.GetRequiredService<ITenantMemberService>().IsMemberAsync(maker, tenantId, ct))
+            : new CredentialMaker(subjectId, endsAt, context.IsCallerMember());
     }
 
     /// <summary>

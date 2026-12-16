@@ -21,8 +21,9 @@ public class ConnectorSecretsSaveResult
 
     /// <summary>
     /// Whether the save carried an API secret that the caller may not make into a credential
-    /// (<see cref="ConnectorSecretSaver.MayAdopt"/>), so the connector keeps it for its own use only
-    /// and no credential was made, changed or stopped.
+    /// (<see cref="ConnectorSecretSaver.MayAdopt"/>), or that the caller was removed before it was made
+    /// into one (<see cref="MemberAccessChangedException"/>), so the connector keeps it for its own use
+    /// only and no credential was made, changed or stopped.
     /// </summary>
     public bool NotAdopted { get; set; }
 }

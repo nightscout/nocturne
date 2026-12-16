@@ -397,7 +397,7 @@ public class AuthorizationService : IAuthorizationService, IDisposable
                 limitTo24Hours: _categoryReadContext.IsHistoryClamped,
                 ipAddress: null,
                 userAgent: null,
-                createdBySubjectId: maker?.SubjectId);
+                maker: maker);
 
             if (result.Response is not { } created)
             {

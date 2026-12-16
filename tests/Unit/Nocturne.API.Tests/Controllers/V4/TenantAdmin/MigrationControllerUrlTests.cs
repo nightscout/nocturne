@@ -193,7 +193,7 @@ public class MigrationControllerUrlTests
             m => m.StartMigrationAsync(
                 It.IsAny<StartMigrationRequest>(),
                 It.IsAny<TenantContext?>(),
-                new CredentialMaker(subjectId, end),
+                new CredentialMaker(subjectId, end, ReadAsMember: true),
                 It.IsAny<CancellationToken>()),
             Times.Exactly(2));
     }
