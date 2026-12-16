@@ -32,8 +32,7 @@ public sealed class CallerSessionLiveness
 
     /// <summary>
     /// Whether the session <paramref name="sessionId"/> of <paramref name="subjectId"/> is live at
-    /// <paramref name="now"/>. A token that names no session is not live. This is the one rule, read
-    /// by a request (<see cref="HasEndedAsync"/>) and by a hub connection's re-check.
+    /// <paramref name="now"/>. A token that names no session is not live.
     /// </summary>
     public static async Task<bool> IsLiveAsync(
         IFirstPartyTokenRepository sessions, Guid subjectId, string? sessionId, DateTime now, CancellationToken ct) =>

@@ -24,9 +24,20 @@ namespace Nocturne.Core.Models.Authorization;
 /// never widens a scoped credential. A type absent from the set is treated as scoped: a new
 /// credential type fails closed. The set is keyed on the type rather than on an empty scope list,
 /// so a scoped credential granted no scopes is not read as unscoped. The same set decides which
-/// requests <c>RequireInteractiveSessionAttribute</c> leaves open and which credential
-/// <c>OverviewCredential</c> answers with every tenant of its subject, since a credential issued
-/// for one tenant must not be answered with all of them.
+/// requests <c>RequireInteractiveSessionAttribute</c> leaves open and which credential the
+/// overview answers with every tenant of its subject (see <c>OverviewCredential</c>).
+/// </para>
+/// <para>
+/// Why each type is in or out of <see cref="SignIn"/>. <see cref="AuthType.SessionCookie"/>:
+/// <c>SessionCookieHandler</c> never sets <c>Scopes</c>, and the session JWT's permission claims
+/// are the subject's global roles, unrelated to the tenant. <see cref="AuthType.LegacyJwt"/>:
+/// <c>OAuthAccessTokenHandler</c> claims every JWT bearing a <c>scope</c> or <c>client_id</c>
+/// claim, so one that reaches <c>SessionBearerHandler</c> has neither. <see cref="AuthType.Guest"/>,
+/// <see cref="AuthType.InstanceKey"/> and <see cref="AuthType.PlatformAccess"/> are out because
+/// <c>MemberScopeMiddleware</c> resolves them before it reaches membership. A direct grant row has
+/// both a <c>TokenHash</c> and a <c>LegacySecretHash</c>, so one credential arrives as
+/// <see cref="AuthType.DirectGrant"/> or <see cref="AuthType.ApiKey"/>; both stay scoped, or the
+/// presentation format would pick the privilege level.
 /// </para>
 /// </remarks>
 public static class SessionCredentials

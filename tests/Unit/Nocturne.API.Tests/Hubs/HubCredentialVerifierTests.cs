@@ -211,7 +211,6 @@ public class HubCredentialVerifierTests
     }
 
     [Theory]
-    [InlineData(AuthType.LegacyJwt)]
     [InlineData(AuthType.OAuthAccessToken)]
     public async Task A_token_minted_from_a_grant_ends_when_the_grant_is_revoked_or_expires(AuthType authType)
     {
@@ -317,11 +316,14 @@ public class HubCredentialVerifierTests
         (await StillCoveredAsync(admitted)).Should().BeFalse();
     }
 
-    [Fact]
-    public async Task A_session_login_lasts_while_the_subject_has_a_session()
+    [Theory]
+    [InlineData(AuthType.SessionCookie)]
+    [InlineData(AuthType.LegacyJwt)]
+    [InlineData(AuthType.RemoteSession)]
+    public async Task A_session_login_lasts_while_the_subject_has_a_session(AuthType authType)
     {
         await SeedAsync(sessions: "laptop");
-        var admitted = await AdmittedAsync(Credential(AuthType.SessionCookie, null, sessionId: "laptop"));
+        var admitted = await AdmittedAsync(Credential(authType, null, sessionId: "laptop"));
         (await StillCoveredAsync(admitted)).Should().BeTrue();
 
         await SignOutAsync("laptop");
@@ -396,7 +398,6 @@ public class HubCredentialVerifierTests
     [Theory]
     [InlineData(AuthType.SessionCookie)]
     [InlineData(AuthType.LegacyJwt)]
-    [InlineData(AuthType.RemoteSession)]
     public async Task An_overview_connection_of_any_session_type_ends_with_its_session(AuthType authType)
     {
         await SeedAsync(sessions: ["laptop", "phone"]);
