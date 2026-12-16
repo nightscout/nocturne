@@ -110,6 +110,27 @@ public class EndOnlyMembershipReadGuardTests
             .Distinct()
             .Should().BeEquivalentTo(EndTests.Keys);
 
+    /// <summary>
+    /// The "in force at now" rule for a reason read beside a membership row is written once, on the
+    /// shared projection, so changing when a reason stops counting cannot miss one of its readers.
+    /// </summary>
+    [Fact]
+    public void TheInForceReasonRuleIsWrittenOnce() =>
+        RepoSources.Src
+            .Where(file => file.Text.Contains("NextReasonLapseAt > now", StringComparison.Ordinal))
+            .Select(file => file.Path)
+            .Should().Equal($"{Repositories}/MembershipReasonColumns.cs");
+
+    /// <summary>
+    /// Both readers of the reasons beside a membership row apply the shared in-force projection
+    /// rather than writing the lapse comparison themselves.
+    /// </summary>
+    [Fact]
+    public void BothReasonReadersUseTheSharedProjection() =>
+        CallersOf("InForceOf").Should().BeEquivalentTo(
+            $"{Repositories}/TenantMembershipRepository.cs: TenantMembershipRepository.ReadSubjectMembershipRowAsync",
+            $"{Repositories}/OAuthGrantRepository.cs: OAuthGrantRepository.WithMembership");
+
     [Theory]
     [InlineData("class C { void M() { MembershipReasons.ReadInForceAsync(c, t, n, r, ct); } }", 1)]
     [InlineData("class C { void M() { MembershipReasons.ReadAllInForceAsync(c, t, n, r, ct); } }", 1)]

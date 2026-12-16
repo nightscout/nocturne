@@ -40,6 +40,15 @@ internal sealed class MembershipReasonColumns
     };
 
     /// <summary>
+    /// The reasons of a row that is not due, for a read that does not recompute a due row: only a row
+    /// whose next reason lapse is unset or still ahead contributes its reasons. Both readers of the
+    /// reasons beside a membership row (<c>ReadSubjectMembershipRowAsync</c> and
+    /// <c>WithMembership</c>) apply this expression before <see cref="Of"/> so the rule lives once.
+    /// </summary>
+    public static Expression<Func<TenantMemberReasonEntity, bool>> InForceOf(DateTime now) =>
+        r => r.TenantMember.NextReasonLapseAt == null || r.TenantMember.NextReasonLapseAt > now;
+
+    /// <summary>
     /// What the member's direct reason gives at <paramref name="now"/>, given <paramref name="reasons"/>
     /// and <paramref name="row"/>, what the row gives; null when the member holds no direct reason in
     /// force.
