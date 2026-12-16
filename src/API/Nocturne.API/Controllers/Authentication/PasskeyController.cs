@@ -1056,6 +1056,7 @@ public class PasskeyController : ControllerBase
     /// (<see cref="IRecoveryCodeService.GenerateFirstCodesAsync"/>) before the session cookies are set.
     /// </summary>
     /// <remarks>
+    /// The sign-in tail is <see cref="CompleteEnrolmentSignInAsync"/>.
     /// The challenge must have been minted by <see cref="InviteOptions"/>
     /// (<see cref="PasskeyRegistrationFlow.MemberInvite"/>), and the subject it names must still be
     /// active and approved under this username, with no way to sign in and no membership in any
@@ -1127,7 +1128,7 @@ public class PasskeyController : ControllerBase
             return Problem(detail: acceptResult.ErrorDescription ?? "Failed to accept invite", statusCode: 400, title: "Invite Error");
         }
 
-        var outcome = await _signIn.CompleteAsync(new SignInAttempt(
+        var (outcome, recoveryCodes) = await CompleteEnrolmentSignInAsync(new SignInAttempt(
             credResult.SubjectId,
             SignInMethod.Passkey,
             new SignInAdmission.Member(tenantId),
@@ -1137,12 +1138,6 @@ public class PasskeyController : ControllerBase
                 IpAddress: HttpContext.GetClientAddress(),
                 UserAgent: Request.Headers.UserAgent.ToString()),
             Enrolment: SignInEnrolment.Invite));
-
-        List<string> recoveryCodes = outcome is SignInOutcome.Refused
-            ? []
-            : await _recoveryCodeService.GenerateCodesAsync(credResult.SubjectId);
-
-        await HttpContext.ApplySignInAsync(outcome, _oidcOptions);
 
         switch (outcome)
         {
@@ -1252,10 +1247,11 @@ public class PasskeyController : ControllerBase
     /// <summary>
     /// Complete passkey registration for a tenant creation invite: takes one use of the link,
     /// verifies the attestation, creates the tenant with the new subject as its owner, completes the
-    /// sign-in, then generates recovery codes (<see cref="IRecoveryCodeService.GenerateFirstCodesAsync"/>)
+    /// sign-in, and then generates recovery codes (<see cref="IRecoveryCodeService.GenerateFirstCodesAsync"/>)
     /// before the session cookies are set.
     /// </summary>
     /// <remarks>
+    /// The sign-in tail is <see cref="CompleteEnrolmentSignInAsync"/>.
     /// The use is taken before the ceremony and given back if it fails, so two people on a
     /// single-use link cannot both finish. A tenant that cannot be created after the passkey is
     /// stored leaves an account with no tenant, so the response still signs it in and names the
@@ -1346,7 +1342,7 @@ public class PasskeyController : ControllerBase
         List<string> recoveryCodes;
         try
         {
-            outcome = await _signIn.CompleteAsync(new SignInAttempt(
+            (outcome, recoveryCodes) = await CompleteEnrolmentSignInAsync(new SignInAttempt(
                 credResult.SubjectId,
                 SignInMethod.Passkey,
                 admission,
@@ -1356,12 +1352,6 @@ public class PasskeyController : ControllerBase
                     IpAddress: HttpContext.GetClientAddress(),
                     UserAgent: Request.Headers.UserAgent.ToString()),
                 Enrolment: SignInEnrolment.TenantInvite));
-
-            recoveryCodes = outcome is SignInOutcome.Refused
-                ? []
-                : await _recoveryCodeService.GenerateCodesAsync(credResult.SubjectId);
-
-            await HttpContext.ApplySignInAsync(outcome, _oidcOptions);
         }
         catch (Exception ex) when (created.Value is null)
         {
@@ -1406,6 +1396,30 @@ public class PasskeyController : ControllerBase
                 Problem(detail: "Passkey registration failed", statusCode: 400, title: "Registration Failed"),
             _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome, null),
         };
+    }
+
+    /// <summary>
+    /// The sign-in that ends an enrolment: the module's outcome, the subject's first recovery codes
+    /// (<see cref="IRecoveryCodeService.GenerateFirstCodesAsync"/>) unless it was refused, then the
+    /// session cookies.
+    /// </summary>
+    /// <remarks>
+    /// The codes are generated before the cookies are set, so a failure in between leaves a subject
+    /// with codes and no session, and the passkey sign-in that follows shows none. A subject the
+    /// enrolment just made holds no codes, so the first set is always issued.
+    /// </remarks>
+    private async Task<(SignInOutcome Outcome, List<string> RecoveryCodes)> CompleteEnrolmentSignInAsync(
+        SignInAttempt attempt)
+    {
+        var outcome = await _signIn.CompleteAsync(attempt);
+
+        List<string> recoveryCodes = outcome is SignInOutcome.Refused
+            ? []
+            : await _recoveryCodeService.GenerateFirstCodesAsync(attempt.SubjectId) ?? [];
+
+        await HttpContext.ApplySignInAsync(outcome, _oidcOptions);
+
+        return (outcome, recoveryCodes);
     }
 
     /// <summary>
