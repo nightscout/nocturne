@@ -713,10 +713,8 @@ public static class ServiceRegistrationExtensions
         });
         services.AddOptions<OidcOptions>()
             .Bind(configuration.GetSection(OidcOptions.SectionName))
-            .Validate(
-                options => options.Providers.Select(provider => OidcIssuer.Stored(provider.IssuerUrl)).Distinct().Count() == options.Providers.Count,
-                "Two or more Oidc:Providers entries have the same issuer. Issuers that are different only by a trailing slash or by spaces are the same issuer.")
             .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<OidcOptions>, ConfiguredOidcIssuersValidator>();
         services.Configure<PlatformOptions>(configuration.GetSection(PlatformOptions.SectionName));
         // Auth services
         services.AddScoped<IAuthAuditService, AuthAuditService>();
