@@ -458,8 +458,8 @@
                 Run the installer on the new server. It finds the <code class={CODE}>.env</code> file
                 and the restored database, keeps their keys and passwords, and starts Nocturne. It also
                 starts Nocturne again when the server restarts. If you ran the installer on the old
-                server with <code class={CODE}>EDGE=proxy</code> or <code class={CODE}>PROXY_BIND</code>,
-                add the same values to the command.
+                server with <code class={CODE}>EDGE=proxy</code>, <code class={CODE}>PROXY_BIND</code> or
+                <code class={CODE}>PROXY_PORT</code>, add the same values to the command.
             {:else}
                 Start the stack:
             {/if}
