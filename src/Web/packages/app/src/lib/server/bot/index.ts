@@ -220,11 +220,11 @@ function reportRunning(): void {
 async function followRelayOffer(client: InstanceClient): Promise<void> {
   const current = botInstance;
   if (!current || !startedFor || replacingForRelay) return;
-  const offer = await readRelayOffer(client);
-  if (offer === undefined || offer === builtWithRelay.get(current)) return;
-
   replacingForRelay = true;
   try {
+    const offer = await readRelayOffer(client);
+    if (offer === undefined || offer === builtWithRelay.get(current)) return;
+
     const bot = await initBot(startedFor);
     const previous = botInstance;
     botInstance = bot;
