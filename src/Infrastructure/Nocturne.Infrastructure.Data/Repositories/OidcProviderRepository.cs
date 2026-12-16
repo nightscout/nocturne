@@ -189,10 +189,85 @@ public class OidcProviderRepository : IOidcProviderRepository
             ct: ct);
     }
 
+    /// <inheritdoc/>
+    /// <exception cref="InvalidOperationException">
+    /// A unit stages the save, so the lock would end before the write.
+    /// </exception>
+    public virtual async Task SaveNocturneRelayAsync(string issuer, string? clientId, bool enabled, DateTime now, CancellationToken ct)
+    {
+        if (_unit is not null)
+            throw new InvalidOperationException("A unit stages the save, so the sync lock would end before the write.");
+
+        var stored = OidcIssuer.Stored(issuer);
+        await using var lease = await OpenAsync(ct);
+        var db = lease.Context;
+        await db.ExecuteInTransactionAsync(
+            async token =>
+            {
+                await db.LockOidcConfigSyncAsync(token);
+                var rows = await db.OidcProviders
+                    .Where(p => p.ProviderType == OidcProvider.NocturneRelayType || p.IssuerUrl == stored)
+                    .ToListAsync(token);
+                var target = rows.FirstOrDefault(p => p.IssuerUrl == stored)
+                    ?? rows.FirstOrDefault(p => p.ProviderType == OidcProvider.NocturneRelayType);
+
+                foreach (var other in rows.Where(p => p != target && p.IsEnabled))
+                {
+                    other.IsEnabled = false;
+                    other.UpdatedAt = now;
+                }
+
+                if (target is null)
+                {
+                    if (!enabled || clientId is null)
+                    {
+                        await db.SaveChangesAsync(token);
+                        return;
+                    }
+
+                    target = new OidcProviderEntity { Id = Guid.CreateVersion7(), CreatedAt = now };
+                    db.OidcProviders.Add(target);
+                }
+
+                var changed = target.ProviderType != OidcProvider.NocturneRelayType
+                    || target.IssuerUrl != stored
+                    || clientId is not null && target.ClientId != clientId
+                    || target.IsEnabled != enabled
+                    || target.ClientSecretEncrypted is not null
+                    || target.OAuth2SettingsJson is not null
+                    || db.Entry(target).State == EntityState.Added;
+                if (changed)
+                {
+                    target.Name = NocturneRelayName;
+                    target.ProviderType = OidcProvider.NocturneRelayType;
+                    target.OAuth2SettingsJson = null;
+                    target.IssuerUrl = stored;
+                    if (clientId is not null)
+                        target.ClientId = clientId;
+                    target.ClientSecretEncrypted = null;
+                    target.Scopes = ["openid", "email", "profile"];
+                    target.ClaimMappingsJson = "{}";
+                    target.DefaultRoles = [];
+                    target.IsEnabled = enabled;
+                    target.DisplayOrder = int.MaxValue;
+                    target.UpdatedAt = now;
+                }
+
+                await db.SaveChangesAsync(token);
+            },
+            ct: ct);
+    }
+
+    /// <summary>The name the relay row is shown by, in the linked sign-in methods of an account.</summary>
+    public const string NocturneRelayName = "Nocturne Relay";
+
     private async Task<IReadOnlyDictionary<string, Guid>> SyncLockedAsync(
         NocturneDbContext db, IReadOnlyList<NewOidcProvider> configured, DateTime now, CancellationToken ct)
     {
-        var existing = await db.OidcProviders.ToListAsync(ct);
+        // The relay row is written only by SaveNocturneRelayAsync. It still holds its issuer, so it
+        // stays a plan that the issuer checks below can be refused by.
+        var all = await db.OidcProviders.ToListAsync(ct);
+        var existing = all.Where(p => p.ProviderType != OidcProvider.NocturneRelayType).ToList();
         var kept = new HashSet<Guid>();
         var ids = new Dictionary<string, Guid>();
 
@@ -220,7 +295,7 @@ public class OidcProviderRepository : IOidcProviderRepository
         var plans = configured
             .Select((config, i) => new IssuerPlan(matched[i]?.Id ?? config.Id!.Value, matched[i]?.IssuerUrl, OidcIssuer.Stored(config.IssuerUrl)))
             .ToList();
-        CancelUnwritableIssuers([.. plans, .. existing.Where(p => !kept.Contains(p.Id)).Select(p => new IssuerPlan(p.Id, p.IssuerUrl, p.IssuerUrl))]);
+        CancelUnwritableIssuers([.. plans, .. all.Where(p => !kept.Contains(p.Id)).Select(p => new IssuerPlan(p.Id, p.IssuerUrl, p.IssuerUrl))]);
 
         var inserts = new List<OidcProviderEntity>();
         for (var i = 0; i < configured.Count; i++)

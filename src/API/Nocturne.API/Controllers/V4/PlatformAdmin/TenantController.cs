@@ -251,7 +251,8 @@ public class TenantController : ControllerBase
         if (await subjects.GetSignInStateAsync(subjectId, ct) is not { } state || !AccountOfThisServer.Is(state.Kind))
             return NotFound();
 
-        if (await providers.GetProviderByIdAsync(request.ProviderId) is not { } provider)
+        // A relay identity is the relay's pairwise subject, which only a sign-in through the relay can prove.
+        if (await providers.GetProviderByIdAsync(request.ProviderId) is not { IsNocturneRelay: false } provider)
             return this.ProblemWithCode(
                 AdminOidcAttachProblemCodes.UnknownProvider, "No sign-in provider has this id.", StatusCodes.Status400BadRequest);
 

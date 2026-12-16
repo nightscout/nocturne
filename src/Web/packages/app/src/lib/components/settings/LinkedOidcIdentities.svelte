@@ -37,6 +37,7 @@
   const providersQuery = getProvidersInfo();
 
   const identities = $derived(linkedQuery.current?.identities ?? []);
+  const relayNeedsPasskey = $derived(linkedQuery.current?.relayNeedsPasskey ?? false);
   const isLoading = $derived(linkedQuery.loading);
 
   let showRemoveDialog = $state(false);
@@ -243,14 +244,21 @@
         />
       {:else}
         {#each availableProviders as provider (provider.id)}
+          {@const needsPasskey = provider.isNocturneRelay && relayNeedsPasskey}
           <Button
             variant="outline"
             class="w-full justify-start"
+            disabled={needsPasskey}
             onclick={() => pickProvider(provider.id)}
           >
             <Link2 class="mr-2 h-4 w-4" />
             {provider.name ?? provider.id}
           </Button>
+          {#if needsPasskey}
+            <p class="text-xs text-muted-foreground">
+              You own a site. Add a passkey before you link Nocturne Relay sign-in.
+            </p>
+          {/if}
         {/each}
       {/if}
     </div>

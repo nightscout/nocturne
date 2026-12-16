@@ -477,6 +477,10 @@ public class SubjectService : ISubjectService
         _subjects.TryRemoveFactorAsync(subjectId, new SignInFactor.Passkey(credentialId), CancellationToken.None);
 
     /// <inheritdoc />
+    public Task<RelayPasskeyStanding> GetRelayPasskeyStandingAsync(Guid subjectId) =>
+        _subjects.GetRelayPasskeyStandingAsync(subjectId, CancellationToken.None);
+
+    /// <inheritdoc />
     public Task<int> CountPrimaryAuthFactorsAsync(Guid subjectId) =>
         _subjects.CountPrimaryAuthFactorsAsync(subjectId, CancellationToken.None);
 

@@ -15,6 +15,7 @@ using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Infrastructure.Data.Services;
 using Xunit;
+using Nocturne.API.Services.Relay;
 
 namespace Nocturne.API.Tests.Controllers;
 
@@ -51,6 +52,7 @@ public class OidcControllerLogoutTests
             new Mock<ITenantRepository>().Object,
             new SignInCompletion(new Mock<ITotpService>().Object, tenantMembers.Object,
                 sessions.Object, subjects.Object, new Mock<IAuthAuditService>().Object),
+            Mock.Of<IRelaySignIn>(),
             new EphemeralDataProtectionProvider(),
             Options.Create(_options),
             Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.example.com" }),

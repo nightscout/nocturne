@@ -1,8 +1,10 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
+using Moq;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Relay;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.API.Tests.Services.Relay;
@@ -25,8 +27,10 @@ internal sealed class RelayRig : IAsyncDisposable
         Connector = new RelayConnector(
             Store, Client, Entitlements, Wakeup, Options, baseDomain, Time, NullLogger<RelayConnector>.Instance);
         State = new RelayConnectionState(Time);
+        SignIn = new RelaySignIn(
+            Store, Entitlements, Providers.Object, Options, Time, NullLogger<RelaySignIn>.Instance);
         Worker = new RelayWorker(
-            Store, Connector, Entitlements, Client, Relay.SocketConnector, State, Wakeup, Time, WorkerLog)
+            Store, Connector, Entitlements, Client, Relay.SocketConnector, State, Wakeup, SignIn, Time, WorkerLog)
         {
             Jitter = () => 0.5,
         };
@@ -34,6 +38,11 @@ internal sealed class RelayRig : IAsyncDisposable
     }
 
     public ListLogger<RelayWorker> WorkerLog { get; } = new();
+
+    /// <summary>The <c>oidc_providers</c> rows, which the worker keeps the relay row of in step with the offer.</summary>
+    public Mock<IOidcProviderRepository> Providers { get; } = new();
+
+    public RelaySignIn SignIn { get; }
 
     /// <summary>The server's base domain, which a test may change before it connects.</summary>
     public BaseDomainOptions BaseDomain { get; } = new() { BaseDomain = "night.example" };

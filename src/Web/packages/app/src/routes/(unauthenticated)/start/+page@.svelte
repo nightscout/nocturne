@@ -70,7 +70,9 @@
 
   const oidcQuery = getOidcProviders();
   const oidc = $derived(oidcQuery.current);
-  const hasOidc = $derived(oidc?.enabled && (oidc?.providers?.length ?? 0) > 0);
+  // Nocturne Relay cannot make a site's owner: an owner signs in with a passkey first.
+  const ownerProviders = $derived((oidc?.providers ?? []).filter((p) => !p.isNocturneRelay));
+  const hasOidc = $derived(oidc?.enabled && ownerProviders.length > 0);
 
   // ── Steps ─────────────────────────────────────────────────────────
   const STEPS = [
@@ -452,7 +454,7 @@
                   />
                   {#if hasOidc && oidc}
                     <OidcProviderButtons
-                      providers={oidc.providers}
+                      providers={ownerProviders}
                       disabled={isRedirecting || isWorking}
                       onLogin={signInWithProvider}
                       {isRedirecting}

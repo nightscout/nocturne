@@ -4,9 +4,21 @@ namespace Nocturne.Core.Models.Authorization;
 /// <seealso cref="OidcDiscoveryDocument"/>
 public class OidcProvider
 {
+    /// <summary>
+    /// The stored <c>provider_type</c> of the one row Nocturne Relay signs in through. Neither an
+    /// administrator nor configuration can write it: both write a <see cref="OidcProviderType"/>.
+    /// </summary>
+    public const string NocturneRelayType = "nocturne-relay";
+
     public Guid Id { get; set; }
 
     public string Name { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Nocturne Relay's sign-in broker: an OpenID provider this instance is a client of by its relay
+    /// registration, not by anything an administrator set (<see cref="NocturneRelayType"/>).
+    /// </summary>
+    public bool IsNocturneRelay { get; set; }
 
     /// <summary>
     /// The authentication protocol this provider speaks. Defaults to standards-compliant OIDC;

@@ -40,6 +40,7 @@ public class OidcControllerLinkTests
                 Path = "/",
             },
         };
+        _subjectService.Setup(s => s.GetRelayPasskeyStandingAsync(It.IsAny<Guid>())).ReturnsAsync(RelayPasskeyStanding.None);
         _controller = new OidcController(
             _authService.Object,
             _providerService.Object,

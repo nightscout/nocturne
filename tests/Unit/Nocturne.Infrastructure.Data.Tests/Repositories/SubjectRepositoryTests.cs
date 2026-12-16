@@ -984,6 +984,75 @@ public class SubjectRepositoryTests : IDisposable
         (await Subjects().CountPrimaryAuthFactorsAsync(id, CancellationToken.None)).Should().Be(1);
     }
 
+    private Guid AddRelayProvider(bool enabled = true)
+    {
+        using var db = _db.CreateContext();
+        var relay = new OidcProviderEntity
+        {
+            Id = Guid.CreateVersion7(), Name = "Nocturne Relay", IssuerUrl = "https://relay.example/api/v1/signin",
+            ClientId = Guid.NewGuid().ToString("D"), IsEnabled = enabled, ProviderType = OidcProvider.NocturneRelayType,
+        };
+        db.OidcProviders.Add(relay);
+        db.SaveChanges();
+        return relay.Id;
+    }
+
+    [Fact]
+    public async Task AnOwnerWhoseOnlyOtherWayInIsTheRelayKeepsTheirLastPasskey()
+    {
+        var relay = AddRelayProvider();
+        var owner = await CreateAsync(new NewSubject("Owner"));
+        AddMemberWithRole(_tenant, owner, RoleSeeds.Owner);
+        var first = AddPasskey(owner);
+        var second = AddPasskey(owner);
+        await LinkAsync(owner, relay, "pairwise", "https://relay.example/api/v1/signin");
+
+        (await Subjects().GetRelayPasskeyStandingAsync(owner, CancellationToken.None))
+            .Should().Be(new RelayPasskeyStanding(IsOwner: true, Passkeys: 2, RelayIsOnlyOtherWayIn: true));
+        (await Subjects().TryRemoveFactorAsync(owner, new SignInFactor.Passkey(first), CancellationToken.None))
+            .Should().Be(FactorRemovalResult.Removed);
+        (await Subjects().TryRemoveFactorAsync(owner, new SignInFactor.Passkey(second), CancellationToken.None))
+            .Should().Be(FactorRemovalResult.OwnerPasskeyRequired);
+        (await Subjects().GetRelayPasskeyStandingAsync(owner, CancellationToken.None)).KeepsLastPasskey.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task AnOwnerWithAnotherProviderOrAMemberWhoOwnsNothingMayRemoveTheirLastPasskey()
+    {
+        var relay = AddRelayProvider();
+        var owner = await CreateAsync(new NewSubject("Owner"));
+        AddMemberWithRole(_tenant, owner, RoleSeeds.Owner);
+        var ownersPasskey = AddPasskey(owner);
+        await LinkAsync(owner, relay, "pairwise-1", "https://relay.example/api/v1/signin");
+        await LinkAsync(owner, _provider, "ext-1");
+        var member = await CreateAsync(new NewSubject("Member"));
+        AddMember(_tenant, member);
+        var membersPasskey = AddPasskey(member);
+        await LinkAsync(member, relay, "pairwise-2", "https://relay.example/api/v1/signin");
+
+        (await Subjects().GetRelayPasskeyStandingAsync(member, CancellationToken.None))
+            .Should().Be(new RelayPasskeyStanding(IsOwner: false, Passkeys: 1, RelayIsOnlyOtherWayIn: true));
+        (await Subjects().TryRemoveFactorAsync(owner, new SignInFactor.Passkey(ownersPasskey), CancellationToken.None))
+            .Should().Be(FactorRemovalResult.Removed);
+        (await Subjects().TryRemoveFactorAsync(member, new SignInFactor.Passkey(membersPasskey), CancellationToken.None))
+            .Should().Be(FactorRemovalResult.Removed);
+    }
+
+    [Fact]
+    public async Task AnOwnerWithoutAPasskeyNeedsOneBeforeLinkingTheRelayAndADisabledRelayIsNoWayIn()
+    {
+        var relay = AddRelayProvider(enabled: false);
+        var owner = await CreateAsync(new NewSubject("Owner"));
+        AddMemberWithRole(_tenant, owner, RoleSeeds.Owner);
+        await LinkAsync(owner, _provider, "ext-1");
+        await LinkAsync(owner, relay, "pairwise", "https://relay.example/api/v1/signin");
+
+        var standing = await Subjects().GetRelayPasskeyStandingAsync(owner, CancellationToken.None);
+
+        standing.Should().Be(new RelayPasskeyStanding(IsOwner: true, Passkeys: 0, RelayIsOnlyOtherWayIn: false));
+        standing.LinkNeedsPasskey.Should().BeTrue();
+    }
+
     [Fact]
     public async Task TheTenantQuestionsSeeMembersCredentialsAndOrphansAndAProvidersStrandedSubjects()
     {

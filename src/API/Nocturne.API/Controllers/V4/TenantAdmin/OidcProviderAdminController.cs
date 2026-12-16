@@ -98,7 +98,7 @@ public class OidcProviderAdminController : ControllerBase
     public async Task<IActionResult> GetById(Guid id)
     {
         var provider = await _providerService.GetProviderByIdAsync(id);
-        return provider is null ? NotFound() : Ok(OidcProviderResponse.FromDomain(provider));
+        return provider is null or { IsNocturneRelay: true } ? NotFound() : Ok(OidcProviderResponse.FromDomain(provider));
     }
 
     [HttpPut("{id:guid}")]
@@ -112,7 +112,7 @@ public class OidcProviderAdminController : ControllerBase
         if (RefuseWhileConfigManaged() is { } refusal) return refusal;
 
         var existing = await _providerService.GetProviderByIdAsync(id);
-        if (existing is null) return NotFound();
+        if (existing is null or { IsNocturneRelay: true }) return NotFound();
 
         if (existing.IsEnabled && !request.IsEnabled && !force)
         {
@@ -200,7 +200,7 @@ public class OidcProviderAdminController : ControllerBase
     public async Task<IActionResult> TestExisting(Guid id)
     {
         var provider = await _providerService.GetProviderByIdAsync(id);
-        if (provider is null) return NotFound();
+        if (provider is null or { IsNocturneRelay: true }) return NotFound();
 
         var result = await _providerService.TestProviderAsync(id);
         return Ok(result);

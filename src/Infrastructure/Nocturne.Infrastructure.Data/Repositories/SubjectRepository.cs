@@ -1304,19 +1304,52 @@ public class SubjectRepository : ISubjectRepository
     /// <inheritdoc/>
     public virtual async Task<FactorRemovalResult> TryRemoveFactorAsync(Guid subjectId, SignInFactor factor, CancellationToken ct)
     {
+        // Read before the transaction, under a subject pin: ownership is on rows of every tenant.
+        var owner = factor is SignInFactor.Passkey && await OwnsATenantAsync(subjectId, ct);
         await using var db = await Transactional.CreateAsync(ct);
         return factor switch
         {
             SignInFactor.Passkey { CredentialId: var id } => await RemoveFactorAsync(
-                db, subjectId, factor, db.PasskeyCredentials.Where(c => c.Id == id && c.SubjectId == subjectId), ct),
+                db, subjectId, factor, db.PasskeyCredentials.Where(c => c.Id == id && c.SubjectId == subjectId), owner, ct),
             SignInFactor.OidcIdentity { IdentityId: var id } => await RemoveFactorAsync(
-                db, subjectId, factor, db.SubjectOidcIdentities.Where(i => i.Id == id && i.SubjectId == subjectId), ct),
+                db, subjectId, factor, db.SubjectOidcIdentities.Where(i => i.Id == id && i.SubjectId == subjectId), owner, ct),
             _ => throw new ArgumentOutOfRangeException(nameof(factor)),
         };
     }
 
+    /// <inheritdoc/>
+    public virtual async Task<RelayPasskeyStanding> GetRelayPasskeyStandingAsync(Guid subjectId, CancellationToken ct)
+    {
+        var owner = await OwnsATenantAsync(subjectId, ct);
+        await using var lease = await OpenAsync(ct);
+        var db = lease.Context;
+        var passkeys = await db.PasskeyCredentials.CountAsync(p => p.SubjectId == subjectId, ct);
+        return new RelayPasskeyStanding(owner, passkeys, await RelayIsOnlyIdentityAsync(db, subjectId, ct));
+    }
+
+    private async Task<bool> OwnsATenantAsync(Guid subjectId, CancellationToken ct)
+    {
+        await using var memberships = await Pinnable.CreateForSubjectAsync(subjectId, ct);
+        return await memberships.TenantMembers.AsNoTracking()
+            .Where(m => m.SubjectId == subjectId)
+            .Owning()
+            .AnyAsync(ct);
+    }
+
+    /// <summary>
+    /// Whether the subject's working OIDC identities (<see cref="WorkingOidcIdentityFilter"/>) are
+    /// all Nocturne Relay's, and there is at least one.
+    /// </summary>
+    private static async Task<bool> RelayIsOnlyIdentityAsync(NocturneDbContext db, Guid subjectId, CancellationToken ct)
+    {
+        var identities = db.WorkingOidcIdentities().Where(i => i.SubjectId == subjectId);
+        var relayProviders = db.OidcProviders.Where(p => p.ProviderType == OidcProvider.NocturneRelayType).Select(p => p.Id);
+        return await identities.AnyAsync(i => relayProviders.Contains(i.ProviderId), ct)
+            && !await identities.AnyAsync(i => !relayProviders.Contains(i.ProviderId), ct);
+    }
+
     private static Task<FactorRemovalResult> RemoveFactorAsync<TFactor>(
-        NocturneDbContext db, Guid subjectId, SignInFactor factor, IQueryable<TFactor> rows, CancellationToken ct)
+        NocturneDbContext db, Guid subjectId, SignInFactor factor, IQueryable<TFactor> rows, bool owner, CancellationToken ct)
         where TFactor : class =>
         db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
@@ -1327,6 +1360,12 @@ public class SubjectRepository : ISubjectRepository
 
             if (await CountFactorsAsync(db, subjectId, factor, ct) < 1)
                 return FactorRemovalResult.LastPrimaryFactor;
+
+            if (owner
+                && factor is SignInFactor.Passkey { CredentialId: var removed }
+                && !await db.PasskeyCredentials.AnyAsync(p => p.SubjectId == subjectId && p.Id != removed, ct)
+                && await RelayIsOnlyIdentityAsync(db, subjectId, ct))
+                return FactorRemovalResult.OwnerPasskeyRequired;
 
             // Untracked, so a retried attempt never inherits a Deleted entry from the failed one.
             await rows.ExecuteDeleteAsync(ct);

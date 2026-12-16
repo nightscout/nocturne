@@ -73,6 +73,7 @@ public class PasskeyControllerTests : IDisposable
         _recoveryCodeService = new Mock<IRecoveryCodeService>();
         _sessionService = new Mock<ISessionService>();
         _subjectService = new Mock<ISubjectService>().FindsLocalAccounts();
+        _subjectService.Setup(s => s.GetRelayPasskeyStandingAsync(It.IsAny<Guid>())).ReturnsAsync(RelayPasskeyStanding.None);
         _tenantAccessor = SettableTenantAccessor.Resolved(_tenantId);
 
         var oidcOptions = Options.Create(FixtureCookieOptions());
@@ -4637,6 +4638,26 @@ public class PasskeyControllerTests : IDisposable
         var okResult = Assert.IsType<OkObjectResult>(result.Result);
         var response = Assert.IsType<PasskeyCredentialListResponse>(okResult.Value);
         response.HasSingleSignInMethod.Should().Be(single);
+    }
+
+    [Theory]
+    [InlineData(true, true, 1, true)]
+    [InlineData(true, true, 2, false)]
+    [InlineData(true, false, 1, false)]
+    [InlineData(false, true, 1, false)]
+    public async Task ListCredentials_SaysAnOwnersLastPasskeyStaysWhileTheRelayIsTheirOnlyOtherWayIn(
+        bool owner, bool relayIsOnlyOtherWayIn, int passkeys, bool required)
+    {
+        Authenticate();
+        _passkeyService.Setup(s => s.GetCredentialsAsync(_subjectId)).ReturnsAsync(
+            Enumerable.Range(0, passkeys).Select(_ => new PasskeyCredentialInfo(Guid.CreateVersion7(), null, DateTime.UtcNow, null, null)).ToList());
+        _subjectService.Setup(s => s.GetRelayPasskeyStandingAsync(_subjectId))
+            .ReturnsAsync(new RelayPasskeyStanding(owner, passkeys, relayIsOnlyOtherWayIn));
+
+        var result = await _controller.ListCredentials();
+
+        var response = Assert.IsType<PasskeyCredentialListResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
+        response.LastPasskeyRequired.Should().Be(required);
     }
 
     [Fact]

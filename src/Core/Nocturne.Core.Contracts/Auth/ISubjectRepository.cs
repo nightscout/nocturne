@@ -360,7 +360,14 @@ public interface ISubjectRepository
     /// <see cref="CountPrimaryAuthFactorsAsync"/> would count. The check and the delete run in one
     /// serializable transaction, so two concurrent removals cannot both pass the check.
     /// </summary>
+    /// <remarks>
+    /// Also refuses the last passkey of a tenant owner whose only other factors are Nocturne Relay
+    /// identities (<see cref="FactorRemovalResult.OwnerPasskeyRequired"/>).
+    /// </remarks>
     Task<FactorRemovalResult> TryRemoveFactorAsync(Guid subjectId, SignInFactor factor, CancellationToken ct);
+
+    /// <summary>What the Nocturne Relay passkey rule asks of the subject now.</summary>
+    Task<RelayPasskeyStanding> GetRelayPasskeyStandingAsync(Guid subjectId, CancellationToken ct);
 
     /// <summary>
     /// How many subjects holding a working identity at <paramref name="providerId"/>, on any tenant,

@@ -45,6 +45,13 @@
       [AuthErrorCode.CallbackFailed]: "Authentication failed",
       [AuthErrorCode.ProviderError]: "Provider error",
       [AuthErrorCode.OidcDisabled]: "Authentication disabled",
+      [AuthErrorCode.RelayConsentDeclined]: "Sign-in stopped",
+      [AuthErrorCode.RelayNotLinked]: "Account not linked",
+      [AuthErrorCode.RelayPlanEnded]: "Nocturne Relay sign-in is not available",
+      [AuthErrorCode.RelayUnavailable]: "Nocturne Relay sign-in is not available",
+      [AuthErrorCode.RelayDenied]: "Access denied",
+      [AuthErrorCode.RelayPasskeyRequired]: "Passkey necessary",
+      [AuthErrorCode.RelayError]: "Nocturne Relay sign-in failed",
     };
     if (sessionRequired) return "Recovery ended";
     return (code && titles[code]) || "Authentication error";
@@ -69,6 +76,20 @@
         "There was an issue with the authentication provider. Try again later.",
       [AuthErrorCode.OidcDisabled]:
         "Authentication is not currently enabled. Contact your administrator.",
+      [AuthErrorCode.RelayConsentDeclined]:
+        "You stopped the sign-in on the Nocturne Relay consent page. To sign in through Nocturne Relay, try again and accept. You can also sign in with a passkey.",
+      [AuthErrorCode.RelayNotLinked]:
+        "Your account on this server is not linked to Nocturne Relay sign-in. Sign in with a passkey, then link Nocturne Relay sign-in on your account page.",
+      [AuthErrorCode.RelayPlanEnded]:
+        "The Nocturne Relay plan of this server has ended. Sign in with a passkey or with a different sign-in method.",
+      [AuthErrorCode.RelayUnavailable]:
+        "Nocturne Relay cannot sign you in now. Sign in with a passkey, or try again later.",
+      [AuthErrorCode.RelayDenied]:
+        "The account provider refused the sign-in. Make sure that you use the correct account, then try again.",
+      [AuthErrorCode.RelayPasskeyRequired]:
+        "You own a site. Add a passkey to your account before you link Nocturne Relay sign-in, then try again.",
+      [AuthErrorCode.RelayError]:
+        "Nocturne Relay refused the sign-in. Sign in with a passkey, or try again later.",
     };
     return (
       (code && suggestions[code]) ||

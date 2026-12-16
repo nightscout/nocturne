@@ -55,6 +55,9 @@ public interface IOidcAuthService
     /// </summary>
     bool IsRecoveryState(string state);
 
+    /// <summary>Whether <paramref name="issuer"/>, the <c>iss</c> of a callback, is Nocturne Relay's sign-in broker.</summary>
+    bool IsRelayIssuer(string? issuer);
+
     /// <summary>
     /// Handle the OIDC callback - exchange code for tokens and create session
     /// </summary>
@@ -78,7 +81,8 @@ public interface IOidcAuthService
         string? ipAddress = null,
         string? userAgent = null,
         Guid? currentTenantId = null,
-        string? trustedDeviceToken = null
+        string? trustedDeviceToken = null,
+        string? callbackIssuer = null
     );
 
     /// <param name="ipAddress">Client IP address</param>
@@ -133,7 +137,7 @@ public interface IOidcAuthService
     Task<OidcLinkResult> HandleLinkCallbackAsync(
         string code, string state, string expectedState,
         Guid authenticatedSubjectId,
-        string? ipAddress = null, string? userAgent = null);
+        string? ipAddress = null, string? userAgent = null, string? callbackIssuer = null);
 
     /// <summary>
     /// Generate an authorisation URL for linking an identity to <paramref name="subjectId"/> under
@@ -154,7 +158,7 @@ public interface IOidcAuthService
     /// subject. An identity already linked to another subject is refused.
     /// </summary>
     Task<OidcLinkResult> HandleRecoveryLinkCallbackAsync(
-        string code, string state, string expectedState, Guid recoverySubjectId);
+        string code, string state, string expectedState, Guid recoverySubjectId, string? callbackIssuer = null);
 
     /// <summary>
     /// Generate an authorization URL for OIDC-based owner creation during setup.

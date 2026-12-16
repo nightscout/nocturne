@@ -21,6 +21,8 @@ public static class RelayServiceRegistration
         services.AddSingleton<RelayWakeup>();
         services.AddSingleton<RelayConnector>();
         services.AddSingleton<RelayStatusReader>();
+        services.AddSingleton<RelaySignIn>();
+        services.AddSingleton<IRelaySignIn>(provider => provider.GetRequiredService<RelaySignIn>());
         services.AddSingleton<IRelaySocketConnector, ClientWebSocketConnector>();
         services.AddSingleton<RelayWorker>();
         services.AddHostedService(provider => provider.GetRequiredService<RelayWorker>());

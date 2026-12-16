@@ -137,6 +137,9 @@ public interface ISubjectService
     /// </summary>
     Task<FactorRemovalResult> TryRemovePasskeyCredentialAsync(Guid subjectId, Guid credentialId);
 
+    /// <inheritdoc cref="ISubjectRepository.GetRelayPasskeyStandingAsync"/>
+    Task<RelayPasskeyStanding> GetRelayPasskeyStandingAsync(Guid subjectId);
+
     /// <summary>
     /// Returns the total number of primary authentication factors for a subject: passkeys plus
     /// OIDC identities whose provider is enabled.
@@ -218,6 +221,12 @@ public enum FactorRemovalResult
     /// Removing the factor would leave the subject with zero primary auth factors.
     /// </summary>
     LastPrimaryFactor,
+
+    /// <summary>
+    /// The factor is the last passkey of a tenant owner whose only other way in is Nocturne Relay
+    /// (<see cref="RelayPasskeyStanding.KeepsLastPasskey"/>).
+    /// </summary>
+    OwnerPasskeyRequired,
 }
 
 public class SubjectCreationResult

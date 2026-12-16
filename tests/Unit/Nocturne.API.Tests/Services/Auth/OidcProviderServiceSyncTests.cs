@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Relay;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Infrastructure.Data.Extensions;
 using FluentAssertions;
@@ -47,7 +48,8 @@ public class OidcProviderServiceSyncTests
         NullLogger<OidcProviderService>.Instance,
         new EphemeralDataProtectionProvider(),
         services.GetRequiredService<IOptions<OidcOptions>>(),
-        services.GetRequiredService<ConfiguredOidcProviderIds>());
+        services.GetRequiredService<ConfiguredOidcProviderIds>(),
+        Mock.Of<IRelaySignIn>());
 
     private static OidcProviderConfig Config(string issuer) => new()
     {

@@ -6,7 +6,7 @@ import { remoteFormFields, remoteQuery } from "#lib/test-stubs/remote-resource.j
 
 const state = vi.hoisted(() => ({
   url: new URL("https://acme.nocturne.example/auth/recovery/passkey?username=alex"),
-  providers: [] as { id: string; name: string }[],
+  providers: [] as { id: string; name: string; isNocturneRelay?: boolean }[],
   emailRecoveryOffered: false,
   registerComplete: vi.fn(),
   loginOptions: vi.fn(),
@@ -154,6 +154,21 @@ describe("Recovery enrolment page", () => {
       providerId: "7c1d2e3f-0000-4000-8000-000000000001",
       returnUrl: SETTINGS,
     });
+  });
+
+  it("does not offer Nocturne Relay, since an owner recovers with a passkey", async () => {
+    state.providers = [
+      { id: "7c1d2e3f-0000-4000-8000-000000000001", name: "Acme ID" },
+      { id: "7c1d2e3f-0000-4000-8000-000000000002", name: "Nocturne Relay", isNocturneRelay: true },
+    ];
+    render(EnrolPage);
+
+    await expect
+      .element(page.getByRole("button", { name: "Continue with Acme ID" }))
+      .toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Continue with Nocturne Relay" }))
+      .not.toBeInTheDocument();
   });
 
   it("shows a refused provider link and leaves the passkey choice usable", async () => {

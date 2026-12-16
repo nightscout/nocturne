@@ -51,6 +51,15 @@ public interface IOidcProviderRepository
     /// <returns>The id of the row of each configured provider, by its issuer in stored form: the ids to serve.</returns>
     Task<IReadOnlyDictionary<string, Guid>> SyncConfiguredAsync(IReadOnlyList<NewOidcProvider> configured, DateTime now, CancellationToken ct);
 
+    /// <summary>
+    /// Writes the one row Nocturne Relay signs in through (<see cref="OidcProvider.NocturneRelayType"/>):
+    /// the row that holds <paramref name="issuer"/>, else the relay row, else a new one. It takes
+    /// <paramref name="clientId"/> and signs in only when <paramref name="enabled"/>; a null client id
+    /// keeps the stored one. Another relay row is disabled. No row is added only to be disabled. Holds
+    /// the lock <see cref="SyncConfiguredAsync"/> holds, which leaves the relay row alone.
+    /// </summary>
+    Task SaveNocturneRelayAsync(string issuer, string? clientId, bool enabled, DateTime now, CancellationToken ct);
+
     /// <summary>When any provider was last updated; null when there is none.</summary>
     Task<DateTime?> LastModifiedAsync(CancellationToken ct);
 }

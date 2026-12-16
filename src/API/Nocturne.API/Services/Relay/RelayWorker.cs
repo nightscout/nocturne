@@ -23,6 +23,7 @@ public sealed class RelayWorker(
     IRelaySocketConnector sockets,
     RelayConnectionState state,
     RelayWakeup wakeup,
+    RelaySignIn signIn,
     TimeProvider time,
     ILogger<RelayWorker> logger) : BackgroundService
 {
@@ -122,6 +123,16 @@ public sealed class RelayWorker(
 
     internal async Task TickAsync(CancellationToken ct)
     {
+        if (await KeepConnectionAsync(ct) is { } registration)
+            await signIn.ReconcileProviderAsync(registration, ct);
+    }
+
+    /// <summary>
+    /// One tick of the connection. Returns the registration as last read when this process acts for
+    /// the instance (it holds the lease, or there is no registration), else null.
+    /// </summary>
+    private async Task<RelayRegistration?> KeepConnectionAsync(CancellationToken ct)
+    {
         await SettleEndedSessionAsync(ct);
 
         var registration = await store.ReadAsync(ct);
@@ -129,7 +140,7 @@ public sealed class RelayWorker(
         {
             await StopSessionAsync();
             state.Held(false);
-            return;
+            return registration;
         }
 
         var now = time.GetUtcNow();
@@ -138,7 +149,7 @@ public sealed class RelayWorker(
             logger.LogDebug("Another process holds the relay socket lease");
             await StopSessionAsync();
             state.Held(false);
-            return;
+            return null;
         }
 
         state.Held(true);
@@ -153,7 +164,7 @@ public sealed class RelayWorker(
         if (registration is not { IsConnected: true, Key: { } key } || registration.Problem == RelayProblem.KeyRefused)
         {
             await StopSessionAsync();
-            return;
+            return registration;
         }
 
         var entitlement = entitlements.Stored(registration);
@@ -163,7 +174,7 @@ public sealed class RelayWorker(
             if (outcome == RelayRefreshOutcome.KeyRefused)
             {
                 await StopSessionAsync();
-                return;
+                return registration;
             }
 
             if (outcome == RelayRefreshOutcome.Refreshed)
@@ -191,7 +202,7 @@ public sealed class RelayWorker(
         if (entitlement is null || !entitlement.IsCurrent(now) || entitlement.StateAt(now) == RelayEntitlementState.Ended)
         {
             await StopSessionAsync();
-            return;
+            return registration;
         }
 
         if (_endedAsOf is { } endedAsOf)
@@ -199,7 +210,7 @@ public sealed class RelayWorker(
             if (entitlement.IssuedAt <= endedAsOf)
             {
                 await StopSessionAsync();
-                return;
+                return registration;
             }
 
             _endedAsOf = null;
@@ -208,7 +219,7 @@ public sealed class RelayWorker(
         if (_session is { } running)
         {
             if (running.Thumbprint == key.Thumbprint)
-                return;
+                return registration;
 
             // The key was swapped (a reconnect was approved): the old socket goes, the new key connects.
             await StopSessionAsync();
@@ -216,9 +227,10 @@ public sealed class RelayWorker(
         }
 
         if (now < _nextConnectAt)
-            return;
+            return registration;
 
         await OpenSessionAsync(registration, key, entitlement, ct);
+        return registration;
     }
 
     private void LogKeyUnreadableOnce(RelayRegistration registration)

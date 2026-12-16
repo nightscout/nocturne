@@ -9,6 +9,9 @@ using Microsoft.Extensions.Options;
 using Nocturne.API.Helpers;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.API.Multitenancy;
+using Nocturne.API.Models.OAuth;
+using Nocturne.API.Services.Relay;
+using Nocturne.Core.Models;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Configuration;
@@ -36,6 +39,7 @@ public class OidcAuthService : IOidcAuthService
     private readonly IMemberInviteService _memberInviteService;
     private readonly ITenantCreationInviteService _tenantCreationInvites;
     private readonly ITenantRepository _tenants;
+    private readonly IRelaySignIn _relaySignIn;
     private readonly SignInCompletion _signIn;
     private readonly IDataProtector _stateProtector;
     private readonly OidcOptions _options;
@@ -56,6 +60,7 @@ public class OidcAuthService : IOidcAuthService
     /// <param name="tenantCreationInvites">Reads the tenant-creation link a tenantless login returns to.</param>
     /// <param name="tenants">Finds the sole tenant a tenantless host serves, for a join link handed out there.</param>
     /// <param name="signIn">Finishes a login once the identity is proved and admitted.</param>
+    /// <param name="relaySignIn">Authenticates this instance to Nocturne Relay's sign-in broker and checks its ID tokens.</param>
     /// <param name="dataProtectionProvider">Provider for the protector that authenticates the state parameter.</param>
     /// <param name="options">OIDC session and state configuration options.</param>
     /// <param name="baseDomainOptions">Base domain configuration for building the public redirect URIs.</param>
@@ -72,6 +77,7 @@ public class OidcAuthService : IOidcAuthService
         ITenantCreationInviteService tenantCreationInvites,
         ITenantRepository tenants,
         SignInCompletion signIn,
+        IRelaySignIn relaySignIn,
         IDataProtectionProvider dataProtectionProvider,
         IOptions<OidcOptions> options,
         IOptions<BaseDomainOptions> baseDomainOptions,
@@ -89,11 +95,15 @@ public class OidcAuthService : IOidcAuthService
         _tenantCreationInvites = tenantCreationInvites;
         _tenants = tenants;
         _signIn = signIn;
+        _relaySignIn = relaySignIn;
         _stateProtector = dataProtectionProvider.CreateProtector("Nocturne.Oidc.State");
         _options = options.Value;
         _baseDomain = baseDomainOptions.Value;
         _logger = logger;
     }
+
+    /// <inheritdoc />
+    public bool IsRelayIssuer(string? issuer) => issuer is not null && issuer == _relaySignIn.Issuer;
 
     /// <inheritdoc />
     public async Task<OidcAuthorizationRequest> GenerateAuthorizationUrlAsync(
@@ -158,6 +168,8 @@ public class OidcAuthService : IOidcAuthService
                 $"Could not fetch OIDC discovery document for {provider.Name}"
             );
 
+        if (provider.IsNocturneRelay)
+            stateData.CodeVerifier = GenerateRandomString(32);
         var state = EncodeState(stateData);
 
         var redirectUri = GetRedirectUri(callbackPath);
@@ -167,7 +179,8 @@ public class OidcAuthService : IOidcAuthService
             redirectUri,
             provider.Scopes,
             state,
-            stateData.Nonce
+            stateData.Nonce,
+            stateData.CodeVerifier is { } verifier ? CodeChallengeOf(verifier) : null
         );
 
         return new OidcAuthorizationRequest
@@ -196,8 +209,12 @@ public class OidcAuthService : IOidcAuthService
             new(true, null, null, s, p, c);
     }
 
+    /// <param name="callbackIssuer">
+    /// The <c>iss</c> the callback carried (RFC 9207). Nocturne Relay always sends it, and a relay
+    /// sign-in whose callback names another issuer, or none, is refused: a mix-up between providers.
+    /// </param>
     private async Task<CallbackParseResult> ValidateCallbackAndParseIdTokenAsync(
-        string code, string state, string expectedState, string callbackPath = LoginCallbackPath)
+        string code, string state, string expectedState, string callbackPath, string? callbackIssuer)
     {
         if (string.IsNullOrEmpty(state) || state != expectedState)
         {
@@ -229,10 +246,26 @@ public class OidcAuthService : IOidcAuthService
             return CallbackParseResult.Fail("invalid_provider", "OIDC provider not found or disabled");
         }
 
+        if (provider.IsNocturneRelay && callbackIssuer != provider.IssuerUrl)
+        {
+            return CallbackParseResult.Fail("invalid_issuer", "The callback names another issuer");
+        }
+
         var discoveryDoc = await _providerService.GetDiscoveryDocumentAsync(provider.Id);
         if (discoveryDoc == null)
         {
             return CallbackParseResult.Fail("provider_error", "Could not fetch provider configuration");
+        }
+
+        RelayClientAuthentication? relayClient = null;
+        if (provider.IsNocturneRelay)
+        {
+            if (stateData.CodeVerifier is not { } verifier
+                || await _relaySignIn.CreateClientAssertionAsync(provider.ClientId, CancellationToken.None) is not { } assertion)
+            {
+                return CallbackParseResult.Fail(EnumWireNames<AuthErrorCode>.Of(AuthErrorCode.RelayUnavailable), "This server cannot authenticate to Nocturne Relay now");
+            }
+            relayClient = new RelayClientAuthentication(assertion, verifier);
         }
 
         OidcProviderTokenResponse providerTokens;
@@ -243,7 +276,8 @@ public class OidcAuthService : IOidcAuthService
                 code,
                 provider.ClientId,
                 provider.ClientSecret,
-                GetRedirectUri(callbackPath)
+                GetRedirectUri(callbackPath),
+                relayClient
             );
         }
         catch (Exception ex)
@@ -264,6 +298,16 @@ public class OidcAuthService : IOidcAuthService
             {
                 idTokenClaims = ParseIdToken(
                     providerTokens.IdToken, provider, discoveryDoc.Issuer, DateTimeOffset.UtcNow);
+
+                // The token comes from the relay's token endpoint over TLS like any other, but the
+                // relay brokers other providers' identities, so its own signature and its exact
+                // issuer are checked as well.
+                if (provider.IsNocturneRelay
+                    && (idTokenClaims.Iss != provider.IssuerUrl
+                        || !await _relaySignIn.IsSignedByRelayAsync(providerTokens.IdToken, CancellationToken.None)))
+                {
+                    return CallbackParseResult.Fail("invalid_id_token", "The ID token was not signed by Nocturne Relay");
+                }
 
                 // Required, not conditional: every state this service issues carries a nonce, so
                 // an absent one means the ID token cannot be bound to this authorization request.
@@ -290,10 +334,11 @@ public class OidcAuthService : IOidcAuthService
         string? ipAddress = null,
         string? userAgent = null,
         Guid? currentTenantId = null,
-        string? trustedDeviceToken = null
+        string? trustedDeviceToken = null,
+        string? callbackIssuer = null
     )
     {
-        var parsed = await ValidateCallbackAndParseIdTokenAsync(code, state, expectedState);
+        var parsed = await ValidateCallbackAndParseIdTokenAsync(code, state, expectedState, LoginCallbackPath, callbackIssuer);
         if (!parsed.Success)
         {
             return OidcCallbackResult.Failed(parsed.Error ?? "callback_failed", parsed.ErrorDescription);
@@ -384,7 +429,8 @@ public class OidcAuthService : IOidcAuthService
         }
         else
         {
-            admitted = existing is not null || await AuthorisesAccountOnTenantlessHostAsync(stateData.ReturnUrl);
+            admitted = existing is not null
+                || await AuthorisesAccountOnTenantlessHostAsync(stateData.ReturnUrl, createsSite: !provider.IsNocturneRelay);
         }
 
         if (!admitted)
@@ -529,16 +575,21 @@ public class OidcAuthService : IOidcAuthService
     /// join link of the sole tenant that host serves.
     /// </summary>
     /// <param name="returnUrl">The return URL carried in the (data-protected) state.</param>
+    /// <param name="createsSite">
+    /// Whether a tenant-creation link admits the identity. Not for Nocturne Relay: whoever creates a
+    /// site owns it, and an owner signs in with a passkey first (protocol 1.5 section 7).
+    /// </param>
     /// <remarks>
     /// Neither link is used here. The tenant is created, or the membership written, by the page the
     /// login returns to, for the reason <see cref="IsInvitedByReturnUrlAsync"/> gives.
     /// </remarks>
-    private async Task<bool> AuthorisesAccountOnTenantlessHostAsync(string? returnUrl)
+    private async Task<bool> AuthorisesAccountOnTenantlessHostAsync(string? returnUrl, bool createsSite)
     {
         var creationToken = TokenFromReturnUrl(
             returnUrl, ITenantCreationInviteService.StartPath, ITenantCreationInviteService.TokenQueryParameter);
         if (creationToken != null)
-            return (await _tenantCreationInvites.GetInfoAsync(creationToken, CancellationToken.None)).Refusal is null;
+            return createsSite
+                && (await _tenantCreationInvites.GetInfoAsync(creationToken, CancellationToken.None)).Refusal is null;
 
         if (TokenFromReturnUrl(returnUrl, IMemberInviteService.JoinPath, IMemberInviteService.TokenQueryParameter) == null)
             return false;
@@ -734,6 +785,11 @@ public class OidcAuthService : IOidcAuthService
             throw new InvalidOperationException($"OIDC provider {provider.Name} is not enabled");
         }
 
+        if (provider.IsNocturneRelay && (await _subjectService.GetRelayPasskeyStandingAsync(subjectId)).LinkNeedsPasskey)
+        {
+            throw new InvalidOperationException("An owner adds a passkey before linking Nocturne Relay sign-in");
+        }
+
         var stateData = new OidcStateData
         {
             ProviderId = provider.Id,
@@ -753,9 +809,9 @@ public class OidcAuthService : IOidcAuthService
     public async Task<OidcLinkResult> HandleLinkCallbackAsync(
         string code, string state, string expectedState,
         Guid authenticatedSubjectId,
-        string? ipAddress = null, string? userAgent = null)
+        string? ipAddress = null, string? userAgent = null, string? callbackIssuer = null)
     {
-        var parsed = await ValidateCallbackAndParseIdTokenAsync(code, state, expectedState, LinkCallbackPath);
+        var parsed = await ValidateCallbackAndParseIdTokenAsync(code, state, expectedState, LinkCallbackPath, callbackIssuer);
         if (!parsed.Success)
         {
             return OidcLinkResult.Failed(parsed.Error ?? "callback_failed", parsed.ErrorDescription);
@@ -767,9 +823,9 @@ public class OidcAuthService : IOidcAuthService
 
     /// <inheritdoc />
     public async Task<OidcLinkResult> HandleRecoveryLinkCallbackAsync(
-        string code, string state, string expectedState, Guid recoverySubjectId)
+        string code, string state, string expectedState, Guid recoverySubjectId, string? callbackIssuer = null)
     {
-        var parsed = await ValidateCallbackAndParseIdTokenAsync(code, state, expectedState, LinkCallbackPath);
+        var parsed = await ValidateCallbackAndParseIdTokenAsync(code, state, expectedState, LinkCallbackPath, callbackIssuer);
         if (!parsed.Success)
         {
             return OidcLinkResult.Failed(parsed.Error ?? "callback_failed", parsed.ErrorDescription);
@@ -790,6 +846,10 @@ public class OidcAuthService : IOidcAuthService
         if (!provider.IsEnabled)
             throw new InvalidOperationException($"OIDC provider {provider.Name} is not enabled");
 
+        // The first owner sets up a passkey; relay sign-in comes after it (protocol 1.5 section 7).
+        if (provider.IsNocturneRelay)
+            throw new InvalidOperationException("Nocturne Relay sign-in cannot set up the first owner");
+
         var stateData = new OidcStateData
         {
             ProviderId = provider.Id,
@@ -809,7 +869,7 @@ public class OidcAuthService : IOidcAuthService
     public async Task<OidcSetupCallbackResult> HandleSetupCallbackAsync(
         string code, string state, string expectedState, Guid tenantId)
     {
-        var parsed = await ValidateCallbackAndParseIdTokenAsync(code, state, expectedState, SetupCallbackPath);
+        var parsed = await ValidateCallbackAndParseIdTokenAsync(code, state, expectedState, SetupCallbackPath, callbackIssuer: null);
         if (!parsed.Success)
             return OidcSetupCallbackResult.Failed(parsed.Error ?? "callback_failed", parsed.ErrorDescription);
 
@@ -829,6 +889,9 @@ public class OidcAuthService : IOidcAuthService
     {
         if (stateData.Intent != "setup")
             return OidcSetupCallbackResult.Failed("invalid_intent", "State was not issued for a setup flow");
+
+        if (provider.IsNocturneRelay)
+            return OidcSetupCallbackResult.Failed("invalid_provider", "Nocturne Relay sign-in cannot set up the first owner");
 
         if (!stateData.SubjectId.HasValue)
             return OidcSetupCallbackResult.Failed("invalid_state", "No subject ID in setup state");
@@ -903,6 +966,14 @@ public class OidcAuthService : IOidcAuthService
             return OidcLinkResult.Failed("invalid_state", "State subject mismatch");
         }
 
+        // An owner keeps a passkey beside relay sign-in, so the relay going away never locks a site's
+        // owner out (protocol 1.5 section 7).
+        if (provider.IsNocturneRelay
+            && (await _subjectService.GetRelayPasskeyStandingAsync(authenticatedSubjectId)).LinkNeedsPasskey)
+        {
+            return OidcLinkResult.Failed(RelayPasskeyRequired, "An owner adds a passkey before linking Nocturne Relay sign-in");
+        }
+
         var (outcome, identityId) = await _subjectService.AttachOidcIdentityAsync(
             authenticatedSubjectId,
             provider.Id,
@@ -968,6 +1039,7 @@ public class OidcAuthService : IOidcAuthService
     /// <param name="scopes">The requested OAuth scopes.</param>
     /// <param name="state">URL-safe state token for CSRF protection.</param>
     /// <param name="nonce">Replay-prevention nonce embedded in the ID token.</param>
+    /// <param name="codeChallenge">The S256 PKCE challenge, sent only to Nocturne Relay.</param>
     /// <returns>The fully assembled authorization URL string.</returns>
     private static string BuildAuthorizationUrl(
         string authorizationEndpoint,
@@ -975,7 +1047,8 @@ public class OidcAuthService : IOidcAuthService
         string redirectUri,
         IEnumerable<string> scopes,
         string state,
-        string? nonce
+        string? nonce,
+        string? codeChallenge
     )
     {
         var url = new UriBuilder(authorizationEndpoint);
@@ -992,6 +1065,12 @@ public class OidcAuthService : IOidcAuthService
             query["nonce"] = nonce;
         }
 
+        if (codeChallenge is not null)
+        {
+            query["code_challenge"] = codeChallenge;
+            query["code_challenge_method"] = "S256";
+        }
+
         url.Query = query.ToString();
         return url.ToString();
     }
@@ -1005,6 +1084,10 @@ public class OidcAuthService : IOidcAuthService
     /// <param name="clientId">The registered OAuth client identifier.</param>
     /// <param name="clientSecret">Optional client secret for confidential clients.</param>
     /// <param name="redirectUri">The redirect URI that was used in the authorisation request.</param>
+    /// <param name="relayClient">
+    /// For Nocturne Relay: the <c>private_key_jwt</c> client assertion and the PKCE verifier, in place
+    /// of a client secret.
+    /// </param>
     /// <returns>The <see cref="OidcProviderTokenResponse"/> containing ID and access tokens.</returns>
     /// <exception cref="InvalidOperationException">Thrown when the provider returns a non-success status code.</exception>
     private async Task<OidcProviderTokenResponse> ExchangeCodeForTokensAsync(
@@ -1012,7 +1095,8 @@ public class OidcAuthService : IOidcAuthService
         string code,
         string clientId,
         string? clientSecret,
-        string redirectUri
+        string redirectUri,
+        RelayClientAuthentication? relayClient = null
     )
     {
         var httpClient = _httpClientFactory.CreateClient("OidcProvider");
@@ -1022,18 +1106,23 @@ public class OidcAuthService : IOidcAuthService
         httpClient.DefaultRequestHeaders.Accept.Add(
             new MediaTypeWithQualityHeaderValue("application/json"));
 
-        var content = new FormUrlEncodedContent(
-            new Dictionary<string, string>
-            {
-                ["grant_type"] = "authorization_code",
-                ["code"] = code,
-                ["client_id"] = clientId,
-                ["redirect_uri"] = redirectUri,
-            }
-        );
+        var form = new Dictionary<string, string>
+        {
+            ["grant_type"] = "authorization_code",
+            ["code"] = code,
+            ["client_id"] = clientId,
+            ["redirect_uri"] = redirectUri,
+        };
+        if (relayClient is { } relay)
+        {
+            form["code_verifier"] = relay.CodeVerifier;
+            form["client_assertion_type"] = ClientAssertionType;
+            form["client_assertion"] = relay.ClientAssertion;
+        }
+        var content = new FormUrlEncodedContent(form);
 
         // Add client secret if provided (confidential client)
-        if (!string.IsNullOrEmpty(clientSecret))
+        if (relayClient is null && !string.IsNullOrEmpty(clientSecret))
         {
             var credentials = Convert.ToBase64String(
                 Encoding.UTF8.GetBytes($"{clientId}:{clientSecret}")
@@ -1292,6 +1381,18 @@ public class OidcAuthService : IOidcAuthService
         return Base64Url.Encode(bytes);
     }
 
+    /// <summary>The S256 PKCE challenge of <paramref name="verifier"/> (RFC 7636 section 4.2).</summary>
+    internal static string CodeChallengeOf(string verifier) =>
+        Base64Url.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
+
+    private const string ClientAssertionType = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
+
+    /// <summary>The refusal of a relay link for an owner who has no passkey.</summary>
+    internal static readonly string RelayPasskeyRequired = EnumWireNames<AuthErrorCode>.Of(AuthErrorCode.RelayPasskeyRequired);
+
+    /// <summary>How this instance authenticates at Nocturne Relay's token endpoint.</summary>
+    private sealed record RelayClientAuthentication(string ClientAssertion, string CodeVerifier);
+
     /// <summary>
     /// Serialises an <see cref="OidcStateData"/> object to an authenticated, URL-safe state string.
     /// </summary>
@@ -1403,6 +1504,9 @@ public class OidcAuthService : IOidcAuthService
         public string Intent { get; set; } = "login";
         public Guid? SubjectId { get; set; }
         public string? TenantSlug { get; set; }
+
+        /// <summary>The PKCE verifier of a Nocturne Relay sign-in; the state is encrypted, so it stays secret.</summary>
+        public string? CodeVerifier { get; set; }
     }
 
     /// <summary>

@@ -235,4 +235,56 @@ public class OidcControllerLoginCallbackTests
         json.RootElement.GetProperty("providerId").GetGuid().Should().Be(providerId);
         json.RootElement.TryGetProperty("externalIdentityDigest", out _).Should().BeFalse();
     }
+
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData("access_denied", "consent_declined", "relay_consent_declined")]
+    [InlineData("access_denied", "not_linked", "relay_not_linked")]
+    [InlineData("access_denied", "plan_ended", "relay_plan_ended")]
+    [InlineData("access_denied", "upstream_denied", "relay_denied")]
+    [InlineData("temporarily_unavailable", "idp_unavailable", "relay_unavailable")]
+    [InlineData("temporarily_unavailable", "rate_limited", "relay_unavailable")]
+    [InlineData("temporarily_unavailable", null, "relay_unavailable")]
+    [InlineData("access_denied", "<b>relay text</b>", "relay_denied")]
+    [InlineData("invalid_request", "bad_pkce", "relay_error")]
+    [InlineData("login_required", "prompt_none", "relay_error")]
+    public async Task Callback_NamesAnErrorFromNocturneRelayByItsReasonInOurOwnWords(
+        string relayError, string? reason, string shown)
+    {
+        const string relayIssuer = "https://relay.nocturne.run/api/v1/signin";
+        _authService.Setup(s => s.IsRelayIssuer(relayIssuer)).Returns(true);
+
+        var result = await _controller.Callback(null, "state", relayError, reason, relayIssuer);
+
+        var url = result.Should().BeOfType<RedirectResult>().Which.Url;
+        url.Should().StartWith($"/auth/error?error={shown}&description=");
+        url.Should().NotContain("relay%20text");
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task Callback_PassesAnotherProvidersErrorThrough()
+    {
+        var result = await _controller.Callback(null, "state", "consent_declined", "Declined", "https://accounts.google.com");
+
+        result.Should().BeOfType<RedirectResult>()
+            .Which.Url.Should().Be("/auth/error?error=consent_declined&description=Declined");
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task Callback_HandsTheIssuerTheCallbackCarriedToTheSignIn()
+    {
+        _authService
+            .Setup(s => s.HandleCallbackAsync(
+                "code", "state", "state", It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(),
+                It.IsAny<string?>(), It.IsAny<string?>()))
+            .ReturnsAsync(OidcCallbackResult.Failed("callback_failed"));
+
+        await _controller.Callback("code", "state", null, null, "https://relay.nocturne.run/api/v1/signin");
+
+        _authService.Verify(s => s.HandleCallbackAsync(
+            "code", "state", "state", It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(),
+            It.IsAny<string?>(), "https://relay.nocturne.run/api/v1/signin"));
+    }
 }

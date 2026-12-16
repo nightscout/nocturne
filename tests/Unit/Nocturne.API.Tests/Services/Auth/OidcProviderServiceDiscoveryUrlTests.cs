@@ -3,6 +3,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Services.Auth;
 using Nocturne.Core.Models.Configuration;
+using Nocturne.API.Services.Relay;
+using Moq;
 
 namespace Nocturne.API.Tests.Services.Auth;
 
@@ -41,7 +43,7 @@ public class OidcProviderServiceDiscoveryUrlTests
             NullLogger<OidcProviderService>.Instance,
             new EphemeralDataProtectionProvider(),
             Options.Create(new OidcOptions { Providers = [config] }),
-            ids);
+            ids, Mock.Of<IRelaySignIn>());
 
         await service.GetDiscoveryDocumentAsync(id);
 
