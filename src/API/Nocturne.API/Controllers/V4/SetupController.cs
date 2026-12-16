@@ -213,7 +213,7 @@ public partial class SetupController : ControllerBase
     /// of two completions under way at once only one stores a passkey; the other is answered as a
     /// completion that arrives after setup closed. A failure after the store leaves an owner who
     /// signs in with the passkey on the login page, and that sign-in gives them their codes
-    /// (<see cref="IRecoveryCodeService.GenerateFirstCodesAsync"/>).
+    /// (<see cref="IRecoveryCodeService.GenerateFirstCodesForSignInAsync"/>).
     /// </remarks>
     [HttpPost("owner/complete")]
     [EnableRateLimiting("setup")]

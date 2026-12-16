@@ -513,7 +513,7 @@ public class PasskeyController : ControllerBase
     /// Complete passkey login with assertion response. A member who has never held recovery codes
     /// gets them in the response when the caller shows them
     /// (<see cref="PasskeyLoginCompleteRequest.ShowsRecoveryCodes"/>,
-    /// <see cref="IRecoveryCodeService.GenerateFirstCodesAsync"/>).
+    /// <see cref="IRecoveryCodeService.GenerateFirstCodesForSignInAsync"/>).
     /// </summary>
     [HttpPost("login/complete")]
     [AllowAnonymous]
@@ -573,9 +573,8 @@ public class PasskeyController : ControllerBase
                 Success = true,
                 AccessToken = signedIn.Session.AccessToken,
                 ExpiresIn = signedIn.Session.ExpiresInSeconds,
-                RecoveryCodes = request.ShowsRecoveryCodes
-                    ? await _recoveryCodeService.GenerateFirstCodesAsync(assertionResult.SubjectId)
-                    : null,
+                RecoveryCodes = await _recoveryCodeService.GenerateFirstCodesForSignInAsync(
+                    assertionResult.SubjectId, request.ShowsRecoveryCodes),
             }),
             SignInOutcome.SecondFactorRequired required => Ok(new PasskeyLoginCompleteResponse
             {
@@ -1571,7 +1570,7 @@ public class PasskeyLoginCompleteResponse
 
     /// <summary>
     /// The member's first recovery codes, when this sign-in issued them
-    /// (<see cref="IRecoveryCodeService.GenerateFirstCodesAsync"/>). They are shown nowhere else.
+    /// (<see cref="IRecoveryCodeService.GenerateFirstCodesForSignInAsync"/>). They are shown nowhere else.
     /// </summary>
     public List<string>? RecoveryCodes { get; set; }
 }

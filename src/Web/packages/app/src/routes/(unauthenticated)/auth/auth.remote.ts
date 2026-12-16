@@ -267,23 +267,25 @@ export const signInWithRecoveryCode = form(recoveryCodeSchema, async (data, issu
 /**
  * Finish signing in with a code from an authenticator app, after the passkey step returned a
  * step-up token. It does not redirect: the sign-in form moves on only while it is still on screen
- * (see `lateSignIn`).
+ * (see `lateSignIn`). Answers the member's first recovery codes when this sign-in issued them, and
+ * none otherwise.
  */
 export const signInWithAuthenticator = form(authenticatorSchema, async (data, issue) => {
-  let failure: AuthenticatorFailure | null = null;
+  let failure: AuthenticatorFailure = "rejected";
   try {
     const result = await login({
       stepUpToken: data.stepUpToken,
       code: data.code,
       trustDevice: data.trustDevice === true,
+      showsRecoveryCodes: true,
     });
-    if (result?.success !== true) failure = "rejected";
+    if (result?.success === true) return { recoveryCodes: result.recoveryCodes ?? [] };
   } catch (err) {
     failure = classifyAuthenticatorError(err);
     console.error("Authenticator sign-in failed with status:", errorStatus(err) ?? "none");
   }
 
-  if (failure) invalid(issue.code(AUTHENTICATOR_FAILURE_MESSAGES[failure]()));
+  invalid(issue.code(AUTHENTICATOR_FAILURE_MESSAGES[failure]()));
 });
 
 /**

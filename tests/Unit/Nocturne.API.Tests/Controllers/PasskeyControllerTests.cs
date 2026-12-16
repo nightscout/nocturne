@@ -2593,7 +2593,7 @@ public class PasskeyControllerTests : IDisposable
             .Setup(s => s.IssueSessionAsync(subjectId, It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()))
             .Callback(() => steps.Add("session"))
             .ReturnsAsync(new SessionTokenPair("access", "refresh", 900, subjectId));
-        _recoveryCodeService.Setup(s => s.GenerateFirstCodesAsync(subjectId))
+        _recoveryCodeService.Setup(s => s.GenerateFirstCodesForSignInAsync(subjectId, true))
             .Callback(() => steps.Add("first-codes"))
             .ReturnsAsync(["code-1", "code-2"]);
 
@@ -2603,7 +2603,6 @@ public class PasskeyControllerTests : IDisposable
             Assert.IsType<OkObjectResult>(result.Result).Value);
         response.RecoveryCodes.Should().Equal("code-1", "code-2");
         steps.Should().Equal("session", "first-codes");
-        _recoveryCodeService.Verify(s => s.GenerateCodesAsync(It.IsAny<Guid>()), Times.Never);
     }
 
     [Fact]
@@ -2614,7 +2613,8 @@ public class PasskeyControllerTests : IDisposable
         _sessionService
             .Setup(s => s.IssueSessionAsync(subjectId, It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new SessionTokenPair("access", "refresh", 900, subjectId));
-        _recoveryCodeService.Setup(s => s.GenerateFirstCodesAsync(subjectId)).ReturnsAsync((List<string>?)null);
+        _recoveryCodeService.Setup(s => s.GenerateFirstCodesForSignInAsync(subjectId, true))
+            .ReturnsAsync((List<string>?)null);
 
         var result = await LoginCompleteAsync(showsRecoveryCodes: true);
 
@@ -2623,14 +2623,14 @@ public class PasskeyControllerTests : IDisposable
     }
 
     [Fact]
-    public async Task LoginComplete_ForACallerThatDoesNotShowRecoveryCodes_MakesNone()
+    public async Task LoginComplete_ForACallerThatDoesNotShowRecoveryCodes_AsksTheRuleWithThatAndAnswersWithNone()
     {
         var subjectId = await SeedMemberAsync("rhys", withPasskey: true);
         StubSuccessfulAssertion(subjectId, "rhys");
         _sessionService
             .Setup(s => s.IssueSessionAsync(subjectId, It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new SessionTokenPair("access", "refresh", 900, subjectId));
-        _recoveryCodeService.Setup(s => s.GenerateFirstCodesAsync(subjectId)).ReturnsAsync(["code-1"]);
+        _recoveryCodeService.Setup(s => s.GenerateFirstCodesForSignInAsync(subjectId, true)).ReturnsAsync(["code-1"]);
 
         var result = await LoginCompleteAsync(showsRecoveryCodes: false);
 
@@ -2638,8 +2638,8 @@ public class PasskeyControllerTests : IDisposable
             Assert.IsType<OkObjectResult>(result.Result).Value);
         response.AccessToken.Should().Be("access");
         response.RecoveryCodes.Should().BeNull();
-        _recoveryCodeService.Verify(s => s.GenerateFirstCodesAsync(It.IsAny<Guid>()), Times.Never);
-        _recoveryCodeService.Verify(s => s.GenerateCodesAsync(It.IsAny<Guid>()), Times.Never);
+        _recoveryCodeService.Verify(s => s.GenerateFirstCodesForSignInAsync(subjectId, false), Times.Once);
+        _recoveryCodeService.Verify(s => s.GenerateFirstCodesForSignInAsync(subjectId, true), Times.Never);
     }
 
     [Fact]
@@ -2655,6 +2655,7 @@ public class PasskeyControllerTests : IDisposable
         await LoginCompleteAsync(showsRecoveryCodes: true);
 
         _recoveryCodeService.Verify(s => s.GenerateFirstCodesAsync(It.IsAny<Guid>()), Times.Never);
+        _recoveryCodeService.Verify(s => s.GenerateCodesAsync(It.IsAny<Guid>()), Times.Never);
     }
 
     [Fact]
@@ -2667,6 +2668,7 @@ public class PasskeyControllerTests : IDisposable
 
         Assert.Equal(400, Assert.IsType<ObjectResult>(result.Result).StatusCode);
         _recoveryCodeService.Verify(s => s.GenerateFirstCodesAsync(It.IsAny<Guid>()), Times.Never);
+        _recoveryCodeService.Verify(s => s.GenerateCodesAsync(It.IsAny<Guid>()), Times.Never);
     }
 
     [Fact]
@@ -2682,6 +2684,7 @@ public class PasskeyControllerTests : IDisposable
 
         await act.Should().ThrowAsync<DbUpdateException>();
         _recoveryCodeService.Verify(s => s.GenerateFirstCodesAsync(It.IsAny<Guid>()), Times.Never);
+        _recoveryCodeService.Verify(s => s.GenerateCodesAsync(It.IsAny<Guid>()), Times.Never);
     }
 
     [Fact]
