@@ -90,12 +90,14 @@ SCRIPT_FILE="${BASH_SOURCE[0]:-}"
 MIN_COMPOSE=2.23.1
 DEFAULT_PROXY_PORT=8080
 DNS_PENDING=3
+SETTINGS_REFUSED=4
 
 GENERATED_SECRETS=(INSTANCE_KEY POSTGRES_APP_PASSWORD POSTGRES_MIGRATOR_PASSWORD POSTGRES_PASSWORD POSTGRES_WEB_PASSWORD WATCHTOWER_API_TOKEN)
 
 log()  { printf '\n\033[1;34m==>\033[0m %s\n' "$*"; }
 info() { printf '    %s\n' "$*"; }
-die()  { printf '\n\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
+fail() { local status="$1"; shift; printf '\n\033[1;31merror:\033[0m %s\n' "$*" >&2; exit "$status"; }
+die()  { fail 1 "$@"; }
 warn() { printf '\n\033[1;33mwarning:\033[0m %s\n' "$*" >&2; }
 
 
@@ -308,6 +310,10 @@ save_install_env() {
   mv "$INSTALL_ENV.new" "$INSTALL_ENV"
 }
 
+restore_install_env() {
+  if [[ -f "$1" ]]; then mv "$1" "$INSTALL_ENV"; else rm -f "$INSTALL_ENV"; fi
+}
+
 unit_file() {
   cat <<UNIT_EOF
 [Unit]
@@ -469,13 +475,13 @@ download_files() {
 require_proxy_settings() {
   [[ "$EDGE" == proxy ]] || return 0
   grep -q NOCTURNE_PROXY_BIND "$1" \
-    || die "the $NOCTURNE_VERSION bundle cannot keep port $PROXY_PORT to PROXY_BIND. Use EDGE=proxy with a newer release."
+    || fail "$SETTINGS_REFUSED" "the $NOCTURNE_VERSION bundle cannot keep port $PROXY_PORT to PROXY_BIND. Use EDGE=proxy with a newer release."
   [[ "$PROXY_PORT" == "$DEFAULT_PROXY_PORT" ]] || grep -q NOCTURNE_PROXY_PORT "$1" \
-    || die "the $NOCTURNE_VERSION bundle cannot publish port $PROXY_PORT. Use the default PROXY_PORT of $DEFAULT_PROXY_PORT, or a newer release."
+    || fail "$SETTINGS_REFUSED" "the $NOCTURNE_VERSION bundle cannot publish port $PROXY_PORT. Use the default PROXY_PORT of $DEFAULT_PROXY_PORT, or a newer release."
 }
 
 ensure_bundle() {
-  local want="$NOCTURNE_VERSION" have="" try file missing="" files
+  local want="$NOCTURNE_VERSION" have="" try file missing="" files refused
   mapfile -t files < <(compose_files)
   files+=(default.env.example)
   [[ -f .bundle-version ]] && have=$(cat .bundle-version)
@@ -489,11 +495,13 @@ ensure_bundle() {
   info "downloading Nocturne $want"
   for try in $(seq 1 20); do
     if download_files "$RELEASES/download/$want" "${files[@]}"; then
-      if ! (require_proxy_settings docker-compose.byo-proxy.yaml.new); then
+      refused=0
+      (require_proxy_settings docker-compose.byo-proxy.yaml.new) || refused=$?
+      if (( refused )); then
         for file in "${files[@]}"; do
           rm -f "$file.new"
         done
-        exit 1
+        exit "$refused"
       fi
       for file in "${files[@]}"; do
         mv "$file.new" "$file"
@@ -674,8 +682,10 @@ run_install() {
 
   log "Setup scripts"
   systemctl stop nocturne.service >/dev/null 2>&1 || true
-  trap 'systemctl start --no-block nocturne.service >/dev/null 2>&1 || true' EXIT
+  trap '[[ ! -f "$INSTALL_ENV" ]] || systemctl start --no-block nocturne.service >/dev/null 2>&1 || true' EXIT
   install_self
+  local earlier="$INSTALL_ENV.earlier"
+  if [[ -f "$INSTALL_ENV" ]]; then cp -p "$INSTALL_ENV" "$earlier"; else rm -f "$earlier"; fi
   save_install_env
   info "installed $SELF_PATH and the nocturne systemd unit"
 
@@ -683,6 +693,7 @@ run_install() {
   info "Docker, the Nocturne $NOCTURNE_VERSION bundle, secrets, then the stack. Safe to repeat."
   local status=0
   NOCTURNE_DNS_TIMEOUT=$(( ${DNS_WAIT_MINUTES:-10} * 60 )) "$SELF_PATH" --converge || status=$?
+  [[ "$status" == "$SETTINGS_REFUSED" ]] || rm -f "$earlier"
   case "$status" in
     0)
       if wait_for_nocturne; then
@@ -690,6 +701,11 @@ run_install() {
       else
         summary "Installed, not answering yet"
       fi
+      ;;
+    "$SETTINGS_REFUSED")
+      restore_install_env "$earlier"
+      info "Nothing was changed: the settings this run was given are not kept."
+      return 1
       ;;
     "$DNS_PENDING")
       summary "Waiting for DNS"

@@ -2,7 +2,6 @@
 #pragma warning disable ASPIREPIPELINES004
 
 using System.Text;
-using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
@@ -41,8 +40,8 @@ public static class HomeAssistantAppPublisherExtensions
 
                 var rendered = HomeAssistantApp.Render(
                     await File.ReadAllTextAsync(Path.Combine(outputPath, "docker-compose.yaml"), ctx.CancellationToken),
-                    HomeAssistantApp.ReadDefaults(
-                        await File.ReadAllTextAsync(Path.Combine(outputPath, "env-metadata.json"), ctx.CancellationToken)),
+                    HomeAssistantApp.Defaults(
+                        await PortainerComposePublisherExtensions.EnvVarMetadataEntriesAsync(ctx.Model.Resources, ctx.CancellationToken)),
                     InstallScripts.GeneratedSecrets(ctx.Model),
                     await File.ReadAllTextAsync(caddyfilePath, ctx.CancellationToken),
                     webImage);
@@ -63,7 +62,8 @@ public static class HomeAssistantAppPublisherExtensions
 
                 ctx.Logger.LogInformation("[home-assistant-app] Wrote {Directory}/", HomeAssistantApp.DirectoryName);
             },
-            dependsOn: new[] { "harden-main-compose", "env-metadata" },
+            // Stryker disable once String : the step name is pipeline wiring only a publish run exercises
+            dependsOn: new[] { "harden-main-compose" },
             requiredBy: WellKnownPipelineSteps.Publish);
 
         return builder;
@@ -284,10 +284,8 @@ internal static class HomeAssistantApp
     private static readonly Regex Placeholder = new(
         @"\$\{(?<name>[A-Z][A-Z0-9_]*)(:-(?<fallback>[^$}]*))?\}", RegexOptions.CultureInvariant);
 
-    public static IReadOnlyDictionary<string, string> ReadDefaults(string envMetadataJson)
-        => JsonNode.Parse(envMetadataJson)!.AsArray()
-            .Where(entry => entry?["default"] is not null)
-            .ToDictionary(entry => (string)entry!["name"]!, entry => (string)entry!["default"]!);
+    public static IReadOnlyDictionary<string, string> Defaults(IEnumerable<EnvVarMetadataEntry> entries)
+        => entries.Where(entry => entry.Default is not null).ToDictionary(entry => entry.Name, entry => entry.Default!);
 
     public static RenderedHomeAssistantApp Render(
         string composeYaml,

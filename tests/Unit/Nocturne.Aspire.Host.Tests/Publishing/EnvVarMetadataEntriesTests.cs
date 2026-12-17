@@ -28,6 +28,15 @@ public class EnvVarMetadataEntriesTests
     }
 
     [Fact]
+    public async Task TheHomeAssistantAppTakesItsDefaultsFromTheEntriesWithADefault()
+    {
+        var (entries, _) = await ReadAsync();
+
+        HomeAssistantApp.Defaults(entries).Should().BeEquivalentTo(
+            new Dictionary<string, string> { ["TRUSTED_PROXIES"] = "127.0.0.1/32", ["WATCHTOWER_IMAGE"] = "wt:latest" });
+    }
+
+    [Fact]
     public async Task TheRequiredGroupIsExactlyTheParametersMarkedRequired()
     {
         var (entries, _) = await ReadAsync();

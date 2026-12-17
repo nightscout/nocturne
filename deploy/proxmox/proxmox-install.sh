@@ -124,13 +124,16 @@ MIN_COMPOSE=2.23.1
 DEFAULT_PROXY_PORT=8080
 # The exit status of a run that stopped only to wait for DNS, which the systemd unit carries on with.
 DNS_PENDING=3
+# The exit status of a run the bundle check refused, so the install keeps the settings it had.
+SETTINGS_REFUSED=4
 
 # The secret parameters of the Aspire AppHost that a deployment form shows.
 GENERATED_SECRETS=(INSTANCE_KEY POSTGRES_APP_PASSWORD POSTGRES_MIGRATOR_PASSWORD POSTGRES_PASSWORD POSTGRES_WEB_PASSWORD WATCHTOWER_API_TOKEN)
 
 log()  { printf '\n\033[1;34m==>\033[0m %s\n' "$*"; }
 info() { printf '    %s\n' "$*"; }
-die()  { printf '\n\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
+fail() { local status="$1"; shift; printf '\n\033[1;31merror:\033[0m %s\n' "$*" >&2; exit "$status"; }
+die()  { fail 1 "$@"; }
 warn() { printf '\n\033[1;33mwarning:\033[0m %s\n' "$*" >&2; }
 
 # ── Asking
@@ -377,6 +380,11 @@ save_install_env() {
   mv "$INSTALL_ENV.new" "$INSTALL_ENV"
 }
 
+# Puts back the install.env a run saved over, or removes it when the run made the first.
+restore_install_env() {
+  if [[ -f "$1" ]]; then mv "$1" "$INSTALL_ENV"; else rm -f "$INSTALL_ENV"; fi
+}
+
 # No Requires=docker.service: docker.service does not exist until this script
 # installs it, and an unsatisfiable Requires leaves the unit silently inactive
 # rather than failing. After= is ignored when the unit is absent, so ordering
@@ -555,18 +563,18 @@ download_files() {
 }
 
 # An older release's override publishes the proxy port on every address, past the proxy, and
-# only on the default port. Checked before the bundle or .env changes, so a refused release
-# leaves the installation as it was.
+# only on the default port. Checked before the bundle or .env changes, and a refusal ends the
+# run with SETTINGS_REFUSED, so run_install puts back the settings it saved.
 require_proxy_settings() {
   [[ "$EDGE" == proxy ]] || return 0
   grep -q NOCTURNE_PROXY_BIND "$1" \
-    || die "the $NOCTURNE_VERSION bundle cannot keep port $PROXY_PORT to PROXY_BIND. Use EDGE=proxy with a newer release."
+    || fail "$SETTINGS_REFUSED" "the $NOCTURNE_VERSION bundle cannot keep port $PROXY_PORT to PROXY_BIND. Use EDGE=proxy with a newer release."
   [[ "$PROXY_PORT" == "$DEFAULT_PROXY_PORT" ]] || grep -q NOCTURNE_PROXY_PORT "$1" \
-    || die "the $NOCTURNE_VERSION bundle cannot publish port $PROXY_PORT. Use the default PROXY_PORT of $DEFAULT_PROXY_PORT, or a newer release."
+    || fail "$SETTINGS_REFUSED" "the $NOCTURNE_VERSION bundle cannot publish port $PROXY_PORT. Use the default PROXY_PORT of $DEFAULT_PROXY_PORT, or a newer release."
 }
 
 ensure_bundle() {
-  local want="$NOCTURNE_VERSION" have="" try file missing="" files
+  local want="$NOCTURNE_VERSION" have="" try file missing="" files refused
   mapfile -t files < <(compose_files)
   files+=(default.env.example)
   [[ -f .bundle-version ]] && have=$(cat .bundle-version)
@@ -580,11 +588,13 @@ ensure_bundle() {
   info "downloading Nocturne $want"
   for try in $(seq 1 20); do
     if download_files "$RELEASES/download/$want" "${files[@]}"; then
-      if ! (require_proxy_settings docker-compose.byo-proxy.yaml.new); then
+      refused=0
+      (require_proxy_settings docker-compose.byo-proxy.yaml.new) || refused=$?
+      if (( refused )); then
         for file in "${files[@]}"; do
           rm -f "$file.new"
         done
-        exit 1
+        exit "$refused"
       fi
       for file in "${files[@]}"; do
         mv "$file.new" "$file"
@@ -791,9 +801,12 @@ run_install() {
   systemctl stop nocturne.service >/dev/null 2>&1 || true
   # --no-block, because the unit's own run has no DNS deadline: a blocking start
   # could sit here for ever. On exit, so an interrupted run leaves it waiting too.
-  trap 'systemctl start --no-block nocturne.service >/dev/null 2>&1 || true' EXIT
+  # Without install.env the unit would run this install again, so it starts only with one.
+  trap '[[ ! -f "$INSTALL_ENV" ]] || systemctl start --no-block nocturne.service >/dev/null 2>&1 || true' EXIT
   # Saved once the script that reads them is in place: the trap starts the unit with it.
   install_self
+  local earlier="$INSTALL_ENV.earlier"
+  if [[ -f "$INSTALL_ENV" ]]; then cp -p "$INSTALL_ENV" "$earlier"; else rm -f "$earlier"; fi
   save_install_env
   info "installed $SELF_PATH and the nocturne systemd unit"
 
@@ -802,6 +815,7 @@ run_install() {
   # The summary shows the instance key, which a stopped run made already.
   local status=0
   NOCTURNE_DNS_TIMEOUT=$(( ${DNS_WAIT_MINUTES:-10} * 60 )) "$SELF_PATH" --converge || status=$?
+  [[ "$status" == "$SETTINGS_REFUSED" ]] || rm -f "$earlier"
   case "$status" in
     0)
       if wait_for_nocturne; then
@@ -809,6 +823,11 @@ run_install() {
       else
         summary "Installed, not answering yet"
       fi
+      ;;
+    "$SETTINGS_REFUSED")
+      restore_install_env "$earlier"
+      info "Nothing was changed: the settings this run was given are not kept."
+      return 1
       ;;
     "$DNS_PENDING")
       summary "Waiting for DNS"

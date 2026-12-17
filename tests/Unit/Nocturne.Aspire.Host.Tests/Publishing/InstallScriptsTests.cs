@@ -367,10 +367,10 @@ public class InstallScriptsTests
 
     [Theory]
     [Trait("Category", "Guard")]
-    [InlineData(false, "NOCTURNE_PROXY_BIND only", 1, "cannot publish port 9090")]
+    [InlineData(false, "NOCTURNE_PROXY_BIND only", 4, "cannot publish port 9090")]
     [InlineData(true, "NOCTURNE_PROXY_BIND only", 0, "status=0")]
     [InlineData(false, "NOCTURNE_PROXY_BIND NOCTURNE_PROXY_PORT", 0, "status=0")]
-    [InlineData(true, "nothing", 1, "cannot keep port {port} to PROXY_BIND")]
+    [InlineData(true, "nothing", 4, "cannot keep port {port} to PROXY_BIND")]
     public void ABundleThatCannotTakeTheProxyPortIsUsedOnTheDefaultOnly(bool defaultPort, string bundle, int status, string message)
     {
         var port = defaultPort ? PublishedStack.ProxyPort.ToString() : "9090";
@@ -380,6 +380,68 @@ public class InstallScriptsTests
             $"EDGE=proxy PROXY_PORT={port} NOCTURNE_VERSION=v1.0.0\n(require_proxy_settings bundle.yaml)");
 
         output.Should().Contain($"status={status}").And.Contain(message.Replace("{port}", port));
+    }
+
+    private const string EarlierSettings = "EDGE=caddy\\nPROXY_PORT=8080\\nBASE_DOMAIN=old.example.com\\nORACLE=1\\n";
+
+    /// <summary>
+    /// run_install with everything outside it stubbed: the converge it runs is a script that prints the
+    /// install.env it finds and exits with the given status, and systemctl logs what it was asked.
+    /// Ends with the file as it is left.
+    /// </summary>
+    private static string RunInstall(bool hadEarlierFile, int convergeStatus)
+        => ShippedInstaller(
+            "mkdir opt\n" +
+            (hadEarlierFile ? $"printf '{EarlierSettings}' > opt/install.env\n" : "") +
+            "INSTALL_DIR=$PWD/opt INSTALL_ENV=$PWD/opt/install.env SELF_PATH=$PWD/nocturne-up\n" +
+            "cat > nocturne-up <<'CONVERGE_EOF'\n#!/bin/sh\n" +
+            "echo 'converge sees:'; cat \"$(dirname \"$0\")/opt/install.env\" 2>&1\n" +
+            $"exit {convergeStatus}\nCONVERGE_EOF\nchmod +x nocturne-up\n" +
+            "require_server() { :; }\nrequire_dns_wait() { :; }\nrequire_public_ip() { :; }\nnormalise_version() { :; }\n" +
+            "ask_source() { :; }\nresolve_version() { :; }\ninstall_self() { :; }\nsummary() { :; }\nwait_for_nocturne() { :; }\n" +
+            "caddy_ports_notice() { :; }\nsystemctl() { echo \"systemctl $*\" >> systemctl.log; }\n" +
+            "BASE_DOMAIN=new.example.com NOCTURNE_VERSION=v1.0.0 EDGE=proxy PROXY_PORT=9090 PROXY_BIND=127.0.0.1\n" +
+            "(run_install)\n" +
+            "echo 'left:'; cat opt/install.env 2>&1\nls opt\necho 'systemctl calls:'; cat systemctl.log");
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void ARunTheBundleCheckRefusesLeavesAnEarlierInstallEnvAsItWasAndStartsTheUnit()
+    {
+        var output = RunInstall(hadEarlierFile: true, convergeStatus: 4);
+
+        var left = output[output.IndexOf("left:\n", StringComparison.Ordinal)..];
+        left.Should().StartWith("left:\n" + EarlierSettings.Replace("\\n", "\n"))
+            .And.Contain("install.env\n")
+            .And.NotContain("earlier").And.NotContain("PROXY_PORT=9090");
+        output.Should().Contain("systemctl start --no-block nocturne.service");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void ARunTheBundleCheckRefusesOnAFirstInstallLeavesNoInstallEnvAndDoesNotStartTheUnit()
+    {
+        var output = RunInstall(hadEarlierFile: false, convergeStatus: 4);
+
+        output[output.IndexOf("left:\n", StringComparison.Ordinal)..].Should().Contain("No such file").And.NotContain("PROXY_PORT=9090");
+        output.Should().Contain("systemctl stop").And.NotContain("systemctl start");
+    }
+
+    [Theory]
+    [Trait("Category", "Guard")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ARunTheBundleCheckAcceptsSavesItsSettingsBeforeConvergeAndStartsTheUnit(bool hadEarlierFile)
+    {
+        var output = RunInstall(hadEarlierFile, convergeStatus: 0);
+
+        var converge = output.IndexOf("converge sees:\n", StringComparison.Ordinal);
+        var saved = output.IndexOf("PROXY_PORT=9090", converge, StringComparison.Ordinal);
+        var left = output.IndexOf("left:\n", StringComparison.Ordinal);
+        converge.Should().BeGreaterThanOrEqualTo(0);
+        saved.Should().BeGreaterThan(converge).And.BeLessThan(left);
+        output[left..].Should().Contain("PROXY_PORT=9090").And.NotContain("earlier");
+        output.Should().Contain("systemctl start --no-block nocturne.service");
     }
 
     [Fact]
