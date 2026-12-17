@@ -22,8 +22,13 @@
     Tooltip,
   } from "layerchart";
   import { textureBackground } from "@nocturne/charts/core";
-  import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-  import { bgLabel, bgText, bgValue, formatLocale, wholePercent } from "#lib/utils/formatting.js";
+  import {
+    bgLabel,
+    bgText,
+    bgValue,
+    displayGlucoseText,
+    wholePercent,
+  } from "#lib/utils/formatting.js";
   import WhenNear from "./WhenNear.svelte";
   import { hourOfDay } from "./review-format.js";
   import { profileLabel } from "./review-phrases.svelte.js";
@@ -120,14 +125,9 @@
   const labels = $derived(full ? edgeLabels(runs) : []);
   const hatch = $derived(limited ? textureBackground("limited-data") : null);
 
-  const digits = $derived(glucoseUnits.current === "mmol" ? 1 : 0);
-
   /** A figure of the chart, which is already in the viewer's unit, as a threshold is written. */
   function figure(value: number): string {
-    return value.toLocaleString(formatLocale(), {
-      minimumFractionDigits: digits,
-      maximumFractionDigits: digits,
-    });
+    return displayGlucoseText(value);
   }
 
   /** An hour of the axis, which ends at 24: midnight again, named as the end of the day. */

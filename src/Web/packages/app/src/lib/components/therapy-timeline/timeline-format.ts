@@ -57,11 +57,11 @@ export function attributeValue(
     case ProfileAttribute.Basal:
       return value.toFixed(2);
     case ProfileAttribute.Sensitivity:
-      return String(bgText(value));
+      return bgText(value);
     case ProfileAttribute.CarbRatio:
       return formatInsulinToCarbRatio(value);
     case ProfileAttribute.TargetRange:
-      return high != null && high !== value ? bgEdges(value, high) : String(bgText(value));
+      return high != null && high !== value ? bgEdges(value, high) : bgText(value);
     default:
       return String(value);
   }

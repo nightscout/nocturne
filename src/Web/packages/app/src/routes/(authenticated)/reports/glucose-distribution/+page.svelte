@@ -120,9 +120,9 @@
     {:else}
       <FigureStrip
         figures={[
-          { label: "Mean", value: String(bgText(overallStats.mean)), unit: bgLabel() },
-          { label: "Median", value: String(bgText(overallStats.median)), unit: bgLabel() },
-          { label: "Std dev", value: String(bgText(overallStats.stdDev)), unit: bgLabel() },
+          { label: "Mean", value: bgText(overallStats.mean), unit: bgLabel() },
+          { label: "Median", value: bgText(overallStats.median), unit: bgLabel() },
+          { label: "Std dev", value: bgText(overallStats.stdDev), unit: bgLabel() },
           { label: "Readings", value: String(overallStats.totalReadings) },
         ]}
       />

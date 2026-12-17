@@ -34,7 +34,7 @@ export function renderClockElementValue(
     element.showUnits !== false ? `${value} ${bgLabel(units)}` : value;
   switch (element.type) {
     case "sg":
-      return currentBG === null ? "--" : withUnits(String(bgText(currentBG, units)));
+      return currentBG === null ? "--" : withUnits(bgText(currentBG, units));
     case "delta":
       // A delta needs a reading, and a second one to be a delta from.
       if (currentBG === null || glucose.bgDelta === null) return "";
@@ -52,7 +52,7 @@ export function renderClockElementValue(
     case "forecast": {
       const minutes = element.minutesAhead || defaults?.minutesAhead;
       const forecast = data?.forecasts?.find((f) => f.minutesAhead === minutes);
-      return forecast?.mgdl == null ? "" : withUnits(String(bgText(forecast.mgdl, units)));
+      return forecast?.mgdl == null ? "" : withUnits(bgText(forecast.mgdl, units));
     }
     case "summary": {
       const hours = element.hours || defaults?.hours;

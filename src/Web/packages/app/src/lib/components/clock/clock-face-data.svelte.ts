@@ -1,5 +1,5 @@
-import { wholePercent } from "#lib/utils/formatting.js";
 // A .svelte.ts module so wuchale extracts its strings.
+import { wholePercent } from "#lib/utils/formatting.js";
 import { getContext, setContext } from "svelte";
 import {
   type ChartOptionsDto,

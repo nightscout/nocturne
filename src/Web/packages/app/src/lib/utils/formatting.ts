@@ -46,22 +46,26 @@ export {
   convertFromDisplayUnits,
   convertRateToDisplayUnits,
   convertRateFromDisplayUnits,
-  formatGlucoseValue,
-  formatGlucoseDelta,
   getUnitLabel,
   isGlucoseUnits,
 } from "@nocturne/ui/glucose";
-import { formatPercent } from "@nocturne/ui/percent";
 export { toDate } from "@nocturne/ui/relative-time";
 import {
   convertToDisplayUnits,
+  formatDisplayGlucoseText,
+  formatGlucoseDelta as formatUiGlucoseDelta,
   formatGlucoseEdges,
   formatGlucoseRangeText,
   formatGlucoseText,
   formatGlucoseValue,
-  formatGlucoseDelta,
   getUnitLabel,
 } from "@nocturne/ui/glucose";
+import {
+  formatPercent,
+  formatPercentFigure,
+  type PercentFigure,
+  formatPercentRange,
+} from "@nocturne/ui/percent";
 
 /**
  * Format a glucose range for display
@@ -100,8 +104,8 @@ export function bgText(mgdl: number, units: GlucoseUnits = glucoseUnits.current)
 }
 
 /** A whole percentage as text in the viewer's regional format: "7%", "7 %" in German. */
-export function wholePercent(value: number, signed = false): string {
-  return formatPercent(value, formatLocale(), { digits: 0, signed });
+export function wholePercent(value: number): string {
+  return formatPercent(value, formatLocale(), { digits: 0 });
 }
 
 /** A percentage to one place as text in the viewer's regional format: "7.1%", "7,1 %" in German. */
@@ -110,8 +114,8 @@ export function onePlacePercent(value: number, signed = false): string {
 }
 
 /** A percentage to a fixed number of places as text in the viewer's regional format. */
-export function fixedPercent(value: number, digits: number, signed = false): string {
-  return formatPercent(value, formatLocale(), { digits, signed });
+export function fixedPercent(value: number, digits: number): string {
+  return formatPercent(value, formatLocale(), { digits });
 }
 
 /** A percentage rounded to at most `places` places, with no trailing zeros. */
@@ -119,9 +123,28 @@ export function roundedPercent(value: number, places: number): string {
   return formatPercent(value, formatLocale(), { digits: { upTo: places } });
 }
 
-/** A percentage a person typed, with the places it has and no rounding. */
-export function typedPercent(value: number): string {
-  return formatPercent(value, formatLocale(), { digits: "typed" });
+/** A percentage with the places it has, no rounding. */
+export function typedPercent(value: number, signed = false): string {
+  return formatPercent(value, formatLocale(), { digits: "typed", signed });
+}
+
+/** A percentage in two texts, for a design that sets the sign smaller than the number. */
+export function percentFigure(value: number, digits: number | "typed"): PercentFigure {
+  return formatPercentFigure(value, formatLocale(), { digits });
+}
+
+/** {@link percentFigure}, or `placeholder` when there is no figure. */
+export function percentOrDash(
+  value: number | null | undefined,
+  digits: number,
+  placeholder = "\u2013"
+): string | PercentFigure {
+  return value == null ? placeholder : percentFigure(value, digits);
+}
+
+/** Two whole percentages as a range in the viewer's regional format. */
+export function wholePercentRange(low: number, high: number): string {
+  return formatPercentRange(low, high, formatLocale(), { digits: 0 });
 }
 
 /**
@@ -138,6 +161,29 @@ export function bgDelta(
   units: GlucoseUnits = glucoseUnits.current
 ): string {
   return formatGlucoseDelta(deltaMgdl, units, includeSign);
+}
+
+/**
+ * A glucose delta as text in the viewer's regional format, with a sign on a rise unless
+ * `includeSign` is false.
+ */
+export function formatGlucoseDelta(
+  deltaMgdl: number | null | undefined,
+  units: GlucoseUnits,
+  includeSign: boolean = true
+): string {
+  return formatUiGlucoseDelta(deltaMgdl, units, formatLocale(), includeSign);
+}
+
+/**
+ * A glucose value already in display units as text in the viewer's regional format, to the places
+ * of `units`.
+ */
+export function displayGlucoseText(
+  value: number,
+  units: GlucoseUnits = glucoseUnits.current
+): string {
+  return formatDisplayGlucoseText(value, units, formatLocale());
 }
 
 /**

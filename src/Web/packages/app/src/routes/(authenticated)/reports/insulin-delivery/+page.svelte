@@ -6,6 +6,7 @@
     unitsPerTenGrams,
     writesUnitsPerTenGrams,
     wholePercent,
+    percentFigure,
   } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
   import {
@@ -166,14 +167,12 @@
         { label: "Avg TDD", value: (insulinStats.tdd ?? 0).toFixed(1), unit: "units/day" },
         {
           label: "Basal",
-          value: (insulinStats.basalPercent ?? 0).toFixed(0),
-          unit: "%",
+          value: percentFigure(insulinStats.basalPercent ?? 0, 0),
           note: `${(insulinStats.totalBasal ?? 0).toFixed(1)}U total`,
         },
         {
           label: "Bolus",
-          value: (insulinStats.bolusPercent ?? 0).toFixed(0),
-          unit: "%",
+          value: percentFigure(insulinStats.bolusPercent ?? 0, 0),
           note: `${(insulinStats.totalBolus ?? 0).toFixed(1)}U total`,
           detail: `manual ${(insulinStats.manualBolus ?? 0).toFixed(1)} U / automatic ${(insulinStats.automaticBolus ?? 0).toFixed(1)} U`,
         },

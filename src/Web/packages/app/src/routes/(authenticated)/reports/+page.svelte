@@ -1,6 +1,7 @@
 <script lang="ts">
   import { a1cLabel, a1cUnitLabel, formatA1cValue } from "#lib/utils/a1c-formatting.js";
   import { Button } from "#lib/components/ui/button/index.js";
+  import PercentFigure from "#lib/components/reports/PercentFigure.svelte";
   import Gauge from "@lucide/svelte/icons/gauge";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import BarChart3 from "@lucide/svelte/icons/chart-column";
@@ -25,7 +26,7 @@
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import { AmbulatoryGlucoseProfile } from "#lib/components/ambulatory-glucose-profile/index.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
-  import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
+  import { a1cUnits, glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import {
     formatGlucoseRange,
     formatLocale,
@@ -260,27 +261,27 @@
                 <div class="flex items-baseline justify-between gap-4 px-6 py-4">
                   <dt class="text-sm text-muted-foreground">{a1cLabel(true)}</dt>
                   <dd class="m-0 text-lg font-semibold tabular-nums">
-                    {formatA1cValue(variability?.estimatedA1cDisplay)}<span
-                      class="text-sm font-normal text-muted-foreground"
-                    >
-                      {a1cUnitLabel()}</span
-                    >
+                    {#if a1cUnits.current === "percent"}
+                      <PercentFigure value={variability?.estimatedA1cDisplay?.percent} digits={2} />
+                    {:else}
+                      {formatA1cValue(variability?.estimatedA1cDisplay)}<span
+                        class="text-sm font-normal text-muted-foreground"
+                      >
+                        {a1cUnitLabel()}</span
+                      >
+                    {/if}
                   </dd>
                 </div>
                 <div class="flex items-baseline justify-between gap-4 px-6 py-4">
                   <dt class="text-sm text-muted-foreground">Coefficient of variation</dt>
                   <dd class="m-0 text-lg font-semibold tabular-nums">
-                    {variability?.coefficientOfVariation?.toFixed(0) ?? "–"}<span
-                      class="text-sm font-normal text-muted-foreground">%</span
-                    >
+                    <PercentFigure value={variability?.coefficientOfVariation} digits={0} />
                   </dd>
                 </div>
                 <div class="flex items-baseline justify-between gap-4 px-6 py-4">
                   <dt class="text-sm text-muted-foreground">Time below range</dt>
                   <dd class="m-0 text-lg font-semibold tabular-nums">
-                    {((tir?.low ?? 0) + (tir?.veryLow ?? 0)).toFixed(1)}<span
-                      class="text-sm font-normal text-muted-foreground">%</span
-                    >
+                    <PercentFigure value={(tir?.low ?? 0) + (tir?.veryLow ?? 0)} digits={1} />
                   </dd>
                 </div>
               </dl>

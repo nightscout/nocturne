@@ -5,7 +5,12 @@
    * full selected range (gaps for days with no recorded night), plus a compact stage-composition
    * reference panel.
    */
-  import { formatShortDate, formatWeekdayLabel, wholePercent } from "#lib/utils/formatting.js";
+  import {
+    formatShortDate,
+    formatWeekdayLabel,
+    wholePercent,
+    wholePercentRange,
+  } from "#lib/utils/formatting.js";
   import { Chart, Svg, Axis, Rect, Tooltip } from "layerchart";
   import { scaleBand, scaleLinear } from "d3-scale";
   import { bandScale } from "#lib/components/charts/scale-guards.js";
@@ -314,7 +319,7 @@
           </div>
           <p class="text-xs text-muted-foreground">
             Typical range{referenceRanges?.label ? ` (${referenceRanges.label})` : ""}
-            {Math.round(row.band.min)}–{wholePercent(row.band.max)}
+            {wholePercentRange(row.band.min, row.band.max)}
           </p>
         {/if}
       </div>

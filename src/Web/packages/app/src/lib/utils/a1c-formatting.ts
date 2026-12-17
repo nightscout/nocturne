@@ -1,6 +1,7 @@
 import { a1cName, a1cUnits } from "#lib/stores/appearance-store.svelte.js";
 import type { A1cDisplayValue } from "@nocturne/api-client";
-import { onePlacePercent } from "#lib/utils/formatting.js";
+import { fixedPercent, onePlacePercent, percentFigure } from "#lib/utils/formatting.js";
+import type { PercentFigure } from "@nocturne/ui/percent";
 
 export function a1cLabel(estimated = false): string {
   return `${estimated ? "e" : ""}${a1cName.current}`;
@@ -31,10 +32,27 @@ export function formatA1cNumber(value: number | null | undefined): string {
 }
 
 export function formatA1c(value: A1cDisplayValue | null | undefined): string {
-  const number = formatA1cValue(value);
-  return number === "–"
-    ? number
-    : `${number}${a1cUnits.current === "percent" ? "" : " "}${a1cUnitLabel()}`;
+  const number = a1cDisplayValue(value);
+  if (number == null || !Number.isFinite(number)) return "–";
+  return a1cUnits.current === "percent"
+    ? fixedPercent(number, a1cDecimals())
+    : `${formatA1cNumber(number)} ${a1cUnitLabel()}`;
+}
+
+/**
+ * The A1c as a figure for a strip: a percentage's parts carry its sign, so {@link a1cFigureUnit} is
+ * empty then.
+ */
+export function formatA1cFigure(value: A1cDisplayValue | null | undefined): string | PercentFigure {
+  const number = a1cDisplayValue(value);
+  if (a1cUnits.current !== "percent" || number == null || !Number.isFinite(number)) {
+    return formatA1cValue(value);
+  }
+  return percentFigure(number, a1cDecimals());
+}
+
+export function a1cFigureUnit(): string | undefined {
+  return a1cUnits.current === "percent" ? undefined : a1cUnitLabel();
 }
 
 /** A GMI is never below 3.31, so the API's 0 for no data is a missing value too. */

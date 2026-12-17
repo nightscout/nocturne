@@ -77,7 +77,7 @@
             <span class="text-xs text-muted-foreground">in range</span>
             {#if improvement !== null && Math.abs(improvement) >= 0.5}
               <span class="text-xs text-muted-foreground tabular-nums">
-                {improvement > 0 ? "+" : ""}{onePlacePercent(improvement)} vs 90d
+                {onePlacePercent(improvement, true)} vs 90d
               </span>
             {/if}
           </div>

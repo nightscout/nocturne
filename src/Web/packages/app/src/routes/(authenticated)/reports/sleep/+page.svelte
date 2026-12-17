@@ -25,7 +25,7 @@
   import { useActogramReport } from "#lib/hooks/actogram-report.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import { resolve } from "$app/paths";
-  import { bgDelta, bgLabel, wholePercent } from "#lib/utils/formatting.js";
+  import { bgDelta, bgLabel, wholePercent, percentFigure } from "#lib/utils/formatting.js";
   import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
   import FigureStrip, { type Figure } from "#lib/components/reports/FigureStrip.svelte";
   import SleepCompositionChart from "#lib/components/reports/sleep/SleepCompositionChart.svelte";
@@ -213,8 +213,7 @@
     if (s?.meanTirPct != null) {
       figures.push({
         label: "Overnight TIR",
-        value: Math.round(s.meanTirPct).toString(),
-        unit: "%",
+        value: percentFigure(s.meanTirPct, 0),
         note: withDelta(tirCaption, tirDelta),
       });
     }

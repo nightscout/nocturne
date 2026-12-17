@@ -2,7 +2,8 @@
  * Structural mirror of the API's report result (Nocturne.API/Reports/ReportResult.cs). Every value,
  * unit, label and colour arrives in it.
  */
-import type { GlucoseUnits } from "@nocturne/ui/glucose";
+import { formatDisplayGlucoseText, getUnitLabel, type GlucoseUnits } from "@nocturne/ui/glucose";
+import { formatPercent, formatPercentFigure } from "@nocturne/ui/percent";
 import type { ChartColor, LineColorMode } from "../enums.js";
 import type { ChartFormat } from "../format.js";
 
@@ -300,6 +301,11 @@ export function formatOffset(minutes: number, format: ChartFormat): string {
   return minutes > 0 ? `+${text}` : minutes < 0 ? `-${text}` : text;
 }
 
+/** The unit a glucose field is in, read off its label. */
+export function glucoseUnitsOf(field: Pick<ReportField, "unit">): GlucoseUnits {
+  return field.unit === getUnitLabel("mmol") ? "mmol" : "mg/dl";
+}
+
 /** A field's value as printed: numbers in the locale's format, times as local date and time. */
 export function formatReportValue(
   value: ReportRow[string],
@@ -313,6 +319,34 @@ export function formatReportValue(
     return new Intl.DateTimeFormat(format.locale, { dateStyle: "medium", timeZone: format.timeZone }).format(value);
   if (field.kind === "time_of_day" && typeof value === "number") return formatMinuteOfDay(value, format);
   if ((field.kind === "offset" || field.kind === "lag") && typeof value === "number") return formatOffset(value, format);
+  if (typeof value === "number" && field.glucoseScale)
+    return formatDisplayGlucoseText(value, glucoseUnitsOf(field), format.locale);
   if (typeof value === "number") return new Intl.NumberFormat(format.locale, { maximumFractionDigits: 2 }).format(value);
   return String(value);
+}
+
+const PERCENT = { digits: { upTo: 2 } } as const;
+
+/**
+ * A field's value and its unit as two texts, for a design that sets the unit smaller than the value.
+ * A percentage's sign is the locale's, so its unit comes out of the formatted number.
+ */
+export function formatReportFigure(
+  value: ReportRow[string],
+  field: ReportField,
+  format: ChartFormat,
+): { text: string; unit: string | null } {
+  if (typeof value === "number" && field.unit === "%") {
+    const { text, sign } = formatPercentFigure(value, format.locale, PERCENT);
+    return { text, unit: sign };
+  }
+  const written = value !== null && value !== undefined && value !== "";
+  return { text: formatReportValue(value, field, format), unit: written && field.unit ? field.unit : null };
+}
+
+/** A field's value with its unit after it, a percentage in the locale's own form. */
+export function formatReportValueWithUnit(value: ReportRow[string], field: ReportField, format: ChartFormat): string {
+  if (typeof value === "number" && field.unit === "%") return formatPercent(value, format.locale, PERCENT);
+  const { text, unit } = formatReportFigure(value, field, format);
+  return unit ? `${text} ${unit}` : text;
 }

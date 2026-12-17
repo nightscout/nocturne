@@ -1,6 +1,6 @@
-import { onePlacePercent, wholePercent } from "#lib/utils/formatting.js";
 // The words for the API's ids. Each function builds its strings per call, so wuchale reads them in
 // the current locale.
+import { onePlacePercent, wholePercent } from "#lib/utils/formatting.js";
 import {
   WrappedArchetype,
   WrappedDeviceKind,

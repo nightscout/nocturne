@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { wholePercent } from "#lib/utils/formatting.js";
+  import { wholePercent, wholePercentRange } from "#lib/utils/formatting.js";
   import { Card, CardContent, CardHeader, CardTitle } from "#lib/components/ui/card/index.js";
   import ChartPie from "@lucide/svelte/icons/chart-pie";
   import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
@@ -116,7 +116,7 @@
           </div>
           <p class="text-xs text-muted-foreground">
             Typical range{referenceLabel ? ` (${referenceLabel})` : ""}
-            {Math.round(row.band.min)}–{wholePercent(row.band.max)}
+            {wholePercentRange(row.band.min, row.band.max)}
           </p>
         {/if}
       </div>

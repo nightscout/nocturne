@@ -1,6 +1,6 @@
 <script lang="ts">
   import { EmptyState } from "#lib/components/shared/index.js";
-  import { a1cLabel, a1cUnitLabel, formatA1cValue } from "#lib/utils/a1c-formatting.js";
+  import { a1cFigureUnit, a1cLabel, formatA1cFigure } from "#lib/utils/a1c-formatting.js";
   import {
     Card,
     CardContent,
@@ -44,6 +44,7 @@
     typedPercent,
     wholePercent,
     bgText,
+    percentOrDash,
   } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
@@ -161,19 +162,18 @@
         },
         {
           label: "Average",
-          value: stats.mean ? String(bgText(stats.mean)) : "--",
+          value: stats.mean ? bgText(stats.mean) : "--",
           unit: bgLabel(),
         },
         {
           label: a1cLabel(true),
-          value: formatA1cValue(variability.estimatedA1cDisplay),
-          unit: a1cUnitLabel(),
+          value: formatA1cFigure(variability.estimatedA1cDisplay),
+          unit: a1cFigureUnit(),
           note: "From mean glucose",
         },
         {
           label: "CV",
-          value: variability.coefficientOfVariation?.toFixed(0) ?? "--",
-          unit: "%",
+          value: percentOrDash(variability.coefficientOfVariation, 0, "--"),
           note:
             variability.coefficientOfVariationTarget != null
               ? `Target: ≤${typedPercent(variability.coefficientOfVariationTarget)}`

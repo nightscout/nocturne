@@ -20,7 +20,7 @@ const band = (key: HourlyBandKey, label: string, texture: GlucoseRange): HourlyB
   props: { class: patternClass(texture) },
 });
 
-const edge = (mgdl: number | undefined) => (mgdl == null ? null : String(bgText(mgdl)));
+const edge = (mgdl: number | undefined) => (mgdl == null ? null : bgText(mgdl));
 
 const span = (low: number | undefined, high: number | undefined) => {
   const from = edge(low);

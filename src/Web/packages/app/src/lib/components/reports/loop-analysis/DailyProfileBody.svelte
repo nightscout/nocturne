@@ -206,7 +206,7 @@
 
   const u2 = (v: number) => v.toFixed(2);
   const u1 = (v: number) => v.toFixed(1);
-  const glucoseText = (v: number) => String(bgText(v));
+  const glucoseText = (v: number) => bgText(v);
   const axisGlucose = (v: number) => (units === "mmol" ? v.toFixed(0) : String(Math.round(v)));
 
   const COMPONENT_COLORS = {

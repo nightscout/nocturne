@@ -19,6 +19,7 @@ import {
   bgText,
   formatLocale,
   formatMediumDate,
+  percentFigure,
   typedPercent,
 } from "#lib/utils/formatting.js";
 import { plural } from "#lib/utils/plural.js";
@@ -71,14 +72,18 @@ function unitWords(goal: Partial<Pick<GoalView, "unit" | "glucose">>): string {
  * gives it.
  */
 export function measureValue(goal: FiguredGoal, value: number): string {
-  const number = valueNumber(goal, value);
   if (goal.unit === "%") return typedPercent(value);
+  const number = valueNumber(goal, value);
   const unit = unitWords(goal);
   return unit ? `${number} ${unit}` : number;
 }
 
 /** The value and its unit apart, for a figure set large beside a small unit. */
 export function figureParts(goal: FiguredGoal, value: number): { value: string; unit: string } {
+  if (goal.unit === "%") {
+    const { text, sign } = percentFigure(value, "typed");
+    return { value: text, unit: sign };
+  }
   return { value: valueNumber(goal, value), unit: unitWords(goal) };
 }
 

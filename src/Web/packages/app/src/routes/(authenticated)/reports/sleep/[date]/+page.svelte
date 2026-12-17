@@ -14,7 +14,14 @@
   import BiometricsCard from "#lib/components/reports/sleep/single-night/BiometricsCard.svelte";
   import OvernightLowsCard from "#lib/components/reports/sleep/single-night/OvernightLowsCard.svelte";
   import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
-  import { bgLabel, formatLocale, time, toDate, bgText } from "#lib/utils/formatting.js";
+  import {
+    bgLabel,
+    formatLocale,
+    time,
+    toDate,
+    bgText,
+    percentFigure,
+  } from "#lib/utils/formatting.js";
   import { setReportPrintMeta } from "#lib/components/reports/print/report-print.svelte.js";
 
   const date = $derived(page.params.date ?? "");
@@ -85,8 +92,7 @@
     if (session?.efficiency != null) {
       list.push({
         label: "Efficiency",
-        value: Math.round(session.efficiency).toString(),
-        unit: "%",
+        value: percentFigure(session.efficiency, 0),
       });
     }
     return list;

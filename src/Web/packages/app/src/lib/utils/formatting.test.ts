@@ -37,8 +37,10 @@ vi.mock("#lib/stores/appearance-store.svelte.js", () => ({
 const {
   convertToDisplayUnits,
   convertFromDisplayUnits,
-  formatGlucoseValue,
   formatGlucoseDelta,
+  displayGlucoseText,
+  percentFigure,
+  wholePercentRange,
   getUnitLabel,
   formatGlucoseRange,
   bgEdges,
@@ -224,11 +226,25 @@ describe("Glucose conversion", () => {
     });
 
     it("signs a figure above zero and leaves zero unsigned", () => {
-      expect(wholePercent(15, true)).toBe("+15%");
-      expect(wholePercent(-15, true)).toBe("-15%");
-      expect(wholePercent(0, true)).toBe("0%");
+      expect(typedPercent(15, true)).toBe("+15%");
+      expect(typedPercent(-15, true)).toBe("-15%");
+      expect(typedPercent(0, true)).toBe("0%");
       expect(onePlacePercent(2.5, true)).toBe("+2.5%");
       withRegion("de-DE", () => expect(onePlacePercent(2.5, true)).toBe("+2,5\u00a0%"));
+      withRegion("de-DE", () => expect(typedPercent(15, true)).toBe("+15\u00a0%"));
+    });
+  });
+
+  describe("percent parts and ranges", () => {
+    it("splits the sign from the number", () => {
+      expect(percentFigure(7.06, 1)).toEqual({ text: "7.1", sign: "%" });
+      withRegion("de-DE", () => expect(percentFigure(7.06, 1)).toEqual({ text: "7,1", sign: "%" }));
+    });
+
+    it("writes a range in the viewer's regional format", () => {
+      expect(wholePercentRange(70, 80)).toBe("70% – 80%");
+      withRegion("de-DE", () => expect(wholePercentRange(70, 80)).toBe("70–80\u00a0%"));
+      expect(wholePercentRange(70, 70)).toBe("70%");
     });
   });
 
@@ -266,16 +282,6 @@ describe("Glucose conversion", () => {
     });
   });
 
-  describe("formatGlucoseValue", () => {
-    it("returns integer for mg/dl", () => {
-      expect(formatGlucoseValue(120.5, "mg/dl")).toBe(121);
-    });
-
-    it("returns 1 decimal for mmol", () => {
-      expect(formatGlucoseValue(180, "mmol")).toBe(10);
-    });
-  });
-
   describe("formatGlucoseDelta", () => {
     it("includes + sign for positive values in mg/dl", () => {
       expect(formatGlucoseDelta(10, "mg/dl")).toBe("+10");
@@ -295,6 +301,20 @@ describe("Glucose conversion", () => {
 
     it("handles zero delta", () => {
       expect(formatGlucoseDelta(0, "mg/dl")).toBe("0");
+    });
+
+    it("writes the decimal and the sign in the viewer's regional format", () => {
+      withRegion("de-DE", () => {
+        expect(formatGlucoseDelta(18, "mmol")).toBe("+1,0");
+        expect(formatGlucoseDelta(-18, "mmol")).toBe("-1,0");
+        expect(formatGlucoseDelta(18, "mmol", false)).toBe("1,0");
+      });
+    });
+
+    it("writes a display-unit glucose value to the places of the unit", () => {
+      expect(displayGlucoseText(10, "mmol")).toBe("10.0");
+      expect(displayGlucoseText(120.4, "mg/dl")).toBe("120");
+      withRegion("de-DE", () => expect(displayGlucoseText(10, "mmol")).toBe("10,0"));
     });
   });
 

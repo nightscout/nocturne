@@ -1,6 +1,6 @@
-import { wholePercent, fixedPercent } from "#lib/utils/formatting.js";
 // The coda card's facts: the slide kinds the API ranks as the story's headlines, each named and
 // given its figure from the story's slide of that kind.
+import { wholePercent, fixedPercent } from "#lib/utils/formatting.js";
 import {
   WrappedGrowthFigure,
   WrappedSlideKind,

@@ -608,7 +608,7 @@ describe("the AGP page's glucose metrics", () => {
 
     const metrics = page.getByTestId("agp-section").nth(2);
     await expect.element(metrics).toHaveTextContent("Average glucose – mg/dL");
-    await expect.element(metrics).toHaveTextContent("Glucose management indicator (GMI) – %");
+    await expect.element(metrics).toHaveTextContent("Glucose management indicator (GMI) –");
   });
 });
 

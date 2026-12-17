@@ -37,6 +37,8 @@
     onePlacePercent,
     typedPercent,
     wholePercent,
+    percentFigure,
+    percentOrDash,
   } from "#lib/utils/formatting.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { plural } from "#lib/utils/plural.js";
@@ -176,9 +178,7 @@
     {
       label: "Average glucose",
       value:
-        hasReadings && analysis?.basicStats?.mean != null
-          ? String(bgText(analysis.basicStats.mean))
-          : "–",
+        hasReadings && analysis?.basicStats?.mean != null ? bgText(analysis.basicStats.mean) : "–",
       unit: bgLabel(),
       note: meanGoal == null ? undefined : `Goal: less than ${formatNumber(meanGoal)} ${bgLabel()}`,
       detail: goals.note(STRIP_FACTS.mean, range),
@@ -186,14 +186,13 @@
     },
     {
       label: "Glucose management indicator (GMI)",
-      value: hasReadings && analysis?.gmi?.value != null ? analysis.gmi.value.toFixed(1) : "–",
-      unit: "%",
+      value:
+        hasReadings && analysis?.gmi?.value != null ? percentFigure(analysis.gmi.value, 1) : "–",
       note: lessThan(targets?.targetGmi),
     },
     {
       label: "Glucose variability (%CV)",
-      value: analysis?.glycemicVariability?.coefficientOfVariation?.toFixed(1) ?? "–",
-      unit: "%",
+      value: percentOrDash(analysis?.glycemicVariability?.coefficientOfVariation, 1),
       note:
         targets?.targetCV == null ? undefined : `Goal: ${typedPercent(targets.targetCV)} or less`,
       detail: goals.note(STRIP_FACTS.cv, range),

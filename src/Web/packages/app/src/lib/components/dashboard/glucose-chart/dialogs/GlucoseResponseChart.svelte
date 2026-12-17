@@ -185,7 +185,7 @@
         <Axis
           placement="left"
           ticks={4}
-          format={(v) => String(bgText(Number(v), glucoseUnits))}
+          format={(v) => bgText(Number(v), glucoseUnits)}
           tickLabelProps={{ class: "text-2xs fill-muted-foreground" }}
         />
 

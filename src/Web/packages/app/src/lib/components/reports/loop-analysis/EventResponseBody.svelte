@@ -167,7 +167,7 @@
             unit: bgLabel(),
             series: LoopAnalysisSeries.EventGlucose,
             pick: (s) => s.glucose,
-            format: (v) => String(bgText(v)),
+            format: (v) => bgText(v),
             scale: toDisplay,
             domain: glucoseDomain,
             yFormat: axisGlucose(glucoseDomain),

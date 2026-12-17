@@ -11,7 +11,7 @@
     convertFromDisplayUnits,
     convertRateFromDisplayUnits,
     convertRateToDisplayUnits,
-    bgText,
+    bg,
   } from "#lib/utils/formatting.js";
   import { minutesText } from "#lib/utils/count-phrases.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
@@ -91,7 +91,7 @@
         suffix={bgLabel()}
         step={valueStep("threshold")}
         value={payload.value ?? 0}
-        toDisplay={(v) => String(bgText(v))}
+        toDisplay={(v) => String(bg(v))}
         fromDisplay={fromGlucose}
         onChange={(v) => (payload.value = v)}
       />
@@ -127,7 +127,7 @@
         suffix={bgLabel()}
         step={valueStep("predicted")}
         value={payload.value ?? 0}
-        toDisplay={(v) => String(bgText(v))}
+        toDisplay={(v) => String(bg(v))}
         fromDisplay={fromGlucose}
         onChange={(v) => (payload.value = v)}
       />

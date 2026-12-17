@@ -10,7 +10,9 @@
   import type { ChartLabels } from "../../labels.js";
   import { markerPath } from "../static/static-marks.js";
   import { labelledGlyphs, placeGlyphs, type TrackBand } from "../layered/layered-layout.js";
-  import type { ReportLayer, ReportTrack } from "../types.js";
+  import { formatDisplayGlucoseText } from "@nocturne/ui/glucose";
+  import type { ChartFormat } from "../../format.js";
+  import { glucoseUnitsOf, type ReportLayer, type ReportTrack } from "../types.js";
   import type { MarkText } from "./mark-text.js";
 
   interface Props {
@@ -22,9 +24,10 @@
     paint: (css: string) => string;
     labels?: ChartLabels;
     text: MarkText;
+    format: ChartFormat;
   }
 
-  let { layer, track, band, x, yOf, paint, labels, text }: Props = $props();
+  let { layer, track, band, x, yOf, paint, labels, text, format }: Props = $props();
 
   const glyphs = $derived(placeGlyphs(layer, track, band, x, yOf));
   /** The pixels an amount takes, so two written amounts of one kind never touch. */
@@ -38,9 +41,11 @@
     bg_check: "var(--foreground)",
   } as const;
 
+  const glucoseField = $derived(track.layers.flatMap((l) => l.fields).find((f) => f.glucoseScale));
+
   function amountText(kind: keyof typeof COLORS, amount: number, words: ChartLabels): string {
     if (kind === "carbs") return words.carbAmount(String(Math.round(amount)));
-    if (kind === "bg_check") return String(amount);
+    if (kind === "bg_check") return formatDisplayGlucoseText(amount, glucoseUnitsOf(glucoseField ?? {}), format.locale);
     return words.insulinAmount(amount.toFixed(1));
   }
 </script>

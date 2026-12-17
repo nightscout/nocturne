@@ -18,9 +18,12 @@ import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
  *
  * - an interpolation followed by "%" in text: `${x}%` in a template literal, `x + "%"`, `{x}%` in
  *   markup, and `label="{x}%"` on any attribute that is not CSS;
- * - `bg(...)`, `formatGlucoseValue(...)` or `glucoseValue(...)` written into text: a markup text
- *   node, a template placeholder, `String(...)` or the `displayValue` of a glucose indicator. Each
- *   gives a number, which drops a trailing zero and ignores the decimal mark.
+ * - `bg(...)`, `bgValue(...)`, `convertToDisplayUnits(...)`, `formatGlucoseValue(...)` or
+ *   `glucoseValue(...)` written into text: a markup text node, a template placeholder,
+ *   `String(...)` or the `displayValue` of a glucose indicator. Each gives a number, which drops a
+ *   trailing zero and ignores the decimal mark;
+ * - a glucose or percent text formatter whose result is the `value` of an `<input type="number">` or
+ *   the `toDisplay` of a field, which only takes a plain number: "4,0" empties it.
  *
  * `bg()` stays where a number is wanted: arithmetic, scale domains, the value of a number input.
  *
@@ -29,13 +32,22 @@ import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
  * `left`, ...), a string that is a colour or gradient function or a CSS declaration, a Tailwind
  * arbitrary value, or a URL-encoded byte.
  *
- * It does not see a figure first copied into another name, or a percent sign kept in a constant.
+ * It does not see a figure first copied into another name, a percent sign kept in a constant, a "%"
+ * literal after another placeholder in a template, an expression followed by an element whose only
+ * text is "%", an object that holds `unit: "%"` beside a `toFixed` value, or a text helper reaching
+ * a number input through a variable.
  */
 const SOURCE_ROOTS = ["../..", "../../../../ui/src", "../../../../charts/src"].map((path) =>
   fileURLToPath(new URL(path, import.meta.url))
 );
 
-const GLUCOSE_NUMBERS = new Set(["bg", "formatGlucoseValue", "glucoseValue"]);
+const GLUCOSE_NUMBERS = new Set([
+  "bg",
+  "bgValue",
+  "convertToDisplayUnits",
+  "formatGlucoseValue",
+  "glucoseValue",
+]);
 const PERCENT_FORMATTERS = new Set([
   "wholePercent",
   "onePlacePercent",
@@ -43,7 +55,17 @@ const PERCENT_FORMATTERS = new Set([
   "typedPercent",
   "formatPercent",
 ]);
-const GLUCOSE_TEXT_FORMATTERS = new Set(["bgText", "bgEdges", "formatGlucoseText"]);
+const GLUCOSE_TEXT_FORMATTERS = new Set([
+  "bgText",
+  "bgEdges",
+  "formatGlucoseText",
+  "displayGlucoseText",
+  "formatDisplayGlucoseText",
+]);
+/** Props whose value a number input shows as text, so a text formatter there empties it. */
+const NUMBER_TEXT_PROPS = new Set(["toDisplay"]);
+
+const TEXT_FORMATTERS = new Set([...PERCENT_FORMATTERS, ...GLUCOSE_TEXT_FORMATTERS]);
 
 const CSS_ATTRIBUTES = new Set([
   "style",
@@ -116,13 +138,20 @@ interface MarkupFacts {
   cssRanges: Array<[number, number]>;
   /** Text that follows an expression and starts with a percent sign, and whether it sits in CSS. */
   percentTexts: Array<{ start: number; end: number; css: boolean }>;
+  /** Expressions a number input shows: its `value` and a field's `toDisplay`. */
+  numberInputValues: Array<{ start: number; end: number }>;
 }
 
 const isAstNode = (value: unknown): value is AstNode =>
   typeof value === "object" && value !== null && typeof (value as AstNode).type === "string";
 
 function markupFacts(source: string): MarkupFacts {
-  const facts: MarkupFacts = { textExpressions: new Set(), cssRanges: [], percentTexts: [] };
+  const facts: MarkupFacts = {
+    textExpressions: new Set(),
+    cssRanges: [],
+    percentTexts: [],
+    numberInputValues: [],
+  };
   const inCss = (start: number) =>
     facts.cssRanges.some(([from, to]) => start >= from && start < to);
 
@@ -161,6 +190,27 @@ function markupFacts(source: string): MarkupFacts {
       const tag = value.value as AstNode;
       if (tag.type === "ExpressionTag")
         facts.textExpressions.add((tag.expression as AstNode).start);
+    }
+    if (value.type === "RegularElement" || value.type === "Component") {
+      const attributes = (value.attributes as AstNode[]) ?? [];
+      const isNumber = attributes.some(
+        (attribute) =>
+          attribute.type === "Attribute" &&
+          attribute.name === "type" &&
+          Array.isArray(attribute.value) &&
+          (attribute.value as AstNode[]).some((part) => part.data === "number")
+      );
+      attributes.forEach((attribute) => {
+        const wanted =
+          attribute.type === "Attribute" &&
+          ((isNumber && attribute.name === "value") ||
+            NUMBER_TEXT_PROPS.has(String(attribute.name)));
+        const tag = attribute.value as AstNode | AstNode[] | undefined;
+        if (wanted && isAstNode(tag) && tag.type === "ExpressionTag") {
+          const expression = tag.expression as AstNode;
+          facts.numberInputValues.push({ start: expression.start, end: expression.end });
+        }
+      });
     }
     Object.entries(value).forEach(([key, child]) => {
       if (key === "metadata") return;
@@ -321,7 +371,11 @@ export function scanFigures(fileName: string, source: string): FigureScan {
           isSvelte &&
           top === root.node &&
           textTemplateRoots.has(root.origin + top.getStart(root.file));
-        if (inTemplate || inString || inMarkupText || isUnionedWithText(node)) flag(describe(), at);
+        const inNumberInput = facts?.numberInputValues.some(
+          ({ start, end }) => at >= start && at < end
+        );
+        if (!inNumberInput && (inTemplate || inString || inMarkupText || isUnionedWithText(node)))
+          flag(describe(), at);
       }
     }
 
@@ -349,6 +403,22 @@ export function scanFigures(fileName: string, source: string): FigureScan {
       const inCss = inCssRange(at) || isCssPlace(node, "", node.right.text);
       (inCss ? exempt : flag)(describe(), at);
     }
+  });
+
+  facts?.numberInputValues.forEach(({ start, end }) => {
+    const text = source.slice(start, end);
+    const parsed = ts.createSourceFile("expression.ts", `(${text})`, ts.ScriptTarget.Latest, true);
+    const visit = (node: ts.Node): void => {
+      if (ts.isCallExpression(node)) {
+        const name = calleeName(node);
+        if (name && TEXT_FORMATTERS.has(name)) {
+          flag(`${text.trim()} (number input)`, start);
+          return;
+        }
+      }
+      node.forEachChild(visit);
+    };
+    visit(parsed);
   });
 
   facts?.percentTexts.forEach((entry) => {
@@ -453,6 +523,47 @@ describe("glucose values and percentages shown as text", () => {
       ["a.svelte", "<script>const t = `${bg(value)}`;</script>"],
     ] as const) {
       expect(scanFigures(file, source).flagged, source).toHaveLength(1);
+    }
+  });
+
+  it("flags a converted glucose number written into text", () => {
+    for (const [file, source] of [
+      ["a.svelte", "<p>{bgValue(value)}</p>"],
+      ["a.ts", "const t = `${convertToDisplayUnits(value, units)} mmol/L`;"],
+      ["a.ts", "const t = String(convertToDisplayUnits(value, units));"],
+      ["a.ts", 'const t = value === null ? "-" : bgValue(value);'],
+    ] as const) {
+      expect(scanFigures(file, source).flagged, source).toHaveLength(1);
+    }
+  });
+
+  it("flags a text formatter whose result a number input shows", () => {
+    for (const [file, source] of [
+      ["a.svelte", '<input type="number" value={bgText(value)} />'],
+      ["a.svelte", '<input type="number" value={wholePercent(value)} />'],
+      ["a.svelte", "<NumberField toDisplay={(v) => bgText(v)} />"],
+      ["a.svelte", "<NumberField toDisplay={(v) => String(bgText(v))} />"],
+    ] as const) {
+      const flagged = scanFigures(file, source).flagged;
+      expect(
+        flagged.some((entry) => entry.includes("number input")),
+        source
+      ).toBe(true);
+    }
+  });
+
+  it("leaves a plain number in a number input", () => {
+    for (const [file, source] of [
+      ["a.svelte", '<input type="number" value={bg(value)} />'],
+      ["a.svelte", '<input type="text" value={bgText(value)} />'],
+      ["a.svelte", "<NumberField toDisplay={(v) => bg(v)} />"],
+      ["a.svelte", "<NumberField toDisplay={(v) => String(bg(v))} />"],
+    ] as const) {
+      const flagged = scanFigures(file, source).flagged;
+      expect(
+        flagged.some((entry) => entry.includes("number input")),
+        source
+      ).toBe(false);
     }
   });
 

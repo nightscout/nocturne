@@ -2,8 +2,8 @@
   import {
     a1cDisplayValue,
     a1cLabel,
-    a1cUnitLabel,
-    formatA1cValue,
+    a1cFigureUnit,
+    formatA1cFigure,
     formatA1c,
   } from "#lib/utils/a1c-formatting.js";
   import {
@@ -45,6 +45,8 @@
     wholePercent,
     onePlacePercent,
     bgText,
+    percentFigure,
+    percentOrDash,
   } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
   import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
@@ -117,8 +119,7 @@
         figures={[
           {
             label: "Time in range",
-            value: tir?.target?.toFixed(0) ?? "–",
-            unit: "%",
+            value: percentOrDash(tir?.target, 0),
             note: goals.note(
               STRIP_FACTS.timeInRange,
               analysisResource.date,
@@ -128,8 +129,7 @@
           },
           {
             label: "Below range",
-            value: (tir?.belowRange ?? 0).toFixed(1),
-            unit: "%",
+            value: percentFigure(tir?.belowRange ?? 0, 1),
             note: goals.note(
               STRIP_FACTS.timeBelow,
               analysisResource.date,
@@ -139,8 +139,7 @@
           },
           {
             label: "Above range",
-            value: (tir?.aboveRange ?? 0).toFixed(1),
-            unit: "%",
+            value: percentFigure(tir?.aboveRange ?? 0, 1),
             note: goals.note(
               STRIP_FACTS.timeAbove,
               analysisResource.date,
@@ -150,28 +149,27 @@
           },
           {
             label: a1cLabel(true),
-            value: formatA1cValue(variability?.estimatedA1cDisplay),
-            unit: a1cUnitLabel(),
+            value: formatA1cFigure(variability?.estimatedA1cDisplay),
+            unit: a1cFigureUnit(),
             note: variability?.a1cTarget
               ? `Target: <${formatA1c(variability.a1cTarget)}`
               : undefined,
           },
           {
             label: "CV",
-            value: variability?.coefficientOfVariation?.toFixed(0) ?? "–",
-            unit: "%",
+            value: percentOrDash(variability?.coefficientOfVariation, 0),
             note: goals.note(
               STRIP_FACTS.cv,
               analysisResource.date,
               variability?.coefficientOfVariationTarget != null
-                ? `Target: ≤${typedPercent(variability.coefficientOfVariationTarget ?? 0)}`
+                ? `Target: ≤${typedPercent(variability.coefficientOfVariationTarget)}`
                 : undefined
             ),
             pin: goals.pin(STRIP_FACTS.cv, variability?.coefficientOfVariation),
           },
           {
             label: "Average",
-            value: String(bgOr(stats?.mean)),
+            value: bgOr(stats?.mean),
             unit: bgLabel(),
             note: goals.note(
               STRIP_FACTS.mean,
@@ -306,10 +304,12 @@
               <div class="text-4xl font-semibold tabular-nums">
                 {wholePercent(variability.coefficientOfVariation)}
               </div>
-              {@render targetState(
-                `Target: ≤${typedPercent(variability.coefficientOfVariationTarget ?? 0)}`,
-                cvMeetsTarget
-              )}
+              {#if variability.coefficientOfVariationTarget != null}
+                {@render targetState(
+                  `Target: ≤${typedPercent(variability.coefficientOfVariationTarget)}`,
+                  cvMeetsTarget
+                )}
+              {/if}
             {/if}
 
             <p class="text-sm text-muted-foreground">

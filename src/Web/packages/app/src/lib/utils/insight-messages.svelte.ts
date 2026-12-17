@@ -1,9 +1,10 @@
-import { onePlacePercent } from "#lib/utils/formatting.js";
 /**
  * The copy for each clinical insight key. It is a module of its own, apart from the insight logic,
  * because wuchale extracts every capitalised string in a function of a `.svelte.ts` file: the key
  * fragments that logic matches on must not become catalogue messages.
  */
+
+import { onePlacePercent } from "#lib/utils/formatting.js";
 
 enum InsightKey {
   TimeInRangeExcellent = "TimeInRangeExcellent",

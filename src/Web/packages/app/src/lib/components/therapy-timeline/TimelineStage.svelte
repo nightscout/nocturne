@@ -429,7 +429,7 @@
               class: "stroke-foreground/70 stroke-2",
             },
           ]}
-          axisFormat={(v) => String(bgText(v))}
+          axisFormat={(v) => bgText(v)}
         />
         <TimelineLane
           label="Carb ratio"
@@ -466,7 +466,7 @@
               class: "fill-foreground/30 stroke-foreground stroke-1",
             })),
           ]}
-          axisFormat={(v) => String(bgText(v))}
+          axisFormat={(v) => bgText(v)}
         />
       {/if}
     {/if}
@@ -490,7 +490,7 @@
             { key: "spread", points: trace, class: "fill-glucose-in-range/25" },
           ]}
           lines={[{ key: "average", points: trace, class: "stroke-glucose-in-range stroke-2" }]}
-          axisFormat={(v) => String(bgText(v))}
+          axisFormat={(v) => bgText(v)}
         />
       {:else if trace.length <= 1}
         <p class="border-t border-border py-3 text-sm text-muted-foreground">

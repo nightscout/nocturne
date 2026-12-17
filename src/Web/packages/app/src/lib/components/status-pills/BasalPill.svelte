@@ -67,7 +67,7 @@
 
       const tempText =
         data.tempBasal.percent !== undefined
-          ? `${data.tempBasal.percent > 0 ? "+" : ""}${typedPercent(data.tempBasal.percent)}`
+          ? typedPercent(data.tempBasal.percent, true)
           : data.tempBasal.rate !== undefined
             ? `${data.tempBasal.rate}U/h`
             : "";

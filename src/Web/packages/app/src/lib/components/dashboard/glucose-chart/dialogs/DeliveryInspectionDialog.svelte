@@ -116,7 +116,7 @@
     const deviation = Math.round((ratio - 1) * 100);
     // @wc-include
     if (deviation === 0) return "0% (nominal)";
-    const prefix = deviation > 0 ? `+${typedPercent(deviation)}` : typedPercent(deviation);
+    const prefix = typedPercent(deviation, true);
     // @wc-include
     if (deviation > 0) return `${prefix} (more sensitive)`;
     // @wc-include

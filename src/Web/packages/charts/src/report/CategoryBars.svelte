@@ -12,7 +12,7 @@
   import StaticBars from "./static/StaticBars.svelte";
   import type { StaticRender } from "../theme/static-theme.js";
   import { bandScale, barLayout, valueScale, type BarSegment } from "./bar-layout.js";
-  import { formatReportValue, type ReportField, type ReportLayer } from "./types.js";
+  import { formatReportValueWithUnit, type ReportField, type ReportLayer } from "./types.js";
 
   interface Props {
     layer: Pick<ReportLayer, "fields" | "rows" | "bindings">;
@@ -34,10 +34,7 @@
     return layout.segments.filter((s) => s.category === category);
   }
 
-  const withUnit = (value: number, field: ReportField) => {
-    const text = formatReportValue(value, field, format);
-    return field.unit ? `${text}${field.unit === "%" ? "%" : ` ${field.unit}`}` : text;
-  };
+  const withUnit = (value: number, field: ReportField) => formatReportValueWithUnit(value, field, format);
   const valueText = (s: BarSegment) => withUnit(s.value, s.field);
   /** The whole a single bar's parts are out of: 100 for percents, else their sum. */
   const whole = $derived(layout.fields.every((f) => f.unit === "%") ? 100 : 0);

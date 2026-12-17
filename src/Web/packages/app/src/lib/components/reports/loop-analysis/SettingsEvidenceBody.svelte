@@ -88,7 +88,7 @@
   const rate = twoPlaces;
   const ratio = (v: number) => v.toFixed(1);
   const u = (v: number | null | undefined) => (v == null ? "–" : twoPlaces(v));
-  const glucose = (v: number | null | undefined) => (v == null ? "–" : String(bgText(v)));
+  const glucose = (v: number | null | undefined) => (v == null ? "–" : bgText(v));
   const change = (v: number | null | undefined) => (v == null ? "–" : bgDelta(v));
 
   const COLOR = "var(--chart-2)";
