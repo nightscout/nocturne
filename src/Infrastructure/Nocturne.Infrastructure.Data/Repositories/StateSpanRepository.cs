@@ -230,8 +230,7 @@ public class StateSpanRepository : IStateSpanRepository
                 Id = s.Id,
                 Category = s.Category,
                 State = s.State,
-                // Stryker disable once Equality : `<=` serves the same start; the waiver also covers `>`, which StateSpanShareReadTests' clamped-start case kills
-                StartTimestamp = s.StartTimestamp < startFloor ? startFloor : s.StartTimestamp,
+                StartTimestamp = EF.Functions.Greatest(s.StartTimestamp, startFloor),
                 EndTimestamp = s.EndTimestamp,
                 IsDuplicate = s.IsDuplicate,
                 Source = null,

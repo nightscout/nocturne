@@ -80,8 +80,16 @@ describe("ExcludedTimeNotice", () => {
     await expect.element(page.getByRole("link", { name: "See data quality" })).toBeVisible();
   });
 
-  it("keeps the note but drops the link when the viewer holds glucose read only", async () => {
-    pageState.data = { effectivePermissions: ["glucose.read"] };
+  it("links a public link that holds glucose and reports to data quality", async () => {
+    pageState.data = { effectivePermissions: ["glucose.read", "reports.read"], isShareHost: true };
+    served.current = { minutes: 150, periods: 2 };
+    render(ExcludedTimeNotice, { from, to });
+
+    await expect.element(page.getByRole("link", { name: "See data quality" })).toBeVisible();
+  });
+
+  it("keeps the note but drops the link on a public link with glucose only", async () => {
+    pageState.data = { effectivePermissions: ["glucose.read"], isShareHost: true };
     served.current = { minutes: 150, periods: 2 };
     render(ExcludedTimeNotice, { from, to });
 
