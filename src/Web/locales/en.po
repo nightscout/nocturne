@@ -49354,7 +49354,7 @@ msgstr "{0} changed who approves the staff of a team that was deleted. The detai
 msgid "The team {0} has new staff who can now see this site's data."
 msgstr "The team {0} has new staff who can now see this site's data."
 
-#: src/routes/(authenticated)/settings/members/+page.svelte
+#: src/lib/teams/problem-messages.svelte.ts
 msgid "You have access to this site only through a team, so you cannot give access to anyone."
 msgstr "You have access to this site only through a team, so you cannot give access to anyone."
 
@@ -64065,3 +64065,7 @@ msgstr "Bot added to your Discord server"
 #: src/routes/(unauthenticated)/auth/bot/discord/finalize/+page.svelte
 msgid "Nocturne Relay added the Nocturne bot to your Discord server. Run <0/> there to get started."
 msgstr "Nocturne Relay added the Nocturne bot to your Discord server. Run <0/> there to get started."
+
+#: src/lib/components/members/CreateInviteCard.svelte
+msgid "Your own access to this site ended, so you cannot create an invite. Ask an owner of the site for access."
+msgstr "Your own access to this site ended, so you cannot create an invite. Ask an owner of the site for access."
