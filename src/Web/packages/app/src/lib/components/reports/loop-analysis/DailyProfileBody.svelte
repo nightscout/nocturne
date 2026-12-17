@@ -20,7 +20,7 @@
   import {
     CHART_TEXTURES,
     dashClass,
-    glucoseAxisMax,
+    glucoseAxisMaxOrFloor,
     highestGlucose,
     patternClass,
   } from "@nocturne/charts/core";
@@ -87,10 +87,10 @@
 
   const both = $derived([...slots, ...(comparisonSlots ?? [])]);
 
-  const glucoseDomain = $derived.by<[number, number] | null>(() => {
-    const ceiling = glucoseAxisMax(highestGlucose(both.map((s) => s.glucose?.p90)));
-    return ceiling === null ? null : [0, toDisplay(ceiling)];
-  });
+  const glucoseDomain = $derived<[number, number]>([
+    0,
+    toDisplay(glucoseAxisMaxOrFloor(highestGlucose(both.map((s) => s.glucose?.p90)))),
+  ]);
   const basalDomain = $derived<[number, number]>([
     0,
     axisEnd(
@@ -395,98 +395,96 @@
           </p>
         {/if}
 
-        {#if glucoseDomain}
-          <div {@attach loopAnalysisMark("loop-analysis-daily-profile.glucose")}>
-            <TimeOfDayPanel
-              id="glucose"
-              describe={(slot) =>
-                describeSpread(at(slots, slot)?.glucose, glucoseText, bgLabel(), "readings")}
-              title="Glucose"
-              unit={bgLabel()}
-              {cursor}
-              {pickHelp}
-              yDomain={glucoseDomain}
-              yFormat={axisGlucose}
-              heightClass="h-48"
-              empty={emptyText(
-                LoopAnalysisSeries.Glucose,
-                has((s) => s.glucose),
-                "No glucose readings in this range"
-              )}
-              legend={[
-                { texture: "percentile-outer", label: "10–90%", color: GLUCOSE_BANDS.outer },
-                { texture: "percentile-inner", label: "25–75%", color: GLUCOSE_BANDS.inner },
-                {
-                  texture: "percentile-median",
-                  label: "Median",
-                  color: GLUCOSE_BANDS.median,
-                  shape: "line",
-                },
-                ...(hidden(LoopAnalysisSeries.Target)
-                  ? []
-                  : [{ texture: "target-band" as const, label: "Active target range" }]),
-              ]}
-              hiddenNote={hidden(LoopAnalysisSeries.Target)
-                ? "Target range hidden: your access does not include it"
-                : null}
-            >
-              {#snippet marks()}
-                {#each targetRuns as run, i (i)}
-                  <Area
-                    data={run}
-                    x={(s: DailyProfileSlot) => s.slot ?? 0}
-                    y0={(s: DailyProfileSlot) => toDisplay(s.targetLow ?? 0)}
-                    y1={(s: DailyProfileSlot) => toDisplay(s.targetHigh ?? 0)}
-                    curve={curveStepAfter}
-                    fill={CHART_TEXTURES["target-band"].color}
-                    class={patternClass("target-band")}
-                  />
-                {/each}
-                <!-- A single-value target has no height as a band, so its edges are drawn as well. -->
-                <SlotLine
-                  {slots}
-                  value={(s) => (s.targetLow == null ? null : toDisplay(s.targetLow))}
-                  stroke={TARGET_EDGE}
-                  dash="4 4"
-                  width={1}
-                  step
+        <div {@attach loopAnalysisMark("loop-analysis-daily-profile.glucose")}>
+          <TimeOfDayPanel
+            id="glucose"
+            describe={(slot) =>
+              describeSpread(at(slots, slot)?.glucose, glucoseText, bgLabel(), "readings")}
+            title="Glucose"
+            unit={bgLabel()}
+            {cursor}
+            {pickHelp}
+            yDomain={glucoseDomain}
+            yFormat={axisGlucose}
+            heightClass="h-48"
+            empty={emptyText(
+              LoopAnalysisSeries.Glucose,
+              has((s) => s.glucose),
+              "No glucose readings in this range"
+            )}
+            legend={[
+              { texture: "percentile-outer", label: "10–90%", color: GLUCOSE_BANDS.outer },
+              { texture: "percentile-inner", label: "25–75%", color: GLUCOSE_BANDS.inner },
+              {
+                texture: "percentile-median",
+                label: "Median",
+                color: GLUCOSE_BANDS.median,
+                shape: "line",
+              },
+              ...(hidden(LoopAnalysisSeries.Target)
+                ? []
+                : [{ texture: "target-band" as const, label: "Active target range" }]),
+            ]}
+            hiddenNote={hidden(LoopAnalysisSeries.Target)
+              ? "Target range hidden: your access does not include it"
+              : null}
+          >
+            {#snippet marks()}
+              {#each targetRuns as run, i (i)}
+                <Area
+                  data={run}
+                  x={(s: DailyProfileSlot) => s.slot ?? 0}
+                  y0={(s: DailyProfileSlot) => toDisplay(s.targetLow ?? 0)}
+                  y1={(s: DailyProfileSlot) => toDisplay(s.targetHigh ?? 0)}
+                  curve={curveStepAfter}
+                  fill={CHART_TEXTURES["target-band"].color}
+                  class={patternClass("target-band")}
                 />
-                <SlotLine
-                  {slots}
-                  value={(s) => (s.targetHigh == null ? null : toDisplay(s.targetHigh))}
-                  stroke={TARGET_EDGE}
-                  dash="4 4"
-                  width={1}
-                  step
-                />
-                <PercentileBands
-                  {slots}
-                  comparison={comparisonSlots}
-                  pick={(s) => s.glucose}
-                  scale={toDisplay}
-                  outerColor={GLUCOSE_BANDS.outer}
-                  innerColor={GLUCOSE_BANDS.inner}
-                  lineColor={GLUCOSE_BANDS.median}
-                />
-              {/snippet}
-              {#snippet tooltip(slot)}
-                {@const s = at(slots, slot)}
-                <AggregateReadout
-                  value={s?.glucose}
-                  comparison={at(comparisonSlots, slot)?.glucose}
-                  showComparison={comparing}
-                  format={glucoseText}
-                  counts="readings"
-                />
-                {#if s?.targetLow != null && s.targetHigh != null}
-                  <p class="mt-1 text-muted-foreground">
-                    Target {bgEdges(s.targetLow, s.targetHigh)}
-                  </p>
-                {/if}
-              {/snippet}
-            </TimeOfDayPanel>
-          </div>
-        {/if}
+              {/each}
+              <!-- A single-value target has no height as a band, so its edges are drawn as well. -->
+              <SlotLine
+                {slots}
+                value={(s) => (s.targetLow == null ? null : toDisplay(s.targetLow))}
+                stroke={TARGET_EDGE}
+                dash="4 4"
+                width={1}
+                step
+              />
+              <SlotLine
+                {slots}
+                value={(s) => (s.targetHigh == null ? null : toDisplay(s.targetHigh))}
+                stroke={TARGET_EDGE}
+                dash="4 4"
+                width={1}
+                step
+              />
+              <PercentileBands
+                {slots}
+                comparison={comparisonSlots}
+                pick={(s) => s.glucose}
+                scale={toDisplay}
+                outerColor={GLUCOSE_BANDS.outer}
+                innerColor={GLUCOSE_BANDS.inner}
+                lineColor={GLUCOSE_BANDS.median}
+              />
+            {/snippet}
+            {#snippet tooltip(slot)}
+              {@const s = at(slots, slot)}
+              <AggregateReadout
+                value={s?.glucose}
+                comparison={at(comparisonSlots, slot)?.glucose}
+                showComparison={comparing}
+                format={glucoseText}
+                counts="readings"
+              />
+              {#if s?.targetLow != null && s.targetHigh != null}
+                <p class="mt-1 text-muted-foreground">
+                  Target {bgEdges(s.targetLow, s.targetHigh)}
+                </p>
+              {/if}
+            {/snippet}
+          </TimeOfDayPanel>
+        </div>
 
         <TimeOfDayPanel
           id="basal"

@@ -8,7 +8,7 @@ import {
 	type DashboardChartData,
 	type FactSnapshotPoint,
 } from "@nocturne/api-client";
-import { highestGlucose, transformChartData, type TransformedChartData } from "@nocturne/charts/core";
+import { transformChartData, type TransformedChartData } from "@nocturne/charts/core";
 import { wirePayload, withSchemaVersion, type ConditionNode, type ReplayResult, type ReplayTick, type Severity, type SimRule } from "./wire";
 import { carbsOnBoard, insulinOnBoard, tickTimes, type Scenario } from "./fixtures";
 
@@ -138,7 +138,6 @@ export function chartData(scenario: Scenario): TransformedChartData {
 		maxIob: Math.max(1, ...iobSeries.map((p) => p.value)),
 		maxCob: Math.max(10, ...cobSeries.map((p) => p.value)),
 		maxBasalRate: 0,
-		glucoseMax: highestGlucose(scenario.readings.map((r) => r.mgdl)),
 		thresholds: THRESHOLDS,
 	};
 	return transformChartData(dto);

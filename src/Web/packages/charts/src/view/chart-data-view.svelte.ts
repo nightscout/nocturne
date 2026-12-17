@@ -10,12 +10,13 @@ import {
   type MealPeriod,
 } from "../enums.js";
 import type { ProfileActivationDto } from "../dto.js";
-import type { PredictionData } from "../predictions.js";
+import { drawnCurves, type PredictionData } from "../predictions.js";
+import type { PredictionOptions } from "../options.js";
 import { STALE_THRESHOLD_MS } from "../staleness.js";
 import type { TransformedChartData } from "../transform.js";
 import { TREATMENT_PROXIMITY_MS } from "./proximity.js";
 import {
-  glucoseAxisMax,
+  glucoseAxisMaxOrFloor,
   highestGlucose,
   resolveChartThresholds,
   type ChartThresholds,
@@ -284,11 +285,16 @@ export interface ChartDataView {
   // Thresholds
   readonly thresholds: ChartThresholds;
   /**
-   * The top of the glucose axis in mg/dL (`glucoseAxisMax`) over the readings, invalid ones
-   * included, inside `displayDateRange`: it rises for a high reading in the window and falls when
-   * that reading leaves it. Null when the window holds none.
+   * The top of the glucose axis in mg/dL (`glucoseAxisMaxOrFloor`) for a chart whose time axis
+   * spans `window`: over every value on the glucose scale inside it, which is the readings, the
+   * invalid ones, the finger sticks, and the forecast when `predictions` has it drawn. A chart
+   * that leaves the finger sticks out is sized for them too, so one set of data has one axis
+   * wherever it is drawn.
    */
-  readonly glucoseAxisMax: number | null;
+  readonly glucoseAxisMaxOver: (
+    window: { from: Date; to: Date },
+    predictions?: PredictionOptions
+  ) => number;
   readonly medianGlucose: number;
 
   // State spans (processed / display-clipped)
@@ -444,14 +450,30 @@ export function createChartDataView(
     source.thresholdsOverride ?? resolveChartThresholds(serverChartData?.thresholds)
   );
 
-  const windowedGlucoseAxisMax = $derived.by(() => {
-    const from = displayDateRange.from.getTime();
-    const to = displayDateRange.to.getTime();
-    const inWindow = ({ time }: GlucosePoint) => time.getTime() >= from && time.getTime() <= to;
-    return glucoseAxisMax(
-      highestGlucose([...glucoseData, ...invalidGlucoseData].filter(inWindow).map((p) => p.sgv))
+  function glucoseAxisMaxOver(
+    window: { from: Date; to: Date },
+    predictions?: PredictionOptions
+  ): number {
+    const from = window.from.getTime();
+    const to = window.to.getTime();
+    const forecast =
+      predictions?.show &&
+      predictions.enabled &&
+      source.predictionServiceAvailable &&
+      source.predictionData
+        ? drawnCurves(source.predictionData.curves, predictions.displayMode).flat()
+        : // Stryker disable next-line ArrayDeclaration: an item without a time is in no window
+          [];
+    const drawn = [
+      ...glucoseData.map((p) => ({ mills: p.time.getTime(), mgdl: p.sgv })),
+      ...invalidGlucoseData.map((p) => ({ mills: p.time.getTime(), mgdl: p.sgv })),
+      ...bgCheckMarkers.map((p) => ({ mills: p.time.getTime(), mgdl: p.glucose })),
+      ...forecast.map((p) => ({ mills: p.timestamp, mgdl: p.value })),
+    ];
+    return glucoseAxisMaxOrFloor(
+      highestGlucose(drawn.filter((p) => p.mills >= from && p.mills <= to).map((p) => p.mgdl))
     );
-  });
+  }
 
   const medianGlucose = $derived.by(() => {
     if (glucoseData.length === 0) return 100;
@@ -839,9 +861,7 @@ export function createChartDataView(
     get thresholds() {
       return resolvedThresholds;
     },
-    get glucoseAxisMax() {
-      return windowedGlucoseAxisMax;
-    },
+    glucoseAxisMaxOver,
     get medianGlucose() {
       return medianGlucose;
     },

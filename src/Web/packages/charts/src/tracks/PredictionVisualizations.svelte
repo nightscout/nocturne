@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Area, Circle, Spline, getChartContext } from "layerchart";
   import { curveMonotoneX } from "d3";
-  import type { PredictionData } from "../predictions.js";
+  import { drawnCurves, type PredictionData } from "../predictions.js";
   import { PredictionDisplayMode } from "../enums.js";
   import type { ChartLabels } from "../labels.js";
 
@@ -122,13 +122,9 @@
   const predictionConeData = $derived.by(() => {
     if (!predictionData) return [];
 
-    const curves = [
-      predictionData.curves.main,
-      predictionData.curves.iobOnly,
-      predictionData.curves.zeroTemp,
-      predictionData.curves.uam,
-      predictionData.curves.cob,
-    ].filter((c) => c && c.length > 0);
+    const curves = drawnCurves(predictionData.curves, PredictionDisplayMode.Cone).filter(
+      (c) => c && c.length > 0,
+    );
 
     if (curves.length === 0) return [];
 

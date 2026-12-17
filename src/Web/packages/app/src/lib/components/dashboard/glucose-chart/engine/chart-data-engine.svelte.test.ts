@@ -214,15 +214,17 @@ describe("chart data engine — realtime glucose source", () => {
       store = s;
     });
 
-    expect(engine.glucoseAxisMax).toBeCloseTo(250 * 1.05);
+    const axisMax = () => engine.glucoseAxisMaxOver(engine.displayDateRange);
+
+    expect(axisMax()).toBeCloseTo(250 * 1.05);
 
     store.entries = [reading(5, 400), ...store.entries];
     flushSync();
-    expect(engine.glucoseAxisMax).toBeCloseTo(400 * 1.05);
+    expect(axisMax()).toBeCloseTo(400 * 1.05);
 
     store.entries = store.entries.filter((e) => e.sgv !== 400);
     flushSync();
-    expect(engine.glucoseAxisMax).toBeCloseTo(250 * 1.05);
+    expect(axisMax()).toBeCloseTo(250 * 1.05);
   });
 
   it("makes no remote call at all", async () => {

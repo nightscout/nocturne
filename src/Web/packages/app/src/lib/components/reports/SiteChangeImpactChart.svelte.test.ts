@@ -4,7 +4,11 @@ import { describe, it, expect } from "vitest";
 import type { SiteChangeImpactAnalysis } from "#lib/api/index.js";
 import Harness from "./SiteChangeImpactNarrowHarness.test.svelte";
 
-const analysis = (hoursBefore: number, hoursAfter: number): SiteChangeImpactAnalysis => ({
+const analysis = (
+  hoursBefore: number,
+  hoursAfter: number,
+  percentile90 = 150
+): SiteChangeImpactAnalysis => ({
   hasSufficientData: true,
   siteChangeCount: 5,
   hoursBeforeChange: hoursBefore,
@@ -18,7 +22,7 @@ const analysis = (hoursBefore: number, hoursAfter: number): SiteChangeImpactAnal
     percentile10: 90,
     percentile25: 105,
     percentile75: 135,
-    percentile90: 150,
+    percentile90,
   })),
 });
 
@@ -27,6 +31,25 @@ describe("SiteChangeImpactChart x axis", () => {
     render(Harness, { props: { analysis: analysis(12, 24), width } });
 
     await expect.element(page.getByText("Site change", { exact: true })).toBeVisible();
+  });
+});
+
+describe("SiteChangeImpactChart glucose axis", () => {
+  const ticks = (container: HTMLElement) =>
+    [...container.querySelectorAll(".lc-axis-tick-label")]
+      .map((tick) => tick.textContent?.trim() ?? "")
+      .filter((tick) => /^\d+$/.test(tick))
+      .map(Number);
+
+  it.each([
+    [150, 280],
+    [480, 500],
+  ])("holds a 90th percentile of %i", async (percentile90, highest) => {
+    const { container } = render(Harness, {
+      props: { analysis: analysis(12, 24, percentile90), width: 480 },
+    });
+
+    await expect.poll(() => Math.max(...ticks(container))).toBe(highest);
   });
 });
 

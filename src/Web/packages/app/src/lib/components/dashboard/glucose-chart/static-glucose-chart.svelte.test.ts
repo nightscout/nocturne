@@ -2,6 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect } from "vitest";
 import { GlucoseChart, transformChartData } from "@nocturne/charts";
+import { PredictionDisplayMode } from "@nocturne/charts/core";
 import { glucoseChartLabels } from "./chart-labels.svelte";
 
 const start = Date.UTC(2026, 9, 29, 6);
@@ -79,11 +80,88 @@ describe("@nocturne/charts GlucoseChart", () => {
   const trackLabels = (container: HTMLElement) =>
     [...container.querySelectorAll("svg text")].map((t) => t.textContent?.trim());
 
-  it("draws no glucose lane for a window with no readings", async () => {
-    const { container } = drawn({ glucoseData: [] });
+  const glucoseTicks = (container: HTMLElement) =>
+    trackLabels(container)
+      .filter((label) => /^\d+$/.test(label ?? ""))
+      .map(Number);
+  const highestTick = (container: HTMLElement) => Math.max(...glucoseTicks(container));
 
-    await expect.element(page.getByTestId("glucose-plot")).toBeInTheDocument();
-    expect(container.querySelector('[data-testid="glucose-plot"] svg')).toBeNull();
+  it("draws the plot and its axis for a window with no readings", async () => {
+    const { container } = drawn({
+      glucoseData: [],
+      carbMarkers: [{ time: start + HOUR / 2, carbs: 40, treatmentId: "c1" }],
+    });
+
+    await expect.element(page.getByText("40g")).toBeInTheDocument();
+    await expect.poll(() => highestTick(container)).toBe(250);
+  });
+
+  it("raises the axis for a brush over an older peak, and lowers it again", async () => {
+    const at = (minutes: number) => new Date(start + minutes * 60 * 1000);
+    const props = {
+      data: transformChartData({
+        maxBasalRate: 0,
+        maxIob: 0,
+        minIob: 0,
+        maxCob: 0,
+        glucoseData: [
+          { time: start - 4 * HOUR, sgv: 380 },
+          { time: start - 4 * HOUR + 5 * 60 * 1000, sgv: 410 },
+          ...glucoseData,
+        ],
+      }),
+      xDomain: { from: at(0), to: at(60) },
+      glucoseUnits: "mg/dl" as const,
+      labels: glucoseChartLabels(),
+      format: { locale: "en-US", hour12: true },
+      heightClass: "h-[400px] w-[600px]",
+    };
+    const { container, rerender } = render(GlucoseChart, props);
+    await expect.poll(() => highestTick(container)).toBe(250);
+
+    await rerender({ brushDomain: [at(-270), at(-210)] });
+    await expect.poll(() => highestTick(container)).toBe(400);
+
+    await rerender({ brushDomain: null });
+    await expect.poll(() => highestTick(container)).toBe(250);
+  });
+
+  it("holds the forecast it draws, and not one it leaves out", async () => {
+    const predictionData = {
+      timestamp: new Date(start + HOUR / 2),
+      currentBg: null,
+      delta: null,
+      eventualBg: null,
+      iob: null,
+      cob: null,
+      sensitivityRatio: null,
+      intervalMinutes: 5,
+      curves: {
+        main: [
+          { timestamp: start + HOUR / 2, value: 150 },
+          { timestamp: start + 0.9 * HOUR, value: 410 },
+        ],
+        iobOnly: [],
+        uam: [],
+        cob: [],
+        zeroTemp: [],
+      },
+    };
+    const props = {
+      data: transformChartData({ maxBasalRate: 0, maxIob: 0, minIob: 0, maxCob: 0, glucoseData }),
+      xDomain: { from: new Date(start), to: new Date(start + HOUR) },
+      glucoseUnits: "mg/dl" as const,
+      labels: glucoseChartLabels(),
+      format: { locale: "en-US", hour12: true },
+      heightClass: "h-[400px] w-[600px]",
+      predictionData,
+      predictions: { show: true, enabled: true, displayMode: PredictionDisplayMode.Main },
+    };
+    const { container, rerender } = render(GlucoseChart, props);
+    await expect.poll(() => highestTick(container)).toBe(400);
+
+    await rerender({ predictions: { ...props.predictions, show: false } });
+    await expect.poll(() => highestTick(container)).toBe(250);
   });
 
   it("draws the glucose lane from the readings alone", async () => {

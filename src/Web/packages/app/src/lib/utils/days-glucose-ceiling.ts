@@ -1,6 +1,9 @@
 import { glucoseAxisMax, highestGlucose } from "@nocturne/charts/core";
 
-/** The one glucose ceiling every day of a view draws against, calendar cells and day tiles alike. */
+/**
+ * The one glucose ceiling every day of a view draws against, calendar cells, picker cells and day
+ * tiles alike.
+ */
 export function daysGlucoseCeiling(
   days: Iterable<{ entries?: ReadonlyArray<{ mgdl?: number | null }> | null }>
 ): number | null {

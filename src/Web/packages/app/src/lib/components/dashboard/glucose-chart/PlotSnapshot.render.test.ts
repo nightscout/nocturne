@@ -108,6 +108,28 @@ describe("PlotSnapshot", () => {
     expect(labels.slice(0, 4)).toEqual(["0.0", "2.8", "5.5", "8.3"]);
   });
 
+  it("sizes the axis to a finger stick above the readings, as the live chart does", () => {
+    const chartData = transformChartData({
+      maxBasalRate: 0,
+      maxIob: 0,
+      minIob: 0,
+      maxCob: 0,
+      glucoseData: [{ time: now - 5 * 60 * 1000, sgv: 120 }],
+      bgCheckMarkers: [{ time: now - 20 * 60 * 1000, glucose: 410 }],
+    });
+    const labels = [
+      ...snapshot(props({}, { chartData })).matchAll(/class="lc-text-tspan">([^<]*)</g),
+    ].map((m) => m[1].trim());
+
+    expect(labels.filter((label) => /^\d+$/.test(label))).toEqual([
+      "0",
+      "100",
+      "200",
+      "300",
+      "400",
+    ]);
+  });
+
   it("draws the continuous line in the range palette the request resolved", () => {
     expect(snapshot(props({ rangePalette: "theme" }))).toContain("oklch(");
     const distinct = snapshot(props({ rangePalette: "clarity" }));

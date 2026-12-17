@@ -1,3 +1,5 @@
+import { PredictionDisplayMode } from "./enums.js";
+
 /** Prediction point with timestamp for charting */
 export interface PredictionPoint {
   timestamp: number;
@@ -30,4 +32,24 @@ export interface PredictionData {
   sensitivityRatio: number | null;
   intervalMinutes: number;
   curves: PredictionCurves;
+}
+
+const EVERY_CURVE = ["main", "iobOnly", "zeroTemp", "uam", "cob"] as const;
+
+const CURVES_DRAWN: Record<PredictionDisplayMode, readonly (keyof PredictionCurves)[]> = {
+  [PredictionDisplayMode.Cone]: EVERY_CURVE,
+  [PredictionDisplayMode.Lines]: EVERY_CURVE,
+  [PredictionDisplayMode.Main]: ["main"],
+  [PredictionDisplayMode.Iob]: ["iobOnly"],
+  [PredictionDisplayMode.Zt]: ["zeroTemp"],
+  [PredictionDisplayMode.Uam]: ["uam"],
+  [PredictionDisplayMode.Cob]: ["cob"],
+};
+
+/** The curves a display mode draws, the main one first; the cone spans every curve. */
+export function drawnCurves(
+  curves: PredictionCurves,
+  displayMode: PredictionDisplayMode
+): PredictionPoint[][] {
+  return CURVES_DRAWN[displayMode].map((name) => curves[name]);
 }

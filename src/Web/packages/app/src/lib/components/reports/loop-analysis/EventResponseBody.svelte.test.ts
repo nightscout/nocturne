@@ -257,6 +257,29 @@ describe("EventResponseBody", () => {
     );
   });
 
+  it("keeps the glucose panel, and says no glucose was recorded near the events", async () => {
+    const response = eventResponse();
+    for (const c of response.primary?.cohorts ?? [])
+      for (const s of c.slots ?? []) s.glucose = undefined;
+    render(EventResponseBody, { props: { response } });
+
+    await expect
+      .element(page.getByTestId("loop-analysis-panel-glucose"))
+      .toHaveTextContent("No data recorded near these events");
+  });
+
+  it("keeps the glucose panel, and says the access does not include it", async () => {
+    const response = eventResponse();
+    response.withheldSeries = [LoopAnalysisSeries.EventGlucose];
+    for (const c of response.primary?.cohorts ?? [])
+      for (const s of c.slots ?? []) s.glucose = undefined;
+    render(EventResponseBody, { props: { response } });
+
+    await expect
+      .element(page.getByTestId("loop-analysis-panel-glucose"))
+      .toHaveTextContent("Hidden: your access does not include this data");
+  });
+
   it("shows the comparison when only it has events", async () => {
     const response = eventResponse({ comparison: true });
     for (const c of response.primary?.cohorts ?? []) c.events = 0;

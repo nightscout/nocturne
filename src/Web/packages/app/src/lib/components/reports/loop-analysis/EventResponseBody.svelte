@@ -29,7 +29,7 @@
   import CohortDot from "./CohortDot.svelte";
   import { TimeOfDayCursor } from "./time-of-day-cursor.svelte";
   import { axisEnd, axisStart, signedTwoPlaces as signedUnits } from "./daily-profile-view";
-  import { cohortBands, glucoseAxisMax, highestGlucose } from "@nocturne/charts/core";
+  import { cohortBands, glucoseAxisMaxOrFloor, highestGlucose } from "@nocturne/charts/core";
   import { hourTicks, slotMinute } from "./event-response-view";
   import { cohortLabel, relativeHours, relativeMinutes } from "./event-labels.svelte";
   import IgnoredFiltersNotice from "./IgnoredFiltersNotice.svelte";
@@ -151,28 +151,10 @@
       units === "mmol" ? 1 : 20
     )
   );
-  const glucoseDomain = $derived.by<[number, number] | null>(() => {
-    const ceiling = glucoseAxisMax(highestGlucose(spread((s) => s.glucose)));
-    return ceiling === null ? null : [0, toDisplay(ceiling)];
-  });
-
-  const glucosePanels = $derived<Panel[]>(
-    glucoseDomain === null
-      ? []
-      : [
-          {
-            id: "glucose",
-            title: "Glucose",
-            unit: bgLabel(),
-            series: LoopAnalysisSeries.EventGlucose,
-            pick: (s) => s.glucose,
-            format: (v) => bgText(v),
-            scale: toDisplay,
-            domain: glucoseDomain,
-            yFormat: axisGlucose(glucoseDomain),
-          },
-        ]
-  );
+  const glucoseDomain = $derived<[number, number]>([
+    0,
+    toDisplay(glucoseAxisMaxOrFloor(highestGlucose(spread((s) => s.glucose)))),
+  ]);
 
   const panels = $derived<Panel[]>([
     {
@@ -187,7 +169,17 @@
       zero: true,
       yFormat: axisGlucose(changeDomain),
     },
-    ...glucosePanels,
+    {
+      id: "glucose",
+      title: "Glucose",
+      unit: bgLabel(),
+      series: LoopAnalysisSeries.EventGlucose,
+      pick: (s) => s.glucose,
+      format: (v) => bgText(v),
+      scale: toDisplay,
+      domain: glucoseDomain,
+      yFormat: axisGlucose(glucoseDomain),
+    },
     {
       id: "correction",
       title: "Net loop correction",

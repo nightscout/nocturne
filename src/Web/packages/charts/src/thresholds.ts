@@ -63,8 +63,17 @@ export function glucoseAxisMax(
   highest: number | null | undefined,
   veryHigh: number = FALLBACK_GLUCOSE_THRESHOLDS.veryHigh
 ): number | null {
-  if (!((highest ?? 0) > 0)) return null;
+  if (highest == null || highest <= 0) return null;
   return Math.max(veryHigh, highest) * GLUCOSE_AXIS_HEADROOM;
+}
+
+/**
+ * {@link glucoseAxisMax} for a chart that keeps its axis without readings, because it draws other
+ * things on the same plot or says in it why it is empty: the axis then ends at the padded
+ * very-high cut.
+ */
+export function glucoseAxisMaxOrFloor(highest: number | null): number {
+  return glucoseAxisMax(highest) ?? FALLBACK_GLUCOSE_THRESHOLDS.veryHigh * GLUCOSE_AXIS_HEADROOM;
 }
 
 /** The highest of `values` in mg/dL, or null when there are none. */

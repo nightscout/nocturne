@@ -20,7 +20,7 @@
   import ReliabilityBadge from "#lib/components/reports/ReliabilityBadge.svelte";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import GlucoseSparkline from "#lib/components/calendar/GlucoseSparkline.svelte";
-  import { daysGlucoseCeiling } from "#lib/components/calendar/days-glucose-ceiling.js";
+  import { daysGlucoseCeiling } from "#lib/utils/days-glucose-ceiling.js";
   import { formatCalendarDate } from "#lib/components/calendar/calendar-date.js";
   import { Skeleton } from "#lib/components/ui/skeleton/index.js";
   import { getReportDays, getReportSubject } from "#lib/api/reports.remote.js";

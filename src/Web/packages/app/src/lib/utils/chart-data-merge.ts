@@ -1,7 +1,6 @@
 import {
   carbMarkerKey,
   hasId,
-  highestGlucose,
   markGlucoseRuns,
   type TransformedChartData,
 } from "@nocturne/charts/core";
@@ -10,10 +9,6 @@ import { missingInEither } from "./missing-therapy-setting.svelte.js";
 // The greater of two values either half may lack.
 const highestOf = (a: number | null, b: number | null): number | null =>
   a == null ? b : b == null ? a : Math.max(a, b);
-
-/** The highest reading of the series a chart draws, the invalid ones included; null for none. */
-const glucoseMaxOf = (...series: TransformedChartData["glucoseData"][]) =>
-  highestGlucose(series.flat().map((p) => p.sgv));
 
 /**
  * Merge historical chart data into initial chart data. Historical data contains older records that
@@ -94,25 +89,21 @@ export function mergeChartData(
   // Every field is listed explicitly rather than spreading `initial`. A spread
   // satisfies the return type on its own, so a collection left out of the merge
   // keeps only the initial window's rows instead of failing to compile.
-  const glucoseData = markGlucoseRuns(
-    mergeByTime(initial.glucoseData, historical.glucoseData, (p) => p.time),
-    glucoseGapLimitMinutes
-  );
-  const invalidGlucoseData = mergeByTime(
-    initial.invalidGlucoseData,
-    historical.invalidGlucoseData,
-    (p) => p.time
-  );
-
   return {
     // Time series
     iobSeries: mergeByTime(initial.iobSeries, historical.iobSeries, (p) => p.time),
     cobSeries: mergeByTime(initial.cobSeries, historical.cobSeries, (p) => p.time),
     basalSeries: mergeByTime(initial.basalSeries, historical.basalSeries, (p) => p.timestamp),
-    glucoseData,
+    glucoseData: markGlucoseRuns(
+      mergeByTime(initial.glucoseData, historical.glucoseData, (p) => p.time),
+      glucoseGapLimitMinutes
+    ),
     glucoseGapLimitMinutes,
-    invalidGlucoseData,
-    glucoseMax: glucoseMaxOf(glucoseData, invalidGlucoseData),
+    invalidGlucoseData: mergeByTime(
+      initial.invalidGlucoseData,
+      historical.invalidGlucoseData,
+      (p) => p.time
+    ),
 
     // Markers drop a repeat by id, or by time when they have no id
     bolusMarkers: mergeByTime(
@@ -323,7 +314,6 @@ export function replaceWindow(
     tempBasalSpans: swapSpans(current.tempBasalSpans, recent.tempBasalSpans),
     basalDeliverySpans: swapSpans(current.basalDeliverySpans, recent.basalDeliverySpans),
     lastPumpSyncMills: highestOf(current.lastPumpSyncMills, recent.lastPumpSyncMills),
-    glucoseMax: glucoseMaxOf(glucoseData, invalidGlucoseData),
     thresholds: current.thresholds,
     maxIob: peak(
       recent.maxIob,

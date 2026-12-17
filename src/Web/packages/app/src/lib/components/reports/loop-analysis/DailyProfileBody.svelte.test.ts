@@ -251,6 +251,29 @@ describe("DailyProfileBody", () => {
     await expect.element(page.getByRole("switch", { name: "Manual temp" })).toBeDisabled();
   });
 
+  it("keeps the glucose panel, and says the range has no readings", async () => {
+    const response = profileResponse();
+    for (const slot of response.primary!.slots!) slot.glucose = undefined;
+    render(DailyProfileBody, { props: { response } });
+
+    await expect
+      .element(page.getByTestId("loop-analysis-panel-glucose"))
+      .toHaveTextContent("No glucose readings in this range");
+    await expect.element(page.getByRole("slider", { name: "Basal", exact: true })).toBeVisible();
+  });
+
+  it("keeps the glucose panel, and says the access does not include it", async () => {
+    render(DailyProfileBody, {
+      props: {
+        response: profileResponse({ scopes: ["treatments.read", "therapy.read", "reports.read"] }),
+      },
+    });
+
+    await expect
+      .element(page.getByTestId("loop-analysis-panel-glucose"))
+      .toHaveTextContent("Hidden: your access does not include this data");
+  });
+
   it("reads an unknown count of net loop correction days as no count, not as 0 days", async () => {
     const response = profileResponse();
     response.primary!.summary!.netLoopCorrectionDays = undefined;

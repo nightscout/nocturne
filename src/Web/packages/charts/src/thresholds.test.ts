@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   FALLBACK_GLUCOSE_THRESHOLDS,
   glucoseAxisMax,
+  glucoseAxisMaxOrFloor,
   highestGlucose,
   resolveChartThresholds,
 } from "./thresholds";
@@ -113,6 +114,17 @@ describe("glucoseAxisMax", () => {
     expect(glucoseAxisMax(null)).toBeNull();
     expect(glucoseAxisMax(undefined)).toBeNull();
     expect(glucoseAxisMax(0)).toBeNull();
+  });
+});
+
+describe("glucoseAxisMaxOrFloor", () => {
+  it("is the padded very-high cut where there is nothing to size to", () => {
+    expect(glucoseAxisMaxOrFloor(null)).toBeCloseTo(250 * 1.05);
+  });
+
+  it("is the axis over the highest value otherwise", () => {
+    expect(glucoseAxisMaxOrFloor(120)).toBeCloseTo(250 * 1.05);
+    expect(glucoseAxisMaxOrFloor(380)).toBeCloseTo(380 * 1.05);
   });
 });
 

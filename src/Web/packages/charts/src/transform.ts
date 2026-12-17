@@ -62,7 +62,6 @@ export function transformChartData(data: DashboardChartDataDto) {
     glucoseData: (data.glucoseData ?? []).map(toGlucosePoint),
     invalidGlucoseData: (data.invalidGlucoseData ?? []).map(toGlucosePoint),
     glucoseGapLimitMinutes: data.glucoseGapLimitMinutes ?? 0,
-    glucoseMax: data.glucoseMax ?? null,
     thresholds,
 
     bolusMarkers: (data.bolusMarkers ?? []).map((m) => ({

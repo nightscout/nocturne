@@ -58,6 +58,11 @@
   const showPredictions = $derived(
     (chartConfig?.showPredictions ?? defaults.chart.showPredictions) && source.predictions !== null
   );
+  const predictions = $derived({
+    show: showPredictions,
+    displayMode: predictionDisplayMode ?? PredictionDisplayMode.Cone,
+    enabled: true,
+  });
   const displayDateRange = $derived({
     from: new Date(nowMinute - lookbackHours * HOUR_MS),
     to: new Date(nowMinute),
@@ -135,15 +140,15 @@
   const drawsOnBoard = $derived(legend.bolus || legend.carbs || legend.iob || legend.cob);
 </script>
 
-<GlucoseChartShell engine={view} {legend} heightClass="h-full" {glucoseUnits}>
+<GlucoseChartShell engine={view} {legend} {predictions} heightClass="h-full" {glucoseUnits}>
   {#snippet tracks()}
     {#if legend.basal}
       <BasalTrack />
     {/if}
     <ThresholdRules />
     <GlucoseTrack showPoints={false} {lineColorMode} {lineColor} />
-    {#if showPredictions}
-      <PredictionTrack displayMode={predictionDisplayMode} enabled />
+    {#if predictions.show}
+      <PredictionTrack displayMode={predictions.displayMode} enabled={predictions.enabled} />
     {/if}
     {#if drawsOnBoard}
       <IobCobTrack />

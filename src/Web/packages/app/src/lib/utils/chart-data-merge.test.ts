@@ -21,7 +21,6 @@ function chartData(overrides: Partial<TransformedChartData> = {}): TransformedCh
     glucoseData: [],
     glucoseGapLimitMinutes: 0,
     invalidGlucoseData: [],
-    glucoseMax: null,
     bolusMarkers: [],
     carbMarkers: [],
     fluidMarkers: [],
@@ -94,27 +93,7 @@ describe("mergeChartData basal injections", () => {
   });
 });
 
-describe("mergeChartData glucose maximum", () => {
-  const point = (iso: string, sgv: number) => ({ time: new Date(iso), sgv, color: "" }) as never;
-
-  // The streamed half can carry a higher excursion than the blocking half.
-  it("is the highest reading of the merged series, invalid ones included", () => {
-    const merged = mergeChartData(
-      chartData({ glucoseData: [point("2026-08-29T10:00:00Z", 300)], glucoseMax: 300 }),
-      chartData({
-        glucoseData: [point("2026-08-29T04:00:00Z", 370)],
-        invalidGlucoseData: [point("2026-08-29T05:00:00Z", 410)],
-        glucoseMax: 410,
-      })
-    );
-
-    expect(merged.glucoseMax).toBe(410);
-  });
-
-  it("is null when neither half holds a reading", () => {
-    expect(mergeChartData(chartData(), chartData()).glucoseMax).toBeNull();
-  });
-
+describe("mergeChartData thresholds", () => {
   it("keeps the initial half's thresholds", () => {
     const merged = mergeChartData(
       chartData({ thresholds: thresholds({ low: 70 }) }),
@@ -206,7 +185,7 @@ describe("readings the sensor marked invalid", () => {
     expect(merged.invalidGlucoseData.map((p) => p.sgv)).toEqual([45, 40]);
   });
 
-  it("refreshes the window and takes the maximum from what remains", () => {
+  it("refreshes the window to show them", () => {
     const start = new Date("2026-08-29T10:00:00Z").getTime();
     const current = chartData({
       invalidGlucoseData: [
@@ -221,7 +200,6 @@ describe("readings the sensor marked invalid", () => {
     const replaced = replaceWindow(current, recent, start);
 
     expect(replaced.invalidGlucoseData.map((p) => p.sgv)).toEqual([390, 42]);
-    expect(replaced.glucoseMax).toBe(390);
   });
 });
 
@@ -417,38 +395,6 @@ describe("replaceWindow", () => {
     });
 
     expect(replaceWindow(current, recent, start).maxBasalRate).toBe(2.4);
-  });
-
-  it("falls when the peak leaves the window, and rises for a higher reading that arrives", () => {
-    const reading = (iso: string, sgv: number) => ({ time: T(iso), sgv, color: "" }) as never;
-    const current = chartData({
-      glucoseData: [reading("2026-08-29T08:00:00Z", 330), reading("2026-08-29T11:00:00Z", 400)],
-    });
-
-    const fallen = replaceWindow(
-      current,
-      chartData({ glucoseData: [reading("2026-08-29T11:00:00Z", 150)] }),
-      start
-    );
-    const risen = replaceWindow(
-      current,
-      chartData({ glucoseData: [reading("2026-08-29T11:00:00Z", 420)] }),
-      start
-    );
-
-    expect(fallen.glucoseMax).toBe(330);
-    expect(risen.glucoseMax).toBe(420);
-  });
-
-  it("has no maximum once the window and what remains hold no reading", () => {
-    const reading = (iso: string, sgv: number) => ({ time: T(iso), sgv, color: "" }) as never;
-    const result = replaceWindow(
-      chartData({ glucoseData: [reading("2026-08-29T11:00:00Z", 400)] }),
-      chartData(),
-      start
-    );
-
-    expect(result.glucoseMax).toBeNull();
   });
 
   it("ignores fresh rows before the window so a start mismatch cannot duplicate them", () => {

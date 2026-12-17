@@ -5,11 +5,6 @@ import { BasalDeliveryOrigin, DeviceEventType, MissingTherapySetting } from "./e
 const noLimits = { maxBasalRate: 0, maxIob: 0, minIob: 0, maxCob: 0 };
 
 describe("transformChartData", () => {
-  it("carries the server's glucose maximum, null when it sent none", () => {
-    expect(transformChartData({ ...noLimits, glucoseMax: 412 }).glucoseMax).toBe(412);
-    expect(transformChartData({ ...noLimits }).glucoseMax).toBeNull();
-  });
-
   it("turns mills into dates and keeps glucose in mg/dL", () => {
     const data = transformChartData({
       ...noLimits,

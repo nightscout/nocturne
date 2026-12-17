@@ -269,8 +269,7 @@ describe("GlucoseChartCard fingerstick reading", () => {
   });
 
   describe("hovered where no reading is near", () => {
-    // One reading, hours from every marker: the axis needs a reading, and none is near the pointer.
-    const NO_READINGS = { glucoseData: [{ time: Date.now() - 150 * MINUTE, sgv: 110 }] };
+    const NO_READINGS = { glucoseData: [] };
 
     async function hoverMarker(selector: string) {
       const plot = await plotReady();
@@ -336,6 +335,61 @@ describe("GlucoseChartCard fingerstick reading", () => {
       expect(tooltip.textContent).toContain("45");
       expect(tooltip.textContent).not.toContain("Glucose");
     });
+  });
+});
+
+describe("GlucoseChartCard glucose axis", () => {
+  const MINUTE = 60 * 1000;
+  const CHECK = 'polygon[points="0,-7 7,0 0,7 -7,0"]';
+
+  const glucoseTicks = (plot: Element) =>
+    [...plot.querySelectorAll(".lc-axis-tick-label")]
+      .map((tick) => tick.textContent?.trim() ?? "")
+      .filter((tick) => /^\d+$/.test(tick))
+      .map(Number);
+
+  it("draws a person's finger sticks when there are no sensor readings", async () => {
+    render(Harness, {
+      props: {
+        initiallyDeferred: false,
+        glucoseUnits: "mg/dl",
+        glucoseData: [],
+        bgCheckMarkers: [
+          { time: Date.now() - 90 * MINUTE, glucose: 126 },
+          { time: Date.now() - 20 * MINUTE, glucose: 410 },
+        ],
+        onready: () => {},
+      },
+    });
+
+    const plot = page.getByTestId("glucose-plot");
+    await vi.waitFor(() => expect(plot.element().querySelectorAll(CHECK)).toHaveLength(2));
+    const box = plot.element().getBoundingClientRect();
+    for (const check of plot.element().querySelectorAll(CHECK)) {
+      const { top, bottom } = check.getBoundingClientRect();
+      expect(top).toBeGreaterThanOrEqual(box.top);
+      expect(bottom).toBeLessThanOrEqual(box.bottom);
+    }
+    expect(Math.max(...glucoseTicks(plot.element()))).toBe(400);
+  });
+
+  // PlotSnapshot.render.test.ts holds the server's first paint to the same labels for the same data.
+  it("sizes the axis to a finger stick above the readings, as the first paint does", async () => {
+    render(Harness, {
+      props: {
+        initiallyDeferred: false,
+        glucoseUnits: "mg/dl",
+        glucoseData: [{ time: Date.now() - 5 * MINUTE, sgv: 120 }],
+        bgCheckMarkers: [{ time: Date.now() - 20 * MINUTE, glucose: 410 }],
+        onready: () => {},
+      },
+    });
+
+    await vi.waitFor(() =>
+      expect(glucoseTicks(page.getByTestId("glucose-plot").element())).toEqual([
+        0, 100, 200, 300, 400,
+      ])
+    );
   });
 });
 

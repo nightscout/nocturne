@@ -29,7 +29,6 @@
     plotPadding,
     type TransformedChartData,
   } from "@nocturne/charts";
-  import { glucoseAxisMax, highestGlucose } from "@nocturne/charts/core";
   import PredictionSettings from "../PredictionSettings.svelte";
   import MiniOverviewChart from "../MiniOverviewChart.svelte";
   import ZoomIndicator from "./ZoomIndicator.svelte";
@@ -284,7 +283,11 @@
   });
 
   const miniAxisMax = $derived(
-    glucoseAxisMax(highestGlucose(engine.glucoseData.map((point) => point.sgv)))
+    engine.glucoseAxisMaxOver(engine.fullXDomain, {
+      show: effectiveShowPredictions,
+      enabled: predictionEnabled.current,
+      displayMode: "main",
+    })
   );
   const miniSelectedDomain = $derived<[Date, Date]>(
     brushDomain ?? [
@@ -392,7 +395,7 @@
         {/if}
       {/snippet}
       {#snippet belowPlot()}
-        {#if engine.glucoseData.length > 0 && miniAxisMax !== null}
+        {#if engine.glucoseData.length > 0}
           <MiniOverviewChart
             variant={nightscout ? "nightscout" : "default"}
             data={engine.glucoseData}

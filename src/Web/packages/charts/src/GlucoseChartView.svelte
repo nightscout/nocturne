@@ -114,6 +114,13 @@
     return new Date(to).getTime() - new Date(from).getTime();
   });
 
+  // Nightscout has no cone: that mode draws the main forecast's dots.
+  const drawnPredictions = $derived(
+    variant === "nightscout" && predictions?.displayMode === PredictionDisplayMode.Cone
+      ? { ...predictions, displayMode: PredictionDisplayMode.Main }
+      : predictions,
+  );
+
   const hasUnreportedBasal = $derived(
     legend.basal &&
       (view.staleBasalData != null ||
@@ -142,6 +149,7 @@
       {printing}
       {brushDomain}
       {padding}
+      predictions={drawnPredictions}
       layoutMode={variant}
       timeAxisClass={variant === "nightscout" ? "fill-foreground" : undefined}
     >
@@ -160,13 +168,10 @@
             axisPlacement="inside-right"
             axisTicks={nightscoutTicks(glucoseUnits, view.thresholds)}
           />
-          {#if predictions?.show}
-            <!-- Nightscout has no cone: that mode draws the main forecast's dots. -->
+          {#if drawnPredictions?.show}
             <PredictionTrack
-              displayMode={predictions.displayMode === PredictionDisplayMode.Cone
-                  ? PredictionDisplayMode.Main
-                  : predictions.displayMode}
-              enabled={predictions.enabled}
+              displayMode={drawnPredictions.displayMode}
+              enabled={drawnPredictions.enabled}
               markStyle="dots"
               dotRadius={forecastDotRadius(plotWidth, focusMs)}
             />
@@ -182,8 +187,8 @@
         <ThresholdRules />
         <TemporaryTargetTrack />
         <GlucoseTrack {...appearance} />
-        {#if predictions?.show}
-          <PredictionTrack displayMode={predictions.displayMode} enabled={predictions.enabled} />
+        {#if drawnPredictions?.show}
+          <PredictionTrack displayMode={drawnPredictions.displayMode} enabled={drawnPredictions.enabled} />
         {/if}
         <IobCobTrack {onMarkerClick} />
         <DeviceEventMarkers {onMarkerClick} />

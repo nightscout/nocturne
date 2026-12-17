@@ -173,11 +173,8 @@ describe('replay in the shape the app reads', () => {
 		expect(data.minIob).toBe(0);
 	});
 
-	it('takes the cut-points the chart API would send, and the highest reading as the maximum', () => {
-		const high = scenario([[0, 100], [5, 380]]);
+	it('takes the cut-points the chart API would send', () => {
 		expect(chartData(scenario([[0, 100]])).thresholds).toMatchObject({ veryLow: 54, low: 70, high: 180, veryHigh: 250 });
-		expect(chartData(scenario([[0, 100]])).glucoseMax).toBe(100);
-		expect(chartData(high).glucoseMax).toBe(380);
 	});
 });
 
