@@ -91,7 +91,7 @@ public partial class TeamAccessEndPostgresTests
     private async Task<string> InviteAsync(Site site, Guid role)
     {
         var token = Guid.NewGuid().ToString("N");
-        await new MemberInviteRepository(Contexts(site.Tenant)).CreateAsync(
+        await Contexts(site.Tenant).StoreMemberInviteAsync(
             new NewMemberInvite(site.Tenant, site.Owner, HashUtils.Sha256Hex(token), [role], null, "Family", false, Now.AddDays(7), null, Now, null),
             Ct);
         return token;

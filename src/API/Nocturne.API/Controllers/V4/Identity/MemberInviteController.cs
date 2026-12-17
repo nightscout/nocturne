@@ -121,6 +121,11 @@ public class MemberInviteController : ControllerBase
                 request.ExpiresInDays,
                 request.MaxUses,
                 limitTo24Hours);
+            if (result is null)
+                return this.ProblemWithCode(
+                    MemberInviteProblemCodes.MakerNotInForce,
+                    "Only a member with current access to this site can make an invite.",
+                    StatusCodes.Status403Forbidden);
 
             return StatusCode(StatusCodes.Status201Created, result);
         }
@@ -1003,6 +1008,13 @@ public class MemberInviteController : ControllerBase
         member is { IsSystemSubject: true, SubjectName: DeviceSubjectFilter.DeviceSubjectName }
             ? "This member holds the site's API tokens. Change what a token can do on the token itself."
             : null;
+}
+
+/// <summary>The problem codes the member invite routes answer with, which the web app words itself.</summary>
+public static class MemberInviteProblemCodes
+{
+    /// <summary>The caller holds no direct access in force on the tenant, so no invite they made could be accepted.</summary>
+    public const string MakerNotInForce = "member_invite_maker_not_in_force";
 }
 
 public class CreateMemberInviteRequest

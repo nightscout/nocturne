@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -53,9 +54,9 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
 
     private sealed record Seeded(Guid Tenant, Guid Manager, Guid Person, Guid ViewerRole, Guid CaretakerRole, Guid AdminRole);
 
-    private NocturneDbContext Context(Guid tenant, Guid? actor)
+    private NocturneDbContext Context(Guid tenant, Guid? actor, IInterceptor? interceptor = null)
     {
-        var context = TestContexts.Context(database.AppConnectionString)
+        var context = TestContexts.Context(database.AppConnectionString, interceptors: interceptor is null ? null : [interceptor])
             .ActingAs(actor is { } subject ? new TestAuditActor { SubjectId = subject } : null);
         context.TenantId = tenant;
         return context;
@@ -211,7 +212,7 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
     private async Task<string> InviteByAsync(Seeded s, Guid maker)
     {
         var token = $"token-{Guid.NewGuid():N}";
-        await new MemberInviteRepository(Contexts(s.Tenant)).CreateAsync(
+        await Contexts(s.Tenant).StoreMemberInviteAsync(
             new NewMemberInvite(
                 s.Tenant, maker, HashUtils.Sha256Hex(token), [s.ViewerRole], null, "Family", false,
                 Now.UtcDateTime.AddDays(7), null, Now.UtcDateTime, null),
@@ -481,6 +482,56 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
         (await ReadInTenantAsync(s.Tenant, $"SELECT count(*)::text FROM chat_identity_directory WHERE nocturne_user_id = '{s.Person}'")).Should().Equal("0");
         (await RowsAsync(s.Tenant, s.Person))[^1].Should().Match<Row>(r => r.EventType == AuthAuditEventType.MemberRemoved && r.How == "removed");
     }
+
+    /// <summary>
+    /// The membership stays in force for the team, so only the direct reason says the maker may no longer invite.
+    /// </summary>
+    [Fact]
+    public async Task An_invite_that_waits_for_the_removal_of_its_makers_direct_reason_is_refused_though_the_teams_keeps_them_a_member()
+    {
+        var s = await SeedAsync("mixed-create-race");
+        (await TenantService(Contexts(s.Tenant, s.Manager)).AddMemberAsync(s.Tenant, s.Person, [s.CaretakerRole])).Should().BeTrue();
+        await TeamReasonAsync(s.Tenant, s.Person, s.ViewerRole, "Clinic");
+        Task<MemberInviteCreation>? creation = null;
+        var hook = new BeforeStatement(
+            command => command.CommandText.Contains("DELETE FROM tenant_member_reasons", StringComparison.Ordinal), 1,
+            async () =>
+            {
+                creation = Task.Run(() => CreateInviteAsync(s, s.Person));
+                await Task.WhenAny(creation, PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, creation));
+            },
+            readers: true);
+        var removing = new SuppliedContextFactory(() => Context(s.Tenant, s.Manager, hook));
+
+        (await TenantService(removing).RemoveMemberAsync(s.Tenant, s.Person, Ct)).Ok.Should().BeTrue();
+
+        (await creation!.WaitAsync(Eventually.DefaultPatience)).Should().Be(
+            new MemberInviteCreation(null, MemberInviteCreationRefusal.MakerNotInForce));
+        (await KindsAsync(s.Tenant, s.Person)).Should().Equal(MembershipReasonKind.Team);
+        (await new MemberInviteRepository(Contexts(s.Tenant)).GetForTenantAsync(s.Tenant, Ct)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_invite_ends_with_its_makers_direct_reason_though_a_teams_never_ends()
+    {
+        var s = await SeedAsync("mixed-create-end");
+        var end = Now.UtcDateTime.AddDays(2);
+        (await new TenantMembershipRepository(Contexts(s.Tenant), AccountLinkRoutes.Off).AddMemberAsync(
+            new NewTenantMember(s.Tenant, s.Person, [s.CaretakerRole], AccessEndsAt: end) { How = MembershipJoinHow.Direct, By = null }, Ct)).Should().BeTrue();
+        await TeamReasonAsync(s.Tenant, s.Person, s.ViewerRole, "Clinic");
+
+        (await CreateInviteAsync(s, s.Person)).Refusal.Should().BeNull();
+
+        (await new MemberInviteRepository(Contexts(s.Tenant)).GetForTenantAsync(s.Tenant, Ct))
+            .Should().ContainSingle().Which.AccessEndsAt.Should().Be(end);
+    }
+
+    private Task<MemberInviteCreation> CreateInviteAsync(Seeded s, Guid maker) =>
+        new MemberInviteRepository(Contexts(s.Tenant)).CreateAsync(
+            new NewMemberInvite(
+                s.Tenant, maker, HashUtils.Sha256Hex($"token-{Guid.NewGuid():N}"), [s.ViewerRole], null, null, false,
+                Now.UtcDateTime.AddDays(7), null, Now.UtcDateTime, null),
+            Ct);
 
     [Fact]
     public async Task Removing_a_team_only_member_is_refused_as_access_from_a_team_and_writes_nothing()
