@@ -15,12 +15,13 @@
  * be written against that. A form built with `form()`'s arguments submits; see `remoteForm`.
  *
  * Not mirrored: reactivity beyond overrides, form state and `deferredQuery`'s settle, and
- * per-argument caching. Adding or releasing an override, or settling a `deferredQuery`, re-renders
- * whatever read `current`; the getters otherwise read a snapshot rather than a signal, so nothing
- * else re-renders when a pending resource settles. A test that needs a value on screen builds the
- * resource with `remoteQuery`, which is settled before the first read and re-reads its source on
- * every access, keeping whatever reactivity that source has, or with `deferredQuery` when the
- * answer arrives mid-test.
+ * per-argument caching. Adding or releasing an override, settling a `deferredQuery`, or the
+ * settling of a `refresh` that `remoteQuery`'s `live` names, re-renders whatever read `current`;
+ * the getters otherwise read a snapshot rather than a signal, so nothing else re-renders when a
+ * pending resource settles. A test that needs a value on screen builds the resource with
+ * `remoteQuery`, which is settled before the first read and re-reads its source on every access,
+ * keeping whatever reactivity that source has, or with `deferredQuery` when the answer arrives
+ * mid-test.
  */
 import { createSubscriber } from "svelte/reactivity";
 import type { StandardSchema } from "#lib/api/kit-form-key.js";
@@ -180,7 +181,9 @@ class QueryResource<T> implements RemoteQueryStub<T> {
 
   #value(): Promise<T> {
     return this.#start().then(() => {
-      if (!this.#read) throw new Error("the resource settled without a value");
+      if (!this.#read) {
+        throw this.#error ?? new Error("the resource settled without a value");
+      }
       return this.#overridden(this.#read);
     });
   }
@@ -190,7 +193,9 @@ class QueryResource<T> implements RemoteQueryStub<T> {
   }
 
   refresh(): Promise<void> {
-    if (this.#live.refresh) return Promise.resolve(this.#live.refresh());
+    if (this.#live.refresh) {
+      return Promise.resolve(this.#live.refresh()).then(() => this.changed());
+    }
     this.#promise = null;
     return this.#start();
   }
@@ -222,6 +227,17 @@ export function createQueryResource<T>(run: () => Promise<T>): RemoteQueryStub<T
 export function remoteQuery<T>(read: () => T, live: LiveQueryState = {}): RemoteQueryStub<T> {
   const resource = new QueryResource<T>(async () => read(), read, live);
   resource.settle(read);
+  return resource;
+}
+
+/**
+ * A `remoteQuery` that is not settled when it is made: it starts at once, settles on a later tick,
+ * and re-renders whatever read `current` when it lands, as a remote query does on its first answer.
+ * For a test that holds what a reader does before the answer, or on a read that finds it settled.
+ */
+export function settlingQuery<T>(read: () => T, live: LiveQueryState = {}): RemoteQueryStub<T> {
+  const resource = new QueryResource<T>(async () => read(), read, live);
+  void resource.then(() => resource.changed());
   return resource;
 }
 
