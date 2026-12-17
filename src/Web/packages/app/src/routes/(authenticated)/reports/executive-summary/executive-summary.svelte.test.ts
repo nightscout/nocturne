@@ -192,3 +192,23 @@ it("shows the reliability badge without a note when range analytics carries no r
     .element(page.getByText("Days of data are counted on UTC days."))
     .not.toBeInTheDocument();
 });
+
+it("writes the percentages of the figure strip with the viewer's decimal mark", async () => {
+  applyPreferences({ regionFormat: "de-DE" });
+  try {
+    render(ExecutiveSummary);
+    await expect.element(page.getByText("4,0", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("26,0", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("4.0", { exact: true })).not.toBeInTheDocument();
+  } finally {
+    applyPreferences({ regionFormat: "" });
+  }
+});
+
+it("shows no CV target when the assessment gave none", async () => {
+  report.variability = { coefficientOfVariation: 31.6 };
+  const { container } = render(ExecutiveSummary);
+  const cvCard = cardWith(container, "Glucose stability");
+  await expect.element(cvCard.getByText("32%", { exact: true })).toBeVisible();
+  await expect.element(cvCard.getByText(/^Target:/)).not.toBeInTheDocument();
+});

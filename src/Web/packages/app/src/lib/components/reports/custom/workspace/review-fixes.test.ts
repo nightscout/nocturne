@@ -119,7 +119,7 @@ describe("glucose in words", () => {
     report.setSource(table, "event_response");
     table.events.updateMoment(0, { startGlucose: { min: 180 } });
 
-    expect(report.caption(table)).toContain("10 mmol/L");
+    expect(report.caption(table)).toContain("10.0 mmol/L");
     expect(report.caption(table)).not.toContain("mg/dL");
   });
 });

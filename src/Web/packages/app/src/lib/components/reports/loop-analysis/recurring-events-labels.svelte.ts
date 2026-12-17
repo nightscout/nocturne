@@ -13,7 +13,7 @@ import {
   type RecurringEventResult,
   type RecurringEventsRules,
 } from "#lib/api/index.js";
-import { bg, bgDelta, bgLabel, hourLabel, time } from "#lib/utils/formatting.js";
+import { bgDelta, bgLabel, hourLabel, time, bgText, wholePercent } from "#lib/utils/formatting.js";
 import { plural } from "#lib/utils/plural.js";
 import { atMinute, twoPlaces } from "./daily-profile-view";
 import type { HourBar } from "./loop-health-view";
@@ -61,7 +61,7 @@ const minutesText = (ms: number | undefined) =>
   plural(Math.round((ms ?? 0) / MINUTE_MS), ["# minute", "# minutes"]);
 const hoursText = (ms: number | undefined) => plural((ms ?? 0) / HOUR_MS, ["# hour", "# hours"]);
 const clock = (hour: number | undefined) => hourLabel(atMinute((hour ?? 0) * 60));
-const glucose = (mgdl: number | undefined) => `${bg(mgdl ?? 0)} ${bgLabel()}`;
+const glucose = (mgdl: number | undefined) => `${bgText(mgdl ?? 0)} ${bgLabel()}`;
 
 /** How the report finds each event, stated from the rules the API applied. */
 export function howFound(
@@ -78,7 +78,7 @@ export function howFound(
     case RecurringEventKind.OvernightLow:
       return `A low is glucose below ${low} for ${episode} or more. The report counts a low that starts from ${clock(r?.overnightFromHour)} to ${clock(r?.overnightToHour)}.`;
     case RecurringEventKind.EarlyMorningRise:
-      return `For each night, the report finds the largest increase from ${clock(r?.earlyRiseFromHour)} to ${clock(r?.earlyRiseToHour)}. It counts the increase when it is more than ${bgDelta(r?.earlyRiseMgdl ?? 0, false)} ${bgLabel()}. From ${clock(r?.earlyRiseCutoffFromHour)}, the time stops at the first carbs or the first manual bolus. It also stops at the first rise with no carbs logged that increases ${bgDelta(r?.earlyRiseFastMgdl ?? 0, false)} ${bgLabel()} or more in ${minutesText(r?.earlyRiseFastWithinMs)}. A slower rise does not stop the time. A night with a low after midnight is not counted. An increase that starts below ${low} is not counted. The report does not check a night with less than ${hoursText(r?.earlyRiseMinimumWindowMs)} of time. It also does not check a night with less than ${Math.round((r?.earlyRiseMinimumReadingShare ?? 0) * 100)}% of its CGM readings.`;
+      return `For each night, the report finds the largest increase from ${clock(r?.earlyRiseFromHour)} to ${clock(r?.earlyRiseToHour)}. It counts the increase when it is more than ${bgDelta(r?.earlyRiseMgdl ?? 0, false)} ${bgLabel()}. From ${clock(r?.earlyRiseCutoffFromHour)}, the time stops at the first carbs or the first manual bolus. It also stops at the first rise with no carbs logged that increases ${bgDelta(r?.earlyRiseFastMgdl ?? 0, false)} ${bgLabel()} or more in ${minutesText(r?.earlyRiseFastWithinMs)}. A slower rise does not stop the time. A night with a low after midnight is not counted. An increase that starts below ${low} is not counted. The report does not check a night with less than ${hoursText(r?.earlyRiseMinimumWindowMs)} of time. It also does not check a night with less than ${wholePercent((r?.earlyRiseMinimumReadingShare ?? 0) * 100)} of its CGM readings.`;
     case RecurringEventKind.LongHigh:
       return (
         `A high is glucose above ${high} for ${episode} or more. The report counts a high of more than ${hoursText(r?.longHighMs)}. There must be no carbs and no rise with no carbs logged from ${hoursText(r?.longHighCarbFreeBeforeMs)} before it to its end.` +
@@ -233,13 +233,13 @@ export function occurrenceFigures(o: RecurringEventOccurrence): string[] {
   if (o.fatGrams != null) figures.push(`${o.fatGrams} g fat`);
   if (o.proteinGrams != null) figures.push(`${o.proteinGrams} g protein`);
   if (o.startGlucose != null && o.peak != null)
-    figures.push(`${bg(o.startGlucose)} to ${bg(o.peak)} ${units}`);
-  else if (o.startGlucose != null) figures.push(`Start ${bg(o.startGlucose)} ${units}`);
-  else if (o.peak != null) figures.push(`Peak ${bg(o.peak)} ${units}`);
+    figures.push(`${bgText(o.startGlucose)} to ${bgText(o.peak)} ${units}`);
+  else if (o.startGlucose != null) figures.push(`Start ${bgText(o.startGlucose)} ${units}`);
+  else if (o.peak != null) figures.push(`Peak ${bgText(o.peak)} ${units}`);
   if (o.rise != null) figures.push(`Increase ${bgDelta(o.rise, false)} ${units}`);
   if (o.drop != null) figures.push(`Decrease ${bgDelta(o.drop, false)} ${units}`);
-  if (o.nadir != null) figures.push(`Lowest ${bg(o.nadir)} ${units}`);
-  if (o.mean != null) figures.push(`Mean ${bg(o.mean)} ${units}`);
+  if (o.nadir != null) figures.push(`Lowest ${bgText(o.nadir)} ${units}`);
+  if (o.mean != null) figures.push(`Mean ${bgText(o.mean)} ${units}`);
   if (o.hoursAfterMeal != null)
     figures.push(`Peak ${twoPlaces(o.hoursAfterMeal)} h after the meal`);
   if (o.minutes != null) figures.push(plural(Math.round(o.minutes), ["# minute", "# minutes"]));

@@ -2,7 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ALERT_PRESETS } from "#lib/test-stubs/alert-presets.js";
-import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
+import { glucoseUnits, regionFormat } from "#lib/stores/appearance-store.svelte.js";
 import { convertRateFromDisplayUnits } from "#lib/utils/formatting.js";
 
 vi.mock("#lib/api/generated/alertRules.generated.remote.js", async () => {
@@ -126,6 +126,24 @@ describe("SettingsStep age input", () => {
 describe("SettingsStep glucose input", () => {
   afterEach(() => {
     glucoseUnits.current = "mg/dl";
+    regionFormat.current = "";
+  });
+
+  it("fills a number input with a plain number in a comma-decimal locale, on open and after a blur", async () => {
+    glucoseUnits.current = "mmol";
+    regionFormat.current = "de-DE";
+    const draft = draftFor("low");
+    draft.leaf!.threshold!.value = 72;
+    renderStep(draft);
+
+    const input = page.getByRole("spinbutton", {
+      name: "Alert when glucose is below",
+    });
+    await expect.element(input).toHaveValue(4);
+    await input.fill("4.5");
+    await input.fill("4");
+    await input.element().blur();
+    await expect.element(input).toHaveValue(4);
   });
 
   it("keeps converting a threshold as glucose", async () => {

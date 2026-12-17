@@ -32,6 +32,7 @@ vi.mock("#lib/stores/appearance-store.svelte.js", () => ({
 
 // Dynamic import so the mocks are established first
 const { entryDetails, entryLabel, entrySummary } = await import("./entry-summary.svelte");
+const { regionFormat } = await import("#lib/stores/appearance-store.svelte.js");
 
 const bolus = (data: Bolus): EntryRecord => ({ kind: "bolus", data });
 const carbs = (data: CarbIntake): EntryRecord => ({ kind: "carbs", data });
@@ -170,8 +171,19 @@ describe("a BG check in the person's unit", () => {
 
   it("reads in mmol/L for a person who uses mmol/L", () => {
     preferences.units = "mmol";
-    expect(entryLabel(bgCheck({ mgdl: 180 }))).toBe("10 mmol/L");
-    expect(entrySummary(bgCheck({ mgdl: 180 }))).toBe("10 mmol/L");
+    expect(entryLabel(bgCheck({ mgdl: 180 }))).toBe("10.0 mmol/L");
+    expect(entrySummary(bgCheck({ mgdl: 180 }))).toBe("10.0 mmol/L");
+  });
+
+  it("writes the decimal mark of the regional format, with the trailing zero", () => {
+    preferences.units = "mmol";
+    regionFormat.current = "de-DE";
+    try {
+      expect(entryLabel(bgCheck({ mgdl: 180 }))).toBe("10,0 mmol/L");
+      expect(entrySummary(bgCheck({ mgdl: 180 }))).toBe("10,0 mmol/L");
+    } finally {
+      regionFormat.current = "";
+    }
   });
 
   it("names the category when the check holds no reading", () => {

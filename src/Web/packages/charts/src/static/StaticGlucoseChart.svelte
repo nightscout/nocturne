@@ -9,7 +9,7 @@
   import { dashOf } from "../print/patterns.js";
   import { curveMonotoneX, scaleTime } from "d3";
   import { getGlucoseColor, getGlucoseColorContinuous } from "../colors.js";
-  import { glucoseValue, formatClockTime, type ChartFormat, type GlucoseUnits } from "../format.js";
+  import { glucoseText, formatClockTime, type ChartFormat, type GlucoseUnits } from "../format.js";
   import type { ChartLabels } from "../labels.js";
   import { gradientStroke, paint, staticText, type StaticRender } from "../theme/static-theme.js";
   import type { ChartDataView, GlucosePoint } from "../view/chart-data-view.svelte.js";
@@ -134,7 +134,7 @@
         ticks={5}
         grid={{ stroke: text.border }}
         rule={false}
-        format={(v: number) => String(glucoseValue(v, glucoseUnits))}
+        format={(v: number) => glucoseText(v, glucoseUnits, format.locale)}
         tickLabelProps={{ fill: text.muted, fontSize: 12, style: text.font }}
       />
       <Axis
