@@ -109,6 +109,100 @@ public class RecentTreatmentRepublishTests : IDisposable
         (await PublishAsync(50)).Should().Be(0);
     }
 
+    /// <summary>
+    /// The uploader's restatement reaches the source too, so the copy the source serves next is the record as
+    /// it stands rather than an edit of it.
+    /// </summary>
+    [Fact]
+    public async Task A_record_another_uploader_restates_is_the_baseline_its_source_is_compared_with_next()
+    {
+        await CrawlAsync(35);
+        await _treatments.CreateTreatmentsAsync([UploadedBy("aaps-uploader", 40)], WriteOrigin.Live);
+        var restated = await _context.CarbIntakes.AsNoTracking().SingleAsync(c => c.LegacyId == "t-1");
+        (restated.Carbs, restated.DataSource, restated.UpstreamFingerprint).Should().Be((40, Source, null));
+
+        (await PublishAsync(41)).Should().Be(0, "the source's copy is taken as the baseline");
+        (await StoredCarbsAsync()).Should().Be(40);
+
+        (await PublishAsync(50)).Should().Be(1, "the source changed the record after that");
+        (await StoredCarbsAsync()).Should().Be(50);
+    }
+
+    /// <summary>A meal's carbs stored under a legacy id of their own are written under it, not under the meal's.</summary>
+    [Fact]
+    public async Task A_meal_another_uploader_restates_clears_the_fingerprint_of_carbs_keyed_apart_from_its_bolus()
+    {
+        var meal = Guid.CreateVersion7();
+        _context.Boluses.Add(new BolusEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            LegacyId = "m-1",
+            DataSource = Source,
+            Insulin = 4,
+            Timestamp = At,
+            CorrelationId = meal,
+            UpstreamFingerprint = "F1",
+        });
+        _context.CarbIntakes.Add(new CarbIntakeEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            LegacyId = "m-1-carbs",
+            DataSource = Source,
+            Carbs = 40,
+            Timestamp = At,
+            CorrelationId = meal,
+            UpstreamFingerprint = "F1",
+        });
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+
+        await _treatments.CreateTreatmentsAsync(
+            [
+                new Treatment
+                {
+                    Id = "m-1",
+                    EventType = "Meal Bolus",
+                    Insulin = 5,
+                    Carbs = 50,
+                    Created_at = "2026-03-01T12:00:00.000Z",
+                    DataSource = "aaps-uploader",
+                },
+            ],
+            WriteOrigin.Live);
+
+        var bolus = await _context.Boluses.AsNoTracking().SingleAsync();
+        (bolus.Insulin, bolus.DataSource, bolus.UpstreamFingerprint).Should().Be((5, Source, null));
+        var carbs = await _context.CarbIntakes.AsNoTracking().SingleAsync();
+        (carbs.LegacyId, carbs.Carbs, carbs.DataSource, carbs.UpstreamFingerprint).Should().Be(("m-1-carbs", 50, Source, null));
+    }
+
+    [Fact]
+    public async Task A_live_pull_of_another_uploaders_record_is_announced_as_a_pull_and_so_is_the_next()
+    {
+        await _treatments.CreateTreatmentsAsync([UploadedBy("aaps-uploader", 35)], WriteOrigin.Backfill);
+        var announced = new List<Treatment>();
+        _events.Setup(e => e.OnUpdatedAsync(It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
+            .Callback<Treatment, CancellationToken>((t, _) => announced.Add(t))
+            .Returns(Task.CompletedTask);
+
+        await CrawlAsync(50);
+
+        var stored = await _context.CarbIntakes.AsNoTracking().SingleAsync(c => c.LegacyId == "t-1");
+        (stored.Carbs, stored.DataSource, stored.WrittenLive).Should().Be((50, "aaps-uploader", false));
+
+        await CrawlAsync(60);
+
+        (await StoredCarbsAsync()).Should().Be(60, "the row was never sent to Nightscout, so its copy is no echo");
+        announced.Should().HaveCount(2).And.AllSatisfy(t =>
+        {
+            t.PulledFromNightscout.Should().BeTrue();
+            t.DataSource.Should().Be("aaps-uploader");
+        });
+        _events.Verify(e => e.OnCreatedAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     [Fact]
     public async Task A_row_stored_before_fingerprints_is_not_overwritten()
     {
@@ -212,16 +306,16 @@ public class RecentTreatmentRepublishTests : IDisposable
     }
 
     [Fact]
-    public async Task A_live_republish_marks_the_span_written_live_and_announces_the_treatment_as_updated()
+    public async Task A_live_republish_announces_the_treatment_as_a_pulled_update_and_does_not_mark_the_span_written_live()
     {
         await _publisher.PublishTreatmentsAsync([Override(60)], Source, WriteOrigin.Backfill);
         (await StoredSpanAsync()).WrittenLive.Should().BeFalse();
 
         (await _publisher.PublishRecentTreatmentsAsync([Override(30)], Source, WriteOrigin.Live)).Should().Be(1);
 
-        (await StoredSpanAsync()).WrittenLive.Should().BeTrue();
+        (await StoredSpanAsync()).WrittenLive.Should().BeFalse("write-back sends no pulled treatment");
         _events.Verify(e => e.OnUpdatedAsync(
-            It.Is<Treatment>(t => t.LegacyId == "ov-1" && t.Duration == 30), It.IsAny<CancellationToken>()), Times.Once);
+            It.Is<Treatment>(t => t.LegacyId == "ov-1" && t.Duration == 30 && t.PulledFromNightscout && t.DataSource == Source), It.IsAny<CancellationToken>()), Times.Once);
         _events.Verify(e => e.OnCreatedAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -425,6 +519,13 @@ public class RecentTreatmentRepublishTests : IDisposable
         Id = "t-1", EventType = "Carb Correction", Carbs = carbs,
         Created_at = "2026-03-01T12:00:00.000Z", DataSource = Source,
     };
+
+    private static Treatment UploadedBy(string source, double carbs)
+    {
+        var treatment = Treatment(carbs);
+        treatment.DataSource = source;
+        return treatment;
+    }
 
     private Task<bool> CrawlAsync(double carbs) => CrawlAsync(Treatment(carbs));
 
