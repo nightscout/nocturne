@@ -35,6 +35,7 @@
   import TextureSwatch from "../print/TextureSwatch.svelte";
   import { patternClass } from "../print/patterns.js";
   import { bandScale, valueScale } from "./bar-layout.js";
+  import { wholePercent } from "../format.js";
 
   interface Props {
     /** The parts, in stacking order: bottom to top when vertical, left to right when horizontal. */
@@ -42,6 +43,8 @@
     orientation?: "vertical" | "horizontal";
     /** The whole the parts are out of. */
     max?: number;
+    /** The regional format the default part value is written in. */
+    locale: string;
     /** A part's value as the key prints it, and the tooltip unless `tooltipValue` is given. */
     formatValue?: (value: number) => string;
     /** A part's value as the tooltip prints it: a text, or a number with a layerchart format. */
@@ -61,7 +64,8 @@
     segments,
     orientation = "vertical",
     max = 100,
-    formatValue = (value: number) => `${Math.round(value)}%`,
+    locale,
+    formatValue = (value: number) => wholePercent(value, locale),
     tooltipValue,
     showLabels = true,
     keyOnScreen = false,

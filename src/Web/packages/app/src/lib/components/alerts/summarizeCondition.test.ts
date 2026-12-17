@@ -177,7 +177,7 @@ describe("summarizeCondition", () => {
         type: "threshold",
         threshold: { operator: "<", value_from: { fact: AlertLimitFact.TargetLow, offset: -18 } },
       })
-    ).toBe("Glucose below target low minus 1 mmol/L");
+    ).toBe("Glucose below target low minus 1.0 mmol/L");
     glucoseUnits.current = "mg/dl";
   });
 
@@ -255,7 +255,7 @@ describe("summarizeCondition", () => {
         type: "threshold",
         threshold: { operator: "<", value: 72, clear_margin: 18 },
       });
-      expect(summary).toBe("Glucose below 4 mmol/L, clear margin 1 mmol/L");
+      expect(summary).toBe("Glucose below 4.0 mmol/L, clear margin 1.0 mmol/L");
     } finally {
       glucoseUnits.current = "mg/dl";
     }

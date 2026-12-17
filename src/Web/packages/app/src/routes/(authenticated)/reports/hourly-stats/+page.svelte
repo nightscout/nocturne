@@ -17,13 +17,14 @@
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import {
-    bg,
     bgEdges,
     bgLabel,
     bgRange,
     formatList,
     formatNumber,
     formatShortDate,
+    bgText,
+    fixedPercent,
   } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
   import HourlyRangeBars from "#lib/components/reports/hourly-patterns/HourlyRangeBars.svelte";
@@ -65,7 +66,7 @@
     `${formatShortDate(patternsResource.date.from, true)} – ${formatShortDate(patternsResource.date.to, true)}`
   );
 
-  const percent = (value: number | undefined, digits = 0) => `${(value ?? 0).toFixed(digits)}%`;
+  const percent = (value: number | undefined, digits = 0) => fixedPercent(value ?? 0, digits);
 
   const hourList = (list: HourlyPattern[]) => formatList(list.map((h) => hourSpan(h.hour ?? 0)));
 </script>
@@ -169,7 +170,7 @@
                         {percent(hour.aboveRange, 1)}
                       </Table.Cell>
                       <Table.Cell class="text-right tabular-nums">
-                        {bg(hour.median ?? 0)}
+                        {bgText(hour.median ?? 0)}
                       </Table.Cell>
                       <Table.Cell class="text-right tabular-nums whitespace-nowrap">
                         {bgEdges(hour.percentiles?.p25 ?? 0, hour.percentiles?.p75 ?? 0)}
@@ -201,8 +202,8 @@
               {#if edges}
                 <p class="text-muted-foreground">
                   In range is {bgRange(edges.low, edges.targetTop)}, the international consensus
-                  target. Below range is under {bg(edges.low)}
-                  {bgLabel()}, and very low is under {bg(edges.veryLow)}
+                  target. Below range is under {bgText(edges.low)}
+                  {bgLabel()}, and very low is under {bgText(edges.veryLow)}
                   {bgLabel()}. Tight range,
                   {bgRange(edges.low, edges.tightTop)}, is a narrower part of the target that some
                   people and care teams also look at.

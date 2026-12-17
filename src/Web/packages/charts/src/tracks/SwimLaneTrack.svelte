@@ -9,9 +9,7 @@
   import type { DisplaySpan } from "../view/chart-data-view.svelte.js";
   import type { SwimLanePosition } from "../view/track-layout.js";
   import { spansInDomain } from "../view/visible-spans.js";
-
-  /** A span of any lane: only the profile lane's spans carry a name. */
-  type LaneSpan = DisplaySpan & { profileName?: string };
+  import { profileSpanName } from "../view/profile-activation.js";
 
   const ctx = getGlucoseChartContext();
   const chartCtx = getChartContext();
@@ -22,11 +20,11 @@
 
 {#snippet lane(
   position: SwimLanePosition,
-  spans: readonly LaneSpan[],
+  spans: readonly DisplaySpan[],
   label: string,
   backgroundClass: string,
   spanClass: string,
-  start: Snippet<[LaneSpan, number, number]>,
+  start: Snippet<[DisplaySpan, number, number]>,
 )}
   <ChartClipPath>
     <Rect
@@ -71,22 +69,22 @@
   </text>
 {/snippet}
 
-{#snippet pumpModeStart(span: LaneSpan, x: number, y: number)}
+{#snippet pumpModeStart(span: DisplaySpan, x: number, y: number)}
   {#snippet glyph()}
     <PumpModeIcon state={span.state ?? ""} size={10} color={markerInk(ctx, span.color)} />
   {/snippet}
   {@render iconStart(x, y, glyph)}
 {/snippet}
 
-{#snippet overrideStart(span: LaneSpan, x: number, y: number)}
+{#snippet overrideStart(span: DisplaySpan, x: number, y: number)}
   {@render textStart(x, y, span.state)}
 {/snippet}
 
-{#snippet profileStart(span: LaneSpan, x: number, y: number)}
-  {@render textStart(x, y, span.profileName)}
+{#snippet profileStart(span: DisplaySpan, x: number, y: number)}
+  {@render textStart(x, y, profileSpanName(span, ctx.format.locale))}
 {/snippet}
 
-{#snippet activityStart(span: LaneSpan, x: number, y: number)}
+{#snippet activityStart(span: DisplaySpan, x: number, y: number)}
   {#snippet glyph()}
     <ActivityCategoryIcon
       kind={span.kind}

@@ -1,5 +1,6 @@
 <!-- The best moments: the best day, the longest run in range, the full days and the best month. -->
 <script lang="ts">
+  import { typedPercent, wholePercent } from "#lib/utils/formatting.js";
   import { WrappedSlideKind, type WrappedSlide, type WrappedStory } from "@nocturne/api-client";
   import { countUp } from "../engine/count-up.js";
   import { plot, type Build } from "../engine/dot-field.svelte.js";
@@ -99,7 +100,7 @@
     </div>
     <div class="stamp wrapped-rise" style:--d="2300ms">
       <span class="text-wrapped-fig font-bold tabular-nums stamp-fig"
-        >{numberText(best.tirPercent ?? 0)}%</span
+        >{wholePercent(best.tirPercent ?? 0)}</span
       >
       <span class="stamp-words">
         in range, {glucoseText(view.range.low, view.unit)} to {glucoseText(
@@ -218,7 +219,7 @@
           style:--d="1500ms"
           style:--top="{(1 - level(p, SWARM.lo, SWARM.hi)) * 100}%"
         >
-          <span>{p}%</span>
+          <span>{typedPercent(p)}</span>
         </div>
       {/each}
       <div
@@ -237,7 +238,7 @@
     </div>
     <div class="month-fig wrapped-rise" style:--d="1800ms">
       <span class="text-wrapped-fig font-bold tabular-nums"
-        >{numberText(month.tirPercent ?? 0)}%</span
+        >{wholePercent(month.tirPercent ?? 0)}</span
       >
       <span class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82">
         of the time in range, {glucoseText(view.range.low, view.unit)} to {glucoseText(

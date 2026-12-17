@@ -11,11 +11,11 @@
   import { fly } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import {
-    formatGlucoseValue,
     formatLocale,
     formatMonthLabel,
     formatShortDate,
     formatWeekdayDate,
+    bgText,
   } from "#lib/utils/formatting.js";
   import { toDayString } from "#lib/utils/date-range.js";
   import { firstDayOfWeek } from "#lib/components/calendar/calendar-date.js";
@@ -352,7 +352,7 @@
                             class="text-sm font-bold tabular-nums text-(--avg-color)"
                             style:--avg-color={glucoseColorScale(d.averageGlucoseMgdl)}
                           >
-                            {formatGlucoseValue(d.averageGlucoseMgdl, units)}
+                            {bgText(d.averageGlucoseMgdl, units)}
                           </span>
                           <span class="text-muted-foreground">
                             avg {unitLabel}

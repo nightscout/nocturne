@@ -3,7 +3,7 @@
  * describes what was detected and why, never whether that is good or bad.
  */
 import { ClusterConfidence, type GlucoseCluster } from "#lib/api/index.js";
-import { bg, bgLabel, formatList } from "#lib/utils/formatting.js";
+import { bgLabel, formatList, bgText, typedPercent } from "#lib/utils/formatting.js";
 import { plural } from "#lib/utils/plural.js";
 
 export function confidenceLabel(c: ClusterConfidence | undefined): string {
@@ -45,10 +45,10 @@ export function describeCluster(cluster: GlucoseCluster): string {
   if (d.peakIncoherenceRatio != null) {
     const percent = Math.round(d.peakIncoherenceRatio * 100);
     // @wc-include
-    parts.push(`${percent}% incoherent`);
+    parts.push(`${typedPercent(percent)} incoherent`);
   }
   if (d.spikePromoted && d.maxStep != null) {
-    const step = `${bg(d.maxStep)} ${bgLabel()}`;
+    const step = `${bgText(d.maxStep)} ${bgLabel()}`;
     // @wc-include
     parts.push(`${step} single-step change`);
   }
