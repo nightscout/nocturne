@@ -65,9 +65,7 @@ vi.mock("#lib/api/generated/alertRules.generated.remote.js", async () => {
       return remoteQuery(() => recipientsCurrent);
     },
     keepChannel: remoteCommand((args) => keepChannel(args)),
-    classifyRelayChannelRequirement: remoteCommand((args) =>
-      classifyRelayChannelRequirement(args)
-    ),
+    classifyRelayChannelRequirement: remoteCommand((args) => classifyRelayChannelRequirement(args)),
   };
 });
 
