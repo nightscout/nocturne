@@ -27,7 +27,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
 {
     private readonly ITreatmentService _treatmentService;
     private readonly LegacyTreatmentRepositories _repositories;
-    private readonly IBasalInjectionRepository _repositories.BasalInjections;
+    private readonly IBasalInjectionRepository _basalInjectionRepository;
     private readonly IPatientInsulinRepository _patientInsulinRepository;
     private readonly IBasalRateResolver _basalRateResolver;
     private readonly IPatientDeviceStamper _patientDeviceStamper;
@@ -48,7 +48,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     {
         _treatmentService = treatmentService ?? throw new ArgumentNullException(nameof(treatmentService));
         _repositories = repositories ?? throw new ArgumentNullException(nameof(repositories));
-        _repositories.BasalInjections = basalInjectionRepository ?? throw new ArgumentNullException(nameof(basalInjectionRepository));
+        _basalInjectionRepository = basalInjectionRepository ?? throw new ArgumentNullException(nameof(basalInjectionRepository));
         _patientInsulinRepository = patientInsulinRepository ?? throw new ArgumentNullException(nameof(patientInsulinRepository));
         _basalRateResolver = basalRateResolver ?? throw new ArgumentNullException(nameof(basalRateResolver));
         _patientDeviceStamper = patientDeviceStamper ?? throw new ArgumentNullException(nameof(patientDeviceStamper));
@@ -165,7 +165,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
 
     public Task<bool> RedateBasalInjectionsAsync(
         IEnumerable<BasalInjection> records, string source, CancellationToken cancellationToken = default)
-        => RedateAsync(records, _repositories.BasalInjections, source, StoredRedate.Record, cancellationToken);
+        => RedateAsync(records, _basalInjectionRepository, source, StoredRedate.Record, cancellationToken);
 
     public Task<bool> RedateBGChecksAsync(
         IEnumerable<BGCheck> records, string source, CancellationToken cancellationToken = default)
@@ -215,7 +215,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default)
         => PublishAsync(
-            records, _repositories.BasalInjections, source, origin, cancellationToken,
+            records, _basalInjectionRepository, source, origin, cancellationToken,
             beforeWrite: async recordList =>
             {
                 await ResolvePatientInsulinsAsync(recordList, InsulinRole.Basal, origin, cancellationToken);
@@ -235,7 +235,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             () => _repositories.BGChecks.GetLatestTimestampAsync(source, notAfter, cancellationToken),
             () => _repositories.BolusCalculations.GetLatestTimestampAsync(source, notAfter, cancellationToken),
             () => _repositories.TempBasals.GetLatestTimestampAsync(source, notAfter, cancellationToken),
-            () => _repositories.BasalInjections.GetLatestTimestampAsync(source, notAfter, cancellationToken),
+            () => _basalInjectionRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken),
             () => _repositories.Notes.GetLatestTimestampAsync(source, notAfter, cancellationToken),
             () => _repositories.DeviceEvents.GetLatestTimestampAsync(source, notAfter, cancellationToken));
 
@@ -255,7 +255,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
                 _repositories.BolusCalculations.GetLatestTimestampAsync(source, notAfter, cancellationToken),
             SyncDataType.TempBasals => _repositories.TempBasals.GetLatestTimestampAsync(source, notAfter, cancellationToken),
             SyncDataType.BasalInjections =>
-                _repositories.BasalInjections.GetLatestTimestampAsync(source, notAfter, cancellationToken),
+                _basalInjectionRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken),
             SyncDataType.Notes => _repositories.Notes.GetLatestTimestampAsync(source, notAfter, cancellationToken),
             SyncDataType.DeviceEvents => _repositories.DeviceEvents.GetLatestTimestampAsync(source, notAfter, cancellationToken),
             _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Not a treatment type."),
