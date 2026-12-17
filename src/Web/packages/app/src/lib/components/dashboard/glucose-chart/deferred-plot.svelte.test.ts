@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { afterEach, describe, it, expect, vi } from "vitest";
@@ -24,7 +25,7 @@ vi.mock("#lib/api/predictions.remote.js", () => ({
 
 vi.mock("#lib/api/generated/metadatas.generated.remote.js", async () => {
   const { servedChartOptions } = await import("#lib/test-fixtures/served-chart-options.js");
-  return { getChartOptions: () => ({ current: servedChartOptions }) };
+  return { getChartOptions: () => remoteQuery(() => servedChartOptions) };
 });
 
 import Harness from "./DeferredPlotHarness.test.svelte";

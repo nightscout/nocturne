@@ -61,6 +61,8 @@ public class RequireInteractiveSessionTests
         { typeof(OidcController), nameof(OidcController.Link) },
         { typeof(OidcController), nameof(OidcController.LinkCallback) },
         { typeof(OidcController), nameof(OidcController.UnlinkIdentity) },
+        { typeof(PendingIdentityLinkController), nameof(PendingIdentityLinkController.Add) },
+        { typeof(PendingIdentityLinkController), nameof(PendingIdentityLinkController.Decline) },
 
         { typeof(ChatIdentityController), nameof(ChatIdentityController.ClaimLink) },
         { typeof(ConnectedAppsController), nameof(ConnectedAppsController.Revoke) },

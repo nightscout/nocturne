@@ -92,6 +92,7 @@
         {gradient}
         tickLabels={{ fill: text.muted, fontSize: 12, style: text.font }}
         text={{ muted: { fill: text.muted, style: text.font }, strong: { fill: text.foreground, style: text.strong } }}
+        {format}
         formatTick={(value, along) => formatAxisValue(along, value, format)}
       />
     </Canvas>

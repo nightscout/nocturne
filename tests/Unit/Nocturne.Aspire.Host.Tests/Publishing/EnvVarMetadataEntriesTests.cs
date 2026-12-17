@@ -8,7 +8,7 @@ namespace Nocturne.Aspire.Host.Tests.Publishing;
 
 public class EnvVarMetadataEntriesTests
 {
-    private static async Task<(IReadOnlyList<EnvVarMetadataEntry> Entries, IReadOnlyList<string> Secrets)> ReadAsync()
+    private static DistributedApplication Build()
     {
         var builder = DistributedApplication.CreateBuilder();
         builder.AddParameter("instance-key", secret: true).WithPublishMetadata("Instance key", required: true);
@@ -18,13 +18,30 @@ public class EnvVarMetadataEntriesTests
             .WithPublishMetadata("Trusted proxies", defaultValue: "127.0.0.1/32");
         builder.AddParameter("discord-bot-token", "", secret: true);
         builder.AddContainer("watchtower", "watchtower").WithPublishImageMetadata("Watchtower image", "wt:latest", "Watchtower port");
-        using var app = builder.Build();
-        var model = app.Services.GetService(typeof(DistributedApplicationModel)) as DistributedApplicationModel
+        return builder.Build();
+    }
+
+    private static DistributedApplicationModel ModelOf(DistributedApplication app)
+        => app.Services.GetService(typeof(DistributedApplicationModel)) as DistributedApplicationModel
             ?? throw new InvalidOperationException("no model");
+
+    private static async Task<(IReadOnlyList<EnvVarMetadataEntry> Entries, IReadOnlyList<string> Secrets)> ReadAsync()
+    {
+        using var app = Build();
+        var model = ModelOf(app);
 
         return (
             await PortainerComposePublisherExtensions.EnvVarMetadataEntriesAsync(model.Resources, CancellationToken.None),
             InstallScripts.GeneratedSecrets(model));
+    }
+
+    [Fact]
+    public async Task TheHomeAssistantAppTakesItsDefaultsFromTheEntriesWithADefault()
+    {
+        using var app = Build();
+
+        (await HomeAssistantApp.DefaultsAsync(ModelOf(app).Resources, CancellationToken.None)).Should().BeEquivalentTo(
+            new Dictionary<string, string> { ["TRUSTED_PROXIES"] = "127.0.0.1/32", ["WATCHTOWER_IMAGE"] = "wt:latest" });
     }
 
     [Fact]

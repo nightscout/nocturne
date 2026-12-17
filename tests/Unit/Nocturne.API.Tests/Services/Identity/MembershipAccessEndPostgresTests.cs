@@ -1,17 +1,13 @@
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Multitenancy;
-using Nocturne.Core.Contracts.Auth;
 using Nocturne.Connectors.Core.Utilities;
-using Nocturne.API.Configuration;
-using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Logging.Abstractions;
-using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
-using Moq;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Auth;
@@ -19,7 +15,6 @@ using Nocturne.API.Services.Chat;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Wrapped;
 using Nocturne.API.Tests.Services.Wrapped;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
@@ -27,14 +22,12 @@ using Nocturne.Core.Models.Wrapped;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
-using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Security;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
-using Xunit;
 
 namespace Nocturne.API.Tests.Services.Identity;
 
@@ -313,19 +306,10 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
     private static readonly string[] GuestScopes = [Scope.GlucoseRead];
 
     private TenantService Service(
-        INocturneDbContextFactory contexts, GuestSessionCacheService sessions, IMemoryCache? routes = null) => new(
+        INocturneDbContextFactory contexts, GuestSessionCacheService sessions, IMemoryCache? routes = null) => TestTenantService.Build(
         contexts,
-        new TenantRepository(contexts),
-        new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
-        new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
-        new MemoryCache(new MemoryCacheOptions()),
-        Options.Create(new OperatorConfiguration()),
-        Mock.Of<IHttpClientFactory>(),
-        Mock.Of<ITenantRoleService>(),
-        new GrantRevocationService(sessions, routes ?? new MemoryCache(new MemoryCacheOptions())),
-        new FakeTimeProvider(Now),
-        Mock.Of<ILogger<TenantService>>(),
-        AccountLinkRoutes.Off, InertTeamStaff.Announcer(), new ConfiguredOidcProviderIds());
+        revocation: new GrantRevocationService(sessions, routes ?? new MemoryCache(new MemoryCacheOptions())),
+        time: new FakeTimeProvider(Now));
 
     private static GuestSessionCacheService Sessions() => new(new MemoryCache(new MemoryCacheOptions()));
 

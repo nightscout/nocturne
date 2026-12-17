@@ -18,6 +18,7 @@
     still: StaticRender;
     title: string;
     context?: string | null;
+    locale: string;
     sides: { side: string; name: string; segments: StackedBarSegment[] }[];
     groups: { name: string; rows: ReportRow[] }[];
     rowOf: (row: ReportRow) => Row;
@@ -30,6 +31,7 @@
     still,
     title,
     context = null,
+    locale,
     sides,
     groups,
     rowOf,
@@ -85,7 +87,7 @@
       {#each sides as side, i (side.side)}
         {@const x = i * (half + 24)}
         <Text x={x} y={12} value={side.name} fill={text.foreground} fontSize={13} style={text.strong} />
-        <StaticStackedBar {theme} segments={side.segments} x={x} y={22} width={half} height={16} />
+        <StaticStackedBar {theme} {locale} segments={side.segments} x={x} y={22} width={half} height={16} />
       {/each}
 
       <Text x={0} y={TOP + 12} value={columns.label} fill={text.muted} fontSize={11} style={text.strong} />

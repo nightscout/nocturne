@@ -80,6 +80,8 @@ describe("dashboard page load", () => {
       request,
       cookies: memberCookies,
       depends: vi.fn(),
+      url: new URL(request.url),
+      untrack: <T>(read: () => T) => read(),
     } as unknown as Parameters<typeof layoutLoad>[0])) as { displayPreferences: unknown[] };
 
     const [{ preferenceLayers }] = renderPlotSnapshot.mock.calls[0] as unknown as [

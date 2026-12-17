@@ -143,8 +143,8 @@ const nav = vi.hoisted(() => ({
   address: new URL("http://localhost/"),
 }));
 
-vi.mock("$app/navigation", () => ({
-  goto: async () => {},
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
   replaceState: (url: string | URL) => {
     nav.address = new URL(url, nav.address.href);
   },
@@ -1046,7 +1046,7 @@ describe("the filters", () => {
       .click();
     await expect
       .element(page.getByTestId("people-filter"))
-      .toHaveTextContent("Mean glucose in the last 14 days is above 10 mmol/L");
+      .toHaveTextContent("Mean glucose in the last 14 days is above 10.0 mmol/L");
     expect(page.getByTestId("people-filter-facts-failed").elements()).toHaveLength(0);
   });
 
@@ -1065,7 +1065,7 @@ describe("the filters", () => {
 
     await expect
       .element(page.getByTestId("people-filter"))
-      .toHaveTextContent("Mean glucose in the last 14 days is above 10 mmol/L");
+      .toHaveTextContent("Mean glucose in the last 14 days is above 10.0 mmol/L");
     const [filter] = (lastOverview()?.query as { filters: Record<string, unknown>[] }).filters;
     expect(filter.kind).toBe(PeopleFilterKind.Fact);
     expect(filter.field).toBe("mean");

@@ -42,6 +42,7 @@ public class ScheduledJobRegistrationTests(ApiIntegrationTestFixture fixture, IT
         ("notification-resolution", JobEnrolment.PerTenant),
         ("oauth-code-cleanup", JobEnrolment.PerTenant),
         ("oauth-step-up-token-cleanup", JobEnrolment.Platform),
+        ("pending-identity-link-cleanup", JobEnrolment.Platform),
         ("profile-versions-moved", JobEnrolment.OnRequest),
         ("refold-carelink-pump-clock-spans", JobEnrolment.PerTenant),
         ("refold-cut-short-pump-mode-spans", JobEnrolment.PerTenant),

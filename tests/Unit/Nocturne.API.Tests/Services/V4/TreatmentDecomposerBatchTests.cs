@@ -1025,7 +1025,7 @@ public class TreatmentDecomposerBatchTests : IDisposable
         const string legacyId = "loop-sync-3a7c";
         _bolusRepoMock
             .Setup(x => x.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<string> { legacyId });
+            .ReturnsAsync(new HeldLegacyIds(new HashSet<string> { legacyId }, new HashSet<string>()));
         _bolusRepoMock
             .Setup(x => x.GetLegacyIdsWriteBackMaySendAsync(
                 It.IsAny<IReadOnlyCollection<string>>(), "nightscout-connector", It.IsAny<CancellationToken>()))
@@ -1068,7 +1068,7 @@ public class TreatmentDecomposerBatchTests : IDisposable
         var sent = PulledBolus("66f0a1b2c3d4e0f6a7b8c9d0", legacyId);
         _bolusRepoMock
             .Setup(x => x.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<string> { legacyId });
+            .ReturnsAsync(new HeldLegacyIds(new HashSet<string> { legacyId }, new HashSet<string>()));
         _bolusRepoMock
             .Setup(x => x.GetLegacyIdsWriteBackMaySendAsync(
                 It.IsAny<IReadOnlyCollection<string>>(), "nightscout-connector", It.IsAny<CancellationToken>()))
@@ -1104,7 +1104,7 @@ public class TreatmentDecomposerBatchTests : IDisposable
         var sending = PulledBolus("66f0a1b2c3d4e0f6a7b8c9d0", legacyId, 3.0);
         _bolusRepoMock
             .Setup(x => x.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<string> { legacyId });
+            .ReturnsAsync(new HeldLegacyIds(new HashSet<string> { legacyId }, new HashSet<string>()));
         _bolusRepoMock
             .Setup(x => x.GetLegacyIdsWriteBackMaySendAsync(
                 It.IsAny<IReadOnlyCollection<string>>(), "nightscout-connector", It.IsAny<CancellationToken>()))
@@ -1137,7 +1137,7 @@ public class TreatmentDecomposerBatchTests : IDisposable
         var sent = PulledBolus("66f0a1b2c3d4e0f6a7b8c9d0", legacyId);
         _bolusRepoMock
             .Setup(x => x.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<string> { legacyId });
+            .ReturnsAsync(new HeldLegacyIds(new HashSet<string> { legacyId }, new HashSet<string>()));
         _bolusRepoMock
             .Setup(x => x.GetLegacyIdsWriteBackMaySendAsync(
                 It.IsAny<IReadOnlyCollection<string>>(), "nightscout-connector", It.IsAny<CancellationToken>()))

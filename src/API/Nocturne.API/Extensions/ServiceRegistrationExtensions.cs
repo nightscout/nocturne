@@ -740,6 +740,8 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ISubjectDeletion, SubjectDeletion>();
         services.AddScoped<ISessionService, SessionService>();
         services.AddScoped<SignInCompletion>();
+        services.AddScoped<PendingIdentityLinkService>();
+        services.AddSingleton<SignInMethodAddedNotifier>();
         services.AddScoped<IRoleService, RoleService>();
         services.AddSingleton<ConfiguredOidcProviderIds>();
         services.AddScoped<IOidcProviderService, OidcProviderService>();
@@ -762,6 +764,7 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<OAuthCodeCleanupJob>();
         services.AddScheduledJob<OAuthStepUpTokenCleanupJob>();
         services.AddScheduledJob<SpentPasskeyChallengeCleanupJob>();
+        services.AddScheduledJob<PendingIdentityLinkCleanupJob>();
         services.AddScheduledJob<TrustedDeviceCleanupJob>();
         services.AddScheduledJob<MembershipLapseJob>();
 

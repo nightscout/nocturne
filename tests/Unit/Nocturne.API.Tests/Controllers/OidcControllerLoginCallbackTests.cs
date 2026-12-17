@@ -43,7 +43,7 @@ public class OidcControllerLoginCallbackTests
             new Mock<ISubjectService>().Object,
             _auditService.Object,
             new Mock<ITenantMemberService>().Object,
-            new RecoverySession(new Mock<INocturneDbContextFactory>().Object, new Mock<ILoginCodeService>().Object, new Mock<ITenantMemberService>().Object, Options.Create(new OidcOptions()), NullLogger<RecoverySession>.Instance),
+            new RecoverySession(new Mock<INocturneDbContextFactory>().Object, new Mock<ILoginCodeService>().Object, new Mock<ITenantMemberService>().Object, Options.Create(new OidcOptions()), Mock.Of<IPendingIdentityLinkRepository>(), NullLogger<RecoverySession>.Instance),
             Options.Create(_options),
             Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.example.com" }),
             NullLogger<OidcController>.Instance);
@@ -81,6 +81,31 @@ public class OidcControllerLoginCallbackTests
         setCookie.Should().NotContain(_options.Cookie.AccessTokenName);
         setCookie.Should().NotContain(_options.Cookie.RefreshTokenName);
         setCookie.Should().NotContain(SessionCookieExtensions.IsAuthenticatedCookieName);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task Callback_WhenTheIdentityIsOfferedToAnExistingAccount_HandsTheOfferToTheLoginPageWithoutASession()
+    {
+        var subjectId = Guid.NewGuid();
+        var providerId = Guid.NewGuid();
+        SetupCallbackResult(OidcCallbackResult.AccountMatch(
+            subjectId, providerId, "digest", "/reports?days=7", "offer-token", DateTime.UtcNow.AddMinutes(15)));
+
+        var result = await _controller.Callback("code", "state", null, null);
+
+        result.Should().BeOfType<RedirectResult>().Which.Url.Should().Be(
+            "/auth/login?returnUrl=%2Freports%3Fdays%3D7", "the page reads the offer from the cookie, never from its address");
+        var setCookie = SetCookieHeader();
+        setCookie.Should().MatchRegex(
+            "__Host-Nocturne\\.PendingIdentityLink=offer-token; expires=[^;]+; path=/; secure;[^,]*httponly");
+        setCookie.Should().NotContain("domain=", "the offer is bound to the host it was made on");
+        setCookie.Should().NotContain(_options.Cookie.AccessTokenName);
+        _auditService.Verify(a => a.LogAsync(
+            AuthAuditEventType.FailedAuth, subjectId, false, It.IsAny<string?>(), It.IsAny<string?>(),
+            OidcCallbackResult.AccountMatchError,
+            It.Is<string?>(d => d!.Contains("digest") && !d.Contains("offer-token")),
+            It.IsAny<Guid?>(), It.IsAny<AuthAuditActor?>(), It.IsAny<Guid?>()), Times.Once);
     }
 
     [Fact]

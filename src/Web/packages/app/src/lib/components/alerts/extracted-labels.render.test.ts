@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { AlertLimitFact, ForecastCurve } from "@nocturne/api-client";
 import { seedCatalogue } from "#lib/test-stubs/catalogue-seed.js";
@@ -8,7 +9,7 @@ import OperatorToggle from "./OperatorToggle.svelte";
 import RuleBuilderLeafEditor from "./RuleBuilderLeafEditor.svelte";
 
 vi.mock("#lib/api/predictions.remote.js", () => ({
-  getPredictionStatus: () => ({ current: undefined }),
+  getPredictionStatus: () => remoteQuery(() => undefined),
 }));
 
 let restore: () => void;

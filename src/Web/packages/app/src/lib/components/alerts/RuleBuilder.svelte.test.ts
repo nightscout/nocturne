@@ -11,13 +11,17 @@ const forecast = vi.hoisted(() => ({
   asked: [] as unknown[],
 }));
 
-vi.mock("#lib/api/predictions.remote.js", () => ({
-  getPredictionStatus: () => ({
-    get current() {
-      return { available: true, source: "OrefWasm", missingSetting: forecast.missingSetting };
-    },
-  }),
-}));
+vi.mock("#lib/api/predictions.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getPredictionStatus: () =>
+      remoteQuery(() => ({
+        available: true,
+        source: "OrefWasm",
+        missingSetting: forecast.missingSetting,
+      })),
+  };
+});
 
 vi.mock("#lib/api/generated/alertRules.generated.remote.js", async () => {
   const { remoteCommand } = await import("#lib/test-stubs/remote-resource.js");

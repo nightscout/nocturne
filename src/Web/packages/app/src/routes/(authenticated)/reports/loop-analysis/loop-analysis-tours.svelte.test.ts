@@ -62,11 +62,6 @@ vi.mock("#lib/api/generated/loopAnalysis.generated.remote.js", () => ({
   getRecurringEvents: () => remoteQuery(served.get("recurring-events") ?? recurringEventsResponse),
 }));
 
-vi.mock("$app/navigation", async () => ({
-  ...(await vi.importActual<typeof import("$app/navigation")>("$app/navigation")),
-  goto: () => Promise.resolve(),
-}));
-
 vi.mock("#lib/hooks/date-params.svelte.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("#lib/hooks/date-params.svelte.js")>()),
   requireDateParamsContext: () => ({ fromDay: "2026-10-09", toDay: "2026-10-22" }),

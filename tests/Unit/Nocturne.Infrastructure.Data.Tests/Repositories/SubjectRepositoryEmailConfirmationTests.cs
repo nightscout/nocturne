@@ -42,6 +42,29 @@ public class SubjectRepositoryEmailConfirmationTests : IDisposable
     private async Task<SubjectRecord> GetAsync(Guid id) => (await Subjects().GetAsync(id, CancellationToken.None))!;
 
     [Fact]
+    public async Task FindByConfirmedEmailAsync_FindsTheConfirmedAddressInAnyCaseAndSpacing()
+    {
+        var id = await ConfirmedSubjectAsync("Member@Example.test");
+
+        var found = await Subjects().FindByConfirmedEmailAsync(" member@example.TEST ", CancellationToken.None);
+
+        found.Select(s => s.Id).Should().Equal(id);
+    }
+
+    [Fact]
+    public async Task FindByConfirmedEmailAsync_SkipsAnUnconfirmedAddressAnInactiveAccountAndASystemSubject()
+    {
+        await Subjects().CreateAsync(new NewSubject("Unconfirmed", Email: "same@example.test"), CancellationToken.None);
+        var inactive = await ConfirmedSubjectAsync("same@example.test");
+        await Subjects().UpdateAsync(inactive, new SubjectEdit(IsActive: false), CancellationToken.None);
+        await Subjects().CreateAsync(
+            new NewSubject("System", Email: "same@example.test", IsSystemSubject: true, EmailConfirmedAt: First),
+            CancellationToken.None);
+
+        (await Subjects().FindByConfirmedEmailAsync("same@example.test", CancellationToken.None)).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task UpdateAsync_WithADifferentAddress_ClearsTheConfirmation()
     {
         var id = await ConfirmedSubjectAsync();

@@ -34,6 +34,11 @@ public class SubjectOidcIdentity
     /// <summary>Email address from the OIDC provider's claims, if available.</summary>
     public string? Email { get; set; }
 
+    /// <summary>
+    /// What the account is called at the provider; null when the provider gives no name, or for an identity not signed in with since names were stored.
+    /// </summary>
+    public OidcAccountName? AccountName { get; set; }
+
     /// <summary>When this identity was first linked to the subject.</summary>
     public DateTime LinkedAt { get; set; }
 
