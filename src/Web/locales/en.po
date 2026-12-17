@@ -26,6 +26,7 @@ msgid "Error ID: {0}"
 msgstr "Error ID: {0}"
 
 #: src/lib/components/ConnectionStatus.svelte
+#: src/lib/components/admin/RelayCard.svelte
 #: src/lib/components/connectors/DataSourceSelectionView.svelte
 #: src/lib/components/connectors/DataSourceSelectionView.svelte
 #: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
@@ -512,6 +513,7 @@ msgstr "Verification code"
 #: src/lib/components/account/RecoveryEmailForm.svelte
 #: src/lib/components/account/TotpSetupDialog.svelte
 #: src/lib/components/admin/OidcProviderDialog.svelte
+#: src/lib/components/admin/RelayCard.svelte
 #: src/lib/components/admin/RoleDialog.svelte
 #: src/lib/components/admin/SubjectEditDialog.svelte
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
@@ -9237,6 +9239,7 @@ msgstr "Configure & sync"
 #~ msgid "Connect your Nightscout"
 #~ msgstr "Connect your Nightscout"
 
+#: src/lib/components/admin/RelayCard.svelte
 #: src/lib/components/settings/ConnectorConfigForm.svelte
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
 msgid "Connect"
@@ -25159,6 +25162,7 @@ msgstr "Connect Google Health"
 msgid "Google Health is connected, but imports are paused because your Nocturne operator has turned Google Health off."
 msgstr "Google Health is connected, but imports are paused because your Nocturne operator has turned Google Health off."
 
+#: src/lib/components/admin/RelayCard.svelte
 #: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
 msgid "Disconnect"
 msgstr "Disconnect"
@@ -40315,6 +40319,7 @@ msgstr "<0/> Connector details"
 msgid "<0/> {0} records in the last {1} days"
 msgstr "<0/> {0} records in the last {1} days"
 
+#: src/lib/components/admin/RelayCard.svelte
 #: src/lib/components/connectors/ConnectionStatusLabel.svelte
 #: src/lib/components/members/TeamStaffList.svelte
 msgid "Stopped"
@@ -57615,6 +57620,7 @@ msgstr "Full story"
 msgid "Image"
 msgstr "Image"
 
+#: src/lib/components/layout/NotificationItem.svelte
 #: src/lib/components/members/WrappedLinksSection.svelte
 msgid "Ended"
 msgstr "Ended"
@@ -63371,3 +63377,247 @@ msgstr "No connected source can re-import its past data with a changed timezone 
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "This re-pulls your recent {0} data and re-corrects timestamps using your timezone history. Existing readings are updated in place, not duplicated."
 msgstr "This re-pulls your recent {0} data and re-corrects timestamps using your timezone history. Existing readings are updated in place, not duplicated."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "The connection was refused in your Nocturne account."
+msgstr "The connection was refused in your Nocturne account."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "The code expired before it was approved. Connect again."
+msgstr "The code expired before it was approved. Connect again."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "The relay does not accept the key of this server. Connect again."
+msgstr "The relay does not accept the key of this server. Connect again."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "The relay sent a response that this server could not verify. Connect again."
+msgstr "The relay sent a response that this server could not verify. Connect again."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "This server cannot read its relay key. Its Data Protection keys changed. Select Connect again: the server makes a new key for the same connection, and the relay stops accepting the old key. Select Disconnect only to stop using the relay on this server. Then also remove this server in your Nocturne account."
+msgstr "This server cannot read its relay key. Its Data Protection keys changed. Select Connect again: the server makes a new key for the same connection, and the relay stops accepting the old key. Select Disconnect only to stop using the relay on this server. Then also remove this server in your Nocturne account."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Paid"
+msgstr "Paid"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Payment failed"
+msgstr "Payment failed"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Not paid"
+msgstr "Not paid"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Could not connect to Nocturne Relay"
+msgstr "Could not connect to Nocturne Relay"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "The relay asked this server to wait. Try again in a few minutes."
+msgstr "The relay asked this server to wait. Try again in a few minutes."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "This server has no public address. Set its base domain, then connect."
+msgstr "This server has no public address. Set its base domain, then connect."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "The relay did not start the connection. Try again later."
+msgstr "The relay did not start the connection. Try again later."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Could not cancel the connection"
+msgstr "Could not cancel the connection"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Disconnect this server from Nocturne Relay? Alerts that go through the relay stop until you connect again."
+msgstr "Disconnect this server from Nocturne Relay? Alerts that go through the relay stop until you connect again."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Disconnected from Nocturne Relay"
+msgstr "Disconnected from Nocturne Relay"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Disconnected on this server only"
+msgstr "Disconnected on this server only"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "The relay did not confirm. Remove this server in your Nocturne account too."
+msgstr "The relay did not confirm. Remove this server in your Nocturne account too."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Could not disconnect from Nocturne Relay"
+msgstr "Could not disconnect from Nocturne Relay"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Nocturne Relay"
+msgstr "Nocturne Relay"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Sends alerts and messages through services that need a hosted connection, such as Discord."
+msgstr "Sends alerts and messages through services that need a hosted connection, such as Discord."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Waiting for approval"
+msgstr "Waiting for approval"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Not accepted"
+msgstr "Not accepted"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Could not read the relay status."
+msgstr "Could not read the relay status."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "The last connect did not finish. This server continues to use its current connection."
+msgstr "The last connect did not finish. This server continues to use its current connection."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "To connect, this server must have a public address. Set its base domain first."
+msgstr "To connect, this server must have a public address. Set its base domain first."
+
+#. 0: status.relayUrl
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Connect this server to your Nocturne account at {0}. You approve the connection there with a code."
+msgstr "Connect this server to your Nocturne account at {0}. You approve the connection there with a code."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "This server uses its current key until you approve."
+msgstr "This server uses its current key until you approve."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Open the page below, sign in to your Nocturne account, and enter this code:"
+msgstr "Open the page below, sign in to your Nocturne account, and enter this code:"
+
+#. 0: formatMediumDateTime(status.pending.expiresAt)
+#: src/lib/components/admin/RelayCard.svelte
+msgid "The code expires at {0}. <0/>"
+msgstr "The code expires at {0}. <0/>"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Plan"
+msgstr "Plan"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Paid until"
+msgstr "Paid until"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Relay stops on"
+msgstr "Relay stops on"
+
+#. 0: formatMediumDateTime(socket.since)
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Open since {0}"
+msgstr "Open since {0}"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Held by a different server process"
+msgstr "Held by a different server process"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Closed"
+msgstr "Closed"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Socket"
+msgstr "Socket"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Server ID"
+msgstr "Server ID"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "This server could not get a current plan token from the relay. Alerts that go through the relay are not sent until it gets one."
+msgstr "This server could not get a current plan token from the relay. Alerts that go through the relay are not sent until it gets one."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "This server does not have a plan token yet."
+msgstr "This server does not have a plan token yet."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Connect again"
+msgstr "Connect again"
+
+#: src/lib/components/layout/NotificationItem.svelte
+msgid "GraceUntil"
+msgstr "GraceUntil"
+
+#: src/lib/components/layout/NotificationItem.svelte
+msgid "ServerAdmin"
+msgstr "ServerAdmin"
+
+#: src/lib/components/layout/NotificationItem.svelte
+msgid "The relay plan is not paid. Alerts that go through Nocturne Relay are not sent."
+msgstr "The relay plan is not paid. Alerts that go through Nocturne Relay are not sent."
+
+#. 0: relayStopsOn
+#: src/lib/components/layout/NotificationItem.svelte
+msgid "The relay plan is not paid. Stop date for alerts that go through Nocturne Relay: {0}."
+msgstr "The relay plan is not paid. Stop date for alerts that go through Nocturne Relay: {0}."
+
+#: src/lib/components/layout/NotificationItem.svelte
+msgid "A payment for the relay plan failed. If the plan stays unpaid, alerts that go through Nocturne Relay stop."
+msgstr "A payment for the relay plan failed. If the plan stays unpaid, alerts that go through Nocturne Relay stop."
+
+#: src/lib/components/layout/NotificationItem.svelte
+#: src/lib/components/layout/RelayEndingBanner.svelte
+msgid "Pay for the plan in your Nocturne account."
+msgstr "Pay for the plan in your Nocturne account."
+
+#: src/lib/components/layout/NotificationItem.svelte
+#: src/lib/components/layout/RelayEndingBanner.svelte
+msgid "Tell the admin of this server."
+msgstr "Tell the admin of this server."
+
+#: src/lib/components/layout/RelayEndingBanner.svelte
+msgid "Pay for the plan in your Nocturne account, or send alerts through a different channel."
+msgstr "Pay for the plan in your Nocturne account, or send alerts through a different channel."
+
+#: src/lib/components/layout/RelayEndingBanner.svelte
+msgid "Tell the admin of this server, or send alerts through a different channel."
+msgstr "Tell the admin of this server, or send alerts through a different channel."
+
+#: src/lib/components/layout/RelayEndingBanner.svelte
+msgid "Nocturne Relay stopped"
+msgstr "Nocturne Relay stopped"
+
+#: src/lib/components/layout/RelayEndingBanner.svelte
+msgid "The relay plan is not paid. Alerts that go through the relay are not sent. <0/>"
+msgstr "The relay plan is not paid. Alerts that go through the relay are not sent. <0/>"
+
+#: src/lib/components/layout/RelayEndingBanner.svelte
+msgid "Pay for the plan in your Nocturne account before that date."
+msgstr "Pay for the plan in your Nocturne account before that date."
+
+#: src/lib/components/layout/RelayEndingBanner.svelte
+msgid "Tell the admin of this server before that date."
+msgstr "Tell the admin of this server before that date."
+
+#. 0: stopsOn
+#: src/lib/components/layout/RelayEndingBanner.svelte
+msgid "Nocturne Relay stops on {0}"
+msgstr "Nocturne Relay stops on {0}"
+
+#. 0: stopsOn
+#: src/lib/components/layout/RelayEndingBanner.svelte
+msgid "The relay plan is not paid. On {0}, alerts that go through the relay stop. <0/>"
+msgstr "The relay plan is not paid. On {0}, alerts that go through the relay stop. <0/>"
+
+#: src/lib/components/layout/RelayEndingBanner.svelte
+msgid "A payment for Nocturne Relay failed"
+msgstr "A payment for Nocturne Relay failed"
+
+#: src/lib/components/layout/RelayEndingBanner.svelte
+msgid "The relay continues to send alerts for now. If the plan stays unpaid, alerts that go through the relay stop. <0/>"
+msgstr "The relay continues to send alerts for now. If the plan stays unpaid, alerts that go through the relay stop. <0/>"
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Nocturne Relay stops"
+msgstr "Nocturne Relay stops"
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "The Nocturne Relay plan of this server is not paid, so alerts that go through the relay stop."
+msgstr "The Nocturne Relay plan of this server is not paid, so alerts that go through the relay stop."
