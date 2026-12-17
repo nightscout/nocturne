@@ -5208,6 +5208,7 @@ msgstr "Set your desired low and high targets throughout the day"
 #~ msgid "Target Low"
 #~ msgstr "Target Low"
 
+#: src/lib/components/auth/IdentityOfferDialog.svelte
 #: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/setup/ScheduleEditor.svelte
@@ -6587,10 +6588,8 @@ msgstr "All available providers are already linked."
 msgid "Remove sign-in method"
 msgstr "Remove sign-in method"
 
-#. 0: removeTarget?.providerName ?? "linked"; 1: removeTarget?.email ? ` for ${removeTarget.email}` \\: ""
-#: src/lib/components/settings/LinkedOidcIdentities.svelte
-msgid "Are you sure you want to remove the {0} sign-in method{1}? You will no longer be able to sign in with this provider."
-msgstr "Are you sure you want to remove the {0} sign-in method{1}? You will no longer be able to sign in with this provider."
+#~ msgid "Are you sure you want to remove the {0} sign-in method{1}? You will no longer be able to sign in with this provider."
+#~ msgstr "Are you sure you want to remove the {0} sign-in method{1}? You will no longer be able to sign in with this provider."
 
 #: src/lib/components/settings/LinkedOidcIdentities.svelte
 msgid "Link a sign-in method"
@@ -63233,3 +63232,91 @@ msgstr "{0} complete"
 #: src/lib/components/dashboard/glucose-chart/dialogs/TreatmentInspectionDialog.svelte
 msgid "{0} now / {1} ext"
 msgstr "{0} now / {1} ext"
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "Find accounts by verified email"
+msgstr "Find accounts by verified email"
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "Nocturne sets this for Google, Apple and GitHub when you save. You can change it after you save."
+msgstr "Nocturne sets this for Google, Apple and GitHub when you save. You can change it after you save."
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "A person can sign in with a new account from this provider that has a verified email. Then Nocturne finds the account that has the same confirmed email. After the person signs in to that account, Nocturne asks if they want to add this provider to it. Use this only for providers that verify email addresses."
+msgstr "A person can sign in with a new account from this provider that has a verified email. Then Nocturne finds the account that has the same confirmed email. After the person signs in to that account, Nocturne asks if they want to add this provider to it. Use this only for providers that verify email addresses."
+
+#. 0: providerName
+#: src/lib/components/auth/IdentityOfferDialog.svelte
+msgid "You can now sign in with {0}."
+msgstr "You can now sign in with {0}."
+
+#. 0: providerName
+#: src/lib/components/auth/IdentityOfferDialog.svelte
+msgid "The time to add this account ended. Sign in with {0} again."
+msgstr "The time to add this account ended. Sign in with {0} again."
+
+#. 0: providerName
+#: src/lib/components/auth/IdentityOfferDialog.svelte
+msgid "A different Nocturne account already uses this {0} account."
+msgstr "A different Nocturne account already uses this {0} account."
+
+#. 0: providerName
+#: src/lib/components/auth/IdentityOfferDialog.svelte
+msgid "Nocturne did not add the {0} account."
+msgstr "Nocturne did not add the {0} account."
+
+#: src/lib/components/auth/IdentityOfferDialog.svelte
+msgid "Nocturne did not save your answer."
+msgstr "Nocturne did not save your answer."
+
+#. 0: provider
+#: src/lib/components/auth/IdentityOfferDialog.svelte
+msgid "Add {0} account <0/> to your account?"
+msgstr "Add {0} account <0/> to your account?"
+
+#. 0: provider
+#: src/lib/components/auth/IdentityOfferDialog.svelte
+msgid "Add this {0} account to your account?"
+msgstr "Add this {0} account to your account?"
+
+#. 0: provider
+#: src/lib/components/auth/IdentityOfferDialog.svelte
+msgid "The name on this {0} account is <0/>. A person can give their account any name."
+msgstr "The name on this {0} account is <0/>. A person can give their account any name."
+
+#. 0: provider; 1: question?.email; 2: provider
+#: src/lib/components/auth/IdentityOfferDialog.svelte
+msgid "<0/> The email of this {0} account is {1}. Add it only if it is your {2} account. A person who can sign in to it can then open your Nocturne account."
+msgstr "<0/> The email of this {0} account is {1}. Add it only if it is your {2} account. A person who can sign in to it can then open your Nocturne account."
+
+#: src/lib/components/auth/IdentityOfferDialog.svelte
+msgid "<0/> Do not add"
+msgstr "<0/> Do not add"
+
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
+msgid "Name: <0/>"
+msgstr "Name: <0/>"
+
+#. 0: removeTarget?.providerName ?? "linked"
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
+msgid "Are you sure you want to remove the {0} sign-in method for <0/>?"
+msgstr "Are you sure you want to remove the {0} sign-in method for <0/>?"
+
+#. 0: removeTarget?.providerName ?? "linked"
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
+msgid "Are you sure you want to remove the {0} sign-in method?"
+msgstr "Are you sure you want to remove the {0} sign-in method?"
+
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
+msgid "<0/> You will no longer be able to sign in with this provider."
+msgstr "<0/> You will no longer be able to sign in with this provider."
+
+#: src/routes/(unauthenticated)/auth/login/+page.svelte
+msgid "You already have an account"
+msgstr "You already have an account"
+
+#. 0: offeredProvider
+#: src/routes/(unauthenticated)/auth/login/+page.svelte
+msgid "Sign in one time with your usual method. Then Nocturne asks if you want to add {0} as a sign-in method."
+msgstr "Sign in one time with your usual method. Then Nocturne asks if you want to add {0} as a sign-in method."

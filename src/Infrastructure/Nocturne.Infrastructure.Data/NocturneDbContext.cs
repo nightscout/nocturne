@@ -236,6 +236,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<TotpStepUpTokenEntity> TotpStepUpTokens { get; set; }
 
+    public DbSet<PendingIdentityLinkEntity> PendingIdentityLinks { get; set; }
+
     public DbSet<SpentPasskeyChallengeEntity> SpentPasskeyChallenges { get; set; }
 
     public DbSet<TrustedDeviceEntity> TrustedDevices { get; set; }
@@ -1256,8 +1258,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     private static void ApplyWrittenLive(EntityEntry entry)
     {
         if (entry.State is EntityState.Added or EntityState.Modified
-            && entry.Entity is IWriteBackTracked { WrittenLive: false }
-            && LiveWriteScope.IsOpen)
+            && entry.Entity is IWriteBackTracked { WrittenLive: false } row
+            && LiveWriteScope.IsOpen
+            && !LiveWriteScope.IsPull(row.Id))
             entry.Property(nameof(IWriteBackTracked.WrittenLive)).CurrentValue = true;
     }
 

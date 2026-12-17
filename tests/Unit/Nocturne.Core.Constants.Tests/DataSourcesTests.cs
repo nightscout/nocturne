@@ -33,6 +33,18 @@ public class DataSourcesTests
         DataSources.IsNightscoutConnector(dataSource).Should().Be(expected);
     }
 
+    [Theory]
+    [InlineData(DataSources.NightscoutConnector, true)]
+    [InlineData(DataSources.XDrip, true)]
+    [InlineData(DataSources.NightscoutApiImport, false)]
+    [InlineData(DataSources.MongoDbImport, false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void An_import_label_and_a_missing_source_name_no_one_uploader(string? dataSource, bool expected)
+    {
+        DataSources.NamesOneUploader(dataSource).Should().Be(expected);
+    }
+
     [Fact]
     public void The_glucose_relays_are_the_relays_and_the_glucose_only_relays()
     {

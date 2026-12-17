@@ -1,5 +1,6 @@
 import { AUTH_COOKIE_NAMES } from "#lib/config/auth-cookies.js";
 import { CLIENT_IP_HEADER, CLIENT_IP_SIGNATURE_HEADER } from "#lib/server/client-address.js";
+import { cookieHeader } from "#lib/server/cookie-header.js";
 
 const HOP_BY_HOP_HEADERS = [
   "Connection",
@@ -93,22 +94,16 @@ export function buildProxyHeaders({
     return headers;
   }
 
-  const forwarded = [
-    AUTH_COOKIE_NAMES.accessToken,
-    AUTH_COOKIE_NAMES.refreshToken,
-    AUTH_COOKIE_NAMES.guestSession,
-    AUTH_COOKIE_NAMES.platformAccess,
-    AUTH_COOKIE_NAMES.recoverySession,
-  ]
-    .map((name) => {
-      const value = cookies.get(name);
-      return value ? `${name}=${value}` : null;
-    })
-    .filter((pair) => pair !== null);
-
-  if (forwarded.length > 0) {
-    headers.set("Cookie", forwarded.join("; "));
-  }
+  const cookie = cookieHeader(
+    [
+      AUTH_COOKIE_NAMES.accessToken,
+      AUTH_COOKIE_NAMES.refreshToken,
+      AUTH_COOKIE_NAMES.guestSession,
+      AUTH_COOKIE_NAMES.platformAccess,
+      AUTH_COOKIE_NAMES.recoverySession,
+    ].map((name) => [name, cookies.get(name)] as const)
+  );
+  if (cookie) headers.set("Cookie", cookie);
 
   return headers;
 }

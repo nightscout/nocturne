@@ -1,13 +1,15 @@
 using System.Reflection;
 using System.Text.RegularExpressions;
 using Nocturne.API.Hubs;
+using Nocturne.API.Services.Realtime;
 using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Hubs;
 
 /// <summary>
 /// The realtime guide's hubs table is the only place a client author learns which scopes to request, so
-/// each scope a mapped hub's <see cref="HubScopeAttribute"/> names must be in that hub's scope cell.
+/// each scope a mapped hub's <see cref="HubScopeAttribute"/> names must be in that hub's scope cell. The same
+/// goes for the collections of the data hub: the guide names each one <see cref="RealtimeCategories.GoverningScopes"/> holds, with its scope.
 /// </summary>
 [Trait("Category", "Unit")]
 [Trait("Category", "Guard")]
@@ -64,6 +66,42 @@ public sealed partial class HubScopeGuideGuardTests
             select $"{hub.Hub.Name} ({hub.Path}) needs `{scope}`, which its row in guide-realtime.md does not name").ToList();
 
         missing.Should().BeEmpty();
+    }
+
+    private static IReadOnlyList<(string Collection, string Scope)> CollectionRows()
+    {
+        var lines = File.ReadAllLines(Guide);
+        var start = Array.FindIndex(lines, line => line == "## Collections");
+        start.Should().BeGreaterThanOrEqualTo(0, "the realtime guide has a Collections section");
+        return
+        [.. lines.Skip(start + 1)
+            .TakeWhile(line => !line.StartsWith("## ", StringComparison.Ordinal))
+            .Select(line => line.Split('|').Select(cell => cell.Trim()).ToArray())
+            .Where(cells => cells.Length >= 5 && cells[1].StartsWith('`') && cells[1].EndsWith('`'))
+            .Select(cells => (cells[1].Trim('`'), cells[^2]))];
+    }
+
+    [Fact]
+    public void EveryCollectionTheDataHubAcceptsHasARowNamingExactlyItsScope()
+    {
+        var rows = CollectionRows().ToLookup(row => row.Collection, row => row.Scope);
+
+        var wrong = RealtimeCategories.GoverningScopes
+            .Where(category => !rows[category.Key].SequenceEqual([$"`{category.Value}`"]))
+            .Select(category => $"{category.Key} needs `{category.Value}`, but the Collections tables of guide-realtime.md "
+                + $"give [{string.Join(", ", rows[category.Key])}]")
+            .ToList();
+
+        wrong.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void NoRowOfTheCollectionsTablesNamesACollectionTheDataHubRefuses()
+    {
+        var unknown = CollectionRows().Select(row => row.Collection)
+            .Where(collection => !RealtimeCategories.GoverningScopes.ContainsKey(collection)).ToList();
+
+        unknown.Should().BeEmpty("a collection that is not in RealtimeCategories.GoverningScopes cannot be subscribed to");
     }
 
     [Fact]

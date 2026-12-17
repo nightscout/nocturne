@@ -386,24 +386,179 @@ public class InstallScriptsTests
 
     /// <summary>
     /// run_install with everything outside it stubbed: the converge it runs is a script that prints the
-    /// install.env it finds and exits with the given status, and systemctl logs what it was asked.
+    /// install.env it finds and exits with the given status, or for 4 is the real converge with a bundle
+    /// the check refuses, and systemctl logs what it was asked.
+    /// failedRunsBefore runs it that many times first with a converge that fails before the bundle
+    /// check, stubs go in place before the last run, and afterwards runs after it.
     /// Ends with the file as it is left.
     /// </summary>
-    private static string RunInstall(bool hadEarlierFile, int convergeStatus, bool staleEarlierCopy = false)
+    private static string RunInstall(
+        bool hadEarlierFile,
+        int convergeStatus,
+        bool staleEarlierCopy = false,
+        int failedRunsBefore = 0,
+        string stubs = "",
+        string afterwards = "")
         => ShippedInstaller(
             "mkdir opt\n" +
             (staleEarlierCopy ? "printf 'STALE=1\\n' > opt/install.env.earlier\n" : "") +
             (hadEarlierFile ? $"printf '{EarlierSettings}' > opt/install.env\n" : "") +
             "INSTALL_DIR=$PWD/opt INSTALL_ENV=$PWD/opt/install.env SELF_PATH=$PWD/nocturne-up\n" +
-            "cat > nocturne-up <<'CONVERGE_EOF'\n#!/bin/sh\n" +
-            "echo 'converge sees:'; cat \"$(dirname \"$0\")/opt/install.env\" 2>&1\n" +
-            $"exit {convergeStatus}\nCONVERGE_EOF\nchmod +x nocturne-up\n" +
+            "cat > nocturne-up <<'CONVERGE_EOF'\n#!/usr/bin/env bash\ncd \"$(dirname \"$0\")\"\n" +
+            "echo 'converge sees:'; cat opt/install.env 2>&1\n" +
+            "status=$(cat converge.status)\n[[ $status == 4 ]] || exit $status\n" +
+            $"NOCTURNE_INSTALL_LIB=1 source '{Installer}'\n" +
+            "INSTALL_DIR=$PWD/opt INSTALL_ENV=$PWD/opt/install.env\n" +
+            ConvergeStubs + BundleCheckRefuses + "converge\nCONVERGE_EOF\nchmod +x nocturne-up\n" +
             "require_server() { :; }\nrequire_dns_wait() { :; }\nrequire_public_ip() { :; }\nnormalise_version() { :; }\n" +
             "ask_source() { :; }\nresolve_version() { :; }\ninstall_self() { :; }\nsummary() { :; }\nwait_for_nocturne() { :; }\n" +
-            "caddy_ports_notice() { :; }\nsystemctl() { echo \"systemctl $*\" >> systemctl.log; }\n" +
+            "caddy_ports_notice() { :; }\nSYSTEMCTL_LOG=$PWD/systemctl.log\nsystemctl() { echo \"systemctl $*\" >> \"$SYSTEMCTL_LOG\"; }\n" +
+            "export SYSTEMCTL_LOG\nexport -f systemctl\n" +
             "BASE_DOMAIN=new.example.com NOCTURNE_VERSION=v1.0.0 EDGE=proxy PROXY_PORT=9090 PROXY_BIND=127.0.0.1\n" +
-            "(run_install); echo \"run_install=$?\"\n" +
+            $"for _ in $(seq 1 {failedRunsBefore}); do echo 1 > converge.status; (set -e; run_install) > /dev/null; done\n" +
+            stubs + "\n" +
+            $"echo {convergeStatus} > converge.status\n" +
+            "(set -e; run_install); echo \"run_install=$?\"\n" +
+            ConvergeStubs + afterwards + "\n" +
             "echo 'left:'; cat opt/install.env 2>&1\nls opt\necho 'systemctl calls:'; cat systemctl.log");
+
+    private const string ConvergeStubs =
+        "LOCK_FILE=$PWD/lock\nflock() { :; }\ndocker() { :; }\nensure_firewall() { :; }\nensure_docker() { :; }\n" +
+        "ensure_compose() { :; }\nensure_env() { :; }\n";
+
+    private const string BundleCheckRefuses = "ensure_bundle() { require_proxy_settings /dev/null; }\n";
+
+    private const string BundleCheckPasses = "ensure_bundle() { :; }\n";
+
+    private const string RunConverge = "(set -e; converge); echo \"converge=$?\"\n";
+
+    /// <summary>converge with the steps outside it stubbed, in a directory holding the install.env of a stack behind a proxy.</summary>
+    private static string Converge(string edge, string stubs)
+        => ShippedInstaller(
+            "mkdir opt\n" +
+            $"printf 'BASE_DOMAIN=a.example.com\\nEDGE={edge}\\nPROXY_PORT=9090\\nNOCTURNE_VERSION=v1.0.0\\n' > opt/install.env\n" +
+            "INSTALL_DIR=$PWD/opt INSTALL_ENV=$PWD/opt/install.env\n" +
+            ConvergeStubs + stubs + RunConverge);
+
+    [Theory]
+    [Trait("Category", "Guard")]
+    [InlineData(3, "bash -c 'exit 3'")]
+    [InlineData(4, "bash -c 'exit 4'")]
+    [InlineData(3, "local reply; reply=$(bash -c 'exit 3')")]
+    [InlineData(4, "local reply; reply=$(bash -c 'exit 4')")]
+    public void ACommandFailingWithTheStatusOfADeliberateExitEndsConvergeWithOne(int status, string command)
+    {
+        var output = Converge("proxy", $"ensure_docker() {{ {command}; }}\n");
+
+        output.Should().Contain("converge=1\n", $"a stray {status} is not a wait for DNS or a refused setting");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void TheDnsWaitEndsConvergeWithItsOwnStatus()
+    {
+        Converge("caddy", "wait_for_dns() { return 1; }\n" + BundleCheckPasses).Should().Contain("converge=3\n");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void ARefusedSettingEndsConvergeWithItsOwnStatus()
+    {
+        Converge("proxy", BundleCheckRefuses).Should().Contain("converge=4\n").And.Contain("cannot keep port 9090");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void ACommandFailingWithTheStatusOfADeliberateExitOutsideTheConvergeEndsARunWithOne()
+    {
+        var output = RunInstall(hadEarlierFile: true, convergeStatus: 0, stubs: "install_self() { bash -c 'exit 3'; }");
+
+        output.Should().Contain("run_install=1\n");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void AFailedReleaseLookupSaysWhatFailedAndHowToGoOn()
+    {
+        var output = ShippedInstaller(
+            "curl() { return 6; }\nunset NOCTURNE_VERSION\n(set -e; reserve_exit_statuses; resolve_version); echo \"lookup=$?\"");
+
+        output.Should().Contain("could not look up the latest Nocturne release; set NOCTURNE_VERSION").And.Contain("lookup=1\n");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void AConvergeReadsTheSettingsSavedWhileItWaitedForTheLock()
+    {
+        var output = Converge(
+            "caddy", "flock() { echo EDGE=proxy >> \"$INSTALL_ENV\"; }\nensure_bundle() { echo \"edge=$EDGE\"; }\n");
+
+        output.Should().Contain("edge=proxy\n").And.Contain("converge=0\n");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void AConvergeWhoseSettingsWereTakenAwayWhileItWaitedForTheLockConfiguresNothing()
+    {
+        var output = Converge(
+            "proxy", "flock() { rm \"$INSTALL_ENV\"; }\nensure_firewall() { echo \"firewall for $EDGE\"; }\n");
+
+        output.Should().Contain("does not exist").And.Contain("converge=1\n").And.NotContain("firewall for");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void ARunThatWaitsForDnsEndsWithThatStatus()
+    {
+        var output = RunInstall(hadEarlierFile: true, convergeStatus: 3, stubs: "PUBLIC_IP=203.0.113.1");
+
+        output.Should().Contain("run_install=3\n");
+        output[output.IndexOf("left:\n", StringComparison.Ordinal)..].Should().Contain("PROXY_PORT=9090");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void AConvergeTheBundleCheckRefusesAfterARunThatFailedBeforeItRestoresTheSettingsFromBeforeTheRun()
+    {
+        var output = RunInstall(hadEarlierFile: true, convergeStatus: 1, afterwards: BundleCheckRefuses + RunConverge);
+
+        output.Should().Contain("converge=4\n");
+        output[output.IndexOf("left:\n", StringComparison.Ordinal)..]
+            .Should().StartWith("left:\n" + EarlierSettings.Replace("\\n", "\n")).And.NotContain("earlier");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void AConvergeTheBundleCheckRefusesAfterAFailedFirstInstallLeavesNoInstallEnvAndDisablesTheUnit()
+    {
+        var output = RunInstall(hadEarlierFile: false, convergeStatus: 1, afterwards: BundleCheckRefuses + RunConverge);
+
+        output.Should().Contain("converge=4\n");
+        output[output.IndexOf("left:\n", StringComparison.Ordinal)..].Should().Contain("No such file").And.NotContain("PROXY_PORT=9090");
+        output[output.IndexOf("systemctl calls:\n", StringComparison.Ordinal)..].Should().Contain("systemctl disable nocturne.service");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void ARefusalAfterTwoFailedRunsRestoresTheSettingsFromBeforeTheFirst()
+    {
+        var output = RunInstall(
+            hadEarlierFile: true, convergeStatus: 1, failedRunsBefore: 1, afterwards: BundleCheckRefuses + RunConverge);
+
+        output[output.IndexOf("left:\n", StringComparison.Ordinal)..]
+            .Should().StartWith("left:\n" + EarlierSettings.Replace("\\n", "\n")).And.NotContain("new.example.com");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void AConvergeThatPassesTheBundleCheckRemovesTheEarlierCopy()
+    {
+        var output = RunInstall(hadEarlierFile: true, convergeStatus: 1, afterwards: BundleCheckPasses + RunConverge);
+
+        var left = output[output.IndexOf("left:\n", StringComparison.Ordinal)..];
+        left.Should().Contain("PROXY_PORT=9090").And.NotContain("earlier");
+        output.Should().Contain("converge=0\n");
+    }
 
     [Fact]
     [Trait("Category", "Guard")]
@@ -422,12 +577,12 @@ public class InstallScriptsTests
 
     [Fact]
     [Trait("Category", "Guard")]
-    public void ARunThatFailsForAnotherReasonKeepsItsSettingsForTheNextRunAndStartsTheUnit()
+    public void ARunThatFailsForAnotherReasonKeepsItsSettingsAndTheEarlierCopyAndStartsTheUnit()
     {
         var output = RunInstall(hadEarlierFile: true, convergeStatus: 1);
 
         output[output.IndexOf("left:\n", StringComparison.Ordinal)..]
-            .Should().Contain("PROXY_PORT=9090").And.NotContain("earlier")
+            .Should().Contain("PROXY_PORT=9090").And.Contain("install.env.earlier")
             .And.Contain("systemctl start --no-block nocturne.service").And.NotContain("systemctl disable");
         output.Should().Contain("run_install=1\n").And.NotContain("install.env is as it was before this run");
     }
@@ -480,7 +635,7 @@ public class InstallScriptsTests
         var left = output.IndexOf("left:\n", StringComparison.Ordinal);
         converge.Should().BeGreaterThanOrEqualTo(0);
         saved.Should().BeGreaterThan(converge).And.BeLessThan(left);
-        output[left..].Should().Contain("PROXY_PORT=9090").And.NotContain("earlier");
+        output[left..].Should().Contain("PROXY_PORT=9090");
         if (hadEarlierFile)
             output[left..].Should().Contain("ORACLE=1");
         output[output.IndexOf("systemctl calls:\n", StringComparison.Ordinal)..]
@@ -563,6 +718,8 @@ public class InstallScriptsTests
             """;
     }
 
+    private static readonly string Installer = Path.Combine(RepoTree.Root, "deploy", "install", "install.sh").Replace('\\', '/');
+
     /// <summary>
     /// Runs a script after sourcing the shipped installer as a library, in a scratch directory, and
     /// returns its output with the status of the last command appended.
@@ -572,9 +729,8 @@ public class InstallScriptsTests
         var directory = Directory.CreateTempSubdirectory("nocturne-install-");
         try
         {
-            var install = Path.Combine(RepoTree.Root, "deploy", "install", "install.sh").Replace('\\', '/');
             return Bash(
-                $"NOCTURNE_INSTALL_LIB=1 source '{install}'\n" +
+                $"NOCTURNE_INSTALL_LIB=1 source '{Installer}'\n" +
                 $"cd '{directory.FullName.Replace('\\', '/')}'\n" +
                 "set +e\n( " + script + "\n) 2>&1\n" +
                 "echo \"status=$?\"\n");
@@ -592,10 +748,9 @@ public class InstallScriptsTests
         {
             File.WriteAllText(Path.Combine(directory.FullName, "default.env.example"), template);
             File.WriteAllText(Path.Combine(directory.FullName, ".env"), template);
-            var install = Path.Combine(RepoTree.Root, "deploy", "install", "install.sh").Replace('\\', '/');
 
             Bash(
-                $"NOCTURNE_INSTALL_LIB=1 source '{install}'\n" +
+                $"NOCTURNE_INSTALL_LIB=1 source '{Installer}'\n" +
                 $"cd '{directory.FullName.Replace('\\', '/')}'\n" +
                 $"BASE_DOMAIN=nocturne.example.com {settings}\n" +
                 "GENERATED_SECRETS=(INSTANCE_KEY POSTGRES_PASSWORD)\n" +

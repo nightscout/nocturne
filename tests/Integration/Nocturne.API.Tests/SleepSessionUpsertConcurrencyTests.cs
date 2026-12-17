@@ -49,7 +49,7 @@ public class SleepSessionUpsertConcurrencyTests : ApiIntegrationTestBase
 
         first!.Id.Should().Be(id.ToString());
         second.Id.Should().Be(id.ToString());
-        (await StoredAsync()).Should().ContainSingle().Which.Should().Be((id, (string?)null, (short?)90));
+        (await StoredAsync()).Should().ContainSingle().Which.Should().Be((id, (string?)"sleep-race-by-id", (short?)90));
     }
 
     [Fact]

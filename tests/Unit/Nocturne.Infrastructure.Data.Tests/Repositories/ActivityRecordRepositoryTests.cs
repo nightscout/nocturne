@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Mappers;
@@ -97,6 +98,37 @@ public class ActivityRecordRepositoryTests : IDisposable
         written.HeartRateWrites.Unchanged.Select(u => u.Index).Should().Equal(0);
         written.HeartRateWrites.Created.Select(c => (c.Index, c.Record.Bpm)).Should().Equal((2, 61));
         written.HeartRateWrites.Updated.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("glooko-connector", "xdrip", "glooko-connector", "stored")]
+    [InlineData("glooko-connector", null, "glooko-connector", "stored")]
+    [InlineData(null, "xdrip", "xdrip", "sent")]
+    [InlineData(DataSources.NightscoutApiImport, "xdrip", "xdrip", "sent")]
+    [InlineData(DataSources.NightscoutApiImport, null, DataSources.NightscoutApiImport, "stored")]
+    public async Task ARecordSentAgainKeepsTheSyncKeyItsUploaderStored(
+        string? stored, string? uploaded, string source, string syncIdentifier)
+    {
+        await StoreAsync(_tenant, Heart(Id, stored, "stored"));
+        await StoreAsync(_tenant, new StepCountEntity
+        {
+            Id = Guid.CreateVersion7(),
+            Timestamp = Stamp,
+            Metric = 800,
+            OriginalId = Id,
+            DataSource = stored,
+            SyncIdentifier = "stored",
+        });
+
+        await Repository(_tenant).WriteHealthSeriesAsync(
+            [(0, Reading(Id, 80, uploaded, "sent"))],
+            [(0, new StepCount { Id = Id, Mills = Stamp.ToMills(), Metric = 900, DataSource = uploaded, SyncIdentifier = "sent" })]);
+
+        await using var db = _db.CreateContext(_tenant);
+        var heart = await db.HeartRates.SingleAsync();
+        (heart.Bpm, heart.DataSource, heart.SyncIdentifier).Should().Be((80, source, syncIdentifier));
+        var steps = await db.StepCounts.SingleAsync();
+        (steps.Metric, steps.DataSource, steps.SyncIdentifier).Should().Be((900, source, syncIdentifier));
     }
 
     /// <summary>
