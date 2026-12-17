@@ -222,11 +222,10 @@ public class ConfigurationController : ControllerBase
     /// configuration leaves out keeps its stored value (<see cref="ConnectorAddresses"/>), and the
     /// saved configuration is returned with each address in its shown form. An address with anything
     /// after its origin is refused while secret encryption is not configured
-    /// (<see cref="IConnectorConfigurationService.SaveConfigurationAsync"/>), and so is every save of
-    /// a connector that keeps such an address stored as plaintext, until a key is configured. A save
-    /// that would keep a required stored address that does not decrypt is refused: that address must
-    /// be entered again. An optional one the save leaves out keeps its ciphertext as stored, so it reads again
-    /// if the earlier key returns, and a blank clears it.
+    /// (<see cref="IConnectorConfigurationService.SaveConfigurationAsync"/>). A save that would keep
+    /// an unreadable address without ciphertext, or a required address that does not decrypt, is
+    /// refused. An optional address that does not decrypt keeps its ciphertext when omitted, so it
+    /// reads again if the earlier key returns; a blank clears it.
     /// Refused for Google Health, whose options are saved by the Google Health endpoint. A delegated
     /// credential, and a caller without <c>tenant.settings</c>, is refused the changes
     /// <see cref="DelegatedConfigurationGuard"/> lists.
@@ -264,14 +263,15 @@ public class ConfigurationController : ControllerBase
         var addresses = await AddressesAsync(connectorName, ct);
         var stored = await _configService.GetStoredAsync(connectorName, ct);
         var unreadable = stored?.Unreadable ?? [];
-        var keptUnreadable = addresses.Kept(configuration, unreadable.Select(address => address.Key).ToList());
-        if (keptUnreadable.Where(addresses.IsRequired).ToList() is [_, ..] unreadableRequired)
+        var keptUnreadable = addresses.Kept(configuration, stored?.Response.UnreadableAddresses ?? []);
+        if (keptUnreadable.Where(key => addresses.IsRequired(key)
+                || !unreadable.Any(address => address.Key == key)).ToList() is [_, ..] refusedAddresses)
         {
             _logger.LogWarning("Refused configuration for connector {ConnectorName}: the stored {Fields} do not decrypt",
-                connectorName, string.Join(", ", unreadableRequired));
+                connectorName, string.Join(", ", refusedAddresses));
             return this.ProblemWithCode(
                 AddressUnreadableCode,
-                $"Nocturne cannot read the stored address in {string.Join(", ", unreadableRequired)}. Enter the full address again.",
+                $"Nocturne cannot read the stored address in {string.Join(", ", refusedAddresses)}. Enter the full address again.",
                 StatusCodes.Status400BadRequest,
                 "Bad Request");
         }
@@ -335,8 +335,8 @@ public class ConfigurationController : ControllerBase
     public const string DelegatedChangeRefusedCode = "connector_change_needs_own_sign_in";
 
     /// <summary>
-    /// The problem code of a save that would keep a required stored address whose ciphertext does
-    /// not decrypt (<see cref="StoredConnectorConfiguration.Unreadable"/>).
+    /// The problem code of a save that would keep an address with missing ciphertext or a required
+    /// stored address whose ciphertext does not decrypt (<see cref="StoredConnectorConfiguration.Unreadable"/>).
     /// </summary>
     public const string AddressUnreadableCode = "connector_address_unreadable";
 

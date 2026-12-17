@@ -83,6 +83,24 @@ public class ConnectorAddressBackfillJobTests : IDisposable
     }
 
     [Fact]
+    public async Task A_partially_encrypted_row_keeps_the_full_encrypted_address_and_seals_the_raw_legacy_one()
+    {
+        var stored = JsonSerializer.Serialize(new { url = "mine.example/…", realtimeUrl = RealtimeUrl });
+        var encrypted = JsonSerializer.Serialize(new Dictionary<string, string> { ["url"] = MarkingSecrets.Mark + Url });
+        await SeedAsync("nightscout", stored, encrypted);
+
+        (await RunAsync(new MarkingSecrets())).Should().Be(JobOutcome.Done);
+
+        var row = await RowAsync("nightscout");
+        SecretMap.Parse(row.EncryptedAddressesJson).Should().BeEquivalentTo(new Dictionary<string, string>
+        {
+            ["url"] = MarkingSecrets.Mark + Url,
+            ["realtimeUrl"] = MarkingSecrets.Mark + RealtimeUrl,
+        });
+        row.ConfigurationJson.Should().NotContain(PathSecret);
+    }
+
+    [Fact]
     public async Task A_second_run_changes_nothing()
     {
         await SeedAsync("nightscout", JsonSerializer.Serialize(new { url = Url }));
