@@ -239,7 +239,11 @@ describe("the words of the vocabulary", () => {
       ws.cells.flatMap((c) => [...c.marks, ...(c.fromStartMarks ?? [])].map((m) => m.word)),
       words.markLabels()
     );
-    check("source", [...ws.sources.figures, ...ws.sources.tables], words.sourceLabels());
+    check(
+      "source",
+      [...ws.sources.figures, ...ws.sources.tables, ws.sources.comparison],
+      words.sourceLabels()
+    );
     for (const scope of [
       ...ws.cells.flatMap((c) => c.scopes),
       ...ws.anchors.flatMap((a) => a.scopes),
@@ -259,12 +263,14 @@ describe("the words of the vocabulary", () => {
     expect([...new Set(missing)]).toEqual([]);
   });
 
-  it("names every source of figures and tables in words, never as its id", () => {
-    const { figures, tables } = vocab.ws.sources;
-    for (const id of new Set([...figures, ...tables]))
+  it("names every source of figures, tables and the comparison in words, never as its id", () => {
+    const { figures, tables, comparison } = vocab.ws.sources;
+    for (const id of new Set([...figures, ...tables, comparison]))
       expect(words.sourceLabel(id), id).not.toBe(id);
     expect(figures).toContain("meal_habits");
     expect(words.sourceLabel("meal_habits")).toBe("Meal habits");
+    expect(words.sourceLabel(comparison)).toBe("Two periods compared");
+    expect(words.signalPhrases().eHbA1c).toBe("estimated HbA1c");
   });
 
   it("shows an id the web has no word for as the id itself", () => {

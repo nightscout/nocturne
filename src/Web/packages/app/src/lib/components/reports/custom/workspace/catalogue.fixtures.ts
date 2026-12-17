@@ -6,11 +6,11 @@ import type {
 import live from "./catalogue.fixture.json";
 
 /**
- * The catalogue a live API wrote for a member who may read every dataset, trimmed to what the
- * workspace reads: no marks, ops or descriptions, and parameter schemas only for the event and
- * comparison datasets. Refresh it from `/api/v4/reports/custom/catalogue` when the engine's
- * datasets change; `catalogue-fixture.test.ts` fails when the generated client gains a member it
- * lacks.
+ * The catalogue the API serves a member who may read every dataset, trimmed to what the workspace
+ * reads: no descriptions, panel kinds or flag facts, and parameter schemas only for the event and
+ * comparison datasets. The API's `CatalogueFixtureTests` writes the file and fails when the
+ * catalogue changes; `catalogue-fixture.test.ts` fails when the generated client gains a member the
+ * file lacks.
  */
 // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- a JSON import types its enum strings as string
 export const liveCatalogue = live as unknown as CustomReportCatalogue;
