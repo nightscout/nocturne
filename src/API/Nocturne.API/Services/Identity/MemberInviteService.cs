@@ -95,7 +95,7 @@ public class MemberInviteService : IMemberInviteService
     }
 
     /// <inheritdoc cref="IMemberInviteService.CreateInviteAsync"/>
-    public async Task<MemberInviteResult?> CreateInviteAsync(
+    public async Task<MemberInviteOutcome> CreateInviteAsync(
         Guid tenantId,
         Guid createdBySubjectId,
         IEnumerable<string> granterPermissions,
@@ -149,7 +149,7 @@ public class MemberInviteService : IMemberInviteService
         if (created.Refusal == MemberInviteCreationRefusal.OwnerAccessEnds)
             throw new ArgumentException(AccessEndRequest.OwnerDetail);
         if (created.Id is not { } inviteId)
-            return null;
+            return new MemberInviteOutcome(null, created.Refusal);
 
         _logger.LogInformation(
             "MemberInviteAudit: {Event} invite_id={InviteId} tenant_id={TenantId} role_count={RoleCount} expires_at={ExpiresAt}",
@@ -160,12 +160,8 @@ public class MemberInviteService : IMemberInviteService
 
         var createdBy = (await _subjects.GetManyAsync([createdBySubjectId], CancellationToken.None)).SingleOrDefault();
 
-        return new MemberInviteResult(
-            inviteId,
-            token,
-            inviteUrl,
-            expiresAt,
-            createdBy?.Name ?? "");
+        return new MemberInviteOutcome(
+            new MemberInviteResult(inviteId, token, inviteUrl, expiresAt, createdBy?.Name ?? ""), Refusal: null);
     }
 
     /// <inheritdoc />

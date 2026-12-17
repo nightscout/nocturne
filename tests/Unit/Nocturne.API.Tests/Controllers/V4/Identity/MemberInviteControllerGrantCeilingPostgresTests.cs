@@ -758,8 +758,9 @@ public sealed class MemberInviteControllerGrantCeilingPostgresTests(MemberInvite
         result.Should().BeOfType<NoContentResult>();
     }
 
-    private static readonly MemberInviteResult MadeInvite = new(
-        Guid.CreateVersion7(), "tok", "https://example.test/join?token=tok", DateTime.UtcNow.AddDays(7), "Caller");
+    private static readonly MemberInviteOutcome MadeInvite = new(
+        new MemberInviteResult(Guid.CreateVersion7(), "tok", "https://example.test/join?token=tok", DateTime.UtcNow.AddDays(7), "Caller"),
+        Refusal: null);
 
     [Fact]
     public async Task CreateInvite_allowsAClampedFollowerInvite()
@@ -768,7 +769,7 @@ public sealed class MemberInviteControllerGrantCeilingPostgresTests(MemberInvite
             Mock.Of<IMemberInviteService>(i => i.CreateInviteAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IEnumerable<string>>(), It.IsAny<List<Guid>>(),
                 It.IsAny<DateTime?>(), It.IsAny<string>(), It.IsAny<List<string>?>(), It.IsAny<string?>(), It.IsAny<int>(),
-                It.IsAny<int?>(), true) == Task.FromResult<MemberInviteResult?>(MadeInvite)),
+                It.IsAny<int?>(), true) == Task.FromResult(MadeInvite)),
             Scope.FullAccess);
 
         var result = await controller.CreateInvite(new CreateMemberInviteRequest

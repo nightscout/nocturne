@@ -20,8 +20,14 @@ public sealed record MemberInviteCreation(Guid? Id, MemberInviteCreationRefusal?
 /// <summary>Why an invite was not stored.</summary>
 public enum MemberInviteCreationRefusal
 {
-    /// <summary>Its maker is not a member in force, or holds access only through a team, which gives nothing to anyone else.</summary>
+    /// <summary>Its maker is not a member in force.</summary>
     MakerNotInForce,
+
+    /// <summary>
+    /// Its maker is a member in force through a team alone. An accept tests only that they are in force, so the
+    /// invite would work; a team's access gives nothing to anyone else.
+    /// </summary>
+    MakerAccessFromTeam,
 
     /// <summary>It gives the owner role, and the access it gives would end.</summary>
     OwnerAccessEnds,

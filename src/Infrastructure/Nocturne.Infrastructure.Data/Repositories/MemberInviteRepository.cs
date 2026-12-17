@@ -56,10 +56,11 @@ public class MemberInviteRepository : IMemberInviteRepository
         return await unit.CommitAsync(
             async token =>
             {
-                if (!await MemberCreations.LockMakerInForceAsync(db, invite.CreatedBySubjectId, invite.CreatedAt, token)
-                    || await TenantMembershipRepository.DirectReasonInForceAsync(
-                        db, invite.TenantId, invite.CreatedBySubjectId, invite.CreatedAt, token) is not { } direct)
+                if (!await MemberCreations.LockMakerInForceAsync(db, invite.CreatedBySubjectId, invite.CreatedAt, token))
                     return new MemberInviteCreation(null, MemberInviteCreationRefusal.MakerNotInForce);
+                if (await TenantMembershipRepository.DirectReasonInForceAsync(
+                        db, invite.TenantId, invite.CreatedBySubjectId, invite.CreatedAt, token) is not { } direct)
+                    return new MemberInviteCreation(null, MemberInviteCreationRefusal.MakerAccessFromTeam);
 
                 var accessEndsAt = TimeBounds.Earlier(invite.AccessEndsAt, direct.AccessEndsAt);
                 if (accessEndsAt is not null

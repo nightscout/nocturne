@@ -506,7 +506,7 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
         (await TenantService(removing).RemoveMemberAsync(s.Tenant, s.Person, Ct)).Ok.Should().BeTrue();
 
         (await creation!.WaitAsync(Eventually.DefaultPatience)).Should().Be(
-            new MemberInviteCreation(null, MemberInviteCreationRefusal.MakerNotInForce));
+            new MemberInviteCreation(null, MemberInviteCreationRefusal.MakerAccessFromTeam));
         (await KindsAsync(s.Tenant, s.Person)).Should().Equal(MembershipReasonKind.Team);
         (await new MemberInviteRepository(Contexts(s.Tenant)).GetForTenantAsync(s.Tenant, Ct)).Should().BeEmpty();
     }
