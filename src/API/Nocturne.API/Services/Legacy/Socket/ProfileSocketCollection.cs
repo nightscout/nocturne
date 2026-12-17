@@ -38,8 +38,8 @@ public sealed class ProfileSocketCollection(
     protected override async Task<IReadOnlyList<Profile>> CreateAsync(Profile record, CancellationToken cancellationToken) =>
         Stored(await writes.CreateProfilesAsync([record], cancellationToken));
 
-    protected override Task<bool> UpdateAsync(string id, Profile record, CancellationToken cancellationToken) =>
-        Accepted(writes.UpdateProfileAsync(id, record, cancellationToken));
+    protected override async Task<bool> UpdateAsync(string id, Profile record, CancellationToken cancellationToken) =>
+        await writes.UpdateProfileAsync(id, record, cancellationToken) is not null;
 
     protected override Task DeleteAsync(string id, CancellationToken cancellationToken) =>
         writes.DeleteProfileAsync(id, cancellationToken);

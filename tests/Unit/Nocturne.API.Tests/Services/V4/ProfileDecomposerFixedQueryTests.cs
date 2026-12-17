@@ -5,6 +5,7 @@ using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -61,6 +62,15 @@ public class ProfileDecomposerFixedQueryTests
 
         _therapy.Verify(r => r.GetUserDeletedLegacyIdsAsync(
             It.Is<IReadOnlyCollection<string>>(ids => ids.Count == 10), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ABatchOfStoredDocumentsAsksNoRepositoryWhichAUserDeleted()
+    {
+        await Decomposer().DecomposeBatchAsync(StoredBatch(3), WriteOrigin.Live);
+
+        _therapy.Verify(r => r.GetUserDeletedLegacyIdsAsync(
+            It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -158,9 +168,7 @@ public class ProfileDecomposerFixedQueryTests
         where TRecord : class, IV4Record
     {
         var mock = Double<TRepository>();
-        mock.As<ILegacyKeyedRepository<TRecord>>()
-            .Setup(r => r.GetUserDeletedLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlySet<string>)new HashSet<string>());
+        mock.RefusingNothing<TRepository, TRecord>();
         mock.As<ILegacyKeyedRepository<TRecord>>()
             .Setup(r => r.BulkUpsertByLegacyIdAsync(
                 It.IsAny<IReadOnlyList<TRecord>>(), It.IsAny<WriteOrigin>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))

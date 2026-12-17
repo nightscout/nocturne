@@ -46,6 +46,10 @@ public class ProfileDecomposerReplaceBatchTests
         _settings
             .Setup(r => r.GetDeletedLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new HashSet<string>());
+        _settings
+            .Setup(r => r.GetUserDeletedLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) =>
+                (IReadOnlySet<string>)ids.Where(_refused.Contains).ToHashSet(StringComparer.Ordinal));
         _settings.Setup(r => r.GetDefaultsAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
         Upserting<ITherapySettingsRepository, TherapySettings>(_settings);
         Upserting<IBasalScheduleRepository, BasalSchedule>(_basal);
@@ -204,6 +208,30 @@ public class ProfileDecomposerReplaceBatchTests
             [Document(("Weekday", 1.0), ("Weekend", 0.8))], WriteOrigin.Live, RemoteControlStamp.DocumentTime);
 
         VerifyDeleted("Old name", Times.Never());
+    }
+
+    [Fact]
+    public async Task AReplaceOfAWhollyRefusedNewestDocument_LeavesTheStoredDefault()
+    {
+        _refused = [$"{Id}:Weekday"];
+
+        await Decomposer().ReplaceBatchAsync(
+            [Document(("Weekday", 1.0))], WriteOrigin.Live, RemoteControlStamp.DocumentTime);
+
+        _settings.Verify(r => r.SetDefaultAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ADocumentWhoseStoresAreAllLive_AsksNoRepositoryWhichAUserDeleted()
+    {
+        Holds("Weekday");
+
+        await Decomposer().ReplaceBatchAsync(
+            [Document(("Weekday", 1.0))], WriteOrigin.Live, RemoteControlStamp.DocumentTime);
+
+        _settings.Verify(
+            r => r.GetUserDeletedLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 
     [Fact]

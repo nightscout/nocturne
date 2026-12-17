@@ -122,6 +122,23 @@ public class DeviceStatusAndProfileSocketCollectionTests
     }
 
     [Fact]
+    public async Task A_profile_update_the_write_refused_is_answered_false()
+    {
+        var profiles = new Mock<IProfileProjectionService>();
+        var writes = new Mock<IProfileWriteService>();
+        profiles.Setup(p => p.GetStoredProfileByIdAsync(StoredId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Profile { Id = StoredId, Store = new() { ["Default"] = new ProfileData() } });
+        writes
+            .Setup(w => w.UpdateProfileAsync(StoredId, It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ProfileUpdate?)null);
+
+        var accepted = await new ProfileSocketCollection(profiles.Object, writes.Object, Processing())
+            .ChangeAsync(StoredId, new JsonObject { ["units"] = "mmol" }, [], CancellationToken.None);
+
+        accepted.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task A_profile_update_merges_into_the_document_as_stored_not_the_registration_a_read_serves_on_it()
     {
         var profiles = new Mock<IProfileProjectionService>();

@@ -316,7 +316,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
 
     private static readonly Regex ProfileSwitchStoreName = new("@@@@@[0-9]+$", RegexOptions.Compiled);
 
-    /// <summary>The write phases of <see cref="DecomposeBatchAsync(IReadOnlyList{Profile}, WriteOrigin, RemoteControlStamp, V4Models.InvalidatingDecomposition{Profile}, ScheduleChanges?, CancellationToken)"/>.</summary>
+    /// <summary>The write phases of <see cref="DecomposeBatchAsync(IReadOnlyList{Profile}, WriteOrigin, RemoteControlStamp, V4Models.InvalidatingDecomposition{Profile}, ScheduleChanges?, StoredRows, CancellationToken)"/>.</summary>
     private async Task WriteStoresAsync(
         IReadOnlyList<Profile> profiles,
         WriteOrigin origin,
@@ -336,7 +336,12 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         // NIGHTSCOUT-COMPAT: Nightscout 15.0.9 inserts a re-sent document its user deleted. Here the recreation
         // guard refuses its stores, so a document of which every store is refused is neither announced nor
         // allowed to claim the default.
-        var refused = await _therapySettingsRepo.GetUserDeletedLegacyIdsAsync([.. entries.Select(e => e.LegacyId)], ct);
+        // A key a live row holds is never refused (RecreationBlocks.From), so only the ids no stored live row holds are asked.
+        var live = stored.Values.SelectMany(rows => rows).Select(row => row.LegacyId).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var unheld = entries.Select(e => e.LegacyId).Where(id => !live.Contains(id)).Distinct(StringComparer.Ordinal).ToList();
+        IReadOnlySet<string> refused = unheld.Count == 0
+            ? new HashSet<string>()
+            : await _therapySettingsRepo.GetUserDeletedLegacyIdsAsync(unheld, ct);
         var refusedDocuments = entries
             .GroupBy<StoreEntry, Profile>(e => e.Profile, ReferenceEqualityComparer.Instance)
             .Where(d => d.All(e => refused.Contains(e.LegacyId)))
