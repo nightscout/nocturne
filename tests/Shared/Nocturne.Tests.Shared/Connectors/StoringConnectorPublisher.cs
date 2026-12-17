@@ -34,7 +34,8 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     private readonly Dictionary<string, int> _notDeduplicated = [];
     private readonly Dictionary<string, int> _offered = [];
     private readonly Dictionary<string, List<object>> _redated = [];
-    private readonly List<bool> _reconciles = [];
+    private readonly List<(IReadOnlyList<string?> LegacyIds, bool Reconcile)> _tempBasalPublishes = [];
+    private readonly List<Func<string, SourcePosition?>?> _positionReaders = [];
     private readonly object _gate = new();
 
     public bool IsAvailable => true;
@@ -55,12 +56,24 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
         }
     }
 
-    /// <summary>The <c>reconcile</c> argument of each temp basal publish.</summary>
-    public IReadOnlyList<bool> Reconciles
+    /// <summary>Each temp basal publish: the legacy ids it carried and whether it reconciled.</summary>
+    public IReadOnlyList<(IReadOnlyList<string?> LegacyIds, bool Reconcile)> TempBasalPublishes
     {
         get
         {
-            lock (_gate) return [.. _reconciles];
+            lock (_gate) return [.. _tempBasalPublishes];
+        }
+    }
+
+    /// <summary>The <c>reconcile</c> argument of each temp basal publish.</summary>
+    public IReadOnlyList<bool> Reconciles => [.. TempBasalPublishes.Select(publish => publish.Reconcile)];
+
+    /// <summary>The <c>positionOf</c> argument of each temp basal publish.</summary>
+    public IReadOnlyList<Func<string, SourcePosition?>?> PositionReaders
+    {
+        get
+        {
+            lock (_gate) return [.. _positionReaders];
         }
     }
 
@@ -202,7 +215,7 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public Task<bool> PublishCarbIntakesAsync(IEnumerable<CarbIntake> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
     public Task<bool> PublishBGChecksAsync(IEnumerable<BGCheck> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
     public Task<bool> PublishBolusCalculationsAsync(IEnumerable<BolusCalculation> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
-    public Task<bool> PublishTempBasalsAsync(IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default, IReadOnlySet<string>? kept = null, bool reconcile = true) { lock (_gate) _reconciles.Add(reconcile); return Keep(records); }
+    public Task<bool> PublishTempBasalsAsync(IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default, IReadOnlySet<string>? kept = null, bool reconcile = true, Func<string, SourcePosition?>? positionOf = null) { var spans = records.ToList(); lock (_gate) { _positionReaders.Add(positionOf); _tempBasalPublishes.Add(([.. spans.Select(span => span.LegacyId)], reconcile)); } return Keep(spans); }
     public Task<bool> PublishBasalInjectionsAsync(IEnumerable<BasalInjection> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
     public Task<bool> RedateTempBasalsAsync(IEnumerable<TempBasal> records, string source, CancellationToken cancellationToken = default, DateTime? keepLengthAt = null) => Redate(records);
     public Task<bool> RedateBolusesAsync(IEnumerable<Bolus> records, string source, CancellationToken cancellationToken = default) => Redate(records);

@@ -82,6 +82,15 @@ internal sealed class GlookoSyncContext
     /// </summary>
     internal Dictionary<string, GlookoSsv2Cursor> PendingSsv2Cursors { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>
+    ///     The V2 and SSV2 feeds the current batch read to their last record, by path. Each batch starts it empty,
+    ///     so a feed it does not read counts as short.
+    /// </summary>
+    internal HashSet<string> FeedsReadInFull { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The V3 basal series this run has already warned are missing.</summary>
+    internal HashSet<string> MissingSeriesWarned { get; } = new(StringComparer.Ordinal);
+
     /// <summary>Meter units from the V3 profile; fetched once per run.</summary>
     internal string? MeterUnits { get; set; }
 

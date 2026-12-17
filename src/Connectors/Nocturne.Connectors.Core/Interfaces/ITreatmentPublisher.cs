@@ -51,15 +51,24 @@ public interface ITreatmentPublisher
     /// at a time, so no batch's reconcile soft-deletes a span another batch carries.
     /// </param>
     /// <param name="reconcile">
-    /// Whether to soft-delete. A re-correction passes false: it moves and inserts spans and deletes none,
-    /// since a stored span it did not fetch still holds its old time and lies in the window of the new ones.
+    /// Whether to soft-delete. True only for a batch that, with <paramref name="kept"/>, is a complete read of
+    /// its range: a span missing from a partial one may still be at the source. A re-correction passes false:
+    /// it moves and inserts spans and deletes none, since a stored span it did not fetch still holds its old
+    /// time and lies in the window of the new ones.
+    /// </param>
+    /// <param name="positionOf">
+    /// Reads the source's own position from a legacy id, for a source whose stored times a time zone history
+    /// edit can move. A stored span whose position lies outside the range of the batch's own
+    /// (<see cref="SourceReadRange"/>) is then kept, whatever its stored time. Every position inside that range
+    /// counts as read, so the batch must be a complete read of it.
     /// </param>
     Task<bool> PublishTempBasalsAsync(
         IEnumerable<TempBasal> records,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default,
         IReadOnlySet<string>? kept = null,
-        bool reconcile = true);
+        bool reconcile = true,
+        Func<string, SourcePosition?>? positionOf = null);
 
     /// <summary>
     /// Moves each live temp basal of <paramref name="source"/> that a record names by legacy id to the

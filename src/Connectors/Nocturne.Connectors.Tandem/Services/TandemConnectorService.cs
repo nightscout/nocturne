@@ -584,7 +584,9 @@ public class TandemConnectorService
             foreach (var batch in batches)
                 await PublishRecordTypeAsync(result, activeTypes, batch, config, cancellationToken,
                     publish: (publisher, spans, source, origin, token) =>
-                        publisher.Treatments.PublishTempBasalsAsync(spans, source, origin, token, kept, reconcile: !Recorrecting));
+                        publisher.Treatments.PublishTempBasalsAsync(
+                            spans, source, origin, token, kept, reconcile: !Recorrecting,
+                            positionOf: TandemBasalMapper.PositionOf));
         }
 
         await PublishRecordTypeAsync(result, activeTypes, records.DeviceEvents, config, cancellationToken);

@@ -115,6 +115,23 @@ public class GlookoConnectorServiceResyncTests
         store.Stored.Keys.Should().NotBeEmpty();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SyncDataAsync_AnOrdinarySync_PublishesTempBasalsWithAReaderOfEveryIdItStores(bool useV3Api)
+    {
+        var (service, store) = Connector();
+
+        await service.SyncDataAsync(
+            new SyncRequest { DataTypes = [.. Types], From = DateTime.UtcNow.AddDays(-3) },
+            GlookoSyncHarness.Config(useV3Api), CancellationToken.None);
+
+        store.PositionReaders.Should().NotBeEmpty().And.NotContainNulls();
+        store.Stored.Keys.Where(key => key.Type == nameof(TempBasal)).Select(key => store.PositionReaders[0]!(key.Key))
+            .Should().NotBeEmpty().And.NotContainNulls();
+        store.Reconciles.Should().OnlyContain(reconcile => reconcile);
+    }
+
     [Fact]
     public async Task SyncDataAsync_ARecorrectionFollowedByAnOrdinarySync_RedatesOnlyInTheFirst()
     {
