@@ -17,7 +17,13 @@
   import { Label } from "#lib/components/ui/label/index.js";
   import FigureStrip, { type Figure } from "#lib/components/reports/FigureStrip.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
-  import { CHART_TEXTURES, dashClass, patternClass } from "@nocturne/charts/core";
+  import {
+    CHART_TEXTURES,
+    dashClass,
+    glucoseAxisMax,
+    highestGlucose,
+    patternClass,
+  } from "@nocturne/charts/core";
   import {
     BASAL_BANDS,
     COB_BANDS as COB,
@@ -27,7 +33,6 @@
   import { daysText } from "#lib/utils/count-phrases.svelte.js";
   import { plural } from "#lib/utils/plural.js";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
-  import { tenantChartThresholds } from "#lib/stores/realtime-store.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { bg, bgEdges, bgLabel, convertToDisplayUnits, hourLabel } from "#lib/utils/formatting.js";
   import EyeOff from "@lucide/svelte/icons/eye-off";
@@ -67,7 +72,6 @@
 
   const units = $derived(glucoseUnits.current);
   const toDisplay = $derived((mgdl: number) => convertToDisplayUnits(mgdl, units));
-  const thresholds = tenantChartThresholds();
 
   const at = (list: DailyProfileSlot[] | null | undefined, slot: number) =>
     list?.[slot]?.slot === slot ? list[slot] : list?.find((s) => s.slot === slot);
@@ -76,9 +80,10 @@
 
   const both = $derived([...slots, ...(comparisonSlots ?? [])]);
 
-  const glucoseDomain = $derived<[number, number] | null>(
-    thresholds.current.glucoseYMax === null ? null : [0, toDisplay(thresholds.current.glucoseYMax)]
-  );
+  const glucoseDomain = $derived.by<[number, number] | null>(() => {
+    const ceiling = glucoseAxisMax(highestGlucose(both.map((s) => s.glucose?.p90)));
+    return ceiling === null ? null : [0, toDisplay(ceiling)];
+  });
   const basalDomain = $derived<[number, number]>([
     0,
     axisEnd(

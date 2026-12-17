@@ -21,6 +21,7 @@ function chartData(overrides: Partial<TransformedChartData> = {}): TransformedCh
     glucoseData: [],
     glucoseGapLimitMinutes: 0,
     invalidGlucoseData: [],
+    glucoseMax: null,
     bolusMarkers: [],
     carbMarkers: [],
     fluidMarkers: [],
@@ -93,23 +94,31 @@ describe("mergeChartData basal injections", () => {
   });
 });
 
-describe("mergeChartData glucose axis", () => {
-  // The server sizes glucoseYMax to the max SGV in the range it was asked for,
-  // so the streamed half can need a taller axis than the blocking half. The
-  // chart's yDomain clips above it, which would drop the excursion entirely.
-  it("takes the taller glucose axis from either half", () => {
+describe("mergeChartData glucose maximum", () => {
+  const point = (iso: string, sgv: number) => ({ time: new Date(iso), sgv, color: "" }) as never;
+
+  // The streamed half can carry a higher excursion than the blocking half.
+  it("is the highest reading of the merged series, invalid ones included", () => {
     const merged = mergeChartData(
-      chartData({ thresholds: thresholds({ glucoseYMax: 300 }) }),
-      chartData({ thresholds: thresholds({ glucoseYMax: 370 }) })
+      chartData({ glucoseData: [point("2026-08-29T10:00:00Z", 300)], glucoseMax: 300 }),
+      chartData({
+        glucoseData: [point("2026-08-29T04:00:00Z", 370)],
+        invalidGlucoseData: [point("2026-08-29T05:00:00Z", 410)],
+        glucoseMax: 410,
+      })
     );
 
-    expect(merged.thresholds.glucoseYMax).toBe(370);
+    expect(merged.glucoseMax).toBe(410);
   });
 
-  it("keeps the initial half's other thresholds", () => {
+  it("is null when neither half holds a reading", () => {
+    expect(mergeChartData(chartData(), chartData()).glucoseMax).toBeNull();
+  });
+
+  it("keeps the initial half's thresholds", () => {
     const merged = mergeChartData(
-      chartData({ thresholds: thresholds({ glucoseYMax: 300, low: 70 }) }),
-      chartData({ thresholds: thresholds({ glucoseYMax: 280, low: 80 }) })
+      chartData({ thresholds: thresholds({ low: 70 }) }),
+      chartData({ thresholds: thresholds({ low: 80 }) })
     );
 
     expect(merged.thresholds.low).toBe(70);
@@ -197,24 +206,22 @@ describe("readings the sensor marked invalid", () => {
     expect(merged.invalidGlucoseData.map((p) => p.sgv)).toEqual([45, 40]);
   });
 
-  it("refreshes the window and sizes the axis to show them", () => {
+  it("refreshes the window and takes the maximum from what remains", () => {
     const start = new Date("2026-08-29T10:00:00Z").getTime();
     const current = chartData({
       invalidGlucoseData: [
         reading("2026-08-29T09:00:00Z", 390),
         reading("2026-08-29T10:30:00Z", 41),
       ],
-      thresholds: thresholds({ glucoseYMax: 300 }),
     });
     const recent = chartData({
       invalidGlucoseData: [reading("2026-08-29T10:35:00Z", 42)],
-      thresholds: thresholds({ glucoseYMax: 300 }),
     });
 
     const replaced = replaceWindow(current, recent, start);
 
     expect(replaced.invalidGlucoseData.map((p) => p.sgv)).toEqual([390, 42]);
-    expect(replaced.thresholds.glucoseYMax).toBe(400);
+    expect(replaced.glucoseMax).toBe(390);
   });
 });
 
@@ -394,28 +401,6 @@ describe("replaceWindow", () => {
     expect(result.minIob).toBe(-1.5);
   });
 
-  it("keeps the ceiling the server sent when only one half has one, and none when neither does", () => {
-    const merged = (initial: number | null, historical: number | null) =>
-      mergeChartData(
-        chartData({ thresholds: thresholds({ glucoseYMax: initial }) }),
-        chartData({ thresholds: thresholds({ glucoseYMax: historical }) })
-      ).thresholds.glucoseYMax;
-
-    expect(merged(null, 370)).toBe(370);
-    expect(merged(300, null)).toBe(300);
-    expect(merged(null, null)).toBeNull();
-  });
-
-  it("sends no ceiling for a fresh window the server sent none for", () => {
-    const result = replaceWindow(
-      chartData({ thresholds: thresholds({ glucoseYMax: 400 }) }),
-      chartData({ thresholds: thresholds({ glucoseYMax: null }) }),
-      start
-    );
-
-    expect(result.thresholds.glucoseYMax).toBeNull();
-  });
-
   it("keeps the basal axis over a scheduled rate in the older part of the series", () => {
     const basal = (iso: string, rate: number, scheduledRate: number) =>
       ({ timestamp: T(iso).getTime(), rate, scheduledRate }) as never;
@@ -434,19 +419,36 @@ describe("replaceWindow", () => {
     expect(replaceWindow(current, recent, start).maxBasalRate).toBe(2.4);
   });
 
-  it("sizes the glucose axis from the fresh response and the readings that remain", () => {
+  it("falls when the peak leaves the window, and rises for a higher reading that arrives", () => {
     const reading = (iso: string, sgv: number) => ({ time: T(iso), sgv, color: "" }) as never;
-    const result = replaceWindow(
-      chartData({
-        glucoseData: [reading("2026-08-29T08:00:00Z", 330), reading("2026-08-29T11:00:00Z", 400)],
-        thresholds: thresholds({ glucoseYMax: 400 }),
-      }),
-      chartData({ thresholds: thresholds({ glucoseYMax: 300 }) }),
+    const current = chartData({
+      glucoseData: [reading("2026-08-29T08:00:00Z", 330), reading("2026-08-29T11:00:00Z", 400)],
+    });
+
+    const fallen = replaceWindow(
+      current,
+      chartData({ glucoseData: [reading("2026-08-29T11:00:00Z", 150)] }),
+      start
+    );
+    const risen = replaceWindow(
+      current,
+      chartData({ glucoseData: [reading("2026-08-29T11:00:00Z", 420)] }),
       start
     );
 
-    // The 400 reading sat in the replaced window; 330 plus the server's 20 of headroom remains.
-    expect(result.thresholds.glucoseYMax).toBe(350);
+    expect(fallen.glucoseMax).toBe(330);
+    expect(risen.glucoseMax).toBe(420);
+  });
+
+  it("has no maximum once the window and what remains hold no reading", () => {
+    const reading = (iso: string, sgv: number) => ({ time: T(iso), sgv, color: "" }) as never;
+    const result = replaceWindow(
+      chartData({ glucoseData: [reading("2026-08-29T11:00:00Z", 400)] }),
+      chartData(),
+      start
+    );
+
+    expect(result.glucoseMax).toBeNull();
   });
 
   it("ignores fresh rows before the window so a start mismatch cannot duplicate them", () => {

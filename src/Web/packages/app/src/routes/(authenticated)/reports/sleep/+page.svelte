@@ -337,6 +337,7 @@
           bgData={bgPoints}
           days={report.days}
           thresholds={actogramResource.current?.thresholds}
+          glucoseMax={actogramResource.current?.glucoseMax}
           rowHeight={48}
           visibleCount={VISIBLE_DAYS}
           printCount={report.rangeDayCount}

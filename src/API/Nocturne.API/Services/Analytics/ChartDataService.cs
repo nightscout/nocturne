@@ -172,7 +172,7 @@ public class ChartDataService : IChartDataService
     /// The chart points of <paramref name="readings"/>, which <paramref name="runs"/>
     /// (<see cref="GlucoseGaps.Mark"/> of the same readings in time order) marks as starting a run.
     /// </summary>
-    internal static (List<GlucosePointDto> data, double yMax) BuildGlucoseData(
+    internal static List<GlucosePointDto> BuildGlucoseData(
         List<SensorGlucose> readings,
         GlucoseRuns? runs = null
     )
@@ -189,13 +189,16 @@ public class ChartDataService : IChartDataService
                 DataSource = r.DataSource ?? r.Device,
                 StartsRun = runStarts[i],
             })
-            .ToList(); // Already sorted
+            .ToList();
 
-        var maxSgv = glucoseData.Any() ? glucoseData.Max(g => g.Sgv) : 280;
-        var glucoseYMax = Math.Min(ChartThresholdsBuilder.GlucoseYMaxCap, Math.Max(280, maxSgv) + 20);
-
-        return (glucoseData, glucoseYMax);
+        return glucoseData;
     }
+
+    /// <summary>
+    /// The highest reading in <paramref name="series"/> in mg/dL, or null when they hold none.
+    /// </summary>
+    internal static double? GlucoseMax(params IReadOnlyCollection<GlucosePointDto>[] series) =>
+        series.SelectMany(s => s).Select(g => (double?)g.Sgv).Max();
 
     internal static List<BolusMarkerDto> BuildBolusMarkers(List<Bolus> boluses)
     {

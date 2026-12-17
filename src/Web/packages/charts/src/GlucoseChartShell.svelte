@@ -72,7 +72,7 @@
 
   let chartHeight = $state(0);
 
-  const glucoseYMax = $derived(view.thresholds.glucoseYMax);
+  const glucoseYMax = $derived(view.glucoseAxisMax);
 
   const layout = $derived(
     glucoseYMax === null

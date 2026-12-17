@@ -76,6 +76,12 @@ public class DashboardChartData
     /// </summary>
     public List<GlucosePointDto> InvalidGlucoseData { get; set; } = new();
 
+    /// <summary>
+    /// The highest reading of <see cref="GlucoseData"/> and <see cref="InvalidGlucoseData"/> in mg/dL;
+    /// null when the window holds none.
+    /// </summary>
+    public double? GlucoseMax { get; set; }
+
     /// <summary>Glucose threshold configuration derived from the active <see cref="Profile"/>.</summary>
     public ChartThresholdsDto Thresholds { get; set; } = new();
 
@@ -191,7 +197,6 @@ public record ChartThresholdsDto
     public double High { get; init; }
     public double VeryLow { get; init; }
     public double VeryHigh { get; init; }
-    public double GlucoseYMax { get; init; }
 
     /// <summary>Personal BG target lower bound (mg/dL) from the active profile; null when no profile.</summary>
     public double? TargetLow { get; init; }

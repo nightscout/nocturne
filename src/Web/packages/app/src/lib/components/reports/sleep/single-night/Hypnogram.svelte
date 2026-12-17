@@ -6,7 +6,7 @@
   import { getBasalSeries } from "#lib/api/generated/chartDatas.generated.remote.js";
   import { bg, bgLabel, formatLocale, toDate } from "#lib/utils/formatting.js";
   import { resolveChartColor } from "@nocturne/charts/core";
-  import { paddedAxisMax } from "@nocturne/charts/core";
+  import { glucoseAxisMax, paddedAxisMax } from "@nocturne/charts/core";
   import {
     laneForStage,
     HYPNOGRAM_LANE_ORDER,
@@ -56,7 +56,7 @@
   const glucosePoints = $derived(
     actogramQuery.error ? [] : (actogramQuery.current?.glucoseData ?? [])
   );
-  const glucoseYMax = $derived(actogramQuery.current?.thresholds?.glucoseYMax || null);
+  const glucoseYMax = $derived(glucoseAxisMax(actogramQuery.current?.glucoseMax));
   const hasGlucose = $derived(glucosePoints.length > 0 && glucoseYMax !== null);
 
   const basalPoints = $derived.by(() => {

@@ -15,7 +15,12 @@ import { STALE_THRESHOLD_MS } from "../staleness.js";
 import type { TransformedChartData } from "../transform.js";
 import { profileActivationLabel } from "./profile-activation.js";
 import { TREATMENT_PROXIMITY_MS } from "./proximity.js";
-import { resolveChartThresholds, type ChartThresholds } from "../thresholds.js";
+import {
+  glucoseAxisMax,
+  highestGlucose,
+  resolveChartThresholds,
+  type ChartThresholds,
+} from "../thresholds.js";
 import { bisector } from "d3";
 // ===== Data Point Types =====
 
@@ -284,6 +289,12 @@ export interface ChartDataView {
 
   // Thresholds
   readonly thresholds: ChartThresholds;
+  /**
+   * The top of the glucose axis in mg/dL (`glucoseAxisMax`) over the readings, invalid ones
+   * included, inside `displayDateRange`: it rises for a high reading in the window and falls when
+   * that reading leaves it. Null when the window holds none.
+   */
+  readonly glucoseAxisMax: number | null;
   readonly medianGlucose: number;
 
   // State spans (processed / display-clipped)
@@ -438,6 +449,15 @@ export function createChartDataView(
   const resolvedThresholds = $derived(
     source.thresholdsOverride ?? resolveChartThresholds(serverChartData?.thresholds)
   );
+
+  const windowedGlucoseAxisMax = $derived.by(() => {
+    const from = displayDateRange.from.getTime();
+    const to = displayDateRange.to.getTime();
+    const inWindow = ({ time }: GlucosePoint) => time.getTime() >= from && time.getTime() <= to;
+    return glucoseAxisMax(
+      highestGlucose([...glucoseData, ...invalidGlucoseData].filter(inWindow).map((p) => p.sgv))
+    );
+  });
 
   const medianGlucose = $derived.by(() => {
     if (glucoseData.length === 0) return 100;
@@ -829,6 +849,9 @@ export function createChartDataView(
     },
     get thresholds() {
       return resolvedThresholds;
+    },
+    get glucoseAxisMax() {
+      return windowedGlucoseAxisMax;
     },
     get medianGlucose() {
       return medianGlucose;

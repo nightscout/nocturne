@@ -132,9 +132,10 @@ type TestStore = StoreInternals &
   >;
 
 /** Store instance with an empty socket URL, so nothing connects. */
-function makeStore(url = ""): TestStore {
+function makeStore(url = "", shareHost = false): TestStore {
   const store = new RealtimeStore({
     url,
+    shareHost,
     reconnectAttempts: 0,
     reconnectDelay: 0,
     maxReconnectDelay: 0,
@@ -507,6 +508,34 @@ describe("RealtimeStore reservoir freshness", () => {
     await store.performBackfillIfNeeded(true);
 
     expect(store.currentReservoir).toBe(30);
+
+    store.destroy();
+  });
+});
+
+describe("RealtimeStore on a share host", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    api.getCurrentTherapyState.mockResolvedValue({ reservoir: 42 });
+    api.apsGetAll.mockResolvedValue({ data: [] });
+    api.emptyPage.mockResolvedValue({ data: [] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.clearAllMocks();
+  });
+
+  it("reads no therapy state when a devicestatus arrives or on a backfill", async () => {
+    const store = makeStore("", true);
+
+    store.handleCreate(deviceStatus("ds-1"));
+    await vi.advanceTimersByTimeAsync(5_000);
+    await store.performBackfillIfNeeded(true);
+
+    expect(api.getCurrentTherapyState).not.toHaveBeenCalled();
+    expect(store.currentReservoir).toBeNull();
+    expect(store.chartThresholds).toBeNull();
 
     store.destroy();
   });
@@ -2222,6 +2251,22 @@ describe("RealtimeStore starting reads", () => {
     therapy.resolve(null);
     await vi.advanceTimersByTimeAsync(0);
     await initialized;
+    store.destroy();
+  });
+
+  it("starts without therapy state when its read fails, and says so", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    api.getCurrentTherapyState.mockRejectedValue(new Error("down"));
+    api.getProfileSummary.mockResolvedValue(null);
+    const { store } = connectingStore();
+
+    const initialized = store.initialize();
+    await vi.advanceTimersByTimeAsync(0);
+    await initialized;
+
+    expect(store.chartThresholds).toBeNull();
+    expect(error).toHaveBeenCalledWith("Failed to load currentTherapyState:", expect.any(Error));
+    error.mockRestore();
     store.destroy();
   });
 

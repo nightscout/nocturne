@@ -17,18 +17,22 @@ vi.mock("#lib/api/predictions.remote.js", () => ({
 import { transformChartData } from "@nocturne/charts/core";
 import Harness from "./ReportGlucoseChartHarness.test.svelte";
 
+const from = new Date(Date.UTC(2026, 9, 19));
+const to = new Date(Date.UTC(2026, 9, 20));
+
 function transformed() {
   return transformChartData({
     maxBasalRate: 1,
     minIob: 0,
     maxIob: 2,
     maxCob: 20,
-    thresholds: { low: 70, high: 180, veryLow: 54, veryHigh: 250, glucoseYMax: 300 },
+    glucoseData: [
+      { time: from.getTime() + 3_600_000, sgv: 120 },
+      { time: from.getTime() + 7_200_000, sgv: 160 },
+    ],
+    thresholds: { low: 70, high: 180, veryLow: 54, veryHigh: 250 },
   });
 }
-
-const from = new Date(Date.UTC(2026, 9, 19));
-const to = new Date(Date.UTC(2026, 9, 20));
 
 describe("ReportGlucoseChart", () => {
   it("reads the window it is given and draws the hosts' marks behind and over the trace", async () => {

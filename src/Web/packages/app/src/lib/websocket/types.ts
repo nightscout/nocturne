@@ -39,6 +39,8 @@ export interface WebSocketConfig {
   ticketPath?: string;
   /** The host has no realtime feed, so the client never asks for a ticket or opens a socket. */
   disabled?: boolean;
+  /** The host is a public share, which has no current therapy state to read. */
+  shareHost?: boolean;
   reconnectAttempts: number;
   reconnectDelay: number;
   maxReconnectDelay: number;

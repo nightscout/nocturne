@@ -12,7 +12,7 @@ const readings = Array.from({ length: 12 * 12 }, (_, i) => ({
   sgv: 100 + 50 * Math.sin(i / 10),
 }));
 
-const thresholds = { low: 70, high: 180, veryLow: 54, veryHigh: 250, glucoseYMax: 300 };
+const thresholds = { low: 70, high: 180, veryLow: 54, veryHigh: 250 };
 
 const props = (style: Partial<Props["style"]> = {}, rest: Partial<Props> = {}): Props => ({
   chartData: transformChartData({

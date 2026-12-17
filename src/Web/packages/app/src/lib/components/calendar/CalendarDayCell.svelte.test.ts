@@ -9,7 +9,7 @@ vi.mock("#lib/stores/realtime-store.svelte.js", async () => {
   return {
     tenantChartThresholds: () => ({
       get current() {
-        return resolveChartThresholds({ glucoseYMax: 400 });
+        return resolveChartThresholds(null);
       },
     }),
   };

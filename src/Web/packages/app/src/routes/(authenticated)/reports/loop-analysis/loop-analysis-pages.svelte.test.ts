@@ -29,10 +29,6 @@ import { settingsEvidenceResponse } from "#lib/components/reports/loop-analysis/
 import { recurringEventsResponse } from "#lib/components/reports/loop-analysis/recurring-events.test-fixtures.js";
 import Harness from "./LoopAnalysisHarness.test.svelte";
 
-vi.mock("#lib/stores/realtime-store.svelte.js", async (importOriginal) =>
-  (await import("#lib/test-stubs/tenant-thresholds.js")).withGlucoseCeiling(await importOriginal())
-);
-
 // The exercise picker reads its list only when opened; these tests never open it.
 vi.mock("#lib/api/generated/exerciseAdjustments.generated.remote.js", () => ({
   getExerciseAdjustments: () => pendingQuery(),

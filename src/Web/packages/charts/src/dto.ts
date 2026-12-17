@@ -21,7 +21,6 @@ export interface ChartThresholdsDto {
 	high?: number;
 	veryLow?: number;
 	veryHigh?: number;
-	glucoseYMax?: number;
 	targetLow?: number | undefined;
 	targetHigh?: number | undefined;
 }
@@ -176,6 +175,7 @@ export interface DashboardChartDataDto {
 	glucoseData?: GlucosePointDto[];
 	glucoseGapLimitMinutes?: number;
 	invalidGlucoseData?: GlucosePointDto[];
+	glucoseMax?: number | null;
 	thresholds?: ChartThresholdsDto;
 	bolusMarkers?: BolusMarkerDto[];
 	carbMarkers?: CarbMarkerDto[];

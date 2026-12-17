@@ -77,6 +77,7 @@
   const config = {
     url: typeof window !== "undefined" ? window.location.origin : "",
     disabled: data.isShareHost === true,
+    shareHost: data.isShareHost === true,
     ...BROWSER_SOCKET_TIMING,
   };
 
@@ -278,7 +279,7 @@
   });
 </script>
 
-<InitialReadsPrefetch enabled={data.canViewRealtimeData} />
+<InitialReadsPrefetch enabled={data.canViewRealtimeData} shareHost={data.isShareHost === true} />
 
 <CoachMarkProvider
   adapter={coachMarkAdapter}

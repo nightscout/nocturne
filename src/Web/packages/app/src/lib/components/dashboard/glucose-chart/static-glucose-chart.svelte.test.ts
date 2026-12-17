@@ -18,7 +18,6 @@ describe("@nocturne/charts GlucoseChart", () => {
       maxIob: 0,
       minIob: 0,
       maxCob: 0,
-      thresholds: { glucoseYMax: 300 },
       iobSeries: [
         { timestamp: start, value: 1 },
         { timestamp: start + HOUR, value: 1 },
@@ -80,15 +79,15 @@ describe("@nocturne/charts GlucoseChart", () => {
   const trackLabels = (container: HTMLElement) =>
     [...container.querySelectorAll("svg text")].map((t) => t.textContent?.trim());
 
-  it("draws no glucose lane until the server sends the glucose ceiling", async () => {
-    const { container } = drawn({});
+  it("draws no glucose lane for a window with no readings", async () => {
+    const { container } = drawn({ glucoseData: [] });
 
     await expect.element(page.getByTestId("glucose-plot")).toBeInTheDocument();
     expect(container.querySelector('[data-testid="glucose-plot"] svg')).toBeNull();
   });
 
-  it("draws the glucose lane once the ceiling is there", async () => {
-    const { container } = drawn({ thresholds: { glucoseYMax: 300 } });
+  it("draws the glucose lane from the readings alone", async () => {
+    const { container } = drawn({});
 
     await expect
       .poll(() => container.querySelector('[data-testid="glucose-plot"] svg'))
@@ -96,7 +95,6 @@ describe("@nocturne/charts GlucoseChart", () => {
   });
 
   const lanes = {
-    thresholds: { glucoseYMax: 300 },
     basalSeries: [{ timestamp: start, rate: 0.8 }],
     iobSeries: [{ timestamp: start, value: 0 }],
   };

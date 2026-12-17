@@ -992,7 +992,6 @@ public partial class AnalyticsReadScopeGuardTests
 
         var data = result.Result.Should().BeOfType<OkObjectResult>()
             .Which.Value.Should().BeOfType<CurrentTherapyStateResponse>().Subject;
-        data.Thresholds.GlucoseYMax.Should().BeGreaterThan(0);
         data.Thresholds.Should().NotBe(new ChartThresholdsDto());
         data.CurrentPumpMode.Should().BeNull();
         data.SensitivityPercent.Should().BeNull();

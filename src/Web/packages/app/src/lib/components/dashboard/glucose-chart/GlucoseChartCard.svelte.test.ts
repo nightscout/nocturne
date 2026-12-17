@@ -9,7 +9,6 @@ vi.mock("#lib/api/chart-data.remote.js", () => ({
       maxIob: 0,
       minIob: 0,
       maxCob: 0,
-      thresholds: { glucoseYMax: 300 },
     })
   ),
 }));
@@ -270,7 +269,8 @@ describe("GlucoseChartCard fingerstick reading", () => {
   });
 
   describe("hovered where no reading is near", () => {
-    const NO_READINGS = { glucoseData: [] };
+    // One reading, hours from every marker: the axis needs a reading, and none is near the pointer.
+    const NO_READINGS = { glucoseData: [{ time: Date.now() - 150 * MINUTE, sgv: 110 }] };
 
     async function hoverMarker(selector: string) {
       const plot = await plotReady();

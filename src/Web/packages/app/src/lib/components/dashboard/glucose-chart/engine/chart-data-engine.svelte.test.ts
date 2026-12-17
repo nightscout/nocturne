@@ -213,12 +213,21 @@ describe("chart data engine — realtime glucose source", () => {
     expect(colourOf(120)).toBe("var(--glucose-high)");
   });
 
-  it("takes the axis ceiling from the store's thresholds", () => {
+  it("sizes the axis to the readings in its window with no therapy state, rising and falling with them", () => {
+    let store!: RealtimeStore;
     const engine = mountSidebar(sidebar, (s) => {
-      s.chartThresholds = { low: 70, high: 180, veryLow: 54, veryHigh: 250, glucoseYMax: 370 };
+      store = s;
     });
 
-    expect(engine.thresholds.glucoseYMax).toBe(370);
+    expect(engine.glucoseAxisMax).toBeCloseTo(250 * 1.05);
+
+    store.entries = [reading(5, 400), ...store.entries];
+    flushSync();
+    expect(engine.glucoseAxisMax).toBeCloseTo(400 * 1.05);
+
+    store.entries = store.entries.filter((e) => e.sgv !== 400);
+    flushSync();
+    expect(engine.glucoseAxisMax).toBeCloseTo(250 * 1.05);
   });
 
   it("makes no remote call at all", async () => {
