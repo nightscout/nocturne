@@ -8,6 +8,7 @@ using Microsoft.Extensions.Options;
 using Moq;
 using Nocturne.API.Controllers.Authentication;
 using Nocturne.API.Multitenancy;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
@@ -58,7 +59,7 @@ public class OidcControllerReturnUrlTests
             new Mock<ISubjectService>().Object,
             new Mock<IAuthAuditService>().Object,
             new Mock<ITenantMemberService>().Object,
-            new RecoverySession(new Mock<INocturneDbContextFactory>().Object, new Mock<ILoginCodeService>().Object, new Mock<ITenantMemberService>().Object, Options.Create(new OidcOptions()), NullLogger<RecoverySession>.Instance),
+            new RecoverySession(new Mock<INocturneDbContextFactory>().Object, new Mock<ILoginCodeService>().Object, new Mock<ITenantMemberService>().Object, Options.Create(new OidcOptions()), Mock.Of<IPendingIdentityLinkRepository>(), NullLogger<RecoverySession>.Instance),
             Options.Create(options),
             Options.Create(new BaseDomainOptions { BaseDomain = "cgm.example.com" }),
             NullLogger<OidcController>.Instance)
@@ -111,7 +112,7 @@ public class OidcControllerReturnUrlTests
             new Mock<ISubjectService>().Object,
             new Mock<IAuthAuditService>().Object,
             new Mock<ITenantMemberService>().Object,
-            new RecoverySession(new Mock<INocturneDbContextFactory>().Object, new Mock<ILoginCodeService>().Object, new Mock<ITenantMemberService>().Object, Options.Create(new OidcOptions()), NullLogger<RecoverySession>.Instance),
+            new RecoverySession(new Mock<INocturneDbContextFactory>().Object, new Mock<ILoginCodeService>().Object, new Mock<ITenantMemberService>().Object, Options.Create(new OidcOptions()), Mock.Of<IPendingIdentityLinkRepository>(), NullLogger<RecoverySession>.Instance),
             Options.Create(new OidcOptions()),
             Options.Create(new BaseDomainOptions()),
             NullLogger<OidcController>.Instance)

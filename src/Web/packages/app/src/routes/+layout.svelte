@@ -10,6 +10,7 @@
   import { setPreferencesContext } from "#lib/stores/appearance-store.svelte.js";
   import AlarmOverlays from "#lib/components/settings/alarm-preview/AlarmOverlays.svelte";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
+  import IdentityOfferDialog from "#lib/components/auth/IdentityOfferDialog.svelte";
   import LateSignInDialog from "#lib/components/auth/LateSignInDialog.svelte";
   import { lazyComponent } from "#lib/utils/lazy-component.svelte.js";
   import { createPageViewBeacon } from "#lib/telemetry/page-view-beacon.js";
@@ -62,5 +63,6 @@
 {/if}
 <!-- Imported with the layout, not lazily: a stale chunk must not hide the codes held by lateSignIn. -->
 <LateSignInDialog />
+<IdentityOfferDialog offer={data.identityOffer} />
 
 {@render children()}
