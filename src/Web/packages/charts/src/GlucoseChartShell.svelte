@@ -50,6 +50,8 @@
     layoutMode?: "default" | "nightscout";
     /** Classes for the time axis labels. */
     timeAxisClass?: string;
+    /** Where a failed read's message goes: over the middle of the plot, or along its bottom edge. */
+    errorPlacement?: "center" | "bottom";
   }
 
   const {
@@ -73,6 +75,7 @@
     size,
     layoutMode = "default",
     timeAxisClass = "text-xs fill-muted-foreground",
+    errorPlacement = "center",
   }: Props = $props();
 
   let chartHeight = $state(0);
@@ -85,21 +88,17 @@
       (printing ? view.displayDateRange.to : view.displayDateRangeWithPredictions.to),
   });
 
-  // Drawn on the same terms as PredictionTrack draws it.
   const forecast = $derived(
-    predictions?.show &&
-      predictions.enabled &&
-      view.predictionServiceAvailable &&
-      view.predictionData
+    predictions?.show && predictions.enabled && view.predictionData
       ? drawnForecast(
           view.predictionData.curves,
           predictions.displayMode,
           view.displayDateRangeWithPredictions.to.getTime()
         )
-      : []
+      : null
   );
 
-  const glucoseYMax = $derived(view.glucoseAxisMaxOver(chartXDomain, forecast));
+  const glucoseYMax = $derived(view.glucoseAxisMaxOver(chartXDomain, forecast ?? []));
 
   const layout = $derived(
     layoutMode === "nightscout"
@@ -171,6 +170,9 @@
     get predictions() {
       return predictions;
     },
+    get forecast() {
+      return forecast;
+    },
     get labels() {
       return labels;
     },
@@ -221,8 +223,15 @@
       {/if}
 
       {#if view.chartDataError}
-        <div class="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
-          <p role="alert" class="text-center text-sm text-destructive">
+        <div
+          class="pointer-events-none absolute inset-0 flex justify-center {errorPlacement === 'bottom'
+            ? 'items-end p-1'
+            : 'items-center p-4'}"
+        >
+          <p
+            role="alert"
+            class="text-center text-destructive {errorPlacement === 'bottom' ? 'text-xs' : 'text-sm'}"
+          >
             {view.chartDataError}
           </p>
         </div>

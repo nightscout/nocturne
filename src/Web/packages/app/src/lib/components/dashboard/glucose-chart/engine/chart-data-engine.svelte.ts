@@ -2,6 +2,7 @@ import { untrack } from "svelte";
 import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
 import { getChartData } from "#lib/api/chart-data.remote.js";
 import { remoteErrorMessage } from "#lib/api/remote-error.js";
+import { chartReadError } from "./chart-read-error.svelte.js";
 import { predictionsUnavailable } from "#lib/api/predictions-messages.svelte.js";
 import {
   getPredictions,
@@ -327,7 +328,7 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
         if (!cancelled) {
           console.error("Failed to fetch chart data:", err);
           serverChartData = null;
-          chartDataError = remoteErrorMessage(err, "The chart data could not be loaded.");
+          chartDataError = chartReadError(err);
         }
       });
 
@@ -523,9 +524,6 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
       },
       get chartDataError() {
         return chartDataError;
-      },
-      get predictionServiceAvailable() {
-        return predictionServiceAvailable;
       },
       get predictionAvailability() {
         return predictionAvailability;

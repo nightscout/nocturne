@@ -6,6 +6,7 @@ type ShellProps = {
     nowMinute: number;
     displayDateRange: { from: Date };
     displayDateRangeWithPredictions: { to: Date };
+    chartDataError: string | null;
   };
   legend: { bolus: boolean; carbs: boolean; iob: boolean };
   predictions: { show: boolean; displayMode: string; enabled: boolean };
@@ -105,8 +106,12 @@ describe("ClockChart", () => {
     });
   }
 
-  function renderWith(chartConfig: ClockChartConfig | undefined, predictions: object | null = {}) {
-    const source = { data: null, chart: null, predictions };
+  function renderWith(
+    chartConfig: ClockChartConfig | undefined,
+    predictions: object | null = {},
+    read: { chart?: object | null; chartError?: string | null } = {}
+  ) {
+    const source = { data: null, chart: null, predictions, chartError: null, ...read };
     return render(ClockChart, {
       props: { chartConfig, hours: undefined, glucoseUnits: "mg/dl", defaults: served },
       context: new Map([["nocturne:app:clock-face-data", source]]),
@@ -214,5 +219,29 @@ describe("ClockChart", () => {
     await screen.unmount();
 
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  describe("the error of a failed chart read", () => {
+    it("is none, and no forecast is drawn, when the face holds no data source", () => {
+      renderChart();
+
+      expect(shell.props!.engine.chartDataError).toBeNull();
+      expect(shell.props!.predictions.show).toBe(false);
+    });
+
+    it("is the source's when there is no chart to draw", () => {
+      renderWith(undefined, null, { chartError: "The chart data could not be loaded." });
+
+      expect(shell.props!.engine.chartDataError).toBe("The chart data could not be loaded.");
+    });
+
+    it("is none over a chart that is drawn", () => {
+      renderWith(undefined, null, {
+        chart: { glucoseData: [] },
+        chartError: "The chart data could not be loaded.",
+      });
+
+      expect(shell.props!.engine.chartDataError).toBeNull();
+    });
   });
 });
