@@ -7,10 +7,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// <summary>
     /// Sets <c>therapy_settings.dia</c> to 0 (not set) on the rows written before the DIA of 3 an earlier
     /// release stored for a profile with none was removed, where the 3 is certainly not a person's: a MyLife or
-    /// Glooko connector row, and a guided-setup row (<c>manual</c>, no <c>legacy_id</c>, device, app or
-    /// <c>entered_by</c>, with a correlation id) whose <c>mutation_audit_log</c> history holds no change to
-    /// <c>Dia</c>. It then removes <c>Dia</c> from the snapshot of each native, uncustomised profile switch
-    /// whose active settings row it cleared in the same run.
+    /// Glooko connector row (externally managed, with a legacy id, the connector as <c>entered_by</c> and <c>device</c>),
+    /// and a guided-setup row (<c>manual</c>, no <c>legacy_id</c>, device, app or <c>entered_by</c>, with a
+    /// correlation id) whose <c>mutation_audit_log</c> history holds no change to <c>Dia</c>. It then removes
+    /// <c>Dia</c> from the snapshot of each native, uncustomised profile switch whose active settings row it
+    /// cleared in the same run.
     /// </summary>
     /// <remarks>
     /// A row an uploader wrote is left as it is, since a 3 a person sent cannot be told from an invented one,
@@ -19,7 +20,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// SECURITY hides a tenant's rows from the migrator until its tenant is set. Running it again changes
     /// nothing: a cleared row no longer holds 3, and a cleared snapshot no longer holds the key.
     /// </remarks>
-    [NotOverlapSafe("Rewrites existing therapy_settings and profile_activations rows. An older version still serving stores the invented 3 again in a profile it writes without a DIA, so a rewrite of existing rows is not overlap-safe.")]
+    [NotOverlapSafe("Rewrites existing therapy_settings and profile_activations rows. A v0.3 build still serving stores a DIA of 3 for a profile written without one, and this migration does not revisit the rows it writes meanwhile.")]
     public partial class ClearInventedDiaFromTherapySettings : Migration
     {
         internal const string RepairSql = """
@@ -38,8 +39,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                           AND s.dia = 3
                           AND s.sys_created_at < cutoff
                           AND (
-                              s.data_source IN ('mylife-connector', 'glooko-connector')
-                                  AND s.is_externally_managed
+                              s.is_externally_managed
+                                  AND s.entered_by IN ('MyLife', 'Glooko')
+                                  AND s.device = s.entered_by
+                                  AND s.legacy_id IS NOT NULL
                               OR s.data_source = 'manual'
                                   AND NOT s.is_externally_managed
                                   AND s.legacy_id IS NULL
@@ -73,7 +76,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
                           WHERE x.tenant_id = t.id
                             AND x.profile_name = a.base_profile_name
                             AND x.timestamp <= a.start_timestamp
-                            AND x.deleted_at IS NULL
+                            AND (x.deleted_at IS NULL OR x.deleted_at > a.start_timestamp)
                           ORDER BY x.timestamp DESC, x.id DESC
                           LIMIT 1);
                 END LOOP;

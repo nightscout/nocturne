@@ -43,12 +43,12 @@ public class ClearInventedDiaFromTherapySettingsFixture : IAsyncLifetime
         await NpgsqlTestCommands.SeedTenantAsync(_migrator, First);
         await NpgsqlTestCommands.SeedTenantAsync(_migrator, Second);
 
-        await SeedSettingsAsync(First, "mylife-before", "mylife-connector", external: true);
-        await SeedSettingsAsync(First, "mylife-after", "mylife-connector", external: true, created: After);
-        await SeedSettingsAsync(First, "mylife-other-dia", "mylife-connector", external: true, dia: 4);
-        await SeedSettingsAsync(First, "mylife-already-zero", "mylife-connector", external: true, dia: 0);
-        await SeedSettingsAsync(First, "glooko-before", "glooko-connector", external: true);
-        await SeedSettingsAsync(First, "glooko-other-dia", "glooko-connector", external: true, dia: 4.5);
+        await SeedConnectorAsync(First, "mylife-before", "MyLife");
+        await SeedConnectorAsync(First, "mylife-after", "MyLife", created: After);
+        await SeedConnectorAsync(First, "mylife-other-dia", "MyLife", dia: 4);
+        await SeedConnectorAsync(First, "mylife-already-zero", "MyLife", dia: 0);
+        await SeedConnectorAsync(First, "glooko-before", "Glooko");
+        await SeedConnectorAsync(First, "glooko-other-dia", "Glooko", dia: 4.5);
         await SeedSettingsAsync(First, "guided", "manual", correlation: Guid.CreateVersion7());
         await SeedSettingsAsync(First, "guided-after", "manual", correlation: Guid.CreateVersion7(), created: After);
         await SeedSettingsAsync(First, "guided-other-field-edited", "manual", correlation: Guid.CreateVersion7(),
@@ -60,8 +60,20 @@ public class ClearInventedDiaFromTherapySettingsFixture : IAsyncLifetime
         await SeedSettingsAsync(First, "manual-uploaded", "manual", legacyId: "abc123");
         await SeedSettingsAsync(First, "aaps-upload", "aaps", legacyId: "def456");
         await SeedSettingsAsync(First, "uploaded-no-source", null, correlation: Guid.CreateVersion7());
+        await SeedSettingsAsync(First, "connector-not-external", null, legacyId: "x-1", enteredBy: "MyLife", device: "MyLife");
+        await SeedSettingsAsync(First, "connector-other-entered-by", null, external: true, legacyId: "x-2", enteredBy: "Tandem", device: "Tandem");
+        await SeedSettingsAsync(First, "connector-no-legacy-id", null, external: true, enteredBy: "MyLife", device: "MyLife");
+        await SeedSettingsAsync(First, "connector-other-device", null, external: true, legacyId: "x-3", enteredBy: "MyLife", device: "pump");
+        await SeedSettingsAsync(First, "manual-no-correlation", "manual");
+        await SeedSettingsAsync(First, "manual-with-app", "manual", correlation: Guid.CreateVersion7(), app: "setup-app");
+        await SeedSettingsAsync(First, "manual-with-entered-by", "manual", correlation: Guid.CreateVersion7(), enteredBy: "someone");
+        await SeedSettingsAsync(First, "manual-external", "manual", external: true, correlation: Guid.CreateVersion7());
+        await SeedSettingsAsync(First, "guided-delete-audit", "manual", correlation: Guid.CreateVersion7(),
+            audit: """{"Dia": {"old": 3, "new": null}}""", auditAction: "delete");
+        await SeedSettingsAsync(First, "guided-other-entity-audit", "manual", correlation: Guid.CreateVersion7(),
+            audit: """{"Dia": {"old": 0, "new": 3}}""", auditEntityType: "Profile");
         await SeedSettingsAsync(First, "nightscout-external", "nightscout-connector", external: true);
-        await SeedSettingsAsync(Second, "other-tenant-mylife", "mylife-connector", external: true);
+        await SeedConnectorAsync(Second, "other-tenant-mylife", "MyLife");
         await SeedSettingsAsync(Second, "other-tenant-guided", "manual", correlation: Guid.CreateVersion7());
 
         await SeedSwitchAsync(First, "switch-cleared", "mylife-before");
@@ -78,12 +90,19 @@ public class ClearInventedDiaFromTherapySettingsFixture : IAsyncLifetime
         await SeedSwitchAsync(First, "switch-other-source", "mylife-before", dataSource: "aaps");
         await SeedSwitchAsync(Second, "switch-other-tenant", "other-tenant-mylife");
 
-        await SeedSettingsAsync(First, "stacked-cleared", "mylife-connector", external: true, profile: "stacked-a");
+        await SeedConnectorAsync(First, "stacked-cleared", "MyLife", profile: "stacked-a");
         await SeedSettingsAsync(First, "stacked-later-kept", "aaps", legacyId: "later-a", profile: "stacked-a", timestamp: Switched.AddDays(1));
         await SeedSettingsAsync(First, "stacked-earlier-kept", "aaps", legacyId: "earlier-b", profile: "stacked-b");
-        await SeedSettingsAsync(First, "stacked-later-cleared", "mylife-connector", external: true, profile: "stacked-b", timestamp: Switched.AddDays(1));
+        await SeedConnectorAsync(First, "stacked-later-cleared", "MyLife", profile: "stacked-b", timestamp: Switched.AddDays(1));
         await SeedSwitchAsync(First, "switch-active-row-cleared", "stacked-cleared");
         await SeedSwitchAsync(First, "switch-active-row-kept", "stacked-earlier-kept");
+
+        await SeedConnectorAsync(First, "deleted-after-switch", "MyLife", deletedAt: Switched.AddDays(1));
+        await SeedSwitchAsync(First, "switch-row-deleted-after", "deleted-after-switch");
+        await SeedSettingsAsync(First, "deleted-before-older-kept", "aaps", legacyId: "older-c", profile: "deleted-before");
+        await SeedConnectorAsync(First, "deleted-before-switch", "MyLife", profile: "deleted-before",
+            timestamp: Effective.AddDays(1), deletedAt: Switched.AddDays(-1));
+        await SeedSwitchAsync(First, "switch-row-deleted-before", "deleted-before-switch");
 
         SettingsBefore = await SettingsAsync();
         SnapshotsBefore = await SnapshotsAsync();
@@ -101,26 +120,37 @@ public class ClearInventedDiaFromTherapySettingsFixture : IAsyncLifetime
 
     private static string Quoted(string? value) => value is null ? "NULL" : $"'{value.Replace("'", "''")}'";
 
+    private Task SeedConnectorAsync(
+        Guid tenant, string label, string connector, double dia = 3, DateTime? created = null,
+        string? profile = null, DateTime? timestamp = null, DateTime? deletedAt = null)
+        => SeedSettingsAsync(tenant, label, null, external: true, dia: dia, created: created,
+            legacyId: $"{label}-legacy", enteredBy: connector, device: connector, profile: profile,
+            timestamp: timestamp, deletedAt: deletedAt);
+
     private async Task SeedSettingsAsync(
         Guid tenant, string label, string? dataSource, bool external = false, double dia = 3,
         DateTime? created = null, Guid? correlation = null, string? legacyId = null, string? device = null,
-        string? audit = null, string? profile = null, DateTime? timestamp = null)
+        string? audit = null, string? profile = null, DateTime? timestamp = null, string? app = null,
+        string? enteredBy = null, string auditAction = "update", string auditEntityType = "TherapySettings",
+        DateTime? deletedAt = null)
     {
         var id = Guid.CreateVersion7();
         var written = created ?? Before;
         await NpgsqlTestCommands.ExecuteAsTenantAsync(_migrator, tenant, $"""
             INSERT INTO therapy_settings (
                 id, tenant_id, timestamp, profile_name, units, dia, carbs_hr, delay, per_gi_values, is_default,
-                is_externally_managed, data_source, legacy_id, correlation_id, device, sys_created_at, sys_updated_at)
+                is_externally_managed, data_source, legacy_id, correlation_id, device, app, entered_by, deleted_at,
+                sys_created_at, sys_updated_at)
             VALUES ('{id}', '{tenant}', '{timestamp ?? Effective:O}', '{profile ?? label}', 'mg/dl', {dia}, 20, 20, false, false,
                 {(external ? "true" : "false")}, {Quoted(dataSource)}, {Quoted(legacyId)},
-                {(correlation is { } c ? $"'{c}'" : "NULL")}, {Quoted(device)}, '{written:O}', '{written:O}');
+                {(correlation is { } c ? $"'{c}'" : "NULL")}, {Quoted(device)}, {Quoted(app)}, {Quoted(enteredBy)},
+                {(deletedAt is { } d ? $"'{d:O}'" : "NULL")}, '{written:O}', '{written:O}');
             """);
         if (audit is not null)
         {
             await NpgsqlTestCommands.ExecuteAsTenantAsync(_migrator, tenant, $"""
                 INSERT INTO mutation_audit_log (id, tenant_id, entity_type, entity_id, action, changes, created_at)
-                VALUES ('{Guid.CreateVersion7()}', '{tenant}', 'TherapySettings', '{id}', 'update', '{audit}'::jsonb, '{After:O}');
+                VALUES ('{Guid.CreateVersion7()}', '{tenant}', '{auditEntityType}', '{id}', '{auditAction}', '{audit}'::jsonb, '{After:O}');
                 """);
         }
 
@@ -201,6 +231,10 @@ public class ClearInventedDiaFromTherapySettingsTests(ClearInventedDiaFromTherap
     [InlineData("other-tenant-guided")]
     [InlineData("stacked-cleared")]
     [InlineData("stacked-later-cleared")]
+    [InlineData("guided-delete-audit")]
+    [InlineData("guided-other-entity-audit")]
+    [InlineData("deleted-after-switch")]
+    [InlineData("deleted-before-switch")]
     public void Up_clears_the_dia_of_a_source_where_the_three_is_certainly_invented(string label)
     {
         fixture.SettingsBefore[label].Dia.Should().Be(3);
@@ -224,6 +258,15 @@ public class ClearInventedDiaFromTherapySettingsTests(ClearInventedDiaFromTherap
     [InlineData("nightscout-external")]
     [InlineData("stacked-later-kept")]
     [InlineData("stacked-earlier-kept")]
+    [InlineData("connector-not-external")]
+    [InlineData("connector-other-entered-by")]
+    [InlineData("connector-no-legacy-id")]
+    [InlineData("connector-other-device")]
+    [InlineData("manual-no-correlation")]
+    [InlineData("manual-with-app")]
+    [InlineData("manual-with-entered-by")]
+    [InlineData("manual-external")]
+    [InlineData("deleted-before-older-kept")]
     public void Up_leaves_every_other_settings_row_as_it_was(string label)
     {
         fixture.SettingsAfterUp[label].Should().Be(fixture.SettingsBefore[label]);
@@ -234,6 +277,7 @@ public class ClearInventedDiaFromTherapySettingsTests(ClearInventedDiaFromTherap
     [InlineData("switch-guided")]
     [InlineData("switch-other-tenant")]
     [InlineData("switch-active-row-cleared")]
+    [InlineData("switch-row-deleted-after")]
     public void Up_removes_the_dia_from_a_native_snapshot_whose_active_row_it_cleared(string label)
     {
         fixture.SnapshotsBefore[label].Snapshot.Should().ContainKey("Dia");
@@ -256,6 +300,7 @@ public class ClearInventedDiaFromTherapySettingsTests(ClearInventedDiaFromTherap
     [InlineData("switch-uploaded-legacy")]
     [InlineData("switch-other-source")]
     [InlineData("switch-active-row-kept")]
+    [InlineData("switch-row-deleted-before")]
     public void Up_leaves_every_other_snapshot_as_it_was(string label)
     {
         fixture.SnapshotsAfterUp[label].Should().BeEquivalentTo(fixture.SnapshotsBefore[label]);
