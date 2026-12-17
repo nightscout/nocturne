@@ -15,7 +15,7 @@ public class ActogramReportData
     public List<GlucosePointDto> Glucose { get; set; } = new();
 
     /// <summary>The highest reading of <see cref="Glucose"/> in mg/dL; null when the window holds none.</summary>
-    public double? GlucoseMax { get; set; }
+    public double? GlucoseMax => GlucosePointDto.Highest(Glucose);
 
     /// <summary>Glucose threshold configuration derived from the active profile.</summary>
     public ChartThresholdsDto Thresholds { get; set; } = new();

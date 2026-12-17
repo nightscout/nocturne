@@ -180,7 +180,7 @@ public class ChartDataService : IChartDataService
         var sorted = readings.OrderBy(r => r.Mills).ToList();
         var runStarts = runs?.Starts ?? new bool[sorted.Count];
 
-        var glucoseData = sorted
+        return sorted
             .Select((r, i) => new GlucosePointDto
             {
                 Time = r.Mills,
@@ -190,15 +190,7 @@ public class ChartDataService : IChartDataService
                 StartsRun = runStarts[i],
             })
             .ToList();
-
-        return glucoseData;
     }
-
-    /// <summary>
-    /// The highest reading in <paramref name="series"/> in mg/dL, or null when they hold none.
-    /// </summary>
-    internal static double? GlucoseMax(params IReadOnlyCollection<GlucosePointDto>[] series) =>
-        series.SelectMany(s => s).Select(g => (double?)g.Sgv).Max();
 
     internal static List<BolusMarkerDto> BuildBolusMarkers(List<Bolus> boluses)
     {

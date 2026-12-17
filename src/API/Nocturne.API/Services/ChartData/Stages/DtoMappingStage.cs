@@ -121,7 +121,6 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
         {
             GlucoseData = glucoseData,
             InvalidGlucoseData = invalidGlucoseData,
-            GlucoseMax = ChartDataService.GlucoseMax(glucoseData, invalidGlucoseData),
             GlucoseGapLimitMinutes = runs.LimitMinutes,
             BolusMarkers = bolusMarkers,
             CarbMarkers = carbMarkers,

@@ -159,7 +159,6 @@ public sealed class ActogramReportService : IActogramReportService
         return new ActogramReportData
         {
             Glucose = glucoseData,
-            GlucoseMax = ChartDataService.GlucoseMax(glucoseData),
             Thresholds = thresholds,
             HeartRates = heartRates,
             StepCounts = stepCounts,

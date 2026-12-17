@@ -232,6 +232,7 @@ public partial class AnalyticsReadScopeGuardTests
 
         data.GlucoseData.Should().BeEmpty();
         data.InvalidGlucoseData.Should().BeEmpty();
+        data.GlucoseMax.Should().BeNull("the highest reading is a reading");
         data.DataExclusionSpans.Should().BeEmpty();
         data.IobSeries.Should().BeEmpty();
         data.DeviceEventMarkers.Should().BeEmpty();

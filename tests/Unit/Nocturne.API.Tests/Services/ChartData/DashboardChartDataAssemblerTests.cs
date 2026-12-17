@@ -53,7 +53,6 @@ public class DashboardChartDataAssemblerTests
             MaxCob = 60.0,
 
             GlucoseData = new List<GlucosePointDto> { new() { Time = 1700000000000L, Sgv = 120.0, Direction = "Flat", DataSource = "dexcom" } },
-            GlucoseMax = 345.0,
             Thresholds = new ChartThresholdsDto { Low = 70, High = 180, VeryLow = 54, VeryHigh = 250 },
 
             BolusMarkers = new List<BolusMarkerDto> { new() { Time = 1700000000000L, Insulin = 2.0, TreatmentId = "t1", BolusType = BolusType.MealBolus, IsOverride = false, DataSource = "loop" } },
@@ -106,7 +105,6 @@ public class DashboardChartDataAssemblerTests
         result.Thresholds.High.Should().Be(context.Thresholds.High);
         result.Thresholds.VeryLow.Should().Be(context.Thresholds.VeryLow);
         result.Thresholds.VeryHigh.Should().Be(context.Thresholds.VeryHigh);
-        result.GlucoseMax.Should().Be(345.0);
 
         // Assert — collection reference identity (same list instances passed through)
         result.IobSeries.Should().BeSameAs(context.IobSeries);

@@ -80,7 +80,7 @@ public class DashboardChartData
     /// The highest reading of <see cref="GlucoseData"/> and <see cref="InvalidGlucoseData"/> in mg/dL;
     /// null when the window holds none.
     /// </summary>
-    public double? GlucoseMax { get; set; }
+    public double? GlucoseMax => GlucosePointDto.Highest(GlucoseData, InvalidGlucoseData);
 
     /// <summary>Glucose threshold configuration derived from the active <see cref="Profile"/>.</summary>
     public ChartThresholdsDto Thresholds { get; set; } = new();
@@ -252,6 +252,10 @@ public class GlucosePointDto
     /// earlier reading to judge it by.
     /// </summary>
     public bool StartsRun { get; set; }
+
+    /// <summary>The highest reading of <paramref name="series"/> in mg/dL; null when they hold none.</summary>
+    internal static double? Highest(params IEnumerable<GlucosePointDto>[] series) =>
+        series.SelectMany(s => s).Max(p => (double?)p.Sgv);
 }
 
 /// <summary>

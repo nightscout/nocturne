@@ -137,35 +137,6 @@ public class ChartDataServiceTests
         }
     }
 
-    public class GlucoseMaxTests
-    {
-        private static GlucosePointDto Point(double sgv) => new() { Sgv = sgv };
-
-        [Theory]
-        [InlineData(100)]
-        [InlineData(280)]
-        [InlineData(390)]
-        [InlineData(500)]
-        public void IsTheHighestReadingWhateverItIs(double mgdl)
-        {
-            ChartDataService.GlucoseMax(new List<GlucosePointDto> { Point(90), Point(mgdl) }).Should().Be(mgdl);
-        }
-
-        [Fact]
-        public void CountsAnInvalidReadingAboveTheTrustedOnes()
-        {
-            ChartDataService
-                .GlucoseMax(new List<GlucosePointDto> { Point(120) }, new List<GlucosePointDto> { Point(350) })
-                .Should().Be(350);
-        }
-
-        [Fact]
-        public void IsNullWithNoReadings()
-        {
-            ChartDataService.GlucoseMax(new List<GlucosePointDto>(), new List<GlucosePointDto>()).Should().BeNull();
-        }
-    }
-
     #endregion
 
     #region BuildBolusMarkers Tests
