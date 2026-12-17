@@ -3,7 +3,6 @@
 
 using System.Text;
 using System.Text.RegularExpressions;
-using Aspire.Hosting.ApplicationModel;
 using Aspire.Hosting.Pipelines;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -29,17 +28,15 @@ public static class HomeAssistantAppPublisherExtensions
         var caddyfilePath = Path.Combine(builder.AppHostDirectory, "caddy", "Caddyfile");
         var webDockerfilePath = Path.Combine(solutionRoot, "Dockerfile.web");
 
-        builder.Pipeline.AddStep(
-            name: "home-assistant-app",
-            action: async ctx =>
+        builder.Pipeline.AddStep(HomeAssistantApp.Step(
+            async ctx =>
             {
                 var outputPath = ctx.Services.GetRequiredService<IPipelineOutputService>().GetOutputDirectory();
                 var webImage = WebImage.Read(await File.ReadAllTextAsync(webDockerfilePath, ctx.CancellationToken));
 
                 var rendered = HomeAssistantApp.Render(
                     await File.ReadAllTextAsync(Path.Combine(outputPath, "docker-compose.yaml"), ctx.CancellationToken),
-                    HomeAssistantApp.Defaults(
-                        await PortainerComposePublisherExtensions.EnvVarMetadataEntriesAsync(ctx.Model.Resources, ctx.CancellationToken)),
+                    await HomeAssistantApp.DefaultsAsync(ctx.Model.Resources, ctx.CancellationToken),
                     InstallScripts.GeneratedSecrets(ctx.Model),
                     await File.ReadAllTextAsync(caddyfilePath, ctx.CancellationToken),
                     webImage);
@@ -59,10 +56,7 @@ public static class HomeAssistantAppPublisherExtensions
                     ctx.CancellationToken);
 
                 ctx.Logger.LogInformation("[home-assistant-app] Wrote {Directory}/", HomeAssistantApp.DirectoryName);
-            },
-            // Stryker disable once String : the step name is pipeline wiring only a publish run exercises
-            dependsOn: new[] { "harden-main-compose" },
-            requiredBy: WellKnownPipelineSteps.Publish);
+            }));
 
         return builder;
     }
@@ -282,8 +276,19 @@ internal static class HomeAssistantApp
     private static readonly Regex Placeholder = new(
         @"\$\{(?<name>[A-Z][A-Z0-9_]*)(:-(?<fallback>[^$}]*))?\}", RegexOptions.CultureInvariant);
 
-    public static IReadOnlyDictionary<string, string> Defaults(IEnumerable<EnvVarMetadataEntry> entries)
-        => entries.Where(entry => entry.Default is not null).ToDictionary(entry => entry.Name, entry => entry.Default!);
+    public static PipelineStep Step(Func<PipelineStepContext, Task> action)
+    {
+        var step = new PipelineStep { Name = "home-assistant-app", Action = action };
+        step.DependsOn("harden-main-compose");
+        step.RequiredBy(WellKnownPipelineSteps.Publish);
+        return step;
+    }
+
+    public static async Task<IReadOnlyDictionary<string, string>> DefaultsAsync(
+        IEnumerable<IResource> resources, CancellationToken cancellationToken)
+        => (await PortainerComposePublisherExtensions.EnvVarMetadataEntriesAsync(resources, cancellationToken))
+            .Where(entry => entry.Default is not null)
+            .ToDictionary(entry => entry.Name, entry => entry.Default!);
 
     public static RenderedHomeAssistantApp Render(
         string composeYaml,

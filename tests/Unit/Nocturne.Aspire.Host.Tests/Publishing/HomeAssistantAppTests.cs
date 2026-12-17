@@ -1,4 +1,8 @@
+#pragma warning disable ASPIREPIPELINES001
+#pragma warning disable ASPIREPIPELINES004
+
 using System.Text.RegularExpressions;
+using Aspire.Hosting.Pipelines;
 using FluentAssertions;
 using Nocturne.Aspire.Host.Publishing;
 using Nocturne.Core.Constants;
@@ -10,6 +14,16 @@ namespace Nocturne.Aspire.Host.Tests.Publishing;
 
 public class HomeAssistantAppTests
 {
+    [Fact]
+    public void TheStepRunsAfterTheHardenedComposeAndBeforePublishAndNotAfterTheEnvMetadataStep()
+    {
+        var step = HomeAssistantApp.Step(_ => Task.CompletedTask);
+
+        step.Name.Should().Be("home-assistant-app");
+        step.DependsOnSteps.Should().BeEquivalentTo("harden-main-compose");
+        step.RequiredBySteps.Should().BeEquivalentTo(WellKnownPipelineSteps.Publish);
+    }
+
     private static readonly string[] Secrets = ["INSTANCE_KEY", "POSTGRES_APP_PASSWORD", "POSTGRES_PASSWORD", "WATCHTOWER_API_TOKEN"];
 
     private static readonly Dictionary<string, string> Defaults = new()
