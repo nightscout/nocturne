@@ -205,7 +205,7 @@
       {@render mark(cobPredictionData, "cob", "strong")}
     {/if}
   {/if}
-  {#if showPredictions && predictionError}
+  {#if predictionEnabled && predictionError}
     <text
       x={50}
       y={glucoseTrackTop + 20}

@@ -13,16 +13,12 @@
   let { markStyle, dotRadius }: Props = $props();
 
   const ctx = getGlucoseChartContext();
-
-  const showPredictions = $derived(
-    ctx.view.predictionServiceAvailable && ctx.view.predictionData !== null
-  );
 </script>
 
 {#if ctx.predictions?.show}
 <ChartClipPath>
   <PredictionVisualizations
-    {showPredictions}
+    showPredictions={ctx.forecast != null}
     predictionData={ctx.view.predictionData}
     predictionEnabled={ctx.predictions.enabled}
     predictionDisplayMode={ctx.predictions.displayMode}

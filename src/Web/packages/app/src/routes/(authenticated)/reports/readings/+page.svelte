@@ -14,6 +14,8 @@
     () => getReportRange({ from: reportsParams.fromDay, to: reportsParams.toDay }),
     { errorTitle: "Error Loading Readings" }
   );
+  // A forecast belongs to a range that reaches today, which the server decides beside the range.
+  const reachesToday = $derived(rangeResource.current?.reachesToday ?? false);
   const dateRange = $derived(
     rangeResource.current
       ? { from: rangeResource.current.startDate, to: rangeResource.current.endDate }
@@ -23,6 +25,10 @@
 
 <div class="@container">
   {#if dateRange}
-    <GlucoseChartCard {dateRange} heightClass="h-[400px] @md:h-[450px] print:h-[620px]" />
+    <GlucoseChartCard
+      {dateRange}
+      showPredictions={reachesToday}
+      heightClass="h-[400px] @md:h-[450px] print:h-[620px]"
+    />
   {/if}
 </div>

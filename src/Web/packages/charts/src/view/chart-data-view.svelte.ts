@@ -250,7 +250,6 @@ export interface ChartDataView {
   readonly predictionError: string | null;
   /** Why the last chart-data fetch was refused, or null when it was not. */
   readonly chartDataError: string | null;
-  readonly predictionServiceAvailable: boolean;
   readonly predictionAvailability: PredictionAvailability;
   readonly effectiveShowPredictions: boolean;
 
@@ -374,7 +373,6 @@ export type ChartDataViewSource = {
   | "predictionData"
   | "predictionError"
   | "chartDataError"
-  | "predictionServiceAvailable"
   | "predictionAvailability"
   | "effectiveShowPredictions"
   | "nowMinute"
@@ -786,9 +784,6 @@ export function createChartDataView(
     get chartDataError() {
       return source.chartDataError;
     },
-    get predictionServiceAvailable() {
-      return source.predictionServiceAvailable;
-    },
     get predictionAvailability() {
       return source.predictionAvailability;
     },
@@ -945,9 +940,6 @@ export function createStaticChartView(options: {
     },
     predictionError: null,
     chartDataError: null,
-    get predictionServiceAvailable() {
-      return predictionData != null;
-    },
     get predictionAvailability() {
       return predictionData != null ? "available" : "unavailable";
     },

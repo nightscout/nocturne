@@ -392,30 +392,33 @@ describe("GlucoseChartCard glucose axis", () => {
     );
   });
 
-  it("holds a caller's forecast in the overview strip with no prediction service", async () => {
+  const callersForecast = (now: number) => ({
+    timestamp: new Date(now),
+    currentBg: null,
+    delta: null,
+    eventualBg: null,
+    iob: null,
+    cob: null,
+    sensitivityRatio: null,
+    intervalMinutes: 5,
+    curves: {
+      main: [120, 260, 400].map((value, i) => ({ timestamp: now + i * 5 * MINUTE, value })),
+      iobOnly: [],
+      uam: [],
+      cob: [],
+      zeroTemp: [],
+    },
+  });
+
+  it("draws a caller's forecast in the plot and the strip, and holds the axis above it, with no prediction service", async () => {
     const now = Date.now();
     const { container } = render(Harness, {
       props: {
         initiallyDeferred: false,
         glucoseUnits: "mg/dl",
+        glucoseData: [{ time: now - 5 * MINUTE, sgv: 120 }],
         showPredictions: true,
-        externalPredictionData: {
-          timestamp: new Date(now),
-          currentBg: null,
-          delta: null,
-          eventualBg: null,
-          iob: null,
-          cob: null,
-          sensitivityRatio: null,
-          intervalMinutes: 5,
-          curves: {
-            main: [120, 260, 400].map((value, i) => ({ timestamp: now + i * 5 * MINUTE, value })),
-            iobOnly: [],
-            uam: [],
-            cob: [],
-            zeroTemp: [],
-          },
-        },
+        externalPredictionData: callersForecast(now),
         onready: () => {},
       },
     });
@@ -427,7 +430,29 @@ describe("GlucoseChartCard glucose axis", () => {
     });
     // The strip clips its line, so the box of the line is compared with the plot's own top.
     await vi.waitFor(() => expect(forecastLine.getBBox().y).toBeGreaterThan(0));
-    expect(Math.max(...glucoseTicks(page.getByTestId("glucose-plot").element()))).toBe(250);
+    const plot = page.getByTestId("glucose-plot").element();
+    await vi.waitFor(() => expect(plot.querySelector("path.stroke-pred-main")).not.toBeNull());
+    expect(Math.max(...glucoseTicks(plot))).toBe(400);
+  });
+
+  it("draws no forecast and holds no axis for one when the chart's options show none", async () => {
+    const now = Date.now();
+    const { container } = render(Harness, {
+      props: {
+        initiallyDeferred: false,
+        glucoseUnits: "mg/dl",
+        glucoseData: [{ time: now - 5 * MINUTE, sgv: 120 }],
+        showPredictions: false,
+        externalPredictionData: callersForecast(now),
+        onready: () => {},
+      },
+    });
+
+    const plot = page.getByTestId("glucose-plot").element();
+    await vi.waitFor(() => expect(glucoseTicks(plot).length).toBeGreaterThan(0));
+    expect(plot.querySelector("path.stroke-pred-main")).toBeNull();
+    expect(container.querySelector("path.stroke-primary\\/60")).toBeNull();
+    expect(Math.max(...glucoseTicks(plot))).toBeLessThan(400);
   });
 });
 
