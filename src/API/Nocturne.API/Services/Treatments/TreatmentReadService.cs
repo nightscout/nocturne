@@ -28,14 +28,7 @@ internal class TreatmentReadService : ITreatmentStore
     public TreatmentReadService(
         IV4ToLegacyProjectionService projection,
         ITreatmentDecomposer decomposer,
-        ITempBasalRepository tempBasalRepo,
-        IBolusRepository bolusRepo,
-        ICarbIntakeRepository carbIntakeRepo,
-        IBGCheckRepository bgCheckRepo,
-        INoteRepository noteRepo,
-        IDeviceEventRepository deviceEventRepo,
-        IBolusCalculationRepository bolusCalcRepo,
-        IProfileActivationRepository activationRepo,
+        LegacyTreatmentRepositories repositories,
         IStateSpanService stateSpans,
         IWriteBackSentRecords sentRecords,
         ILogger<TreatmentReadService> logger)
@@ -43,9 +36,7 @@ internal class TreatmentReadService : ITreatmentStore
         _projection = projection;
         _decomposer = decomposer;
         _store = new LegacyTreatmentStore(
-            new LegacyTreatmentRepositories(
-                bolusRepo, carbIntakeRepo, bgCheckRepo, noteRepo, deviceEventRepo, tempBasalRepo, bolusCalcRepo,
-                activationRepo),
+            repositories,
             projection,
             decomposer,
             stateSpans,

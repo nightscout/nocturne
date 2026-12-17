@@ -213,9 +213,23 @@ internal interface ILegacyKeyedTreatmentTable : ILegacyTreatmentTable
     LegacyKeyedRecords Records { get; }
 }
 
+/// <summary>What to do with the repository of one keyed table, whose record type the caller does not name.</summary>
+internal interface IKeyedRepositoryReader<out TResult>
+{
+    TResult Read<TRecord>(ILegacyKeyedRepository<TRecord> repository) where TRecord : class, IV4Record;
+}
+
 /// <summary>The stored records of one <see cref="ILegacyKeyedTreatmentTable"/>, through its repository.</summary>
 internal abstract class LegacyKeyedRecords
 {
+    /// <summary>The live records stored under any of <paramref name="legacyIds"/>.</summary>
+    internal abstract Task<IReadOnlyList<IV4Record>> GetByLegacyIdsAsync(
+        LegacyTreatmentRepositories repositories, IReadOnlyCollection<string> legacyIds, CancellationToken ct);
+
+    /// <summary>Hands this table's repository to <paramref name="reader"/>, typed by its record.</summary>
+    internal abstract TResult ReadRepository<TResult>(
+        LegacyTreatmentRepositories repositories, IKeyedRepositoryReader<TResult> reader);
+
     /// <summary>The record <paramref name="key"/> names in this table, or none.</summary>
     internal abstract Task<IV4Record?> FindAsync(LegacyTreatmentRepositories repositories, LegacyRecordKey key, CancellationToken ct);
 
@@ -256,6 +270,14 @@ internal sealed class LegacyKeyedRecords<TRecord>(
 ) : LegacyKeyedRecords
     where TRecord : class, IV4Record
 {
+    internal override async Task<IReadOnlyList<IV4Record>> GetByLegacyIdsAsync(
+        LegacyTreatmentRepositories repositories, IReadOnlyCollection<string> legacyIds, CancellationToken ct) =>
+        [.. await repository(repositories).GetByLegacyIdsAsync(legacyIds, ct)];
+
+    internal override TResult ReadRepository<TResult>(
+        LegacyTreatmentRepositories repositories, IKeyedRepositoryReader<TResult> reader) =>
+        reader.Read(repository(repositories));
+
     internal override async Task<IV4Record?> FindAsync(
         LegacyTreatmentRepositories repositories, LegacyRecordKey key, CancellationToken ct) =>
         await key.FindInAsync(repository(repositories), ct) is { } record && (served?.Invoke(record) ?? true)
@@ -1144,6 +1166,24 @@ internal static class LegacyTreatmentTables
             typeof(BolusCalculation), typeof(ProfileActivation), typeof(Note),
         }.Select(model => All.OfType<ILegacyKeyedTreatmentTable>().Single(table => table.Model == model)),
     ];
+
+    /// <summary>
+    /// The models a stored group's correlation id is taken from, first to last: a bolus first, a bolus
+    /// calculation before a device event. A table this does not name comes after those it does.
+    /// </summary>
+    private static readonly Type[] CorrelationOrder =
+    [
+        typeof(Bolus), typeof(CarbIntake), typeof(BGCheck), typeof(Note), typeof(BolusCalculation),
+        typeof(DeviceEvent), typeof(TempBasal), typeof(ProfileActivation),
+    ];
+
+    /// <summary>The place of <paramref name="model"/> in <see cref="CorrelationOrder"/>; a model it does not name sorts last.</summary>
+    internal static int CorrelationRank(Type model) =>
+        Array.IndexOf(CorrelationOrder, model) is var rank and >= 0 ? rank : int.MaxValue;
+
+    /// <summary>The keyed tables in <see cref="CorrelationOrder"/>, which is also the order the rows stored under a treatment's id are read in.</summary>
+    internal static readonly IReadOnlyList<ILegacyKeyedTreatmentTable> ByCorrelationPrecedence =
+        [.. All.OfType<ILegacyKeyedTreatmentTable>().OrderBy(table => CorrelationRank(table.Model))];
 
     /// <summary>The keyed table of <typeparamref name="TRecord"/>.</summary>
     internal static ILegacyKeyedTreatmentTable KeyedTableOf<TRecord>() where TRecord : IV4Record =>
