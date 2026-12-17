@@ -177,6 +177,20 @@ public class NightscoutWriteBackSinkTests
         handler.RequestCount.Should().Be(0);
     }
 
+    [Fact]
+    public async Task APulledEntryOfAnotherUploadersRecord_IsNeverSent()
+    {
+        var handler = new RecordingHttpMessageHandler();
+        var sut = CreateSink(handler);
+        var pulled = new Entry { Id = "1", Sgv = 120, DataSource = "xdrip", PulledFromNightscout = true };
+
+        await sut.OnUpdatedAsync(pulled);
+        await sut.OnCreatedAsync(pulled);
+        await sut.OnCreatedAsync([pulled]);
+
+        handler.RequestCount.Should().Be(0);
+    }
+
     /// <summary>
     /// Same skip check on the single-item create overload, which also bypasses the
     /// collection filter.

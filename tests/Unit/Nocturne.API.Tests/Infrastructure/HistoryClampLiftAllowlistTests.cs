@@ -68,7 +68,7 @@ public class HistoryClampLiftAllowlistTests
         // The unique legacy-id index spans the tenant, so an insert checks the ids hidden rows hold; the
         // check only decides whether to insert, and returns no row.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/V4RepositoryBase.cs: V4RepositoryBase.BlockingLegacyIdsAsync",
-        // The unique sync-key index spans the tenant, so a legacy-id upsert that re-attributes a row checks the
+        // The unique sync-key index spans the tenant, so a legacy-id upsert that claims a row checks the
         // keys hidden rows hold; the check only decides which key the row keeps, and returns no row.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/V4RepositoryBase.cs: V4RepositoryBase.KeepSyncKeysHeldElsewhereAsync",
         // A status's extras row and sensor state report are held off a re-send by the correlation id their

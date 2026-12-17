@@ -514,6 +514,65 @@ public class SleepSessionRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task UpsertSessionAsync_naming_a_stored_session_by_id_keeps_the_source_record_it_was_stored_under()
+    {
+        var night = new DateTime(2026, 1, 1, 22, 0, 0, DateTimeKind.Utc);
+        var existing = CreateEntity(TenantA, night, night.AddHours(8), originalId: "fitbit-abc-123");
+        await SeedAsync(existing);
+
+        var result = await _repository.UpsertSessionAsync(new SleepSession
+        {
+            Id = existing.Id.ToString(),
+            StartTime = night,
+            EndTime = night.AddHours(9),
+            Source = SleepSource.Oura,
+            OriginalId = "oura-999",
+        });
+
+        (result.Source, result.OriginalId, result.EndTime).Should().Be((SleepSource.Fitbit, "fitbit-abc-123", night.AddHours(9)));
+        (await _repository.GetSessionBySourceRecordAsync(SleepSource.Fitbit, "fitbit-abc-123"))!.Id.Should().Be(existing.Id.ToString());
+    }
+
+    [Fact]
+    public async Task UpsertSessionAsync_naming_a_session_the_system_swept_stores_the_source_record_it_was_sent_with()
+    {
+        var night = new DateTime(2026, 1, 1, 22, 0, 0, DateTimeKind.Utc);
+        var swept = CreateEntity(TenantA, night, night.AddHours(8), originalId: "fitbit-abc-123");
+        swept.DeletedAt = night.AddDays(1);
+        await SeedAsync(swept);
+
+        var result = await _repository.UpsertSessionAsync(new SleepSession
+        {
+            Id = swept.Id.ToString(),
+            StartTime = night,
+            EndTime = night.AddHours(8),
+            Source = SleepSource.Oura,
+            OriginalId = "oura-999",
+        });
+
+        (result.Source, result.OriginalId).Should().Be((SleepSource.Oura, "oura-999"));
+    }
+
+    [Fact]
+    public async Task UpsertSessionAsync_naming_a_session_stored_with_no_source_claims_it()
+    {
+        var night = new DateTime(2026, 1, 1, 22, 0, 0, DateTimeKind.Utc);
+        var existing = CreateEntity(TenantA, night, night.AddHours(8), source: "", originalId: "old");
+        await SeedAsync(existing);
+
+        var result = await _repository.UpsertSessionAsync(new SleepSession
+        {
+            Id = existing.Id.ToString(),
+            StartTime = night,
+            EndTime = night.AddHours(8),
+            Source = SleepSource.Oura,
+            OriginalId = "oura-999",
+        });
+
+        (result.Source, result.OriginalId).Should().Be((SleepSource.Oura, "oura-999"));
+    }
+
+    [Fact]
     public async Task UpsertSessionAsync_keeps_primary_key_stable_across_original_id_resync()
     {
         var session1 = new SleepSession

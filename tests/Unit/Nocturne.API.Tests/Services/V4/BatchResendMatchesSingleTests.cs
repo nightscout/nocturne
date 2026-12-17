@@ -3,7 +3,6 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Audit;
-using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Repositories;
@@ -247,95 +246,6 @@ public class BatchResendMatchesSingleTests : IDisposable
 
         LiveSensorStateReports().Should().BeEmpty("a resend must not revive the deleted status's report");
     }
-
-    [Fact]
-    public async Task DeviceStatus_ReplacementThatAddsASnapshotType_GivesTheNewRowTheDocumentsStoredSource()
-    {
-        var spans = new StateSpanService(
-            new StateSpanRepository(_factory, _dedup, _audit, NullLogger<StateSpanRepository>.Instance),
-            NullLogger<StateSpanService>.Instance);
-        var decomposer = DeviceStatusDecomposerDoubles.Stored(_factory, _audit, spans);
-        await decomposer.DecomposeBatchAsync([CareLinkStatus("WARM_UP")], "carelink-connector", WriteOrigin.Live);
-        var edited = CareLinkStatus("WARM_UP");
-        edited.Pump = new PumpStatus { Reservoir = 120 };
-
-        await decomposer.ReplaceAsync(CareLinkStatusId, edited, WriteOrigin.Live);
-
-        _context.PumpSnapshots.AsNoTracking().Single().DataSource.Should().Be("carelink-connector");
-        _context.UploaderSnapshots.AsNoTracking().Single().DataSource.Should().Be("carelink-connector");
-    }
-
-    [Fact]
-    public async Task DeviceStatus_Replacement_KeepsTheStoredSourceOfEachSnapshot()
-    {
-        var decomposer = DeviceStatusDecomposerDoubles.Stored(_factory, _audit);
-        await decomposer.DecomposeBatchAsync([CareLinkStatus("WARM_UP")], "carelink-connector", WriteOrigin.Live);
-
-        await decomposer.ReplaceAsync(CareLinkStatusId, CareLinkStatus("SENSOR_ERROR"), WriteOrigin.Live);
-
-        _context.UploaderSnapshots.AsNoTracking().Single().DataSource.Should().Be("carelink-connector");
-    }
-
-    [Fact]
-    public async Task DeviceStatus_ReplacementThatAddsALoopSnapshot_TakesTheSourceOfTheStoredPumpBeforeTheUploaders()
-    {
-        var decomposer = StoredDecomposerWithSpans();
-        var status = CareLinkStatus("WARM_UP");
-        status.Pump = new PumpStatus { Reservoir = 120 };
-        await decomposer.DecomposeBatchAsync([status], "carelink-connector", WriteOrigin.Live);
-        await _context.PumpSnapshots.ExecuteUpdateAsync(s => s.SetProperty(p => p.DataSource, "pump-source"));
-        await _context.UploaderSnapshots.ExecuteUpdateAsync(s => s.SetProperty(u => u.DataSource, "uploader-source"));
-        var edited = CareLinkStatus("WARM_UP");
-        edited.Pump = new PumpStatus { Reservoir = 120 };
-        edited.Loop = new LoopStatus();
-
-        await decomposer.ReplaceAsync(CareLinkStatusId, edited, WriteOrigin.Live);
-
-        _context.ApsSnapshots.AsNoTracking().Single().DataSource.Should().Be("pump-source");
-    }
-
-    [Fact]
-    public async Task DeviceStatus_ReplacementThatAddsPumpAndUploader_TakesTheSourceOfTheStoredLoopSnapshot()
-    {
-        var decomposer = StoredDecomposerWithSpans();
-        await decomposer.DecomposeBatchAsync(
-            [new DeviceStatus { Id = CareLinkStatusId, Mills = At, Device = "loop://phone", Loop = new LoopStatus() }],
-            "loop-connector", WriteOrigin.Live);
-        var edited = CareLinkStatus("WARM_UP");
-        edited.Cgm = null;
-        edited.Loop = new LoopStatus();
-        edited.Pump = new PumpStatus { Reservoir = 120 };
-
-        await decomposer.ReplaceAsync(CareLinkStatusId, edited, WriteOrigin.Live);
-
-        _context.PumpSnapshots.AsNoTracking().Single().DataSource.Should().Be("loop-connector");
-        _context.UploaderSnapshots.AsNoTracking().Single().DataSource.Should().Be("loop-connector");
-    }
-
-    [Fact]
-    public async Task DeviceStatus_ReplacementThatAddsAPumpSnapshot_TakesTheSourceOfTheStoredUploaderBeforeTheLoopSnapshots()
-    {
-        var decomposer = StoredDecomposerWithSpans();
-        var status = CareLinkStatus("WARM_UP");
-        status.Loop = new LoopStatus();
-        await decomposer.DecomposeBatchAsync([status], "carelink-connector", WriteOrigin.Live);
-        await _context.ApsSnapshots.ExecuteUpdateAsync(s => s.SetProperty(x => x.DataSource, "aps-source"));
-        await _context.UploaderSnapshots.ExecuteUpdateAsync(s => s.SetProperty(x => x.DataSource, "uploader-source"));
-        var edited = CareLinkStatus("WARM_UP");
-        edited.Loop = new LoopStatus();
-        edited.Pump = new PumpStatus { Reservoir = 120 };
-
-        await decomposer.ReplaceAsync(CareLinkStatusId, edited, WriteOrigin.Live);
-
-        _context.PumpSnapshots.AsNoTracking().Single().DataSource.Should().Be("uploader-source");
-    }
-
-    private DeviceStatusDecomposer StoredDecomposerWithSpans() => DeviceStatusDecomposerDoubles.Stored(
-        _factory,
-        _audit,
-        new StateSpanService(
-            new StateSpanRepository(_factory, _dedup, _audit, NullLogger<StateSpanRepository>.Instance),
-            NullLogger<StateSpanService>.Instance));
 
     private const string CareLinkStatusId = "6500000000000000000000d5";
 

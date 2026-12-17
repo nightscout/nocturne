@@ -10,7 +10,8 @@ namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
 
 /// <summary>
 /// Writes entry data back to the upstream Nightscout instance.
-/// Skips entries that originated from the Nightscout connector to prevent sync loops.
+/// Skips entries that originated from the Nightscout connector, and the write of one it pulled onto another
+/// uploader's record, to prevent sync loops.
 /// </summary>
 public class NightscoutEntryWriteBackSink(
     HttpClient httpClient,
@@ -25,5 +26,5 @@ public class NightscoutEntryWriteBackSink(
     protected override string Endpoint => "/api/v1/entries";
 
     protected override bool ShouldSkip(Entry item)
-        => DataSources.IsNightscoutConnector(item.DataSource);
+        => item.PulledFromNightscout || DataSources.IsNightscoutConnector(item.DataSource);
 }

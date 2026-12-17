@@ -1590,7 +1590,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         await SettleIdentitiesAsync(treatments, ct);
         var echoes = await PointAtStoredTreatmentsAsync(treatments, ct);
-        using var restated = OpenRestatedScope(treatments.Select(t => (t.DataSource, t.Id)));
+        using var restated = OpenRestatedScope(treatments.Select(t => t.Id));
 
         var stored = await LoadStoredAsync(treatments.Select(t => t.Id), ct);
         var storedCorrelations = stored.CorrelationIds();
@@ -1615,7 +1615,6 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             if (UpstreamEditOf(treatment.Treatment) is { } edit)
             {
                 upstreamEdits.Add(treatment);
-                result.AppliesUpstreamEdit(treatment.Index);
                 treatment.Treatment.DataSource = edit.Owner;
             }
 

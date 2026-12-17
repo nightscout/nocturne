@@ -246,6 +246,24 @@ public class NightscoutWriteBackSinkEndpointTests
     }
 
     [Fact]
+    public async Task TreatmentSink_SkipsAPulledTreatmentOfAnotherUploadersRecord()
+    {
+        var handler = new RecordingHttpMessageHandler();
+        var pulled = new Treatment
+        {
+            Id = "1",
+            EventType = "Correction Bolus",
+            DataSource = "aaps-uploader",
+            PulledFromNightscout = true,
+        };
+
+        await TreatmentSink(handler).OnCreatedAsync(pulled);
+        await TreatmentSink(handler).OnUpdatedAsync(pulled);
+
+        handler.RequestCount.Should().Be(0);
+    }
+
+    [Fact]
     public async Task TreatmentSink_SkipsRecordsSourcedFromTheNightscoutConnector()
     {
         var handler = new RecordingHttpMessageHandler();

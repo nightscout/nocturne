@@ -1,5 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -16,7 +18,8 @@ namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 /// <summary>
 /// A write to a stored row keeps the sync key (data source and sync identifier) the row was stored with, so the
 /// reconcile that finds a connector's rows by it still finds a row another uploader sent again or a person edited. A
-/// row stored with no data source is claimed by the upsert that matches it.
+/// row whose stored source names no one uploader is claimed by the upsert that matches it: one with no source by any
+/// upload, one with an import's label by an upload that names an uploader.
 /// </summary>
 [Trait("Category", "Unit")]
 [Trait("Category", "Repository")]
@@ -198,10 +201,17 @@ public class StoredDataSourceEditTests : IDisposable
         await Meters().BulkUpsertByLegacyIdAsync(
             [new MeterGlucose { Mgdl = 110, Timestamp = At, DataSource = Stored, LegacyId = "meter-1" }], WriteOrigin.Live);
 
-        var batch = await Meters().BulkUpsertByLegacyIdAsync(
+        var changes = new Mock<IRecordChangePublisher>();
+        var entries = new Mock<IDataEventSink<Entry>>();
+        var resent = new MeterGlucoseRepository(
+            _factory, new TestAuditActor(), NullLogger<MeterGlucoseRepository>.Instance, changes.Object, entries.Object);
+
+        var batch = await resent.BulkUpsertByLegacyIdAsync(
             [new MeterGlucose { Mgdl = 110, Timestamp = At, DataSource = "adopter", LegacyId = "meter-1" }], WriteOrigin.Live);
 
         batch.Outcomes["meter-1"].Outcome.Should().Be(UpsertOutcome.Unchanged);
+        changes.VerifyNoOtherCalls();
+        entries.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -231,6 +241,104 @@ public class StoredDataSourceEditTests : IDisposable
 
         var row = _context.Boluses.AsNoTracking().Single();
         (row.DataSource, row.SyncIdentifier).Should().Be(("adopter", "b-2"));
+    }
+
+    /// <summary>The sync key a bolus stored with the first source holds after an upsert sent with the second.</summary>
+    public static TheoryData<string?, string?, string, string> Claims => new()
+    {
+        { DataSources.NightscoutApiImport, "adopter", "adopter", "sent" },
+        { DataSources.MongoDbImport, "adopter", "adopter", "sent" },
+        { DataSources.NightscoutApiImport, DataSources.NightscoutConnector, DataSources.NightscoutConnector, "sent" },
+        { DataSources.NightscoutApiImport, null, DataSources.NightscoutApiImport, "stored" },
+        { DataSources.NightscoutApiImport, "", DataSources.NightscoutApiImport, "stored" },
+        { DataSources.NightscoutApiImport, DataSources.MongoDbImport, DataSources.NightscoutApiImport, "stored" },
+        { DataSources.MongoDbImport, DataSources.NightscoutApiImport, DataSources.MongoDbImport, "stored" },
+        { null, DataSources.NightscoutApiImport, DataSources.NightscoutApiImport, "sent" },
+        { "", "adopter", "adopter", "sent" },
+        { Stored, DataSources.NightscoutApiImport, Stored, "stored" },
+    };
+
+    [Theory]
+    [MemberData(nameof(Claims))]
+    public async Task AnUpsertClaimsARowNoOneUploaderStored_AsAPair(
+        string? stored, string? uploaded, string source, string syncIdentifier)
+    {
+        await Boluses().CreateAsync(
+            new Bolus { Insulin = 2, Timestamp = At, DataSource = stored, SyncIdentifier = "stored", LegacyId = "bolus-1" },
+            WriteOrigin.Live);
+
+        await Boluses().BulkUpsertAsync(
+            [new Bolus { Insulin = 3, Timestamp = At, DataSource = uploaded, SyncIdentifier = "sent", LegacyId = "bolus-1" }],
+            WriteOrigin.Live);
+
+        var row = _context.Boluses.AsNoTracking().Single();
+        (row.Insulin, row.DataSource, row.SyncIdentifier).Should().Be((3, source, syncIdentifier));
+    }
+
+    [Fact]
+    public async Task EditingAnImportedRecord_DoesNotClaimIt()
+    {
+        var created = await Boluses().CreateAsync(
+            new Bolus { Insulin = 2, Timestamp = At, DataSource = DataSources.NightscoutApiImport, SyncIdentifier = "b-1" },
+            WriteOrigin.Live);
+
+        await Boluses().UpdateAsync(
+            created.Id, new Bolus { Insulin = 3, Timestamp = At, DataSource = "someone-else", SyncIdentifier = "b-2" }, WriteOrigin.Live);
+
+        var row = _context.Boluses.AsNoTracking().Single();
+        (row.Insulin, row.DataSource, row.SyncIdentifier).Should().Be((3, DataSources.NightscoutApiImport, "b-1"));
+    }
+
+    [Fact]
+    public async Task AnImportedRecordWhoseClaimedSyncKeyAnotherRowHolds_KeepsItsLabelAndSyncIdentifier()
+    {
+        await Boluses().CreateAsync(
+            new Bolus { Insulin = 2, Timestamp = At, DataSource = DataSources.NightscoutApiImport, SyncIdentifier = "b-1", LegacyId = "bolus-1" },
+            WriteOrigin.Live);
+        await Boluses().CreateAsync(
+            new Bolus { Insulin = 5, Timestamp = At.AddHours(1), DataSource = "adopter", SyncIdentifier = "b-2", LegacyId = "bolus-2" },
+            WriteOrigin.Live);
+
+        await Boluses().BulkUpsertAsync(
+            [new Bolus { Insulin = 3, Timestamp = At, DataSource = "adopter", SyncIdentifier = "b-2", LegacyId = "bolus-1" }],
+            WriteOrigin.Live);
+
+        var rows = _context.Boluses.AsNoTracking().OrderBy(b => b.LegacyId).ToList();
+        rows.Select(b => (b.Insulin, b.DataSource, b.SyncIdentifier))
+            .Should().Equal((3, DataSources.NightscoutApiImport, "b-1"), (5, "adopter", "b-2"));
+    }
+
+    /// <summary>
+    /// Write-back sends no document the Nightscout connector pulled, so a live pull is no sign that the row
+    /// was sent, and does not take back the sign another live write left.
+    /// </summary>
+    [Theory]
+    [InlineData(WriteOrigin.Backfill, DataSources.NightscoutConnector, false)]
+    [InlineData(WriteOrigin.Backfill, "adopter", true)]
+    [InlineData(WriteOrigin.Live, DataSources.NightscoutConnector, true)]
+    public async Task ALiveUpsertMarksTheStoredRowWrittenLive_UnlessItIsAPull(WriteOrigin storedBy, string uploaded, bool marked)
+    {
+        await Boluses().CreateAsync(
+            new Bolus { Insulin = 2, Timestamp = At, DataSource = Stored, LegacyId = "bolus-1" }, storedBy);
+
+        await Boluses().BulkUpsertAsync(
+            [new Bolus { Insulin = 3, Timestamp = At, DataSource = uploaded, LegacyId = "bolus-1" }], WriteOrigin.Live);
+
+        var row = _context.Boluses.AsNoTracking().Single();
+        (row.Insulin, row.DataSource, row.WrittenLive).Should().Be((3, Stored, marked));
+    }
+
+    [Fact]
+    public async Task APullOfAStateSpanAnotherUploaderStored_DoesNotMarkItWrittenLive()
+    {
+        await StateSpans().UpsertStateSpanAsync(Span(Stored), WriteOrigin.Backfill);
+        var pulled = Span(DataSources.NightscoutConnector);
+        pulled.State = "Cycling";
+
+        await StateSpans().UpsertStateSpanAsync(pulled, WriteOrigin.Live);
+
+        var row = _context.StateSpans.AsNoTracking().Single();
+        (row.State, row.Source, row.WrittenLive).Should().Be(("Cycling", Stored, false));
     }
 
     [Fact]
