@@ -271,7 +271,9 @@ internal static class MembershipReasons
 
     /// <summary>
     /// Refuses the owner role to a subject whose only way in is Nocturne Relay: no passkey, no working
-    /// identity of another provider, and a working relay identity (<see cref="RelayPasskeyStanding.SignsInOnlyThroughRelay"/>).
+    /// identity of another provider, and a relay identity of the relay's current client id, enabled or
+    /// not (<see cref="WorkingOidcIdentityFilter.RelayIdentitiesOfCurrentClient"/>,
+    /// <see cref="RelayPasskeyStanding.SignsInOnlyThroughRelay"/>).
     /// The owner rules keep every owner a way in that outlasts the relay, and this is the one writer of
     /// the owner role.
     /// </summary>
@@ -285,7 +287,7 @@ internal static class MembershipReasons
 
         if (!await db.PasskeyCredentials.AnyAsync(p => p.SubjectId == subjectId, ct)
             && !await db.WorkingIdentitiesBesideRelay().AnyAsync(i => i.SubjectId == subjectId, ct)
-            && await db.WorkingRelayIdentities().AnyAsync(i => i.SubjectId == subjectId, ct))
+            && await db.RelayIdentitiesOfCurrentClient().AnyAsync(i => i.SubjectId == subjectId, ct))
             throw new RelayOnlyOwnerException(subjectId);
     }
 

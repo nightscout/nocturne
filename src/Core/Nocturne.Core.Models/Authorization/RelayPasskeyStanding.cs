@@ -9,7 +9,10 @@ namespace Nocturne.Core.Models.Authorization;
 /// </summary>
 /// <param name="IsOwner">Whether the subject owns any tenant.</param>
 /// <param name="Passkeys">How many passkeys the subject holds.</param>
-/// <param name="RelayIdentities">How many working Nocturne Relay identities the subject holds.</param>
+/// <param name="RelayIdentities">
+/// How many Nocturne Relay identities of the relay's current client id the subject holds, whether or not
+/// relay sign-in is on now: turning it back on keeps the client id, so they work again.
+/// </param>
 /// <param name="OtherIdentities">How many working identities of other providers the subject holds.</param>
 public sealed record RelayPasskeyStanding(bool IsOwner, int Passkeys, int RelayIdentities, int OtherIdentities)
 {

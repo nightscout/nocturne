@@ -1333,15 +1333,14 @@ public class SubjectRepository : ISubjectRepository
     /// <inheritdoc/>
     public virtual async Task<FactorRemovalResult> TryRemoveFactorAsync(Guid subjectId, SignInFactor factor, CancellationToken ct)
     {
-        // Read before the transaction, under a subject pin: ownership is on rows of every tenant.
-        var owner = await OwnsATenantAsync(subjectId, ct);
-        await using var db = await Transactional.CreateAsync(ct);
+        // Subject-pinned: ownership is on rows of every tenant, and the factors are on none.
+        await using var db = await Pinnable.CreateForSubjectAsync(subjectId, ct);
         return factor switch
         {
             SignInFactor.Passkey { CredentialId: var id } => await RemoveFactorAsync(
-                db, subjectId, factor, db.PasskeyCredentials.Where(c => c.Id == id && c.SubjectId == subjectId), owner, ct),
+                db, subjectId, factor, db.PasskeyCredentials.Where(c => c.Id == id && c.SubjectId == subjectId), ct),
             SignInFactor.OidcIdentity { IdentityId: var id } => await RemoveFactorAsync(
-                db, subjectId, factor, db.SubjectOidcIdentities.Where(i => i.Id == id && i.SubjectId == subjectId), owner, ct),
+                db, subjectId, factor, db.SubjectOidcIdentities.Where(i => i.Id == id && i.SubjectId == subjectId), ct),
             _ => throw new ArgumentOutOfRangeException(nameof(factor)),
         };
     }
@@ -1355,7 +1354,7 @@ public class SubjectRepository : ISubjectRepository
         return new RelayPasskeyStanding(
             owner,
             await db.PasskeyCredentials.CountAsync(p => p.SubjectId == subjectId, ct),
-            await db.WorkingRelayIdentities().CountAsync(i => i.SubjectId == subjectId, ct),
+            await db.RelayIdentitiesOfCurrentClient().CountAsync(i => i.SubjectId == subjectId, ct),
             await db.WorkingIdentitiesBesideRelay().CountAsync(i => i.SubjectId == subjectId, ct));
     }
 
@@ -1369,14 +1368,15 @@ public class SubjectRepository : ISubjectRepository
     }
 
     /// <summary>
-    /// Whether, without <paramref name="removed"/>, the subject would hold no passkey and only Nocturne
-    /// Relay identities among its working ones (<see cref="WorkingOidcIdentityFilter"/>), at least one:
+    /// Whether, without <paramref name="removed"/>, the subject would hold no passkey, no working identity
+    /// of another provider and at least one relay identity of the current client
+    /// (<see cref="WorkingOidcIdentityFilter.RelayIdentitiesOfCurrentClient"/>):
     /// <see cref="RelayPasskeyStanding.SignsInOnlyThroughRelay"/> after the removal.
     /// </summary>
     private static async Task<bool> LeavesOnlyRelayAsync(NocturneDbContext db, Guid subjectId, SignInFactor removed, CancellationToken ct)
     {
         var passkeys = db.PasskeyCredentials.Where(p => p.SubjectId == subjectId);
-        var relay = db.WorkingRelayIdentities().Where(i => i.SubjectId == subjectId);
+        var relay = db.RelayIdentitiesOfCurrentClient().Where(i => i.SubjectId == subjectId);
         var others = db.WorkingIdentitiesBesideRelay().Where(i => i.SubjectId == subjectId);
         switch (removed)
         {
@@ -1392,12 +1392,24 @@ public class SubjectRepository : ISubjectRepository
         return !await passkeys.AnyAsync(ct) && !await others.AnyAsync(ct) && await relay.AnyAsync(ct);
     }
 
+    /// <remarks>
+    /// Holds the subject's row <c>FOR UPDATE</c> before it reads anything. Two removals for one subject
+    /// then run one after the other. An owner grant holds the row <c>FOR KEY SHARE</c> from its relay-only
+    /// check to its commit, so it either commits before the ownership read or reads the factors after the
+    /// delete. Read committed, not serializable: every read after the lock must see what the lock waited
+    /// for, and a serializable snapshot is taken before the wait.
+    /// </remarks>
     private static Task<FactorRemovalResult> RemoveFactorAsync<TFactor>(
-        NocturneDbContext db, Guid subjectId, SignInFactor factor, IQueryable<TFactor> rows, bool owner, CancellationToken ct)
+        NocturneDbContext db, Guid subjectId, SignInFactor factor, IQueryable<TFactor> rows, CancellationToken ct)
         where TFactor : class =>
         db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
-            await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+            await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+            await db.LockSubjectRowAsync(subjectId, ct);
+            var owner = await db.TenantMembers.AsNoTracking()
+                .Where(m => m.SubjectId == subjectId)
+                .Owning()
+                .AnyAsync(ct);
 
             if (!await rows.AnyAsync(ct))
                 return FactorRemovalResult.NotFound;
@@ -1442,7 +1454,8 @@ public class SubjectRepository : ISubjectRepository
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
         return await db.Subjects
-            .Where(s => db.WorkingOidcIdentities().Any(i => i.SubjectId == s.Id && i.ProviderId == providerId))
+            .Where(s => db.WorkingOidcIdentities().Any(i => i.SubjectId == s.Id && i.ProviderId == providerId)
+                || db.RelayIdentitiesOfCurrentClient().Any(i => i.SubjectId == s.Id && i.ProviderId == providerId))
             .WhoCannotSignIn(db, _linkRoute, withoutProvider: providerId)
             .CountAsync(ct);
     }

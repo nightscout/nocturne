@@ -33,6 +33,21 @@ public static class WorkingOidcIdentityFilter
             db.OidcProviders.Any(p => p.Id == i.ProviderId && p.ProviderType == OidcProvider.NocturneRelayType));
 
     /// <summary>
+    /// The Nocturne Relay identities issued to the client id the relay row holds now, whether or not the
+    /// row is enabled: the ones that work again when relay sign-in comes back on.
+    /// </summary>
+    /// <remarks>
+    /// The owner rule reads these, not <see cref="WorkingRelayIdentities"/>. Turning relay sign-in off,
+    /// or the plan lapsing, disables the row but keeps its client id, so a person given the owner role
+    /// meanwhile would be an owner who signs in only through the relay once it is back on.
+    /// </remarks>
+    public static IQueryable<SubjectOidcIdentityEntity> RelayIdentitiesOfCurrentClient(this NocturneDbContext db) =>
+        db.SubjectOidcIdentities.Where(i =>
+            db.OidcProviders.Any(p => p.Id == i.ProviderId
+                && p.ProviderType == OidcProvider.NocturneRelayType
+                && p.ClientId == i.ClientId));
+
+    /// <summary>
     /// The working identities (<see cref="WorkingOidcIdentities"/>) of every provider but Nocturne Relay:
     /// the ones that still sign their holder in when the relay is down or its plan ends.
     /// </summary>

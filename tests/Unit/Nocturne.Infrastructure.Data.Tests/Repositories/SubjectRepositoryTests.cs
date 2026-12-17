@@ -1039,7 +1039,7 @@ public class SubjectRepositoryTests : IDisposable
     }
 
     [Fact]
-    public async Task AnOwnerWithoutAPasskeyNeedsOneBeforeLinkingTheRelayAndADisabledRelayIsNoWayIn()
+    public async Task AnOwnerWithoutAPasskeyNeedsOneBeforeLinkingTheRelayAndADisabledRelayIsNoWayInButStillCountsForTheOwnerRule()
     {
         var relay = AddRelayProvider(enabled: false);
         var owner = await CreateAsync(new NewSubject("Owner"));
@@ -1049,8 +1049,30 @@ public class SubjectRepositoryTests : IDisposable
 
         var standing = await Subjects().GetRelayPasskeyStandingAsync(owner, CancellationToken.None);
 
-        standing.Should().Be(new RelayPasskeyStanding(IsOwner: true, Passkeys: 0, RelayIdentities: 0, OtherIdentities: 1));
+        standing.Should().Be(new RelayPasskeyStanding(IsOwner: true, Passkeys: 0, RelayIdentities: 1, OtherIdentities: 1),
+            "turning relay sign-in back on keeps the client id, so the relay identity works again");
         standing.LinkNeedsPasskey.Should().BeTrue();
+        (await Subjects().CountPrimaryAuthFactorsAsync(owner, CancellationToken.None)).Should().Be(1, "a disabled relay signs nobody in");
+    }
+
+    [Fact]
+    public async Task WhileRelaySignInIsOffAPersonWhoWouldSignInOnlyThroughItStillReadsAsRelayOnly()
+    {
+        var relay = AddRelayProvider(enabled: false);
+        var person = await CreateAsync(new NewSubject("RelayOnly"));
+        await LinkAsync(person, relay, "pairwise", "https://relay.example/api/v1/signin");
+
+        (await Subjects().GetRelayPasskeyStandingAsync(person, CancellationToken.None)).SignsInOnlyThroughRelay
+            .Should().BeTrue("the creation-link redeem refuses on this, and the relay coming back on keeps the client id");
+
+        using (var db = _db.CreateContext())
+        {
+            db.OidcProviders.Single(p => p.Id == relay).ClientId = Guid.NewGuid().ToString("D");
+            db.SaveChanges();
+        }
+
+        (await Subjects().GetRelayPasskeyStandingAsync(person, CancellationToken.None)).SignsInOnlyThroughRelay
+            .Should().BeFalse("an identity of an earlier client id never works again");
     }
 
     [Fact]
@@ -1094,6 +1116,21 @@ public class SubjectRepositoryTests : IDisposable
     public async Task BeforeRelaySignInIsTurnedOffTheMembersWithNoOtherWayInAreCounted()
     {
         var relay = AddRelayProvider();
+        var onlyRelay = await CreateAsync(new NewSubject("OnlyRelay"));
+        AddMember(_tenant, onlyRelay);
+        await LinkAsync(onlyRelay, relay, "pairwise-1", "https://relay.example/api/v1/signin");
+        var alsoGoogle = await CreateAsync(new NewSubject("AlsoGoogle"));
+        AddMember(_tenant, alsoGoogle);
+        await LinkAsync(alsoGoogle, _provider, "ext-1");
+        await LinkAsync(alsoGoogle, relay, "pairwise-2", "https://relay.example/api/v1/signin");
+
+        (await Subjects().CountStrandedByProviderAsync(relay, CancellationToken.None)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task WhileRelaySignInIsOffTheMembersAReconnectAsANewServerWouldStrandAreStillCounted()
+    {
+        var relay = AddRelayProvider(enabled: false);
         var onlyRelay = await CreateAsync(new NewSubject("OnlyRelay"));
         AddMember(_tenant, onlyRelay);
         await LinkAsync(onlyRelay, relay, "pairwise-1", "https://relay.example/api/v1/signin");

@@ -108,6 +108,60 @@ public class RelayOwnerRulePostgresTests(RelayOwnerRulePostgresTests.Database da
     }
 
     [Fact]
+    public async Task WhileRelaySignInIsOff_APersonWhoSignsInOnlyThroughTheRelay_IsStillMadeNoOwner()
+    {
+        var site = await SeedSiteAsync("relayoff");
+        var providers = new OidcProviderRepository(site.Factory);
+        var clientId = Guid.NewGuid().ToString("D");
+        await providers.SaveNocturneRelayAsync(RelayIssuer, clientId, enabled: true, Now, Ct);
+        var relay = (await providers.FindByIssuerAsync(RelayIssuer, Ct))!.Id;
+        var person = await RelayOnlyPersonAsync(site, relay, "Relay off");
+        await providers.SaveNocturneRelayAsync(RelayIssuer, clientId, enabled: false, Now, Ct);
+
+        (await Subjects(site).GetRelayPasskeyStandingAsync(person, Ct)).SignsInOnlyThroughRelay
+            .Should().BeTrue("the creation-link redeem refuses on this standing");
+        await Refused(() => site.Members.AddMemberAsync(Member(site, person, [site.OwnerRole]), Ct));
+        (await site.Members.AddMemberAsync(Member(site, person, [site.ViewerRole]), Ct)).Should().BeTrue();
+        var member = (await site.Members.FindMemberAsync(site.Tenant, person, Ct))!.Id;
+        await Refused(() => InUnitAsync(site, members => members.ReplaceRolesUnlessLastOwnerAsync(
+            site.Tenant, member, [site.ViewerRole], [site.OwnerRole], Now, Ct)));
+
+        await providers.SaveNocturneRelayAsync(RelayIssuer, clientId, enabled: true, Now, Ct);
+        (await Subjects(site).GetRelayPasskeyStandingAsync(person, Ct)).Should().Be(
+            new RelayPasskeyStanding(IsOwner: false, Passkeys: 0, RelayIdentities: 1, OtherIdentities: 0),
+            "turning relay sign-in back on leaves no relay-only owner");
+    }
+
+    [Fact]
+    public async Task AFactorRemovalWaitsForAnOwnerGrantThatHoldsTheSubject_ThenSeesTheOwner()
+    {
+        var site = await SeedSiteAsync("removalrace");
+        var relay = await SeedRelayAsync(site);
+        var person = await RelayOnlyPersonAsync(site, relay, "Racing");
+        var passkey = await new PasskeyCredentialRepository(site.Factory).CreateAsync(
+            new NewPasskeyCredential(person, Guid.NewGuid().ToByteArray(), [1], 0, [], null, null, Now), Ct);
+        (await site.Members.AddMemberAsync(Member(site, person, [site.ViewerRole]), Ct)).Should().BeTrue();
+        var member = (await site.Members.FindMemberAsync(site.Tenant, person, Ct))!.Id;
+
+        Task<FactorRemovalResult>? removal = null;
+        await using var grant = DbUnitOfWork.Own(await site.Factory.CreateForTenantAsync(site.Tenant, Ct));
+        await grant.CommitAsync(async token =>
+        {
+            await TenantMembershipRepository.LockOwnerChangeAsync(grant, site.Tenant, person, token);
+            (await new TenantMembershipRepository(grant, AccountLinkRoutes.Off).ReplaceRolesUnlessLastOwnerAsync(
+                site.Tenant, member, [site.ViewerRole], [site.OwnerRole], Now, token))
+                .Should().Be(OwnerGuardedChange.Changed, "the person holds a passkey when the grant checks");
+            await grant.Context.SaveChangesAsync(token);
+
+            removal = Task.Run(() => Subjects(site).TryRemoveFactorAsync(person, new SignInFactor.Passkey(passkey), Ct));
+            (await Task.WhenAny(removal, Task.Delay(TimeSpan.FromSeconds(2), token))).Should().NotBeSameAs(removal,
+                "the removal waits for the grant's hold on the subject");
+        }, ct: Ct);
+
+        (await removal!).Should().Be(FactorRemovalResult.OwnerPasskeyRequired);
+    }
+
+    [Fact]
     public async Task AnOwnerWhoseRelayIdentityNoLongerWorks_IsNoRelayOnlyPerson()
     {
         var site = await SeedSiteAsync("stalerelay");
