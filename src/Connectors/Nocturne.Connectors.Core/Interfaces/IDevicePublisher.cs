@@ -28,6 +28,27 @@ public interface IDevicePublisher
         WriteOrigin origin, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Moves each live device event of <paramref name="source"/> that a record names by legacy id to the
+    /// record's time, where they differ. It only updates rows: for a source whose stored times it now
+    /// reads otherwise, which a publish never overwrites.
+    /// </summary>
+    /// <returns>Whether the store took the moves.</returns>
+    Task<bool> RedateDeviceEventsAsync(
+        IEnumerable<DeviceEvent> records,
+        string source,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// As <see cref="RedateDeviceEventsAsync"/>, for pump snapshots, which move to the time and the offset
+    /// of the record and take its pump clock.
+    /// </summary>
+    /// <returns>Whether the store took the moves.</returns>
+    Task<bool> RedatePumpSnapshotsAsync(
+        IEnumerable<PumpSnapshot> records,
+        string source,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Upserts the patient's hardware inventory (pumps, CGMs) as <see cref="PatientDevice"/> records,
     /// keyed by the deterministic <see cref="PatientDevice.Id"/> so re-syncs update in place rather
     /// than duplicating.

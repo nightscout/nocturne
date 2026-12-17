@@ -280,6 +280,15 @@ public interface IConnectorConfigurationService
     /// </summary>
     Task<ConnectorWriteBackSettings?> GetWriteBackSettingsAsync(string connectorName, CancellationToken ct = default);
 
+    /// <summary>
+    /// The tenant's enabled connectors that read local clock time through its time zone history under
+    /// their stored configuration, each bound over the instance's settings as a run binds it. Reads no
+    /// secret or address. A stored document that is not a JSON object reads as disabled.
+    /// </summary>
+    /// <param name="now">Now, which each connector's re-correction start is counted back from.</param>
+    /// <param name="ct">Cancels the operation</param>
+    Task<IReadOnlyList<ConnectorTimelineReader>> GetTimelineReadersAsync(DateTime now, CancellationToken ct = default);
+
     /// <returns>The health state, or null if the connector is not found</returns>
     Task<ConnectorHealthStateDto?> GetHealthStateAsync(
         string connectorName,
