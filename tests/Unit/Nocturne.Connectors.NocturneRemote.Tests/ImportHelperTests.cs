@@ -18,6 +18,16 @@ public class ImportHelperTests
     private static readonly Guid RemoteDevice = Guid.CreateVersion7();
 
     [Fact]
+    public void AnImportedAnnouncementKeepsWholeMinutes()
+    {
+        var note = new Note { Id = RemoteId, IsAnnouncement = true, AdditionalProperties = new() { ["duration"] = 7.75 } };
+
+        var prepared = ImportHelper.PrepareForImport([note]).Single();
+
+        KeptField.Double(prepared.AdditionalProperties, "duration").Should().Be(8);
+    }
+
+    [Fact]
     public void TheRemoteIdBecomesTheLegacyId()
     {
         var glucose = new SensorGlucose { Id = RemoteId, Mgdl = 120 };

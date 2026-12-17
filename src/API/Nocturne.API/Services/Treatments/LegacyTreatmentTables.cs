@@ -1646,6 +1646,9 @@ internal static class LegacyTreatmentTables
 
     private static Treatment ProjectNote(Note note)
     {
+        var duration = note.IsAnnouncement
+            ? KeptField.Double(note.AdditionalProperties, StateSpanMetadataExtensions.UploadedDurationKey)
+            : null;
         var treatment = new Treatment
         {
             Id = note.Id.ToString(),
@@ -1657,6 +1660,8 @@ internal static class LegacyTreatmentTables
             Mills = note.Mills,
             Notes = note.Text,
             IsAnnouncement = note.IsAnnouncement,
+            Duration = duration,
+            DurationIsUploaded = duration is not null,
             DataSource = note.DataSource,
             SyncIdentifier = note.SyncIdentifier,
             UtcOffset = note.UtcOffset,
