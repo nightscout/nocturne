@@ -12,12 +12,14 @@ name: Build and Publish with Aspire
 #
 # The digest rule: an image changes only when its contents change. An image that reports its build in
 # the app (the API, the Home Assistant app) carries the commit and the build date; the others
-# (gateway, demo, web) carry neither. A merge that leaves the gateway or the demo alone therefore
-# republishes the same digest, and Watchtower does not restart the service: SOURCE_DATE_EPOCH fixes
-# their timestamps, and src/SourceDateEpoch.props keeps the commit out of every assembly they
-# publish. The image-digests job in tests.yml builds both at two commits and compares. The web
-# image's platform manifests hold still too, but buildx adds a provenance attestation to its index on
-# every push, so its published digest changes. A new base image or package changes any digest.
+# (gateway, demo, web) carry neither. A merge that leaves the gateway, the demo or the web image
+# alone therefore republishes the same digest, and Watchtower does not restart the service:
+# SOURCE_DATE_EPOCH fixes the timestamps of all three, and src/SourceDateEpoch.props keeps the
+# commit out of every assembly the gateway and the demo publish. The web image is pushed with
+# --provenance=false, because buildx otherwise adds a provenance attestation to its index on every
+# push. Its layers hold file times, so its digest also needs the shared layer cache: a layer built
+# again gets a new digest. The image-digests job in tests.yml builds the gateway and the demo at
+# two commits and compares. A new base image or package changes any digest.
 on:
   push:
     branches: [main]
@@ -329,11 +331,12 @@ jobs:
           # Every publish reads and refreshes the shared layer cache.
           CACHE_REF="${{ env.REGISTRY }}/${{ env.IMAGE_REPOSITORY }}/nocturne-web:buildcache"
           CACHE_ARGS=(--cache-from "type=registry,ref=${CACHE_REF}" --cache-to "type=registry,ref=${CACHE_REF},mode=max")
-          docker buildx build \
+          SOURCE_DATE_EPOCH=0 docker buildx build \
             --platform linux/amd64,linux/arm64 \
             "${TAG_ARGS[@]}" \
             "${CACHE_ARGS[@]}" \
             --file Dockerfile.web \
+            --provenance=false \
             --push \
             .
 
