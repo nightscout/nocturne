@@ -171,9 +171,9 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
         var stateSpans = regular.Select(ActivityStateSpanMapper.ToStateSpan).ToList();
         using var restated = OpenRestatedScope(
         [
-            .. heartRates.Select(h => (h.Model.DataSource, h.Model.Id)),
-            .. stepCounts.Select(s => (s.Model.DataSource, s.Model.Id)),
-            .. stateSpans.Select(s => (s.Source, s.OriginalId)),
+            .. heartRates.Select(h => h.Model.Id),
+            .. stepCounts.Select(s => s.Model.Id),
+            .. stateSpans.Select(s => s.OriginalId),
         ]);
 
         var written = await _records.WriteHealthSeriesAsync(heartRates, stepCounts, ct);

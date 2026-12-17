@@ -1,4 +1,3 @@
-using Nocturne.API.Tests.TestDoubles;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.Services.V4;
 using System.Text.Json;
@@ -11,6 +10,7 @@ using Nocturne.API.Configuration;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Treatments;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Events;
@@ -94,18 +94,32 @@ public class LegacyTreatmentRoundTripTests : IDisposable
             audit: caller);
 
         var projection = new V4ToLegacyProjectionService(
-            bolusRepo, carbRepo, bgCheckRepo, noteRepo, deviceEventRepo,
-            tempBasalRepo, bolusCalcRepo,
-            ProfileActivationTestDeps.Repository(_context),
+            TestLegacyRepositories.Of(
+                boluses: bolusRepo,
+                carbIntakes: carbRepo,
+                bgChecks: bgCheckRepo,
+                notes: noteRepo,
+                deviceEvents: deviceEventRepo,
+                tempBasals: tempBasalRepo,
+                bolusCalculations: bolusCalcRepo,
+                profileActivations: ProfileActivationTestDeps.Repository(_context)),
             foods.Object,
             _context.AsFactory(),
             NullLogger<V4ToLegacyProjectionService>.Instance);
 
 
         _store = new TreatmentReadService(
-            projection, decomposer,
-            tempBasalRepo, bolusRepo, carbRepo, bgCheckRepo, noteRepo, deviceEventRepo, bolusCalcRepo,
-            ProfileActivationTestDeps.Repository(_context),
+            projection,
+            decomposer,
+            TestLegacyRepositories.Of(
+                tempBasals: tempBasalRepo,
+                boluses: bolusRepo,
+                carbIntakes: carbRepo,
+                bgChecks: bgCheckRepo,
+                notes: noteRepo,
+                deviceEvents: deviceEventRepo,
+                bolusCalculations: bolusCalcRepo,
+                profileActivations: ProfileActivationTestDeps.Repository(_context)),
             Mock.Of<IStateSpanService>(),
             new NeverSentUpstream(),
             NullLogger<TreatmentReadService>.Instance);

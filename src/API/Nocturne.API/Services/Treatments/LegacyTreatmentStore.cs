@@ -271,9 +271,9 @@ internal sealed class LegacyTreatmentStore(
     internal async Task<IReadOnlyList<StoredTreatment>> ToCreatedAsync(
         IReadOnlyList<(Treatment Treatment, DecompositionResult Result)> created, CancellationToken ct)
     {
-        var named = created.Select(c => NamedBy(c.Result.StoredRecords.ToList())).ToList();
+        var named = created.Select(c => NamedBy(c.Result)).ToList();
 
-        List<string> spanKeys = [.. named.Select(n => n.SpanKey).OfType<string>().Distinct(StringComparer.Ordinal)];
+        List<string> spanKeys = [.. named.Select(n => n.Span?.OriginalId).OfType<string>().Distinct(StringComparer.Ordinal)];
         var spans = spanKeys.Count == 0
             ? new Dictionary<string, Treatment>()
             : await _projection.GetProjectedStateSpanTreatmentsAsync(spanKeys, ct);
@@ -284,12 +284,12 @@ internal sealed class LegacyTreatmentStore(
         for (var i = 0; i < created.Count; i++)
         {
             var treatment = created[i].Treatment;
-            var (tempBasal, spanKey, record) = named[i];
+            var (tempBasal, storedSpan, record) = named[i];
             if (tempBasal is not null)
             {
                 results.Add(new StoredTreatment.Served(TempBasalToTreatmentMapper.ToTreatment(tempBasal), tempBasal.Id));
             }
-            else if (spanKey is not null)
+            else if (storedSpan is { OriginalId: { } spanKey })
             {
                 if (spans.GetValueOrDefault(spanKey) is not { Id: { } spanId } span)
                 {
@@ -321,21 +321,33 @@ internal sealed class LegacyTreatmentStore(
     /// </summary>
     internal static bool NeedsRead(DecompositionResult result)
     {
-        var (_, spanKey, served) = NamedBy(result.StoredRecords.ToList());
-        return spanKey is not null || (served is not null && MealKey(served) is not null);
+        var (_, span, served) = NamedBy(result);
+        return span is not null || (served is not null && MealKey(served) is not null);
     }
+
+    /// <summary>
+    /// The data source of the record that names a treatment decomposed as <paramref name="result"/>, which a
+    /// resend by another uploader leaves as it was.
+    /// </summary>
+    internal static string? SourceOf(DecompositionResult result) => NamedBy(result) switch
+    {
+        ({ } tempBasal, _, _) => tempBasal.DataSource,
+        (_, { } span, _) => span.Source,
+        (_, _, var served) => served?.DataSource,
+    };
 
     /// <summary>
     /// What names a created treatment, by precedence: its temp basal, else the state span it is served
     /// as, else the first of its records in <see cref="LegacyTreatmentTables.ByServedPrecedence"/>.
     /// </summary>
-    private static (TempBasal? TempBasal, string? SpanKey, IV4Record? Served) NamedBy(IReadOnlyList<object> records)
+    private static (TempBasal? TempBasal, StateSpan? Span, IV4Record? Served) NamedBy(DecompositionResult result)
     {
+        var records = result.StoredRecords.ToList();
         if (records.OfType<TempBasal>().FirstOrDefault() is { } tempBasal)
             return (tempBasal, null, null);
 
-        if (records.OfType<StateSpan>().FirstOrDefault(LegacyTreatmentTables.ServesStateSpan) is { OriginalId: { } spanKey })
-            return (null, spanKey, null);
+        if (records.OfType<StateSpan>().FirstOrDefault(LegacyTreatmentTables.ServesStateSpan) is { OriginalId: not null } span)
+            return (null, span, null);
 
         var served = LegacyTreatmentTables.ByServedPrecedence
             .Select(table => records.OfType<IV4Record>().FirstOrDefault(table.Model.IsInstanceOfType))

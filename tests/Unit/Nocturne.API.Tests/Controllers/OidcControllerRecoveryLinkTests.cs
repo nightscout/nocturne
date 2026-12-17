@@ -10,6 +10,7 @@ using Nocturne.API.Controllers.Authentication;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
@@ -76,7 +77,7 @@ public class OidcControllerRecoveryLinkTests : IDisposable
                 _db.ContextFactory.AsNocturneFactory(_tenantId), _loginCodes,
                 new TenantMemberService(
                     new TenantMembershipRepository(_db.ContextFactory.AsNocturneFactory(_tenantId), AccountLinkRoutes.Off), TimeProvider.System),
-                Options.Create(_options), NullLogger<RecoverySession>.Instance),
+                Options.Create(_options), Mock.Of<IPendingIdentityLinkRepository>(), NullLogger<RecoverySession>.Instance),
             Options.Create(_options),
             Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.example" }),
             NullLogger<OidcController>.Instance)

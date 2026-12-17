@@ -1,12 +1,13 @@
 import { NOCTURNE_API_URL } from "$app/env/private";
 import { PUBLIC_API_URL } from "$app/env/public";
 import { ApiClient } from "#lib/api/api-client.generated.js";
-import { AUTH_COOKIE_NAMES } from "#lib/config/auth-cookies.js";
+import { AUTH_COOKIE_NAMES, type NamedCookie } from "#lib/config/auth-cookies.js";
 import {
   INSTANCE_KEY_HEADER,
   INSTANCE_SERVICE_HEADER,
   INSTANCE_SERVICE_NAME,
 } from "./instance-key";
+import { cookieHeader } from "./cookie-header";
 import { propagateAuthCookies, type CookieSetter } from "./auth-cookie-propagation";
 
 /** Helper to get the API base URL (server-side internal or public). */
@@ -22,6 +23,8 @@ export interface ServerHttpClientOptions {
   recoverySessionToken?: string;
   /** Read by the API at sign-in only, to decide whether the authenticator code is needed. */
   trustedDeviceToken?: string;
+  /** The identity offer this browser holds, which its account is asked about and answers. */
+  pendingIdentityLink?: NamedCookie;
   hashedInstanceKey?: string | null;
   extraHeaders?: Record<string, string>;
   responseCookies?: CookieSetter;
@@ -68,28 +71,17 @@ export function createServerHttpClient(
         }
       }
 
-      const cookies: string[] = [];
-      if (options?.accessToken) {
-        cookies.push(`${AUTH_COOKIE_NAMES.accessToken}=${options.accessToken}`);
-      }
-      if (options?.refreshToken) {
-        cookies.push(`${AUTH_COOKIE_NAMES.refreshToken}=${options.refreshToken}`);
-      }
-      if (options?.guestSessionToken) {
-        cookies.push(`${AUTH_COOKIE_NAMES.guestSession}=${options.guestSessionToken}`);
-      }
-      if (options?.platformAccessToken) {
-        cookies.push(`${AUTH_COOKIE_NAMES.platformAccess}=${options.platformAccessToken}`);
-      }
-      if (options?.recoverySessionToken) {
-        cookies.push(`${AUTH_COOKIE_NAMES.recoverySession}=${options.recoverySessionToken}`);
-      }
-      if (options?.trustedDeviceToken) {
-        cookies.push(`${AUTH_COOKIE_NAMES.trustedDevice}=${options.trustedDeviceToken}`);
-      }
-      if (cookies.length > 0) {
-        headers.set("Cookie", cookies.join("; "));
-      }
+      const offer = options?.pendingIdentityLink;
+      const cookie = cookieHeader([
+        [AUTH_COOKIE_NAMES.accessToken, options?.accessToken],
+        [AUTH_COOKIE_NAMES.refreshToken, options?.refreshToken],
+        [AUTH_COOKIE_NAMES.guestSession, options?.guestSessionToken],
+        [AUTH_COOKIE_NAMES.platformAccess, options?.platformAccessToken],
+        [AUTH_COOKIE_NAMES.recoverySession, options?.recoverySessionToken],
+        [AUTH_COOKIE_NAMES.trustedDevice, options?.trustedDeviceToken],
+        ...(offer ? [[offer.name, offer.value] as const] : []),
+      ]);
+      if (cookie) headers.set("Cookie", cookie);
 
       const boundSignal = options?.signal;
       const callSignal = init?.signal;

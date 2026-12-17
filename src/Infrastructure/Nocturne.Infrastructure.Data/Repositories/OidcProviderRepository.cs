@@ -94,6 +94,7 @@ public class OidcProviderRepository : IOidcProviderRepository
             DisplayOrder = provider.DisplayOrder,
             Icon = provider.Icon,
             ButtonColor = provider.ButtonColor,
+            TrustEmailForAccountMatching = provider.TrustEmailForAccountMatching,
         };
         if (provider.Scopes is not null)
             entity.Scopes = [.. provider.Scopes];
@@ -127,6 +128,7 @@ public class OidcProviderRepository : IOidcProviderRepository
         entity.DefaultRoles = [.. edit.DefaultRoles];
         entity.IsEnabled = edit.IsEnabled;
         entity.DisplayOrder = edit.DisplayOrder;
+        entity.TrustEmailForAccountMatching = edit.TrustEmailForAccountMatching;
 
         await SaveAsync(lease.Context, ct);
         return ToRecord(entity);
@@ -254,6 +256,7 @@ public class OidcProviderRepository : IOidcProviderRepository
             entity.DefaultRoles = [.. config.DefaultRoles ?? []];
             entity.Icon = config.Icon;
             entity.ButtonColor = config.ButtonColor;
+            entity.TrustEmailForAccountMatching = config.TrustEmailForAccountMatching;
         }
 
         foreach (var stale in existing.Where(p => !kept.Contains(p.Id) && p.IsEnabled))
@@ -376,5 +379,6 @@ public class OidcProviderRepository : IOidcProviderRepository
         p.Icon,
         p.ButtonColor,
         p.CreatedAt,
-        p.UpdatedAt);
+        p.UpdatedAt,
+        p.TrustEmailForAccountMatching);
 }

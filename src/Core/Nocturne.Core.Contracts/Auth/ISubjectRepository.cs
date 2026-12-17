@@ -49,6 +49,13 @@ public interface ISubjectRepository
     Task<IReadOnlyList<SubjectRecord>> FindMembersByConfirmedEmailAsync(Guid tenantId, string email, DateTime now, CancellationToken ct);
 
     /// <summary>
+    /// The active subjects of this server, neither system nor demo subjects, whose confirmed address
+    /// is <paramref name="email"/> by <see cref="EmailAddresses.AreSame"/>, whatever they are members
+    /// of, roles not read.
+    /// </summary>
+    Task<IReadOnlyList<SubjectRecord>> FindByConfirmedEmailAsync(string email, CancellationToken ct);
+
+    /// <summary>
     /// The subject the first-run setup owner step recorded for <paramref name="tenantId"/>
     /// (<see cref="CreateSetupOwnerAsync"/>), roles not read, while it is still safe to hand to
     /// whoever runs setup; otherwise null, and the step creates and records a new one.
@@ -344,10 +351,10 @@ public interface ISubjectRepository
 
     /// <summary>
     /// Records a sign-in with identity <paramref name="identityId"/> at <paramref name="now"/>, and
-    /// when <paramref name="email"/> is given the address the provider now asserts. False when
-    /// there is no such identity.
+    /// when they are given the address the provider now asserts and the name the account now has there
+    /// (<see cref="OidcAccountName"/>). False when there is no such identity.
     /// </summary>
-    Task<bool> TouchOidcIdentityAsync(Guid identityId, DateTime now, string? email, CancellationToken ct);
+    Task<bool> TouchOidcIdentityAsync(Guid identityId, DateTime now, string? email, OidcAccountName? accountName, CancellationToken ct);
 
     /// <summary>
     /// How many primary sign-in factors the subject holds: passkeys plus OIDC identities whose
