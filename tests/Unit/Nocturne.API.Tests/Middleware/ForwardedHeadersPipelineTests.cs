@@ -6,10 +6,12 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Middleware;
 using Nocturne.API.RateLimiting;
-using Nocturne.Core.Constants;
 using Xunit;
 
 namespace Nocturne.API.Tests.Middleware;
@@ -275,17 +277,8 @@ public class ForwardedHeadersPipelineTests
     private static Task<string> ResolvePartitionAsync(
         IConfiguration configuration,
         string peer,
-        string? forwardedFor)
-    {
-        var key = new ClientRateLimitKey(new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                [ServiceNames.ConfigKeys.InstanceKey] = "s3cret-instance-key",
-            })
-            .Build());
-
-        return SendAsync(configuration, peer, key.Resolve, forwardedFor);
-    }
+        string? forwardedFor) =>
+        SendAsync(configuration, peer, ClientRateLimitKey.Resolve, forwardedFor);
 
     private static async Task<string> SendAsync(
         IConfiguration configuration,
@@ -299,6 +292,7 @@ public class ForwardedHeadersPipelineTests
         using var host = await new HostBuilder()
             .ConfigureWebHost(web => web
                 .UseTestServer()
+                .ConfigureServices(services => services.AddSingleton<ClientAddressResolver>())
                 .Configure(app =>
                 {
                     app.Use(async (context, next) =>
@@ -307,6 +301,7 @@ public class ForwardedHeadersPipelineTests
                         await next();
                     });
                     app.UseNocturneForwardedHeaders(configuration);
+                    app.UseMiddleware<ClientAddressMiddleware>();
                     app.Run(context => context.Response.WriteAsync(project(context)));
                 }))
             .StartAsync();

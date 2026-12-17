@@ -48,13 +48,22 @@ internal static class AuthContextKeys
 public static class HttpContextExtensions
 {
     /// <summary>
-    /// The address to record for whoever made this request: what
-    /// <see cref="ClientAddressResolver"/> resolved, falling back to the connection's address for a
-    /// request that did not pass <see cref="ClientAddressMiddleware"/>. Never the unverified header.
+    /// The address to record for whoever made this request, as <see cref="GetClientIpAddress"/> gives it.
     /// </summary>
     public static string? GetClientAddress(this HttpContext context) =>
-        (context.Items[ClientAddressItemKey] as IPAddress ?? context.Connection.RemoteIpAddress)
-        ?.ToString();
+        context.GetClientIpAddress()?.ToString();
+
+    /// <summary>
+    /// What <see cref="ClientAddressMiddleware"/> stored for this request. A request that did not pass it
+    /// is resolved here by the registered <see cref="ClientAddressResolver"/>, or reads the connection's
+    /// address where none is registered. Never the unverified header.
+    /// </summary>
+    internal static IPAddress? GetClientIpAddress(this HttpContext context) =>
+        context.Items.TryGetValue(ClientAddressItemKey, out var stored)
+            ? stored as IPAddress
+            : context.RequestServices?.GetService<ClientAddressResolver>() is { } resolver
+                ? resolver.Resolve(context)
+                : context.Connection.RemoteIpAddress;
 
     private const string ClientAddressItemKey = "ClientAddress";
 
