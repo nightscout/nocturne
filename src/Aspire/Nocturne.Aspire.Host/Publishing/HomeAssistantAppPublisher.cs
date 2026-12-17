@@ -2,12 +2,8 @@
 #pragma warning disable ASPIREPIPELINES004
 
 using System.Text;
-using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
-using Aspire.Hosting;
-using Aspire.Hosting.ApplicationModel;
 using Aspire.Hosting.Pipelines;
-using Aspire.Hosting.Publishing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using YamlDotNet.RepresentationModel;
@@ -32,17 +28,15 @@ public static class HomeAssistantAppPublisherExtensions
         var caddyfilePath = Path.Combine(builder.AppHostDirectory, "caddy", "Caddyfile");
         var webDockerfilePath = Path.Combine(solutionRoot, "Dockerfile.web");
 
-        builder.Pipeline.AddStep(
-            name: "home-assistant-app",
-            action: async ctx =>
+        builder.Pipeline.AddStep(HomeAssistantApp.Step(
+            async ctx =>
             {
                 var outputPath = ctx.Services.GetRequiredService<IPipelineOutputService>().GetOutputDirectory();
                 var webImage = WebImage.Read(await File.ReadAllTextAsync(webDockerfilePath, ctx.CancellationToken));
 
                 var rendered = HomeAssistantApp.Render(
                     await File.ReadAllTextAsync(Path.Combine(outputPath, "docker-compose.yaml"), ctx.CancellationToken),
-                    HomeAssistantApp.ReadDefaults(
-                        await File.ReadAllTextAsync(Path.Combine(outputPath, "env-metadata.json"), ctx.CancellationToken)),
+                    await HomeAssistantApp.DefaultsAsync(ctx.Model.Resources, ctx.CancellationToken),
                     InstallScripts.GeneratedSecrets(ctx.Model),
                     await File.ReadAllTextAsync(caddyfilePath, ctx.CancellationToken),
                     webImage);
@@ -62,9 +56,7 @@ public static class HomeAssistantAppPublisherExtensions
                     ctx.CancellationToken);
 
                 ctx.Logger.LogInformation("[home-assistant-app] Wrote {Directory}/", HomeAssistantApp.DirectoryName);
-            },
-            dependsOn: new[] { "harden-main-compose", "env-metadata" },
-            requiredBy: WellKnownPipelineSteps.Publish);
+            }));
 
         return builder;
     }
@@ -284,10 +276,19 @@ internal static class HomeAssistantApp
     private static readonly Regex Placeholder = new(
         @"\$\{(?<name>[A-Z][A-Z0-9_]*)(:-(?<fallback>[^$}]*))?\}", RegexOptions.CultureInvariant);
 
-    public static IReadOnlyDictionary<string, string> ReadDefaults(string envMetadataJson)
-        => JsonNode.Parse(envMetadataJson)!.AsArray()
-            .Where(entry => entry?["default"] is not null)
-            .ToDictionary(entry => (string)entry!["name"]!, entry => (string)entry!["default"]!);
+    public static PipelineStep Step(Func<PipelineStepContext, Task> action)
+    {
+        var step = new PipelineStep { Name = "home-assistant-app", Action = action };
+        step.DependsOn("harden-main-compose");
+        step.RequiredBy(WellKnownPipelineSteps.Publish);
+        return step;
+    }
+
+    public static async Task<IReadOnlyDictionary<string, string>> DefaultsAsync(
+        IEnumerable<IResource> resources, CancellationToken cancellationToken)
+        => (await PortainerComposePublisherExtensions.EnvVarMetadataEntriesAsync(resources, cancellationToken))
+            .Where(entry => entry.Default is not null)
+            .ToDictionary(entry => entry.Name, entry => entry.Default!);
 
     public static RenderedHomeAssistantApp Render(
         string composeYaml,
