@@ -1,6 +1,5 @@
 using System.Runtime.ExceptionServices;
 using Nocturne.API.Services.V4;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Treatments;
@@ -11,7 +10,6 @@ internal sealed class TreatmentDecomposition : GroupedDecomposition
     private readonly Dictionary<int, Exception> _rejected = [];
     private readonly HashSet<int> _wroteNothing = [];
     private readonly HashSet<int> _invalidated = [];
-    private readonly HashSet<Treatment> _keyedToServed = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<int> _upstreamEdits = [];
 
     /// <summary>
@@ -52,15 +50,6 @@ internal sealed class TreatmentDecomposition : GroupedDecomposition
     public IReadOnlyCollection<int> Invalidated => _invalidated;
 
     internal void Invalidate(int index) => _invalidated.Add(index);
-
-    /// <summary>
-    /// Marks treatments the client sent under the id reads serve a stored treatment by, which now carry
-    /// that treatment's upsert key (<see cref="LegacyTreatmentStore.KeyToServedAsync{T}"/>): the client
-    /// named the stored treatment, whatever its key looks like.
-    /// </summary>
-    internal void KeyedToServed(IEnumerable<Treatment> treatments) => _keyedToServed.UnionWith(treatments);
-
-    internal bool IsKeyedToServed(Treatment treatment) => _keyedToServed.Contains(treatment);
 
     /// <summary>
     /// The batch indices of the treatments that leave a record stored, as <see cref="Of"/> reports them:
