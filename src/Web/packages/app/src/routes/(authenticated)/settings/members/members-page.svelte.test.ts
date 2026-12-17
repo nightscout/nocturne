@@ -68,13 +68,7 @@ vi.mock("#lib/api/generated/memberInvites.generated.remote.js", () => ({
   },
   listInvites: () => remoteQuery(() => []),
   getTeamAccess: () => {
-    const query = remoteQuery(() => teamAccess);
-    const refresh = query.refresh.bind(query);
-    query.refresh = () => {
-      mocks.refreshTeamAccess();
-      return refresh();
-    };
-    return query;
+    return remoteQuery(() => teamAccess, { refresh: () => mocks.refreshTeamAccess() });
   },
   getTeamStaffBlocks: () => remoteQuery(() => staffBlocks),
   blockTeamStaff: mocks.blockTeamStaff,
