@@ -42,9 +42,8 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
     public async Task<ChartDataContext> ExecuteAsync(ChartDataContext context, CancellationToken cancellationToken)
     {
         var runs = GlucoseGaps.Mark(context.SensorGlucoseList.OrderBy(r => r.Mills).ToList(), context.SensorGlucoseBefore);
-        var (glucoseData, trustedYMax) = ChartDataService.BuildGlucoseData(context.SensorGlucoseList.ToList(), runs);
-        var (invalidGlucoseData, invalidYMax) = ChartDataService.BuildGlucoseData(context.InvalidSensorGlucoseList.ToList());
-        var glucoseYMax = Math.Max(trustedYMax, invalidYMax);
+        var glucoseData = ChartDataService.BuildGlucoseData(context.SensorGlucoseList.ToList(), runs);
+        var invalidGlucoseData = ChartDataService.BuildGlucoseData(context.InvalidSensorGlucoseList.ToList());
 
         var bolusMarkers = ChartDataService.BuildBolusMarkers(context.DisplayBoluses.ToList());
         var carbMarkers = ChartDataService.BuildCarbMarkers(context.DisplayCarbIntakes.ToList(), context.Zone);
@@ -122,7 +121,6 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
         {
             GlucoseData = glucoseData,
             InvalidGlucoseData = invalidGlucoseData,
-            GlucoseYMax = glucoseYMax,
             GlucoseGapLimitMinutes = runs.LimitMinutes,
             BolusMarkers = bolusMarkers,
             CarbMarkers = carbMarkers,

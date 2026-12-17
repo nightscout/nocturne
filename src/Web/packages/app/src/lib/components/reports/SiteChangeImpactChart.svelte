@@ -2,7 +2,7 @@
   import PercentFigure from "#lib/components/reports/PercentFigure.svelte";
   import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
   import { AreaChart, Rule } from "layerchart";
-  import { patternClass } from "@nocturne/charts/core";
+  import { glucoseAxisMaxOrFloor, highestGlucose, patternClass } from "@nocturne/charts/core";
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
   import { EmptyState } from "#lib/components/shared/index.js";
   import { bgValue, bgLabel, bgRange, bgText, glucoseTooltipText } from "#lib/utils/formatting.js";
@@ -98,11 +98,11 @@
 
   // chartData is already in display units; keep the domain/margins in the same units.
   const yDomain = $derived.by(() => {
-    if (chartData.length === 0) return [bgValue(40), bgValue(300)];
-    const allValues = chartData.flatMap((d) => [d.percentile10, d.percentile90]);
-    const min = Math.min(...allValues);
-    const max = Math.max(...allValues);
-    return [Math.max(bgValue(40), min - bgValue(20)), Math.min(bgValue(400), max + bgValue(20))];
+    const lowest = Math.min(...chartData.map((d) => d.percentile10));
+    const ceiling = glucoseAxisMaxOrFloor(
+      highestGlucose((analysis?.dataPoints ?? []).map((d) => d.percentile90))
+    );
+    return [Math.max(bgValue(40), lowest - bgValue(20)), bgValue(ceiling)];
   });
 
   const xDomain = $derived.by(() => {

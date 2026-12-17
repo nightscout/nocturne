@@ -24,7 +24,7 @@
     hourLabel,
     bgText,
   } from "#lib/utils/formatting.js";
-  import type { GlucoseThresholds } from "@nocturne/charts/core";
+  import { glucoseAxisMax, highestGlucose, type GlucoseThresholds } from "@nocturne/charts/core";
   import TimelineLane, { type LaneBandPoint, type LanePoint } from "./TimelineLane.svelte";
   import SpanLane from "./SpanLane.svelte";
   import {
@@ -64,7 +64,7 @@
     changes: ProfileChange[];
     selectedChange: number | null;
     hidden: ReadonlySet<LaneGroup>;
-    thresholds: GlucoseThresholds & { glucoseYMax: number | null };
+    thresholds: GlucoseThresholds;
     onSelectChange?: (mills: number) => void;
   }
 
@@ -176,15 +176,7 @@
     }))
   );
 
-  /** Wide enough for the readings and the high threshold, so the trace fills the lane. */
-  const glucoseMax = $derived(
-    thresholds.glucoseYMax === null
-      ? null
-      : Math.min(
-          thresholds.glucoseYMax,
-          Math.max(thresholds.high * 1.4, ...trace.map((p) => p.high * 1.05))
-        )
-  );
+  const glucoseMax = $derived(glucoseAxisMax(highestGlucose(trace.map((p) => p.high))));
 
   const hasProfile = $derived(
     basalScheduled.length +

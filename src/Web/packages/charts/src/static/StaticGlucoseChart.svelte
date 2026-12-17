@@ -56,11 +56,7 @@
   const innerHeight = $derived(still.height - padding.top - padding.bottom);
   /** The basal lane's share of the plot, above the glucose. */
   const lane = $derived(hasBasal ? Math.round(innerHeight * 0.16) : 0);
-  const yMax = $derived(
-    thresholds.glucoseYMax === null
-      ? null
-      : Math.max(thresholds.glucoseYMax, thresholds.veryHigh, ...glucose.map((g) => g.sgv), ...invalid.map((g) => g.sgv)) * 1.05
-  );
+  const yMax = $derived(view.glucoseAxisMaxOver(view.displayDateRange));
 
   function pointFill(sgv: number): string {
     if (lineColorMode === LineColorMode.Single) return paint(theme, "var(--glucose-in-range)");
@@ -112,7 +108,6 @@
   }
 </script>
 
-{#if yMax !== null}
 <Chart
   ssr
   width={still.width}
@@ -205,4 +200,3 @@
     </Canvas>
   {/snippet}
 </Chart>
-{/if}

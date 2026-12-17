@@ -15,7 +15,6 @@
   import { Switch } from "#lib/components/ui/switch/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import { plural } from "#lib/utils/plural.js";
-  import { tenantChartThresholds } from "#lib/stores/realtime-store.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { bgDelta, bgLabel, convertToDisplayUnits, bgText } from "#lib/utils/formatting.js";
   import Info from "@lucide/svelte/icons/info";
@@ -30,7 +29,7 @@
   import CohortDot from "./CohortDot.svelte";
   import { TimeOfDayCursor } from "./time-of-day-cursor.svelte";
   import { axisEnd, axisStart, signedTwoPlaces as signedUnits } from "./daily-profile-view";
-  import { cohortBands } from "@nocturne/charts/core";
+  import { cohortBands, glucoseAxisMaxOrFloor, highestGlucose } from "@nocturne/charts/core";
   import { hourTicks, slotMinute } from "./event-response-view";
   import { cohortLabel, relativeHours, relativeMinutes } from "./event-labels.svelte";
   import IgnoredFiltersNotice from "./IgnoredFiltersNotice.svelte";
@@ -64,7 +63,6 @@
 
   const units = $derived(glucoseUnits.current);
   const toDisplay = $derived((mgdl: number) => convertToDisplayUnits(mgdl, units));
-  const thresholds = tenantChartThresholds();
 
   const withheld = $derived(new Set(response.withheldSeries ?? []));
   const hidden = (series: LoopAnalysisSeries) => withheld.has(series);
@@ -153,27 +151,10 @@
       units === "mmol" ? 1 : 20
     )
   );
-  const glucoseDomain = $derived<[number, number] | null>(
-    thresholds.current.glucoseYMax === null ? null : [0, toDisplay(thresholds.current.glucoseYMax)]
-  );
-
-  const glucosePanels = $derived<Panel[]>(
-    glucoseDomain === null
-      ? []
-      : [
-          {
-            id: "glucose",
-            title: "Glucose",
-            unit: bgLabel(),
-            series: LoopAnalysisSeries.EventGlucose,
-            pick: (s) => s.glucose,
-            format: (v) => bgText(v),
-            scale: toDisplay,
-            domain: glucoseDomain,
-            yFormat: axisGlucose(glucoseDomain),
-          },
-        ]
-  );
+  const glucoseDomain = $derived<[number, number]>([
+    0,
+    toDisplay(glucoseAxisMaxOrFloor(highestGlucose(spread((s) => s.glucose)))),
+  ]);
 
   const panels = $derived<Panel[]>([
     {
@@ -188,7 +169,17 @@
       zero: true,
       yFormat: axisGlucose(changeDomain),
     },
-    ...glucosePanels,
+    {
+      id: "glucose",
+      title: "Glucose",
+      unit: bgLabel(),
+      series: LoopAnalysisSeries.EventGlucose,
+      pick: (s) => s.glucose,
+      format: (v) => bgText(v),
+      scale: toDisplay,
+      domain: glucoseDomain,
+      yFormat: axisGlucose(glucoseDomain),
+    },
     {
       id: "correction",
       title: "Net loop correction",

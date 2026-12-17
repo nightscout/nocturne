@@ -1,16 +1,12 @@
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { DayOfWeek, LoopAnalysisSeries, TimeZoneUnavailableReason } from "#lib/api/index.js";
 import EventResponseBody from "./EventResponseBody.svelte";
 import { eventResponse, TREATMENT_SERIES } from "./event-response.test-fixtures";
 import { time } from "#lib/utils/formatting.js";
 import { atMinute } from "./daily-profile-view";
 import { words } from "#lib/test-utils/words.js";
-
-vi.mock("#lib/stores/realtime-store.svelte.js", async (importOriginal) =>
-  (await import("#lib/test-stubs/tenant-thresholds.js")).withGlucoseCeiling(await importOriginal())
-);
 
 const PANELS = [
   "Glucose change from the event",
@@ -259,6 +255,29 @@ describe("EventResponseBody", () => {
     expect(page.getByText(/list the events with a glucose reading there/).elements()).toHaveLength(
       0
     );
+  });
+
+  it("keeps the glucose panel, and says no glucose was recorded near the events", async () => {
+    const response = eventResponse();
+    for (const c of response.primary?.cohorts ?? [])
+      for (const s of c.slots ?? []) s.glucose = undefined;
+    render(EventResponseBody, { props: { response } });
+
+    await expect
+      .element(page.getByTestId("loop-analysis-panel-glucose"))
+      .toHaveTextContent("No data recorded near these events");
+  });
+
+  it("keeps the glucose panel, and says the access does not include it", async () => {
+    const response = eventResponse();
+    response.withheldSeries = [LoopAnalysisSeries.EventGlucose];
+    for (const c of response.primary?.cohorts ?? [])
+      for (const s of c.slots ?? []) s.glucose = undefined;
+    render(EventResponseBody, { props: { response } });
+
+    await expect
+      .element(page.getByTestId("loop-analysis-panel-glucose"))
+      .toHaveTextContent("Hidden: your access does not include this data");
   });
 
   it("shows the comparison when only it has events", async () => {

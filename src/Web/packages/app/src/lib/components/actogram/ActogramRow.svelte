@@ -5,7 +5,7 @@
   import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
   import { timeScale } from "#lib/components/charts/scale-guards.js";
   import { curveMonotoneX } from "d3";
-  import type { ChartThresholds } from "@nocturne/charts/core";
+  import { glucoseAxisMax, type ChartThresholds } from "@nocturne/charts/core";
   import { bgLabel, time, bgText } from "#lib/utils/formatting.js";
   import { dashClass } from "@nocturne/charts/core";
   import {
@@ -30,14 +30,15 @@
     data: RowDataPoint<T>[];
     bgData: RowDataPoint<GlucosePoint>[];
     thresholds: ChartThresholds | undefined;
+    glucoseMax?: number | null;
     height: number;
     row: Snippet<[ActogramRowContext<T>]>;
     tooltipValue?: Snippet<[{ point: T; day: ActogramDay }]>;
   }
 
-  let { day, data, bgData, thresholds, height, row, tooltipValue }: Props = $props();
+  let { day, data, bgData, thresholds, glucoseMax, height, row, tooltipValue }: Props = $props();
 
-  const glucoseYMax = $derived(thresholds?.glucoseYMax ?? null);
+  const glucoseYMax = $derived(glucoseAxisMax(glucoseMax));
 
   // X domain: 0–48 hours from day start; the dimmed half starts where the served day ends.
   const dayStart = $derived(new Date(day.startMills));

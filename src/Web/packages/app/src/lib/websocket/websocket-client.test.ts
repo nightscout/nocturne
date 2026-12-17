@@ -274,9 +274,9 @@ describe("WebSocketClient handshake ticket handling", () => {
     expect(lastSocket!.connectCalls).toBe(0);
   });
 
-  it("opens no socket and asks for no ticket when realtime is disabled", async () => {
+  it("opens no socket and asks for no ticket on a share host", async () => {
     stubTicketEndpoint({ token: "a-verifiable-ticket" });
-    const client = new WebSocketClient({ ...config, disabled: true });
+    const client = new WebSocketClient({ ...config, shareHost: true });
 
     client.prefetchTicket();
     client.connect();

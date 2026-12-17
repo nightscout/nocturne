@@ -507,6 +507,11 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
       get glucoseData() {
         return glucoseData;
       },
+      // Stryker disable next-line BlockStatement: only browser tests mount the engine
+      get dataLoaded() {
+        // Stryker disable next-line ConditionalExpression,LogicalOperator: only browser tests mount the engine
+        return realtimeOnly && realtimeStore.currentReadingLoaded;
+      },
       get thresholdsOverride() {
         return realtimeThresholds;
       },

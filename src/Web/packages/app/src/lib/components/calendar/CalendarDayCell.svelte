@@ -37,6 +37,7 @@
     openPopoverId = $bindable(),
     units,
     unitLabel,
+    glucoseCeiling,
     handleDayClick,
     getDefinition,
     getTrackerLevel,
@@ -54,6 +55,8 @@
     openPopoverId: string | null;
     units: GlucoseUnits;
     unitLabel: string;
+    /** The glucose ceiling every cell of the month's glucose view shares. */
+    glucoseCeiling?: number | null;
     handleDayClick: (day: PunchCardDay) => void;
     getDefinition: (
       instance: TrackerInstanceDto,
@@ -259,6 +262,7 @@
                 entries={stats.entries}
                 day={stats.day}
                 date={dateLabel}
+                ceiling={glucoseCeiling}
                 onclick={() => handleDayClick(stats.source)}
               />
             </div>

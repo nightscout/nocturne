@@ -566,12 +566,14 @@ export class RealtimeStore {
             console.error("Failed to load apsSnapshots:", e);
             return [];
           }),
-        currentTherapyStateClient()
-          .getCurrentTherapyState()
-          .catch((e) => {
-            console.error("Failed to load currentTherapyState:", e);
-            return null;
-          }),
+        this.config.shareHost
+          ? Promise.resolve(null)
+          : currentTherapyStateClient()
+              .getCurrentTherapyState()
+              .catch((e) => {
+                console.error("Failed to load currentTherapyState:", e);
+                return null;
+              }),
       ]);
       void this.readLegacyFallbacks();
       const rest = Promise.all([
@@ -1453,6 +1455,7 @@ export class RealtimeStore {
 
   /** Re-read the pump reservoir and chart thresholds from the current therapy state. */
   private async refreshCurrentTherapyState(): Promise<void> {
+    if (this.config.shareHost) return;
     try {
       const therapyState = await currentTherapyStateClient().getCurrentTherapyState();
       this.currentReservoir = therapyState?.reservoir ?? null;

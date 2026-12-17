@@ -1,22 +1,13 @@
 import { resolveChartThresholds } from "@nocturne/charts/core";
 
 /**
- * The realtime store's `tenantChartThresholds`, answering the tenant's thresholds as the server
- * sends them with the therapy state: the defaults, or with a glucose ceiling when one is given.
+ * The realtime store's `tenantChartThresholds` before the server has sent the tenant's: the
+ * defaults.
  */
-export function tenantThresholds(glucoseYMax?: number) {
+export function tenantThresholds() {
   return () => ({
     get current() {
-      return resolveChartThresholds(glucoseYMax === undefined ? {} : { glucoseYMax });
+      return resolveChartThresholds({});
     },
   });
-}
-
-/**
- * The realtime store's module with the tenant's chart thresholds carrying a glucose ceiling, as the
- * server sends one with the therapy state. For `vi.mock("#lib/stores/realtime-store.svelte.js",
- * ...)`.
- */
-export function withGlucoseCeiling<T extends object>(original: T, glucoseYMax = 400) {
-  return { ...original, tenantChartThresholds: tenantThresholds(glucoseYMax) };
 }

@@ -18,6 +18,8 @@
   } from "./format.js";
   import type { ChartLabels } from "./labels.js";
   import type { GlucoseRangePalette } from "./colors.js";
+  import type { PredictionOptions } from "./options.js";
+  import { drawnForecast } from "./predictions.js";
   import { hourTicks } from "./view/axis-ticks.js";
 
   interface Props {
@@ -37,6 +39,8 @@
     format: ChartFormat;
     /** Lay the chart out for paper; see {@link GlucoseChartContext.printing}. */
     printing?: boolean;
+    /** See {@link GlucoseChartContext.predictions}. */
+    predictions?: PredictionOptions;
     tracks: Snippet<[GlucoseChartContext]>;
     /** HTML overlays rendered after Svg but inside Chart (tooltips, etc.) */
     overlays?: Snippet<[GlucoseChartContext]>;
@@ -63,6 +67,7 @@
     labels,
     format,
     printing = false,
+    predictions,
     tracks,
     overlays,
     size,
@@ -72,12 +77,32 @@
 
   let chartHeight = $state(0);
 
-  const glucoseYMax = $derived(view.thresholds.glucoseYMax);
+  // Paper carries no forecast, so its axis ends where the period does.
+  const chartXDomain = $derived({
+    from: brushDomain?.[0] ?? view.displayDateRange.from,
+    to:
+      brushDomain?.[1] ??
+      (printing ? view.displayDateRange.to : view.displayDateRangeWithPredictions.to),
+  });
+
+  // Drawn on the same terms as PredictionTrack draws it.
+  const forecast = $derived(
+    predictions?.show &&
+      predictions.enabled &&
+      view.predictionServiceAvailable &&
+      view.predictionData
+      ? drawnForecast(
+          view.predictionData.curves,
+          predictions.displayMode,
+          view.displayDateRangeWithPredictions.to.getTime()
+        )
+      : []
+  );
+
+  const glucoseYMax = $derived(view.glucoseAxisMaxOver(chartXDomain, forecast));
 
   const layout = $derived(
-    glucoseYMax === null
-      ? null
-      : layoutMode === "nightscout"
+    layoutMode === "nightscout"
       ? computeNightscoutTrackLayout(chartHeight, glucoseYMax, view.maxBasalRate)
       : computeTrackLayout(
           chartHeight,
@@ -109,14 +134,6 @@
         )
   );
 
-  // Paper carries no forecast, so its axis ends where the period does.
-  const chartXDomain = $derived({
-    from: brushDomain?.[0] ?? view.displayDateRange.from,
-    to:
-      brushDomain?.[1] ??
-      (printing ? view.displayDateRange.to : view.displayDateRangeWithPredictions.to),
-  });
-
   // Past a day and a half the ticks land on midnights, which read as a row of
   // identical "12 AM"s unless they name the day.
   const multiDay = $derived(
@@ -134,7 +151,6 @@
       return view;
     },
     get layout() {
-      if (layout === null) throw new Error("The chart has no layout until the server sends the glucose ceiling");
       return layout;
     },
     get inspection() {
@@ -152,6 +168,9 @@
     get rangePalette() {
       return rangePalette;
     },
+    get predictions() {
+      return predictions;
+    },
     get labels() {
       return labels;
     },
@@ -164,14 +183,14 @@
 
 <!-- print:break-inside-auto lets a tall multi-day chart flow across pages instead of being clipped by the global break-inside:avoid on svg. -->
 <div class="{heightClass} w-full @container print:break-inside-auto">
-  {#if glucoseYMax !== null}
+  {#if view.dataLoaded}
   <Chart
     data={view.hoverGlucoseData}
     x={(d) => d.time}
     y="sgv"
     xScale={scaleTime()}
     xDomain={[chartXDomain.from, chartXDomain.to]}
-      yDomain={[0, glucoseYMax]}
+    yDomain={[0, glucoseYMax]}
     {padding}
     tooltipContext={{ mode: "quadtree-x" }}
     ssr={size !== undefined}
