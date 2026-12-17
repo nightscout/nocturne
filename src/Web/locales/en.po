@@ -23734,7 +23734,7 @@ msgstr "Change soon"
 msgid "Change coming up"
 msgstr "Change coming up"
 
-#: src/lib/components/dashboard/glucose-chart/engine/chart-data-engine.svelte.ts
+#: src/lib/components/dashboard/glucose-chart/engine/chart-read-error.svelte.ts
 msgid "The chart data could not be loaded."
 msgstr "The chart data could not be loaded."
 
