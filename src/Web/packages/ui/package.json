@@ -13,6 +13,7 @@
     "./keys": "./src/lib/dom-keys.ts",
     "./modifier-key": "./src/lib/modifier-key.svelte.ts",
     "./glucose": "./src/lib/glucose.ts",
+    "./percent": "./src/lib/percent.ts",
     "./energy": "./src/lib/energy.ts",
     "./relative-time": "./src/lib/relative-time.ts",
     "./tokens": "./src/lib/tokens.ts",

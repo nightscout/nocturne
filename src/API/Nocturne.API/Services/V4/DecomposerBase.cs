@@ -197,7 +197,7 @@ public abstract class DecomposerBase
     protected static KeyedTable Table<TRecord>(ILegacyKeyedRepository<TRecord> repository, WireForms forms)
         where TRecord : class, IV4Record
         => new(
-            repository.GetHeldLegacyIdsAsync,
+            async (ids, ct) => (await repository.GetHeldLegacyIdsAsync(ids, ct)).Held,
             Resolvers(
                 forms,
                 repository.ResolveUuidLegacyIdsAsync,

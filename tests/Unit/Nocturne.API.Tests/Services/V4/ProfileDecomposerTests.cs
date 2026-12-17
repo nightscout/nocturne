@@ -7,6 +7,7 @@ using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Profiles;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
@@ -682,9 +683,13 @@ public class ProfileDecomposerTests
         {
             var repo = new Moq.Mock<TRepo>();
             repo
-                .Setup(x => x.GetUserDeletedLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+                .Setup(x => x.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) =>
-                    (IReadOnlySet<string>)ids.Where(refused.Contains).ToHashSet(StringComparer.Ordinal));
+                {
+                    var deleted = ids.Where(refused.Contains).ToHashSet(StringComparer.Ordinal);
+                    // Every id asked for is held, so a refusal that reads Held instead of DeletedByUser refuses them all.
+                    return new HeldLegacyIds(ids.ToHashSet(StringComparer.Ordinal), deleted);
+                });
             repo
                 .Setup(x => x.BulkUpsertByLegacyIdAsync(
                     It.IsAny<IReadOnlyList<TRecord>>(), It.IsAny<WriteOrigin>(), It.IsAny<bool>(),

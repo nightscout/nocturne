@@ -5,7 +5,8 @@ import { page as pageState } from "$app/state";
 import { encodeBase64Utf8 } from "#lib/utils/index.js";
 import { decodePackingEntries, type PackingEntry } from "../packing-link.js";
 
-vi.mock("$app/navigation", () => ({
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
   goto: vi.fn((url: string) => {
     pageState.url = new URL(url) as typeof pageState.url;
     return Promise.resolve();

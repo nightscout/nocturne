@@ -23,7 +23,10 @@ vi.mock("#lib/api/generated/teams.generated.remote.js", () => ({
   removeGroupStaff: (arg: unknown) => remoteCommand(mocks.removeGroupStaff)(arg),
 }));
 
-vi.mock("$app/navigation", () => ({ goto: (...args: unknown[]) => mocks.goto(...args) }));
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
+  goto: (...args: unknown[]) => mocks.goto(...args),
+}));
 
 import TeamGroupsList from "./TeamGroupsList.svelte";
 import TeamGroupDetail from "./TeamGroupDetail.svelte";

@@ -1,5 +1,6 @@
 <!-- Growth from the first 90 days to the last, and coming back from lows. -->
 <script lang="ts">
+  import { fixedPercent } from "#lib/utils/formatting.js";
   import {
     WrappedDirection,
     WrappedGrowthFigure,
@@ -39,7 +40,7 @@
   });
 
   const figureText = (figure: WrappedGrowthFigure | undefined, value: number) =>
-    `${numberText(value, figure === WrappedGrowthFigure.Gmi ? 1 : 0)}%`;
+    fixedPercent(value, figure === WrappedGrowthFigure.Gmi ? 1 : 0);
 </script>
 
 {#if slide.kind === WrappedSlideKind.Growth && slide.growth}

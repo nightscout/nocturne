@@ -60,7 +60,7 @@ public class ProfileDecomposerFixedQueryTests
     {
         await Decomposer().DecomposeBatchAsync(Batch(5, 2), WriteOrigin.Live);
 
-        _therapy.Verify(r => r.GetUserDeletedLegacyIdsAsync(
+        _therapy.Verify(r => r.GetHeldLegacyIdsAsync(
             It.Is<IReadOnlyCollection<string>>(ids => ids.Count == 10), It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -69,7 +69,7 @@ public class ProfileDecomposerFixedQueryTests
     {
         await Decomposer().DecomposeBatchAsync(StoredBatch(3), WriteOrigin.Live);
 
-        _therapy.Verify(r => r.GetUserDeletedLegacyIdsAsync(
+        _therapy.Verify(r => r.GetHeldLegacyIdsAsync(
             It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -168,7 +168,7 @@ public class ProfileDecomposerFixedQueryTests
         where TRecord : class, IV4Record
     {
         var mock = Double<TRepository>();
-        mock.RefusingNothing<TRepository, TRecord>();
+        mock.HoldingNothing<TRepository, TRecord>();
         mock.As<ILegacyKeyedRepository<TRecord>>()
             .Setup(r => r.BulkUpsertByLegacyIdAsync(
                 It.IsAny<IReadOnlyList<TRecord>>(), It.IsAny<WriteOrigin>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))

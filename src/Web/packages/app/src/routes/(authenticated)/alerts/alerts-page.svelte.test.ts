@@ -60,7 +60,7 @@ vi.mock("#lib/api/generated/tenantAlertSettings.generated.remote.js", () => ({
 }));
 
 vi.mock("#lib/api/generated/systems.generated.remote.js", () => ({
-  getChannelStatuses: () => ({ current: { channels: [] } }),
+  getChannelStatuses: () => remoteQuery(() => ({ channels: [] })),
 }));
 vi.mock("svelte-sonner", () => ({ toast: { error: toastError } }));
 

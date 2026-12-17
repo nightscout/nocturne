@@ -1,10 +1,11 @@
 <script lang="ts">
+  import PercentFigure from "#lib/components/reports/PercentFigure.svelte";
   import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
   import { AreaChart, Rule } from "layerchart";
   import { patternClass } from "@nocturne/charts/core";
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
   import { EmptyState } from "#lib/components/shared/index.js";
-  import { bg, bgValue, bgLabel, bgRange } from "#lib/utils/formatting.js";
+  import { bgValue, bgLabel, bgRange, bgText, glucoseTooltipText } from "#lib/utils/formatting.js";
   import type { SiteChangeImpactAnalysis, SiteChangeImpactDataPoint } from "#lib/api/index.js";
 
   type CheckedImpactFields = Required<
@@ -195,6 +196,7 @@
           yAxis: {
             label: `Glucose (${bgLabel()})`,
           },
+          tooltip: { item: { format: (value) => glucoseTooltipText(value) } },
         }}
         padding={{ top: 20, right: 20, bottom: 40, left: 50 }}
       >
@@ -239,7 +241,7 @@
           <dt class="text-sm text-muted-foreground">Avg before</dt>
           <dd class="m-0 text-lg font-semibold tabular-nums">
             {analysis.summary.avgGlucoseBeforeChange != null
-              ? bg(analysis.summary.avgGlucoseBeforeChange)
+              ? bgText(analysis.summary.avgGlucoseBeforeChange)
               : "–"}
             <span class="text-xs font-normal text-muted-foreground">{bgLabel()}</span>
           </dd>
@@ -248,7 +250,7 @@
           <dt class="text-sm text-muted-foreground">Avg after</dt>
           <dd class="m-0 text-lg font-semibold tabular-nums">
             {analysis.summary.avgGlucoseAfterChange != null
-              ? bg(analysis.summary.avgGlucoseAfterChange)
+              ? bgText(analysis.summary.avgGlucoseAfterChange)
               : "–"}
             <span class="text-xs font-normal text-muted-foreground">{bgLabel()}</span>
           </dd>
@@ -256,17 +258,21 @@
         <div>
           <dt class="text-sm text-muted-foreground">TIR before</dt>
           <dd class="m-0 text-lg font-semibold tabular-nums">
-            {analysis.summary.timeInRangeBeforeChange?.toFixed(0)}<span
-              class="text-xs font-normal text-muted-foreground">%</span
-            >
+            <PercentFigure
+              value={analysis.summary.timeInRangeBeforeChange}
+              digits={0}
+              signClass="text-xs font-normal text-muted-foreground"
+            />
           </dd>
         </div>
         <div>
           <dt class="text-sm text-muted-foreground">TIR after</dt>
           <dd class="m-0 text-lg font-semibold tabular-nums">
-            {analysis.summary.timeInRangeAfterChange?.toFixed(0)}<span
-              class="text-xs font-normal text-muted-foreground">%</span
-            >
+            <PercentFigure
+              value={analysis.summary.timeInRangeAfterChange}
+              digits={0}
+              signClass="text-xs font-normal text-muted-foreground"
+            />
           </dd>
         </div>
       </dl>

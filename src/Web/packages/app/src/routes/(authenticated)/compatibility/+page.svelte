@@ -5,7 +5,7 @@
   import { resolve } from "$app/paths";
   import { onMount } from "svelte";
   import { getCompatibilityData } from "./data.remote";
-  import { formatDateTimeCompact } from "#lib/utils/formatting.js";
+  import { formatDateTimeCompact, onePlacePercent } from "#lib/utils/formatting.js";
   import { formatElapsedMs } from "#lib/utils/duration.svelte.js";
   import { getMatchTypeDisplay } from "#lib/utils/compatibility-match.svelte.js";
   import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
@@ -167,7 +167,7 @@
         ><h3 class="text-sm font-normal">Compatibility score</h3></Card.Title
       >
       <p class="text-3xl font-bold">
-        {(metrics.compatibilityScore || 0).toFixed(1)}%
+        {onePlacePercent(metrics.compatibilityScore || 0)}
       </p>
     </Card.Root>
     <Card.Root size="sm">

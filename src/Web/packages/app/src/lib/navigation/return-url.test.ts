@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const nav = vi.hoisted(() => ({ goto: vi.fn(), match: vi.fn() }));
-vi.mock("$app/navigation", () => ({ goto: nav.goto }));
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
+  goto: nav.goto,
+}));
 vi.mock("$app/paths", () => ({ match: nav.match }));
 
 const { goToReturnUrl } = await import("./return-url");

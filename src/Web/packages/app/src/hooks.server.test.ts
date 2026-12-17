@@ -542,6 +542,32 @@ describe("hooks — the status probe", () => {
   });
 });
 
+describe("hooks — the origin the API is told", () => {
+  it("is the browser's own, beside the host and scheme it browsed to", async () => {
+    getStatus.mockResolvedValue(ready);
+    const host = freshHost();
+    // The address the Vite dev server and a container see is not the one the browser browsed to.
+    const event = Object.assign(requestEvent(host, "/", signedIn), {
+      request: new Request("http://web:5173/", {
+        method: "POST",
+        headers: {
+          "x-forwarded-host": host,
+          "x-forwarded-proto": "https",
+          "content-type": "application/json",
+          origin: `https://${host}`,
+        },
+      }),
+    });
+    await run(event);
+
+    expect(clientOptions.at(-1)?.extraHeaders).toMatchObject({
+      Origin: `https://${host}`,
+      "X-Forwarded-Host": host,
+      "X-Forwarded-Proto": "https",
+    });
+  });
+});
+
 describe("hooks — the wrapped host", () => {
   const WRAPPED = "wrapped.nocturne.test";
   const PAGE_ROUTE = "/(wrapped-public)/wrapped-link/[token=wrappedToken]";

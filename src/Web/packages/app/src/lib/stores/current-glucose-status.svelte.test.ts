@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { flushSync } from "svelte";
 import { refreshSummaryOnNewReading } from "./current-glucose-status.svelte";
@@ -7,7 +8,11 @@ const queries = vi.hoisted(() => ({ created: 0 }));
 vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({
   getSummary: () => {
     queries.created++;
-    return summary;
+    return remoteQuery(() => summary.current, {
+      ready: () => summary.ready,
+      loading: () => summary.loading,
+      refresh: () => summary.refresh(),
+    });
   },
 }));
 

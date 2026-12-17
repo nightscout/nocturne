@@ -1,3 +1,9 @@
+import {
+  pendingQuery,
+  remoteQuery,
+  remoteQueryError,
+  type RemoteQueryStub,
+} from "#lib/test-stubs/remote-resource.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Read } from "./report-range-read";
 
@@ -17,16 +23,21 @@ const { allOf, readOverReportRange, refusedAs } = await import("./report-range-r
 
 const WINDOW = { startDate: "2026-03-01T00:00:00.000Z", endDate: "2026-03-14T23:59:59.999Z" };
 
+function watched<T>(query: RemoteQueryStub<T>): Read<T> {
+  vi.spyOn(query, "refresh");
+  return query as Read<T>;
+}
+
 function settled<T>(current: T): Read<T> {
-  return { loading: false, error: undefined, current, refresh: vi.fn() };
+  return watched(remoteQuery(() => current, { refresh: () => {} }));
 }
 
 function pending<T>(): Read<T> {
-  return { loading: true, error: undefined, current: undefined, refresh: vi.fn() };
+  return watched(pendingQuery<T>());
 }
 
 function failed<T>(error: unknown): Read<T> {
-  return { loading: false, error, current: undefined, refresh: vi.fn() };
+  return watched(remoteQueryError<T>(error));
 }
 
 beforeEach(() => {
