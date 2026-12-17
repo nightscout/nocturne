@@ -402,7 +402,7 @@ public class InstallScriptsTests
             "ask_source() { :; }\nresolve_version() { :; }\ninstall_self() { :; }\nsummary() { :; }\nwait_for_nocturne() { :; }\n" +
             "caddy_ports_notice() { :; }\nsystemctl() { echo \"systemctl $*\" >> systemctl.log; }\n" +
             "BASE_DOMAIN=new.example.com NOCTURNE_VERSION=v1.0.0 EDGE=proxy PROXY_PORT=9090 PROXY_BIND=127.0.0.1\n" +
-            "(run_install)\n" +
+            "(run_install); echo \"run_install=$?\"\n" +
             "echo 'left:'; cat opt/install.env 2>&1\nls opt\necho 'systemctl calls:'; cat systemctl.log");
 
     [Fact]
@@ -417,7 +417,19 @@ public class InstallScriptsTests
             .And.NotContain("earlier").And.NotContain("PROXY_PORT=9090");
         var calls = output[output.IndexOf("systemctl calls:\n", StringComparison.Ordinal)..];
         calls.Should().Contain("systemctl start --no-block nocturne.service").And.NotContain("systemctl disable");
-        output.Should().Contain("install.env is as it was before this run");
+        output.Should().Contain("install.env is as it was before this run").And.Contain("run_install=1\n");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void ARunThatFailsForAnotherReasonKeepsItsSettingsForTheNextRunAndStartsTheUnit()
+    {
+        var output = RunInstall(hadEarlierFile: true, convergeStatus: 1);
+
+        output[output.IndexOf("left:\n", StringComparison.Ordinal)..]
+            .Should().Contain("PROXY_PORT=9090").And.NotContain("earlier")
+            .And.Contain("systemctl start --no-block nocturne.service").And.NotContain("systemctl disable");
+        output.Should().Contain("run_install=1\n").And.NotContain("install.env is as it was before this run");
     }
 
     [Fact]
@@ -429,6 +441,7 @@ public class InstallScriptsTests
         output[output.IndexOf("left:\n", StringComparison.Ordinal)..].Should().Contain("No such file").And.NotContain("PROXY_PORT=9090");
         var calls = output[output.IndexOf("systemctl calls:\n", StringComparison.Ordinal)..];
         calls.Should().Contain("systemctl disable nocturne.service").And.NotContain("systemctl start");
+        output.Should().Contain("run_install=1\n");
     }
 
     [Fact]
@@ -472,6 +485,7 @@ public class InstallScriptsTests
             output[left..].Should().Contain("ORACLE=1");
         output[output.IndexOf("systemctl calls:\n", StringComparison.Ordinal)..]
             .Should().Contain("systemctl start --no-block nocturne.service").And.NotContain("systemctl disable");
+        output.Should().Contain("run_install=0\n");
     }
 
     [Fact]

@@ -1,5 +1,4 @@
 #pragma warning disable ASPIREPIPELINES001
-#pragma warning disable ASPIREPIPELINES004
 
 using System.Text.RegularExpressions;
 using Aspire.Hosting.Pipelines;
@@ -14,16 +13,6 @@ namespace Nocturne.Aspire.Host.Tests.Publishing;
 
 public class HomeAssistantAppTests
 {
-    [Fact]
-    public void TheStepRunsAfterTheHardenedComposeAndBeforePublishAndNotAfterTheEnvMetadataStep()
-    {
-        var step = HomeAssistantApp.Step(_ => Task.CompletedTask);
-
-        step.Name.Should().Be("home-assistant-app");
-        step.DependsOnSteps.Should().BeEquivalentTo("harden-main-compose");
-        step.RequiredBySteps.Should().BeEquivalentTo(WellKnownPipelineSteps.Publish);
-    }
-
     private static readonly string[] Secrets = ["INSTANCE_KEY", "POSTGRES_APP_PASSWORD", "POSTGRES_PASSWORD", "WATCHTOWER_API_TOKEN"];
 
     private static readonly Dictionary<string, string> Defaults = new()
@@ -96,6 +85,16 @@ public class HomeAssistantAppTests
         => file.Split('\n', StringSplitOptions.RemoveEmptyEntries)
             .Where(line => !line.StartsWith('#'))
             .ToDictionary(line => line[..line.IndexOf('=')], line => line[(line.IndexOf('=') + 1)..]);
+
+    [Fact]
+    public void TheStepRunsAfterTheHardenedComposeAndBeforePublishAndNotAfterTheEnvMetadataStep()
+    {
+        var step = HomeAssistantApp.Step(_ => Task.CompletedTask);
+
+        step.Name.Should().Be("home-assistant-app");
+        step.DependsOnSteps.Should().BeEquivalentTo("harden-main-compose");
+        step.RequiredBySteps.Should().BeEquivalentTo(WellKnownPipelineSteps.Publish);
+    }
 
     [Fact]
     public void WhatTheInitScriptFillsStaysAPlaceholder()
