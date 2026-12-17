@@ -75,7 +75,8 @@ vi.mock("#lib/api/generated/customReports.generated.remote.js", () => ({
   }),
 }));
 
-vi.mock("$app/navigation", () => ({
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
   goto: (url: string) => {
     calls.gotos.push(url);
     return Promise.resolve();

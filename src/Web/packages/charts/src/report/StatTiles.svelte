@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
   import type { ChartFormat } from "../format.js";
-  import { formatReportValue, type ReportPanel } from "./types.js";
+  import { formatReportFigure, type ReportPanel } from "./types.js";
 
   interface Props {
     panel: ReportPanel;
@@ -27,12 +27,13 @@
          clips the outer rules, so a part-filled last row leaves no block of rule colour. -->
     <dl class="m-0 -mr-px -mb-px grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))]" data-testid="report-stat-tiles">
       {#each panel.fields as field (field.name)}
+        {@const figure = formatReportFigure(row[field.name], field, format)}
         <div class="border-r border-b border-border px-4 py-3">
           <dt class="text-xs text-muted-foreground">{field.label}</dt>
           <dd class="m-0 mt-1 flex flex-wrap items-baseline gap-x-1">
-            <span class="text-xl font-semibold whitespace-nowrap tabular-nums">{formatReportValue(row[field.name], field, format)}</span>
-            {#if field.unit && row[field.name] != null}
-              <span class="text-xs text-muted-foreground">{field.unit}</span>
+            <span class="text-xl font-semibold whitespace-nowrap tabular-nums">{figure.text}</span>
+            {#if figure.unit}
+              <span class="text-xs text-muted-foreground">{figure.unit}</span>
             {/if}
           </dd>
         </div>

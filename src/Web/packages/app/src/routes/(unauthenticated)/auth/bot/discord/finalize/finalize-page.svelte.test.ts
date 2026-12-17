@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page as browser_page } from "vitest/browser";
@@ -14,7 +15,7 @@ vi.mock("$app/navigation", async (importOriginal) => ({
 }));
 
 vi.mock("./finalize.remote", () => ({
-  getDiscordLinkClaim: () => ({ current: { discordUsername: "linked-account" }, error: undefined }),
+  getDiscordLinkClaim: () => remoteQuery(() => ({ discordUsername: "linked-account" })),
   confirmDiscordLink: confirm_discord_link,
 }));
 

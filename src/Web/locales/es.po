@@ -2024,11 +2024,9 @@ msgstr "Fondo coloreado según glucosa"
 #~ msgid "Background Image URL"
 #~ msgstr "URL de la imagen de fondo"
 
-#. 0: settings.backgroundOpacity
-#: src/lib/components/clock-builder/DisplaySettings.svelte
 #, python-brace-format
-msgid "Image brightness: {0}%"
-msgstr "Brillo de la imagen: {0}%"
+#~ msgid "Image brightness: {0}%"
+#~ msgstr "Brillo de la imagen: {0}%"
 
 #. 0: settings.staleMinutes ?? 13
 #: src/lib/components/clock-builder/DisplaySettings.svelte
@@ -2227,11 +2225,9 @@ msgstr "Color"
 #~ msgid "Dynamic (BG-based)"
 #~ msgstr ""
 
-#. 0: Math.round((element.style?.opacity ?? 1.0) * 100)
-#: src/lib/components/clock-builder/TextStyleControls.svelte
 #, python-brace-format
-msgid "Opacity: {0}%"
-msgstr "Opacidad: {0}%"
+#~ msgid "Opacity: {0}%"
+#~ msgstr "Opacidad: {0}%"
 
 #: src/lib/components/clock-builder/TextStyleControls.svelte
 msgid "Custom CSS"
@@ -8222,6 +8218,7 @@ msgstr "Ordenar: añadidos recientemente"
 #. 0: state.filteredFoods.length; 1: state.foods.length
 #. 0: s?.nightCount ?? 0; 1: s?.daysInRange ?? 0
 #. 0: filteredRows.length; 1: allRows.length
+#. 0: typedPercent(capacity.usedPercent ?? 0); 1: formatFileSize( capacity.budgetBytes ?? 0 )
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
 #: src/lib/coach-marks/copy.svelte.ts
 #: src/lib/components/dashboard/widgets/GoalsWidget.svelte
@@ -8232,6 +8229,7 @@ msgstr "Ordenar: añadidos recientemente"
 #: src/routes/(authenticated)/food/+page.svelte
 #: src/routes/(authenticated)/reports/sleep/+page.svelte
 #: src/routes/(authenticated)/reports/treatments/+page.svelte
+#: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 #, python-brace-format
 msgid "{0} of {1}"
 msgstr "{0} de {1}"
@@ -9598,11 +9596,9 @@ msgstr "{0} de media"
 msgid "Variability:"
 msgstr "Variabilidad:"
 
-#. 0: status.label; 1: (gv?.coefficientOfVariation ?? 0).toFixed(0)
-#: src/lib/components/dashboard/widgets/DailySummaryWidget.svelte
 #, python-brace-format
-msgid "<0/> {0} ({1}% CV)"
-msgstr "<0/> {0} ({1}% CV)"
+#~ msgid "<0/> {0} ({1}% CV)"
+#~ msgstr "<0/> {0} ({1}% CV)"
 
 #. 0: formatNumber(totalReadings)
 #. 0: side.window.readings
@@ -10073,11 +10069,9 @@ msgstr "de repuesto"
 msgid "u per container"
 msgstr "U por recipiente"
 
-#. 0: Math.round(buffer * 100)
-#: src/lib/components/tools/packing/supply-item.svelte
 #, python-brace-format
-msgid "({0}%) buffer"
-msgstr "({0}%) de margen"
+#~ msgid "({0}%) buffer"
+#~ msgstr "({0}%) de margen"
 
 #. 0: avgTdd
 #: src/lib/components/tools/packing/supply-item.svelte
@@ -11361,13 +11355,9 @@ msgstr "Comprende el uso de tu insulina de bolo"
 #~ msgid "Meal Boluses"
 #~ msgstr "Bolos de comida"
 
-#. 0: (insulinStats.mealBolusPercent ?? 0).toFixed(0)
-#. 0: (insulinStats.correctionBolusPercent ?? 0).toFixed(0)
-#: src/routes/(authenticated)/reports/insulin-delivery/+page.svelte
-#: src/routes/(authenticated)/reports/insulin-delivery/+page.svelte
 #, python-brace-format, python-format
-msgid "{0}% of boluses"
-msgstr "{0}% de los bolos"
+#~ msgid "{0}% of boluses"
+#~ msgstr "{0}% de los bolos"
 
 #~ msgid "Correction Boluses"
 #~ msgstr "Bolos de corrección"
@@ -13675,7 +13665,7 @@ msgstr "Inferido"
 msgid "· Scheduled: {0} U/hr"
 msgstr "· Programada: {0} U/h"
 
-#. 0: tempBasalRate.toFixed(2); 1: tempBasalPercent != null ? ` (${tempBasalPercent}%)` \\: ""
+#. 0: tempBasalRate.toFixed(2); 1: tempBasalPercent != null ? ` (${typedPercent(tempBasalPercent)})` \\: ""
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
 #, python-brace-format
 msgid "Temp: {0} U/hr{1} <0/>"
@@ -13821,11 +13811,9 @@ msgstr "Glucosa en ese momento"
 #~ msgid "Split Bolus"
 #~ msgstr "Bolo dividido"
 
-#. 0: bolusCalc.splitNow; 1: bolusCalc.splitExt
-#: src/lib/components/dashboard/glucose-chart/dialogs/TreatmentInspectionDialog.svelte
 #, python-brace-format, python-format
-msgid "{0}% now / {1}% ext"
-msgstr "{0}% ahora / {1}% ext."
+#~ msgid "{0}% now / {1}% ext"
+#~ msgstr "{0}% ahora / {1}% ext."
 
 #: src/lib/components/dashboard/glucose-chart/dialogs/TreatmentInspectionDialog.svelte
 msgid "Pre-bolus"
@@ -15657,15 +15645,16 @@ msgstr "Generado {0}"
 msgid "Active alerts ({0})"
 msgstr "Alertas activas ({0})"
 
-#. 0: bg(bounds.urgentLow); 1: bg(bounds.low)
-#. 0: bg(bounds.low); 1: bg(bounds.high)
-#. 0: bg(bounds.high); 1: bg(bounds.urgentHigh)
+#. 0: bgText(bounds.urgentLow); 1: bgText(bounds.low)
+#. 0: bgText(bounds.low); 1: bgText(bounds.high)
+#. 0: bgText(bounds.high); 1: bgText(bounds.urgentHigh)
 #. 0: from; 1: to
 #. 0: relativeMinutes(slotMinute(minutes, slot)); 1: relativeMinutes(slotMinute(minutes, slot + 1))
 #. 0: from; 1: to
 #. 0: from; 1: to
 #. 0: hourText(0, view.hour12); 1: hourText(6, view.hour12)
 #. 0: hourText(6, view.hour12); 1: hourText(10, view.hour12)
+#. 0: fixedPercent(growth?.from ?? 0, digits); 1: fixedPercent(growth?.to ?? 0, digits)
 #. 0: mFrom; 1: mTo
 #. 0: rFrom; 1: rTo
 #: src/lib/components/people/WallLegend.svelte
@@ -15677,6 +15666,7 @@ msgstr "Alertas activas ({0})"
 #: src/lib/components/wrapped/share/card-text.svelte.ts
 #: src/lib/components/wrapped/slides/Rhythm.svelte
 #: src/lib/components/wrapped/slides/Rhythm.svelte
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
 #: src/routes/(authenticated)/settings/audit/+page.svelte
 #: src/routes/(authenticated)/settings/audit/+page.svelte
 #, python-brace-format
@@ -16491,11 +16481,9 @@ msgstr "<0/> Ver"
 #~ msgid "Continue to Sign Up"
 #~ msgstr "Continuar al registro"
 
-#. 0: suggestion.carbs; 1: Math.round((suggestion.matchScore ?? 0) * 100)
-#: src/lib/components/meals/MealSuggestionRow.svelte
 #, python-brace-format
-msgid "{0}g carbs · {1}% match"
-msgstr "{0} g de carbohidratos · {1}% de coincidencia"
+#~ msgid "{0}g carbs · {1}% match"
+#~ msgstr "{0} g de carbohidratos · {1}% de coincidencia"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "CGM readings and manual blood glucose entries"
@@ -17358,11 +17346,9 @@ msgstr "Modo de color de puntos"
 msgid "Area fill"
 msgstr "Relleno de área"
 
-#. 0: Math.round(chartAreaOpacity.current * 100)
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
 #, python-brace-format
-msgid "Area opacity: {0}%"
-msgstr "Opacidad del área: {0}%"
+#~ msgid "Area opacity: {0}%"
+#~ msgstr "Opacidad del área: {0}%"
 
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "Always show chart patterns"
@@ -20534,11 +20520,9 @@ msgstr "No se encontraron registros basales en este periodo"
 msgid "<0/> Loading the selected range"
 msgstr "<0/> Cargando el intervalo seleccionado"
 
-#. 0: Math.round(value)
-#: src/lib/components/reports/TIRStackedChart.svelte
 #, python-brace-format, python-format
-msgid "{0}% in tight range"
-msgstr "{0}% en rango estrecho"
+#~ msgid "{0}% in tight range"
+#~ msgstr "{0}% en rango estrecho"
 
 #~ msgid "Target Range:"
 #~ msgstr "Rango objetivo:"
@@ -20826,11 +20810,9 @@ msgstr "Una subida constante en las horas anteriores a los cambios de sitio es u
 msgid "Time in range around a site change"
 msgstr "Tiempo en rango alrededor de un cambio de sitio"
 
-#. 0: tirBefore.toFixed(0); 1: tirAfter.toFixed(0)
-#: src/routes/(authenticated)/reports/site-change-impact/+page.svelte
 #, python-brace-format
-msgid "{0}% before, {1}% after."
-msgstr "{0}% antes, {1}% después."
+#~ msgid "{0}% before, {1}% after."
+#~ msgstr "{0}% antes, {1}% después."
 
 #~ msgid "These are averages across {0} site changes in this window, not a per-change result. Discuss any patterns with your care team."
 #~ msgstr ""
@@ -20881,13 +20863,9 @@ msgstr "{0} · incluye estimados"
 #~ msgid "{0} night{1} with CGM"
 #~ msgstr "{0} noche{1} con CGM"
 
-#. 0: Math.round(sleepSummary?.coveragePct ?? 0)
-#. 0: Math.round(sleepSummary?.nightsWithHypoPct ?? 0)
-#: src/routes/(authenticated)/reports/sleep/+page.svelte
-#: src/routes/(authenticated)/reports/sleep/+page.svelte
 #, python-brace-format, python-format
-msgid "{0}% of nights"
-msgstr "{0}% de las noches"
+#~ msgid "{0}% of nights"
+#~ msgstr "{0}% de las noches"
 
 #: src/routes/(authenticated)/reports/sleep/+page.svelte
 msgid "No sleep data"
@@ -21264,13 +21242,9 @@ msgstr "Puntuación del sueño"
 msgid "No recorded night"
 msgstr "No hay noche registrada"
 
-#. 0: referenceRanges?.label ? ` (${referenceRanges.label})` \\: ""; 1: Math.round(row.band.min); 2: Math.round(row.band.max)
-#. 0: referenceLabel ? ` (${referenceLabel})` \\: ""; 1: Math.round(row.band.min); 2: Math.round(row.band.max)
-#: src/lib/components/reports/sleep/SleepCompositionChart.svelte
-#: src/lib/components/reports/sleep/single-night/StageCompositionCard.svelte
 #, python-brace-format
-msgid "Typical range{0} {1}–{2}%"
-msgstr "Rango habitual{0} {1}–{2}%"
+#~ msgid "Typical range{0} {1}–{2}%"
+#~ msgstr "Rango habitual{0} {1}–{2}%"
 
 #. 0: deepMinutesDelta > 0 ? "+" \\: deepMinutesDelta < 0 ? "−" \\: "±"; 1: Math.abs(Math.round(deepMinutesDelta))
 #: src/lib/components/reports/sleep/SleepCompositionChart.svelte
@@ -21304,8 +21278,8 @@ msgstr "Estimado"
 #~ msgid "Time Asleep"
 #~ msgstr ""
 
-#. 0: bg(o.mean); 1: units
-#. 0: bg(report.overnightTir?.meanBg ?? 0); 1: bgLabel()
+#. 0: bgText(o.mean); 1: units
+#. 0: bgText(report.overnightTir?.meanBg ?? 0); 1: bgLabel()
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
 #: src/routes/(authenticated)/reports/sleep/[date]/+page.svelte
 #, python-brace-format
@@ -21408,7 +21382,7 @@ msgstr "MARD"
 msgid "Bias ({0})"
 msgstr "Sesgo ({0})"
 
-#. 0: bg(15); 1: bgLabel()
+#. 0: bgText(15); 1: bgLabel()
 #: src/routes/(authenticated)/reports/data-quality/cgm-comparison/+page.svelte
 #, python-brace-format
 msgid "Within {0} {1} or 15%"
@@ -21747,7 +21721,7 @@ msgstr "No se pudo eliminar el resultado de laboratorio"
 msgid "latest estimate ({0})"
 msgstr "última estimación ({0})"
 
-#. 0: bg(latest.weightedAverageGlucoseMgdl); 1: bgLabel()
+#. 0: bgText(latest.weightedAverageGlucoseMgdl); 1: bgLabel()
 #: src/routes/(authenticated)/reports/ehba1c/+page.svelte
 #, python-brace-format
 msgid "Weighted mean glucose: {0} {1}"
@@ -21915,13 +21889,9 @@ msgstr "<0/> Sin datos"
 #~ msgid "{0} color focus"
 #~ msgstr "Enfoque de color de {0}"
 
-#. 0: metricLabel; 1: formatted(scale.axis[0]); 2: formatted(scale.axis[1]); 3: unitLabel
-#. 0: metricLabel; 1: formatted(scale.axis[0]); 2: formatted(scale.axis[1]); 3: unitLabel
-#: src/lib/components/reports/year-overview/ColorFocusRange.svelte
-#: src/lib/components/reports/year-overview/HeatmapLegend.svelte
 #, python-brace-format
-msgid "{0} color scale from {1} to {2} {3}"
-msgstr "Escala de color de {0} de {1} a {2} {3}"
+#~ msgid "{0} color scale from {1} to {2} {3}"
+#~ msgstr "Escala de color de {0} de {1} a {2} {3}"
 
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "<0/> Low"
@@ -22614,17 +22584,13 @@ msgstr "Mostrado en mmol/mol (IFCC)"
 msgid "Heart rate"
 msgstr "Frecuencia cardiaca"
 
-#. 0: insulinStats?.totalBasalPerDay?.toFixed(1) ?? "--"; 1: basalPct.toFixed( 0 )
-#: src/routes/(authenticated)/reports/idp/+page.svelte
 #, python-brace-format
-msgid "<0/> Basal: {0} U/day ({1}%)"
-msgstr "<0/> Basal: {0} U/día ({1}%)"
+#~ msgid "<0/> Basal: {0} U/day ({1}%)"
+#~ msgstr "<0/> Basal: {0} U/día ({1}%)"
 
-#. 0: insulinStats?.totalBolusPerDay?.toFixed(1) ?? "--"; 1: bolusPct.toFixed( 0 )
-#: src/routes/(authenticated)/reports/idp/+page.svelte
 #, python-brace-format
-msgid "<0/> Bolus: {0} U/day ({1}%)"
-msgstr "<0/> Bolo: {0} U/día ({1}%)"
+#~ msgid "<0/> Bolus: {0} U/day ({1}%)"
+#~ msgstr "<0/> Bolo: {0} U/día ({1}%)"
 
 #~ msgid "Target: ≤33% <0/>"
 #~ msgstr ""
@@ -22699,11 +22665,9 @@ msgstr "Impreso"
 #~ msgid "Enter valid color scale boundaries (min < max{0})."
 #~ msgstr "Introduce límites válidos de la escala de color (mín < máx{0})."
 
-#. 0: veryLow; 1: unitLabel
-#: src/lib/components/reports/year-overview/HeatmapLegend.svelte
 #, python-brace-format
-msgid "Very low < {0} {1}"
-msgstr "Muy bajo < {0} {1}"
+#~ msgid "Very low < {0} {1}"
+#~ msgstr "Muy bajo < {0} {1}"
 
 #. 0: low
 #: src/lib/components/reports/year-overview/HeatmapLegend.svelte
@@ -23027,23 +22991,17 @@ msgstr "<0/>Basal"
 msgid "<0/>Carbs"
 msgstr "<0/>Carbohidratos"
 
-#. 0: improvement > 0 ? "+" \\: ""; 1: improvement.toFixed(1)
-#: src/lib/components/dashboard/widgets/TirChartWidget.svelte
 #, python-brace-format
-msgid "{0}{1}% vs 90d"
-msgstr "{0}{1}% frente a 90 d"
+#~ msgid "{0}{1}% vs 90d"
+#~ msgstr "{0}{1}% frente a 90 d"
 
-#. 0: (veryLow + low).toFixed(0)
-#: src/lib/components/dashboard/widgets/TirChartWidget.svelte
 #, python-brace-format
-msgid "Below {0}%"
-msgstr "Por debajo del {0}%"
+#~ msgid "Below {0}%"
+#~ msgstr "Por debajo del {0}%"
 
-#. 0: (high + veryHigh).toFixed(0)
-#: src/lib/components/dashboard/widgets/TirChartWidget.svelte
 #, python-brace-format
-msgid "Above {0}%"
-msgstr "Por encima del {0}%"
+#~ msgid "Above {0}%"
+#~ msgstr "Por encima del {0}%"
 
 #: src/lib/components/people/PeopleRoster.svelte
 #: src/lib/components/people/flag-rule-text.svelte.ts
@@ -23092,17 +23050,13 @@ msgstr "Sin cambios"
 msgid "Higher in {0} <0/>"
 msgstr "Más alto en {0} <0/>"
 
-#. 0: formatDateShort(cycle.chargeStartMills); 1: cycle.chargeStartLevel ?? "?"; 2: cycle.chargeEndLevel ?? "?"
-#: src/routes/(authenticated)/reports/battery/+page.svelte
 #, python-brace-format
-msgid "Charged: {0} ({1}% to {2}%)"
-msgstr "Cargada: {0} (del {1}% al {2}%)"
+#~ msgid "Charged: {0} ({1}% to {2}%)"
+#~ msgstr "Cargada: {0} (del {1}% al {2}%)"
 
-#. 0: formatDuration(cycle.dischargeDurationMinutes); 1: cycle.dischargeStartLevel ?? "?"; 2: cycle.dischargeEndLevel ?? "?"
-#: src/routes/(authenticated)/reports/battery/+page.svelte
 #, python-brace-format
-msgid "Lasted: {0} ({1}% to {2}%)"
-msgstr "Duró: {0} (del {1}% al {2}%)"
+#~ msgid "Lasted: {0} ({1}% to {2}%)"
+#~ msgstr "Duró: {0} (del {1}% al {2}%)"
 
 #~ msgid "Target: <7%"
 #~ msgstr "Objetivo: <7%"
@@ -23212,7 +23166,7 @@ msgstr "Basal temporal"
 msgid "{0} · combo"
 msgstr "{0} · combinada"
 
-#. 0: at; 1: bg(data.eventualBG); 2: bgLabel()
+#. 0: at; 1: bgText(data.eventualBG); 2: bgLabel()
 #: src/lib/components/status-pills/LoopPill.svelte
 #, python-brace-format
 msgid "{0} · eventual {1} {2}"
@@ -23827,13 +23781,13 @@ msgstr "{0}: {1} por debajo, {2} por encima"
 msgid "Most time below range"
 msgstr "Más tiempo por debajo del rango"
 
-#. 0: low != null ? `under ${bg(low)} ${bgLabel()}` \\: "below range"; 1: minimumLowDays
+#. 0: low != null ? `under ${bgText(low)} ${bgLabel()}` \\: "below range"; 1: minimumLowDays
 #: src/lib/components/reports/hourly-patterns/HourlyGlance.svelte
 #, python-brace-format
 msgid "The hours with the largest share of readings {0}, among those that went below range on at least {1} days."
 msgstr "Las horas con la mayor proporción de lecturas {0}, entre las que bajaron del rango al menos {1} días."
 
-#. 0: percent(hour.timeInRange?.veryLow, 1); 1: bg(veryLow); 2: bgLabel()
+#. 0: percent(hour.timeInRange?.veryLow, 1); 1: bgText(veryLow); 2: bgLabel()
 #: src/lib/components/reports/hourly-patterns/HourlyGlance.svelte
 #, python-brace-format
 msgid "{0} under {1} {2}"
@@ -23973,7 +23927,7 @@ msgstr "Muy pocos datos"
 msgid "No readings"
 msgstr "Sin lecturas"
 
-#. 0: bgRange(edges.low, edges.targetTop); 1: bg(edges.low); 2: bgLabel(); 3: bg(edges.veryLow); 4: bgLabel(); 5: bgRange(edges.low, edges.tightTop)
+#. 0: bgRange(edges.low, edges.targetTop); 1: bgText(edges.low); 2: bgLabel(); 3: bgText(edges.veryLow); 4: bgLabel(); 5: bgRange(edges.low, edges.tightTop)
 #: src/routes/(authenticated)/reports/hourly-stats/+page.svelte
 #, python-brace-format
 msgid "In range is {0}, the international consensus target. Below range is under {1} {2}, and very low is under {3} {4}. Tight range, {5}, is a narrower part of the target that some people and care teams also look at."
@@ -24640,11 +24594,9 @@ msgstr "{0} de los tipos de datos {1} leídos"
 #~ msgid "{0} Google {1} read for this data type"
 #~ msgstr "{0} Google {1} lee para este tipo de datos"
 
-#. 0: percent
-#: src/routes/(authenticated)/settings/connectors/google-health/GoogleHealthSyncProgress.svelte
 #, python-brace-format, python-format
-msgid "{0}% complete"
-msgstr "{0}% completo"
+#~ msgid "{0}% complete"
+#~ msgstr "{0}% completo"
 
 #: src/routes/(authenticated)/settings/connectors/google-health/GoogleHealthSyncProgress.svelte
 msgid "You can keep using Nocturne or leave this page. The server will continue the import."
@@ -25101,7 +25053,11 @@ msgstr "Unidad mostrada de {0}"
 msgid "Use % (NGSP) or mmol/mol (IFCC) for measured and estimated {0}. Blood glucose units are set separately."
 msgstr "Utiliza % (NGSP) o mmol/mol (IFCC) para {0} medida y estimada. Las unidades de glucemia se configuran por separado."
 
+#. 0: typedPercent(targets.maxTBR)
+#. 0: typedPercent(targets.maxTAR)
 #. 0: formatA1c(variability.a1cTarget)
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 #, python-brace-format
 msgid "Target: <{0}"
@@ -26434,15 +26390,9 @@ msgstr "Sin datos en las últimas 24 horas"
 msgid "Show TIR %"
 msgstr "Mostrar % de tiempo en rango"
 
-#. 0: variability.coefficientOfVariationTarget
-#. 0: variability.coefficientOfVariationTarget
-#. 0: variability.coefficientOfVariationTarget
-#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
-#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
-#: src/routes/(authenticated)/reports/idp/+page.svelte
 #, python-brace-format
-msgid "Target: ≤{0}%"
-msgstr "Objetivo: ≤{0}%"
+#~ msgid "Target: ≤{0}%"
+#~ msgstr "Objetivo: ≤{0}%"
 
 #, python-brace-format, python-format
 #~ msgid "{0}% or below"
@@ -26526,13 +26476,13 @@ msgstr "Eliminar el límite de color de {0}: {1}"
 msgid "<0/> Color boundary"
 msgstr "<0/> Límite de color"
 
-#. 0: Number.isFinite(limits[1]) ? `, between ${formatted(limits[0])} and ${formatted(limits[1])} ${unitLabel}` \\: ""
+#. 0: Number.isFinite(limits[1]) ? `, between ${formatted(limits[0])} and ${formatted(limits[1])}${tail}` \\: ""
 #: src/lib/components/reports/year-overview/ColorFocusRange.svelte
 #, python-brace-format
 msgid "Enter a focus window with its minimum below its maximum{0}."
 msgstr "Introduce un intervalo de enfoque cuyo mínimo sea inferior a su máximo{0}."
 
-#. 0: Number.isFinite(limits[1]) ? ` and inside ${formatted(limits[0])}–${formatted(limits[1])} ${unitLabel}` \\: ` and above ${formatted(limits[0])} ${unitLabel}`
+#. 0: Number.isFinite(limits[1]) ? ` and inside ${formatted(limits[0])}–${formatted(limits[1])}${tail}` \\: ` and above ${formatted(limits[0])}${tail}`
 #: src/lib/components/reports/year-overview/ColorFocusRange.svelte
 #, python-brace-format
 msgid "Keep each color boundary between its neighbours{0}."
@@ -27155,11 +27105,9 @@ msgstr "Proporción de basal administrada"
 msgid "Delivered basal divided by scheduled basal"
 msgstr "Basal administrada dividida entre la basal programada"
 
-#. 0: tddPercent.toFixed(0); 1: plural(correctionDays, ["over # day", "over # days"])
-#: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
 #, python-brace-format, python-format
-msgid "{0}% of total insulin, {1}"
-msgstr "{0}% de la insulina total, {1}"
+#~ msgid "{0}% of total insulin, {1}"
+#~ msgstr "{0}% de la insulina total, {1}"
 
 #: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
@@ -27492,7 +27440,7 @@ msgstr "{0} a {1}, n {2}"
 msgid "{0} of {1} returned to the start glucose"
 msgstr "{0} de {1} volvieron a la glucemia inicial"
 
-#. 0: value?.n ?? 0; 1: plural(events, ["# event", "# events"]); 2: bg( backToStartMgdl ); 3: bgLabel()
+#. 0: value?.n ?? 0; 1: plural(events, ["# event", "# events"]); 2: bgText( backToStartMgdl ); 3: bgLabel()
 #: src/lib/components/reports/loop-analysis/EventMetricsTable.svelte
 #, python-brace-format
 msgid "{0} of {1} returned to within {2} {3} of the start glucose"
@@ -28604,11 +28552,9 @@ msgstr "Factor de sensibilidad a la insulina utilizado, {0}"
 msgid "The loop's mean correction: {0} U/h"
 msgstr "Corrección media del algoritmo: {0} U/h"
 
-#. 0: Math.round(block.consistency * 100)
-#: src/lib/components/reports/loop-analysis/SettingsEvidenceBody.svelte
 #, python-brace-format, python-format
-msgid "In the same direction on {0}% of days"
-msgstr "En la misma dirección el {0} % de los días"
+#~ msgid "In the same direction on {0}% of days"
+#~ msgstr "En la misma dirección el {0} % de los días"
 
 #. 0: bgDelta(block.glucoseTrend.mean); 1: bgLabel()
 #: src/lib/components/reports/loop-analysis/SettingsEvidenceBody.svelte
@@ -28834,7 +28780,7 @@ msgstr "Glucemia a las 4 h"
 msgid "Back to start"
 msgstr "Vuelta al valor inicial"
 
-#. 0: bg(backToStartMgdl); 1: bgLabel()
+#. 0: bgText(backToStartMgdl); 1: bgLabel()
 #: src/lib/components/reports/loop-analysis/event-labels.svelte.ts
 #, python-brace-format
 msgid "Back within {0} {1} of start"
@@ -29266,7 +29212,7 @@ msgstr "Se desconoce la insulina activa"
 msgid "Insulin on board came from different sources at the start and end"
 msgstr "La insulina activa procedía de fuentes distintas al inicio y al final"
 
-#. 0: bg(rules?.lowMgdl ?? 0); 1: bgLabel()
+#. 0: bgText(rules?.lowMgdl ?? 0); 1: bgLabel()
 #: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
 #, python-brace-format
 msgid "Glucose went below {0} {1}"
@@ -30707,11 +30653,9 @@ msgstr "Bajadas por compresión, integridad de la señal, comparación de MCG y 
 msgid "Device battery levels and charge cycles"
 msgstr "Niveles de batería de los dispositivos y ciclos de carga"
 
-#. 0: percentage
-#: src/lib/components/reports/ActiveProfileHeading.svelte
 #, python-brace-format
-msgid "· at {0}%"
-msgstr "· al {0} %"
+#~ msgid "· at {0}%"
+#~ msgstr "· al {0} %"
 
 #. 0: timeshift > 0 ? "+" \\: ""; 1: timeshift
 #: src/lib/components/reports/ActiveProfileHeading.svelte
@@ -32975,11 +32919,9 @@ msgstr "Usuario con más datos"
 msgid "Used"
 msgstr "Utilizado"
 
-#. 0: formatNumber(capacity.usedPercent); 1: formatFileSize(capacity.budgetBytes ?? 0)
-#: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 #, python-brace-format, python-format
-msgid "{0}% of {1}"
-msgstr "{0} % de {1}"
+#~ msgid "{0}% of {1}"
+#~ msgstr "{0} % de {1}"
 
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 msgid "Database capacity"
@@ -37055,7 +36997,7 @@ msgstr "SMB / bolo automático"
 msgid "Loop decision"
 msgstr "Decisión del sistema automatizado"
 
-#. 0.0: tempBasalRate.toFixed(2); 0.1: tempBasalPercent != null ? ` (${tempBasalPercent}%)` \\: ""
+#. 0.0: tempBasalRate.toFixed(2); 0.1: tempBasalPercent != null ? ` (${typedPercent(tempBasalPercent)})` \\: ""
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
 #, python-brace-format
 msgid "Temp basal: <0>{0} U/hr{1}</0>"
@@ -37119,7 +37061,7 @@ msgstr "Entradas relacionadas"
 msgid "<0/> Pre-wake change"
 msgstr "<0/> Cambio antes de despertar"
 
-#. 0: bg(dawnPhenomenon.troughBg ?? 0); 1: bg(dawnPhenomenon.peakBg ?? 0)
+#. 0: bgText(dawnPhenomenon.troughBg ?? 0); 1: bgText(dawnPhenomenon.peakBg ?? 0)
 #: src/lib/components/reports/sleep/single-night/DawnPhenomenonCard.svelte
 #, python-brace-format
 msgid "Trough {0} → peak {1}"
@@ -37743,11 +37685,9 @@ msgstr "Acciones del sistema automatizado desactualizadas {0} {1}"
 msgid "Pump not suspended"
 msgstr "Bomba no suspendida"
 
-#. 0: opSymbol(p.operator); 1: p.value
-#: src/lib/components/alerts/summarizeCondition.svelte.ts
 #, python-brace-format
-msgid "Pump battery {0} {1}%"
-msgstr "Batería de la bomba {0} {1}%"
+#~ msgid "Pump battery {0} {1}%"
+#~ msgstr "Batería de la bomba {0} {1}%"
 
 #. 0: opSymbol(p.operator); 1: p.value
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
@@ -37755,17 +37695,13 @@ msgstr "Batería de la bomba {0} {1}%"
 msgid "Temp basal rate {0} {1} U/h"
 msgstr "Tasa basal temporal {0} {1} U/h"
 
-#. 0: opSymbol(p.operator); 1: p.value
-#: src/lib/components/alerts/summarizeCondition.svelte.ts
 #, python-brace-format, python-format
-msgid "Temp basal {0} {1}% of scheduled"
-msgstr "Basal temporal {0} {1}% de la programada"
+#~ msgid "Temp basal {0} {1}% of scheduled"
+#~ msgstr "Basal temporal {0} {1}% de la programada"
 
-#. 0: opSymbol(p.operator); 1: p.value
-#: src/lib/components/alerts/summarizeCondition.svelte.ts
 #, python-brace-format
-msgid "Uploader battery {0} {1}%"
-msgstr "Batería del dispositivo de carga {0} {1}%"
+#~ msgid "Uploader battery {0} {1}%"
+#~ msgstr "Batería del dispositivo de carga {0} {1}%"
 
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 msgid "No override active"
@@ -40180,13 +40116,9 @@ msgstr "Eventos del dispositivo"
 msgid "Time in range at or above target"
 msgstr "Tiempo dentro del rango igual o superior al objetivo"
 
-#. 0: actual; 1: target
-#. 0: actual; 1: target
-#: src/lib/utils/insight-messages.svelte.ts
-#: src/lib/utils/insight-messages.svelte.ts
 #, python-brace-format
-msgid "Time in range was {0}% (consensus target: at least {1}%)."
-msgstr "El tiempo dentro del rango fue del {0} % (objetivo de consenso: al menos el {1} %)."
+#~ msgid "Time in range was {0}% (consensus target: at least {1}%)."
+#~ msgstr "El tiempo dentro del rango fue del {0} % (objetivo de consenso: al menos el {1} %)."
 
 #: src/lib/utils/insight-messages.svelte.ts
 msgid "No time very low"
@@ -40200,11 +40132,9 @@ msgstr "Ninguna lectura de este periodo mostró una glucemia muy baja."
 msgid "Variability within target"
 msgstr "Variabilidad dentro del objetivo"
 
-#. 0: figure("cv")
-#: src/lib/utils/insight-messages.svelte.ts
 #, python-brace-format
-msgid "Coefficient of variation was {0}%, within its consensus target."
-msgstr "El coeficiente de variación fue del {0} %, dentro del objetivo de consenso."
+#~ msgid "Coefficient of variation was {0}%, within its consensus target."
+#~ msgstr "El coeficiente de variación fue del {0} %, dentro del objetivo de consenso."
 
 #: src/lib/utils/insight-messages.svelte.ts
 msgid "All consensus targets met"
@@ -40258,33 +40188,25 @@ msgstr "El coeficiente de variación superó el objetivo de consenso."
 msgid "Time very low"
 msgstr "Tiempo en glucemia muy baja"
 
-#. 0: actual; 1: target
-#: src/lib/utils/insight-messages.svelte.ts
 #, python-brace-format
-msgid "Time very low was {0}% (consensus target: under {1}%)."
-msgstr "El tiempo en glucemia muy baja fue del {0} % (objetivo de consenso: menos del {1} %)."
+#~ msgid "Time very low was {0}% (consensus target: under {1}%)."
+#~ msgstr "El tiempo en glucemia muy baja fue del {0} % (objetivo de consenso: menos del {1} %)."
 
-#. 0: actual; 1: target
-#: src/lib/utils/insight-messages.svelte.ts
 #, python-brace-format
-msgid "Time below range was {0}% (consensus target: under {1}%)."
-msgstr "El tiempo por debajo del rango fue del {0} % (objetivo de consenso: menos del {1} %)."
+#~ msgid "Time below range was {0}% (consensus target: under {1}%)."
+#~ msgstr "El tiempo por debajo del rango fue del {0} % (objetivo de consenso: menos del {1} %)."
 
 #: src/lib/utils/insight-messages.svelte.ts
 msgid "Time very high"
 msgstr "Tiempo en glucemia muy alta"
 
-#. 0: actual; 1: target
-#: src/lib/utils/insight-messages.svelte.ts
 #, python-brace-format
-msgid "Time very high was {0}% (consensus target: under {1}%)."
-msgstr "El tiempo en glucemia muy alta fue del {0} % (objetivo de consenso: menos del {1} %)."
+#~ msgid "Time very high was {0}% (consensus target: under {1}%)."
+#~ msgstr "El tiempo en glucemia muy alta fue del {0} % (objetivo de consenso: menos del {1} %)."
 
-#. 0: actual; 1: target
-#: src/lib/utils/insight-messages.svelte.ts
 #, python-brace-format
-msgid "Coefficient of variation was {0}% (consensus target: at most {1}%)."
-msgstr "El coeficiente de variación fue del {0} % (objetivo de consenso: como máximo el {1} %)."
+#~ msgid "Coefficient of variation was {0}% (consensus target: at most {1}%)."
+#~ msgstr "El coeficiente de variación fue del {0} % (objetivo de consenso: como máximo el {1} %)."
 
 #: src/lib/components/migration/CollectionLanes.svelte
 msgid "Access tokens"
@@ -41088,11 +41010,9 @@ msgstr "La importación desde Nightscout se ha completado."
 msgid "The import from Nightscout did not import everything. See Settings."
 msgstr "La importación desde Nightscout no ha incluido todos los datos. Consulta Ajustes."
 
-#. 0: percent
-#: src/lib/components/migration/ImportInBackgroundBanner.svelte
 #, python-brace-format
-msgid "Importing history from Nightscout: {0}% <0/>"
-msgstr "Importando el historial de Nightscout: {0}% <0/>"
+#~ msgid "Importing history from Nightscout: {0}% <0/>"
+#~ msgstr "Importando el historial de Nightscout: {0}% <0/>"
 
 #: src/lib/components/migration/ImportInBackgroundBanner.svelte
 #: src/lib/components/migration/ImportInBackgroundNotice.svelte
@@ -41120,11 +41040,9 @@ msgstr "Nocturne importa primero los datos más recientes de Nightscout. Puedes 
 msgid "Import progress"
 msgstr "Progreso de la importación"
 
-#. 0: percent
-#: src/lib/components/migration/ImportInBackgroundNotice.svelte
 #, python-brace-format, python-format
-msgid "{0}% imported <0/>"
-msgstr "{0}% importado <0/>"
+#~ msgid "{0}% imported <0/>"
+#~ msgstr "{0}% importado <0/>"
 
 #: src/lib/components/migration/ImportInBackgroundNotice.svelte
 msgid "Continue to Nocturne <0/>"
@@ -41982,7 +41900,7 @@ msgstr "Combina condiciones con el editor de reglas."
 msgid "Add at least one condition."
 msgstr "Añade al menos una condición."
 
-#. 0: bg(MIN_GLUCOSE_MGDL); 1: bg(MAX_GLUCOSE_MGDL); 2: bgLabel()
+#. 0: bgText(MIN_GLUCOSE_MGDL); 1: bgText(MAX_GLUCOSE_MGDL); 2: bgLabel()
 #: src/lib/components/alerts/wizard/templates.svelte.ts
 msgid "Enter a glucose level between {0} and {1} {2}."
 msgstr "Introduce un nivel de glucosa entre {0} y {1} {2}."
@@ -42008,17 +41926,17 @@ msgstr "Introduce una hora de inicio y otra de finalización."
 msgid "The start time and the end time must be different."
 msgstr "La hora de inicio y la de finalización deben ser distintas."
 
-#. 0: bg(leaf?.threshold?.value ?? 0); 1: bgLabel()
+#. 0: bgText(leaf?.threshold?.value ?? 0); 1: bgLabel()
 #: src/lib/components/alerts/wizard/templates.svelte.ts
 msgid "Urgent low: below {0} {1}"
 msgstr "Hipoglucemia urgente: por debajo de {0} {1}"
 
-#. 0: bg(leaf?.threshold?.value ?? 0); 1: bgLabel()
+#. 0: bgText(leaf?.threshold?.value ?? 0); 1: bgLabel()
 #: src/lib/components/alerts/wizard/templates.svelte.ts
 msgid "Low: below {0} {1}"
 msgstr "Hipoglucemia: por debajo de {0} {1}"
 
-#. 0: bg(leaf?.threshold?.value ?? 0); 1: bgLabel()
+#. 0: bgText(leaf?.threshold?.value ?? 0); 1: bgLabel()
 #: src/lib/components/alerts/wizard/templates.svelte.ts
 msgid "High: above {0} {1}"
 msgstr "Hiperglucemia: por encima de {0} {1}"
@@ -42034,7 +41952,7 @@ msgstr "Hiperglucemia: por encima de {0} {1}"
 msgid "No readings for {0}"
 msgstr "Sin lecturas durante {0}"
 
-#. 0: bg(leaf?.predicted?.value ?? 0); 1: bgLabel(); 2: minutesText(leaf?.predicted?.within_minutes ?? 0)
+#. 0: bgText(leaf?.predicted?.value ?? 0); 1: bgLabel(); 2: minutesText(leaf?.predicted?.within_minutes ?? 0)
 #: src/lib/components/alerts/wizard/templates.svelte.ts
 msgid "Urgent low soon: below {0} {1} in {2}"
 msgstr "Hipoglucemia urgente próxima: por debajo de {0} {1} en {2}"
@@ -42044,10 +41962,8 @@ msgstr "Hipoglucemia urgente próxima: por debajo de {0} {1} en {2}"
 msgid "Pump reservoir low: {0} U"
 msgstr "Reservorio de la bomba bajo: {0} U"
 
-#. 0: leaf?.pump_battery?.value ?? 0
-#: src/lib/components/alerts/wizard/templates.svelte.ts
-msgid "Pump battery low: {0}%"
-msgstr "Batería de la bomba baja: {0}%"
+#~ msgid "Pump battery low: {0}%"
+#~ msgstr "Batería de la bomba baja: {0}%"
 
 #. 0: daysText(ageDays(leaf))
 #: src/lib/components/alerts/wizard/templates.svelte.ts
@@ -42064,10 +41980,8 @@ msgstr "Cambio del sensor pendiente: {0}"
 msgid "Loop not running for {0}"
 msgstr "El lazo cerrado no se ejecuta desde hace {0}"
 
-#. 0: leaf?.uploader_battery?.value ?? 0
-#: src/lib/components/alerts/wizard/templates.svelte.ts
-msgid "Phone battery low: {0}%"
-msgstr "Batería del teléfono baja: {0}%"
+#~ msgid "Phone battery low: {0}%"
+#~ msgstr "Batería del teléfono baja: {0}%"
 
 #: src/lib/components/alerts/wizard/templates.svelte.ts
 msgid "Custom alert"
@@ -45619,8 +45533,8 @@ msgstr "Desde el evento hasta {0} después"
 msgid "{0} before to {1} after"
 msgstr "Desde {0} antes hasta {1} después"
 
-#. 0: b.min; 1: b.max; 2: unit
-#. 0: bg(o.startGlucose); 1: bg(o.peak); 2: units
+#. 0: text(b.min); 1: text(b.max); 2: unit
+#. 0: bgText(o.startGlucose); 1: bgText(o.peak); 2: units
 #. 0: bgText(edges.targetBottom!); 1: bgText(edges.targetTop!); 2: bgLabel()
 #: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
@@ -47112,12 +47026,12 @@ msgstr "todos los {0}"
 msgid "all"
 msgstr "todos"
 
-#. 0: b.min; 1: unit
+#. 0: text(b.min); 1: unit
 #: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 msgid "at least {0} {1}"
 msgstr "al menos {0} {1}"
 
-#. 0: b.max; 1: unit
+#. 0: text(b.max); 1: unit
 #: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 msgid "at most {0} {1}"
 msgstr "como máximo {0} {1}"
@@ -47433,15 +47347,19 @@ msgid_plural "# of them are flagged."
 msgstr[0] "# tiene una marca."
 msgstr[1] "# tienen una marca."
 
-#. 0: bg(bounds.urgentLow)
+#. 0: wholePercent(veryLow + low)
+#. 0: bgText(bounds.urgentLow)
 #. 0: bgText(mgdl)
+#: src/lib/components/dashboard/widgets/TirChartWidget.svelte
 #: src/lib/components/people/WallLegend.svelte
 #: src/lib/components/people/review-phrases.svelte.ts
 msgid "Below {0}"
 msgstr "Por debajo de {0}"
 
-#. 0: bg(bounds.urgentHigh)
+#. 0: wholePercent(high + veryHigh)
+#. 0: bgText(bounds.urgentHigh)
 #. 0: bgText(mgdl)
+#: src/lib/components/dashboard/widgets/TirChartWidget.svelte
 #: src/lib/components/people/WallLegend.svelte
 #: src/lib/components/people/review-phrases.svelte.ts
 msgid "Above {0}"
@@ -49133,12 +49051,12 @@ msgstr "{0} {1} {2} en {3}"
 msgid "Eventual glucose {0} {1}"
 msgstr "Glucemia prevista al final: {0} {1}"
 
-#. 0: fact; 1: bg(offset); 2: bgLabel()
+#. 0: fact; 1: bgText(offset); 2: bgLabel()
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 msgid "{0} plus {1} {2}"
 msgstr "{0} más {1} {2}"
 
-#. 0: fact; 1: bg(-offset); 2: bgLabel()
+#. 0: fact; 1: bgText(-offset); 2: bgLabel()
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 msgid "{0} minus {1} {2}"
 msgstr "{0} menos {1} {2}"
@@ -52815,10 +52733,8 @@ msgstr "Glucemia máxima en {0} {1}"
 msgid "Lowest glucose in {0} {1}"
 msgstr "Glucemia mínima en {0} {1}"
 
-#. 0: reading; 1: minutes; 2: opSymbol(p.percent?.operator); 3: p.percent?.value ?? 0
-#: src/lib/components/alerts/summarizeCondition.svelte.ts
-msgid "Percent of readings {0} in {1} {2} {3}%"
-msgstr "Porcentaje de lecturas {0} en {1} {2} {3}%"
+#~ msgid "Percent of readings {0} in {1} {2} {3}%"
+#~ msgstr "Porcentaje de lecturas {0} en {1} {2} {3}%"
 
 #. 0: reading; 1: minutes; 2: opSymbol(p.count?.operator); 3: p.count?.value ?? 0
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
@@ -52891,10 +52807,8 @@ msgid_plural "# reversals"
 msgstr[0] "# inversión"
 msgstr[1] "# inversiones"
 
-#. 0: percent
-#: src/lib/components/reports/sensor-integrity/format.svelte.ts
-msgid "{0}% incoherent"
-msgstr "{0}% incoherente"
+#~ msgid "{0}% incoherent"
+#~ msgstr "{0}% incoherente"
 
 #. 0: step
 #: src/lib/components/reports/sensor-integrity/format.svelte.ts
@@ -52917,10 +52831,8 @@ msgstr[1] "# noches"
 msgid "score {0}"
 msgstr "puntuación {0}"
 
-#. 0: tir
-#: src/lib/components/reports/sleep/SleepWeeklyBreakdown.svelte
-msgid "TIR {0}%"
-msgstr "TIR {0}%"
+#~ msgid "TIR {0}%"
+#~ msgstr "TIR {0}%"
 
 #: src/lib/components/reports/sleep/SleepWeeklyBreakdown.svelte
 msgid "# low"
@@ -53716,10 +53628,8 @@ msgstr "Las condiciones de posposición inteligente de esta regla se guardaron e
 msgid "Edit the smart snooze conditions and save the rule."
 msgstr "Edita las condiciones de posposición inteligente y guarda la regla."
 
-#. 0: Math.round(percent)
-#: src/lib/components/clock/clock-face-data.svelte.ts
-msgid "{0}% in range"
-msgstr "{0}% en rango"
+#~ msgid "{0}% in range"
+#~ msgstr "{0}% en rango"
 
 #. 0: label
 #: src/lib/components/clock/clock-face-data.svelte.ts
@@ -54227,10 +54137,8 @@ msgstr "Por debajo del rango personal"
 msgid "Above own range"
 msgstr "Por encima del rango personal"
 
-#. 0: worn
-#: src/lib/components/people/flag-rule-text.svelte.ts
-msgid "Limited data: sensor worn {0}% of the time"
-msgstr "Datos limitados: sensor en uso durante el {0}% del tiempo"
+#~ msgid "Limited data: sensor worn {0}% of the time"
+#~ msgstr "Datos limitados: sensor en uso durante el {0}% del tiempo"
 
 #. 0: line.levelWord
 #. 0: word
@@ -55494,10 +55402,8 @@ msgstr[1] "Datos insuficientes de los últimos # días."
 msgid "Too little data. The sensor data covers {0} of the last {1}."
 msgstr "Datos insuficientes. Los datos del sensor cubren {0} del último periodo de {1}."
 
-#. 0: overdue; 1: written(progress.coverage, placesOf(progress.coverage)); 2: plural(goal.days, ["# day", "# days"])
-#: src/lib/components/goals/goal-phrases.svelte.ts
-msgid "{0}Too little data. The sensor data covers {1}% of the last {2}."
-msgstr "{0}Datos insuficientes. Los datos del sensor cubren el {1} % del último periodo de {2}."
+#~ msgid "{0}Too little data. The sensor data covers {1}% of the last {2}."
+#~ msgstr "{0}Datos insuficientes. Los datos del sensor cubren el {1} % del último periodo de {2}."
 
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "The previous # day had too little data to compare."
@@ -56965,20 +56871,16 @@ msgstr "<0/> fue tu mejor mes."
 msgid "meals stayed steady."
 msgstr "comidas con glucemia estable."
 
-#. 0: numberText(steady.percent ?? 0, 1); 1: curves.length; 2: glucoseText( view.range.low, view.unit ); 3: glucoseText(view.range.high, view.unit); 4: view.unitLabel
-#: src/lib/components/wrapped/slides/Meals.svelte
-msgid "That is {0}% of the meals with enough readings. Here are {1} of them. For three hours after each one, glucose stayed between {2} and {3} {4}."
-msgstr "Es el {0}% de las comidas con suficientes lecturas. Aquí tienes {1}. Durante las tres horas siguientes a cada una, la glucemia se mantuvo entre {2} y {3} {4}."
+#~ msgid "That is {0}% of the meals with enough readings. Here are {1} of them. For three hours after each one, glucose stayed between {2} and {3} {4}."
+#~ msgstr "Es el {0}% de las comidas con suficientes lecturas. Aquí tienes {1}. Durante las tres horas siguientes a cada una, la glucemia se mantuvo entre {2} y {3} {4}."
 
 #. 0.0: numberText(pre.count ?? 0)
 #: src/lib/components/wrapped/slides/Meals.svelte
 msgid "You gave a pre-bolus for <0>{0} meals</0>."
 msgstr "Te administraste un prebolus en <0>{0} comidas</0>."
 
-#. 0: numberText( typical ); 1: numberText(pre.percent ?? 0, 1)
-#: src/lib/components/wrapped/slides/Meals.svelte
-msgid "Each dot is one meal, placed by the minutes before it that the insulin went in. Typically {0} minutes before you ate. That is {1}% of the meals you gave insulin for."
-msgstr "Cada punto representa una comida y se sitúa según cuántos minutos antes te administraste la insulina. Habitualmente, {0} minutos antes de comer. Es el {1}% de las comidas para las que te administraste insulina."
+#~ msgid "Each dot is one meal, placed by the minutes before it that the insulin went in. Typically {0} minutes before you ate. That is {1}% of the meals you gave insulin for."
+#~ msgstr "Cada punto representa una comida y se sitúa según cuántos minutos antes te administraste la insulina. Habitualmente, {0} minutos antes de comer. Es el {1}% de las comidas para las que te administraste insulina."
 
 #: src/lib/components/wrapped/slides/Meals.svelte
 msgid "1 h"
@@ -57022,10 +56924,8 @@ msgstr "Cada estrella brillante representa uno de esos casos. Al dormir sobre el
 msgid "Your best night was <0/>."
 msgstr "Tu mejor noche fue la del <0/>."
 
-#. 0: hourText(22, view.hour12); 1: hourText(7, view.hour12); 2: numberText(night.tirPercent ?? 0)
-#: src/lib/components/wrapped/slides/Nights.svelte
-msgid "From {0} to {1}, glucose was in range {2}% of the time."
-msgstr "Entre {0} y {1}, la glucemia estuvo en rango el {2}% del tiempo."
+#~ msgid "From {0} to {1}, glucose was in range {2}% of the time."
+#~ msgstr "Entre {0} y {1}, la glucemia estuvo en rango el {2}% del tiempo."
 
 #: src/lib/components/wrapped/slides/Nights.svelte
 msgid "Asleep, most nights"
@@ -57141,19 +57041,15 @@ msgstr "Tus últimos 90 días"
 msgid "Your golden hour is <0>{0} to {1}</0>."
 msgstr "Tu mejor hora del día es <0>de {0} a {1}</0>."
 
-#. 0: numberText( slide.goldenHour.tirPercent ?? 0 )
-#: src/lib/components/wrapped/slides/Rhythm.svelte
-msgid "A sample of readings from across your year, by time of day. In this hour you were in range {0}% of the time, more than in any other waking hour."
-msgstr "Una muestra de tus lecturas del año por hora del día. Durante esta hora estuviste en rango el {0}% del tiempo, más que en cualquier otra hora en la que estabas despierto."
+#~ msgid "A sample of readings from across your year, by time of day. In this hour you were in range {0}% of the time, more than in any other waking hour."
+#~ msgstr "Una muestra de tus lecturas del año por hora del día. Durante esta hora estuviste en rango el {0}% del tiempo, más que en cualquier otra hora en la que estabas despierto."
 
 #: src/lib/components/wrapped/slides/Rhythm.svelte
 msgid "<0/> is your day."
 msgstr "<0/> es tu día."
 
-#. 0: numberText(slide.weekday.tirPercent ?? 0)
-#: src/lib/components/wrapped/slides/Rhythm.svelte
-msgid "Each dot is one day, placed by its time in range. On this day of the week you were in range {0}% of the time, more than on any other."
-msgstr "Cada punto representa un día y se sitúa según su tiempo en rango. Este día de la semana estuviste en rango el {0}% del tiempo, más que cualquier otro."
+#~ msgid "Each dot is one day, placed by its time in range. On this day of the week you were in range {0}% of the time, more than on any other."
+#~ msgstr "Cada punto representa un día y se sitúa según su tiempo en rango. Este día de la semana estuviste en rango el {0}% del tiempo, más que cualquier otro."
 
 #: src/lib/components/wrapped/slides/Rhythm.svelte
 msgid "Your most typical day was <0/>."
@@ -57267,10 +57163,8 @@ msgstr "Es más de lo que cabe en {0}."
 msgid "That fills {0}."
 msgstr "Con eso se llena {0}."
 
-#. 0: percent; 1: name
-#: src/lib/components/wrapped/slides/Odd.svelte
-msgid "That fills about {0}% of {1}."
-msgstr "Con eso se llena aproximadamente el {0}% de {1}."
+#~ msgid "That fills about {0}% of {1}."
+#~ msgstr "Con eso se llena aproximadamente el {0}% de {1}."
 
 #. 0.0: numberText(ml, 1)
 #: src/lib/components/wrapped/slides/Odd.svelte
@@ -57546,72 +57440,48 @@ msgstr "A menudo saliste a caminar después de comer."
 msgid "Your time in range went up through the year."
 msgstr "Tu tiempo en rango aumentó a lo largo del año."
 
-#. 0: whole; 1: hourText(0, hour12); 2: hourText(6, hour12)
-#. 0: whole; 1: hourText(6, hour12); 2: hourText(10, hour12)
-#: src/lib/components/wrapped/slides/names.svelte.ts
-#: src/lib/components/wrapped/slides/names.svelte.ts
-msgid "{0}% in range from {1} to {2}"
-msgstr "{0}% en rango de {1} a {2}"
+#~ msgid "{0}% in range from {1} to {2}"
+#~ msgstr "{0}% en rango de {1} a {2}"
 
-#. 0: whole
-#: src/lib/components/wrapped/slides/names.svelte.ts
-msgid "{0}% of nights in range from start to end"
-msgstr "{0}% de las noches en rango de principio a fin"
+#~ msgid "{0}% of nights in range from start to end"
+#~ msgstr "{0}% de las noches en rango de principio a fin"
 
 #. 0: hourText(value, hour12)
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "Calmest hour: {0}"
 msgstr "Hora más tranquila: {0}"
 
-#. 0: whole
-#: src/lib/components/wrapped/slides/names.svelte.ts
-msgid "{0}% in range on weekends"
-msgstr "{0}% en rango los fines de semana"
+#~ msgid "{0}% in range on weekends"
+#~ msgstr "{0}% en rango los fines de semana"
 
-#. 0: whole
-#: src/lib/components/wrapped/slides/names.svelte.ts
-msgid "{0}% in range on weekdays"
-msgstr "{0}% en rango entre semana"
+#~ msgid "{0}% in range on weekdays"
+#~ msgstr "{0}% en rango entre semana"
 
-#. 0: whole
-#: src/lib/components/wrapped/slides/names.svelte.ts
-msgid "{0}% in range over the year"
-msgstr "{0}% en rango durante el año"
+#~ msgid "{0}% in range over the year"
+#~ msgstr "{0}% en rango durante el año"
 
-#. 0: tenth
-#: src/lib/components/wrapped/slides/names.svelte.ts
-msgid "Glucose variability (CV): {0}%"
-msgstr "Variabilidad de la glucemia (CV): {0}%"
+#~ msgid "Glucose variability (CV): {0}%"
+#~ msgstr "Variabilidad de la glucemia (CV): {0}%"
 
-#. 0: whole
-#: src/lib/components/wrapped/slides/names.svelte.ts
-msgid "A pre-bolus for {0}% of meals"
-msgstr "Un prebolus para el {0}% de las comidas"
+#~ msgid "A pre-bolus for {0}% of meals"
+#~ msgstr "Un prebolus para el {0}% de las comidas"
 
 #. 0: whole
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "Insulin typically {0} minutes before a meal"
 msgstr "Insulina habitualmente {0} minutos antes de comer"
 
-#. 0: whole
-#: src/lib/components/wrapped/slides/names.svelte.ts
-msgid "{0}% of the meals with enough readings stayed in range"
-msgstr "La glucemia se mantuvo en rango en el {0}% de las comidas con suficientes lecturas"
+#~ msgid "{0}% of the meals with enough readings stayed in range"
+#~ msgstr "La glucemia se mantuvo en rango en el {0}% de las comidas con suficientes lecturas"
 
-#. 0: whole
-#: src/lib/components/wrapped/slides/names.svelte.ts
-msgid "A walk after {0}% of meals"
-msgstr "Caminaste después del {0}% de las comidas"
+#~ msgid "A walk after {0}% of meals"
+#~ msgstr "Caminaste después del {0}% de las comidas"
 
-#. 0: whole
-#: src/lib/components/wrapped/slides/names.svelte.ts
-msgid "{0}% in range in your first 90 days"
-msgstr "{0}% en rango en tus primeros 90 días"
+#~ msgid "{0}% in range in your first 90 days"
+#~ msgstr "{0}% en rango en tus primeros 90 días"
 
-#. 0: whole
-#: src/lib/components/wrapped/slides/names.svelte.ts
-msgid "{0}% in range in your last 90 days"
-msgstr "{0}% en rango en tus últimos 90 días"
+#~ msgid "{0}% in range in your last 90 days"
+#~ msgstr "{0}% en rango en tus últimos 90 días"
 
 #. 0: n
 #: src/lib/components/wrapped/slides/names.svelte.ts
@@ -57806,10 +57676,8 @@ msgstr "Ajustes del bucle"
 msgid "Loop insulin at night"
 msgstr "Insulina nocturna administrada por el bucle"
 
-#. 0: numberText(slide.sharedWork?.nightLoopPercent ?? 0)
-#: src/lib/components/wrapped/slides/headlines.svelte.ts
-msgid "{0}%"
-msgstr "{0}%"
+#~ msgid "{0}%"
+#~ msgstr "{0}%"
 
 #: src/lib/components/wrapped/slides/headlines.svelte.ts
 msgid "Best day"
@@ -57899,10 +57767,8 @@ msgstr "Hora más tranquila"
 msgid "Busiest loop night"
 msgstr "Noche de más trabajo para el bucle"
 
-#. 0: numberText(growth?.from ?? 0, digits); 1: numberText(growth?.to ?? 0, digits)
-#: src/lib/components/wrapped/slides/headlines.svelte.ts
-msgid "{0}% to {1}%"
-msgstr "Del {0}% al {1}%"
+#~ msgid "{0}% to {1}%"
+#~ msgstr "Del {0}% al {1}%"
 
 #. 0: glucoseText(70, view.unit); 1: unit
 #: src/lib/components/wrapped/slides/headlines.svelte.ts
@@ -58003,10 +57869,8 @@ msgstr "En <0>{0} días</0>, la lectura de mediodía coincidió con la de median
 msgid "Each dot is one day, placed by its readings at midnight and at noon. On the bright ones, the two were the same."
 msgstr "Cada punto representa un día y se sitúa según sus lecturas de medianoche y mediodía. Los puntos resaltados indican los días en que ambas coincidieron."
 
-#. 0: formatNumber(goal)
-#: src/routes/(authenticated)/reports/agp/+page.svelte
-msgid "Goal: less than {0}%"
-msgstr "Objetivo: menos del {0}%"
+#~ msgid "Goal: less than {0}%"
+#~ msgstr "Objetivo: menos del {0}%"
 
 #. 0: bgText(edges.veryHigh!); 1: bgLabel()
 #: src/routes/(authenticated)/reports/agp/+page.svelte
@@ -58022,10 +57886,8 @@ msgstr "Por encima de {0} y hasta {1} {2}"
 msgid "High and very high"
 msgstr "Alta y muy alta"
 
-#. 0: formatNumber(targets.targetTIR)
-#: src/routes/(authenticated)/reports/agp/+page.svelte
-msgid "Goal: {0}% or more"
-msgstr "Objetivo: {0}% o más"
+#~ msgid "Goal: {0}% or more"
+#~ msgstr "Objetivo: {0}% o más"
 
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Each 5% increase gives a clinical benefit."
@@ -58058,10 +57920,8 @@ msgstr "Indicador de gestión de la glucemia (GMI)"
 msgid "Glucose variability (%CV)"
 msgstr "Variabilidad de la glucemia (%CV)"
 
-#. 0: formatNumber(targets.targetCV)
-#: src/routes/(authenticated)/reports/agp/+page.svelte
-msgid "Goal: {0}% or less"
-msgstr "Objetivo: {0}% o menos"
+#~ msgid "Goal: {0}% or less"
+#~ msgstr "Objetivo: {0}% o menos"
 
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Time CGM active"
@@ -58222,10 +58082,8 @@ msgstr "El informe de eventos recurrentes combina la glucemia, la insulina admin
 msgid "There is no analyzed time in this range."
 msgstr "No se ha analizado ningún periodo en este intervalo."
 
-#. 0: Math.round(primary.glucoseCoverage * 100)
-#: src/lib/components/reports/loop-analysis/RecurringEventsBody.svelte
-msgid "CGM readings cover {0}% of the analyzed time."
-msgstr "Las lecturas del sensor cubren el {0}% del tiempo analizado."
+#~ msgid "CGM readings cover {0}% of the analyzed time."
+#~ msgstr "Las lecturas del sensor cubren el {0}% del tiempo analizado."
 
 #: src/lib/components/reports/loop-analysis/RecurringEventsBody.svelte
 msgid "Only some meals are logged with carbs. This count includes only the logged meals."
@@ -58322,7 +58180,7 @@ msgstr[1] "# minutos o menos"
 msgid "The page counts only rises with extra loop insulin."
 msgstr "La página solo cuenta las subidas en las que el bucle administró insulina adicional."
 
-#. 0: rules.minimumMealGrams; 1: plural(minutes(rules.mealMergeMs), ["# minute or less", "# minutes or less"]); 2: bg(rules.riseMgdl ?? 0); 3: bgLabel(); 4: plural(minutes(rules.riseWindowMs), ["# minute", "# minutes"]); 5: plural(minutes(rules.stableMs), ["# minute", "# minutes"]); 6: plural(hours(rules.carbsBeforeMs), ["# hour", "# hours"]); 7: plural(minutes(rules.carbsAfterMs), ["# minute", "# minutes"]); 8: plural( minutes(rules.bolusBeforeRiseMs), ["# minute", "# minutes"] ); 9: plural(minutes(rules.bolusAfterRiseMs), [ "# minute", "# minutes", ])
+#. 0: rules.minimumMealGrams; 1: plural(minutes(rules.mealMergeMs), ["# minute or less", "# minutes or less"]); 2: bgText(rules.riseMgdl ?? 0); 3: bgLabel(); 4: plural(minutes(rules.riseWindowMs), ["# minute", "# minutes"]); 5: plural(minutes(rules.stableMs), ["# minute", "# minutes"]); 6: plural(hours(rules.carbsBeforeMs), ["# hour", "# hours"]); 7: plural(minutes(rules.carbsAfterMs), ["# minute", "# minutes"]); 8: plural( minutes(rules.bolusBeforeRiseMs), ["# minute", "# minutes"] ); 9: plural(minutes(rules.bolusAfterRiseMs), [ "# minute", "# minutes", ])
 #: src/lib/components/reports/loop-analysis/RangeDataFacts.svelte
 msgid "A logged meal has {0} g of carbs or more. Carb entries {1} after the first entry of a meal are part of that meal. A rise with no logged carbs is an increase of {2} {3} or more in {4} after glucose stays steady for {5}. No carbs are logged from {6} before the rise to {7} after it, and no carbs are on board. <0/> A manual bolus is near the start of a rise from {8} before the rise to {9} after it."
 msgstr "Una comida registrada contiene al menos {0} g de hidratos. Las entradas de hidratos hasta {1} después de la primera entrada de una comida se consideran parte de esa misma comida. Una subida sin hidratos registrados es un aumento de al menos {2} {3} en {4}, después de que la glucemia se haya mantenido estable durante {5}. No se han registrado hidratos desde {6} antes de la subida hasta {7} después, ni hay hidratos activos. <0/> Se considera que un bolus manual está cerca del inicio de la subida si se administró entre {8} antes y {9} después."
@@ -58332,10 +58190,8 @@ msgstr "Una comida registrada contiene al menos {0} g de hidratos. Las entradas 
 msgid "{0} {1} and {2}. <0/> <1/> <2/>"
 msgstr "{0} {1} y {2}. <0/> <1/> <2/>"
 
-#. 0: Math.round(cgmActivePercent)
-#: src/lib/components/reports/loop-analysis/RangeDataFacts.svelte
-msgid "CGM readings cover {0}% of this range."
-msgstr "Las lecturas del sensor cubren el {0}% de este intervalo."
+#~ msgid "CGM readings cover {0}% of this range."
+#~ msgstr "Las lecturas del sensor cubren el {0}% de este intervalo."
 
 #. 0: plural(own.hours ?? 0, ["# hour", "# hours"]); 1: plural(own.boluses ?? 0, [ "# bolus", "# boluses", ]); 2: plural(own.tempBasals ?? 0, ["# temp basal", "# temp basals"])
 #: src/lib/components/reports/loop-analysis/RangeDataFacts.svelte
@@ -58378,10 +58234,8 @@ msgstr "Parte de la insulina activa de este intervalo procede de tu bucle. El bu
 msgid "All insulin on board in this range comes from your loop. Your loop uses its own DIA for it."
 msgstr "Toda la insulina activa de este intervalo procede de tu bucle. El bucle usa su propia DIA para calcularla."
 
-#. 0: row.insulinPercent
-#: src/lib/components/reports/loop-analysis/exercise-adjustment-labels.svelte.ts
-msgid "{0}% insulin"
-msgstr "{0}% de insulina"
+#~ msgid "{0}% insulin"
+#~ msgstr "{0}% de insulina"
 
 #: src/lib/components/reports/loop-analysis/exercise-adjustment-labels.svelte.ts
 msgid "No name and no values"
@@ -58456,10 +58310,8 @@ msgstr "Una bajada es una glucemia por debajo de {0} durante al menos {1}. El in
 msgid "A low is glucose below {0} for {1} or more. The report counts a low that starts from {2} to {3}."
 msgstr "Una bajada es una glucemia por debajo de {0} durante al menos {1}. El informe cuenta las bajadas que empiezan entre {2} y {3}."
 
-#. 0: clock(r?.earlyRiseFromHour); 1: clock(r?.earlyRiseToHour); 2: bgDelta(r?.earlyRiseMgdl ?? 0, false); 3: bgLabel(); 4: clock(r?.earlyRiseCutoffFromHour); 5: bgDelta(r?.earlyRiseFastMgdl ?? 0, false); 6: bgLabel(); 7: minutesText(r?.earlyRiseFastWithinMs); 8: low; 9: hoursText(r?.earlyRiseMinimumWindowMs); 10: Math.round((r?.earlyRiseMinimumReadingShare ?? 0) * 100)
-#: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
-msgid "For each night, the report finds the largest increase from {0} to {1}. It counts the increase when it is more than {2} {3}. From {4}, the time stops at the first carbs or the first manual bolus. It also stops at the first rise with no carbs logged that increases {5} {6} or more in {7}. A slower rise does not stop the time. A night with a low after midnight is not counted. An increase that starts below {8} is not counted. The report does not check a night with less than {9} of time. It also does not check a night with less than {10}% of its CGM readings."
-msgstr "Cada noche, el informe busca el mayor aumento entre {0} y {1}. Cuenta el aumento si supera {2} {3}. A partir de {4}, el periodo termina con el primer registro de hidratos o el primer bolus manual. También termina con la primera subida sin hidratos registrados de al menos {5} {6} en {7}. Las subidas más lentas no interrumpen el periodo. Se excluyen las noches con una bajada después de medianoche y los aumentos que empiezan por debajo de {8}. El informe solo analiza las noches con al menos {9} de tiempo y el {10}% de las lecturas del sensor."
+#~ msgid "For each night, the report finds the largest increase from {0} to {1}. It counts the increase when it is more than {2} {3}. From {4}, the time stops at the first carbs or the first manual bolus. It also stops at the first rise with no carbs logged that increases {5} {6} or more in {7}. A slower rise does not stop the time. A night with a low after midnight is not counted. An increase that starts below {8} is not counted. The report does not check a night with less than {9} of time. It also does not check a night with less than {10}% of its CGM readings."
+#~ msgstr "Cada noche, el informe busca el mayor aumento entre {0} y {1}. Cuenta el aumento si supera {2} {3}. A partir de {4}, el periodo termina con el primer registro de hidratos o el primer bolus manual. También termina con la primera subida sin hidratos registrados de al menos {5} {6} en {7}. Las subidas más lentas no interrumpen el periodo. Se excluyen las noches con una bajada después de medianoche y los aumentos que empiezan por debajo de {8}. El informe solo analiza las noches con al menos {9} de tiempo y el {10}% de las lecturas del sensor."
 
 #. 0: high; 1: episode; 2: hoursText(r?.longHighMs); 3: hoursText(r?.longHighCarbFreeBeforeMs)
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
@@ -58578,12 +58430,12 @@ msgstr "{0} g de grasas"
 msgid "{0} g protein"
 msgstr "{0} g de proteínas"
 
-#. 0: bg(o.startGlucose); 1: units
+#. 0: bgText(o.startGlucose); 1: units
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
 msgid "Start {0} {1}"
 msgstr "Inicio: {0} {1}"
 
-#. 0: bg(o.peak); 1: units
+#. 0: bgText(o.peak); 1: units
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
 msgid "Peak {0} {1}"
 msgstr "Pico: {0} {1}"
@@ -58598,7 +58450,7 @@ msgstr "Aumento: {0} {1}"
 msgid "Decrease {0} {1}"
 msgstr "Descenso: {0} {1}"
 
-#. 0: bg(o.nadir); 1: units
+#. 0: bgText(o.nadir); 1: units
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
 msgid "Lowest {0} {1}"
 msgstr "Mínimo: {0} {1}"
@@ -59590,10 +59442,8 @@ msgid_plural "# Google pages read for this data type"
 msgstr[0] "Se ha leído # página de Google para este tipo de datos"
 msgstr[1] "Se han leído # páginas de Google para este tipo de datos"
 
-#. 0: rangeLabel; 1: Math.round(personalRange.inRangePercent ?? 0)
-#: src/routes/(authenticated)/reports/+page.svelte
-msgid "Personal range: {0} · {1}% of time"
-msgstr "Intervalo personal: {0} · {1} % del tiempo"
+#~ msgid "Personal range: {0} · {1}% of time"
+#~ msgstr "Intervalo personal: {0} · {1} % del tiempo"
 
 #: src/lib/components/ambulatory-glucose-profile/AmbulatoryGlucoseProfile.svelte
 #: src/lib/components/ambulatory-glucose-profile/AmbulatoryGlucoseProfile.svelte
@@ -59762,10 +59612,8 @@ msgstr "Nocturne no puede calcular determinados valores porque faltan estos ajus
 msgid "No therapy setting is missing."
 msgstr "Todos los ajustes del tratamiento están configurados."
 
-#. 0: tddPercent.toFixed(0)
-#: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
-msgid "{0}% of total insulin"
-msgstr "{0}% de la insulina total"
+#~ msgid "{0}% of total insulin"
+#~ msgstr "{0}% de la insulina total"
 
 #. 0: Number(units.toFixed(1))
 #: src/lib/components/alerts/leafValueText.svelte.ts
@@ -59901,20 +59749,14 @@ msgstr "Rango {0}."
 msgid "No goal for the time in range."
 msgstr "Sin objetivo de tiempo en rango."
 
-#. 0: formatNumber(targets.targetTIR)
-#: src/lib/utils/target-group-text.svelte.ts
-msgid "Goal: more than {0}% of the time in range."
-msgstr "Objetivo: más del {0}% del tiempo en rango."
+#~ msgid "Goal: more than {0}% of the time in range."
+#~ msgstr "Objetivo: más del {0}% del tiempo en rango."
 
-#. 0: formatNumber(targets.targetTIR); 1: formatNumber(targets.maxTBR)
-#: src/lib/utils/target-group-text.svelte.ts
-msgid "Goal: more than {0}% of the time in range, less than {1}% below it."
-msgstr "Objetivo: más del {0}% del tiempo en rango y menos del {1}% por debajo."
+#~ msgid "Goal: more than {0}% of the time in range, less than {1}% below it."
+#~ msgstr "Objetivo: más del {0}% del tiempo en rango y menos del {1}% por debajo."
 
-#. 0: formatNumber(tirGoal)
-#: src/routes/(authenticated)/reports/+page.svelte
-msgid "Consensus target: at least {0}% of time in range."
-msgstr "Objetivo de consenso: al menos un {0}% del tiempo en rango."
+#~ msgid "Consensus target: at least {0}% of time in range."
+#~ msgstr "Objetivo de consenso: al menos un {0}% del tiempo en rango."
 
 #: src/lib/components/patient/TargetGroupCard.svelte
 msgid "We could not save the target group."
@@ -59945,44 +59787,30 @@ msgstr "El rango de consenso para este grupo es {0}."
 msgid "Use the consensus range"
 msgstr "Usar el rango de consenso"
 
-#. 0: formatNumber(targets.targetTIR)
-#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
-msgid "Target: ≥{0}%"
-msgstr "Objetivo: ≥{0}%"
+#~ msgid "Target: ≥{0}%"
+#~ msgstr "Objetivo: ≥{0}%"
 
-#. 0: formatNumber(targets.maxTBR)
-#. 0: formatNumber(targets.maxTAR)
-#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
-#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
-msgid "Target: <{0}%"
-msgstr "Objetivo: <{0}%"
+#~ msgid "Target: <{0}%"
+#~ msgstr "Objetivo: <{0}%"
 
-#. 0: formatNumber(targets.maxTBR)
-#. 0: formatNumber(targets.maxTAR)
-#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
-#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
-msgid "(target: <{0}%)"
-msgstr "(objetivo: <{0}%)"
+#~ msgid "(target: <{0}%)"
+#~ msgstr "(objetivo: <{0}%)"
 
 #. 0: bgOr(edges?.low); 1: bgLabel()
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 msgid "Time spent below {0} {1} <0/>"
 msgstr "Tiempo por debajo de {0} {1} <0/>"
 
-#. 0: bgOr(edges?.low); 1: bgLabel(); 2: formatNumber(targets.maxTBR)
-#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
-msgid "Target for time below {0} {1} is under {2}%."
-msgstr "El objetivo de tiempo por debajo de {0} {1} es inferior al {2}%."
+#~ msgid "Target for time below {0} {1} is under {2}%."
+#~ msgstr "El objetivo de tiempo por debajo de {0} {1} es inferior al {2}%."
 
 #. 0: bgOr(edges?.high); 1: bgLabel()
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 msgid "Time spent above {0} {1} <0/>"
 msgstr "Tiempo por encima de {0} {1} <0/>"
 
-#. 0: bgOr(edges?.high); 1: bgLabel(); 2: formatNumber(targets.maxTAR)
-#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
-msgid "Target for time above {0} {1} is under {2}%."
-msgstr "El objetivo de tiempo por encima de {0} {1} es inferior al {2}%."
+#~ msgid "Target for time above {0} {1} is under {2}%."
+#~ msgstr "El objetivo de tiempo por encima de {0} {1} es inferior al {2}%."
 
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 msgid "<0/> The AGP report shows the times of day when highs occur most."
@@ -60085,7 +59913,7 @@ msgstr "Gráfico de áreas de la insulina basal media administrada en cada hora 
 msgid "Step chart of the scheduled basal rate across the day, in units per hour."
 msgstr "Gráfico escalonado de la tasa basal programada a lo largo del día, en unidades por hora."
 
-#. 0: segments.map((s) => `${s.label} ${Math.round(s.value)}%`).join(", ")
+#. 0: segments.map((s) => `${s.label} ${wholePercent(s.value)}`).join(", ")
 #: src/lib/components/reports/TIRStackedChart.svelte
 msgid "Time in each glucose range: {0}."
 msgstr "Tiempo en cada rango de glucemia: {0}."
@@ -60094,7 +59922,7 @@ msgstr "Tiempo en cada rango de glucemia: {0}."
 msgid "Area chart of glucose around a site change: the median with bands for the 10th to 90th percentiles, from before to after the change."
 msgstr "Gráfico de áreas de la glucemia en torno a un cambio de sitio: mediana con bandas de los percentiles 10 a 90, desde antes hasta después del cambio."
 
-#. 0: rangeStats.map((s) => `${s.key} ${Math.round(s.value)}%`).join(", ")
+#. 0: rangeStats.map((s) => `${s.key} ${wholePercent(s.value)}`).join(", ")
 #: src/routes/(authenticated)/reports/glucose-distribution/+page.svelte
 msgid "Ring chart of the time in each glucose range: {0}."
 msgstr "Gráfico de anillo del tiempo en cada rango de glucemia: {0}."
@@ -60203,15 +60031,11 @@ msgstr "Prueba: seleccionar del 2 al 3"
 msgid "Stub: brush 2 to end"
 msgstr "Prueba: seleccionar del 2 al final"
 
-#. 0: Math.floor(percent)
-#: src/lib/components/calendar/CalendarDayCell.svelte
-msgid "Not much data: the readings cover {0}% of the day, so the figures for this day are less certain."
-msgstr "Pocos datos: las lecturas cubren el {0}% del día, por lo que las cifras de este día son menos fiables."
+#~ msgid "Not much data: the readings cover {0}% of the day, so the figures for this day are less certain."
+#~ msgstr "Pocos datos: las lecturas cubren el {0}% del día, por lo que las cifras de este día son menos fiables."
 
-#. 0: dateLabel; 1: figures.veryHighPercent.toFixed(1); 2: figures.highPercent.toFixed(1); 3: figures.inRangePercent.toFixed(1); 4: figures.lowPercent.toFixed(1); 5: figures.veryLowPercent.toFixed(1); 6: formatGlucoseValue(figures.averageGlucose, units); 7: unitLabel; 8: figures.lowCoverage ? ` ${lowCoverageText(figures.coveragePercent)}` \\: ""
-#: src/lib/components/calendar/CalendarDayCell.svelte
-msgid "{0}: very high {1}%, high {2}%, in range {3}%, low {4}%, very low {5}% of readings. Average glucose {6} {7}.{8}"
-msgstr "{0}: lecturas muy altas {1}%, altas {2}%, en rango {3}%, bajas {4}%, muy bajas {5}%. Glucemia media {6} {7}.{8}"
+#~ msgid "{0}: very high {1}%, high {2}%, in range {3}%, low {4}%, very low {5}% of readings. Average glucose {6} {7}.{8}"
+#~ msgstr "{0}: lecturas muy altas {1}%, altas {2}%, en rango {3}%, bajas {4}%, muy bajas {5}%. Glucemia media {6} {7}.{8}"
 
 #: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 msgid "Enter a start date and an end date."
@@ -62312,7 +62136,7 @@ msgstr "Este rango pasará a ser el rango objetivo de tu perfil predeterminado, 
 msgid "You have no profile, so there is no target range to change."
 msgstr "No tienes ningún perfil, así que no hay ningún rango objetivo que cambiar."
 
-#. 0: bg(near.sensitivity ?? 0); 1: unit
+#. 0: bgText(near.sensitivity ?? 0); 1: unit
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 msgid "{0} {1} from the loop"
 msgstr "{0} {1} del lazo"
@@ -62478,10 +62302,8 @@ msgstr[1] "Últimos # días de cada semana"
 msgid "{0}, by {1}"
 msgstr "{0}, antes del {1}"
 
-#. 0: written(progress.coverage, placesOf(progress.coverage))
-#: src/lib/components/goals/goal-phrases.svelte.ts
-msgid "Too little data, {0}% covered"
-msgstr "Muy pocos datos: cobertura del {0}%"
+#~ msgid "Too little data, {0}% covered"
+#~ msgstr "Muy pocos datos: cobertura del {0}%"
 
 #. 0: size
 #: src/lib/components/goals/goal-phrases.svelte.ts
@@ -63894,10 +63716,8 @@ msgstr ""
 msgid "API compatibility is too low. Look at the differences."
 msgstr ""
 
-#. 0: status.compatibility.compatibilityScore.toFixed(1)
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
-msgid "API compatibility is {0}%. Look at the differences."
-msgstr ""
+#~ msgid "API compatibility is {0}%. Look at the differences."
+#~ msgstr ""
 
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "<0/> Failing"
@@ -63925,4 +63745,430 @@ msgstr ""
 
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "Write-back health"
+msgstr ""
+
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+msgid "estimated HbA1c"
+msgstr ""
+
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+msgid "Two periods compared"
+msgstr ""
+
+#. 0: actual; 1: target
+#. 0: actual; 1: target
+#: src/lib/utils/insight-messages.svelte.ts
+#: src/lib/utils/insight-messages.svelte.ts
+msgid "Time in range was {0} (consensus target: at least {1})."
+msgstr ""
+
+#. 0: figure("cv")
+#: src/lib/utils/insight-messages.svelte.ts
+msgid "Coefficient of variation was {0}, within its consensus target."
+msgstr ""
+
+#. 0: actual; 1: target
+#: src/lib/utils/insight-messages.svelte.ts
+msgid "Time very low was {0} (consensus target: under {1})."
+msgstr ""
+
+#. 0: actual; 1: target
+#: src/lib/utils/insight-messages.svelte.ts
+msgid "Time below range was {0} (consensus target: under {1})."
+msgstr ""
+
+#. 0: actual; 1: target
+#: src/lib/utils/insight-messages.svelte.ts
+msgid "Time very high was {0} (consensus target: under {1})."
+msgstr ""
+
+#. 0: actual; 1: target
+#: src/lib/utils/insight-messages.svelte.ts
+msgid "Coefficient of variation was {0} (consensus target: at most {1})."
+msgstr ""
+
+#. 0: typedPercent(targets.targetTIR)
+#: src/lib/utils/target-group-text.svelte.ts
+msgid "Goal: more than {0} of the time in range."
+msgstr ""
+
+#. 0: typedPercent(targets.targetTIR); 1: typedPercent(targets.maxTBR)
+#: src/lib/utils/target-group-text.svelte.ts
+msgid "Goal: more than {0} of the time in range, less than {1} below it."
+msgstr ""
+
+#. 0: rangeLabel; 1: wholePercent(personalRange.inRangePercent ?? 0)
+#: src/routes/(authenticated)/reports/+page.svelte
+msgid "Personal range: {0} · {1} of time"
+msgstr ""
+
+#. 0: typedPercent(tirGoal)
+#: src/routes/(authenticated)/reports/+page.svelte
+msgid "Consensus target: at least {0} of time in range."
+msgstr ""
+
+#. 0: typedPercent(settings.backgroundOpacity ?? 0)
+#: src/lib/components/clock-builder/DisplaySettings.svelte
+msgid "Image brightness: {0}"
+msgstr ""
+
+#. 0: wholePercent((element.style?.opacity ?? 1.0) * 100)
+#: src/lib/components/clock-builder/TextStyleControls.svelte
+msgid "Opacity: {0}"
+msgstr ""
+
+#. 0: opSymbol(p.operator); 1: typedPercent(p.value ?? 0)
+#: src/lib/components/alerts/summarizeCondition.svelte.ts
+msgid "Pump battery {0} {1}"
+msgstr ""
+
+#. 0: opSymbol(p.operator); 1: typedPercent(p.value ?? 0)
+#: src/lib/components/alerts/summarizeCondition.svelte.ts
+msgid "Temp basal {0} {1} of scheduled"
+msgstr ""
+
+#. 0: opSymbol(p.operator); 1: typedPercent(p.value ?? 0)
+#: src/lib/components/alerts/summarizeCondition.svelte.ts
+msgid "Uploader battery {0} {1}"
+msgstr ""
+
+#. 0: reading; 1: minutes; 2: opSymbol(p.percent?.operator); 3: typedPercent(p.percent?.value ?? 0)
+#: src/lib/components/alerts/summarizeCondition.svelte.ts
+msgid "Percent of readings {0} in {1} {2} {3}"
+msgstr ""
+
+#. 0: wholePercent(percent)
+#: src/lib/components/clock/clock-face-data.svelte.ts
+msgid "{0} in range"
+msgstr ""
+
+#. 0: overdue; 1: typedPercent(progress.coverage); 2: plural(goal.days, ["# day", "# days"])
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "{0}Too little data. The sensor data covers {1} of the last {2}."
+msgstr ""
+
+#. 0: typedPercent(progress.coverage)
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "Too little data, {0} covered"
+msgstr ""
+
+#. 0: suggestion.carbs; 1: wholePercent((suggestion.matchScore ?? 0) * 100)
+#: src/lib/components/meals/MealSuggestionRow.svelte
+msgid "{0}g carbs · {1} match"
+msgstr ""
+
+#. 0: typedPercent(percent)
+#: src/lib/components/migration/ImportInBackgroundNotice.svelte
+msgid "{0} imported <0/>"
+msgstr ""
+
+#. 0: typedPercent(percent)
+#: src/lib/components/migration/ImportInBackgroundBanner.svelte
+msgid "Importing history from Nightscout: {0} <0/>"
+msgstr ""
+
+#. 0: wholePercent(Math.floor(percent))
+#: src/lib/components/calendar/CalendarDayCell.svelte
+msgid "Not much data: the readings cover {0} of the day, so the figures for this day are less certain."
+msgstr ""
+
+#. 0: dateLabel; 1: onePlacePercent(figures.veryHighPercent); 2: onePlacePercent(figures.highPercent); 3: onePlacePercent(figures.inRangePercent); 4: onePlacePercent(figures.lowPercent); 5: onePlacePercent(figures.veryLowPercent); 6: bgText(figures.averageGlucose, units); 7: unitLabel; 8: figures.lowCoverage ? ` ${lowCoverageText(figures.coveragePercent)}` \\: ""
+#: src/lib/components/calendar/CalendarDayCell.svelte
+msgid "{0}: very high {1}, high {2}, in range {3}, low {4}, very low {5} of readings. Average glucose {6} {7}.{8}"
+msgstr ""
+
+#. 0: worn
+#: src/lib/components/people/flag-rule-text.svelte.ts
+msgid "Limited data: sensor worn {0} of the time"
+msgstr ""
+
+#. 0: typedPercent(percentage)
+#: src/lib/components/reports/ActiveProfileHeading.svelte
+msgid "· at {0}"
+msgstr ""
+
+#. 0: wholePercent(value)
+#: src/lib/components/reports/TIRStackedChart.svelte
+msgid "{0} in tight range"
+msgstr ""
+
+#. 0: formatDateShort(cycle.chargeStartMills); 1: cycle.chargeStartLevel == null ? "?" \\: typedPercent(cycle.chargeStartLevel); 2: cycle.chargeEndLevel == null ? "?" \\: typedPercent(cycle.chargeEndLevel)
+#: src/routes/(authenticated)/reports/battery/+page.svelte
+msgid "Charged: {0} ({1} to {2})"
+msgstr ""
+
+#. 0: formatDuration(cycle.dischargeDurationMinutes); 1: cycle.dischargeStartLevel == null ? "?" \\: typedPercent(cycle.dischargeStartLevel); 2: cycle.dischargeEndLevel == null ? "?" \\: typedPercent(cycle.dischargeEndLevel)
+#: src/routes/(authenticated)/reports/battery/+page.svelte
+msgid "Lasted: {0} ({1} to {2})"
+msgstr ""
+
+#. 0: typedPercent(goal)
+#: src/routes/(authenticated)/reports/agp/+page.svelte
+msgid "Goal: less than {0}"
+msgstr ""
+
+#. 0: typedPercent(targets.targetTIR)
+#: src/routes/(authenticated)/reports/agp/+page.svelte
+msgid "Goal: {0} or more"
+msgstr ""
+
+#. 0: typedPercent(targets.targetCV)
+#: src/routes/(authenticated)/reports/agp/+page.svelte
+msgid "Goal: {0} or less"
+msgstr ""
+
+#. 0: typedPercent(targets.targetTIR)
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+msgid "Target: ≥{0}"
+msgstr ""
+
+#. 0: typedPercent(variability.coefficientOfVariationTarget)
+#. 0: typedPercent(variability.coefficientOfVariationTarget)
+#. 0: typedPercent(variability.coefficientOfVariationTarget)
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+#: src/routes/(authenticated)/reports/idp/+page.svelte
+msgid "Target: ≤{0}"
+msgstr ""
+
+#. 0: typedPercent(targets.maxTBR)
+#. 0: typedPercent(targets.maxTAR)
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+msgid "(target: <{0})"
+msgstr ""
+
+#. 0: bgOr(edges?.low); 1: bgLabel(); 2: typedPercent(targets.maxTBR)
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+msgid "Target for time below {0} {1} is under {2}."
+msgstr ""
+
+#. 0: bgOr(edges?.high); 1: bgLabel(); 2: typedPercent(targets.maxTAR)
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+msgid "Target for time above {0} {1} is under {2}."
+msgstr ""
+
+#. 0: insulinStats?.totalBasalPerDay?.toFixed(1) ?? "--"; 1: wholePercent( basalPct )
+#: src/routes/(authenticated)/reports/idp/+page.svelte
+msgid "<0/> Basal: {0} U/day ({1})"
+msgstr ""
+
+#. 0: insulinStats?.totalBolusPerDay?.toFixed(1) ?? "--"; 1: wholePercent( bolusPct )
+#: src/routes/(authenticated)/reports/idp/+page.svelte
+msgid "<0/> Bolus: {0} U/day ({1})"
+msgstr ""
+
+#. 0: wholePercent(insulinStats.mealBolusPercent ?? 0)
+#. 0: wholePercent(insulinStats.correctionBolusPercent ?? 0)
+#: src/routes/(authenticated)/reports/insulin-delivery/+page.svelte
+#: src/routes/(authenticated)/reports/insulin-delivery/+page.svelte
+msgid "{0} of boluses"
+msgstr ""
+
+#. 0: wholePercent(tirBefore); 1: wholePercent(tirAfter)
+#: src/routes/(authenticated)/reports/site-change-impact/+page.svelte
+msgid "{0} before, {1} after."
+msgstr ""
+
+#. 0: wholePercent(sleepSummary?.coveragePct ?? 0)
+#. 0: wholePercent(sleepSummary?.nightsWithHypoPct ?? 0)
+#: src/routes/(authenticated)/reports/sleep/+page.svelte
+#: src/routes/(authenticated)/reports/sleep/+page.svelte
+msgid "{0} of nights"
+msgstr ""
+
+#. 0: wholePercent(chartAreaOpacity.current * 100)
+#: src/routes/(authenticated)/settings/appearance/+page.svelte
+msgid "Area opacity: {0}"
+msgstr ""
+
+#. 0: onePlacePercent(status.compatibility.compatibilityScore)
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "API compatibility is {0}. Look at the differences."
+msgstr ""
+
+#. 0: typedPercent(leaf?.pump_battery?.value ?? 0)
+#: src/lib/components/alerts/wizard/templates.svelte.ts
+msgid "Pump battery low: {0}"
+msgstr ""
+
+#. 0: typedPercent(leaf?.uploader_battery?.value ?? 0)
+#: src/lib/components/alerts/wizard/templates.svelte.ts
+msgid "Phone battery low: {0}"
+msgstr ""
+
+#. 0: status.label; 1: wholePercent(gv?.coefficientOfVariation ?? 0)
+#: src/lib/components/dashboard/widgets/DailySummaryWidget.svelte
+msgid "<0/> {0} ({1} CV)"
+msgstr ""
+
+#. 0: onePlacePercent(improvement, true)
+#: src/lib/components/dashboard/widgets/TirChartWidget.svelte
+msgid "{0} vs 90d"
+msgstr ""
+
+#. 0: typedPercent(percent)
+#: src/lib/components/reports/sensor-integrity/format.svelte.ts
+msgid "{0} incoherent"
+msgstr ""
+
+#. 0: referenceRanges?.label ? ` (${referenceRanges.label})` \\: ""; 1: wholePercentRange(row.band.min, row.band.max)
+#. 0: referenceLabel ? ` (${referenceLabel})` \\: ""; 1: wholePercentRange(row.band.min, row.band.max)
+#: src/lib/components/reports/sleep/SleepCompositionChart.svelte
+#: src/lib/components/reports/sleep/single-night/StageCompositionCard.svelte
+msgid "Typical range{0} {1}"
+msgstr ""
+
+#. 0: typedPercent(tir)
+#: src/lib/components/reports/sleep/SleepWeeklyBreakdown.svelte
+msgid "TIR {0}"
+msgstr ""
+
+#. 0: wholePercent(tddPercent)
+#: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
+msgid "{0} of total insulin"
+msgstr ""
+
+#. 0: wholePercent(tddPercent); 1: plural(correctionDays, ["over # day", "over # days"])
+#: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
+msgid "{0} of total insulin, {1}"
+msgstr ""
+
+#. 0: wholePercent(primary.glucoseCoverage * 100)
+#: src/lib/components/reports/loop-analysis/RecurringEventsBody.svelte
+msgid "CGM readings cover {0} of the analyzed time."
+msgstr ""
+
+#. 0: wholePercent(cgmActivePercent)
+#: src/lib/components/reports/loop-analysis/RangeDataFacts.svelte
+msgid "CGM readings cover {0} of this range."
+msgstr ""
+
+#. 0: wholePercent(block.consistency * 100)
+#: src/lib/components/reports/loop-analysis/SettingsEvidenceBody.svelte
+msgid "In the same direction on {0} of days"
+msgstr ""
+
+#. 0: typedPercent(row.insulinPercent)
+#: src/lib/components/reports/loop-analysis/exercise-adjustment-labels.svelte.ts
+msgid "{0} insulin"
+msgstr ""
+
+#. 0: clock(r?.earlyRiseFromHour); 1: clock(r?.earlyRiseToHour); 2: bgDelta(r?.earlyRiseMgdl ?? 0, false); 3: bgLabel(); 4: clock(r?.earlyRiseCutoffFromHour); 5: bgDelta(r?.earlyRiseFastMgdl ?? 0, false); 6: bgLabel(); 7: minutesText(r?.earlyRiseFastWithinMs); 8: low; 9: hoursText(r?.earlyRiseMinimumWindowMs); 10: wholePercent((r?.earlyRiseMinimumReadingShare ?? 0) * 100)
+#: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
+msgid "For each night, the report finds the largest increase from {0} to {1}. It counts the increase when it is more than {2} {3}. From {4}, the time stops at the first carbs or the first manual bolus. It also stops at the first rise with no carbs logged that increases {5} {6} or more in {7}. A slower rise does not stop the time. A night with a low after midnight is not counted. An increase that starts below {8} is not counted. The report does not check a night with less than {9} of time. It also does not check a night with less than {10} of its CGM readings."
+msgstr ""
+
+#. 0: metricLabel; 1: formatted(scale.axis[0]); 2: formatted(scale.axis[1]); 3: tail
+#. 0: metricLabel; 1: formatted(scale.axis[0]); 2: formatted(scale.axis[1]); 3: tail
+#: src/lib/components/reports/year-overview/ColorFocusRange.svelte
+#: src/lib/components/reports/year-overview/HeatmapLegend.svelte
+msgid "{0} color scale from {1} to {2}{3}"
+msgstr ""
+
+#. 0: veryLow; 1: tail
+#: src/lib/components/reports/year-overview/HeatmapLegend.svelte
+msgid "Very low < {0}{1}"
+msgstr ""
+
+#. 0: wholePercent(buffer * 100)
+#: src/lib/components/tools/packing/supply-item.svelte
+msgid "({0}) buffer"
+msgstr ""
+
+#. 0: onePlacePercent(steady.percent ?? 0); 1: curves.length; 2: glucoseText( view.range.low, view.unit ); 3: glucoseText(view.range.high, view.unit); 4: view.unitLabel
+#: src/lib/components/wrapped/slides/Meals.svelte
+msgid "That is {0} of the meals with enough readings. Here are {1} of them. For three hours after each one, glucose stayed between {2} and {3} {4}."
+msgstr ""
+
+#. 0: numberText( typical ); 1: onePlacePercent(pre.percent ?? 0)
+#: src/lib/components/wrapped/slides/Meals.svelte
+msgid "Each dot is one meal, placed by the minutes before it that the insulin went in. Typically {0} minutes before you ate. That is {1} of the meals you gave insulin for."
+msgstr ""
+
+#. 0: hourText(22, view.hour12); 1: hourText(7, view.hour12); 2: wholePercent(night.tirPercent ?? 0)
+#: src/lib/components/wrapped/slides/Nights.svelte
+msgid "From {0} to {1}, glucose was in range {2} of the time."
+msgstr ""
+
+#. 0: wholePercent( slide.goldenHour.tirPercent ?? 0 )
+#: src/lib/components/wrapped/slides/Rhythm.svelte
+msgid "A sample of readings from across your year, by time of day. In this hour you were in range {0} of the time, more than in any other waking hour."
+msgstr ""
+
+#. 0: wholePercent(slide.weekday.tirPercent ?? 0)
+#: src/lib/components/wrapped/slides/Rhythm.svelte
+msgid "Each dot is one day, placed by its time in range. On this day of the week you were in range {0} of the time, more than on any other."
+msgstr ""
+
+#. 0: typedPercent(percent); 1: name
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "That fills about {0} of {1}."
+msgstr ""
+
+#. 0: wholePercent(value); 1: hourText(0, hour12); 2: hourText(6, hour12)
+#. 0: wholePercent(value); 1: hourText(6, hour12); 2: hourText(10, hour12)
+#: src/lib/components/wrapped/slides/names.svelte.ts
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "{0} in range from {1} to {2}"
+msgstr ""
+
+#. 0: wholePercent(value)
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "{0} of nights in range from start to end"
+msgstr ""
+
+#. 0: wholePercent(value)
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "{0} in range on weekends"
+msgstr ""
+
+#. 0: wholePercent(value)
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "{0} in range on weekdays"
+msgstr ""
+
+#. 0: wholePercent(value)
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "{0} in range over the year"
+msgstr ""
+
+#. 0: onePlacePercent(value)
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Glucose variability (CV): {0}"
+msgstr ""
+
+#. 0: wholePercent(value)
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "A pre-bolus for {0} of meals"
+msgstr ""
+
+#. 0: wholePercent(value)
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "{0} of the meals with enough readings stayed in range"
+msgstr ""
+
+#. 0: wholePercent(value)
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "A walk after {0} of meals"
+msgstr ""
+
+#. 0: wholePercent(value)
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "{0} in range in your first 90 days"
+msgstr ""
+
+#. 0: wholePercent(value)
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "{0} in range in your last 90 days"
+msgstr ""
+
+#. 0: typedPercent(percent)
+#: src/routes/(authenticated)/settings/connectors/google-health/GoogleHealthSyncProgress.svelte
+msgid "{0} complete"
+msgstr ""
+
+#. 0: typedPercent(bolusCalc.splitNow); 1: typedPercent(bolusCalc.splitExt)
+#: src/lib/components/dashboard/glucose-chart/dialogs/TreatmentInspectionDialog.svelte
+msgid "{0} now / {1} ext"
 msgstr ""

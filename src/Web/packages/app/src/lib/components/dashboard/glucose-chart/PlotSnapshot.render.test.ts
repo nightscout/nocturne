@@ -105,7 +105,7 @@ describe("PlotSnapshot", () => {
     const labels = [
       ...snapshot(props({ units: "mmol" })).matchAll(/class="lc-text-tspan">([^<]*)</g),
     ].map((m) => m[1].trim());
-    expect(labels.slice(0, 4)).toEqual(["0", "2.8", "5.5", "8.3"]);
+    expect(labels.slice(0, 4)).toEqual(["0.0", "2.8", "5.5", "8.3"]);
   });
 
   it("draws the continuous line in the range palette the request resolved", () => {

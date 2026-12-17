@@ -445,7 +445,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         rows.AddRange(spans.Held.Select(id => (id, !spans.DeletedByUser.Contains(id))));
 
         var blocks = RecreationBlocks<string>.From(rows);
-        return new HeldLegacyIds(blocks.Held, blocks.DeletedByUser);
+        return blocks.ToHeldLegacyIds();
     }
 
     /// <summary>

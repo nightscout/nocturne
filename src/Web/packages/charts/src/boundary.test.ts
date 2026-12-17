@@ -27,6 +27,7 @@ const FORBIDDEN: { pattern: RegExp; reason: string }[] = [
  */
 const UI_ALLOWED = new Set([
   "@nocturne/ui/glucose",
+  "@nocturne/ui/percent",
   "@nocturne/ui/utils",
   "@nocturne/ui/keys",
   "@nocturne/ui/theme.css?raw",

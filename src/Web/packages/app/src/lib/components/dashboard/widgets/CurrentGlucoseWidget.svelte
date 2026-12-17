@@ -13,10 +13,11 @@
   import { IsMobile } from "#lib/hooks/is-mobile.svelte.js";
   import {
     formatGlucoseDelta,
-    formatGlucoseValue,
     getUnitLabel,
     relativeAge,
     time,
+    bgText,
+    typedPercent,
   } from "#lib/utils/formatting.js";
   import { getCurrentBatteryStatus } from "#lib/api/generated/batteries.generated.remote.js";
   import { coachmark } from "@nocturne/coach";
@@ -148,7 +149,7 @@
             <BatteryIcon class="size-3" aria-hidden="true" />
           {/if}
           <span class="sr-only">Uploader battery</span>
-          {uploader.min?.battery != null ? `${uploader.min.battery}%` : uploader.display}
+          {uploader.min?.battery != null ? typedPercent(uploader.min.battery) : uploader.display}
         </span>
       {/if}
     </div>
@@ -167,7 +168,7 @@
         <span class="sr-only">No glucose reading</span>
       {/if}
       <GlucoseValueIndicator
-        displayValue={glucose.value === null ? "—" : formatGlucoseValue(glucose.value, units)}
+        displayValue={glucose.value === null ? "\u2014" : bgText(glucose.value, units)}
         variant={tileVariant}
         {isLoading}
         {isStale}

@@ -13,14 +13,16 @@ vi.mock("./date-params.svelte", () => ({
     toDay: "2025-11-14",
   }),
 }));
-vi.mock("./resource-context.svelte", () => ({
-  contextResource: (fetcher: () => unknown) => ({
-    fetch: fetcher,
-    get current() {
-      return { days: hoisted.days };
-    },
-  }),
-}));
+vi.mock("./resource-context.svelte", async () => {
+  const { contextQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    contextResource: (fetcher: () => unknown) =>
+      Object.assign(
+        contextQuery(() => ({ days: hoisted.days })),
+        { fetch: fetcher }
+      ),
+  };
+});
 
 import { useActogramReport } from "./actogram-report.svelte";
 

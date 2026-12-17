@@ -1,5 +1,11 @@
 <script lang="ts">
-  import { formatLocale, formatNumericDate } from "#lib/utils/formatting.js";
+  import {
+    formatLocale,
+    formatNumericDate,
+    onePlacePercent,
+    typedPercent,
+    wholePercent,
+  } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
   import {
     Card,
@@ -175,7 +181,7 @@
                 <div>
                   <span class="text-muted-foreground">Current:</span>
                   <span class="font-medium ml-1">
-                    {stat.currentLevel ?? "?"}%
+                    {stat.currentLevel == null ? "?" : typedPercent(stat.currentLevel)}
                     {#if stat.isCharging}
                       <Zap class="inline h-3 w-3" />
                     {/if}
@@ -194,7 +200,7 @@
                   <div>
                     <span class="text-muted-foreground">Avg level:</span>
                     <span class="font-medium ml-1">
-                      {stat.averageLevel.toFixed(0)}%
+                      {wholePercent(stat.averageLevel)}
                     </span>
                   </div>
                 {/if}
@@ -202,7 +208,7 @@
                   <div>
                     <span class="text-muted-foreground">Range:</span>
                     <span class="font-medium ml-1">
-                      {stat.minLevel}% - {stat.maxLevel}%
+                      {typedPercent(stat.minLevel)} - {typedPercent(stat.maxLevel)}
                     </span>
                   </div>
                 {/if}
@@ -252,7 +258,7 @@
                     <div class="flex justify-between text-sm">
                       <span>Above 80%</span>
                       <span class="font-medium tabular-nums">
-                        {(stat?.timeAbove80Percent ?? 0).toFixed(1)}%
+                        {onePlacePercent(stat?.timeAbove80Percent ?? 0)}
                       </span>
                     </div>
                     <div class="h-2 bg-muted rounded-full overflow-hidden">
@@ -264,7 +270,7 @@
                     <div class="flex justify-between text-sm">
                       <span>30% - 80%</span>
                       <span class="font-medium tabular-nums">
-                        {(stat?.timeBetween30And80Percent ?? 0).toFixed(1)}%
+                        {onePlacePercent(stat?.timeBetween30And80Percent ?? 0)}
                       </span>
                     </div>
                     <div class="h-2 bg-muted rounded-full overflow-hidden">
@@ -276,7 +282,7 @@
                     <div class="flex justify-between text-sm">
                       <span>Below 30%</span>
                       <span class="font-medium tabular-nums">
-                        {(stat?.timeBelow30Percent ?? 0).toFixed(1)}%
+                        {onePlacePercent(stat?.timeBelow30Percent ?? 0)}
                       </span>
                     </div>
                     <div class="h-2 bg-muted rounded-full overflow-hidden">
@@ -335,13 +341,22 @@
                     <div class="text-xs text-muted-foreground tabular-nums">
                       {#if cycle.chargeStartMills}
                         Charged: {formatDateShort(cycle.chargeStartMills)}
-                        ({cycle.chargeStartLevel ?? "?"}% to {cycle.chargeEndLevel ?? "?"}%)
+                        ({cycle.chargeStartLevel == null
+                          ? "?"
+                          : typedPercent(cycle.chargeStartLevel)} to {cycle.chargeEndLevel == null
+                          ? "?"
+                          : typedPercent(cycle.chargeEndLevel)})
                       {/if}
                     </div>
                     {#if cycle.dischargeDurationMinutes}
                       <div class="text-xs text-muted-foreground tabular-nums">
                         Lasted: {formatDuration(cycle.dischargeDurationMinutes)}
-                        ({cycle.dischargeStartLevel ?? "?"}% to {cycle.dischargeEndLevel ?? "?"}%)
+                        ({cycle.dischargeStartLevel == null
+                          ? "?"
+                          : typedPercent(cycle.dischargeStartLevel)} to {cycle.dischargeEndLevel ==
+                        null
+                          ? "?"
+                          : typedPercent(cycle.dischargeEndLevel)})
                       </div>
                     {/if}
                   </div>

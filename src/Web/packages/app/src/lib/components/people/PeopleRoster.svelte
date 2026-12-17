@@ -18,7 +18,7 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.js";
   import * as Tooltip from "#lib/components/ui/tooltip/index.js";
-  import { bgLabel } from "#lib/utils/formatting.js";
+  import { bgLabel, wholePercent } from "#lib/utils/formatting.js";
   import ArrowDown from "@lucide/svelte/icons/arrow-down";
   import ArrowUp from "@lucide/svelte/icons/arrow-up";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
@@ -38,7 +38,7 @@
   import { decodeSort, encodeSort, nextSort } from "./people-query.js";
   import { RANGE_SORTS, sortLabel } from "./people-sort-text.svelte.js";
   import { reviewCell, type ReviewCell, type ReviewState } from "./review-lens.js";
-  import { hourOfDay, wholePercent } from "./review-format.js";
+  import { hourOfDay } from "./review-format.js";
   import { aboveLabel, belowLabel } from "./review-phrases.svelte.js";
   import { ROW_GRID } from "./row-grid.js";
 

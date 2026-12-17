@@ -40,16 +40,12 @@ const CATALOGUE = [
 let current: { definitions: unknown[] } | undefined;
 let error: unknown;
 
-vi.mock("#lib/api/generated/metadatas.generated.remote.js", () => ({
-  getWidgetDefinitions: () => ({
-    get current() {
-      return current;
-    },
-    get error() {
-      return error;
-    },
-  }),
-}));
+vi.mock("#lib/api/generated/metadatas.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getWidgetDefinitions: () => remoteQuery(() => current, { error: () => error }),
+  };
+});
 
 import DashboardWidgetConfigurator from "./DashboardWidgetConfigurator.svelte";
 
