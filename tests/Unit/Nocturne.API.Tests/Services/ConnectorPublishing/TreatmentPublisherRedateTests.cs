@@ -1,6 +1,7 @@
 using System.Data.Common;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.ConnectorPublishing;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
@@ -35,11 +36,17 @@ public class TreatmentPublisherRedateTests
         _tempBasals.Setup(r => r.UpdateAsync(It.IsAny<Guid>(), It.IsAny<TempBasal>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid _, TempBasal row, WriteOrigin _, CancellationToken _) => row);
         _publisher = new TreatmentPublisher(
-            Mock.Of<ITreatmentService>(), Mock.Of<IBolusRepository>(), Mock.Of<ICarbIntakeRepository>(), Mock.Of<IBGCheckRepository>(),
-            _calculations.Object, _tempBasals.Object, Mock.Of<IBasalInjectionRepository>(), Mock.Of<INoteRepository>(),
-            Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientInsulinRepository>(), _basalRates.Object,
-            Mock.Of<IPatientDeviceStamper>(), new TestAuditActor(), new PublishSkipTally(), new SettableTenantAccessor(),
-            Mock.Of<IDocumentProcessingService>(), NullLogger<TreatmentPublisher>.Instance);
+            Mock.Of<ITreatmentService>(),
+            TestLegacyRepositories.Of(bolusCalculations: _calculations.Object, tempBasals: _tempBasals.Object),
+            Mock.Of<IBasalInjectionRepository>(),
+            Mock.Of<IPatientInsulinRepository>(),
+            _basalRates.Object,
+            Mock.Of<IPatientDeviceStamper>(),
+            new TestAuditActor(),
+            new PublishSkipTally(),
+            new SettableTenantAccessor(),
+            Mock.Of<IDocumentProcessingService>(),
+            NullLogger<TreatmentPublisher>.Instance);
     }
 
     private static BolusCalculation Calculation(string? legacyId, DateTime at, string source = Source) =>

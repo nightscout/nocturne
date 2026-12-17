@@ -571,12 +571,14 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     public async Task A_bolus_and_its_calculation_that_leave_the_window_move_together()
     {
         await SyncAsync(TandemPumpLogJson.PumpLogs(BolusBeforeTheSet, []), PumperJson, From, To);
-        (await RowsAsync("boluses")).Single().At.Should().Be((await RowsAsync("bolus_calculations")).Single().At);
+        (await RowsAsync("boluses")).Single().At.Should().Be(Utc(13, 0, 30));
+        (await RowsAsync("bolus_calculations")).Single().At.Should().Be(Utc(13, 0, 30));
         _config.TimeZoneId = "Asia/Tokyo";
 
         await SyncAsync(TandemPumpLogJson.PumpLogs(BolusBeforeTheSet, []), PumperJson, From, To, recorrectFrom: Utc(0, 0));
 
-        (await RowsAsync("boluses")).Single().At.Should().Be((await RowsAsync("bolus_calculations")).Single().At);
+        (await RowsAsync("boluses")).Single().At.Should().Be(Utc(13, 0, 30).AddHours(-14));
+        (await RowsAsync("bolus_calculations")).Single().At.Should().Be(Utc(13, 0, 30).AddHours(-14));
     }
 
     private static readonly string[] FirstDaily = [Logs.DailyBasal(99, "2026-11-03T06:00:00"), .. BolusBeforeTheSet];

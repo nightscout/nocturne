@@ -145,7 +145,7 @@ public class ConnectorRecorrectionReconcileIntegrationTests(ApiIntegrationTestFi
     }
 
     [Fact]
-    public async Task A_recorrection_that_fails_its_first_chunk_leaves_the_next_chunks_spans_alone()
+    public async Task A_recorrection_that_ends_after_its_first_chunk_leaves_the_next_chunks_spans_alone()
     {
         await StoreAsync(offset: 0, count: 20);
 

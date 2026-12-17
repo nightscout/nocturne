@@ -142,13 +142,14 @@ public class TimezoneTimelineController : ControllerBase, IWriteScopedController
 
         foreach (var reader in await ListedAsync(now, cancellationToken))
         {
-            var syncRequest = SyncRequest.Recorrection(request.From ?? reader.RecorrectFrom, now);
+            var from = request.From ?? reader.RecorrectFrom;
 
             _logger.LogInformation(
                 "Timezone re-correction requested: re-syncing {ConnectorId} from {From} to now",
-                reader.ConnectorId, syncRequest.From.Value.ToString("o", CultureInfo.InvariantCulture));
+                reader.ConnectorId, from.ToString("o", CultureInfo.InvariantCulture));
 
-            var result = await _syncService.TriggerSyncAsync(reader.ConnectorId, syncRequest, cancellationToken);
+            var result = await _syncService.TriggerSyncAsync(
+                reader.ConnectorId, SyncRequest.Recorrection(from, now), cancellationToken);
             outcomes.Add(new RecorrectOutcome(reader.ConnectorId, OutcomeOf(result)));
         }
 
