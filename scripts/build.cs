@@ -178,7 +178,7 @@ if (!skipGateway)
     if (push)
         gatewayArgs.Add($"-p:ContainerRegistry={registry}");
 
-    // See the gateway step in .github/workflows/docker-publish.yml.
+    // See the digest rule in the header of .github/workflows/docker-publish.yml.
     Run("dotnet", [.. gatewayArgs], env: new() { ["SOURCE_DATE_EPOCH"] = "0" });
     Console.WriteLine($"    Tagged: {imageRepository}/nocturne-gateway:{version}");
 }

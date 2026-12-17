@@ -337,7 +337,8 @@ chromium shell, and unpacking the build's assemblies.
 
 Container images are published by `docker-publish.yml`: `:develop` and `:main-<sha7>` on every
 push to main, the version tag and `:latest` on a `v*` release tag (a pre-release tag does not move
-`:latest`). Pull requests publish no images: `images` and `home-assistant-image` build them on the runner.
+`:latest`). Pull requests publish no images: `images` and `home-assistant-image` build them on the runner, and
+`image-digests` builds the gateway and the demo service twice, at two commits, and fails when a digest differs.
 
 ## Adding tests
 

@@ -50,6 +50,7 @@ jobs:
       sdk: ${{ steps.filter.outputs.sdk == 'true' || github.event_name != 'pull_request' }}
       slots: ${{ steps.filter.outputs.slots == 'true' || github.event_name != 'pull_request' }}
       homeAssistant: ${{ steps.filter.outputs.homeAssistant == 'true' || github.event_name != 'pull_request' }}
+      imageDigests: ${{ steps.filter.outputs.imageDigests == 'true' || github.event_name != 'pull_request' }}
     steps:
       - uses: actions/checkout@v5
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -152,6 +153,21 @@ jobs:
               - 'src/Web/packages/app/vite.report-image-worker.config.ts'
               - 'src/Web/packages/app/src/lib/server/report-image/**'
               - 'src/API/Nocturne.API/Nocturne.API.csproj'
+            # The gateway and the demo service, and every project they reference.
+            imageDigests:
+              - *shared
+              - 'src/*.props'
+              - 'src/Core/*.props'
+              - 'src/Gateway/**'
+              - 'src/Services/Nocturne.Services.Demo/**'
+              - 'src/Services/Nocturne.Services.Demo.Generation/**'
+              - 'src/Core/Nocturne.Core.Clinical/**'
+              - 'src/Core/Nocturne.Core.Constants/**'
+              - 'src/Core/Nocturne.Core.Contracts/**'
+              - 'src/Core/Nocturne.Core.Models/**'
+              - 'src/Connectors/Nocturne.Connectors.Core/**'
+              - 'src/Infrastructure/Nocturne.Infrastructure.Outbound/**'
+              - 'src/Aspire/Nocturne.Aspire.ServiceDefaults/**'
             composeBundle:
               - *shared
               - 'src/Aspire/**'
@@ -978,12 +994,6 @@ jobs:
         env:
           E2E_BUILDX_CACHE: type=gha,scope=e2e-web
         run: node scripts/stack.ts build
-      # The gateway image is not part of the e2e stack; this proves it still builds.
-      - name: Build the gateway image
-        run: >-
-          dotnet publish src/Gateway/Nocturne.Gateway -c Release -r linux-x64
-          -p:PublishProfile=DefaultContainer
-          -p:ContainerArchiveOutputPath="$RUNNER_TEMP/gateway.tar.gz"
       - name: Save the images
         run: |
           set -euo pipefail
@@ -1031,6 +1041,21 @@ jobs:
         run: >-
           bash .github/scripts/build-home-assistant-image.sh amd64 linux/amd64 nocturne-pr pr pr
           --tag nocturne-home-assistant-amd64:pr
+
+  # The digest rule (docker-publish.yml): the gateway and the demo service build to the same digest
+  # at any commit. It builds its own images, so it does not wait for `images`.
+  image-digests:
+    needs: changes
+    if: needs.changes.outputs.imageDigests == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup-dotnet
+        with:
+          nuget-cache-key: nuget-image-digests
+      - name: Build both images at two commits and compare their digests
+        run: bash .github/scripts/check-image-digests.sh
 
   # The e2e suite (e2e/): the images job's images started with docker compose, then the vitest API
   # specs and the Playwright web specs.
@@ -1533,6 +1558,7 @@ jobs:
       - integration-api
       - images
       - home-assistant-image
+      - image-digests
       - e2e
       - migration-upgrade
       - migration-overlap
