@@ -13,7 +13,7 @@ import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { runCustomReportTemplate } from "#lib/api/generated/customReportTemplateRuns.generated.remote.js";
 
 vi.mock("#lib/api/generated/metadatas.generated.remote.js", () => ({
-  getV4ApiLimits: () => ({ current: { maxDateSpanDays: 366 } }),
+  getV4ApiLimits: () => remoteQuery(() => ({ maxDateSpanDays: 366 })),
 }));
 vi.mock("#lib/api/generated/customReportTemplateRuns.generated.remote.js", () => ({
   runCustomReportTemplate: vi.fn(),

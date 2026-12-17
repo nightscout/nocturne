@@ -211,9 +211,8 @@ internal class TreatmentReadService : ITreatmentStore
             IReadOnlySet<int>? storedAt = null;
             await _store.KeyToServedAsync(
                 treatments,
-                async keyed =>
+                async () =>
                 {
-                    decomposition.KeyedToServed(keyed);
                     if (stored is not null)
                         servedBefore = await ServedBeforeInvalidAsync(treatments, ct);
                     return await _decomposer.DecomposeBatchAsync(treatments, origin, ct, decomposition);

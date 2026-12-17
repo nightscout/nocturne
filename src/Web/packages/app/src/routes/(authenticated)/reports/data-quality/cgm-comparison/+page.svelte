@@ -16,7 +16,7 @@
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import PairedGlucoseScatter from "#lib/components/reports/cgm-comparison/PairedGlucoseScatter.svelte";
-  import { bg, bgDelta, bgLabel } from "#lib/utils/formatting.js";
+  import { bgDelta, bgLabel, bgText, onePlacePercent } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
 
@@ -74,7 +74,7 @@
 
   const toleranceOptions = [5, 10, 15];
   const percent = (value: number | undefined) =>
-    value === undefined ? "-" : `${value.toFixed(1)}%`;
+    value === undefined ? "-" : onePlacePercent(value);
 </script>
 
 {#if resource.current}
@@ -194,7 +194,7 @@
                     Mean absolute difference ({bgLabel()})
                   </dt>
                   <dd class="text-xl font-semibold tabular-nums">
-                    {bg(metrics.meanAbsoluteDifferenceMgdl ?? 0)}
+                    {bgText(metrics.meanAbsoluteDifferenceMgdl ?? 0)}
                   </dd>
                 </div>
                 <div>
@@ -209,7 +209,7 @@
                 </div>
                 <div>
                   <dt class="text-xs text-muted-foreground">
-                    Within {bg(15)}
+                    Within {bgText(15)}
                     {bgLabel()} or 15%
                   </dt>
                   <dd class="text-xl font-semibold tabular-nums">

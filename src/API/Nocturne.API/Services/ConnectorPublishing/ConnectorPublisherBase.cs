@@ -310,8 +310,8 @@ internal abstract class ConnectorPublisherBase
     {
         var resolved = (await repository.ResolveUuidLegacyIdsAsync(ids, ct)).ToList();
         var held = new HashSet<string>(
-            await repository.GetHeldLegacyIdsAsync(
-                ids.Concat(resolved.Select(r => r.LegacyId)).ToHashSet(StringComparer.Ordinal), ct),
+            (await repository.GetHeldLegacyIdsAsync(
+                ids.Concat(resolved.Select(r => r.LegacyId)).ToHashSet(StringComparer.Ordinal), ct)).Held,
             StringComparer.Ordinal);
         foreach (var uuid in resolved)
         {

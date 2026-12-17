@@ -45,7 +45,7 @@ public class TenantControllerAttachOidcTests
         _subjectService.Verify(
             s => s.AttachOidcIdentityAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>(),
-                It.IsAny<string?>()),
+                It.IsAny<OidcAccountName?>(), It.IsAny<string?>()),
             Times.Never);
 
     private static void AssertBadRequest(IActionResult result, string code, string detail)
@@ -187,7 +187,7 @@ public class TenantControllerAttachOidcTests
         _subjectService.Verify(
             s => s.AttachOidcIdentityAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>(),
-                It.IsAny<string?>()),
+                It.IsAny<OidcAccountName?>(), It.IsAny<string?>()),
             Times.Never);
     }
 
@@ -207,7 +207,7 @@ public class TenantControllerAttachOidcTests
         _subjectService.Verify(
             s => s.AttachOidcIdentityAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>(),
-                It.IsAny<string?>()),
+                It.IsAny<OidcAccountName?>(), It.IsAny<string?>()),
             Times.Never);
     }
 

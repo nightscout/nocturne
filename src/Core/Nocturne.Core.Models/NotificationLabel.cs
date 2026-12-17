@@ -35,6 +35,15 @@ public enum NotificationLabel
     [EnumMember(Value = "relay_ending"), JsonStringEnumMemberName("relay_ending")]
     RelayEnding,
 
+    [EnumMember(Value = "relay_down"), JsonStringEnumMemberName("relay_down")]
+    RelayDown,
+
+    [EnumMember(Value = "relay_restored"), JsonStringEnumMemberName("relay_restored")]
+    RelayRestored,
+
+    [EnumMember(Value = "relay_discord_not_linked"), JsonStringEnumMemberName("relay_discord_not_linked")]
+    RelayDiscordNotLinked,
+
     [EnumMember(Value = "open_connectors"), JsonStringEnumMemberName("open_connectors")]
     OpenConnectors,
 

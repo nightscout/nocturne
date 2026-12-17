@@ -63,7 +63,8 @@ public class OidcAuthServiceRelaySignInTests : IAsyncLifetime
         _subjects.Setup(s => s.GetRelayPasskeyStandingAsync(_subjectId)).ReturnsAsync(RelayPasskeyStanding.None);
         _subjects
             .Setup(s => s.AttachOidcIdentityAsync(
-                _subjectId, _relay.Id, PairwiseSub, _relay.IssuerUrl, It.IsAny<string?>(), It.IsAny<bool>(), "google"))
+                _subjectId, _relay.Id, PairwiseSub, _relay.IssuerUrl, It.IsAny<string?>(), It.IsAny<bool>(),
+                It.IsAny<OidcAccountName?>(), "google"))
             .ReturnsAsync((OidcLinkOutcome.Created, Guid.NewGuid()));
 
         var http = new Mock<IHttpClientFactory>();
@@ -83,6 +84,7 @@ public class OidcAuthServiceRelaySignInTests : IAsyncLifetime
             new SignInCompletion(Mock.Of<ITotpService>(), Mock.Of<ITenantMemberService>(),
                 Mock.Of<ISessionService>(), _subjects.Object, Mock.Of<IAuthAuditService>()),
             _rig.SignIn,
+            PendingIdentityLinks.OfferingNothing(),
             new EphemeralDataProtectionProvider(),
             Options.Create(new OidcOptions()),
             Options.Create(new BaseDomainOptions { BaseDomain = "night.example" }),
@@ -306,7 +308,7 @@ public class OidcAuthServiceRelaySignInTests : IAsyncLifetime
         _subjects.Verify(
             s => s.AttachOidcIdentityAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(),
-                It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<string?>()),
+                It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<OidcAccountName?>(), It.IsAny<string?>()),
             Times.Never);
 
     /// <summary>The broker's token endpoint: records the form and the Authorization header it was sent, and answers the ID token.</summary>

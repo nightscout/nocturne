@@ -77,6 +77,23 @@ public class RelayEntitlements(
     }
 
     /// <summary>
+    /// The claims of <paramref name="token"/>, a compact JWS of type <paramref name="type"/>, when one
+    /// of the relay's keys signed it, fetching the keys again when it names one this instance has not
+    /// seen; null otherwise. Checks nothing of the claims.
+    /// </summary>
+    public async Task<TClaims?> ReadSignedAsync<TClaims>(string? token, string type, CancellationToken ct)
+        where TClaims : class
+    {
+        if (RelayJose.TryRead<TClaims>(token, type, _keys, out var keyId, out var claims))
+            return claims;
+        if (keyId is null || _keys.ContainsKey(keyId))
+            return null;
+
+        await RefetchKeysAsync(ct);
+        return RelayJose.TryRead(token, type, _keys, out _, out claims) ? claims : null;
+    }
+
+    /// <summary>
     /// Checks a token the relay sent and stores it unless the stored one was issued later
     /// (<see cref="IRelayRegistrationStore.SaveEntitlementAsync"/>). Returns the token when it passed
     /// the checks, stored or not.

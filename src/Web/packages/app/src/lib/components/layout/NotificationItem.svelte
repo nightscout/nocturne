@@ -16,6 +16,7 @@
   import { resolveNotificationIcon } from "#lib/utils/notification-icons.js";
   import { resolveNotificationLabel } from "#lib/utils/notification-labels.js";
   import { channelNoticeSubtitle } from "#lib/components/alerts/channelState.svelte.js";
+  import { relayFallbackText, relayHoldText } from "#lib/components/alerts/relayText.svelte.js";
   import InstallTiming from "#lib/components/notifications/InstallTiming.svelte";
   import InstanceKeyChanged from "#lib/components/notifications/InstanceKeyChanged.svelte";
   import { plural } from "#lib/utils/plural.js";
@@ -90,6 +91,12 @@
   });
   const relayEnded = $derived(notification.metadata?.["Ended"]?.toString() === "true");
   const relayServerAdmin = $derived(notification.metadata?.["ServerAdmin"]?.toString() === "true");
+  const relayRestored = $derived(notification.metadata?.["Restored"]?.toString() === "true");
+  const relayConnectCode = $derived(notification.metadata?.["connectCode"]?.toString());
+  const relayChannels = $derived.by(() => {
+    const channels = notification.metadata?.["Channels"];
+    return Array.isArray(channels) ? channels : [];
+  });
 </script>
 
 <div class={cn("flex items-start gap-3 border-b p-3", urgencyClasses, isRead && "opacity-60")}>
@@ -156,6 +163,28 @@
           Pay for the plan in your Nocturne account.
         {:else}
           Tell the admin of this server.
+        {/if}
+      </p>
+    {:else if notification.type === InAppNotificationType.SystemRelayOutage}
+      <p class="text-xs mt-0.5 opacity-75">
+        {#if relayRestored}
+          Alerts go through Nocturne Relay again.
+        {:else}
+          {relayHoldText(
+            notification.metadata?.["Hold"]?.toString(),
+            notification.metadata?.["Since"]?.toString()
+          )}
+          {relayFallbackText(relayChannels)}
+        {/if}
+      </p>
+    {:else if notification.type === InAppNotificationType.SystemRelayDiscordNotLinked}
+      <p class="text-xs mt-0.5 opacity-75">
+        Nocturne Relay has no link for your Discord account, so your Discord alerts go to the
+        fallback channels.
+        {#if relayConnectCode}
+          To link it again, run <code>/connect {relayConnectCode}</code> in Discord.
+        {:else}
+          To link it again, run <code>/connect</code> in Discord.
         {/if}
       </p>
     {:else if notification.type === InAppNotificationType.SystemInstanceKeyChanged || notification.type === InAppNotificationType.SystemInstanceKeyChangedPlatform}

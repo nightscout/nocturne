@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Moq;
+using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Alerts.Corpus;
 using Nocturne.API.Configuration;
 using Nocturne.API.Controllers.V4.Monitoring;
@@ -61,6 +62,7 @@ public class AlertRulesControllerRenotifyRequestTests
         var ctx = Context(database);
         var factory = new TestNocturneDbContextFactory(ctx);
         var controller = new AlertRulesController(
+            TestRelayGate.Off,
             factory,
             new TenantMembershipRepository(factory, AccountLinkRoutes.Off),
             new SubjectRepository(factory, AccountLinkRoutes.Off, time: TimeProvider.System),

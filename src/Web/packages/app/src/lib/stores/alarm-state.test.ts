@@ -38,32 +38,32 @@ vi.mock("#lib/audio/alarm-sounds.js", async () => {
 // A test that answers with a bare profile gets an alarm that fires with sound, at the sound,
 // volumes and vibration the profile stores, with the global volume at 100. Unlike the server, it
 // serves no urgency default for a profile that names no sound.
-vi.mock("#lib/api/generated/uiSettings.generated.remote.js", () => ({
-  getEffectiveAlarm: (args: unknown) => {
-    let current: unknown;
-    return {
-      refresh: async () => {
-        const read = await mocks.read(args);
-        current =
-          read && "fire" in read
-            ? read
-            : {
-                profile: read,
-                fire: true,
-                playSound: true,
-                soundId: read?.audio?.soundId,
-                vibrate: read?.vibration?.enabled,
-                maxVolume: read?.audio?.maxVolume,
-                startVolume: read?.audio?.startVolume,
-                emergencyContacts: [],
-              };
-      },
-      get current() {
-        return current;
-      },
-    };
-  },
-}));
+vi.mock("#lib/api/generated/uiSettings.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getEffectiveAlarm: (args: unknown) => {
+      let current: unknown;
+      return remoteQuery(() => current, {
+        refresh: async () => {
+          const read = await mocks.read(args);
+          current =
+            read && "fire" in read
+              ? read
+              : {
+                  profile: read,
+                  fire: true,
+                  playSound: true,
+                  soundId: read?.audio?.soundId,
+                  vibrate: read?.vibration?.enabled,
+                  maxVolume: read?.audio?.maxVolume,
+                  startVolume: read?.audio?.startVolume,
+                  emergencyContacts: [],
+                };
+        },
+      });
+    },
+  };
+});
 
 import * as alarmState from "./alarm-state.svelte";
 

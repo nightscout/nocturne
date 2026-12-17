@@ -34,6 +34,11 @@ public class SubjectOidcIdentity
     /// <summary>Email address from the OIDC provider's claims, if available.</summary>
     public string? Email { get; set; }
 
+    /// <summary>
+    /// What the account is called at the provider; null when the provider gives no name, or for an identity not signed in with since names were stored.
+    /// </summary>
+    public OidcAccountName? AccountName { get; set; }
+
     /// <summary>Whether the provider is Nocturne Relay (<see cref="OidcProvider.NocturneRelayType"/>).</summary>
     public bool IsNocturneRelay { get; set; }
 

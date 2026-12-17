@@ -90,6 +90,11 @@ public interface IInAppNotificationRepository
         string source,
         CancellationToken cancellationToken = default);
 
+    /// <summary>The active notifications from <paramref name="source"/> of every user the reader sees, oldest first.</summary>
+    Task<IReadOnlyList<InAppNotification>> GetEveryonesActiveBySourceAsync(
+        string source,
+        CancellationToken cancellationToken = default);
+
     /// <summary>Deletes the archived notifications archived before <paramref name="cutoff"/>.</summary>
     /// <returns>The number deleted.</returns>
     Task<int> DeleteArchivedBeforeAsync(

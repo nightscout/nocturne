@@ -13,6 +13,7 @@ using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Controllers.V4.Identity;
 using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Controllers.V4.Platform;
+using Nocturne.API.Controllers.V4.Relay;
 using Nocturne.API.Controllers.V4.Wrapped;
 using Nocturne.Core.Models.Authorization;
 using Xunit;
@@ -61,8 +62,12 @@ public class RequireInteractiveSessionTests
         { typeof(OidcController), nameof(OidcController.Link) },
         { typeof(OidcController), nameof(OidcController.LinkCallback) },
         { typeof(OidcController), nameof(OidcController.UnlinkIdentity) },
+        { typeof(PendingIdentityLinkController), nameof(PendingIdentityLinkController.Add) },
+        { typeof(PendingIdentityLinkController), nameof(PendingIdentityLinkController.Decline) },
 
         { typeof(ChatIdentityController), nameof(ChatIdentityController.ClaimLink) },
+        { typeof(RelayDiscordController), nameof(RelayDiscordController.AuthorizeRelayDiscord) },
+        { typeof(RelayDiscordController), nameof(RelayDiscordController.ReadRelayDiscordClaim) },
         { typeof(ConnectedAppsController), nameof(ConnectedAppsController.Revoke) },
         { typeof(CustomReportsController), nameof(CustomReportsController.CreateCustomReport) },
         { typeof(CustomReportsController), nameof(CustomReportsController.UpdateCustomReport) },

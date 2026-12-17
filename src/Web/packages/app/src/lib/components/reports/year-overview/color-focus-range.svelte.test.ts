@@ -238,7 +238,7 @@ describe("year overview color focus", () => {
     });
     await maximumInput("Time in Range").fill("101");
     await expect.element(maximumInput("Time in Range")).toHaveAttribute("aria-invalid", "true");
-    await expect.element(page.getByRole("alert")).toHaveTextContent("between 0 and 100 %");
+    await expect.element(page.getByRole("alert")).toHaveTextContent("between 0% and 100%");
     await expect.element(selected("window")).toHaveTextContent("[10,70]");
   });
 

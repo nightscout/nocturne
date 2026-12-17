@@ -66,6 +66,13 @@ public class OidcProvider
     public bool IsEnabled { get; set; } = true;
 
     /// <summary>
+    /// Whether a verified email this provider asserts may find an existing account for one of its
+    /// identities that no account holds yet, so the person is offered to add the identity by signing
+    /// in the usual way once (<see cref="OidcEmailTrust"/>).
+    /// </summary>
+    public bool TrustEmailForAccountMatching { get; set; }
+
+    /// <summary>
     /// Display order in login UI
     /// </summary>
     public int DisplayOrder { get; set; }

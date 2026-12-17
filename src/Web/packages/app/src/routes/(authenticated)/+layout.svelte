@@ -41,6 +41,7 @@
   import InitialReadsPrefetch from "#lib/components/layout/InitialReadsPrefetch.svelte";
   import GuestBanner from "#lib/components/layout/GuestBanner.svelte";
   import BackupSignInPrompt from "#lib/components/layout/BackupSignInPrompt.svelte";
+  import RelayDownBanner from "#lib/components/layout/RelayDownBanner.svelte";
   import RelayEndingBanner from "#lib/components/layout/RelayEndingBanner.svelte";
   import WrappedAnnouncement from "#lib/components/wrapped/entry/WrappedAnnouncement.svelte";
   import RecoveryEmailPrompt from "#lib/components/layout/RecoveryEmailPrompt.svelte";
@@ -341,6 +342,7 @@
           </div>
         {/if}
         {#if !tenantless && data.user && !data.isGuestSession && !data.isDemo}
+          <RelayDownBanner status={data.relayAlertStatus} />
           <RelayEndingBanner notice={data.relayNotice} />
           <BackupSignInPrompt show={data.showBackupSignInPrompt} />
           <RecoveryEmailPrompt

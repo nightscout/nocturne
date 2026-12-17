@@ -210,7 +210,7 @@ public static class DataSources
     /// uploader's records arrive under one value.
     /// </summary>
     public static readonly IReadOnlySet<string> NamesNoSingleUploader =
-        new HashSet<string>(StringComparer.OrdinalIgnoreCase) { MongoDbImport, NightscoutApiImport };
+        new[] { MongoDbImport, NightscoutApiImport }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Data imported from an unknown or unspecified source.

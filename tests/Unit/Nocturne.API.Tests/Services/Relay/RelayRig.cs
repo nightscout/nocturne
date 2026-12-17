@@ -25,17 +25,45 @@ internal sealed class RelayRig : IAsyncDisposable
         Wakeup = new RelayWakeup();
         var baseDomain = Microsoft.Extensions.Options.Options.Create(BaseDomain);
         Connector = new RelayConnector(
-            Store, Client, Entitlements, Wakeup, Options, baseDomain, Time, NullLogger<RelayConnector>.Instance);
+            Store, Client, Entitlements, Wakeup, OutageNotices, Options, baseDomain, Time, NullLogger<RelayConnector>.Instance);
         State = new RelayConnectionState(Time);
         SignIn = new RelaySignIn(
             Store, Entitlements, Providers.Object, SignInSwitch, Options, baseDomain, Time, NullLogger<RelaySignIn>.Instance);
+        Chat = new RelayChat(State, Time, ChatLog);
         Worker = new RelayWorker(
-            Store, Connector, Entitlements, Client, Relay.SocketConnector, State, Wakeup, SignIn, Time, WorkerLog)
+            Store, Connector, Entitlements, Client, Relay.SocketConnector, State, Wakeup, Chat, SignIn, Time, WorkerLog)
         {
             Jitter = () => 0.5,
         };
         Status = new RelayStatusReader(Store, Entitlements, State, Options, baseDomain, Providers.Object, Subjects.Object, SignInSwitch, Time);
+        Sender = new RelayDiscordSender(Chat, Time, NullLogger<RelayDiscordSender>.Instance);
+        Links = new RelayDiscordLinks(
+            Store, DiscordStore, Client, Entitlements, Chat, Options, Time, NullLogger<RelayDiscordLinks>.Instance);
+        DirectorySync = new RelayDirectorySync(Chat, DiscordStore, LinkNotices, Time, DirectoryLog);
     }
+
+    /// <summary>The Discord accounts whose notices the directory sync cleared, as the relay took their links.</summary>
+    public RecordingLinkNotices LinkNotices { get; } = new();
+
+    internal sealed class RecordingLinkNotices : IRelayDiscordLinkNotices
+    {
+        public List<string> Cleared { get; } = [];
+
+        public Task ClearLinkedAsync(string discordUserId, CancellationToken ct)
+        {
+            Cleared.Add(discordUserId);
+            return Task.CompletedTask;
+        }
+    }
+
+    public ListLogger<RelayDirectorySync> DirectoryLog { get; } = new();
+
+    public ListLogger<RelayChat> ChatLog { get; } = new();
+
+    public InMemoryRelayDiscordStore DiscordStore { get; } = new();
+    public RelayDiscordSender Sender { get; }
+    public RelayDiscordLinks Links { get; }
+    public RelayDirectorySync DirectorySync { get; }
 
     public ListLogger<RelayWorker> WorkerLog { get; } = new();
 
@@ -50,6 +78,20 @@ internal sealed class RelayRig : IAsyncDisposable
     /// <summary>The platform setting "Offer sign-in through Nocturne Relay", on until a test turns it off.</summary>
     public InMemoryRelaySignInSwitch SignInSwitch { get; } = new();
 
+    /// <summary>The outage messages the connector clears on a disconnect; none here.</summary>
+    public CountingOutageNotices OutageNotices { get; } = new();
+
+    internal sealed class CountingOutageNotices : IRelayOutageNotices
+    {
+        public int Cleared { get; private set; }
+
+        public Task ClearAsync(CancellationToken ct)
+        {
+            Cleared++;
+            return Task.CompletedTask;
+        }
+    }
+
     /// <summary>The server's base domain, which a test may change before it connects.</summary>
     public BaseDomainOptions BaseDomain { get; } = new() { BaseDomain = "night.example" };
     public FakeTimeProvider Time { get; }
@@ -61,6 +103,7 @@ internal sealed class RelayRig : IAsyncDisposable
     public RelayWakeup Wakeup { get; }
     public RelayConnector Connector { get; }
     public RelayConnectionState State { get; }
+    public RelayChat Chat { get; }
     public RelayWorker Worker { get; }
     public RelayStatusReader Status { get; }
 

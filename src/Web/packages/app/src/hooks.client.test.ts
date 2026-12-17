@@ -11,7 +11,6 @@ vi.mock("$app/env", () => ({
   },
 }));
 vi.mock("#lib/stores/member-storage.js", () => ({ clearIfSignedOut: vi.fn() }));
-vi.mock("$app/navigation", () => ({ invalidate: async () => {} }));
 
 import { handleError, init } from "./hooks.client";
 import { authInterceptorState } from "#lib/api/auth-interceptor.js";

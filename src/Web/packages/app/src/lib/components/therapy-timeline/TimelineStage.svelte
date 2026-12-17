@@ -17,12 +17,12 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import { DeviceEventIcon } from "#lib/components/icons/index.js";
   import {
-    bg,
     bgLabel,
     formatDateTimeCompact,
     formatMediumDateTime,
     formatShortDate,
     hourLabel,
+    bgText,
   } from "#lib/utils/formatting.js";
   import type { GlucoseThresholds } from "@nocturne/charts/core";
   import TimelineLane, { type LaneBandPoint, type LanePoint } from "./TimelineLane.svelte";
@@ -300,7 +300,7 @@
             value: sensitivity
               ? `${attributeValue(ProfileAttribute.Sensitivity, sensitivity.value)} ${unit}`
               : null,
-            detail: near ? `${bg(near.sensitivity ?? 0)} ${unit} from the loop` : null,
+            detail: near ? `${bgText(near.sensitivity ?? 0)} ${unit} from the loop` : null,
           };
         }
         case "carbRatio": {
@@ -332,7 +332,7 @@
             );
             const bucket = trace.length > 1 ? trace[1].t - trace[0].t : 0;
             if (Math.abs(nearest.t - at) <= Math.max(bucket, 5 * 60_000))
-              value = `${bg(nearest.v)} ${bgLabel()}`;
+              value = `${bgText(nearest.v)} ${bgLabel()}`;
           }
           return { key, label: "Glucose", value, detail: null };
         }
@@ -429,7 +429,7 @@
               class: "stroke-foreground/70 stroke-2",
             },
           ]}
-          axisFormat={(v) => String(bg(v))}
+          axisFormat={(v) => bgText(v)}
         />
         <TimelineLane
           label="Carb ratio"
@@ -466,7 +466,7 @@
               class: "fill-foreground/30 stroke-foreground stroke-1",
             })),
           ]}
-          axisFormat={(v) => String(bg(v))}
+          axisFormat={(v) => bgText(v)}
         />
       {/if}
     {/if}
@@ -490,7 +490,7 @@
             { key: "spread", points: trace, class: "fill-glucose-in-range/25" },
           ]}
           lines={[{ key: "average", points: trace, class: "stroke-glucose-in-range stroke-2" }]}
-          axisFormat={(v) => String(bg(v))}
+          axisFormat={(v) => bgText(v)}
         />
       {:else if trace.length <= 1}
         <p class="border-t border-border py-3 text-sm text-muted-foreground">

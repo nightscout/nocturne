@@ -19,10 +19,11 @@
     whole: number;
     title: string;
     context?: string | null;
+    locale: string;
     withUnit: (value: number, field: ReportField) => string;
   }
 
-  let { still, layout, single, whole, title, context = null, withUnit }: Props = $props();
+  let { still, layout, single, whole, title, context = null, locale, withUnit }: Props = $props();
 
   const theme = $derived(still.theme);
   const text = $derived(staticText(theme));
@@ -67,6 +68,7 @@
         <StaticFrame {theme} {title} {context} />
         <StaticStackedBar
           {theme}
+          {locale}
           segments={layout.segments.map((s) => ({ key: s.field.name, label: s.field.label, value: s.value, color: s.color }))}
           x={0}
           y={Math.max(8, chart.height * 0.2)}

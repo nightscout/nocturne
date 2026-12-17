@@ -62,16 +62,35 @@ public sealed record RelayRegistration(
 }
 
 /// <summary>
-/// The registration without its private keys: enough to read the stored entitlement token, for
-/// the reads that run on every page and every hour.
+/// The registration without its private keys: enough to read the stored entitlement token and the
+/// socket, for the reads that run on every page, every alert and every hour.
 /// </summary>
 public sealed record RelayRegistrationSummary(
     string? InstanceId,
     string? KeyThumbprint,
     string? EntitlementToken,
     DateTimeOffset? EntitlementFetchedAt,
-    RelayProblem? Problem)
+    RelayProblem? Problem,
+    DateTimeOffset? ConnectedAt = null,
+    RelaySocketRecord? Socket = null,
+    DateTimeOffset? OutageSince = null)
 {
+    /// <summary>
+    /// The chat platforms the bot reaches through the relay, from its latest heartbeat; null when it
+    /// has not reported since this server connected.
+    /// </summary>
+    public IReadOnlySet<string>? RelayPlatforms { get; init; }
+
+    /// <summary>
+    /// Whether the relay offered Discord and its latest hello did not (<see cref="RelayDiscordRecord.Withdrawn"/>):
+    /// Discord counts as a failing transport, so its channels fall back until the relay offers it
+    /// again or an admin gives the bot a Discord of its own or turns Discord off.
+    /// </summary>
+    public bool DiscordWithdrawn { get; init; }
+
+    /// <summary>The reason of the failing Discord transport while <see cref="DiscordWithdrawn"/>.</summary>
+    public const string DiscordWithdrawnReason = "withdrawn";
+
     public static readonly RelayRegistrationSummary None = new(null, null, null, null, null);
 
     /// <inheritdoc cref="RelayRegistration.Origin"/>
@@ -121,12 +140,37 @@ public interface IRelayRegistrationStore
     Task DeleteAsync(CancellationToken ct);
 
     /// <summary>
-    /// Takes or renews the right to hold the socket until <paramref name="until"/>. False while
-    /// another process holds it.
+    /// Takes or renews the right to hold the socket until <paramref name="until"/>, recording
+    /// <paramref name="report"/> of it. False while another process holds it.
     /// </summary>
-    Task<bool> TryHoldSocketAsync(Guid holder, DateTimeOffset now, DateTimeOffset until, CancellationToken ct);
+    Task<bool> TryHoldSocketAsync(Guid holder, DateTimeOffset now, DateTimeOffset until, RelaySocketReport report, CancellationToken ct);
 
-    Task ReleaseSocketAsync(Guid holder, CancellationToken ct);
+    /// <summary>Gives up the socket, recording it closed at <paramref name="now"/>.</summary>
+    Task ReleaseSocketAsync(Guid holder, DateTimeOffset now, CancellationToken ct);
+
+    /// <summary>
+    /// Counts a send through the relay at <paramref name="now"/>: a failure through the relay's own
+    /// fault adds one to the failures in a row, a delivery clears them. Replicas share the count.
+    /// </summary>
+    Task RecordSendAsync(bool delivered, DateTimeOffset now, CancellationToken ct);
+
+    /// <summary>
+    /// Records the chat platforms the bot reaches through the relay, so that every replica, and a
+    /// process that just started, reads the same ones.
+    /// </summary>
+    Task RecordRelayPlatformsAsync(IReadOnlyCollection<string> platforms, CancellationToken ct);
+
+    /// <summary>
+    /// Records that the relay stopped delivering at <paramref name="now"/>, unless an outage is
+    /// recorded already. True for the one caller that recorded it.
+    /// </summary>
+    Task<bool> TryBeginOutageAsync(DateTimeOffset now, CancellationToken ct);
+
+    /// <summary>
+    /// Clears the recorded outage. Its start for the one caller that cleared it; null when none was
+    /// recorded or another caller cleared it first.
+    /// </summary>
+    Task<DateTimeOffset?> TryEndOutageAsync(CancellationToken ct);
 }
 
 /// <inheritdoc />
@@ -193,19 +237,49 @@ public sealed class RelayRegistrationStore(INocturneDbContextFactory contexts, I
         await using var db = await contexts.CreatePlatformAsync(ct);
         var row = await db.RelayRegistrations.AsNoTracking()
             .Where(r => r.Id == Id)
-            .Select(r => new { r.InstanceId, r.PublicJwk, r.EntitlementToken, r.EntitlementFetchedAt, r.LastError, r.Origin })
-            .SingleOrDefaultAsync(ct);
-        return row is null
-            ? RelayRegistrationSummary.None
-            : new RelayRegistrationSummary(
-                row.InstanceId,
-                ThumbprintOf(row.PublicJwk),
-                row.EntitlementToken,
-                row.EntitlementFetchedAt is { } fetchedAt ? Utc(fetchedAt) : null,
-                ParseProblem(row.LastError))
+            .Select(r => new
             {
-                Origin = row.Origin,
-            };
+                r.InstanceId,
+                r.PublicJwk,
+                r.EntitlementToken,
+                r.EntitlementFetchedAt,
+                r.LastError,
+                r.ConnectedAt,
+                r.SocketOpen,
+                r.SocketChangedAt,
+                r.SocketHeartbeatAt,
+                r.SocketTransports,
+                r.SocketLeaseExpiresAt,
+                r.SendFailures,
+                r.SendFailedAt,
+                r.RelayPlatforms,
+                r.OutageSince,
+                r.Origin,
+                DiscordWithdrawn = r.DiscordApplicationId != null && r.DiscordConnectCode == null,
+            })
+            .SingleOrDefaultAsync(ct);
+        if (row is null)
+            return RelayRegistrationSummary.None;
+
+        var report = new RelaySocketReport(
+            row.SocketOpen,
+            Utc(row.SocketChangedAt),
+            Utc(row.SocketHeartbeatAt),
+            ReadTransports(row.SocketTransports));
+        return new RelayRegistrationSummary(
+            row.InstanceId,
+            ThumbprintOf(row.PublicJwk),
+            row.EntitlementToken,
+            Utc(row.EntitlementFetchedAt),
+            ParseProblem(row.LastError),
+            Utc(row.ConnectedAt),
+            new RelaySocketRecord(report, Utc(row.SocketLeaseExpiresAt), row.SendFailures, Utc(row.SendFailedAt)),
+            Utc(row.OutageSince))
+        {
+            RelayPlatforms = RelayPlatformList.Read(row.RelayPlatforms),
+            DiscordWithdrawn = row.DiscordWithdrawn,
+            Origin = row.Origin,
+        };
     }
 
     public async Task BeginConnectAsync(RelayPendingConnectState pending, CancellationToken ct)
@@ -256,6 +330,11 @@ public sealed class RelayRegistrationStore(INocturneDbContextFactory contexts, I
                 .SetProperty(r => r.ConnectedAt, now.UtcDateTime)
                 .SetProperty(r => r.Origin, r => r.PendingOrigin)
                 .SetProperty(r => r.PendingOrigin, (string?)null)
+                .SetProperty(r => r.SendFailures, 0)
+                .SetProperty(r => r.SendFailedAt, (DateTime?)null)
+                .SetProperty(r => r.RelayPlatforms, (string?)null)
+                .SetProperty(r => r.DiscordApplicationId, r => r.InstanceId == instanceId ? r.DiscordApplicationId : null)
+                .SetProperty(r => r.DiscordConnectCode, r => r.InstanceId == instanceId ? r.DiscordConnectCode : null)
                 .SetProperty(r => r.EntitlementToken, entitlementToken)
                 .SetProperty(r => r.EntitlementFetchedAt, fetchedAt)
                 .SetProperty(r => r.LastError, (string?)null)
@@ -345,30 +424,107 @@ public sealed class RelayRegistrationStore(INocturneDbContextFactory contexts, I
         await db.RelayRegistrations.Where(r => r.Id == Id).ExecuteDeleteAsync(ct);
     }
 
-    public async Task<bool> TryHoldSocketAsync(Guid holder, DateTimeOffset now, DateTimeOffset until, CancellationToken ct)
+    public async Task<bool> TryHoldSocketAsync(
+        Guid holder, DateTimeOffset now, DateTimeOffset until, RelaySocketReport report, CancellationToken ct)
     {
         await using var db = await contexts.CreatePlatformAsync(ct);
         var at = now.UtcDateTime;
+        var changedAt = report.ChangedAt?.UtcDateTime;
+        var heartbeatAt = report.HeartbeatAt?.UtcDateTime;
+        var transports = JsonSerializer.Serialize(report.Transports);
+        var opened = report.Open;
         var updated = await db.RelayRegistrations
             .Where(r => r.Id == Id
                 && (r.SocketHolder == null || r.SocketHolder == holder || r.SocketLeaseExpiresAt == null || r.SocketLeaseExpiresAt < at))
             .ExecuteUpdateAsync(s => s
                 .SetProperty(r => r.SocketHolder, holder)
-                .SetProperty(r => r.SocketLeaseExpiresAt, until.UtcDateTime), ct);
+                .SetProperty(r => r.SocketLeaseExpiresAt, until.UtcDateTime)
+                .SetProperty(r => r.SendFailures, r => opened && (!r.SocketOpen || r.SocketChangedAt != changedAt) ? 0 : r.SendFailures)
+                .SetProperty(r => r.SocketOpen, report.Open)
+                .SetProperty(r => r.SocketChangedAt, changedAt)
+                .SetProperty(r => r.SocketHeartbeatAt, heartbeatAt)
+                .SetProperty(r => r.SocketTransports, transports), ct);
         return updated == 1;
     }
 
-    public async Task ReleaseSocketAsync(Guid holder, CancellationToken ct)
+    public async Task ReleaseSocketAsync(Guid holder, DateTimeOffset now, CancellationToken ct)
     {
         await using var db = await contexts.CreatePlatformAsync(ct);
+        var at = now.UtcDateTime;
         await db.RelayRegistrations
             .Where(r => r.Id == Id && r.SocketHolder == holder)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(r => r.SocketHolder, (Guid?)null)
-                .SetProperty(r => r.SocketLeaseExpiresAt, (DateTime?)null), ct);
+                .SetProperty(r => r.SocketLeaseExpiresAt, (DateTime?)null)
+                .SetProperty(r => r.SocketOpen, false)
+                .SetProperty(r => r.SocketChangedAt, at), ct);
+    }
+
+    public async Task RecordSendAsync(bool delivered, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var db = await contexts.CreatePlatformAsync(ct);
+        var rows = db.RelayRegistrations.Where(r => r.Id == Id);
+        var at = now.UtcDateTime;
+        if (delivered)
+            await rows.Where(r => r.SendFailures != 0).ExecuteUpdateAsync(s => s.SetProperty(r => r.SendFailures, 0), ct);
+        else
+            await rows.ExecuteUpdateAsync(s => s
+                .SetProperty(r => r.SendFailures, r => r.SendFailures + 1)
+                .SetProperty(r => r.SendFailedAt, at), ct);
+    }
+
+    public async Task RecordRelayPlatformsAsync(IReadOnlyCollection<string> platforms, CancellationToken ct)
+    {
+        var stored = RelayPlatformList.Write(platforms);
+        await using var db = await contexts.CreatePlatformAsync(ct);
+        await db.RelayRegistrations
+            .Where(r => r.Id == Id && (r.RelayPlatforms == null || r.RelayPlatforms != stored))
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.RelayPlatforms, stored), ct);
+    }
+
+    public async Task<bool> TryBeginOutageAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        await using var db = await contexts.CreatePlatformAsync(ct);
+        var at = now.UtcDateTime;
+        return await db.RelayRegistrations
+            .Where(r => r.Id == Id && r.OutageSince == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.OutageSince, at), ct) == 1;
+    }
+
+    public async Task<DateTimeOffset?> TryEndOutageAsync(CancellationToken ct)
+    {
+        await using var db = await contexts.CreatePlatformAsync(ct);
+        var since = await db.RelayRegistrations.AsNoTracking()
+            .Where(r => r.Id == Id)
+            .Select(r => r.OutageSince)
+            .SingleOrDefaultAsync(ct);
+        if (since is not { } recorded)
+            return null;
+
+        var cleared = await db.RelayRegistrations
+            .Where(r => r.Id == Id && r.OutageSince == recorded)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.OutageSince, (DateTime?)null), ct);
+        return cleared == 1 ? Utc(recorded) : null;
     }
 
     private static DateTimeOffset Utc(DateTime value) => new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
+
+    private static DateTimeOffset? Utc(DateTime? value) => value is { } v ? Utc(v) : null;
+
+    private static List<RelayTransportStatus> ReadTransports(string? json)
+    {
+        if (json is null)
+            return [];
+
+        try
+        {
+            return JsonSerializer.Deserialize<List<RelayTransportStatus>>(json) ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
 
     /// <summary>
     /// The key in <paramref name="payload"/>, or null when the key ring no longer holds the key that

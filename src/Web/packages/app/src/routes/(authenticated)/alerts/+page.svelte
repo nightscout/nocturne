@@ -44,6 +44,8 @@
   import { resolve } from "$app/paths";
 
   import AlertRuleRow from "#lib/components/alerts/AlertRuleRow.svelte";
+  import RelayFallbackCard from "#lib/components/alerts/RelayFallbackCard.svelte";
+  import { getChannelStatuses } from "#lib/api/generated/systems.generated.remote.js";
   import ChannelsNotSent from "#lib/components/alerts/ChannelsNotSent.svelte";
   import { channelNotSentMessage } from "#lib/components/alerts/channelState.svelte.js";
   import DndNoticeStrip from "#lib/components/alerts/DndNoticeStrip.svelte";
@@ -68,6 +70,10 @@
   const activeAlertsQuery = getActiveAlerts();
   const historyQuery = getAlertHistory({ page: 1, pageSize: 50 });
   const dndQuery = getTenantAlertSettings();
+  const channelStatusQuery = getChannelStatuses();
+  const anyRelayed = $derived(
+    (channelStatusQuery.current?.channels ?? []).some((c) => c.viaRelay === true)
+  );
   startQueries(rulesQuery, activeAlertsQuery, historyQuery, dndQuery);
   refreshOnReturn(() => void dndQuery.refresh());
 
@@ -425,6 +431,10 @@
         {/if}
       </CardContent>
     </Card>
+
+    {#if anyRelayed}
+      <RelayFallbackCard canEdit={canManageAlerts} />
+    {/if}
 
     <!-- Lives here because it answers this page's "where you're notified". -->
     <Card>

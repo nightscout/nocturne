@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,7 +19,7 @@ vi.mock("sveltekit-search-params", async () => {
 });
 
 vi.mock("#lib/api/generated/metadatas.generated.remote.js", () => ({
-  getV4ApiLimits: () => ({ current: undefined }),
+  getV4ApiLimits: () => remoteQuery(() => undefined),
 }));
 
 import DateRangePicker from "./date-range-picker.svelte";

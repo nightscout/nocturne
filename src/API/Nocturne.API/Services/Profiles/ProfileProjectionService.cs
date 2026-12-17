@@ -366,6 +366,11 @@ public class ProfileProjectionService : IProfileProjectionService
     /// concerned: a document that joined a deleted row from behind another deleted row is re-sent
     /// by that one.
     /// </summary>
+    /// <remarks>
+    /// A dependent is re-sent whether or not the write changed what it reads. The page holds the row as
+    /// it stands, not as it stood before the write, so the two cannot be told apart here: a repeat
+    /// leaves a client with the copy it has, and a dependent held back could leave it with a wrong one.
+    /// </remarks>
     private static Dictionary<string, long> ResentDependents(
         IReadOnlyList<HistoryRecord<TherapySettings>> page,
         IReadOnlyList<ProfileStoreRow> storeIndex,

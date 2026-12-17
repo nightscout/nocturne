@@ -48,6 +48,11 @@ public class RelayClient(IHttpClientFactory httpClients, IOptions<RelayOptions> 
     public Task<RelayResponse<object>> DisconnectAsync(RelayKey key, string? entitlementToken, CancellationToken ct) =>
         SendAsync<object>(HttpMethod.Delete, RelayProtocol.InstancePath, key, entitlementToken, null, ct);
 
+    /// <summary>Asks the relay for the Discord authorization address of a relayed sign-in with Discord (wire protocol v1.4 section 7).</summary>
+    public Task<RelayResponse<RelayDiscordAuthorizeResponse>> AuthorizeDiscordAsync(
+        RelayKey key, string entitlementToken, RelayDiscordAuthorizeRequest request, CancellationToken ct) =>
+        SendAsync<RelayDiscordAuthorizeResponse>(HttpMethod.Post, RelayProtocol.DiscordAuthorizePath, key, entitlementToken, request, ct);
+
     /// <summary>The relay's entitlement signing keys (<see cref="RelayJose.ReadKeySet"/>).</summary>
     public async Task<IReadOnlyDictionary<string, RelayPublicJwk>> GetKeySetAsync(CancellationToken ct)
     {

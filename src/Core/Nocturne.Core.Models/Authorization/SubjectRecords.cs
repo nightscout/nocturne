@@ -38,6 +38,7 @@ public sealed record NewOidcLink(
     string Issuer,
     string? Email,
     DateTime LinkedAt,
+    OidcAccountName? AccountName = null,
     string? UpstreamProvider = null);
 
 /// <summary>A stored subject.</summary>
@@ -240,6 +241,7 @@ public sealed record NewSubjectOidcIdentity(
     string Issuer,
     string? Email,
     DateTime LinkedAt,
+    OidcAccountName? AccountName = null,
     string? UpstreamProvider = null);
 
 /// <summary>An OIDC identity with the subject it links to.</summary>

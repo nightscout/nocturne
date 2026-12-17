@@ -143,6 +143,8 @@ public class ValidatorColumnCapTests
         ["CompressionLowController.TriggerDetection"] = NotStored,
         ["ContentContributionsController.AcceptRelayedContribution"] = NotStored,
         ["ContentContributionsController.SubmitContribution"] = NotStored,
+        ["RelayChatController.SendRelayChatDiscord"] = NotStored,
+        ["RelayDiscordController.AuthorizeRelayDiscord"] = NotStored,
         ["DemoAdminController.SeedExtras"] = NotStored,
         ["GlucoseProcessingSettingsController.SetPreference"] = NotStored,
         ["SetupTherapyController.EnterTherapySettings"] = NotStored,
@@ -163,6 +165,7 @@ public class ValidatorColumnCapTests
         ["CustomReportsController.CreateCustomReport"] = CappedByTheAction,
         ["CustomReportsController.UpdateCustomReport"] = CappedByTheAction,
         ["ExternalNotificationsController.Send"] = CappedByTheAction,
+        ["RelayDiscordController.ReadRelayDiscordClaim"] = CappedByTheAction,
         ["TenantNotificationsController.Send"] = CappedByTheAction,
         ["TranslationsController.UpsertDrafts"] = CappedByTheAction,
         ["DevAdminController.CreateTenant"] = DevelopmentOnly,
@@ -222,6 +225,7 @@ public class ValidatorColumnCapTests
 
     private static readonly Dictionary<string, string> NotStoredInAColumn = new()
     {
+        ["MarkFailedRequest.RelayError"] = "read to tell the member whose Discord account Nocturne Relay holds no link for, and never stored",
         ["CreateLabHbA1cResultRequest.Unit"] = "refused unless it is percent or mmol/mol, and converted to the stored percent value",
         ["Food.CreatedAt"] = "read back from the food's own created timestamp and never stored from the body",
         ["BodyWeight.UpstreamIdentifier"] = "read from an upstream document and never mapped onto the body weight entity",

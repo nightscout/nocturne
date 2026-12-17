@@ -11,7 +11,7 @@
     type HourlyPattern,
     type HourlyPatterns,
   } from "#lib/api/index.js";
-  import { bg, bgLabel } from "#lib/utils/formatting.js";
+  import { bgLabel, bgText, fixedPercent } from "#lib/utils/formatting.js";
   import HourBandStrip from "./HourBandStrip.svelte";
   import { hourSpan } from "./hour-labels";
 
@@ -32,7 +32,7 @@
   const low = $derived(report.thresholds?.low);
   const veryLow = $derived(report.thresholds?.veryLow);
 
-  const percent = (value: number | undefined, digits = 0) => `${(value ?? 0).toFixed(digits)}%`;
+  const percent = (value: number | undefined, digits = 0) => fixedPercent(value ?? 0, digits);
 
   function excursionText(hour: HourlyPattern): string {
     switch (hour.mainExcursion) {
@@ -144,7 +144,7 @@
         <div class="bg-card" data-testid="most-below-hours">
           {@render column(
             "Most time below range",
-            `The hours with the largest share of readings ${low != null ? `under ${bg(low)} ${bgLabel()}` : "below range"}, among those that went below range on at least ${minimumLowDays} days.`
+            `The hours with the largest share of readings ${low != null ? `under ${bgText(low)} ${bgLabel()}` : "below range"}, among those that went below range on at least ${minimumLowDays} days.`
           )}
           {#if mostBelow.length > 0}
             <ol class="divide-y">
@@ -154,7 +154,7 @@
                   percent(hour.belowRange, 1),
                   "below range",
                   veryLow != null
-                    ? `${percent(hour.timeInRange?.veryLow, 1)} under ${bg(veryLow)} ${bgLabel()}`
+                    ? `${percent(hour.timeInRange?.veryLow, 1)} under ${bgText(veryLow)} ${bgLabel()}`
                     : `${percent(hour.timeInRange?.veryLow, 1)} very low`
                 )}
               {/each}

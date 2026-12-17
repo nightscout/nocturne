@@ -19,6 +19,8 @@ import {
   bgText,
   formatLocale,
   formatMediumDate,
+  percentFigure,
+  typedPercent,
 } from "#lib/utils/formatting.js";
 import { plural } from "#lib/utils/plural.js";
 
@@ -70,14 +72,18 @@ function unitWords(goal: Partial<Pick<GoalView, "unit" | "glucose">>): string {
  * gives it.
  */
 export function measureValue(goal: FiguredGoal, value: number): string {
+  if (goal.unit === "%") return typedPercent(value);
   const number = valueNumber(goal, value);
-  if (goal.unit === "%") return `${number}%`;
   const unit = unitWords(goal);
   return unit ? `${number} ${unit}` : number;
 }
 
 /** The value and its unit apart, for a figure set large beside a small unit. */
 export function figureParts(goal: FiguredGoal, value: number): { value: string; unit: string } {
+  if (goal.unit === "%") {
+    const { text, sign } = percentFigure(value, "typed");
+    return { value: text, unit: sign };
+  }
   return { value: valueNumber(goal, value), unit: unitWords(goal) };
 }
 
@@ -175,7 +181,7 @@ export function standing(goal: GoalView): string {
     case GoalOutcome.TooLittleData:
       if (progress.coverage == null)
         return `${overdue}${plural(goal.days, ["Too little data in the last # day.", "Too little data in the last # days."])}`;
-      return `${overdue}Too little data. The sensor data covers ${written(progress.coverage, placesOf(progress.coverage))}% of the last ${plural(goal.days, ["# day", "# days"])}.`;
+      return `${overdue}Too little data. The sensor data covers ${typedPercent(progress.coverage)} of the last ${plural(goal.days, ["# day", "# days"])}.`;
     default: {
       const notMet = overdue ? `${overdue}Not met.` : "";
       if (progress.distance == null || progress.distance === 0) return notMet || "Not met.";
@@ -255,7 +261,7 @@ function standingShort(goal: GoalView): string | null {
     case GoalOutcome.TooLittleData:
       return progress.coverage == null
         ? "Too little data"
-        : `Too little data, ${written(progress.coverage, placesOf(progress.coverage))}% covered`;
+        : `Too little data, ${typedPercent(progress.coverage)} covered`;
     default: {
       if (progress.distance == null || progress.distance === 0) return "Not met";
       const size = amount(goal, Math.abs(progress.distance));

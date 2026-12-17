@@ -24,7 +24,6 @@
   import { computeTrackLayout } from "@nocturne/charts/core";
   import type {
     ChartBasalPoint,
-    DisplayProfileSpan,
     DisplaySpan,
     DisplayTempBasalSpan,
     DisplayTemporaryTargetSpan,
@@ -106,11 +105,7 @@
 
   const pumpModeSpans = $derived(laneSpans("pump-mode"));
   const overrideSpans = $derived(laneSpans("override"));
-  const profileSpans = $derived(
-    laneSpans("profile").map(
-      (span): DisplayProfileSpan => ({ ...span, profileName: span.state ?? "" })
-    )
-  );
+  const profileSpans = $derived(laneSpans("profile"));
   const activitySpans = $derived(laneSpans("activity"));
   const temporaryTargetSpans = $derived(
     spanIndices.map(

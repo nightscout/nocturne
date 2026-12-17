@@ -204,3 +204,95 @@ public sealed class RelayStatus
     /// <summary>The platform setting "Offer sign-in through Nocturne Relay" (<c>IRelaySignInSwitch</c>).</summary>
     public bool SignInSwitchOn { get; init; }
 }
+
+/// <summary>How the relay is doing for alert delivery (<c>RelayHealth.Judge</c>).</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<RelayHealthState>))]
+public enum RelayHealthState
+{
+    /// <summary>This server is not connected to the relay.</summary>
+    [EnumMember(Value = "not_connected"), JsonStringEnumMemberName("not_connected")]
+    NotConnected,
+
+    [EnumMember(Value = "up"), JsonStringEnumMemberName("up")]
+    Up,
+
+    /// <summary>Relay channels still deliver: the socket is reconnecting, heartbeats are late, or a transport reports errors.</summary>
+    [EnumMember(Value = "degraded"), JsonStringEnumMemberName("degraded")]
+    Degraded,
+
+    /// <summary>Relay channels do not deliver; <see cref="RelayHold"/> says why.</summary>
+    [EnumMember(Value = "down"), JsonStringEnumMemberName("down")]
+    Down,
+}
+
+/// <summary>Why channels on the relay do not deliver, or <see cref="None"/> when they do.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<RelayHold>))]
+public enum RelayHold
+{
+    [EnumMember(Value = "none"), JsonStringEnumMemberName("none")]
+    None,
+
+    [EnumMember(Value = "not_connected"), JsonStringEnumMemberName("not_connected")]
+    NotConnected,
+
+    /// <summary>The relay does not accept the key of this server, or this server cannot read it.</summary>
+    [EnumMember(Value = "key_refused"), JsonStringEnumMemberName("key_refused")]
+    KeyRefused,
+
+    /// <summary>This server has no current plan token.</summary>
+    [EnumMember(Value = "no_plan_token"), JsonStringEnumMemberName("no_plan_token")]
+    NoPlanToken,
+
+    [EnumMember(Value = "plan_ended"), JsonStringEnumMemberName("plan_ended")]
+    PlanEnded,
+
+    /// <summary>No socket to the relay for <c>RelayHealth.DownAfter</c>.</summary>
+    [EnumMember(Value = "not_reachable"), JsonStringEnumMemberName("not_reachable")]
+    NotReachable,
+
+    /// <summary>The last <c>RelayHealth.FailedSendsDown</c> sends through the relay failed.</summary>
+    [EnumMember(Value = "sends_failing"), JsonStringEnumMemberName("sends_failing")]
+    SendsFailing,
+
+    /// <summary>The relay reports that it cannot reach a channel's platform. Said of a channel only, never of the relay.</summary>
+    [EnumMember(Value = "transport_failing"), JsonStringEnumMemberName("transport_failing")]
+    TransportFailing,
+}
+
+/// <summary>Why an alert went to the fallback channels instead of a channel on Nocturne Relay.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<RelayFallbackReason>))]
+public enum RelayFallbackReason
+{
+    [EnumMember(Value = "not_connected"), JsonStringEnumMemberName("not_connected")]
+    NotConnected,
+
+    [EnumMember(Value = "key_refused"), JsonStringEnumMemberName("key_refused")]
+    KeyRefused,
+
+    [EnumMember(Value = "no_plan_token"), JsonStringEnumMemberName("no_plan_token")]
+    NoPlanToken,
+
+    [EnumMember(Value = "plan_ended"), JsonStringEnumMemberName("plan_ended")]
+    PlanEnded,
+
+    [EnumMember(Value = "not_reachable"), JsonStringEnumMemberName("not_reachable")]
+    NotReachable,
+
+    [EnumMember(Value = "sends_failing"), JsonStringEnumMemberName("sends_failing")]
+    SendsFailing,
+
+    [EnumMember(Value = "transport_failing"), JsonStringEnumMemberName("transport_failing")]
+    TransportFailing,
+
+    /// <summary>The relay sent no status for the send in <c>RelayDeliveryWatch.Bound</c>.</summary>
+    [EnumMember(Value = "no_status"), JsonStringEnumMemberName("no_status")]
+    NoStatus,
+
+    /// <summary>The bot did not report the send in <c>ChatBotProvider.ReportBound</c>.</summary>
+    [EnumMember(Value = "no_report"), JsonStringEnumMemberName("no_report")]
+    NoReport,
+
+    /// <summary>The send through the relay failed.</summary>
+    [EnumMember(Value = "send_failed"), JsonStringEnumMemberName("send_failed")]
+    SendFailed,
+}

@@ -146,6 +146,8 @@ public class SubjectRepository : ISubjectRepository
                 ClientId = await RelayClientIdAsync(db, link.ProviderId, ct),
                 UpstreamProvider = link.UpstreamProvider,
                 Email = link.Email,
+                LoginName = link.AccountName?.LoginName,
+                DisplayName = link.AccountName?.DisplayName,
                 LinkedAt = link.LinkedAt,
             });
         }
@@ -230,6 +232,27 @@ public class SubjectRepository : ISubjectRepository
             return ((IReadOnlyList<SubjectRecord>)named.Select(s => ToRecord(s)!).ToList(),
                 (IReadOnlyList<(Guid, DateTime?)>)rows.Select(r => (r.SubjectId, r.NextReasonLapseAt)).ToList());
         }, ct);
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// SQL narrows by the lower-cased address, and <see cref="EmailAddresses.AreSame"/> decides. A
+    /// pair the two foldings disagree on is only ever missed, never matched.
+    /// </remarks>
+    public virtual async Task<IReadOnlyList<SubjectRecord>> FindByConfirmedEmailAsync(string email, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(email))
+            return [];
+
+        var lowered = email.Trim().ToLowerInvariant();
+        await using var lease = await OpenAsync(ct);
+        var candidates = await Subjects(lease.Context)
+            .ExcludeDemo()
+            .OfThisServer()
+            .Where(OrphanedSubjectFilter.HoldsConfirmedEmail)
+            .Where(s => s.IsActive && !s.IsSystemSubject && s.Email!.Trim().ToLower() == lowered)
+            .ToListAsync(ct);
+        return candidates.Where(s => EmailAddresses.AreSame(s.Email, email)).Select(s => ToRecord(s)!).ToList();
+    }
 
     /// <inheritdoc/>
     public virtual async Task<SubjectRecord?> FindSetupOwnerCandidateAsync(Guid tenantId, CancellationToken ct)
@@ -431,7 +454,7 @@ public class SubjectRepository : ISubjectRepository
         if (edit.Username is not null)
             entity.Username = edit.Username;
         if (edit.Email is not null)
-            StageEmail(db, entity, edit.Email);
+            await StageEmailAsync(db, entity, edit.Email, ct);
         if (edit.IsActive is { } active)
             entity.IsActive = active;
         if (edit.IsPlatformAdmin is { } platformAdmin)
@@ -460,7 +483,7 @@ public class SubjectRepository : ISubjectRepository
             return null;
 
         entity.Name = profile.Name;
-        StageEmail(db, entity, profile.Email);
+        await StageEmailAsync(db, entity, profile.Email, ct);
         entity.Notes = profile.Notes;
 
         await SaveAsync(db, ct);
@@ -472,9 +495,11 @@ public class SubjectRepository : ISubjectRepository
     /// A save writes only the columns the tracker saw change, so a changed address whose
     /// confirmation was already null would write the address alone, and a confirmation that
     /// committed in between would then outlive it. Both columns are marked modified whenever the
-    /// address changed, so the row always takes the pair this edit holds.
+    /// address changed, so the row always takes the pair this edit holds. The identities offered to
+    /// the account for the old address go first.
     /// </summary>
-    private static void StageEmail(NocturneDbContext db, SubjectEntity entity, string? email)
+    private static async Task StageEmailAsync(
+        NocturneDbContext db, SubjectEntity entity, string? email, CancellationToken ct)
     {
         if (!entity.SetEmail(email))
             return;
@@ -482,6 +507,19 @@ public class SubjectRepository : ISubjectRepository
         var entry = db.Entry(entity);
         entry.Property(s => s.Email).IsModified = true;
         entry.Property(s => s.EmailConfirmedAt).IsModified = true;
+        await DropIdentityOffersAsync(db, entity.Id, ct);
+    }
+
+    /// <summary>
+    /// Deletes the provider identities offered to the account by the address it is leaving
+    /// (<see cref="PendingIdentityLinkEntity"/>). An offer made in between is refused when it is
+    /// answered, which reads the address again. The in-memory provider, which only tests use, has no
+    /// bulk delete.
+    /// </summary>
+    private static async Task DropIdentityOffersAsync(NocturneDbContext db, Guid subjectId, CancellationToken ct)
+    {
+        if (db.Database.IsRelational())
+            await db.PendingIdentityLinks.Where(l => l.SubjectId == subjectId).ExecuteDeleteAsync(ct);
     }
 
     /// <inheritdoc/>
@@ -529,6 +567,8 @@ public class SubjectRepository : ISubjectRepository
             if (updated == 1)
             {
                 RefreshTrackedEmail(db, subjectId, written, at);
+                if (!same)
+                    await DropIdentityOffersAsync(db, subjectId, ct);
                 return new EmailConfirmation.Confirmed(
                     at, JustNow: true, ReplacedConfirmed: !same && stored.EmailConfirmedAt is not null);
             }
@@ -1046,6 +1086,8 @@ public class SubjectRepository : ISubjectRepository
             ClientId = clientId,
             UpstreamProvider = identity.UpstreamProvider,
             Email = identity.Email,
+            LoginName = identity.AccountName?.LoginName,
+            DisplayName = identity.AccountName?.DisplayName,
             LinkedAt = identity.LinkedAt,
         };
         db.SubjectOidcIdentities.Add(entity);
@@ -1063,7 +1105,8 @@ public class SubjectRepository : ISubjectRepository
             .FirstOrDefaultAsync(ct);
 
     /// <inheritdoc/>
-    public virtual async Task<bool> TouchOidcIdentityAsync(Guid identityId, DateTime now, string? email, CancellationToken ct)
+    public virtual async Task<bool> TouchOidcIdentityAsync(
+        Guid identityId, DateTime now, string? email, OidcAccountName? accountName, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
@@ -1074,6 +1117,8 @@ public class SubjectRepository : ISubjectRepository
         entity.LastUsedAt = now;
         if (!string.IsNullOrEmpty(email) && entity.Email != email)
             entity.Email = email;
+        if (accountName is not null)
+            (entity.LoginName, entity.DisplayName) = (accountName.LoginName, accountName.DisplayName);
         await SaveAsync(db, ct);
         return true;
     }
@@ -1510,6 +1555,9 @@ public class SubjectRepository : ISubjectRepository
         OidcSubjectId = identity.OidcSubjectId,
         Issuer = identity.Issuer,
         Email = identity.Email,
+        AccountName = identity.LoginName is null && identity.DisplayName is null
+            ? null
+            : new OidcAccountName(identity.LoginName, identity.DisplayName),
         LinkedAt = identity.LinkedAt,
         LastUsedAt = identity.LastUsedAt,
         IsNocturneRelay = identity.Provider?.ProviderType == OidcProvider.NocturneRelayType,

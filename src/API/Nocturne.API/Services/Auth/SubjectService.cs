@@ -71,6 +71,7 @@ public class SubjectService : ISubjectService
         bool emailVerified = false,
         string? name = null,
         IEnumerable<string>? defaultRoles = null,
+        OidcAccountName? accountName = null,
         string? upstreamProvider = null
     )
     {
@@ -81,7 +82,7 @@ public class SubjectService : ISubjectService
         if (match is not null)
         {
             var existing = match.Subject;
-            await _subjects.TouchOidcIdentityAsync(match.Identity.Id, now, email: null, CancellationToken.None);
+            await _subjects.TouchOidcIdentityAsync(match.Identity.Id, now, email: null, accountName, CancellationToken.None);
 
             if (!string.IsNullOrEmpty(name) && existing.Name != name)
             {
@@ -101,7 +102,7 @@ public class SubjectService : ISubjectService
                     Name: name ?? email ?? oidcSubjectId,
                     Email: verifiedEmail,
                     RoleNames: defaultRoles?.ToList(),
-                    OidcIdentity: new NewOidcLink(providerId, oidcSubjectId, issuer, email, now, upstreamProvider),
+                    OidcIdentity: new NewOidcLink(providerId, oidcSubjectId, issuer, email, now, accountName, upstreamProvider),
                     EmailConfirmedAt: verifiedEmail is null ? null : now),
                 CancellationToken.None));
         if (winner is not null)
@@ -308,7 +309,7 @@ public class SubjectService : ISubjectService
     /// <inheritdoc />
     public async Task<(OidcLinkOutcome Outcome, Guid? IdentityId)> AttachOidcIdentityAsync(
         Guid subjectId, Guid providerId, string oidcSubjectId, string issuer, string? email,
-        bool emailVerified, string? upstreamProvider = null)
+        bool emailVerified, OidcAccountName? accountName = null, string? upstreamProvider = null)
     {
         issuer = OidcIssuer.Stored(issuer);
         var existing = await _subjects.FindByOidcIdentityAsync(oidcSubjectId, issuer, CancellationToken.None);
@@ -318,7 +319,8 @@ public class SubjectService : ISubjectService
                 oidcSubjectId,
                 issuer,
                 () => _subjects.AddOidcIdentityAsync(
-                    new NewSubjectOidcIdentity(subjectId, providerId, oidcSubjectId, issuer, email, _time.GetUtcNow().UtcDateTime, upstreamProvider),
+                    new NewSubjectOidcIdentity(
+                        subjectId, providerId, oidcSubjectId, issuer, email, _time.GetUtcNow().UtcDateTime, accountName, upstreamProvider),
                     CancellationToken.None));
             if (winner is null)
             {
@@ -331,7 +333,7 @@ public class SubjectService : ISubjectService
         if (existing.Identity.SubjectId != subjectId)
             return (OidcLinkOutcome.AlreadyLinkedToOther, null);
 
-        await _subjects.TouchOidcIdentityAsync(existing.Identity.Id, _time.GetUtcNow().UtcDateTime, email, CancellationToken.None);
+        await _subjects.TouchOidcIdentityAsync(existing.Identity.Id, _time.GetUtcNow().UtcDateTime, email, accountName, CancellationToken.None);
         await ConfirmAssertedEmailAsync(subjectId, email, emailVerified);
         return (OidcLinkOutcome.AlreadyLinkedToSelf, existing.Identity.Id);
     }
@@ -339,7 +341,7 @@ public class SubjectService : ISubjectService
     /// <inheritdoc />
     public async Task<OidcLinkOutcome?> AttachSetupOwnerOidcIdentityAsync(
         Guid tenantId, Guid subjectId, Guid providerId, string oidcSubjectId, string issuer, string? email,
-        bool emailVerified)
+        bool emailVerified, OidcAccountName? accountName = null)
     {
         var existing = await _subjects.FindByOidcIdentityAsync(oidcSubjectId, issuer, CancellationToken.None);
         if (existing is null)
@@ -349,7 +351,7 @@ public class SubjectService : ISubjectService
                 issuer,
                 () => _subjects.AddSetupOwnerOidcIdentityAsync(
                     tenantId,
-                    new NewSubjectOidcIdentity(subjectId, providerId, oidcSubjectId, issuer, email, _time.GetUtcNow().UtcDateTime),
+                    new NewSubjectOidcIdentity(subjectId, providerId, oidcSubjectId, issuer, email, _time.GetUtcNow().UtcDateTime, accountName),
                     CancellationToken.None));
             if (winner is null)
             {
@@ -498,7 +500,7 @@ public class SubjectService : ISubjectService
 
     /// <inheritdoc />
     public Task UpdateOidcIdentityLastUsedAsync(Guid identityId) =>
-        _subjects.TouchOidcIdentityAsync(identityId, _time.GetUtcNow().UtcDateTime, email: null, CancellationToken.None);
+        _subjects.TouchOidcIdentityAsync(identityId, _time.GetUtcNow().UtcDateTime, email: null, accountName: null, CancellationToken.None);
 
     private static Subject MapToModel(SubjectRecord record)
     {

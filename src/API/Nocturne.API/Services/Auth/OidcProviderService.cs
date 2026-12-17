@@ -89,7 +89,8 @@ public class OidcProviderService : IOidcProviderService
             IsEnabled: config.IsEnabled,
             DisplayOrder: config.DisplayOrder,
             Icon: config.Icon,
-            ButtonColor: config.ButtonColor)).ToList();
+            ButtonColor: config.ButtonColor,
+            TrustEmailForAccountMatching: config.TrustEmailForAccountMatching)).ToList();
 
         var ids = await providers.SyncConfiguredAsync(configured, DateTime.UtcNow, CancellationToken.None);
         scope.ServiceProvider.GetRequiredService<ConfiguredOidcProviderIds>()
@@ -183,7 +184,8 @@ public class OidcProviderService : IOidcProviderService
                 ClaimMappingsJson: JsonSerializer.Serialize(provider.ClaimMappings),
                 DefaultRoles: provider.DefaultRoles,
                 IsEnabled: provider.IsEnabled,
-                DisplayOrder: provider.DisplayOrder),
+                DisplayOrder: provider.DisplayOrder,
+                TrustEmailForAccountMatching: provider.TrustEmailForAccountMatching),
             CancellationToken.None);
         return provider;
     }
@@ -207,7 +209,8 @@ public class OidcProviderService : IOidcProviderService
                 JsonSerializer.Serialize(provider.ClaimMappings),
                 provider.DefaultRoles,
                 provider.IsEnabled,
-                provider.DisplayOrder),
+                provider.DisplayOrder,
+                provider.TrustEmailForAccountMatching),
             CancellationToken.None);
         return updated == null ? null : MapToModel(updated);
     }
@@ -530,6 +533,7 @@ public class OidcProviderService : IOidcProviderService
         DisplayOrder = config.DisplayOrder,
         Icon = config.Icon,
         ButtonColor = config.ButtonColor,
+        TrustEmailForAccountMatching = OidcEmailTrust.Resolve(config.TrustEmailForAccountMatching, config.IssuerUrl),
     };
 
     private OidcProvider MapToModel(OidcProviderRecord entity)
@@ -583,6 +587,7 @@ public class OidcProviderService : IOidcProviderService
             DisplayOrder = entity.DisplayOrder,
             DiscoveryDocument = discoveryDoc,
             DiscoveryCachedAt = entity.DiscoveryCachedAt,
+            TrustEmailForAccountMatching = OidcEmailTrust.Resolve(entity.TrustEmailForAccountMatching, entity.IssuerUrl),
         };
     }
 

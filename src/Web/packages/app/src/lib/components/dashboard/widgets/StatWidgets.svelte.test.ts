@@ -8,15 +8,11 @@ const statistics = vi.hoisted(() => ({ resolve: (_stats: unknown) => {} }));
 const store = reactiveFields({});
 
 vi.mock("#lib/stores/realtime-store.svelte.js", async () => {
-  const { resolveChartThresholds } = await import("@nocturne/charts/core");
+  const { tenantThresholds } = await import("#lib/test-stubs/tenant-thresholds.js");
   return {
     getRealtimeStore: () => store,
     tryGetRealtimeStore: () => store,
-    tenantChartThresholds: () => ({
-      get current() {
-        return resolveChartThresholds();
-      },
-    }),
+    tenantChartThresholds: tenantThresholds(),
   };
 });
 vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({

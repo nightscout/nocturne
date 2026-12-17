@@ -20,6 +20,7 @@
   } from "#lib/api/generated/oidcs.generated.remote.js";
   import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
+  import ProviderAccountName from "#lib/components/auth/ProviderAccountName.svelte";
   import { isRecord } from "#lib/utils/type-guards.js";
   import { getProvidersInfo } from "#routes/(unauthenticated)/auth/auth.remote.js";
 
@@ -44,6 +45,7 @@
   let removeTarget = $state<{
     id?: string;
     providerName?: string;
+    loginName?: string | null;
     email?: string | null;
   } | null>(null);
   let isRemoving = $state<string | null>(null);
@@ -77,9 +79,16 @@
     (providersQuery.current?.providers ?? []).filter((p) => p.id && !linkedProviderIds.has(p.id))
   );
 
+  const removeTargetAccount = $derived(removeTarget?.loginName ?? removeTarget?.email);
+
   const message = createMessageState({ clearAfterMs: 5000 });
 
-  function confirmRemove(identity: { id?: string; providerName?: string; email?: string | null }) {
+  function confirmRemove(identity: {
+    id?: string;
+    providerName?: string;
+    loginName?: string | null;
+    email?: string | null;
+  }) {
     removeTarget = identity;
     showRemoveDialog = true;
   }
@@ -182,6 +191,15 @@
                 <Badge variant="outline" size="sm">Link again</Badge>
               {/if}
             </p>
+            {#if identity.loginName}
+              <p class="text-sm" data-testid="linked-login-name">
+                <ProviderAccountName name={identity.loginName} />
+              </p>
+            {:else if identity.displayName}
+              <p class="text-sm" data-testid="linked-display-name">
+                Name: <ProviderAccountName name={identity.displayName} />
+              </p>
+            {/if}
             {#if identity.needsRelink}
               <p class="text-xs text-muted-foreground">
                 This link stopped working when this server connected to Nocturne Relay again. Link
@@ -257,9 +275,14 @@
     <Dialog.Header>
       <Dialog.Title>Remove sign-in method</Dialog.Title>
       <Dialog.Description>
-        Are you sure you want to remove the {removeTarget?.providerName ?? "linked"} sign-in method{removeTarget?.email
-          ? ` for ${removeTarget.email}`
-          : ""}? You will no longer be able to sign in with this provider.
+        {#if removeTargetAccount}
+          Are you sure you want to remove the {removeTarget?.providerName ?? "linked"} sign-in method
+          for
+          <ProviderAccountName name={removeTargetAccount} />?
+        {:else}
+          Are you sure you want to remove the {removeTarget?.providerName ?? "linked"} sign-in method?
+        {/if}
+        You will no longer be able to sign in with this provider.
       </Dialog.Description>
     </Dialog.Header>
     <Dialog.Footer>

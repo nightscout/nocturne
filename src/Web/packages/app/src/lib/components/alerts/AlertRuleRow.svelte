@@ -141,6 +141,18 @@
         <span>{notSending}</span>
       </p>
     {/if}
+    {#if rule.leftOnRelay}
+      <p
+        class="mt-1 flex items-start gap-1.5 text-xs text-status-warning"
+        data-testid="rule-left-on-relay"
+      >
+        <AlertTriangle class="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+        <span>
+          This urgent low alert first goes only to channels that use Nocturne Relay. Add a channel
+          that does not use Nocturne Relay.
+        </span>
+      </p>
+    {/if}
     {#if rule.hold}
       <div
         class="mt-1 flex items-start gap-1.5 text-xs text-status-warning"

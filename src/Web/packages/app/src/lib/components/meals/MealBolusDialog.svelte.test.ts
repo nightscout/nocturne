@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, it, expect, vi } from "vitest";
@@ -28,7 +29,7 @@ vi.mock("#lib/api/generated/bolus.generated.remote.js", async () => {
   };
 });
 vi.mock("#lib/api/generated/patientRecords.generated.remote.js", () => ({
-  getInsulins: () => ({ current: [] }),
+  getInsulins: () => remoteQuery(() => []),
 }));
 
 import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";

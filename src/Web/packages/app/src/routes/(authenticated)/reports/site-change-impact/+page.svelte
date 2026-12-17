@@ -8,7 +8,7 @@
   } from "#lib/components/ui/card/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Separator } from "#lib/components/ui/separator/index.js";
-  import { formatShortDate } from "#lib/utils/formatting.js";
+  import { formatShortDate, wholePercent } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
   import Calendar from "@lucide/svelte/icons/calendar";
   import Info from "@lucide/svelte/icons/info";
@@ -179,7 +179,7 @@
           <div>
             <p class="font-medium">Time in range around a site change</p>
             <p class="text-sm text-muted-foreground">
-              {tirBefore.toFixed(0)}% before, {tirAfter.toFixed(0)}% after.
+              {wholePercent(tirBefore)} before, {wholePercent(tirAfter)} after.
             </p>
           </div>
           <p class="text-xs text-muted-foreground">
