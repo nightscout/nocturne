@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Food } from "#lib/api/index.js";
 
@@ -60,8 +61,6 @@ describe("FoodState.addFood", () => {
 });
 
 describe("FoodState.toggleFavorite", () => {
-  const query = <T>(value: T) => Object.assign(Promise.resolve(value), { refresh: async () => {} });
-
   beforeEach(() => {
     addFavorite.mockReset();
     removeFavorite.mockReset();
@@ -85,7 +84,7 @@ describe("FoodState.toggleFavorite", () => {
 
   it("rejects a failed call with the favourites as the server holds them, and toasts nothing itself", async () => {
     addFavorite.mockRejectedValue(new Error("down"));
-    getFavorites.mockReturnValue(query([{ _id: "f2" }]));
+    getFavorites.mockReturnValue(remoteQuery(() => [{ _id: "f2" }]));
     const state = new FoodState();
 
     await expect(state.toggleFavorite("f1")).rejects.toThrow("down");

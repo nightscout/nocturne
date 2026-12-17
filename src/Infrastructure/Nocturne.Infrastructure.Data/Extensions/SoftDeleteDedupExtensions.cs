@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities.V4;
@@ -393,6 +394,10 @@ public static class SoftDeleteDedupExtensions
         CancellationToken ct)
         where TEntity : class
         => ctx.WithStoredBlocksAsync<TEntity, Guid>(RecreationBlockKind.CorrelationId, correlationIds, rows, ct);
+
+    /// <summary>The blocked legacy ids, as the key readers answer them.</summary>
+    public static HeldLegacyIds ToHeldLegacyIds(this RecreationBlocks<string> blocks) =>
+        new(blocks.Held, blocks.DeletedByUser);
 }
 
 /// <summary>
