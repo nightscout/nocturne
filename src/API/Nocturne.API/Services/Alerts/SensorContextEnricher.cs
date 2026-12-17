@@ -242,12 +242,12 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
         }
 
         // The target-range entry in effect places the glucose bucket and is the target_low and
-        // target_high a limit can name, so both read one lookup and cannot disagree. With no entry
+        // target_high a limit can name, so both read one resolution and cannot disagree. With no entry
         // the bucket falls back to clinical defaults and the targets stay absent.
         var bucketReading = needs.NeedsGlucoseBucket ? enriched.LatestValue : null;
         if (needs.NeedsTargetRange || bucketReading is not null)
         {
-            var entry = await ResolveTargetEntryAsync(now, enriched.TenantTimeZoneId, ct);
+            var entry = await _deps.TargetRanges.FindBGTargetEntryAsync(now.ToMills(), ct: ct);
             if (needs.NeedsTargetRange && entry is not null)
                 enriched = enriched with { TargetLow = entry.Low.ToDecimal(), TargetHigh = entry.High.ToDecimal() };
             if (bucketReading is { } latestValue)
@@ -336,31 +336,6 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
             _logger.LogWarning(ex, "Failed to resolve active sleep session for alert evaluation; treating as inactive");
             return false;
         }
-    }
-
-    /// <summary>
-    /// The target-range entry in effect at <paramref name="at"/>: the active profile's
-    /// <see cref="Nocturne.Core.Models.V4.TargetRangeSchedule"/> version then, at the local time of day
-    /// in <paramref name="tenantTimeZoneId"/> (IANA or Windows-mapped, from
-    /// <see cref="SensorContext.TenantTimeZoneId"/>; null or unparseable reads as UTC). Null when the
-    /// profile has no schedule or its schedule has no entries.
-    /// </summary>
-    private async Task<TargetRangeEntry?> ResolveTargetEntryAsync(
-        DateTime at, string? tenantTimeZoneId, CancellationToken ct)
-    {
-        var profileName = await _deps.ActiveProfileResolver.GetProfileNameAsync(at.ToMills(), ct);
-        // Before the store's first version, its newest, as ProfileVersionCache.ActiveAt reads it.
-        var schedule = await _deps.TargetRangeSchedules.GetActiveAtAsync(profileName, at, ct)
-            ?? (await _deps.TargetRangeSchedules.GetByProfileNameAsync(profileName, ct)).MaxBy(s => s.Timestamp);
-        if (schedule is null)
-            return null;
-
-        var zone = string.IsNullOrEmpty(tenantTimeZoneId) ? null : TimeZoneHelper.GetTimeZoneInfoFromId(tenantTimeZoneId);
-        var secondsFromMidnight = ScheduleEntryTime.SecondsOfDay(at.ToMills(), zone);
-        return ScheduleEntryTime.TryEntryAt(
-            schedule.Entries, secondsFromMidnight, e => ScheduleEntryTime.SecondsOf(e.TimeAsSeconds, e.Time), out var active)
-            ? active
-            : null;
     }
 
     /// <summary>

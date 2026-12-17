@@ -947,9 +947,14 @@ in §3 plus:
 - **`TargetLow` and `TargetHigh`** (wire `target_low`, `target_high`, mg/dL decimals) are the ends of
   the profile's target range in effect at `now`, which a limit can name (§3, a limit from a fact). The
   backend fills them only for a rule that names one, from the same lookup that places
-  `GlucoseBucket`: the active profile's target-range schedule version at `now` (its newest before
-  its first), and the entry in force at the tenant's local time of day. With no schedule or no
-  entries the bucket falls back to its clinical defaults and the targets stay absent, so a bucket rule
+  `GlucoseBucket`: the target range the profile gives at `now`, which is the same entry the
+  backend's target-range resolver returns for any other reader. That is the entries of the active
+  activation's snapshot when it carries targets, else the active profile's stored target-range
+  schedule version at `now` (its newest before its first). The entry in force is read at the local
+  time of day shifted by the activation's timeshift, in the patient's timezone, else the snapshot's,
+  else the profile settings', else UTC; the tenant timezone setting does not place it. An activation
+  whose snapshot carries no targets gives no entry, even when a stored schedule exists. With no
+  entry the bucket falls back to its clinical defaults and the targets stay absent, so a bucket rule
   still reads while a target rule waits. Replay fills them per tick, from the profile and schedule in
   effect at the tick.
 - **`ApsDetermination`** (wire `aps_determination`: `{at, eventual_mgdl?, carbs_required_grams?}`)
@@ -1156,8 +1161,9 @@ The containers `composite`, `not` and `sustained` read no fact; a `sustained` ti
 evaluation state, not context. `pump_suspended` reads two facts: its guard is the pump
 snapshot and its anchor the suspension span. No field carries a therapy profile or
 schedule as such; the target range reaches the context through `GlucoseBucket`, which a
-host derives from the reading and the schedule at the tenant's local time, so
-`glucose_bucket` reads `time_zone` as well as `glucose`, and through `TargetLow` and `TargetHigh`.
+host derives from the reading and the entry the target range resolver gives (§4, `TargetLow`
+and `TargetHigh`), so `glucose_bucket` reads `time_zone` as well as `glucose` for its wake cadence
+(§5.1), and through `TargetLow` and `TargetHigh`.
 A leaf reads the facts of its kind and of the fact its limit names (`facts::leaf_reads`):
 `target_range` for a target, `glucose` and `sensor_state` for `latest_glucose`. So
 `facts::rule_reads` counts the limits of a rule's leaves as well as its kinds. The judged glucose leaves read
@@ -1388,8 +1394,8 @@ Every other wall-clock rule keeps the 30 s cadence:
 
 - `insulin`, `carbs`, `pump`, `predictions` and `time_zone` move with the clock whatever
   announces: insulin and carbs on board decay, the reservoir estimate depletes by the basal
-  delivered, a forecast ages, and the calendar and the target-range schedule entry follow the
-  tenant's local time. A `glucose_bucket` rule reads `time_zone`, so it never waits.
+  delivered, a forecast ages, the calendar follows the tenant's local time and the target-range
+  schedule entry the profile's (§4, `TargetLow` and `TargetHigh`). A `glucose_bucket` rule reads `time_zone`, so it never waits.
 - `target_range` is moved by a target-range schedule, a profile activation or a therapy settings
   write, each of which announces itself, and with the clock at each schedule boundary. The engine
   knows no boundary and reports none, so a rule whose limit names `target_low` or `target_high`
