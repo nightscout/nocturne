@@ -51,6 +51,7 @@ internal sealed class InMemoryRelayRegistrationStore : IRelayRegistrationStore
                 {
                     RelayPlatforms = RelayPlatformList.Read(_relayPlatforms),
                     DiscordWithdrawn = DiscordWithdrawn,
+                    Origin = r.Origin,
                 }
                 : RelayRegistrationSummary.None);
         }
@@ -130,7 +131,10 @@ internal sealed class InMemoryRelayRegistrationStore : IRelayRegistrationStore
                 return Task.FromResult(false);
 
             _registration = new RelayRegistration(
-                instanceId, pending.Key, now, null, entitlementToken, entitlementToken is null ? null : now, null);
+                instanceId, pending.Key, now, null, entitlementToken, entitlementToken is null ? null : now, null)
+            {
+                Origin = pending.Origin,
+            };
             _sendFailures = 0;
             _sendFailedAt = null;
             _relayPlatforms = null;

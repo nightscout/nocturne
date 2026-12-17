@@ -365,15 +365,34 @@ public interface ISubjectRepository
     /// <summary>
     /// Removes <paramref name="factor"/> from the subject unless it is the last one
     /// <see cref="CountPrimaryAuthFactorsAsync"/> would count. The check and the delete run in one
-    /// serializable transaction, so two concurrent removals cannot both pass the check.
+    /// transaction that holds the subject's row, so two concurrent removals cannot both pass the check.
     /// </summary>
+    /// <remarks>
+    /// Also refuses, for a tenant owner, a removal of either kind that would leave no passkey, no working
+    /// identity of another provider and a Nocturne Relay identity of the relay's current client id, enabled
+    /// or not (<see cref="FactorRemovalResult.OwnerPasskeyRequired"/>).
+    /// </remarks>
     Task<FactorRemovalResult> TryRemoveFactorAsync(Guid subjectId, SignInFactor factor, CancellationToken ct);
+
+    /// <summary>What the Nocturne Relay passkey rule asks of the subject now.</summary>
+    Task<RelayPasskeyStanding> GetRelayPasskeyStandingAsync(Guid subjectId, CancellationToken ct);
 
     /// <summary>
     /// How many subjects holding a working identity at <paramref name="providerId"/>, on any tenant,
     /// would be unable to sign in if that provider went away (<c>OrphanedSubjectFilter</c>).
     /// </summary>
+    /// <remarks>
+    /// For the Nocturne Relay row it also counts relay identities of the row's current client id while
+    /// the row is disabled, since they work again when relay sign-in comes back on.
+    /// </remarks>
     Task<int> CountStrandedByProviderAsync(Guid providerId, CancellationToken ct);
+
+    /// <summary>
+    /// How many subjects holding a working identity at <paramref name="providerId"/>, on any tenant,
+    /// would sign in only through Nocturne Relay if that provider went away: no passkey, no other
+    /// working identity but relay identities, and at least one of those.
+    /// </summary>
+    Task<int> CountLeftOnRelayByProviderAsync(Guid providerId, CancellationToken ct);
 
     /// <summary>
     /// Whether any member of <paramref name="tenantId"/> holds a passkey or an identity at any

@@ -9,6 +9,8 @@
   } from "#lib/components/ui/card/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
+  import { Label } from "#lib/components/ui/label/index.js";
+  import { Switch } from "#lib/components/ui/switch/index.js";
   import * as Alert from "#lib/components/ui/alert/index.js";
   import RadioTower from "@lucide/svelte/icons/radio-tower";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
@@ -33,9 +35,10 @@
     onConnect: () => Promise<void>;
     onCancel: () => Promise<void>;
     onDisconnect: () => Promise<RelayDisconnectResponse>;
+    onSetSignIn: (on: boolean) => Promise<void>;
   }
 
-  let { status, onConnect, onCancel, onDisconnect }: Props = $props();
+  let { status, onConnect, onCancel, onDisconnect, onSetSignIn }: Props = $props();
 
   let busy = $state(false);
 
@@ -81,7 +84,20 @@
     }
   }
 
+  /** What a disconnect, or a connect as a new server, does to sign-in through the relay. */
+  const signInOnlyWayIn = $derived(status?.signInOnlyWayIn ?? 0);
+  const signInWarning = $derived(
+    signInOnlyWayIn > 0
+      ? `People who sign in through Nocturne Relay must link it again after you connect. People who can sign in only through Nocturne Relay: ${signInOnlyWayIn}. They will need a recovery code from an administrator.`
+      : "People who sign in through Nocturne Relay must link it again after you connect."
+  );
+
   function connect() {
+    if (
+      phase === RelayConnectionPhase.KeyRefused &&
+      !confirm(`Connect this server again as a new server? ${signInWarning}`)
+    )
+      return;
     return run(async () => {
       try {
         await onConnect();
@@ -108,10 +124,29 @@
     });
   }
 
+  function setSignIn(on: boolean) {
+    if (
+      !on &&
+      !confirm(
+        signInOnlyWayIn > 0
+          ? `Stop sign-in through Nocturne Relay? People who can sign in only through Nocturne Relay: ${signInOnlyWayIn}. They cannot sign in until you turn it on again or an administrator gives them a recovery code. Alerts continue to go through the relay.`
+          : "Stop sign-in through Nocturne Relay? Alerts continue to go through the relay."
+      )
+    )
+      return;
+    return run(async () => {
+      try {
+        await onSetSignIn(on);
+      } catch {
+        toast.error("Could not change sign-in through Nocturne Relay");
+      }
+    });
+  }
+
   function disconnect() {
     if (
       !confirm(
-        "Disconnect this server from Nocturne Relay? Alerts that go through the relay stop until you connect again."
+        `Disconnect this server from Nocturne Relay? Alerts that go through the relay stop until you connect again. ${signInWarning}`
       )
     )
       return;
@@ -169,6 +204,34 @@
           <Alert.Description>{problemText[status.problem]}</Alert.Description>
         </Alert.Root>
       {/if}
+
+      {#if status.originChanged}
+        <Alert.Root data-testid="relay-origin-changed">
+          <TriangleAlert class="h-4 w-4" />
+          <Alert.Description>
+            The address of this server changed after it connected. Sign-in through Nocturne Relay is
+            off until you connect again.
+          </Alert.Description>
+        </Alert.Root>
+      {/if}
+
+      <div class="flex items-start justify-between gap-4">
+        <div class="space-y-0.5 min-w-0">
+          <Label for="relay-sign-in">Offer sign-in through Nocturne Relay</Label>
+          <p class="text-sm text-muted-foreground">
+            When your plan includes sign-in, people can sign in with Google, Microsoft, GitHub, or
+            Discord through the relay. When this is off, alerts continue to go through the relay.
+          </p>
+        </div>
+        <Switch
+          id="relay-sign-in"
+          data-testid="relay-sign-in-switch"
+          bind:checked={
+            () => status?.signInSwitchOn ?? true, (checked: boolean) => void setSignIn(checked)
+          }
+          disabled={busy}
+        />
+      </div>
 
       {#if !canConnect && phase !== RelayConnectionPhase.Pending}
         <p class="text-sm text-muted-foreground" data-testid="relay-no-public-origin">

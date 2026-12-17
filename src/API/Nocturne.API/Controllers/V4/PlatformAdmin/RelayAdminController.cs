@@ -18,7 +18,12 @@ namespace Nocturne.API.Controllers.V4.PlatformAdmin;
 [Route("api/v4/admin/relay")]
 [Produces("application/json")]
 [Authorize(Roles = "platform_admin")]
-public class RelayAdminController(RelayStatusReader status, RelayConnector connector) : ControllerBase
+public class RelayAdminController(
+    RelayStatusReader status,
+    RelayConnector connector,
+    IRelaySignInSwitch signInSwitch,
+    RelaySignIn signIn,
+    IRelayRegistrationStore store) : ControllerBase
 {
     /// <summary>The registration, the entitlement as this instance acts on it, and the socket.</summary>
     [HttpGet]
@@ -61,6 +66,21 @@ public class RelayAdminController(RelayStatusReader status, RelayConnector conne
     }
 
     /// <summary>
+    /// Turns the platform setting "Offer sign-in through Nocturne Relay" on or off, and the relay row
+    /// with it. Off, people who sign in only through the relay cannot sign in until it is on again
+    /// (<see cref="RelayStatus.SignInOnlyWayIn"/> counts them); every other relayed service stays.
+    /// </summary>
+    [HttpPut("sign-in")]
+    [RemoteCommand(Invalidates = ["GetRelayStatus"])]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> SetRelaySignIn([FromBody] RelaySignInSwitchRequest request, CancellationToken ct)
+    {
+        await signInSwitch.SetAsync(request.On, ct);
+        await signIn.ReconcileProviderAsync(await store.ReadAsync(ct), ct);
+        return NoContent();
+    }
+
+    /// <summary>
     /// Tells the relay to delete the key, then forgets the registration whatever the relay said.
     /// <see cref="RelayDisconnectResponse.Confirmed"/> is false when the relay did not confirm.
     /// </summary>
@@ -72,6 +92,12 @@ public class RelayAdminController(RelayStatusReader status, RelayConnector conne
         {
             Confirmed = await connector.DisconnectAsync(ct) is RelayDisconnectOutcome.Confirmed or RelayDisconnectOutcome.NotConnected,
         });
+}
+
+public sealed class RelaySignInSwitchRequest
+{
+    /// <summary>Whether this instance offers sign-in through Nocturne Relay while its plan names it.</summary>
+    public bool On { get; init; }
 }
 
 public sealed class RelayDisconnectResponse

@@ -40,6 +40,7 @@ function props(status: RelayStatus | null) {
     onConnect: vi.fn().mockResolvedValue(undefined),
     onCancel: vi.fn().mockResolvedValue(undefined),
     onDisconnect: vi.fn().mockResolvedValue({ confirmed: true }),
+    onSetSignIn: vi.fn().mockResolvedValue(undefined),
   };
 }
 
@@ -190,5 +191,72 @@ describe("RelayCard", () => {
 
     await expect.poll(() => toast.error.mock.calls.length).toBe(1);
     expect(toast.error.mock.calls[0]?.[1]?.description).toMatch(/asked this server to wait/);
+  });
+
+  it("names the people with no other way in before a disconnect", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    confirm.mockClear();
+    const p = props({ ...connected, signInOnlyWayIn: 3 });
+    render(RelayCard, p);
+
+    await page.getByRole("button", { name: "Disconnect" }).click();
+
+    expect(confirm.mock.calls[0]?.[0]).toMatch(/must link it again/);
+    expect(confirm.mock.calls[0]?.[0]).toMatch(/only through Nocturne Relay: 3/);
+    expect(p.onDisconnect).not.toHaveBeenCalled();
+  });
+
+  it("asks before connecting again as a new server when the relay refused the key", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    confirm.mockClear();
+    const p = props({
+      ...connected,
+      phase: RelayConnectionPhase.KeyRefused,
+      hasPublicOrigin: true,
+    });
+    render(RelayCard, p);
+
+    await page.getByRole("button", { name: "Connect again" }).click();
+
+    expect(confirm.mock.calls[0]?.[0]).toMatch(/as a new server/);
+    expect(p.onConnect).not.toHaveBeenCalled();
+  });
+
+  it("says when the address changed after the server connected", async () => {
+    render(RelayCard, props({ ...connected, originChanged: true }));
+
+    await expect.element(page.getByTestId("relay-origin-changed")).toBeVisible();
+  });
+
+  it("names the people with no other way in before sign-in through the relay stops", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    confirm.mockClear();
+    const p = props({ ...connected, signInSwitchOn: true, signInOnlyWayIn: 2 });
+    render(RelayCard, p);
+
+    await page.getByTestId("relay-sign-in-switch").click();
+
+    expect(confirm.mock.calls[0]?.[0]).toMatch(/only through Nocturne Relay: 2/);
+    expect(confirm.mock.calls[0]?.[0]).toMatch(/Alerts continue/);
+    expect(p.onSetSignIn).not.toHaveBeenCalled();
+
+    confirm.mockReturnValue(true);
+    await page.getByTestId("relay-sign-in-switch").click();
+
+    await expect.poll(() => p.onSetSignIn.mock.calls.length).toBe(1);
+    expect(p.onSetSignIn).toHaveBeenCalledWith(false);
+  });
+
+  it("turns sign-in through the relay on again without asking", async () => {
+    const confirm = vi.spyOn(window, "confirm");
+    confirm.mockClear();
+    const p = props({ ...connected, signInSwitchOn: false });
+    render(RelayCard, p);
+
+    await page.getByTestId("relay-sign-in-switch").click();
+
+    await expect.poll(() => p.onSetSignIn.mock.calls.length).toBe(1);
+    expect(p.onSetSignIn).toHaveBeenCalledWith(true);
+    expect(confirm).not.toHaveBeenCalled();
   });
 });

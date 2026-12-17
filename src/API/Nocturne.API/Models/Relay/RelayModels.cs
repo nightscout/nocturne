@@ -187,6 +187,22 @@ public sealed class RelayStatus
     /// without one a connect cannot start.
     /// </summary>
     public bool HasPublicOrigin { get; init; }
+
+    /// <summary>
+    /// Whether the base domain changed since the relay registered this server. The relay's sign-in
+    /// sends people back only to the registered address, so sign-in through it is off until a connect again.
+    /// </summary>
+    public bool OriginChanged { get; init; }
+
+    /// <summary>
+    /// How many people can sign in only through Nocturne Relay. A disconnect, or a connect as a new
+    /// instance, changes every relay identity, so they need recovery; turning
+    /// <see cref="SignInSwitchOn"/> off stops their sign-in until it is on again.
+    /// </summary>
+    public int SignInOnlyWayIn { get; init; }
+
+    /// <summary>The platform setting "Offer sign-in through Nocturne Relay" (<c>IRelaySignInSwitch</c>).</summary>
+    public bool SignInSwitchOn { get; init; }
 }
 
 /// <summary>How the relay is doing for alert delivery (<c>RelayHealth.Judge</c>).</summary>

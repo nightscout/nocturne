@@ -28,6 +28,12 @@ public sealed class RelayOptions
     public string ExpectedIssuer => (Issuer ?? BaseUrl).TrimEnd('/');
 
     /// <summary>
+    /// The issuer of the relay's sign-in broker, which this instance is an OpenID Connect client of
+    /// (<see cref="RelaySignIn"/>): the relay's issuer and <see cref="RelayProtocol.SignInPath"/>.
+    /// </summary>
+    public string SignInIssuer => ExpectedIssuer + "/" + RelayProtocol.SignInPath;
+
+    /// <summary>
     /// Outside Development, puts back Nocturne Relay's address and issuer over a configured override,
     /// and logs a warning. The relay receives this instance's alerts and its keys sign the plan
     /// tokens, so another address is a mistake or a server that is not Nocturne Relay. Tests that
@@ -70,6 +76,7 @@ public static class RelayProtocol
     public const string InstancePath = "api/v1/instance";
     public const string SocketPath = "api/v1/instance/socket";
     public const string JwksPath = ".well-known/jwks.json";
+    public const string SignInPath = "api/v1/signin";
     public const string DiscordAuthorizePath = "api/v1/instance/discord/authorize";
 
     public const string DeviceCodeGrantType = "urn:ietf:params:oauth:grant-type:device_code";

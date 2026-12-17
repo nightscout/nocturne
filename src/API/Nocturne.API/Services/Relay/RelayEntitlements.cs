@@ -146,6 +146,24 @@ public class RelayEntitlements(
             : (RelayRefreshOutcome.Refreshed, null);
     }
 
+    /// <summary>
+    /// Whether <paramref name="token"/> is a compact JWS of type <paramref name="type"/> that one of
+    /// the relay's keys signed, fetching the keys again when it names one this instance has not seen.
+    /// Its claims are the caller's to check.
+    /// </summary>
+    public async Task<bool> IsSignedByRelayAsync(string? token, string type, CancellationToken ct)
+    {
+        if (RelayJose.TryRead<AnyClaims>(token, type, _keys, out var keyId, out _))
+            return true;
+        if (keyId is null || _keys.ContainsKey(keyId))
+            return false;
+
+        await RefetchKeysAsync(ct);
+        return RelayJose.TryRead<AnyClaims>(token, type, _keys, out _, out _);
+    }
+
+    private sealed record AnyClaims;
+
     /// <summary>Fetches the relay's keys, unless they were fetched less than <see cref="KeySetRefetch"/> ago.</summary>
     private async Task RefetchKeysAsync(CancellationToken ct)
     {

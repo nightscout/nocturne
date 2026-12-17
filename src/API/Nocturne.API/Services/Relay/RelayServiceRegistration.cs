@@ -24,6 +24,9 @@ public static class RelayServiceRegistration
         services.AddSingleton<RelayStatusReader>();
         services.AddSingleton<RelayHealthService>();
         services.AddSingleton<IRelayChannelGate, RelayChannelGate>();
+        services.AddSingleton<IRelaySignInSwitch, RelaySignInSwitch>();
+        services.AddSingleton<RelaySignIn>();
+        services.AddSingleton<IRelaySignIn>(provider => provider.GetRequiredService<RelaySignIn>());
         services.AddSingleton<IRelaySocketConnector, ClientWebSocketConnector>();
         services.AddSingleton<RelayChat>();
         services.AddSingleton<IRelayDiscordStore, RelayDiscordStore>();

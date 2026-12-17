@@ -1,8 +1,10 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
+using Moq;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Relay;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.API.Tests.Services.Relay;
@@ -25,13 +27,15 @@ internal sealed class RelayRig : IAsyncDisposable
         Connector = new RelayConnector(
             Store, Client, Entitlements, Wakeup, OutageNotices, Options, baseDomain, Time, NullLogger<RelayConnector>.Instance);
         State = new RelayConnectionState(Time);
+        SignIn = new RelaySignIn(
+            Store, Entitlements, Providers.Object, SignInSwitch, Options, baseDomain, Time, NullLogger<RelaySignIn>.Instance);
         Chat = new RelayChat(State, Time, ChatLog);
         Worker = new RelayWorker(
-            Store, Connector, Entitlements, Client, Relay.SocketConnector, State, Wakeup, Chat, Time, WorkerLog)
+            Store, Connector, Entitlements, Client, Relay.SocketConnector, State, Wakeup, Chat, SignIn, Time, WorkerLog)
         {
             Jitter = () => 0.5,
         };
-        Status = new RelayStatusReader(Store, Entitlements, State, Options, baseDomain, Time);
+        Status = new RelayStatusReader(Store, Entitlements, State, Options, baseDomain, Providers.Object, Subjects.Object, SignInSwitch, Time);
         Sender = new RelayDiscordSender(Chat, Time, NullLogger<RelayDiscordSender>.Instance);
         Links = new RelayDiscordLinks(
             Store, DiscordStore, Client, Entitlements, Chat, Options, Time, NullLogger<RelayDiscordLinks>.Instance);
@@ -62,6 +66,17 @@ internal sealed class RelayRig : IAsyncDisposable
     public RelayDirectorySync DirectorySync { get; }
 
     public ListLogger<RelayWorker> WorkerLog { get; } = new();
+
+    /// <summary>The <c>oidc_providers</c> rows, which the worker keeps the relay row of in step with the offer.</summary>
+    public Mock<IOidcProviderRepository> Providers { get; } = new();
+
+    /// <summary>The subjects, which the status counts the people who sign in only through the relay among.</summary>
+    public Mock<ISubjectRepository> Subjects { get; } = new();
+
+    public RelaySignIn SignIn { get; }
+
+    /// <summary>The platform setting "Offer sign-in through Nocturne Relay", on until a test turns it off.</summary>
+    public InMemoryRelaySignInSwitch SignInSwitch { get; } = new();
 
     /// <summary>The outage messages the connector clears on a disconnect; none here.</summary>
     public CountingOutageNotices OutageNotices { get; } = new();
@@ -105,4 +120,18 @@ internal sealed class RelayRig : IAsyncDisposable
     }
 
     public ValueTask DisposeAsync() => Relay.DisposeAsync();
+}
+
+/// <summary>An <see cref="IRelaySignInSwitch"/> held in memory.</summary>
+internal sealed class InMemoryRelaySignInSwitch : IRelaySignInSwitch
+{
+    public bool On { get; set; } = true;
+
+    public Task<bool> IsOnAsync(CancellationToken ct) => Task.FromResult(On);
+
+    public Task SetAsync(bool on, CancellationToken ct)
+    {
+        On = on;
+        return Task.CompletedTask;
+    }
 }

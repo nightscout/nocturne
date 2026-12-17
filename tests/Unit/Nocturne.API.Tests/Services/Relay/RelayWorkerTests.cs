@@ -39,13 +39,13 @@ public sealed class RelayWorkerTests : IAsyncLifetime
 
         var (first, firstAfter) = await NextFrameAsync(peer);
         first["type"]!.GetValue<string>().Should().Be("ping");
-        firstAfter.Should().Be(TimeSpan.FromSeconds(FakeRelay.HeartbeatSeconds));
+        firstAfter.Should().BeCloseTo(TimeSpan.FromSeconds(FakeRelay.HeartbeatSeconds), FrameLag);
 
         await peer.SendAsync($$"""{"type":"hello","instance_id":"{{instanceId}}","heartbeat_seconds":15}""");
         await NextFrameAsync(peer);
         var (ping, after) = await NextFrameAsync(peer);
         ping["type"]!.GetValue<string>().Should().Be("ping");
-        after.TotalSeconds.Should().BeInRange(15, 16);
+        after.Should().BeCloseTo(TimeSpan.FromSeconds(15), FrameLag);
         ping["id"]!.GetValue<string>().Should().NotBe(first["id"]!.GetValue<string>());
         await Until(() => _rig.State.Snapshot().LastHeartbeatAt is not null);
 
@@ -427,6 +427,22 @@ public sealed class RelayWorkerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AfterTheLeaseCameBackTheRelayRowIsWrittenAgainSinceAnotherProcessMayHaveChangedIt()
+    {
+        var clientId = Guid.Parse(await _rig.ConnectAsync()).ToString("D");
+        await OpenAsync();
+        _rig.Store.HeldElsewhere(_rig.Time.GetUtcNow() + RelayWorker.LeaseDuration);
+        await _rig.Worker.TickAsync(CancellationToken.None).WaitAsync(Wait);
+
+        _rig.Time.Advance(RelayWorker.LeaseDuration + TimeSpan.FromSeconds(1));
+        await OpenAsync();
+
+        _rig.Providers.Verify(
+            p => p.SaveNocturneRelayAsync(_rig.SignIn.Issuer, clientId, true, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
+            Times.Exactly(2));
+    }
+
+    [Fact]
     public async Task ALostLeaseEndsTheSocketWithACloseFrame()
     {
         await _rig.ConnectAsync();
@@ -613,8 +629,14 @@ public sealed class RelayWorkerTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// How far <see cref="NextFrameAsync"/> can misread the time between two frames: the clock may
+    /// advance while either one is still on its way through the socket.
+    /// </summary>
+    private static readonly TimeSpan FrameLag = TimeSpan.FromSeconds(2);
+
+    /// <summary>
     /// Advances the clock a second at a time until the instance sends a frame, and returns it with
-    /// how far the clock moved.
+    /// how far the clock moved, give or take <see cref="FrameLag"/>.
     /// </summary>
     private async Task<(JsonObject Frame, TimeSpan After)> NextFrameAsync(RelaySocketPeer peer)
     {

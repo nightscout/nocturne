@@ -100,7 +100,7 @@ public class OidcProviderAdminController : ControllerBase
     public async Task<IActionResult> GetById(Guid id)
     {
         var provider = await _providerService.GetProviderByIdAsync(id);
-        return provider is null ? NotFound() : Ok(OidcProviderResponse.FromDomain(provider));
+        return provider is null or { IsNocturneRelay: true } ? NotFound() : Ok(OidcProviderResponse.FromDomain(provider));
     }
 
     [HttpPut("{id:guid}")]
@@ -114,7 +114,7 @@ public class OidcProviderAdminController : ControllerBase
         if (RefuseWhileConfigManaged() is { } refusal) return refusal;
 
         var existing = await _providerService.GetProviderByIdAsync(id);
-        if (existing is null) return NotFound();
+        if (existing is null or { IsNocturneRelay: true }) return NotFound();
 
         if (existing.IsEnabled && !request.IsEnabled && !force)
         {
@@ -207,7 +207,7 @@ public class OidcProviderAdminController : ControllerBase
     public async Task<IActionResult> TestExisting(Guid id)
     {
         var provider = await _providerService.GetProviderByIdAsync(id);
-        if (provider is null) return NotFound();
+        if (provider is null or { IsNocturneRelay: true }) return NotFound();
 
         var result = await _providerService.TestProviderAsync(id);
         return Ok(result);
@@ -296,10 +296,15 @@ public class OidcProviderAdminController : ControllerBase
                 "Conflict")
             : null;
 
+    /// <summary>The code of the refusal that leaves accounts able to sign in only through Nocturne Relay.</summary>
+    public const string WouldLeaveRelayOnlyCode = "would_leave_relay_only";
+
     /// <summary>
     /// Refuses with 409 when deleting or disabling the provider would leave any account unable to
-    /// sign in (<see cref="ISubjectRepository.CountStrandedByProviderAsync"/>). Returns
-    /// <see langword="null"/> when the operation strands nobody.
+    /// sign in (<see cref="ISubjectRepository.CountStrandedByProviderAsync"/>), or, with
+    /// <c>would_leave_relay_only</c>, able to sign in only through Nocturne Relay
+    /// (<see cref="ISubjectRepository.CountLeftOnRelayByProviderAsync"/>), which stops when its plan
+    /// ends. Returns <see langword="null"/> when the operation does neither.
     /// </summary>
     /// <remarks>
     /// The caller can pass <c>force</c> to go ahead anyway, e.g. to switch off a compromised
@@ -311,11 +316,24 @@ public class OidcProviderAdminController : ControllerBase
     private async Task<IActionResult?> CheckWouldLockOutUsersAsync(Guid providerId, bool disable)
     {
         var strandedCount = await _subjects.CountStrandedByProviderAsync(providerId, HttpContext.RequestAborted);
+        var action = disable ? "Disabling" : "Deleting";
 
         if (strandedCount == 0)
-            return null;
+        {
+            var relayOnlyCount = await _subjects.CountLeftOnRelayByProviderAsync(providerId, HttpContext.RequestAborted);
+            if (relayOnlyCount == 0)
+                return null;
 
-        var action = disable ? "Disabling" : "Deleting";
+            var relayRefusal = this.ProblemWithCode(
+                WouldLeaveRelayOnlyCode,
+                $"{action} this provider would leave {relayOnlyCount} user(s) able to sign in only through Nocturne Relay. "
+                    + "When the relay stops, they cannot sign in.",
+                StatusCodes.Status409Conflict,
+                "Conflict");
+            ((ProblemDetails)relayRefusal.Value!).Extensions["affectedUserCount"] = relayOnlyCount;
+            return relayRefusal;
+        }
+
         var refusal = this.ProblemWithCode(
             "would_lock_out_users",
             $"{action} this provider would leave accounts with no way to sign in. "

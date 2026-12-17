@@ -211,6 +211,15 @@ internal sealed class FakeRelay : IHttpClientFactory, IAsyncDisposable
         return $"{input}.{Base64Url.EncodeToString(signature)}";
     }
 
+    /// <summary>An ID token as the sign-in broker signs it: <paramref name="claims"/> under the current key, typed <c>JWT</c>.</summary>
+    public string MintIdToken(JsonObject claims, ECDsa? signWith = null)
+    {
+        var header = new JsonObject { ["alg"] = "ES256", ["typ"] = "JWT", ["kid"] = CurrentKeyId };
+        var input = $"{Encode(header)}.{Encode(claims)}";
+        var signature = (signWith ?? _signingKeys[^1]).SignData(Encoding.ASCII.GetBytes(input), HashAlgorithmName.SHA256);
+        return $"{input}.{Base64Url.EncodeToString(signature)}";
+    }
+
     /// <summary>A link claim as the relay mints it (<c>LinkClaims.Mint</c>), with any field overridable to make it wrong.</summary>
     public string MintLinkClaim(
         string instanceId,

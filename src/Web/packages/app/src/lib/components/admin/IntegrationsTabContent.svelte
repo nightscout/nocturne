@@ -48,6 +48,7 @@
       onConnect: () => Promise<void>;
       onCancel: () => Promise<void>;
       onDisconnect: () => Promise<RelayDisconnectResponse>;
+      onSetSignIn: (on: boolean) => Promise<void>;
     };
   } = $props();
 
@@ -170,6 +171,7 @@
         onConnect={relay.onConnect}
         onCancel={relay.onCancel}
         onDisconnect={relay.onDisconnect}
+        onSetSignIn={relay.onSetSignIn}
       />
     {/if}
     {#each platforms as platform (platform.category)}

@@ -691,9 +691,11 @@ public class PasskeyController : ControllerBase
         var credentials = await _passkeyService.GetCredentialsAsync(auth.SubjectId.Value);
         var primaryFactorCount = await _subjectService.CountPrimaryAuthFactorsAsync(auth.SubjectId.Value);
         var hasSingleSignInMethod = await _subjectService.HasSingleSignInMethodAsync(auth.SubjectId.Value);
+        var relayStanding = await _subjectService.GetRelayPasskeyStandingAsync(auth.SubjectId.Value);
 
         return Ok(new PasskeyCredentialListResponse
         {
+            LastPasskeyRequired = relayStanding.KeepsLastPasskey && credentials.Count == 1,
             Credentials = credentials.Select(c => new PasskeyCredentialDto
             {
                 Id = c.Id,
@@ -1606,6 +1608,12 @@ public class PasskeyCredentialListResponse
     /// behind it.
     /// </summary>
     public bool HasSingleSignInMethod { get; set; }
+
+    /// <summary>
+    /// True when the only passkey cannot be removed: the caller owns a site and Nocturne Relay is the
+    /// only other way in (protocol 1.5 section 7).
+    /// </summary>
+    public bool LastPasskeyRequired { get; set; }
 }
 
 /// <summary>

@@ -91,6 +91,37 @@ public static class RelayJose
         return $"{signingInput}.{Base64Url.EncodeToString(signature)}";
     }
 
+    /// <summary>
+    /// How long a client assertion lives. The relay accepts up to five minutes; one is sent the
+    /// moment it is made.
+    /// </summary>
+    public static readonly TimeSpan ClientAssertionLifetime = TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// A client assertion for the relay's sign-in token endpoint (RFC 7523, <c>private_key_jwt</c>):
+    /// <c>iss</c> and <c>sub</c> are <paramref name="clientId"/>, the only audience is the sign-in
+    /// issuer, and the <c>jti</c> is new each time, since the relay takes each one once.
+    /// </summary>
+    public static string CreateClientAssertion(RelayKey key, string clientId, string audience, DateTimeOffset now)
+    {
+        var header = JsonSerializer.SerializeToUtf8Bytes(new AssertionHeader { Typ = "JWT", Alg = Algorithm }, Wire);
+        var claims = JsonSerializer.SerializeToUtf8Bytes(new AssertionClaims
+        {
+            Iss = clientId,
+            Sub = clientId,
+            Aud = audience,
+            Jti = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16)),
+            Iat = now.ToUnixTimeSeconds(),
+            Exp = (now + ClientAssertionLifetime).ToUnixTimeSeconds(),
+        }, Wire);
+
+        var signingInput = $"{Base64Url.EncodeToString(header)}.{Base64Url.EncodeToString(claims)}";
+        using var ecdsa = ECDsa.Create();
+        ecdsa.ImportPkcs8PrivateKey(key.Pkcs8PrivateKey, out _);
+        var signature = ecdsa.SignData(Encoding.ASCII.GetBytes(signingInput), HashAlgorithmName.SHA256);
+        return $"{signingInput}.{Base64Url.EncodeToString(signature)}";
+    }
+
     public static string HtuOf(Uri target)
     {
         var scheme = target.Scheme switch
@@ -228,6 +259,36 @@ public static class RelayJose
 
         [JsonPropertyName("jwk")]
         public required RelayPublicJwk Jwk { get; init; }
+    }
+
+    private sealed record AssertionHeader
+    {
+        [JsonPropertyName("typ")]
+        public required string Typ { get; init; }
+
+        [JsonPropertyName("alg")]
+        public required string Alg { get; init; }
+    }
+
+    private sealed record AssertionClaims
+    {
+        [JsonPropertyName("iss")]
+        public required string Iss { get; init; }
+
+        [JsonPropertyName("sub")]
+        public required string Sub { get; init; }
+
+        [JsonPropertyName("aud")]
+        public required string Aud { get; init; }
+
+        [JsonPropertyName("jti")]
+        public required string Jti { get; init; }
+
+        [JsonPropertyName("iat")]
+        public long Iat { get; init; }
+
+        [JsonPropertyName("exp")]
+        public long Exp { get; init; }
     }
 
     private sealed record ProofClaims

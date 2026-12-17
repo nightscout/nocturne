@@ -38,7 +38,7 @@ const NOT_SHOWN =
 const ALLOWED: Record<string, [reason: string, hits: number]> = {
   "lib/audio/alarm-sounds.ts": [NOT_SHOWN, 2],
   "lib/components/account/totp-errors.ts": [LABEL_MODULES, 8],
-  "lib/components/admin/lockout-override.ts": [LABEL_MODULES, 1],
+  "lib/components/admin/lockout-override.ts": [LABEL_MODULES, 2],
   "lib/components/auth/labels.ts": [LABEL_MODULES, 3],
   "lib/components/auth/passkey-errors.ts": [LABEL_MODULES, 9],
   "lib/components/patient/device-catalog.ts": [LABEL_MODULES, 4],

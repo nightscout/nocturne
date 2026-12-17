@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Options;
 using Nocturne.API.Models.Relay;
 using Nocturne.API.Multitenancy;
+using Nocturne.Core.Contracts.Auth;
 
 namespace Nocturne.API.Services.Relay;
 
@@ -15,6 +16,9 @@ public class RelayStatusReader(
     RelayConnectionState connection,
     IOptions<RelayOptions> options,
     IOptions<BaseDomainOptions> baseDomain,
+    IOidcProviderRepository providers,
+    ISubjectRepository subjects,
+    IRelaySignInSwitch signInSwitch,
     TimeProvider time)
 {
     public async Task<RelayStatus> GetAsync(CancellationToken ct)
@@ -49,8 +53,20 @@ public class RelayStatusReader(
             Entitlement = registration.IsConnected ? Summarize(entitlements.Stored(registration), registration, now) : null,
             Socket = registration.IsConnected ? connection.Snapshot() : null,
             HasPublicOrigin = RelayConnector.OriginsOf(baseDomain.Value) is not null,
+            OriginChanged = registration.IsConnected && !RelaySignIn.OriginMatches(registration.Origin, baseDomain.Value),
+            SignInOnlyWayIn = await SignInOnlyWayInAsync(ct),
+            SignInSwitchOn = await signInSwitch.IsOnAsync(ct),
         };
     }
+
+    /// <summary>
+    /// How many people can sign in only through Nocturne Relay now: those a disconnect, or a connect
+    /// as a new instance, leaves with no way in, since their relay identities stop working.
+    /// </summary>
+    private async Task<int> SignInOnlyWayInAsync(CancellationToken ct) =>
+        await providers.FindNocturneRelayAsync(options.Value.SignInIssuer, ct) is { } row
+            ? await subjects.CountStrandedByProviderAsync(row.Id, ct)
+            : 0;
 
     /// <summary>
     /// A link the admin is sent to from the relay's answer, only when it is a web address on the
