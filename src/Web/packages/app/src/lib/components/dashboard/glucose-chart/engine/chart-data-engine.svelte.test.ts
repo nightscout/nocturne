@@ -413,6 +413,45 @@ describe("chart data engine — refused fetch", () => {
   });
 });
 
+describe("chart data engine: whether its data is loaded", () => {
+  it("is not until the store has read its readings, for a chart drawn from the store", () => {
+    let engine!: ChartDataView;
+    let store!: RealtimeStore;
+    render(Harness, {
+      props: {
+        entries: [],
+        options: { enablePredictions: false, dataWindow: "display", glucoseSource: "realtime" },
+        onengine: (e: ChartDataView) => (engine = e),
+        onstore: (s: RealtimeStore) => (store = s),
+      },
+    });
+
+    expect(engine.dataLoaded).toBe(false);
+    store.currentReadingLoaded = true;
+    expect(engine.dataLoaded).toBe(true);
+  });
+
+  it("is not while its own read is out, whatever the store has loaded", async () => {
+    vi.mocked(getChartData).mockReturnValueOnce(
+      new Promise(() => {}) as ReturnType<typeof getChartData>
+    );
+    let engine!: ChartDataView;
+    let store!: RealtimeStore;
+    render(Harness, {
+      props: {
+        entries,
+        options: { focusHours: 3, enablePredictions: false },
+        onengine: (e: ChartDataView) => (engine = e),
+        onstore: (s: RealtimeStore) => (store = s),
+      },
+    });
+    store.currentReadingLoaded = true;
+    await vi.waitFor(() => expect(getChartData).toHaveBeenCalled());
+
+    expect(engine.dataLoaded).toBe(false);
+  });
+});
+
 describe("chart data engine — SSR data refresh", () => {
   const SECOND = 1000;
   type Served = typeof served;

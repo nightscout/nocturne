@@ -391,6 +391,44 @@ describe("GlucoseChartCard glucose axis", () => {
       ])
     );
   });
+
+  it("holds a caller's forecast in the overview strip with no prediction service", async () => {
+    const now = Date.now();
+    const { container } = render(Harness, {
+      props: {
+        initiallyDeferred: false,
+        glucoseUnits: "mg/dl",
+        showPredictions: true,
+        externalPredictionData: {
+          timestamp: new Date(now),
+          currentBg: null,
+          delta: null,
+          eventualBg: null,
+          iob: null,
+          cob: null,
+          sensitivityRatio: null,
+          intervalMinutes: 5,
+          curves: {
+            main: [120, 260, 400].map((value, i) => ({ timestamp: now + i * 5 * MINUTE, value })),
+            iobOnly: [],
+            uam: [],
+            cob: [],
+            zeroTemp: [],
+          },
+        },
+        onready: () => {},
+      },
+    });
+
+    const forecastLine = await vi.waitFor(() => {
+      const line = container.querySelector<SVGPathElement>("path.stroke-primary\\/60");
+      expect(line).not.toBeNull();
+      return line!;
+    });
+    // The strip clips its line, so the box of the line is compared with the plot's own top.
+    await vi.waitFor(() => expect(forecastLine.getBBox().y).toBeGreaterThan(0));
+    expect(Math.max(...glucoseTicks(page.getByTestId("glucose-plot").element()))).toBe(250);
+  });
 });
 
 describe("GlucoseChartCard in the Nightscout theme", () => {

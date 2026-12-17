@@ -158,10 +158,52 @@ describe("@nocturne/charts GlucoseChart", () => {
       predictions: { show: true, enabled: true, displayMode: PredictionDisplayMode.Main },
     };
     const { container, rerender } = render(GlucoseChart, props);
+    const forecastLines = () => container.querySelectorAll("path.stroke-pred-main");
     await expect.poll(() => highestTick(container)).toBe(400);
+    await expect.poll(forecastLines).toHaveLength(1);
 
-    await rerender({ predictions: { ...props.predictions, show: false } });
-    await expect.poll(() => highestTick(container)).toBe(250);
+    for (const off of [{ show: false }, { enabled: false }]) {
+      await rerender({ predictions: { ...props.predictions, ...off } });
+      await expect.poll(() => highestTick(container)).toBe(250);
+      expect(forecastLines()).toHaveLength(0);
+
+      await rerender({ predictions: props.predictions });
+      await expect.poll(() => highestTick(container)).toBe(400);
+      await expect.poll(forecastLines).toHaveLength(1);
+    }
+  });
+
+  it("leaves out the part of a longer curve that the cone does not reach", async () => {
+    const points = (...values: number[]) =>
+      values.map((value, i) => ({ timestamp: start + HOUR / 2 + i * 5 * 60 * 1000, value }));
+    const { container } = render(GlucoseChart, {
+      data: transformChartData({ maxBasalRate: 0, maxIob: 0, minIob: 0, maxCob: 0, glucoseData }),
+      xDomain: { from: new Date(start), to: new Date(start + HOUR) },
+      glucoseUnits: "mg/dl",
+      labels: glucoseChartLabels(),
+      format: { locale: "en-US", hour12: true },
+      heightClass: "h-[400px] w-[600px]",
+      predictionData: {
+        timestamp: new Date(start + HOUR / 2),
+        currentBg: null,
+        delta: null,
+        eventualBg: null,
+        iob: null,
+        cob: null,
+        sensitivityRatio: null,
+        intervalMinutes: 5,
+        curves: {
+          main: points(150, 150),
+          iobOnly: [],
+          uam: points(150, 320, 410),
+          cob: [],
+          zeroTemp: [],
+        },
+      },
+      predictions: { show: true, enabled: true, displayMode: PredictionDisplayMode.Cone },
+    });
+
+    await expect.poll(() => highestTick(container)).toBe(300);
   });
 
   it("draws the glucose lane from the readings alone", async () => {

@@ -168,14 +168,7 @@
             axisPlacement="inside-right"
             axisTicks={nightscoutTicks(glucoseUnits, view.thresholds)}
           />
-          {#if drawnPredictions?.show}
-            <PredictionTrack
-              displayMode={drawnPredictions.displayMode}
-              enabled={drawnPredictions.enabled}
-              markStyle="dots"
-              dotRadius={forecastDotRadius(plotWidth, focusMs)}
-            />
-          {/if}
+          <PredictionTrack markStyle="dots" dotRadius={forecastDotRadius(plotWidth, focusMs)} />
           <IobCobTrack variant="nightscout" {onMarkerClick} />
           <DeviceEventMarkers {onMarkerClick} />
           <BgCheckMarkers />
@@ -187,9 +180,7 @@
         <ThresholdRules />
         <TemporaryTargetTrack />
         <GlucoseTrack {...appearance} />
-        {#if drawnPredictions?.show}
-          <PredictionTrack displayMode={drawnPredictions.displayMode} enabled={drawnPredictions.enabled} />
-        {/if}
+        <PredictionTrack />
         <IobCobTrack {onMarkerClick} />
         <DeviceEventMarkers {onMarkerClick} />
         <SystemEventMarkers />

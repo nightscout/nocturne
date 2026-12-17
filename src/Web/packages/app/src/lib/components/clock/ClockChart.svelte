@@ -147,9 +147,7 @@
     {/if}
     <ThresholdRules />
     <GlucoseTrack showPoints={false} {lineColorMode} {lineColor} />
-    {#if predictions.show}
-      <PredictionTrack displayMode={predictions.displayMode} enabled={predictions.enabled} />
-    {/if}
+    <PredictionTrack />
     {#if drawsOnBoard}
       <IobCobTrack />
     {/if}

@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { PredictionDisplayMode } from "../enums.js";
-import type { PredictionCurves, PredictionData } from "../predictions.js";
 import { transformChartData } from "../transform.js";
-import { createStaticChartView } from "./chart-data-view.svelte.js";
+import {
+  createChartDataView,
+  createStaticChartView,
+  type ChartDataViewSource,
+} from "./chart-data-view.svelte.js";
 
 const MINUTE = 60_000;
 const FROM = Date.UTC(2026, 0, 6, 0, 0);
@@ -17,27 +19,10 @@ const reading = (minutes: number, sgv: number) => ({
 
 const FLOOR = 250 * 1.05;
 
-const NO_CURVES: PredictionCurves = { main: [], iobOnly: [], uam: [], cob: [], zeroTemp: [] };
-const forecast = (curves: Partial<PredictionCurves>): PredictionData => ({
-  timestamp: new Date(at(60)),
-  currentBg: null,
-  delta: null,
-  eventualBg: null,
-  iob: null,
-  cob: null,
-  sensitivityRatio: null,
-  intervalMinutes: 5,
-  curves: { ...NO_CURVES, ...curves },
-});
-
-function view(
-  series: Partial<Parameters<typeof transformChartData>[0]>,
-  predictions: PredictionData | null = null
-) {
+function view(series: Partial<Parameters<typeof transformChartData>[0]>) {
   return createStaticChartView({
     data: transformChartData({ maxBasalRate: 0, maxIob: 0, minIob: 0, maxCob: 0, ...series }),
     range: window(0, 60),
-    predictions,
   });
 }
 
@@ -64,6 +49,13 @@ describe("the glucose axis of a view", () => {
     expect(over(25, 30)).toBeCloseTo(380 * 1.05);
   });
 
+  it("counts a finger stick on either edge of the window", () => {
+    const check = view({ bgCheckMarkers: [{ time: at(20), glucose: 420 }] });
+
+    expect(check.glucoseAxisMaxOver(window(20, 60))).toBeCloseTo(420 * 1.05);
+    expect(check.glucoseAxisMaxOver(window(0, 20))).toBeCloseTo(420 * 1.05);
+  });
+
   it("is the floor when the window holds nothing on the glucose scale", () => {
     expect(over(40, 60)).toBeCloseTo(FLOOR);
     expect(view({}).glucoseAxisMaxOver(window(0, 60))).toBeCloseTo(FLOOR);
@@ -80,50 +72,85 @@ describe("the glucose axis of a view", () => {
   });
 });
 
+describe("the glucose line at the edge of the window", () => {
+  const over = (
+    glucoseData: ReturnType<typeof reading>[],
+    from: number,
+    to: number
+  ) => view({ glucoseData }).glucoseAxisMaxOver(window(from, to));
+
+  it("counts the line coming down from a peak just outside the left edge", () => {
+    expect(over([reading(-5, 400), reading(10, 250)], 0, 60)).toBeCloseTo(350 * 1.05);
+  });
+
+  it("counts the line going up to a peak just outside the right edge", () => {
+    expect(over([reading(50, 250), reading(65, 400)], 0, 60)).toBeCloseTo(350 * 1.05);
+  });
+
+  it("counts both edges of a window between two readings", () => {
+    expect(over([reading(0, 280), reading(60, 400)], 15, 45)).toBeCloseTo(370 * 1.05);
+    expect(over([reading(0, 400), reading(60, 280)], 15, 45)).toBeCloseTo(370 * 1.05);
+  });
+
+  it("counts no line across a gap that breaks the run", () => {
+    const afterGap = { ...reading(10, 260), startsRun: true };
+    const peakAfterGap = { ...reading(65, 400), startsRun: true };
+
+    expect(over([reading(-5, 400), afterGap], 0, 60)).toBeCloseTo(260 * 1.05);
+    expect(over([reading(50, 260), peakAfterGap], 0, 60)).toBeCloseTo(260 * 1.05);
+  });
+
+  it("draws no line from an invalid reading or a finger stick, so counts none", () => {
+    const outside = view({
+      glucoseData: [reading(10, 260)],
+      invalidGlucoseData: [reading(-5, 400)],
+      bgCheckMarkers: [{ time: at(-5), glucose: 400 }],
+    });
+
+    expect(outside.glucoseAxisMaxOver(window(0, 60))).toBeCloseTo(260 * 1.05);
+  });
+});
+
 describe("the forecast on the glucose axis", () => {
-  const curves = {
-    main: [{ timestamp: at(90), value: 300 }],
-    iobOnly: [{ timestamp: at(90), value: 310 }],
-    zeroTemp: [{ timestamp: at(90), value: 320 }],
-    uam: [{ timestamp: at(90), value: 330 }],
-    cob: [{ timestamp: at(90), value: 340 }],
-  };
-  const withForecast = view({ glucoseData: [reading(10, 120)] }, forecast(curves));
-  const drawn = { show: true, enabled: true, displayMode: PredictionDisplayMode.Cone };
+  const readings = view({ glucoseData: [reading(10, 120)] });
+  const line = (...points: [minutes: number, sgv: number][]) =>
+    points.map(([minutes, sgv]) => ({ time: new Date(at(minutes)), sgv }));
 
-  it.each([
-    [PredictionDisplayMode.Cone, 340],
-    [PredictionDisplayMode.Lines, 340],
-    [PredictionDisplayMode.Main, 300],
-    [PredictionDisplayMode.Iob, 310],
-    [PredictionDisplayMode.Zt, 320],
-    [PredictionDisplayMode.Uam, 330],
-    [PredictionDisplayMode.Cob, 340],
-  ])("counts the curves %s draws", (displayMode, highest) => {
-    expect(
-      withForecast.glucoseAxisMaxOver(window(0, 120), { ...drawn, displayMode })
-    ).toBeCloseTo(highest * 1.05);
+  it("counts each line it is given inside the window", () => {
+    const lines = [line([70, 150], [90, 300]), line([70, 150], [90, 340])];
+
+    expect(readings.glucoseAxisMaxOver(window(0, 120), lines)).toBeCloseTo(340 * 1.05);
+    expect(readings.glucoseAxisMaxOver(window(0, 120))).toBeCloseTo(FLOOR);
   });
 
-  it.each(["main", "iobOnly", "zeroTemp", "uam", "cob"] as const)(
-    "counts a peak of the %s curve in the cone",
-    (name) => {
-      const peak = view({}, forecast({ ...curves, [name]: [{ timestamp: at(90), value: 390 }] }));
+  it("counts a line up to the edge it crosses, and not the part past it", () => {
+    expect(readings.glucoseAxisMaxOver(window(0, 80), [line([70, 300], [90, 400])])).toBeCloseTo(
+      350 * 1.05
+    );
+    expect(readings.glucoseAxisMaxOver(window(0, 60), [line([70, 300], [90, 400])])).toBeCloseTo(
+      FLOOR
+    );
+  });
+});
 
-      expect(peak.glucoseAxisMaxOver(window(0, 120), drawn)).toBeCloseTo(390 * 1.05);
-    }
-  );
+describe("whether a view's data is loaded", () => {
+  const source = (fields: Partial<ChartDataViewSource>) =>
+    createChartDataView({
+      serverChartData: null,
+      glucoseData: [],
+      chartDataError: null,
+      ...fields,
+    } as ChartDataViewSource);
 
-  it("leaves out a forecast the chart does not draw", () => {
-    const all = window(0, 120);
-
-    expect(withForecast.glucoseAxisMaxOver(all)).toBeCloseTo(FLOOR);
-    expect(withForecast.glucoseAxisMaxOver(all, { ...drawn, show: false })).toBeCloseTo(FLOOR);
-    expect(withForecast.glucoseAxisMaxOver(all, { ...drawn, enabled: false })).toBeCloseTo(FLOOR);
-    expect(view({}).glucoseAxisMaxOver(all, drawn)).toBeCloseTo(FLOOR);
+  it("is false until the source has answered", () => {
+    expect(source({}).dataLoaded).toBe(false);
+    expect(source({ dataLoaded: false }).dataLoaded).toBe(false);
   });
 
-  it("leaves out the part of a forecast past the window", () => {
-    expect(withForecast.glucoseAxisMaxOver(window(0, 60), drawn)).toBeCloseTo(FLOOR);
+  it("is true for a payload with no readings, an error, or readings alone", () => {
+    expect(view({}).dataLoaded).toBe(true);
+    expect(source({ chartDataError: "Not allowed." }).dataLoaded).toBe(true);
+    expect(source({ glucoseData: view({ glucoseData: [reading(10, 120)] }).glucoseData }).dataLoaded).toBe(true);
+    expect(source({ dataLoaded: true }).dataLoaded).toBe(true);
   });
 });

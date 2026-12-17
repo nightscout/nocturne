@@ -52,4 +52,36 @@ describe("ReportGlucoseChart", () => {
     await expect.element(page.getByText("Basal", { exact: true })).not.toBeInTheDocument();
     await expect.element(page.getByText("IOB/COB", { exact: true })).not.toBeInTheDocument();
   });
+
+  const glucoseTicks = (container: HTMLElement) =>
+    [...container.querySelectorAll(".lc-axis-tick-label")]
+      .map((tick) => tick.textContent?.trim() ?? "")
+      .filter((tick) => /^\d+$/.test(tick))
+      .map(Number);
+
+  it("stays blank until the data arrives, then has its axis with no readings", async () => {
+    let answer!: (data: ReturnType<typeof transformed>) => void;
+    getChartData.mockClear();
+    getChartData.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const { container } = render(Harness, { props: { from, to, insulin: false } });
+    await vi.waitFor(() => expect(getChartData).toHaveBeenCalled());
+
+    expect(page.getByTestId("over").elements()).toHaveLength(0);
+    expect(container.querySelector(".lc-axis-tick-label")).toBeNull();
+
+    answer(transformed());
+
+    await expect.element(page.getByTestId("over")).toBeInTheDocument();
+    await expect.poll(() => Math.max(...glucoseTicks(container))).toBe(250);
+  });
+
+  it("shows a load error in the plot", async () => {
+    getChartData.mockReturnValueOnce(Promise.reject(new Error("offline")));
+    render(Harness, { props: { from, to, insulin: false } });
+
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent("The chart data could not be loaded.");
+    await expect.element(page.getByTestId("over")).toBeInTheDocument();
+  });
 });

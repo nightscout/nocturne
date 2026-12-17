@@ -12,16 +12,7 @@ vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
 }));
 
 import GlucoseCalendarPicker from "./GlucoseCalendarPicker.svelte";
-
-const day = (date: string, ...readings: number[]) => ({
-  date,
-  entries: readings.map((mgdl, i) => ({
-    mills: new Date(`${date}T00:00:00`).getTime() + i * 3_600_000,
-    mgdl,
-  })),
-});
-const traceHeight = (button: Element) =>
-  button.querySelector<SVGGraphicsElement>("path.lc-area-line")!.getBBox().height;
+import { CALM_AND_PEAK, expectOneGlucoseAxis } from "#lib/test-stubs/glucose-picker.js";
 
 const NOTE = /cannot show each day's glucose trace/;
 
@@ -49,18 +40,13 @@ describe("GlucoseCalendarPicker", () => {
   });
 
   it("draws every day against one glucose axis", async () => {
-    punchCard.response = {
-      months: [{ days: [day("2000-01-10", 100, 150), day("2000-01-11", 100, 380)] }],
-    };
+    punchCard.response = CALM_AND_PEAK;
     const { container } = render(GlucoseCalendarPicker, {
       value: new CalendarDate(2000, 1, 10),
       locale: "en-US",
     });
 
-    await expect.poll(() => container.querySelectorAll("path.lc-area-line")).toHaveLength(2);
-    const calm = traceHeight(page.getByRole("button", { name: /January 10, 2000/ }).element());
-    const peak = traceHeight(page.getByRole("button", { name: /January 11, 2000/ }).element());
-    expect(peak / calm).toBeCloseTo((380 - 100) / (150 - 100), 0);
+    await expectOneGlucoseAxis(container);
   });
 
   it("fits a 360px viewport", async () => {

@@ -4,6 +4,7 @@ import type { TrackLayout } from "./view/track-layout.js";
 import type { ChartFormat, GlucoseUnits } from "./format.js";
 import type { ChartLabels } from "./labels.js";
 import type { GlucoseRangePalette } from "./colors.js";
+import type { PredictionOptions } from "./options.js";
 
 export interface LegendState {
 	readonly iob: boolean;
@@ -56,6 +57,8 @@ export interface GlucoseChartContext {
 	readonly glucoseUnits: GlucoseUnits;
 	/** The range palette the continuous glucose colours follow; the theme's own when absent. */
 	readonly rangePalette?: GlucoseRangePalette;
+	/** The forecast `PredictionTrack` draws and the glucose axis holds; none is drawn when absent. */
+	readonly predictions?: PredictionOptions;
 	readonly labels: ChartLabels;
 	readonly format: ChartFormat;
 }

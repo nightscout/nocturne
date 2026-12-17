@@ -198,9 +198,7 @@
       areaOpacity={chartAreaOpacity.current}
     />
     <BgCheckMarkers />
-    {#if predictions.show}
-      <PredictionTrack displayMode={predictions.displayMode} enabled={predictions.enabled} />
-    {/if}
+    <PredictionTrack />
     <IobCobTrack onMarkerClick={enableInspection ? handleMarkerClick : undefined} />
     <DeviceEventMarkers onMarkerClick={enableInspection ? handleMarkerClick : undefined} />
     <SystemEventMarkers />

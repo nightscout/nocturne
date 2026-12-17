@@ -10,10 +10,10 @@ import {
   type MealPeriod,
 } from "../enums.js";
 import type { ProfileActivationDto } from "../dto.js";
-import { drawnCurves, type PredictionData } from "../predictions.js";
-import type { PredictionOptions } from "../options.js";
+import type { ForecastLinePoint, PredictionData } from "../predictions.js";
 import { STALE_THRESHOLD_MS } from "../staleness.js";
 import type { TransformedChartData } from "../transform.js";
+import { lineHeightAt } from "./line-height.js";
 import { TREATMENT_PROXIMITY_MS } from "./proximity.js";
 import {
   glucoseAxisMaxOrFloor,
@@ -229,6 +229,8 @@ export type PredictionAvailability = "unknown" | "available" | "unavailable";
 export interface ChartDataView {
   // Server / merged data
   readonly serverChartData: TransformedChartData | null;
+  /** False until the source has answered, with data, with none or with an error. */
+  readonly dataLoaded: boolean;
 
   // Glucose (merged with realtime)
   readonly glucoseData: GlucosePoint[];
@@ -287,13 +289,14 @@ export interface ChartDataView {
   /**
    * The top of the glucose axis in mg/dL (`glucoseAxisMaxOrFloor`) for a chart whose time axis
    * spans `window`: over every value on the glucose scale inside it, which is the readings, the
-   * invalid ones, the finger sticks, and the forecast when `predictions` has it drawn. A chart
-   * that leaves the finger sticks out is sized for them too, so one set of data has one axis
-   * wherever it is drawn.
+   * invalid ones, the finger sticks and the `forecast` lines the chart draws (`drawnForecast`),
+   * and over the height of each line where it crosses an edge of the window. A chart that leaves
+   * the finger sticks out is sized for them too, so one set of data has one axis wherever it is
+   * drawn.
    */
   readonly glucoseAxisMaxOver: (
     window: { from: Date; to: Date },
-    predictions?: PredictionOptions
+    forecast?: readonly ForecastLinePoint[][]
   ) => number;
   readonly medianGlucose: number;
 
@@ -358,10 +361,12 @@ function processSpans<T extends { startTime: Date; endTime?: Date | null }>(
 
 /**
  * What the fetch, realtime and prediction layers hand the pure derivations.
- * `thresholdsOverride` stands in for the server payload's thresholds when set.
+ * `thresholdsOverride` stands in for the server payload's thresholds when set. `dataLoaded` is for a
+ * source that draws readings without a server payload: whether its readings have been read.
  */
 export type ChartDataViewSource = {
   readonly thresholdsOverride?: ChartThresholds;
+  readonly dataLoaded?: boolean;
 } & Pick<
   ChartDataView,
   | "serverChartData"
@@ -399,6 +404,12 @@ export function createChartDataView(
     }
   });
   const glucoseData = $derived(source.glucoseData);
+  const dataLoaded = $derived(
+    serverChartData !== null ||
+      source.chartDataError !== null ||
+      glucoseData.length > 0 ||
+      source.dataLoaded === true
+  );
   const invalidGlucoseData = $derived(serverChartData?.invalidGlucoseData ?? []);
   const hoverGlucoseData = $derived(
     invalidGlucoseData.length === 0
@@ -452,26 +463,18 @@ export function createChartDataView(
 
   function glucoseAxisMaxOver(
     window: { from: Date; to: Date },
-    predictions?: PredictionOptions
+    forecast: readonly ForecastLinePoint[][] = []
   ): number {
     const from = window.from.getTime();
     const to = window.to.getTime();
-    const forecast =
-      predictions?.show &&
-      predictions.enabled &&
-      source.predictionServiceAvailable &&
-      source.predictionData
-        ? drawnCurves(source.predictionData.curves, predictions.displayMode).flat()
-        : // Stryker disable next-line ArrayDeclaration: an item without a time is in no window
-          [];
-    const drawn = [
-      ...glucoseData.map((p) => ({ mills: p.time.getTime(), mgdl: p.sgv })),
-      ...invalidGlucoseData.map((p) => ({ mills: p.time.getTime(), mgdl: p.sgv })),
-      ...bgCheckMarkers.map((p) => ({ mills: p.time.getTime(), mgdl: p.glucose })),
-      ...forecast.map((p) => ({ mills: p.timestamp, mgdl: p.value })),
-    ];
+    const inWindow = (p: { time: Date }) => p.time.getTime() >= from && p.time.getTime() <= to;
+    const lines = [glucoseData, ...forecast];
     return glucoseAxisMaxOrFloor(
-      highestGlucose(drawn.filter((p) => p.mills >= from && p.mills <= to).map((p) => p.mgdl))
+      highestGlucose([
+        ...[...lines.flat(), ...invalidGlucoseData].filter(inWindow).map((p) => p.sgv),
+        ...bgCheckMarkers.filter(inWindow).map((p) => p.glucose),
+        ...lines.flatMap((line) => [lineHeightAt(line, from), lineHeightAt(line, to)]),
+      ])
     );
   }
 
@@ -776,6 +779,9 @@ export function createChartDataView(
     },
     get predictionError() {
       return source.predictionError;
+    },
+    get dataLoaded() {
+      return dataLoaded;
     },
     get chartDataError() {
       return source.chartDataError;

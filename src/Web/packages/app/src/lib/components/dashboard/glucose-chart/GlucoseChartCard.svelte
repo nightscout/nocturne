@@ -25,7 +25,9 @@
   } from "#lib/stores/appearance-store.svelte.js";
   import {
     GlucoseChartView,
+    PredictionDisplayMode as ForecastMode,
     createLegendState,
+    drawnForecast,
     plotPadding,
     type TransformedChartData,
   } from "@nocturne/charts";
@@ -272,23 +274,12 @@
   }
 
   // ===== MINI OVERVIEW DATA =====
-  const miniPredictionData = $derived.by(() => {
-    if (!effectiveShowPredictions || !engine.predictionData?.curves?.main) {
-      return null;
-    }
-    return engine.predictionData.curves.main.map((p) => ({
-      time: new Date(p.timestamp),
-      value: p.value,
-    }));
-  });
-
-  const miniAxisMax = $derived(
-    engine.glucoseAxisMaxOver(engine.fullXDomain, {
-      show: effectiveShowPredictions,
-      enabled: predictionEnabled.current,
-      displayMode: "main",
-    })
+  const miniForecast = $derived(
+    effectiveShowPredictions && predictionEnabled.current && engine.predictionData
+      ? drawnForecast(engine.predictionData.curves, ForecastMode.Main)
+      : []
   );
+  const miniAxisMax = $derived(engine.glucoseAxisMaxOver(engine.fullXDomain, miniForecast));
   const miniSelectedDomain = $derived<[Date, Date]>(
     brushDomain ?? [
       engine.displayDateRangeWithPredictions.from,
@@ -404,8 +395,7 @@
             yDomain={[0, miniAxisMax]}
             expanded={true}
             onSelectionChange={(domain) => handleMiniChartBrush(domain)}
-            predictionData={miniPredictionData}
-            showPredictions={effectiveShowPredictions && predictionEnabled.current}
+            forecast={miniForecast}
             {isZoomed}
             thresholds={engine.thresholds}
             lineColorMode={chartLineColorMode.current}
