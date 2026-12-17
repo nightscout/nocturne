@@ -39,13 +39,13 @@ public sealed class RelayWorkerTests : IAsyncLifetime
 
         var (first, firstAfter) = await NextFrameAsync(peer);
         first["type"]!.GetValue<string>().Should().Be("ping");
-        firstAfter.Should().Be(TimeSpan.FromSeconds(FakeRelay.HeartbeatSeconds));
+        firstAfter.Should().BeCloseTo(TimeSpan.FromSeconds(FakeRelay.HeartbeatSeconds), FrameLag);
 
         await peer.SendAsync($$"""{"type":"hello","instance_id":"{{instanceId}}","heartbeat_seconds":15}""");
         await NextFrameAsync(peer);
         var (ping, after) = await NextFrameAsync(peer);
         ping["type"]!.GetValue<string>().Should().Be("ping");
-        after.TotalSeconds.Should().BeInRange(15, 16);
+        after.Should().BeCloseTo(TimeSpan.FromSeconds(15), FrameLag);
         ping["id"]!.GetValue<string>().Should().NotBe(first["id"]!.GetValue<string>());
         await Until(() => _rig.State.Snapshot().LastHeartbeatAt is not null);
 
@@ -629,8 +629,14 @@ public sealed class RelayWorkerTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// How far <see cref="NextFrameAsync"/> can misread the time between two frames: the clock may
+    /// advance while either one is still on its way through the socket.
+    /// </summary>
+    private static readonly TimeSpan FrameLag = TimeSpan.FromSeconds(2);
+
+    /// <summary>
     /// Advances the clock a second at a time until the instance sends a frame, and returns it with
-    /// how far the clock moved.
+    /// how far the clock moved, give or take <see cref="FrameLag"/>.
     /// </summary>
     private async Task<(JsonObject Frame, TimeSpan After)> NextFrameAsync(RelaySocketPeer peer)
     {
