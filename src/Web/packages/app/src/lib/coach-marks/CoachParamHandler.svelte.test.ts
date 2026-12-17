@@ -8,9 +8,9 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("$app/state", () => ({ page: state.page }));
-vi.mock("$app/navigation", () => ({
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
   replaceState: state.replaceState,
-  beforeNavigate: () => {},
 }));
 vi.mock("@nocturne/coach", () => ({
   getCoachMarkContext: () => ({ clearQuiet: () => {}, startSequence: state.startSequence }),

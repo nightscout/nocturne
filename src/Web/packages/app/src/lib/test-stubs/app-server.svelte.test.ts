@@ -285,6 +285,17 @@ describe("remoteQuery", () => {
     expect(resource.ready).toBe(true);
   });
 
+  it("reads ready live, so a test can stand the query up before its first load lands", () => {
+    let ready = false;
+    const resource = remoteQuery(() => "answer", { ready: () => ready });
+
+    expect(resource.ready).toBe(false);
+    expect(resource.current).toBe("answer");
+
+    ready = true;
+    expect(resource.ready).toBe(true);
+  });
+
   it("runs the live refresh in place of reading its source again", async () => {
     let value = 1;
     const read = vi.fn(() => value);

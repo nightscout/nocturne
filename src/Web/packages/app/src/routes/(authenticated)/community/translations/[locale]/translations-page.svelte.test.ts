@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi } from "vitest";
@@ -15,11 +16,9 @@ const scopeRefusal = {
 const remote = vi.hoisted(() => ({ clearDrafts: vi.fn() }));
 
 vi.mock("#lib/api/generated/translations.generated.remote.js", () => ({
-  getCatalogSource: () => ({ current: undefined, refresh: vi.fn() }),
-  getDrafts: () => ({
-    current: [{ msgId: "Save", translations: ["Enregistrer"] }],
-    refresh: vi.fn(),
-  }),
+  getCatalogSource: () => remoteQuery(() => undefined, { refresh: vi.fn() }),
+  getDrafts: () =>
+    remoteQuery(() => [{ msgId: "Save", translations: ["Enregistrer"] }], { refresh: vi.fn() }),
   upsertDrafts: vi.fn(),
   submitContribution: vi.fn(),
   clearDrafts: remote.clearDrafts,
