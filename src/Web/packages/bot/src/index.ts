@@ -1,6 +1,7 @@
 export {
   createBot,
   platformsFailedToInitialize,
+  relayedPlatforms,
   runningPlatforms,
   type BotOptions,
   type PlatformCredentials,
@@ -23,7 +24,15 @@ export type { BotRequestContext, ResolvedLink } from "./lib/request-context.js";
 export { requireLink, requireLinkForAction } from "./lib/require-link.js";
 export { errorMessage, fitFailureError } from "./lib/error-message.js";
 export { platformHandle } from "./lib/platform-handle.js";
-export { platformModule, resolvePlatforms, type PlatformSettings } from "./platforms/registry.js";
+export { platformModule, resolvePlatforms, type PlatformSettings, type RelayOffers } from "./platforms/registry.js";
+export {
+  RelayDiscordAdapter,
+  RelayDiscordError,
+  parseRelayInbound,
+  type RelayChatConnection,
+  type RelayDiscordTransport,
+  type RelayInbound,
+} from "./adapters/relay-discord.js";
 export { formatGlucose, trendArrow, TREND_ARROWS } from "./lib/format.js";
 export type {
   BotApiClient,

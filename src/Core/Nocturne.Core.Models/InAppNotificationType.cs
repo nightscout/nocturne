@@ -63,6 +63,13 @@ public enum InAppNotificationType
     [EnumMember(Value = "system.relay_outage"), JsonStringEnumMemberName("system.relay_outage")]
     SystemRelayOutage,
 
+    /// <summary>
+    /// The notice that Nocturne Relay holds no link for a member's Discord account, so their Discord
+    /// alerts fall back. Sent to that member; its metadata holds the code to type after <c>/connect</c>.
+    /// </summary>
+    [EnumMember(Value = "system.relay_discord_not_linked"), JsonStringEnumMemberName("system.relay_discord_not_linked")]
+    SystemRelayDiscordNotLinked,
+
     [EnumMember(Value = "data.rejected_uploads"), JsonStringEnumMemberName("data.rejected_uploads")]
     DataRejectedUploads,
 

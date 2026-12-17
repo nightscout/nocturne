@@ -35,6 +35,19 @@ public sealed class RelayFrameBudgetTests
     }
 
     [Fact]
+    public void ControlFramesSentAsSoonAsTheyMayNeverMeetTheRelaysControlLimit()
+    {
+        var budget = new RelayFrameBudget(_time, RelayProtocol.ControlBudget.Burst, RelayProtocol.ControlBudget.PerSecond);
+        var relay = RelayFloodLimit.Control(_time);
+
+        for (var i = 0; i < 100; i++)
+        {
+            _time.Advance(budget.Take());
+            relay.TryTake().Should().BeTrue($"control frame {i} would be answered rate_limited");
+        }
+    }
+
+    [Fact]
     public void AQuietSocketRegainsItsBurst()
     {
         var budget = new RelayFrameBudget(_time);

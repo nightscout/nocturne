@@ -212,6 +212,17 @@ public static class BuiltInNotificationTemplates
 
         registry.Register(new NotificationTemplate
         {
+            Type = InAppNotificationType.SystemRelayDiscordNotLinked,
+            Category = NotificationCategory.ActionRequired,
+            NamesSubject = false,
+            DefaultUrgency = NotificationUrgency.Warn,
+            Icon = "radio-tower",
+            Source = RelayDiscordNotice.Source,
+            AlwaysInBell = AlwaysInBellReason.Safety
+        });
+
+        registry.Register(new NotificationTemplate
+        {
             Type = InAppNotificationType.ApiKeyRotation,
             Category = NotificationCategory.ActionRequired,
             NamesSubject = false,

@@ -25,13 +25,41 @@ internal sealed class RelayRig : IAsyncDisposable
         Connector = new RelayConnector(
             Store, Client, Entitlements, Wakeup, OutageNotices, Options, baseDomain, Time, NullLogger<RelayConnector>.Instance);
         State = new RelayConnectionState(Time);
+        Chat = new RelayChat(State, Time, ChatLog);
         Worker = new RelayWorker(
-            Store, Connector, Entitlements, Client, Relay.SocketConnector, State, Wakeup, Time, WorkerLog)
+            Store, Connector, Entitlements, Client, Relay.SocketConnector, State, Wakeup, Chat, Time, WorkerLog)
         {
             Jitter = () => 0.5,
         };
         Status = new RelayStatusReader(Store, Entitlements, State, Options, baseDomain, Time);
+        Sender = new RelayDiscordSender(Chat, Time, NullLogger<RelayDiscordSender>.Instance);
+        Links = new RelayDiscordLinks(
+            Store, DiscordStore, Client, Entitlements, Chat, Options, Time, NullLogger<RelayDiscordLinks>.Instance);
+        DirectorySync = new RelayDirectorySync(Chat, DiscordStore, LinkNotices, Time, DirectoryLog);
     }
+
+    /// <summary>The Discord accounts whose notices the directory sync cleared, as the relay took their links.</summary>
+    public RecordingLinkNotices LinkNotices { get; } = new();
+
+    internal sealed class RecordingLinkNotices : IRelayDiscordLinkNotices
+    {
+        public List<string> Cleared { get; } = [];
+
+        public Task ClearLinkedAsync(string discordUserId, CancellationToken ct)
+        {
+            Cleared.Add(discordUserId);
+            return Task.CompletedTask;
+        }
+    }
+
+    public ListLogger<RelayDirectorySync> DirectoryLog { get; } = new();
+
+    public ListLogger<RelayChat> ChatLog { get; } = new();
+
+    public InMemoryRelayDiscordStore DiscordStore { get; } = new();
+    public RelayDiscordSender Sender { get; }
+    public RelayDiscordLinks Links { get; }
+    public RelayDirectorySync DirectorySync { get; }
 
     public ListLogger<RelayWorker> WorkerLog { get; } = new();
 
@@ -60,6 +88,7 @@ internal sealed class RelayRig : IAsyncDisposable
     public RelayWakeup Wakeup { get; }
     public RelayConnector Connector { get; }
     public RelayConnectionState State { get; }
+    public RelayChat Chat { get; }
     public RelayWorker Worker { get; }
     public RelayStatusReader Status { get; }
 

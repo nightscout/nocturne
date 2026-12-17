@@ -126,6 +126,18 @@ internal sealed class FakeRelay : IHttpClientFactory, IAsyncDisposable
     /// <summary>Whether the relay answers each ping with a pong carrying <see cref="Transports"/>.</summary>
     public bool AnswerPings { get; set; } = true;
 
+    /// <summary>
+    /// When set, every frame the instance sends fails with <see cref="WebSocketException"/> while its
+    /// receive still waits, as when the connection resets under a send.
+    /// </summary>
+    public bool FailSends { get; set; }
+
+    /// <summary>The <c>discord</c> block of the hello, as JSON; the hello has none when null.</summary>
+    public string? DiscordHello { get; set; }
+
+    /// <summary>The frame the relay answers a frame other than a ping with; it answers nothing when this returns null.</summary>
+    public Func<JsonObject, string?>? Answer { get; set; }
+
     /// <summary>The <c>transports</c> object of each pong.</summary>
     public string Transports { get; set; } = "{}";
 
@@ -196,6 +208,38 @@ internal sealed class FakeRelay : IHttpClientFactory, IAsyncDisposable
         };
         var input = $"{Encode(header)}.{Encode(claims)}";
         var signature = (signWith ?? _signingKeys[^1]).SignData(Encoding.ASCII.GetBytes(input), HashAlgorithmName.SHA256);
+        return $"{input}.{Base64Url.EncodeToString(signature)}";
+    }
+
+    /// <summary>A link claim as the relay mints it (<c>LinkClaims.Mint</c>), with any field overridable to make it wrong.</summary>
+    public string MintLinkClaim(
+        string instanceId,
+        string purpose = "link",
+        string? sub = "123456789012345678",
+        string? state = null,
+        string? guildId = null,
+        string? username = "dana",
+        DateTimeOffset? issuedAt = null,
+        TimeSpan? lifetime = null,
+        string? issuer = null,
+        string type = RelayProtocol.LinkClaimType)
+    {
+        var iat = issuedAt ?? _time.GetUtcNow();
+        var header = new JsonObject { ["alg"] = "ES256", ["typ"] = type, ["kid"] = CurrentKeyId };
+        var claims = new JsonObject { ["iss"] = issuer ?? Issuer, ["aud"] = instanceId, ["purpose"] = purpose };
+        if (sub is not null)
+            claims["sub"] = sub;
+        if (username is not null)
+            claims["username"] = username;
+        if (guildId is not null)
+            claims["guild_id"] = guildId;
+        if (state is not null)
+            claims["state"] = state;
+        claims["iat"] = iat.ToUnixTimeSeconds();
+        claims["exp"] = (iat + (lifetime ?? TimeSpan.FromMinutes(15))).ToUnixTimeSeconds();
+        claims["jti"] = Guid.NewGuid().ToString("N");
+        var input = $"{Encode(header)}.{Encode(claims)}";
+        var signature = _signingKeys[^1].SignData(Encoding.ASCII.GetBytes(input), HashAlgorithmName.SHA256);
         return $"{input}.{Base64Url.EncodeToString(signature)}";
     }
 
@@ -419,8 +463,28 @@ internal sealed class FakeRelay : IHttpClientFactory, IAsyncDisposable
                 ? Json(HttpStatusCode.OK, $$"""{"entitlement":"{{MintFor(instance)}}"}""")
                 : Error(HttpStatusCode.Unauthorized, RelayProtocol.Errors.UnknownKey),
             ("DELETE", RelayProtocol.InstancePath) => await DisconnectAsync(thumbprint),
+            ("POST", RelayProtocol.DiscordAuthorizePath) => AuthorizeDiscord(body, authorization?["DPoP ".Length..], thumbprint),
             _ => new HttpResponseMessage(HttpStatusCode.NotFound),
         };
+    }
+
+    /// <summary><c>DiscordOAuthEndpoints.Authorize</c>: the entitlement, the purpose and a return address on the instance's origins.</summary>
+    private HttpResponseMessage AuthorizeDiscord(string body, string? token, string thumbprint)
+    {
+        var (status, error, _, _) = CheckEntitled(token, thumbprint);
+        if (status is { } refused)
+            return Error(refused, error!);
+
+        var json = JsonNode.Parse(body)!.AsObject();
+        var purpose = json["purpose"]?.GetValue<string>();
+        var returnTo = json["return_to"]?.GetValue<string>();
+        var state = json["state"]?.GetValue<string>();
+        if (purpose is not ("link" or "install") || state is not { Length: > 0 and <= 128 })
+            return Error(HttpStatusCode.BadRequest, "invalid_request");
+        if (!Uri.TryCreate(returnTo, UriKind.Absolute, out var uri) || uri.Scheme != "https")
+            return Error(HttpStatusCode.BadRequest, RelayProtocol.Errors.InvalidReturnTo);
+
+        return Json(HttpStatusCode.OK, $$"""{"url":"https://discord.com/oauth2/authorize?purpose={{purpose}}&state={{Uri.EscapeDataString(state)}}"}""");
     }
 
     /// <summary><c>InstanceEndpoints.StartDeviceAuthorization</c> and <c>DeviceFlow.StartAsync</c>.</summary>
@@ -611,7 +675,8 @@ internal sealed class FakeRelay : IHttpClientFactory, IAsyncDisposable
             _openSockets.Add(peer);
 
         var running = peer.RunAsync();
-        await peer.SendAsync($$"""{"type":"hello","instance_id":"{{instanceId}}","heartbeat_seconds":{{HeartbeatSeconds}}}""");
+        var discord = DiscordHello is { } block ? $",\"discord\":{block}" : string.Empty;
+        await peer.SendAsync($$"""{"type":"hello","instance_id":"{{instanceId}}","heartbeat_seconds":{{HeartbeatSeconds}}{{discord}}}""");
 
         if (Instances.GetValueOrDefault(instanceId) != thumbprint)
         {
@@ -657,8 +722,43 @@ internal sealed class FakeRelay : IHttpClientFactory, IAsyncDisposable
                 request.Headers["X-Test-Key"] = thumbprint;
                 request.Headers["X-Test-State"] = state;
             };
-            return await client.ConnectAsync(new Uri("ws://localhost/" + RelayProtocol.SocketPath), ct);
+            return new SendFailingSocket(await client.ConnectAsync(new Uri("ws://localhost/" + RelayProtocol.SocketPath), ct), relay);
         }
+    }
+
+    /// <summary>The instance's end of a socket, whose sends fail while <see cref="FailSends"/> is set.</summary>
+    private sealed class SendFailingSocket(WebSocket inner, FakeRelay relay) : WebSocket
+    {
+        public override WebSocketCloseStatus? CloseStatus => inner.CloseStatus;
+        public override string? CloseStatusDescription => inner.CloseStatusDescription;
+        public override WebSocketState State => inner.State;
+        public override string? SubProtocol => inner.SubProtocol;
+
+        public override void Abort() => inner.Abort();
+
+        public override Task CloseAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken) =>
+            inner.CloseAsync(closeStatus, statusDescription, cancellationToken);
+
+        public override Task CloseOutputAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken) =>
+            inner.CloseOutputAsync(closeStatus, statusDescription, cancellationToken);
+
+        public override void Dispose() => inner.Dispose();
+
+        public override Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken cancellationToken) =>
+            inner.ReceiveAsync(buffer, cancellationToken);
+
+        public override ValueTask<ValueWebSocketReceiveResult> ReceiveAsync(Memory<byte> buffer, CancellationToken cancellationToken) =>
+            inner.ReceiveAsync(buffer, cancellationToken);
+
+        public override Task SendAsync(ArraySegment<byte> buffer, WebSocketMessageType messageType, bool endOfMessage, CancellationToken cancellationToken) =>
+            relay.FailSends
+                ? throw new WebSocketException(WebSocketError.ConnectionClosedPrematurely)
+                : inner.SendAsync(buffer, messageType, endOfMessage, cancellationToken);
+
+        public override ValueTask SendAsync(ReadOnlyMemory<byte> buffer, WebSocketMessageType messageType, bool endOfMessage, CancellationToken cancellationToken) =>
+            relay.FailSends
+                ? throw new WebSocketException(WebSocketError.ConnectionClosedPrematurely)
+                : inner.SendAsync(buffer, messageType, endOfMessage, cancellationToken);
     }
 
     public async ValueTask DisposeAsync()
@@ -787,9 +887,14 @@ internal sealed class RelaySocketPeer(WebSocket socket, string instanceId, FakeR
 
                 var frame = JsonNode.Parse(buffer.AsSpan(0, length))!.AsObject();
                 await _frames.Writer.WriteAsync(frame);
-                if (relay.AnswerPings && frame["type"]?.GetValue<string>() == RelayProtocol.Frames.Ping)
+                if (frame["type"]?.GetValue<string>() == RelayProtocol.Frames.Ping)
                 {
-                    await SendAsync($$"""{"type":"pong","id":"{{frame["id"]!.GetValue<string>()}}","transports":{{relay.Transports}}}""");
+                    if (relay.AnswerPings)
+                        await SendAsync($$"""{"type":"pong","id":"{{frame["id"]!.GetValue<string>()}}","transports":{{relay.Transports}}}""");
+                }
+                else if (relay.Answer?.Invoke(frame) is { } answer)
+                {
+                    await SendAsync(answer);
                 }
             }
         }

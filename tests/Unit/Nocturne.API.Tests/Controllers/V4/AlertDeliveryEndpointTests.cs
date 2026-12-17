@@ -30,6 +30,7 @@ public class AlertDeliveryEndpointTests
     private readonly Mock<IAlertDeliveryService> _deliveryServiceMock = new();
     private readonly SettableTenantAccessor _tenantAccessor = new();
     private readonly Mock<ILogger<AlertsController>> _loggerMock = new();
+    private readonly Mock<IRelayDiscordNotice> _relayDiscord = new();
 
     private AlertsController CreateController()
     {
@@ -62,13 +63,14 @@ public class AlertDeliveryEndpointTests
         var controller = CreateController();
 
         // Act
-        var result = await controller.MarkDelivered(deliveryId, request, CancellationToken.None);
+        var result = await controller.MarkDelivered(deliveryId, request, _relayDiscord.Object, CancellationToken.None);
 
         // Assert
         result.Should().BeOfType<NoContentResult>();
         _deliveryServiceMock.Verify(
             s => s.MarkDeliveredAsync(deliveryId, "msg-123", "thread-456", It.IsAny<CancellationToken>()),
             Times.Once);
+        _relayDiscord.Verify(n => n.ClearAsync(deliveryId, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -80,13 +82,27 @@ public class AlertDeliveryEndpointTests
         var controller = CreateController();
 
         // Act
-        var result = await controller.MarkFailed(deliveryId, request, CancellationToken.None);
+        var result = await controller.MarkFailed(deliveryId, request, _relayDiscord.Object, CancellationToken.None);
 
         // Assert
         result.Should().BeOfType<NoContentResult>();
         _deliveryServiceMock.Verify(
             s => s.MarkFailedAsync(deliveryId, "timeout", It.IsAny<CancellationToken>()),
             Times.Once);
+        _relayDiscord.Verify(n => n.RaiseAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task MarkFailed_for_an_account_the_relay_holds_no_link_for_tells_its_member()
+    {
+        var deliveryId = Guid.NewGuid();
+        var request = new MarkFailedRequest { Error = "not linked", RelayError = RelayProtocol.ChatErrors.NotLinked };
+
+        var result = await CreateController().MarkFailed(deliveryId, request, _relayDiscord.Object, CancellationToken.None);
+
+        result.Should().BeOfType<NoContentResult>();
+        _deliveryServiceMock.Verify(s => s.MarkFailedAsync(deliveryId, "not linked", It.IsAny<CancellationToken>()), Times.Once);
+        _relayDiscord.Verify(n => n.RaiseAsync(deliveryId, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -96,7 +112,7 @@ public class AlertDeliveryEndpointTests
         var request = new MarkFailedRequest { Error = "window closed", PlatformMessageId = "wamid.1" };
         var controller = CreateController();
 
-        var result = await controller.MarkFailed(deliveryId, request, CancellationToken.None);
+        var result = await controller.MarkFailed(deliveryId, request, _relayDiscord.Object, CancellationToken.None);
 
         result.Should().BeOfType<NoContentResult>();
         _deliveryServiceMock.Verify(

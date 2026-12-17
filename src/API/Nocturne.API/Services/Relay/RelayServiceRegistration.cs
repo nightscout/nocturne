@@ -25,6 +25,16 @@ public static class RelayServiceRegistration
         services.AddSingleton<RelayHealthService>();
         services.AddSingleton<IRelayChannelGate, RelayChannelGate>();
         services.AddSingleton<IRelaySocketConnector, ClientWebSocketConnector>();
+        services.AddSingleton<RelayChat>();
+        services.AddSingleton<IRelayDiscordStore, RelayDiscordStore>();
+        services.AddSingleton<RelayDiscordSender>();
+        services.AddSingleton<RelayDiscordLinks>();
+        services.AddScoped<IRelayDiscordNotice, RelayDiscordNotice>();
+        services.AddSingleton<RelayDiscordNoticeSweep>();
+        services.AddSingleton<IScheduledJob>(provider => provider.GetRequiredService<RelayDiscordNoticeSweep>());
+        services.AddSingleton<IRelayDiscordLinkNotices>(provider => provider.GetRequiredService<RelayDiscordNoticeSweep>());
+        services.AddHostedService<RelayInboundForwarder>();
+        services.AddHostedService<RelayDirectorySync>();
         services.AddSingleton<RelayWorker>();
         services.AddHostedService(provider => provider.GetRequiredService<RelayWorker>());
         services.AddScheduledJob<RelayEndingNoticeJob>();

@@ -26,6 +26,7 @@ public class NotificationBellTests
         [InAppNotificationType.TeamStaffWaiting] = (AlwaysInBellReason.Safety, false, true),
         [InAppNotificationType.SystemRelayEnding] = (AlwaysInBellReason.Safety, false, true),
         [InAppNotificationType.SystemRelayOutage] = (AlwaysInBellReason.Safety, false, true),
+        [InAppNotificationType.SystemRelayDiscordNotLinked] = (AlwaysInBellReason.Safety, false, true),
 
         [InAppNotificationType.TeamStaffJoined] = (null, false, true),
         [InAppNotificationType.TeamRenamed] = (null, false, true),

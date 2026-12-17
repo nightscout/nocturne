@@ -87,6 +87,11 @@ export function notificationTypeCopy(): Record<InAppNotificationType, Notificati
       description:
         "Nocturne Relay stopped or started to send alerts again. While it does not send them, alerts go to the fallback channels.",
     },
+    [InAppNotificationType.SystemRelayDiscordNotLinked]: {
+      name: "Discord alerts do not arrive",
+      description:
+        "Nocturne Relay has no link for your Discord account, so your Discord alerts go to the fallback channels.",
+    },
     [InAppNotificationType.SystemInstanceKeyChanged]: {
       name: "Secrets to enter again",
       description: "Nocturne cannot read some saved secrets of this site.",
