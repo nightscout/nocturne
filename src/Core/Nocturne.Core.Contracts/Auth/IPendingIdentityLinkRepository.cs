@@ -1,3 +1,5 @@
+using Nocturne.Core.Models.Authorization;
+
 namespace Nocturne.Core.Contracts.Auth;
 
 /// <summary>
@@ -9,7 +11,7 @@ namespace Nocturne.Core.Contracts.Auth;
 /// <param name="OidcSubjectId">The identity's subject claim at the provider.</param>
 /// <param name="Issuer">The issuer the identity is keyed by.</param>
 /// <param name="Email">The verified address the provider asserted.</param>
-/// <param name="LoginName">What the person knows the provider account by; null when the provider gives no name.</param>
+/// <param name="AccountName">What the provider account is called; null when the provider gives no name.</param>
 /// <param name="BoundTenantId">The tenant the offer was made on; null on a host that resolves none.</param>
 /// <param name="CreatedAt">When the offer was made (UTC).</param>
 /// <param name="ExpiresAt">When it ends (UTC).</param>
@@ -19,7 +21,7 @@ public sealed record PendingIdentityLink(
     string OidcSubjectId,
     string Issuer,
     string Email,
-    string? LoginName,
+    OidcAccountName? AccountName,
     Guid? BoundTenantId,
     DateTime CreatedAt,
     DateTime ExpiresAt);

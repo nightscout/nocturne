@@ -9,6 +9,7 @@ import {
   glucoseUnits,
 } from "#lib/stores/appearance-store.svelte.js";
 import { AUTH_COOKIE_NAMES } from "#lib/config/auth-cookies.js";
+import { applySecurityHeaders } from "#lib/server/security-headers.js";
 import { load } from "./+layout.server";
 
 /**
@@ -24,6 +25,8 @@ type LoadEvent = Parameters<typeof load>[0];
 interface Situation {
   tenantDefaultUnits?: string;
   host: string;
+  pathname?: string;
+  proto?: "http" | "https";
   /** Scopes the API reports for the caller; a thrown value stands for a refused call. */
   reported?: string[] | Error;
   /** Whether the API reports the caller as limited to the last 24 hours. */
@@ -117,13 +120,14 @@ function runLoad(situation: Situation) {
   } as unknown as Cookies;
 
   const depends = vi.fn();
+  const url = `${situation.proto ?? "https"}://${situation.host}${situation.pathname ?? "/"}`;
   const event = {
     locals,
     cookies,
     depends,
-    request: new Request(`https://${situation.host}/`, {
-      headers: { host: situation.host },
-    }),
+    url: new URL(url),
+    untrack: <T>(read: () => T) => read(),
+    request: new Request(url, { headers: { host: situation.host } }),
   };
 
   const data = load(event as unknown as LoadEvent) as unknown as Promise<LoadedData>;
@@ -139,6 +143,16 @@ function runLoad(situation: Situation) {
 
 async function permissions(situation: Situation): Promise<string[]> {
   return (await runLoad(situation).data).effectivePermissions;
+}
+
+/** An address that the page file answers, with every parameter given the value `x`. */
+function pathOfPage(file: string): string {
+  const segments = file
+    .split("/")
+    .slice(1, -1)
+    .filter((segment) => !/^\(.*\)$/.test(segment))
+    .map((segment) => segment.replace(/\[+[^\]]+\]+/g, "x"));
+  return `/${segments.join("/")}`;
 }
 
 const SHARE_HOST = "k7m2q9x4r3wt.share.nocturne.run";
@@ -213,11 +227,15 @@ describe("root layout load", () => {
     expect(getMyPermissions).not.toHaveBeenCalled();
   });
 
-  it.each([AUTH_COOKIE_NAMES.pendingIdentityLink, AUTH_COOKIE_NAMES.pendingIdentityLinkHttp])(
-    "carries the identity offered under %s, as much of it as the API lets this viewer read",
-    async (identityOfferCookie) => {
+  it.each([
+    ["https", AUTH_COOKIE_NAMES.pendingIdentityLink],
+    ["http", AUTH_COOKIE_NAMES.pendingIdentityLinkHttp],
+  ] as const)(
+    "carries the identity offered over %s under %s, as much of it as the API lets this viewer read",
+    async (proto, identityOfferCookie) => {
       const { data } = runLoad({
         host: TENANT_HOST,
+        proto,
         identityOfferCookie,
         identityOffer: { providerName: "GitHub" },
       });
@@ -225,6 +243,45 @@ describe("root layout load", () => {
       await expect(data).resolves.toMatchObject({ identityOffer: { providerName: "GitHub" } });
     }
   );
+
+  it("reads no offer from the plain cookie name over HTTPS", async () => {
+    const { data, getIdentityOffer } = runLoad({
+      host: TENANT_HOST,
+      identityOfferCookie: AUTH_COOKIE_NAMES.pendingIdentityLinkHttp,
+      identityOffer: { providerName: "GitHub" },
+    });
+
+    await expect(data).resolves.toMatchObject({ identityOffer: null });
+    expect(getIdentityOffer).not.toHaveBeenCalled();
+  });
+
+  it("carries the identity offer on no page that any site may frame", async () => {
+    const pages = Object.keys(import.meta.glob("./**/+page*.svelte")).map(pathOfPage);
+    expect(pages.length).toBeGreaterThan(50);
+
+    const frameable: string[] = [];
+    for (const pathname of pages) {
+      const headers = new Headers();
+      applySecurityHeaders(headers, { isShareHost: false, pathname });
+      const { data, getIdentityOffer } = runLoad({
+        host: TENANT_HOST,
+        pathname,
+        memberPreferences: {},
+        identityOfferCookie: AUTH_COOKIE_NAMES.pendingIdentityLink,
+        identityOffer: { providerName: "GitHub", question: { offerId: "offer-1" } },
+      });
+      const asks = (await data).identityOffer !== null;
+
+      if (headers.has("X-Frame-Options")) {
+        expect(asks, pathname).toBe(true);
+      } else {
+        frameable.push(pathname);
+        expect(asks, pathname).toBe(false);
+        expect(getIdentityOffer, pathname).not.toHaveBeenCalled();
+      }
+    }
+    expect(frameable).toEqual(["/clock/x"]);
+  });
 
   it("asks about no offer when the browser holds none", async () => {
     const { data, getIdentityOffer } = runLoad({ host: TENANT_HOST, memberPreferences: {} });

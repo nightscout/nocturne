@@ -954,16 +954,20 @@ public class SubjectRepositoryTests : IDisposable
         match.Subject.Roles.Select(r => r.Name).Should().Equal("admin");
         (await Subjects().FindByOidcIdentityAsync("ext-1", "https://elsewhere.example", CancellationToken.None)).Should().BeNull();
 
-        (await Subjects().TouchOidcIdentityAsync(second, Now.AddHours(1), "new@b.example", "octocat", CancellationToken.None)).Should().BeTrue();
+        (await Subjects().TouchOidcIdentityAsync(second, Now.AddHours(1), "new@b.example", new OidcAccountName("octocat", null), CancellationToken.None)).Should().BeTrue();
         (await Subjects().TouchOidcIdentityAsync(Guid.CreateVersion7(), Now, null, null, CancellationToken.None)).Should().BeFalse();
 
         var identities = await Subjects().GetOidcIdentitiesAsync(id, CancellationToken.None);
         identities.Select(i => i.Id).Should().Equal(first, second);
-        identities[1].Should().BeEquivalentTo(new { LastUsedAt = Now.AddHours(1), Email = "new@b.example", LoginName = "octocat", ProviderName = "Old" });
+        identities[1].Should().BeEquivalentTo(new { LastUsedAt = Now.AddHours(1), Email = "new@b.example", AccountName = new OidcAccountName("octocat", null), ProviderName = "Old" });
 
         await Subjects().TouchOidcIdentityAsync(second, Now.AddHours(2), null, null, CancellationToken.None);
         (await Subjects().GetOidcIdentitiesAsync(id, CancellationToken.None))[1]
-            .Should().BeEquivalentTo(new { Email = "new@b.example", LoginName = "octocat" }, "a sign-in that names neither keeps both");
+            .Should().BeEquivalentTo(new { Email = "new@b.example", AccountName = new OidcAccountName("octocat", null) }, "a sign-in that names neither keeps both");
+
+        await Subjects().TouchOidcIdentityAsync(second, Now.AddHours(3), null, new OidcAccountName(null, "Mona"), CancellationToken.None);
+        (await Subjects().GetOidcIdentitiesAsync(id, CancellationToken.None))[1].AccountName
+            .Should().Be(new OidcAccountName(null, "Mona"), "a user name the provider no longer gives is not kept beside it");
     }
 
     [Fact]

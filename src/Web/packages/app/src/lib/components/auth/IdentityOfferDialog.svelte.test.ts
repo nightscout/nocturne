@@ -9,12 +9,15 @@ const mocks = vi.hoisted(() => ({
   success: vi.fn(),
   error: vi.fn(),
   invalidate: vi.fn(async (_key: string) => {}),
+  framed: vi.fn(() => false),
 }));
 
 vi.mock("#lib/api/generated/pendingIdentityLinks.generated.remote.js", () => ({
   add: mocks.add,
   decline: mocks.decline,
 }));
+// The browser runner shows every test page in an iframe.
+vi.mock("#lib/framed-document.js", () => ({ isFramedDocument: mocks.framed }));
 vi.mock("svelte-sonner", () => ({ toast: { success: mocks.success, error: mocks.error } }));
 vi.mock("$app/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("$app/navigation")>()),
@@ -53,6 +56,38 @@ describe("the question about an offered identity", () => {
     await expect
       .element(page.getByRole("heading", { name: "Add this GitHub account to your account?" }))
       .toBeVisible();
+  });
+
+  it("labels a display name as a name, and not as the account's login", async () => {
+    const { loginName: _none, ...question } = offer().question!;
+    render(IdentityOfferDialog, {
+      offer: { ...offer(), question: { ...question, displayName: "Mona Lisa" } },
+    });
+
+    await expect
+      .element(page.getByRole("heading", { name: "Add this GitHub account to your account?" }))
+      .toBeVisible();
+    await expect
+      .element(dialog())
+      .toHaveTextContent(
+        "The name on this GitHub account is Mona Lisa. A person can give their account any name."
+      );
+  });
+
+  it("shortens a long name on screen and keeps the rest of it reachable", async () => {
+    const name = "octocat-".repeat(30);
+    render(IdentityOfferDialog, { offer: offer(name) });
+
+    const shown = page.getByTitle(name);
+    await expect.element(shown).toBeVisible();
+    expect(shown.element()).toHaveClass("truncate");
+  });
+
+  it("asks nothing in a framed document", async () => {
+    mocks.framed.mockReturnValueOnce(true);
+    render(IdentityOfferDialog, { offer: offer() });
+
+    await expect.element(dialog()).not.toBeInTheDocument();
   });
 
   it("asks nothing before the account has signed in", async () => {

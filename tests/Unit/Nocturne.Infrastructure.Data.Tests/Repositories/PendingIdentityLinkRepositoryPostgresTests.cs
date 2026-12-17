@@ -44,7 +44,7 @@ public class PendingIdentityLinkRepositoryPostgresTests(PendingIdentityLinkRepos
         });
         await db.SaveChangesAsync();
         return new PendingIdentityLink(
-            subject, provider, "github-42", $"https://github.example/{provider:N}", address, "octocat",
+            subject, provider, "github-42", $"https://github.example/{provider:N}", address, new OidcAccountName("octocat", null),
             BoundTenantId: null, DateTime.UtcNow, expiresAt);
     }
 

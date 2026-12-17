@@ -14,9 +14,9 @@ namespace Nocturne.API.Services.Auth;
 /// <param name="Email">The address the provider asserted.</param>
 /// <param name="EmailVerified">Whether the provider asserted the address as verified.</param>
 /// <param name="HostedDomain">Google's <c>hd</c> claim (<see cref="OidcEmailTrust.VouchesFor"/>).</param>
-/// <param name="LoginName"><see cref="OidcLoginName"/> of the identity.</param>
+/// <param name="AccountName">What the identity's account is called at the provider; null when it has no name.</param>
 public sealed record ProvedIdentity(
-    string Subject, string? Email, bool EmailVerified, string? HostedDomain = null, string? LoginName = null);
+    string Subject, string? Email, bool EmailVerified, string? HostedDomain = null, OidcAccountName? AccountName = null);
 
 /// <summary>An identity offered to an existing account, and the token the browser holds for it.</summary>
 /// <param name="Token">The protected token; it carries only the offer's id and expiry.</param>
@@ -28,10 +28,10 @@ public sealed record PendingIdentityLinkOffer(string Token, Guid SubjectId, Date
 /// <param name="Id">The offer, which an answer names so that it answers what was shown.</param>
 /// <param name="SubjectId">The only account that may answer.</param>
 /// <param name="ProviderName">The provider whose identity it is.</param>
-/// <param name="LoginName">The name the identity has at the provider; null when it has none.</param>
+/// <param name="AccountName">What the identity's account is called at the provider; null when it has no name.</param>
 /// <param name="Email">The address the provider asserted.</param>
 public sealed record OpenIdentityOffer(
-    Guid Id, Guid SubjectId, string ProviderName, string? LoginName, string Email);
+    Guid Id, Guid SubjectId, string ProviderName, OidcAccountName? AccountName, string Email);
 
 /// <summary>How adding an offered identity ended.</summary>
 public enum IdentityOfferAnswer
@@ -131,7 +131,7 @@ public class PendingIdentityLinkService
         var expiresAt = now.Add(Lifetime);
         var id = await _links.CreateAsync(
             new PendingIdentityLink(
-                match.Id, provider.Id, identity.Subject, provider.IssuerUrl, address, identity.LoginName,
+                match.Id, provider.Id, identity.Subject, provider.IssuerUrl, address, identity.AccountName,
                 tenantId, now, expiresAt),
             ct);
 
@@ -150,7 +150,7 @@ public class PendingIdentityLinkService
     /// </summary>
     public virtual async Task<OpenIdentityOffer?> FindOpenAsync(string token, Guid? tenantId, CancellationToken ct) =>
         await ReadOpenAsync(token, tenantId, ct) is { } open
-            ? new OpenIdentityOffer(open.Id, open.Link.SubjectId, open.Provider.Name, open.Link.LoginName, open.Link.Email)
+            ? new OpenIdentityOffer(open.Id, open.Link.SubjectId, open.Provider.Name, open.Link.AccountName, open.Link.Email)
             : null;
 
     /// <summary>
@@ -178,7 +178,7 @@ public class PendingIdentityLinkService
 
         var (link, provider) = (open.Link, open.Provider);
         var (outcome, identityId) = await _subjectService.AttachOidcIdentityAsync(
-            subjectId, provider.Id, link.OidcSubjectId, link.Issuer, link.Email, emailVerified: true, link.LoginName);
+            subjectId, provider.Id, link.OidcSubjectId, link.Issuer, link.Email, emailVerified: true, link.AccountName);
         if (outcome is OidcLinkOutcome.AlreadyLinkedToOther)
             return IdentityOfferAnswer.HeldByAnother;
         if (outcome is OidcLinkOutcome.AlreadyLinkedToSelf)

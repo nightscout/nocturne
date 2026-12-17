@@ -7,7 +7,6 @@ using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Routing;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.Authentication;
-using Nocturne.API.Tests.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Authorization;
@@ -17,13 +16,12 @@ public class RequireSameOriginTests
 {
     private const string BaseDomain = "nocturne.example.com";
 
-    private static bool Refused(string? fetchSite, string? origin)
+    private static bool Refused(
+        string? fetchSite, string? origin, string scheme = "https", string host = "erik." + BaseDomain)
     {
-        var http = new DefaultHttpContext
-        {
-            RequestServices = TestRequestServices.Build(clamped: false, baseDomain: BaseDomain),
-        };
-        http.Request.Host = new HostString("erik." + BaseDomain);
+        var http = new DefaultHttpContext();
+        http.Request.Scheme = scheme;
+        http.Request.Host = new HostString(host);
         if (fetchSite is not null)
             http.Request.Headers["Sec-Fetch-Site"] = fetchSite;
         if (origin is not null)
@@ -48,11 +46,26 @@ public class RequireSameOriginTests
     [Theory]
     [InlineData($"https://other.{BaseDomain}")]
     [InlineData($"https://{BaseDomain}")]
-    public void A_browser_with_no_fetch_metadata_is_judged_by_its_origin(string origin)
+    [InlineData("https://elsewhere.example")]
+    [InlineData($"https://erik.{BaseDomain}:8443")]
+    [InlineData($"http://erik.{BaseDomain}")]
+    [InlineData($"http://erik.{BaseDomain}:443")]
+    [InlineData("null")]
+    [InlineData("erik." + BaseDomain)]
+    public void An_origin_that_is_not_the_hosts_own_is_refused(string origin)
     {
         Refused(fetchSite: null, origin).Should().BeTrue();
-        Refused(fetchSite: null, $"https://erik.{BaseDomain}").Should().BeFalse();
+        Refused("same-origin", origin).Should().BeTrue();
     }
+
+    [Theory]
+    [InlineData($"https://erik.{BaseDomain}", "https", "erik." + BaseDomain)]
+    [InlineData($"https://erik.{BaseDomain}", "https", $"Erik.{BaseDomain}:443")]
+    [InlineData("http://192.168.1.10:1612", "http", "192.168.1.10:1612")]
+    [InlineData("http://nocturne.lan", "http", "nocturne.lan:80")]
+    [InlineData("https://[fd00::1]:8443", "https", "[fd00::1]:8443")]
+    public void The_hosts_own_origin_is_admitted(string origin, string scheme, string host) =>
+        Refused(fetchSite: null, origin, scheme, host).Should().BeFalse();
 
     [Fact]
     public void A_caller_that_is_no_browser_is_admitted() => Refused(null, null).Should().BeFalse();

@@ -60,17 +60,17 @@ public class PendingIdentityLinkControllerTests
         _subjectService
             .Setup(s => s.AttachOidcIdentityAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(),
-                It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<string?>()))
+                It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<OidcAccountName?>()))
             .ReturnsAsync((outcome, outcome is OidcLinkOutcome.AlreadyLinkedToOther ? null : Guid.NewGuid()));
 
     private void VerifyAttached(Times times) =>
         _subjectService.Verify(s => s.AttachOidcIdentityAsync(
             It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(),
-            It.IsAny<bool>(), It.IsAny<string?>()), times);
+            It.IsAny<bool>(), It.IsAny<OidcAccountName?>()), times);
 
     private async Task<string> OfferAsync() =>
         (await _service.OfferAsync(
-            _gitHub, new ProvedIdentity("github-42", Address, EmailVerified: true, LoginName: "octocat"), _tenant.TenantId))!.Token;
+            _gitHub, new ProvedIdentity("github-42", Address, EmailVerified: true, AccountName: new OidcAccountName("octocat", null)), _tenant.TenantId))!.Token;
 
     private Guid OfferId => _links.Stored.Keys.Single();
 

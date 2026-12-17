@@ -20,6 +20,13 @@ vi.mock("#lib/api/generated/oidcs.generated.remote.js", () => ({
           providerName: "Apple",
           email: "other@example.com",
         },
+        {
+          id: "identity-3",
+          providerId: "google",
+          providerName: "Google",
+          displayName: "Mona Lisa",
+          email: "mona@example.com",
+        },
       ],
     })),
   unlinkIdentity: vi.fn(),
@@ -37,6 +44,15 @@ describe("LinkedOidcIdentities", () => {
     await expect.element(page.getByText("octocat")).toBeVisible();
     await expect.element(page.getByText("member@example.com")).toBeVisible();
     expect(page.getByTestId("linked-login-name").elements()).toHaveLength(1);
+  });
+
+  it("labels a display name as a name, so it does not read as the account's login", async () => {
+    render(LinkedOidcIdentities, { primaryAuthFactorCount: 2 });
+
+    await expect
+      .element(page.getByTestId("linked-display-name"))
+      .toHaveTextContent("Name: Mona Lisa");
+    expect(page.getByTestId("linked-display-name").elements()).toHaveLength(1);
   });
 
   it("names the account to remove", async () => {

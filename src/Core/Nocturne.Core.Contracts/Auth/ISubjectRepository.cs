@@ -352,9 +352,9 @@ public interface ISubjectRepository
     /// <summary>
     /// Records a sign-in with identity <paramref name="identityId"/> at <paramref name="now"/>, and
     /// when they are given the address the provider now asserts and the name the account now has there
-    /// (<see cref="OidcLoginName"/>). False when there is no such identity.
+    /// (<see cref="OidcAccountName"/>). False when there is no such identity.
     /// </summary>
-    Task<bool> TouchOidcIdentityAsync(Guid identityId, DateTime now, string? email, string? loginName, CancellationToken ct);
+    Task<bool> TouchOidcIdentityAsync(Guid identityId, DateTime now, string? email, OidcAccountName? accountName, CancellationToken ct);
 
     /// <summary>
     /// How many primary sign-in factors the subject holds: passkeys plus OIDC identities whose

@@ -13,6 +13,13 @@ namespace Nocturne.Infrastructure.Data.Migrations
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.AddColumn<string>(
+                name: "display_name",
+                table: "subject_oidc_identities",
+                type: "character varying(255)",
+                maxLength: 255,
+                nullable: true);
+
+            migrationBuilder.AddColumn<string>(
                 name: "login_name",
                 table: "subject_oidc_identities",
                 type: "character varying(255)",
@@ -36,6 +43,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     issuer = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: false),
                     email = table.Column<string>(type: "character varying(255)", maxLength: 255, nullable: false),
                     login_name = table.Column<string>(type: "character varying(255)", maxLength: 255, nullable: true),
+                    display_name = table.Column<string>(type: "character varying(255)", maxLength: 255, nullable: true),
                     bound_tenant_id = table.Column<Guid>(type: "uuid", nullable: true),
                     created_at = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
                     expires_at = table.Column<DateTime>(type: "timestamp with time zone", nullable: false)
@@ -78,6 +86,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
         {
             migrationBuilder.DropTable(
                 name: "pending_identity_links");
+
+            migrationBuilder.DropColumn(
+                name: "display_name",
+                table: "subject_oidc_identities");
 
             migrationBuilder.DropColumn(
                 name: "login_name",

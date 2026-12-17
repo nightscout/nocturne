@@ -569,7 +569,8 @@ public class OidcController : ControllerBase
                 ProviderIcon = i.ProviderIcon,
                 ProviderButtonColor = i.ProviderButtonColor,
                 Email = i.Email,
-                LoginName = i.LoginName,
+                LoginName = i.AccountName?.LoginName,
+                DisplayName = i.AccountName?.DisplayName,
                 LinkedAt = i.LinkedAt,
                 LastUsedAt = i.LastUsedAt,
             }).ToList(),
@@ -1136,8 +1137,13 @@ public class LinkedOidcIdentityDto
     public string? ProviderButtonColor { get; set; }
     public string? Email { get; set; }
 
-    /// <summary>The name the identity has at the provider; null when none is stored.</summary>
+    /// <summary>The user name the account signs in to the provider by; null when none is stored.</summary>
     public string? LoginName { get; set; }
+
+    /// <summary>
+    /// The name the account's holder chose to be shown by, when there is no <see cref="LoginName"/>.
+    /// </summary>
+    public string? DisplayName { get; set; }
     public DateTime LinkedAt { get; set; }
     public DateTime? LastUsedAt { get; set; }
 }

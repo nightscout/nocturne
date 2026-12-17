@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { browser } from "$app/env";
   import { invalidate } from "$app/navigation";
   import { toast } from "svelte-sonner";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
@@ -7,8 +8,10 @@
   import type { PendingIdentityLinkDto } from "#lib/api/index.js";
   import { add, decline } from "#lib/api/generated/pendingIdentityLinks.generated.remote.js";
   import { SHELL_DATA_KEY } from "#lib/constants/shell-data.js";
+  import { isFramedDocument } from "#lib/framed-document.js";
   import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
   import { confirmIdentity } from "./confirm-identity.svelte.js";
+  import ProviderAccountName from "./ProviderAccountName.svelte";
 
   interface Props {
     /** The identity this browser was offered; asked about only when it carries the question. */
@@ -23,7 +26,10 @@
 
   const provider = $derived(offer?.providerName ?? "");
   const question = $derived(offer?.question);
-  const open = $derived(Boolean(question?.offerId) && question?.offerId !== answeredId);
+  // The server leaves the question out of a page any site may frame, but a framed page can navigate
+  // to another one without a new document.
+  const mayAsk = browser && !isFramedDocument();
+  const open = $derived(mayAsk && Boolean(question?.offerId) && question?.offerId !== answeredId);
 
   async function answer(choice: "add" | "decline") {
     const offerId = question?.offerId;
@@ -73,12 +79,17 @@
     <AlertDialog.Header>
       <AlertDialog.Title>
         {#if question?.loginName}
-          Add {provider} account {question.loginName} to your account?
+          Add {provider} account <ProviderAccountName name={question.loginName} /> to your account?
         {:else}
           Add this {provider} account to your account?
         {/if}
       </AlertDialog.Title>
       <AlertDialog.Description>
+        {#if question?.displayName}
+          The name on this {provider} account is
+          <ProviderAccountName name={question.displayName} />. A person can give their account any
+          name.
+        {/if}
         The email of this {provider} account is {question?.email}. Add it only if it is your {provider}
         account. A person who can sign in to it can then open your Nocturne account.
       </AlertDialog.Description>

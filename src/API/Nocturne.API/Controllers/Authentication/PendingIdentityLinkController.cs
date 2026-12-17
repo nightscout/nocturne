@@ -63,7 +63,8 @@ public class PendingIdentityLinkController : ControllerBase
                     : new PendingIdentityLinkQuestion
                     {
                         OfferId = open.Id,
-                        LoginName = open.LoginName,
+                        LoginName = open.AccountName?.LoginName,
+                        DisplayName = open.AccountName?.DisplayName,
                         Email = open.Email,
                     },
             },
@@ -162,10 +163,16 @@ public class PendingIdentityLinkQuestion
     public Guid OfferId { get; set; }
 
     /// <summary>
-    /// The name the account has at the provider; null when the provider gives none. The address alone
-    /// does not tell it apart: it is the caller's own, whoever holds the provider account.
+    /// The user name the account signs in to the provider by; null when the provider gives none. The
+    /// address alone does not tell the account apart: it is the caller's own, whoever holds it.
     /// </summary>
     public string? LoginName { get; set; }
+
+    /// <summary>
+    /// The name the account's holder chose to be shown by, when there is no <see cref="LoginName"/>. It
+    /// does not tell the account apart.
+    /// </summary>
+    public string? DisplayName { get; set; }
 
     /// <summary>The address the provider asserted.</summary>
     public string Email { get; set; } = string.Empty;

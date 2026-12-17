@@ -147,14 +147,14 @@ public class OidcAuthServiceAccountMatchTests
 
         var offered = _links.Stored.Should().ContainSingle().Subject.Value;
         offered.Should().Be(new PendingIdentityLink(
-            _memberId, _gitHub.Id, GitHubSub, _gitHub.IssuerUrl, Address, "Member", _tenantId,
+            _memberId, _gitHub.Id, GitHubSub, _gitHub.IssuerUrl, Address, new OidcAccountName(null, "Member"), _tenantId,
             _time.GetUtcNow().UtcDateTime, _time.GetUtcNow().UtcDateTime + PendingIdentityLinkService.Lifetime));
         _subjectService.Verify(s => s.FindOrCreateFromOidcAsync(
             It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>(),
-            It.IsAny<string?>(), It.IsAny<IEnumerable<string>?>(), It.IsAny<string?>()), Times.Never, "no account is created");
+            It.IsAny<string?>(), It.IsAny<IEnumerable<string>?>(), It.IsAny<OidcAccountName?>()), Times.Never, "no account is created");
         _subjectService.Verify(s => s.AttachOidcIdentityAsync(
             It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(),
-            It.IsAny<bool>(), It.IsAny<string?>()), Times.Never, "nothing is linked before the account's owner answers");
+            It.IsAny<bool>(), It.IsAny<OidcAccountName?>()), Times.Never, "nothing is linked before the account's owner answers");
         _sessions.Verify(s => s.IssueSessionAsync(
             It.IsAny<Guid>(), It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -259,7 +259,7 @@ public class OidcAuthServiceAccountMatchTests
             Sub = GitHubSub, Email = Address, EmailVerified = true, Name = "Member", PreferredUsername = "octocat",
         });
 
-        _links.Stored.Should().ContainSingle().Which.Value.LoginName.Should().Be("octocat");
+        _links.Stored.Should().ContainSingle().Which.Value.AccountName.Should().Be(new OidcAccountName("octocat", null));
     }
 
     [Theory]

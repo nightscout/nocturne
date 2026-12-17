@@ -33,7 +33,7 @@ public interface ISubjectService
     /// <param name="emailVerified">Whether the provider asserted <paramref name="email"/> as verified.</param>
     /// <param name="name">Name from OIDC claims</param>
     /// <param name="defaultRoles">Default roles to assign if creating</param>
-    /// <param name="loginName"><see cref="OidcLoginName"/> of the identity, recorded on its link.</param>
+    /// <param name="accountName">What the identity's account is called at the provider, recorded on its link.</param>
     /// <returns>Found or created subject</returns>
     Task<Subject> FindOrCreateFromOidcAsync(
         Guid providerId,
@@ -43,7 +43,7 @@ public interface ISubjectService
         bool emailVerified = false,
         string? name = null,
         IEnumerable<string>? defaultRoles = null,
-        string? loginName = null);
+        OidcAccountName? accountName = null);
 
     Task<IReadOnlyList<SubjectOidcIdentity>> GetLinkedOidcIdentitiesAsync(Guid subjectId);
 
@@ -60,10 +60,10 @@ public interface ISubjectService
     /// Whether the provider asserted <paramref name="email"/> as verified. When it did and the
     /// email is the subject's own address, the address is confirmed; linking never changes it.
     /// </param>
-    /// <param name="loginName"><see cref="OidcLoginName"/> of the identity, recorded on its link.</param>
+    /// <param name="accountName">What the identity's account is called at the provider, recorded on its link.</param>
     Task<(OidcLinkOutcome Outcome, Guid? IdentityId)> AttachOidcIdentityAsync(
         Guid subjectId, Guid providerId, string oidcSubjectId, string issuer, string? email,
-        bool emailVerified, string? loginName = null);
+        bool emailVerified, OidcAccountName? accountName = null);
 
     /// <summary>
     /// For a setup caller who has just proved the identity: links it to <paramref name="subjectId"/>,
@@ -79,7 +79,7 @@ public interface ISubjectService
     /// </returns>
     Task<OidcLinkOutcome?> AttachSetupOwnerOidcIdentityAsync(
         Guid tenantId, Guid subjectId, Guid providerId, string oidcSubjectId, string issuer, string? email,
-        bool emailVerified, string? loginName = null);
+        bool emailVerified, OidcAccountName? accountName = null);
 
     /// <summary>
     /// For a setup caller who has just proved the identity: makes the subject holding it the one

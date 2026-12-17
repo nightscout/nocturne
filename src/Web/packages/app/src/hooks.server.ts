@@ -417,7 +417,9 @@ const apiClientHandle: Handle = async ({ event, resolve }) => {
   const trustedDeviceToken = onShareHost
     ? undefined
     : event.cookies.get(AUTH_COOKIE_NAMES.trustedDevice);
-  const pendingIdentityLink = onShareHost ? undefined : readPendingIdentityLink(event.cookies);
+  const pendingIdentityLink = onShareHost
+    ? undefined
+    : readPendingIdentityLink(event.cookies, getOriginalProto(event.request));
 
   const extraHeaders: Record<string, string> = {
     "X-Forwarded-Proto": getOriginalProto(event.request),
@@ -429,6 +431,11 @@ const apiClientHandle: Handle = async ({ event, resolve }) => {
   if (effectiveHost) {
     extraHeaders["X-Forwarded-Host"] = effectiveHost;
   }
+
+  // SvelteKit's fetch names `event.url.origin` when no origin is given, which behind the Vite dev
+  // server is an internal address. The API compares the origin with the forwarded host and scheme.
+  const browserOrigin = event.request.headers.get("origin");
+  if (browserOrigin) extraHeaders["Origin"] = browserOrigin;
 
   // Create API client with SvelteKit's fetch, auth headers, and both tokens.
   // `responseCookies` lets any token rotation performed by the backend's

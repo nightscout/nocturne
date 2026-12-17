@@ -144,7 +144,8 @@ public class SubjectRepository : ISubjectRepository
                 OidcSubjectId = link.OidcSubjectId,
                 Issuer = link.Issuer,
                 Email = link.Email,
-                LoginName = link.LoginName,
+                LoginName = link.AccountName?.LoginName,
+                DisplayName = link.AccountName?.DisplayName,
                 LinkedAt = link.LinkedAt,
             });
         }
@@ -1068,7 +1069,8 @@ public class SubjectRepository : ISubjectRepository
             OidcSubjectId = identity.OidcSubjectId,
             Issuer = identity.Issuer,
             Email = identity.Email,
-            LoginName = identity.LoginName,
+            LoginName = identity.AccountName?.LoginName,
+            DisplayName = identity.AccountName?.DisplayName,
             LinkedAt = identity.LinkedAt,
         };
         db.SubjectOidcIdentities.Add(entity);
@@ -1077,7 +1079,7 @@ public class SubjectRepository : ISubjectRepository
 
     /// <inheritdoc/>
     public virtual async Task<bool> TouchOidcIdentityAsync(
-        Guid identityId, DateTime now, string? email, string? loginName, CancellationToken ct)
+        Guid identityId, DateTime now, string? email, OidcAccountName? accountName, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
@@ -1088,8 +1090,8 @@ public class SubjectRepository : ISubjectRepository
         entity.LastUsedAt = now;
         if (!string.IsNullOrEmpty(email) && entity.Email != email)
             entity.Email = email;
-        if (loginName is not null)
-            entity.LoginName = loginName;
+        if (accountName is not null)
+            (entity.LoginName, entity.DisplayName) = (accountName.LoginName, accountName.DisplayName);
         await SaveAsync(db, ct);
         return true;
     }
@@ -1446,7 +1448,9 @@ public class SubjectRepository : ISubjectRepository
         OidcSubjectId = identity.OidcSubjectId,
         Issuer = identity.Issuer,
         Email = identity.Email,
-        LoginName = identity.LoginName,
+        AccountName = identity.LoginName is null && identity.DisplayName is null
+            ? null
+            : new OidcAccountName(identity.LoginName, identity.DisplayName),
         LinkedAt = identity.LinkedAt,
         LastUsedAt = identity.LastUsedAt,
     };

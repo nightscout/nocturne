@@ -407,7 +407,7 @@ public class OidcAuthService : IOidcAuthService
                     provider,
                     new ProvedIdentity(
                         idTokenClaims.Sub, idTokenClaims.Email, idTokenClaims.EmailVerified == true,
-                        idTokenClaims.HostedDomain, idTokenClaims.LoginName),
+                        idTokenClaims.HostedDomain, idTokenClaims.AccountName),
                     currentTenantId)
                     is { } offer)
             {
@@ -437,7 +437,7 @@ public class OidcAuthService : IOidcAuthService
             idTokenClaims.EmailVerified == true,
             idTokenClaims.Name ?? idTokenClaims.PreferredUsername,
             provider.DefaultRoles,
-            idTokenClaims.LoginName
+            idTokenClaims.AccountName
         );
 
         SignInAdmission admission = currentTenantId is { } admittedTo
@@ -867,7 +867,7 @@ public class OidcAuthService : IOidcAuthService
             provider.IssuerUrl,
             claims.Email,
             claims.EmailVerified == true,
-            claims.LoginName);
+            claims.AccountName);
 
         if (outcome is null)
             return OidcSetupCallbackResult.Failed(
@@ -935,7 +935,7 @@ public class OidcAuthService : IOidcAuthService
             provider.IssuerUrl,
             claims.Email,
             claims.EmailVerified == true,
-            claims.LoginName);
+            claims.AccountName);
 
         return outcome switch
         {
@@ -1473,7 +1473,7 @@ public class OidcAuthService : IOidcAuthService
         public string? HostedDomain { get; set; }
 
         [JsonIgnore]
-        public string? LoginName => OidcLoginName.From(PreferredUsername, Name);
+        public OidcAccountName? AccountName => OidcAccountName.From(PreferredUsername, Name);
 
         [JsonPropertyName("given_name")]
         public string? GivenName { get; set; }

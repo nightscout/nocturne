@@ -47,10 +47,15 @@ public class PendingIdentityLinkEntity
     [Column("email")]
     public string Email { get; set; } = string.Empty;
 
-    /// <summary><see cref="Nocturne.Core.Models.Authorization.OidcLoginName"/>, shown in the question.</summary>
+    /// <summary><see cref="Nocturne.Core.Models.Authorization.OidcAccountName.LoginName"/>, shown in the question.</summary>
     [MaxLength(255)]
     [Column("login_name")]
     public string? LoginName { get; set; }
+
+    /// <summary><see cref="Nocturne.Core.Models.Authorization.OidcAccountName.DisplayName"/>, kept with <see cref="LoginName"/>.</summary>
+    [MaxLength(255)]
+    [Column("display_name")]
+    public string? DisplayName { get; set; }
 
     /// <summary>
     /// The tenant the offer was made on, or null on a host that resolves no tenant. It is answered

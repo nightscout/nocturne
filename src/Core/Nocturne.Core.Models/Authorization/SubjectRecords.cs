@@ -37,7 +37,7 @@ public sealed record NewOidcLink(
     string Issuer,
     string? Email,
     DateTime LinkedAt,
-    string? LoginName = null);
+    OidcAccountName? AccountName = null);
 
 /// <summary>A stored subject.</summary>
 /// <param name="Roles">
@@ -238,7 +238,7 @@ public sealed record NewSubjectOidcIdentity(
     string Issuer,
     string? Email,
     DateTime LinkedAt,
-    string? LoginName = null);
+    OidcAccountName? AccountName = null);
 
 /// <summary>An OIDC identity with the subject it links to.</summary>
 public sealed record OidcIdentityMatch(SubjectOidcIdentity Identity, SubjectRecord Subject);

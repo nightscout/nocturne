@@ -69,7 +69,7 @@ public class PendingIdentityLinkIntegrationTests : ApiIntegrationTestBase
         using var scope = Fixture.Services.CreateScope();
         var provider = await scope.ServiceProvider.GetRequiredService<IOidcProviderService>().GetProviderByIdAsync(_providerId);
         var offer = await scope.ServiceProvider.GetRequiredService<PendingIdentityLinkService>().OfferAsync(
-            provider!, new ProvedIdentity("offered-42", Address, EmailVerified: true, LoginName: "octocat"), _tenantId);
+            provider!, new ProvedIdentity("offered-42", Address, EmailVerified: true, AccountName: new OidcAccountName("octocat", null)), _tenantId);
         offer.Should().NotBeNull();
         return offer!.Token;
     }
@@ -83,12 +83,19 @@ public class PendingIdentityLinkIntegrationTests : ApiIntegrationTestBase
     }
 
     private static async Task<HttpResponseMessage> SendAsync(
-        HttpClient client, HttpMethod method, string path, string token, object? body = null, string? fetchSite = null)
+        HttpClient client, HttpMethod method, string path, string token, object? body = null, string? fetchSite = null,
+        string? origin = null)
     {
         using var request = new HttpRequestMessage(method, Route + path);
         request.Headers.Add("Cookie", $"{CookieName}={token}");
         if (fetchSite is not null)
             request.Headers.Add("Sec-Fetch-Site", fetchSite);
+        if (origin is not null)
+        {
+            request.Headers.Add("Origin", origin);
+            request.Headers.Add("X-Forwarded-Proto", "https");
+            request.Headers.Add("X-Forwarded-Host", $"{client.BaseAddress!.Host}:8443");
+        }
         if (body is not null)
             request.Content = JsonContent.Create(body);
         return await client.SendAsync(request);
@@ -135,6 +142,25 @@ public class PendingIdentityLinkIntegrationTests : ApiIntegrationTestBase
         added.StatusCode.Should().Be(HttpStatusCode.NoContent);
         added.Headers.GetValues("Set-Cookie").Should().Contain(c => c.StartsWith($"{CookieName}=;", StringComparison.Ordinal));
         (await StoredAsync()).Should().Be((1, 0));
+    }
+
+    [Fact]
+    public async Task An_answer_names_the_origin_the_browser_reached_through_the_proxy()
+    {
+        var token = await OfferAsync();
+        using var member = await SignedInAsync(_memberId);
+        var answer = new { offerId = (await ReadOfferAsync(member, token))!["question"]!["offerId"]!.GetValue<Guid>() };
+        var host = member.BaseAddress!.Host;
+
+        foreach (var other in new[] { $"https://{host}", $"http://{host}:8443", "https://elsewhere.example:8443" })
+        {
+            using var refused = await SendAsync(member, HttpMethod.Post, "/add", token, answer, origin: other);
+            refused.StatusCode.Should().Be(HttpStatusCode.Forbidden, other);
+        }
+
+        using var added = await SendAsync(
+            member, HttpMethod.Post, "/add", token, answer, fetchSite: "same-origin", origin: $"https://{host}:8443");
+        added.StatusCode.Should().Be(HttpStatusCode.NoContent);
     }
 
     [Fact]

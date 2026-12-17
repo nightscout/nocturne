@@ -35,10 +35,9 @@ public class SubjectOidcIdentity
     public string? Email { get; set; }
 
     /// <summary>
-    /// The name the person knows the provider account by (<see cref="OidcLoginName"/>); null when the
-    /// provider gives none, or for an identity not signed in with since names were stored.
+    /// What the account is called at the provider; null when the provider gives no name, or for an identity not signed in with since names were stored.
     /// </summary>
-    public string? LoginName { get; set; }
+    public OidcAccountName? AccountName { get; set; }
 
     /// <summary>When this identity was first linked to the subject.</summary>
     public DateTime LinkedAt { get; set; }

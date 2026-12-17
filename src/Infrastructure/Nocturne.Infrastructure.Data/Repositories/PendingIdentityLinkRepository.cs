@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -31,7 +32,8 @@ public class PendingIdentityLinkRepository : IPendingIdentityLinkRepository
             OidcSubjectId = link.OidcSubjectId,
             Issuer = link.Issuer,
             Email = link.Email,
-            LoginName = link.LoginName,
+            LoginName = link.AccountName?.LoginName,
+            DisplayName = link.AccountName?.DisplayName,
             BoundTenantId = link.BoundTenantId,
             CreatedAt = DateTime.SpecifyKind(link.CreatedAt, DateTimeKind.Utc),
             ExpiresAt = DateTime.SpecifyKind(link.ExpiresAt, DateTimeKind.Utc),
@@ -49,7 +51,8 @@ public class PendingIdentityLinkRepository : IPendingIdentityLinkRepository
         return await db.PendingIdentityLinks.AsNoTracking()
             .Where(l => l.Id == id && l.ExpiresAt > at)
             .Select(l => new PendingIdentityLink(
-                l.SubjectId, l.ProviderId, l.OidcSubjectId, l.Issuer, l.Email, l.LoginName,
+                l.SubjectId, l.ProviderId, l.OidcSubjectId, l.Issuer, l.Email,
+                l.LoginName == null && l.DisplayName == null ? null : new OidcAccountName(l.LoginName, l.DisplayName),
                 l.BoundTenantId, l.CreatedAt, l.ExpiresAt))
             .FirstOrDefaultAsync(ct);
     }

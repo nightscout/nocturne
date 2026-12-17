@@ -7,6 +7,7 @@ import {
   INSTANCE_SERVICE_HEADER,
   INSTANCE_SERVICE_NAME,
 } from "./instance-key";
+import { cookieHeader } from "./cookie-header";
 import { propagateAuthCookies, type CookieSetter } from "./auth-cookie-propagation";
 
 /** Helper to get the API base URL (server-side internal or public). */
@@ -70,32 +71,17 @@ export function createServerHttpClient(
         }
       }
 
-      const cookies: string[] = [];
-      if (options?.accessToken) {
-        cookies.push(`${AUTH_COOKIE_NAMES.accessToken}=${options.accessToken}`);
-      }
-      if (options?.refreshToken) {
-        cookies.push(`${AUTH_COOKIE_NAMES.refreshToken}=${options.refreshToken}`);
-      }
-      if (options?.guestSessionToken) {
-        cookies.push(`${AUTH_COOKIE_NAMES.guestSession}=${options.guestSessionToken}`);
-      }
-      if (options?.platformAccessToken) {
-        cookies.push(`${AUTH_COOKIE_NAMES.platformAccess}=${options.platformAccessToken}`);
-      }
-      if (options?.recoverySessionToken) {
-        cookies.push(`${AUTH_COOKIE_NAMES.recoverySession}=${options.recoverySessionToken}`);
-      }
-      if (options?.trustedDeviceToken) {
-        cookies.push(`${AUTH_COOKIE_NAMES.trustedDevice}=${options.trustedDeviceToken}`);
-      }
-      if (options?.pendingIdentityLink) {
-        const { name, value } = options.pendingIdentityLink;
-        cookies.push(`${name}=${value}`);
-      }
-      if (cookies.length > 0) {
-        headers.set("Cookie", cookies.join("; "));
-      }
+      const offer = options?.pendingIdentityLink;
+      const cookie = cookieHeader([
+        [AUTH_COOKIE_NAMES.accessToken, options?.accessToken],
+        [AUTH_COOKIE_NAMES.refreshToken, options?.refreshToken],
+        [AUTH_COOKIE_NAMES.guestSession, options?.guestSessionToken],
+        [AUTH_COOKIE_NAMES.platformAccess, options?.platformAccessToken],
+        [AUTH_COOKIE_NAMES.recoverySession, options?.recoverySessionToken],
+        [AUTH_COOKIE_NAMES.trustedDevice, options?.trustedDeviceToken],
+        ...(offer ? [[offer.name, offer.value] as const] : []),
+      ]);
+      if (cookie) headers.set("Cookie", cookie);
 
       const boundSignal = options?.signal;
       const callSignal = init?.signal;

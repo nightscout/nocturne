@@ -49,14 +49,18 @@ export interface NamedCookie {
   value: string;
 }
 
-/** The identity offer this browser holds, under whichever of its two names the API set. */
-export function readPendingIdentityLink(cookies: {
-  get(name: string): string | undefined;
-}): NamedCookie | undefined {
-  for (const name of [
-    AUTH_COOKIE_NAMES.pendingIdentityLink,
-    AUTH_COOKIE_NAMES.pendingIdentityLinkHttp,
-  ]) {
+/**
+ * The identity offer this browser holds, under whichever of its two names the API set. The plain
+ * name is read over plain HTTP only: a browser lets another host of the domain set it, and refuses
+ * that for the `__Host-` one.
+ */
+export function readPendingIdentityLink(
+  cookies: { get(name: string): string | undefined },
+  proto: string
+): NamedCookie | undefined {
+  const names: string[] = [AUTH_COOKIE_NAMES.pendingIdentityLink];
+  if (proto === "http") names.push(AUTH_COOKIE_NAMES.pendingIdentityLinkHttp);
+  for (const name of names) {
     const value = cookies.get(name);
     if (value) return { name, value };
   }

@@ -79,13 +79,13 @@ public class PendingIdentityLinkServiceTests
         _subjectService
             .Setup(s => s.AttachOidcIdentityAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(),
-                It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<string?>()))
+                It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<OidcAccountName?>()))
             .ReturnsAsync((outcome, outcome is OidcLinkOutcome.AlreadyLinkedToOther ? null : Guid.NewGuid()));
 
     private async Task<(string Token, Guid OfferId)> OfferAsync(bool tenantless = false)
     {
         var offer = await _service.OfferAsync(
-            _gitHub, new ProvedIdentity("github-42", Address, EmailVerified: true, LoginName: "octocat"),
+            _gitHub, new ProvedIdentity("github-42", Address, EmailVerified: true, AccountName: new OidcAccountName("octocat", null)),
             tenantless ? null : _tenant.TenantId);
         return (offer!.Token, _links.Stored.Keys.Single());
     }
@@ -96,7 +96,7 @@ public class PendingIdentityLinkServiceTests
     private void VerifyAttached(Times times) =>
         _subjectService.Verify(s => s.AttachOidcIdentityAsync(
             It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(),
-            It.IsAny<bool>(), It.IsAny<string?>()), times);
+            It.IsAny<bool>(), It.IsAny<OidcAccountName?>()), times);
 
     // --- A sign-in is not an answer ---
 
@@ -130,7 +130,7 @@ public class PendingIdentityLinkServiceTests
 
         var open = await _service.FindOpenAsync(token, _tenant.TenantId, default);
 
-        open.Should().Be(new OpenIdentityOffer(offerId, _memberId, "GitHub", "octocat", Address));
+        open.Should().Be(new OpenIdentityOffer(offerId, _memberId, "GitHub", new OidcAccountName("octocat", null), Address));
         _links.Stored.Should().ContainSingle("asking spends nothing");
     }
 
@@ -144,7 +144,7 @@ public class PendingIdentityLinkServiceTests
         (await AddAsync(token, offerId)).Should().Be(IdentityOfferAnswer.Added);
 
         _subjectService.Verify(s => s.AttachOidcIdentityAsync(
-            _memberId, _gitHub.Id, "github-42", _gitHub.IssuerUrl, Address, true, "octocat"), Times.Once);
+            _memberId, _gitHub.Id, "github-42", _gitHub.IssuerUrl, Address, true, new OidcAccountName("octocat", null)), Times.Once);
         _audit.Verify(a => a.LogAsync(
             AuthAuditEventType.OidcIdentityLinked, _memberId, true, It.IsAny<string?>(), It.IsAny<string?>(),
             It.IsAny<string?>(), It.Is<string?>(d => d!.Contains("\"method\":\"email_match\"")),
