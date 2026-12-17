@@ -313,8 +313,7 @@ internal static class V4RecordTables
         [.. Ordered(members, order).Select(TimedOf)];
 
     private static IReadOnlyList<Func<NocturneDbContext, CancellationToken, Task<DateTime?>>> StampsOf(params V4RecordKind[] kinds) =>
-        [.. OfKind(kinds).Select(t => t.LastModifiedAsync
-            ?? throw new InvalidOperationException($"{t.Entity.Name} moves a collection's stamp but has no SysUpdatedAt."))];
+        [.. OfKind(kinds).Select(t => t.LastModifiedAsync)];
 
     private static Task<DateTime?> RemoteControlChangedAt(NocturneDbContext db, CancellationToken ct) =>
         db.RemoteControlChanges.AsNoTracking().Select(c => (DateTime?)c.ChangedAt).FirstOrDefaultAsync(ct);
@@ -545,13 +544,16 @@ internal abstract class V4RecordTable(Type entity, string name, string dataType,
 
     public V4RecordKind Kind { get; } = kind;
 
+    /// <summary>Whether <see cref="V4RecordTable{T}.Described"/> hides the table from a share.</summary>
+    public abstract bool PartlyShared { get; }
+
     /// <summary>The table read by its rows' event time, or null when its rows carry none.</summary>
     public abstract TimedRecordTable? Timed { get; }
 
     /// <summary>
-    /// The newest <c>SysUpdatedAt</c>, deleted rows included, or null when the rows carry no such stamp.
+    /// The newest <c>SysUpdatedAt</c>, deleted rows included.
     /// </summary>
-    public abstract Func<NocturneDbContext, CancellationToken, Task<DateTime?>>? LastModifiedAsync { get; }
+    public abstract Func<NocturneDbContext, CancellationToken, Task<DateTime?>> LastModifiedAsync { get; }
 
     /// <summary>How deduplication reads and writes the table, or null when it links none of its rows.</summary>
     public DeduplicatedTable? Deduplication { get; protected set; }
@@ -590,8 +592,7 @@ internal abstract class V4RecordTable(Type entity, string name, string dataType,
 /// which a read unions (<see cref="SourceFilter.Parts{TEntity}"/>); the first is the part an index
 /// leading on the source column serves. <c>source</c> is the column a row's source is read from.
 /// <c>eventTime</c> is when a row's event happened, null for a table read by its Unix milliseconds
-/// alone, and <c>newestStamp</c> reads the newest <c>SysUpdatedAt</c>, null for a table whose rows
-/// carry none.
+/// alone, and <c>newestStamp</c> reads the newest <c>SysUpdatedAt</c>.
 /// </remarks>
 internal sealed class V4RecordTable<T> : V4RecordTable
     where T : class, ITenantScoped, ISoftDeletable, IIdentified, IWriterStamped
@@ -611,7 +612,7 @@ internal sealed class V4RecordTable<T> : V4RecordTable
         Func<string, IReadOnlyList<Expression<Func<T, bool>>>> ownedParts,
         Expression<Func<T, string?>> source,
         Expression<Func<T, DateTime>>? eventTime,
-        Func<IQueryable<T>, CancellationToken, Task<DateTime?>>? newestStamp,
+        Func<IQueryable<T>, CancellationToken, Task<DateTime?>> newestStamp,
         Func<string, IQueryable<T>, DateTime, DateTime, CancellationToken, Task<List<SourceBucket>>>? buckets,
         Func<string, IQueryable<T>, DateTime, DateTime, CancellationToken, Task<List<WriterBucket>>>? writerBuckets)
         : base(typeof(T), V4RecordTables.MemberName(set), dataType, model, kind)
@@ -623,8 +624,7 @@ internal sealed class V4RecordTable<T> : V4RecordTable
         _buckets = buckets;
         _writerBuckets = writerBuckets;
         TimedTable = eventTime is null ? null : new TimedRecordTable<T>(this, eventTime);
-        // Stryker disable once Conditional : every table registered carries the stamp, so none is built without one
-        LastModifiedAsync = newestStamp is null ? null : (db, ct) => newestStamp(Described(db), ct);
+        LastModifiedAsync = (db, ct) => newestStamp(Described(db), ct);
     }
 
     public Func<NocturneDbContext, DbSet<T>> Set { get; }
@@ -635,7 +635,7 @@ internal sealed class V4RecordTable<T> : V4RecordTable
 
     public override TimedRecordTable? Timed => TimedTable;
 
-    public override Func<NocturneDbContext, CancellationToken, Task<DateTime?>>? LastModifiedAsync { get; }
+    public override Func<NocturneDbContext, CancellationToken, Task<DateTime?>> LastModifiedAsync { get; }
 
     /// <summary>
     /// Links the table into deduplication, which reads rows by their event time. Throws while the
@@ -677,7 +677,9 @@ internal sealed class V4RecordTable<T> : V4RecordTable
     public IQueryable<T> Described(NocturneDbContext db) =>
         db.IsShareContext && PartlyShared ? Set(db).Where(_ => false) : Set(db);
 
-    private static readonly bool PartlyShared =
+    public override bool PartlyShared => IsPartlyShared;
+
+    private static readonly bool IsPartlyShared =
         typeof(T).GetCustomAttribute<TableAttribute>() is { } table && ShareDataCategories.SharedRowsFor(table.Name) is not null;
 
     public IQueryable<T> Owned(NocturneDbContext db, string by) => Set(db).Where(_ownedBy(by));
@@ -816,7 +818,6 @@ internal sealed class TimedRecordTable<T>(V4RecordTable<T> table, Expression<Fun
         return (latest ? edges.Select(g => g.Max()) : edges.Select(g => g.Min())).FirstOrDefaultAsync(ct);
     }
 
-    // Stryker disable once Conditional : DataOverviewTablesTests covers it, in a test project Stryker.NET does not run for this one
     public override IDataOverviewTable ToOverview(bool attributed) =>
         new DataOverviewTable<T>(table.DataType, table.Described, eventTime, attributed ? table.Source : null);
 }

@@ -112,10 +112,9 @@ public static class ShareRlsPolicy
         }
 
         SqlIdentifier.Require(table, nameof(table));
-        // Stryker disable once NullCoalescing : the check above refuses the two together, so their order does not show
-        var shareScope = governingScope ?? sharedRows?.Scope;
+        var shareScope = sharedRows is null ? governingScope : sharedRows.Scope;
         if (shareScope is not null && !ScopePattern.IsMatch(shareScope))
-            throw new ArgumentException($"Unsafe scope identifier '{shareScope}'.", nameof(governingScope));
+            throw new ArgumentException($"Unsafe scope identifier '{shareScope}'.", sharedRows is null ? nameof(governingScope) : nameof(sharedRows));
         if (recencyColumn is not null)
             SqlIdentifier.Require(recencyColumn, nameof(recencyColumn));
         if (spanEndColumn is not null)

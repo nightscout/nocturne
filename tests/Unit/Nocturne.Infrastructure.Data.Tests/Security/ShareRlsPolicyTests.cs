@@ -55,7 +55,8 @@ public class ShareRlsPolicyTests
     public void BuildPolicySql_UnsafeScope_Throws()
     {
         var act = () => ShareRlsPolicy.BuildPolicySql("boluses", "treatments.read'; DROP POLICY x");
-        act.Should().Throw<ArgumentException>().WithMessage("*'treatments.read'; DROP POLICY x'*");
+        act.Should().Throw<ArgumentException>().WithMessage("*'treatments.read'; DROP POLICY x'*")
+            .Which.ParamName.Should().Be("governingScope");
     }
 
     [Fact]
@@ -149,7 +150,7 @@ public class ShareRlsPolicyTests
     {
         var act = () => ShareRlsPolicy.BuildPolicySql(
             "state_spans", null, sharedRows: new SharedRows(column, StateSpanCategory.DataExclusion, scope));
-        act.Should().Throw<ArgumentException>();
+        act.Should().Throw<ArgumentException>().Which.ParamName.Should().Be("sharedRows");
     }
 
     [Fact]

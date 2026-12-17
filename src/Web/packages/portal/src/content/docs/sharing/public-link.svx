@@ -108,9 +108,11 @@ Nocturne does not use the readings from some periods in statistics. You marked t
 periods as not accurate, or Nocturne set them aside for you, such as a sensor error.
 If **Blood glucose** is on, the link shows when each of these periods was and what
 kind of period it is. It does not show who marked the period, or any other details.
-The statistics on the link, such as time in range and average glucose, do not use
-those readings either. Thus they match the statistics that you see for the same days
-when you sign in.
+On a link that shows only the last 24 hours, a period that began earlier shows from
+the start of that time. The statistics on the link, such as time in range and average
+glucose, do not use those readings either. Thus they match the statistics that you
+see for the same days when you sign in. A day that is partly outside the time window
+of the link is the exception: the link has only the part of that day that it shows.
 
 ## Turning it off or replacing it
 

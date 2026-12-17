@@ -222,6 +222,7 @@ public class StateSpanRepository : IStateSpanRepository
             return spans;
 
         DateTime? from = db.HistoryClamped ? db.Clock.GetUtcNow().UtcDateTime - HistoryClamp.Window : null;
+        var startFloor = from ?? DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc);
         return spans
             .Where(s => from == null || s.EndTimestamp == null || s.EndTimestamp >= from)
             .Select(s => new StateSpanEntity
@@ -229,8 +230,8 @@ public class StateSpanRepository : IStateSpanRepository
                 Id = s.Id,
                 Category = s.Category,
                 State = s.State,
-                // Stryker disable once Equality : a span that starts as the window does is served that start either way
-                StartTimestamp = from != null && s.StartTimestamp < from ? from.Value : s.StartTimestamp,
+                // Stryker disable once Equality : `<=` serves the same start; the waiver also covers `>`, which StateSpanShareReadTests' clamped-start case kills
+                StartTimestamp = s.StartTimestamp < startFloor ? startFloor : s.StartTimestamp,
                 EndTimestamp = s.EndTimestamp,
                 IsDuplicate = s.IsDuplicate,
                 Source = null,
