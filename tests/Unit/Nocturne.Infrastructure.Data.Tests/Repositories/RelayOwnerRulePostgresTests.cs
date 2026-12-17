@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
@@ -59,6 +60,16 @@ public class RelayOwnerRulePostgresTests(RelayOwnerRulePostgresTests.Database da
     {
         await new OidcProviderRepository(site.Factory).SaveNocturneRelayAsync(RelayIssuer, Guid.NewGuid().ToString("D"), enabled: true, Now, Ct);
         return (await new OidcProviderRepository(site.Factory).FindNocturneRelayAsync(RelayIssuer, Ct))!.Id;
+    }
+
+    private async Task<(Guid Id, string Issuer)> SeedDirectProviderAsync(Site site)
+    {
+        var id = Guid.CreateVersion7();
+        var issuer = $"https://idp.example/{id:N}";
+        await using var db = Context(site.Tenant);
+        db.OidcProviders.Add(new OidcProviderEntity { Id = id, Name = "Direct", IssuerUrl = issuer, ClientId = "c" });
+        await db.SaveChangesAsync(Ct);
+        return (id, issuer);
     }
 
     private async Task<Guid> RelayOnlyPersonAsync(Site site, Guid relay, string name)
@@ -159,6 +170,63 @@ public class RelayOwnerRulePostgresTests(RelayOwnerRulePostgresTests.Database da
         }, ct: Ct);
 
         (await removal!).Should().Be(FactorRemovalResult.OwnerPasskeyRequired);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnAnswerToAnIdentityOffer_RacingTheRemovalOfTheOwnersOtherIdentity_NeverLeavesOnlyTheRelay(bool relaySignInOn)
+    {
+        var site = await SeedSiteAsync("offerrace");
+        var providers = new OidcProviderRepository(site.Factory);
+        var clientId = Guid.NewGuid().ToString("D");
+        await providers.SaveNocturneRelayAsync(RelayIssuer, clientId, enabled: true, Now, Ct);
+        var relay = (await providers.FindNocturneRelayAsync(RelayIssuer, Ct))!.Id;
+        var (held, offered) = (await SeedDirectProviderAsync(site), await SeedDirectProviderAsync(site));
+        var subjects = Subjects(site);
+        var links = new PendingIdentityLinkRepository(site.Factory);
+        var people = new List<(Guid Id, Guid Identity, Guid Offer)>();
+        for (var i = 0; i < 12; i++)
+        {
+            var person = await RelayOnlyPersonAsync(site, relay, $"Racing {i}");
+            var identity = await subjects.AddOidcIdentityAsync(
+                new NewSubjectOidcIdentity(person, held.Id, $"held-{person:N}", held.Issuer, null, Now), Ct);
+            (await site.Members.AddMemberAsync(Member(site, person, [site.OwnerRole]), Ct)).Should().BeTrue();
+            var offer = await links.CreateAsync(
+                new PendingIdentityLink(person, offered.Id, $"offered-{person:N}", offered.Issuer, $"{person:N}@example.test",
+                    null, BoundTenantId: null, DateTime.UtcNow, DateTime.UtcNow.AddMinutes(15)), Ct);
+            people.Add((person, identity, offer));
+        }
+        await providers.SaveNocturneRelayAsync(RelayIssuer, clientId, relaySignInOn, Now, Ct);
+
+        foreach (var (person, identity, offer) in people)
+        {
+            using var start = new ManualResetEventSlim();
+            var answer = Task.Run(async () =>
+            {
+                start.Wait(Ct);
+                (await links.DeleteAsync(offer, Ct)).Should().BeTrue();
+                await Subjects(site).AddOidcIdentityAsync(
+                    new NewSubjectOidcIdentity(person, offered.Id, $"offered-{person:N}", offered.Issuer, null, Now), Ct);
+            });
+            var removal = Task.Run(() =>
+            {
+                start.Wait(Ct);
+                return Subjects(site).TryRemoveFactorAsync(person, new SignInFactor.OidcIdentity(identity), Ct);
+            });
+            start.Set();
+            await Task.WhenAll(answer, removal);
+
+            // With relay sign-in off the relay identity is no factor, so the held one is the last there is.
+            (await removal).Should().BeOneOf(
+                FactorRemovalResult.Removed,
+                relaySignInOn ? FactorRemovalResult.OwnerPasskeyRequired : FactorRemovalResult.LastPrimaryFactor);
+            var standing = await subjects.GetRelayPasskeyStandingAsync(person, Ct);
+            standing.Should().Be(new RelayPasskeyStanding(
+                IsOwner: true, Passkeys: 0, RelayIdentities: 1,
+                OtherIdentities: await removal == FactorRemovalResult.Removed ? 1 : 2));
+            standing.SignsInOnlyThroughRelay.Should().BeFalse();
+        }
     }
 
     [Fact]
