@@ -32,6 +32,7 @@
     },
     chart: null,
     predictions: null,
+    chartError: null,
   });
 </script>
 

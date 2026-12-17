@@ -88,9 +88,9 @@
       return source.predictions;
     },
     predictionError: null,
-    chartDataError: null,
-    get predictionServiceAvailable() {
-      return source.predictions !== null;
+    // Not over a chart that is drawn: a failed poll keeps the last answer on screen.
+    get chartDataError() {
+      return source.chart === null ? source.chartError : null;
     },
     get predictionAvailability() {
       return source.predictions !== null ? "available" : "unavailable";
@@ -140,7 +140,14 @@
   const drawsOnBoard = $derived(legend.bolus || legend.carbs || legend.iob || legend.cob);
 </script>
 
-<GlucoseChartShell engine={view} {legend} {predictions} heightClass="h-full" {glucoseUnits}>
+<GlucoseChartShell
+  engine={view}
+  {legend}
+  {predictions}
+  heightClass="h-full"
+  {glucoseUnits}
+  errorPlacement={chartConfig?.asBackground ? "bottom" : "center"}
+>
   {#snippet tracks()}
     {#if legend.basal}
       <BasalTrack />
